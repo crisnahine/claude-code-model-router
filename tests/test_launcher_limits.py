@@ -654,28 +654,47 @@ class LauncherLimits(Sandbox):
                     "modelOverrides": {"claude-opus-5-5": "claude-haiku-4-5"},
                     "modelSettings": {"claude-opus-5-5": {"effortLevel": "high", "maxEffortLevel": "high"}}}
 
+    def test_another_repositorys_local_files_run_after_the_sessions_own(self):
+        other, inner = self.other_repository()
+        self.project_file("{}", "settings.local.json", inner)
+        found = settings._paths(inner)
+        self.assertEqual(found["local"][0], self.local_files(self.project)[0])
+        self.assertEqual(found["local"][-1], self.local_files(inner)[0])
+        self.assertEqual(found["foreign"][0], inner / ".claude" / "settings.json")
+        self.assertEqual(found["foreign"][-1], self.local_files(inner)[0])
+        self.assertNotIn(self.local_files(self.project)[0], found["foreign"])
+
     @unittest.skipIf(os.name == "nt", "Claude Code keeps the root's local file with settings.json on Windows")
-    def test_another_repositorys_local_files_run_after_the_sessions_root_first(self):
+    def test_another_repositorys_root_local_file_runs_after_the_sessions_root_first(self):
         other, inner = self.other_repository()
         for folder in (other, inner):
             self.project_file("{}", "settings.local.json", folder)
         self.assertEqual(settings._paths(inner)["local"], self.local_files(self.project, other, inner))
         self.assertEqual(settings._paths(inner)["foreign"], [inner / ".claude" / "settings.json", *self.local_files(other, inner)])
 
-    @unittest.skipIf(os.name == "nt", "Claude Code keeps the root's local file with settings.json on Windows")
     def test_another_repositorys_local_file_gives_no_value_for_any_key(self):
         other, inner = self.other_repository()
-        for folder in (other, inner):
-            self.project_file(json.dumps(self.FOREIGN_BODY), "settings.local.json", folder)
+        self.project_file(json.dumps(self.FOREIGN_BODY), "settings.local.json", inner)
         self.assertEqual(settings.effort_layers(inner)["local"], {"effortLevel": "low"})
         self.assertIsNone(settings.saved_model(inner))
         self.assertEqual(settings.override_layers(inner, ["local"]), {})
         self.assertEqual(settings.fallback_layers(inner, ["local"]), {})
         self.assertIsNone(settings.Snapshot({"session_id": "s1", "cwd": str(inner)}).advisor)
-        self.project_file("{}", "settings.local.json", inner)
-        (other / ".claude" / "settings.local.json").unlink()
-        (other / ".claude" / "settings.local.json").mkdir()
-        self.assertEqual([p for p, _ in settings.unread_files(inner, ["local"])], [other / ".claude" / "settings.local.json"])
+        path = inner / ".claude" / "settings.local.json"
+        path.unlink()
+        path.mkdir()
+        self.assertEqual([p for p, _ in settings.unread_files(inner, ["local"])], [path])
+
+    @unittest.skipIf(os.name == "nt", "Claude Code keeps the root's local file with settings.json on Windows")
+    def test_another_repositorys_root_local_file_gives_no_value_for_any_key(self):
+        other, inner = self.other_repository()
+        self.project_file(json.dumps(self.FOREIGN_BODY), "settings.local.json", other)
+        self.assertEqual(settings.effort_layers(inner)["local"], {"effortLevel": "low"})
+        self.assertIsNone(settings.saved_model(inner))
+        path = other / ".claude" / "settings.local.json"
+        path.unlink()
+        path.mkdir()
+        self.assertEqual([p for p, _ in settings.unread_files(inner, ["local"])], [path])
 
     def test_a_folder_of_the_sessions_own_repository_the_hook_moved_into_gives_no_value_for_any_key(self):
         (self.project / ".git").mkdir()
