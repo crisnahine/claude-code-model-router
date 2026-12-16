@@ -771,13 +771,27 @@ class LauncherLimits(Sandbox):
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt" and os.stat("/etc").st_uid != os.getuid(),
                          "needs git and a folder another user owns")
-    def test_without_python_the_main_checkouts_local_file_is_skipped_when_another_user_owns_the_worktrees_claude_folder(self):
+    def test_without_python_a_worktree_claude_folder_another_user_owns_does_not_hide_the_main_checkouts_local_file(self):
+        """Claude Code 2.1.348 as root (ownprobe/own-linux.json): only the main checkout's root, .git and .claude are checked."""
         main, tree = self.linked_worktree()
         self.assertIn("may set", self.worktree_hook(main, tree))
         (tree / ".claude").symlink_to("/etc")
-        self.assertEqual(self.worktree_hook(main, tree), "")
+        self.assertIn("may set", self.worktree_hook(main, tree))
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
-            self.assertEqual(settings._main_locals([tree]), [])
+            self.assertEqual(len(settings._main_locals([tree])), 1)
+
+    @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
+    def test_the_main_checkouts_local_file_is_skipped_only_for_what_another_user_owns_there_as_claude_code_does(self):
+        main, tree = self.linked_worktree()
+        (main / ".claude").mkdir(exist_ok=True)
+        (tree / ".claude").mkdir(exist_ok=True)
+        rows = ((None, True), (tree / ".claude", True), (tree / ".git", True), (tree, True),
+                (main / ".claude", False), (main / ".git", False), (main, False))
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
+            for unowned, applied in rows:
+                with self.subTest(unowned=unowned and unowned.relative_to(main.parent).as_posix()):
+                    with mock.patch.object(cfg, "_mine", lambda path: path != unowned):
+                        self.assertEqual(bool(settings._main_locals([tree])), applied)
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git")
     def test_without_python_a_git_file_with_hundreds_of_kilobytes_of_spaces_after_gitdir_still_finds_the_main_checkout_quickly(self):

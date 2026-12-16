@@ -223,7 +223,7 @@ def _present(path: Path) -> bool:
 def _main_locals(folders: list) -> list[Path]:
     """The main checkout's settings.local.json for each linked worktree root among `folders`: Claude Code reads it there and
     not the main checkout's settings.json. It stays out where Claude Code keeps the file with settings.json (Windows, a
-    home folder root, another user's root, .git or .claude) and where the folder is the user's own."""
+    home folder root, another user's main checkout root, .git or .claude) and where the folder is the user's own."""
     if os.name == "nt":
         return []
     user, home, found = os.path.realpath(store.claude_home()), cfg._home(), []
@@ -232,8 +232,7 @@ def _main_locals(folders: list) -> list[Path]:
             main = cfg.main_checkout(folder) if (folder / ".git").is_file() else None
             if main is None or main.resolve() == home or os.path.realpath(main / ".claude") == user:
                 continue
-            if all(cfg._mine(p) for root in (folder, main) for p in (root, root / ".git", root / ".claude")
-                   if p == root or _present(p)):
+            if all(cfg._mine(p) for p in (main, main / ".git", main / ".claude") if p == main or _present(p)):
                 found.append(main / ".claude" / "settings.local.json")
         except (OSError, RuntimeError):
             continue

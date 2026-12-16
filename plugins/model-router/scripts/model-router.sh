@@ -139,8 +139,8 @@ parent() {
     *) up=. ;;
   esac
 }
-# Whether the user owns each folder given, its .git and its .claude where those exist: Python reads a main checkout's file
-# only then.
+# Whether the user owns each folder given, its .git and its .claude where those exist: Claude Code applies a main checkout's
+# file only then, and checks the main checkout alone (ownprobe).
 owned() {
   for folder; do
     [ -O "$folder" ] || return 1
@@ -178,7 +178,7 @@ project_names_option() {
       [ "$up" = "$d" ] && break
       d=$up
     done
-    if main_checkout "$root" && ! same_folder "$main" "${HOME-}" && ! same_folder "$main/.claude" "$user" && owned "$root" "$main"; then
+    if main_checkout "$root" && ! same_folder "$main" "${HOME-}" && ! same_folder "$main/.claude" "$user" && owned "$main"; then
       names_option "$main/.claude/settings.local.json" && return 0
     fi
   done
