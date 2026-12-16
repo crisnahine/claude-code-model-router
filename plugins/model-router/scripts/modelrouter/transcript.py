@@ -71,6 +71,9 @@ CD = "cd"  # in the names `not_started` gives, for a failed `cd`
 # cmd's line for a `cd`, `chdir` or `pushd` to a missing folder, and for a program started from one (Windows error 3).
 _CMD_PATH = r"^The system cannot find the path specified\.[ \t\r]*$"
 CMD_PATH = "cmd-path"  # in the names `not_started` gives, for that line
+# What a failed move's line names as its target: bash `cd: api: No such file or directory`, dash `cd: can't cd to api`, zsh `cd:1: no such file or directory: api`.
+_MOVE_TARGETS = (r"^(?:\S*(?:ba|z|da|k|)sh: )?(?:(?:line )?\d+: )?(?:cd|pushd): (?:can't cd to ([^\s:][^\n]*?)|([^\s:][^:\n]*): [A-Z][^\n]*)[ \t\r]*$",
+                 r"^(?:\(eval\)|\S*(?:ba|z|da|k|)sh):(?:cd|pushd):\d+: (?:no such file or directory|not a directory|permission denied): ([^\s:][^\n]*?)[ \t\r]*$")
 
 
 @functools.lru_cache(maxsize=None)
@@ -84,6 +87,11 @@ def _cmd_path() -> re.Pattern:
     return re.compile(_CMD_PATH, re.M)
 
 
+@functools.lru_cache(maxsize=None)
+def _targets() -> list:
+    return [re.compile(pattern, re.M | re.I) for pattern in _MOVE_TARGETS]
+
+
 def not_started(text: str) -> tuple[bool, list[str]]:
     """Whether a failed command's text is a runner's own not-found line, and the names its shell or interpreter couldn't find,
     `CD` for a `cd` that failed, `CMD_PATH` for cmd's missing-path line."""
@@ -91,6 +99,20 @@ def not_started(text: str) -> tuple[bool, list[str]]:
     text = text[:65536]
     names = [name for finder in finders for name in finder.findall(text)]
     return bool(runner.search(text)), names + [CD] * any(move.search(text) for move in moves) + [CMD_PATH] * bool(_cmd_path().search(text))
+
+
+def move_targets(text: str) -> list[str] | None:
+    """The folder each failed `cd` or `pushd` line of the text names, or None when a line of a failed move names none
+    (`too many arguments`, `HOME not set`) or its form is not one read here."""
+    moves, targets = _never()[2], _targets()
+    found = []
+    for line in text[:65536].splitlines():
+        if any(move.search(line) for move in moves):
+            named = next((g for pattern in targets if (m := pattern.match(line)) for g in m.groups() if g), None)
+            if not named:
+                return None
+            found.append(named)
+    return found
 
 
 class Rows:
@@ -156,11 +178,11 @@ class Rows:
                     ended[block["tool_use_id"]] = at
         return ended
 
-    def refused(self, ids: set, ran: Callable[[str, list[str]], bool] | None = None) -> set:
+    def refused(self, ids: set, ran: Callable[[str, list[str], str], bool] | None = None) -> set:
         """The calls among `ids` whose result is an error other than a non-zero exit: refused, denied by a hook or auto
         mode, or never started. A call whose text shows its tool never started counts too, whether its result is an error
         or not (`| tail` and `|| true` hide the exit code): a runner's own line, or a program or script the shell couldn't
-        find, unless `ran(call, names)` says a check had run past the names in the command."""
+        find, unless `ran(call, names, text)` says a check had run past the names in the command."""
         found = set()
         for _, row in self._rows_holding('"tool_result"') if ids - {None} else ():
             for block in _blocks(row):
@@ -172,7 +194,7 @@ class Rows:
                     found.add(block["tool_use_id"])
                     continue
                 runner, names = not_started(text)
-                if runner or names and not (ran and ran(block["tool_use_id"], names)):
+                if runner or names and not (ran and ran(block["tool_use_id"], names, text)):
                     found.add(block["tool_use_id"])
         return found
 

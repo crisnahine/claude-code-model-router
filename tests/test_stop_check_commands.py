@@ -1442,6 +1442,23 @@ class StopCheck(StopTranscripts):
             with self.subTest(command=command):
                 self.assertFalse(self.asked_after(command, gone))
 
+    def test_a_failed_move_with_its_target_named_puts_the_failure_on_the_one_move_with_that_target(self):
+        def gone(target: str) -> str:
+            return f"Exit code 1\nbash: line 1: cd: {target}: No such file or directory"
+        for command, text, asked in (("cd a && pytest; cd b", gone("b"), False), ("cd a && pytest; cd b", gone("a"), True),
+                                     ("cd b && pytest; cd a", gone("b"), True), ("cd a && pytest\ncd b", gone("b"), False),
+                                     ("cd a && pytest; cd a", gone("a"), True), ("cd a && pytest; cd b && pytest", gone("b"), False),
+                                     ("cd a && pytest; cd b", gone("c"), True), ("cd a && pytest; cd \"b\"", gone("b"), True),
+                                     ("cd a && pytest; cd $B", gone("b"), True), ("cd a && pytest; cd b", gone("b") + "\nbash: line 1: cd: a: No such file or directory", True),
+                                     ("cd a && pytest; cd b", "Exit code 1\nbash: line 1: cd: too many arguments", True),
+                                     ("cd -P a && pytest; cd b", gone("b"), False), ("pushd a && pytest; pushd b", gone("b"), False),
+                                     ("sh -c 'cd a && pytest; cd b'", "Exit code 2\nsh: 1: cd: can't cd to b", False),
+                                     ("cd a && pytest; cd b", "Exit code 1\n(eval):cd:1: no such file or directory: b", False),
+                                     ("cd a && pytest; cd b", "Exit code 1\nzsh:cd:1: not a directory: b", False),
+                                     ("cd a && pytest; cd b", "Exit code 1\nbash: line 1: cd: b: Not a directory", False)):
+            with self.subTest(command=command, text=text):
+                self.assertEqual(self.asked_after(command, text), asked)
+
     def test_inlining_a_shell_string_builds_its_names_once_and_stops_at_the_hook_runs_deadline(self):
         command = "bash -e -c 'cd x; pytest' ; " * 3
         seen = []
