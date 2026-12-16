@@ -442,10 +442,10 @@ class LauncherLimits(Sandbox):
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_a_relative_gitdir_and_a_gitdir_spelled_through_a_link_give_the_main_checkouts_local_file_as_claude_code_does(self):
         """Claude Code 2.1.348 (probe_chain.py, wt-relgitdir and wt-linkgitdir): both applied the main checkout's file."""
-        if not self.git_has_relative_worktrees():
-            self.skipTest("needs git 2.48 or later for worktree.useRelativePaths")
         for shape in ("relative", "link"):
             with self.subTest(shape=shape):
+                if shape == "relative" and not self.git_has_relative_worktrees():
+                    self.skipTest("needs git 2.48 or later for worktree.useRelativePaths")
                 shutil.rmtree(Path(self.tmp.name) / "repos", ignore_errors=True)
                 main, tree = self.linked_worktree(relative=shape == "relative")
                 if shape == "link":
