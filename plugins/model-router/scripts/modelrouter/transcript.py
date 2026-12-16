@@ -59,7 +59,8 @@ _SHELL_LINE = r"^(?:\S*(?:ba|z|da|k|)sh: |\(eval\):(?!cd:)(?:\w+:)?\d+: )?(?:(?:
 _NOT_FOUND = (_SHELL_LINE + r"([^\s:]+): (?:command not found|not found|No such file or directory|Permission denied|cannot execute[^\n]*)[ \t\r]*$",
               r"^(?:\S*sh: |\(eval\):(?!cd:)(?:\w+:)?\d+: )(?:command not found|no such file or directory|permission denied): (\S+)[ \t\r]*$",
               r"No module named '?([\w.]+)", r"can't open file '([^'\n]+)'",
-              r"The term '([^'\n]+)' is not recognized", r"^'([^'\n]+)' is not recognized as an internal or external command")
+              r"The term '([^'\n]+)' is not recognized", r"^'([^'\n]+)' is not recognized as an internal or external command",
+              r"^make(?:\[\d+\])?: ([^\s:]+): (?:No such file or directory|Permission denied)[ \t\r]*$")
 
 
 # A failed `cd`, `pushd` or `popd`, by the shell's own line whatever its reason: bash, dash, zsh and PowerShell. The command it joins is found by the `cd` word, not
@@ -74,6 +75,12 @@ CMD_PATH = "cmd-path"  # in the names `not_started` gives, for that line
 # What a failed move's line names as its target: bash `cd: api: No such file or directory`, dash `cd: can't cd to api`, zsh `cd:1: no such file or directory: api`.
 _MOVE_TARGETS = (r"^(?:\S*(?:ba|z|da|k|)sh: )?(?:(?:line )?\d+: )?(?:cd|pushd): (?:can't cd to ([^\s:][^\n]*?)|([^\s:][^:\n]*): [A-Z][^\n]*)[ \t\r]*$",
                  r"^(?:\(eval\)|\S*(?:ba|z|da|k|)sh):(?:cd|pushd):\d+: (?:no such file or directory|not a directory|permission denied): ([^\s:][^\n]*?)[ \t\r]*$")
+# A runner that stopped on its own command not starting: the shell's exit code for it, or the runner's own line for the same.
+_RUNNER_ENDED = (r"\A\s*Exit code 127\b", r"(?:Command failed with exit code|failed on line \d+ with exit code) 127\b",
+                 r"^make(?:\[\d+\])?: \*\*\* \[[^\]\n]*\] Error 127[ \t\r]*$")
+# `make` gives `Error 1` for a recipe it could not start itself, after its own line for that.
+_MAKE_NOT_STARTED = (r"^make(?:\[\d+\])?: [^\s:]+: (?:No such file or directory|Permission denied)[ \t\r]*$",
+                     r"^make(?:\[\d+\])?: \*\*\* \[[^\]\n]*\] Error 1[ \t\r]*$")
 
 
 @functools.lru_cache(maxsize=None)
@@ -90,6 +97,11 @@ def _cmd_path() -> re.Pattern:
 @functools.lru_cache(maxsize=None)
 def _targets() -> list:
     return [re.compile(pattern, re.M | re.I) for pattern in _MOVE_TARGETS]
+
+
+@functools.lru_cache(maxsize=None)
+def _ended() -> tuple:
+    return [re.compile(pattern, re.M) for pattern in _RUNNER_ENDED], [re.compile(pattern, re.M) for pattern in _MAKE_NOT_STARTED]
 
 
 def not_started(text: str) -> tuple[bool, list[str]]:
@@ -113,6 +125,13 @@ def move_targets(text: str) -> list[str] | None:
                 return None
             found.append(named)
     return found
+
+
+def runner_ended(text: str) -> bool:
+    """Whether the text shows a runner ended on its own command not starting: exit code 127, or a failed line of `make`."""
+    ended, make = _ended()
+    text = text[:65536]
+    return any(pattern.search(text) for pattern in ended) or all(pattern.search(text) for pattern in make)
 
 
 class Rows:

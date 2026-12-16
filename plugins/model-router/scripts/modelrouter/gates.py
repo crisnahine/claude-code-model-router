@@ -4687,6 +4687,8 @@ def _inline_shell_strings(command: str, names: tuple | list = (), stops: bool = 
 
 _CMD_MOVES = frozenset({"cd", "chdir", "pushd"})
 _CMD_WORD = _Lazy(r"(?<![\w.-])cmd(?:\.exe)?(?![\w.-])", re.I)
+_STATEMENTS = _Lazy(r"&&|\|\||;|\n")
+_RUNNERS_AND_TASKS = _PACKAGE_MANAGERS | _TASK_FIRST | _TASK_ANY  # what ends on a command of its own that did not start
 _CMD_STRING = _Lazy(r"""\bcmd(?:\.exe)?[ \t]+(?:/[A-Za-z][ \t]+){0,16}/[ckr][ \t]+(?:"((?:\\.|[^"\\])*)"|'([^']*)')""", re.I)
 
 
@@ -4813,8 +4815,8 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
 
     def ran(call: str, names: list[str], text: str = "") -> bool:
         """Whether a check ran apart from the names its shell could not find: one that is no bare word of the command is
-        something its own script ran; else a check must stand before the first of them, or after the `;` or line break
-        that ends the statement of one."""
+        something its own script ran, unless the runner ended on it; else a check must stand before the first of them, or
+        after the `;` or line break that ends the statement of one."""
         if call not in commands or not _charge(0):
             return False
         command, powershell = commands[call]
@@ -4832,7 +4834,11 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
         skip = _unfailed_moves(command, text) if moved and not powershell else None
         found = _missing_word(command, names, fold=powershell, skip=skip)
         if found is None:
-            return True
+            if not transcript.runner_ended(text) or _RUNNERS_AND_TASKS.isdisjoint(_base(word) for word in _WORDS.findall(command)):
+                return True
+            *earlier, _ = _STATEMENTS.split(command.rstrip(" \t\n;&|"))  # the last statement is the runner that ended
+            return len(earlier) <= _MISSING_STATEMENTS and any(
+                _charge(0) and part.strip() and _project_check(hook_input, part, powershell) for part in earlier)
         parts, at = [], 0
         while found and len(parts) <= _MISSING_STATEMENTS and _charge(0):
             parts.append(command[at:found[0]].rstrip(" \t\n;&|"))

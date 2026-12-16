@@ -1459,6 +1459,32 @@ class StopCheck(StopTranscripts):
             with self.subTest(command=command, text=text):
                 self.assertEqual(self.asked_after(command, text), asked)
 
+    def test_a_runner_that_ended_because_its_own_command_did_not_start_never_ran_the_check(self):
+        for command, text in (("npm test", "Exit code 127\nsh: nonexistent-tool-xyz: command not found"),
+                              ("npm run test", "Exit code 127\n> x@1.0.0 test\n> nonexistent-tool-xyz\n\nsh: nonexistent-tool-xyz: command not found"),
+                              ("make test", "Exit code 2\nmake: nonexistent-tool-xyz: No such file or directory\nmake: *** [test] Error 1"),
+                              ("make test", "Exit code 2\nnonexistent-tool-xyz; echo x\n/bin/sh: nonexistent-tool-xyz: command not found\nmake: *** [test] Error 127"),
+                              ("make -C api test", "Exit code 2\nmake[1]: nonexistent-tool-xyz: No such file or directory\nmake[1]: *** [test] Error 1"),
+                              ("yarn test", "Exit code 127\nyarn run v1.22.22\n$ nonexistent-tool-xyz\n/bin/sh: nonexistent-tool-xyz: command not found\n"
+                                           "error Command failed with exit code 127.\ninfo Visit https://yarnpkg.com/en/docs/cli/run for documentation"),
+                              ("pnpm test", "Exit code 127\n$ nonexistent-tool-xyz\nsh: nonexistent-tool-xyz: command not found\n ELIFECYCLE  Command failed with exit code 127."),
+                              ("just test", "Exit code 127\nsh: nonexistent-tool-xyz: command not found\nerror: Recipe `test` failed on line 2 with exit code 127"),
+                              ("npm test | tail -5", "sh: nonexistent-tool-xyz: command not found\nerror Command failed with exit code 127."),
+                              ("make test | tail -5", "make: nonexistent-tool-xyz: No such file or directory\nmake: *** [test] Error 1")):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, text))
+        for command, text in (("pytest -q && npm run lint", "Exit code 127\nsh: eslint: command not found"),
+                              ("pytest -q; make lint", "Exit code 2\nmake: eslint: No such file or directory\nmake: *** [lint] Error 1"),
+                              ("cd api && pytest -q\nnpm run lint", "Exit code 127\nsh: eslint: command not found"),
+                              ("npm test", "Exit code 1\nsh: codecov: command not found\n1 failed, 2 passed"),
+                              ("make test", "Exit code 2\n/bin/sh: codecov: command not found\n3 passed\nmake: *** [test] Error 1"),
+                              ("make test", "Exit code 1\nmake: codecov: No such file or directory\nmake: [test] Error 1 (ignored)\n3 passed\n1 failed"),
+                              ("make test", "Exit code 1\n/bin/sh: codecov: command not found\nmake: [test] Error 127 (ignored)\n3 passed\n1 failed"),
+                              ("npm test", "Exit code 1\nsh: codecov: command not found\n3 passed\n1 failed"), ("sh run_checks.sh", "Exit code 1\nrun_checks.sh: line 4: codecov: command not found")):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, text))
+        self.assertTrue(self.asked_after("npm run build && npm test", "Exit code 127\nsh: eslint: command not found"))
+
     def test_inlining_a_shell_string_builds_its_names_once_and_stops_at_the_hook_runs_deadline(self):
         command = "bash -e -c 'cd x; pytest' ; " * 3
         seen = []
