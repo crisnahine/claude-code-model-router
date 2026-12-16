@@ -780,6 +780,20 @@ class LauncherLimits(Sandbox):
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
             self.assertEqual(len(settings._main_locals([tree])), 1)
 
+    @unittest.skipUnless(shutil.which("git") and os.name != "nt" and os.geteuid() == 0, "needs git, and root to give a folder to another user")
+    def test_without_python_only_what_another_user_owns_in_the_main_checkout_hides_its_local_file(self):
+        base = Path(self.tmp.name).resolve() / "repos"
+        for name, applied in (("", True), ("wt/.claude", True), ("wt/.git", True), ("wt", True),
+                              ("main/.claude", False), ("main/.git", False), ("main", False)):
+            with self.subTest(unowned=name or "none"):
+                shutil.rmtree(base, ignore_errors=True)
+                main, tree = self.linked_worktree()
+                (tree / ".claude").mkdir()
+                self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}), "settings.local.json", main)
+                if name:
+                    os.lchown(base / name, 65534, 65534)
+                self.assertEqual("may set" in self.worktree_hook(main, tree), applied)
+
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_the_main_checkouts_local_file_is_skipped_only_for_what_another_user_owns_there_as_claude_code_does(self):
         main, tree = self.linked_worktree()
