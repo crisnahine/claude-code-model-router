@@ -1901,6 +1901,22 @@ class ScanRules(Sandbox):
         small = b"DIRC" + (4).to_bytes(4, "big") + (2).to_bytes(4, "big") + entry(0, b"src/a.py") + entry(4, b"b.py")
         self.assertEqual(gates._index_paths(small + hashlib.sha1(small).digest(), time.monotonic() + 60), [b"src/a.py", b"src/b.py"])
 
+    def index_with(self, *extensions: bytes) -> bytes:
+        body = b"DIRC" + (2).to_bytes(4, "big") + (0).to_bytes(4, "big") + b"".join(extensions)
+        return body + hashlib.sha1(body).digest()
+
+    def test_the_extensions_after_the_entries_are_skipped_when_optional_and_refuse_the_index_when_required(self):
+        extension = lambda name, size=4, data=b"": name + size.to_bytes(4, "big") + (data or bytes(size))
+        later = time.monotonic() + 60
+        self.assertEqual(gates._index_paths(self.index_with(), later), [])
+        self.assertEqual(gates._index_paths(self.index_with(extension(b"TREE"), extension(b"REUC", 0)), later), [])
+        self.assertIsNone(gates._index_paths(self.index_with(extension(b"link"), extension(b"TREE")), later))
+        self.assertIsNone(gates._index_paths(self.index_with(extension(b"sdir", 0)), later))
+        self.assertIsNone(gates._index_paths(self.index_with(extension(b"TREE", 5000, b"x")), later))
+        self.assertEqual(gates._index_paths(self.index_with(*[extension(b"EOIE", 0)] * 32), later), [])
+        self.assertIsNone(gates._index_paths(self.index_with(*[extension(b"EOIE", 0)] * 33), later))
+        self.assertIsNone(gates._index_paths(self.index_with(extension(b"EOIE", 0)), time.monotonic() - 1))
+
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
     def test_an_index_written_while_the_agent_ran_leaves_the_folders_reported(self):
         # `git rm` and `git mv` drop the name from the index along with the file, so the index no longer says it was there.

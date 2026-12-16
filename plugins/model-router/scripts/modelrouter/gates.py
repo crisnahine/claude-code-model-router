@@ -989,6 +989,7 @@ def _real_birth(info) -> bool:
     return born is not None and born != info.st_ctime
 
 
+_INDEX_EXTENSIONS = 32  # git writes a handful, so more reads as no index
 _INDEX_BYTES = 16 * 1024 * 1024  # a larger index is read as unreadable, which keeps the folder reported
 
 
@@ -1064,7 +1065,7 @@ class _Tracked:
 def _index_paths(raw: bytes, stop_at: float) -> list[bytes] | None:
     """The sorted paths a git index file of version 2, 3 or 4 tracks, less those marked skip-worktree, or None for a file
     this doesn't read: a failed checksum, a bad entry, a sparse directory or any extension git requires, such as a split index."""
-    if len(raw) < 44 or raw[:4] != b"DIRC" or int.from_bytes(raw[4:8], "big") not in (2, 3, 4):
+    if len(raw) < 32 or raw[:4] != b"DIRC" or int.from_bytes(raw[4:8], "big") not in (2, 3, 4):
         return None
     version, count = int.from_bytes(raw[4:8], "big"), int.from_bytes(raw[8:12], "big")
     size = next((n for n, make in ((20, hashlib.sha1), (32, hashlib.sha256)) if make(raw[:-n]).digest() == raw[-n:]), 0)
@@ -1103,10 +1104,14 @@ def _index_paths(raw: bytes, stop_at: float) -> list[bytes] | None:
                 return None
             if not extended & 0x4000:  # skip-worktree: left out of the checkout, so not on the disk
                 paths.append(name)
-        while at < end:  # an extension git requires has a lower case first letter
-            if at + 8 > end or not b"A" <= raw[at:at + 1] <= b"Z":
+        for _ in range(_INDEX_EXTENSIONS + 1):  # an extension git requires has a lower case first letter
+            if at >= end:
+                break
+            if at + 8 > end or not b"A" <= raw[at:at + 1] <= b"Z" or time.monotonic() > stop_at:
                 return None
             at += 8 + int.from_bytes(raw[at + 4:at + 8], "big")
+        else:
+            return None
     except (IndexError, ValueError):
         return None
     if at != end:
