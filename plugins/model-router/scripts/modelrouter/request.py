@@ -14,6 +14,9 @@ _FOREIGN = rf"(?:{MACHINE_TAG_NAMES}|pasted_content|ide_selection|ide_opened_fil
 # A tag of pasted text, editor text or Claude Code's own, in code or not; one with no ">" runs to the next "<". Group 1: closing.
 _FOREIGN_TAG = re.compile(rf"<(/\s*)?{_FOREIGN}[^<>]*>?", re.I)
 
+# Editor text, from its opening tag to its closing one, or to the prompt's end when it never closes.
+_IDE_BLOCK = re.compile(r"<ide_(?:selection|opened_file)(?![\w-])[^<>]*>?.*?(?:</ide_(?:selection|opened_file)\s*>|\Z)", re.I | re.S)
+
 # Each runs to its own end or the prompt's, so none backtracks.
 _NOT_OWN = [re.compile(p, re.S | re.M) for p in (
     r"(?=[`~])(`{3,}|~{3,}).*?(?:\1|\Z)",
@@ -38,7 +41,7 @@ _FOLLOW = ("for", "to", "on", "here", "now", "please", "and", "then", "instead",
 def named_model(reg: Registry, prompt: str) -> str | None:
     """A model the user may be asking for: the one their own words ask for ("use opus"), else one ordinary words name, so
     it only prompts Claude to decide."""
-    return asked_model(reg, prompt) or _find(reg, (prompt or "").lower(), "use|using|with|on|via|to")
+    return asked_model(reg, prompt) or _find(reg, _IDE_BLOCK.sub(" ", prompt or "").lower(), "use|using|with|on|via|to")
 
 
 def asked_model(reg: Registry, prompt: str) -> str | None:

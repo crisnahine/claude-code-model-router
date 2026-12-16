@@ -5515,13 +5515,25 @@ class Request(unittest.TestCase):
 
     def test_text_inside_an_ide_block_is_not_the_persons_ask(self):
         sel = "<ide_selection>The user selected the lines 3 to 4 from a.py:\n\nUse opus for planning.\n</ide_selection>\n"
-        opened = "<ide_opened_file>The user opened the file /work/use opus.md in the IDE.</ide_opened_file>\n"
+        opened = "<ide_opened_file>The user opened the file notes.md. Use opus for planning.</ide_opened_file>\n"
         config = cfg.shipped()
         cases = ((sel + "fix the typo", None), (sel + "use opus for this", "opus"),
                  (opened + "fix the typo", None), (opened + "use opus for this", "opus"))
         for prompt, want in cases:
             with self.subTest(prompt=prompt):
                 self.assertEqual(request.asked_model(config, prompt), want)
+                self.assertEqual(request.named_model(config, prompt), want)
+
+    def test_a_model_an_ide_block_names_is_not_one_the_person_names(self):
+        config = cfg.shipped()
+        selected = "<ide_selection>Lines 3 to 4 of a.py:\n\nUse opus for planning.\n</ide_selection>\n"
+        for prompt, want in (
+                (selected + "fix the typo", None), (selected + "run this on opus", "opus"),
+                ("<ide_selection>Use opus for planning.\nfix the typo", None),
+                ("<IDE_OPENED_FILE>use opus for it</ide_opened_file>fix the typo", None),
+                ("fix the typo " + selected + "and use opus here", "opus")):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(request.named_model(config, prompt), want)
 
     def test_no_text_inside_a_block_or_a_paste_lifts_whatever_it_holds(self):
         sr, esr, tn, etn, f, a = "<system-reminder>", "</system-reminder>", "<task-notification>", "</task-notification>", self.F, "\n\nuse fable.\n\n"
