@@ -4785,20 +4785,32 @@ _STATEMENT_START = _Lazy(r"[;&|\n({`]")
 _STATEMENT_END = _Lazy(r"\|\||&&|\|&?|[;&\n)}]")
 
 
+_WORD_HEAD = _Lazy(r"\S{1,14}")  # no word of `_SAYS_STATUS` or `_BEFORE_COMMAND_WORDS` is longer
+
+
 def _before_status(part: str) -> str:
     """What of the statements that follow a missing name runs whatever it did: the part up to the first statement that uses the
     status of what ran before it in a test (`[ $? -eq 0 ] && pytest`, `if ($?) { pytest }`), whose check ran only if that did.
     An `echo` of the status tests nothing, unless it pipes the number on."""
-    begin, scanned, piped = 0, 0, True
-    for found in _STATUS.finditer(part):
+    begin, scanned, piped, first, end = 0, 0, True, None, None
+    for n, found in enumerate(_STATUS.finditer(part)):
+        if not n % 2048 and not _charge(0):
+            return ""
         for stop in _STATEMENT_START.finditer(part, scanned, found.start()):
-            begin = stop.end()
+            begin, first = stop.end(), None
         scanned = found.end()
-        words = [word.lower() for word in part[begin:found.start()].split() if word not in _BEFORE_COMMAND_WORDS]
-        if words and words[0] in _SAYS_STATUS:
-            ends = piped and _STATEMENT_END.search(part, found.end())
-            piped = bool(ends)  # past the last end, no later status has one either
-            if not ends or ends[0] not in ("|", "|&"):
+        if first is None:
+            first, at = "", begin
+            while head := _WORD_HEAD.search(part, at):
+                at = head.end()
+                if head[0] not in _BEFORE_COMMAND_WORDS:
+                    first = head[0].lower()
+                    break
+        if first in _SAYS_STATUS:
+            if piped and not (end and end.start() >= found.end()):
+                end = _STATEMENT_END.search(part, found.end())
+                piped = end is not None  # past the last end, no later status has one either
+            if not piped or end[0] not in ("|", "|&"):
                 continue
         return part[:begin]
     return part

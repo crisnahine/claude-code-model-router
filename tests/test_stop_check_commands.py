@@ -1621,6 +1621,37 @@ class StopCheck(StopTranscripts):
                 self.edit_then_stop(self.bash(command + "\npytest -q"), self.result(text))
                 self.assertLess(time.process_time() - start, 1.5 * SLOWDOWN)
 
+    def test_a_run_of_status_words_after_a_failed_move_reads_in_linear_time(self):
+        for command in ("cd api; echo " + "$? " * 33_000, "cd api; echo " + "$? " * 33_000 + ";",
+                        "cd api; echo " + "$? " * 33_000 + "; pytest -q", "cd api; echo " + "$?" * 50_000 + ";",
+                        "cd api; " + "echo $?; " * 12_000, "cd api; echo " + "$? | " * 25_000):
+            with self.subTest(command=command[:30] + command[-12:]):
+                store.drop_entry("edits", "s1")
+                start = time.process_time()
+                self.edit_then_stop(self.bash(command), self.result(self.CD_GONE))
+                self.assertLess(time.process_time() - start, 1.5 * SLOWDOWN)
+
+    def test_the_part_after_a_missing_name_is_cut_at_a_status_test_in_time_that_grows_with_its_length(self):
+        def took(n: int, tail: str) -> float:
+            part = " echo " + "$? " * n + tail
+            best = []
+            for _ in range(3):
+                start = time.process_time()
+                gates._before_status(part)
+                best.append(time.process_time() - start)
+            return max(min(best), 0.005)
+        for tail in ("", ";", "; pytest"):
+            with self.subTest(tail=tail):
+                self.assertLess(took(8_000, tail), 3 * took(4_000, tail))
+
+    def test_the_status_cut_stops_at_the_hook_runs_deadline(self):
+        part = " echo " + "$? " * 5000 + "; pytest"
+        gates._run_left, gates._run_until = 10, 0.0
+        try:
+            self.assertEqual(gates._before_status(part), "")
+        finally:
+            gates._run_left = None
+
     def test_a_check_that_started_counts_whatever_its_output_or_a_later_command_says(self):
         for command, text in (("pytest -q", "Exit code 1\n=== 1 failed, 3 passed in 0.12s ==="),
                               ("pytest -q; codecov", "Exit code 127\n/bin/bash: line 1: codecov: command not found"),
