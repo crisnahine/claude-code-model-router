@@ -666,7 +666,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
         | {base for base, source in bases if source == "user" and (sure or base.parent not in added)}
 
     def outranks(folder: Path, entry: str, path: Path, hits: list[Found]) -> bool:
-        # Measured on 2.1.345 and 2.1.346: a skill folder or a command file of exactly the name, in a folder Claude Code
+        # Measured on 2.1.347 and 2.1.348: a skill folder or a command file of exactly the name, in a folder Claude Code
         # loaded at start, wins over a nested skill, and a skill that only gives the name in its `name` doesn't. Any other
         # folder, one a `/cd` moved to included, and another case are left to the walk.
         if folder.parent not in loaded or not any(found == path for found, _ in hits):
