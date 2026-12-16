@@ -4779,7 +4779,7 @@ def _unfailed_moves(command: str, text: str) -> set[int] | None:
     return {spot for spot, _ in spots} - failed
 
 
-_STATUS = _Lazy(r"\$\??\?|\$\{\?\}|\$\{?(?:LASTEXITCODE|PIPESTATUS|pipestatus)\b", re.I)
+_STATUS = _Lazy(r"\$\??\?|\$\{\?\}|\$\{?(?:LASTEXITCODE|PIPESTATUS|(?-i:status))\b", re.I)  # zsh's `$status` is `$?`
 _SAYS_STATUS = frozenset({"echo", "printf", "print", "write-host", "write-output", "write-error", "exit", "return"})
 _STATEMENT_START = _Lazy(r"[;&|\n({`]")
 _STATEMENT_END = _Lazy(r"\|\||&&|\|&?|[;&\n)}]")
