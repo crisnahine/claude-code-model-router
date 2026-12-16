@@ -1297,6 +1297,11 @@ class StopCheck(StopTranscripts):
             row["message"]["content"][0]["name"] = "PowerShell"
         return self.edit_then_stop(row, self.result(text, error=error)) is not None
 
+    def test_63_statements_with_a_missing_name_are_read_apart_and_64_read_as_no_check(self):
+        for count, asked in ((1, False), (63, False), (64, True), (65, True)):
+            with self.subTest(count=count):
+                self.assertEqual(self.asked_after("missing_tool; " * count + "pytest -q", self.TOOL_GONE), asked)
+
     def test_a_line_break_after_an_operator_continues_the_statement_of_a_missing_name(self):
         for command, text in (("cd api &&\n  pytest -q", self.CD_GONE), ("cd api && \\\n  pytest -q", self.CD_GONE),
                               ("cd api ||\npytest -q", self.CD_GONE), ("cd api |\npytest -q", self.CD_GONE),
