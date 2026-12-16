@@ -952,7 +952,7 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
             continue
         if moved and not explained and not stopped:
             (pending if arrived else found).append((moved_at, folder, device if arrived else 0))
-    tracked = _Tracked(root, since, stop_at)
+    tracked = _Tracked(root, since, stop_at, folds)
     for moved_at, folder, device in pending:
         # What explains the move is new entries only, so a delete shows only as a tracked name missing from the folder.
         gone = None if stopped or device not in real else tracked.missing(folder)
@@ -997,8 +997,8 @@ class _Tracked:
     """The names a repository's index file tracks, read the first time a folder asks (gitformat-index). The file is read
     here and git is never run, as a repository can set a command for git to run."""
 
-    def __init__(self, root: Path, since: float, stop_at: float):
-        self.root, self.since, self.stop_at, self.repo = root, since, stop_at, False
+    def __init__(self, root: Path, since: float, stop_at: float, folds: bool = False):
+        self.root, self.since, self.stop_at, self.folds, self.repo, self.keys = root, since, stop_at, folds, False, None
 
     def missing(self, folder: str) -> list[str] | None:
         """The paths tracked directly in `folder` that are gone from the disk, or None where the index can't say."""
@@ -1018,6 +1018,8 @@ class _Tracked:
         except ValueError:
             return None
         prefix = b"".join(os.fsencode(name) + b"/" for name in names)
+        if self.folds and prefix and self._spelled_otherwise(paths, prefix):
+            return None
         at, gone = bisect.bisect_left(paths, prefix), []
         while at < len(paths) and paths[at].startswith(prefix):
             if time.monotonic() > self.stop_at:
@@ -1033,6 +1035,21 @@ class _Tracked:
             except (OSError, ValueError):
                 return None
         return gone
+
+    def _spelled_otherwise(self, paths: list[bytes], prefix: bytes) -> bool:
+        """Whether more paths sit under this folder with case and Unicode form folded than with its exact bytes, as where the
+        index says `docs` and the disk says `Docs`, or the disk keeps the other form of an accent. Also true past the deadline."""
+        import unicodedata
+        if self.keys is None:
+            keys = []
+            for at, path in enumerate(paths):
+                if not at % 4096 and time.monotonic() > self.stop_at:
+                    return True
+                keys.append(unicodedata.normalize("NFC", path.decode("utf-8", "surrogateescape")).casefold())
+            self.keys = sorted(keys)
+        key = unicodedata.normalize("NFC", prefix.decode("utf-8", "surrogateescape")).casefold()
+        exact = bisect.bisect_left(paths, prefix[:-1] + b"0") - bisect.bisect_left(paths, prefix)
+        return exact != bisect.bisect_left(self.keys, key[:-1] + "0") - bisect.bisect_left(self.keys, key)
 
     def _read(self) -> tuple[Path, list[bytes]] | None:
         for top in (self.root, *self.root.parents):

@@ -1952,6 +1952,21 @@ class ScanRules(Sandbox):
         self.assertEqual([os.path.relpath(path, root) for _, path, _ in found], ["."])
 
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_a_folder_the_index_spells_in_another_case_or_normalization_is_reported_where_names_fold(self):
+        for name, tracked, disk in (("case", "docs", "Docs"), ("normalization", "caf\u00e9", "cafe\u0301")):
+            for folds in ("true", "false"):
+                with self.subTest(name, folds=folds), self.usable_births():
+                    self.repo({f"{tracked}/a.md": "x", f"{tracked}/b.md": "x", "src/app.py": "x"})
+                    self.git("config", "core.ignorecase", folds)
+                    os.replace(self.project / tracked, self.project / disk)
+
+                    def change():
+                        (self.project / disk / "b.md").unlink()
+                        (self.project / disk / "__pycache__").mkdir()
+                    self.assertEqual(self.changes(change), [disk] if folds == "true" else [])
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
     def test_an_index_written_while_the_agent_ran_leaves_the_folders_reported(self):
         # `git rm` and `git mv` drop the name from the index along with the file, so the index no longer says it was there.
         self.repo({"src/app.py": "x", "src/gone.py": "x"})
