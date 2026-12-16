@@ -1398,6 +1398,19 @@ class StopCheck(StopTranscripts):
             with self.subTest(command=command):
                 self.assertFalse(self.asked_after(command, moved, powershell=True))
 
+    def test_a_heredoc_fed_to_a_shell_that_stops_on_an_error_leaves_what_follows_a_failed_move_unrun(self):
+        for command in ("bash -e <<'EOF'\ncd api\npytest\nEOF", "bash -s -e <<EOF\ncd nodir\npytest\nEOF", "sh -e <<'EOF'\ncd api\npytest\nEOF",
+                        "bash -o errexit <<'EOF'\ncd api\npytest\nEOF", "bash -eu <<'EOF'\ncd api\npytest -q\nEOF",
+                        "docker exec -i app bash -s -e <<EOF\ncd api\npytest\nEOF", "cat <<'EOF' | bash -e\ncd api\npytest\nEOF",
+                        "bash -e <<-EOF\n\tcd api\n\tpytest\n\tEOF", "bash -e <<'EOF'\ncd api\nls\npytest\nEOF",
+                        "bash <<'EOF'\nset -e\ncd api\npytest\nEOF", "bash -e <<'EOF'\ncd api || true\npytest\nEOF"):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, self.CD_GONE))
+        for command in ("bash <<'EOF'\ncd api\npytest\nEOF", "bash -e <<'EOF'\npytest\ncd api\nEOF", "bash +e <<'EOF'\ncd api\npytest\nEOF",
+                        "bash -e <<'EOF'\ncd api\nEOF\npytest", "bash -s <<EOF\ncd api\npytest\nEOF"):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, self.CD_GONE))
+
     def test_zsh_names_its_errexit_option_in_any_case_with_or_without_underscores(self):
         gone = "Exit code 1\nzsh:cd:1: no such file or directory: api"
         for command in ("zsh -o err_exit -c 'cd api; pytest -q'", "zsh -o ERR_EXIT -c 'cd api; pytest -q'", "zsh -o ErrExit -c 'cd api; pytest -q'",

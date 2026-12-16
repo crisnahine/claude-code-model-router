@@ -4683,6 +4683,35 @@ def _inline_shell_strings(command: str, names: tuple | list = (), stops: bool = 
     return command
 
 
+_ERREXIT_SHELL = _Lazy(r"(?<![\w$.-])((?:ba|z|da|k|)sh)((?:[ \t]+(?:[-+][A-Za-z]*o[ \t]+\w[\w-]{0,23}|--?[\w-]{1,24}|\+[A-Za-z]{1,16})){0,16})")
+
+
+def _stopped_heredocs(command: str, names: list[str], bases: set | None = None) -> str:
+    """The command with the body of each heredoc a shell that stops on an error reads cut where the statement of the first of
+    `names` ends: nothing after it ran. A line with two heredocs or a tag that can't be read cuts to the command's end."""
+    if "<<" not in command:
+        return command
+    lines, out, open_, i = command.split("\n"), [], [], 0
+    while i < len(lines) and _charge(0):
+        line = lines[i]
+        i += 1
+        out.append(line)
+        opened = _heredocs(line, open_)
+        if not opened:
+            continue
+        stops = any(_stops_on_error(m[1] + m[2]) for m in _ERREXIT_SHELL.finditer(line))
+        dash, tag = opened[0][0], opened[0][1]
+        end = len(lines)
+        if len(opened) == 1 and tag != "\n":
+            end = next((k for k in range(i, len(lines)) if (lines[k].lstrip("\t") if dash else lines[k]) == tag), len(lines))
+        body = "\n".join(lines[i:end])
+        if stops and (found := _missing_word(body, names, bases=bases)):
+            body = body[:found[1]]
+        out.extend(body.split("\n") if i < end or body else [])
+        i = end
+    return "\n".join(out + lines[i:])
+
+
 _STATUS = _Lazy(r"\$\??\?|\$\{\?\}|\$\{?(?:LASTEXITCODE|PIPESTATUS|pipestatus)\b", re.I)
 _SAYS_STATUS = frozenset({"echo", "printf", "print", "write-host", "write-output", "write-error", "exit", "return"})
 _STATEMENT_START = _Lazy(r"[;&|\n({`]")
@@ -4730,7 +4759,7 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
         command, powershell = commands[call]
         if transcript.CD in names:  # a failed `cd` is found by its own word, whatever its target
             names = [name for name in names if name != transcript.CD] + sorted(_POWERSHELL_MOVES | {"pop-location", "popd"} if powershell else _MOVES | {"popd"})
-        command = command if powershell else _inline_shell_strings(command, names)
+        command = command if powershell else _stopped_heredocs(_inline_shell_strings(command, names), names)
         if not _charge(0):
             return False
         found = _missing_word(command, names, fold=powershell)
