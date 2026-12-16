@@ -94,11 +94,12 @@ same_folder() {
 }
 # Prints the one non-blank line of stdin with the spaces JavaScript trims gone from both ends (the ASCII ones, the no-break and
 # Unicode spaces and the byte order mark), and two lines where a second line isn't blank. sed drops the short blank lines first,
-# since awk is slow per line under busybox. awk uses anchored matches only: an end-anchored `sub` or a `gsub` with many
+# since awk is slow per line under busybox, and ends the stream with a mark that awk needs, so a sed that failed is a failure here
+# and not an empty file. awk uses anchored matches only: an end-anchored `sub` or a `gsub` with many
 # matches takes seconds on a mebibyte of spaces under BSD awk, mawk and busybox.
 trim_edges() {
   [ -n "${blank-}" ] || blank=$(printf '/^.{200}/!{/^(\302\240|\341\232\200|\342\200[\200-\212\250\251\257]|\342\201\237|\343\200\200|\357\273\277|[[:space:]])*$/d;}')
-  LC_ALL=C sed -E -e '/^[[:space:]]*$/d' -e "$blank" 2>/dev/null | LC_ALL=C awk '
+  { LC_ALL=C sed -E -e '/^[[:space:]]*$/d' -e "$blank" 2>/dev/null && printf '\n\001ok\001\n'; } | LC_ALL=C awk '
     BEGIN {
       tok = "([ \t\013\014\015]|\302\240|\341\232\200|\342\200[\200-\212\250\251\257]|\342\201\237|\343\200\200|\357\273\277)"
       lead = "^" tok "*"
@@ -128,6 +129,7 @@ trim_edges() {
     }
     {
       line = $0
+      if (line == "\001ok\001") { done = 1; next }
       if (line ~ all) next
       size = length(line)
       head = match(line, lead) ? RLENGTH : 0
@@ -137,7 +139,7 @@ trim_edges() {
       if (seen++) { two = 1; exit }
       first = line
     }
-    END { if (two) { print first; print "." } else if (seen) print first }' 2>/dev/null
+    END { if (!done && !two) exit 3; if (two) { print first; print "." } else if (seen) print first }' 2>/dev/null
 }
 # Sets `link` to the text of a .git or commondir file with the space around it gone (see `trim_edges`), and no second non-blank
 # line. Nothing for a file that isn't a regular file (a pipe or a device would block here) or is over the 1 MiB Claude Code

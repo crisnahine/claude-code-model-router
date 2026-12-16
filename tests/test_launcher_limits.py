@@ -1207,6 +1207,34 @@ class LauncherLimits(Sandbox):
         (tools / "awk").symlink_to(shutil.which("awk"))
         self.assertEqual(self.reason(self.hook("pre-agent", env, cwd=tree)), "")
 
+    @unittest.skipUnless(os.name != "nt", "the root's local file stays with settings.json on Windows")
+    def test_without_python_and_without_awk_a_repository_whose_git_file_points_at_a_submodule_may_hold_an_option(self):
+        (self.project / ".git").write_text("gitdir: ../.git/modules/sub\n")
+        tools = Path(self.tmp.name) / "tools"
+        tools.mkdir()
+        for name in ("sh", "dirname", "sed", "grep", "tr", "wc", "cat", "sleep", "mktemp", "rm", "rmdir", "head", "od", "kill"):
+            (tools / name).symlink_to(shutil.which(name))
+        env = {**self.python(), "PATH": f"{self.folder}{os.pathsep}{tools}"}
+        self.assertIn("may set", self.reason(self.hook("pre-agent", env)))
+        (tools / "awk").symlink_to(shutil.which("awk"))
+        self.assertEqual(self.reason(self.hook("pre-agent", env)), "")
+
+    @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
+    def test_without_python_and_with_a_sed_that_fails_on_the_trim_a_linked_worktree_may_hold_an_option(self):
+        main, tree = self.linked_worktree()
+        self.project_file("{}", "settings.local.json", main)
+        tools = Path(self.tmp.name) / "tools"
+        tools.mkdir()
+        for name in ("sh", "dirname", "grep", "tr", "wc", "cat", "sleep", "mktemp", "rm", "rmdir", "head", "od", "kill", "awk"):
+            (tools / name).symlink_to(shutil.which(name))
+        shim = tools / "sed"
+        shim.write_text(f'#!/bin/sh\ncase "$*" in *"[[:space:]]*\\$/d"*) exit 2;; esac\nexec {shutil.which("sed")} "$@"\n')
+        shim.chmod(0o755)
+        env = {**self.python(), "PATH": f"{self.folder}{os.pathsep}{tools}", "CLAUDE_PROJECT_DIR": str(tree)}
+        self.assertIn("may set", self.reason(self.hook("pre-agent", env, cwd=tree)))
+        shim.write_text(f'#!/bin/sh\nexec {shutil.which("sed")} "$@"\n')
+        self.assertEqual(self.reason(self.hook("pre-agent", env, cwd=tree)), "")
+
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git")
     def test_without_python_a_git_file_and_a_commondir_of_a_mebibyte_of_blank_lines_are_read_quickly(self):
         main, tree = self.linked_worktree()
