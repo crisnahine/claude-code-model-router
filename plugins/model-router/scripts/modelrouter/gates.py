@@ -4622,18 +4622,32 @@ _SHELL_STRING = _Lazy(r"""\b((?:ba|z|da|k|)sh[ \t]+(?:(?:[-+][A-Za-z]{0,15}o[ \t
 _SHORT_OPTIONS = _Lazy(r"[-+][A-Za-z]+")
 
 
+def _zsh_errexit(name: str) -> bool | None:
+    """Whether a zsh option name is `errexit` (True), its negation (False) or another option (None); zsh reads names with no
+    case, no underscores and no hyphens, and a `no` in front turns an option round."""
+    name = name.lower().replace("_", "").replace("-", "")
+    if name.startswith("no"):
+        return False if name[2:] == "errexit" else None
+    return True if name == "errexit" else None
+
+
 def _stops_on_error(shell: str) -> bool:
     """Whether the options of a `sh -c` start (`-e`, `-eo pipefail`, `-o errexit`, the last one wins) leave it stopping at a
-    failed command."""
-    stops, words = False, shell.split()[1:]
+    failed command. For zsh that is also `-o err_exit`, `-o ERR_EXIT`, `--errexit` and the other spellings of its option."""
+    stops, words = False, shell.split()
+    zsh = bool(words) and os.path.basename(words[0]) == "zsh"
+    words = words[1:]
     for n, word in enumerate(words):
+        if zsh and word.startswith("--") and (named := _zsh_errexit(word[2:])) is not None:
+            stops = named
         if not _SHORT_OPTIONS.fullmatch(word):
             continue
         for letter in word[1:]:
             if letter == "e":
                 stops = word[0] == "-"
-            elif letter == "o" and n + 1 < len(words) and words[n + 1] == "errexit":
-                stops = word[0] == "-"
+            elif letter == "o" and n + 1 < len(words):
+                if (named := _zsh_errexit(words[n + 1]) if zsh else words[n + 1] == "errexit" or None) is not None:
+                    stops = (word[0] == "-") == named
     return stops
 
 
