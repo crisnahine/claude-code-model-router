@@ -484,7 +484,7 @@ class EachReaderOrdersTheProjectFoldersByTheirSource(Sandbox):
                 self.assertEqual(settings.effort_layers(sub, {})[source], {"effortLevel": effort}, source)
                 self.assertEqual(settings.fallback_layers(sub, [source], {})[source], {"fallbackModel": fallback}, source)
                 over = settings.override_layers(sub, [source], {})[source]["modelOverrides"]
-                self.assertEqual(over, {"k": value, "only-far": "far", **({"only-near": "near"} if source == "project" else {})}, source)
+                self.assertEqual(over, {"k": value, "only-far": "far", "only-near": "near"}, source)
             self.assertEqual(settings.saved_model(sub, {}), "far")
             self.assertEqual(settings.Snapshot({"session_id": "s1", "cwd": str(sub)}).advisor[2], "far")
 

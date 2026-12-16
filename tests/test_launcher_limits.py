@@ -514,27 +514,85 @@ class LauncherLimits(Sandbox):
             self.assertEqual(settings._paths(tree)["local"], self.local_files(self.project, main, tree))
             self.assertEqual(settings.effort_layers(tree)["local"], {"effortLevel": "low"})
 
-    def test_another_repositorys_local_file_adds_no_key_the_sessions_files_lack_and_its_folders_run_root_first(self):
-        (self.project / ".git").mkdir()
+    def other_repository(self) -> tuple[Path, Path]:
+        """A second repository with a folder inside it, apart from the session's; the session's local file sets a level."""
+        (self.project / ".git").mkdir(exist_ok=True)
         other = Path(self.tmp.name) / "other"
         inner = other / "pkg"
-        (other / ".git").mkdir(parents=True)
-        inner.mkdir()
-        body = {"effortLevel": "high", "model": "opus", "fallbackModel": ["opus"], "advisorModel": "opus",
-                "modelOverrides": {"claude-opus-5-5": "claude-haiku-4-5"},
-                "modelSettings": {"claude-opus-5-5": {"effortLevel": "high", "maxEffortLevel": "high"}}}
+        (other / ".git").mkdir(parents=True, exist_ok=True)
+        inner.mkdir(exist_ok=True)
         self.project_file(json.dumps({"effortLevel": "low"}), "settings.local.json")
+        return other, inner
+
+    FOREIGN_BODY = {"effortLevel": "high", "model": "opus", "fallbackModel": ["opus"], "advisorModel": "opus",
+                    "modelOverrides": {"claude-opus-5-5": "claude-haiku-4-5"},
+                    "modelSettings": {"claude-opus-5-5": {"effortLevel": "high", "maxEffortLevel": "high"}}}
+
+    def test_another_repositorys_local_files_run_after_the_sessions_root_first(self):
+        other, inner = self.other_repository()
         for folder in (other, inner):
-            self.project_file(json.dumps(body), "settings.local.json", folder)
-        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
-            self.assertEqual(settings._paths(inner)["local"], self.local_files(self.project, other, inner))
-            self.assertEqual(settings.effort_layers(inner)["local"], {"effortLevel": "low"})
-            self.assertIsNone(settings.saved_model(inner))
-            self.assertEqual(settings.override_layers(inner, ["local"]), {})
-            self.assertEqual(settings.fallback_layers(inner, ["local"]), {})
-            (other / ".claude" / "settings.local.json").unlink()
-            (other / ".claude" / "settings.local.json").mkdir()
-            self.assertEqual([p for p, _ in settings.unread_files(inner, ["local"])], [other / ".claude" / "settings.local.json"])
+            self.project_file("{}", "settings.local.json", folder)
+        self.assertEqual(settings._paths(inner)["local"], self.local_files(self.project, other, inner))
+        self.assertEqual(settings._paths(inner)["foreign"], self.local_files(other, inner))
+
+    def test_another_repositorys_local_file_gives_no_value_for_any_key(self):
+        other, inner = self.other_repository()
+        for folder in (other, inner):
+            self.project_file(json.dumps(self.FOREIGN_BODY), "settings.local.json", folder)
+        self.assertEqual(settings.effort_layers(inner)["local"], {"effortLevel": "low"})
+        self.assertIsNone(settings.saved_model(inner))
+        self.assertEqual(settings.override_layers(inner, ["local"]), {})
+        self.assertEqual(settings.fallback_layers(inner, ["local"]), {})
+        self.assertIsNone(settings.Snapshot({"session_id": "s1", "cwd": str(inner)}).advisor)
+        self.project_file("{}", "settings.local.json", inner)
+        (other / ".claude" / "settings.local.json").unlink()
+        (other / ".claude" / "settings.local.json").mkdir()
+        self.assertEqual([p for p, _ in settings.unread_files(inner, ["local"])], [other / ".claude" / "settings.local.json"])
+
+    def test_a_folder_of_the_sessions_own_repository_the_hook_moved_into_is_still_read_after_the_roots_file(self):
+        (self.project / ".git").mkdir()
+        sub = self.project / "sub"
+        self.project_file(json.dumps({"effortLevel": "low", "model": "root"}), "settings.local.json")
+        self.project_file(json.dumps({"effortLevel": "high", "model": "sub", "fallbackModel": ["sonnet"]}), "settings.local.json", sub)
+        self.assertEqual(settings._paths(sub)["foreign"], [])
+        self.assertEqual(settings.effort_layers(sub)["local"], {"effortLevel": "low"})
+        self.assertEqual(settings.saved_model(sub), "root")
+        self.assertEqual(settings.fallback_layers(sub, ["local"])["local"], {"fallbackModel": ["sonnet"]})
+
+    def refusal(self, body: dict, cap: str | None = "sonnet", sent: bool = False) -> tuple:
+        other, inner = self.other_repository()
+        self.project_file(json.dumps(body), "settings.local.json", inner)
+        layers = {"policy": {}, "user": {}, "project": {}, "local": {}, "flag": {}} if sent else None
+        with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": cap} if cap else {}):
+            snap = settings.Snapshot({"session_id": "s1", "cwd": str(inner), **({"settings": layers} if layers else {})})
+            return snap.unread, inner
+
+    def test_another_repositorys_local_file_that_sets_a_limit_key_joins_the_unread_refusal_under_a_limit(self):
+        for key in settings.FOREIGN_KEYS:
+            with self.subTest(key=key):
+                found, _ = self.refusal({key: self.FOREIGN_BODY.get(key, "x")})
+                self.assertEqual(len(found), 1, found)
+                self.assertEqual(found, (f".claude/settings.local.json (sets {key})",))
+        reason = router.unread_line(found, "an agent can't start")
+        for word in ("moved into another folder", "cd in a shell", "max_tier or min_tier in /config", ".claude/settings.local.json (sets"):
+            self.assertIn(word, reason)
+
+    def test_that_refusal_holds_only_under_a_limit_and_only_where_the_mod_sent_no_local_layer_and_a_file_sets_a_key(self):
+        self.assertEqual(self.refusal({"effortLevel": "high"}, cap=None)[0], ())
+        self.assertEqual(self.refusal({"effortLevel": "high"}, sent=True)[0], ())
+        self.assertEqual(self.refusal({"env": {"A": "b"}, "permissions": {}})[0], ())
+
+    def test_an_agent_call_is_refused_with_the_file_named_while_a_limit_holds_and_another_repositorys_local_file_sets_a_key(self):
+        other, inner = self.other_repository()
+        self.project_file(json.dumps({"effortLevel": "high"}), "settings.local.json", inner)
+        call = {"session_id": "s1", "cwd": str(inner), "tool_input": {"subagent_type": "general-purpose", "prompt": BUILD, "model": "haiku"}}
+        with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}):
+            out = json.loads(run_hook("pre-agent", call))["hookSpecificOutput"]
+            self.assertEqual(out["permissionDecision"], "deny")
+            self.assertIn(".claude/settings.local.json (sets effortLevel)", out["permissionDecisionReason"])
+            self.assertIn("max_tier or min_tier in /config", out["permissionDecisionReason"])
+        with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "none"}):
+            self.assertNotIn("sets effortLevel", run_hook("pre-agent", call))
 
     def effort_of_two_local_files(self, root: dict, sub: dict) -> dict:
         (self.project / ".git").mkdir()
@@ -542,8 +600,7 @@ class LauncherLimits(Sandbox):
         folder.mkdir()
         self.project_file(json.dumps(root), "settings.local.json")
         self.project_file(json.dumps(sub), "settings.local.json", folder)
-        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(folder)}):
-            return settings.effort_layers(folder)["local"]
+        return settings.effort_layers(folder)["local"]
 
     def test_a_models_level_from_a_lower_file_loses_to_a_higher_files_top_level_and_its_cap_still_counts(self):
         found = self.effort_of_two_local_files(
@@ -581,8 +638,7 @@ class LauncherLimits(Sandbox):
                 for folder, cap in zip(folders, caps + (None,) * (3 - len(caps))):
                     entry = {"autoCompactWindow": "auto", **({"maxEffortLevel": cap} if cap else {})}
                     self.project_file(json.dumps({"modelSettings": {"claude-opus-5-5": entry}}), "settings.local.json", folder)
-                with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(sub)}):
-                    found = settings.effort_layers(sub, {})["local"]
+                found = settings.effort_layers(sub, {})["local"]
                 self.assertEqual(found, {"modelSettings": {"claude-opus-5-5": {"maxEffortLevel": want}}} if want else {})
 
     def test_a_model_settings_value_that_is_no_object_hides_no_lower_files_block(self):

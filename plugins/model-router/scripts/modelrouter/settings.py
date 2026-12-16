@@ -243,21 +243,27 @@ def _main_locals(folders: list) -> list[Path]:
 def _paths(project: Path) -> dict[str, list[Path]]:
     """The settings files of each source: a project source has one per project folder, nearest first. The local files
     start with the session's, as Claude Code lets the root's value win: a linked worktree's main checkout, then the
-    session's chain from its repository root down to its folder; the files of another repository the hook moved into follow,
-    root first, under "foreign": Claude Code never reads them, so only a check for an unreadable file or an `env` option uses them."""
+    session's chain from its repository root down to its folder, then the folders of the session's repository the hook moved
+    into, root first. The files of another repository the hook moved into follow, root first, under "foreign": a `cd` in a
+    shell leaves Claude Code reading the session's folder, a `/cd` moves it, and a hook can't tell them apart, so their values
+    are never read and `foreign_keys` finds the limit keys they set."""
     user = os.path.realpath(store.claude_home())
     chain = cfg.project_folders(project)
     session_dir = os.environ.get("CLAUDE_PROJECT_DIR")
     session = cfg._up_to_root(Path(session_dir) if session_dir else project)
     mine = [f for f in session if f in chain]
+    root = session[-1]
     rest = [f for f in chain if f not in session][::-1]
+    same = [f for f in rest if f == root or root in f.parents]
+    other = [f for f in rest if f not in same]
 
     def locals_of(group: list) -> list[Path]:
         return [f / ".claude" / "settings.local.json" for f in group if os.path.realpath(f / ".claude") != user]
 
     folders = [f / ".claude" for f in chain if os.path.realpath(f / ".claude") != user]
     own = _main_locals(mine) + locals_of(mine[::-1])
-    foreign = [p for p in _main_locals(rest) + locals_of(rest) if p not in own]
+    own += [p for p in _main_locals(same) + locals_of(same) if p not in own]
+    foreign = [p for p in _main_locals(other) + locals_of(other) if p not in own]
     return {"policy": list(map(Path, MANAGED_SETTINGS)), "user": [store.claude_home() / "settings.json"],
             "local": own + foreign,
             "project": [f / "settings.json" for f in folders], "foreign": foreign}
@@ -542,6 +548,22 @@ def _not_json(name: str) -> None:
 DEEP = "it is nested too deeply"
 
 
+FOREIGN_KEYS = ("model", "fallbackModel", "advisorModel", "modelOverrides", "availableModels", "effortLevel",
+                "modelSettings", "maxEffortLevel")
+SETS = " (sets "
+
+
+def foreign_keys(project: Path, read: dict | None = None) -> list[tuple[Path, list[str]]]:
+    """Each local settings file of another repository the hook moved into that sets a key the router resolves for limits,
+    with those keys."""
+    found = []
+    for path in _paths(project)["foreign"]:
+        keys = [k for k in FOREIGN_KEYS if any(isinstance(d, dict) and k in d for d in _read(path, read) or [])]
+        if keys:
+            found.append((path, keys))
+    return found
+
+
 def unread_files(project: Path, sources: list, read: dict | None = None) -> list[tuple[Path, str]]:
     """Each project or local settings file of `sources` that can't be read, with why. Claude Code applies a file nested
     too deeply for Python's parser and ignores one that isn't JSON, which is no settings and not unread."""
@@ -728,10 +750,12 @@ class Snapshot:
     def unread(self) -> tuple[str, ...]:
         """Each project or local settings file the mod sent no layer for that can't be read, as `<file> (<why>)`: it could
         hold a modelOverrides entry that moves a model outside a cap or a floor, or above the session's model. Only a file
-        nested too deeply counts: Claude Code applies it, and can't apply a dangling link, a folder or an unreadable file."""
+        nested too deeply counts: Claude Code applies it, and can't apply a dangling link, a folder or an unreadable file. With a
+        limit set, a local file of another repository the hook moved into that sets a limit key counts too."""
         missing = [s for s in ("project", "local") if s not in self.allowed.sent]
+        moved = foreign_keys(self.project, self.read) if "local" in missing and (self.options.cap or self.options.floor) else []
         return tuple(f"{shown(path, self.project)} ({why})" for path, why in unread_files(self.project, missing, self.read)
-                     if why == DEEP)
+                     if why == DEEP) + tuple(f"{shown(path, self.project)}{SETS}{', '.join(keys)})" for path, keys in moved)
 
     @cached_property
     def fallback(self) -> tuple[str, tuple[str, ...]] | None:

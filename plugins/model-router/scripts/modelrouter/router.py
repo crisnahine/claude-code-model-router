@@ -9,7 +9,7 @@ from typing import Literal, Mapping, Optional, TypedDict
 from . import agents, ladder
 from .config import DEFAULT_EFFORT, EFFORTS, HIDDEN, PLUGIN_NAME, Level, plain
 from .registry import Registry, Rule
-from .settings import UNKNOWN, Settings, truthy
+from .settings import SETS, UNKNOWN, Settings, truthy
 
 
 Action = Literal["keep", "rewrite", "deny"]
@@ -684,6 +684,15 @@ def unread_line(files: tuple, what: str, limited: bool = True) -> str:
     """The refusal for a project settings file that can't be read, which may hold a modelOverrides entry or an env model
     variable that runs a model outside the cap or the floor, or with neither set above the session's model; `what` is what
     can't go ahead."""
+    moved = [f for f in files if SETS in f]
+    if moved:
+        files = tuple(f for f in files if f not in moved)
+        line = (f"the session may have moved into another folder, and its {' and '.join(moved)} would then apply to Claude "
+                f"Code but not to this reader, which can't tell a /cd from a cd in a shell, so {what}. Ask the user to "
+                "remove those keys from the file, or to change max_tier or min_tier in /config.")
+        if not files:
+            return line
+        return unread_line(files, what, limited) + " Also, " + line
     if not limited:
         return (f"this folder's {' and '.join(files)} can't be read, so the router can't tell whether its "
                 f"modelOverrides or the model variables in its env run a model above the session's model, and {what}. "
