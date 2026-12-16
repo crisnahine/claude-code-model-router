@@ -1623,7 +1623,7 @@ class StopCheck(StopTranscripts):
         self.assertIsNotNone(self.agent_shell_changing(
             "sed -i s/1/2/ src/app.py", lambda: (self.project / "src" / "app.py").write_text("x = 2\n", encoding="utf-8")))
 
-    @unittest.skipIf(os.name == "nt", "st_ctime is the creation time on Windows, so only the file's own mtime is read there")
+    @unittest.skipIf(os.name == "nt", "Windows has no change time, so a chmod or a rename moves neither time the scan reads there")
     def test_an_agents_move_a_time_keeping_copy_or_a_delete_gets_the_ask(self):
         root = self.project
         for command, change in (
@@ -1634,7 +1634,7 @@ class StopCheck(StopTranscripts):
                 store.drop_entry("edits", "s1")
                 self.assertIsNotNone(self.agent_shell_changing(command, change))
 
-    @unittest.skipIf(os.name == "nt", "st_ctime is the creation time on Windows, so only the file's own mtime is read there")
+    @unittest.skipIf(os.name == "nt", "Windows has no change time, so a chmod or a rename moves neither time the scan reads there")
     def test_a_file_an_agent_wrote_in_a_shell_call_counts_though_its_mode_changed_after_every_call_ended(self):
         path = self.project / "src" / "app.py"
 
@@ -1644,7 +1644,7 @@ class StopCheck(StopTranscripts):
             path.chmod(0o755)
         self.assertIsNotNone(self.agent_shell_changing("sh gen.sh", change, ends=0.2))
 
-    @unittest.skipIf(os.name == "nt", "st_ctime is the creation time on Windows, so only the file's own mtime is read there")
+    @unittest.skipIf(os.name == "nt", "Windows has no change time, so a chmod or a rename moves neither time the scan reads there")
     def test_a_file_written_in_the_window_counts_though_its_mode_changed_after_it(self):
         path = self.project / "src" / "app.py"
         path.parent.mkdir(parents=True, exist_ok=True)

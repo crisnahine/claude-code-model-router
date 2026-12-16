@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import hashlib
 import io
 import json
 import ntpath
@@ -10,6 +11,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -1626,6 +1628,7 @@ class ScanRules(Sandbox):
                                 encoding="utf-8", check=True, env=env).stdout.split()
         return sorted(name for name in listed if not name.rsplit("/", 1)[-1].startswith("."))
 
+    @unittest.skipUnless(shutil.which("git"), "needs git")
     def test_a_gitignore_that_is_a_symlink_is_not_read_as_git_reads_none(self):
         (rules := Path(self.tmp.name) / "rules").write_text("*.js\n", encoding="utf-8")
         self.write({"a.js": "x", "src/b.js": "x", "lib/.gitignore": "*.js\n", "lib/c.js": "x"})
@@ -1660,19 +1663,41 @@ class ScanRules(Sandbox):
         info = os.stat(self.project)
         return gates._born(info) is not None and info.st_mtime_ns % 1_000_000_000 != 0
 
-    def changes(self, change) -> list:
+    def changes(self, change, project: Path | None = None) -> list:
         """What the scan reports after `change()` runs in a project whose files all have old times."""
         old = time.time() - 3 * 86400
-        for path in self.project.rglob("*"):
+        for path in (project or self.project).rglob("*"):
             os.utime(path, (old, old))
         since = time.time()
         time.sleep(0.05)
         change()
-        root = self.project.resolve()
+        root = (project or self.project).resolve()
         found = gates._scan(root, since, time.time() + 5 * SLOWDOWN)
         return sorted(os.path.relpath(path, root).replace(os.sep, "/") for _, path, _ in found)
 
-    @unittest.skipIf(os.name == "nt", "st_ctime is the creation time on Windows, so only the file's own mtime is read there")
+    def git(self, *args, cwd: Path | None = None) -> None:
+        (empty := Path(self.tmp.name) / "no-git-config").mkdir(exist_ok=True)
+        env = {**os.environ, "HOME": str(empty), "XDG_CONFIG_HOME": str(empty), "GIT_CONFIG_GLOBAL": str(empty / "config"),
+               "GIT_CONFIG_NOSYSTEM": "1"}
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
+                        "-c", "init.defaultBranch=main", *args], cwd=cwd or self.project, check=True, env=env, capture_output=True)
+
+    def commit_all(self, *init: str) -> None:
+        self.git("init", "-q", *init)
+        self.git("add", "-A")
+        self.git("commit", "-qm", "x")
+
+    def usable_births(self):
+        """Every entry has a birth time just before its write time, as on APFS, whatever system this runs on."""
+        return mock.patch.object(gates, "_born", lambda info: info.st_mtime - 0.0005)
+
+    def cache_entries(self) -> None:
+        shutil.rmtree(self.project / "src" / "__pycache__", ignore_errors=True)
+        (self.project / "src" / "__pycache__").mkdir()
+        (self.project / "src" / "__pycache__" / "app.pyc").write_bytes(b"x")
+        (self.project / ".pytest_cache").mkdir()
+
+    @unittest.skipIf(os.name == "nt", "Windows has no change time, so a chmod or a rename moves neither time the scan reads there")
     def test_a_rename_a_copy_that_keeps_times_and_an_unpack_over_a_file_are_changes(self):
         self.write({"src/app.py": "x", "src/old.py": "x", "src/keep.py": "x", "docs/a.md": "x", "docs/b.md": "x"})
 
@@ -1683,6 +1708,26 @@ class ScanRules(Sandbox):
             (self.project / "docs" / "b.md").write_text("y", encoding="utf-8")
             os.utime(self.project / "docs" / "b.md", (old, old))
         self.assertEqual(self.changes(change), ["docs/b.md", "docs/copy.md", "src/new.py"])
+
+    def test_windows_reads_the_later_of_the_write_time_and_the_creation_time(self):
+        since, now = 100.0, 200.0
+        for name, info, expected in (
+                ("created after a kept write time", types.SimpleNamespace(st_mtime=50.0, st_ctime=150.0, st_birthtime=150.0), 150.0),
+                ("python before 3.12", types.SimpleNamespace(st_mtime=50.0, st_ctime=150.0), 150.0),
+                ("written after it was created", types.SimpleNamespace(st_mtime=160.0, st_ctime=150.0, st_birthtime=150.0), 160.0),
+                ("both before the window", types.SimpleNamespace(st_mtime=50.0, st_ctime=60.0, st_birthtime=60.0), None),
+                ("a creation time after the window", types.SimpleNamespace(st_mtime=50.0, st_ctime=250.0, st_birthtime=250.0), None)):
+            with self.subTest(name), mock.patch.object(gates.os, "name", "nt"):
+                self.assertEqual(gates._changed_in(info, since, now), expected)
+        with mock.patch.object(gates.os, "name", "nt"):  # a change time is no creation time on a later Python
+            later = types.SimpleNamespace(st_mtime=50.0, st_ctime=150.0, st_birthtime=60.0)
+            self.assertIsNone(gates._changed_in(later, since, now))
+
+    @unittest.skipUnless(os.name == "nt", "the creation time of a copy is read on Windows")
+    def test_a_copy_that_keeps_the_write_time_is_a_change_on_windows(self):
+        self.write({"src/app.py": "x", "docs/a.md": "x"})
+        self.assertEqual(self.changes(lambda: shutil.copy2(self.project / "docs" / "a.md", self.project / "docs" / "copy.md")),
+                         ["docs/copy.md"])
 
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
     def test_a_delete_is_a_change_of_its_folder_and_a_new_cache_folder_is_none(self):
@@ -1738,6 +1783,300 @@ class ScanRules(Sandbox):
             (self.project / "src" / "run.log").write_text("x", encoding="utf-8")
         self.assertEqual(self.changes(change), [] if self.has_birth_time() else ["src"])
 
+    def repo(self, files: dict, *init: str) -> None:
+        """A fresh project with `files` committed."""
+        shutil.rmtree(self.project)
+        self.project.mkdir()
+        self.write(files)
+        self.commit_all(*init)
+
+    def delete_then_cache(self, *gone: str):
+        """A delete of tracked files, then a check that makes cache entries in the same folders."""
+        def change():
+            for name in gone:
+                path = self.project / name
+                shutil.rmtree(path) if path.is_dir() else path.unlink()
+            shutil.rmtree(self.project / ".pytest_cache", ignore_errors=True)
+            self.cache_entries()
+        return change
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_a_tracked_file_deleted_before_a_new_cache_entry_in_its_folder_is_reported(self):
+        files = {"src/app.py": "x", "src/gone.py": "x", "top.py": "x", "lib/a.py": "x", "lib/b.py": "x"}
+        for gone, reported in (("src/gone.py", "src/gone.py"), ("top.py", "top.py"), ("lib", "lib")):
+            with self.subTest(gone), self.usable_births():
+                self.repo(files)
+                self.assertEqual(self.changes(self.delete_then_cache(gone)), [reported])
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_a_rename_out_of_a_folder_before_a_new_cache_entry_is_reported_as_the_name_it_left(self):
+        self.repo({"src/app.py": "x", "src/old.py": "x", "docs/a.md": "x"})
+
+        def change():
+            os.replace(self.project / "src" / "old.py", self.project / "docs" / "old.py")
+            self.cache_entries()
+        with self.usable_births():
+            self.assertEqual(self.changes(change), ["docs/old.py", "src/old.py"])
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_a_new_cache_entry_still_explains_its_folder_where_every_tracked_file_is_there(self):
+        self.repo({"src/app.py": "x", "src/keep.py": "x", ".gitignore": "*.log\n"})
+        with self.usable_births():
+            self.assertEqual(self.changes(self.delete_then_cache()), [])
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_a_delete_of_an_untracked_file_before_a_new_cache_entry_stays_unseen(self):
+        self.repo({"src/app.py": "x"})
+        self.write({"src/scratch.py": "x"})
+        with self.usable_births():
+            self.assertEqual(self.changes(self.delete_then_cache("src/scratch.py")), [])
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    def test_a_project_with_no_repository_keeps_the_new_entry_rule(self):
+        self.write({"src/app.py": "x", "src/gone.py": "x"})
+        with self.usable_births():
+            self.assertEqual(self.changes(self.delete_then_cache("src/gone.py")), [])
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_the_index_is_read_for_each_version_and_hash_and_a_skipped_file_is_no_delete(self):
+        setups = {
+            "version 2": (lambda: None, ()),
+            "version 3": (lambda: (self.git("update-index", "--skip-worktree", "src/skipped.py"),
+                                   (self.project / "src" / "skipped.py").unlink()), ()),
+            "version 4": (lambda: self.git("update-index", "--index-version", "4"), ()),
+            "sha256": (lambda: None, ("--object-format=sha256",)),
+        }
+        for name, (prepare, init) in setups.items():
+            with self.subTest(name), self.usable_births():
+                self.repo({"src/app.py": "x", "src/gone.py": "x", "src/skipped.py": "x", "src/a/b/deep.py": "x"}, *init)
+                prepare()
+                self.assertEqual(self.changes(self.delete_then_cache("src/gone.py")), ["src/gone.py"])
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_a_worktree_and_a_folder_under_the_repository_find_their_index(self):
+        self.repo({"src/app.py": "x", "pkg/m.py": "x", "pkg/gone.py": "x"})
+        self.git("worktree", "add", "-q", str(tree := Path(self.tmp.name) / "tree"))
+
+        def change(base: Path):
+            def go():
+                (base / "pkg" / "gone.py").unlink()
+                (base / "pkg" / "__pycache__").mkdir()
+                (base / "pkg" / "__pycache__" / "m.pyc").write_bytes(b"x")
+            return go
+        with self.usable_births():
+            self.assertEqual(self.changes(change(tree), tree), ["pkg/gone.py"])
+            (self.project / "pkg" / "gone.py").write_text("x", encoding="utf-8")
+            self.assertEqual(self.changes(change(self.project), self.project / "pkg"), ["gone.py"])
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_an_index_this_cannot_read_leaves_the_folders_reported(self):
+        index = self.project / ".git" / "index"
+        broken = {
+            "split index": lambda: self.git("update-index", "--split-index"),
+            "sparse index": lambda: (self.git("sparse-checkout", "init", "--cone", "--sparse-index"),
+                                     self.git("sparse-checkout", "set", "src")),
+            "garbage": lambda: index.write_bytes(b"DIRC" + bytes(40)),
+            "empty": lambda: index.write_bytes(b""),
+            "a version git doesn't write": lambda: index.write_bytes(index.read_bytes()[:7] + b"\x09" + index.read_bytes()[8:]),
+            "cut short": lambda: index.write_bytes(index.read_bytes()[:-30]),
+            "a flipped byte": lambda: index.write_bytes(index.read_bytes()[:20] + b"\xff" + index.read_bytes()[21:]),
+            "a directory": lambda: (index.unlink(), index.mkdir()),
+        }
+        for name, spoil in broken.items():
+            with self.subTest(name), self.usable_births():
+                self.repo({"src/app.py": "x", "src/gone.py": "x", "lib/a.py": "x"})
+                spoil()
+                self.assertEqual(self.changes(self.delete_then_cache("src/gone.py")), [".", "src"])
+        with self.subTest("over the size limit"), self.usable_births(), mock.patch.object(gates, "_INDEX_BYTES", 100):
+            self.repo({"src/app.py": "x", "src/gone.py": "x"})
+            self.assertEqual(self.changes(self.delete_then_cache("src/gone.py")), [".", "src"])
+
+    def test_a_version_4_index_that_expands_a_few_bytes_into_gigabytes_of_names_is_not_read(self):
+        def entry(drop: int, tail: bytes) -> bytes:
+            return bytes(24) + (0o100644).to_bytes(4, "big") + bytes(12) + bytes(20) + bytes(2) + bytes([drop]) + tail + b"\0"
+        body = b"DIRC" + (4).to_bytes(4, "big") + (20000).to_bytes(4, "big") + entry(0, b"a" * 4000)
+        body += b"".join(entry(1, b"b") for _ in range(19999))
+        raw = body + hashlib.sha1(body).digest()
+        start = time.monotonic()
+        self.assertIsNone(gates._index_paths(raw, time.monotonic() + 60))
+        self.assertLess(time.monotonic() - start, 5 * SLOWDOWN)
+        body = b"DIRC" + (4).to_bytes(4, "big") + (9000).to_bytes(4, "big") + entry(0, b"a" * 4000)
+        body += b"".join(entry(1, b"b") for _ in range(8999))
+        self.assertIsNone(gates._index_paths(body + hashlib.sha1(body).digest(), time.monotonic() + 60))
+        small = b"DIRC" + (4).to_bytes(4, "big") + (2).to_bytes(4, "big") + entry(0, b"src/a.py") + entry(4, b"b.py")
+        self.assertEqual(gates._index_paths(small + hashlib.sha1(small).digest(), time.monotonic() + 60), [b"src/a.py", b"src/b.py"])
+
+    def index_with(self, *extensions: bytes) -> bytes:
+        body = b"DIRC" + (2).to_bytes(4, "big") + (0).to_bytes(4, "big") + b"".join(extensions)
+        return body + hashlib.sha1(body).digest()
+
+    def test_the_extensions_after_the_entries_are_skipped_when_optional_and_refuse_the_index_when_required(self):
+        extension = lambda name, size=4, data=b"": name + size.to_bytes(4, "big") + (data or bytes(size))
+        later = time.monotonic() + 60
+        self.assertEqual(gates._index_paths(self.index_with(), later), [])
+        self.assertEqual(gates._index_paths(self.index_with(extension(b"TREE"), extension(b"REUC", 0)), later), [])
+        self.assertIsNone(gates._index_paths(self.index_with(extension(b"link"), extension(b"TREE")), later))
+        self.assertIsNone(gates._index_paths(self.index_with(extension(b"sdir", 0)), later))
+        self.assertIsNone(gates._index_paths(self.index_with(extension(b"TREE", 5000, b"x")), later))
+        self.assertEqual(gates._index_paths(self.index_with(*[extension(b"EOIE", 0)] * 32), later), [])
+        self.assertIsNone(gates._index_paths(self.index_with(*[extension(b"EOIE", 0)] * 33), later))
+        self.assertIsNone(gates._index_paths(self.index_with(extension(b"EOIE", 0)), time.monotonic() - 1))
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_the_deadline_is_checked_before_the_index_is_hashed_and_while_the_folders_are_walked(self):
+        self.repo({"src/sub/a.py": "x", "src/b.py": "x"})
+        root = self.project.resolve()
+        folder, since = str(root / "src" / "sub"), time.time() + 1
+        self.assertEqual(gates._Tracked(root, since, time.monotonic() + 60).missing(folder), [])
+        with mock.patch.object(gates.hashlib, "sha1", side_effect=AssertionError("hashed")):
+            self.assertIsNone(gates._Tracked(root, since, time.monotonic() - 1).missing(folder))
+        tracked = gates._Tracked(root, since, time.monotonic() + 60)
+
+        def past_after_one(path):
+            tracked.stop_at = time.monotonic() - 1
+            return False
+        with mock.patch.object(gates.os.path, "lexists", past_after_one):
+            self.assertIsNone(tracked.missing(folder))
+        tracked = gates._Tracked(root, since, time.monotonic() + 60)
+        with mock.patch.object(gates.os.path, "lexists", past_after_one):  # no tracked path under it for the later loop to catch
+            self.assertIsNone(tracked.missing(str(root / "src" / "none")))
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_a_scan_that_stops_at_its_limit_reports_the_folders_it_had_left_to_check(self):
+        self.repo({"src/app.py": "x", **{f"src/more/m{n}.py": "x" for n in range(12)}})
+        old = time.time() - 3 * 86400
+        for path in self.project.rglob("*"):
+            os.utime(path, (old, old))
+        since = time.time()
+        time.sleep(0.05)
+        (self.project / ".pytest_cache").mkdir()
+        root = self.project.resolve()
+        with self.usable_births():
+            self.assertEqual(gates._scan(root, since, time.time() + 5 * SLOWDOWN), [])
+            with mock.patch.object(gates, "_SCAN_LIMIT", 8):
+                found = gates._scan(root, since, time.time() + 5 * SLOWDOWN)
+        self.assertEqual([os.path.relpath(path, root) for _, path, _ in found], ["."])
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_a_folder_the_index_spells_in_another_case_or_normalization_is_reported_where_names_fold(self):
+        for name, tracked, disk in (("case", "docs", "Docs"), ("normalization", "caf\u00e9", "cafe\u0301")):
+            for folds in ("true", "false"):
+                with self.subTest(name, folds=folds), self.usable_births():
+                    self.repo({f"{tracked}/a.md": "x", f"{tracked}/b.md": "x", "src/app.py": "x"})
+                    self.git("config", "core.ignorecase", folds)
+                    os.replace(self.project / tracked, self.project / disk)
+
+                    def change():
+                        (self.project / disk / "b.md").unlink()
+                        (self.project / disk / "__pycache__").mkdir()
+                    self.assertEqual(self.changes(change), [disk] if folds == "true" else [])
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_a_repository_with_no_index_file_yet_tracks_nothing(self):
+        self.write({"src/app.py": "x"})
+        self.git("init", "-q")
+        self.assertFalse((self.project / ".git" / "index").exists())
+        with self.usable_births():
+            self.assertEqual(self.changes(self.delete_then_cache()), [])
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_a_folder_in_a_repository_of_its_own_is_reported_because_this_index_doesnt_list_its_files(self):
+        for name, make in (("a nested repository", lambda path: path.mkdir()),
+                           ("a submodule", lambda path: path.write_text("gitdir: ../../.git/modules/lib\n", encoding="utf-8"))):
+            with self.subTest(name), self.usable_births():
+                self.repo({"src/app.py": "x"})
+                self.write({"deps/lib/a.py": "x"})
+                make(self.project / "deps" / "lib" / ".git")
+
+                def change():
+                    (self.project / "deps" / "lib" / "__pycache__").mkdir()
+                self.assertEqual(self.changes(change), ["deps/lib"])
+
+    def test_a_version_4_path_length_that_takes_more_than_one_byte_is_read(self):
+        def entry(drop: int, tail: bytes) -> bytes:
+            encoded = bytes([drop & 127])
+            drop >>= 7
+            while drop:
+                drop -= 1
+                encoded = bytes([128 | drop & 127]) + encoded
+                drop >>= 7
+            return bytes(24) + (0o100644).to_bytes(4, "big") + bytes(12) + bytes(20) + bytes(2) + encoded + tail + b"\0"
+        body = b"DIRC" + (4).to_bytes(4, "big") + (4).to_bytes(4, "big")
+        body += entry(0, b"a" * 200) + entry(130, b"Z") + entry(0, b"b" * 200) + entry(200, b"Q")
+        paths = gates._index_paths(body + hashlib.sha1(body).digest(), time.monotonic() + 60)
+        self.assertEqual(paths, sorted([b"a" * 200, b"a" * 70 + b"Z", b"a" * 70 + b"Z" + b"b" * 200, b"a" * 70 + b"ZQ"]))
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_the_index_time_is_taken_from_the_file_that_is_read_and_a_symlinked_index_is_not_read(self):
+        self.repo({"src/app.py": "x", "src/gone.py": "x"})
+        real = os.fstat
+
+        def newer(fd):
+            info = real(fd)
+            return types.SimpleNamespace(st_mode=info.st_mode, st_mtime=info.st_mtime + 10 * 86400)
+        with self.usable_births(), mock.patch.object(gates.os, "fstat", newer):
+            self.assertEqual(self.changes(self.delete_then_cache("src/gone.py")), [".", "src"])
+        index = self.project / ".git" / "index"
+        (kept := Path(self.tmp.name) / "real-index").write_bytes(index.read_bytes())
+        index.unlink()
+        index.symlink_to(kept)
+        self.write({"src/gone.py": "x"})
+        with self.usable_births():
+            self.assertEqual(self.changes(self.delete_then_cache("src/gone.py")), [".", "src"])
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git") and hasattr(os, "mkfifo"), "needs git and mkfifo")
+    def test_an_index_that_is_a_pipe_or_a_folder_is_not_read_and_leaves_no_descriptor_open(self):
+        self.repo({"src/app.py": "x"})
+        index = self.project / ".git" / "index"
+        opened = []
+        real = os.open
+
+        def record(*args, **kwargs):
+            opened.append(real(*args, **kwargs))
+            return opened[-1]
+        for name, make in (("a pipe", os.mkfifo), ("a folder", os.mkdir)):
+            with self.subTest(name):
+                index.unlink()
+                make(index)
+                opened.clear()
+                signal.alarm(10)
+                try:
+                    with mock.patch.object(gates.os, "open", record):
+                        self.assertIsNone(gates._Tracked(self.project.resolve(), time.time() + 1, time.monotonic() + 60)._read())
+                finally:
+                    signal.alarm(0)
+                self.assertEqual(len(opened), 1)
+                with self.assertRaises(OSError):
+                    os.fstat(opened[0])
+                index.unlink() if name == "a pipe" else index.rmdir()
+                index.write_bytes(b"")
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_an_index_written_while_the_agent_ran_leaves_the_folders_reported(self):
+        # `git rm` and `git mv` drop the name from the index along with the file, so the index no longer says it was there.
+        self.repo({"src/app.py": "x", "src/gone.py": "x"})
+
+        def change():
+            self.git("rm", "-q", "src/gone.py")
+            self.cache_entries()
+        with self.usable_births():
+            self.assertEqual(self.changes(change), [".", "src"])
+
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
     def test_a_delete_beside_a_changed_old_subfolder_is_still_a_delete_of_its_folder(self):
         self.write({"src/app.py": "x", "src/gone.py": "x", "src/sub/a.py": "x"})
@@ -1770,6 +2109,23 @@ class ScanRules(Sandbox):
                 self.write({"src/gone.py": "x"})
                 self.assertEqual(self.changes(delete_beside_a_changed_old_subfolder), ["src", "src/sub/b.py"])
 
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    def test_a_birth_time_that_is_the_change_time_on_every_entry_is_no_birth_time(self):
+        # A mount that fills in its change time as the birth time would let any touched entry explain a delete.
+        self.write({"src/app.py": "x", "src/gone.py": "x"})
+        with mock.patch.object(gates, "_born", lambda info: info.st_ctime):
+            self.assertEqual(self.changes(self.delete_then_cache("src/gone.py")), [".", "src"])
+        with self.usable_births():
+            self.write({"src/gone.py": "x"})
+            self.assertEqual(self.changes(self.delete_then_cache()), [])
+
+    def test_a_birth_time_is_real_only_where_it_differs_from_the_change_time(self):
+        entry = lambda **times: types.SimpleNamespace(**times)
+        self.assertTrue(gates._real_birth(entry(st_birthtime=5.0, st_ctime=5.5)))
+        self.assertFalse(gates._real_birth(entry(st_birthtime=5.5, st_ctime=5.5)))
+        self.assertFalse(gates._real_birth(entry(st_ctime=5.5)))
+        self.assertFalse(gates._real_birth(entry(st_birthtime=0, st_ctime=5.5)))
+
     def test_a_birth_time_that_is_missing_or_not_above_zero_is_none(self):
         for info in (types.SimpleNamespace(), types.SimpleNamespace(st_birthtime=0), types.SimpleNamespace(st_birthtime=-3.0)):
             with self.subTest(info=vars(info)):
@@ -1790,7 +2146,9 @@ class ScanRules(Sandbox):
         (self.project / "src" / "gone.py").unlink()
         os.utime(self.project / "src", (whole, whole))
         root = self.project.resolve()
-        found = gates._scan(root, since, time.time() + 5 * SLOWDOWN)
+        # A birth time that matches the folder's whole second, whatever system this runs on.
+        with mock.patch.object(gates, "_born", lambda info: whole + 0.05):
+            found = gates._scan(root, since, time.time() + 5 * SLOWDOWN)
         self.assertEqual(sorted(os.path.relpath(path, root).replace(os.sep, "/") for _, path, _ in found), ["src"])
 
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
@@ -1809,9 +2167,9 @@ class ScanRules(Sandbox):
         if info.st_mtime_ns != stamp or info.st_mtime != int(info.st_mtime):
             self.skipTest("this volume keeps no such fraction")
         root = self.project.resolve()
-        found = gates._scan(root, since, time.time() + 5 * SLOWDOWN)
-        reported = sorted(os.path.relpath(path, root).replace(os.sep, "/") for _, path, _ in found)
-        self.assertEqual(reported, [] if gates._born(os.stat(self.project / "src" / "__pycache__")) is not None else ["src"])
+        with mock.patch.object(gates, "_born", lambda info: stamp / 1e9 + 0.05):
+            found = gates._scan(root, since, time.time() + 5 * SLOWDOWN)
+        self.assertEqual(sorted(os.path.relpath(path, root).replace(os.sep, "/") for _, path, _ in found), [])
 
     def test_an_entry_is_born_with_its_folders_move_only_where_the_folders_time_has_a_fraction(self):
         born = types.SimpleNamespace(st_birthtime=100.05)

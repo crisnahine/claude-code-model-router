@@ -6,6 +6,7 @@ import bisect
 import errno
 import fnmatch
 import functools
+import hashlib
 import heapq
 import itertools
 import os
@@ -878,26 +879,34 @@ _SAME_CHANGE = 0.05  # seconds between a file's write and change times that make
 
 def _changed_in(info: os.stat_result, since: float, now: float) -> float | None:
     """The latest of a file's write and change times inside the window, or None: a rename, a copy that keeps times and an
-    unpack move only its change time, and a mode change after the window must not hide a write inside it. Windows keeps
-    its creation time there."""
-    times = (info.st_mtime,) if os.name == "nt" else (info.st_mtime, info.st_ctime)
+    unpack move only its change time, and a mode change after the window must not hide a write inside it. Windows has no
+    change time there, so it reads the creation time, which a copy that keeps the write time sets afresh."""
+    if os.name == "nt":
+        created = getattr(info, "st_birthtime", None)
+        times = (info.st_mtime, info.st_ctime if created is None else created)
+    else:
+        times = (info.st_mtime, info.st_ctime)
     return max((at for at in times if since < at <= now), default=None)
 
 
 def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
     stop_at = time.monotonic() + _SCAN_SECONDS
     folds, posix = _folds(root), os.name != "nt"
-    found, seen = [], 0
+    found, seen, stopped, real, pending = [], 0, False, set(), []
     try:
         top = os.stat(root) if posix else None
-        moved_at, whole = (top.st_mtime, top.st_mtime_ns % 1_000_000_000 == 0) if top else (0.0, True)
+        moved_at, whole, device = (top.st_mtime, top.st_mtime_ns % 1_000_000_000 == 0, top.st_dev) if top else (0.0, True, 0)
     except OSError:
-        moved_at, whole = 0.0, True
-    todo = [(str(root), 0, [], moved_at, whole)]
-    while todo:
-        folder, depth, rules, moved_at, whole = todo.pop()
+        moved_at, whole, device = 0.0, True, 0
+    todo = [(str(root), 0, [], moved_at, whole, device)]
+
+    def vouch(info) -> None:
+        if posix and info.st_dev not in real and _real_birth(info):
+            real.add(info.st_dev)
+    while todo and not stopped:
+        folder, depth, rules, moved_at, whole, device = todo.pop()
         # A folder whose own time moved and that holds no entry made with the move lost one: a delete leaves no file to stat.
-        moved, explained = since < moved_at <= now, False
+        moved, explained, arrived = since < moved_at <= now, False, False
         # Rules a folder's own .gitignore holds come after its parents', so they win.
         rules = rules + own if (own := _ignore_rules(Path(folder), depth, folds)) else rules
         try:
@@ -905,10 +914,11 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
                 for entry in entries:
                     seen += 1
                     if seen > _SCAN_LIMIT or time.monotonic() > stop_at:
-                        return found
-                    probe = moved and not explained and entry.name != ".git"
+                        stopped = True
+                        break
+                    probe = moved and not explained and not arrived and entry.name != ".git"
                     if entry.name.startswith("."):
-                        explained = explained or probe and _arrived(entry, moved_at, whole)
+                        arrived = arrived or probe and _arrived(entry, moved_at, whole, None, vouch)
                         continue
                     parts = entry.path[len(str(root)) + 1:].replace(os.sep, "/").split("/")
                     try:
@@ -917,19 +927,22 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
                             if name not in _NOT_WORK and not _ignored(parts, rules, True) and not _junction(entry):
                                 info = entry.stat(follow_symlinks=False) if posix else None
                                 todo.append((entry.path, len(parts), rules, info.st_mtime if info else 0.0,
-                                             not info or info.st_mtime_ns % 1_000_000_000 == 0))
-                                explained = explained or probe and bool(info) and _arrived(entry, moved_at, whole, info)
+                                             not info or info.st_mtime_ns % 1_000_000_000 == 0, info.st_dev if info else 0))
+                                if info:
+                                    vouch(info)
+                                arrived = arrived or probe and bool(info) and _arrived(entry, moved_at, whole, info, vouch)
                             else:
-                                explained = explained or probe and _arrived(entry, moved_at, whole)
+                                arrived = arrived or probe and _arrived(entry, moved_at, whole, None, vouch)
                             continue
                         info = entry.stat(follow_symlinks=False)
+                        vouch(info)
                     except OSError:
                         continue
                     at = _changed_in(info, since, now)
                     if at is None:
                         continue
                     if _ignored(parts, rules, False):
-                        explained = explained or probe and _arrived(entry, moved_at, whole, info)
+                        arrived = arrived or probe and _arrived(entry, moved_at, whole, info, vouch)
                     else:
                         explained = True
                         found.append((at, entry.path, info.st_size))
@@ -937,21 +950,29 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
                             found.append((info.st_mtime, entry.path, info.st_size))
         except OSError:
             continue
-        if moved and not explained:
-            found.append((moved_at, folder, 0))
+        if moved and not explained and not stopped:
+            (pending if arrived else found).append((moved_at, folder, device if arrived else 0))
+    tracked = _Tracked(root, since, stop_at, folds)
+    for moved_at, folder, device in pending:
+        # What explains the move is new entries only, so a delete shows only as a tracked name missing from the folder.
+        gone = None if stopped or device not in real else tracked.missing(folder)
+        found += [(moved_at, path, 0) for path in gone] if gone is not None else [(moved_at, folder, 0)]
     return found
 
 
-def _arrived(entry: os.DirEntry, moved_at: float, whole: bool, info: os.stat_result | None = None) -> bool:
+def _arrived(entry: os.DirEntry, moved_at: float, whole: bool, info: os.stat_result | None = None, vouch=None) -> bool:
     """Whether an entry the scan doesn't report was made as its folder's time moved, so it, not a delete, moved it. Only a
     birth time says so: a write time can't, since an entry that was changed has one that is new too. Where the system
     keeps none, or the folder's time is in whole seconds, no entry explains the move."""
     if whole:  # a coarse clock puts an entry and the folder in one step
         return False
     try:
-        born = _born(info or entry.stat(follow_symlinks=False))
+        info = info or entry.stat(follow_symlinks=False)
+        born = _born(info)
     except OSError:
         return False
+    if vouch:
+        vouch(info)
     return born is not None and moved_at - 0.01 <= born <= moved_at + 0.25
 
 
@@ -959,6 +980,175 @@ def _born(info) -> float | None:
     """When the entry was made, or None where the system keeps no birth time or a mount reports 0."""
     born = getattr(info, "st_birthtime", 0)
     return born if born > 0 else None
+
+
+def _real_birth(info) -> bool:
+    """Whether the birth time is one: a mount that fills in its change time as the birth time never shows the two apart,
+    while a real one differs on any entry written or changed after it was made."""
+    born = _born(info)
+    return born is not None and born != info.st_ctime
+
+
+_INDEX_EXTENSIONS = 32  # git writes a handful, so more reads as no index
+_INDEX_BYTES = 16 * 1024 * 1024  # a larger index is read as unreadable, which keeps the folder reported
+
+
+class _Tracked:
+    """The names a repository's index file tracks, read the first time a folder asks (gitformat-index). The file is read
+    here and git is never run, as a repository can set a command for git to run."""
+
+    def __init__(self, root: Path, since: float, stop_at: float, folds: bool = False):
+        self.root, self.since, self.stop_at, self.folds, self.repo, self.keys = root, since, stop_at, folds, False, None
+
+    def missing(self, folder: str) -> list[str] | None:
+        """The paths tracked directly in `folder` that are gone from the disk, or None where the index can't say."""
+        if time.monotonic() > self.stop_at:
+            return None
+        if self.repo is False:
+            self.repo = self._read()
+        if self.repo is None:
+            return None
+        top, paths = self.repo
+        names = os.path.relpath(folder, top).split(os.sep)
+        names = [] if names == ["."] else names
+        try:
+            for at in range(1, len(names) + 1):
+                if time.monotonic() > self.stop_at or os.path.lexists(os.path.join(top, *names[:at], ".git")):
+                    return None  # a repository of its own in the way: its files aren't in this index
+        except ValueError:
+            return None
+        prefix = b"".join(os.fsencode(name) + b"/" for name in names)
+        if self.folds and prefix and self._spelled_otherwise(paths, prefix):
+            return None
+        at, gone = bisect.bisect_left(paths, prefix), []
+        while at < len(paths) and paths[at].startswith(prefix):
+            if time.monotonic() > self.stop_at:
+                return None
+            name, slash, _ = paths[at][len(prefix):].partition(b"/")
+            at = bisect.bisect_left(paths, prefix + name + b"0", at) if slash else at + 1  # past a folder's paths
+            path = os.path.join(folder, os.fsdecode(name))
+            try:
+                os.lstat(path)
+            except (FileNotFoundError, NotADirectoryError):
+                if path not in gone[-1:]:
+                    gone.append(path)
+            except (OSError, ValueError):
+                return None
+        return gone
+
+    def _spelled_otherwise(self, paths: list[bytes], prefix: bytes) -> bool:
+        """Whether more paths sit under this folder with case and Unicode form folded than with its exact bytes, as where the
+        index says `docs` and the disk says `Docs`, or the disk keeps the other form of an accent. Also true past the deadline."""
+        import unicodedata
+        if self.keys is None:
+            keys = []
+            for at, path in enumerate(paths):
+                if not at % 4096 and time.monotonic() > self.stop_at:
+                    return True
+                keys.append(unicodedata.normalize("NFC", path.decode("utf-8", "surrogateescape")).casefold())
+            self.keys = sorted(keys)
+        key = unicodedata.normalize("NFC", prefix.decode("utf-8", "surrogateescape")).casefold()
+        exact = bisect.bisect_left(paths, prefix[:-1] + b"0") - bisect.bisect_left(paths, prefix)
+        return exact != bisect.bisect_left(self.keys, key[:-1] + "0") - bisect.bisect_left(self.keys, key)
+
+    def _read(self) -> tuple[Path, list[bytes]] | None:
+        for top in (self.root, *self.root.parents):
+            try:
+                mode = os.lstat(top / ".git").st_mode
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            except (OSError, ValueError):
+                return None
+            break
+        else:
+            return self.root, []  # no repository: nothing is tracked, so no name can be missing
+        if stat.S_ISDIR(mode):
+            index = top / ".git" / "index"
+        elif stat.S_ISREG(mode) and (pointer := store.read_head(top / ".git", 4096) or b"").startswith(b"gitdir:"):
+            index = top / os.fsdecode(pointer[7:].strip()) / "index"  # a worktree's `.git` file names its own git folder
+        else:
+            return None
+        flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            fd = os.open(str(index), flags)
+        except (FileNotFoundError, NotADirectoryError):
+            return top, []
+        except (OSError, ValueError):
+            return None
+        try:
+            fh = open(fd, "rb")
+        except OSError:
+            os.close(fd)  # `open` leaves a descriptor it refuses, as a folder's, open
+            return None
+        try:
+            with fh:
+                info = os.fstat(fd)  # the time of the file read, so a newer index can't slip in between a check and the read
+                # An index written since the window began may have dropped the name with the file, as `git rm` does.
+                if not stat.S_ISREG(info.st_mode) or info.st_mtime > self.since:
+                    return None
+                raw = fh.read(_INDEX_BYTES + 1)
+        except OSError:
+            return None
+        paths = None if len(raw) > _INDEX_BYTES else _index_paths(raw, self.stop_at)
+        return None if paths is None else (top, paths)
+
+
+def _index_paths(raw: bytes, stop_at: float) -> list[bytes] | None:
+    """The sorted paths a git index file of version 2, 3 or 4 tracks, less those marked skip-worktree, or None for a file
+    this doesn't read: a failed checksum, a bad entry, a sparse directory or any extension git requires, such as a split index."""
+    if len(raw) < 32 or raw[:4] != b"DIRC" or int.from_bytes(raw[4:8], "big") not in (2, 3, 4):
+        return None
+    version, count = int.from_bytes(raw[4:8], "big"), int.from_bytes(raw[8:12], "big")
+    size = next((n for n, make in ((20, hashlib.sha1), (32, hashlib.sha256)) if make(raw[:-n]).digest() == raw[-n:]), 0)
+    if not size:
+        return None
+    end, at, name, paths, total = len(raw) - size, 12, b"", [], 0
+    try:
+        for entry in range(count):
+            if not entry % 4096 and time.monotonic() > stop_at:
+                return None
+            start, flags = at, int.from_bytes(raw[at + 40 + size:at + 42 + size], "big")
+            at += 42 + size
+            extended = 0
+            if flags & 0x4000:
+                if version == 2:
+                    return None
+                extended, at = int.from_bytes(raw[at:at + 2], "big"), at + 2
+            if int.from_bytes(raw[start + 24:start + 28], "big") & 0o170000 == 0o040000:
+                return None
+            if version == 4:
+                byte = raw[at]
+                drop, at = byte & 127, at + 1
+                for _ in range(4):
+                    if byte & 128:
+                        byte, at = raw[at], at + 1
+                        drop = ((drop + 1) << 7) | (byte & 127)
+                if byte & 128 or drop > len(name):
+                    return None
+                stop = raw.index(b"\0", at)
+                name, at = name[:len(name) - drop] + raw[at:stop], stop + 1
+            else:
+                stop = raw.index(b"\0", at)
+                name, at = raw[at:stop], start + ((stop - start + 8) & ~7)
+            total += len(name)
+            if at > end or len(name) > 4096 or total > 2 * _INDEX_BYTES:  # version 4 can expand a few bytes to a long name
+                return None
+            if not extended & 0x4000:  # skip-worktree: left out of the checkout, so not on the disk
+                paths.append(name)
+        for _ in range(_INDEX_EXTENSIONS + 1):  # an extension git requires has a lower case first letter
+            if at >= end:
+                break
+            if at + 8 > end or not b"A" <= raw[at:at + 1] <= b"Z" or time.monotonic() > stop_at:
+                return None
+            at += 8 + int.from_bytes(raw[at + 4:at + 8], "big")
+        else:
+            return None
+    except (IndexError, ValueError):
+        return None
+    if at != end:
+        return None
+    paths.sort()
+    return paths
 
 
 # A line past these is no path a project has, and would only cost time to match.
