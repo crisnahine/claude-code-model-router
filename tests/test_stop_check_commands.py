@@ -1502,12 +1502,13 @@ class StopCheck(StopTranscripts):
         gone = "Exit code 127\nscripts/build.sh: line 3: tsc: command not found"
         for command in ("bash scripts/build.sh && pytest -q", "sh scripts/build.sh; pytest -q", "python3 build.py && pytest -q",
                         "git status && pytest -q", "./build && pytest -q", "make-all.sh\npytest -q", "poetry run build && pytest -q",
-                        "docker compose run web build && pytest -q", "bundle exec rake build && pytest -q", "env FOO=1 build && pytest -q"):
+                        "docker compose run web build && pytest -q", "bundle exec rake build && pytest -q", "env FOO=1 build && pytest -q",
+                        "cd api && pytest -q", "cd api; echo x; export A=1; pytest -q", "true && : && pytest -q", "cd api && python3 -m pytest -q"):
             with self.subTest(command=command):
                 self.assertTrue(self.asked_after(command, gone))
-        for command, text in (("cd api && pytest -q", gone), ("cd api; echo x; export A=1; pytest -q", gone), ("pytest -q && bash scripts/build.sh", gone),
+        for command, text in (("pytest -q && bash scripts/build.sh", gone),
                               ("pytest -q; git status", gone), ("sh run_checks.sh", "Exit code 127\nrun_checks.sh: line 4: codecov: command not found"),
-                              ("bash scripts/test.sh && pytest -q", gone), ("cd api && python3 -m pytest -q", gone), ("true && : && pytest -q", gone),
+                              ("bash scripts/test.sh && pytest -q", gone),
                               ("FOO=1 pytest -q && bash scripts/build.sh", gone), ("bash scripts/build.sh && pytest -q", "Exit code 1\n" + gone[15:])):
             with self.subTest(command=command, text=text[-40:]):
                 self.assertFalse(self.asked_after(command, text))
@@ -1542,20 +1543,19 @@ class StopCheck(StopTranscripts):
     def test_exit_127_with_no_line_naming_the_command_cuts_at_the_first_statement_that_could_have_run_it(self):
         odd = "Exit code 127\nsomething the reader has no line for"
         for command in ("bash scripts/build.sh && pytest -q", "git status && pytest -q", "env ruff check .", "xargs ruff check < files",
+                        "true && : && pytest -q", "cd api && pytest -q",
                         "nohup pytest -q", "timeout 60 pytest -q", "poetry run pytest -q", "docker compose run web pytest", "bundle exec rspec"):
             with self.subTest(command=command):
                 self.assertTrue(self.asked_after(command, odd))
-        for command in ("pytest -q", "true && : && pytest -q", "cd api && pytest -q", "sh run_checks.sh", "pytest -q && git status"):
+        for command in ("pytest -q", "sh run_checks.sh", "pytest -q && git status"):
             with self.subTest(command=command):
                 self.assertFalse(self.asked_after(command, odd))
 
     def test_a_comment_hides_no_check_and_no_runner_word_from_the_statement_cut(self):
         sh127 = "Exit code 127\nsh: eslint: command not found"
-        for command, text in (("# make sure tests pass\npytest -q\nnpm run build", sh127), ("pytest -q # then npm run build", sh127),
+        for command, text in (("# run pytest first\nnpm run build\npytest -q", sh127), ("npm run build # pytest -q\npytest -q", sh127),
+                              ("# make sure tests pass\npytest -q\nnpm run build", sh127), ("pytest -q # then npm run build", sh127),
                               ("# npm test\npytest -q && make lint", sh127)):
-            with self.subTest(command=command):
-                self.assertFalse(self.asked_after(command, text))
-        for command, text in (("# run pytest first\nnpm run build\npytest -q", sh127), ("npm run build # pytest -q\npytest -q", sh127)):
             with self.subTest(command=command):
                 self.assertTrue(self.asked_after(command, text))
 
@@ -1614,7 +1614,6 @@ class StopCheck(StopTranscripts):
                 self.assertTrue(self.asked_after(command, text))
         for command, text in (("pytest -q && npm run lint", "Exit code 127\nsh: eslint: command not found"),
                               ("pytest -q; make lint", "Exit code 2\nmake: eslint: No such file or directory\nmake: *** [lint] Error 1"),
-                              ("cd api && pytest -q\nnpm run lint", "Exit code 127\nsh: eslint: command not found"),
                               ("npm test", "Exit code 1\nsh: codecov: command not found\n1 failed, 2 passed"),
                               ("make test", "Exit code 2\n/bin/sh: codecov: command not found\n3 passed\nmake: *** [test] Error 1"),
                               ("make test", "Exit code 1\nmake: codecov: No such file or directory\nmake: [test] Error 1 (ignored)\n3 passed\n1 failed"),
@@ -1623,6 +1622,7 @@ class StopCheck(StopTranscripts):
             with self.subTest(command=command):
                 self.assertFalse(self.asked_after(command, text))
         self.assertTrue(self.asked_after("npm run build && npm test", "Exit code 127\nsh: eslint: command not found"))
+        self.assertTrue(self.asked_after("cd api && pytest -q\nnpm run lint", "Exit code 127\nsh: eslint: command not found"))
 
     def test_a_runner_that_ended_on_a_command_that_did_not_start_leaves_what_follows_its_first_statement_unrun(self):
         sh127 = "Exit code 127\nsh: eslint: command not found"
@@ -1636,17 +1636,41 @@ class StopCheck(StopTranscripts):
                               ("cd api && npm run lint && pytest -q", sh127), ("yarn test; echo done", "Exit code 127\n" + yarn),
                               ("npm test || true", "Exit code 127\n" + yarn), ("npm test\necho done", sh127),
                               ("npm run lint; npm test", sh127), ("make test | tail -5; echo done", make),
-                              ("cd api && npm run lint && npm test", sh127), ("pnpm test && echo ok", sh127)):
+                              ("cd api && npm run lint && npm test", sh127), ("pnpm test && echo ok", sh127),
+                              ("cd api && pytest -q\nnpm run lint", sh127), ("cd api && pytest; npm run build", sh127)):
             with self.subTest(command=command, text=text[:30]):
                 self.assertTrue(self.asked_after(command, text))
         for command in ("yarn test; echo done", "npm test || true", "yarn test && pytest -q"):
             with self.subTest(command=command, text="no exit header, not an error"):
                 self.assertTrue(self.asked_after(command, yarn, error=False))
         for command, text in (("pytest -q && npm run lint", sh127), ("pytest -q; make lint", make), ("pytest -q || true", sh127),
-                              ("pytest -q && npm run build", sh127), ("cd api && pytest -q\nnpm run lint", sh127),
-                              ("ruff check . && pytest -q; npm run build", sh127),
+                              ("pytest -q && npm run build", sh127), ("ruff check . && pytest -q; npm run build", sh127),
                               ("make test", "Exit code 1\nmake: codecov: No such file or directory\nmake: [test] Error 1 (ignored)\n3 passed\n1 failed"),
                               ("make lint; make test", "Exit code 1\n/bin/sh: codecov: command not found\nmake: [test] Error 127 (ignored)\n3 passed\n1 failed")):
+            with self.subTest(command=command, text=text[:30]):
+                self.assertFalse(self.asked_after(command, text))
+
+    def test_a_check_after_a_command_that_did_not_start_counts_only_as_the_first_plain_statement(self):
+        gone = "Exit code 127\nscripts/build.sh: line 3: tsc: command not found"
+        make126 = "Exit code 2\n/bin/sh: 1: ./gen.sh: Permission denied\nmake: *** [Makefile:3: test] Error 126"
+        for command, text in (("echo y | bash scripts/build.sh && pytest -q", gone), ("# build first; pytest after\nbash scripts/build.sh", gone),
+                              ("export X=$(tool) && pytest", gone), ("make test && pytest", make126),
+                              ("printf 'y\\n' | ./install.sh && pytest", gone), ("cd api & bash build.sh && pytest", gone),
+                              ("FOO=$(echo x) bash build.sh && pytest", gone), ('echo "build done; pytest next" && bash scripts/build.sh', gone),
+                              ("pytest -q 2>&1 | tail -3 && bash scripts/build.sh && pytest -q", gone), ("pytest -q &\nbash scripts/build.sh", gone),
+                              ("(pytest -q); bash scripts/build.sh", gone), ("pytest -q $(ls)\nbash scripts/build.sh", gone),
+                              ("pytest -q `ls`; bash scripts/build.sh", gone), ("pytest -q 'a b'; bash scripts/build.sh", gone),
+                              ("pytest -q < in.txt; bash scripts/build.sh", gone), ("pytest -q > out.txt; bash scripts/build.sh", gone),
+                              ("\npytest -q # x\nbash scripts/build.sh", gone), ("nohup pytest -q; bash scripts/build.sh", gone),
+                              ("npm test && bash scripts/build.sh", gone), ("cd api && pytest -q; npm run build", gone),
+                              ("# build first; pytest after\nbash scripts/build.sh && pytest -q", gone), ("cd api # ; pytest -q\nbash scripts/build.sh && pytest -q", gone),
+                              ('echo "build done; pytest next" && bash scripts/build.sh && pytest -q', gone),
+                              ('echo "build done; pytest -q; ok" && bash scripts/build.sh && pytest -q', gone)):
+            with self.subTest(command=command, text=text[:30]):
+                self.assertTrue(self.asked_after(command, text))
+        for command, text in (("pytest -q && npm run build", "Exit code 127\nsh: eslint: command not found"), ("tsc --noEmit; npm run build", "Exit code 127\nsh: eslint: command not found"),
+                              ("pytest -q\nbash scripts/build.sh", gone), ("FOO=1 pytest -q || bash scripts/build.sh", gone),
+                              ("pytest -q && bash scripts/build.sh && pytest -q", gone), ("ruff check . ; bash scripts/build.sh", gone)):
             with self.subTest(command=command, text=text[:30]):
                 self.assertFalse(self.asked_after(command, text))
 

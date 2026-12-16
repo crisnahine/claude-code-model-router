@@ -4691,7 +4691,6 @@ def _inline_shell_strings(command: str, names: tuple | list = (), stops: bool = 
 
 _CMD_MOVES = frozenset({"cd", "chdir", "pushd"})
 _CMD_WORD = _Lazy(r"(?<![\w.-])cmd(?:\.exe)?(?![\w.-])", re.I)
-_STATEMENTS = _Lazy(r"&&|\|\||;|\n")
 _RUNNERS_AND_TASKS = _PACKAGE_MANAGERS | _TASK_FIRST | _TASK_ANY  # what ends on a command of its own that did not start
 _CMD_STRING = _Lazy(r"""\bcmd(?:\.exe)?[ \t]+(?:/[A-Za-z][ \t]+){0,16}/[ckr][ \t]+(?:"((?:\\.|[^"\\])*)"|'([^']*)')""", re.I)
 
@@ -4816,27 +4815,25 @@ def _before_status(part: str) -> str:
     return part
 
 
-_TRIVIAL = frozenset({"cd", "pushd", "popd", "echo", "printf", "export", "true", ":"})
 _ASSIGNMENT = _Lazy(r"[A-Za-z_]\w*=\S*")
-_COMMENT = _Lazy(r"(?:^|(?<=\s))#.*")
+_BREAK = _Lazy(r"&&|\|\||;|\n")
+_NOT_PLAIN = _Lazy(r"""[|&()$`#'"<>]""")  # a pipe, background, group, substitution, comment, quote or redirect hides what ran first
 
 
-def _check_before_cut(hook_input: dict, command: str, powershell: bool) -> bool:
-    """Whether a check ran when a command that did not start is no word of the command: one that stands before the first
-    statement that could have run it, since `&&` or `if` may have skipped what follows. Only a bare check, a script named for
-    a check, or a builtin that runs nothing stands aside; a wrapper, a runner or any other command may have been the one."""
-    for part in _STATEMENTS.split(command.rstrip(" \t\n;&|"))[:_MISSING_STATEMENTS + 1]:
-        if not _charge(0):
-            return False
-        part = _COMMENT.sub("", part)
-        words = [word for word in _WORDS.findall(part) if not _ASSIGNMENT.fullmatch(word)]
-        if not words or _base(words[0]) in _TRIVIAL:
-            continue
-        if (not _RUNNERS_AND_TASKS.isdisjoint(_base(word) for word in words)
-                or any(" ".join(words[:n]) in _WRAPPERS for n in (1, 2, 3))):
-            return False
-        return _project_check(hook_input, part, powershell)
-    return False
+def _first_statement_is_check(hook_input: dict, command: str, powershell: bool) -> bool:
+    """Whether a check ran when a command that did not start is no word of the command: only the command's first statement
+    counts, when it is a plain check. Anything later may have been skipped by `&&` or `if`, and a pipe, a substitution, a quote
+    or a comment can hide what the first statement did. A wrapper or a runner may be the command that did not start."""
+    command = command.lstrip()
+    end = _BREAK.search(command)
+    first = command if end is None else command[:end.start()]
+    if not _charge(0) or _NOT_PLAIN.search(first):
+        return False
+    words = [word for word in _WORDS.findall(first) if not _ASSIGNMENT.fullmatch(word)]
+    if (not words or not _RUNNERS_AND_TASKS.isdisjoint(_base(word) for word in words)
+            or any(" ".join(words[:n]) in _WRAPPERS for n in (1, 2, 3))):
+        return False
+    return _project_check(hook_input, first, powershell)
 
 
 def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | None = None) -> float:
@@ -4870,12 +4867,12 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
         command = command if powershell else _stopped_heredocs(_inline_shell_strings(command, names), names)
         if not _charge(0):
             return False
-        if transcript.runner_ended(text) and transcript.cut(text) and not _check_before_cut(hook_input, command, powershell):
+        if transcript.runner_ended(text) and transcript.cut(text) and not _first_statement_is_check(hook_input, command, powershell):
             return False  # the cut may hold the name that did not start
         skip = _unfailed_moves(command, text) if moved and not powershell else None
         found = _missing_word(command, names, fold=powershell, skip=skip)
         if found is None:
-            return not transcript.runner_ended(text) or _check_before_cut(hook_input, command, powershell)
+            return not transcript.runner_ended(text) or _first_statement_is_check(hook_input, command, powershell)
         parts, at = [], 0
         while found and len(parts) <= _MISSING_STATEMENTS and _charge(0):
             parts.append(command[at:found[0]].rstrip(" \t\n;&|"))
