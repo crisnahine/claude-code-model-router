@@ -81,9 +81,9 @@ _MOVE_TARGETS = (r"^(?:\S*(?:ba|z|da|k|)sh: )?(?:(?:line )?\d+: )?(?:cd|pushd): 
 _CUT = r"^\.\.\. \[\d+ characters truncated\] \.\.\.[ \t\r]*$"
 _SAVED = r"^<persisted-output>"
 _SAVED_END = "</persisted-output>"
-# A runner that stopped on its own command not starting: the shell's exit code for it, or the runner's own line for the same.
-_RUNNER_ENDED = (r"\A\s*Exit code 127\b", r"(?:Command failed with exit code|failed on line \d+ with exit code) 127\b",
-                 r"^make(?:\[\d+\])?: \*\*\* \[[^\]\n]*\] Error 127[ \t\r]*$")
+# A runner that stopped on its own command not starting (127) or not running (126): the shell's exit code for it, or the runner's own line.
+_RUNNER_ENDED = (r"\A\s*Exit code 12[67]\b", r"(?:Command failed with exit code|failed on line \d+ with exit code) 12[67]\b",
+                 r"^make(?:\[\d+\])?: \*\*\* \[[^\]\n]*\] Error 12[67][ \t\r]*$")
 # `make` gives `Error 1` for a recipe it could not start itself, after its own line for that.
 _MAKE_NOT_STARTED = (r"^make(?:\[\d+\])?: [^\s:]+: (?:No such file or directory|Permission denied)[ \t\r]*$",
                      r"^make(?:\[\d+\])?: \*\*\* \[[^\]\n]*\] Error 1[ \t\r]*$")
@@ -150,7 +150,7 @@ def move_targets(text: str) -> list[str] | None:
 
 
 def runner_ended(text: str) -> bool:
-    """Whether the text shows a runner ended on its own command not starting: exit code 127, or a failed line of `make`."""
+    """Whether the text shows a runner ended on its own command not starting: exit code 126 or 127, or a failed line of `make`."""
     ended, make = _ended()
     text = text[:65536]
     return any(pattern.search(text) for pattern in ended) or all(pattern.search(text) for pattern in make)

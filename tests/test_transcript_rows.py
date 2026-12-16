@@ -107,6 +107,18 @@ class TranscriptRows(Sandbox):
                     result("refused", "toolu_3", error=False), result("refused", "toolu_4", at="soon"))
         self.assertEqual(transcript.Rows(text).refused({"toolu_1", "toolu_2", "toolu_3", "toolu_4"}), {"toolu_2", "toolu_4"})
 
+    def test_a_runner_ended_on_exit_code_126_or_127_in_the_shells_header_or_the_runners_own_line(self):
+        for code in (126, 127):
+            for text in (f"Exit code {code}\nsh: x: not found", f"yarn run v1\nerror Command failed with exit code {code}.",
+                         f" ELIFECYCLE  Command failed with exit code {code}.", f"error: Recipe `t` failed on line 2 with exit code {code}",
+                         f"make: *** [Makefile:3: t] Error {code}", f"make[1]: *** [t] Error {code}"):
+                with self.subTest(text=text):
+                    self.assertTrue(transcript.runner_ended(text))
+        for text in ("Exit code 125\nx", "Exit code 1260\nx", "Exit code 1\nsh: x: Permission denied", "make: *** [t] Error 1260",
+                     "saw Exit code 126 in a line", "error Command failed with exit code 12."):
+            with self.subTest(text=text):
+                self.assertFalse(transcript.runner_ended(text))
+
     def test_a_notice_counts_only_as_claude_codes_own_row(self):
         quoted = bash("echo '<task-notification><tool-use-id>toolu_1</tool-use-id>'", "toolu_5")
         listed = ["<task-notification><tool-use-id>toolu_1</tool-use-id>"]

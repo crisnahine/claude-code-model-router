@@ -1650,6 +1650,27 @@ class StopCheck(StopTranscripts):
             with self.subTest(command=command, text=text[:30]):
                 self.assertFalse(self.asked_after(command, text))
 
+    def test_exit_126_is_a_command_that_did_not_start_as_exit_127_is(self):
+        denied = "Exit code 126\nscripts/gen.sh: line 3: ./tool: Permission denied"
+        make = "Exit code 2\n/bin/sh: 1: ./gen.sh: Permission denied\nmake: *** [Makefile:3: test] Error 126"
+        yarn = "Exit code 126\nyarn run v1.22.22\n$ ./gen.sh\nerror Command failed with exit code 126."
+        pnpm = "Exit code 126\n$ ./gen.sh\nsh: ./gen.sh: Permission denied\n ELIFECYCLE  Command failed with exit code 126."
+        just = "Exit code 126\nsh: ./gen.sh: Permission denied\nerror: Recipe `test` failed on line 2 with exit code 126"
+        for command, text in (("make test && pytest -q", make), ("make -C api test; pytest -q", make), ("bash scripts/build.sh && pytest -q", denied),
+                              ("bash scripts/build.sh && pytest -q", "Exit code 126\nscripts/build.sh: line 3: ./tool: cannot execute binary file: Exec format error"),
+                              ("bash scripts/build.sh && pytest -q", "Exit code 126\n(eval):1: permission denied: ./tool"),
+                              ("bash scripts/build.sh && pytest -q", "Exit code 126\nsh: 1: ./tool: Exec format error"),
+                              ("yarn build && pytest -q", yarn), ("pnpm build; pytest -q", pnpm), ("just build && pytest -q", just),
+                              ("bash scripts/build.sh && pytest -q", "Exit code 126\nsomething the reader has no line for"),
+                              ("npm test", "Exit code 126\nsh: ./gen.sh: Permission denied")):
+            with self.subTest(command=command, text=text[:40]):
+                self.assertTrue(self.asked_after(command, text))
+        for command, text in (("pytest -q && make test", make), ("pytest -q; bash scripts/build.sh", denied), ("pytest -q && yarn build", yarn),
+                              ("pytest -q && bash scripts/build.sh", "Exit code 126\nsomething the reader has no line for"),
+                              ("bash scripts/build.sh && pytest -q", "Exit code 1\n" + denied[14:]), ("make test && pytest -q", "Exit code 1\n/bin/sh: ./gen.sh: Permission denied\nmake: [test] Error 126 (ignored)\n3 passed\n1 failed")):
+            with self.subTest(command=command, text=text[:40]):
+                self.assertFalse(self.asked_after(command, text))
+
     def test_every_nested_shell_shape_reads_as_no_check_once_the_time_is_up(self):
         gone = "Exit code 1\nbash: line 1: cd: x: No such file or directory"
         options = "-o pipefail " * 16
