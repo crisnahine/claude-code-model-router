@@ -239,6 +239,16 @@ def _main_locals(folders: list) -> list[Path]:
     return found
 
 
+def _same_folder(a: Path, b: Path) -> bool:
+    """Whether two paths are one folder, through any link or spelling by case, by device and inode where both exist."""
+    if a == b:
+        return True
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return os.path.realpath(a) == os.path.realpath(b)
+
+
 def _paths(project: Path) -> dict[str, list[Path]]:
     """The settings files of each source: a project source has one per project folder, nearest first. The local files
     start with the session's, as Claude Code lets the root's value win: a linked worktree's main checkout, then the
@@ -252,8 +262,8 @@ def _paths(project: Path) -> dict[str, list[Path]]:
     session = cfg._up_to_root(Path(session_dir) if session_dir else project)
     mine = [f for f in session if f in chain]
     root = session[-1]
-    rest = [f for f in chain if f not in session][::-1]
-    same = [f for f in rest if f == root or root in f.parents]
+    rest = [f for f in chain if not any(_same_folder(f, s) for s in session)][::-1]
+    same = [f for f in rest if any(_same_folder(g, root) for g in (f, *f.parents))]
     other = [f for f in rest if f not in same]
 
     def locals_of(group: list) -> list[Path]:

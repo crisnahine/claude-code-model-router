@@ -588,6 +588,40 @@ class LauncherLimits(Sandbox):
         self.assertIn(f"{(other / '.claude' / 'settings.local.json').as_posix()} (sets effortLevel)", reason)
         self.assertIn("cd back to the folder the session started in", reason)
 
+    def sessions_own_repository(self) -> Path:
+        """The session's repository with a subfolder; both local files set a limit key."""
+        (self.project / ".git").mkdir()
+        sub = self.project / "sub"
+        sub.mkdir()
+        for folder in (self.project, sub):
+            self.project_file(json.dumps({"effortLevel": "high"}), "settings.local.json", folder)
+        return sub
+
+    def assert_not_another_repository(self, cwd: Path) -> None:
+        self.assertEqual(settings._paths(cwd)["foreign"], [])
+        with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}):
+            self.assertEqual(settings.Snapshot({"session_id": "s1", "cwd": str(cwd)}).unread, ())
+
+    @unittest.skipUnless(os.name != "nt", "needs symbolic links")
+    def test_a_cwd_spelled_through_a_link_to_the_sessions_own_repository_is_not_another_repository(self):
+        self.sessions_own_repository()
+        link = Path(self.tmp.name) / "link"
+        link.symlink_to(self.project)
+        for cwd in (link, link / "sub"):
+            with self.subTest(cwd=cwd.name):
+                self.assert_not_another_repository(cwd)
+
+    def test_a_cwd_spelled_in_another_case_than_the_sessions_own_repository_is_not_another_repository(self):
+        self.sessions_own_repository()
+        probe = Path(self.tmp.name) / "caseprobe"
+        probe.mkdir()
+        if not (Path(self.tmp.name) / "CASEPROBE").exists():
+            self.skipTest("this volume tells names apart by case")
+        spelled = Path(self.tmp.name) / "PROJECT"
+        for cwd in (spelled, spelled / "SUB"):
+            with self.subTest(cwd=cwd.name):
+                self.assert_not_another_repository(cwd)
+
     def test_that_refusal_holds_only_under_a_limit_and_only_where_the_mod_sent_no_local_layer_and_a_file_sets_a_key(self):
         self.assertEqual(self.refusal({"effortLevel": "high"}, cap=None)[0], ())
         self.assertEqual(self.refusal({"effortLevel": "high"}, sent=True)[0], ())
