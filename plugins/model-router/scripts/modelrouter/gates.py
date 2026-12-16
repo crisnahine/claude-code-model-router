@@ -4821,7 +4821,7 @@ def _missing_word(command: str, names: list[str], start: int = 0, fold: bool = F
     return None if spot is None else (spot, len(command) if end is None else end)
 
 
-_MISSING_STATEMENTS = 64  # statements with a missing name that are read apart; past it the command reads as no check
+_MISSING_STATEMENTS = 64  # the most parts a command is split into at its missing names; past it the command reads as no check
 # Each option word is bounded, so a long run of letters backtracks a fixed number of steps. `eval` takes its string alone.
 _SHELL_STRING = _Lazy(r"""\b((?:ba|z|da|k|)sh[ \t]+(?:(?:[-+][A-Za-z]{0,15}o[ \t]+\w[\w-]{0,23}|--[\w-]{1,24}|[-+]\w{1,16})[ \t]+){0,16}"""
                       r"""-[A-Za-z]{0,16}c[A-Za-z]{0,16}|eval(?:[ \t]+--)?)[ \t]+(?:'([^']*)'|"((?:\\.|[^"\\])*)")""")

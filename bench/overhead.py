@@ -212,7 +212,7 @@ def disk_scan(runs: int) -> dict:
         started = time.perf_counter()
         gates._scan(ROOT, since, since)
         samples.append((time.perf_counter() - started) * 1000)
-    return summary(samples[1:], command=f"agent-stopped scan of this repository ({files} files)", phase="warm")
+    return summary(samples[1:], command=f"agent-stopped scan of this repository ({files} records)", phase="warm")
 
 
 def lock_rows(spawn_locks: dict) -> list[dict]:

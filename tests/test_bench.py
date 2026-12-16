@@ -2340,7 +2340,7 @@ class Overhead(unittest.TestCase):
         from modelrouter import gates
         row = overhead.disk_scan(2)
         files = len(gates._scan(ROOT, 0.0, float("inf")))
-        self.assertEqual((row["command"], row["runs"]), (f"agent-stopped scan of this repository ({files} files)", 2))
+        self.assertEqual((row["command"], row["runs"]), (f"agent-stopped scan of this repository ({files} records)", 2))
         self.assertGreater(files, 0)
 
 FILES_STUB = '''#!/usr/bin/env python3

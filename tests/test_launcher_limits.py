@@ -1532,7 +1532,7 @@ class LauncherLimits(Sandbox):
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_a_session_in_a_subfolder_of_a_worktree_reads_the_main_checkouts_local_file_whoever_owns_the_worktrees_root(self):
-        """Claude Code 2.1.348 as root (ownsub-linux.json): the main checkout's file applies whoever owns the worktree's root, .git, .claude or the
+        """Measured on Claude Code 2.1.348 as root: the main checkout's file applies whoever owns the worktree's root, .git, .claude or the
         subfolder, and not at all where another user owns the main checkout's root, .git or .claude."""
         main, tree = self.linked_worktree()
         sub = tree / "sub"
