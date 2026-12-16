@@ -69,12 +69,14 @@ _NOT_FOUND = (_SHELL_LINE + r"([^\s:]+): (?:command not found|not found|No such 
               # A version manager's shim: `pyenv: pytest: command not found`.
               r"^(?:\S*/)?\w*env: ([^\s:]+): command not found[ \t\r]*$")
 # A line of a launcher: `env` that found no interpreter, a version manager's shim, a script whose shebang names a missing interpreter (read
-# by its presence, since a CRLF script breaks the name), asdf's and Volta's shim lines. Each says that the command, or a script under it, did not start.
-_LAUNCHER = (r"^(?:\S*/)?env: [^\n]*(?:No such file or directory|Permission denied)",
-             r"^(?:\S*/)?\w*env: [^\n]*: command not found",
-             r"^(?:\S*sh:(?:\d+:)? |\(eval\):(?:\w+:)?\d+: )[^\n]*bad interpreter: ",
-             r"^No (?:preset version installed|version is set) for command \S",
-             r"^Volta error: Could not find executable \"")
+# by its presence, since a CRLF script breaks the name), asdf's, mise's and Volta's shim lines. Each says that the command, or a script under it, did not start.
+_LAUNCHER = (r"^[ \t]*(?:\S*/)?env: [^\n]*(?:No such file or directory|Permission denied)",
+             r"^[ \t]*(?:\S*/)?\w*env: [^\n]*: command not found",
+             r"^[ \t]*\w*env: version [^\n]* is not installed \(set by ",
+             r"^[ \t]*(?:\S*sh:(?:\d+:)? |\(eval\):(?:\w+:)?\d+: )[^\n]*bad interpreter: ",
+             r"^[ \t]*No (?:preset version installed|version is set) for command \S",
+             r"^[ \t]*(?:mise ERROR )?(?:No version is set|Tools? not installed) for shim: \S",
+             r"^[ \t]*Volta error: Could not find executable \"")
 
 
 # A failed `cd`, `pushd` or `popd`, by the shell's own line whatever its reason: bash, dash, zsh and PowerShell. The command it joins is found by the `cd` word, not

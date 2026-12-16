@@ -1734,15 +1734,31 @@ class StopCheck(StopTranscripts):
                       "(eval):1: ./x.sh: bad interpreter: /bin/bash\r: no such file or directory",
                       "zsh:1: ./x.sh: bad interpreter: /old/python: no such file or directory",
                       "No preset version installed for command pytest\nPlease install a version by running one of the following:",
-                      "No version is set for command pytest", 'Volta error: Could not find executable "pytest"')
+                      "No version is set for command pytest", 'Volta error: Could not find executable "pytest"',
+                      "pyenv: version `3.11.4' is not installed (set by /x/.python-version)", "rbenv: version `3.2.2' is not installed (set by /x/.ruby-version)",
+                      "nodenv: version `20.1.0' is not installed (set by /x/.node-version)", "pyenv: version `3.11.4' is not installed (set by PYENV_VERSION environment variable)",
+                      "No version is set for shim: pytest", "mise ERROR No version is set for shim: pytest",
+                      "mise ERROR No version is set for shim: pytest. Run `mise use -g python@3.12` to set a default",
+                      "Tool not installed for shim: pytest\nMissing tool version: python@3.12", "mise ERROR Tools not installed for shim: pytest",
+                      "  env: node: No such file or directory", "\tpyenv: pytest: command not found", "  bash: /x/.venv/bin/pytest: /old/python: bad interpreter: No such file or directory",
+                      "  No version is set for command pytest", '  Volta error: Could not find executable "pytest"', "  pyenv: version `3.11.4' is not installed (set by /x/.python-version)")
 
     def test_a_launcher_line_is_read_as_a_line_of_the_result(self):
         for line in self.LAUNCHER_LINES:
             self.assertTrue(transcript.launcher("Exit code 127\n" + line), line)
             self.assertTrue(transcript.launcher(line), line)
         for line in ("1 failed, 2 passed", "saw env: x: No such file or directory in a log", "environment: x: command not found", "sh: tsc: command not found",
-                     "xargs: tsc: No such file or directory", "pyenv: no such command `pytest'", "x: bad interpreter", "the shim says No version is set for command x"):
+                     "xargs: tsc: No such file or directory", "pyenv: no such command `pytest'", "x: bad interpreter", "the shim says No version is set for command x",
+                     "saw pyenv: version `3' is not installed (set by x) in a log", "pyenv: version `3' is not installed", "environment: version `3' is not installed (set by x)",
+                     "the shim says No version is set for shim: x", "mise WARN No version is set for shim: x", "pyenv: versions are listed by pyenv versions"):
             self.assertFalse(transcript.launcher("Exit code 1\n" + line), line)
+
+    def test_a_launcher_line_is_read_only_in_the_first_64_kib_of_the_result(self):
+        size = 65_536
+        for line in ("env: node: No such file or directory", "pyenv: version `3.11.4' is not installed (set by /x/.python-version)", "mise ERROR No version is set for shim: pytest"):
+            with self.subTest(line=line):
+                self.assertTrue(transcript.launcher("x" * (size - len(line) - 1) + "\n" + line))
+                self.assertFalse(transcript.launcher("x" * (size - 1) + "\n" + line))
 
     def test_a_line_of_env_a_shim_or_a_bad_interpreter_leaves_every_check_unrun_whatever_the_exit_code(self):
         for line in self.LAUNCHER_LINES:
@@ -1971,7 +1987,11 @@ class StopCheck(StopTranscripts):
                  "Exit code 126\n/bin/sh: ./a: /old: bad interpreter: Permission denied", "Exit code 127\n(eval):1: ./a: bad interpreter: /old: no such file or directory",
                  "Exit code 127\nzsh:1: ./a: bad interpreter: /old: no such file or directory", "Exit code 1\nThe term 'a' is not recognized",
                  "Exit code 1\n'a' is not recognized as an internal or external command", "Exit code 1\nNo preset version installed for command a",
-                 "Exit code 1\nNo version is set for command a", 'Exit code 1\nVolta error: Could not find executable "a"')
+                 "Exit code 1\nNo version is set for command a", 'Exit code 1\nVolta error: Could not find executable "a"',
+                 "Exit code 1\npyenv: version `3' is not installed (set by a", "Exit code 1\nrbenv: version `3' is not installed (set by a",
+                 "Exit code 1\nnodenv: version `3' is not installed (set by a", "Exit code 1\nNo version is set for shim: a",
+                 "Exit code 1\nmise ERROR No version is set for shim: a", "Exit code 1\nmise ERROR Tools not installed for shim: a",
+                 "Exit code 1\n \t env: a: No such file or directory", "Exit code 1\n \t pyenv: a: command not found")
         for head in heads:
             for gap in (" ", "\t", " \t"):
                 text = head + gap * ((size - len(head) - 1) // len(gap)) + "x"
