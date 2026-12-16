@@ -194,7 +194,9 @@ owned() {
   done
 }
 # Whether a project settings file in the working folder's or the project's repository names an option; the user's own
-# folder holds the user's file. In a linked worktree Claude Code also reads the main checkout's settings.local.json.
+# folder holds the user's file. Claude Code reads .claude/settings.local.json at the repository root, the main checkout's in a
+# linked worktree, and at the folder it started in, and no other folder's (chain-2.1.348.json); the root's only where the
+# user owns it and its .git and .claude, and it isn't the home folder.
 project_names_option() {
   user=$(config_folder)
   seen=
@@ -203,10 +205,11 @@ project_names_option() {
     [ -z "$seen" ] || [ ! "$start" -ef "$seen" ] || continue
     seen=$start
     root=$start
+    repo=
     d=$start
     while :; do
       same_folder "$d" "${HOME-}" && break
-      if [ -e "$d/.git" ]; then root=$d; break; fi
+      if [ -e "$d/.git" ]; then root=$d; repo=1; break; fi
       parent "$d"
       [ "$up" = "$d" ] && break
       d=$up
@@ -215,16 +218,22 @@ project_names_option() {
     while :; do
       if ! same_folder "$d/.claude" "$user"; then
         names_option "$d/.claude/settings.json" && return 0
-        names_option "$d/.claude/settings.local.json" && return 0
       fi
       [ "$d" = "$root" ] && break
       parent "$d"
       [ "$up" = "$d" ] && break
       d=$up
     done
+    if ! same_folder "$start/.claude" "$user"; then
+      names_option "$start/.claude/settings.local.json" && return 0
+    fi
     unsure=
-    if main_checkout "$root" && ! same_folder "$main" "${HOME-}" && ! same_folder "$main/.claude" "$user" && owned "$main"; then
-      names_option "$main/.claude/settings.local.json" && return 0
+    if [ -n "$repo" ]; then
+      top=$root
+      if main_checkout "$root"; then top=$main; fi
+      if ! same_folder "$top" "${HOME-}" && ! same_folder "$top/.claude" "$user" && owned "$top"; then
+        names_option "$top/.claude/settings.local.json" && return 0
+      fi
     fi
     [ -z "$unsure" ] || return 0
   done

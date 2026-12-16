@@ -197,14 +197,14 @@ def _flag_configs(read: dict | None) -> list[dict]:
 
 
 def _set_by_project(starts: list, live: dict, read: dict | None) -> set:
-    """The names in `live` that a project's settings file in the project folders of any of `starts` sets to that value
-    or to a value that isn't a string, or that a project file it can't read may set."""
+    """The names in `live` that a project's settings file Claude Code applies for a session started in any of `starts` (or in
+    CLAUDE_PROJECT_DIR's folder) sets to that value or to a value that isn't a string, or that a project file it can't read may set."""
     user = os.path.realpath(store.claude_home())
     chains = dict.fromkeys(folder for start in starts for folder in cfg.project_folders(Path(start)))
+    session = os.environ.get("CLAUDE_PROJECT_DIR")
     project = set()
-    for path in [folder / ".claude" / name for folder in chains
-                 if os.path.realpath(folder / ".claude") != user for name in ("settings.local.json", "settings.json")
-                 ] + _main_locals(list(chains)):
+    for path in [folder / ".claude" / "settings.json" for folder in chains if os.path.realpath(folder / ".claude") != user] + [
+            p for folder in dict.fromkeys(map(Path, [*([session] if session else []), *starts])) for p in _local_files(folder)]:
         envs = _sections(path, "env", read)
         project.update(n for n, v in live.items() if envs is None
                        or any(x == v or not isinstance(x, str) for env in envs for x in _values(env, n)))
@@ -220,25 +220,33 @@ def _present(path: Path) -> bool:
     return True
 
 
-def _main_locals(folders: list) -> list[Path]:
-    """The main checkout's settings.local.json for each linked worktree root among `folders`: Claude Code reads it there and
-    not the main checkout's settings.json. It stays out where Claude Code keeps the file with settings.json (Windows, a
-    home folder root, another user's main checkout root, .git or .claude) and where the folder is the user's own."""
+def _root_local(folder: Path) -> Path | None:
+    """The settings.local.json Claude Code keeps at the repository root for a session started in `folder`, which is the main
+    checkout's in a linked worktree. None where the file stays with the folder's own settings.json: outside a repository, on
+    Windows, where the root is the home folder or the user's config folder, and where another user owns the root (the main
+    checkout's, for a worktree), its .git or its .claude."""
     if os.name == "nt":
-        return []
-    user, home, found = os.path.realpath(store.claude_home()), cfg._home(), []
-    for folder in folders:
-        try:
-            root = cfg.git_root(folder)
-            main = cfg.main_checkout(root) if root and (root / ".git").is_file() else None
-            if main is None or main.resolve() == home or os.path.realpath(main / ".claude") == user:
-                continue
-            local = main / ".claude" / "settings.local.json"
-            if local not in found and all(cfg._mine(p) for p in (main, main / ".git", main / ".claude") if p == main or _present(p)):
-                found.append(local)
-        except (OSError, RuntimeError):
-            continue
-    return found
+        return None
+    try:
+        root = cfg.git_root(folder)
+        if root is None:
+            return None
+        top = (cfg.main_checkout(root) if (root / ".git").is_file() else None) or root
+        if top.resolve() == cfg._home() or os.path.realpath(top / ".claude") == os.path.realpath(store.claude_home()):
+            return None
+        if not all(cfg._mine(p) for p in (top, top / ".git", top / ".claude") if p == top or _present(p)):
+            return None
+        return top / ".claude" / "settings.local.json"
+    except (OSError, RuntimeError):
+        return None
+
+
+def _local_files(folder: Path) -> list[Path]:
+    """The settings.local.json files Claude Code applies for a session started in `folder`, the winning one first: the repository
+    root's, then the folder's own. A folder between the two is not read, and the user's own config folder is not a project's."""
+    user = os.path.realpath(store.claude_home())
+    files = [p for p in (_root_local(folder), folder / ".claude" / "settings.local.json") if p is not None]
+    return [p for i, p in enumerate(files) if p not in files[:i] and os.path.realpath(p.parent) != user]
 
 
 def _same_folder(a: Path, b: Path) -> bool:
@@ -252,29 +260,23 @@ def _same_folder(a: Path, b: Path) -> bool:
 
 
 def _paths(project: Path) -> dict[str, list[Path]]:
-    """The settings files of each source: a project source has one per project folder, nearest first. The local files
-    start with the session's, as Claude Code lets the root's value win: a linked worktree's main checkout, then the
-    session's chain from its repository root down to its folder, then the folders of the session's repository the hook moved
-    into, root first. The files of another repository the hook moved into follow, root first, under "foreign": a `cd` in a
-    shell leaves Claude Code reading the session's folder, a `/cd` moves it, and a hook can't tell them apart, so their values
-    are never read and `foreign_keys` finds the limit keys they set."""
+    """The settings files of each source: a project source has one per project folder, nearest first. The local files are the
+    ones Claude Code applies (`_local_files`), the winner first: the session's repository root's (a linked worktree's main
+    checkout's) and its folder's own, then those of the folder the hook moved into where that is in the session's repository. The
+    files of another repository the hook moved into follow under "foreign": a `cd` in a shell leaves Claude Code reading the
+    session's folder, a `/cd` moves it, and a hook can't tell them apart, so their values are never read and `foreign_keys`
+    finds the limit keys they set."""
     user = os.path.realpath(store.claude_home())
-    chain = cfg.project_folders(project)
     session_dir = os.environ.get("CLAUDE_PROJECT_DIR")
-    session = cfg._up_to_root(Path(session_dir) if session_dir else project)
-    mine = [f for f in session if f in chain]
-    root = session[-1]
-    rest = [f for f in chain if not any(_same_folder(f, s) for s in session)][::-1]
-    same = [f for f in rest if any(_same_folder(g, root) for g in (f, *f.parents))]
-    other = [f for f in rest if f not in same]
-
-    def locals_of(group: list) -> list[Path]:
-        return [f / ".claude" / "settings.local.json" for f in group if os.path.realpath(f / ".claude") != user]
-
-    folders = [f / ".claude" for f in chain if os.path.realpath(f / ".claude") != user]
-    own = _main_locals(mine) + locals_of(mine[::-1])
-    own += [p for p in _main_locals(same) + locals_of(same) if p not in own]
-    foreign = [p for p in _main_locals(other) + locals_of(other) if p not in own]
+    start = Path(session_dir) if session_dir else project
+    own, foreign = _local_files(start), []
+    if not _same_folder(project, start):
+        root, moved = cfg._up_to_root(start)[-1], _local_files(project)
+        if any(_same_folder(g, root) for g in (project, *project.parents)):
+            own += [p for p in moved if p not in own]
+        else:
+            foreign = [p for p in moved if p not in own]
+    folders = [f / ".claude" for f in cfg.project_folders(project) if os.path.realpath(f / ".claude") != user]
     return {"policy": list(map(Path, MANAGED_SETTINGS)), "user": [store.claude_home() / "settings.json"],
             "local": own + foreign,
             "project": [f / "settings.json" for f in folders], "foreign": foreign}
