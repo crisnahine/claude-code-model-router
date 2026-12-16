@@ -310,7 +310,7 @@ class AForkSkillWhenASettingsFileCannotBeRead(SkillCase):
         other = self.project.parent / "other"
         (other / ".git").mkdir(parents=True)
         (other / "pkg").mkdir()
-        foreign = other / ".claude" / "settings.local.json"
+        foreign = other / "pkg" / ".claude" / "settings.local.json"
         foreign.parent.mkdir()
         foreign.write_bytes(json.dumps({"effortLevel": "high"}).encode("utf-8"))
         self.put("context: fork\nmodel: sonnet\n")

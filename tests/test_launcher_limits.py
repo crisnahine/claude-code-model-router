@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from unittest import mock
 
@@ -460,6 +460,7 @@ class LauncherLimits(Sandbox):
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
             self.assertEqual(settings.effort_layers(tree)["local"], {"effortLevel": "high"})
 
+    @unittest.skipIf(os.name == "nt", "Claude Code keeps the root's local file with settings.json on Windows")
     def test_a_session_started_in_a_subfolder_reads_the_repository_roots_local_file_first(self):
         (self.project / ".git").mkdir()
         sub = self.project / "src" / "pkg"
@@ -477,6 +478,7 @@ class LauncherLimits(Sandbox):
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(session)}):
             return settings._paths(session)["local"]
 
+    @unittest.skipIf(os.name == "nt", "Claude Code keeps the root's local file with settings.json on Windows")
     def test_a_session_in_a_subfolder_applies_the_roots_local_file_and_its_own_and_none_between(self):
         """Claude Code 2.1.348 (settings4/probe/chain-2.1.348.json): with local files at the root, one folder down and two down, a
         session two down applied the root's and its own, the root's value won, and the middle one did not apply."""
@@ -508,6 +510,7 @@ class LauncherLimits(Sandbox):
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(sub)}):
             self.assertEqual(settings.effort_layers(sub)["local"], {"effortLevel": "low"})
 
+    @unittest.skipIf(os.name == "nt", "Claude Code keeps the root's local file with settings.json on Windows")
     def test_a_local_file_stays_with_the_start_folder_where_the_root_is_another_users_or_the_home_folder(self):
         (self.project / ".git").mkdir()
         sub = self.project / "a"
@@ -521,6 +524,7 @@ class LauncherLimits(Sandbox):
         with mock.patch.object(cfg, "_home", lambda: self.project.resolve()):
             self.assertEqual(self.local_paths(sub), [own])
 
+    @unittest.skipIf(os.name == "nt", "Claude Code keeps the root's local file with settings.json on Windows")
     def test_the_roots_local_file_is_the_nearest_repositorys_and_a_folder_with_no_repository_reads_its_own_alone(self):
         """Claude Code 2.1.348 (chain-2.1.348.json): a repository inside another applied its own root's file, and a session with no
         repository above it applied its own folder's file alone."""
@@ -568,6 +572,16 @@ class LauncherLimits(Sandbox):
                 self.assertEqual(self.named_by(folder, sub, "settings.json"), applied)
         self.assertTrue(self.named_by(self.project, self.project, "settings.json"))
 
+    @unittest.skipUnless(os.name == "nt", "the other systems keep the local file at the repository root")
+    def test_on_windows_the_local_file_stays_with_the_start_folder(self):
+        (self.project / ".git").mkdir()
+        sub = self.project / "a"
+        sub.mkdir()
+        self.project_file("{}", "settings.local.json")
+        own = self.project_file("{}", "settings.local.json", sub)
+        self.assertEqual(self.local_paths(sub), [own])
+
+    @unittest.skipIf(os.name == "nt", "Claude Code keeps the root's local file with settings.json on Windows")
     def test_only_the_local_files_claude_code_applies_can_set_an_option_a_hook_is_handed(self):
         (self.project / ".git").mkdir()
         middle, sub = self.project / "a", self.project / "a" / "b"
@@ -586,6 +600,7 @@ class LauncherLimits(Sandbox):
     def local_files(self, *folders: Path) -> list[Path]:
         return [f / ".claude" / "settings.local.json" for f in folders]
 
+    @unittest.skipIf(os.name == "nt", "Claude Code keeps the root's local file with settings.json on Windows")
     def test_a_hook_whose_cwd_moved_into_another_repository_keeps_the_sessions_local_files_first(self):
         (self.project / ".git").mkdir()
         session = self.project / "src"
@@ -595,6 +610,7 @@ class LauncherLimits(Sandbox):
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(session)}):
             self.assertEqual(settings._paths(other)["local"], self.local_files(self.project, session, other))
 
+    @unittest.skipIf(os.name == "nt", "Claude Code keeps the root's local file with settings.json on Windows")
     def test_a_sibling_folder_the_hook_runs_in_gives_its_files_no_value_and_comes_after_the_sessions_own(self):
         (self.project / ".git").mkdir()
         session, sibling = self.project / "a", self.project / "b"
@@ -638,6 +654,7 @@ class LauncherLimits(Sandbox):
                     "modelOverrides": {"claude-opus-5-5": "claude-haiku-4-5"},
                     "modelSettings": {"claude-opus-5-5": {"effortLevel": "high", "maxEffortLevel": "high"}}}
 
+    @unittest.skipIf(os.name == "nt", "Claude Code keeps the root's local file with settings.json on Windows")
     def test_another_repositorys_local_files_run_after_the_sessions_root_first(self):
         other, inner = self.other_repository()
         for folder in (other, inner):
@@ -645,6 +662,7 @@ class LauncherLimits(Sandbox):
         self.assertEqual(settings._paths(inner)["local"], self.local_files(self.project, other, inner))
         self.assertEqual(settings._paths(inner)["foreign"], [inner / ".claude" / "settings.json", *self.local_files(other, inner)])
 
+    @unittest.skipIf(os.name == "nt", "Claude Code keeps the root's local file with settings.json on Windows")
     def test_another_repositorys_local_file_gives_no_value_for_any_key(self):
         other, inner = self.other_repository()
         for folder in (other, inner):
@@ -692,6 +710,7 @@ class LauncherLimits(Sandbox):
         for word in ("moved into another folder", "cd in a shell", "max_tier or min_tier in /config", "(sets"):
             self.assertIn(word, reason)
 
+    @unittest.skipIf(os.name == "nt", "Claude Code keeps the root's local file with settings.json on Windows")
     def test_the_refusal_names_the_whole_path_of_a_file_above_the_hooks_folder_and_says_to_cd_back(self):
         other, inner = self.other_repository()
         self.project_file(json.dumps({"effortLevel": "high"}), "settings.local.json", other)
@@ -762,13 +781,15 @@ class LauncherLimits(Sandbox):
     def test_a_path_is_plain_with_any_letter_or_digit_and_a_few_marks_and_never_with_a_control_character_or_a_shell_one(self):
         for name in ("RUNNER~1", "my project", "repo (copy)", "a+b,c=d%e!f", "caf\u00e9", "\u9879\u76ee", "a.b_c-d@e:f[g]"):
             with self.subTest(name=name):
-                self.assertEqual(cfg.plain_path(Path("/work") / name / ".claude" / "settings.json"),
+                self.assertEqual(cfg.plain_path(PurePosixPath("/work") / name / ".claude" / "settings.json"),
                                  f"/work/{name}/.claude/settings.json")
         for bad in ("a\nb", "a\tb", "a\x00b", "a\x1bb", "a'b", 'a"b', "a`b", "a$b", "a<b", "a>b", "a|b", "a;b", "a&b", "a*b",
                     "a?b", "a\\b", "a\u202eb", "a\u00a0b"):
             with self.subTest(bad=bad):
-                self.assertIsNone(cfg.plain_path(Path("/work") / bad))
-        self.assertIsNone(cfg.plain_path(Path("/" + "a" * 400)))
+                self.assertIsNone(cfg.plain_path(PurePosixPath("/work") / bad))
+        self.assertIsNone(cfg.plain_path(PurePosixPath("/" + "a" * 400)))
+        runner = PureWindowsPath("C:/Users/RUNNER~1/AppData/Local/Temp/tmp x/project/.claude/settings.local.json")
+        self.assertEqual(cfg.plain_path(runner), "C:/Users/RUNNER~1/AppData/Local/Temp/tmp x/project/.claude/settings.local.json")
 
     def assert_a_moved_folders_file_is_unsure(self, start: Path, moved: Path, name: str, body: dict, key: str) -> None:
         """A session started in `start` whose hook now runs in `moved`, where `name` sets `key`: under a cap, with no layer from the
@@ -807,6 +828,8 @@ class LauncherLimits(Sandbox):
         self.assert_a_moved_folders_file_is_unsure(session, sibling, "settings.local.json", {"model": "opus"}, "model")
 
     def effort_of_two_local_files(self, root: dict, sub: dict) -> dict:
+        if os.name == "nt":
+            self.skipTest("Claude Code keeps the root's local file with settings.json on Windows")
         (self.project / ".git").mkdir()
         folder = self.project / "src"
         folder.mkdir()
@@ -840,6 +863,8 @@ class LauncherLimits(Sandbox):
 
     def test_a_models_cap_is_the_lowest_valid_one_across_the_roots_file_and_the_starting_folders_and_not_a_folder_between(self):
         """A folder between the root and the starting folder applies no file (chain-2.1.348.json), so its cap, a low one here, counts for nothing."""
+        if os.name == "nt":
+            self.skipTest("Claude Code keeps the root's local file with settings.json on Windows")
         sub = self.project / "a" / "b"
         sub.mkdir(parents=True)
         (self.project / ".git").mkdir()
