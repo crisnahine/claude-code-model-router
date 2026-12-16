@@ -1356,6 +1356,28 @@ class StopCheck(StopTranscripts):
             with self.subTest(command=command):
                 self.assertFalse(self.asked_after(command, self.CD_GONE))
 
+    def expires_inside_inlining(self):
+        """A hook run whose time runs out while a command's shell strings are being read."""
+        real = gates._inline_shell_strings
+
+        def late(*args, **kwargs):
+            gates._run_until = 0.0
+            return real(*args, **kwargs)
+        return mock.patch.object(gates, "_inline_shell_strings", late)
+
+    def test_a_check_after_the_time_is_up_is_no_check_whatever_the_name_it_could_not_find(self):
+        command = "bash -c 'pytest -q'"
+        text = "Exit code 2\n/usr/bin/python3: can't open file '/p/my script.py': [Errno 2] No such file or directory"
+        tail = Path(self.transcript(self.bash(command), self.result(text))).read_text(encoding="utf-8")
+        hook = {"cwd": str(self.project)}
+        self.assertTrue(gates._check_started_in(hook, tail, 0.0, {"toolu_1": True}))
+        gates._run_left, gates._run_until = 10, time.monotonic() + 1000
+        try:
+            with self.expires_inside_inlining():
+                self.assertFalse(gates._check_started_in(hook, tail, 0.0, {"toolu_1": True}))
+        finally:
+            gates._run_left = None
+
     def test_zsh_names_its_errexit_option_in_any_case_with_or_without_underscores(self):
         gone = "Exit code 1\nzsh:cd:1: no such file or directory: api"
         for command in ("zsh -o err_exit -c 'cd api; pytest -q'", "zsh -o ERR_EXIT -c 'cd api; pytest -q'", "zsh -o ErrExit -c 'cd api; pytest -q'",

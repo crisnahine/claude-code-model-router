@@ -4706,6 +4706,8 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
         if transcript.CD in names:  # a failed `cd` is found by its own word, whatever its target
             names = [name for name in names if name != transcript.CD] + sorted(_POWERSHELL_MOVES | {"pop-location", "popd"} if powershell else _MOVES | {"popd"})
         command = command if powershell else _inline_shell_strings(command, names)
+        if not _charge(0):
+            return False
         found = _missing_word(command, names, fold=powershell)
         if found is None:
             return True
