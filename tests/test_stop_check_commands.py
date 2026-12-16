@@ -1560,6 +1560,20 @@ class StopCheck(StopTranscripts):
                 self.assertTrue(self.asked_after(command, text))
 
 
+    def test_a_cut_notice_for_saved_output_counts_only_with_its_closing_tag(self):
+        line = "bash: line 1: cd: b: No such file or directory"
+        opened = "<persisted-output>\nOutput too large (204.8KB). Full output saved to: /tmp/a.txt\n\nPreview (first 2KB):\n"
+        self.assertTrue(transcript.cut(opened + line + "\n...\n</persisted-output>"))
+        self.assertTrue(transcript.cut("Exit code 1\n" + opened + line + "\n...\n</persisted-output>"))
+        self.assertFalse(transcript.cut("Exit code 1\n" + opened + line))
+        self.assertFalse(transcript.cut("Exit code 1\nsaw <persisted-output> in a line\n" + line + "\n</persisted-output>"))
+        self.assertEqual(transcript.move_targets("Exit code 1\n" + opened + line), ["b"])
+        text = "Exit code 1\n" + "<persisted-output>\n" * 3400
+        start = time.process_time()
+        transcript.cut(text)
+        self.assertLess(time.process_time() - start, 1.5 * SLOWDOWN)
+
+
     def test_a_runner_that_ended_because_its_own_command_did_not_start_never_ran_the_check(self):
         for command, text in (("npm test", "Exit code 127\nsh: nonexistent-tool-xyz: command not found"),
                               ("npm run test", "Exit code 127\n> x@1.0.0 test\n> nonexistent-tool-xyz\n\nsh: nonexistent-tool-xyz: command not found"),
