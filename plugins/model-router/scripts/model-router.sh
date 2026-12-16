@@ -220,7 +220,7 @@ owned() {
 # Whether a project settings file Claude Code applies names an option; the user's own folder holds the user's file. It
 # reads .claude/settings.json and .claude/settings.local.json in the folder it started in, and .claude/settings.local.json at
 # the repository root (the main checkout's in a linked worktree), where the user owns the root's folder, .git and .claude and
-# it isn't the home folder; no folder between is read (chain-2.1.348.json). On Windows (OS=Windows_NT, which a project's `env` can set, and a /proc/cygdrive folder, which Git Bash, MSYS2 and Cygwin have) the root's file stays with the folder's own.
+# it isn't the home folder; no folder between is read (chain-2.1.348.json).
 project_names_option() {
   user=$(config_folder)
   seen=
@@ -243,7 +243,7 @@ project_names_option() {
       names_option "$start/.claude/settings.local.json" && return 0
     fi
     unsure=
-    if [ -n "$repo" ] && { [ "${OS-}" != Windows_NT ] || [ ! -d /proc/cygdrive ]; }; then
+    if [ -n "$repo" ]; then
       top=$root
       if main_checkout "$root"; then top=$main; fi
       if ! same_folder "$top" "${HOME-}" && ! same_folder "$top/.claude" "$user" && owned "$top"; then

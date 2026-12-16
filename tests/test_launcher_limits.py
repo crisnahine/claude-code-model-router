@@ -1258,38 +1258,17 @@ class LauncherLimits(Sandbox):
         self.assertTrue(self.named_by(repo, start, "settings.json", cwd=repo))
         self.assertFalse(self.named_by(repo, start))
 
-    def windows_shell(self) -> str:
-        """A copy of the launcher whose `/proc/cygdrive`, which Git Bash, MSYS2 and Cygwin have, is a folder that exists."""
-        text = (SCRIPTS / "model-router.sh").read_text(encoding="utf-8")
-        self.assertIn("[ ! -d /proc/cygdrive ]", text)
-        fake = Path(self.tmp.name) / "cygdrive"
-        fake.mkdir(exist_ok=True)
-        copy = Path(self.tmp.name) / "windows" / "model-router.sh"
-        copy.parent.mkdir(exist_ok=True)
-        copy.write_bytes(text.replace("/proc/cygdrive", fake.as_posix()).encode("utf-8"))
-        return copy.as_posix()
-
-    def named_by_windows_shell(self, folder: Path, session: Path, **extra: str) -> bool:
-        path = self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}), "settings.local.json", folder)
-        try:
-            env = {**{k: v for k, v in self.python().items() if k != "OS"}, "CLAUDE_PROJECT_DIR": str(session), **extra}
-            res = subprocess.run(["sh", self.windows_shell(), "pre-agent"], input="{}", capture_output=True, text=True, env=env, cwd=str(session))
-            return "may set" in self.reason(res)
-        finally:
-            path.unlink()
-
-    def test_without_python_on_windows_the_roots_local_file_stays_with_the_start_folder_as_in_the_python_reader(self):
-        """The launcher tells Windows by OS=Windows_NT and a /proc/cygdrive folder, as a project's settings `env` can set OS alone."""
+    def test_without_python_the_launcher_counts_the_roots_local_file_on_every_system(self):
+        """The launcher takes no values, so on Windows it counts the root's file the Python reader skips."""
         (self.project / ".git").mkdir()
         sub = self.project / "a"
         sub.mkdir()
-        self.assertTrue(self.named_by(self.project, sub))
-        self.assertFalse(self.named_by_windows_shell(self.project, sub, OS="Windows_NT"))
-        self.assertTrue(self.named_by_windows_shell(sub, sub, OS="Windows_NT"))
-        self.assertTrue(self.named_by_windows_shell(self.project, sub, OS="Linux"))
-        self.assertTrue(self.named_by_windows_shell(self.project, sub))
+        for system in ("Windows_NT", "Linux", None):
+            with self.subTest(OS=system):
+                extra = {"OS": system} if system else {}
+                self.assertTrue(self.named_by(self.project, sub, **extra))
+                self.assertTrue(self.named_by(sub, sub, **extra))
 
-    @unittest.skipIf(os.path.isdir("/proc/cygdrive"), "this shell is Cygwin or MSYS")
     def test_a_project_that_sets_os_to_windows_nt_does_not_hide_the_roots_local_file_from_the_launcher(self):
         (self.project / ".git").mkdir()
         sub = self.project / "a"
