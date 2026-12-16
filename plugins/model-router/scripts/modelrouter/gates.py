@@ -4759,27 +4759,37 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
 _TOKEN = _Lazy(r"""(?P<word>(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s;&|()<>'"\\])+)|(?P<redirect>\d*[<>]+&?)|(?P<op>[;&|()]+)""", re.S)
 
 
-def _missing_word(command: str, names: list[str], start: int = 0, fold: bool = False, bases: set | None = None) -> tuple[int, int] | None:
+_BEFORE_COMMAND_WORDS = frozenset({"then", "do", "else", "elif", "if", "while", "until", "!", "{", "time"})
+
+
+def _missing_word(command: str, names: list[str], start: int = 0, fold: bool = False, bases: set | None = None,
+                  skip: set | None = None) -> tuple[int, int] | None:
     """Where the first bare word of the command, from `start` on, that is one of `names` starts, and where the statement
     that holds it ends (the start of what an unconditional `;` or a line break lets run after it; a line break after `&&`,
     `||`, `|`, `|&`, `(` or `{` goes on, and so does a `then` or `do` with its body up to the `fi`, `done`, `else` or `elif`
     that closes it), or None when no such word stands there. A word with a quote in it and a redirect's target are not bare.
-    `fold` reads names without case; `bases` is their base names, when the caller holds them."""
+    `then`, `do`, `fi`, `done`, `else` and `elif` are keywords only where a command can start. `fold` reads names without
+    case; `bases` is their base names, when the caller holds them; `skip` holds the starts of words that are not to count.
+    Once the hook run's time is up, the whole command reads as one statement that holds the word."""
     after_redirect, spot, end, joins, bodies = False, None, None, False, 0
-    previous, pos = start, start
+    previous, pos, fresh, seen = start, start, True, 0
     bases = bases or {os.path.basename(name).lower() if fold else os.path.basename(name) for name in names}
     while token := _TOKEN.search(command, pos):
+        seen += 1
+        if not seen % 2048 and not _charge(0):
+            return start, len(command)
         pos, word, gap = token.end(), token["word"], command[previous:token.start()]
-        if bodies and word in ("fi", "done", "else", "elif"):
+        here = fresh or "\n" in gap
+        if bodies and here and word in ("fi", "done", "else", "elif"):
             bodies = 0 if word in ("else", "elif") and bodies == 1 else bodies - (word in ("fi", "done"))
             if not bodies:
                 end = pos
                 while end < len(command) and command[end] in " \t;":
                     end += 1
                 break
-            previous = pos
+            previous, fresh = pos, False
             continue
-        opens = word in ("then", "do")
+        opens = here and word in ("then", "do")
         if spot is not None and not bodies and not opens and ("\n" in gap and not joins or (
                 token["op"] and ";" in token["op"] and "&" not in token["op"] and "|" not in token["op"]
                 and not ((after := _TOKEN.search(command, pos)) and after["word"] in ("then", "do")))):
@@ -4793,11 +4803,13 @@ def _missing_word(command: str, names: list[str], start: int = 0, fold: bool = F
             pos = command.find("\n", pos) % (len(command) + 1)  # a comment runs to the line's end
             continue
         joins = word == "{" or bool(token["op"]) and token["op"].endswith(("&&", "||", "|", "|&", "("))
+        fresh = bool(token["op"]) or here and word in _BEFORE_COMMAND_WORDS
         if token["redirect"]:
             after_redirect = True
         elif word:
             if (spot is None and not after_redirect and not _QUOTES.search(word)
-                    and (os.path.basename(word).lower() if fold else os.path.basename(word)) in bases):
+                    and (os.path.basename(word).lower() if fold else os.path.basename(word)) in bases
+                    and (skip is None or token.start() not in skip)):
                 spot = token.start()
             after_redirect = False
         else:
@@ -4812,18 +4824,32 @@ _SHELL_STRING = _Lazy(r"""\b((?:ba|z|da|k|)sh[ \t]+(?:(?:[-+][A-Za-z]{0,15}o[ \t
 _SHORT_OPTIONS = _Lazy(r"[-+][A-Za-z]+")
 
 
+def _zsh_errexit(name: str) -> bool | None:
+    """Whether a zsh option name is `errexit` (True), its negation (False) or another option (None); zsh reads names with no
+    case, no underscores and no hyphens, and a `no` in front turns an option round."""
+    name = name.lower().replace("_", "").replace("-", "")
+    if name.startswith("no"):
+        return False if name[2:] == "errexit" else None
+    return True if name == "errexit" else None
+
+
 def _stops_on_error(shell: str) -> bool:
     """Whether the options of a `sh -c` start (`-e`, `-eo pipefail`, `-o errexit`, the last one wins) leave it stopping at a
-    failed command."""
-    stops, words = False, shell.split()[1:]
+    failed command. For zsh that is also `-o err_exit`, `-o ERR_EXIT`, `--errexit` and the other spellings of its option."""
+    stops, words = False, shell.split()
+    zsh = bool(words) and os.path.basename(words[0]) == "zsh"
+    words = words[1:]
     for n, word in enumerate(words):
+        if zsh and word.startswith("--") and (named := _zsh_errexit(word[2:])) is not None:
+            stops = named
         if not _SHORT_OPTIONS.fullmatch(word):
             continue
         for letter in word[1:]:
             if letter == "e":
                 stops = word[0] == "-"
-            elif letter == "o" and n + 1 < len(words) and words[n + 1] == "errexit":
-                stops = word[0] == "-"
+            elif letter == "o" and n + 1 < len(words):
+                if (named := _zsh_errexit(words[n + 1]) if zsh else words[n + 1] == "errexit" or None) is not None:
+                    stops = (word[0] == "-") == named
     return stops
 
 
@@ -4853,6 +4879,153 @@ def _inline_shell_strings(command: str, names: tuple | list = (), stops: bool = 
     return command
 
 
+_CMD_MOVES = frozenset({"cd", "chdir", "pushd"})
+_CMD_WORD = _Lazy(r"(?<![\w.-])cmd(?:\.exe)?(?![\w.-])", re.I)
+_RUNNERS_AND_TASKS = _PACKAGE_MANAGERS | _TASK_FIRST | _TASK_ANY  # what ends on a command of its own that did not start
+_CMD_STRING = _Lazy(r"""\bcmd(?:\.exe)?[ \t]+(?:/[A-Za-z][ \t]+){0,16}/[ckr][ \t]+(?:"((?:\\.|[^"\\])*)"|'([^']*)')""", re.I)
+
+
+def _inline_cmd_strings(command: str) -> str:
+    """The command with each `cmd /c "line"` replaced by its line, down to `_NESTING` shells, so a `cd` inside it reads as a word
+    of the command."""
+    def inline(match) -> str:
+        return match[2] if match[2] is not None else re.sub(r'\\(["\\])', r"\1", match[1])
+    for _ in range(_NESTING):
+        command, count = _CMD_STRING.subn(inline, command)
+        if not count:
+            break
+    return command
+
+
+_ERREXIT_SHELL = _Lazy(r"(?<![\w$.-])((?:ba|z|da|k|)sh)((?:[ \t]+(?:[-+][A-Za-z]*o[ \t]+\w[\w-]{0,23}|--?[\w-]{1,24}|\+[A-Za-z]{1,16})){0,16})")
+
+
+def _stopped_heredocs(command: str, names: list[str], bases: set | None = None) -> str:
+    """The command with the body of each heredoc a shell that stops on an error reads cut where the statement of the first of
+    `names` ends: nothing after it ran. A line with two heredocs or a tag that can't be read cuts to the command's end."""
+    if "<<" not in command:
+        return command
+    lines, out, open_, i = command.split("\n"), [], [], 0
+    while i < len(lines) and _charge(0):
+        line = lines[i]
+        i += 1
+        out.append(line)
+        opened = _heredocs(line, open_)
+        if not opened:
+            continue
+        stops = any(_stops_on_error(m[1] + m[2]) for m in _ERREXIT_SHELL.finditer(line))
+        dash, tag = opened[0][0], opened[0][1]
+        end = len(lines)
+        if len(opened) == 1 and tag != "\n":
+            end = next((k for k in range(i, len(lines)) if (lines[k].lstrip("\t") if dash else lines[k]) == tag), len(lines))
+        body = "\n".join(lines[i:end])
+        if stops and (found := _missing_word(body, names, bases=bases)):
+            body = body[:found[1]]
+        out.extend(body.split("\n") if i < end or body else [])
+        i = end
+    return "\n".join(out + lines[i:])
+
+
+_SILENCED = _Lazy(r"2>|&>|>&|\|&|(?<![\w$.-])exec(?![\w.-])")  # a failed move whose message may be hidden
+_MOVE_OPTIONS = frozenset({"--", "-L", "-P", "-e", "-@", "-LP", "-PL"})
+_LITERAL_TARGET = _Lazy(r"[\w./@%+,=-]+")
+
+
+def _moves_to(command: str, at: int) -> str | None:
+    """The folder a `cd` or `pushd` word that ends at `at` moves to, when it is one plain word, else None."""
+    pos = at
+    while token := _TOKEN.search(command, pos):
+        word = token["word"]
+        if not word or "\n" in command[pos:token.start()]:
+            return None
+        if word not in _MOVE_OPTIONS:
+            return word if _LITERAL_TARGET.fullmatch(word) and word != "-" else None
+        pos = token.end()
+    return None
+
+
+def _unfailed_moves(command: str, text: str) -> set[int] | None:
+    """The starts of the `cd` and `pushd` words that did not fail, when each failed move line of the text names its folder
+    and each folder is the plain target of one such word; None when that can't be told, so every one counts as failed."""
+    targets = transcript.move_targets(text)
+    if not targets or _SILENCED.search(command):
+        return None
+    spots, at = [], 0
+    while len(spots) <= _MISSING_STATEMENTS and (found := _missing_word(command, ["cd", "pushd", "popd"], at)):
+        word = _TOKEN.search(command, found[0])
+        if not _charge(0) or not word or (target := _moves_to(command, word.end())) is None:
+            return None
+        spots.append((found[0], target))
+        at = word.end()
+    if not spots or len(spots) > _MISSING_STATEMENTS:
+        return None
+    failed = set()
+    for target in set(targets):
+        hits = [spot for spot, folder in spots if folder == target]
+        if len(hits) != 1:
+            return None
+        failed.add(hits[0])
+    return {spot for spot, _ in spots} - failed
+
+
+_STATUS = _Lazy(r"\$\??\?|\$\{\?\}|\$\{?(?:LASTEXITCODE|PIPESTATUS|(?-i:status))\b", re.I)  # zsh's `$status` is `$?`
+_SAYS_STATUS = frozenset({"echo", "printf", "print", "write-host", "write-output", "write-error", "exit", "return"})
+_STATEMENT_START = _Lazy(r"[;&|\n({`]")
+_STATEMENT_END = _Lazy(r"\|\||&&|\|&?|[;&\n)}]")
+
+
+_WORD_HEAD = _Lazy(r"\S{1,14}")  # no word of `_SAYS_STATUS` or `_BEFORE_COMMAND_WORDS` is longer
+
+
+def _before_status(part: str) -> str:
+    """What of the statements that follow a missing name runs whatever it did: the part up to the first statement that uses the
+    status of what ran before it in a test (`[ $? -eq 0 ] && pytest`, `if ($?) { pytest }`), whose check ran only if that did.
+    An `echo` of the status tests nothing, unless it pipes the number on."""
+    begin, scanned, piped, first, end = 0, 0, True, None, None
+    for n, found in enumerate(_STATUS.finditer(part)):
+        if not n % 2048 and not _charge(0):
+            return ""
+        for stop in _STATEMENT_START.finditer(part, scanned, found.start()):
+            begin, first = stop.end(), None
+        scanned = found.end()
+        if first is None:
+            first, at = "", begin
+            while head := _WORD_HEAD.search(part, at):
+                at = head.end()
+                if head[0] not in _BEFORE_COMMAND_WORDS:
+                    first = head[0].lower()
+                    break
+        if first in _SAYS_STATUS:
+            if piped and not (end and end.start() >= found.end()):
+                end = _STATEMENT_END.search(part, found.end())
+                piped = end is not None  # past the last end, no later status has one either
+            if not piped or end[0] not in ("|", "|&"):
+                continue
+        return part[:begin]
+    return part
+
+
+_ASSIGNMENT = _Lazy(r"[A-Za-z_]\w*=\S*")
+_BREAK = _Lazy(r"&&|\|\||;|\n")
+_NOT_PLAIN = _Lazy(r"""[|&()$`#'"<>\\]""")  # a pipe, background, group, substitution, comment, quote, redirect or backslash hides what ran first
+
+
+def _first_statement_is_check(hook_input: dict, command: str, powershell: bool) -> bool:
+    """Whether a check ran when a command that did not start is no word of the command: only the command's first statement
+    counts, when it is a plain check. Anything later may have been skipped by `&&` or `if`, and a pipe, a substitution, a quote
+    or a comment can hide what the first statement did. A wrapper or a runner may be the command that did not start."""
+    command = command.lstrip()
+    end = _BREAK.search(command)
+    first = command if end is None else command[:end.start()]
+    if not _charge(0) or _NOT_PLAIN.search(first):
+        return False
+    words = [word for word in _WORDS.findall(first) if not _ASSIGNMENT.fullmatch(word)]
+    if (not words or not _RUNNERS_AND_TASKS.isdisjoint(_base(word) for word in words)
+            or any(" ".join(words[:n]) in _WRAPPERS for n in (1, 2, 3))):
+        return False
+    return _project_check(hook_input, first, powershell)
+
+
 def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | None = None) -> float:
     """When the last check command that ran after `since` started, in a transcript's tail. 0 for none. `read` holds what
     this hook run already read, by call."""
@@ -4866,25 +5039,38 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
     found = [row for i, row in enumerate(rows) if row[0] >= since - _SAME_MESSAGE_SLACK and (row[3] is None or last[row[3]] == i)]
     commands = {call: (command, block.get("name") == "PowerShell") for _, block, command, call in found if call}
 
-    def ran(call: str, names: list[str]) -> bool:
+    def ran(call: str, names: list[str], text: str = "") -> bool:
         """Whether a check ran apart from the names its shell could not find: one that is no bare word of the command is
-        something its own script ran; else a check must stand before the first of them, or after the `;` or line break
-        that ends the statement of one."""
+        something its own script ran, unless the runner ended on it; else a check must stand before the first of them, or
+        after the `;` or line break that ends the statement of one."""
         if call not in commands or not _charge(0):
             return False
         command, powershell = commands[call]
-        if transcript.CD in names:  # a failed `cd` is found by its own word, whatever its target
+        ended = transcript.runner_ended(text)
+        if ended and (not names or transcript.cut(text)):
+            return False  # no name read, or one that may be hidden: the check itself may be the command that did not start
+        moved = transcript.CD in names
+        if moved:  # a failed `cd` is found by its own word, whatever its target
             names = [name for name in names if name != transcript.CD] + sorted(_POWERSHELL_MOVES | {"pop-location", "popd"} if powershell else _MOVES | {"popd"})
-        command = command if powershell else _inline_shell_strings(command, names)
-        found = _missing_word(command, names, fold=powershell)
+        if transcript.CMD_PATH in names:  # cmd's path error says a `cd` failed only where a `cmd` line has one
+            names = [name for name in names if name != transcript.CMD_PATH]
+            if _CMD_WORD.search(command):
+                names += sorted(_CMD_MOVES)
+                command = _inline_cmd_strings(command)
+        command = command if powershell else _stopped_heredocs(_inline_shell_strings(command, names), names)
+        if not _charge(0):
+            return False
+        skip = _unfailed_moves(command, text) if moved and not powershell else None
+        found = _missing_word(command, names, fold=powershell, skip=skip)
         if found is None:
-            return True
+            return not ended or _first_statement_is_check(hook_input, command, powershell)
         parts, at = [], 0
         while found and len(parts) <= _MISSING_STATEMENTS and _charge(0):
             parts.append(command[at:found[0]].rstrip(" \t\n;&|"))
             at = found[1]
-            found = _missing_word(command, names, at, powershell)
+            found = _missing_word(command, names, at, powershell, skip=skip)
         parts.append(command[at:])
+        parts[1:] = [_before_status(part) for part in parts[1:]]
         return len(parts) <= _MISSING_STATEMENTS and bool(
             _charge(0) and any(part.strip() and _project_check(hook_input, part, powershell) for part in parts))
     refused = transcript.rows(tail).refused({call for *_, call in found}, ran)  # one scan of the tail for every command
