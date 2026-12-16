@@ -718,7 +718,7 @@ class LauncherLimits(Sandbox):
         with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}):
             reason = json.loads(run_hook("pre-agent", call))["hookSpecificOutput"]["permissionDecisionReason"]
         self.assertIn(f"{(other / '.claude' / 'settings.local.json').as_posix()} (sets effortLevel)", reason)
-        self.assertIn(f"cd back to the folder the session started in ({self.project.as_posix()}) (the user can /cd back)", reason)
+        self.assertIn(f"cd back to the folder the session started in ({self.project.as_posix()}) (the user can /cd back, or call ExitWorktree", reason)
 
     def test_the_cd_back_line_names_no_start_folder_whose_path_is_not_plain(self):
         found = (f"{(self.project / '.claude' / 'settings.local.json').as_posix()} (sets model)",)
@@ -826,6 +826,51 @@ class LauncherLimits(Sandbox):
         session.mkdir()
         sibling.mkdir()
         self.assert_a_moved_folders_file_is_unsure(session, sibling, "settings.local.json", {"model": "opus"}, "model")
+
+    def entered_worktree(self, start_body: dict | None, worktree_body: dict, name: str = "settings.json") -> tuple[Path, Path]:
+        """A session started in the repository whose hook now runs in a worktree under it, as after EnterWorktree: the start folder
+        keeps CLAUDE_PROJECT_DIR and the worktree gets the cwd (chain-2.1.348.json, enter-2.1.348.json)."""
+        shutil.rmtree(self.project / ".claude", ignore_errors=True)
+        (self.project / ".git").mkdir(exist_ok=True)
+        tree = self.project / ".claude" / "worktrees" / "wt"
+        tree.mkdir(parents=True)
+        if start_body is not None:
+            self.project_file(json.dumps(start_body), name)
+        self.project_file(json.dumps(worktree_body), name, tree)
+        return self.project, tree
+
+    def unread_after_the_move(self, start: Path, moved: Path, cap: str | None = "sonnet") -> tuple:
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(start), **({"CLAUDE_PLUGIN_OPTION_MAX_TIER": cap} if cap else {})}):
+            return settings.Snapshot({"session_id": "s1", "cwd": str(moved)}).unread
+
+    def test_a_moved_folders_file_that_sets_a_limit_key_to_the_start_folders_value_is_no_conflict(self):
+        body = {"effortLevel": "high", "modelOverrides": {"claude-opus-5-5": "claude-haiku-4-5"}, "availableModels": ["opus", "sonnet"]}
+        for name in ("settings.json", "settings.local.json"):
+            with self.subTest(file=name):
+                start, tree = self.entered_worktree(body, dict(reversed(list(body.items()))), name)
+                self.assertEqual(self.unread_after_the_move(start, tree), ())
+
+    def test_a_moved_folders_file_that_sets_a_limit_key_to_another_value_or_the_start_folder_leaves_unset_is_a_conflict(self):
+        file = lambda tree, name: (tree / ".claude" / name).as_posix()
+        for name in ("settings.json", "settings.local.json"):
+            with self.subTest(file=name, case="another value"):
+                start, tree = self.entered_worktree({"effortLevel": "high"}, {"effortLevel": "low"}, name)
+                self.assertEqual(self.unread_after_the_move(start, tree), (f"{file(tree, name)} (sets effortLevel)",))
+            with self.subTest(file=name, case="a value that only differs in type"):
+                start, tree = self.entered_worktree({"effortLevel": 1}, {"effortLevel": True}, name)
+                self.assertEqual(self.unread_after_the_move(start, tree), (f"{file(tree, name)} (sets effortLevel)",))
+            with self.subTest(file=name, case="a key only the worktree sets"):
+                start, tree = self.entered_worktree({"effortLevel": "high"}, {"effortLevel": "high", "model": "opus"}, name)
+                self.assertEqual(self.unread_after_the_move(start, tree), (f"{file(tree, name)} (sets model)",))
+            with self.subTest(file=name, case="no start file"):
+                start, tree = self.entered_worktree(None, {"effortLevel": "high"}, name)
+                self.assertEqual(self.unread_after_the_move(start, tree), (f"{file(tree, name)} (sets effortLevel)",))
+
+    def test_the_refusal_for_a_moved_folder_names_a_worktree_the_session_may_have_entered(self):
+        start, tree = self.entered_worktree({"effortLevel": "high"}, {"effortLevel": "low"})
+        reason = router.unread_line(self.unread_after_the_move(start, tree), "an agent can't start", True, start.as_posix())
+        for words in ("entered a worktree", "ExitWorktree", "cd back to the folder the session started in", "(sets effortLevel)"):
+            self.assertIn(words, reason)
 
     def effort_of_two_local_files(self, root: dict, sub: dict) -> dict:
         if os.name == "nt":

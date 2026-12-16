@@ -3,6 +3,7 @@ options as CLAUDE_PLUGIN_OPTION_<KEY> variables (outside an installed plugin, an
 EVAL_MODEL_ROUTER_DELEGATION wins for delegation), skills pass them to cli.py as flags."""
 from __future__ import annotations
 
+import json
 import os
 import sys
 from dataclasses import dataclass
@@ -566,13 +567,25 @@ SETS = " (sets "
 
 
 def foreign_keys(project: Path, read: dict | None = None, sources: tuple = ("project", "local")) -> list[tuple[Path, list[str]]]:
-    """Each settings file of `sources` in a folder the hook moved into that sets a key the router resolves for limits,
-    with those keys."""
+    """Each settings file of `sources` in a folder the hook moved into that sets a key the router resolves for limits to a
+    value the starting folder's files don't give it (or that they leave unset), with those keys. A moved folder whose file sets
+    a key to the same JSON value, as a worktree's committed file does, leaves nothing in doubt."""
+    paths = _paths(project)
+    start = {}
+    for key in FOREIGN_KEYS:
+        for source in ("local", "project"):
+            for _, d in _source(paths, source, read):
+                if key in d:
+                    start.setdefault(key, json.dumps(d[key], sort_keys=True))
+            if key in start:
+                break
     found = []
-    for path in _paths(project)["foreign"]:
+    for path in paths["foreign"]:
         if ("local" if path.name == "settings.local.json" else "project") not in sources:
             continue
-        keys = [k for k in FOREIGN_KEYS if any(isinstance(d, dict) and k in d for d in _read(path, read) or [])]
+        values = {k: [json.dumps(d[k], sort_keys=True) for d in _read(path, read) or [] if isinstance(d, dict) and k in d]
+                  for k in FOREIGN_KEYS}
+        keys = [k for k, v in values.items() if v and any(x != start.get(k) for x in v)]
         if keys:
             found.append((path, keys))
     return found

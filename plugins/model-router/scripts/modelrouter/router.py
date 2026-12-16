@@ -688,9 +688,11 @@ def unread_line(files: tuple, what: str, limited: bool = True, start: str | None
     moved = [f for f in files if SETS in f]
     if moved:
         files = tuple(f for f in files if f not in moved)
-        line = (f"the session may have moved into another folder, and its {' and '.join(moved)} would then apply to Claude "
-                f"Code but not to this reader, which can't tell a /cd from a cd in a shell, so {what}. Either cd back to the "
-                f"folder the session started in{f' ({start})' if start else ''} (the user can /cd back), or ask the user to remove those keys from the file, or to "
+        line = (f"the session may have moved into another folder or entered a worktree, and its {' and '.join(moved)} would then "
+                f"apply to Claude Code but not to this reader, which can't tell a /cd from a cd in a shell, or either from "
+                f"EnterWorktree, so {what}. Either cd back to the "
+                f"folder the session started in{f' ({start})' if start else ''} (the user can /cd back, or call ExitWorktree after "
+                f"a worktree), or ask the user to remove those keys from the file, or to "
                 "change max_tier or min_tier in /config.")
         if not files:
             return line
