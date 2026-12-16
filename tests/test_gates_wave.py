@@ -1627,6 +1627,7 @@ class ScanRules(Sandbox):
                                 encoding="utf-8", check=True, env=env).stdout.split()
         return sorted(name for name in listed if not name.rsplit("/", 1)[-1].startswith("."))
 
+    @unittest.skipUnless(shutil.which("git"), "needs git")
     def test_a_gitignore_that_is_a_symlink_is_not_read_as_git_reads_none(self):
         (rules := Path(self.tmp.name) / "rules").write_text("*.js\n", encoding="utf-8")
         self.write({"a.js": "x", "src/b.js": "x", "lib/.gitignore": "*.js\n", "lib/c.js": "x"})
@@ -1799,6 +1800,7 @@ class ScanRules(Sandbox):
         return change
 
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
     def test_a_tracked_file_deleted_before_a_new_cache_entry_in_its_folder_is_reported(self):
         files = {"src/app.py": "x", "src/gone.py": "x", "top.py": "x", "lib/a.py": "x", "lib/b.py": "x"}
         for gone, reported in (("src/gone.py", "src/gone.py"), ("top.py", "top.py"), ("lib", "lib")):
@@ -1807,6 +1809,7 @@ class ScanRules(Sandbox):
                 self.assertEqual(self.changes(self.delete_then_cache(gone)), [reported])
 
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
     def test_a_rename_out_of_a_folder_before_a_new_cache_entry_is_reported_as_the_name_it_left(self):
         self.repo({"src/app.py": "x", "src/old.py": "x", "docs/a.md": "x"})
 
@@ -1817,12 +1820,14 @@ class ScanRules(Sandbox):
             self.assertEqual(self.changes(change), ["docs/old.py", "src/old.py"])
 
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
     def test_a_new_cache_entry_still_explains_its_folder_where_every_tracked_file_is_there(self):
         self.repo({"src/app.py": "x", "src/keep.py": "x", ".gitignore": "*.log\n"})
         with self.usable_births():
             self.assertEqual(self.changes(self.delete_then_cache()), [])
 
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
     def test_a_delete_of_an_untracked_file_before_a_new_cache_entry_stays_unseen(self):
         self.repo({"src/app.py": "x"})
         self.write({"src/scratch.py": "x"})
@@ -1836,6 +1841,7 @@ class ScanRules(Sandbox):
             self.assertEqual(self.changes(self.delete_then_cache("src/gone.py")), [])
 
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
     def test_the_index_is_read_for_each_version_and_hash_and_a_skipped_file_is_no_delete(self):
         setups = {
             "version 2": (lambda: None, ()),
@@ -1851,6 +1857,7 @@ class ScanRules(Sandbox):
                 self.assertEqual(self.changes(self.delete_then_cache("src/gone.py")), ["src/gone.py"])
 
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
     def test_a_worktree_and_a_folder_under_the_repository_find_their_index(self):
         self.repo({"src/app.py": "x", "pkg/m.py": "x", "pkg/gone.py": "x"})
         self.git("worktree", "add", "-q", str(tree := Path(self.tmp.name) / "tree"))
@@ -1867,6 +1874,7 @@ class ScanRules(Sandbox):
             self.assertEqual(self.changes(change(self.project), self.project / "pkg"), ["gone.py"])
 
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
     def test_an_index_this_cannot_read_leaves_the_folders_reported(self):
         index = self.project / ".git" / "index"
         broken = {
@@ -2026,6 +2034,7 @@ class ScanRules(Sandbox):
             self.assertEqual(self.changes(self.delete_then_cache("src/gone.py")), [".", "src"])
 
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
     def test_an_index_written_while_the_agent_ran_leaves_the_folders_reported(self):
         # `git rm` and `git mv` drop the name from the index along with the file, so the index no longer says it was there.
         self.repo({"src/app.py": "x", "src/gone.py": "x"})
