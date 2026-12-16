@@ -5364,7 +5364,6 @@ class Ledger(Sandbox):
 
 class Request(unittest.TestCase):
     F = "`" * 3
-
     # Each prompt and the model it lifts the session bound to: a missed lift is safe, a wrong one is not.
     LIFTS = [
         ("use opus", "opus"), ("using sonnet for this", None), ("don't use opus", None), ("never use opus", None),
@@ -5820,7 +5819,6 @@ class Request(unittest.TestCase):
 
 
 class Hooks(Sandbox):
-
     def setUp(self):
         super().setUp()
         for session_id in ("s1", "s2"):  # sessions the mod gave the table, so the settings hooks give none (HooksOnlyTable)

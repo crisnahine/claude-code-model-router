@@ -540,24 +540,39 @@ class LauncherLimits(Sandbox):
         one, two = self.project / "one", self.project / "two"
         one.mkdir()
         two.mkdir()
-        homes = [Path(self.tmp.name) / "home-a", one / ".claude" / "x"]
-        homes[0].mkdir()
-        homes[1].mkdir(parents=True)
+        elsewhere = Path(self.tmp.name) / "home-a"
+        elsewhere.mkdir()
+        (one / ".claude").mkdir()
+        unset = {"CLAUDE_PROJECT_DIR": str(one), "CLAUDE_CONFIG_DIR": None}
         cases = [({"CLAUDE_PROJECT_DIR": str(one)}, one), ({"CLAUDE_PROJECT_DIR": str(one)}, two),
                  ({"CLAUDE_PROJECT_DIR": str(two)}, two), ({"CLAUDE_PROJECT_DIR": str(two)}, one),
-                 ({"CLAUDE_PROJECT_DIR": str(one), "CLAUDE_CONFIG_DIR": str(homes[0])}, one),
+                 ({"CLAUDE_PROJECT_DIR": str(one), "CLAUDE_CONFIG_DIR": str(elsewhere)}, one),
                  ({"CLAUDE_PROJECT_DIR": str(one), "CLAUDE_CONFIG_DIR": str(one / ".claude")}, one),
-                 ({"CLAUDE_PROJECT_DIR": str(one), "CLAUDE_CONFIG_DIR": str(homes[0]), "HOME": str(one)}, one)]
-        wanted = []
-        for env, project in cases:
-            with mock.patch.dict(os.environ, env):
-                wanted.append(settings._paths(project))
+                 ({"CLAUDE_PROJECT_DIR": str(one), "CLAUDE_CONFIG_DIR": str(elsewhere), "HOME": str(one)}, one),
+                 ({**unset, "CLAUDE_PLUGIN_DATA": str(one / ".claude" / "plugins" / "data" / "m")}, one),
+                 ({**unset, "CLAUDE_PLUGIN_DATA": str(elsewhere / "plugins" / "data" / "m")}, one)]
+
+        def paths_under(env: dict, project: Path) -> dict:
+            with mock.patch.dict(os.environ, {k: v for k, v in env.items() if v is not None}):
+                for name in [k for k, v in env.items() if v is None]:
+                    os.environ.pop(name, None)  # patch.dict puts it back on exit
+                return settings._paths(project)
+        wanted = [paths_under(env, project) for env, project in cases]
         self.assertGreater(len({repr(w) for w in wanted}), 3)
+        self.assertNotEqual(wanted[-2], wanted[-1])
         agents.begin_run()
         try:
             for (env, project), want in zip(cases * 2, wanted * 2):
-                with mock.patch.dict(os.environ, env):
-                    self.assertEqual(settings._paths(project), want)
+                self.assertEqual(paths_under(env, project), want)
+        finally:
+            agents.end_run()
+
+    def test_a_lookup_that_raises_in_a_run_is_tried_again(self):
+        agents.begin_run()
+        try:
+            with self.assertRaises(OSError):
+                cfg._kept(("test", 1), mock.Mock(side_effect=OSError))
+            self.assertEqual(cfg._kept(("test", 1), lambda: "found"), "found")
         finally:
             agents.end_run()
 
