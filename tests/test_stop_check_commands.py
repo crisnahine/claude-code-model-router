@@ -1580,6 +1580,19 @@ class StopCheck(StopTranscripts):
         transcript.cut(text)
         self.assertLess(time.process_time() - start, 1.5 * SLOWDOWN)
 
+    def test_a_result_moved_to_the_background_with_its_earlier_output_omitted_is_cut(self):
+        omitted = "[\u2026 earlier output omitted; full output: /tmp/s1/tasks/b1.output]\n"
+        moved = "\nCommand did not complete within its 120s timeout and was moved to the background (ID: b1)."
+        line = "bash: line 1: cd: b: No such file or directory"
+        self.assertTrue(transcript.cut(omitted + line + moved))
+        self.assertIsNone(transcript.move_targets(omitted + line + moved))
+        self.assertTrue(self.asked_after("cd a && pytest; cd b", omitted + line + moved, error=False))
+        self.assertFalse(self.asked_after("cd a && pytest; cd b", line + moved, error=False))
+        failed = "bash: line 1: tsc: command not found\nerror Command failed with exit code 127."
+        self.assertTrue(self.asked_after("bash build.sh && pytest -q; tsc", omitted + failed + moved, error=False))
+        self.assertFalse(self.asked_after("bash build.sh && pytest -q; tsc", failed + moved, error=False))
+        self.assertFalse(transcript.cut("saw " + omitted + line + moved))
+
 
     def test_a_statement_that_holds_a_runner_in_any_shape_cuts_what_follows_it(self):
         sh127 = "Exit code 127\nsh: eslint: command not found"
