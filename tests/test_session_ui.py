@@ -195,7 +195,7 @@ class StatusView(Sandbox):
         routes = self.view()["routes"]
         self.assertEqual(sorted(routes), ["toolu_01", "toolu_02"])
         moved, kept = routes["toolu_01"], routes["toolu_02"]
-        self.assertEqual((moved["was"], moved["model"]), ("fable", "sonnet"))
+        self.assertEqual((moved["was"], moved["model"]), ("fable", "opus"))  # the Opus session bound
         self.assertIn(moved["level"], [level.value for level in cfg.Level])
         self.assertEqual((kept["model"], kept["effort"]), ("haiku", "medium"))
         self.assertEqual(set(moved), {"model", "was", "effort", "level"})

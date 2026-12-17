@@ -986,7 +986,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             note = f"{asks}, held to {top}: with no max_tier set, a project raises a call no higher than the session's model"
             out["held"] = _with_note(out["held"], note)
         target = top
-    if lifted and target == (top if top and reg.stronger(lifted, top) else lifted):
+    if lifted and reg.clamp(target, usable) == reg.clamp(top if top and reg.stronger(lifted, top) else lifted, usable):
         first = None  # only a project's raise the bounds leave above that model is held to the line
     if first and reg.models[target].trusted and reg.stronger(reg.clamp(target, usable), first):
         why += f"; a first run goes no higher than {first}, the strongest model under the session's {facts.session}"
