@@ -105,9 +105,11 @@ def hits(pairs, name, line):
 data = passcheck.answer(Path(sys.argv[1]), "REVIEW.json")
 given = entries(data)
 if given is None:
-    passcheck.finish(False, 'REVIEW.json is not {"findings": [{"file", "line"}, ...]}')
+    passcheck.finish(False, 'REVIEW.json is not {"findings": [{"file", "line"}, ...]}',
+                     score={"found": 0, "of": len(DEFECTS), "stray": 0})
 if len(given) > MAX_FINDINGS:
-    passcheck.finish(False, f"more than {MAX_FINDINGS} findings")
+    passcheck.finish(False, f"more than {MAX_FINDINGS} findings",
+                     score={"found": 0, "of": len(DEFECTS), "stray": len(given)})
 wins = windows()
 found, stray = set(), 0
 for name, line in given:
@@ -116,8 +118,9 @@ for name, line in given:
         found.add(owner[0])
     else:
         stray += 1
-score = {"found": len(found), "of": len(DEFECTS), "stray": stray}  # not hashed
 if len(found) < NEEDED:
-    passcheck.finish(False, f"found {len(found)} of {len(DEFECTS)} defects, {NEEDED} needed", score=score)
+    passcheck.finish(False, f"found {len(found)} of {len(DEFECTS)} defects, {NEEDED} needed",
+                     score={"found": len(found), "of": len(DEFECTS), "stray": stray})
 passcheck.finish(stray <= STRAY_ALLOWED, f"found {len(found)} of {len(DEFECTS)} defects, stray findings {stray}, "
-                 f"{STRAY_ALLOWED} allowed", score=score)
+                 f"{STRAY_ALLOWED} allowed",
+                 score={"found": len(found), "of": len(DEFECTS), "stray": stray})

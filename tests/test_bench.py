@@ -6,11 +6,13 @@ import configparser
 import contextlib
 import dataclasses
 import fnmatch
+import hashlib
 import importlib.util
 import io
 import json
 import math
 import os
+import random
 import re
 import shlex
 import shutil
@@ -91,7 +93,9 @@ class Slowdown(unittest.TestCase):
 
 
 def pair(gap, sd, *, log=None, runs=12, cost=(-0.5, -0.07)):
-    """A `Paired` with a 95% pass interval around `gap` and a cost-per-solved interval, for testing `_judge` alone."""
+    """A `Paired` with a 95% pass interval around `gap` and a cost-per-solved interval, for testing `_judge` alone;
+    `log` is the cost test's mean and standard error, over 23 degrees of freedom unless it names them."""
+    log = log if log is None or len(log) > 2 else (*log, 23)
     return analyze.Paired((gap - 1.96 * sd, gap + 1.96 * sd), cost, gap, sd, log, runs)
 
 
@@ -119,13 +123,13 @@ class Analysis(unittest.TestCase):
 
     def test_every_baseline_gets_its_own_verdict(self):
         data = (spread("plugin", "lookup", 6, 12, 0.10) + spread("defaults", "lookup", 6, 12, 0.50)
-                + spread("haiku-high", "lookup", 6, 12, 0.05))
+                + spread("haiku-medium", "lookup", 6, 12, 0.05))
         row = self.summary(data)["lookup"]
-        self.assertEqual({b: v["verdict"] for b, v in row["verdicts"].items()}, {"defaults": "WIN", "haiku-high": "LOSE"})
+        self.assertEqual({b: v["verdict"] for b, v in row["verdicts"].items()}, {"defaults": "WIN", "haiku-medium": "LOSE"})
         self.assertEqual((row["status"], row["rank"]), ("LOSE", 2))
 
     def test_the_router_is_judged_against_each_baseline_that_ran_and_none_is_assumed(self):
-        arms = {"plugin-plain": 0.10, "defaults-plain": 0.50, "defaults": 0.50, "haiku-high": 0.05}
+        arms = {"plugin-plain": 0.10, "defaults-plain": 0.50, "defaults": 0.50, "haiku-medium": 0.05}
         data = [r for c, usd in arms.items() for r in spread(c, "lookup", 6, 12, usd)]
 
         def judged(configs):
@@ -133,15 +137,15 @@ class Analysis(unittest.TestCase):
                                    router="plugin-plain", draws=500, seed=1)
         every = judged(arms)
         self.assertEqual({b: v["verdict"] for b, v in every["verdicts"].items()},
-                         {"defaults-plain": "WIN", "defaults": "WIN", "haiku-high": "LOSE"})
+                         {"defaults-plain": "WIN", "defaults": "WIN", "haiku-medium": "LOSE"})
         self.assertEqual((every["status"], every["rank"], every["quality"]["saturated"]), ("LOSE", 2, True))
         alone = judged(("plugin-plain", "defaults-plain"))
         self.assertEqual(({b: v["verdict"] for b, v in alone["verdicts"].items()}, alone["status"]),
                          ({"defaults-plain": "WIN"}, "WIN"))
         self.assertIsNone(alone["quality"]["saturated"])
-        self.assertTrue(alone["quality"]["reason"].startswith("`defaults` and `haiku-high` didn't run"), alone["quality"])
+        self.assertTrue(alone["quality"]["reason"].startswith("`defaults` and `haiku-medium` didn't run"), alone["quality"])
         no_haiku = judged(("plugin-plain", "defaults-plain", "defaults"))["quality"]["reason"]
-        self.assertTrue(no_haiku.startswith("`haiku-high` didn't run, so"), no_haiku)
+        self.assertTrue(no_haiku.startswith("`haiku-medium` didn't run, so"), no_haiku)
 
     def page_of(self, data):
         configs = run.load_configs()
@@ -151,7 +155,7 @@ class Analysis(unittest.TestCase):
 
     def test_each_router_is_judged_against_its_own_baseline_and_the_page_says_when_it_is_slower(self):
         arms = {"plugin-plain": (0.10, 20000), "defaults-plain": (0.50, 20000), "plugin": (0.10, 90000),
-                "defaults": (0.50, 30000), "haiku-high": (0.05, 20000)}
+                "defaults": (0.50, 30000), "haiku-medium": (0.05, 20000)}
         page = self.page_of([r for c, (usd, ms) in arms.items() for r in spread(c, "lookup", 6, 12, usd, wall_ms=ms)])
         first = next(line for line in page.splitlines() if line.startswith("- lookup: "))
         self.assertIn("WIN against `defaults-plain`", first)
@@ -162,7 +166,7 @@ class Analysis(unittest.TestCase):
         self.assertIn("WIN against `defaults` (", lookup)
         self.assertNotIn("`defaults-plain`", lookup)
         self.assertIn("median wall time a run `plugin` 90 s, `defaults` 30 s", lookup)
-        self.assertIn("`plugin` is slower than `defaults` and `haiku-high`, and the verdict does not weigh wall time", lookup)
+        self.assertIn("`plugin` is slower than `defaults` and `haiku-medium`, and the verdict does not weigh wall time", lookup)
 
     def test_wall_times_that_print_the_same_are_not_called_slower(self):
         arms = {"plugin": (0.10, 9153), "defaults": (0.50, 9140)}
@@ -180,7 +184,7 @@ class Analysis(unittest.TestCase):
     def test_the_all_tasks_rank_counts_each_baseline_on_the_tasks_it_shared_with_the_router(self):
         data = (spread("plugin", "lookup", 6, 12, 0.10) + spread("defaults", "lookup", 6, 12, 0.50)
                 + spread("defaults", "bugfix", 6, 12, 0.001) + spread("defaults-plain", "bugfix", 6, 12, 0.001))
-        every = analyze.overall(data, routers=frozenset({"plugin"}), draws=300, seed=1)
+        every = analyze.overall(data, routers=frozenset({"plugin"}), draws=1500, seed=1)
         self.assertEqual((every["status"], every["rank"], set(every["verdicts"])), ("WIN", 1, {"defaults"}))
 
     def test_the_page_names_the_resample_count_the_intervals_use(self):
@@ -208,25 +212,26 @@ class Analysis(unittest.TestCase):
 
     def test_one_run_short_of_the_baseline_can_still_win_once_the_bounds_allow_it(self):
         # No gate on the observed pass rate: the lower bound inside the margin and a cheaper arm are the rule.
-        for runs in (12, 24, 60):
-            with self.subTest(runs=runs):
-                ours = spread("plugin", "lookup", 6, runs, 0.03)
+        for tasks in (12, 24, 60):
+            with self.subTest(tasks=tasks):
+                ours = spread("plugin", "lookup", tasks, 10, 0.03)
                 ours[0]["passed"] = False
-                v = self.verdict(ours + spread("defaults", "lookup", 6, runs, 0.10))
+                v = self.verdict(ours + spread("defaults", "lookup", tasks, 10, 0.10))
                 self.assertEqual(v["verdict"], "WIN")
                 self.assertNotIn("smaller share", v["reason"])
 
     def test_a_gap_is_centred_on_the_observed_difference_not_pulled_toward_zero(self):
         # Half the runs of every task against all of them: the gap is minus 50 points, whatever the added runs say.
-        v = self.verdict(spread("plugin", "lookup", 6, 6, 0.1, solved=3) + spread("defaults", "lookup", 6, 6, 0.1))
-        self.assertAlmostEqual(sum(v["pass_ci"]) / 2, -0.5, delta=0.03)
+        got = analyze._paired(spread("plugin", "lookup", 6, 6, 0.1, solved=3), spread("defaults", "lookup", 6, 6, 0.1),
+                              random.Random(1), 500)
+        self.assertAlmostEqual(sum(got.pass_ci) / 2, -0.5, delta=0.03)
 
     def test_a_win_waits_for_the_first_look_and_futility_stops_at_the_looks_before_the_last(self):
         self.assertEqual([analyze.look(n) for n in (3, 4, 5, 6, 8, 9, 10, 40)],
                          [None, (4, 2.9), (4, 2.9), (6, 2.5), (8, 2.2), (8, 2.2), (10, 2.0), (10, 2.0)])
         win = dict(log=(-1.0, 0.1))
         self.assertEqual(analyze._judge(pair(0.0, 0.02, **win, runs=3), (9, 10, 9, 10))[0], "NONE")
-        self.assertIn("first look", analyze._judge(pair(0.0, 0.02, **win, runs=3), (9, 10, 9, 10))[1])
+        self.assertIn("no look yet: the first is at 4 runs", analyze._judge(pair(0.0, 0.02, **win, runs=3), (9, 10, 9, 10))[1])
         self.assertEqual(analyze._judge(pair(0.0, 0.02, **win, runs=4), (9, 10, 9, 10))[0], "WIN")
         # z 2.9 at the first look: a lower bound of -0.04 - 2.9 * 0.025 is outside the margin, at z 2.0 it is inside.
         self.assertEqual(analyze._judge(pair(-0.04, 0.025, **win, runs=5), (9, 10, 9, 10))[0], "NONE")
@@ -254,11 +259,11 @@ class Analysis(unittest.TestCase):
         def scored(config, found):
             return [dict(r, grade={"verdict": "pass", "score": {"found": f, "of": 10, "stray": 1}})
                     for r, f in zip(rows(config, "lookup", [0.1] * len(found), [True] * len(found)), found)]
-        data = scored("plugin", [9, 8]) + scored("defaults", [10, 10]) + rows("haiku-high", "lookup", [0.1], [True])
+        data = scored("plugin", [9, 8]) + scored("defaults", [10, 10]) + rows("haiku-medium", "lookup", [0.1], [True])
         cells = self.summary(data)["lookup"]["configs"]
         self.assertAlmostEqual(cells["plugin"]["recall"]["mean"], 0.85)
         self.assertEqual((cells["defaults"]["recall"]["found"], cells["plugin"]["recall"]["runs"]), (10.0, 2))
-        self.assertIsNone(cells["haiku-high"]["recall"])
+        self.assertIsNone(cells["haiku-medium"]["recall"])
         page = self.page_of(data)
         self.assertIn("mean recall 85% (8.5 of 10.0 items, 1.0 stray) over 2 scored runs", page)
         self.assertNotIn("### Beyond pass or fail", self.page_of(rows("plugin", "lookup", [0.1], [True])))
@@ -269,8 +274,8 @@ class Analysis(unittest.TestCase):
 
     def test_a_cost_bound_with_no_value_decides_nothing(self):
         # The router dear and right, the baseline cheap and wrong on every run: every draw's gap is minus infinity.
-        data = spread("plugin", "lookup", 2, 2, 1.50) + spread("haiku-high", "lookup", 2, 2, 0.10, solved=0)
-        v = self.verdict(data, "haiku-high")
+        data = spread("plugin", "lookup", 2, 2, 1.50) + spread("haiku-medium", "lookup", 2, 2, 0.10, solved=0)
+        v = self.verdict(data, "haiku-medium")
         self.assertEqual((v["verdict"], v["cost_ci"]), ("NONE", (None, None)))
         self.assertIn("cost per solved task n/a to n/a", v["reason"])
         self.assertEqual(analyze._judge(span(-0.05, 0.05, cost=(math.inf, math.inf)), (9, 10, 9, 10))[0], "NONE")
@@ -292,20 +297,20 @@ class Analysis(unittest.TestCase):
         cheap, dear = dict(log=(-1.0, 0.1), cost=(-0.5, -0.07)), dict(log=(1.0, 0.1), cost=(0.07, 0.5))
         code, reason = analyze._judge(span(-0.12, 0.12, **cheap), (30, 36, 30, 36))
         self.assertEqual(code, "NONE")
-        self.assertTrue(reason.startswith("cheaper beyond noise, but the pass rate may be 12 points behind"), reason)
+        self.assertTrue(reason.startswith("cheaper beyond noise, but the pass rate may be 12 points behind (the lower bound at z"), reason)
         self.assertIn("a WIN needs it within 10 points", reason)
         self.assertIn("cost per solved task -$0.5000 to -$0.0700", reason)
         code, reason = analyze._judge(span(-0.12, 0.12, **dear), (30, 36, 30, 36))
         self.assertEqual(code, "NONE")
-        self.assertTrue(reason.startswith("dearer beyond noise, but the pass rate may be 12 points ahead"), reason)
+        self.assertTrue(reason.startswith("dearer beyond noise, but the pass rate may be 12 points ahead (the upper bound at z"), reason)
         self.assertIn("a LOSE needs it under 10 points", reason)
         self.assertIn("a cost gap beyond noise that misses the pass-rate margin is in this group",
                       analyze.build_page(analyze.load([])))
         # A gap just past the margin shows a decimal, so the line never reads "10 points behind" against "within 10 points".
         reason = analyze._judge(pair(0.0, 0.1004 / 2.0, **cheap), (30, 36, 30, 36))[1]
-        self.assertIn("may be 10.1 points behind, and a WIN needs it within 10 points", reason)
+        self.assertRegex(reason, r"may be 10\.1 points behind \(the lower bound at z [\d.]+, which is not the 95% interval below\), and a WIN needs it within 10 points")
         reason = analyze._judge(pair(0.0, 0.1004 / 1.96, **dear), (30, 36, 30, 36))[1]
-        self.assertIn("may be 10.1 points ahead, and a LOSE needs it under 10 points", reason)
+        self.assertRegex(reason, r"may be 10\.1 points ahead \(the upper bound at z [\d.]+\), and a LOSE needs it under 10 points")
         # Cost inside noise keeps the plain reason.
         self.assertTrue(analyze._judge(span(-0.12, 0.12, log=(-0.1, 0.5)), (30, 36, 30, 36))[1].startswith("cost per solved"))
 
@@ -313,10 +318,11 @@ class Analysis(unittest.TestCase):
         self.assertEqual(analyze._judge(span(-0.08, -0.01), (9, 10, 9, 10))[0], "LOSE")
 
     def test_a_pass_rate_behind_beyond_noise_loses_and_the_exact_test_is_named(self):
-        v = self.verdict(spread("plugin", "lookup", 5, 3, 0.1, solved=2) + spread("defaults", "lookup", 5, 3, 0.5))
+        v = self.verdict(spread("plugin", "lookup", 5, 4, 0.1, solved=3) + spread("defaults", "lookup", 5, 4, 0.5))
         self.assertLess(v["pass_ci"][1], 0)
         self.assertEqual(v["verdict"], "LOSE")
-        self.assertIn("solved 10 of 15 runs against 15 of 15 (exact one-sided p = 0.021)", v["reason"])
+        self.assertIn("at look 4: solved 15 of 20 runs against", v["reason"])
+        self.assertIn("(exact one-sided p = 0.024)", v["reason"])
         self.assertIn("an exact one-sided test", analyze.build_page(analyze.load([])))
 
     def test_a_baseline_with_more_than_a_quarter_of_runs_denied_gets_no_verdict(self):
@@ -385,19 +391,18 @@ class Analysis(unittest.TestCase):
 
     def test_each_session_table_judges_the_first_judged_arm_in_its_own_rows(self):
         fable = "claude-fable-5-2"
-        data = [dict(r, main_model=OPUS) for config in ("plugin", "defaults", "haiku-high")
+        data = [dict(r, main_model=OPUS) for config in ("plugin", "defaults", "haiku-medium")
                 for r in spread(config, "lookup", 2, 4, 0.1)]
-        data += [dict(r, main_model=fable) for config in ("plugin-plain", "defaults-plain", "defaults", "haiku-high")
+        data += [dict(r, main_model=fable) for config in ("plugin-plain", "defaults-plain", "defaults", "haiku-medium")
                  for r in spread(config, "lookup", 2, 4, 0.1)]
         results = dataclasses.replace(analyze.load([]), rows=data)
         parts = {part[0]: part for part in analyze.sessions(results)}
         self.assertEqual({model: part[1] for model, part in parts.items()}, {OPUS: "plugin", fable: "plugin-plain"})
-        self.assertEqual(set(parts[OPUS][3]["verdicts"]), {"defaults", "haiku-high"})
-        self.assertEqual(set(parts[fable][3]["verdicts"]), {"defaults-plain", "haiku-high"})  # `defaults` is `plugin`'s own baseline
+        self.assertEqual(set(parts[OPUS][3]["verdicts"]), {"defaults", "haiku-medium"})
+        self.assertEqual(set(parts[fable][3]["verdicts"]), {"defaults-plain", "haiku-medium"})  # `defaults` is `plugin`'s own baseline
 
     def test_behind_beyond_noise_loses_however_cheap(self):
-        v = self.verdict(rows("plugin", "lookup", [0.01] * 10, [True] * 2 + [False] * 8)
-                         + rows("defaults", "lookup", [0.50] * 10, [True] * 10))
+        v = self.verdict(spread("plugin", "lookup", 6, 10, 0.01, solved=2) + spread("defaults", "lookup", 6, 10, 0.50))
         self.assertEqual(v["verdict"], "LOSE")
         self.assertIn("pass rate", v["reason"])
 
@@ -607,7 +612,7 @@ class Analysis(unittest.TestCase):
         return {s["class"]: s for s in summary}["lookup"]["quality"]
 
     def test_a_class_where_haiku_high_keeps_up_with_defaults_is_saturated(self):
-        data = [r for c, usd in (("plugin", 0.1), ("defaults", 0.3), ("haiku-high", 0.1))
+        data = [r for c, usd in (("plugin", 0.1), ("defaults", 0.3), ("haiku-medium", 0.1))
                 for r in spread(c, "lookup", 6, analyze.MIN_RUNS, usd)]
         self.assertIs(self.quality(data)["saturated"], True)
         recorded = [full_row(task=r["task"], config=r["config"], total_cost_usd=r["total_cost_usd"],
@@ -615,25 +620,25 @@ class Analysis(unittest.TestCase):
         page = analyze.build_page(dataclasses.replace(analyze.load([]), rows=recorded))
         # The all-tasks row is the one a verdict is read from, so its saturation is printed and counted too.
         self.assertIn("2 of 2 rows below are saturated (1 of 1 `all tasks` rows): on their tasks the cheapest forced "
-                      "baseline, `haiku-high` (every subagent on Haiku), wasn't shown to solve fewer runs than "
+                      "baseline, `haiku-medium` (every subagent on Haiku), wasn't shown to solve fewer runs than "
                       "`defaults` (subagents on the session model), so an equal pass rate there says nothing about "
                       "quality.", page)
         quality = page.split("### Do the tasks tell models apart")[1].split("###")[0]
-        # The test is one-sided: it asks only whether haiku-high solved fewer, never whether the gap is chance.
+        # The test is one-sided: it asks only whether haiku-medium solved fewer, never whether the gap is chance.
         for row in ("lookup", "all tasks"):
-            self.assertIn(f"- {row}: saturated, `haiku-high` solved 60 of 60 and `defaults` 60 of 60 (exact one-sided "
-                          "p = 1.000), so `haiku-high` wasn't shown to solve fewer and these tasks can't tell models "
+            self.assertIn(f"- {row}: saturated, `haiku-medium` solved 60 of 60 and `defaults` 60 of 60 (exact one-sided "
+                          "p = 1.000), so `haiku-medium` wasn't shown to solve fewer and these tasks can't tell models "
                           "apart.", quality)
         self.assertNotIn("could be chance", page)
         # The margin and the intervals are points of pass rate, never a share of it.
         self.assertIn("its pass rate shown no more than 10 points behind", page)
         self.assertIn("is saturated when an exact one-sided test (5%, at least 10 runs of each) doesn't show "
-                      "`haiku-high` (every subagent on Haiku) solving fewer runs than `defaults`", page)
+                      "`haiku-medium` (every subagent on Haiku) solving fewer runs than `defaults`", page)
         self.assertRegex(page, r"pass rate -\d+ to \+\d+ points \(95% intervals")
         self.assertNotRegex(page, r"[+-]\d+% to")
         n = analyze.MIN_RUNS
         behind = (rows("plugin", "lookup", [0.3] * n, [True] * n) + rows("defaults", "lookup", [0.4] * n, [True] * n)
-                  + rows("haiku-high", "lookup", [0.2] * n, [True] * 4 + [False] * 6))
+                  + rows("haiku-medium", "lookup", [0.2] * n, [True] * 4 + [False] * 6))
         self.assertIs(self.quality(behind)["saturated"], False)
         self.assertIsNone(self.quality([r for r in behind if r["config"] != "defaults"])["saturated"])
 
@@ -641,13 +646,13 @@ class Analysis(unittest.TestCase):
         n = analyze.MIN_RUNS
         for solved, saturated in ((6, False), (7, True)):  # exact one-sided p = 0.043 and 0.105
             data = (rows("plugin", "lookup", [0.3] * n, [True] * n) + rows("defaults", "lookup", [0.4] * n, [True] * n)
-                    + rows("haiku-high", "lookup", [0.2] * n, [True] * solved + [False] * (n - solved)))
+                    + rows("haiku-medium", "lookup", [0.2] * n, [True] * solved + [False] * (n - solved)))
             found = self.quality(data)
             self.assertIs(found["saturated"], saturated, solved)
             self.assertIn(f"p = {0.043 if solved == 6 else 0.105:.3f}", found["reason"])
 
     def test_baselines_that_cost_the_same_per_solved_task_as_the_router_do_not_outrank_it(self):
-        data = [r for c, usd in (("plugin", 0.10), ("defaults", 0.50), ("haiku-high", 0.10))
+        data = [r for c, usd in (("plugin", 0.10), ("defaults", 0.50), ("haiku-medium", 0.10))
                 for r in spread(c, "lookup", 6, 12, usd)]
         row = analyze.summarize(data, routers=frozenset({"plugin"}), router="plugin", draws=200, seed=1)
         self.assertEqual({s["class"]: s["rank"] for s in row}["lookup"], 1)
@@ -663,7 +668,7 @@ class Analysis(unittest.TestCase):
 
     def test_a_task_splits_the_models_when_the_strong_one_solves_most_and_the_weak_one_few(self):
         def task_rows(task, strong, weak):
-            return [{"task": task, "config": c, "passed": p} for c, ps in (("defaults", strong), ("haiku-high", weak))
+            return [{"task": task, "config": c, "passed": p} for c, ps in (("defaults", strong), ("haiku-medium", weak))
                     for p in ps]
         data = (task_rows("a", [True, True, False], [False, True, False])   # 2 of 3 and 1 of 3: splits
                 + task_rows("b", [True, True, True], [True, False, False])  # 1 of 3: splits
@@ -929,12 +934,12 @@ class Analysis(unittest.TestCase):
         row = next(line for line in metrics.splitlines() if line.startswith("| bugfix "))
         # Nearest-rank p50 and p90 of 10, 20 and 40 s; cache reads 80 of 100 input tokens.
         self.assertIn("p50 20 s, p90 40 s, cache 80%, Bash denied in 1 of 3, model named on 2 of 4 Agent calls and "
-                      "effort on 1, accuracy by level: standard 1/1 (1 of 3 runs), escalated 1 of 4 spawns", row)
+                      "effort on 1, accuracy by level: standard 1/1 (1 of 3 runs; 2 left out for no spawn, spawns at more than one level or no ledger), escalated 1 of 4 spawns", row)
         self.assertIn("latency n/a, cache 80%, Bash denied in 0 of 2, model named on 0 of 0 Agent calls and effort "
                       "on 0, not routed", row)
         self.assertIn("- Runs with a Bash denial, by configuration: `defaults` 0 of 2; `plugin` 1 of 3.", page)
         never = next(line for line in page.splitlines() if line.startswith("Defined in `bench/configs.json` but"))
-        self.assertIn("`haiku-high`", never)
+        self.assertIn("`haiku-medium`", never)
         self.assertNotIn("`defaults`", never)
 
     def test_a_page_whose_only_set_aside_rows_were_rejected_by_the_api_prints_a_full_sentence(self):
@@ -1026,14 +1031,14 @@ class Analysis(unittest.TestCase):
         older = {k: v for k, v in base.items() if k not in ("cache_read_tokens", "cache_write_tokens",
                                                            "fresh_input_tokens")}
         data = [dict(warm, config="defaults"), dict(warm, config="defaults", cache_read_tokens=0),
-                dict(older, config="plugin"), dict(older, config="haiku-high"), dict(warm, config="haiku-high")]
+                dict(older, config="plugin"), dict(older, config="haiku-medium"), dict(warm, config="haiku-medium")]
         with tempfile.TemporaryDirectory() as tmp:
             res = Path(tmp) / "a-bugfix-2026-11-22.jsonl"
             write_rows(res, data)
             page = analyze.build_page(analyze.load([res]))
         line = next(line for line in page.splitlines() if line.startswith("- Input tokens read from the prompt cache"))
         self.assertIn("`defaults` 67% (2 runs)", line)  # 80 of 120
-        self.assertIn("`haiku-high` 80% (1 of 2 runs)", line)
+        self.assertIn("`haiku-medium` 80% (1 of 2 runs)", line)
         self.assertIn("`plugin` not recorded", line)
         self.assertNotIn("`plugin` 0%", line)
         self.assertIn("the account's prompt cache is warm across runs", line)
@@ -1050,14 +1055,14 @@ class Analysis(unittest.TestCase):
         base = full_row(task="bugfix-median", main_model="sonnet", **{"class": "bugfix"})
         warm = dict(base, cache_read_tokens=80, cache_write_tokens=15, fresh_input_tokens=5)
         older = {k: v for k, v in base.items() if k not in analyze.CACHE_FIELDS}
-        data = [dict(older, config="plugin"), dict(older, config="haiku-high"), dict(warm, config="haiku-high")]
+        data = [dict(older, config="plugin"), dict(older, config="haiku-medium"), dict(warm, config="haiku-medium")]
         with tempfile.TemporaryDirectory() as tmp:
             res = Path(tmp) / "a-bugfix-2026-11-22.jsonl"
             res.write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(data)))
             page = analyze.build_page(analyze.load([res]))
         line = next(line for line in page.splitlines() if line.startswith("- Input tokens read from the prompt cache"))
         self.assertIn("`plugin` not recorded", line)
-        self.assertIn("`haiku-high` 80% (1 of 2 runs)", line)
+        self.assertIn("`haiku-medium` 80% (1 of 2 runs)", line)
         metrics = page.split("### Run metrics")[1].split("##")[0]
         self.assertIn("cache n/a", metrics)
         self.assertIn("cache 80% (1 of 2 runs)", metrics)
@@ -1094,6 +1099,181 @@ def run_options(claude, **extra):
     """The options run.run_one takes, for a stub claude."""
     return {"claude": claude, "model": "sonnet", "budget": 0.5, "timeout": 60,
             "plugin_dir": str(run.PLUGIN), "claude_version": "9.9.9 (stub)", "commit": None, **extra}
+
+
+class SequentialLooks(unittest.TestCase):
+    """The group-sequential reading: each look on the first runs of each task, the first look that ends the study decides."""
+
+    def pair_rows(self, tasks, runs, ours_cost=0.10, theirs_cost=0.50, ours_pass=None):
+        """`runs` runs of each of `tasks` tasks under plugin and defaults; `ours_pass(task, run)` says whether the router solved it."""
+        def side(config, usd, passed):
+            return [dict(r, task=f"lookup-{t}") for t in range(tasks)
+                    for r in rows(config, "lookup", [usd] * runs, [passed(t, n) for n in range(runs)], f"lookup-{t}")]
+        return side("plugin", ours_cost, ours_pass or (lambda t, n: True)), side("defaults", theirs_cost, lambda t, n: True)
+
+    def read(self, ours, theirs, draws=1000):
+        return analyze.sequential(ours, theirs, "seed", draws)
+
+    def test_student_t_quantiles_match_the_tables(self):
+        for p, df, want in ((0.975, 5, 2.5706), (0.975, 23, 2.0687), (0.95, 1, 6.3138), (0.995, 10, 3.1693),
+                            (0.9, 2, 1.8856), (0.975, 1000, 1.9623)):
+            self.assertAlmostEqual(analyze.t_quantile(p, df), want, places=3, msg=f"t({p}, {df})")
+        # The same tail as a normal quantile: wider than z for few tasks, near it for many.
+        self.assertGreater(analyze._t_bound(2.9, 5), 2.9)
+        self.assertAlmostEqual(analyze._t_bound(2.0, 100000), 2.0, places=2)
+
+    def test_the_cost_test_reports_its_degrees_of_freedom_and_the_bound_is_a_t_bound(self):
+        ours = [dict(r, task=f"t{n}") for n, usd in enumerate((1.0, 2.0, 4.0)) for r in rows("plugin", "lookup", [usd], [True])]
+        theirs = [dict(r, task=f"t{n}") for n in range(3) for r in rows("defaults", "lookup", [2.0], [True])]
+        self.assertEqual(analyze.cost_test(ours, theirs)[2], 2)
+        # The z test says cheaper (mean -0.2, se 0.1 gives -0.2 + 2.0 * 0.1 = 0); a t bound over 5 degrees of freedom does not.
+        p = analyze.Paired((-0.1, 0.1), (-1.0, 0.0), 0.0, 0.02, (-0.45, 0.2, 5), 10)
+        self.assertEqual(analyze._judge(p, (9, 10, 9, 10))[0], "NONE")
+        wide = analyze.Paired((-0.1, 0.1), (-1.0, 0.0), 0.0, 0.02, (-0.45, 0.2, 100000), 10)
+        self.assertEqual(analyze._judge(wide, (9, 10, 9, 10))[0], "WIN")
+
+    def test_paired_gives_the_observed_gap_the_bootstraps_spread_and_the_fewest_runs(self):
+        ours, theirs = self.pair_rows(24, 4)
+        got = analyze._paired(ours, theirs, random.Random(1), 2000)
+        # Every run solved on both sides: the spread is the added solved and failed run alone.
+        self.assertEqual((got.gap, got.runs), (0.0, 4))
+        self.assertAlmostEqual(got.sd, math.sqrt(2 * (5 / 6) * (1 / 6) / 6 / 24), delta=0.003)  # 0.044
+        self.assertAlmostEqual(got.sd, 0.044, delta=0.003)
+        short = analyze._paired(ours[:-1], theirs[:-1], random.Random(1), 200)
+        self.assertEqual(short.runs, 3)  # the task with 3 runs sets it
+        worse, _ = self.pair_rows(24, 4, ours_pass=lambda t, n: n < 3)
+        got = analyze._paired(worse, theirs, random.Random(1), 500)
+        self.assertAlmostEqual(got.gap, -0.25)
+        self.assertAlmostEqual(sum(got.pass_ci) / 2, -0.25, delta=0.02)
+
+    def test_the_first_look_cannot_win_with_24_tasks_all_solved_and_the_second_can(self):
+        # sd 0.044 at 4 runs: 2.9 * 0.044 = 0.127 is past the 10-point margin; at 6 runs sd is 0.034 and 2.5 * 0.034 = 0.084 is inside.
+        four = self.read(*self.pair_rows(24, 4))
+        self.assertEqual(four[0], "NONE")
+        self.assertIn("cheaper beyond noise, but the", four[1])
+        six = self.read(*self.pair_rows(24, 6))
+        self.assertEqual(six[0], "WIN")
+        self.assertIn("at look 6 (z 2.5)", six[1])
+
+    def test_a_look_is_read_on_the_first_runs_of_each_task_and_the_first_look_that_decides_wins(self):
+        # The router fails every run after the sixth, which no look reads: the WIN at look 6 stands.
+        ours, theirs = self.pair_rows(24, 12, ours_pass=lambda t, n: n < 6)
+        code, reason, paired = self.read(ours, theirs)
+        self.assertEqual((code, paired.runs), ("WIN", 6))
+        self.assertTrue(reason.endswith("read at look 6, on the first 6 of 12 runs of each task"), reason)
+        # And nothing after run 10 is read when no look decided earlier.
+        ours, theirs = self.pair_rows(6, 14, ours_pass=lambda t, n: n < 10)
+        self.assertEqual(self.read(ours, theirs)[2].runs, 10)
+
+    def test_futility_stops_at_a_look_before_any_later_loss_can_show(self):
+        # 2 of 6 tasks lose a run at look 4 (an 8.3 point gap, 22 of 24 against 24 of 24, no LOSE yet); every later run
+        # fails, which would LOSE at look 6.
+        ours, theirs = self.pair_rows(6, 10, ours_pass=lambda t, n: n < 4 and not (t < 2 and n == 0))
+        code, reason, paired = self.read(ours, theirs)
+        self.assertEqual((code, paired.runs), ("NONE", 4))
+        self.assertTrue(reason.startswith("futility stop at 4 runs of each task"), reason)
+
+    def test_a_loss_is_read_at_a_look_and_before_the_first_there_is_none(self):
+        ours, theirs = self.pair_rows(5, 4, ours_pass=lambda t, n: n < 3)
+        self.assertEqual(self.read(ours, theirs)[0], "LOSE")
+        # 10 of 15 against 15 of 15 would pass the exact test, but 3 runs of each task is before the first look.
+        ours, theirs = self.pair_rows(5, 3, ours_pass=lambda t, n: n < 2)
+        code, reason, _ = self.read(ours, theirs)
+        self.assertEqual(code, "NONE")
+        self.assertIn("no look yet", reason)
+
+    def test_the_page_says_the_harm_screen_is_read_at_the_looks_on_the_same_runs(self):
+        page = analyze.build_page(analyze.load([]))
+        self.assertIn("screen for harm outside the", page)
+        self.assertIn("on the same first runs", page)
+        self.assertIn("Student t bound", page)
+
+
+class ControlArms(unittest.TestCase):
+    """The forced-model arms are shown as references and never judged as baselines."""
+
+    def data(self):
+        return (spread("plugin", "lookup", 6, 12, 0.10) + spread("defaults", "lookup", 6, 12, 0.50)
+                + spread("haiku-medium", "lookup", 6, 12, 0.02))
+
+    def test_a_forced_model_control_sets_neither_the_status_nor_the_rank(self):
+        kwargs = {"routers": frozenset({"plugin"}), "router": "plugin", "draws": 500, "seed": 1}
+        judged = analyze.summarize(self.data(), **kwargs)[0]
+        self.assertEqual((judged["status"], judged["rank"]), ("LOSE", 2))  # as a baseline, forced Haiku wins on cost
+        row = analyze.summarize(self.data(), controls=frozenset({"haiku-medium"}), **kwargs)[0]
+        self.assertEqual((row["status"], row["rank"]), ("WIN", 1))
+        self.assertTrue(row["verdicts"]["haiku-medium"]["control"])
+        self.assertNotIn("control", row["verdicts"]["defaults"])
+        self.assertIn("for reference, against forced", row["reason"])
+        self.assertIn("haiku-medium", row["configs"])  # its cell is still printed
+        every = analyze.overall(self.data(), controls=frozenset({"haiku-medium"}), **kwargs)
+        self.assertEqual((every["status"], every["rank"]), ("WIN", 1))
+
+    def test_configs_json_marks_exactly_the_forced_model_arms_as_controls(self):
+        configs = {c["id"]: c for c in run.load_configs()}
+        marked = {name for name, c in configs.items() if c.get("control")}
+        self.assertEqual(marked, {"haiku-high", "haiku-medium", "sonnet-medium", "opus-high"})
+        self.assertTrue(all(not configs[n].get("plugin") and not configs[n].get("judged") and
+                            configs[n]["env"].get("CLAUDE_CODE_SUBAGENT_MODEL_FORCE") for n in marked))
+        self.assertEqual(analyze.load([]).controls, frozenset(marked))
+        self.assertIn("it sets no status and no rank", analyze.build_page(analyze.load([])))
+
+    def test_the_page_prints_a_control_line_beside_the_judged_ones(self):
+        configs = run.load_configs()
+        results = analyze.Results([], [dict(r, main_model="m") for r in self.data()], [], [], [], configs,
+                                  run.load_tasks(), analyze.router_ids(configs),
+                                  frozenset(c["id"] for c in configs if c.get("control")))
+        page = analyze.render_sessions(analyze.sessions(results), {}, results.routers)
+        line = next(x for x in page.splitlines() if x.startswith("- lookup: "))
+        self.assertIn("WIN against `defaults`", line)
+        self.assertIn("for reference, against forced", line)
+        self.assertIn("against `haiku-medium`", line.split("for reference")[1])
+
+
+class PromptShapes(unittest.TestCase):
+    def test_rows_of_different_prompt_shapes_are_never_pooled_or_paired(self):
+        new = spread("plugin", "lookup", 2, 4, 0.1, prompt_shape="coordinate")
+        same = spread("defaults", "lookup", 2, 4, 0.5, prompt_shape="coordinate")
+        old = spread("defaults", "lookup", 2, 4, 0.5)  # a row from the one-subagent prompt has no prompt_shape
+        self.assertIsNone(analyze._refusal("plugin", new, "defaults", same))
+        self.assertIn("prompt shape", analyze._refusal("plugin", new, "defaults", old))
+        self.assertIn("none", analyze._refusal("plugin", new, "defaults", old))
+        pooled = old[:4] + [dict(r, run=r["run"] + 4, prompt_shape="coordinate") for r in old[4:]]
+        self.assertIn("more than one prompt shape", analyze._refusal("plugin", new, "defaults", pooled))
+        self.assertIsNone(analyze._refusal("plugin", old, "defaults", spread("defaults", "lookup", 2, 4, 0.5)))
+
+    def test_an_arm_with_rows_of_another_prompt_shape_is_not_resumed_into(self):
+        configs = {c["id"]: c for c in run.load_configs()}
+        tasks = {t["id"]: t for t in run.load_tasks()}
+        task = "lookup-retry-limit"
+        want = run.prompt_shape(configs["plugin"], tasks[task])
+        settings = run.arm_settings(configs["plugin"], OPUS, 900, 2.0)
+        row = dict(settings, config="plugin", task=task)
+        self.assertEqual(run.settings_mismatch([dict(row, prompt_shape=want)], configs, tasks, OPUS, 900, 2.0), [])
+        old = run.settings_mismatch([row], configs, tasks, OPUS, 900, 2.0)
+        self.assertEqual(old, [("plugin", f"prompt_shape on `{task}`", "none", want)])
+        self.assertEqual(run.prompt_shape(configs["plugin-plain"], tasks[task]), "plain")
+
+
+class AccuracyAndBeyond(unittest.TestCase):
+    def test_a_coordinate_run_counts_toward_a_level_when_every_spawn_got_it_and_the_page_counts_the_rest(self):
+        spawn = lambda level: {"agent": "general-purpose", "level": level}  # noqa: E731
+        cell = [dict(config="plugin", passed=True, routed=[spawn("standard")] * 3),
+                dict(config="plugin", passed=False, routed=[spawn("standard"), spawn("standard")]),
+                dict(config="plugin", passed=True, routed=[spawn("lookup"), spawn("standard")]),
+                dict(config="plugin", passed=True, routed=[]),
+                dict(config="plugin", passed=True)]
+        text = analyze._metric_text(cell, True)
+        self.assertIn("standard 1/2 (2 of 5 runs; 3 left out", text)
+
+    def test_the_page_shows_omitted_files_and_says_scope_is_not_measured(self):
+        stats = {"lines": 40, "files_changed": 2, "files_added": 0, "files_removed": 0, "omitted": 1, "outside_scope": None}
+        rows_ = [dict(config="plugin", passed=True, diff_stats=stats, quality_error=None),
+                 dict(config="plugin", passed=True, diff_stats=stats, quality_error="TimeoutError: cap")]
+        line = "\n".join(analyze._beyond(rows_))
+        self.assertIn("2 changed files too big", line)
+        self.assertIn("files outside the task's scope not measured", line)
+        self.assertIn("1 of 2 runs have a quality error", line)
 
 
 class Recorder(unittest.TestCase):
@@ -1477,7 +1657,7 @@ class Runner(unittest.TestCase):
         revision = next(t["revision"] for t in run.load_tasks() if t["id"] == "lookup-retry-limit")
         done = {"schema": run.ROW_SCHEMA, "task": "lookup-retry-limit", "task_revision": revision, "config": "defaults",
                 "run": 0, "claude_version": "9.9.9 (stub)", "grade": {"verdict": "pass"}, "total_cost_usd": 0.01,
-                "auth": "ANTHROPIC_API_KEY", **run.arm_settings(defaults, "sonnet", 900, 0.5)}
+                "auth": "ANTHROPIC_API_KEY", "prompt_shape": "coordinate", **run.arm_settings(defaults, "sonnet", 900, 0.5)}
         with tempfile.TemporaryDirectory() as tmp:
             code, err, out, calls = self.start(tmp, "--runs", "3", "--max-runs", "2")
             self.assertEqual((code, calls.exists()), (2, False))
@@ -1529,7 +1709,7 @@ class Runner(unittest.TestCase):
         # The settings a run of this arm gets with the defaults --model, --timeout and --budget, so the file matches.
         base = {"schema": run.ROW_SCHEMA, "task": "lookup-retry-limit", "task_revision": revision, "config": "defaults", "run": 0,
                 "claude_version": "9.9.9 (stub)", "grade": {"verdict": "pass"}, "total_cost_usd": 0.01,
-                **run.arm_settings(defaults, "sonnet", 900, 0.5)}
+                "prompt_shape": "coordinate", **run.arm_settings(defaults, "sonnet", 900, 0.5)}
         for name, paid, code in (("another credential", {"auth": "ANTHROPIC_API_KEY"}, 2), ("no auth recorded", {}, 0)):
             with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
                 out = Path(tmp) / "out.jsonl"
@@ -3213,13 +3393,38 @@ class TranscriptSpend(unittest.TestCase):
         priced = {"main": 5.0, "agents": {"a1": 1.55, "a2": 0.45}}
         types = {"a1": "general-purpose", "a2": "general-purpose"}
         got = run.spend_by_agent(None, types, 6.6, priced)
-        self.assertEqual(got, {"general-purpose": 2.0, "main": 4.6})
-        self.assertAlmostEqual(sum(got.values()), 6.6)  # the run's total stays whole
+        # `main` is priced from its own transcript; the run's total stays as reported and the gap is its own figure.
+        self.assertEqual(got, {"general-purpose": 2.0, "main": 5.0})
+        self.assertAlmostEqual(run.cost_gap(got, 6.6), -0.4)
         self.assertEqual(run.spend_by_agent(None, types, None, priced)["main"], 5.0)
+        self.assertIsNone(run.cost_gap(got, None))
         # A router run's ledger names the type; the transcript's own price replaces the ledger's figure for that agent.
         ledger = [{"event": "usage", "agent_id": "a1", "agent": "model-router:implementer", "cost_usd": 9.0}]
         self.assertEqual(run.spend_by_agent(ledger, types, 6.6, priced),
-                         {"model-router:implementer": 1.55, "general-purpose": 0.45, "main": 4.6})
+                         {"model-router:implementer": 1.55, "general-purpose": 0.45, "main": 5.0})
+
+    def test_parts_that_add_up_to_more_than_the_total_are_kept_and_the_gap_goes_negative(self):
+        # The old split clamped main at 0 and hid a pricing gap in it; now main is its own transcript's price.
+        priced = {"main": 3.0, "agents": {"a1": 4.0}}
+        got = run.spend_by_agent(None, {"a1": "general-purpose"}, 5.0, priced)
+        self.assertEqual(got, {"general-purpose": 4.0, "main": 3.0})
+        self.assertAlmostEqual(run.cost_gap(got, 5.0), -2.0)
+        # With no transcript for main, the rest of the total is main, clamped at 0, and the gap shows what was lost.
+        ledger = [{"event": "usage", "agent_id": "a1", "agent": "x", "cost_usd": 9.0}]
+        short = run.spend_by_agent(ledger, {}, 5.0)
+        self.assertEqual(short, {"x": 9.0, "main": 0.0})
+        self.assertAlmostEqual(run.cost_gap(short, 5.0), -4.0)
+        row = Recorder().row({"total_cost_usd": 5.0}, transcript_spend=priced, agent_types={"a1": "general-purpose"})
+        self.assertAlmostEqual(row["agent_cost_gap_usd"], -2.0)
+        self.assertEqual(row["total_cost_usd"], 5.0)
+
+    def test_a_message_in_the_main_and_a_subagent_transcript_is_charged_once_to_the_subagent(self):
+        usage = {"input_tokens": 0, "output_tokens": 1000000}
+        self.write(self.folder / "s1.jsonl", "same", usage)
+        self.write(self.folder / "s1" / "subagents" / "agent-a1.jsonl", "same", usage)
+        spend = run.transcript_spend(self.folder)
+        self.assertEqual((spend["main"], list(spend["agents"])), (0.0, ["a1"]))
+        self.assertAlmostEqual(spend["agents"]["a1"], 5.0)
 
     def test_a_row_of_an_arm_without_the_plugin_gets_its_split_from_the_transcripts(self):
         facts = {"transcript_spend": {"main": 0.1, "agents": {"a1": 0.3}}, "agent_types": {"a1": "general-purpose"}}
@@ -3264,8 +3469,13 @@ class BeyondPassOrFail(unittest.TestCase):
         work = self.dir / "work"
         got = self.outcomes("def one():\n    return 5\n\n\ndef two():\n    return 2\n")
         self.assertEqual(got, {"tests_broken": [], "visible_pass": False})
-        # The run replaced the named test with one that passes; the shipped copy goes over it.
-        (work / "test_one.py").write_text("print('edited')\n", encoding="utf-8")
+        # The run replaced the named test with one that would pass; the shipped copy goes over it.
+        (work / "test_one.py").write_text("import unittest\n\n\nclass T(unittest.TestCase):\n    def test(self):\n"
+                                          "        self.assertTrue(True)\n", encoding="utf-8")
+        edited = self.dir / "edited"
+        shutil.copytree(work, edited)
+        self.assertEqual(quality._run(edited, ["test_one.py"], [], dict(os.environ), time.monotonic() + 60),
+                         {"test_one.py": True})  # without the overlay it passes
         scratch = self.dir / "again"
         scratch.mkdir()
         again = quality.test_outcomes(self.repo, work, "test_one.py", scratch, [], dict(os.environ))
@@ -3282,10 +3492,57 @@ class BeyondPassOrFail(unittest.TestCase):
         final = {"files": {"lib.py": "def one():\n    return 1\n\n\ndef two():\n    return 3\n", "notes.md": "a\nb\n"},
                  "removed": ["test_two.py"], "omitted": ["big.bin"]}
         got = quality.diff_stats(self.repo, final, ["lib.py"])
+        # `big.bin` isn't in repo/, so the omitted file counts as added.
         self.assertEqual((got["lines"], got["files_changed"], got["files_added"], got["files_removed"], got["omitted"]),
-                         (2 + 2 + 6, 1, 1, 1, 1))
-        self.assertEqual(got["outside_scope"], ["notes.md", "test_two.py"])
+                         (2 + 2 + 6, 1, 2, 1, 1))
+        self.assertEqual(got["outside_scope"], ["big.bin", "notes.md", "test_two.py"])
         self.assertIsNone(quality.diff_stats(self.repo, final)["outside_scope"])
+
+    def test_a_file_left_out_of_the_row_counts_as_changed_with_its_lines_counted_from_the_work_dir(self):
+        work = self.dir / "work"
+        work.mkdir()
+        (work / "lib.py").write_text("def one():\n    return 1\n\n\ndef two():\n    return 2\n" + "x = 1\n" * 30_000, encoding="utf-8")
+        (work / "new.dat").write_bytes(b"a\nb\nc\n")
+        got = quality.diff_stats(self.repo, {"files": {}, "removed": [], "omitted": ["lib.py", "new.dat", "gone.bin"]},
+                                 ["lib.py"], work)
+        self.assertEqual((got["files_changed"], got["files_added"], got["omitted"]), (1, 2, 3))
+        self.assertEqual(got["lines"], 30_000 + 3)  # a repeated line counts as often as it was added
+        self.assertEqual(got["outside_scope"], ["gone.bin", "new.dat"])
+
+    def test_a_changed_line_that_starts_with_dashes_or_pluses_is_counted(self):
+        (self.repo / "doc.md").write_text("intro\n--- rule\nend\n", encoding="utf-8")
+        got = quality.diff_stats(self.repo, {"files": {"doc.md": "intro\n+++ rule\nend\n"}, "removed": [], "omitted": []})
+        self.assertEqual(got["lines"], 2)
+
+    def test_only_test_files_are_matched_by_name(self):
+        for name in ("testing.py", "latest.py", "contest.py", "conftest.py", "tests.py"):
+            (self.repo / name).write_text("x = 1\n", encoding="utf-8")
+        (self.repo / "lib_test.py").write_text("x = 1\n", encoding="utf-8")
+        self.assertEqual(quality.shipped_tests(self.repo), ["lib_test.py", "test_one.py", "test_two.py"])
+
+    def test_a_real_task_repo_has_its_tests_found_run_and_left_unbroken_by_its_own_files(self):
+        task = next(t for t in run.load_tasks() if t["id"] == "bugfix-pagination")
+        shipped = task["dir"] / "repo"
+        self.assertEqual(quality.shipped_tests(shipped), ["test_pages.py"])
+        work = self.dir / "real-work"
+        shutil.copytree(shipped, work)
+        scratch = self.dir / "real-scratch"
+        scratch.mkdir()
+        got = quality.test_outcomes(shipped, work, task["brief"], scratch, [], dict(os.environ))
+        self.assertEqual(got["tests_broken"], [])
+        self.assertIsNotNone(got["visible_pass"])
+
+    def test_shipped_tests_stop_at_the_total_time_cap_and_the_row_keeps_the_error(self):
+        task = {"id": "t", "dir": self.dir, "brief": "test_one.py"}
+        work = self.dir / "work"
+        shutil.copytree(self.repo, work)
+        with unittest.mock.patch.object(quality, "TOTAL_TIMEOUT", -1):
+            with self.assertRaises(TimeoutError):
+                quality.test_outcomes(self.repo, work, "x", self.dir / "cap", [], dict(os.environ))
+        with unittest.mock.patch.object(quality, "test_outcomes", side_effect=TimeoutError("cap")):
+            out = run.run_quality(task, work, {"files": {}, "removed": [], "omitted": []}, run.Grade("pass", "", "x"), None)
+        self.assertEqual(out["quality_error"], "TimeoutError: cap")
+        self.assertIsNone(out["tests_broken"])
 
     def test_silent_wrong_is_a_failed_run_whose_named_tests_pass(self):
         task = {"id": "t", "dir": self.dir, "brief": "Fix one(); test_one.py shows it."}
@@ -3953,10 +4210,48 @@ class Grading(unittest.TestCase):
     def test_adding_a_score_does_not_change_a_checks_hash(self):
         folder = run.BENCH / "tasks" / "review-seeded-diff"
         text = (folder / "check.py").read_bytes()
-        self.assertIn(b"score=score", text)
-        plain = run._hashed(text)
+        self.assertIn(b"score=", text)
+        plain = run._hashed(text, "check.py")
         self.assertNotIn(b"score", plain)
-        self.assertEqual(run._hashed(b"x = 1\ny = 2  # not hashed\nz(1, score=score)\n"), b"x = 1\nz(1)\n")
+        self.assertEqual(run._hashed(b"x = 1\nfinish(1, score=score)\n", "check.py"), b"x = 1\nfinish(1)\n")
+        self.assertEqual(run._hashed(b"passcheck.finish(False, f\"a {b(1)}\",\n    score={\"found\": 1})\nz = 2\n", "check.py"),
+                         b"passcheck.finish(False, f\"a {b(1)}\")\nz = 2\n")
+
+    def test_only_the_exact_score_forms_and_only_passcheck_markers_stay_out_of_the_hash(self):
+        marked = b"NEEDED = 1  # not hashed\nx = 2\n"
+        self.assertEqual(run._hashed(marked, "check.py"), marked)  # a check can't hide a change behind the marker
+        self.assertEqual(run._hashed(marked, "passcheck.py"), b"x = 2\n")
+        for code in (b"finish(1, score=score + 1)\n", b"print(1, score=score)\n", b"finish(1, score=compute())\n",
+                     b"finish(1, scores=score)\n", b"finish(1, score=score\n"):
+            self.assertEqual(run._hashed(code, "check.py"), code, code)
+        self.assertEqual(run._hashed(b"def finish(ok, score: Optional[dict] = None):\n", "passcheck.py"), b"def finish(ok):\n")
+        self.assertEqual(run._hashed(b"def finish(ok, score: Optional[dict] = None):\n", "check.py"),
+                         b"def finish(ok, score: Optional[dict] = None):\n")
+
+    def test_the_hashes_of_the_checks_behind_published_rows_have_not_moved(self):
+        # From the grade.check_hash of the rows in bench/results; a change that moves one voids those rows.
+        pinned = {"review-seeded-diff": "669f86b6f87cca45", "bugfix-pagination": "13a8142912ad42bd",
+                  "cachefix-stale-across-services": "a7fb8d5b64a391a8", "lookup-retry-limit": "4bf002303fc6a01e",
+                  "rootcause-wallet-race": "77bb8ad243b94dc5", "security-tar-symlink-chain": "ce094a7d941d3cca"}
+        tasks = run.BENCH / "tasks"
+        self.assertEqual({t: run.check_hash(tasks / t / "check.py") for t in pinned}, pinned)
+        digest = lambda path: hashlib.sha256(run._hashed(path.read_bytes(), path.name)).hexdigest()  # noqa: E731
+        self.assertEqual(digest(tasks / "passcheck.py"), "83e4177f18113b9d3068a0ed9a104fe19234a8dd40e5a868b18dcfadf823e2b3")
+        self.assertEqual(digest(tasks / "review-seeded-diff" / "check.py"),
+                         "3e097e072fa8c3fd5e1a267244c440eaf0253d302eb8ab10bce9e418d6afc17e")
+
+    def test_a_review_answer_that_cannot_be_read_still_prints_a_zero_score(self):
+        folder = run.BENCH / "tasks" / "review-seeded-diff"
+        for body, stray in ((None, 0), ('{"nope": 1}', 0), (json.dumps({"findings": [{"file": "a.py", "line": n} for n in range(1, 52)]}), 51)):
+            with self.subTest(body=body), tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp)
+                if body is not None:
+                    (work / "REVIEW.json").write_text(body, encoding="utf-8")
+                res = subprocess.run([sys.executable, "-I", str(folder / "check.py"), str(work)], capture_output=True, text=True)
+                self.assertEqual(res.returncode, 1)
+                score = json.loads(next(line for line in res.stdout.splitlines() if line.startswith("##score "))[len("##score "):])
+                self.assertEqual((score["found"], score["stray"]), (0, stray))
+                self.assertGreater(score["of"], 0)
 
     def test_an_error_in_the_check_is_broken_not_failed(self):
         for body in ("undefined_name\n", "import no_such_module\n", "raise SystemExit('x' + 1)\n",
@@ -4662,7 +4957,7 @@ class DelegationTasks(unittest.TestCase):
                 self.assertEqual(argv[argv.index("-p") + 1], run.prompt(task))
                 self.assertEqual(row["shape"], shape)
 
-    def test_level_accuracy_counts_single_agent_runs_and_the_page_gives_the_redo_rate(self):
+    def test_level_accuracy_counts_runs_whose_spawns_share_a_level_and_the_page_gives_the_redo_rate(self):
         real = full_row()
         tasks = {t["id"]: t for t in run.load_tasks()}
 
@@ -4690,10 +4985,10 @@ class DelegationTasks(unittest.TestCase):
             page = out.read_text(encoding="utf-8")
         metrics = page.split("### Run metrics")[1].split("##")[0]
         cross = next(line for line in metrics.splitlines() if line.startswith("| cross-module "))
-        self.assertIn("accuracy by level: standard 1/1 (1 of 2 runs)", cross)
+        self.assertIn("accuracy by level: standard 1/1 (1 of 2 runs; 1 left out for no spawn, spawns at more than one level or no ledger)", cross)
         self.assertNotIn("redo", cross)
         redo = next(line for line in metrics.splitlines() if line.startswith("| redo "))
-        self.assertIn("redo 1 of 3 runs, accuracy by level n/a", redo)
+        self.assertIn("redo 1 of 3 runs, accuracy by level: standard 3/3", redo)  # a run whose spawns all got one level counts
         self.assertIn("redo 0 of 1 runs, not routed", redo)
 
     def lint(self, work):
@@ -5521,7 +5816,7 @@ class RunEdges(unittest.TestCase):
         def row(n, config, verdict="pass", cost=0.01, **extra):
             return json.dumps({"run": n, "task": "lookup-retry-limit", "task_revision": revision, "config": config,
                                "total_cost_usd": cost, "grade": {"verdict": verdict}, "claude_version": "9.9.9 (stub)",
-                               "main_model": "sonnet", **extra}) + "\n"
+                               "main_model": "sonnet", "prompt_shape": "coordinate", **extra}) + "\n"
         out.write_text(row(0, "defaults") + row(0, "haiku-high", "stopped", 0.5)
                        + row(1, "haiku-high", task_revision=revision - 1))
         limited.write_text(row(1, "defaults", cost=0.0, limited_reason="network"))
@@ -5548,7 +5843,7 @@ class RunEdges(unittest.TestCase):
         def row(n=0, config="defaults", **extra):
             return json.dumps({"run": n, "task": "lookup-retry-limit", "task_revision": revision, "config": config,
                                "total_cost_usd": 0.01, "grade": {"verdict": "pass"}, "claude_version": "9.9.9 (stub)",
-                               "main_model": "sonnet", "plugin_hash": None, **extra}) + "\n"
+                               "main_model": "sonnet", "plugin_hash": None, "prompt_shape": "coordinate", **extra}) + "\n"
         argv = ("--tasks", "lookup-retry-limit", "--configs", "defaults", "--runs", "2", "--seed", "1")
         # Rows on two versions or two plugin builds get no verdict, so the rerun that would add them never starts.
         out.write_text(row(claude_version="2.1.331 (Claude Code)"))

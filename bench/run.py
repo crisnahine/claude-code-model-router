@@ -7,6 +7,7 @@ Example:
 from __future__ import annotations
 
 import argparse
+import ast
 import datetime
 import filecmp
 import functools
@@ -117,7 +118,7 @@ def load_tasks() -> list[dict]:
     return tasks
 
 
-CONFIG_KEYS = {"id", "description", "plugin", "judged", "env", "effort", "model", "prompt", "patch"}
+CONFIG_KEYS = {"id", "description", "plugin", "judged", "control", "env", "effort", "model", "prompt", "patch"}
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
 
@@ -419,11 +420,45 @@ class Grade(NamedTuple):
         return self.verdict == "pass"
 
 
-def _hashed(data: bytes) -> bytes:
-    """A check's bytes without what only reports a score: lines ending `# not hashed` and the `score` argument of
-    `finish`, which never changes whether a run is solved, so adding a score doesn't void the rows already graded."""
+def _score_spans(data: bytes) -> list[tuple[int, int]]:
+    """The byte spans of a `score=` argument of a `finish(` call, from the end of the argument before it: only a dict
+    literal or the name `score`, which print a count and never change whether a run is solved."""
+    try:
+        tree = ast.parse(data)
+    except (SyntaxError, ValueError):
+        return []
+    starts = [0]
+    for m in re.finditer(rb"\r\n|\r|\n", data):
+        starts.append(m.end())
+    spans = []
+    for call in ast.walk(tree):
+        name = call.func.attr if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) \
+            else call.func.id if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) else None
+        if name != "finish":
+            continue
+        for kw in call.keywords:
+            value = kw.value
+            fine = isinstance(value, ast.Dict) or (isinstance(value, ast.Name) and value.id == "score")
+            before = [a for a in (*call.args, *[k.value for k in call.keywords if k is not kw])
+                      if (a.end_lineno, a.end_col_offset) <= (value.lineno, value.col_offset)]
+            if kw.arg != "score" or not fine or not before:
+                continue
+            last = max(before, key=lambda a: (a.end_lineno, a.end_col_offset))
+            spans.append((starts[last.end_lineno - 1] + last.end_col_offset,
+                          starts[value.end_lineno - 1] + value.end_col_offset))
+    return spans
+
+
+def _hashed(data: bytes, name: str = "") -> bytes:
+    """A check's bytes without what only reports a score, so adding a score doesn't void the rows already graded: the
+    `score` argument of a `finish(` call and, in `passcheck.py` alone, lines ending `# not hashed` and the `score`
+    parameter of `finish`."""
+    for start, end in sorted(_score_spans(data), reverse=True):
+        data = data[:start] + data[end:]
+    if name != "passcheck.py":
+        return data
     kept = b"".join(line for line in data.splitlines(keepends=True) if not line.rstrip().endswith(b"# not hashed"))
-    return kept.replace(b", score: Optional[dict] = None", b"").replace(b", score=score", b"")
+    return kept.replace(b", score: Optional[dict] = None", b"")
 
 
 def check_hash(check: Path) -> str:
@@ -437,7 +472,7 @@ def check_hash(check: Path) -> str:
             files[f"solution/{path.relative_to(folder / 'solution').as_posix()}"] = path
     digest = hashlib.sha256()
     for name, path in files.items():
-        digest.update(name.encode() + b"\0" + (_hashed(path.read_bytes()) if path.is_file() else b"") + b"\0")
+        digest.update(name.encode() + b"\0" + (_hashed(path.read_bytes(), path.name) if path.is_file() else b"") + b"\0")
     return digest.hexdigest()[:16]
 
 
@@ -695,6 +730,8 @@ def transcript_spend(folder: Path) -> dict | None:
         sub = path.parent.name == "subagents" and path.name.startswith("agent-")
         total = 0.0
         for mid, message in _transcript_messages(path).items():
+            # A session's folder sorts before its main `.jsonl`, so a message id in both is charged to the subagent
+            # that ran it; the total is the same either way.
             if mid in seen:
                 continue
             seen.add(mid)
@@ -741,8 +778,9 @@ def spend_by_agent(ledger: list[dict] | None, types: dict[str, str], total: obje
                    priced: dict | None = None) -> dict[str, float]:
     """A run's spend by agent type: each subagent priced from its own transcript (`priced`, from `transcript_spend`),
         else from the router's newest usage row for it, which holds all its turns and names its type, else the
-        transcripts do. `main` is the rest of the run's total, the main loop and any agent with no estimate, or the
-        main transcript's own cost when the total is unknown."""
+        transcripts do. `main` is the main transcript's own price when `priced` has it, else the rest of the run's
+        total (clamped at 0), else absent when the total is unknown. The run's total stays as Claude Code reports it;
+        `cost_gap` says how far the parts are from it."""
     last: dict[str, tuple[float, object]] = {}
     for row in ledger or []:
         if row.get("event") == "usage" and row.get("agent_id") and isinstance(row.get("cost_usd"), (int, float)):
@@ -753,11 +791,19 @@ def spend_by_agent(ledger: list[dict] | None, types: dict[str, str], total: obje
     for agent_id, (usd, agent) in last.items():
         who = agent if isinstance(agent, str) and agent else types.get(agent_id, "unknown")
         spend[who] = round(spend.get(who, 0.0) + usd, 6)
-    if isinstance(total, (int, float)):
-        spend["main"] = round(max(0.0, total - sum(usd for usd, _ in last.values())), 6)
-    elif priced:
+    if priced:
         spend["main"] = round(priced["main"], 6)
+    elif isinstance(total, (int, float)):
+        spend["main"] = round(max(0.0, total - sum(usd for usd, _ in last.values())), 6)
     return spend
+
+
+def cost_gap(spend: dict | None, total: object) -> float | None:
+    """The run's total minus the sum of its priced parts; negative when the parts add up to more than the total. None
+    when either is unknown."""
+    if not spend or "main" not in spend or not isinstance(total, (int, float)) or isinstance(total, bool):
+        return None
+    return round(total - sum(spend.values()), 6)
 
 
 ROUTED_KEYS = ("agent", "kind", "level", "model", "effort", "source", "escalated_from", "on_record")  # on_record only when false
@@ -906,14 +952,15 @@ def run_claude(cmd: list[str], work: Path, env: dict, timeout: float, timing: di
 
 
 def run_quality(task: dict, work: Path, final: dict, graded: "Grade", stopped_by: str | None) -> dict:
-    """What a run left beyond pass or fail (`bench/quality.py`); a failure here costs the row nothing."""
-    out = {"diff_stats": None, "tests_broken": None, "visible_pass": None, "silent_wrong": None}
+    """What a run left beyond pass or fail (`bench/quality.py`); a failure here costs the row nothing and is kept in
+    `quality_error`."""
+    out = {"diff_stats": None, "tests_broken": None, "visible_pass": None, "silent_wrong": None, "quality_error": None}
     tmp = None
     try:
         names = task["dir"] / "scope.txt"
         scope = [g.strip() for g in names.read_text(encoding="utf-8").splitlines() if g.strip() and not g.startswith("#")] \
             if names.is_file() else None
-        out["diff_stats"] = quality.diff_stats(task["dir"] / "repo", final, scope)
+        out["diff_stats"] = quality.diff_stats(task["dir"] / "repo", final, scope, work)
         if stopped_by is None and graded.verdict in ("pass", "fail"):
             tmp = Path(tempfile.mkdtemp(prefix="mrbench-tests-", dir=runs_folder()))
             jail, _ = grade_sandbox(tmp)
@@ -923,8 +970,8 @@ def run_quality(task: dict, work: Path, final: dict, graded: "Grade", stopped_by
                 out.update(found)
                 if found["visible_pass"] is not None:
                     out["silent_wrong"] = not graded.passed and found["visible_pass"]
-    except Exception:
-        pass
+    except Exception as exc:
+        out["quality_error"] = f"{type(exc).__name__}: {exc}"[:300]
     finally:
         if tmp:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -1077,6 +1124,28 @@ def arm_settings(config: dict, model: str, timeout: int | None, budget: float) -
             "plugin": bool(config.get("plugin")), "env_hash": hashlib.sha256(env).hexdigest()[:8]}
 
 
+def prompt_shape(config: dict, task: dict) -> str:
+    """The wording a run's session got: `plain` for the brief alone, else the task's shape, `coordinate` by default."""
+    return "plain" if config.get("prompt") == "plain" else task.get("shape", "coordinate")
+
+
+def row_shape(row: dict) -> str:
+    """A row's `prompt_shape`; a row without one (the one-subagent prompt) is its own value, `none`."""
+    return row.get("prompt_shape") or "none"
+
+
+def settings_mismatch(rows: list[dict], configs: dict[str, dict], tasks: dict[str, dict], model: str,
+                      timeout: int | None, budget: float) -> list[tuple[str, str, str, str]]:
+    """Each (configuration, field, on record, now) where a row's settings differ from what its configuration would run
+    with: the arm's own fields, and `prompt_shape` per task, where a row without one (the one-subagent prompt) is `none`."""
+    found = {(r["config"], field, str(had), str(want)) for r in rows
+             for field, had in row_settings(r).items()
+             if had != (want := arm_settings(configs[r["config"]], model, timeout, budget)[field])}
+    found |= {(r["config"], f"prompt_shape on `{r['task']}`", row_shape(r), want) for r in rows
+              if r.get("task") in tasks and row_shape(r) != (want := prompt_shape(configs[r["config"]], tasks[r["task"]]))}
+    return sorted(found)
+
+
 def row_settings(row: dict) -> dict:
     """The same fields read from a row; `prompt` from an older harness reads as the setting it had then, and a
     `timeout`, `budget_usd`, `plugin` or `env_hash` it didn't write is left out, so it matches."""
@@ -1112,10 +1181,12 @@ def record(task: dict, config: dict, options: dict, result: dict, facts: dict) -
     started, overrides = facts.get("agents_started") or {}, facts.get("agent_overrides") or 0
     # Which credential paid: with both ANTHROPIC_API_KEY and CLAUDE_CODE_OAUTH_TOKEN set, the key does.
     auth = (facts.get("init") or {}).get("apiKeySource")
+    costs = None if ledger is None and not facts.get("transcript_spend") \
+        else spend_by_agent(ledger, facts["agent_types"], cost if known else None, facts.get("transcript_spend"))
     return {
         "schema": ROW_SCHEMA, "task": task["id"], "task_revision": task.get("revision", 1), "class": task["class"],
         "shape": task.get("shape", "single"), "config": config["id"],
-        "prompt_shape": "plain" if config.get("prompt") == "plain" else task.get("shape", "coordinate"),
+        "prompt_shape": prompt_shape(config, task),
         "batch": options.get("batch"), "order_seed": options.get("seed"),
         "started_at": facts["started_at"], "claude_version": options["claude_version"],
         **arm_settings(config, options["model"], options.get("timeout"), options["budget"]),
@@ -1127,8 +1198,8 @@ def record(task: dict, config: dict, options: dict, result: dict, facts: dict) -
         "claude_started": not unstarted, "startup_failure_reason": result.get("startup_failure_reason"),
         # With no init event the stream never began, so it can't say whether the plugin loaded.
         "plugin_loaded": (plugin_loaded(facts["init"]) if facts.get("init") else None) if config.get("plugin") else None,
-        "agent_costs": None if ledger is None and not facts.get("transcript_spend")
-        else spend_by_agent(ledger, facts["agent_types"], cost if known else None, facts.get("transcript_spend")),
+        "agent_costs": costs,
+        "agent_cost_gap_usd": cost_gap(costs, cost if known else None),
         **(facts.get("quality") or {}),
         "routed": None if ledger is None else spawns(ledger),
         # The router leaves a fork on the session's model, so a fork is no call it should have routed.
@@ -1353,9 +1424,7 @@ def _round(argv: list[str] | None) -> int:
         ours = {c["id"]: c for c in configs}
         mine = [r for r in counted if r.get("config") in ours]
         builds = sorted({r["plugin_hash"] for r in mine if r.get("plugin_hash") not in (None, hashes.get(r["config"]))})
-        mixed = sorted({(r["config"], field, str(had), str(want)) for r in mine
-                        for field, had in row_settings(r).items()
-                        if had != (want := arm_settings(ours[r["config"]], args.model, args.timeout, args.budget)[field])})
+        mixed = settings_mismatch(mine, ours, {t["id"]: t for t in tasks}, args.model, args.timeout, args.budget)
         if todo and versions:
             parser.error(f"{args.out} holds runs on Claude Code {', '.join(f'`{v}`' for v in versions)} "
                          f"(`claude_version`) and this process resolved `{version}`, and the page gives no verdict over "

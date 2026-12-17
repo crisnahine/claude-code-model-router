@@ -31,6 +31,7 @@
     "id": "haiku-high",
     "description": "No plugin: every subagent on haiku at high effort (CLAUDE_CODE_SUBAGENT_MODEL=haiku, CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1, CLAUDE_CODE_SUBAGENT_EFFORT=high)",
     "plugin": false,
+    "control": true,
     "env": {
       "CLAUDE_CODE_SUBAGENT_MODEL": "haiku",
       "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
@@ -41,6 +42,7 @@
     "id": "haiku-medium",
     "description": "No plugin: every subagent on haiku at medium effort, the model and effort the router picks for lookup work (CLAUDE_CODE_SUBAGENT_MODEL=haiku, CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1, CLAUDE_CODE_SUBAGENT_EFFORT=medium)",
     "plugin": false,
+    "control": true,
     "env": {
       "CLAUDE_CODE_SUBAGENT_MODEL": "haiku",
       "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
@@ -51,6 +53,7 @@
     "id": "sonnet-medium",
     "description": "No plugin: every subagent on sonnet at medium effort, the model and effort the router picks for standard work (CLAUDE_CODE_SUBAGENT_MODEL=sonnet, CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1, CLAUDE_CODE_SUBAGENT_EFFORT=medium)",
     "plugin": false,
+    "control": true,
     "env": {
       "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet",
       "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
@@ -61,6 +64,7 @@
     "id": "opus-high",
     "description": "No plugin: every subagent on opus at high effort, the model and effort the router picks for complex work (CLAUDE_CODE_SUBAGENT_MODEL=opus, CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1, CLAUDE_CODE_SUBAGENT_EFFORT=high)",
     "plugin": false,
+    "control": true,
     "env": {
       "CLAUDE_CODE_SUBAGENT_MODEL": "opus",
       "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
