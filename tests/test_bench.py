@@ -2166,7 +2166,6 @@ class RoundsFile(unittest.TestCase):
                                        "`sonnet` | `medium` |", "settles the approach, at medium effort."),
             "plugin-complex-sonnet-high": ("complex and hardest on Opus at high", "`opus` at `high` for a judgment call",
                                            "a rewrite | `opus` | `high` |", "`fable` has no row",
-                                           "From an Opus session the `opus` row runs on",
                                            "start on `opus` at `high`", "Complex and hardest work, at high effort.")}
 
     def readable(self, folder):
