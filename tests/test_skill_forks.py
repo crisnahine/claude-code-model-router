@@ -1570,6 +1570,20 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         with mock.patch.object(skills, "SCAN_FILES", 40):
             self.assertEqual(self.verdict("mani:nosuch"), "")
 
+    def test_a_skills_folder_both_the_manifest_and_the_marketplace_entry_list_is_read_once(self):
+        many = {f"more/s{i}/SKILL.md": f"---\nname: s{i}\ndescription: d\n---\nx\n" for i in range(30)}
+        self.options(max_tier="sonnet")
+        for manifest, entry in (({"skills": ["./more"]}, {"skills": "./more/"}), ({"skills": ["./more", "more"]}, None),
+                                ({"skills": ["./skills"]}, {"skills": ["skills"]})):
+            with self.subTest(manifest=manifest, entry=entry):
+                files = {path.replace("more/", "skills/") if "skills" in manifest["skills"][0] else path: text
+                         for path, text in many.items()}
+                self.market_plugin(manifest, files, entry)
+                with mock.patch.object(skills, "SCAN_FILES", 40):
+                    self.assertEqual(self.verdict("mani:nosuch"), "")
+                with mock.patch.object(skills, "SCAN_FILES", 20):
+                    self.assertEqual(self.verdict("mani:nosuch"), "deny")
+
     def test_a_plugin_skill_whose_name_holds_a_colon_is_found_by_it(self):
         self.market_plugin({}, {"skills/n0/SKILL.md": "---\nname: a:b\ndescription: d\ncontext: fork\nmodel: opus\n---\nx\n"})
         self.assertEqual((self.verdict("mani:a:b"), self.verdict("mani:a:c")), ("deny", ""))

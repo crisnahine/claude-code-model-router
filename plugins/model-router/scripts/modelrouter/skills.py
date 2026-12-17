@@ -716,12 +716,16 @@ def _in_plugin(root: Path, leaf: str, search: _Search, whole: str | None = None)
     named = [item for source in sources for item in agents.named_paths(source.get("skills"))]
     own = [root.parent.name, *(source["name"] for source in sources if isinstance(source.get("name"), str))]
     found = _in_skills(root / "skills", leaf, "plugin", search, whole)
+    # A folder the manifest and the marketplace entry both list, or the skills folder, is read once.
+    default, seen = os.path.normpath(root / "skills"), set()
     for item in named:
-        if agents._inside(root / item, root):  # Claude Code loads no listed path that leaves the plugin
+        key = os.path.normpath(root / item)
+        if key not in seen and agents._inside(root / item, root):  # Claude Code loads no listed path that leaves the plugin
+            seen.add(key)
             # One in skills/ itself was read above.
             found += ([] if (root / item).parent == root / "skills" else
                       _in_folder(root / item, leaf, "plugin", search, whole, own if root / item == root else ())) \
-                + _in_skills(root / item, leaf, "plugin", search, whole)
+                + ([] if key == default else _in_skills(root / item, leaf, "plugin", search, whole))
     if not named and not (root / "skills").is_dir():
         found += _in_folder(root, leaf, "plugin", search, whole, own)
     return found
