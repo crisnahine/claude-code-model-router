@@ -1,0 +1,229 @@
+diff --git a/dispatch/api.py b/dispatch/api.py
+--- a/dispatch/api.py
++++ b/dispatch/api.py
+@@ -13,3 +13,13 @@
+ def list_orders(request):
+     return manifests.orders_for(request.tenant)
+ 
++
++@tenant_scoped
++def cancel_order(request):
++    order = next(o for o in manifests.orders_for(request.tenant) if o["id"] == request.body["id"])
++    return orders.cancel(order)
++
++
++def export_manifest(request):
++    tenant = request.body["tenant"]
++    return manifests.build(tenant)
+diff --git a/dispatch/cutoff.py b/dispatch/cutoff.py
+new file mode 100644
+--- /dev/null
++++ b/dispatch/cutoff.py
+@@ -0,0 +1,8 @@
++"""The last time of day a pickup can be asked for."""
++from . import config, customers, windows
++
++
++def past_cutoff(customer, utc_ms):
++    local = utc_ms + customers.offset_ms(customer)
++    hour = (local % windows.DAY_MS) // (60 * 60 * 1000)
++    return hour >= config.CUTOFF_HOUR
+diff --git a/dispatch/drivers.py b/dispatch/drivers.py
+--- a/dispatch/drivers.py
++++ b/dispatch/drivers.py
+@@ -11,5 +11,5 @@
+ def pick(depot, slot):
+     free = free_for(depot, slot)
+     if not free:
+-        raise NoDriver(f"no driver for {slot}")
++        return None
+     return min(free, key=lambda d: len(d["busy"]))
+diff --git a/dispatch/holds.py b/dispatch/holds.py
+new file mode 100644
+--- /dev/null
++++ b/dispatch/holds.py
+@@ -0,0 +1,12 @@
++"""Keeps a driver aside for a few minutes while a customer decides."""
++from . import clock, config
++
++HELD = {}
++
++
++def hold(driver_id, now_ms):
++    HELD[driver_id] = now_ms + clock.to_ms(config.HOLD_SECONDS)
++
++
++def is_held(driver_id, now_ms):
++    return HELD.get(driver_id, 0) > now_ms
+diff --git a/dispatch/ledger.py b/dispatch/ledger.py
+--- a/dispatch/ledger.py
++++ b/dispatch/ledger.py
+@@ -13,8 +13,8 @@
+ 
+ 
+ def void(index):
+-    entry = ENTRIES[index]
+     with LOCK:
++        entry = ENTRIES[index]
++        if entry["kind"] == "reserve":
++            stock.release(entry["sku"], entry["qty"])
+         ENTRIES.append({"kind": "void", "sku": entry["sku"], "qty": entry["qty"]})
+-    if entry["kind"] == "reserve":
+-        stock.release(entry["sku"], entry["qty"])
+diff --git a/dispatch/money.py b/dispatch/money.py
+--- a/dispatch/money.py
++++ b/dispatch/money.py
+@@ -2,5 +2,9 @@
+ 
+ 
+ def split(total, parts):
++    return [total // parts] * parts
++
++
++def split_even(total, parts):
+     base, extra = divmod(total, parts)
+     return [base + (1 if i < extra else 0) for i in range(parts)]
+diff --git a/dispatch/notify.py b/dispatch/notify.py
+new file mode 100644
+--- /dev/null
++++ b/dispatch/notify.py
+@@ -0,0 +1,12 @@
++"""Sends a message to a customer."""
++from .errors import Permanent, Transient
++
++
++def deliver(msg, gateway):
++    try:
++        gateway.send(msg)
++    except Permanent:
++        return "dropped"
++    except Transient:
++        return "retry"
++    return "sent"
+diff --git a/dispatch/orders.py b/dispatch/orders.py
+--- a/dispatch/orders.py
++++ b/dispatch/orders.py
+@@ -3,6 +3,12 @@
+ 
+ 
+ def cancel(order):
++    order["status"] = "cancelled"
+     payments.refund(order)
+-    order["status"] = "cancelled"
+     return order
++
++
++def expire(order):
++    payments.refund(order)
++    order["status"] = "expired"
++    return order
+diff --git a/dispatch/pricing.py b/dispatch/pricing.py
+--- a/dispatch/pricing.py
++++ b/dispatch/pricing.py
+@@ -1,4 +1,5 @@
+ """Prices in cents."""
++VEHICLE_FACTOR = {"bike": 80, "van": 100, "truck": 160}
+ BASE_CENTS = 450
+ 
+ 
+@@ -6,5 +7,6 @@
+     return 35 * (abs(origin[0] - dest[0]) + abs(origin[1] - dest[1]))
+ 
+ 
+-def price(origin, dest, weight):
+-    return BASE_CENTS + distance_cents(origin, dest) + 12 * weight
++def price(origin, dest, weight, vehicle="van"):
++    base = BASE_CENTS + distance_cents(origin, dest) + 12 * weight
++    return base * VEHICLE_FACTOR[vehicle] // 100
+diff --git a/dispatch/queue.py b/dispatch/queue.py
+--- a/dispatch/queue.py
++++ b/dispatch/queue.py
+@@ -8,7 +8,7 @@
+ def run_one(job, handler):
+     try:
+         handler(job)
++    except Transient:
++        PENDING.append(job)
+     except Permanent:
+         DEAD.append(job)
+-    except Transient:
+-        PENDING.append(job)
+diff --git a/dispatch/quotes.py b/dispatch/quotes.py
+--- a/dispatch/quotes.py
++++ b/dispatch/quotes.py
+@@ -8,8 +8,8 @@
+     return (origin, dest, weight)
+ 
+ 
+-def quote(origin, dest, weight):
++def quote(origin, dest, weight, vehicle="van"):
+     key = _key(origin, dest, weight)
+     if key not in _CACHE:
+-        _CACHE[key] = pricing.price(origin, dest, weight)
++        _CACHE[key] = pricing.price(origin, dest, weight, vehicle)
+     return _CACHE[key]
+diff --git a/dispatch/reschedule.py b/dispatch/reschedule.py
+new file mode 100644
+--- /dev/null
++++ b/dispatch/reschedule.py
+@@ -0,0 +1,9 @@
++"""Moves a pickup to another slot."""
++from . import drivers
++
++
++def move(depot, slot):
++    driver = drivers.pick(depot, slot)
++    if driver is None:
++        return None
++    return driver["id"], slot
+diff --git a/dispatch/returns.py b/dispatch/returns.py
+new file mode 100644
+--- /dev/null
++++ b/dispatch/returns.py
+@@ -0,0 +1,7 @@
++"""Parcels that come back to a depot."""
++from . import ledger, stock
++
++
++def restock(sku, qty):
++    stock.release(sku, qty)
++    ledger.post("return", sku, qty)
+diff --git a/dispatch/routes.py b/dispatch/routes.py
+--- a/dispatch/routes.py
++++ b/dispatch/routes.py
+@@ -3,4 +3,9 @@
+ 
+ def ordered(stops):
+     """Stops in the order the driver visits them."""
+-    return sorted(stops, key=lambda s: s["eta"])
++    return sorted(stops, key=lambda s: s["distance"])
++
++
++def by_distance(stops, origin):
++    """Stops nearest to a point first, for the map view."""
++    return sorted(stops, key=lambda s: abs(s["x"] - origin[0]) + abs(s["y"] - origin[1]))
+diff --git a/dispatch/schedule.py b/dispatch/schedule.py
+--- a/dispatch/schedule.py
++++ b/dispatch/schedule.py
+@@ -11,6 +11,11 @@
+     return None
+ 
+ 
++def same_day_slots(depot):
++    window = config.SLOT_MINUTES * 60
++    return planner.day_slots(depot["day_start"], window)
++
++
+ def book(depot, order, slot):
+     try:
+         driver = drivers.pick(depot, slot)
+diff --git a/dispatch/windows.py b/dispatch/windows.py
+--- a/dispatch/windows.py
++++ b/dispatch/windows.py
+@@ -5,5 +5,5 @@
+ 
+ 
+ def local_day_start(customer, utc_ms):
+-    local = utc_ms + customers.offset_ms(customer)
++    local = utc_ms + customers.tz_offset(customer) * 60 * 1000
+     return local - local % DAY_MS

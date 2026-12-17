@@ -1,0 +1,73 @@
+{
+  "deployments": {
+    "payments-api": [
+      "us-east-1",
+      "eu-central-1",
+      "sa-east-1"
+    ],
+    "payments-worker": [
+      "us-east-2",
+      "eu-central-1",
+      "eu-central-2",
+      "us-east-1",
+      "ap-south-2"
+    ],
+    "search-api": [
+      "us-east-1",
+      "ap-south-1"
+    ],
+    "search-indexer": [
+      "eu-central-2",
+      "ap-south-2"
+    ],
+    "billing-worker": [
+      "ap-south-2",
+      "us-east-1"
+    ],
+    "billing-api": [
+      "sa-east-2",
+      "ap-south-1",
+      "sa-east-1"
+    ],
+    "auth-api": [
+      "us-east-2",
+      "sa-east-2"
+    ],
+    "auth-worker": [
+      "eu-central-1",
+      "sa-east-1"
+    ],
+    "media-transcoder": [
+      "us-east-1",
+      "ap-south-1"
+    ],
+    "notify-worker": [
+      "sa-east-1"
+    ],
+    "catalog-api": [
+      "eu-central-2",
+      "us-east-2"
+    ],
+    "reports-job": [
+      "ap-south-2"
+    ]
+  },
+  "notes": [
+    "These pages are kept by the platform team. If a page here and what a person told you differ, the page wins, and the person should be asked to fix the page. Send corrections to the team's queue.",
+    "A change to a file under `config/` is reviewed by one person from the platform team before it is merged, and reaches the clusters with the next deploy. Nobody edits a file on a cluster by hand.",
+    "Every file in `config/` is plain JSON with two-space indents. A file that does not parse stops the deploy, and the loader names the file and the line.",
+    "The settings of a service are meant to hold only what differs from its tier. A setting that equals the value the service would get anyway is removed when somebody notices it.",
+    "These pages are kept by the platform team. If a page here and what a person told you differ, the page wins, and the person should be asked to fix the page. Send corrections to the team's queue.",
+    "A change to a file under `config/` is reviewed by one person from the platform team before it is merged, and reaches the clusters with the next deploy. Nobody edits a file on a cluster by hand.",
+    "Every file in `config/` is plain JSON with two-space indents. A file that does not parse stops the deploy, and the loader names the file and the line.",
+    "The settings of a service are meant to hold only what differs from its tier. A setting that equals the value the service would get anyway is removed when somebody notices it.",
+    "These pages are kept by the platform team. If a page here and what a person told you differ, the page wins, and the person should be asked to fix the page. Send corrections to the team's queue.",
+    "A change to a file under `config/` is reviewed by one person from the platform team before it is merged, and reaches the clusters with the next deploy. Nobody edits a file on a cluster by hand.",
+    "Every file in `config/` is plain JSON with two-space indents. A file that does not parse stops the deploy, and the loader names the file and the line.",
+    "The settings of a service are meant to hold only what differs from its tier. A setting that equals the value the service would get anyway is removed when somebody notices it.",
+    "These pages are kept by the platform team. If a page here and what a person told you differ, the page wins, and the person should be asked to fix the page. Send corrections to the team's queue.",
+    "A change to a file under `config/` is reviewed by one person from the platform team before it is merged, and reaches the clusters with the next deploy. Nobody edits a file on a cluster by hand.",
+    "Every file in `config/` is plain JSON with two-space indents. A file that does not parse stops the deploy, and the loader names the file and the line.",
+    "The settings of a service are meant to hold only what differs from its tier. A setting that equals the value the service would get anyway is removed when somebody notices it."
+  ]
+}

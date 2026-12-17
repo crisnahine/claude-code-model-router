@@ -1,0 +1,44 @@
+{
+  "findings": [
+    {
+      "file": "metering/invoice.py",
+      "line": 6
+    },
+    {
+      "file": "metering/quota.py",
+      "line": 19
+    },
+    {
+      "file": "metering/ledger.py",
+      "line": 6
+    },
+    {
+      "file": "metering/buckets.py",
+      "line": 10
+    },
+    {
+      "file": "metering/charge.py",
+      "line": 11
+    },
+    {
+      "file": "metering/plans.py",
+      "line": 15
+    },
+    {
+      "file": "metering/proration.py",
+      "line": 10
+    },
+    {
+      "file": "metering/refunds.py",
+      "line": 14
+    },
+    {
+      "file": "metering/dunning.py",
+      "line": 4
+    },
+    {
+      "file": "metering/credits.py",
+      "line": 15
+    }
+  ]
+}

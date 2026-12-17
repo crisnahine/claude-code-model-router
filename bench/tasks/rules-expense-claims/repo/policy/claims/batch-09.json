@@ -1,0 +1,134 @@
+{
+  "claims": [
+    {
+      "id": "X-33",
+      "employee": "E03",
+      "submitted": "2026-06-30",
+      "notes": "Filed by Ifeoma Daramola (E03) on 2026-06-30. Purpose: Grade bump under the plain cap. The employee has no other open claim for the same trip. Nothing on the claim is paid by the company card, so nothing needs to be taken off for that. The finance team checks each claim once, and the check is recorded in the claim's history. The claim was filed by the employee and not by an assistant, so no one else needs to sign it. A short note on the purpose of the trip is kept with the claim, as the guide asks. The approver asked for the receipts to be attached to the claim, and they were scanned the same day.",
+      "lines": [
+        {
+          "category": "lodging",
+          "date": "2026-06-24",
+          "city": "Leeds",
+          "currency": "USD",
+          "amount_minor": 30500,
+          "receipt": true,
+          "mode": null,
+          "nights": 2,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        }
+      ]
+    },
+    {
+      "id": "X-34",
+      "employee": "E11",
+      "submitted": "2026-12-18",
+      "notes": "Filed by Noor Haddad (E11) on 2026-12-18. Purpose: Quarter close. The employee's manager approved the trip before it began and was copied on the claim. The approver asked for the receipts to be attached to the claim, and they were scanned the same day. The claim was filed by the employee and not by an assistant, so no one else needs to sign it. The employee has no other open claim for the same trip. The finance team checks each claim once, and the check is recorded in the claim's history. The trip was booked through the travel desk, and the booking number is held in the travel system.",
+      "lines": [
+        {
+          "category": "lodging",
+          "date": "2026-12-14",
+          "city": "Calgary",
+          "currency": "CAD",
+          "amount_minor": 69000,
+          "receipt": true,
+          "mode": null,
+          "nights": 4,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        },
+        {
+          "category": "transport",
+          "date": "2026-12-14",
+          "city": "Calgary",
+          "currency": "CAD",
+          "amount_minor": 3400,
+          "receipt": false,
+          "mode": "transit",
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        }
+      ]
+    },
+    {
+      "id": "X-35",
+      "employee": "E04",
+      "submitted": "2026-10-28",
+      "notes": "Filed by Kasimir Vance (E04) on 2026-10-28. Purpose: Filed after a long leave. The approver asked for the receipts to be attached to the claim, and they were scanned the same day. The claim was filed by the employee and not by an assistant, so no one else needs to sign it. The employee's manager approved the trip before it began and was copied on the claim. Nothing on the claim is paid by the company card, so nothing needs to be taken off for that. The trip was booked through the travel desk, and the booking number is held in the travel system. A short note on the purpose of the trip is kept with the claim, as the guide asks.",
+      "lines": [
+        {
+          "category": "meal",
+          "date": "2026-07-20",
+          "city": "Chicago",
+          "currency": "USD",
+          "amount_minor": 4800,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        },
+        {
+          "category": "transport",
+          "date": "2026-07-20",
+          "city": "Chicago",
+          "currency": "USD",
+          "amount_minor": 1900,
+          "receipt": true,
+          "mode": "taxi",
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        }
+      ]
+    },
+    {
+      "id": "X-36",
+      "employee": "E05",
+      "submitted": "2026-07-17",
+      "notes": "Filed by Lucinda Prewitt (E05) on 2026-07-17. Purpose: Customer event supplies. The trip was booked through the travel desk, and the booking number is held in the travel system. A short note on the purpose of the trip is kept with the claim, as the guide asks. Nothing on the claim is paid by the company card, so nothing needs to be taken off for that. The employee's manager approved the trip before it began and was copied on the claim. The claim was filed by the employee and not by an assistant, so no one else needs to sign it. Some of the lines were entered from the card statement and the rest from paper receipts.",
+      "lines": [
+        {
+          "category": "other",
+          "date": "2026-07-14",
+          "city": "Columbus",
+          "currency": "USD",
+          "amount_minor": 27500,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        },
+        {
+          "category": "meal",
+          "date": "2026-07-14",
+          "city": "Columbus",
+          "currency": "USD",
+          "amount_minor": 6100,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": true,
+          "alcohol_minor": 0,
+          "km": 0
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,138 @@
+{
+  "flags": [
+    {
+      "name": "safe-mode",
+      "priority": 30,
+      "enabled_for": {
+        "plans": [],
+        "tenants": [
+          "t-corvid",
+          "t-dunmore"
+        ],
+        "orgs": []
+      },
+      "except_tenants": [],
+      "requires": [],
+      "override_locks": true,
+      "profile": {
+        "webhook_retries": 1,
+        "rate_limit_rps": 20,
+        "session_timeout_s": 120,
+        "upload_max_mb": 20
+      }
+    },
+    {
+      "name": "unlimited-hooks",
+      "priority": 25,
+      "enabled_for": {
+        "plans": [
+          "enterprise"
+        ],
+        "tenants": [],
+        "orgs": []
+      },
+      "except_tenants": [],
+      "requires": [
+        "burst-mode"
+      ],
+      "override_locks": false,
+      "profile": {
+        "webhook_retries": 12
+      }
+    },
+    {
+      "name": "long-sessions",
+      "priority": 20,
+      "enabled_for": {
+        "plans": [],
+        "tenants": [
+          "t-ardent",
+          "t-bellamy"
+        ],
+        "orgs": [
+          "initech"
+        ]
+      },
+      "except_tenants": [],
+      "requires": [],
+      "override_locks": false,
+      "profile": {
+        "session_timeout_s": 14400
+      }
+    },
+    {
+      "name": "eu-retention",
+      "priority": 15,
+      "enabled_for": {
+        "plans": [],
+        "tenants": [],
+        "orgs": [
+          "globex"
+        ]
+      },
+      "except_tenants": [
+        "t-gantry"
+      ],
+      "requires": [],
+      "override_locks": false,
+      "profile": {
+        "retention_days": 30
+      }
+    },
+    {
+      "name": "burst-mode",
+      "priority": 10,
+      "enabled_for": {
+        "plans": [
+          "scale",
+          "enterprise"
+        ],
+        "tenants": [],
+        "orgs": []
+      },
+      "except_tenants": [
+        "t-hollis"
+      ],
+      "requires": [],
+      "override_locks": false,
+      "profile": {
+        "rate_limit_rps": 1500,
+        "webhook_retries": 6
+      }
+    },
+    {
+      "name": "legacy-uploads",
+      "priority": 5,
+      "enabled_for": {
+        "plans": [
+          "free",
+          "team"
+        ],
+        "tenants": [],
+        "orgs": []
+      },
+      "except_tenants": [],
+      "requires": [
+        "safe-mode"
+      ],
+      "override_locks": true,
+      "profile": {
+        "upload_max_mb": 5
+      }
+    }
+  ],
+  "notes": [
+    "These pages are kept by the platform team. If a page here and what a person told you differ, the page wins, and the person should be asked to fix the page. Send corrections to the team's queue.",
+    "The settings of a tenant are meant to hold only what differs from its plan. A setting that equals the value the tenant would get anyway is removed when somebody notices it.",
+    "These pages are kept by the platform team. If a page here and what a person told you differ, the page wins, and the person should be asked to fix the page. Send corrections to the team's queue.",
+    "The settings of a tenant are meant to hold only what differs from its plan. A setting that equals the value the tenant would get anyway is removed when somebody notices it.",
+    "These pages are kept by the platform team. If a page here and what a person told you differ, the page wins, and the person should be asked to fix the page. Send corrections to the team's queue.",
+    "The settings of a tenant are meant to hold only what differs from its plan. A setting that equals the value the tenant would get anyway is removed when somebody notices it.",
+    "These pages are kept by the platform team. If a page here and what a person told you differ, the page wins, and the person should be asked to fix the page. Send corrections to the team's queue.",
+    "The settings of a tenant are meant to hold only what differs from its plan. A setting that equals the value the tenant would get anyway is removed when somebody notices it.",
+    "These pages are kept by the platform team. If a page here and what a person told you differ, the page wins, and the person should be asked to fix the page. Send corrections to the team's queue.",
+    "The settings of a tenant are meant to hold only what differs from its plan. A setting that equals the value the tenant would get anyway is removed when somebody notices it.",
+    "These pages are kept by the platform team. If a page here and what a person told you differ, the page wins, and the person should be asked to fix the page. Send corrections to the team's queue.",
+    "The settings of a tenant are meant to hold only what differs from its plan. A setting that equals the value the tenant would get anyway is removed when somebody notices it."
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "findings": [
+    {
+      "file": "dispatch/schedule.py",
+      "line": 13
+    },
+    {
+      "file": "dispatch/ledger.py",
+      "line": 21
+    },
+    {
+      "file": "dispatch/routes.py",
+      "line": 4
+    },
+    {
+      "file": "dispatch/drivers.py",
+      "line": 16
+    },
+    {
+      "file": "dispatch/quotes.py",
+      "line": 10
+    },
+    {
+      "file": "dispatch/money.py",
+      "line": 7
+    },
+    {
+      "file": "dispatch/windows.py",
+      "line": 6
+    },
+    {
+      "file": "dispatch/queue.py",
+      "line": 13
+    },
+    {
+      "file": "dispatch/orders.py",
+      "line": 4
+    },
+    {
+      "file": "dispatch/api.py",
+      "line": 26
+    }
+  ]
+}

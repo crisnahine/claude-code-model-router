@@ -1,0 +1,28 @@
+{
+  "findings": [
+    {
+      "file": "change.diff",
+      "line": 10
+    },
+    {
+      "file": "change.diff",
+      "line": 30
+    },
+    {
+      "file": "change.diff",
+      "line": 50
+    },
+    {
+      "file": "change.diff",
+      "line": 70
+    },
+    {
+      "file": "change.diff",
+      "line": 90
+    },
+    {
+      "file": "change.diff",
+      "line": 110
+    }
+  ]
+}

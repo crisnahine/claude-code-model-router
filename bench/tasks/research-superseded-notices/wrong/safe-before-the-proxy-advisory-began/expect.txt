@@ -1,0 +1,1 @@
+safe_since is '3.6.1'

@@ -1,0 +1,1 @@
+legacy_auth_removal is '3.9.0'

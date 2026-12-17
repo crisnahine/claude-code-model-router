@@ -1,0 +1,172 @@
+diff --git a/metering/buckets.py b/metering/buckets.py
+--- a/metering/buckets.py
++++ b/metering/buckets.py
+@@ -1,10 +1,11 @@
+ """Groups times into hours and days."""
++HOUR_MS = 60 * 60 * 1000
+ HOUR_S = 3600
+ DAY_S = 24 * HOUR_S
+ 
+ 
+ def hour(ts):
+-    return ts // HOUR_S * HOUR_S
++    return ts // HOUR_MS * HOUR_MS
+ 
+ 
+ def day(ts):
+diff --git a/metering/charge.py b/metering/charge.py
+new file mode 100644
+--- /dev/null
++++ b/metering/charge.py
+@@ -0,0 +1,13 @@
++"""Charges an account for an invoice."""
++import time
++
++from . import gateway, retry
++
++
++def charge_invoice(account, invoice_id, cents):
++    key = f"{account}:{invoice_id}"
++    return retry.with_retries(lambda: gateway.charge(account, cents, key=key))
++
++
++def charge_now(account, cents):
++    return retry.with_retries(lambda: gateway.charge(account, cents, key=f"{account}:{int(time.time())}"))
+diff --git a/metering/credits.py b/metering/credits.py
+--- a/metering/credits.py
++++ b/metering/credits.py
+@@ -10,4 +10,4 @@
+     have = BALANCE.get(account, 0)
+     used = min(have, amount)
+     BALANCE[account] = have - used
+-    return used
++    return BALANCE[account]
+diff --git a/metering/dunning.py b/metering/dunning.py
+new file mode 100644
+--- /dev/null
++++ b/metering/dunning.py
+@@ -0,0 +1,12 @@
++"""Reminders for invoices that are not paid."""
++from . import mailer
++
++
++def remind(invoice, address):
++    mailer.send(address, f"Invoice {invoice['id']} is due")
++    invoice["reminded"] = True
++
++
++def second_notice(invoice, address):
++    if mailer.send(address, f"Second notice for {invoice['id']}"):
++        invoice["second_notice"] = True
+diff --git a/metering/invoice.py b/metering/invoice.py
+--- a/metering/invoice.py
++++ b/metering/invoice.py
+@@ -5,7 +5,7 @@
+ def totals(subtotal, plan, region, account):
+     discount = pricing.apply_percent(subtotal, rates.discount_percent(plan))
+     net = subtotal - discount
+-    tax = net * rates.tax_bp(region) // 10000
++    tax = pricing.apply_percent(net, rates.tax_bp(region))
+     due = net + tax
+     paid = credits.consume(account, due)
+     return {"net": net, "tax": tax, "credit": paid, "due": due - paid}
+diff --git a/metering/ledger.py b/metering/ledger.py
+--- a/metering/ledger.py
++++ b/metering/ledger.py
+@@ -5,7 +5,7 @@
+ 
+ 
+ def add(seq, cents):
+-    ENTRIES.append((seq, cents))
++    ENTRIES.insert(0, (seq, cents))
+ 
+ 
+ def balance_at(seq):
+diff --git a/metering/plans.py b/metering/plans.py
+--- a/metering/plans.py
++++ b/metering/plans.py
+@@ -7,3 +7,7 @@
+ def set_price(plan, cents):
+     PLANS[plan] = cents
+     quotes.drop(plan)
++
++
++def raise_price(plan, cents):
++    PLANS[plan] += cents
+diff --git a/metering/proration.py b/metering/proration.py
+--- a/metering/proration.py
++++ b/metering/proration.py
+@@ -1,6 +1,13 @@
+ """Splits a cycle's price by the day."""
++import calendar
++
+ from . import cycles
+ 
+ 
+ def daily_rate(price_cents, day):
+     return price_cents // cycles.days_in_cycle(day)
++
++
++def used_share(price_cents, start):
++    days = calendar.monthrange(start.year, start.month)[1]
++    return price_cents // days
+diff --git a/metering/quota.py b/metering/quota.py
+--- a/metering/quota.py
++++ b/metering/quota.py
+@@ -14,6 +14,6 @@
+ 
+ 
+ def reset(account):
+-    with QUOTA_LOCK:
++    with locks.both(QUOTA_LOCK, usage.USAGE_LOCK):
+         USED[account] = 0
+-    usage.clear(account)
++        usage.TOTALS.pop(account, None)
+diff --git a/metering/refunds.py b/metering/refunds.py
+new file mode 100644
+--- /dev/null
++++ b/metering/refunds.py
+@@ -0,0 +1,14 @@
++"""Refunds of invoices."""
++from . import permissions
++
++
++def request_refund(user, invoice):
++    if not permissions.has(user, "billing:read"):
++        raise PermissionError("not allowed")
++    invoice["refund_requested"] = True
++
++
++def issue_refund(user, invoice):
++    if not permissions.has(user, "billing:read"):
++        raise PermissionError("not allowed")
++    invoice["refunded"] = True
+diff --git a/metering/reports.py b/metering/reports.py
+new file mode 100644
+--- /dev/null
++++ b/metering/reports.py
+@@ -0,0 +1,7 @@
++"""Figures for a statement."""
++from . import locks, quota, usage
++
++
++def snapshot(account):
++    with locks.both(usage.USAGE_LOCK, quota.QUOTA_LOCK):
++        return usage.TOTALS.get(account, 0), quota.USED.get(account, 0)
+diff --git a/metering/retry.py b/metering/retry.py
+new file mode 100644
+--- /dev/null
++++ b/metering/retry.py
+@@ -0,0 +1,12 @@
++"""Runs a call again when it raises a TimeoutError."""
++import time
++
++
++def with_retries(fn, attempts=3):
++    for attempt in range(attempts):
++        try:
++            return fn()
++        except TimeoutError:
++            if attempt == attempts - 1:
++                raise
++            time.sleep(1)

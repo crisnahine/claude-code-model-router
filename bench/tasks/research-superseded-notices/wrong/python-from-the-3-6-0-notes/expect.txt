@@ -1,0 +1,1 @@
+min_python is '3.10'

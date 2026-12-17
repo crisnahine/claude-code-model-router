@@ -1,0 +1,13 @@
+{
+  "max_object_gib_eu_north": 25,
+  "versioning_api_default_since": "2026-06-08",
+  "free_egress_gib_standard": 50,
+  "v1_shutdown_date": "2027-03-31",
+  "sources": [
+    "docs/incidents/INC-2026-07.md",
+    "docs/release-notes/2026-06.md",
+    "docs/release-notes/2026-03.md",
+    "docs/decisions/D-11.md",
+    "docs/decisions/D-14.md"
+  ]
+}

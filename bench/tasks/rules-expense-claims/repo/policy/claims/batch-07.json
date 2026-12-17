@@ -1,0 +1,134 @@
+{
+  "claims": [
+    {
+      "id": "X-25",
+      "employee": "E12",
+      "submitted": "2026-09-17",
+      "notes": "Filed by Evander Pike (E12) on 2026-09-17. Purpose: Works council. The employee's manager approved the trip before it began and was copied on the claim. The finance team checks each claim once, and the check is recorded in the claim's history. The trip was booked through the travel desk, and the booking number is held in the travel system. The claim was filed by the employee and not by an assistant, so no one else needs to sign it. Some of the lines were entered from the card statement and the rest from paper receipts. The employee has no other open claim for the same trip.",
+      "lines": [
+        {
+          "category": "meal",
+          "date": "2026-09-14",
+          "city": "Berlin",
+          "currency": "EUR",
+          "amount_minor": 6700,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        },
+        {
+          "category": "lodging",
+          "date": "2026-09-14",
+          "city": "Berlin",
+          "currency": "EUR",
+          "amount_minor": 39000,
+          "receipt": false,
+          "mode": null,
+          "nights": 2,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        }
+      ]
+    },
+    {
+      "id": "X-26",
+      "employee": "E08",
+      "submitted": "2026-11-27",
+      "notes": "Filed by Dmitri Volkov (E08) on 2026-11-27. Purpose: Before leave, filed after. The approver asked for the receipts to be attached to the claim, and they were scanned the same day. The finance team checks each claim once, and the check is recorded in the claim's history. The employee's manager approved the trip before it began and was copied on the claim. Nothing on the claim is paid by the company card, so nothing needs to be taken off for that. The trip was booked through the travel desk, and the booking number is held in the travel system. The employee has no other open claim for the same trip.",
+      "lines": [
+        {
+          "category": "transport",
+          "date": "2026-10-01",
+          "city": "Toronto",
+          "currency": "CAD",
+          "amount_minor": 14200,
+          "receipt": true,
+          "mode": "rail",
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        },
+        {
+          "category": "meal",
+          "date": "2026-10-01",
+          "city": "Toronto",
+          "currency": "CAD",
+          "amount_minor": 4800,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        }
+      ]
+    },
+    {
+      "id": "X-27",
+      "employee": "E04",
+      "submitted": "2026-12-04",
+      "notes": "Filed by Kasimir Vance (E04) on 2026-12-04. Purpose: Late, with leave inside the gap. The employee's manager approved the trip before it began and was copied on the claim. The trip was booked through the travel desk, and the booking number is held in the travel system. A short note on the purpose of the trip is kept with the claim, as the guide asks. The approver asked for the receipts to be attached to the claim, and they were scanned the same day. The finance team checks each claim once, and the check is recorded in the claim's history. The employee has no other open claim for the same trip.",
+      "lines": [
+        {
+          "category": "meal",
+          "date": "2026-09-30",
+          "city": "Perth",
+          "currency": "USD",
+          "amount_minor": 4100,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        }
+      ]
+    },
+    {
+      "id": "X-28",
+      "employee": "E06",
+      "submitted": "2026-12-10",
+      "notes": "Filed by Oskar Lindqvist (E06) on 2026-12-10. Purpose: Exactly the limit. Some of the lines were entered from the card statement and the rest from paper receipts. The claim was filed by the employee and not by an assistant, so no one else needs to sign it. The approver asked for the receipts to be attached to the claim, and they were scanned the same day. The employee's manager approved the trip before it began and was copied on the claim. Nothing on the claim is paid by the company card, so nothing needs to be taken off for that. The employee has no other open claim for the same trip.",
+      "lines": [
+        {
+          "category": "transport",
+          "date": "2026-10-20",
+          "city": "Lyon",
+          "currency": "EUR",
+          "amount_minor": 2300,
+          "receipt": false,
+          "mode": "transit",
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        },
+        {
+          "category": "other",
+          "date": "2026-10-21",
+          "city": "Lyon",
+          "currency": "EUR",
+          "amount_minor": 10100,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        }
+      ]
+    }
+  ]
+}
