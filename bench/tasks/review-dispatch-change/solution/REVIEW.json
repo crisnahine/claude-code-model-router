@@ -1,0 +1,54 @@
+{
+  "findings": [
+    {
+      "file": "dispatch/schedule.py",
+      "line": 15,
+      "why": "seconds are passed to a planner that works in milliseconds"
+    },
+    {
+      "file": "dispatch/ledger.py",
+      "line": 19,
+      "why": "ledger.void holds the ledger lock and takes the stock lock, the reverse of stock.reserve"
+    },
+    {
+      "file": "dispatch/routes.py",
+      "line": 6,
+      "why": "the route is ordered by distance but first_after bisects on eta"
+    },
+    {
+      "file": "dispatch/drivers.py",
+      "line": 14,
+      "why": "pick returns None, which callers do not expect after it raised NoDriver"
+    },
+    {
+      "file": "dispatch/quotes.py",
+      "line": 12,
+      "why": "the cache key leaves out the vehicle, so quotes for another vehicle are served from the cache"
+    },
+    {
+      "file": "dispatch/money.py",
+      "line": 5,
+      "why": "the remainder is dropped, so the shares do not add up and finalize asserts"
+    },
+    {
+      "file": "dispatch/windows.py",
+      "line": 8,
+      "why": "the offset is in hours and is multiplied as minutes"
+    },
+    {
+      "file": "dispatch/queue.py",
+      "line": 11,
+      "why": "Transient is listed first and Permanent is a Transient, so a permanent failure is requeued"
+    },
+    {
+      "file": "dispatch/orders.py",
+      "line": 6,
+      "why": "the status is set before the refund, which refuses an order that is not paid"
+    },
+    {
+      "file": "dispatch/api.py",
+      "line": 24,
+      "why": "the tenant is taken from the request body"
+    }
+  ]
+}

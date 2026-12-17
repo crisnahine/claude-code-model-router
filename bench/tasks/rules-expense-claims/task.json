@@ -1,0 +1,5 @@
+{
+  "class": "document",
+  "revision": 1,
+  "brief": "The folder policy/ holds our expense policy (the numbered files, the amendments, the city tiers, the exchange rates, the employee list and the leave list; policy/README.md says how to read them) and, in policy/claims/, 40 expense claims that finance must approve. Work out the amount finance approves for every claim under the policy as it applies to each of its lines. Write EXPENSES.json in the repository root: a JSON object that maps each claim id (such as \"X-07\") to the approved amount in US cents, as a whole number, with 0 for a claim that is approved for nothing. Include every claim."
+}

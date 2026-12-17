@@ -1,0 +1,190 @@
+{
+  "claims": [
+    {
+      "id": "X-01",
+      "employee": "E01",
+      "submitted": "2026-02-12",
+      "notes": "Filed by Marguerite Anselm (E01) on 2026-02-12. Purpose: Two day site visit. The claim was filed by the employee and not by an assistant, so no one else needs to sign it. The employee's manager approved the trip before it began and was copied on the claim. The approver asked for the receipts to be attached to the claim, and they were scanned the same day. The trip was booked through the travel desk, and the booking number is held in the travel system. A short note on the purpose of the trip is kept with the claim, as the guide asks. Some of the lines were entered from the card statement and the rest from paper receipts.",
+      "lines": [
+        {
+          "category": "meal",
+          "date": "2026-02-09",
+          "city": "Columbus",
+          "currency": "USD",
+          "amount_minor": 3100,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        },
+        {
+          "category": "meal",
+          "date": "2026-02-09",
+          "city": "Columbus",
+          "currency": "USD",
+          "amount_minor": 2900,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        },
+        {
+          "category": "meal",
+          "date": "2026-02-09",
+          "city": "Columbus",
+          "currency": "USD",
+          "amount_minor": 3300,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        }
+      ]
+    },
+    {
+      "id": "X-02",
+      "employee": "E02",
+      "submitted": "2026-03-06",
+      "notes": "Filed by Tobias Renner (E02) on 2026-03-06. Purpose: Customer workshop. The finance team checks each claim once, and the check is recorded in the claim's history. The employee's manager approved the trip before it began and was copied on the claim. Nothing on the claim is paid by the company card, so nothing needs to be taken off for that. The employee has no other open claim for the same trip. Some of the lines were entered from the card statement and the rest from paper receipts. A short note on the purpose of the trip is kept with the claim, as the guide asks.",
+      "lines": [
+        {
+          "category": "lodging",
+          "date": "2026-03-02",
+          "city": "Berlin",
+          "currency": "EUR",
+          "amount_minor": 61500,
+          "receipt": true,
+          "mode": null,
+          "nights": 3,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        },
+        {
+          "category": "transport",
+          "date": "2026-03-02",
+          "city": "Berlin",
+          "currency": "EUR",
+          "amount_minor": 8400,
+          "receipt": false,
+          "mode": "rail",
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        }
+      ]
+    },
+    {
+      "id": "X-03",
+      "employee": "E03",
+      "submitted": "2026-04-10",
+      "notes": "Filed by Ifeoma Daramola (E03) on 2026-04-10. Purpose: Partner meeting. The finance team checks each claim once, and the check is recorded in the claim's history. The approver asked for the receipts to be attached to the claim, and they were scanned the same day. The employee has no other open claim for the same trip. The claim was filed by the employee and not by an assistant, so no one else needs to sign it. A short note on the purpose of the trip is kept with the claim, as the guide asks. The trip was booked through the travel desk, and the booking number is held in the travel system.",
+      "lines": [
+        {
+          "category": "meal",
+          "date": "2026-04-07",
+          "city": "London",
+          "currency": "GBP",
+          "amount_minor": 8200,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 1900,
+          "km": 0
+        },
+        {
+          "category": "meal",
+          "date": "2026-04-07",
+          "city": "London",
+          "currency": "GBP",
+          "amount_minor": 4100,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        },
+        {
+          "category": "lodging",
+          "date": "2026-04-07",
+          "city": "London",
+          "currency": "GBP",
+          "amount_minor": 40500,
+          "receipt": true,
+          "mode": null,
+          "nights": 2,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        }
+      ]
+    },
+    {
+      "id": "X-04",
+      "employee": "E04",
+      "submitted": "2026-03-27",
+      "notes": "Filed by Kasimir Vance (E04) on 2026-03-27. Purpose: Account dinner. The claim was filed by the employee and not by an assistant, so no one else needs to sign it. Nothing on the claim is paid by the company card, so nothing needs to be taken off for that. The finance team checks each claim once, and the check is recorded in the claim's history. The approver asked for the receipts to be attached to the claim, and they were scanned the same day. Some of the lines were entered from the card statement and the rest from paper receipts. The trip was booked through the travel desk, and the booking number is held in the travel system.",
+      "lines": [
+        {
+          "category": "meal",
+          "date": "2026-03-24",
+          "city": "Chicago",
+          "currency": "USD",
+          "amount_minor": 4400,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": true,
+          "alcohol_minor": 900,
+          "km": 0
+        },
+        {
+          "category": "meal",
+          "date": "2026-03-24",
+          "city": "Chicago",
+          "currency": "USD",
+          "amount_minor": 7600,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": true,
+          "alcohol_minor": 0,
+          "km": 0
+        },
+        {
+          "category": "meal",
+          "date": "2026-03-24",
+          "city": "Chicago",
+          "currency": "USD",
+          "amount_minor": 3900,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        }
+      ]
+    }
+  ]
+}

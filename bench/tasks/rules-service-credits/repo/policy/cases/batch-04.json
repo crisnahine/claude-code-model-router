@@ -1,0 +1,64 @@
+{
+  "cases": [
+    {
+      "plan": "free",
+      "region": "us",
+      "cause": "provider",
+      "region_wide": true,
+      "doc_defect": false,
+      "detected": "2026-04-14 12:00",
+      "restored": "2026-04-14 18:40",
+      "maintenance": null,
+      "report_published": "2026-04-14",
+      "claim_filed": "2026-04-21",
+      "id": "C-13",
+      "customer": "Mossgrave Telecom",
+      "notes": "Customer: Mossgrave Telecom. Plan free, region United States. Our monitor raised the alert at 12:00 on 2026-04-14, and the service was back at 18:40 on 2026-04-14. The failure hit the whole region. Our incident report was published on 2026-04-14. The customer filed the claim on 2026-04-21. The customer's finance contact was copied on the claim, at the customer's request. The account manager phoned the customer's operations contact and left a summary of what was known. The review of the incident is filed under the team's usual folder and was read by the duty manager. A status page entry was posted and later edited to say the service was back. The on-call engineer opened a ticket and linked the customer's earlier ticket about the same service. No data was lost, and the customer did not ask for the work to be redone. A second customer on the same cluster wrote in, and their ticket was joined to this one. The first fix was tried on one node and then rolled out to the rest in the order the runbook gives. Support asked the customer for a sample of the failing requests, and the customer sent a short file."
+    },
+    {
+      "plan": "free",
+      "region": "eu-west",
+      "cause": "provider",
+      "region_wide": true,
+      "doc_defect": false,
+      "detected": "2026-06-16 12:00",
+      "restored": "2026-06-16 14:10",
+      "maintenance": null,
+      "report_published": "2026-06-16",
+      "claim_filed": "2026-06-22",
+      "id": "C-14",
+      "customer": "Nettlebed Studios",
+      "notes": "Customer: Nettlebed Studios. Plan free, region Western Europe. Our monitor raised the alert at 12:00 on 2026-06-16, and the service was back at 14:10 on 2026-06-16. The failure hit the whole region. Our incident report was published on 2026-06-16. The customer filed the claim on 2026-06-22. The on-call engineer opened a ticket and linked the customer's earlier ticket about the same service. No data was lost, and the customer did not ask for the work to be redone. The first fix was tried on one node and then rolled out to the rest in the order the runbook gives. Support asked the customer for a sample of the failing requests, and the customer sent a short file. The customer asked whether the credit would show on the next invoice, and support said it would. The review of the incident is filed under the team's usual folder and was read by the duty manager. The customer's own monitoring showed the same drop and sent them an alert before ours did. The account manager phoned the customer's operations contact and left a summary of what was known. The incident is counted once in the team's weekly report, whatever the number of tickets opened for it."
+    },
+    {
+      "plan": "free",
+      "region": "eu-west",
+      "cause": "provider",
+      "region_wide": true,
+      "doc_defect": false,
+      "detected": "2026-09-29 12:00",
+      "restored": "2026-09-29 14:10",
+      "maintenance": null,
+      "report_published": "2026-09-29",
+      "claim_filed": "2026-10-05",
+      "id": "C-15",
+      "customer": "Oakhurst Logistics",
+      "notes": "Customer: Oakhurst Logistics. Plan free, region Western Europe. Our monitor raised the alert at 12:00 on 2026-09-29, and the service was back at 14:10 on 2026-09-29. The failure hit the whole region. Our incident report was published on 2026-09-29. The customer filed the claim on 2026-10-05. A status page entry was posted and later edited to say the service was back. The first fix was tried on one node and then rolled out to the rest in the order the runbook gives. The incident is counted once in the team's weekly report, whatever the number of tickets opened for it. No data was lost, and the customer did not ask for the work to be redone. The customer's finance contact was copied on the claim, at the customer's request. A second customer on the same cluster wrote in, and their ticket was joined to this one. The customer asked whether the credit would show on the next invoice, and support said it would. The account manager phoned the customer's operations contact and left a summary of what was known. Support asked the customer for a sample of the failing requests, and the customer sent a short file."
+    },
+    {
+      "plan": "free",
+      "region": "eu-west",
+      "cause": "provider",
+      "region_wide": false,
+      "doc_defect": false,
+      "detected": "2026-10-13 09:30",
+      "restored": "2026-10-13 22:50",
+      "maintenance": null,
+      "report_published": "2026-10-13",
+      "claim_filed": "2026-10-16",
+      "id": "C-16",
+      "customer": "Pennyworth Insurance",
+      "notes": "Customer: Pennyworth Insurance. Plan free, region Western Europe. Our monitor raised the alert at 09:30 on 2026-10-13, and the service was back at 22:50 on 2026-10-13. Our incident report was published on 2026-10-13. The customer filed the claim on 2026-10-16. No data was lost, and the customer did not ask for the work to be redone. The account manager phoned the customer's operations contact and left a summary of what was known. The first fix was tried on one node and then rolled out to the rest in the order the runbook gives. Support asked the customer for a sample of the failing requests, and the customer sent a short file. The review of the incident is filed under the team's usual folder and was read by the duty manager. The customer's own monitoring showed the same drop and sent them an alert before ours did. A second customer on the same cluster wrote in, and their ticket was joined to this one. The incident is counted once in the team's weekly report, whatever the number of tickets opened for it. The customer asked whether the credit would show on the next invoice, and support said it would."
+    }
+  ]
+}

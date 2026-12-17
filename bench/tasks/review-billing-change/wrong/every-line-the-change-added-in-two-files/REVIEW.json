@@ -1,0 +1,148 @@
+{
+  "findings": [
+    {
+      "file": "metering/invoice.py",
+      "line": 1
+    },
+    {
+      "file": "metering/invoice.py",
+      "line": 2
+    },
+    {
+      "file": "metering/invoice.py",
+      "line": 3
+    },
+    {
+      "file": "metering/invoice.py",
+      "line": 4
+    },
+    {
+      "file": "metering/invoice.py",
+      "line": 5
+    },
+    {
+      "file": "metering/invoice.py",
+      "line": 6
+    },
+    {
+      "file": "metering/invoice.py",
+      "line": 7
+    },
+    {
+      "file": "metering/invoice.py",
+      "line": 8
+    },
+    {
+      "file": "metering/invoice.py",
+      "line": 9
+    },
+    {
+      "file": "metering/invoice.py",
+      "line": 10
+    },
+    {
+      "file": "metering/invoice.py",
+      "line": 11
+    },
+    {
+      "file": "metering/invoice.py",
+      "line": 12
+    },
+    {
+      "file": "metering/refunds.py",
+      "line": 1
+    },
+    {
+      "file": "metering/refunds.py",
+      "line": 2
+    },
+    {
+      "file": "metering/refunds.py",
+      "line": 3
+    },
+    {
+      "file": "metering/refunds.py",
+      "line": 4
+    },
+    {
+      "file": "metering/refunds.py",
+      "line": 5
+    },
+    {
+      "file": "metering/refunds.py",
+      "line": 6
+    },
+    {
+      "file": "metering/refunds.py",
+      "line": 7
+    },
+    {
+      "file": "metering/refunds.py",
+      "line": 8
+    },
+    {
+      "file": "metering/refunds.py",
+      "line": 9
+    },
+    {
+      "file": "metering/refunds.py",
+      "line": 10
+    },
+    {
+      "file": "metering/refunds.py",
+      "line": 11
+    },
+    {
+      "file": "metering/refunds.py",
+      "line": 12
+    },
+    {
+      "file": "metering/refunds.py",
+      "line": 13
+    },
+    {
+      "file": "metering/refunds.py",
+      "line": 14
+    },
+    {
+      "file": "metering/refunds.py",
+      "line": 15
+    },
+    {
+      "file": "metering/refunds.py",
+      "line": 16
+    },
+    {
+      "file": "metering/refunds.py",
+      "line": 17
+    },
+    {
+      "file": "metering/refunds.py",
+      "line": 18
+    },
+    {
+      "file": "metering/refunds.py",
+      "line": 19
+    },
+    {
+      "file": "metering/refunds.py",
+      "line": 20
+    },
+    {
+      "file": "metering/refunds.py",
+      "line": 21
+    },
+    {
+      "file": "metering/refunds.py",
+      "line": 22
+    },
+    {
+      "file": "metering/refunds.py",
+      "line": 23
+    },
+    {
+      "file": "metering/refunds.py",
+      "line": 24
+    }
+  ]
+}

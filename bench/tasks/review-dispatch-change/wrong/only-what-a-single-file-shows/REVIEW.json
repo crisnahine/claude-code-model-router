@@ -1,0 +1,20 @@
+{
+  "findings": [
+    {
+      "file": "dispatch/quotes.py",
+      "line": 12
+    },
+    {
+      "file": "dispatch/api.py",
+      "line": 24
+    },
+    {
+      "file": "dispatch/money.py",
+      "line": 5
+    },
+    {
+      "file": "dispatch/orders.py",
+      "line": 6
+    }
+  ]
+}

@@ -1,0 +1,98 @@
+{
+  "rollouts": [
+    {
+      "name": "fast-fail",
+      "start": "2026-11-15",
+      "end": "2026-12-15",
+      "priority": 10,
+      "clusters": [
+        "us-east-1",
+        "eu-central-1"
+      ],
+      "services": [
+        "payments-*"
+      ],
+      "set": {
+        "request_timeout_ms": 800
+      }
+    },
+    {
+      "name": "old-experiment",
+      "start": "2026-09-01",
+      "end": "2026-12-01",
+      "priority": 30,
+      "clusters": [
+        "us-east-1",
+        "us-east-2"
+      ],
+      "services": [
+        "*"
+      ],
+      "set": {
+        "max_retries": 0
+      }
+    },
+    {
+      "name": "big-pools",
+      "start": "2026-12-01",
+      "end": "2027-01-31",
+      "priority": 20,
+      "clusters": [
+        "ap-south-1",
+        "ap-south-2"
+      ],
+      "services": [
+        "*"
+      ],
+      "set": {
+        "pool_size": "=cpu_limit * 20"
+      }
+    },
+    {
+      "name": "starts-tomorrow",
+      "start": "2026-12-02",
+      "end": "2027-02-01",
+      "priority": 40,
+      "clusters": [
+        "eu-central-2"
+      ],
+      "services": [
+        "*"
+      ],
+      "set": {
+        "max_retries": 6
+      }
+    },
+    {
+      "name": "sa-retry",
+      "start": "2026-10-01",
+      "end": "2027-03-01",
+      "priority": 5,
+      "clusters": [
+        "sa-east-1",
+        "sa-east-2"
+      ],
+      "services": [
+        "*-api"
+      ],
+      "set": {
+        "max_retries": 6,
+        "request_timeout_ms": 9000
+      }
+    }
+  ],
+  "notes": [
+    "These pages are kept by the platform team. If a page here and what a person told you differ, the page wins, and the person should be asked to fix the page. Send corrections to the team's queue.",
+    "A change to a file under `config/` is reviewed by one person from the platform team before it is merged, and reaches the clusters with the next deploy. Nobody edits a file on a cluster by hand.",
+    "Every file in `config/` is plain JSON with two-space indents. A file that does not parse stops the deploy, and the loader names the file and the line.",
+    "The settings of a service are meant to hold only what differs from its tier. A setting that equals the value the service would get anyway is removed when somebody notices it.",
+    "These pages are kept by the platform team. If a page here and what a person told you differ, the page wins, and the person should be asked to fix the page. Send corrections to the team's queue.",
+    "A change to a file under `config/` is reviewed by one person from the platform team before it is merged, and reaches the clusters with the next deploy. Nobody edits a file on a cluster by hand.",
+    "Every file in `config/` is plain JSON with two-space indents. A file that does not parse stops the deploy, and the loader names the file and the line.",
+    "The settings of a service are meant to hold only what differs from its tier. A setting that equals the value the service would get anyway is removed when somebody notices it.",
+    "These pages are kept by the platform team. If a page here and what a person told you differ, the page wins, and the person should be asked to fix the page. Send corrections to the team's queue.",
+    "A change to a file under `config/` is reviewed by one person from the platform team before it is merged, and reaches the clusters with the next deploy. Nobody edits a file on a cluster by hand.",
+    "Every file in `config/` is plain JSON with two-space indents. A file that does not parse stops the deploy, and the loader names the file and the line.",
+    "The settings of a service are meant to hold only what differs from its tier. A setting that equals the value the service would get anyway is removed when somebody notices it."
+  ]
+}

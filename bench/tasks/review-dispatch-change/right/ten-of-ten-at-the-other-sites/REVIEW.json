@@ -1,0 +1,44 @@
+{
+  "findings": [
+    {
+      "file": "dispatch/planner.py",
+      "line": 12
+    },
+    {
+      "file": "dispatch/stock.py",
+      "line": 16
+    },
+    {
+      "file": "dispatch/assign.py",
+      "line": 8
+    },
+    {
+      "file": "dispatch/schedule.py",
+      "line": 24
+    },
+    {
+      "file": "dispatch/quotes.py",
+      "line": 7
+    },
+    {
+      "file": "dispatch/invoices.py",
+      "line": 7
+    },
+    {
+      "file": "dispatch/customers.py",
+      "line": 6
+    },
+    {
+      "file": "dispatch/errors.py",
+      "line": 12
+    },
+    {
+      "file": "dispatch/payments.py",
+      "line": 6
+    },
+    {
+      "file": "dispatch/api.py",
+      "line": 23
+    }
+  ]
+}

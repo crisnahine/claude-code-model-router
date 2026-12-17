@@ -1,0 +1,120 @@
+{
+  "claims": [
+    {
+      "id": "X-21",
+      "employee": "E10",
+      "submitted": "2026-04-15",
+      "notes": "Filed by Gideon Marsh (E10) on 2026-04-15. Purpose: Depot rounds. The approver asked for the receipts to be attached to the claim, and they were scanned the same day. The finance team checks each claim once, and the check is recorded in the claim's history. Nothing on the claim is paid by the company card, so nothing needs to be taken off for that. The employee has no other open claim for the same trip. The trip was booked through the travel desk, and the booking number is held in the travel system. Some of the lines were entered from the card statement and the rest from paper receipts.",
+      "lines": [
+        {
+          "category": "mileage",
+          "date": "2026-04-02",
+          "city": "Calgary",
+          "currency": "USD",
+          "amount_minor": 0,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 3100
+        }
+      ]
+    },
+    {
+      "id": "X-22",
+      "employee": "E10",
+      "submitted": "2026-06-25",
+      "notes": "Filed by Gideon Marsh (E10) on 2026-06-25. Purpose: Depot rounds, spring. A short note on the purpose of the trip is kept with the claim, as the guide asks. The employee's manager approved the trip before it began and was copied on the claim. The approver asked for the receipts to be attached to the claim, and they were scanned the same day. Some of the lines were entered from the card statement and the rest from paper receipts. The finance team checks each claim once, and the check is recorded in the claim's history. Nothing on the claim is paid by the company card, so nothing needs to be taken off for that.",
+      "lines": [
+        {
+          "category": "mileage",
+          "date": "2026-06-10",
+          "city": "Calgary",
+          "currency": "USD",
+          "amount_minor": 0,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 2400
+        },
+        {
+          "category": "mileage",
+          "date": "2026-06-17",
+          "city": "Calgary",
+          "currency": "USD",
+          "amount_minor": 0,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 900
+        }
+      ]
+    },
+    {
+      "id": "X-23",
+      "employee": "E10",
+      "submitted": "2026-09-04",
+      "notes": "Filed by Gideon Marsh (E10) on 2026-09-04. Purpose: Depot rounds, summer. The approver asked for the receipts to be attached to the claim, and they were scanned the same day. A short note on the purpose of the trip is kept with the claim, as the guide asks. The trip was booked through the travel desk, and the booking number is held in the travel system. The finance team checks each claim once, and the check is recorded in the claim's history. The employee's manager approved the trip before it began and was copied on the claim. The employee has no other open claim for the same trip.",
+      "lines": [
+        {
+          "category": "mileage",
+          "date": "2026-08-20",
+          "city": "Calgary",
+          "currency": "USD",
+          "amount_minor": 0,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 1200
+        }
+      ]
+    },
+    {
+      "id": "X-24",
+      "employee": "E11",
+      "submitted": "2026-12-03",
+      "notes": "Filed by Noor Haddad (E11) on 2026-12-03. Purpose: Hosted lunch, late. The trip was booked through the travel desk, and the booking number is held in the travel system. The employee has no other open claim for the same trip. Some of the lines were entered from the card statement and the rest from paper receipts. A short note on the purpose of the trip is kept with the claim, as the guide asks. The employee's manager approved the trip before it began and was copied on the claim. The claim was filed by the employee and not by an assistant, so no one else needs to sign it.",
+      "lines": [
+        {
+          "category": "meal",
+          "date": "2026-10-26",
+          "city": "Sydney",
+          "currency": "USD",
+          "amount_minor": 6800,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        },
+        {
+          "category": "meal",
+          "date": "2026-10-26",
+          "city": "Sydney",
+          "currency": "USD",
+          "amount_minor": 4400,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        }
+      ]
+    }
+  ]
+}

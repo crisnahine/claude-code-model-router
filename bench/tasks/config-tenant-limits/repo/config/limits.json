@@ -1,0 +1,37 @@
+{
+  "rate_limit_rps": {
+    "min": 1,
+    "max": 1200
+  },
+  "upload_max_mb": {
+    "min": 1,
+    "max": 1024,
+    "plan_max": {
+      "free": 50,
+      "team": 500
+    }
+  },
+  "session_timeout_s": {
+    "min": 60,
+    "max": 28800
+  },
+  "retention_days": {
+    "min": 1,
+    "max": 400,
+    "plan_max": {
+      "enterprise": 800
+    }
+  },
+  "webhook_retries": {
+    "min": 0,
+    "max": 10
+  },
+  "notes": [
+    "A change to a file under `config/` is reviewed by one person from the platform team before it is merged, and reaches the servers with the next release. Nobody edits a file on a server by hand.",
+    "A change to a file under `config/` is reviewed by one person from the platform team before it is merged, and reaches the servers with the next release. Nobody edits a file on a server by hand.",
+    "A change to a file under `config/` is reviewed by one person from the platform team before it is merged, and reaches the servers with the next release. Nobody edits a file on a server by hand.",
+    "A change to a file under `config/` is reviewed by one person from the platform team before it is merged, and reaches the servers with the next release. Nobody edits a file on a server by hand.",
+    "A change to a file under `config/` is reviewed by one person from the platform team before it is merged, and reaches the servers with the next release. Nobody edits a file on a server by hand.",
+    "A change to a file under `config/` is reviewed by one person from the platform team before it is merged, and reaches the servers with the next release. Nobody edits a file on a server by hand."
+  ]
+}

@@ -1,0 +1,164 @@
+{
+  "reports-job@ap-south-2": {
+    "request_timeout_ms": 20000,
+    "connect_timeout_ms": 4000,
+    "max_retries": 0,
+    "pool_size": 18
+  },
+  "catalog-api@us-east-2": {
+    "request_timeout_ms": 1700,
+    "connect_timeout_ms": 340,
+    "max_retries": 2,
+    "pool_size": 6
+  },
+  "catalog-api@eu-central-2": {
+    "request_timeout_ms": 2200,
+    "connect_timeout_ms": 440,
+    "max_retries": 4,
+    "pool_size": 40
+  },
+  "notify-worker@sa-east-1": {
+    "request_timeout_ms": 6000,
+    "connect_timeout_ms": 1200,
+    "max_retries": 0,
+    "pool_size": 24
+  },
+  "media-transcoder@ap-south-1": {
+    "request_timeout_ms": 4500,
+    "connect_timeout_ms": 900,
+    "max_retries": 2,
+    "pool_size": 48
+  },
+  "media-transcoder@us-east-1": {
+    "request_timeout_ms": 5000,
+    "connect_timeout_ms": 1000,
+    "max_retries": 4,
+    "pool_size": 12
+  },
+  "auth-worker@sa-east-1": {
+    "request_timeout_ms": 6000,
+    "connect_timeout_ms": 1200,
+    "max_retries": 5,
+    "pool_size": 24
+  },
+  "auth-worker@eu-central-1": {
+    "request_timeout_ms": 3500,
+    "connect_timeout_ms": 700,
+    "max_retries": 4,
+    "pool_size": 36
+  },
+  "auth-api@sa-east-2": {
+    "request_timeout_ms": 9000,
+    "connect_timeout_ms": 250,
+    "max_retries": 6,
+    "pool_size": 24
+  },
+  "auth-api@us-east-2": {
+    "request_timeout_ms": 1700,
+    "connect_timeout_ms": 250,
+    "max_retries": 3,
+    "pool_size": 24
+  },
+  "billing-api@sa-east-1": {
+    "request_timeout_ms": 6000,
+    "connect_timeout_ms": 1200,
+    "max_retries": 6,
+    "pool_size": 24
+  },
+  "billing-api@ap-south-1": {
+    "request_timeout_ms": 1700,
+    "connect_timeout_ms": 340,
+    "max_retries": 2,
+    "pool_size": 48
+  },
+  "billing-api@sa-east-2": {
+    "request_timeout_ms": 9000,
+    "connect_timeout_ms": 1800,
+    "max_retries": 6,
+    "pool_size": 24
+  },
+  "billing-worker@us-east-1": {
+    "request_timeout_ms": 10000,
+    "connect_timeout_ms": 2000,
+    "max_retries": 1,
+    "pool_size": 48
+  },
+  "billing-worker@ap-south-2": {
+    "request_timeout_ms": 10000,
+    "connect_timeout_ms": 2000,
+    "max_retries": 1,
+    "pool_size": 12
+  },
+  "search-indexer@ap-south-2": {
+    "request_timeout_ms": 4500,
+    "connect_timeout_ms": 900,
+    "max_retries": 2,
+    "pool_size": 36
+  },
+  "search-indexer@eu-central-2": {
+    "request_timeout_ms": 3000,
+    "connect_timeout_ms": 600,
+    "max_retries": 4,
+    "pool_size": 40
+  },
+  "search-api@ap-south-1": {
+    "request_timeout_ms": 700,
+    "connect_timeout_ms": 140,
+    "max_retries": 2,
+    "pool_size": 48
+  },
+  "search-api@us-east-1": {
+    "request_timeout_ms": 700,
+    "connect_timeout_ms": 140,
+    "max_retries": 3,
+    "pool_size": 30
+  },
+  "payments-worker@ap-south-2": {
+    "request_timeout_ms": 10000,
+    "connect_timeout_ms": 2000,
+    "max_retries": 1,
+    "pool_size": 36
+  },
+  "payments-worker@us-east-1": {
+    "request_timeout_ms": 800,
+    "connect_timeout_ms": 160,
+    "max_retries": 1,
+    "pool_size": 48
+  },
+  "payments-worker@eu-central-2": {
+    "request_timeout_ms": 10000,
+    "connect_timeout_ms": 2000,
+    "max_retries": 5,
+    "pool_size": 40
+  },
+  "payments-worker@eu-central-1": {
+    "request_timeout_ms": 800,
+    "connect_timeout_ms": 160,
+    "max_retries": 5,
+    "pool_size": 36
+  },
+  "payments-worker@us-east-2": {
+    "request_timeout_ms": 10000,
+    "connect_timeout_ms": 2000,
+    "max_retries": 1,
+    "pool_size": 36
+  },
+  "payments-api@sa-east-1": {
+    "request_timeout_ms": 6000,
+    "connect_timeout_ms": 1200,
+    "max_retries": 6,
+    "pool_size": 24
+  },
+  "payments-api@eu-central-1": {
+    "request_timeout_ms": 800,
+    "connect_timeout_ms": 160,
+    "max_retries": 4,
+    "pool_size": 24
+  },
+  "payments-api@us-east-1": {
+    "request_timeout_ms": 800,
+    "connect_timeout_ms": 160,
+    "max_retries": 4,
+    "pool_size": 48
+  }
+}

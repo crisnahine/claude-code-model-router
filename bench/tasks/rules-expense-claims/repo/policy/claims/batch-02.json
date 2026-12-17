@@ -1,0 +1,176 @@
+{
+  "claims": [
+    {
+      "id": "X-05",
+      "employee": "E05",
+      "submitted": "2026-05-08",
+      "notes": "Filed by Lucinda Prewitt (E05) on 2026-05-08. Purpose: Industry conference. The employee's manager approved the trip before it began and was copied on the claim. The approver asked for the receipts to be attached to the claim, and they were scanned the same day. The claim was filed by the employee and not by an assistant, so no one else needs to sign it. The finance team checks each claim once, and the check is recorded in the claim's history. Some of the lines were entered from the card statement and the rest from paper receipts. A short note on the purpose of the trip is kept with the claim, as the guide asks.",
+      "lines": [
+        {
+          "category": "lodging",
+          "date": "2026-05-04",
+          "city": "New York",
+          "currency": "USD",
+          "amount_minor": 61000,
+          "receipt": true,
+          "mode": null,
+          "nights": 2,
+          "event_booking": true,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        },
+        {
+          "category": "meal",
+          "date": "2026-05-05",
+          "city": "New York",
+          "currency": "USD",
+          "amount_minor": 9500,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        },
+        {
+          "category": "meal",
+          "date": "2026-05-05",
+          "city": "New York",
+          "currency": "USD",
+          "amount_minor": 7000,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        }
+      ]
+    },
+    {
+      "id": "X-06",
+      "employee": "E06",
+      "submitted": "2026-05-29",
+      "notes": "Filed by Oskar Lindqvist (E06) on 2026-05-29. Purpose: Site audits. A short note on the purpose of the trip is kept with the claim, as the guide asks. Nothing on the claim is paid by the company card, so nothing needs to be taken off for that. The approver asked for the receipts to be attached to the claim, and they were scanned the same day. The claim was filed by the employee and not by an assistant, so no one else needs to sign it. The finance team checks each claim once, and the check is recorded in the claim's history. The trip was booked through the travel desk, and the booking number is held in the travel system.",
+      "lines": [
+        {
+          "category": "mileage",
+          "date": "2026-05-04",
+          "city": "Leeds",
+          "currency": "USD",
+          "amount_minor": 0,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 1900
+        },
+        {
+          "category": "mileage",
+          "date": "2026-05-06",
+          "city": "Leeds",
+          "currency": "USD",
+          "amount_minor": 0,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 1400
+        }
+      ]
+    },
+    {
+      "id": "X-07",
+      "employee": "E06",
+      "submitted": "2026-08-14",
+      "notes": "Filed by Oskar Lindqvist (E06) on 2026-08-14. Purpose: Site audits, second round. The employee's manager approved the trip before it began and was copied on the claim. Nothing on the claim is paid by the company card, so nothing needs to be taken off for that. Some of the lines were entered from the card statement and the rest from paper receipts. A short note on the purpose of the trip is kept with the claim, as the guide asks. The finance team checks each claim once, and the check is recorded in the claim's history. The claim was filed by the employee and not by an assistant, so no one else needs to sign it.",
+      "lines": [
+        {
+          "category": "mileage",
+          "date": "2026-07-20",
+          "city": "Leeds",
+          "currency": "USD",
+          "amount_minor": 0,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 1800
+        },
+        {
+          "category": "mileage",
+          "date": "2026-07-22",
+          "city": "Leeds",
+          "currency": "USD",
+          "amount_minor": 0,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 700
+        }
+      ]
+    },
+    {
+      "id": "X-08",
+      "employee": "E07",
+      "submitted": "2026-04-22",
+      "notes": "Filed by Pilar Montoya (E07) on 2026-04-22. Purpose: Training day. The approver asked for the receipts to be attached to the claim, and they were scanned the same day. The trip was booked through the travel desk, and the booking number is held in the travel system. The finance team checks each claim once, and the check is recorded in the claim's history. The employee has no other open claim for the same trip. The employee's manager approved the trip before it began and was copied on the claim. Some of the lines were entered from the card statement and the rest from paper receipts.",
+      "lines": [
+        {
+          "category": "transport",
+          "date": "2026-04-20",
+          "city": "Lyon",
+          "currency": "EUR",
+          "amount_minor": 3600,
+          "receipt": false,
+          "mode": "taxi",
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        },
+        {
+          "category": "transport",
+          "date": "2026-04-20",
+          "city": "Lyon",
+          "currency": "EUR",
+          "amount_minor": 2000,
+          "receipt": false,
+          "mode": "taxi",
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        },
+        {
+          "category": "other",
+          "date": "2026-04-21",
+          "city": "Lyon",
+          "currency": "EUR",
+          "amount_minor": 16500,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        }
+      ]
+    }
+  ]
+}

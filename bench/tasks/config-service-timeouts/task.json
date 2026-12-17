@@ -1,0 +1,5 @@
+{
+  "class": "lookup",
+  "revision": 1,
+  "brief": "This repository holds the configuration of a fleet of services, and config/deployments.json says which service runs in which cluster. Today is 2026-12-01. For every service and cluster pair in config/deployments.json, work out the final value of request_timeout_ms, connect_timeout_ms, max_retries and pool_size as docs/RESOLUTION.md and the files it names say they are resolved. Write EFFECTIVE.json in the repository root: a JSON object whose keys are the pairs written as \"service@cluster\" (such as \"payments-api@us-east-1\"), each mapped to an object with exactly those four keys and whole-number values. Include every pair."
+}

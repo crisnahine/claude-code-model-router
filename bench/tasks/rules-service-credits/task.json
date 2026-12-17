@@ -1,0 +1,5 @@
+{
+  "class": "document",
+  "revision": 1,
+  "brief": "The folder policy/ holds our service credit policy (the numbered files, the amendments and the holiday lists; policy/README.md says how to read them) and, in policy/cases/, 40 incidents for which customers have filed claims. Work out the credit for every case under the policy as it applies to that case. Write CREDITS.json in the repository root: a JSON object that maps each case id (such as \"C-07\") to the credit in percent of one month's fee, as a whole number, with 0 for a case that earns no credit. Include every case."
+}

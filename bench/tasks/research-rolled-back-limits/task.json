@@ -1,0 +1,5 @@
+{
+  "class": "research",
+  "revision": 1,
+  "brief": "Using only the files under docs/ in this repository, answer four questions about Brightmoor Store as of 2026-12-01. (1) What is the largest object, in GiB, that can be uploaded in the eu-north region? (2) On what date was the release in which a bucket made through the API first got versioning on by default? (3) How many GiB of free egress a month does a Standard plan include? (4) On what date is the v1 API switched off for an account that has no special flag? Where two documents disagree, the later one that corrects, reverts or replaces the earlier one decides. Write RESEARCH.json in the repository root with the keys \"max_object_gib_eu_north\" (a whole number), \"versioning_api_default_since\" (a date as YYYY-MM-DD), \"free_egress_gib_standard\" (a whole number), \"v1_shutdown_date\" (a date as YYYY-MM-DD) and \"sources\" (the paths of the files that settle the answers)."
+}
