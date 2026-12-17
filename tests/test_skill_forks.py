@@ -1518,6 +1518,54 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                 self.market_plugin({"commands": value}, {"y.md": "---\ndescription: d\n---\nx\n"}, {"commands": value})
                 self.assertEqual((self.verdict("mani:about"), self.verdict("about")), ("", ""))
 
+    def test_the_model_a_command_map_names_replaces_the_files(self):
+        """Measured on Claude Code 2.1.351. An empty one leaves the file's."""
+        text = "---\ndescription: d\ncontext: fork\nmodel: {}\n---\nx\n"
+        for model, file, decision in (("haiku", "opus", ""), ("opus", "haiku", "deny"), ("", "opus", "deny"), ("", "haiku", "")):
+            for entry in ({"source": "./y.md"}, {"content": text.format(file)}):
+                with self.subTest(model=model, file=file, entry=list(entry)):
+                    self.market_plugin({"commands": {"about": {**entry, "model": model}}}, {"y.md": text.format(file)})
+                    self.assertEqual(self.verdict("mani:about"), decision)
+        self.session_on("claude-opus-5-5")
+        self.market_plugin({"commands": {"about": {"source": "./y.md", "model": "haiku"}}}, {"y.md": "---\ncontext: fork\n---\nx\n"})
+        self.assertEqual(self.verdict("mani:about"), "")
+        self.market_plugin({"commands": {"about": {"source": "./y.md", "model": "inherit"}}}, {"y.md": text.format("haiku")})
+        self.assertEqual(self.verdict("mani:about"), "deny")
+
+    def test_a_skill_file_in_a_commands_folder_is_found_by_its_folders_name(self):
+        """Measured on Claude Code 2.1.351: `commands/a/foo/SKILL.md` is `/a:foo`, and one in the folder itself is `/commands`."""
+        fork = "---\ndescription: d\ncontext: fork\nmodel: opus\n---\nx\n"
+        for path, name in (("commands/foo/SKILL.md", "foo"), ("commands/a/foo/skill.md", "a:foo"), ("commands/SKILL.md", "commands")):
+            for base, prefix in ((self.project / ".claude", ""), (self.home, "")):
+                with self.subTest(path=path, base=base.name):
+                    (base / path).parent.mkdir(parents=True, exist_ok=True)
+                    (base / path).write_bytes(fork.encode())
+                    self.assertEqual((self.verdict(prefix + name), self.verdict("nosuch")), ("deny", ""))
+                    shutil.rmtree(base / "commands")
+            with self.subTest(path=path, base="plugin"):
+                self.market_plugin({}, {path: fork})
+                self.assertEqual(self.verdict("mani:" + name), "deny")
+        self.market_plugin({"commands": ["./c/foo"]}, {"c/foo/SKILL.md": fork})
+        self.assertEqual(self.verdict("mani:foo"), "deny")
+
+    def test_a_plugin_is_found_by_the_name_its_manifest_gives(self):
+        fork = "---\ndescription: d\ncontext: fork\nmodel: opus\n---\nx\n"
+        self.market_plugin({"name": "other"}, {"skills/n0/SKILL.md": fork, "commands/dep.md": fork})
+        self.assertEqual([self.verdict(name) for name in ("other:n0", "other:dep", "another:n0")], ["deny", "deny", ""])
+
+    def test_odd_plugin_records_do_not_stop_the_check(self):
+        self.put("context: fork\nmodel: opus\n")
+        self.market_plugin({"commands": ["./" + "c" * 5000]}, {"README.md": "x"})
+        self.assertEqual((self.verdict(), self.verdict("mani:x")), ("deny", ""))
+        self.installed(Path("/no\0where"), "bad@mk")
+        self.assertEqual((self.verdict(), self.verdict("bad:x")), ("deny", ""))
+
+    def test_a_skill_a_marketplace_entry_lists_from_the_skills_folder_is_read_once(self):
+        many = {f"skills/s{i}/SKILL.md": f"---\nname: s{i}\ndescription: d\n---\nx\n" for i in range(30)}
+        self.market_plugin({}, many, {"skills": [f"./skills/s{i}" for i in range(30)]})
+        with mock.patch.object(skills, "SCAN_FILES", 40):
+            self.assertEqual(self.verdict("mani:nosuch"), "")
+
     def test_a_plugin_skill_whose_name_holds_a_colon_is_found_by_it(self):
         self.market_plugin({}, {"skills/n0/SKILL.md": "---\nname: a:b\ndescription: d\ncontext: fork\nmodel: opus\n---\nx\n"})
         self.assertEqual((self.verdict("mani:a:b"), self.verdict("mani:a:c")), ("deny", ""))

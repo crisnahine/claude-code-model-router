@@ -413,35 +413,59 @@ def installed_roots(plugin: str | None = None) -> list[Path]:
     """Install folders of a plugin, or of every plugin, from Claude Code's install record alone, one file read and no
     folder walk, so a plugin it doesn't list (`--plugin-dir`) isn't found."""
     roots: list[Path] = []
-    record = store.load_dict(store.claude_home() / "plugins" / "installed_plugins.json").get("plugins")
+    record = _load(store.claude_home() / "plugins" / "installed_plugins.json").get("plugins")
     for key, installs in record.items() if isinstance(record, dict) else []:
         if plugin is not None and str(key).split("@")[0] != plugin:
             continue
         for install in installs if isinstance(installs, list) else [installs]:
-            if isinstance(install, dict) and isinstance(install.get("installPath"), str):
+            if isinstance(install, dict) and isinstance(install.get("installPath"), str) and "\0" not in install["installPath"]:
                 roots.append(Path(install["installPath"]))
     return list(dict.fromkeys(roots))
+
+
+def _load(path: Path) -> dict:
+    return cfg._kept(("json", path), lambda: store.load_dict(path))
+
+
+def manifest(root: Path) -> dict:
+    """The plugin.json of the plugin installed at `root`."""
+    return _load(root / ".claude-plugin" / "plugin.json")
 
 
 def manifests(root: Path, plugin: str | None = None) -> list[dict]:
     """The plugin.json of the plugin installed at `root`, and its entry in each marketplace it was installed from, whose
     component fields Claude Code adds to it."""
-    def load(path: Path) -> dict:
-        return cfg._kept(("json", path), lambda: store.load_dict(path))
+    return [manifest(root)] + [entry for name, market in _installs().get(str(root), ()) if plugin in (None, name)
+                               for entry in _entries(market).get(name, ())]
 
-    plugins = store.claude_home() / "plugins"
-    sources = [load(root / ".claude-plugin" / "plugin.json")]
-    record, known = load(plugins / "installed_plugins.json").get("plugins"), load(plugins / "known_marketplaces.json")
-    for key, installs in record.items() if isinstance(record, dict) else []:
-        name, _, market = str(key).partition("@")
-        installs = installs if isinstance(installs, list) else [installs]
-        if plugin not in (None, name) or str(root) not in [i.get("installPath") for i in installs if isinstance(i, dict)]:
-            continue
-        location = known.get(market)
+
+def _installs() -> dict[str, list[tuple[str, str]]]:
+    """The plugin and marketplace names each install folder is recorded under."""
+    def read() -> dict:
+        found: dict[str, list[tuple[str, str]]] = {}
+        record = _load(store.claude_home() / "plugins" / "installed_plugins.json").get("plugins")
+        for key, installs in record.items() if isinstance(record, dict) else []:
+            name, _, market = str(key).partition("@")
+            for install in installs if isinstance(installs, list) else [installs]:
+                path = install.get("installPath") if isinstance(install, dict) else None
+                if isinstance(path, str) and (name, market) not in found.setdefault(path, []):
+                    found[path].append((name, market))
+        return found
+    return cfg._kept(("installs", store.claude_home()), read)
+
+
+def _entries(market: str) -> dict[str, list[dict]]:
+    """A marketplace's entries by plugin name."""
+    def read() -> dict:
+        found: dict[str, list[dict]] = {}
+        location = _load(store.claude_home() / "plugins" / "known_marketplaces.json").get(market)
         location = location.get("installLocation") if isinstance(location, dict) else None
-        entries = load(Path(location) / ".claude-plugin" / "marketplace.json").get("plugins") if isinstance(location, str) else None
-        sources += [e for e in entries if isinstance(e, dict) and e.get("name") == name] if isinstance(entries, list) else []
-    return sources
+        listed = _load(Path(location) / ".claude-plugin" / "marketplace.json").get("plugins") if isinstance(location, str) else None
+        for entry in listed if isinstance(listed, list) else []:
+            if isinstance(entry, dict) and isinstance(entry.get("name"), str):
+                found.setdefault(entry["name"], []).append(entry)
+        return found
+    return cfg._kept(("entries", store.claude_home(), market), read)
 
 
 def named_paths(value: object) -> list[str]:

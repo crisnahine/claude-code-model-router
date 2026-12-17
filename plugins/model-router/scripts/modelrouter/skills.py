@@ -536,26 +536,41 @@ def _commands(root: Path, prefix: list[str], leaf: str, source: str, search: _Se
     return found
 
 
+def _skill_in(folder: str | Path) -> list[Path]:
+    """The skill file of a folder, whatever the case of its name."""
+    try:
+        with os.scandir(folder) as listing:
+            return [Path(entry.path) for entry in listing if entry.name.lower() == "skill.md"][:1]
+    except (OSError, ValueError):
+        return []
+
+
 def _in_commands(root: Path, below: list[str], leaf: str, source: str, search: _Search) -> list[Found]:
-    """The command file `leaf`.md in a commands folder, or in the folder below it that `below` names."""
+    """The command file `leaf`.md in a commands folder, or in the folder below it that `below` names, and the SKILL.md of a
+    folder `leaf` there, which Claude Code loads by its folder's name (measured on 2.1.351)."""
     if not all(map(_safe, below)):
         return []
     folder, want = root.joinpath(*below), f"{leaf}.md"
+    found = _skill_in(root) if not below and _same(root.name, leaf) else []
     try:
-        if _safe(leaf) and os.path.isfile(folder / want):
-            return [(folder / want, source)]
+        if _safe(leaf):
+            found += ([folder / want] if os.path.isfile(folder / want) else []) + _skill_in(folder / leaf)
+        if found:
+            return [(path, source) for path in found]
         with os.scandir(folder) as listing:
             folders = 0
             for entry in listing:
                 if _same(entry.name, want) and not _isdir(entry):
                     return [(Path(entry.path), source)]
+                if _same(entry.name, leaf):
+                    found += _skill_in(entry.path)
                 folders += entry.is_dir(follow_symlinks=False)
                 if folders > SCAN_ENTRIES:
                     search.cut = True
                     break
     except (OSError, UnicodeError):
         pass
-    return []
+    return [(path, source) for path in found]
 
 
 def _nested(folders: list[Path], search: _Search, added: list[Path]) -> list[Path]:
@@ -675,19 +690,23 @@ def _ends_in(folder: Path, name: str) -> bool:
                for path in (os.path.normpath(folder), os.path.realpath(folder)))
 
 
-def _plugin_roots(only: str | None = None) -> list[Path]:
-    """This plugin's folder and each installed plugin's from Claude Code's install record, or the one plugin `only` names."""
+def _plugin_roots(only: str | None = None, limited: bool = False) -> list[Path]:
+    """This plugin's folder and each installed plugin's from Claude Code's install record, or the one plugin `only` names.
+    Under a limit that is also one whose manifest gives it the name, which can differ from its marketplace's."""
     roots = [cfg.PLUGIN_ROOT] if only in (None, cfg.PLUGIN_NAME) else []
     if only == cfg.PLUGIN_NAME:
         return roots
-    return list(dict.fromkeys(roots + agents.installed_roots(only)))
+    roots += agents.installed_roots(only)
+    if only is not None and limited:
+        roots += [root for root in agents.installed_roots() if agents.manifest(root).get("name") == only]
+    return list(dict.fromkeys(roots))
 
 
 def _manifests(root: Path, search: _Search) -> list[dict]:
     """What declares the plugin's skills and commands. With no limit a plugin's skill is never refused, so its marketplace
     entries aren't read."""
     return cfg._kept(("manifests", root, search.unsure), lambda: agents.manifests(root) if search.unsure else
-                     [store.load_dict(root / ".claude-plugin" / "plugin.json")])
+                     [agents.manifest(root)])
 
 
 def _in_plugin(root: Path, leaf: str, search: _Search, whole: str | None = None) -> list[Found]:
@@ -699,7 +718,9 @@ def _in_plugin(root: Path, leaf: str, search: _Search, whole: str | None = None)
     found = _in_skills(root / "skills", leaf, "plugin", search, whole)
     for item in named:
         if agents._inside(root / item, root):  # Claude Code loads no listed path that leaves the plugin
-            found += _in_folder(root / item, leaf, "plugin", search, whole, own if root / item == root else ()) \
+            # One in skills/ itself was read above.
+            found += ([] if (root / item).parent == root / "skills" else
+                      _in_folder(root / item, leaf, "plugin", search, whole, own if root / item == root else ())) \
                 + _in_skills(root / item, leaf, "plugin", search, whole)
     if not named and not (root / "skills").is_dir():
         found += _in_folder(root, leaf, "plugin", search, whole, own)
@@ -713,7 +734,7 @@ def _plugin_commands(root: Path, prefix: list[str], leaf: str, search: _Search) 
     for declared in (source.get("commands") for source in _manifests(root, search)):
         for item in agents.named_paths(declared):
             if agents._inside(root / item, root):
-                single = (root / item).is_file()
+                single = os.path.isfile(root / item)
                 found += _commands(root / item, prefix, leaf, "plugin", search) if not single else \
                     [(root / item, "plugin")] if _same((root / item).stem, called) else []
         for name, entry in declared.items() if isinstance(declared, dict) else ():
@@ -806,7 +827,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
         return found, search.cut, search
     search.cut, listed = search.cut or len(listed) > LISTED_DIRS, listed[:LISTED_DIRS]
     if "/" not in prefix[0]:  # a plugin's own skill or command
-        for root in _plugin_roots(prefix[0]):
+        for root in _plugin_roots(prefix[0], limited):
             hits = _in_plugin(root, leaf, search, whole=":".join([*prefix[1:], leaf]) if prefix[1:] else None) \
                 + _plugin_commands(root, prefix[1:], leaf, search)
             shadowed = shadowed or any(path not in search.guessed for path, _ in hits)
@@ -838,15 +859,13 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
 
 
 def _infos(path: Path, search: _Search) -> list[dict]:
-    """What the skill file says, and for a command that a plugin's manifest maps, what it says with the map's text and with
-    the map's model, since either may be the one Claude Code runs."""
+    """What the skill file says, and for a command that a plugin's manifest maps, what it says with the map's text and the
+    map's model, which Claude Code runs over the file's (measured on 2.1.351)."""
     found = []
     for text, model in search.forms.get(path, [(None, None)]):
         info = _read(path, text=text)
-        found.append(info)
-        if model:
-            inherits = model.lower() == "inherit"
-            found.append({**info, "model": None if inherits else model, "inherits": inherits})
+        inherits = (model or "").lower() == "inherit"
+        found.append({**info, "model": None if inherits else model, "inherits": inherits} if model else info)
     return found
 
 
