@@ -972,8 +972,6 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             _standard_held(reg, facts, target) != target):
         why += f"; standard work runs no stronger than the session's {facts.session}"
         target = facts.session
-    if lifted and target == lifted:
-        first = None  # only a project's raise above that model is held to the line, and a bound still lowers it
     # A model a project added has only that file's claim to a rank, so no bound compares it.
     if top and reg.models[target].trusted and reg.stronger(target, top):
         if source == "caller" and target == requested:
@@ -988,6 +986,8 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             note = f"{asks}, held to {top}: with no max_tier set, a project raises a call no higher than the session's model"
             out["held"] = _with_note(out["held"], note)
         target = top
+    if lifted and target == (top if top and reg.stronger(lifted, top) else lifted):
+        first = None  # only a project's raise the bounds leave above that model is held to the line
     if first and reg.models[target].trusted and reg.stronger(reg.clamp(target, usable), first):
         why += f"; a first run goes no higher than {first}, the strongest model under the session's {facts.session}"
         target = first

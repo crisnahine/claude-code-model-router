@@ -2682,7 +2682,14 @@ class Router(Sandbox):
         self.override({"agents": {"general-purpose": {"level": "complex"}}})
         self.assertEqual(self.runs("general-purpose", "sonnet")[0], "sonnet")
         self.assertEqual(self.runs("general-purpose", "opus")[0], "opus")
+        # A raise the session bound brings back to the named model leaves the call where it runs without the file.
+        self.override({"agents": {"general-purpose": {"level": "frontier"}, "model-router:reviewer": {"level": "frontier"}}})
+        self.assertEqual(self.runs("general-purpose", "opus")[0], "opus")
+        self.assertEqual(self.runs("model-router:reviewer", None)[0], "opus")
+        self.assertEqual(self.runs("general-purpose", "sonnet")[0], "sonnet")
+        self.assertEqual(self.runs("general-purpose", "fable")[0], "opus")
         os.remove(self.project / ".claude" / "model-router.json")
+        self.assertEqual(self.runs("general-purpose", "fable")[0], "opus")
         self.session_on("claude-fable-5-2")
         self.override({"agents": {"model-router:reviewer": {"level": "frontier"}}})
         self.assertEqual(self.runs("model-router:reviewer", None)[0], "opus")
@@ -6111,7 +6118,6 @@ class Hooks(Sandbox):
         self.assertIn("names, up to sonnet,", text)
         self.assertIn("its tools put it, up to sonnet. A redo", text)
         del os.environ["CLAUDE_PLUGIN_OPTION_MAX_TIER"]
-        text = self.delegation_note()
         said = self.text(hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": "try it with opus"}))
         self.assertIn('model: "opus" runs on it, and Model Router keeps it', said)
         hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": "use opus for this"})

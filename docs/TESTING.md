@@ -40,7 +40,7 @@ The status line, `/model-router` and the session check run only in a session wit
 | `--continue` on that session | No question | 2.1.332 |
 | One subagent call | The line under the prompt goes from `auto · mod · 0 calls` to `auto · mod · 1 call · 1 changed` | 2.1.332 |
 | `/model-router`, `/model-router off`, `/model-router check on` | Each replies with no model turn, and the line under the prompt follows | 2.1.332 |
-| A team lead on Opus with one teammate in a terminal pane of its own (`teammateMode` at `tmux`) | With the plugin at `67de9741`, the teammate runs one shell command and reads ten files itself with nothing reminded or refused, and no question shows in its pane. The unit tests pin which model a teammate runs on: from an Opus lead a teammate that names Opus at `high` runs on Sonnet, one that names Sonnet runs at `medium`, and in a Haiku session a teammate stays on Haiku whatever it names | 2.1.332 |
+| A team lead on Opus with one teammate in a terminal pane of its own (`teammateMode` at `tmux`) | With the plugin at `67de9741`, the teammate runs one shell command and reads ten files itself with nothing reminded or refused, and no question shows in its pane. The unit tests pin which model a teammate runs on: from an Opus lead a teammate that names no model runs on Sonnet, one that names Sonnet runs at `medium`, and in a Haiku session a teammate stays on Haiku whatever it names | 2.1.332 |
 
 These ran on Claude Code 2.1.329 and 2.1.332, and none was run again by hand on a later version.
 

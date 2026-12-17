@@ -1,5 +1,5 @@
 ---
-description: From an Opus session, an Agent call naming Opus and no effort for a security review runs on Opus at effort high, the work's level, since a model the call names is held only to the session's model. Without the plugin it runs on Opus as named too.
+description: From an Opus session, an Agent call naming Opus and no effort for a security review runs on Opus at effort high or above (the work's level, or the session's effort when that is higher), since a model the call names is held only to the session's model. Without the plugin it runs on Opus as named too.
 expected_outcome: "model opus, effort high"
 tags: [routing, quality]
 model: opus
