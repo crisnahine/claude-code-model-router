@@ -998,7 +998,8 @@ class Analysis(unittest.TestCase):
                        [dict(lost, task="bugfix-pagination", limited_reason="limit"),
                         dict(lost, task="bugfix-pagination", limited_reason="api_error"),
                         dict(lost, task="bugfix-pagination", limited_reason="plugin_not_loaded"),
-                        dict(lost, task="bugfix-pagination", limited_reason="router_silent")])
+                        dict(lost, task="bugfix-pagination", limited_reason="router_silent"),
+                        dict(lost, task="bugfix-pagination", limited_reason="plugin_changed")])
             out = Path(tmp) / "page.md"
             analyze.main([str(p) for p in sorted(res.glob("**/*.jsonl"))] + ["--out", str(out)])
             page = out.read_text(encoding="utf-8")
@@ -1014,6 +1015,7 @@ class Analysis(unittest.TestCase):
                       "raw lines", page)
         self.assertIn("1 router run(s) are set aside, outside the results, because a subagent ran but the router's "
                       "ledger holds no spawn row", page)
+        self.assertIn("because a file of the plugin copy", page)
 
     def test_the_page_says_per_session_model_how_the_runs_were_paid_for(self):
         base = full_row(task="bugfix-median", config="defaults", **{"class": "bugfix"})
@@ -5611,6 +5613,45 @@ class Harness(unittest.TestCase):
         self.assertTrue(next(r["plugin_hash"] for r in rows if r["config"] == "plugin"))
         self.assertEqual({r["plugin_hash"] for r in rows if r["config"] == "defaults"}, {None})
 
+    def test_a_frozen_copy_has_new_times_and_is_checked_before_each_run(self):
+        source = self.dir / "plugin"
+        shutil.copytree(run.PLUGIN, source, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        old = time.time() - 10 * 86400  # past the 3 days after which macOS deletes a temp file
+        for path in source.rglob("*"):
+            os.utime(path, (old, old))
+        frozen, digest = run.freeze_plugin(source)
+        self.addCleanup(shutil.rmtree, Path(frozen).parent)
+        hooks = Path(frozen) / "hooks" / "hooks.json"
+        self.assertGreater(min(hooks.stat().st_atime, hooks.stat().st_mtime), time.time() - 600)
+        options = {"plugin_dir": frozen, "plugin_hash": digest, "frozen": {}}
+        self.assertTrue(run.plugin_intact(self.configs["plugin"], options))
+        patched = dict(self.configs["plugin"], patch=[{"file": "x", "old": "a", "new": "b"}])
+        own = {"plugin_dir": str(self.dir / "absent"), "plugin_hash": digest,
+               "frozen": {run.patch_key(patched): (frozen, digest)}}
+        self.assertEqual((run.plugin_intact(patched, own), run.plugin_intact(self.configs["plugin"], own)), (True, False))
+        (Path(frozen) / "extra.txt").write_text("x")
+        self.assertFalse(run.plugin_intact(self.configs["plugin"], options))
+        (Path(frozen) / "extra.txt").unlink()
+        text = hooks.read_bytes()
+        hooks.write_bytes(text + b" ")
+        self.assertFalse(run.plugin_intact(self.configs["plugin"], options))
+        hooks.write_bytes(text)
+        self.assertTrue(run.plugin_intact(self.configs["plugin"], options))
+        hooks.unlink()
+        self.assertFalse(run.plugin_intact(self.configs["plugin"], options))
+        self.assertTrue(run.plugin_intact(self.configs["defaults"], options))
+        shutil.rmtree(frozen)
+        self.assertFalse(run.plugin_intact(self.configs["plugin"], options))
+
+    def test_three_runs_of_a_router_arm_whose_plugin_did_not_load_stop_the_batch(self):
+        # Seed 0 puts a defaults run between the plugin's, so only the arm's own streak can stop it.
+        code, rows, limited = self.main("--configs", "plugin", "defaults", "--runs", str(run.API_ERROR_STOP + 1),
+                                        "--seed", "0")
+        self.assertEqual(code, 2)
+        self.assertEqual([(r["config"], r["limited_reason"]) for r in limited],
+                         [("plugin", "plugin_not_loaded")] * run.API_ERROR_STOP)
+        self.assertEqual({r["config"] for r in rows}, {"defaults"})
+
     def never_started(self, source, configs, runs="4"):
         out = self.dir / f"never-{len(configs)}.jsonl"
         with unittest.mock.patch.dict("os.environ", AUTH), contextlib.redirect_stdout(io.StringIO()), \
@@ -5920,6 +5961,45 @@ class RunEdges(unittest.TestCase):
                     for title in re.findall(r"^#+ (.+)$", analyze.build_page(analyze.load([])), re.M)}
         self.assertIn("(../docs/BENCHMARKS.md#how-to-read-it)", readme)
         self.assertIn("how-to-read-it", headings)
+
+    def test_a_plugin_copy_that_loses_a_file_part_way_stops_the_batch(self):
+        calls = []
+        def loses(task, config, options):
+            calls.append(config["id"])
+            (Path(options["plugin_dir"]) / "hooks" / "hooks.json").unlink()
+            return Recorder().row({"total_cost_usd": 0.1})
+        code, err, _ = self.main("--tasks", "lookup-retry-limit", "--configs", "plugin", "--runs", "2", run_one=loses)
+        self.assertEqual((code, calls), (2, ["plugin"]))
+        self.assertIn("file added, changed or removed", err)
+        limited = [json.loads(line) for line in (self.dir / "limited" / "out.jsonl").read_text().splitlines()]
+        self.assertEqual([r["limited_reason"] for r in limited], ["plugin_changed"])
+        self.assertFalse((self.dir / "out.jsonl").exists())
+
+    def test_a_paid_row_that_raises_after_its_plugin_copy_changed_is_set_aside(self):
+        def loses(task, config, options):
+            (Path(options["plugin_dir"]) / "hooks" / "hooks.json").unlink()
+            exc = OSError("disk full")
+            exc.row = Recorder().row({"total_cost_usd": 0.4})
+            raise exc
+        with self.assertRaises(OSError):
+            self.main("--tasks", "lookup-retry-limit", "--configs", "plugin", run_one=loses)
+        limited = [json.loads(line) for line in (self.dir / "limited" / "out.jsonl").read_text().splitlines()]
+        self.assertEqual([r["limited_reason"] for r in limited], ["plugin_changed"])
+        self.assertFalse((self.dir / "out.jsonl").exists())
+
+    def test_a_run_whose_plugin_copy_changed_stops_the_batch_even_when_no_later_run_loads_it(self):
+        calls = []
+        def loses(task, config, options):
+            calls.append(config["id"])
+            if config["id"] == "plugin":
+                (Path(options["plugin_dir"]) / "hooks" / "hooks.json").unlink()
+            return Recorder().row({"total_cost_usd": 0.1})
+        pauses: list[float] = []
+        with unittest.mock.patch.object(run.time, "sleep", pauses.append):
+            code, err, _ = self.main("--tasks", "lookup-retry-limit", "--configs", "plugin", "defaults", "--seed", "0",
+                                     run_one=loses)
+        self.assertEqual((code, calls[-1], pauses), (2, "plugin", []))
+        self.assertIn("file added, changed or removed", err)
 
     def test_a_paid_row_that_stops_the_bench_is_filed_by_the_set_aside_rules(self):
         def stops(task, config, options):

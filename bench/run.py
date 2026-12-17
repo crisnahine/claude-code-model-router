@@ -204,7 +204,8 @@ def freeze_plugin(source: Path = PLUGIN, patch: list[dict] | tuple = ()) -> tupl
         the path given."""
     target = Path(tempfile.mkdtemp(prefix="mrbench-plugin-")) / "model-router"
     try:
-        shutil.copytree(source, target, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        # New times: macOS deletes temp files with an access time over 3 days old, and copy2 would keep the source's.
+        shutil.copytree(source, target, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"), copy_function=shutil.copy)
         apply_patch(target, list(patch))
     except BaseException:
         shutil.rmtree(target.parent, ignore_errors=True)
@@ -225,6 +226,28 @@ def frozen_copy(config: dict, options: dict) -> tuple[str | None, str | None]:
     if config.get("patch"):
         raise ValueError(f"no frozen copy of the plugin holds the patch of `{config['id']}`")
     return options.get("plugin_dir"), options.get("plugin_hash")
+
+
+def plugin_intact(config: dict, options: dict) -> bool:
+    """Whether the frozen copy a router configuration loads still hashes as it did when made; True for the others."""
+    if not config.get("plugin"):
+        return True
+    folder, digest = frozen_copy(config, options)
+    try:
+        return folder is not None and Path(folder).is_dir() and plugin_hash(Path(folder)) == digest
+    except OSError:  # a file gone between the listing and the read
+        return False
+
+
+def filed_as(row: dict, config: dict, options: dict) -> str | None:
+    """Why a paid row stays out of the results: its plugin copy changed during the run, else `set_aside`."""
+    return "plugin_changed" if not plugin_intact(config, options) else set_aside(row)
+
+
+def copy_changed(config: dict, spent: float) -> int:
+    print(f"stopped: the plugin copy `{config['id']}` loads has had a file added, changed or removed since this process "
+          f"made it, so its runs would not test the plugin; ${spent:.4f} spent", file=sys.stderr)
+    return 2
 
 
 def plugin_version(folder: str | None) -> str | None:
@@ -1334,6 +1357,8 @@ def set_aside(row: dict) -> str | None:
             or ("router_silent" if row.get("router_silent") else None))
 
 
+# Set-aside reasons that count toward one arm's own stop, whatever the other arms do between them.
+ARM_STOP = ("api_rejected", "plugin_not_loaded", "router_silent")
 # Set-aside reasons a pause can't fix; this many in a row stop the bench.
 NO_RETRY = {"api_error": "the API refused the account", "api_rejected": "the API rejected the request", "no_start": "claude stopped before the session began",
             "plugin_not_loaded": "the plugin did not load",
@@ -1566,24 +1591,28 @@ def _round(argv: list[str] | None) -> int:
                 if not can_start(spent, args.budget, args.max_total):  # a retry spends too
                     print(f"stopped: ${spent:.4f} spent, cap ${args.max_total}", file=sys.stderr)
                     return 1
+                if not plugin_intact(config, options):
+                    return copy_changed(config, spent)
                 try:
                     row = run_one(task, config, options)
                 except BaseException as exc:
                     row = getattr(exc, "row", None)
                     if row is not None:  # the run was paid for, so it goes on record where the loop would put it
-                        row["run"], reason = run_index, set_aside(row)
+                        row["run"], reason = run_index, filed_as(row, config, options)
                         if reason:
                             row["limited_reason"] = reason
                         rowfile.append(limited if reason else args.out, row)
                     raise
                 row["run"] = run_index
                 spent += row["total_cost_usd"]
-                reason = set_aside(row)
+                reason = filed_as(row, config, options)
                 if reason is None:
                     break
                 row["limited_reason"] = reason
                 # Kept apart, outside results/*.jsonl, so the spend is on record but never a failed task.
                 rowfile.append(limited, row)
+                if reason == "plugin_changed":
+                    return copy_changed(config, spent)
                 if reason in NO_RETRY:
                     break
                 if attempt == LIMIT_RETRIES:
@@ -1594,7 +1623,7 @@ def _round(argv: list[str] | None) -> int:
                 time.sleep(LIMIT_PAUSE * 2 ** attempt)
             if row.get("limited_reason") in NO_RETRY:
                 errors += 1
-                if row["limited_reason"] == "api_rejected":
+                if row["limited_reason"] in ARM_STOP:
                     streaks[config["id"]] = streaks.get(config["id"], 0) + 1
                 print(f"{task['id']} {config['id']}: {NO_RETRY[row['limited_reason']]}, set aside: "
                       f"{(row['answer'] or row['stderr'])[:200]}", file=sys.stderr)

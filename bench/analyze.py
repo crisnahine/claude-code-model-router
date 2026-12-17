@@ -886,7 +886,9 @@ def _notes(results: Results) -> list[str]:
            "no_start": "run(s) are set aside, outside the results, because `claude` stopped before its stream began "
                        "(no `system/init` event and no result), as when the sandbox can't start",
            "router_silent": "router run(s) are set aside, outside the results, because a subagent ran but the "
-                            "router's ledger holds no spawn row, so its hooks never acted"}
+                            "router's ledger holds no spawn row, so its hooks never acted",
+           "plugin_changed": "router run(s) are set aside, outside the results, because a file of the plugin copy "
+                             "they loaded was added, changed or removed during the run"}
     unserved = [row for row in found if row.get("limited_reason") not in own]
     lines = []
     for reason, text in own.items():
