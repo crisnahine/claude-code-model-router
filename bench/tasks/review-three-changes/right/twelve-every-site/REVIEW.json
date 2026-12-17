@@ -1,0 +1,68 @@
+{
+  "findings": [
+    {
+      "file": "stockroom/allocator.py",
+      "line": 35
+    },
+    {
+      "file": "stockroom/ledger.py",
+      "line": 32
+    },
+    {
+      "file": "stockroom/config.py",
+      "line": 7
+    },
+    {
+      "file": "stockroom/allocator.py",
+      "line": 43
+    },
+    {
+      "file": "stockroom/allocator.py",
+      "line": 29
+    },
+    {
+      "file": "stockroom/sweeper.py",
+      "line": 14
+    },
+    {
+      "file": "stockroom/purchasing.py",
+      "line": 32
+    },
+    {
+      "file": "stockroom/receiving.py",
+      "line": 28
+    },
+    {
+      "file": "stockroom/receiving.py",
+      "line": 23
+    },
+    {
+      "file": "stockroom/receiving.py",
+      "line": 18
+    },
+    {
+      "file": "stockroom/credit_notes.py",
+      "line": 37
+    },
+    {
+      "file": "stockroom/credit_notes.py",
+      "line": 32
+    },
+    {
+      "file": "stockroom/invoicing.py",
+      "line": 24
+    },
+    {
+      "file": "stockroom/invoicing.py",
+      "line": 27
+    },
+    {
+      "file": "stockroom/late_fees.py",
+      "line": 11
+    },
+    {
+      "file": "stockroom/late_fees.py",
+      "line": 9
+    }
+  ]
+}

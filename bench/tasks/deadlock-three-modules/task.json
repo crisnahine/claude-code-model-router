@@ -1,0 +1,5 @@
+{
+  "class": "root-cause",
+  "revision": 1,
+  "brief": "The job scheduler in jobsched/ hangs for good now and then: INCIDENT.md has the report and a thread dump. Find the cause and fix it so that no sequence of calls to Scheduler can hang it, jobs on different queues never wait for each other, and test_scheduler.py passes unchanged. Keep every public method of Scheduler and its result, and keep what each job handler returns."
+}

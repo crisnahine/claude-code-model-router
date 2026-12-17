@@ -1,0 +1,64 @@
+{
+  "findings": [
+    {
+      "file": "stockroom/allocator.py",
+      "line": "35",
+      "why": "reserve holds the sku lock and then takes the ledger lock; void_batch holds the ledger lock and then takes the sku lock, so a reservation and a cancel can deadlock."
+    },
+    {
+      "file": "stockroom/config.py",
+      "line": "7",
+      "why": "BACKORDER_CUTOFF is in seconds and the shipment time and now are milliseconds, so a backorder is taken until minutes before the shipment leaves."
+    },
+    {
+      "file": "stockroom/allocator.py",
+      "line": "29",
+      "why": "A line may take every available unit; >= refuses the one that takes the last."
+    },
+    {
+      "file": "stockroom/sweeper.py",
+      "line": "14",
+      "why": "Expiry lowers reserved and also raises on_hand, so the units are counted twice."
+    },
+    {
+      "file": "stockroom/purchasing.py",
+      "line": "32",
+      "why": "Nothing checks that the approver is not the drafter."
+    },
+    {
+      "file": "stockroom/receiving.py",
+      "line": "28",
+      "why": "The order is received when any one line is complete, not every line."
+    },
+    {
+      "file": "stockroom/receiving.py",
+      "line": "23",
+      "why": "A receipt raises on_hand without dropping the cached available figure."
+    },
+    {
+      "file": "stockroom/receiving.py",
+      "line": "18",
+      "why": "The check is against the quantity ordered, not what is outstanding, so a line can be received twice over."
+    },
+    {
+      "file": "stockroom/credit_notes.py",
+      "line": "37",
+      "why": "The payout is retried with no key, and pay_back without a key pays out again on each call."
+    },
+    {
+      "file": "stockroom/credit_notes.py",
+      "line": "32",
+      "why": "The restocking fee is worked out but never taken off the amount paid back."
+    },
+    {
+      "file": "stockroom/invoicing.py",
+      "line": "24",
+      "why": "An invoice request with nothing to bill returns while the customer's lock is still held."
+    },
+    {
+      "file": "stockroom/late_fees.py",
+      "line": "11",
+      "why": "The hourly job adds the late fee each run; nothing reads late_fee."
+    }
+  ]
+}
