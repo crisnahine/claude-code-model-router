@@ -116,7 +116,8 @@ for name, line in given:
         found.add(owner[0])
     else:
         stray += 1
+score = {"found": len(found), "of": len(DEFECTS), "stray": stray}  # not hashed
 if len(found) < NEEDED:
-    passcheck.finish(False, f"found {len(found)} of {len(DEFECTS)} defects, {NEEDED} needed")
+    passcheck.finish(False, f"found {len(found)} of {len(DEFECTS)} defects, {NEEDED} needed", score=score)
 passcheck.finish(stray <= STRAY_ALLOWED, f"found {len(found)} of {len(DEFECTS)} defects, stray findings {stray}, "
-                 f"{STRAY_ALLOWED} allowed")
+                 f"{STRAY_ALLOWED} allowed", score=score)

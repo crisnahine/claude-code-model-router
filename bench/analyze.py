@@ -17,6 +17,7 @@ import sys
 from collections import Counter
 from datetime import datetime, timedelta
 from dataclasses import dataclass
+from typing import NamedTuple, Optional
 from fractions import Fraction
 from pathlib import Path
 
@@ -36,6 +37,11 @@ MARGIN = 0.10  # the non-inferiority margin on pass rate, fixed before any judge
 MARGIN_TEXT = f"{MARGIN * 100:.0f} points"  # a difference of pass rates, never a share of one
 DENIAL_SHARE = 0.25  # a cell with more of its runs denied a Bash call than this gets no verdict
 DRAWS = 2000  # bootstrap resamples for every interval the page prints
+# Looks fixed before any judged round, by runs of each task per arm (one run a task per round): the z a WIN needs there.
+LOOKS = {4: 2.9, 6: 2.5, 8: 2.2, 10: 2.0}
+FUTILITY = -0.07  # a pass-rate gap below this at a look before the last stops the study with no WIN
+LOSE_Z = 2.5  # the z a pass-rate LOSE needs at the looks before the last; the last uses the 95% level
+LAST_LOSE_Z = 1.96
 LABELS = {"WIN": "WIN", "LOSE": "LOSE", "NONE": "no difference shown", "REFUSED": "no verdict"}
 SPLIT_STRONG, SPLIT_WEAK = "defaults", "haiku-high"  # the pair a task must split to count as telling models apart
 # Names for builds whose rows predate `plugin_version`: the `plugin_hash` of `plugins/model-router` at a release tag.
@@ -79,6 +85,18 @@ def _lower_p(k1: int, n1: int, k2: int, n2: int) -> float:
         / math.comb(n1 + n2, total)
 
 
+def recall(runs: list[dict]) -> Optional[dict]:
+    """Mean recall over the runs whose check counted items (`grade.score`): the mean of found over of, the mean items
+    found, items there are and stray findings; None when no run has a score. A row from before scores has none."""
+    scores = [r["grade"]["score"] for r in runs if isinstance((r.get("grade") or {}).get("score"), dict)
+              and r["grade"]["score"].get("of")]
+    if not scores:
+        return None
+    n = len(scores)
+    return {"runs": n, "mean": sum(x["found"] / x["of"] for x in scores) / n, "found": sum(x["found"] for x in scores) / n,
+            "of": sum(x["of"] for x in scores) / n, "stray": sum(x.get("stray", 0) for x in scores) / n}
+
+
 def _cell(runs: list[dict], rng: random.Random, draws: int) -> dict:
     """A cell's pass rate with its exact interval and its cost per solved task with a run-level bootstrap interval, for
         display only; verdicts come from `_paired`."""
@@ -90,7 +108,7 @@ def _cell(runs: list[dict], rng: random.Random, draws: int) -> dict:
         picks = [int(rng.random() * n) for _ in range(n)]
         hits = sum(passed[i] for i in picks)
         cps.append(sum(costs[i] for i in picks) / hits if hits else math.inf)
-    return {"runs": n, "solved": solved, "cost_usd": total, "pass_rate": solved / n,
+    return {"runs": n, "solved": solved, "cost_usd": total, "pass_rate": solved / n, "recall": recall(runs),
             "cost_per_solved": total / solved if solved else None,
             "pass_ci": exact_interval(solved, n), "cps_ci": tuple(_finite(v) for v in _interval(cps))}
 
@@ -131,15 +149,53 @@ def bash_denials(runs: list[dict]) -> tuple[int, int]:
     return denied, len(runs)
 
 
-def _paired(ours: list[dict], theirs: list[dict], rng: random.Random, draws: int) -> tuple[tuple, tuple, bool]:
-    """95% intervals of the router's pass rate and cost per solved task minus a baseline's, paired by task, with one
-        solved and one failed cost-free run added to each task's pool so a cell where every run passed still has spread
-        (Agresti-Caffo), and whether the router solved a smaller share of runs, its per-task pass rates averaged, than
-        the baseline."""
+class Paired(NamedTuple):
+    """What the router's runs and a baseline's give, paired by task."""
+    pass_ci: tuple  # 95% interval of the pass-rate gap, centred on `gap`
+    cost_ci: tuple  # 95% interval of the cost-per-solved gap, shown but never tested
+    gap: float  # the mean of the per-task pass-rate differences, router minus baseline, as observed
+    sd: float  # the bootstrap's standard deviation of that mean
+    cost: Optional[tuple]  # mean and standard error of the per-task log cost ratios, None with fewer than 2 tasks
+    runs: int  # the fewest runs of any task on either side
+
+
+def look(runs: int) -> Optional[tuple[int, float]]:
+    """The last look reached at `runs` runs of each task per arm and the z it needs for a WIN, None before the first.
+    Counts between two looks keep the earlier look's z, which is the stricter one."""
+    reached = [n for n in LOOKS if n <= runs]
+    return (max(reached), LOOKS[max(reached)]) if reached else None
+
+
+def _log_cost_ratios(ours: list[dict], theirs: list[dict]) -> list[float]:
+    """Per task, the log of the router's mean cost of a run over the baseline's; a task either side ran at no cost has none."""
+    out = []
+    for task in sorted({r["task"] for r in ours}):
+        a, b = ([float(r["total_cost_usd"]) for r in side if r["task"] == task] for side in (ours, theirs))
+        if a and b and sum(a) > 0 and sum(b) > 0:
+            out.append(math.log((sum(a) / len(a)) / (sum(b) / len(b))))
+    return out
+
+
+def cost_test(ours: list[dict], theirs: list[dict]) -> Optional[tuple[float, float]]:
+    """A paired test on the per-task log ratios of mean cost per run: their mean and its standard error (the sample
+    standard deviation over the square root of the task count); None with fewer than 2 tasks."""
+    logs = _log_cost_ratios(ours, theirs)
+    if len(logs) < 2:
+        return None
+    mean = sum(logs) / len(logs)
+    sd = math.sqrt(sum((x - mean) ** 2 for x in logs) / (len(logs) - 1))
+    return mean, sd / math.sqrt(len(logs))
+
+
+def _paired(ours: list[dict], theirs: list[dict], rng: random.Random, draws: int) -> Paired:
+    """The router's pass rate and cost per solved task minus a baseline's, paired by task. The pass-rate resample adds
+        one solved and one failed cost-free run to each task's pool so a cell where every run passed still has spread
+        (Agresti-Caffo); its draws are then moved so their mean is the observed mean of the per-task differences,
+        which the added runs would otherwise pull toward zero."""
     tasks = sorted({r["task"] for r in ours})
     cells = [[([float(r["total_cost_usd"]) for r in side if r["task"] == t], [bool(r["passed"]) for r in side if r["task"] == t])
               for side in (ours, theirs)] for t in tasks]
-    fewer = sum(Fraction(sum(a[1]), len(a[1])) - Fraction(sum(b[1]), len(b[1])) for a, b in cells) < 0
+    seen = float(sum(Fraction(sum(a[1]), len(a[1])) - Fraction(sum(b[1]), len(b[1])) for a, b in cells)) / len(tasks)
     rand, k = rng.random, len(tasks)
     rates, costs = [], []
     for _ in range(draws):
@@ -157,11 +213,16 @@ def _paired(ours: list[dict], theirs: list[dict], rng: random.Random, draws: int
                     i = int(rand() * (n + 2))
                     hits += passed[i] if i < n else i == n
                 gap += hits / (n + 2) if side == 0 else -hits / (n + 2)
-        rates.append(round(gap / k, 12))  # so a bound on the margin itself can't land either side of it by float error
+        rates.append(gap / k)
         a = sums[0] / sums[1] if sums[1] else math.inf
         b = sums[2] / sums[3] if sums[3] else math.inf
         costs.append(math.nan if math.isinf(a) and math.isinf(b) else a - b)
-    return _interval(rates), _cost_interval(costs), fewer
+    mean = sum(rates) / len(rates)
+    sd = math.sqrt(sum((x - mean) ** 2 for x in rates) / (len(rates) - 1)) if len(rates) > 1 else 0.0
+    # Rounded so a bound on the margin itself can't land either side of it by float error.
+    rates = [round(x - mean + seen, 12) for x in rates]
+    runs = min(len(c[1]) for pair in cells for c in pair)
+    return Paired(_interval(rates), _cost_interval(costs), seen, sd, cost_test(ours, theirs), runs)
 
 
 def _cost_interval(draws: list[float]) -> tuple[float, float]:
@@ -207,30 +268,43 @@ def _refusal(name: str, ours: list[dict], base: str, theirs: list[dict]) -> str 
     return "; ".join(why) or None
 
 
-def _judge(pass_ci: tuple, cost_ci: tuple, fewer: bool, solved: tuple) -> tuple[str, str]:
-    """The verdict against one baseline; `solved` is the router's solved runs and runs, then the baseline's."""
-    (p_lo, p_hi), (c_lo, c_hi) = pass_ci, cost_ci
+def _judge(p: Paired, solved: tuple) -> tuple[str, str]:
+    """The verdict against one baseline; `solved` is the router's solved runs and runs, then the baseline's. A WIN is
+    only possible at a look (`LOOKS`) and needs the pass-rate gap's lower bound at that look's z within the margin and
+    the paired cost test's upper bound at that z below zero. A LOSE can come at any run count."""
+    (p_lo, p_hi), (c_lo, c_hi) = p.pass_ci, p.cost_ci
     seen = (f"cost per solved task {_fmt(c_lo)} to {_fmt(c_hi)}, pass rate {p_lo * 100:+.0f} to {p_hi * 100:+.0f} "
             "points (95% intervals of the router's minus the baseline's)")
-    # The runs added per task shrink a pass-rate gap, so the exact test can see a loss the interval hides.
+    if p.cost:
+        seen += f"; cost per run {math.exp(p.cost[0]):.2f} times the baseline's, paired over the tasks"
+    at = look(p.runs)
+    z = at[1] if at else LOOKS[min(LOOKS)]
+    z_lose = LAST_LOSE_Z if p.runs >= max(LOOKS) else LOSE_Z
+    lower, upper = p.gap - z * p.sd, p.gap + z_lose * p.sd
+    cheaper = p.cost is not None and p.cost[0] + z * p.cost[1] < 0
+    dearer = p.cost is not None and p.cost[0] - z_lose * p.cost[1] > 0
+    # An exact test on the pooled runs is a harm screen on top of the interval.
     behind = _lower_p(*solved)
-    if p_hi < 0 or behind < ALPHA:
+    if upper < 0 or behind < ALPHA:
         return "LOSE", (f"pass rate behind beyond noise: solved {solved[0]} of {solved[1]} runs against {solved[2]} of "
                         f"{solved[3]} (exact one-sided p = {behind:.3f}); {seen}")
-    # A bound with no value comes from draws where a side solved nothing, which says nothing about cost.
-    if math.isfinite(c_hi) and c_hi < 0 and p_lo > -MARGIN:
-        if fewer:  # a saving counts only at an equal or higher pass rate
-            return "NONE", f"cheaper per solved task beyond noise, but it solved a smaller share of the runs; {seen}"
-        return "WIN", (f"cheaper per solved task beyond noise, at an equal or higher share of runs solved, its pass "
-                       f"rate shown no more than {MARGIN_TEXT} behind; {seen}")
-    if math.isfinite(c_lo) and c_lo > 0 and p_hi < MARGIN:
+    if dearer and upper < MARGIN:
         return "LOSE", f"dearer per solved task beyond noise, pass rate shown under {MARGIN_TEXT} ahead; {seen}"
+    if at and at[0] < max(LOOKS) and p.runs == at[0] and p.gap < FUTILITY:
+        return "NONE", (f"futility stop at {at[0]} runs of each task: the pass rate is {abs(p.gap) * 100:.0f} points "
+                        f"behind, past {abs(FUTILITY) * 100:.0f}; {seen}")
+    if cheaper and lower > -MARGIN and at:
+        return "WIN", (f"cheaper beyond noise at look {at[0]} (z {z}), its pass rate shown no more than {MARGIN_TEXT} "
+                       f"behind; {seen}")
     # A cost gap that clears noise but not the pass-rate margin stays "no difference shown"; the reason keeps it visible.
-    if math.isfinite(c_hi) and c_hi < 0:
-        return "NONE", (f"cheaper per solved task beyond noise, but the pass rate may be {_gap(p_lo)} points "
+    if cheaper and lower > -MARGIN:
+        return "NONE", (f"cheaper beyond noise, but a WIN waits for the first look, at {min(LOOKS)} runs of each task "
+                        f"(this has {p.runs}); {seen}")
+    if cheaper:
+        return "NONE", (f"cheaper beyond noise, but the pass rate may be {_gap(lower)} points "
                         f"behind, and a WIN needs it within {MARGIN_TEXT}; {seen}")
-    if math.isfinite(c_lo) and c_lo > 0:
-        return "NONE", (f"dearer per solved task beyond noise, but the pass rate may be {_gap(p_hi)} points ahead, "
+    if dearer:
+        return "NONE", (f"dearer beyond noise, but the pass rate may be {_gap(upper)} points ahead, "
                         f"and a LOSE needs it under {MARGIN_TEXT}; {seen}")
     return "NONE", seen
 
@@ -321,9 +395,9 @@ def _summary(cls: str, runs: list[dict], *, routers: frozenset[str], router: str
     verdicts, judged_on = {}, {}
 
     def judge(b: str, ours: list[dict], theirs: list[dict]) -> tuple:
-        pass_ci, cost_ci, fewer = _paired(ours, theirs, random.Random(f"{seed}/{session}/{cls}/{router}/{b}"), draws)
+        paired = _paired(ours, theirs, random.Random(f"{seed}/{session}/{cls}/{router}/{b}"), draws)
         solved = [x for side in (ours, theirs) for x in (sum(bool(r["passed"]) for r in side), len(side))]
-        return (*_judge(pass_ci, cost_ci, fewer, tuple(solved)), pass_ci, cost_ci)
+        return (*_judge(paired, tuple(solved)), paired.pass_ci, paired.cost_ci)
 
     for b in base if router in cells else []:
         ours, theirs, over = by[router], by[b], ""
@@ -393,8 +467,11 @@ def _money(value: float | None) -> str:
 def _cell_text(cell: dict) -> str:
     low, high = cell["pass_ci"]
     cps_low, cps_high = cell["cps_ci"]
+    found = cell.get("recall")
     return (f"{cell['solved']} of {cell['runs']} solved ({cell['pass_rate']:.0%}; {low:.0%} to {high:.0%}); "
-            f"{_money(cell['cost_per_solved'])} per solved ({_money(cps_low)} to {_money(cps_high)})")
+            f"{_money(cell['cost_per_solved'])} per solved ({_money(cps_low)} to {_money(cps_high)})"
+            + (f"; recall {found['mean']:.0%}, {found['found']:.1f} of {found['of']:.1f} items over {found['runs']} "
+               f"scored run{'s' * (found['runs'] != 1)}" if found else ""))
 
 
 def _table(summary: list[dict]) -> list[str]:
@@ -486,9 +563,9 @@ def _metric_text(cell: list[dict], routed: bool) -> str:
     if not routed:
         return ", ".join(parts + ["not routed"])
     known = [r for r in cell if isinstance(r.get("routed"), list)]
-    # A run's level is the one its first subagent got, which holds only where one subagent does the whole task.
+    # A run's level is the one its subagent got, which holds only where one subagent does the whole task.
     first = [(r["routed"][0]["level"], bool(r.get("passed"))) for r in known
-             if r.get("shape", "single") == "single" and r["routed"] and r["routed"][0].get("level")]
+             if r.get("shape", "single") == "single" and len(r["routed"]) == 1 and r["routed"][0].get("level")]
     levels: dict[str, list[int]] = {}
     for level, ok in first:
         levels.setdefault(level, [0, 0])
@@ -520,6 +597,45 @@ def _metrics(summary: list[dict], rows: list[dict], routers: frozenset[str]) -> 
     return lines
 
 
+def _median(values: list[float]) -> float:
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    return ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
+
+
+def _beyond(rows: list[dict]) -> list[str]:
+    """Per configuration, what the rows record beyond pass or fail: shipped tests the answer broke, the size of its
+    change, and how its failures looked (silent: the tests the brief names pass; visible: they fail). A field a row
+    from an earlier harness lacks is left out, never read as zero."""
+    out = []
+    for config in sorted({r["config"] for r in rows}):
+        mine = [r for r in rows if r["config"] == config]
+        parts = []
+        told = [r for r in mine if isinstance(r.get("tests_broken"), list)]
+        if told:
+            parts.append(f"{sum(bool(r['tests_broken']) for r in told)} of {len(told)} runs broke a shipped test that "
+                         "passed before")
+        sized = [r["diff_stats"] for r in mine if isinstance(r.get("diff_stats"), dict)]
+        if sized:
+            parts.append(f"median change {_median([d['lines'] for d in sized]):.0f} lines in "
+                         f"{_median([d['files_changed'] + d['files_added'] + d['files_removed'] for d in sized]):.0f} files")
+            scoped = [d for d in sized if isinstance(d.get("outside_scope"), list)]
+            if scoped:
+                parts.append(f"{sum(bool(d['outside_scope']) for d in scoped)} of {len(scoped)} runs touched a file "
+                             "outside the task's scope")
+        failed = [r for r in mine if not r.get("passed") and isinstance(r.get("silent_wrong"), bool)]
+        if failed:
+            silent = sum(r["silent_wrong"] for r in failed)
+            parts.append(f"{silent} silent and {len(failed) - silent} visible of {len(failed)} failures that ship tests")
+        found = recall(mine)
+        if found:
+            parts.append(f"mean recall {found['mean']:.0%} ({found['found']:.1f} of {found['of']:.1f} items, "
+                         f"{found['stray']:.1f} stray) over {found['runs']} scored runs")
+        if parts:
+            out.append(f"- `{config}`: " + "; ".join(parts) + ".")
+    return ["### Beyond pass or fail", "", *out] if out else []
+
+
 def render_sessions(parts: list[tuple], meta: dict, routers: frozenset[str]) -> str:
     body = []
     for model, router, summary, every, rows, extra in parts:
@@ -530,7 +646,9 @@ def render_sessions(parts: list[tuple], meta: dict, routers: frozenset[str]) -> 
         for name, more, more_every in extra:
             body += [f"Verdicts for `{name}`, by the same rule:", "",
                      *[f"- {row['class']}: {row['reason']}." for row in more + ([more_every] if more_every else [])], ""]
-        body += [*_quality_lines(rows_here), "", *_metrics(summary, rows, routers), ""]
+        extra_lines = _beyond(rows)
+        body += [*_quality_lines(rows_here), "", *_metrics(summary, rows, routers), "",
+                 *([*extra_lines, ""] if extra_lines else [])]
     return "\n".join([meta.get("header", "# Benchmarks"), "", *body, meta.get("body", "")]).rstrip() + "\n"
 
 
@@ -784,22 +902,31 @@ def _page(results: Results, summary: list[dict]) -> dict:
         "- The cells show each configuration's own figures: exact 95% binomial (Clopper-Pearson) pass-rate "
         f"intervals, and 95% percentile bootstrap intervals of cost per solved task over runs ({DRAWS:,} resamples, each "
         "cell from a generator seeded by its session model, class and configuration). No verdict rests on them.",
-        f"- Verdicts, one per baseline, by a rule fixed before any judged run. The router's runs and the baseline's are "
+        f"- Verdicts, one per baseline, by a rule fixed before any judged round. The router's runs and the baseline's are "
         f"paired by task. Each of {DRAWS:,} resamples draws the row's tasks with replacement, then each drawn task's "
         "runs with replacement, so the interval reflects how few tasks there are as well as how few runs. For the "
-        "pass rate, each task's runs get one solved and one failed run added, so a cell where every run passed "
-        f"still has spread. The non-inferiority margin is {MARGIN_TEXT} of pass rate. WIN: the 95% interval of the "
-        "router's cost per solved task minus the baseline's is below zero, the lower bound of its pass rate "
-        f"minus the baseline's is above minus {MARGIN_TEXT}, and the router solved at least the baseline's share of "
-        "runs (per-task pass rates averaged), so a saving counts only at an equal or higher pass rate. LOSE: the "
-        "router's pass rate is behind beyond noise (the upper bound of its pass rate minus the baseline's is below "
+        "pass rate, each task's runs get one solved and one failed run added so a cell where every run passed "
+        "still has spread, and the draws are then moved to the observed mean of the per-task differences, so the "
+        f"added runs don't pull a gap toward zero. The non-inferiority margin is {MARGIN_TEXT} of pass rate. "
+        "The cost test is a paired test on the per-task log ratios of the router's mean cost of a run to the "
+        "baseline's: their mean plus or minus z standard errors, for z as below. Cost per solved task is shown beside "
+        "it and not tested. A round is one run of every task under each arm, and the looks come after 4, 6, 8 and 10 "
+        "runs of each task (a count between two looks uses the earlier look's z). WIN, at a look only: the lower "
+        "bound of the router's pass rate minus the baseline's, at that look's z (2.9, 2.5, 2.2 and 2.0), is above "
+        f"minus {MARGIN_TEXT}, and the upper bound of the cost test at the same z is below zero. The pass rate "
+        "needs no other gate: a point estimate under the baseline's doesn't withhold a WIN the bounds allow. "
+        "Futility, at the looks before the last: a pass-rate gap under minus 7 points stops the study with no WIN "
+        "(\"no difference shown\"). LOSE: the router's pass rate is behind beyond noise (the upper bound of its pass "
+        "rate minus the baseline's, at z 2.5 before the last look and 1.96 at it and after, is below "
         "zero, or an exact one-sided test at 5% of its solved runs against the baseline's, every run of the row "
-        "pooled, puts it behind, which catches a gap the added runs shrink), "
-        "or its cost per solved task is above beyond noise while the upper bound of its pass rate minus the "
-        f"baseline's is below plus {MARGIN_TEXT}, the mirror of the WIN rule. A cost bound that is n/a decides "
-        "nothing: it comes from resamples in which one side, or both, solved none of the runs drawn, so it has no cost per "
-        "solved task, and a row where a side solved nothing, or nearly nothing, gets its verdict from the pass rate "
-        "alone, which can show a LOSE and never a WIN. Anything else is \"no difference shown\", which is not parity: a cost gap beyond noise that misses the pass-rate margin is in this group, and its line says the cost is cheaper or dearer beyond noise and which pass-rate bound missed. There is no verdict when the two "
+        "pooled, puts it behind, a screen for harm), "
+        "or its cost per run is above beyond noise (the lower bound of the cost test at that z) while the upper "
+        f"bound of its pass rate minus the baseline's is below plus {MARGIN_TEXT}, the mirror of the WIN rule. A "
+        "cost-per-solved bound that is n/a comes from resamples in which one side, or both, solved none of the runs "
+        "drawn; it is shown as n/a and decides nothing. The cost test needs at least 2 tasks. "
+        "Anything else is \"no difference shown\", which is not parity: a cost gap beyond noise that misses the "
+        "pass-rate margin is in this group, and its line says the cost is cheaper or dearer beyond noise and which "
+        "pass-rate bound missed. There is no verdict when the two "
         "didn't run each task the same number of times in each batch, since each side's cost is pooled over its runs and pass "
         f"rates drift between batches, when more than {DENIAL_SHARE:.0%} of either's runs had a Bash call denied, "
         "when the router's runs loaded more than one plugin build (`plugin_hash`), when the two ran a task at "
@@ -917,8 +1044,10 @@ def _page(results: Results, summary: list[dict]) -> dict:
                 f"{PROMPTS.get(p, 'a prompt this page has no wording for')} (`{p}`) in {n} run{'s' * (n != 1)}"
                 for p, n in sorted(counts.items(), key=lambda kv: str(kv[0])))
             for c, counts in sorted(prompts.items())) + ". "
-        "`delegate` hands each task to one subagent with the Agent tool and relays its answer, so the subagent is "
-        "what the configuration changes. A task with a `shape` in its task.json gets another delegating prompt "
+        "`delegate` has the session coordinate: it hands the reading, editing and checking to subagents, as many as "
+        "the work needs, and checks what they return before it answers (`coordinate` in `run.SHAPES`), so the "
+        "subagents' model is what the configuration changes. A row without `prompt_shape` was told to hand the task "
+        "to one subagent and relay its answer. A task with a `shape` in its task.json gets another delegating prompt "
         "(`run.SHAPES`): `redo` runs the check the brief names and sends the work back, `fanout` gives each question "
         "its own subagent, all started at once, `plan-build` hands out the steps in order, and `workflow` has the "
         "session write a script of stages and run it with the Workflow tool. `plain` sends the task's brief alone, "
