@@ -1323,7 +1323,7 @@ class LauncherLimits(Sandbox):
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_the_launcher_and_python_read_a_git_file_and_commondir_as_claude_code_reads_them(self):
-        """Measured on Claude Code 2.1.349 and 2.1.350: trimmed as JavaScript trims, and a second non-blank line breaks it."""
+        """Measured on Claude Code 2.1.350 and 2.1.351: trimmed as JavaScript trims, and a second non-blank line breaks it."""
         main, tree = self.linked_worktree()
         gitdir = next((main / ".git" / "worktrees").iterdir())
         git_text, common_text = f"gitdir: {gitdir}\n", (gitdir / "commondir").read_text(encoding="utf-8")
