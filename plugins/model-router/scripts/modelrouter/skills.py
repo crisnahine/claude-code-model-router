@@ -807,11 +807,15 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     # Every folder but the nested ones is read first, so only nested ones can be left unread when the search stops.
     shadowed, own, settles = False, False, []
     if not prefix:
-        for base, source in skill_bases:
+        lent, read = range(len(roots), len(roots) + len(added)), []  # where the added folders sit in skill_bases
+        for i, (base, source) in enumerate(skill_bases):
             hits = _in_skills(base / "skills", leaf, source, search)
             wins = outranks(base / "skills", leaf, base / "skills" / leaf / "SKILL.md", hits, skill_mains)
             shadowed, own = shadowed or wins[0], own or wins[1]
-            found += hits
+            read.append((i in lent, hits))
+        # Measured on 2.1.351: an added folder's skill is `folder:skill` where a project, personal or managed skill folder
+        # has the name, while a project's command leaves it the plain name.
+        found += [hit for added_here, hits in read if not (added_here and own) for hit in hits]
         for base, source in command_bases:
             hits = _in_commands(base / "commands", [], leaf, source, search)
             wins = outranks(base / "commands", f"{leaf}.md", base / "commands" / f"{leaf}.md", hits, command_mains)

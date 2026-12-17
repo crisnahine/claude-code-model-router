@@ -1423,6 +1423,24 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                 self.assertEqual([self.verdict(name) for name in ("cli:forky", "other/My Cli:forky")], [""] * 2)
                 self.assertEqual(self.verdict("db:move"), "deny")  # its plain name
 
+    def test_an_added_folders_skill_leaves_its_plain_name_to_a_project_or_user_skill_of_that_name(self):
+        """Measured on Claude Code 2.1.351: the added folder's is then `folder:skill`, and a project's command leaves it the name."""
+        (self.project / ".git").mkdir()
+        extra, low = Path(self.tmp.name) / "extra", "context: fork\nmodel: haiku\n"
+        for name in ("forky", "other"):
+            self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills", name=name)
+        os.environ["CLAUDE_PID"] = "4242"
+        with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--add-dir", str(extra)]):
+            for own in (self.project / ".claude" / "skills", self.home / "skills"):
+                with self.subTest(own=own.parent.name):
+                    path = self.put(low, own)
+                    self.assertEqual([self.verdict(name) for name in ("forky", "extra:forky", "other")], ["", "deny", "deny"])
+                    shutil.rmtree(path.parent)
+            command = self.project / ".claude" / "commands" / "forky.md"
+            command.parent.mkdir()
+            command.write_bytes(skill(low))
+            self.assertEqual(self.verdict(), "deny")
+
     def test_a_skill_called_by_the_name_of_a_link_to_its_added_folder_is_held_to_the_limits(self):
         (self.project / ".git").mkdir()
         extra, link = Path(self.tmp.name) / "extra", Path(self.tmp.name) / "lnk"
