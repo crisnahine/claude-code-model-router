@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: thistlepipe
+Version: 1.17.1
+Summary: Small helpers for retrying work with a delay that grows after each failure.
+Home-page: https://example.org/thistlepipe
+Author: Marlow Labs
+Requires-Python: >=3.8

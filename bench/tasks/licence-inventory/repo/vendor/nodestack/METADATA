@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: nodestack
+Version: 3.10.1
+Summary: A thin layer over the platform's file watcher that hides its differences between systems.
+Home-page: https://example.org/nodestack
+Author: the quillbar authors
+Requires-Python: >=3.8

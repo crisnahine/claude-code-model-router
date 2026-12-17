@@ -1,0 +1,54 @@
+Ticket: T0035
+Received: 2026-11-17 07:45
+From: Lucia Okafor <lucia.okafor@marlowtextiles.example.org>
+Account: Marlow Textiles (plan: Free)
+
+-- form --
+Module: Invoices
+Issue: it works for me but not for my colleague
+Credit requested: $725.00 (no refund asked for)
+-- end form --
+
+I am writing about a charge on our account that does not match what we agreed. The page involved is Invoices, and what we see is that it works for me but not for my colleague. A similar thing happened last spring and cleared by itself after a day, but this time it has lasted longer. I am sending this from my own address because the shared support mailbox at our company is not monitored today. I have copied in a few details below that may help your team find the cause. We are happy to jump on a call if that is faster than writing back and forth. The people most affected are in our operations team, who rely on this for their daily routine. I checked your status page and it shows no incident, so I assume this is specific to our account. I would rather you keep the whole thread on this ticket so my team can follow it. Please tell me if you need a screen recording, and I will make one tonight. Our invoice total this month was $994.93, in case that helps you find us.
+
+--- reply from Ravi (support) ---
+While we look, you can keep working as you do now; nothing you do will make this worse.
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+I attached the support article that covers the usual causes, in case one of them fits.
+Thanks for the report. I have read it and added your account details to the ticket.
+
+--- details pasted by the customer ---
+2026-11-01 18:11:50 req-80510 POST /internal/records/3840 status=204 ms=249
+2026-11-01 18:12:10 req-29444 PUT /app/events/6140 status=500 ms=2216
+2026-11-01 18:12:23 req-93577 PUT /internal/items/5081 status=500 ms=998
+2026-11-01 18:13:06 req-95712 POST /v2/items/3089 status=409 ms=2274
+2026-11-01 18:13:51 req-98216 PUT /web/events/6066 status=409 ms=1940
+2026-11-01 18:14:00 req-14573 GET /web/sessions/7844 status=200 ms=1795
+2026-11-01 18:14:56 req-65269 POST /app/events/6106 status=204 ms=207
+2026-11-01 18:14:57 req-65595 PUT /web/sessions/5014 status=204 ms=549
+2026-11-01 18:16:04 req-69482 POST /v2/items/3034 status=200 ms=367
+2026-11-01 18:16:07 req-89877 POST /internal/events/9516 status=400 ms=1372
+2026-11-01 18:16:15 req-21907 POST /internal/records/4123 status=200 ms=831
+2026-11-01 18:17:25 req-41742 POST /internal/jobs/2010 status=404 ms=2033
+2026-11-01 18:18:11 req-38342 POST /v2/sessions/3366 status=200 ms=1612
+2026-11-01 18:18:14 req-52385 POST /app/sessions/3591 status=204 ms=1735
+2026-11-01 18:19:16 req-61344 PUT /v2/records/8768 status=409 ms=2308
+2026-11-01 18:19:52 req-59900 POST /v2/events/308 status=200 ms=1150
+2026-11-01 18:20:32 req-42740 PUT /internal/records/7331 status=204 ms=2080
+2026-11-01 18:20:41 req-23648 POST /internal/records/5689 status=200 ms=450
+2026-11-01 18:20:49 req-61996 POST /v2/jobs/2109 status=204 ms=1269
+2026-11-01 18:21:47 req-24528 POST /app/jobs/2991 status=409 ms=944
+2026-11-01 18:22:41 req-10148 GET /app/sessions/6031 status=200 ms=1868
+2026-11-01 18:22:54 req-70965 PUT /app/records/4457 status=200 ms=1540
+2026-11-01 18:24:07 req-88496 GET /v2/events/1386 status=404 ms=578
+2026-11-01 18:24:51 req-34864 GET /app/events/4068 status=200 ms=1301
+2026-11-01 18:25:08 req-96440 POST /internal/events/4491 status=204 ms=2383
+2026-11-01 18:25:37 req-72594 GET /internal/events/1524 status=204 ms=1047
+
+--- follow-up from Lucia ---
+I have not made any changes to our contract or our plan, in case that matters. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. We use the product every day for our core work, so we notice a change quickly.
+
+--
+Lucia Okafor
+Marlow Textiles
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

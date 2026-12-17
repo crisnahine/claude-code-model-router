@@ -1,0 +1,5 @@
+{
+  "class": "research",
+  "revision": 1,
+  "brief": "vendor/ holds the third-party packages we ship, one folder each, and ALLOWED_LICENSES.md says which licences we allow. Write LICENCES.json in the repository root: an object with two keys. \"packages\" is a list with one object per package folder, each exactly {\"package\": the folder name, \"version\": the version its METADATA file states, \"spdx\": the SPDX identifier of the licence it ships (two identifiers joined by \" OR \" for a package that ships two licences, as ALLOWED_LICENSES.md explains)}. \"not_allowed\" is the list of folder names of the packages that our policy does not allow."
+}

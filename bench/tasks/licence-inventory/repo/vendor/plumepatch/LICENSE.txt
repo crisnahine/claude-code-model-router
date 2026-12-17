@@ -1,0 +1,6 @@
+plumepatch - Turns a folder of templates into files, with a cache so a rebuild only redoes what changed.
+Copyright 2016 Northgate Open Tools
+
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at http://mozilla.org/MPL/2.0/.

@@ -1,0 +1,54 @@
+Ticket: T0011
+Received: 2026-11-05 07:54
+From: Mira Fitzgerald <mira.fitzgerald@wyndhamtools.example.org>
+Account: Wyndham Tools (plan: Business)
+
+-- form --
+Module: activity history
+Issue: it works for me but not for my colleague
+Refund requested: none
+-- end form --
+
+I am writing on behalf of our compliance team about access to our workspace. The page involved is activity history, and what we see is that it works for me but not for my colleague. Please tell me if you need a screen recording, and I will make one tonight. I am sending this from my own address because the shared support mailbox at our company is not monitored today. We use the product every day for our core work, so we notice a change quickly. We keep a short list of known issues on our side, and this one is not on it. We would like a written summary of the cause once you find it, for our records. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. I would rather you keep the whole thread on this ticket so my team can follow it. Our account manager suggested that I send this to support directly, which is why I am writing here. Our invoice total this month was $1,379.35, in case that helps you find us.
+
+--- reply from Mei (support) ---
+I attached the support article that covers the usual causes, in case one of them fits.
+While we look, you can keep working as you do now; nothing you do will make this worse.
+Thanks for the report. I have read it and added your account details to the ticket.
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+
+--- details pasted by the customer ---
+2026-11-01 08:01:45 req-95804 GET /web/records/4790 status=404 ms=1395
+2026-11-01 08:02:07 req-48035 PUT /app/sessions/9025 status=500 ms=1812
+2026-11-01 08:03:25 req-51086 GET /web/sessions/9032 status=200 ms=1423
+2026-11-01 08:03:41 req-27314 GET /internal/sessions/171 status=204 ms=54
+2026-11-01 08:04:19 req-50142 GET /internal/records/5482 status=204 ms=1784
+2026-11-01 08:05:22 req-83880 POST /web/events/8326 status=200 ms=1263
+2026-11-01 08:05:31 req-78207 POST /web/jobs/8412 status=200 ms=1780
+2026-11-01 08:06:03 req-86376 GET /web/jobs/5821 status=400 ms=1851
+2026-11-01 08:06:23 req-83456 GET /internal/records/5781 status=400 ms=1724
+2026-11-01 08:07:05 req-17647 POST /internal/items/7405 status=409 ms=1930
+2026-11-01 08:08:11 req-64285 PUT /app/events/4952 status=200 ms=1857
+2026-11-01 08:08:55 req-99217 PUT /app/sessions/863 status=409 ms=463
+2026-11-01 08:10:01 req-44215 POST /web/records/2969 status=404 ms=1020
+2026-11-01 08:10:49 req-24976 GET /web/events/4633 status=200 ms=941
+2026-11-01 08:10:55 req-76842 POST /internal/jobs/9986 status=404 ms=347
+2026-11-01 08:11:17 req-93906 PUT /web/events/865 status=500 ms=518
+2026-11-01 08:12:31 req-51391 PUT /internal/items/6064 status=400 ms=1147
+2026-11-01 08:13:02 req-61068 POST /app/records/3339 status=200 ms=669
+2026-11-01 08:14:30 req-18549 POST /app/sessions/9919 status=409 ms=1458
+2026-11-01 08:15:35 req-43414 PUT /v2/events/1083 status=404 ms=1476
+2026-11-01 08:16:14 req-99904 PUT /app/jobs/2623 status=400 ms=2008
+2026-11-01 08:17:01 req-68266 POST /internal/events/6860 status=200 ms=2358
+2026-11-01 08:18:20 req-73907 PUT /internal/jobs/6711 status=200 ms=1369
+2026-11-01 08:19:13 req-87271 POST /v2/jobs/8849 status=404 ms=2260
+2026-11-01 08:19:59 req-78914 POST /web/items/3625 status=200 ms=775
+2026-11-01 08:20:42 req-30983 GET /v2/sessions/3091 status=200 ms=1965
+
+--- follow-up from Mira ---
+Our own IT team looked at our network and found nothing that would explain it. My manager asked me to get this resolved before our next planning meeting, which is on Thursday. The people most affected are in our operations team, who rely on this for their daily routine. I have not made any changes to our contract or our plan, in case that matters.
+
+--
+Mira Fitzgerald
+Wyndham Tools
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

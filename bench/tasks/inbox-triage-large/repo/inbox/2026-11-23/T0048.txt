@@ -1,0 +1,54 @@
+Ticket: T0048
+Received: 2026-11-23 08:03
+From: Mira Tanaka <mira.tanaka@tamsinoptics.example.org>
+Account: Tamsin Optics (plan: Free)
+
+-- form --
+Product area: password reset
+What happened: records that belong to another customer are visible
+Refund requested: none
+-- end form --
+
+I am the account owner and I am trying to change who can use our workspace. The page involved is password reset, and what we see is that records that belong to another customer are visible. We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine. Our account manager suggested that I send this to support directly, which is why I am writing here. We use the product every day for our core work, so we notice a change quickly. Please tell me if you need a screen recording, and I will make one tonight. We run the product on the latest version of two common browsers and the result is the same in both. If this is a known limit of the product, please say so and point me to where it is written down. I am sending this from my own address because the shared support mailbox at our company is not monitored today. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. Our invoice total this month was $6,465.38, in case that helps you find us.
+
+--- reply from Ines (support) ---
+Thanks for the report. I have read it and added your account details to the ticket.
+I have asked the team that owns this area to look at the logs for your workspace.
+I checked the account and can see the activity you describe on the dates you gave.
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+
+--- details pasted by the customer ---
+2026-11-01 17:28:51 req-65599 PUT /v2/jobs/1089 status=409 ms=670
+2026-11-01 17:29:40 req-31220 GET /app/records/9973 status=400 ms=669
+2026-11-01 17:30:10 req-88634 GET /web/records/7062 status=404 ms=58
+2026-11-01 17:30:44 req-33046 GET /web/records/9475 status=400 ms=1841
+2026-11-01 17:30:56 req-88742 POST /app/records/234 status=404 ms=1799
+2026-11-01 17:31:28 req-79530 GET /v2/jobs/1019 status=204 ms=1990
+2026-11-01 17:32:19 req-16387 PUT /internal/events/7274 status=400 ms=1985
+2026-11-01 17:33:24 req-27159 PUT /web/jobs/5592 status=400 ms=1347
+2026-11-01 17:33:58 req-12375 PUT /web/items/5215 status=200 ms=1260
+2026-11-01 17:35:18 req-82363 POST /v2/events/9094 status=200 ms=1383
+2026-11-01 17:35:40 req-30120 PUT /web/jobs/931 status=500 ms=2193
+2026-11-01 17:36:37 req-97844 POST /v2/records/5560 status=204 ms=2121
+2026-11-01 17:37:24 req-87288 PUT /v2/jobs/5876 status=400 ms=84
+2026-11-01 17:37:31 req-65436 GET /internal/records/6768 status=204 ms=950
+2026-11-01 17:38:30 req-92523 GET /app/records/4774 status=404 ms=681
+2026-11-01 17:38:49 req-76738 POST /web/records/4819 status=200 ms=1723
+2026-11-01 17:40:00 req-11791 POST /v2/jobs/6545 status=200 ms=2047
+2026-11-01 17:40:42 req-13237 POST /v2/sessions/6883 status=409 ms=2208
+2026-11-01 17:41:54 req-29046 PUT /app/items/576 status=400 ms=1832
+2026-11-01 17:42:46 req-97422 GET /v2/items/3556 status=204 ms=408
+2026-11-01 17:43:24 req-85166 PUT /v2/items/3523 status=409 ms=2364
+2026-11-01 17:43:45 req-76371 PUT /app/jobs/9279 status=500 ms=543
+2026-11-01 17:43:46 req-24696 POST /internal/records/140 status=200 ms=1659
+2026-11-01 17:44:12 req-51721 PUT /app/items/7165 status=200 ms=502
+2026-11-01 17:44:27 req-41302 GET /web/sessions/6342 status=500 ms=1408
+2026-11-01 17:44:32 req-61989 PUT /web/records/2135 status=500 ms=691
+
+--- follow-up from Mira ---
+Nobody on our side changed anything in the settings before this started, as far as we can tell. We had no trouble with this until the start of the month, so the timing may point you to something that changed. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. We are happy to jump on a call if that is faster than writing back and forth.
+
+--
+Mira Tanaka
+Tamsin Optics
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

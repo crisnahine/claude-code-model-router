@@ -1,0 +1,54 @@
+Ticket: T0012
+Received: 2026-11-05 15:03
+From: Elena Aguilar <elena.aguilar@saltmarshpress.example.org>
+Account: Saltmarsh Press (plan: Starter)
+
+-- form --
+Area: seats
+Symptom: a confirmation email never arrived
+The customer asks for a refund of $450.00
+-- end form --
+
+A colleague asked me to report a problem with a profile on our account. The page involved is seats, and what we see is that a confirmation email never arrived. We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. Our account manager suggested that I send this to support directly, which is why I am writing here. If this is a known limit of the product, please say so and point me to where it is written down. Our own IT team looked at our network and found nothing that would explain it. The people most affected are in our operations team, who rely on this for their daily routine. We keep a short list of known issues on our side, and this one is not on it. I am sending this from my own address because the shared support mailbox at our company is not monitored today. Our invoice total this month was $2,080.13, in case that helps you find us.
+
+--- reply from Sam (support) ---
+I attached the support article that covers the usual causes, in case one of them fits.
+Thanks for the report. I have read it and added your account details to the ticket.
+I have asked the team that owns this area to look at the logs for your workspace.
+While we look, you can keep working as you do now; nothing you do will make this worse.
+
+--- details pasted by the customer ---
+2026-11-01 13:46:44 req-55454 GET /v2/jobs/3583 status=409 ms=2388
+2026-11-01 13:47:14 req-67105 PUT /web/records/3991 status=204 ms=1127
+2026-11-01 13:47:30 req-41815 POST /v2/jobs/728 status=200 ms=2004
+2026-11-01 13:47:44 req-34665 POST /internal/sessions/1692 status=200 ms=56
+2026-11-01 13:47:56 req-79030 GET /v2/records/4439 status=204 ms=2058
+2026-11-01 13:48:30 req-36118 GET /v2/items/6611 status=200 ms=165
+2026-11-01 13:49:06 req-47749 POST /internal/records/2479 status=200 ms=608
+2026-11-01 13:49:07 req-64597 POST /internal/events/2372 status=409 ms=2189
+2026-11-01 13:49:59 req-79264 PUT /web/jobs/3026 status=200 ms=1771
+2026-11-01 13:50:42 req-85982 GET /internal/sessions/522 status=200 ms=1194
+2026-11-01 13:51:45 req-76422 PUT /app/jobs/9634 status=200 ms=235
+2026-11-01 13:52:13 req-13767 POST /internal/items/9907 status=400 ms=23
+2026-11-01 13:53:01 req-64926 POST /app/jobs/708 status=400 ms=1529
+2026-11-01 13:53:05 req-24879 POST /app/records/1887 status=409 ms=392
+2026-11-01 13:54:06 req-56326 POST /web/items/4152 status=200 ms=1791
+2026-11-01 13:54:47 req-64416 GET /v2/events/1890 status=404 ms=1213
+2026-11-01 13:55:08 req-28551 PUT /internal/items/6156 status=200 ms=699
+2026-11-01 13:55:09 req-22219 PUT /app/jobs/3545 status=200 ms=736
+2026-11-01 13:55:27 req-69307 POST /v2/records/784 status=204 ms=1700
+2026-11-01 13:56:33 req-51439 PUT /app/sessions/4955 status=400 ms=2209
+2026-11-01 13:57:51 req-27123 POST /web/records/711 status=409 ms=2102
+2026-11-01 13:58:08 req-36028 POST /v2/sessions/5967 status=500 ms=2318
+2026-11-01 13:58:41 req-78392 GET /web/jobs/7468 status=409 ms=482
+2026-11-01 13:58:56 req-63028 GET /internal/items/3266 status=200 ms=330
+2026-11-01 14:00:26 req-87765 GET /web/items/1344 status=200 ms=806
+2026-11-01 14:01:56 req-21961 POST /web/sessions/9844 status=500 ms=2299
+
+--- follow-up from Elena ---
+My manager asked me to get this resolved before our next planning meeting, which is on Thursday. I have not made any changes to our contract or our plan, in case that matters. I can give you a login for a test user if you would like to see it for yourselves. A similar thing happened last spring and cleared by itself after a day, but this time it has lasted longer.
+
+--
+Elena Aguilar
+Saltmarsh Press
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: zephyrpatch
+Version: 4.14.8
+Summary: Turns a folder of templates into files, with a cache so a rebuild only redoes what changed.
+Home-page: https://example.org/zephyrpatch
+Author: the quillbar authors
+Requires-Python: >=3.8

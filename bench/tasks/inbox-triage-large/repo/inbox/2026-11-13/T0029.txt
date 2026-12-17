@@ -1,0 +1,54 @@
+Ticket: T0029
+Received: 2026-11-13 16:15
+From: Elena Tanaka <elena.tanaka@dunmoretravel.example.org>
+Account: Dunmore Travel (plan: Enterprise)
+
+-- form --
+Product area: downloads
+What happened: a confirmation email never arrived
+Refund requested: none
+-- end form --
+
+I need help getting our records the way we expect them. The page involved is downloads, and what we see is that a confirmation email never arrived. We had no trouble with this until the start of the month, so the timing may point you to something that changed. Two of my colleagues see exactly what I see, so I do not think it is only my computer. I checked your status page and it shows no incident, so I assume this is specific to our account. My manager asked me to get this resolved before our next planning meeting, which is on Thursday. We use the product every day for our core work, so we notice a change quickly. I am sending this from my own address because the shared support mailbox at our company is not monitored today. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine. Our invoice total this month was $8,956.86, in case that helps you find us.
+
+--- reply from Mei (support) ---
+While we look, you can keep working as you do now; nothing you do will make this worse.
+I checked the account and can see the activity you describe on the dates you gave.
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+I have asked the team that owns this area to look at the logs for your workspace.
+
+--- details pasted by the customer ---
+2026-11-01 10:34:23 req-51479 GET /app/records/781 status=500 ms=1291
+2026-11-01 10:34:29 req-68472 PUT /v2/events/7991 status=400 ms=817
+2026-11-01 10:35:01 req-23964 POST /internal/jobs/1812 status=204 ms=2275
+2026-11-01 10:35:18 req-99237 GET /app/sessions/6655 status=204 ms=1130
+2026-11-01 10:35:51 req-20617 GET /v2/events/934 status=409 ms=1633
+2026-11-01 10:36:15 req-16983 POST /app/items/9257 status=200 ms=764
+2026-11-01 10:36:29 req-89590 PUT /app/events/6189 status=409 ms=1494
+2026-11-01 10:37:55 req-61896 GET /v2/items/1254 status=404 ms=1329
+2026-11-01 10:39:19 req-10112 PUT /web/jobs/8758 status=500 ms=1653
+2026-11-01 10:39:40 req-35040 PUT /v2/items/9435 status=400 ms=1656
+2026-11-01 10:40:44 req-96709 PUT /app/jobs/9782 status=409 ms=301
+2026-11-01 10:42:03 req-56916 POST /v2/items/960 status=500 ms=2132
+2026-11-01 10:43:04 req-97795 PUT /internal/jobs/9831 status=404 ms=1842
+2026-11-01 10:44:23 req-26690 POST /v2/items/6764 status=200 ms=1640
+2026-11-01 10:44:34 req-70705 GET /web/items/2480 status=200 ms=513
+2026-11-01 10:45:07 req-29863 PUT /web/events/6319 status=404 ms=305
+2026-11-01 10:46:36 req-26949 GET /app/jobs/1784 status=204 ms=1777
+2026-11-01 10:47:41 req-34674 POST /web/events/8196 status=500 ms=1835
+2026-11-01 10:48:21 req-84014 POST /internal/items/7362 status=200 ms=1769
+2026-11-01 10:48:35 req-88844 PUT /v2/sessions/4602 status=500 ms=350
+2026-11-01 10:49:46 req-23384 GET /app/events/4637 status=409 ms=19
+2026-11-01 10:50:19 req-19897 GET /web/jobs/3483 status=400 ms=756
+2026-11-01 10:51:11 req-52771 PUT /internal/records/7954 status=400 ms=1926
+2026-11-01 10:51:44 req-87543 POST /app/records/8122 status=404 ms=1634
+2026-11-01 10:52:48 req-52836 GET /app/items/660 status=204 ms=976
+2026-11-01 10:53:49 req-63640 POST /web/sessions/5905 status=204 ms=1736
+
+--- follow-up from Elena ---
+Nobody on our side changed anything in the settings before this started, as far as we can tell. We are happy to jump on a call if that is faster than writing back and forth. Our own IT team looked at our network and found nothing that would explain it. I would rather you keep the whole thread on this ticket so my team can follow it.
+
+--
+Elena Tanaka
+Dunmore Travel
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

@@ -1,0 +1,224 @@
+02:36:23.347 p6 credit ['merchant-12', 27] start
+02:36:23.350 p6 credit ['merchant-12', 27] done
+02:36:43.447 p5 credit ['merchant-13', 225] start
+02:36:43.450 p5 credit ['merchant-13', 225] done
+02:36:52.351 p2 credit ['merchant-1', 199] start
+02:36:52.354 p2 credit ['merchant-1', 199] done
+02:36:54.781 p3 transfer ['merchant-5', 'merchant-14', 13] start
+02:36:54.782 p3 transfer ['merchant-5', 'merchant-14', 13] done
+02:37:15.518 p5 transfer ['merchant-11', 'merchant-2', 48] start
+02:37:15.520 p5 transfer ['merchant-11', 'merchant-2', 48] done
+02:37:22.614 p6 credit ['merchant-5', 130] start
+02:37:22.615 p6 credit ['merchant-5', 130] done
+02:37:28.065 p2 credit ['merchant-2', 173] start
+02:37:28.066 p2 credit ['merchant-2', 173] done
+02:37:33.240 p3 credit ['merchant-1', 14] start
+02:37:33.243 p3 credit ['merchant-1', 14] done
+02:38:21.175 p6 credit ['merchant-6', 100] start
+02:38:21.176 p6 credit ['merchant-6', 100] done
+02:38:24.464 p5 credit ['merchant-14', 229] start
+02:38:24.465 p5 credit ['merchant-14', 229] done
+02:38:27.075 p2 transfer ['merchant-1', 'merchant-12', 117] start
+02:38:27.077 p2 transfer ['merchant-1', 'merchant-12', 117] done
+02:38:36.755 p3 transfer ['merchant-2', 'merchant-5', 100] start
+02:38:36.758 p3 transfer ['merchant-2', 'merchant-5', 100] done
+02:39:04.584 p2 transfer ['merchant-14', 'merchant-2', 90] start
+02:39:04.585 p2 transfer ['merchant-14', 'merchant-2', 90] done
+02:39:25.055 p5 transfer ['merchant-2', 'merchant-13', 67] start
+02:39:25.058 p5 transfer ['merchant-2', 'merchant-13', 67] done
+02:39:31.354 p6 credit ['merchant-6', 260] start
+02:39:31.357 p6 credit ['merchant-6', 260] done
+02:39:31.742 p3 credit ['merchant-4', 51] start
+02:39:31.745 p3 credit ['merchant-4', 51] done
+02:39:56.471 p2 credit ['merchant-1', 141] start
+02:39:56.472 p2 credit ['merchant-1', 141] done
+02:40:05.200 p3 credit ['merchant-5', 205] start
+02:40:05.202 p3 credit ['merchant-5', 205] done
+02:40:26.195 p6 transfer ['merchant-10', 'merchant-8', 93] start
+02:40:26.197 p6 transfer ['merchant-10', 'merchant-8', 93] done
+02:40:27.180 p5 credit ['merchant-1', 168] start
+02:40:27.183 p5 credit ['merchant-1', 168] done
+02:40:34.938 p2 credit ['merchant-5', 180] start
+02:40:34.939 p2 credit ['merchant-5', 180] done
+02:40:56.817 p3 transfer ['merchant-7', 'merchant-6', 108] start
+02:40:56.818 p3 transfer ['merchant-7', 'merchant-6', 108] done
+02:41:07.158 p2 credit ['merchant-10', 43] start
+02:41:07.161 p2 credit ['merchant-10', 43] done
+02:41:17.234 p6 credit ['merchant-2', 212] start
+02:41:17.235 p6 credit ['merchant-2', 212] done
+02:41:31.998 p5 transfer ['merchant-10', 'merchant-4', 105] start
+02:41:32.001 p5 transfer ['merchant-10', 'merchant-4', 105] done
+02:41:48.400 p3 credit ['merchant-13', 89] start
+02:41:48.402 p3 credit ['merchant-13', 89] done
+02:42:04.681 p2 transfer ['merchant-7', 'merchant-1', 79] start
+02:42:04.682 p2 transfer ['merchant-7', 'merchant-1', 79] done
+02:42:14.654 p6 credit ['merchant-11', 10] start
+02:42:14.656 p6 credit ['merchant-11', 10] done
+02:42:33.590 p5 credit ['merchant-1', 136] start
+02:42:33.593 p5 credit ['merchant-1', 136] done
+02:42:36.063 p2 transfer ['merchant-10', 'merchant-2', 50] start
+02:42:36.065 p2 transfer ['merchant-10', 'merchant-2', 50] done
+02:42:38.873 p3 credit ['merchant-13', 236] start
+02:42:38.874 p3 credit ['merchant-13', 236] done
+02:43:09.348 p6 credit ['merchant-5', 96] start
+02:43:09.351 p6 credit ['merchant-5', 96] done
+02:43:10.395 p3 transfer ['merchant-10', 'merchant-4', 41] start
+02:43:10.397 p3 transfer ['merchant-10', 'merchant-4', 41] done
+02:43:11.651 p2 credit ['merchant-4', 183] start
+02:43:11.654 p2 credit ['merchant-4', 183] done
+02:43:23.107 p5 credit ['merchant-14', 232] start
+02:43:23.109 p5 credit ['merchant-14', 232] done
+02:44:01.338 p3 credit ['merchant-11', 279] start
+02:44:01.340 p3 credit ['merchant-11', 279] done
+02:44:02.257 p5 credit ['merchant-14', 289] start
+02:44:02.260 p5 credit ['merchant-14', 289] done
+02:44:12.448 p2 credit ['merchant-12', 167] start
+02:44:12.450 p2 credit ['merchant-12', 167] done
+02:44:13.203 p6 transfer ['merchant-13', 'merchant-12', 47] start
+02:44:13.205 p6 transfer ['merchant-13', 'merchant-12', 47] done
+02:44:48.459 p3 transfer ['merchant-13', 'merchant-10', 51] start
+02:44:48.461 p3 transfer ['merchant-13', 'merchant-10', 51] done
+02:44:55.106 p6 transfer ['merchant-12', 'merchant-8', 53] start
+02:44:55.107 p6 transfer ['merchant-12', 'merchant-8', 53] done
+02:45:11.927 p5 credit ['merchant-6', 82] start
+02:45:11.928 p5 credit ['merchant-6', 82] done
+02:45:14.176 p2 credit ['merchant-6', 254] start
+02:45:14.178 p2 credit ['merchant-6', 254] done
+02:45:55.342 p3 transfer ['merchant-4', 'merchant-10', 43] start
+02:45:55.345 p3 transfer ['merchant-4', 'merchant-10', 43] done
+02:45:55.437 p2 transfer ['merchant-11', 'merchant-12', 116] start
+02:45:55.440 p2 transfer ['merchant-11', 'merchant-12', 116] refused: merchant-11
+02:45:57.231 p6 credit ['merchant-4', 289] start
+02:45:57.233 p6 credit ['merchant-4', 289] done
+02:46:21.727 p5 transfer ['merchant-4', 'merchant-10', 6] start
+02:46:21.730 p5 transfer ['merchant-4', 'merchant-10', 6] done
+02:46:31.700 p2 transfer ['merchant-5', 'merchant-14', 24] start
+02:46:31.703 p2 transfer ['merchant-5', 'merchant-14', 24] done
+02:46:36.368 p3 credit ['merchant-10', 247] start
+02:46:36.369 p3 credit ['merchant-10', 247] done
+02:47:05.942 p6 credit ['merchant-7', 298] start
+02:47:05.945 p6 credit ['merchant-7', 298] done
+02:47:07.096 p2 transfer ['merchant-12', 'merchant-13', 40] start
+02:47:07.099 p2 transfer ['merchant-12', 'merchant-13', 40] done
+02:47:08.161 p5 transfer ['merchant-6', 'merchant-8', 53] start
+02:47:08.162 p5 transfer ['merchant-6', 'merchant-8', 53] done
+02:47:36.840 p6 transfer ['merchant-2', 'merchant-12', 9] start
+02:47:36.841 p6 transfer ['merchant-2', 'merchant-12', 9] done
+02:47:37.675 p3 transfer ['merchant-11', 'merchant-13', 61] start
+02:47:37.677 p3 transfer ['merchant-11', 'merchant-13', 61] done
+02:48:05.379 p2 credit ['merchant-7', 60] start
+02:48:05.382 p2 credit ['merchant-7', 60] done
+02:48:12.037 p3 transfer ['merchant-2', 'merchant-12', 42] start
+02:48:12.039 p3 transfer ['merchant-2', 'merchant-12', 42] refused: merchant-2
+02:48:13.899 p5 credit ['merchant-5', 60] start
+02:48:13.900 p5 credit ['merchant-5', 60] done
+02:48:30.705 p6 transfer ['merchant-2', 'merchant-11', 78] start
+02:48:30.708 p6 transfer ['merchant-2', 'merchant-11', 78] refused: merchant-2
+02:48:43.714 p2 credit ['merchant-8', 207] start
+02:48:43.717 p2 credit ['merchant-8', 207] done
+02:48:53.825 p3 transfer ['merchant-8', 'merchant-13', 102] start
+02:48:53.826 p3 transfer ['merchant-8', 'merchant-13', 102] done
+02:49:06.199 p5 credit ['merchant-1', 42] start
+02:49:06.200 p5 credit ['merchant-1', 42] done
+02:49:14.878 p6 transfer ['merchant-5', 'merchant-6', 43] start
+02:49:14.880 p6 transfer ['merchant-5', 'merchant-6', 43] done
+02:49:25.186 p3 transfer ['merchant-6', 'merchant-11', 91] start
+02:49:25.189 p3 transfer ['merchant-6', 'merchant-11', 91] refused: merchant-6
+02:49:45.565 p5 credit ['merchant-1', 97] start
+02:49:45.567 p5 credit ['merchant-1', 97] done
+02:49:50.211 p2 transfer ['merchant-12', 'merchant-4', 43] start
+02:49:50.213 p2 transfer ['merchant-12', 'merchant-4', 43] refused: merchant-12
+02:50:20.410 p5 credit ['merchant-13', 230] start
+02:50:20.411 p5 credit ['merchant-13', 230] done
+02:50:22.018 p6 transfer ['merchant-10', 'merchant-1', 107] start
+02:50:22.020 p6 transfer ['merchant-10', 'merchant-1', 107] refused: merchant-10
+02:50:30.166 p2 transfer ['merchant-11', 'merchant-10', 64] start
+02:50:30.169 p2 transfer ['merchant-11', 'merchant-10', 64] refused: merchant-11
+02:50:33.651 p3 credit ['merchant-10', 180] start
+02:50:33.653 p3 credit ['merchant-10', 180] done
+02:51:12.719 p3 credit ['merchant-11', 141] start
+02:51:12.721 p3 credit ['merchant-11', 141] done
+02:51:17.572 p6 credit ['merchant-14', 37] start
+02:51:17.573 p6 credit ['merchant-14', 37] done
+02:51:25.874 p5 transfer ['merchant-14', 'merchant-10', 95] start
+02:51:25.876 p5 transfer ['merchant-14', 'merchant-10', 95] done
+02:51:26.898 p2 credit ['merchant-14', 50] start
+02:51:26.901 p2 credit ['merchant-14', 50] done
+02:51:50.391 p3 credit ['merchant-12', 181] start
+02:51:50.392 p3 credit ['merchant-12', 181] done
+02:51:53.737 p6 transfer ['merchant-12', 'merchant-4', 23] start
+02:51:53.739 p6 transfer ['merchant-12', 'merchant-4', 23] refused: merchant-12
+02:52:19.293 p2 transfer ['merchant-14', 'merchant-6', 24] start
+02:52:19.295 p2 transfer ['merchant-14', 'merchant-6', 24] done
+02:52:32.367 p5 transfer ['merchant-4', 'merchant-2', 118] start
+02:52:32.370 p5 transfer ['merchant-4', 'merchant-2', 118] done
+02:52:38.130 p3 credit ['merchant-4', 87] start
+02:52:38.132 p3 credit ['merchant-4', 87] done
+02:52:50.351 p6 credit ['merchant-11', 26] start
+02:52:50.352 p6 credit ['merchant-11', 26] done
+02:53:03.495 p2 transfer ['merchant-14', 'merchant-8', 13] start
+02:53:03.497 p2 transfer ['merchant-14', 'merchant-8', 13] done
+02:53:27.303 p3 credit ['merchant-8', 247] start
+02:53:27.306 p3 credit ['merchant-8', 247] done
+02:53:28.830 p5 credit ['merchant-10', 35] start
+02:53:28.833 p5 credit ['merchant-10', 35] done
+02:53:40.360 p6 credit ['merchant-14', 222] start
+02:53:40.362 p6 credit ['merchant-14', 222] done
+02:54:09.778 p2 transfer ['merchant-12', 'merchant-8', 16] start
+02:54:09.780 p2 transfer ['merchant-12', 'merchant-8', 16] done
+02:54:26.179 p6 credit ['merchant-5', 235] start
+02:54:26.181 p6 credit ['merchant-5', 235] done
+02:54:30.190 p5 transfer ['merchant-1', 'merchant-11', 72] start
+02:54:30.192 p5 transfer ['merchant-1', 'merchant-11', 72] done
+02:54:30.830 p3 transfer ['merchant-2', 'merchant-14', 54] start
+02:54:30.831 p3 transfer ['merchant-2', 'merchant-14', 54] done
+02:54:56.183 p2 credit ['merchant-4', 55] start
+02:54:56.185 p2 credit ['merchant-4', 55] done
+02:55:07.081 p6 transfer ['merchant-14', 'merchant-11', 27] start
+02:55:07.084 p6 transfer ['merchant-14', 'merchant-11', 27] done
+02:55:19.760 p5 credit ['merchant-1', 119] start
+02:55:19.763 p5 credit ['merchant-1', 119] done
+02:55:28.820 p2 credit ['merchant-2', 185] start
+02:55:28.823 p2 credit ['merchant-2', 185] done
+02:55:33.564 p3 credit ['merchant-5', 83] start
+02:55:33.566 p3 credit ['merchant-5', 83] done
+02:55:43.515 p6 credit ['merchant-12', 121] start
+02:55:43.518 p6 credit ['merchant-12', 121] done
+02:56:14.008 p5 credit ['merchant-11', 292] start
+02:56:14.011 p5 credit ['merchant-11', 292] done
+02:56:14.453 p2 transfer ['merchant-14', 'merchant-11', 26] start
+02:56:14.455 p2 transfer ['merchant-14', 'merchant-11', 26] done
+02:56:28.871 p6 transfer ['merchant-12', 'merchant-4', 16] start
+02:56:28.873 p6 transfer ['merchant-12', 'merchant-4', 16] done
+02:56:29.030 p3 credit ['merchant-8', 121] start
+02:56:29.033 p3 credit ['merchant-8', 121] done
+02:56:46.202 p5 transfer ['merchant-6', 'merchant-2', 29] start
+02:56:46.203 p5 transfer ['merchant-6', 'merchant-2', 29] done
+02:57:09.222 p2 credit ['merchant-4', 110] start
+02:57:09.224 p2 credit ['merchant-4', 110] done
+02:57:27.329 p3 transfer ['merchant-5', 'merchant-4', 25] start
+02:57:27.332 p3 transfer ['merchant-5', 'merchant-4', 25] done
+02:57:33.671 p6 credit ['merchant-6', 117] start
+02:57:33.672 p6 credit ['merchant-6', 117] done
+02:57:42.761 p5 credit ['merchant-12', 86] start
+02:57:42.763 p5 credit ['merchant-12', 86] done
+02:57:44.014 p2 credit ['merchant-13', 231] start
+02:57:44.015 p2 credit ['merchant-13', 231] done
+02:58:03.379 p3 credit ['merchant-1', 296] start
+02:58:03.381 p3 credit ['merchant-1', 296] done
+02:58:21.663 p2 credit ['merchant-14', 119] start
+02:58:21.664 p2 credit ['merchant-14', 119] done
+02:58:29.740 p5 transfer ['merchant-1', 'merchant-2', 9] start
+02:58:29.742 p5 transfer ['merchant-1', 'merchant-2', 9] done
+02:58:38.550 p6 credit ['merchant-8', 198] start
+02:58:38.552 p6 credit ['merchant-8', 198] done
+02:59:00.215 p2 credit ['merchant-13', 121] start
+02:59:00.216 p2 credit ['merchant-13', 121] done
+02:59:06.919 p3 transfer ['merchant-2', 'merchant-13', 17] start
+02:59:06.922 p3 transfer ['merchant-2', 'merchant-13', 17] done
+02:59:19.146 p5 credit ['merchant-6', 214] start
+02:59:19.147 p5 credit ['merchant-6', 214] done
+02:59:24.536 p6 credit ['merchant-4', 163] start
+02:59:24.537 p6 credit ['merchant-4', 163] done
+02:59:49.898 p5 transfer ['merchant-4', 'merchant-8', 95] start
+02:59:49.901 p5 transfer ['merchant-4', 'merchant-8', 95] refused: merchant-4

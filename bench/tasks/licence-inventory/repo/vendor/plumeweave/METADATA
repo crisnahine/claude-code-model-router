@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: plumeweave
+Version: 1.6.9
+Summary: Reads and checks a stream of records and reports the ones that do not fit the schema.
+Home-page: https://example.org/plumeweave
+Author: J. Okafor
+Requires-Python: >=3.8

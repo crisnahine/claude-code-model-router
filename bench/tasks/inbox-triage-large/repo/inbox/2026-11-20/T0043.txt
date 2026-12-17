@@ -1,0 +1,54 @@
+Ticket: T0043
+Received: 2026-11-20 16:38
+From: Hana Banerjee <hana.banerjee@corranfoods.example.org>
+Account: Corran Foods (plan: Starter)
+
+-- form --
+Section: finding records
+Problem: it works for me but not for my colleague
+Refund requested: none
+-- end form --
+
+Several of us noticed the product behaving differently since the last release. The page involved is finding records, and what we see is that it works for me but not for my colleague. My manager asked me to get this resolved before our next planning meeting, which is on Thursday. I have not made any changes to our contract or our plan, in case that matters. We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. I have copied in a few details below that may help your team find the cause. If this is a known limit of the product, please say so and point me to where it is written down. We would like a written summary of the cause once you find it, for our records. The people most affected are in our operations team, who rely on this for their daily routine. Our invoice total this month was $2,695.91, in case that helps you find us.
+
+--- reply from Ravi (support) ---
+I attached the support article that covers the usual causes, in case one of them fits.
+Thanks for the report. I have read it and added your account details to the ticket.
+While we look, you can keep working as you do now; nothing you do will make this worse.
+I checked the account and can see the activity you describe on the dates you gave.
+
+--- details pasted by the customer ---
+2026-11-01 09:12:22 req-39978 POST /web/sessions/9225 status=500 ms=1616
+2026-11-01 09:13:24 req-76877 PUT /app/events/857 status=200 ms=326
+2026-11-01 09:14:42 req-72244 PUT /app/jobs/6530 status=404 ms=2334
+2026-11-01 09:14:48 req-82432 GET /app/jobs/6054 status=200 ms=1023
+2026-11-01 09:16:18 req-48409 PUT /web/items/170 status=400 ms=1714
+2026-11-01 09:16:32 req-77440 PUT /internal/items/1686 status=200 ms=680
+2026-11-01 09:17:57 req-89936 GET /web/items/2994 status=404 ms=124
+2026-11-01 09:19:14 req-58282 POST /v2/jobs/2187 status=200 ms=271
+2026-11-01 09:20:26 req-91269 PUT /internal/records/2637 status=400 ms=2210
+2026-11-01 09:21:18 req-12163 POST /app/items/682 status=200 ms=1663
+2026-11-01 09:22:05 req-77446 GET /web/jobs/8603 status=400 ms=2322
+2026-11-01 09:23:15 req-25218 GET /web/jobs/3095 status=200 ms=285
+2026-11-01 09:24:23 req-97139 POST /internal/items/8466 status=404 ms=1141
+2026-11-01 09:24:37 req-28529 GET /v2/items/1739 status=400 ms=324
+2026-11-01 09:24:53 req-99005 POST /v2/jobs/4284 status=204 ms=1075
+2026-11-01 09:25:48 req-53601 PUT /v2/events/6945 status=400 ms=1290
+2026-11-01 09:26:30 req-40371 PUT /app/jobs/2566 status=200 ms=1336
+2026-11-01 09:27:35 req-43898 GET /internal/jobs/9479 status=204 ms=1627
+2026-11-01 09:27:37 req-69111 POST /internal/sessions/4132 status=409 ms=401
+2026-11-01 09:28:37 req-51476 PUT /web/sessions/2600 status=409 ms=2201
+2026-11-01 09:30:06 req-86222 PUT /app/jobs/7046 status=500 ms=117
+2026-11-01 09:30:12 req-99310 GET /app/records/8774 status=200 ms=950
+2026-11-01 09:30:45 req-95106 PUT /web/jobs/8352 status=200 ms=329
+2026-11-01 09:30:46 req-73830 PUT /web/records/7518 status=204 ms=482
+2026-11-01 09:30:47 req-71161 PUT /internal/jobs/5982 status=409 ms=852
+2026-11-01 09:32:05 req-37287 GET /v2/items/5569 status=404 ms=563
+
+--- follow-up from Hana ---
+I am sending this from my own address because the shared support mailbox at our company is not monitored today. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. We are happy to jump on a call if that is faster than writing back and forth. Two of my colleagues see exactly what I see, so I do not think it is only my computer.
+
+--
+Hana Banerjee
+Corran Foods
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

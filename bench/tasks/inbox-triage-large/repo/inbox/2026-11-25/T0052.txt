@@ -1,0 +1,54 @@
+Ticket: T0052
+Received: 2026-11-25 11:15
+From: Marcus Aguilar <marcus.aguilar@ostravaprint.example.org>
+Account: Ostrava Print (plan: Starter)
+
+-- form --
+Section: Search
+Problem: the page will not load
+Refund requested: none
+-- end form --
+
+Our team starts the day on this screen and it has become a real obstacle. The page involved is Search, and what we see is that the page will not load. Our own IT team looked at our network and found nothing that would explain it. We would like a written summary of the cause once you find it, for our records. We keep a short list of known issues on our side, and this one is not on it. I am sending this from my own address because the shared support mailbox at our company is not monitored today. We are happy to jump on a call if that is faster than writing back and forth. My manager asked me to get this resolved before our next planning meeting, which is on Thursday. We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine. Our account manager suggested that I send this to support directly, which is why I am writing here. Our invoice total this month was $787.42, in case that helps you find us.
+
+--- reply from Ines (support) ---
+Thanks for the report. I have read it and added your account details to the ticket.
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+I attached the support article that covers the usual causes, in case one of them fits.
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+
+--- details pasted by the customer ---
+2026-11-01 13:08:26 req-33473 PUT /internal/sessions/9754 status=200 ms=192
+2026-11-01 13:08:27 req-41776 POST /app/jobs/1874 status=200 ms=731
+2026-11-01 13:09:29 req-49120 GET /app/items/4552 status=200 ms=1652
+2026-11-01 13:10:26 req-90458 PUT /internal/sessions/5698 status=404 ms=819
+2026-11-01 13:10:28 req-14429 GET /internal/events/8725 status=200 ms=1513
+2026-11-01 13:11:01 req-93103 GET /v2/jobs/4235 status=204 ms=505
+2026-11-01 13:11:05 req-98845 POST /v2/events/3292 status=200 ms=1839
+2026-11-01 13:11:58 req-44481 PUT /web/jobs/2180 status=204 ms=748
+2026-11-01 13:12:01 req-95773 GET /v2/events/6335 status=409 ms=656
+2026-11-01 13:13:10 req-95952 GET /v2/items/4905 status=400 ms=1538
+2026-11-01 13:14:31 req-15215 POST /app/records/6525 status=200 ms=1412
+2026-11-01 13:15:51 req-62603 GET /internal/sessions/4818 status=409 ms=2322
+2026-11-01 13:17:04 req-59777 GET /web/items/971 status=500 ms=152
+2026-11-01 13:18:24 req-71527 POST /app/events/295 status=204 ms=1743
+2026-11-01 13:18:38 req-66041 GET /internal/records/4396 status=400 ms=1100
+2026-11-01 13:19:14 req-23928 POST /web/sessions/1717 status=500 ms=1800
+2026-11-01 13:20:37 req-70297 PUT /app/jobs/2078 status=200 ms=2254
+2026-11-01 13:20:43 req-81359 POST /v2/items/3492 status=400 ms=1640
+2026-11-01 13:21:16 req-19463 POST /web/jobs/6226 status=200 ms=369
+2026-11-01 13:21:57 req-95091 GET /app/records/6622 status=400 ms=2081
+2026-11-01 13:23:10 req-90648 POST /v2/records/8142 status=204 ms=1417
+2026-11-01 13:24:00 req-99680 PUT /app/records/4571 status=400 ms=1495
+2026-11-01 13:24:51 req-78129 GET /app/events/9898 status=204 ms=1826
+2026-11-01 13:24:54 req-75967 GET /internal/items/7761 status=200 ms=2269
+2026-11-01 13:25:19 req-39657 POST /web/sessions/6309 status=204 ms=352
+2026-11-01 13:26:20 req-63458 POST /web/records/7366 status=500 ms=1655
+
+--- follow-up from Marcus ---
+It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. Please tell me if you need a screen recording, and I will make one tonight. I checked your status page and it shows no incident, so I assume this is specific to our account. I have copied in a few details below that may help your team find the cause.
+
+--
+Marcus Aguilar
+Ostrava Print
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

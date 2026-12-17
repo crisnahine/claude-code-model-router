@@ -1,0 +1,54 @@
+Ticket: T0051
+Received: 2026-11-24 12:51
+From: Gideon Banerjee <gideon.banerjee@greylagenergy.example.org>
+Account: Greylag Energy (plan: Enterprise)
+
+-- form --
+Section: change log
+Problem: it works for me but not for my colleague
+Refund requested: $500.01
+-- end form --
+
+I am writing on behalf of our compliance team about access to our workspace. The page involved is change log, and what we see is that it works for me but not for my colleague. I am sending this from my own address because the shared support mailbox at our company is not monitored today. The people most affected are in our operations team, who rely on this for their daily routine. A similar thing happened last spring and cleared by itself after a day, but this time it has lasted longer. We are happy to jump on a call if that is faster than writing back and forth. Nobody on our side changed anything in the settings before this started, as far as we can tell. I checked your status page and it shows no incident, so I assume this is specific to our account. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. I have copied in a few details below that may help your team find the cause. Our invoice total this month was $2,455.89, in case that helps you find us.
+
+--- reply from Kofi (support) ---
+I checked the account and can see the activity you describe on the dates you gave.
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+I have asked the team that owns this area to look at the logs for your workspace.
+While we look, you can keep working as you do now; nothing you do will make this worse.
+
+--- details pasted by the customer ---
+2026-11-01 12:52:23 req-51914 POST /internal/records/6393 status=400 ms=1375
+2026-11-01 12:53:18 req-75640 GET /internal/items/6043 status=200 ms=930
+2026-11-01 12:53:52 req-68741 POST /internal/sessions/8337 status=400 ms=1568
+2026-11-01 12:54:55 req-80119 POST /web/jobs/6642 status=200 ms=1772
+2026-11-01 12:55:39 req-19616 PUT /web/jobs/4021 status=404 ms=1728
+2026-11-01 12:56:25 req-82470 POST /v2/items/1600 status=204 ms=1268
+2026-11-01 12:57:44 req-70819 GET /app/items/2336 status=400 ms=272
+2026-11-01 12:58:58 req-34810 PUT /v2/events/2342 status=409 ms=1233
+2026-11-01 12:59:49 req-72251 GET /web/sessions/999 status=500 ms=2387
+2026-11-01 13:00:01 req-13628 GET /web/records/8790 status=400 ms=2297
+2026-11-01 13:01:06 req-77430 POST /web/jobs/9766 status=409 ms=1144
+2026-11-01 13:01:47 req-50164 POST /internal/sessions/4281 status=200 ms=2288
+2026-11-01 13:02:18 req-24807 POST /web/records/2713 status=404 ms=1129
+2026-11-01 13:03:46 req-43784 PUT /internal/sessions/8180 status=200 ms=2176
+2026-11-01 13:04:32 req-67710 PUT /internal/sessions/8438 status=200 ms=1715
+2026-11-01 13:06:00 req-81272 GET /app/jobs/5078 status=400 ms=1728
+2026-11-01 13:06:31 req-55800 GET /web/items/6168 status=400 ms=2299
+2026-11-01 13:06:41 req-61837 PUT /v2/records/9067 status=500 ms=2370
+2026-11-01 13:07:53 req-49432 POST /web/records/3852 status=409 ms=2049
+2026-11-01 13:09:04 req-11784 POST /v2/events/5755 status=404 ms=1921
+2026-11-01 13:10:22 req-93936 GET /v2/records/3461 status=404 ms=401
+2026-11-01 13:10:38 req-84994 GET /app/sessions/7929 status=409 ms=2249
+2026-11-01 13:11:19 req-14232 POST /web/records/5033 status=500 ms=1626
+2026-11-01 13:12:20 req-59439 POST /app/sessions/568 status=200 ms=1823
+2026-11-01 13:13:06 req-31498 POST /web/events/134 status=404 ms=884
+2026-11-01 13:13:18 req-38059 PUT /web/items/6504 status=204 ms=2221
+
+--- follow-up from Gideon ---
+We keep a short list of known issues on our side, and this one is not on it. I have not made any changes to our contract or our plan, in case that matters. My manager asked me to get this resolved before our next planning meeting, which is on Thursday. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it.
+
+--
+Gideon Banerjee
+Greylag Energy
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

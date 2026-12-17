@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: nodepatch
+Version: 1.12.1
+Summary: Parses dates written in the many ways people type them and returns one clean form.
+Home-page: https://example.org/nodepatch
+Author: Marlow Labs
+Requires-Python: >=3.8

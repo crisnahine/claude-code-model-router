@@ -1,0 +1,54 @@
+Ticket: T0004
+Received: 2026-11-03 08:32
+From: Tomas Haddad <tomas.haddad@alderrowstudio.example.org>
+Account: Alder Row Studio (plan: Free)
+
+-- form --
+Product area: Audit log
+What happened: an error message appears and nothing is saved
+Refund requested: none
+-- end form --
+
+We are running our regular review of who can do what in the product. The page involved is Audit log, and what we see is that an error message appears and nothing is saved. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. The people most affected are in our operations team, who rely on this for their daily routine. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. We had no trouble with this until the start of the month, so the timing may point you to something that changed. We keep a short list of known issues on our side, and this one is not on it. Two of my colleagues see exactly what I see, so I do not think it is only my computer. We are happy to jump on a call if that is faster than writing back and forth. Our account manager suggested that I send this to support directly, which is why I am writing here. Our invoice total this month was $2,175.94, in case that helps you find us.
+
+--- reply from Ines (support) ---
+I checked the account and can see the activity you describe on the dates you gave.
+I have asked the team that owns this area to look at the logs for your workspace.
+I attached the support article that covers the usual causes, in case one of them fits.
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+
+--- details pasted by the customer ---
+2026-11-01 13:53:00 req-45278 POST /app/sessions/7262 status=409 ms=2076
+2026-11-01 13:53:32 req-88948 PUT /v2/items/8020 status=404 ms=834
+2026-11-01 13:53:57 req-94776 PUT /v2/sessions/9996 status=200 ms=1501
+2026-11-01 13:55:17 req-70890 PUT /v2/sessions/3830 status=404 ms=627
+2026-11-01 13:56:33 req-60325 POST /internal/sessions/2069 status=200 ms=652
+2026-11-01 13:57:47 req-50943 GET /internal/events/8043 status=200 ms=1666
+2026-11-01 13:58:56 req-85176 GET /web/events/5603 status=400 ms=2080
+2026-11-01 13:59:11 req-39856 GET /web/items/9832 status=204 ms=1968
+2026-11-01 14:00:05 req-18623 GET /v2/items/290 status=409 ms=207
+2026-11-01 14:01:01 req-67316 POST /app/records/8067 status=200 ms=2356
+2026-11-01 14:02:23 req-41158 GET /app/events/2613 status=409 ms=1199
+2026-11-01 14:03:37 req-48726 GET /app/items/205 status=200 ms=1784
+2026-11-01 14:04:02 req-78399 GET /app/jobs/9804 status=500 ms=142
+2026-11-01 14:04:03 req-96761 GET /web/items/3100 status=200 ms=1839
+2026-11-01 14:04:09 req-67356 PUT /app/events/7953 status=500 ms=1953
+2026-11-01 14:04:35 req-91199 GET /web/items/9490 status=200 ms=836
+2026-11-01 14:05:11 req-52776 GET /internal/items/6768 status=200 ms=941
+2026-11-01 14:05:39 req-20766 PUT /internal/records/4791 status=204 ms=485
+2026-11-01 14:06:23 req-72215 PUT /web/records/2524 status=204 ms=2341
+2026-11-01 14:06:34 req-37133 GET /v2/items/700 status=404 ms=801
+2026-11-01 14:07:35 req-74770 GET /web/items/7996 status=200 ms=1862
+2026-11-01 14:07:47 req-23152 PUT /v2/events/184 status=200 ms=2206
+2026-11-01 14:08:19 req-11970 PUT /app/records/4809 status=400 ms=2280
+2026-11-01 14:09:28 req-60844 GET /web/jobs/8536 status=400 ms=1887
+2026-11-01 14:09:29 req-23187 POST /web/items/8444 status=200 ms=782
+2026-11-01 14:10:39 req-79122 PUT /internal/items/6870 status=404 ms=2182
+
+--- follow-up from Tomas ---
+I would rather you keep the whole thread on this ticket so my team can follow it. I can give you a login for a test user if you would like to see it for yourselves. I am sending this from my own address because the shared support mailbox at our company is not monitored today. We would like a written summary of the cause once you find it, for our records.
+
+--
+Tomas Haddad
+Alder Row Studio
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

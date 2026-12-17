@@ -1,0 +1,54 @@
+Ticket: T0022
+Received: 2026-11-11 14:57
+From: Elena Reyes <elena.reyes@dunmoretravel.example.org>
+Account: Dunmore Travel (plan: Enterprise)
+
+-- form --
+Section: activity history
+Problem: a feature we used last week is gone
+Refund requested: none
+-- end form --
+
+I am writing on behalf of our compliance team about access to our workspace. The page involved is activity history, and what we see is that a feature we used last week is gone. I would rather you keep the whole thread on this ticket so my team can follow it. I have copied in a few details below that may help your team find the cause. I am sending this from my own address because the shared support mailbox at our company is not monitored today. We use the product every day for our core work, so we notice a change quickly. We had no trouble with this until the start of the month, so the timing may point you to something that changed. I have not made any changes to our contract or our plan, in case that matters. We are happy to jump on a call if that is faster than writing back and forth. The people most affected are in our operations team, who rely on this for their daily routine. Our invoice total this month was $5,950.61, in case that helps you find us.
+
+--- reply from Kofi (support) ---
+I have asked the team that owns this area to look at the logs for your workspace.
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+While we look, you can keep working as you do now; nothing you do will make this worse.
+Thanks for the report. I have read it and added your account details to the ticket.
+
+--- details pasted by the customer ---
+2026-11-01 18:17:04 req-78020 GET /app/records/7671 status=400 ms=1893
+2026-11-01 18:17:45 req-43931 PUT /internal/events/5046 status=400 ms=1291
+2026-11-01 18:18:37 req-43473 GET /app/events/7039 status=200 ms=2035
+2026-11-01 18:19:45 req-94680 POST /v2/events/7464 status=409 ms=1778
+2026-11-01 18:20:11 req-51790 GET /web/records/3215 status=409 ms=507
+2026-11-01 18:21:07 req-70168 GET /app/events/1218 status=200 ms=2378
+2026-11-01 18:22:13 req-85332 PUT /v2/records/5843 status=200 ms=517
+2026-11-01 18:22:22 req-76741 PUT /v2/sessions/6977 status=500 ms=486
+2026-11-01 18:23:11 req-12663 GET /web/items/6206 status=409 ms=40
+2026-11-01 18:24:28 req-24652 POST /app/jobs/7271 status=200 ms=1891
+2026-11-01 18:24:36 req-79273 GET /web/records/9769 status=204 ms=1729
+2026-11-01 18:25:23 req-40841 PUT /internal/records/6539 status=200 ms=1821
+2026-11-01 18:25:53 req-80741 POST /app/records/7917 status=200 ms=121
+2026-11-01 18:26:46 req-30343 POST /v2/items/6066 status=204 ms=2296
+2026-11-01 18:27:39 req-32242 PUT /v2/jobs/1530 status=200 ms=2145
+2026-11-01 18:28:05 req-64120 PUT /internal/records/6403 status=200 ms=1586
+2026-11-01 18:29:29 req-25030 POST /web/items/8733 status=500 ms=718
+2026-11-01 18:30:17 req-61196 POST /v2/items/8991 status=409 ms=1054
+2026-11-01 18:31:15 req-71995 GET /v2/events/7552 status=204 ms=1324
+2026-11-01 18:31:18 req-28786 PUT /app/records/8057 status=404 ms=2359
+2026-11-01 18:32:00 req-98068 PUT /v2/items/6917 status=409 ms=828
+2026-11-01 18:32:59 req-12242 PUT /web/events/1942 status=409 ms=2303
+2026-11-01 18:34:20 req-81124 POST /app/sessions/2232 status=400 ms=1156
+2026-11-01 18:34:25 req-85859 GET /app/events/2662 status=200 ms=2394
+2026-11-01 18:34:31 req-79848 GET /web/items/8421 status=409 ms=2281
+2026-11-01 18:35:44 req-87068 POST /internal/items/2524 status=200 ms=395
+
+--- follow-up from Elena ---
+Two of my colleagues see exactly what I see, so I do not think it is only my computer. I can give you a login for a test user if you would like to see it for yourselves. Our own IT team looked at our network and found nothing that would explain it. If this is a known limit of the product, please say so and point me to where it is written down.
+
+--
+Elena Reyes
+Dunmore Travel
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

@@ -1,0 +1,54 @@
+Ticket: T0037
+Received: 2026-11-18 14:57
+From: Chloe Rossi <chloe.rossi@greylagenergy.example.org>
+Account: Greylag Energy (plan: Starter)
+
+-- form --
+Product area: Webhooks
+What happened: it works for me but not for my colleague
+Refund requested: none
+-- end form --
+
+An automation that has run for months has stopped doing its job. The page involved is Webhooks, and what we see is that it works for me but not for my colleague. I can give you a login for a test user if you would like to see it for yourselves. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. My manager asked me to get this resolved before our next planning meeting, which is on Thursday. I have copied in a few details below that may help your team find the cause. We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine. We run the product on the latest version of two common browsers and the result is the same in both. Our own IT team looked at our network and found nothing that would explain it. We are happy to jump on a call if that is faster than writing back and forth. Our invoice total this month was $2,622.86, in case that helps you find us.
+
+--- reply from Kofi (support) ---
+Thanks for the report. I have read it and added your account details to the ticket.
+I checked the account and can see the activity you describe on the dates you gave.
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+
+--- details pasted by the customer ---
+2026-11-01 13:19:48 req-25448 PUT /web/jobs/1484 status=400 ms=766
+2026-11-01 13:20:14 req-24503 PUT /app/sessions/6550 status=204 ms=136
+2026-11-01 13:20:44 req-26510 POST /app/items/8610 status=400 ms=597
+2026-11-01 13:21:00 req-41906 GET /internal/sessions/412 status=200 ms=1758
+2026-11-01 13:22:18 req-95761 GET /v2/events/6432 status=200 ms=1937
+2026-11-01 13:23:29 req-79895 PUT /app/records/7655 status=200 ms=2140
+2026-11-01 13:24:54 req-79831 PUT /internal/records/7791 status=200 ms=726
+2026-11-01 13:25:45 req-98445 GET /internal/events/9668 status=200 ms=897
+2026-11-01 13:26:07 req-12028 POST /internal/jobs/1170 status=200 ms=1312
+2026-11-01 13:26:19 req-64431 PUT /internal/events/4300 status=200 ms=1931
+2026-11-01 13:26:34 req-20052 GET /app/events/2289 status=404 ms=397
+2026-11-01 13:27:48 req-45133 GET /internal/sessions/8136 status=500 ms=573
+2026-11-01 13:29:12 req-73409 POST /web/events/2161 status=200 ms=2266
+2026-11-01 13:30:42 req-12478 POST /app/records/3334 status=200 ms=1491
+2026-11-01 13:31:16 req-90964 PUT /app/events/4316 status=204 ms=179
+2026-11-01 13:31:28 req-71259 GET /v2/records/4084 status=409 ms=1893
+2026-11-01 13:31:37 req-74584 GET /internal/items/8710 status=204 ms=941
+2026-11-01 13:32:44 req-11020 POST /v2/records/8068 status=200 ms=1959
+2026-11-01 13:33:26 req-86004 PUT /web/items/6273 status=404 ms=2301
+2026-11-01 13:34:46 req-98557 GET /web/events/9539 status=500 ms=1833
+2026-11-01 13:36:08 req-66632 GET /internal/sessions/3105 status=500 ms=1077
+2026-11-01 13:36:18 req-92215 PUT /app/jobs/337 status=409 ms=503
+2026-11-01 13:36:41 req-51773 POST /app/jobs/1255 status=200 ms=217
+2026-11-01 13:37:42 req-94671 PUT /web/events/405 status=200 ms=270
+2026-11-01 13:38:41 req-87884 PUT /web/events/497 status=500 ms=532
+2026-11-01 13:39:57 req-72589 POST /web/jobs/449 status=204 ms=751
+
+--- follow-up from Chloe ---
+I am sending this from my own address because the shared support mailbox at our company is not monitored today. I checked your status page and it shows no incident, so I assume this is specific to our account. Two of my colleagues see exactly what I see, so I do not think it is only my computer. The people most affected are in our operations team, who rely on this for their daily routine.
+
+--
+Chloe Rossi
+Greylag Energy
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

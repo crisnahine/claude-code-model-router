@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: nodebar
+Version: 2.16.4
+Summary: Parses dates written in the many ways people type them and returns one clean form.
+Home-page: https://example.org/nodebar
+Author: Saltmarsh Contributors
+Requires-Python: >=3.8

@@ -1,0 +1,54 @@
+Ticket: T0044
+Received: 2026-11-20 12:53
+From: Hana Tanaka <hana.tanaka@brackwaterfreight.example.org>
+Account: Brackwater Freight (plan: Free)
+
+-- form --
+Section: finding records
+Problem: it is much slower than before
+Credit requested: $550.00 (no refund asked for)
+-- end form --
+
+Several of us noticed the product behaving differently since the last release. The page involved is finding records, and what we see is that it is much slower than before. If this is a known limit of the product, please say so and point me to where it is written down. We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine. I would rather you keep the whole thread on this ticket so my team can follow it. Our own IT team looked at our network and found nothing that would explain it. I can give you a login for a test user if you would like to see it for yourselves. The people most affected are in our operations team, who rely on this for their daily routine. We keep a short list of known issues on our side, and this one is not on it. My manager asked me to get this resolved before our next planning meeting, which is on Thursday. Our invoice total this month was $5,906.34, in case that helps you find us.
+
+--- reply from Ines (support) ---
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+I attached the support article that covers the usual causes, in case one of them fits.
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+I checked the account and can see the activity you describe on the dates you gave.
+
+--- details pasted by the customer ---
+2026-11-01 11:28:26 req-32396 PUT /v2/jobs/2885 status=400 ms=1392
+2026-11-01 11:29:35 req-18749 GET /web/records/2716 status=200 ms=954
+2026-11-01 11:30:30 req-10984 GET /app/items/7720 status=200 ms=285
+2026-11-01 11:30:49 req-13212 GET /app/jobs/5706 status=200 ms=1404
+2026-11-01 11:31:23 req-78282 POST /internal/records/6898 status=200 ms=222
+2026-11-01 11:31:34 req-80441 GET /v2/sessions/8645 status=400 ms=628
+2026-11-01 11:31:59 req-18854 GET /v2/events/973 status=200 ms=1032
+2026-11-01 11:32:15 req-38294 PUT /web/sessions/536 status=200 ms=1524
+2026-11-01 11:32:29 req-31594 GET /internal/events/2292 status=204 ms=1711
+2026-11-01 11:33:23 req-67015 GET /app/sessions/1577 status=409 ms=449
+2026-11-01 11:33:42 req-41807 POST /v2/events/368 status=500 ms=63
+2026-11-01 11:34:47 req-28399 PUT /v2/records/186 status=409 ms=322
+2026-11-01 11:35:58 req-56563 PUT /app/events/7336 status=404 ms=1000
+2026-11-01 11:36:58 req-84174 PUT /web/sessions/5534 status=200 ms=1482
+2026-11-01 11:37:15 req-17076 POST /web/records/3507 status=200 ms=1011
+2026-11-01 11:38:14 req-82046 POST /v2/items/7701 status=200 ms=2162
+2026-11-01 11:39:20 req-82900 POST /app/items/9145 status=204 ms=314
+2026-11-01 11:39:29 req-57343 PUT /app/items/9108 status=204 ms=1608
+2026-11-01 11:39:47 req-43118 POST /internal/sessions/1714 status=400 ms=2020
+2026-11-01 11:40:08 req-54028 POST /web/jobs/6565 status=200 ms=1720
+2026-11-01 11:41:08 req-13262 PUT /v2/records/6676 status=500 ms=1650
+2026-11-01 11:41:11 req-53892 GET /app/events/5515 status=409 ms=249
+2026-11-01 11:42:04 req-40357 GET /internal/records/6629 status=409 ms=2060
+2026-11-01 11:43:04 req-39258 PUT /app/items/7392 status=200 ms=2291
+2026-11-01 11:43:49 req-96867 GET /app/records/9472 status=200 ms=86
+2026-11-01 11:44:48 req-69107 PUT /web/items/9203 status=200 ms=1049
+
+--- follow-up from Hana ---
+I am sending this from my own address because the shared support mailbox at our company is not monitored today. I have copied in a few details below that may help your team find the cause. We use the product every day for our core work, so we notice a change quickly. A similar thing happened last spring and cleared by itself after a day, but this time it has lasted longer.
+
+--
+Hana Tanaka
+Brackwater Freight
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

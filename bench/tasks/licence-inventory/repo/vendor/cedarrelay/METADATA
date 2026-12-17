@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: cedarrelay
+Version: 4.16.4
+Summary: Splits long text into pieces that respect sentence and paragraph breaks.
+Home-page: https://example.org/cedarrelay
+Author: the quillbar authors
+Requires-Python: >=3.8

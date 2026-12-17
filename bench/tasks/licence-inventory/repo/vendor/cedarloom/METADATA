@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: cedarloom
+Version: 2.16.8
+Summary: Reads and checks a stream of records and reports the ones that do not fit the schema.
+Home-page: https://example.org/cedarloom
+Author: Redmere Software Collective
+Requires-Python: >=3.8

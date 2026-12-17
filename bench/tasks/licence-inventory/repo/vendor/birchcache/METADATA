@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: birchcache
+Version: 3.16.4
+Summary: A thin layer over the platform's file watcher that hides its differences between systems.
+Home-page: https://example.org/birchcache
+Author: A. Lindqvist and contributors
+Requires-Python: >=3.8

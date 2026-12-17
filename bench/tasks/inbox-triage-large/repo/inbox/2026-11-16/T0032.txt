@@ -1,0 +1,54 @@
+Ticket: T0032
+Received: 2026-11-16 16:39
+From: Felix Banerjee <felix.banerjee@northgatetimber.example.org>
+Account: Northgate Timber (plan: Starter)
+
+-- form --
+Area: Connectors
+Symptom: it is much slower than before
+Refund requested: none
+-- end form --
+
+An automation that has run for months has stopped doing its job. The page involved is Connectors, and what we see is that it is much slower than before. Nobody on our side changed anything in the settings before this started, as far as we can tell. We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine. If this is a known limit of the product, please say so and point me to where it is written down. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. Please tell me if you need a screen recording, and I will make one tonight. We would like a written summary of the cause once you find it, for our records. We are happy to jump on a call if that is faster than writing back and forth. I am sending this from my own address because the shared support mailbox at our company is not monitored today. Our invoice total this month was $8,416.57, in case that helps you find us.
+
+--- reply from Kofi (support) ---
+While we look, you can keep working as you do now; nothing you do will make this worse.
+Thanks for the report. I have read it and added your account details to the ticket.
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+I checked the account and can see the activity you describe on the dates you gave.
+
+--- details pasted by the customer ---
+2026-11-01 18:24:00 req-68225 GET /app/jobs/2596 status=200 ms=223
+2026-11-01 18:24:45 req-37761 PUT /v2/records/5917 status=409 ms=1190
+2026-11-01 18:25:45 req-73054 GET /web/jobs/2800 status=204 ms=385
+2026-11-01 18:26:55 req-75961 POST /app/items/8624 status=200 ms=422
+2026-11-01 18:27:16 req-79618 POST /internal/events/234 status=400 ms=1619
+2026-11-01 18:27:29 req-32367 GET /web/records/7881 status=200 ms=1150
+2026-11-01 18:28:26 req-69928 GET /web/jobs/5603 status=204 ms=1304
+2026-11-01 18:28:36 req-55370 PUT /app/sessions/5619 status=400 ms=189
+2026-11-01 18:29:00 req-75673 POST /web/records/7303 status=200 ms=811
+2026-11-01 18:30:17 req-56211 GET /v2/jobs/7071 status=400 ms=1681
+2026-11-01 18:31:13 req-37340 PUT /internal/records/9000 status=200 ms=1578
+2026-11-01 18:32:06 req-83815 GET /app/items/9135 status=409 ms=1667
+2026-11-01 18:32:49 req-74978 POST /v2/sessions/8765 status=500 ms=2395
+2026-11-01 18:33:12 req-22398 PUT /app/records/4949 status=404 ms=1143
+2026-11-01 18:33:19 req-69296 POST /v2/jobs/1022 status=200 ms=1998
+2026-11-01 18:33:26 req-67086 POST /internal/events/4868 status=200 ms=1273
+2026-11-01 18:34:55 req-18227 POST /web/records/3921 status=409 ms=1473
+2026-11-01 18:34:58 req-68124 PUT /v2/items/6223 status=404 ms=2048
+2026-11-01 18:35:28 req-63483 POST /web/sessions/5182 status=204 ms=2249
+2026-11-01 18:36:19 req-98079 GET /web/jobs/3918 status=500 ms=1695
+2026-11-01 18:37:45 req-10311 POST /web/events/3818 status=204 ms=799
+2026-11-01 18:38:52 req-56936 GET /app/sessions/8283 status=500 ms=96
+2026-11-01 18:39:55 req-70005 PUT /internal/sessions/1853 status=404 ms=523
+2026-11-01 18:40:09 req-67447 PUT /internal/events/8974 status=409 ms=783
+2026-11-01 18:40:57 req-47842 POST /internal/jobs/7095 status=200 ms=220
+2026-11-01 18:42:01 req-69640 GET /web/jobs/5806 status=200 ms=1717
+
+--- follow-up from Felix ---
+My manager asked me to get this resolved before our next planning meeting, which is on Thursday. The people most affected are in our operations team, who rely on this for their daily routine. Our account manager suggested that I send this to support directly, which is why I am writing here. Two of my colleagues see exactly what I see, so I do not think it is only my computer.
+
+--
+Felix Banerjee
+Northgate Timber
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

@@ -1,0 +1,1 @@
+emberpatch spdx is Apache-2.0

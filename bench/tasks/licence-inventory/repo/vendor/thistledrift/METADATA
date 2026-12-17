@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: thistledrift
+Version: 4.10.5
+Summary: Keeps a bounded queue of jobs in memory and hands them to workers in order.
+Home-page: https://example.org/thistledrift
+Author: Northgate Open Tools
+Requires-Python: >=3.8

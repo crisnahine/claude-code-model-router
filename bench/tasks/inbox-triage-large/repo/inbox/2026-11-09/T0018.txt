@@ -1,0 +1,54 @@
+Ticket: T0018
+Received: 2026-11-09 11:26
+From: Tomas Mbeki <tomas.mbeki@wyndhamtools.example.org>
+Account: Wyndham Tools (plan: Business)
+
+-- form --
+Area: password reset
+Symptom: it works for me but not for my colleague
+Refund requested: $1,200.00
+-- end form --
+
+A colleague asked me to report a problem with a profile on our account. The page involved is password reset, and what we see is that it works for me but not for my colleague. If this is a known limit of the product, please say so and point me to where it is written down. My manager asked me to get this resolved before our next planning meeting, which is on Thursday. Two of my colleagues see exactly what I see, so I do not think it is only my computer. I can give you a login for a test user if you would like to see it for yourselves. Nobody on our side changed anything in the settings before this started, as far as we can tell. I checked your status page and it shows no incident, so I assume this is specific to our account. We use the product every day for our core work, so we notice a change quickly. We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine. Our invoice total this month was $2,610.67, in case that helps you find us.
+
+--- reply from Mei (support) ---
+I attached the support article that covers the usual causes, in case one of them fits.
+I checked the account and can see the activity you describe on the dates you gave.
+While we look, you can keep working as you do now; nothing you do will make this worse.
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+
+--- details pasted by the customer ---
+2026-11-01 16:04:04 req-41542 PUT /internal/sessions/3652 status=404 ms=887
+2026-11-01 16:05:00 req-38481 POST /web/events/5555 status=500 ms=361
+2026-11-01 16:05:24 req-98567 PUT /app/sessions/6904 status=500 ms=1460
+2026-11-01 16:06:39 req-61555 PUT /v2/records/9691 status=200 ms=1892
+2026-11-01 16:07:35 req-14469 PUT /app/items/1231 status=404 ms=1229
+2026-11-01 16:08:02 req-91904 POST /app/records/4932 status=500 ms=436
+2026-11-01 16:09:10 req-38843 GET /v2/jobs/1288 status=200 ms=1023
+2026-11-01 16:10:18 req-72600 PUT /app/items/9507 status=400 ms=1189
+2026-11-01 16:10:37 req-22549 PUT /v2/sessions/7334 status=200 ms=1834
+2026-11-01 16:11:32 req-64769 GET /v2/records/3743 status=404 ms=1605
+2026-11-01 16:12:25 req-29681 GET /internal/records/9745 status=400 ms=1186
+2026-11-01 16:13:44 req-65424 GET /web/sessions/9013 status=400 ms=27
+2026-11-01 16:14:59 req-74558 POST /v2/jobs/8532 status=500 ms=32
+2026-11-01 16:15:47 req-48000 POST /app/items/9650 status=500 ms=100
+2026-11-01 16:15:52 req-31515 PUT /web/events/3954 status=404 ms=1620
+2026-11-01 16:16:02 req-91105 PUT /web/items/2566 status=200 ms=332
+2026-11-01 16:16:53 req-11671 POST /v2/sessions/2334 status=200 ms=1121
+2026-11-01 16:17:12 req-94343 GET /v2/sessions/2508 status=500 ms=476
+2026-11-01 16:18:41 req-34983 PUT /app/records/3554 status=200 ms=636
+2026-11-01 16:19:18 req-70653 PUT /web/events/6135 status=200 ms=1717
+2026-11-01 16:20:13 req-98628 PUT /web/records/1504 status=200 ms=818
+2026-11-01 16:20:18 req-98634 POST /v2/items/702 status=400 ms=1849
+2026-11-01 16:21:37 req-62237 GET /web/jobs/3708 status=200 ms=138
+2026-11-01 16:22:47 req-75232 POST /app/records/9538 status=404 ms=2243
+2026-11-01 16:23:14 req-35166 POST /web/events/6779 status=409 ms=245
+2026-11-01 16:23:40 req-83821 POST /v2/jobs/6788 status=404 ms=1491
+
+--- follow-up from Tomas ---
+Please tell me if you need a screen recording, and I will make one tonight. Our account manager suggested that I send this to support directly, which is why I am writing here. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. We had no trouble with this until the start of the month, so the timing may point you to something that changed.
+
+--
+Tomas Mbeki
+Wyndham Tools
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

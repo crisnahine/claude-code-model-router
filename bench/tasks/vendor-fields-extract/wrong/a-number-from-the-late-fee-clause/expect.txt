@@ -1,0 +1,1 @@
+bexhill-training payment_days is 33

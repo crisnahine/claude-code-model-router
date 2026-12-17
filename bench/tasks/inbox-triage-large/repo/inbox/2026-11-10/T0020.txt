@@ -1,0 +1,54 @@
+Ticket: T0020
+Received: 2026-11-10 08:08
+From: Tobias Lindqvist <tobias.lindqvist@corranfoods.example.org>
+Account: Corran Foods (plan: Starter)
+
+-- form --
+Module: Exports
+Issue: a number on the page looks wrong
+Refund requested: $500.00
+-- end form --
+
+I need help getting our records the way we expect them. The page involved is Exports, and what we see is that a number on the page looks wrong. We would like a written summary of the cause once you find it, for our records. I can give you a login for a test user if you would like to see it for yourselves. I am sending this from my own address because the shared support mailbox at our company is not monitored today. My manager asked me to get this resolved before our next planning meeting, which is on Thursday. The people most affected are in our operations team, who rely on this for their daily routine. A similar thing happened last spring and cleared by itself after a day, but this time it has lasted longer. We keep a short list of known issues on our side, and this one is not on it. I checked your status page and it shows no incident, so I assume this is specific to our account. Our invoice total this month was $8,784.52, in case that helps you find us.
+
+--- reply from Kofi (support) ---
+I attached the support article that covers the usual causes, in case one of them fits.
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+I checked the account and can see the activity you describe on the dates you gave.
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+
+--- details pasted by the customer ---
+2026-11-01 16:30:52 req-52709 GET /v2/records/7109 status=200 ms=552
+2026-11-01 16:30:54 req-54501 POST /app/sessions/5240 status=204 ms=2283
+2026-11-01 16:31:32 req-73763 GET /v2/items/1587 status=404 ms=2316
+2026-11-01 16:32:21 req-70711 POST /internal/sessions/3237 status=400 ms=722
+2026-11-01 16:33:34 req-40347 POST /app/records/1884 status=204 ms=652
+2026-11-01 16:34:47 req-23165 GET /v2/records/3425 status=409 ms=1954
+2026-11-01 16:35:20 req-79266 PUT /app/items/1896 status=500 ms=2107
+2026-11-01 16:36:01 req-48317 POST /app/records/4771 status=200 ms=116
+2026-11-01 16:36:33 req-52449 PUT /app/jobs/6593 status=200 ms=171
+2026-11-01 16:37:12 req-45205 GET /internal/records/7530 status=409 ms=408
+2026-11-01 16:37:29 req-49761 POST /internal/events/8063 status=204 ms=1254
+2026-11-01 16:37:48 req-83130 POST /web/events/7546 status=204 ms=2144
+2026-11-01 16:38:57 req-11702 POST /web/records/170 status=200 ms=2377
+2026-11-01 16:39:21 req-89516 POST /web/items/3068 status=400 ms=924
+2026-11-01 16:40:20 req-83235 PUT /app/jobs/1403 status=200 ms=1335
+2026-11-01 16:40:36 req-56031 GET /v2/records/2812 status=204 ms=1473
+2026-11-01 16:41:05 req-47586 PUT /app/items/6689 status=200 ms=1037
+2026-11-01 16:42:16 req-25366 POST /internal/records/9178 status=500 ms=1471
+2026-11-01 16:43:30 req-45339 GET /app/jobs/2767 status=404 ms=1662
+2026-11-01 16:44:47 req-45102 POST /v2/events/6844 status=404 ms=1059
+2026-11-01 16:45:09 req-98859 POST /app/sessions/2249 status=400 ms=250
+2026-11-01 16:45:28 req-95637 PUT /web/jobs/8630 status=200 ms=1070
+2026-11-01 16:46:33 req-98288 PUT /app/events/8368 status=200 ms=1512
+2026-11-01 16:46:56 req-76582 PUT /web/records/9113 status=200 ms=1902
+2026-11-01 16:48:00 req-91508 GET /web/events/9451 status=409 ms=1209
+2026-11-01 16:49:10 req-64210 POST /internal/records/5509 status=400 ms=320
+
+--- follow-up from Tobias ---
+This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine. We run the product on the latest version of two common browsers and the result is the same in both. We had no trouble with this until the start of the month, so the timing may point you to something that changed.
+
+--
+Tobias Lindqvist
+Corran Foods
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: dunekit
+Version: 4.8.6
+Summary: Keeps a bounded queue of jobs in memory and hands them to workers in order.
+Home-page: https://example.org/dunekit
+Author: J. Okafor
+Requires-Python: >=3.8

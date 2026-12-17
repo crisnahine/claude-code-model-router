@@ -1,0 +1,54 @@
+Ticket: T0013
+Received: 2026-11-06 08:27
+From: Priya Novak <priya.novak@ferrisbaydental.example.org>
+Account: Ferris Bay Dental (plan: Starter)
+
+-- form --
+Module: Invoices
+Issue: a feature we used last week is gone
+Refund requested: $2,500.00
+-- end form --
+
+I am writing about a charge on our account that does not match what we agreed. The page involved is Invoices, and what we see is that a feature we used last week is gone. Two of my colleagues see exactly what I see, so I do not think it is only my computer. I am sending this from my own address because the shared support mailbox at our company is not monitored today. The people most affected are in our operations team, who rely on this for their daily routine. I can give you a login for a test user if you would like to see it for yourselves. A similar thing happened last spring and cleared by itself after a day, but this time it has lasted longer. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. Our account manager suggested that I send this to support directly, which is why I am writing here. I would rather you keep the whole thread on this ticket so my team can follow it. Our invoice total this month was $8,322.60, in case that helps you find us.
+
+--- reply from Ines (support) ---
+While we look, you can keep working as you do now; nothing you do will make this worse.
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+I attached the support article that covers the usual causes, in case one of them fits.
+I checked the account and can see the activity you describe on the dates you gave.
+
+--- details pasted by the customer ---
+2026-11-01 11:09:20 req-24492 GET /v2/sessions/5421 status=200 ms=1505
+2026-11-01 11:10:08 req-19845 PUT /web/items/3295 status=200 ms=1561
+2026-11-01 11:11:24 req-71797 GET /web/jobs/6166 status=400 ms=1577
+2026-11-01 11:12:09 req-73826 PUT /web/events/7697 status=200 ms=924
+2026-11-01 11:12:55 req-80534 PUT /internal/items/536 status=204 ms=2300
+2026-11-01 11:13:53 req-65616 GET /internal/events/1755 status=500 ms=2039
+2026-11-01 11:14:12 req-70907 PUT /app/sessions/3180 status=200 ms=2181
+2026-11-01 11:15:12 req-38730 PUT /web/sessions/5248 status=500 ms=1965
+2026-11-01 11:15:13 req-29434 GET /v2/events/120 status=404 ms=1790
+2026-11-01 11:15:17 req-78943 PUT /web/jobs/9604 status=204 ms=570
+2026-11-01 11:16:16 req-68640 GET /web/sessions/1757 status=404 ms=826
+2026-11-01 11:16:17 req-95205 POST /internal/items/4939 status=200 ms=668
+2026-11-01 11:17:01 req-54474 PUT /v2/records/487 status=500 ms=1714
+2026-11-01 11:18:07 req-49095 PUT /web/items/7599 status=200 ms=304
+2026-11-01 11:19:17 req-68233 PUT /v2/items/9980 status=200 ms=232
+2026-11-01 11:19:21 req-63789 PUT /internal/sessions/7466 status=200 ms=2139
+2026-11-01 11:19:54 req-63372 POST /web/items/3100 status=200 ms=323
+2026-11-01 11:21:11 req-76727 POST /app/sessions/5019 status=404 ms=2144
+2026-11-01 11:22:22 req-93140 PUT /web/items/7519 status=409 ms=1510
+2026-11-01 11:23:16 req-68380 PUT /v2/items/9971 status=200 ms=1430
+2026-11-01 11:23:57 req-56061 PUT /internal/records/5435 status=409 ms=637
+2026-11-01 11:24:59 req-66386 POST /v2/items/2361 status=500 ms=304
+2026-11-01 11:25:21 req-83440 PUT /internal/events/1961 status=500 ms=282
+2026-11-01 11:26:21 req-77570 POST /v2/items/8009 status=404 ms=1325
+2026-11-01 11:27:32 req-92590 PUT /web/records/734 status=400 ms=838
+2026-11-01 11:27:48 req-89186 POST /internal/events/3266 status=500 ms=1521
+
+--- follow-up from Priya ---
+We had no trouble with this until the start of the month, so the timing may point you to something that changed. I have copied in a few details below that may help your team find the cause. We run the product on the latest version of two common browsers and the result is the same in both. Nobody on our side changed anything in the settings before this started, as far as we can tell.
+
+--
+Priya Novak
+Ferris Bay Dental
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

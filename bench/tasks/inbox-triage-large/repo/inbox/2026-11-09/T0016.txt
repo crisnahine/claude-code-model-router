@@ -1,0 +1,54 @@
+Ticket: T0016
+Received: 2026-11-09 09:03
+From: Felix Sorensen <felix.sorensen@brackwaterfreight.example.org>
+Account: Brackwater Freight (plan: Free)
+
+-- form --
+Section: email digests
+Problem: a confirmation email never arrived
+The customer asks for a refund of $500.00
+-- end form --
+
+Our team starts the day on this screen and it has become a real obstacle. The page involved is email digests, and what we see is that a confirmation email never arrived. I checked your status page and it shows no incident, so I assume this is specific to our account. A similar thing happened last spring and cleared by itself after a day, but this time it has lasted longer. I can give you a login for a test user if you would like to see it for yourselves. I have not made any changes to our contract or our plan, in case that matters. We are happy to jump on a call if that is faster than writing back and forth. Please tell me if you need a screen recording, and I will make one tonight. We keep a short list of known issues on our side, and this one is not on it. We run the product on the latest version of two common browsers and the result is the same in both. Our invoice total this month was $1,299.44, in case that helps you find us.
+
+--- reply from Sam (support) ---
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+Thanks for the report. I have read it and added your account details to the ticket.
+I have asked the team that owns this area to look at the logs for your workspace.
+While we look, you can keep working as you do now; nothing you do will make this worse.
+
+--- details pasted by the customer ---
+2026-11-01 19:07:12 req-61606 POST /v2/jobs/2073 status=400 ms=1741
+2026-11-01 19:08:38 req-76987 POST /internal/events/9341 status=404 ms=459
+2026-11-01 19:09:03 req-21430 GET /app/jobs/7107 status=400 ms=1483
+2026-11-01 19:10:12 req-64725 GET /internal/items/3308 status=200 ms=2301
+2026-11-01 19:11:26 req-96448 POST /v2/items/1344 status=200 ms=1995
+2026-11-01 19:11:54 req-80997 PUT /web/jobs/9760 status=404 ms=131
+2026-11-01 19:13:04 req-59185 GET /internal/items/1342 status=409 ms=1915
+2026-11-01 19:14:02 req-88793 POST /web/items/2223 status=200 ms=645
+2026-11-01 19:15:01 req-83959 PUT /app/records/2608 status=204 ms=412
+2026-11-01 19:15:33 req-65322 POST /app/sessions/9345 status=404 ms=691
+2026-11-01 19:16:48 req-86075 PUT /web/events/1217 status=200 ms=1619
+2026-11-01 19:18:05 req-75212 PUT /internal/events/9055 status=409 ms=664
+2026-11-01 19:19:31 req-66578 POST /web/sessions/2768 status=500 ms=210
+2026-11-01 19:20:33 req-50663 GET /v2/events/2852 status=200 ms=1930
+2026-11-01 19:21:55 req-93026 GET /web/items/1349 status=200 ms=799
+2026-11-01 19:22:20 req-78925 POST /v2/jobs/9982 status=200 ms=1115
+2026-11-01 19:23:13 req-34585 PUT /internal/jobs/6885 status=200 ms=1164
+2026-11-01 19:24:34 req-61714 GET /v2/records/1106 status=409 ms=314
+2026-11-01 19:25:58 req-70857 POST /internal/sessions/6568 status=404 ms=2200
+2026-11-01 19:26:53 req-88963 PUT /web/events/4350 status=200 ms=747
+2026-11-01 19:27:03 req-57617 GET /internal/sessions/8602 status=409 ms=1734
+2026-11-01 19:27:59 req-47850 POST /app/jobs/7425 status=500 ms=2310
+2026-11-01 19:28:45 req-52907 PUT /web/events/7028 status=200 ms=997
+2026-11-01 19:30:14 req-25273 POST /v2/records/876 status=400 ms=425
+2026-11-01 19:31:15 req-41521 PUT /app/jobs/972 status=200 ms=1568
+2026-11-01 19:32:10 req-94876 PUT /web/items/8358 status=400 ms=1784
+
+--- follow-up from Felix ---
+It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. Nobody on our side changed anything in the settings before this started, as far as we can tell. We would like a written summary of the cause once you find it, for our records. We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine.
+
+--
+Felix Sorensen
+Brackwater Freight
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

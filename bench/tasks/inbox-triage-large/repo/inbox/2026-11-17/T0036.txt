@@ -1,0 +1,54 @@
+Ticket: T0036
+Received: 2026-11-17 12:51
+From: Amara Novak <amara.novak@alderrowstudio.example.org>
+Account: Alder Row Studio (plan: Free)
+
+-- form --
+Area: Access reviews
+Symptom: a feature we used last week is gone
+Refund requested: none
+-- end form --
+
+Our security lead asked me to raise a question about what the product recorded. The page involved is Access reviews, and what we see is that a feature we used last week is gone. I checked your status page and it shows no incident, so I assume this is specific to our account. I can give you a login for a test user if you would like to see it for yourselves. I am sending this from my own address because the shared support mailbox at our company is not monitored today. Nobody on our side changed anything in the settings before this started, as far as we can tell. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. A similar thing happened last spring and cleared by itself after a day, but this time it has lasted longer. We are happy to jump on a call if that is faster than writing back and forth. My manager asked me to get this resolved before our next planning meeting, which is on Thursday. Our invoice total this month was $4,258.16, in case that helps you find us.
+
+--- reply from Kofi (support) ---
+Thanks for the report. I have read it and added your account details to the ticket.
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+While we look, you can keep working as you do now; nothing you do will make this worse.
+I attached the support article that covers the usual causes, in case one of them fits.
+
+--- details pasted by the customer ---
+2026-11-01 17:54:55 req-21846 PUT /web/events/8270 status=404 ms=1152
+2026-11-01 17:55:33 req-96086 POST /internal/records/9207 status=200 ms=2250
+2026-11-01 17:56:28 req-93430 POST /app/jobs/7698 status=404 ms=519
+2026-11-01 17:56:32 req-17858 PUT /internal/jobs/9167 status=200 ms=371
+2026-11-01 17:56:59 req-21828 POST /web/items/1101 status=204 ms=1592
+2026-11-01 17:58:02 req-51060 PUT /v2/jobs/2975 status=400 ms=1598
+2026-11-01 17:59:32 req-87048 PUT /app/sessions/8836 status=404 ms=2097
+2026-11-01 18:00:14 req-61886 POST /web/jobs/2493 status=204 ms=641
+2026-11-01 18:01:41 req-27029 GET /app/items/8794 status=200 ms=1604
+2026-11-01 18:02:44 req-72750 GET /v2/events/9591 status=500 ms=1499
+2026-11-01 18:02:51 req-93709 POST /app/events/9714 status=409 ms=1969
+2026-11-01 18:03:06 req-38974 PUT /internal/jobs/1480 status=409 ms=2303
+2026-11-01 18:04:26 req-83235 GET /internal/items/5736 status=204 ms=1900
+2026-11-01 18:05:22 req-94514 GET /v2/sessions/5875 status=200 ms=1565
+2026-11-01 18:05:49 req-29585 PUT /internal/events/9779 status=400 ms=2000
+2026-11-01 18:05:53 req-13890 GET /app/records/242 status=200 ms=950
+2026-11-01 18:06:27 req-79466 PUT /v2/records/5913 status=200 ms=85
+2026-11-01 18:07:20 req-10678 POST /web/sessions/6405 status=400 ms=2363
+2026-11-01 18:08:40 req-43823 GET /web/sessions/8397 status=400 ms=836
+2026-11-01 18:08:55 req-39868 PUT /internal/items/8643 status=400 ms=352
+2026-11-01 18:10:20 req-48035 POST /app/jobs/7173 status=200 ms=53
+2026-11-01 18:11:00 req-94899 GET /v2/items/3629 status=200 ms=1592
+2026-11-01 18:11:44 req-97179 PUT /web/jobs/1573 status=400 ms=1153
+2026-11-01 18:11:47 req-54129 POST /web/sessions/4006 status=200 ms=1920
+2026-11-01 18:11:52 req-19707 POST /app/sessions/7962 status=200 ms=927
+2026-11-01 18:13:05 req-32419 PUT /v2/records/1930 status=409 ms=154
+
+--- follow-up from Amara ---
+Our account manager suggested that I send this to support directly, which is why I am writing here. I have copied in a few details below that may help your team find the cause. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. We would like a written summary of the cause once you find it, for our records.
+
+--
+Amara Novak
+Alder Row Studio
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

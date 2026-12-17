@@ -1,0 +1,54 @@
+Ticket: T0057
+Received: 2026-11-26 16:30
+From: Elena Okafor <elena.okafor@redmerecycles.example.org>
+Account: Redmere Cycles (plan: Free)
+
+-- form --
+Product area: restore points
+What happened: a sign-in from a place we do not recognise
+Refund requested: none
+-- end form --
+
+We are moving a large amount of information in or out of the product and ran into trouble. The page involved is restore points, and what we see is that a sign-in from a place we do not recognise. Nobody on our side changed anything in the settings before this started, as far as we can tell. We had no trouble with this until the start of the month, so the timing may point you to something that changed. If this is a known limit of the product, please say so and point me to where it is written down. Our account manager suggested that I send this to support directly, which is why I am writing here. I am sending this from my own address because the shared support mailbox at our company is not monitored today. I have not made any changes to our contract or our plan, in case that matters. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. Our invoice total this month was $5,259.57, in case that helps you find us.
+
+--- reply from Sam (support) ---
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+While we look, you can keep working as you do now; nothing you do will make this worse.
+I have asked the team that owns this area to look at the logs for your workspace.
+Thanks for the report. I have read it and added your account details to the ticket.
+
+--- details pasted by the customer ---
+2026-11-01 08:50:23 req-84121 PUT /v2/items/3780 status=200 ms=2226
+2026-11-01 08:51:45 req-80043 GET /app/items/261 status=400 ms=1747
+2026-11-01 08:53:13 req-53459 PUT /web/events/1380 status=200 ms=2094
+2026-11-01 08:54:10 req-56266 GET /v2/jobs/3531 status=200 ms=2102
+2026-11-01 08:55:24 req-67981 POST /app/sessions/1320 status=404 ms=1695
+2026-11-01 08:55:27 req-95592 POST /internal/events/2145 status=200 ms=1835
+2026-11-01 08:56:11 req-37813 GET /app/events/6022 status=200 ms=1525
+2026-11-01 08:56:51 req-19509 GET /app/items/6223 status=200 ms=1288
+2026-11-01 08:58:09 req-20451 GET /v2/events/2810 status=200 ms=1598
+2026-11-01 08:58:34 req-20861 GET /v2/events/6557 status=200 ms=2079
+2026-11-01 08:59:42 req-49717 POST /internal/items/6415 status=500 ms=487
+2026-11-01 09:00:53 req-20943 GET /app/records/9686 status=200 ms=508
+2026-11-01 09:01:49 req-68463 POST /app/jobs/8792 status=404 ms=2271
+2026-11-01 09:02:24 req-24374 GET /web/items/7993 status=204 ms=2127
+2026-11-01 09:02:54 req-51702 PUT /web/sessions/5485 status=409 ms=2141
+2026-11-01 09:03:33 req-36565 PUT /app/sessions/2297 status=409 ms=2214
+2026-11-01 09:04:55 req-80494 PUT /web/sessions/6322 status=204 ms=1861
+2026-11-01 09:05:16 req-70505 GET /v2/records/2209 status=400 ms=541
+2026-11-01 09:05:33 req-76433 POST /v2/items/3304 status=200 ms=1445
+2026-11-01 09:06:26 req-22165 PUT /app/records/9446 status=409 ms=249
+2026-11-01 09:07:04 req-87854 POST /web/jobs/7113 status=200 ms=1447
+2026-11-01 09:08:30 req-28919 POST /web/jobs/6444 status=200 ms=2350
+2026-11-01 09:08:36 req-78977 GET /v2/sessions/3332 status=204 ms=815
+2026-11-01 09:09:43 req-65764 GET /app/sessions/6112 status=200 ms=2250
+2026-11-01 09:10:59 req-53974 PUT /app/jobs/3549 status=200 ms=1918
+2026-11-01 09:11:52 req-96160 PUT /app/jobs/8203 status=204 ms=962
+
+--- follow-up from Elena ---
+My manager asked me to get this resolved before our next planning meeting, which is on Thursday. I can give you a login for a test user if you would like to see it for yourselves. We use the product every day for our core work, so we notice a change quickly. Two of my colleagues see exactly what I see, so I do not think it is only my computer.
+
+--
+Elena Okafor
+Redmere Cycles
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

@@ -1,0 +1,54 @@
+Ticket: T0038
+Received: 2026-11-18 14:22
+From: Yara Mbeki <yara.mbeki@greylagenergy.example.org>
+Account: Greylag Energy (plan: Free)
+
+-- form --
+Section: Sign-in
+Problem: a feature we used last week is gone
+Refund requested: none
+-- end form --
+
+A colleague asked me to report a problem with a profile on our account. The page involved is Sign-in, and what we see is that a feature we used last week is gone. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine. Our own IT team looked at our network and found nothing that would explain it. Please tell me if you need a screen recording, and I will make one tonight. We are happy to jump on a call if that is faster than writing back and forth. We had no trouble with this until the start of the month, so the timing may point you to something that changed. I can give you a login for a test user if you would like to see it for yourselves. A similar thing happened last spring and cleared by itself after a day, but this time it has lasted longer. Our invoice total this month was $2,697.04, in case that helps you find us.
+
+--- reply from Ines (support) ---
+I attached the support article that covers the usual causes, in case one of them fits.
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+I checked the account and can see the activity you describe on the dates you gave.
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+
+--- details pasted by the customer ---
+2026-11-01 15:55:45 req-79980 GET /v2/items/8193 status=200 ms=1478
+2026-11-01 15:56:36 req-34117 GET /internal/items/5510 status=500 ms=651
+2026-11-01 15:57:56 req-34812 POST /app/records/7254 status=204 ms=689
+2026-11-01 15:58:40 req-17047 POST /internal/items/4416 status=404 ms=221
+2026-11-01 15:59:14 req-80493 GET /internal/sessions/5446 status=500 ms=167
+2026-11-01 16:00:40 req-69990 GET /web/sessions/3618 status=409 ms=1485
+2026-11-01 16:01:46 req-54076 POST /app/sessions/6207 status=204 ms=665
+2026-11-01 16:01:57 req-25124 GET /web/items/8936 status=204 ms=579
+2026-11-01 16:02:21 req-24829 GET /web/jobs/2708 status=409 ms=1646
+2026-11-01 16:03:05 req-96587 GET /app/records/9298 status=204 ms=542
+2026-11-01 16:04:12 req-94072 POST /web/events/6799 status=409 ms=1577
+2026-11-01 16:04:15 req-44414 GET /web/records/4223 status=200 ms=559
+2026-11-01 16:04:46 req-16632 PUT /v2/items/151 status=404 ms=1512
+2026-11-01 16:06:05 req-20641 GET /app/jobs/3200 status=200 ms=1618
+2026-11-01 16:06:31 req-71521 PUT /internal/records/1102 status=200 ms=1374
+2026-11-01 16:06:41 req-95278 POST /web/sessions/6490 status=409 ms=633
+2026-11-01 16:07:48 req-59124 GET /web/sessions/1422 status=200 ms=47
+2026-11-01 16:08:00 req-72328 PUT /internal/events/2448 status=500 ms=1018
+2026-11-01 16:08:03 req-88469 GET /app/jobs/2251 status=200 ms=219
+2026-11-01 16:09:05 req-45751 POST /web/events/3688 status=200 ms=701
+2026-11-01 16:09:51 req-10149 POST /app/records/8382 status=500 ms=1557
+2026-11-01 16:10:31 req-90329 GET /v2/events/3274 status=400 ms=2180
+2026-11-01 16:10:46 req-60591 PUT /v2/records/2321 status=500 ms=2169
+2026-11-01 16:12:08 req-35666 POST /app/jobs/3001 status=409 ms=1955
+2026-11-01 16:12:20 req-50755 POST /web/jobs/9421 status=204 ms=542
+2026-11-01 16:13:46 req-21501 PUT /web/jobs/7468 status=404 ms=1449
+
+--- follow-up from Yara ---
+We run the product on the latest version of two common browsers and the result is the same in both. I would rather you keep the whole thread on this ticket so my team can follow it. The people most affected are in our operations team, who rely on this for their daily routine. I am sending this from my own address because the shared support mailbox at our company is not monitored today.
+
+--
+Yara Mbeki
+Greylag Energy
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

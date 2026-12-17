@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: plumepatch
+Version: 2.11.4
+Summary: Builds and signs a short-lived token from a set of claims and checks it on the way back.
+Home-page: https://example.org/plumepatch
+Author: Marlow Labs
+Requires-Python: >=3.8

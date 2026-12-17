@@ -1,0 +1,54 @@
+Ticket: T0028
+Received: 2026-11-13 12:57
+From: Oskar Tanaka <oskar.tanaka@wyndhamtools.example.org>
+Account: Wyndham Tools (plan: Starter)
+
+-- form --
+Area: Access reviews
+Symptom: a number on the page looks wrong
+Refund requested: none
+-- end form --
+
+We are running our regular review of who can do what in the product. The page involved is Access reviews, and what we see is that a number on the page looks wrong. Please tell me if you need a screen recording, and I will make one tonight. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. We had no trouble with this until the start of the month, so the timing may point you to something that changed. We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine. Nobody on our side changed anything in the settings before this started, as far as we can tell. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. If this is a known limit of the product, please say so and point me to where it is written down. We run the product on the latest version of two common browsers and the result is the same in both. Our invoice total this month was $2,321.66, in case that helps you find us.
+
+--- reply from Ravi (support) ---
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+I attached the support article that covers the usual causes, in case one of them fits.
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+Thanks for the report. I have read it and added your account details to the ticket.
+
+--- details pasted by the customer ---
+2026-11-01 18:51:55 req-64345 GET /web/events/4372 status=404 ms=1305
+2026-11-01 18:52:36 req-46200 POST /app/records/1648 status=500 ms=1047
+2026-11-01 18:53:21 req-82836 GET /app/sessions/8644 status=200 ms=1212
+2026-11-01 18:53:29 req-26154 POST /v2/records/4252 status=409 ms=849
+2026-11-01 18:53:47 req-89070 POST /internal/jobs/1678 status=500 ms=96
+2026-11-01 18:55:06 req-59404 POST /internal/sessions/4911 status=400 ms=851
+2026-11-01 18:56:31 req-76166 POST /app/jobs/4973 status=409 ms=507
+2026-11-01 18:56:40 req-68862 POST /v2/sessions/9326 status=200 ms=2036
+2026-11-01 18:57:20 req-60897 POST /web/sessions/2640 status=204 ms=1474
+2026-11-01 18:58:35 req-86552 POST /v2/items/8986 status=200 ms=659
+2026-11-01 18:59:03 req-92766 POST /web/records/9090 status=200 ms=1248
+2026-11-01 19:00:02 req-71837 POST /app/sessions/7657 status=204 ms=1138
+2026-11-01 19:00:52 req-43763 PUT /web/records/8421 status=404 ms=1780
+2026-11-01 19:01:01 req-63668 GET /internal/jobs/7165 status=200 ms=474
+2026-11-01 19:02:31 req-16849 PUT /app/sessions/1152 status=200 ms=1076
+2026-11-01 19:03:30 req-92245 POST /app/items/4486 status=204 ms=2197
+2026-11-01 19:04:41 req-95614 GET /v2/records/7550 status=204 ms=1606
+2026-11-01 19:05:45 req-59898 POST /app/jobs/9261 status=400 ms=1324
+2026-11-01 19:05:56 req-15675 GET /app/events/4131 status=200 ms=2332
+2026-11-01 19:06:16 req-14991 GET /web/jobs/5779 status=409 ms=2163
+2026-11-01 19:07:29 req-44744 PUT /web/items/3297 status=500 ms=1417
+2026-11-01 19:08:34 req-14477 PUT /web/events/4785 status=404 ms=1950
+2026-11-01 19:10:04 req-64704 GET /internal/sessions/2057 status=404 ms=859
+2026-11-01 19:10:53 req-65895 GET /app/sessions/4737 status=400 ms=560
+2026-11-01 19:11:53 req-79364 PUT /v2/records/8535 status=409 ms=2344
+2026-11-01 19:13:23 req-37050 PUT /internal/jobs/2351 status=409 ms=615
+
+--- follow-up from Oskar ---
+I have not made any changes to our contract or our plan, in case that matters. We use the product every day for our core work, so we notice a change quickly. I am sending this from my own address because the shared support mailbox at our company is not monitored today. We keep a short list of known issues on our side, and this one is not on it.
+
+--
+Oskar Tanaka
+Wyndham Tools
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

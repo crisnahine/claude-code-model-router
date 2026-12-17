@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: quillgrid
+Version: 2.12.3
+Summary: Keeps a bounded queue of jobs in memory and hands them to workers in order.
+Home-page: https://example.org/quillgrid
+Author: Saltmarsh Contributors
+Requires-Python: >=3.8
