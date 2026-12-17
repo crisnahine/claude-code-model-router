@@ -1692,7 +1692,8 @@ class ScanRules(Sandbox):
         env = {**os.environ, "HOME": str(empty), "XDG_CONFIG_HOME": str(empty), "GIT_CONFIG_GLOBAL": str(empty / "config"),
                "GIT_CONFIG_NOSYSTEM": "1"}
         subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
-                        "-c", "init.defaultBranch=main", *args], cwd=cwd or self.project, check=True, env=env, capture_output=True)
+                        # Git's background upkeep would remove a lock file while a test walks .git.
+                        "-c", "maintenance.auto=false", "-c", "gc.auto=0", "-c", "init.defaultBranch=main", *args], cwd=cwd or self.project, check=True, env=env, capture_output=True)
 
     def commit_all(self, *init: str) -> None:
         self.git("init", "-q", *init)

@@ -2228,6 +2228,7 @@ class StopCheck(StopTranscripts):
 
         def change():
             path.write_text("x = 2\n", encoding="utf-8")
+            os.utime(path, (self.clock + 0.15, self.clock + 0.15))  # inside the call, however slow the machine
             time.sleep(0.5)
             path.chmod(0o755)
         self.assertIsNotNone(self.agent_shell_changing("sh gen.sh", change, ends=0.2))

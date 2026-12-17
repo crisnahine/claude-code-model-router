@@ -228,9 +228,11 @@ project_names_option() {
     [ -n "$start" ] && [ -d "$start" ] || continue
     [ -z "$seen" ] || [ ! "$start" -ef "$seen" ] || continue
     seen=$start
-    root=$start
-    repo=
     d=$start
+    # A Windows path with backslashes has no parent `parent` can cut, so the walk takes the shell's own spelling.
+    case $d in *\\*) d=$(cd "$start" 2>/dev/null && pwd) || d=$start ;; esac
+    root=$d
+    repo=
     while :; do
       same_folder "$d" "${HOME-}" && break
       if [ -e "$d/.git" ]; then root=$d; repo=1; break; fi
