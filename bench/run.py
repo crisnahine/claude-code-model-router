@@ -605,6 +605,25 @@ def grade_sandbox(scratch: Path) -> tuple[list[str], str | None]:
     return [], None
 
 
+def keep_copy(source: Path, target: Path) -> Path | None:
+    """`source` copied to `target` with every key blanked, or None. A file the run left that can't be copied drops this
+    copy, not the batch; a keep folder that can't be written still stops it. A failed copy is removed, keys and all."""
+    if not os.access(source, os.R_OK | os.X_OK):  # the ignore callback never sees the root, and the harness owns it
+        os.chmod(source, stat.S_IRWXU)
+    made = not target.exists()
+    try:
+        shutil.copytree(source, target, symlinks=True, ignore=_uncopyable)
+        rowfile.redact_files(target)
+        return target
+    except shutil.Error:
+        shutil.rmtree(target, ignore_errors=True)
+        return None
+    except BaseException:
+        if made:
+            shutil.rmtree(target, ignore_errors=True)
+        raise
+
+
 # Only stops a check that hangs. On an idle machine a grade takes about 22 s for a fast right answer and about 40 s for
 # one near the task's limit, so 300 s stops a right answer only on a machine about 7 or more times slower.
 GRADE_TIMEOUT = 300
@@ -1082,16 +1101,13 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
         extras = run_quality(task, work, final, graded, stopped_by)
         denied = bool(result.get("permission_denials"))
         if options.get("transcripts") and (not graded.passed or denied) and session_dir(env).is_dir():
-            transcripts = Path(options["transcripts"]) / scratch.name
-            shutil.copytree(session_dir(env), transcripts, symlinks=True, ignore=_uncopyable)
-            rowfile.redact_files(transcripts)
+            transcripts = keep_copy(session_dir(env), Path(options["transcripts"]) / scratch.name)
         if options.get("keep"):
             target = Path(options["keep"]) / scratch.name
-            shutil.copytree(scratch, target, symlinks=True, ignore=_uncopyable)
-            if session_dir(env).is_dir():
-                shutil.copytree(session_dir(env), target / "session", symlinks=True, ignore=_uncopyable)
-            rowfile.redact_files(target)
-            kept = target
+            kept = keep_copy(scratch, target)
+            if kept and session_dir(env).is_dir() and not keep_copy(session_dir(env), target / "session"):
+                shutil.rmtree(target, ignore_errors=True)
+                kept = None
     except BaseException as exc:
         stopped = exc
         if isinstance(exc, Terminated):

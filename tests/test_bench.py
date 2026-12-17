@@ -3219,6 +3219,53 @@ class Sessions(unittest.TestCase):
             self.assertTrue((folder / "work" / "app" / "settings.py").is_file())
 
 
+class KeepCopy(unittest.TestCase):
+    """A kept copy never holds a key and never stops the batch for what one run left behind."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.source, self.target = self.tmp / "run", self.tmp / "kept" / "run"
+        (self.source / "work").mkdir(parents=True)
+        (self.target.parent).mkdir()
+
+    def test_a_read_only_file_holding_a_key_is_blanked_in_the_copy(self):
+        secret = self.source / "work" / "object"
+        secret.write_text("key sk-ant-FAKE123\n")
+        secret.chmod(0o444)
+        self.assertEqual(run.keep_copy(self.source, self.target), self.target)
+        self.assertNotIn("sk-ant-FAKE123", (self.target / "work" / "object").read_text())
+
+    @unittest.skipIf(sys.platform == "win32" or getattr(os, "geteuid", lambda: 1)() == 0,
+                     "needs POSIX file modes, which root ignores")
+    def test_a_folder_the_run_made_unreadable_is_still_copied(self):
+        (self.source / "work" / "notes.md").write_text("notes\n")
+        self.source.chmod(0)
+        self.assertEqual(run.keep_copy(self.source, self.target), self.target)
+        self.assertEqual((self.target / "work" / "notes.md").read_text(), "notes\n")
+
+    def test_a_file_that_fails_to_copy_drops_the_copy_with_its_keys_and_the_batch_goes_on(self):
+        (self.source / "work" / "notes.md").write_text("key sk-ant-FAKE123\n")
+        copytree = shutil.copytree
+
+        def partial(source, target, *args, **kw):
+            copytree(source, target, *args, **kw)
+            if Path(source) == self.source:
+                raise shutil.Error([(str(source), str(target), "removed mid-copy")])
+
+        with unittest.mock.patch.object(run.shutil, "copytree", partial):
+            self.assertIsNone(run.keep_copy(self.source, self.target))
+        self.assertFalse(self.target.exists())
+
+    @unittest.skipIf(sys.platform == "win32" or getattr(os, "geteuid", lambda: 1)() == 0,
+                     "needs POSIX file modes, which root ignores")
+    def test_a_keep_folder_that_cannot_be_written_stops_the_batch(self):
+        self.target.parent.chmod(0o500)
+        self.addCleanup(self.target.parent.chmod, 0o700)
+        with self.assertRaises(OSError):
+            run.keep_copy(self.source, self.target)
+
+
 class Stopped(unittest.TestCase):
     """Once claude starts the run costs money: whatever stops it or the steps after it, its row is written and
     its scratch and session folders are removed."""

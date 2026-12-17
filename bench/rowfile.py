@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 from pathlib import Path
 
 SCHEMA = 3  # a row's schema says which harness wrote it; a reader that checks refuses a row below this
@@ -31,6 +32,7 @@ def redact_files(folder: Path) -> None:
         if path.is_file() and not path.is_symlink():
             data = path.read_bytes()
             if (clean := redact(data)) != data:
+                path.chmod(path.stat().st_mode | stat.S_IWUSR)  # a run can leave a file read-only, as git does
                 path.write_bytes(clean)
 
 
