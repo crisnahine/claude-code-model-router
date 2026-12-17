@@ -13,9 +13,10 @@ const KEYS = ['availableModels', 'deniedModels', 'availableModelsMatch', 'modelO
 // and before the session's model is known a project's may only lower a call.
 const PINS = ['CLAUDE_CODE_SUBAGENT_MODEL_FORCE', 'CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL', 'CLAUDE_CODE_SUBAGENT_EFFORT', 'CLAUDE_CODE_EFFORT_LEVEL']
 const EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max']
-// The max_tier and min_tier ladder, weakest first, for a call the runtime didn't answer; NAMES are other names a family answers to.
+// The max_tier and min_tier ladder, weakest first, for a call the runtime didn't answer; TWINS are names a family's models hold, ALIASES whole names it answers to, with any [..] suffix left off.
 const TIERS: readonly string[] = ['haiku', 'sonnet', 'opus', 'fable']
-const NAMES: Readonly<Record<string, string>> = { mythos: 'fable', best: 'opus' }
+const TWINS: Readonly<Record<string, string>> = { mythos: 'fable' }
+const ALIASES: Readonly<Record<string, string>> = { best: 'opus' }
 // The id names a file the fallback looks up, so only a plain one is marked.
 const PLAIN_ID = /^[A-Za-z0-9_-]{1,128}$/
 // A model a repository's settings can set is shown only as a plain name, as the runtime shows one (config._PLAIN_NAME).
@@ -159,7 +160,8 @@ async function mark($: EngineInterface, name: string): Promise<boolean> {
 function family(model: string | undefined): string | undefined {
   const name = model?.toLowerCase()
   return name === undefined ? undefined
-    : TIERS.find(tier => name.includes(tier)) ?? Object.entries(NAMES).find(([other]) => name.includes(other))?.[1] ?? name
+    : TIERS.find(tier => name.includes(tier)) ?? Object.entries(TWINS).find(([twin]) => name.includes(twin))?.[1]
+      ?? Object.entries(ALIASES).find(([alias]) => alias === name.split('[')[0])?.[1] ?? name
 }
 
 // Whether a later link moved the spawn to another family than this mod sent: the engine's own entry holds what core
@@ -988,6 +990,7 @@ export const register: Register = (on, options) => {
   // The session id the settings layers last went to, and the session's model then, which the delegation texts name and
   // mod-delegate sends, so a later model switch can tell whether the table changed.
   let sentFor: string | undefined
+  let endedFor: string | undefined
   let modelFor: string | undefined
   // Whether this session's first refusal has told the person how to turn refusals off.
   let toldOff = false
@@ -1196,8 +1199,11 @@ export const register: Register = (on, options) => {
 
   on('session.end', async ($, e, next) => {
     if (e.reason === 'clear') {
-      sentFor = undefined
+      sentFor = endedFor = undefined
       toldOff = false
+    } else {
+      // After a reload whose session.start couldn't read the id, the ended session's id still marks the next session as new.
+      endedFor = e.sessionId
     }
     const done = await next(e)
     if (live.interactive) {
@@ -1353,12 +1359,15 @@ export const register: Register = (on, options) => {
       const model = await sessionModel($)
       if (id !== undefined && (id !== sentFor || (model !== undefined && model !== modelFor) || unheard)) {
         if (id !== sentFor) {
+          const was = sentFor ?? endedFor
+          if (was !== undefined && was !== id && live.interactive) forget(desk)
           toldOff = false
           owing = dropped = false
           unrecorded = 0
           noteId = gave = undefined
         }
         sentFor = id
+        endedFor = undefined
         modelFor = model
         started(await sendLayers($, opts, reads, model, landed()))
         refresh($, opts, live)
@@ -1432,7 +1441,7 @@ export const register: Register = (on, options) => {
     }
     const type = agentType.get(e.agentId)
     const listed = await agentUsage($, e.agentId, e.usage)
-    noted(desk, e.agentId, listed, !e.isAborted)
+    noted(desk, e.agentId, listed, e.reason === 'answer')
     const figures = listed?.figures ?? (e.usage ? { ...(type ? { subagent_type: type } : {}), usage: e.usage } : undefined)
     const call = agentCall.get(e.agentId)
     const ran = call && listed?.ran ? { tool_use_id: call, ran: listed.ran } : undefined

@@ -6,6 +6,7 @@ import bisect
 import errno
 import fnmatch
 import functools
+import hashlib
 import heapq
 import itertools
 import os
@@ -194,6 +195,10 @@ _run_until = 0.0
 _reported = False  # whether this hook run has printed a reader error
 
 
+class _TimeUp(Exception):
+    """The hook run's time or budget ran out while a command was being split."""
+
+
 def _charge(names: int) -> bool:
     """Takes `names` off the hook run's budget. False once it is spent or its time is up."""
     global _run_left
@@ -224,6 +229,8 @@ def _or_else(answer):
         def safe(*args, **kwargs):
             try:
                 return read(*args, **kwargs)
+            except _TimeUp:
+                return answer(*args, **kwargs) if callable(answer) else answer
             except Exception as exc:
                 _report(exc)
                 return answer(*args, **kwargs) if callable(answer) else answer
@@ -491,8 +498,9 @@ def _shell(hook_input: dict, tail: str | None = None) -> _Shell:
             break
         if isinstance(block.get("id"), str) and call not in read:  # a repeated id keeps its newest row's reading
             read[call] = _project_check(hook_input, command, block.get("name") == "PowerShell")
+    moved = transcript.rows(tail).moved({call for _, call, *_ in commands})
     for stamp, call, block, given, command in commands:
-        if not read.get(call) and (given.get("run_in_background") is True
+        if not read.get(call) and (given.get("run_in_background") is True or call in moved
                                    or _detaches(command, block.get("name") == "PowerShell")):
             background.add(call)
         if _heredoc_writes(hook_input, command, block.get("name") == "PowerShell"):
@@ -763,12 +771,19 @@ def _ran_until(tail: str | None, started: dict) -> list[tuple[float, float]]:
 _STAMP = _Lazy(r'"timestamp"\s*:\s*"([^"]+)"')
 
 
+_STAMP_READ = 16 * 1024 * 1024  # how far into a transcript its first stamp is looked for, a long first row included
+
+
 def _started(transcript_path: object) -> float:
     """When a transcript begins, or 0 when it can't be read."""
     try:
         with open(os.path.expanduser(str(transcript_path or "")), "rb") as fh:
-            found = _STAMP.search(fh.read(256 * 1024).decode("utf-8", "replace"))
-        return transcript.time_of(found.group(1)) if found else 0.0
+            left = _STAMP_READ
+            while left > 0 and (line := fh.readline(left)):
+                left -= len(line)
+                if found := _STAMP.search(line.decode("utf-8", "replace")):
+                    return transcript.time_of(found.group(1))
+        return 0.0
     except (OSError, ValueError):
         return 0.0
 
@@ -859,37 +874,282 @@ def _git_bool(value: str) -> bool | None:
     return amount != 0 if -2 ** 31 <= amount < 2 ** 31 else None
 
 
+_SAME_CHANGE = 0.05  # seconds between a file's write and change times that make them two changes
+
+
+def _changed_in(info: os.stat_result, since: float, now: float) -> float | None:
+    """The latest of a file's write and change times inside the window, or None: a rename, a copy that keeps times and an
+    unpack move only its change time, and a mode change after the window must not hide a write inside it. Windows has no
+    change time there, so it reads the creation time, which a copy that keeps the write time sets afresh."""
+    if os.name == "nt":
+        created = getattr(info, "st_birthtime", None)
+        times = (info.st_mtime, info.st_ctime if created is None else created)
+    else:
+        times = (info.st_mtime, info.st_ctime)
+    return max((at for at in times if since < at <= now), default=None)
+
+
 def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
     stop_at = time.monotonic() + _SCAN_SECONDS
-    folds = _folds(root)
-    found, seen, todo = [], 0, [(str(root), 0, [])]
-    while todo:
-        folder, depth, rules = todo.pop()
+    folds, posix = _folds(root), os.name != "nt"
+    found, seen, stopped, real, pending = [], 0, False, set(), []
+    try:
+        top = os.stat(root) if posix else None
+        moved_at, whole, device = (top.st_mtime, top.st_mtime_ns % 1_000_000_000 == 0, top.st_dev) if top else (0.0, True, 0)
+    except OSError:
+        moved_at, whole, device = 0.0, True, 0
+    todo = [(str(root), 0, [], moved_at, whole, device)]
+    start = len(str(root)) + 1
+
+    def vouch(info) -> None:
+        if posix and info.st_dev not in real and _real_birth(info):
+            real.add(info.st_dev)
+    while todo and not stopped:
+        folder, depth, rules, moved_at, whole, device = todo.pop()
+        # A folder whose own time moved and that holds no entry made with the move lost one: a delete leaves no file to stat.
+        moved, explained, arrived = since < moved_at <= now, False, False
         # Rules a folder's own .gitignore holds come after its parents', so they win.
-        rules = rules + own if (own := _ignore_rules(Path(folder), depth, folds)) else rules
+        rules = rules + own if (own := _ignore_rules(folder, depth, folds)) else rules
         try:
             with os.scandir(folder) as entries:
                 for entry in entries:
                     seen += 1
                     if seen > _SCAN_LIMIT or time.monotonic() > stop_at:
-                        return found
+                        stopped = True
+                        break
+                    probe = moved and not explained and not arrived and entry.name != ".git"
                     if entry.name.startswith("."):
+                        arrived = arrived or probe and _arrived(entry, moved_at, whole, None, vouch)
                         continue
-                    parts = entry.path[len(str(root)) + 1:].replace(os.sep, "/").split("/")
+                    parts = entry.path[start:].replace(os.sep, "/").split("/") if rules else None  # only a rule reads them
                     try:
                         if entry.is_dir(follow_symlinks=False):
                             name = entry.name.lower() if folds else entry.name
                             if name not in _NOT_WORK and not _ignored(parts, rules, True) and not _junction(entry):
-                                todo.append((entry.path, len(parts), rules))
+                                info = entry.stat(follow_symlinks=False) if posix else None
+                                todo.append((entry.path, depth + 1, rules, info.st_mtime if info else 0.0,
+                                             not info or info.st_mtime_ns % 1_000_000_000 == 0, info.st_dev if info else 0))
+                                if info:
+                                    vouch(info)
+                                arrived = arrived or probe and bool(info) and _arrived(entry, moved_at, whole, info, vouch)
+                            else:
+                                arrived = arrived or probe and _arrived(entry, moved_at, whole, None, vouch)
                             continue
                         info = entry.stat(follow_symlinks=False)
+                        vouch(info)
                     except OSError:
                         continue
-                    if since < info.st_mtime <= now and not _ignored(parts, rules, False):
-                        found.append((info.st_mtime, entry.path, info.st_size))
+                    at = _changed_in(info, since, now)
+                    if at is None:
+                        continue
+                    if _ignored(parts, rules, False):
+                        arrived = arrived or probe and _arrived(entry, moved_at, whole, info, vouch)
+                    else:
+                        explained = True
+                        found.append((at, entry.path, info.st_size))
+                        if since < info.st_mtime <= now and at - info.st_mtime > _SAME_CHANGE:  # a write, then a later mode change
+                            found.append((info.st_mtime, entry.path, info.st_size))
         except OSError:
             continue
+        if moved and not explained and not stopped:
+            (pending if arrived else found).append((moved_at, folder, device if arrived else 0))
+    tracked = _Tracked(root, since, stop_at, folds)
+    for moved_at, folder, device in pending:
+        # What explains the move is new entries only, so a delete shows only as a tracked name missing from the folder.
+        gone = None if stopped or device not in real else tracked.missing(folder)
+        found += [(moved_at, path, 0) for path in gone] if gone is not None else [(moved_at, folder, 0)]
     return found
+
+
+def _arrived(entry: os.DirEntry, moved_at: float, whole: bool, info: os.stat_result | None = None, vouch=None) -> bool:
+    """Whether an entry the scan doesn't report was made as its folder's time moved, so it, not a delete, moved it. Only a
+    birth time says so: a write time can't, since an entry that was changed has one that is new too. Where the system
+    keeps none, or the folder's time is in whole seconds, no entry explains the move."""
+    if whole:  # a coarse clock puts an entry and the folder in one step
+        return False
+    try:
+        info = info or entry.stat(follow_symlinks=False)
+        born = _born(info)
+    except OSError:
+        return False
+    if vouch:
+        vouch(info)
+    return born is not None and moved_at - 0.01 <= born <= moved_at + 0.25
+
+
+def _born(info) -> float | None:
+    """When the entry was made, or None where the system keeps no birth time or a mount reports 0."""
+    born = getattr(info, "st_birthtime", 0)
+    return born if born > 0 else None
+
+
+def _real_birth(info) -> bool:
+    """Whether the birth time is one: a mount that fills in its change time as the birth time never shows the two apart,
+    while a real one differs on any entry written or changed after it was made."""
+    born = _born(info)
+    return born is not None and born != info.st_ctime
+
+
+_INDEX_EXTENSIONS = 32  # git writes a handful, so more reads as no index
+_INDEX_BYTES = 16 * 1024 * 1024  # a larger index is read as unreadable, which keeps the folder reported
+
+
+class _Tracked:
+    """The names a repository's index file tracks, read the first time a folder asks (gitformat-index). The file is read
+    here and git is never run, as a repository can set a command for git to run."""
+
+    def __init__(self, root: Path, since: float, stop_at: float, folds: bool = False):
+        self.root, self.since, self.stop_at, self.folds, self.repo, self.keys = root, since, stop_at, folds, False, None
+
+    def missing(self, folder: str) -> list[str] | None:
+        """The paths tracked directly in `folder` that are gone from the disk, or None where the index can't say."""
+        if time.monotonic() > self.stop_at:
+            return None
+        if self.repo is False:
+            self.repo = self._read()
+        if self.repo is None:
+            return None
+        top, paths = self.repo
+        names = os.path.relpath(folder, top).split(os.sep)
+        names = [] if names == ["."] else names
+        try:
+            for at in range(1, len(names) + 1):
+                if time.monotonic() > self.stop_at or os.path.lexists(os.path.join(top, *names[:at], ".git")):
+                    return None  # a repository of its own in the way: its files aren't in this index
+        except ValueError:
+            return None
+        prefix = b"".join(os.fsencode(name) + b"/" for name in names)
+        if self.folds and prefix and self._spelled_otherwise(paths, prefix):
+            return None
+        at, gone = bisect.bisect_left(paths, prefix), []
+        while at < len(paths) and paths[at].startswith(prefix):
+            if time.monotonic() > self.stop_at:
+                return None
+            name, slash, _ = paths[at][len(prefix):].partition(b"/")
+            at = bisect.bisect_left(paths, prefix + name + b"0", at) if slash else at + 1  # past a folder's paths
+            path = os.path.join(folder, os.fsdecode(name))
+            try:
+                os.lstat(path)
+            except (FileNotFoundError, NotADirectoryError):
+                if path not in gone[-1:]:
+                    gone.append(path)
+            except (OSError, ValueError):
+                return None
+        return gone
+
+    def _spelled_otherwise(self, paths: list[bytes], prefix: bytes) -> bool:
+        """Whether more paths sit under this folder with case and Unicode form folded than with its exact bytes, as where the
+        index says `docs` and the disk says `Docs`, or the disk keeps the other form of an accent. Also true past the deadline."""
+        import unicodedata
+        if self.keys is None:
+            keys = []
+            for at, path in enumerate(paths):
+                if not at % 4096 and time.monotonic() > self.stop_at:
+                    return True
+                keys.append(unicodedata.normalize("NFC", path.decode("utf-8", "surrogateescape")).casefold())
+            self.keys = sorted(keys)
+        key = unicodedata.normalize("NFC", prefix.decode("utf-8", "surrogateescape")).casefold()
+        exact = bisect.bisect_left(paths, prefix[:-1] + b"0") - bisect.bisect_left(paths, prefix)
+        return exact != bisect.bisect_left(self.keys, key[:-1] + "0") - bisect.bisect_left(self.keys, key)
+
+    def _read(self) -> tuple[Path, list[bytes]] | None:
+        for top in (self.root, *self.root.parents):
+            try:
+                mode = os.lstat(top / ".git").st_mode
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            except (OSError, ValueError):
+                return None
+            break
+        else:
+            return self.root, []  # no repository: nothing is tracked, so no name can be missing
+        if stat.S_ISDIR(mode):
+            index = top / ".git" / "index"
+        elif stat.S_ISREG(mode) and (pointer := store.read_head(top / ".git", 4096) or b"").startswith(b"gitdir:"):
+            index = top / os.fsdecode(pointer[7:].strip()) / "index"  # a worktree's `.git` file names its own git folder
+        else:
+            return None
+        flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            fd = os.open(str(index), flags)
+        except (FileNotFoundError, NotADirectoryError):
+            return top, []
+        except (OSError, ValueError):
+            return None
+        try:
+            fh = open(fd, "rb")
+        except OSError:
+            os.close(fd)  # `open` leaves a descriptor it refuses, as a folder's, open
+            return None
+        try:
+            with fh:
+                info = os.fstat(fd)  # the time of the file read, so a newer index can't slip in between a check and the read
+                # An index written since the window began may have dropped the name with the file, as `git rm` does.
+                if not stat.S_ISREG(info.st_mode) or info.st_mtime > self.since:
+                    return None
+                raw = fh.read(_INDEX_BYTES + 1)
+        except OSError:
+            return None
+        paths = None if len(raw) > _INDEX_BYTES else _index_paths(raw, self.stop_at)
+        return None if paths is None else (top, paths)
+
+
+def _index_paths(raw: bytes, stop_at: float) -> list[bytes] | None:
+    """The sorted paths a git index file of version 2, 3 or 4 tracks, less those marked skip-worktree, or None for a file
+    this doesn't read: a failed checksum, a bad entry, a sparse directory or any extension git requires, such as a split index."""
+    if len(raw) < 32 or raw[:4] != b"DIRC" or int.from_bytes(raw[4:8], "big") not in (2, 3, 4):
+        return None
+    version, count = int.from_bytes(raw[4:8], "big"), int.from_bytes(raw[8:12], "big")
+    size = next((n for n, make in ((20, hashlib.sha1), (32, hashlib.sha256)) if make(raw[:-n]).digest() == raw[-n:]), 0)
+    if not size:
+        return None
+    end, at, name, paths, total = len(raw) - size, 12, b"", [], 0
+    try:
+        for entry in range(count):
+            if not entry % 4096 and time.monotonic() > stop_at:
+                return None
+            start, flags = at, int.from_bytes(raw[at + 40 + size:at + 42 + size], "big")
+            at += 42 + size
+            extended = 0
+            if flags & 0x4000:
+                if version == 2:
+                    return None
+                extended, at = int.from_bytes(raw[at:at + 2], "big"), at + 2
+            if int.from_bytes(raw[start + 24:start + 28], "big") & 0o170000 == 0o040000:
+                return None
+            if version == 4:
+                byte = raw[at]
+                drop, at = byte & 127, at + 1
+                for _ in range(4):
+                    if byte & 128:
+                        byte, at = raw[at], at + 1
+                        drop = ((drop + 1) << 7) | (byte & 127)
+                if byte & 128 or drop > len(name):
+                    return None
+                stop = raw.index(b"\0", at)
+                name, at = name[:len(name) - drop] + raw[at:stop], stop + 1
+            else:
+                stop = raw.index(b"\0", at)
+                name, at = raw[at:stop], start + ((stop - start + 8) & ~7)
+            total += len(name)
+            if at > end or len(name) > 4096 or total > 2 * _INDEX_BYTES:  # version 4 can expand a few bytes to a long name
+                return None
+            if not extended & 0x4000:  # skip-worktree: left out of the checkout, so not on the disk
+                paths.append(name)
+        for _ in range(_INDEX_EXTENSIONS + 1):  # an extension git requires has a lower case first letter
+            if at >= end:
+                break
+            if at + 8 > end or not b"A" <= raw[at:at + 1] <= b"Z" or time.monotonic() > stop_at:
+                return None
+            at += 8 + int.from_bytes(raw[at + 4:at + 8], "big")
+        else:
+            return None
+    except (IndexError, ValueError):
+        return None
+    if at != end:
+        return None
+    paths.sort()
+    return paths
 
 
 # A line past these is no path a project has, and would only cost time to match.
@@ -908,10 +1168,10 @@ class _Rule(NamedTuple):
 _junction = store.junction
 
 
-def _ignore_rules(folder: Path, depth: int, folds: bool) -> list[_Rule]:
+def _ignore_rules(folder: str, depth: int, folds: bool) -> list[_Rule]:
     """A folder's .gitignore, each name matched alone as fnmatch reads it, so no pattern can make a match run long."""
     # shortcut: no backslash escapes. Read them once a project's ignored output still shows up.
-    path = folder / ".gitignore"
+    path = os.path.join(folder, ".gitignore")
     try:
         if not stat.S_ISREG(os.lstat(path).st_mode):  # git doesn't follow a .gitignore that is a symlink; on Windows this check is all there is
             return []
@@ -2618,7 +2878,10 @@ _RARE_WORDS = _Lazy(
     r"|(?<![\w$./-])ulimit\s+(?:-\S+\s+)*-[A-Za-z]*[up]"  # a limit on processes
     r"|(?<![\w$.-])shopt\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*o")
 # A shell started with `-e` or `pipefail`, on a line with a literal failure that either one turns into a stop.
-_STOPPING_SHELL = _Lazy(r"(?<![\w$.-])(?:ba|z|da|k)?sh\s+(?:-[A-Za-z]+\s+|[-+]o\s+\w+\s+)*(?:-[A-Za-z]*e|-o\s+pipefail)")
+_SHELL_OPTION = r"(?:--(?:rcfile|init-file)[ \t]+[^\s-]\S*|--[\w-]*|[-+][A-Za-z]*o\s+\w+|[-+][A-Za-z]+)\s+"
+_STOPPING_SHELL = _Lazy(r"(?<![\w$.-])(?:ba|z|da|k)?sh\s+(?:" + _SHELL_OPTION + r"){0,16}(?:-[A-Za-z]*e|-o\s+pipefail)")
+# An option word past the 17 that `_STOPPING_SHELL` reads, so whether the shell stops on an error is unknown.
+_MANY_OPTIONS = _Lazy(r"(?<![\w$.-])(?:ba|z|da|k)?sh\s+(?:" + _SHELL_OPTION + r"){17}(?=[-+])")
 _LITERAL_FAILURE = _Lazy(r"(?<![\w$.-])(?:false|exit|return)(?![\w.-])|!\s")
 _WORD_HINTS = ("trap", "readonly", "local", "coproc", "setopt", "unsetopt", "emulate", "zmodload", "autoload", "errexit", "options",
                "UID", "PPID", "SHELLOPTS", "BASHOPTS", "kill", "shopt", "TRAP", "status", "ARGC", "HISTCMD", "ZSH_SUBSHELL", "BASH_VERSINFO", "integer",
@@ -2715,7 +2978,7 @@ def _rare(command: str, posix: bool = True) -> bool:
     if "<" in text or ">" in text:
         if _RARE_FDS.search(text) or "&" in text and _RARE_DUPS.search(text):
             return True
-    if "sh -" in text and _STOPPING_SHELL.search(text) and _LITERAL_FAILURE.search(text):
+    if "sh" in text and (_STOPPING_SHELL.search(text) and _LITERAL_FAILURE.search(text) or _MANY_OPTIONS.search(text)):
         return True
     if ("$(" in text or "`" in text or "!" in text) and _RARE_SUBSTITUTIONS.search(text):
         return True
@@ -2850,11 +3113,11 @@ _SHELL_IDS = itertools.count(1)
 _FD_NUMBER = _Lazy(r"[0-9]+")
 
 
-def _quoted_word(word: str, escaped: int | None, before: list[str]) -> str:
+def _quoted_word(word: str, escaped: int | None, leading: bool) -> str:
     """A word as the shell reads it once quoted, in command position: `'time'` is the program, as `\\time` is, and a word with
-    a quote or a backslash before its `=` names a command, as in `\\time=1`, and is no assignment."""
-    if escaped is None or before and not (before[0] in _KEYWORD_WORDS or _ASSIGN.match(before[0])) or not all(
-            w in _KEYWORD_WORDS or _ASSIGN.match(w) for w in before):
+    a quote or a backslash before its `=` names a command, as in `\\time=1`, and is no assignment. `leading` is whether
+    every word before it is a keyword or an assignment."""
+    if escaped is None or not leading:
         return word
     if word == "time":
         return "/usr/bin/time"
@@ -2873,10 +3136,15 @@ def _parts(command: str, subs: bool = False, nest: int = 0, tags: list | None = 
     words: list[str] = []
     word: str | None = None
     quote, i, target = None, 0, False
+    leading = True  # whether every word so far in `words` is a keyword or an assignment
     escaped: int | None = None  # where the first quote or backslash of this word stands in it
     has_brace = "${" in command
     brace = 0  # the `${` this word holds that no `}` closes: its spaces and `#` are no break and no comment
+    steps = 0
     while i < len(command):
+        steps += 1
+        if not steps & 1023 and not _charge(0):
+            raise _TimeUp
         c = command[i]
         if quote and c != quote and c != "\\":
             end = command.find(quote, i) if quote == "'" else _QUOTED_RUN.match(command, i).end()
@@ -2933,7 +3201,8 @@ def _parts(command: str, subs: bool = False, nest: int = 0, tags: list | None = 
                     i += 1
                     continue
                 if not target and not (c in "<>" and _FD_NUMBER.fullmatch(word) and command[i - len(word):i] == word):
-                    words.append(word if escaped is None else _quoted_word(word, escaped, words))
+                    words.append(word if escaped is None else _quoted_word(word, escaped, leading))
+                    leading = leading and (words[-1] in _KEYWORD_WORDS or bool(_ASSIGN.match(words[-1])))
                 word, target, escaped = None, False, None
                 if brace:
                     brace = 0
@@ -2947,7 +3216,7 @@ def _parts(command: str, subs: bool = False, nest: int = 0, tags: list | None = 
                     opened = next(_SHELL_IDS) * (-1 if c == "`" else 1)
                 if words:
                     parts.append(words)
-                    words = []
+                    words, leading = [], True
                     if tags is not None:
                         tags.append((abs(inside[-1]) if inside else shell,
                                      abs(opened) if c == "`" or i and command[i - 1] in "$<>" else 0))
@@ -2964,7 +3233,7 @@ def _parts(command: str, subs: bool = False, nest: int = 0, tags: list | None = 
             continue
         i += 1
     if word is not None and not target:
-        words.append(word if escaped is None else _quoted_word(word, escaped, words))
+        words.append(word if escaped is None else _quoted_word(word, escaped, leading))
     if words:
         parts.append(words)
         if tags is not None:
@@ -2990,6 +3259,8 @@ def _substitution_end(command: str, at: int) -> int:
 
 def _substitution_parts(command: str, at: int, end: int, nest: int, tags: list | None, closes: dict | None) -> list[list[str]]:
     """The simple commands inside the substitution at `command[at:end]`, tagged in `tags` as in a subshell of its own."""
+    if not _charge(0):
+        raise _TimeUp
     inner = command[at + 2 if command[at] == "$" else at + 1:end]
     inner = inner[:-1] if inner.endswith(")" if command[at] == "$" else "`") else inner
     shell = next(_SHELL_IDS)
@@ -3177,6 +3448,7 @@ def _unwrap(words: list[str], i: int, crossed: list | None = None) -> int:
     crossed = [] if crossed is None else crossed
     shell = not (i and _ASSIGN.match(words[i - 1]))  # `time` is the shell's own only where a keyword can be, not after `x=1`
     assigned = False  # whether the wrapper before is `eval` with assignments, as in `eval x=1 time pytest`
+    named = any(name not in _SHELL_ASSIGNS for name in crossed if name)  # whether a wrapper past is no shell assignment
     while i < len(words):
         name, rest = _base(words[i]), words[i + 1:i + 3]
         key = next((k for k in (" ".join([name, *rest]), " ".join([name, *rest[:1]]), name) if k in _WRAPPERS), None)
@@ -3191,7 +3463,7 @@ def _unwrap(words: list[str], i: int, crossed: list | None = None) -> int:
                 i = k + 1
                 continue
             return i
-        if key == "!" and (not shell or any(name not in _SHELL_ASSIGNS for name in crossed if name)):
+        if key == "!" and (not shell or named):
             crossed.append(None)
             return len(words)  # `!` is a command name after a wrapper or an assignment, which no shell finds
         if _WRAPPERS[key] is None or key == "time" and assigned and "/" not in words[i]:
@@ -3217,6 +3489,7 @@ def _unwrap(words: list[str], i: int, crossed: list | None = None) -> int:
         if any(w in _LINE_FLAGS.get(key, ()) for w in words[i + 1:command]):
             return i
         crossed.append(key)
+        named = named or key not in _SHELL_ASSIGNS
         i = command
     return i
 
@@ -4484,6 +4757,279 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
     return is_check(command, without_own, posix=not powershell)
 
 
+_TOKEN = _Lazy(r"""(?P<word>(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s;&|()<>'"\\])+)|(?P<redirect>\d*[<>]+&?)|(?P<op>[;&|()]+)""", re.S)
+
+
+_BEFORE_COMMAND_WORDS = frozenset({"then", "do", "else", "elif", "if", "while", "until", "!", "{", "time"})
+
+
+def _missing_word(command: str, names: list[str], start: int = 0, fold: bool = False, bases: set | None = None,
+                  skip: set | None = None, first: bool = False) -> tuple[int, int] | None:
+    """Where the first bare word of the command, from `start` on, that is one of `names` starts, and where the statement
+    that holds it ends (the start of what an unconditional `;` or a line break lets run after it; a line break after `&&`,
+    `||`, `|`, `|&`, `(` or `{` goes on, and so does a `then` or `do` with its body up to the `fi`, `done`, `else` or `elif`
+    that closes it), or None when no such word stands there. A word with a quote in it and a redirect's target are not bare.
+    `then`, `do`, `fi`, `done`, `else` and `elif` are keywords only where a command can start. `fold` reads names without
+    case; `bases` is their base names, when the caller holds them; `skip` holds the starts of words that are not to count;
+    `first` returns at the word, with the statement's end not read.
+    Once the hook run's time is up, the whole command reads as one statement that holds the word."""
+    after_redirect, spot, end, joins, bodies = False, None, None, False, 0
+    previous, pos, fresh, seen = start, start, True, 0
+    bases = bases or {os.path.basename(name).lower() if fold else os.path.basename(name) for name in names}
+    while token := _TOKEN.search(command, pos):
+        seen += 1
+        if not seen % 2048 and not _charge(0):
+            return start, len(command)
+        pos, word, gap = token.end(), token["word"], command[previous:token.start()]
+        here = fresh or "\n" in gap
+        if bodies and here and word in ("fi", "done", "else", "elif"):
+            bodies = 0 if word in ("else", "elif") and bodies == 1 else bodies - (word in ("fi", "done"))
+            if not bodies:
+                end = pos
+                while end < len(command) and command[end] in " \t;":
+                    end += 1
+                break
+            previous, fresh = pos, False
+            continue
+        opens = here and word in ("then", "do")
+        if spot is not None and not bodies and not opens and ("\n" in gap and not joins or (
+                token["op"] and ";" in token["op"] and "&" not in token["op"] and "|" not in token["op"]
+                and not ((after := _TOKEN.search(command, pos)) and after["word"] in ("then", "do")))):
+            end = previous + gap.index("\n") + 1 if "\n" in gap and not joins else pos
+            break
+        previous = pos
+        bodies += spot is not None and opens
+        if word == "\\\n":
+            continue
+        if word and word[0] == "#" and (token.start() == 0 or command[token.start() - 1] in " \t\n;&|("):
+            pos = command.find("\n", pos) % (len(command) + 1)  # a comment runs to the line's end
+            continue
+        joins = word == "{" or bool(token["op"]) and token["op"].endswith(("&&", "||", "|", "|&", "("))
+        fresh = bool(token["op"]) or here and word in _BEFORE_COMMAND_WORDS
+        if token["redirect"]:
+            after_redirect = True
+        elif word:
+            if (spot is None and not after_redirect and not _QUOTES.search(word)
+                    and (os.path.basename(word).lower() if fold else os.path.basename(word)) in bases
+                    and (skip is None or token.start() not in skip)):
+                spot = token.start()
+                if first:
+                    return spot, pos
+            after_redirect = False
+        else:
+            after_redirect = False
+    return None if spot is None else (spot, len(command) if end is None else end)
+
+
+_MISSING_STATEMENTS = 64  # the most parts a command is split into at its missing names; past it the command reads as no check
+# Each option word is bounded, so a long run of letters backtracks a fixed number of steps. `eval` takes its string alone.
+_SHELL_STRING = _Lazy(r"""\b((?:ba|z|da|k|)sh[ \t]+(?:(?:[-+][A-Za-z]{0,15}o[ \t]+\w[\w-]{0,23}|--[\w-]{1,24}|[-+]\w{1,16})[ \t]+){0,16}"""
+                      r"""-[A-Za-z]{0,16}c[A-Za-z]{0,16}|eval(?:[ \t]+--)?)[ \t]+(?:'([^']*)'|"((?:\\.|[^"\\])*)")""")
+_SHORT_OPTIONS = _Lazy(r"[-+][A-Za-z]+")
+
+
+def _zsh_errexit(name: str) -> bool | None:
+    """Whether a zsh option name is `errexit` (True), its negation (False) or another option (None); zsh reads names with no
+    case, no underscores and no hyphens, and a `no` in front turns an option round."""
+    name = name.lower().replace("_", "").replace("-", "")
+    if name.startswith("no"):
+        return False if name[2:] == "errexit" else None
+    return True if name == "errexit" else None
+
+
+def _stops_on_error(shell: str) -> bool:
+    """Whether the options of a `sh -c` start (`-e`, `-eo pipefail`, `-o errexit`, the last one wins) leave it stopping at a
+    failed command. For zsh that is also `-o err_exit`, `-o ERR_EXIT`, `--errexit` and the other spellings of its option."""
+    stops, words = False, shell.split()
+    zsh = bool(words) and os.path.basename(words[0]) == "zsh"
+    words = words[1:]
+    for n, word in enumerate(words):
+        if zsh and word.startswith("--") and (named := _zsh_errexit(word[2:])) is not None:
+            stops = named
+        if not _SHORT_OPTIONS.fullmatch(word):
+            continue
+        for letter in word[1:]:
+            if letter == "e":
+                stops = word[0] == "-"
+            elif letter == "o" and n + 1 < len(words):
+                if (named := _zsh_errexit(words[n + 1]) if zsh else words[n + 1] == "errexit" or None) is not None:
+                    stops = (word[0] == "-") == named
+    return stops
+
+
+def _inline_shell_strings(command: str, names: tuple | list = (), stops: bool = False, depth: int = 0, bases: set | None = None) -> str:
+    """The command with each `sh -c 'line'` replaced by its line, down to `_NESTING` shells, so a word inside the string
+    reads as a word of the command. A string a shell that stops on an error runs ends where the statement of the first of
+    `names` ends: nothing after it ran."""
+    if names and bases is None:
+        names, bases = list(names), {os.path.basename(name) for name in names}
+
+    def inline(match) -> str:
+        if not _charge(0):
+            return names[0] if names else match[0]  # past the hook run's time: a name left in place, so no check
+        line = match[2] if match[2] is not None else re.sub(r'\\(["\\$`])', r"\1", match[3])
+        here = stops if match[1].startswith("eval") else _stops_on_error(match[1])
+        if stops and not here:
+            return match[0]  # a shell of its own, which the next pass reads
+        if here and names and depth < _NESTING:
+            line = _inline_shell_strings(line, names, True, depth + 1, bases)
+            if found := _missing_word(line, names, bases=bases):
+                line = line[:found[1]]
+        return line
+    for _ in range(_NESTING):
+        command, count = _SHELL_STRING.subn(inline, command)
+        if not count:
+            break
+    return command
+
+
+_CMD_MOVES = frozenset({"cd", "chdir", "pushd"})
+_CMD_WORD = _Lazy(r"(?<![\w.-])cmd(?:\.exe)?(?![\w.-])", re.I)
+_RUNNERS_AND_TASKS = _PACKAGE_MANAGERS | _TASK_FIRST | _TASK_ANY  # what ends on a command of its own that did not start
+_CMD_STRING = _Lazy(r"""\bcmd(?:\.exe)?[ \t]+(?:/[A-Za-z][ \t]+){0,16}/[ckr][ \t]+(?:"((?:\\.|[^"\\])*)"|'([^']*)')""", re.I)
+
+
+def _inline_cmd_strings(command: str) -> str:
+    """The command with each `cmd /c "line"` replaced by its line, down to `_NESTING` shells, so a `cd` inside it reads as a word
+    of the command."""
+    def inline(match) -> str:
+        return match[2] if match[2] is not None else re.sub(r'\\(["\\])', r"\1", match[1])
+    for _ in range(_NESTING):
+        command, count = _CMD_STRING.subn(inline, command)
+        if not count:
+            break
+    return command
+
+
+_ERREXIT_SHELL = _Lazy(r"(?<![\w$.-])((?:ba|z|da|k|)sh)((?:[ \t]+(?:[-+][A-Za-z]*o[ \t]+\w[\w-]{0,23}|--?[\w-]{1,24}|\+[A-Za-z]{1,16})){0,16})")
+
+
+def _stopped_heredocs(command: str, names: list[str], bases: set | None = None) -> str:
+    """The command with the body of each heredoc a shell that stops on an error reads cut where the statement of the first of
+    `names` ends: nothing after it ran. A line with two heredocs or a tag that can't be read cuts to the command's end."""
+    if "<<" not in command:
+        return command
+    lines, out, open_, i = command.split("\n"), [], [], 0
+    while i < len(lines) and _charge(0):
+        line = lines[i]
+        i += 1
+        out.append(line)
+        opened = _heredocs(line, open_)
+        if not opened:
+            continue
+        stops = any(_stops_on_error(m[1] + m[2]) for m in _ERREXIT_SHELL.finditer(line))
+        dash, tag = opened[0][0], opened[0][1]
+        end = len(lines)
+        if len(opened) == 1 and tag != "\n":
+            end = next((k for k in range(i, len(lines)) if (lines[k].lstrip("\t") if dash else lines[k]) == tag), len(lines))
+        body = "\n".join(lines[i:end])
+        if stops and (found := _missing_word(body, names, bases=bases)):
+            body = body[:found[1]]
+        out.extend(body.split("\n") if i < end or body else [])
+        i = end
+    return "\n".join(out + lines[i:])
+
+
+_SILENCED = _Lazy(r"2>|&>|>&|\|&|(?<![\w$.-])exec(?![\w.-])")  # a failed move whose message may be hidden
+_MOVE_OPTIONS = frozenset({"--", "-L", "-P", "-e", "-@", "-LP", "-PL"})
+_LITERAL_TARGET = _Lazy(r"[\w./@%+,=-]+")
+
+
+def _moves_to(command: str, at: int) -> str | None:
+    """The folder a `cd` or `pushd` word that ends at `at` moves to, when it is one plain word, else None."""
+    pos = at
+    while token := _TOKEN.search(command, pos):
+        word = token["word"]
+        if not word or "\n" in command[pos:token.start()]:
+            return None
+        if word not in _MOVE_OPTIONS:
+            return word if _LITERAL_TARGET.fullmatch(word) and word != "-" else None
+        pos = token.end()
+    return None
+
+
+def _unfailed_moves(command: str, text: str) -> set[int] | None:
+    """The starts of the `cd` and `pushd` words that did not fail, when each failed move line of the text names its folder
+    and each folder is the plain target of one such word; None when that can't be told, so every one counts as failed."""
+    targets = transcript.move_targets(text)
+    if not targets or _SILENCED.search(command):
+        return None
+    spots, at = [], 0
+    while len(spots) <= _MISSING_STATEMENTS and (found := _missing_word(command, ["cd", "pushd", "popd"], at, first=True)):
+        word = _TOKEN.search(command, found[0])
+        if not _charge(0) or not word or (target := _moves_to(command, word.end())) is None:
+            return None
+        spots.append((found[0], target))
+        at = word.end()
+    if not spots or len(spots) > _MISSING_STATEMENTS:
+        return None
+    failed = set()
+    for target in set(targets):
+        hits = [spot for spot, folder in spots if folder == target]
+        if len(hits) != 1:
+            return None
+        failed.add(hits[0])
+    return {spot for spot, _ in spots} - failed
+
+
+_STATUS = _Lazy(r"\$\??\?|\$\{\?\}|\$\{?(?:LASTEXITCODE|PIPESTATUS|(?-i:status))\b", re.I)  # zsh's `$status` is `$?`
+_SAYS_STATUS = frozenset({"echo", "printf", "print", "write-host", "write-output", "write-error", "exit", "return"})
+_STATEMENT_START = _Lazy(r"[;&|\n({`]")
+_STATEMENT_END = _Lazy(r"\|\||&&|\|&?|[;&\n)}]")
+
+
+_WORD_HEAD = _Lazy(r"\S{1,14}")  # no word of `_SAYS_STATUS` or `_BEFORE_COMMAND_WORDS` is longer
+
+
+def _before_status(part: str) -> str:
+    """What of the statements that follow a missing name runs whatever it did: the part up to the first statement that uses the
+    status of what ran before it in a test (`[ $? -eq 0 ] && pytest`, `if ($?) { pytest }`), whose check ran only if that did.
+    An `echo` of the status tests nothing, unless it pipes the number on."""
+    begin, scanned, piped, first, end = 0, 0, True, None, None
+    for n, found in enumerate(_STATUS.finditer(part)):
+        if not n % 2048 and not _charge(0):
+            return ""
+        for stop in _STATEMENT_START.finditer(part, scanned, found.start()):
+            begin, first = stop.end(), None
+        scanned = found.end()
+        if first is None:
+            first, at = "", begin
+            while head := _WORD_HEAD.search(part, at):
+                at = head.end()
+                if head[0] not in _BEFORE_COMMAND_WORDS:
+                    first = head[0].lower()
+                    break
+        if first in _SAYS_STATUS:
+            if piped and not (end and end.start() >= found.end()):
+                end = _STATEMENT_END.search(part, found.end())
+                piped = end is not None  # past the last end, no later status has one either
+            if not piped or end[0] not in ("|", "|&"):
+                continue
+        return part[:begin]
+    return part
+
+
+_ASSIGNMENT = _Lazy(r"[A-Za-z_]\w*=\S*")
+_BREAK = _Lazy(r"&&|\|\||;|\n")
+_NOT_PLAIN = _Lazy(r"""[|&()$`#'"<>\\]""")  # a pipe, background, group, substitution, comment, quote, redirect or backslash hides what ran first
+
+
+def _first_statement_is_check(hook_input: dict, command: str, powershell: bool) -> bool:
+    """Whether a check ran when a command that did not start is no word of the command: only the command's first statement
+    counts, when it is a plain check. Anything later may have been skipped by `&&` or `if`, and a pipe, a substitution, a quote
+    or a comment can hide what the first statement did. A wrapper or a runner may be the command that did not start."""
+    command = command.lstrip()
+    end = _BREAK.search(command)
+    first = command if end is None else command[:end.start()]
+    if not _charge(0) or _NOT_PLAIN.search(first):
+        return False
+    words = [word for word in _WORDS.findall(first) if not _ASSIGNMENT.fullmatch(word)]
+    if (not words or not _RUNNERS_AND_TASKS.isdisjoint(_base(word) for word in words)
+            or any(" ".join(words[:n]) in _WRAPPERS for n in (1, 2, 3))):
+        return False
+    return _project_check(hook_input, first, powershell)
+
+
 def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | None = None) -> float:
     """When the last check command that ran after `since` started, in a transcript's tail. 0 for none. `read` holds what
     this hook run already read, by call."""
@@ -4495,7 +5041,43 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
             rows.append((stamp, block, command, block["id"] if isinstance(block.get("id"), str) else None))
     last = {call: i for i, (*_, call) in enumerate(rows)}  # a repeated id is read from its newest row only, whatever its stamp
     found = [row for i, row in enumerate(rows) if row[0] >= since - _SAME_MESSAGE_SLACK and (row[3] is None or last[row[3]] == i)]
-    refused = transcript.rows(tail).refused({call for *_, call in found})  # one scan of the tail for every command
+    commands = {call: (command, block.get("name") == "PowerShell") for _, block, command, call in found if call}
+
+    def ran(call: str, names: list[str], text: str = "") -> bool:
+        """Whether a check ran apart from the names its shell could not find: one that is no bare word of the command is
+        something its own script ran, unless the runner ended on it; else a check must stand before the first of them, or
+        after the `;` or line break that ends the statement of one."""
+        if call not in commands or not _charge(0):
+            return False
+        command, powershell = commands[call]
+        ended = transcript.runner_ended(text)
+        if ended and (not names or transcript.cut(text)):
+            return False  # no name read, or one that may be hidden: the check itself may be the command that did not start
+        moved = transcript.CD in names
+        if moved:  # a failed `cd` is found by its own word, whatever its target
+            names = [name for name in names if name != transcript.CD] + sorted(_POWERSHELL_MOVES | {"pop-location", "popd"} if powershell else _MOVES | {"popd"})
+        if transcript.CMD_PATH in names:  # cmd's path error says a `cd` failed only where a `cmd` line has one
+            names = [name for name in names if name != transcript.CMD_PATH]
+            if _CMD_WORD.search(command):
+                names += sorted(_CMD_MOVES)
+                command = _inline_cmd_strings(command)
+        command = command if powershell else _stopped_heredocs(_inline_shell_strings(command, names), names)
+        if not _charge(0):
+            return False
+        skip = _unfailed_moves(command, text) if moved and not powershell else None
+        found = _missing_word(command, names, fold=powershell, skip=skip)
+        if found is None:
+            return not ended or _first_statement_is_check(hook_input, command, powershell)
+        parts, at = [], 0
+        while found and len(parts) <= _MISSING_STATEMENTS and _charge(0):
+            parts.append(command[at:found[0]].rstrip(" \t\n;&|"))
+            at = found[1]
+            found = _missing_word(command, names, at, powershell, skip=skip)
+        parts.append(command[at:])
+        parts[1:] = [_before_status(part) for part in parts[1:]]
+        return len(parts) <= _MISSING_STATEMENTS and bool(
+            _charge(0) and any(part.strip() and _project_check(hook_input, part, powershell) for part in parts))
+    refused = transcript.rows(tail).refused({call for *_, call in found}, ran, _charge)  # one scan of the tail for every command
     read = dict(read or {})
     for stamp, block, command, call in reversed(found):
         if call in read:
@@ -4557,8 +5139,8 @@ _WATCHERS = ("shell", "monitor")
 def still_running(hook_input: dict) -> bool:
     """Background work that can still change the project (hooks.md#stop-input) means the turn is paused, not done. A
     shell or a monitor only runs or watches; every other kind counts, an unknown one too."""
-    return any(isinstance(task, dict) and task.get("type") not in _WATCHERS
-               for task in hook_input.get("background_tasks") or [])
+    tasks = hook_input.get("background_tasks")
+    return isinstance(tasks, list) and any(isinstance(task, dict) and task.get("type") not in _WATCHERS for task in tasks)
 
 
 @_one_run

@@ -3,6 +3,7 @@ options as CLAUDE_PLUGIN_OPTION_<KEY> variables (outside an installed plugin, an
 EVAL_MODEL_ROUTER_DELEGATION wins for delegation), skills pass them to cli.py as flags."""
 from __future__ import annotations
 
+import json
 import os
 import sys
 from dataclasses import dataclass
@@ -197,42 +198,146 @@ def _flag_configs(read: dict | None) -> list[dict]:
 
 
 def _set_by_project(starts: list, live: dict, read: dict | None) -> set:
-    """The names in `live` that a project's settings file in the project folders of any of `starts` sets to that value
-    or to a value that isn't a string, or that a project file it can't read may set."""
-    user = os.path.realpath(store.claude_home())
-    chains = dict.fromkeys(folder for start in starts for folder in cfg.project_folders(Path(start)))
+    """The names in `live` that a project settings file of the session's starting folder or of any of `starts` sets to that
+    value or to a value that isn't a string, or that a project file it can't read may set. A folder a hook moved into counts
+    too: this only widens what the project is taken to set."""
+    session = os.environ.get("CLAUDE_PROJECT_DIR")
     project = set()
-    for path in [folder / ".claude" / name for folder in chains
-                 if os.path.realpath(folder / ".claude") != user for name in ("settings.local.json", "settings.json")]:
-        envs = _sections(path, "env", read)
-        project.update(n for n, v in live.items() if envs is None
-                       or any(x == v or not isinstance(x, str) for env in envs for x in _values(env, n)))
+    for folder in dict.fromkeys(map(Path, [*([session] if session else []), *starts])):
+        for path in [*_shared_files(folder), *_local_files(folder)]:
+            envs = _sections(path, "env", read)
+            project.update(n for n, v in live.items() if envs is None
+                           or any(x == v or not isinstance(x, str) for env in envs for x in _values(env, n)))
     return project
 
 
-def _paths(project: Path) -> dict[str, list[Path]]:
-    """The settings files of each source: a project source has one per project folder, nearest first."""
+def _present(path: Path) -> bool:
+    """Whether `path` exists, raising for one that can't be looked at, which `Path.exists` hides on newer Pythons."""
+    try:
+        os.stat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    return True
+
+
+def _root_local(folder: Path) -> Path | None:
+    """The settings.local.json Claude Code keeps at the repository root for a session started in `folder`, which is the main
+    checkout's in a linked worktree. None where the file stays with the folder's own settings.json: outside a repository, on
+    Windows, where the root is the home folder or the user's config folder, and where another user owns the root (the main
+    checkout's, for a worktree), its .git or its .claude. A worktree whose main checkout is missing keeps its own root."""
+    if os.name == "nt":
+        return None
+    try:
+        root = cfg.git_root(folder)
+        if root is None:
+            return None
+        main = cfg.main_checkout(root, held=True) if (root / ".git").is_file() else None
+        top = main if main is not None and main.is_dir() else root
+        if top.resolve() == cfg._home() or os.path.realpath(top / ".claude") == os.path.realpath(store.claude_home()):
+            return None
+        if not all(cfg._mine(p) for p in (top, top / ".git", top / ".claude") if p == top or _present(p)):
+            return None
+        return top / ".claude" / "settings.local.json"
+    except (OSError, RuntimeError):
+        return None
+
+
+def _local_files(folder: Path) -> list[Path]:
+    """The settings.local.json files Claude Code applies for a session started in `folder`, the winning one first: the repository
+    root's, then the folder's own. A folder between the two is not read, and the user's own config folder is not a project's."""
     user = os.path.realpath(store.claude_home())
-    folders = [f / ".claude" for f in cfg.project_folders(project) if os.path.realpath(f / ".claude") != user]
+    files = [p for p in (_root_local(folder), folder / ".claude" / "settings.local.json") if p is not None]
+    return [p for i, p in enumerate(files) if p not in files[:i] and os.path.realpath(p.parent) != user]
+
+
+def _same_folder(a: Path, b: Path) -> bool:
+    """Whether two paths are one folder, through any link or spelling by case, by device and inode where both exist."""
+    if a == b:
+        return True
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return os.path.realpath(a) == os.path.realpath(b)
+
+
+def _shared_files(folder: Path) -> list[Path]:
+    """The shared settings file of `folder`, unless its .claude is the user's own config folder, which holds the user's file."""
+    if os.path.realpath(folder / ".claude") == os.path.realpath(store.claude_home()):
+        return []
+    return [folder / ".claude" / "settings.json"]
+
+
+def _paths(project: Path) -> dict[str, list[Path]]:
+    """The settings files of each source. Values come from the session's starting folder (CLAUDE_PROJECT_DIR, else `project`)
+    alone: its shared file and its local files, the repository root's (a linked worktree's main checkout's) first. A hook's
+    folder that is not the starting folder gets its files under "foreign", after the others: a `cd` in a shell leaves Claude
+    Code reading the starting folder, a `/cd` moves it, and a hook can't tell them apart, so the values of those files are
+    never read and `foreign_keys` finds the limit keys they set."""
+    session_dir = os.environ.get("CLAUDE_PROJECT_DIR")
+    # store.claude_home() reads CLAUDE_CONFIG_DIR and CLAUDE_PLUGIN_DATA, and the home folder comes from HOME or USERPROFILE.
+    key = ("paths", project, session_dir, *(os.environ.get(v) for v in
+                                           ("CLAUDE_CONFIG_DIR", "CLAUDE_PLUGIN_DATA", "HOME", "USERPROFILE")))
+    if cfg.memo is not None and key in cfg.memo:
+        return {source: list(files) for source, files in cfg.memo[key].items()}
+    found = _find_paths(project, session_dir)
+    if cfg.memo is not None:
+        cfg.memo[key] = {source: list(files) for source, files in found.items()}
+    return found
+
+
+def _find_paths(project: Path, session_dir: str | None) -> dict[str, list[Path]]:
+    start = Path(session_dir) if session_dir else project
+    shared, local, foreign = _shared_files(start), _local_files(start), []
+    if not _same_folder(project, start):
+        foreign = [p for p in (*_shared_files(project), *_local_files(project)) if p not in (*shared, *local)]
     return {"policy": list(map(Path, MANAGED_SETTINGS)), "user": [store.claude_home() / "settings.json"],
-            "local": [f / "settings.local.json" for f in folders], "project": [f / "settings.json" for f in folders]}
+            "local": local + [p for p in foreign if p.name == "settings.local.json"],
+            "project": shared + [p for p in foreign if p.name == "settings.json"], "foreign": foreign}
 
 
 def effort_layers(project: Path, read: dict | None = None) -> dict:
-    """The settings sources' effort keys as the files hold them, the nearest project folder's for a project source, for a
-    hook the mod sent no sources to."""
+    """The settings sources' effort keys, the nearest project folder's first for a project source and the repository root's
+    for the local source, for a hook the mod sent no sources to; managed ones merged as drop-in files merge, the rest resolved."""
     paths = _paths(project)
-    found = {source: next(({k: d[k] for k in ("effortLevel", "modelSettings") if k in d}
-                           for _, d in _source(paths, source, read) if "effortLevel" in d or "modelSettings" in d), {})
-             for source in paths if source != "policy"}
+    found = {source: _effort_keys([d for _, d in _source(paths, source, read)]) for source in ("user", "project", "local")}
     # Each managed key comes from the winning object that sets it; a block merges key by key as drop-in files do, a later
-    # file and a higher source winning.
+    # file and a higher source winning. Claude Code drops a managed value that fails validation (managed-settings.md).
     managed = _managed_files(read)
-    level = next((d["effortLevel"] for _, d in managed if "effortLevel" in d), None)
-    blocks = [d["modelSettings"] for _, d in reversed(managed) if isinstance(d.get("modelSettings"), dict)]
+    levels = allowlist.KEY_EFFORTS["effortLevel"]
+    level = next((d["effortLevel"] for _, d in managed if d.get("effortLevel") in levels), None)
+    blocks = [_valid_levels(d["modelSettings"]) for _, d in reversed(managed) if isinstance(d.get("modelSettings"), dict)]
     found["policy"] = {**({"effortLevel": level} if level is not None else {}),
                        **({"modelSettings": _merged(blocks)} if blocks else {})}
     return found
+
+
+def _valid_levels(block: dict) -> dict:
+    """A `modelSettings` block less each model's `effortLevel` or `maxEffortLevel` that isn't a valid level."""
+    fields = allowlist.KEY_EFFORTS
+    return {name: {k: v for k, v in entry.items() if k not in fields or v in fields[k]} if isinstance(entry, dict) else entry
+            for name, entry in block.items()}
+
+
+def _effort_keys(objects: list) -> dict:
+    """One source's effort keys from its files, the winning one first, as Claude Code resolves each model: the first file
+    with a valid top-level `effortLevel` sets it and outranks a model's level in any file below it; a model's lowest cap
+    counts. An invalid value counts as unset."""
+    levels, caps = allowlist.KEY_EFFORTS["effortLevel"], allowlist.KEY_EFFORTS["maxEffortLevel"]
+    top = next((i for i, d in enumerate(objects) if d.get("effortLevel") in levels), len(objects))
+    models: dict = {}
+    for i, d in enumerate(objects):
+        block = d.get("modelSettings")
+        for name, entry in block.items() if isinstance(block, dict) else ():
+            if not isinstance(entry, dict):
+                continue
+            got = models.setdefault(name, {})
+            if i <= top and "effortLevel" not in got and entry.get("effortLevel") in levels:
+                got["effortLevel"] = entry["effortLevel"]
+            if entry.get("maxEffortLevel") in caps:
+                got["maxEffortLevel"] = min(entry["maxEffortLevel"], got.get("maxEffortLevel", caps[-1]), key=caps.index)
+    models = {name: entry for name, entry in models.items() if entry}
+    return {**({"effortLevel": objects[top]["effortLevel"]} if top < len(objects) else {}),
+            **({"modelSettings": models} if models else {})}
 
 
 def _merged(maps: list, depth: int = 8) -> dict:
@@ -248,7 +353,8 @@ def _merged(maps: list, depth: int = 8) -> dict:
 
 def override_layers(project: Path, sources: list, read: dict | None = None) -> dict:
     """The `modelOverrides` of each of `sources` (policy, user, project, local) as the settings files hold them, for a hook
-    the mod sent no layer for: a project source is every project folder's, the nearest folder's key winning."""
+    the mod sent no layer for: a project source is every project folder's, the nearest folder's key winning, and the local source's
+    the repository root's winning."""
     paths = _paths(project)
     found = {}
     for source in sources:
@@ -272,7 +378,7 @@ def shown(path: Path, project: Path) -> str:
 
 def fallback_layers(project: Path, sources: list, read: dict | None = None) -> dict:
     """The `fallbackModel` chain each of `sources` sets in its settings files, for a hook the mod sent no layer for: the
-    nearest project folder's chain for a project source."""
+    nearest project folder's chain for a project source, the repository root's for the local source."""
     paths = _paths(project)
     found = {}
     for source in sources:
@@ -280,6 +386,11 @@ def fallback_layers(project: Path, sources: list, read: dict | None = None) -> d
         if chains:
             found[source] = {"fallbackModel": chains[0]}
     return found
+
+
+def fallback_file(project: Path, source: str, read: dict | None = None) -> Path | None:
+    """The settings file of `source` that holds the `fallbackModel` chain `fallback_layers` takes, or None."""
+    return next((p for p, d in _source(_paths(project), source, read) if isinstance(d.get("fallbackModel"), list)), None)
 
 
 def locked_layer(read: dict | None = None) -> dict:
@@ -316,17 +427,27 @@ def _managed(read: dict | None = None, login: bool = False) -> list[dict]:
 
 def _source(paths: dict, source: str, read: dict | None) -> list[tuple[Path, dict]]:
     """Each settings object of `source` and its file, the winning one first: managed settings as Claude Code ranks
-    them, a project source's nearest folder first, a later drop-in file before an earlier one."""
+    them, a project source's nearest folder first and the local source's as `_paths` orders it, a later drop-in file before an
+    earlier one."""
     if source == "policy":
         return _managed_files(read)
-    return [(p, d) for p in paths[source] for d in reversed(_read(p, read) or []) if isinstance(d, dict)]
+    return [(p, d) for p in paths[source] if p not in paths["foreign"] for d in reversed(_read(p, read) or [])
+            if isinstance(d, dict)]
 
 
 def _first(project: Path, key: str, read: dict | None = None) -> object:
-    """A settings key as Claude Code applies it: managed first, then local, project and the user's own, nearest folder first."""
+    """A settings key as Claude Code applies it: managed first, then local, project and the user's own, the nearest folder first for all but local."""
     paths = _paths(project)
     return next((data[key] for source in ("policy", "local", "project", "user") for _, data in _source(paths, source, read)
                  if key in data), None)
+
+
+def listed_folders(project: Path) -> list[str]:
+    """The folders `permissions.additionalDirectories` names in a settings.local.json, as written, the files of a folder a
+    hook moved to included, since a `/cd` may apply them."""
+    lists = [section.get("additionalDirectories") for path in _paths(project)["local"]
+             for section in _sections(path, "permissions") or []]
+    return [name for names in lists if isinstance(names, list) for name in names if isinstance(name, str) and name]
 
 
 def saved_model(project: Path, read: dict | None = None) -> str | None:
@@ -458,6 +579,57 @@ def _not_json(name: str) -> None:
 
 
 DEEP = "it is nested too deeply"
+
+
+FOREIGN_KEYS = ("model", "fallbackModel", "advisorModel", "modelOverrides", "availableModels", "effortLevel",
+                "modelSettings", "maxEffortLevel")
+SETS = " (sets "
+
+
+def _router_value(key: str, value: object) -> object:
+    """`value` as the router reads `key`, or None where it ignores it and the key counts as unset."""
+    efforts = allowlist.KEY_EFFORTS
+    if key in ("effortLevel", "maxEffortLevel"):
+        return value if isinstance(value, str) and value in efforts[key] else None
+    if key == "modelSettings":
+        return _valid_levels(value) if isinstance(value, dict) else None
+    kind = {"model": str, "advisorModel": str, "modelOverrides": dict, "fallbackModel": list, "availableModels": list}[key]
+    return value if isinstance(value, kind) else None
+
+
+def _dumped(value: object) -> str | None:
+    """`value` as JSON text with its keys in order, or None where it can't be dumped (nested too deeply)."""
+    try:
+        return json.dumps(value, sort_keys=True)
+    except (RecursionError, ValueError, TypeError):
+        return None
+
+
+def foreign_keys(project: Path, read: dict | None = None, sources: tuple = ("project", "local")) -> list[tuple[Path, list[str]]]:
+    """Each settings file of `sources` in a folder the hook moved into that sets a key the router resolves for limits to a
+    value that differs from the value in any starting-folder file that sets it, or that the starting folder leaves unset, with
+    those keys. A moved file that sets a key to the same JSON value in every start file, as a worktree's committed file does,
+    leaves nothing in doubt."""
+    paths = _paths(project)
+    start: dict[str, list] = {}
+    for source in ("local", "project"):
+        for _, d in _source(paths, source, read):
+            for key in FOREIGN_KEYS:
+                if key in d and (value := _router_value(key, d[key])) is not None:
+                    start.setdefault(key, []).append(_dumped(value))
+    found = []
+    for path in paths["foreign"]:
+        if ("local" if path.name == "settings.local.json" else "project") not in sources:
+            continue
+        keys = []
+        for key in FOREIGN_KEYS:
+            moved = [_dumped(d[key] if (v := _router_value(key, d[key])) is None else v)
+                     for d in _read(path, read) or [] if isinstance(d, dict) and key in d]
+            if any(m is None or not start.get(key) or any(s != m for s in start[key]) for m in moved):
+                keys.append(key)
+        if keys:
+            found.append((path, keys))
+    return found
 
 
 def unread_files(project: Path, sources: list, read: dict | None = None) -> list[tuple[Path, str]]:
@@ -643,13 +815,22 @@ class Snapshot:
         return dict(allowlist.from_layers({**layers, **override_layers(self.project, missing, self.read)}).ids)
 
     @cached_property
+    def start(self) -> str | None:
+        """The folder the session started in as plain text, None where its name has a character a refusal can't show."""
+        folder = os.environ.get("CLAUDE_PROJECT_DIR")
+        return cfg.plain_path(Path(folder)) if folder else None
+
+    @cached_property
     def unread(self) -> tuple[str, ...]:
         """Each project or local settings file the mod sent no layer for that can't be read, as `<file> (<why>)`: it could
         hold a modelOverrides entry that moves a model outside a cap or a floor, or above the session's model. Only a file
-        nested too deeply counts: Claude Code applies it, and can't apply a dangling link, a folder or an unreadable file."""
+        nested too deeply counts: Claude Code applies it, and can't apply a dangling link, a folder or an unreadable file. With a
+        limit set, a file in a folder the hook moved into that sets a limit key counts too."""
         missing = [s for s in ("project", "local") if s not in self.allowed.sent]
+        moved = foreign_keys(self.project, self.read, tuple(missing)) if missing and (self.options.cap or self.options.floor) else []
         return tuple(f"{shown(path, self.project)} ({why})" for path, why in unread_files(self.project, missing, self.read)
-                     if why == DEEP)
+                     if why == DEEP) + tuple(f"{cfg.plain_path(path) or shown(path, self.project)}{SETS}{', '.join(keys)})"
+                                             for path, keys in moved)
 
     @cached_property
     def fallback(self) -> tuple[str, tuple[str, ...]] | None:

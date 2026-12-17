@@ -12,7 +12,8 @@ from pathlib import Path
 from unittest import mock
 
 from support import PLUGIN, SLOWDOWN, TOO_DEEP, Sandbox, run_hook
-from modelrouter import hooks, router, session, settings, skills, spawn, store
+from modelrouter import agents, hooks, router, session, settings, skills, spawn, store
+from modelrouter import config as cfg
 from modelrouter import mod as modpath
 
 
@@ -23,7 +24,15 @@ def skill(front: str) -> bytes:
 class SkillCase(Sandbox):
     def setUp(self):
         super().setUp()
+        # The walk up from the project stops at the home folder, so no skills folder above the temp folder is read.
+        patch = mock.patch.dict(os.environ, {"HOME": self.tmp.name, "USERPROFILE": self.tmp.name})
+        patch.start()
+        self.home_patch = patch
         self.session_on("claude-sonnet-5-5")
+
+    def tearDown(self):
+        self.home_patch.stop()
+        super().tearDown()
 
     def put(self, front: str | bytes, folder: Path | None = None, name: str = "forky") -> Path:
         path = (folder or self.project / ".claude" / "skills") / name / "SKILL.md"
@@ -297,6 +306,24 @@ class AForkSkillWhenASettingsFileCannotBeRead(SkillCase):
                     path.unlink()
                     self.assertEqual(self.verdict(), "")
 
+    def test_a_fork_skill_is_refused_under_a_limit_naming_the_whole_path_of_another_repositorys_local_file_that_sets_a_key(self):
+        (self.project / ".git").mkdir()
+        other = self.project.parent / "other"
+        (other / ".git").mkdir(parents=True)
+        (other / "pkg").mkdir()
+        foreign = other / "pkg" / ".claude" / "settings.local.json"
+        foreign.parent.mkdir()
+        foreign.write_bytes(json.dumps({"effortLevel": "high"}).encode("utf-8"))
+        self.put("context: fork\nmodel: sonnet\n")
+        call = {"session_id": "s1", "cwd": str(other / "pkg"), "tool_name": "Skill", "tool_input": {"skill": "forky"}}
+        self.save_options(max_tier="sonnet")
+        spec = (hooks.pre_skill(call) or {}).get("hookSpecificOutput") or {}
+        self.assertEqual(spec.get("permissionDecision"), "deny")
+        self.assertIn(f"{foreign.as_posix()} (sets effortLevel)", spec["permissionDecisionReason"])
+        self.assertIn("cd back", spec["permissionDecisionReason"])
+        self.save_options(max_tier="none")
+        self.assertEqual((hooks.pre_skill(call) or {}).get("hookSpecificOutput", {}).get("permissionDecision", ""), "")
+
     def test_a_skill_that_is_no_fork_runs_and_the_mods_layers_let_a_fork_run_with_or_without_a_limit(self):
         self.save_options(max_tier="sonnet")
         self.settings_file(b"[" * TOO_DEEP + b"]" * TOO_DEEP)
@@ -369,6 +396,49 @@ class AForkSkillModelIsPlacedLikeAnAgentCallsModel(SkillCase):
         os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
         self.put("context: fork\nagent: nobody-knows\n")
         self.assertEqual(self.verdict(), "")
+
+
+class ExploreUnderAFableSession(SkillCase):
+    def setUp(self):
+        super().setUp()
+        self.session_on("claude-fable-5")
+        self.put("context: fork\nagent: Explore\n")
+
+    def test_on_the_anthropic_api_path_explore_runs_on_opus_so_a_cap_of_opus_lets_it_go(self):
+        self.options(max_tier="opus")
+        self.assertEqual(self.asked(), "")
+
+    def test_on_the_anthropic_api_path_a_cap_of_sonnet_refuses_and_names_opus(self):
+        self.options(max_tier="sonnet")
+        text = self.asked()
+        self.assertIn("opus", text)
+        self.assertNotIn("fable", text)
+
+    def test_the_opus_alias_is_read_as_the_environment_moves_it(self):
+        self.options(max_tier="sonnet")
+        os.environ["ANTHROPIC_DEFAULT_OPUS_MODEL"] = "claude-sonnet-5-5"
+        self.assertEqual(self.asked(), "")
+
+    def test_on_a_third_party_provider_explore_stays_on_fable(self):
+        self.options(max_tier="opus", CLAUDE_CODE_USE_FOUNDRY="1")
+        text = self.asked()
+        self.assertIn("fable", text)
+        self.assertIn("session's model", text)
+
+    def test_a_provider_the_router_cannot_read_is_refused_under_a_limit_without_naming_fable(self):
+        self.options(max_tier="opus", CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST="1")
+        text = self.asked()
+        self.assertIn("can't tell", text)
+        self.assertNotIn("fable", text)
+
+    def test_a_provider_the_router_cannot_read_is_let_through_with_no_limit(self):
+        self.options(CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST="1")
+        self.assertEqual(self.asked(), "")
+
+    def test_plan_keeps_the_sessions_model_on_every_path(self):
+        self.put("context: fork\nagent: Plan\n")
+        self.options(max_tier="opus")
+        self.assertIn("fable", self.asked())
 
 
 class TheDefaultUsersRefusalSaysHowToRunTheSkill(SkillCase):
@@ -1232,6 +1302,341 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--model", "opus", "--", "--add-dir", str(extra)]):
             self.assertEqual(self.verdict(), "")
 
+    def listing(self, *names: object, name: str = "settings.local.json") -> Path:
+        """A settings file of the project that lists `names` in `permissions.additionalDirectories`."""
+        return self.settings_file({"permissions": {"additionalDirectories": list(names)}}, name)
+
+    def test_a_folder_the_local_settings_file_lists_is_searched_for_skills_and_commands(self):
+        (self.project / ".git").mkdir()
+        extra = Path(self.tmp.name) / "extra"
+        self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills")
+        (extra / ".claude" / "commands").mkdir()
+        (extra / ".claude" / "commands" / "ship.md").write_bytes(skill("context: fork\nmodel: opus\n"))
+        self.assertEqual(self.verdict(), "")
+        for names in ((str(extra),), ("../extra",), ("~/extra",), (5, None, "", "a\0b", "~a\0b/x", "\ud800", "/nowhere", str(extra)),
+                      (" ../extra",), (f"{extra} ",), (f"\u00a0{extra}\ufeff",)):  # Claude Code trims a name
+            with self.subTest(names=names):
+                self.listing(*names)
+                self.assertEqual((self.verdict(), self.verdict("ship")), ("deny", "deny"))
+
+    def test_a_folder_only_a_shared_or_user_settings_file_lists_is_not_searched(self):
+        """Measured on Claude Code 2.1.349: only a list in settings.local.json loads skills."""
+        (self.project / ".git").mkdir()
+        extra = Path(self.tmp.name) / "extra"
+        self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills")
+        self.listing(str(extra), name="settings.json")
+        (self.home / "settings.json").write_text(json.dumps({"permissions": {"additionalDirectories": [str(extra)]}}))
+        self.assertEqual(self.verdict(), "")
+
+    def test_a_list_this_reader_cannot_follow_changes_nothing(self):
+        (self.project / ".git").mkdir()
+        self.put("context: fork\nmodel: haiku\n")
+        for value in ({"permissions": []}, {"permissions": {"additionalDirectories": "../extra"}},
+                      {"permissions": {"additionalDirectories": {"a": 1}}}, {"permissions": None}, [], b"{"):
+            with self.subTest(value=value):
+                self.settings_file(value, "settings.local.json")
+                self.assertEqual(self.verdict(), "")
+
+    def test_the_folders_below_a_listed_one_are_not_walked(self):
+        """Measured on Claude Code 2.1.349: a skill nested below a listed folder doesn't load."""
+        (self.project / ".git").mkdir()
+        extra = Path(self.tmp.name) / "extra"
+        self.put("context: fork\nmodel: opus\n", extra / "pkg" / ".claude" / "skills")
+        self.put("context: fork\nmodel: haiku\n", extra / ".claude" / "skills", name="other")
+        for i in range(30):
+            (extra / f"p{i}").mkdir()
+        self.listing(str(extra))
+        with mock.patch.object(skills, "SCAN_DIRS", 20):
+            self.assertEqual((self.verdict(), self.verdict("other")), ("", ""))
+
+    def test_a_listed_folders_skill_does_not_hide_a_nested_one(self):
+        (self.project / ".git").mkdir()
+        extra = Path(self.tmp.name) / "extra"
+        self.put("context: fork\nmodel: haiku\n", extra / ".claude" / "skills")
+        self.put("context: fork\nmodel: opus\n", self.project / "pkg" / ".claude" / "skills")
+        self.listing(str(extra))
+        self.assertEqual(self.verdict(), "deny")
+
+    def test_many_listed_folders_are_searched_and_stop_the_search_only_past_a_high_count(self):
+        (self.project / ".git").mkdir()
+        extra = [Path(self.tmp.name) / f"listed{i:02d}" for i in range(skills.ADD_DIRS + 5)]
+        for folder in extra:
+            (folder / ".claude").mkdir(parents=True)
+        self.put("context: fork\nmodel: opus\n", extra[-1] / ".claude" / "skills")
+        self.put("context: fork\nmodel: haiku\n", name="mine")
+        self.listing(*map(str, extra))
+        self.assertIn("SKILL.md", self.asked())
+        self.assertEqual((self.verdict("nosuch"), self.verdict("mine")), ("", ""))
+        with mock.patch.object(skills, "LISTED_DIRS", 10):
+            asked = self.asked("nosuch")
+            self.assertIn("stopped before", asked)
+            self.assertIn("additionalDirectories", asked)
+            self.assertNotIn("--add-dir", asked)
+            self.assertIn("additionalDirectories", self.asked("x:nosuch"))
+            self.assertEqual(self.verdict("mine"), "")
+
+    def test_a_skill_of_the_project_or_the_user_runs_over_a_listed_folders_of_its_name(self):
+        """Measured on Claude Code 2.1.349. An `--add-dir` folder's skill runs over a project's command, so there both count."""
+        (self.project / ".git").mkdir()
+        extra, low = Path(self.tmp.name) / "extra", "context: fork\nmodel: haiku\n"
+        self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills")
+        self.listing(str(extra))
+        self.assertEqual(self.verdict(), "deny")
+        command = self.project / ".claude" / "commands" / "forky.md"
+        for own in (self.project / ".claude" / "skills", self.home / "skills"):
+            with self.subTest(own=own.parent.name):
+                path = self.put(low, own)
+                self.assertEqual(self.verdict(), "")
+                shutil.rmtree(path.parent)
+        command.parent.mkdir()
+        command.write_bytes(skill(low))
+        self.assertEqual(self.verdict(), "")
+        os.environ["CLAUDE_PID"] = "4242"
+        with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--add-dir", str(extra)]):
+            self.assertEqual(self.verdict(), "deny")
+
+    def test_a_listed_home_folder_leaves_the_users_own_skill_to_settle_the_name(self):
+        (self.project / ".git").mkdir()
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(Path(self.tmp.name) / ".claude")}):
+            self.put("context: fork\nmodel: haiku\n", Path(self.tmp.name) / ".claude" / "skills")
+            for i in range(30):
+                (self.project / f"p{i}").mkdir()
+            self.listing("~")
+            with mock.patch.object(skills, "SCAN_DIRS", 10):
+                self.assertEqual(self.verdict(), "")
+
+    def test_a_skill_called_by_its_added_folders_name_is_held_to_the_limits(self):
+        """Measured on Claude Code 2.1.350 and 2.1.351: where a project's skill has the plain name, an added folder's is `folder:skill`."""
+        (self.project / ".git").mkdir()
+        extra = Path(self.tmp.name) / "tools" / "My Cli"
+        self.put("context: fork\nmodel: haiku\n")
+        self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills")
+        (extra / ".claude" / "commands" / "db").mkdir(parents=True)
+        (extra / ".claude" / "commands" / "db" / "move.md").write_bytes(skill("context: fork\nmodel: opus\n"))
+        os.environ["CLAUDE_PID"] = "4242"
+        names = ("My Cli:forky", "my cli:forky", "tools/My Cli:forky", "My Cli:db:move")
+        self.assertEqual([self.verdict(name) for name in names], [""] * 4)
+        for argv, listed in ((["claude", "--add-dir", str(extra)], []), (["claude"], [str(extra)])):
+            self.listing(*listed)
+            with self.subTest(listed=bool(listed)), mock.patch.object(skills.launch, "argv", lambda pid, argv=argv: argv):
+                self.assertEqual([self.verdict(name) for name in names], ["deny"] * 4)
+                self.assertEqual([self.verdict(name) for name in ("cli:forky", "other/My Cli:forky")], [""] * 2)
+                self.assertEqual(self.verdict("db:move"), "deny")  # its plain name
+
+    def test_a_skill_called_by_the_name_of_a_link_to_its_added_folder_is_held_to_the_limits(self):
+        (self.project / ".git").mkdir()
+        extra, link = Path(self.tmp.name) / "extra", Path(self.tmp.name) / "lnk"
+        self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills")
+        try:
+            os.symlink(extra, link, target_is_directory=True)
+        except (OSError, NotImplementedError, AttributeError):
+            self.skipTest("this system makes no symbolic links")
+        self.listing(str(link))
+        self.assertEqual((self.verdict("lnk:forky"), self.verdict("extra:forky")), ("deny", "deny"))
+
+    @unittest.skipIf(os.name == "nt", "Windows allows no colon in a file name")
+    def test_a_skill_or_command_whose_own_file_name_holds_a_colon_is_found(self):
+        """Measured on Claude Code 2.1.349: a folder `p:q` is `/p:q`, and a file `sub/t:u.md` is `/sub:t:u`."""
+        (self.project / ".git").mkdir()
+        extra, fork = Path(self.tmp.name) / "extra", "context: fork\nmodel: opus\n"
+        plugin = self.home / "plugins" / "cache" / "market" / "acme" / "1.0"
+        self.installed(plugin)
+        self.listing(str(extra))
+        for base, names in ((self.project / ".claude", ("p:q", "r:s", "sub:t:u")), (extra / ".claude", ("p:q", "r:s", "sub:t:u", "extra:p:q")),
+                            (plugin, ("acme:r:s", "acme:sub:t:u"))):
+            (base / "skills" / "p:q").mkdir(parents=True)
+            (base / "skills" / "p:q" / "SKILL.md").write_bytes(f"---\ndescription: d\n{fork}---\nx\n".encode())
+            (base / "commands" / "sub").mkdir(parents=True)
+            for file in ("r:s.md", "sub/t:u.md"):
+                (base / "commands" / file).write_bytes(f"---\ndescription: d\n{fork}---\nx\n".encode())
+            for name in names:
+                with self.subTest(base=base.parent.name, name=name):
+                    self.assertEqual(self.verdict(name), "deny")
+            shutil.rmtree(base / "skills")
+            shutil.rmtree(base / "commands")
+
+    def test_a_plugins_skill_folder_is_called_with_dashes_for_its_odd_characters(self):
+        """Measured on Claude Code 2.1.349: a plugin's folder `a b` is `/acme:a-b`, and a project's keeps its name."""
+        root = self.home / "plugins" / "cache" / "market" / "acme" / "1.0"
+        self.installed(root)
+        for folder in ("a b", "caf\u00e9", "(x)") + (() if os.name == "nt" else ("v:w",)):
+            for base in (root / "skills", self.project / ".claude" / "skills"):
+                (base / folder).mkdir(parents=True)
+                (base / folder / "SKILL.md").write_bytes(b"---\ndescription: d\ncontext: fork\nmodel: opus\n---\nx\n")
+        for name in ("acme:a-b", "acme:caf-", "acme:-x-") + (() if os.name == "nt" else ("acme:v-w",)):
+            with self.subTest(name=name):
+                self.assertEqual(self.verdict(name), "deny")
+        self.installed(self.home / "nowhere")
+        self.assertEqual(self.verdict("a-b"), "")
+
+    def market_plugin(self, manifest: dict | None, files: dict[str, str], entry: dict | None = None) -> None:
+        """The plugin `mani` installed from the marketplace `mk`, with its plugin.json, its files and its marketplace entry."""
+        plugins = self.home / "plugins"
+        shutil.rmtree(plugins, ignore_errors=True)
+        root, market = plugins / "cache" / "mk" / "mani" / "1.0.0", plugins / "marketplaces" / "mk"
+        for path, text in files.items():
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_bytes(text.encode("utf-8"))
+        if manifest is not None:
+            (root / ".claude-plugin").mkdir(parents=True)
+            (root / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": "mani", **manifest}))
+        (market / ".claude-plugin").mkdir(parents=True)
+        (market / ".claude-plugin" / "marketplace.json").write_text(json.dumps(
+            {"name": "mk", "plugins": [{"name": "other", "skills": ["./more/nope"]}, {"name": "mani", "source": "./x", **(entry or {})}]}))
+        self.installed(root, "mani@mk")
+        (plugins / "known_marketplaces.json").write_text(json.dumps({"mk": {"installLocation": str(market)}}))
+
+    def test_a_plugins_fork_is_found_wherever_its_manifest_or_marketplace_entry_declares_it(self):
+        """Measured on Claude Code 2.1.351: each of these ran on the model it names, called by the name given here."""
+        fork = "---\ndescription: d\ncontext: fork\nmodel: opus\n---\nx\n"
+        bare, plain = fork.replace("model: opus\n", ""), "---\ndescription: d\n---\nx\n"
+        for label, name, manifest, files, entry in (
+                ("a listed skill folder", "mani:next-js", {"skills": ["./more/next.js"]}, {"more/next.js/SKILL.md": fork}, None),
+                ("a root skill with no name", "mani:mani", {}, {"SKILL.md": fork}, None),
+                ("a root skill with a name", "mani:My-Tool", {}, {"SKILL.md": fork.replace("---\n", "---\nname: My Tool\n", 1)}, None),
+                ("a commands folder", "mani:dep", {"commands": ["./cmds"]}, {"cmds/dep.md": fork}, None),
+                ("a folder in it", "mani:sub:dep", {"commands": "./cmds"}, {"cmds/sub/dep.md": fork}, None),
+                ("a command file", "mani:one", {"commands": ["./one.md"]}, {"one.md": fork}, None),
+                ("a map to a file", "mani:about", {"commands": {"about": {"source": "./x/y.md"}}}, {"x/y.md": fork}, None),
+                ("a map with the model", "mani:about", {"commands": {"about": {"source": "./x/y.md", "model": "opus"}}}, {"x/y.md": bare}, None),
+                ("a map with the text", "mani:about", {"commands": {"about": {"content": fork}}}, {}, None),
+                ("an entry's skill", "mani:one", None, {"more/one/SKILL.md": fork}, {"skills": ["./more/one"], "strict": False}),
+                ("an entry's skill beside a manifest", "mani:one", {}, {"more/one/SKILL.md": fork, "skills/z/SKILL.md": plain}, {"skills": ["./more/one"]}),
+                ("an entry's command", "mani:dep", None, {"cmds/dep.md": fork}, {"commands": ["./cmds/dep.md"], "strict": False})):
+            with self.subTest(label):
+                self.market_plugin(manifest, files, entry)
+                self.assertEqual(self.verdict(name), "deny")
+                self.assertEqual(self.verdict("mani:nosuch"), "")
+                self.market_plugin(manifest and json.loads(json.dumps(manifest).replace("opus", "haiku")),
+                                   {path: text.replace("opus", "haiku") for path, text in files.items()}, entry)
+                self.assertEqual(self.verdict(name), "")
+
+    def test_a_plugins_command_map_that_names_no_fork_goes_ahead(self):
+        for value in ({"about": {"content": "Explain this.", "model": "opus"}}, {"about": {"source": "./y.md", "model": "opus"}},
+                      {"about": 5, "x": {"content": 5}, "y": {"source": ["a"]}}, {"about": {"source": "../../out.md"}}, [5, "", "a\0b"], 7):
+            with self.subTest(value=value):
+                self.market_plugin({"commands": value}, {"y.md": "---\ndescription: d\n---\nx\n"}, {"commands": value})
+                self.assertEqual((self.verdict("mani:about"), self.verdict("about")), ("", ""))
+
+    def test_the_model_a_command_map_names_replaces_the_files(self):
+        """Measured on Claude Code 2.1.351. An empty one leaves the file's."""
+        text = "---\ndescription: d\ncontext: fork\nmodel: {}\n---\nx\n"
+        for model, file, decision in (("haiku", "opus", ""), ("opus", "haiku", "deny"), ("", "opus", "deny"), ("", "haiku", "")):
+            for entry in ({"source": "./y.md"}, {"content": text.format(file)}):
+                with self.subTest(model=model, file=file, entry=list(entry)):
+                    self.market_plugin({"commands": {"about": {**entry, "model": model}}}, {"y.md": text.format(file)})
+                    self.assertEqual(self.verdict("mani:about"), decision)
+        self.session_on("claude-opus-5-5")
+        self.market_plugin({"commands": {"about": {"source": "./y.md", "model": "haiku"}}}, {"y.md": "---\ncontext: fork\n---\nx\n"})
+        self.assertEqual(self.verdict("mani:about"), "")
+        self.market_plugin({"commands": {"about": {"source": "./y.md", "model": "inherit"}}}, {"y.md": text.format("haiku")})
+        self.assertEqual(self.verdict("mani:about"), "deny")
+
+    def test_a_skill_file_in_a_commands_folder_is_found_by_its_folders_name(self):
+        """Measured on Claude Code 2.1.351: `commands/a/foo/SKILL.md` is `/a:foo`, and one in the folder itself is `/commands`."""
+        fork = "---\ndescription: d\ncontext: fork\nmodel: opus\n---\nx\n"
+        for path, name in (("commands/foo/SKILL.md", "foo"), ("commands/a/foo/skill.md", "a:foo"), ("commands/SKILL.md", "commands")):
+            for base, prefix in ((self.project / ".claude", ""), (self.home, "")):
+                with self.subTest(path=path, base=base.name):
+                    (base / path).parent.mkdir(parents=True, exist_ok=True)
+                    (base / path).write_bytes(fork.encode())
+                    self.assertEqual((self.verdict(prefix + name), self.verdict("nosuch")), ("deny", ""))
+                    shutil.rmtree(base / "commands")
+            with self.subTest(path=path, base="plugin"):
+                self.market_plugin({}, {path: fork})
+                self.assertEqual(self.verdict("mani:" + name), "deny")
+        self.market_plugin({"commands": ["./c/foo"]}, {"c/foo/SKILL.md": fork})
+        self.assertEqual(self.verdict("mani:foo"), "deny")
+
+    def test_a_plugin_is_found_by_the_name_its_manifest_gives(self):
+        fork = "---\ndescription: d\ncontext: fork\nmodel: opus\n---\nx\n"
+        self.market_plugin({"name": "other"}, {"skills/n0/SKILL.md": fork, "commands/dep.md": fork})
+        self.assertEqual([self.verdict(name) for name in ("other:n0", "other:dep", "another:n0")], ["deny", "deny", ""])
+
+    def test_odd_plugin_records_do_not_stop_the_check(self):
+        self.put("context: fork\nmodel: opus\n")
+        self.market_plugin({"commands": ["./" + "c" * 5000]}, {"README.md": "x"})
+        self.assertEqual((self.verdict(), self.verdict("mani:x")), ("deny", ""))
+        # Python 3.13 on Windows resolves a path that holds a NUL, so it gets as far as the folder reads.
+        self.market_plugin({"commands": ["./a\0b"], "skills": ["./c\0d"]}, {"README.md": "x"})
+        with mock.patch.object(agents, "_inside", lambda path, root: True):
+            self.assertEqual((self.verdict(), self.verdict("mani:x"), self.verdict("mani:a:x")), ("deny", "", ""))
+        self.installed(Path("/no\0where"), "bad@mk")
+        self.assertEqual((self.verdict(), self.verdict("bad:x")), ("deny", ""))
+
+    def test_a_skill_a_marketplace_entry_lists_from_the_skills_folder_is_read_once(self):
+        many = {f"skills/s{i}/SKILL.md": f"---\nname: s{i}\ndescription: d\n---\nx\n" for i in range(30)}
+        self.market_plugin({}, many, {"skills": [f"./skills/s{i}" for i in range(30)]})
+        with mock.patch.object(skills, "SCAN_FILES", 40):
+            self.assertEqual(self.verdict("mani:nosuch"), "")
+
+    def test_a_plugin_skill_whose_name_holds_a_colon_is_found_by_it(self):
+        self.market_plugin({}, {"skills/n0/SKILL.md": "---\nname: a:b\ndescription: d\ncontext: fork\nmodel: opus\n---\nx\n"})
+        self.assertEqual((self.verdict("mani:a:b"), self.verdict("mani:a:c")), ("deny", ""))
+
+    def test_an_added_folders_skill_never_counts_as_the_projects_own(self):
+        """With one name in an `--add-dir` and a listed folder, either may run, so the listed one still counts."""
+        (self.project / ".git").mkdir()
+        added, listed = Path(self.tmp.name) / "added", Path(self.tmp.name) / "listed"
+        self.put("context: fork\nmodel: haiku\n", added / ".claude" / "skills")
+        self.put("context: fork\nmodel: opus\n", listed / ".claude" / "skills")
+        self.listing(str(listed))
+        os.environ["CLAUDE_PID"] = "4242"
+        with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--add-dir", str(added)]):
+            self.assertEqual(self.verdict(), "deny")
+
+    def test_a_folder_both_added_and_listed_is_searched_once(self):
+        (self.project / ".git").mkdir()
+        extra = Path(self.tmp.name) / "extra"
+        self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills")
+        self.listing(str(extra), "../extra")
+        os.environ["CLAUDE_PID"] = "4242"
+        with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--add-dir", str(extra)]):
+            self.assertEqual(skills._beside(self.project, True), [])
+            self.assertEqual([path for path, _ in skills._files("forky", self.project, True, limited=True)[0]],
+                             [extra / ".claude" / "skills" / "forky" / "SKILL.md"])
+
+    def test_a_name_with_no_plain_letter_matches_no_plugin_skill_but_its_own(self):
+        self.put("context: fork\nmodel: haiku\n", name="\u6d4b\u8bd5")
+        self.market_plugin({}, {"skills/\u5ba1\u67e5/SKILL.md": "---\ndescription: d\ncontext: fork\nmodel: opus\n---\nx\n"})
+        self.assertEqual((self.verdict("\u6d4b\u8bd5"), self.verdict("mani:-")), ("", "deny"))
+
+    def test_a_linked_worktrees_main_checkout_counts_as_the_projects_own(self):
+        (self.project / ".git").mkdir()
+        tree, extra = Path(self.tmp.name) / "tree", Path(self.tmp.name) / "extra"
+        tree.mkdir()
+        self.put("context: fork\nmodel: haiku\n")
+        self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills")
+        (tree / ".claude").mkdir()
+        (tree / ".claude" / "settings.local.json").write_text(json.dumps({"permissions": {"additionalDirectories": [str(extra)]}}))
+        call = {"session_id": "s1", "cwd": str(tree), "tool_name": "Skill", "tool_input": {"skill": "forky"}}
+        with mock.patch.object(cfg, "main_checkout", lambda folder, held=False: self.project if folder == tree else None), \
+                mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
+            self.assertIsNone(hooks.pre_skill(call))
+            # A worktree that had skills of its own at the start never loaded its main checkout's.
+            had = [(self.project, tree, True, True)]
+            with mock.patch.object(agents, "recorded_through", lambda: had):
+                self.assertEqual(hooks.pre_skill(call)["hookSpecificOutput"]["permissionDecision"], "deny")
+            shutil.rmtree(self.project / ".claude" / "skills")
+            self.assertEqual(hooks.pre_skill(call)["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_a_skill_not_found_is_refused_where_the_file_that_lists_folders_is_nested_too_deeply(self):
+        (self.project / ".git").mkdir()
+        self.save_options(max_tier="sonnet")
+        self.settings_file(b"[" * TOO_DEEP + b"]" * TOO_DEEP, "settings.local.json")
+        self.assertIn("additionalDirectories", self.asked("nosuch"))
+        self.settings_file(b"[" * TOO_DEEP + b"]" * TOO_DEEP, "settings.json")
+        (self.project / ".claude" / "settings.local.json").unlink()
+        self.assertEqual(self.verdict("nosuch"), "")
+
+    @unittest.skipUnless(os.name == "nt", "a share's path has a drive only on Windows")
+    def test_a_listed_network_share_is_never_looked_at(self):
+        self.listing("\\\\server\\share\\x", "//server/share/y")
+        looked = []
+        with mock.patch.object(skills.os.path, "isdir", lambda path: looked.append(str(path)) or False):
+            self.assertEqual(skills.listed_folders(self.project), [])
+        self.assertEqual(looked, [])
+
     def test_more_added_folders_than_are_searched_stop_the_search(self):
         (self.project / ".git").mkdir()
         extra = [Path(self.tmp.name) / f"added{i:02d}" for i in range(skills.ADD_DIRS + 1)]
@@ -1907,3 +2312,17 @@ class TheFoldersClaudeCodeLoadsSkillsFrom(SkillCase):
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(Path.home())}):
             self.assertEqual(skills.cfg.launch_folders(), [])
 
+
+
+class EnvironmentAfterASkillTest(unittest.TestCase):
+    def test_the_environment_is_what_it_was_before_a_skill_test_ran(self):
+        class Probe(SkillCase):
+            def test_it(self):
+                pass
+
+        before = dict(os.environ)
+        result = unittest.TestResult()
+        Probe("test_it").run(result)
+        self.assertTrue(result.wasSuccessful())
+        self.assertEqual(sorted(os.environ), sorted(before))
+        self.assertTrue(dict(os.environ) == before, "a value changed")

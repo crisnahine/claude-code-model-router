@@ -56,13 +56,13 @@ _run: _Budget | None = None  # the hook run's, shared by every lookup it makes; 
 def begin_run() -> None:
     global _run
     _run = _Budget()
-    cfg.walks = {}
+    cfg.walks, cfg.memo = {}, {}
 
 
 def end_run() -> None:
     global _run
     _run = None
-    cfg.walks = None
+    cfg.walks = cfg.memo = None
 
 
 def _field(block: str, name: str) -> str | None:
@@ -413,42 +413,73 @@ def installed_roots(plugin: str | None = None) -> list[Path]:
     """Install folders of a plugin, or of every plugin, from Claude Code's install record alone, one file read and no
     folder walk, so a plugin it doesn't list (`--plugin-dir`) isn't found."""
     roots: list[Path] = []
-    record = store.load_dict(store.claude_home() / "plugins" / "installed_plugins.json").get("plugins")
+    record = _load(store.claude_home() / "plugins" / "installed_plugins.json").get("plugins")
     for key, installs in record.items() if isinstance(record, dict) else []:
         if plugin is not None and str(key).split("@")[0] != plugin:
             continue
         for install in installs if isinstance(installs, list) else [installs]:
-            if isinstance(install, dict) and isinstance(install.get("installPath"), str):
+            if isinstance(install, dict) and isinstance(install.get("installPath"), str) and "\0" not in install["installPath"]:
                 roots.append(Path(install["installPath"]))
     return list(dict.fromkeys(roots))
+
+
+def _load(path: Path) -> dict:
+    return cfg._kept(("json", path), lambda: store.load_dict(path))
+
+
+def manifest(root: Path) -> dict:
+    """The plugin.json of the plugin installed at `root`."""
+    return _load(root / ".claude-plugin" / "plugin.json")
+
+
+def manifests(root: Path, plugin: str | None = None) -> list[dict]:
+    """The plugin.json of the plugin installed at `root`, and its entry in each marketplace it was installed from, whose
+    component fields Claude Code adds to it."""
+    return [manifest(root)] + [entry for name, market in _installs().get(str(root), ()) if plugin in (None, name)
+                               for entry in _entries(market).get(name, ())]
+
+
+def _installs() -> dict[str, list[tuple[str, str]]]:
+    """The plugin and marketplace names each install folder is recorded under."""
+    def read() -> dict:
+        found: dict[str, list[tuple[str, str]]] = {}
+        record = _load(store.claude_home() / "plugins" / "installed_plugins.json").get("plugins")
+        for key, installs in record.items() if isinstance(record, dict) else []:
+            name, _, market = str(key).partition("@")
+            for install in installs if isinstance(installs, list) else [installs]:
+                path = install.get("installPath") if isinstance(install, dict) else None
+                if isinstance(path, str) and (name, market) not in found.setdefault(path, []):
+                    found[path].append((name, market))
+        return found
+    return cfg._kept(("installs", store.claude_home()), read)
+
+
+def _entries(market: str) -> dict[str, list[dict]]:
+    """A marketplace's entries by plugin name."""
+    def read() -> dict:
+        found: dict[str, list[dict]] = {}
+        location = _load(store.claude_home() / "plugins" / "known_marketplaces.json").get(market)
+        location = location.get("installLocation") if isinstance(location, dict) else None
+        listed = _load(Path(location) / ".claude-plugin" / "marketplace.json").get("plugins") if isinstance(location, str) else None
+        for entry in listed if isinstance(listed, list) else []:
+            if isinstance(entry, dict) and isinstance(entry.get("name"), str):
+                found.setdefault(entry["name"], []).append(entry)
+        return found
+    return cfg._kept(("entries", store.claude_home(), market), read)
+
+
+def named_paths(value: object) -> list[str]:
+    """The paths a manifest field names, given as one or as a list."""
+    return [item for item in ([value] if isinstance(value, str) else value if isinstance(value, list) else [])
+            if isinstance(item, str) and item]
 
 
 def _listed(plugin: str, root: Path) -> list[Path]:
     """The agent files the plugin's manifest and marketplace entry name, which replace the agents/ scan when any are
     named."""
-    plugins = store.claude_home() / "plugins"
-    sources = [store.load_dict(root / ".claude-plugin" / "plugin.json")]
-    record = store.load_dict(plugins / "installed_plugins.json").get("plugins")
-    known = store.load_dict(plugins / "known_marketplaces.json")
-    for key, installs in record.items() if isinstance(record, dict) else []:
-        name, _, market = str(key).partition("@")
-        installs = installs if isinstance(installs, list) else [installs]
-        if name != plugin or str(root) not in [i.get("installPath") for i in installs if isinstance(i, dict)]:
-            continue
-        location = known.get(market)
-        location = location.get("installLocation") if isinstance(location, dict) else None
-        entries = store.load_dict(Path(location) / ".claude-plugin" / "marketplace.json").get("plugins") \
-            if isinstance(location, str) else None
-        sources += [e for e in entries if isinstance(e, dict) and e.get("name") == plugin] \
-            if isinstance(entries, list) else []
-    listed = []
-    for source in sources:
-        value = source.get("agents")
-        for item in [value] if isinstance(value, str) else value if isinstance(value, list) else []:
-            # Claude Code doesn't load a listed path that escapes the plugin root.
-            if isinstance(item, str) and _inside(root / item, root):
-                listed.append(root / item)
-    return listed
+    # Claude Code doesn't load a listed path that escapes the plugin root.
+    return [root / item for source in manifests(root, plugin) for item in named_paths(source.get("agents"))
+            if _inside(root / item, root)]
 
 
 def _inside(path: Path, root: Path) -> bool:
@@ -506,9 +537,10 @@ def _identity(folder: Path) -> list | None:
     return [info.st_dev, info.st_ino]
 
 
-def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = (), source: str | None = "startup") -> None:
-    """Keeps what each project's agents folder is, and the folders skills were looked for in (`roots`), once per Claude
-    Code process, which reads its agents and skills when it starts: a later session start in it, after a clear or a
+def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = (), source: str | None = "startup",
+                     listed: Iterable[Path] = ()) -> None:
+    """Keeps what each project's agents folder is, the folders skills were looked for in (`roots`) and the ones a local
+    settings file lists (`listed`), once per Claude Code process, which reads its agents and skills when it starts: a later session start in it, after a clear or a
     compaction, keeps the first. Only a session start as the process starts names worktrees it made: `source` startup, or
     a resume or fork its arguments asked for."""
     pid = os.environ.get("CLAUDE_PID")
@@ -537,6 +569,7 @@ def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = (), sourc
             del data[key]
         if not (isinstance(data.get(str(pid)), dict) and _same_start(data[str(pid)], began)):
             data[str(pid)] = {"started": began, "folders": seen, "roots": kept, "through": linked, "made": made,
+                              "listed": [str(folder) for folder in listed],
                               "_at": store.now()}
     try:
         store.try_update(store.data_dir() / f"{FOLDERS}.json", keep, durable=False, patient=True)
@@ -569,6 +602,12 @@ def recorded(project: Path, roots: bool = False) -> list[Path]:
         return [Path(r) for r in kept if isinstance(r, str)] if isinstance(kept, list) else []
     folders = entry.get("folders")
     return [Path(key).parent.parent for key in folders] if isinstance(folders, dict) else []
+
+
+def recorded_listed() -> list[Path]:
+    """The folders a local settings file listed when this session first started."""
+    kept = _record(launch.started(os.environ.get("CLAUDE_PID"))).get("listed")
+    return [Path(folder) for folder in kept if isinstance(folder, str) and "\0" not in folder] if isinstance(kept, list) else []
 
 
 def _there_at(tree: Path, kind: str, began: float, made: bool) -> bool:
@@ -739,19 +778,29 @@ def _changed(path: Path, after: float | None) -> bool:
     return max(stat.st_mtime, stat.st_ctime) > after
 
 
+def _in_listed(name: str, folders: list[Path], budget: _Budget, after: float | None) -> dict | None:
+    """The agent `name` of the folders a local settings file lists, which Claude Code ranks below the project's agents and
+    above the user's. With `after`, only a change to a file of that name counts, since other work may change such a folder."""
+    found = _project(name, folders, budget)
+    changed = found and after is not None and any(
+        agent["name"] == name and _changed(path, after) for folder in folders
+        for path, agent in _folder(folder / ".claude" / "agents", budget)[0])
+    return _stand_in(name) if changed else found
+
+
 def find(agent_type: str, project: Path, every: bool = False, added: Iterable[Path] = (),
-         after: float | None = None) -> dict | None:
+         after: float | None = None, listed: Iterable[Path] = ()) -> dict | None:
     """The agent's definition, or None when it can't be found, so an agent we can't see keeps any model of its own. With
     `every`, project agents come from every folder Claude Code loads them from, whoever owns it, and `added` folders'
-    own `.claude/agents`, for a check that only refuses; with `after`, a project file of the agent's name changed since
-    then gives the stand-in."""
+    own `.claude/agents`, for a check that only refuses; `listed` folders' come after those. With `after`, a project file
+    of the agent's name changed since then gives the stand-in."""
     if ":" in agent_type:
         plugin, name = agent_type.split(":", 1)
         leaf = name.split(":")[-1]
         ours = plugin == cfg.PLUGIN_NAME
-        roots, listed = _plugin(plugin, ours)
-        if listed:
-            return _indexed(("listed", plugin), lambda: listed, "plugin", leaf)
+        roots, named = _plugin(plugin, ours)
+        if named:
+            return _indexed(("listed", plugin), lambda: named, "plugin", leaf)
         found = _search([("plugin", root / "agents") for root in roots], leaf)
         if found or ours:
             return found
@@ -765,8 +814,9 @@ def find(agent_type: str, project: Path, every: bool = False, added: Iterable[Pa
         folders = list(dict.fromkeys([*cfg.agent_folders(project), *added, *(recorded(project) if after is not None else ())]))
     else:
         folders = cfg.project_folders(project)
-    found = _project(agent_type, folders, _run or _Budget(), after) or _search([("user", store.claude_home() / "agents")],
-                                                                          agent_type)
+    budget = _run or _Budget()
+    found = _project(agent_type, folders, budget, after) or _in_listed(agent_type, list(listed), budget, after) \
+        or _search([("user", store.claude_home() / "agents")], agent_type)
     if found:
         return found
     if agent_type in BUILTIN:

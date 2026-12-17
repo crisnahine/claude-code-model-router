@@ -652,6 +652,92 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         self.agent(extra, "opus")
         self.assertTrue(self.denied("--add-dir", str(extra)))
 
+    def listing(self, holder: Path, *names: str) -> Path:
+        """The settings.local.json of `holder`, listing `names` in `permissions.additionalDirectories`."""
+        path = holder / ".claude" / "settings.local.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(json.dumps({"permissions": {"additionalDirectories": list(names)}}).encode("utf-8"))
+        return path
+
+    def test_the_agent_of_a_folder_a_local_settings_file_lists_is_read_from_where_the_session_started(self):
+        extra, sub, deep = Path(self.tmp.name) / "extra", self.project / "sub", self.project / "a" / "b" / "c"
+        (self.project / ".git").mkdir()
+        sub.mkdir()
+        deep.mkdir(parents=True)
+        # The repository root's file, which Windows leaves with the root's own sessions, then the starting folder's.
+        for holder in (sub,) if os.name == "nt" else (self.project, sub):
+            for name in (str(extra), "../../extra"):
+                with self.subTest(holder=holder.name, name=name), mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(sub)}):
+                    path = self.listing(holder, name)
+                    self.agent(extra, "opus")
+                    self.assertTrue(self.denied(cwd=deep))
+                    self.agent(extra, "sonnet")
+                    self.assertFalse(self.denied(cwd=deep))
+                    path.unlink()
+
+    def test_a_folder_listed_where_the_session_may_have_moved_to_is_read_too(self):
+        extra, other = Path(self.tmp.name) / "extra", Path(self.tmp.name) / "other"
+        (self.project / ".git").mkdir()
+        (other / ".git").mkdir(parents=True)
+        self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills", name="far")
+        self.listing(other, "../extra")
+        call = {"session_id": "s1", "cwd": str(other), "tool_name": "Skill", "tool_input": {"skill": "far"}}
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project / "x" / "y")}):
+            self.assertEqual(hooks.pre_skill(call)["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_a_listed_folders_agent_ranks_below_the_projects_and_above_the_users(self):
+        """Measured on Claude Code 2.1.349."""
+        extra = Path(self.tmp.name) / "extra"
+        (self.project / ".git").mkdir()
+        self.listing(self.project, str(extra))
+        self.agent(extra, "opus")
+        self.agent(self.project, "sonnet")
+        self.assertFalse(self.denied())
+        shutil.rmtree(self.project / ".claude" / "agents")
+        (self.home / "agents").mkdir()
+        shutil.copy(extra / ".claude" / "agents" / "reviewer.md", self.home / "agents")
+        self.assertTrue(self.denied())
+        self.agent(extra, "sonnet")
+        self.assertFalse(self.denied())
+
+    def test_with_no_limit_a_listed_folders_agent_does_not_hide_the_projects(self):
+        extra = Path(self.tmp.name) / "extra"
+        (self.project / ".git").mkdir()
+        self.options()
+        self.listing(self.project, str(extra))
+        self.agent(extra, "haiku")
+        self.agent(self.project, "opus")
+        self.assertTrue(self.denied())
+
+    def test_only_a_change_to_the_agents_own_file_in_a_listed_folder_refuses(self):
+        self.fine_times()
+        extra = Path(self.tmp.name) / "extra"
+        (self.project / ".git").mkdir()
+        self.listing(self.project, str(extra))
+        self.agent(extra, "sonnet")
+        began = time.time() + 0.3
+        time.sleep(0.5)
+        (extra / ".claude" / "agents" / "other.md").write_bytes(b"---\nname: other\ndescription: d\n---\nx\n")
+        self.assertFalse(self.checked(began))
+        self.agent(extra, "haiku")
+        self.assertTrue(self.checked(began))
+
+    def test_a_folder_listed_at_the_start_still_counts_after_the_list_is_gone(self):
+        """Measured on Claude Code 2.1.349: it keeps the skills it loaded at the start."""
+        extra = Path(self.tmp.name) / "extra"
+        (self.project / ".git").mkdir()
+        self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills", name="far")
+        path = self.listing(self.project, str(extra))
+        os.environ["CLAUDE_PID"], began = "4242", time.time() + 60
+        call = {"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill", "tool_input": {"skill": "far"}}
+        with mock.patch.object(agents.launch, "started", return_value=began), \
+                mock.patch.object(skills.launch, "argv", lambda pid: ["claude"]):
+            hooks.session_start({"session_id": "s1", "source": "startup", "cwd": str(self.project)})
+            path.unlink()
+            self.assertEqual(hooks.pre_skill(call)["hookSpecificOutput"]["permissionDecision"], "deny")
+            os.environ["CLAUDE_PID"] = "4343"  # a session that started with no list
+            self.assertIsNone(hooks.pre_skill(call))
+
     def test_a_relative_added_folder_is_read_from_where_the_session_started(self):
         self.agent(self.project, "sonnet")
         self.agent(self.project / "extra", "opus")

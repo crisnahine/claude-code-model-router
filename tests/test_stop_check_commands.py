@@ -9,7 +9,9 @@ import json
 import os
 import re
 import shlex
+import shutil
 import time
+import unittest
 import warnings
 from pathlib import Path
 from unittest import mock
@@ -1131,6 +1133,31 @@ class RefusedCommands(Sandbox):
                 self.assertLess(time.process_time() - start, 5 * SLOWDOWN)
 
 
+    def test_a_long_command_that_runs_out_of_the_hook_runs_time_reads_as_no_check_within_a_few_seconds(self):
+        for command in ("! { " * 25_000 + "\necho pytest", "do ! " * 25_000 + "\necho pytest", 'do "" ' * 20_000 + "\necho pytest"):
+            with self.subTest(command=command[:12]):
+                start = time.process_time()
+                self.assertFalse(gates._one_run(lambda: gates.is_check(command))())
+                self.assertLess(time.process_time() - start, 3 * SLOWDOWN)
+
+    def test_the_wrappers_and_quoted_words_a_command_repeats_are_read_in_linear_time(self):
+        for unit in ("do ! ", "! { ", "if ! ", "then ! ", "time ! ", 'do "" ', "{ '' ", "\\\n{ "):
+            costs = []
+            for n in (2_000, 8_000):
+                start = time.process_time()
+                gates.is_check(unit * n + "\npytest -q")
+                costs.append(time.process_time() - start)
+            with self.subTest(unit=unit):
+                self.assertLess(costs[1], 6 * max(costs[0], 0.05) + 0.2)
+
+    def test_a_long_nest_of_shell_strings_reads_as_no_check_within_a_few_seconds(self):
+        for unit in ('$(bash -c "', "\"$(sh -c '"):
+            with self.subTest(unit=unit):
+                start = time.process_time()
+                self.assertFalse(gates._one_run(lambda: gates.is_check(unit * 20_000 + "\npytest -q"))())
+                self.assertLess(time.process_time() - start, 6 * SLOWDOWN)
+
+
 class StopCheck(StopTranscripts):
     def edit_then_stop(self, *rows: dict, **extra):
         self.advance(10)
@@ -1156,6 +1183,866 @@ class StopCheck(StopTranscripts):
         self.assertIsNone(self.edit_then_stop(self.bash("pytest -q"), self.result(refused),
                                               self.bash("pytest -q", "toolu_2")))
 
+    # A check whose tool never started: the command, then the error text Claude Code puts in its result.
+    NEVER_STARTED = [
+        ("pytest -q", "Exit code 127\n/bin/bash: line 1: pytest: command not found"),
+        ("pytest -q", "Exit code 127\n(eval):1: command not found: pytest"),
+        ("python3 -m pytest -q", "Exit code 1\n/usr/bin/python3: No module named pytest"),
+        ("ruff check .", "Exit code 127\n/bin/bash: line 1: ruff: command not found"),
+        ("mypy src", "Exit code 127\n/bin/bash: line 1: mypy: command not found"),
+        ("cd api && pytest -q", "Exit code 127\n/bin/bash: line 1: pytest: command not found"),
+        ("npm test", "Exit code 1\nnpm error Missing script: \"test\"\nnpm error\nnpm error To see a list of scripts, run:\nnpm error   npm run"),
+        ("yarn test", "Exit code 1\nerror Command \"test\" not found."),
+        ("make test", "Exit code 2\nmake: *** No rule to make target 'test'.  Stop."),
+        ("cargo test", "Exit code 101\nerror: could not find `Cargo.toml` in `/repo` or any parent directory"),
+        ("npx tsc --noEmit", "Exit code 1\nThis is not the tsc command you are looking for"),
+        ("go test ./...", "Exit code 1\ngo: go.mod file not found in current directory or any parent directory"),
+        ("bash run_tests.sh", "Exit code 127\nbash: run_tests.sh: No such file or directory"),
+        ("cd api && pytest -q", "Exit code 1\n(eval):cd:1: no such file or directory: api"),
+        ("pytest -q; ruff check .", "Exit code 127\n/bin/bash: line 1: pytest: command not found\n/bin/bash: line 1: ruff: command not found"),
+        ("bash -lc 'pytest'", "Exit code 127\nbash: line 1: pytest: command not found"),
+        ("sh -c \"cd x && pytest\"", "Exit code 1\nsh: line 1: cd: x: No such file or directory"),
+        ("bash -lc \"bash -c 'cd x && pytest'\"", "Exit code 1\nbash: line 1: cd: x: No such file or directory"),
+        ("bash --login -c 'pytest'", "Exit code 127\nbash: line 1: pytest: command not found"),
+        ("bash -o pipefail -c 'pytest'", "Exit code 127\nbash: line 1: pytest: command not found"),
+        ("bash -eo pipefail -c 'pytest -q'", "Exit code 127\nbash: line 1: pytest: command not found"),
+        ("bash +o history --norc -c \"pytest -q\"", "Exit code 127\nbash: line 1: pytest: command not found"),
+        ("bash --norc --noprofile -u -x -v -c 'cd api && pytest -q'", "Exit code 1\nbash: line 1: cd: api: No such file or directory"),
+        ("bash -a -b -u -x -v -B -C -H -c 'pytest'", "Exit code 127\nbash: line 1: pytest: command not found"),
+        ("eval \"pytest\"", "Exit code 127\nbash: line 1: pytest: command not found"),
+        ("eval 'pytest -q'", "Exit code 127\n(eval):1: command not found: pytest"),
+        ("bash -c $'pytest -q'", "Exit code 127\nbash: line 1: pytest: command not found"),
+        ("bash -c $'ruff check .\\npytest -q'", "Exit code 127\nbash: line 1: ruff: command not found\nbash: line 2: pytest: command not found"),
+        ("cd \"api\" && pytest -q", "Exit code 1\nbash: line 1: cd: api: No such file or directory"),
+        ("cd $API_DIR && pytest -q", "Exit code 1\nbash: line 1: cd: /home/u/api: No such file or directory"),
+        ("cd \"$API_DIR\" && pytest -q", "Exit code 1\n(eval):cd:1: no such file or directory: /home/u/api"),
+        ("bash -c 'cd \"$1\" && pytest -q' _ api", "Exit code 1\nbash: line 1: cd: api: No such file or directory"),
+        ("sh -c 'cd api && pytest -q'", "Exit code 2\nsh: 1: cd: can't cd to api"),
+        ("cd api && pytest -q", "Exit code 1\nbash: line 1: cd: api: Not a directory"),
+    ]
+
+    # A result that is no error, as when a pipe or `|| true` hides the exit code of the check.
+    NEVER_STARTED_QUIETLY = [
+        ("pytest -q | tail -20", "/bin/bash: line 1: pytest: command not found"),
+        ("pytest -q || true", "/bin/bash: line 1: pytest: command not found"),
+        ("pytest -q; true", "/bin/bash: line 1: pytest: command not found"),
+        ("npm test | tail -5", "npm error Missing script: \"test\""),
+        ("cd api && pytest -q || true", "(eval):cd:1: no such file or directory: api"),
+        ("cd \"api\" && pytest -q | tail", "bash: line 1: cd: api: No such file or directory"),
+        ("cd $API_DIR && pytest -q || true", "bash: line 1: cd: /home/u/api: No such file or directory"),
+    ]
+
+    def test_a_check_whose_tool_never_started_never_ran(self):
+        for command, text in self.NEVER_STARTED:
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                self.assertIsNotNone(self.edit_then_stop(self.bash(command), self.result(text)))
+
+    def test_a_check_whose_tool_never_started_never_ran_though_its_result_is_no_error(self):
+        for command, text in self.NEVER_STARTED_QUIETLY:
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                self.assertIsNotNone(self.edit_then_stop(self.bash(command), self.result(text, error=False)))
+
+    def test_a_check_that_started_counts_when_its_result_is_no_error_and_says_nothing_of_it(self):
+        for command, text in (("pytest -q | tail -3", "3 passed in 0.1s"),
+                              ("pytest -q | tail -3", "grep: nofile: No such file or directory"),
+                              ("pytest -q || true", "1 failed, 2 passed"),
+                              ("ruff check . | head", "All checks passed!")):
+            with self.subTest(command=command, text=text):
+                store.drop_entry("edits", "s1")
+                self.assertIsNone(self.edit_then_stop(self.bash(command), self.result(text, error=False)))
+
+    def test_a_long_command_of_missing_tools_reads_in_a_few_seconds_and_as_no_check(self):
+        text = "Exit code 127\nbash: line 1: pytest: command not found"
+        for command in ("pytest; " * 12_500, "pytest\n" * 14_000, "bash -c 'pytest'; " * 5_500):
+            with self.subTest(command=command[:14]):
+                store.drop_entry("edits", "s1")
+                start = time.process_time()
+                self.assertIsNotNone(self.edit_then_stop(self.bash(command), self.result(text)))
+                self.assertLess(time.process_time() - start, 3 * SLOWDOWN)
+
+    def test_a_powershell_set_location_that_failed_leaves_what_it_joins_unrun_and_what_follows_a_semicolon_ran(self):
+        failed = "Exit code 1\nSet-Location: Cannot find path 'C:\\work\\api' because it does not exist."
+        for command, asked in (("Set-Location api && pytest -q", True), ("cd 'api' && pytest -q", True), ("sl $dir && pytest -q", True),
+                               ("Set-Location api; pytest -q", False), ("cd $dir\npytest -q", False)):
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                row = self.bash(command)
+                row["message"]["content"][0]["name"] = "PowerShell"
+                self.assertEqual(self.edit_then_stop(row, self.result(failed)) is not None, asked)
+
+    def test_a_check_that_follows_a_missing_name_after_a_semicolon_or_line_break_ran(self):
+        for command, text in (("cd nodir; pytest -q", "Exit code 1\nbash: line 1: cd: nodir: No such file or directory"),
+                              ("missing_tool\npytest -q", "Exit code 1\nbash: line 1: missing_tool: command not found"),
+                              ("pytest -q; ruff check .", "Exit code 127\n/bin/bash: line 1: ruff: command not found"),
+                              ("bash -c 'pytest -q; codecov'", "Exit code 127\nbash: line 1: codecov: command not found"),
+                              ("bash --login -c 'pytest -q; codecov'", "Exit code 127\nbash: line 1: codecov: command not found"),
+                              ("bash -o pipefail -c 'pytest -q; codecov'", "Exit code 127\nbash: line 1: codecov: command not found"),
+                              ("cd \"api\"; pytest -q", "Exit code 1\nbash: line 1: cd: api: No such file or directory"),
+                              ("cd $API_DIR\npytest -q", "Exit code 1\nbash: line 1: cd: /home/u/api: No such file or directory"),
+                              ("cd api\npytest -q && ruff check .", "Exit code 1\nbash: line 1: cd: api: No such file or directory"),
+                              ("sh -c 'cd api; pytest -q'", "Exit code 2\nsh: 1: cd: can't cd to api")):
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                self.assertIsNone(self.edit_then_stop(self.bash(command), self.result(text)))
+
+    CD_GONE = "Exit code 1\nbash: line 1: cd: api: No such file or directory"
+    TOOL_GONE = "Exit code 127\nbash: line 1: missing_tool: command not found"
+
+    def asked_after(self, command: str, text: str, powershell: bool = False, error: bool = True) -> bool:
+        store.drop_entry("edits", "s1")
+        row = self.bash(command)
+        if powershell:
+            row["message"]["content"][0]["name"] = "PowerShell"
+        return self.edit_then_stop(row, self.result(text, error=error)) is not None
+
+    def test_63_statements_with_a_missing_name_are_read_apart_and_64_read_as_no_check(self):
+        for count, asked in ((1, False), (63, False), (64, True), (65, True)):
+            with self.subTest(count=count):
+                self.assertEqual(self.asked_after("missing_tool; " * count + "pytest -q", self.TOOL_GONE), asked)
+
+    def test_a_line_break_after_an_operator_continues_the_statement_of_a_missing_name(self):
+        for command, text in (("cd api &&\n  pytest -q", self.CD_GONE), ("cd api && \\\n  pytest -q", self.CD_GONE),
+                              ("cd api ||\npytest -q", self.CD_GONE), ("cd api |\npytest -q", self.CD_GONE),
+                              ("cd api |&\npytest -q", self.CD_GONE), ("cd api &&\n\n  pytest -q", self.CD_GONE),
+                              ("cd api && # then the tests\n  pytest -q", self.CD_GONE), ("cd api &&   \\\n\\\n pytest -q", self.CD_GONE),
+                              ("sh -c 'cd api &&\n pytest -q'", self.CD_GONE), ("cd api &&\n true &&\n pytest -q", self.CD_GONE),
+                              ("missing_tool &&\n  pytest -q", self.TOOL_GONE), ("missing_tool ||\n pytest -q", self.TOOL_GONE),
+                              ("missing_tool |\n pytest -q", self.TOOL_GONE)):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, text))
+
+    def test_a_powershell_move_that_failed_for_any_reason_leaves_what_it_joins_unrun(self):
+        for line in ("Set-Location: A positional parameter cannot be found that accepts argument 'dir'.",
+                     "Set-Location : A positional parameter cannot be found that accepts argument 'dir'.",
+                     "Set-Location: Access to the path 'C:\\work\\api' is denied.", "Push-Location: Access to the path is denied.",
+                     "Pop-Location: Stack \"default\" does not contain any items", "Pop-Location : Stack \"default\" does not contain any items",
+                     "cd: Cannot find path 'C:\\work\\api' because it does not exist.", "sl : Access to the path is denied."):
+            with self.subTest(line=line):
+                self.assertIn(transcript.CD, transcript.not_started("Exit code 1\n" + line)[1])
+        for line in ("Get-Location: Access to the path is denied.", "The system cannot find the path specified.",
+                     "Set-Locations: x", "echo Set-Location: x"):
+            with self.subTest(line=line):
+                self.assertNotIn(transcript.CD, transcript.not_started("Exit code 1\n" + line)[1])
+        for command, line in (("Set-Location my dir && pytest -q", "Set-Location: A positional parameter cannot be found that accepts argument 'dir'."),
+                              ("Set-Location api && pytest -q", "Set-Location: Access to the path 'C:\\work\\api' is denied."),
+                              ("Pop-Location && pytest -q", "Pop-Location: Stack \"default\" does not contain any items"),
+                              ("popd && pytest -q", "Pop-Location : Stack \"default\" does not contain any items"),
+                              ("Push-Location api && pytest -q", "Push-Location: Access to the path is denied.")):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, "Exit code 1\n" + line, powershell=True))
+        self.assertFalse(self.asked_after("Pop-Location; pytest -q", 'Exit code 1\nPop-Location: Stack "default" does not contain any items',
+                                          powershell=True))
+
+    def test_a_then_or_do_after_a_failed_name_belongs_to_its_statement(self):
+        for command in ("if cd api; then pytest -q; fi", "if cd api\nthen pytest -q\nfi", "if cd api; then\n  pytest -q\nfi",
+                        "if cd api;\nthen\n  pytest -q\nfi", "while cd api; do pytest -q; done", "until cd api; do pytest -q; done",
+                        "if cd api; then pytest -q; else :; fi", "if cd api; then ls; pytest -q; fi",
+                        "if cd api; then if true; then :; fi; pytest -q; fi", "if cd api && pytest -q; then echo ok; fi",
+                        "for x in 1; do while cd api; do ls; pytest -q; done; done"):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, self.CD_GONE))
+        for command in ("if cd api; then :; fi; pytest -q", "if cd api; then :; fi\npytest -q",
+                        "while cd api; do :; done; pytest -q"):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, self.CD_GONE))
+
+    def test_a_closer_or_opener_word_that_is_an_argument_neither_ends_nor_opens_a_body(self):
+        for command in ("if cd api; then echo done\npytest -q\nfi", "if cd api; then\n  echo done\n  pytest -q\nfi",
+                        "if cd api; then echo done; pytest -q\nfi", "while cd api; do echo fi\n pytest -q\ndone",
+                        "if cd api; then echo else\npytest -q\nfi", "if cd api; then echo elif\npytest -q\nfi",
+                        "if cd api; then echo done > done\npytest -q\nfi"):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, self.CD_GONE))
+        for command in ("if cd api; then echo done; fi\npytest -q", "if cd api; then echo done; fi; pytest -q",
+                        "cd api && make do; pytest -q", "cd api && make do\npytest -q", "cd api && echo done; pytest -q",
+                        "cd api && echo fi\npytest -q", "cd api && echo then; pytest -q"):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, self.CD_GONE))
+
+    def expires_inside_inlining(self):
+        """A hook run whose time runs out while a command's shell strings are being read."""
+        real = gates._inline_shell_strings
+
+        def late(*args, **kwargs):
+            gates._run_until = 0.0
+            return real(*args, **kwargs)
+        return mock.patch.object(gates, "_inline_shell_strings", late)
+
+    def test_a_check_after_the_time_is_up_is_no_check_whatever_the_name_it_could_not_find(self):
+        command = "bash -c 'pytest -q'"
+        text = "Exit code 2\n/usr/bin/python3: can't open file '/p/my script.py': [Errno 2] No such file or directory"
+        tail = Path(self.transcript(self.bash(command), self.result(text))).read_text(encoding="utf-8")
+        hook = {"cwd": str(self.project)}
+        self.assertTrue(gates._check_started_in(hook, tail, 0.0, {"toolu_1": True}))
+        gates._run_left, gates._run_until = 10, time.monotonic() + 1000
+        try:
+            with self.expires_inside_inlining():
+                self.assertFalse(gates._check_started_in(hook, tail, 0.0, {"toolu_1": True}))
+        finally:
+            gates._run_left = None
+
+    def test_a_check_guarded_by_the_status_of_a_failed_move_never_ran(self):
+        for command in ("cd api; if [ $? -eq 0 ]; then pytest; fi", "cd api; [ $? -eq 0 ] && pytest", "cd api; test $? = 0 && pytest",
+                        "cd api; [[ $? == 0 ]] && pytest", "cd api; if [ \"$?\" = 0 ]; then pytest -q; fi", "cd api\n[ ${?} -eq 0 ] && pytest",
+                        "cd api; (( $? == 0 )) && pytest", "cd api; case $? in 0) pytest;; esac", "cd api\nif test $? -eq 0\nthen pytest\nfi",
+                        "cd api; echo ok; [ $? -eq 0 ] && pytest", "cd api; echo $? | grep -q 0 && pytest", "sh -c 'cd api; [ $? -eq 0 ] && pytest'"):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, self.CD_GONE))
+        for command in ("cd api; pytest -q; echo \"exit=$?\"", "cd api; echo $?; pytest -q", "cd api; printf '%s\\n' \"$?\"; pytest",
+                        "cd api; pytest -q; [ $? -eq 0 ] && echo ok", "cd api; echo moved; pytest -q; [ $? -eq 0 ] && echo ok"):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, self.CD_GONE))
+        moved = "Exit code 1\nSet-Location: Cannot find path 'C:\\work\\api' because it does not exist."
+        for command in ("cd api; if ($?) { pytest }", "cd api; if ($LASTEXITCODE -eq 0) { pytest }", "Set-Location api\nif ($?) { pytest -q }",
+                        "cd api; if (-not $?) { exit 1 }; if ($?) { pytest }", "cd api; if ($lastexitcode -eq 0) { pytest }"):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, moved, powershell=True))
+        for command in ("cd api; pytest -q; if ($?) { echo ok }", "cd api; Write-Output $?; pytest -q"):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, moved, powershell=True))
+
+    def test_zshs_status_is_the_status_of_what_ran_before(self):
+        for command in ("cd api; [ $status -eq 0 ] && pytest", "cd api; [[ $status == 0 ]] && pytest", "cd api; if [ ${status} -eq 0 ]; then pytest; fi",
+                        "cd api\ntest $status = 0 && pytest", "cd api; echo $status | grep -q 0 && pytest"):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, self.CD_GONE))
+        for command in ("cd api; echo $status; pytest -q", "cd api; pytest -q; [ $status -eq 0 ] && echo ok",
+                        "cd api; [ $status_code -eq 0 ] && pytest -q", "cd api; pytest -q; echo \"exit=$status\""):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, self.CD_GONE))
+
+    def test_a_heredoc_fed_to_a_shell_that_stops_on_an_error_leaves_what_follows_a_failed_move_unrun(self):
+        for command in ("bash -e <<'EOF'\ncd api\npytest\nEOF", "bash -s -e <<EOF\ncd nodir\npytest\nEOF", "sh -e <<'EOF'\ncd api\npytest\nEOF",
+                        "bash -o errexit <<'EOF'\ncd api\npytest\nEOF", "bash -eu <<'EOF'\ncd api\npytest -q\nEOF",
+                        "docker exec -i app bash -s -e <<EOF\ncd api\npytest\nEOF", "cat <<'EOF' | bash -e\ncd api\npytest\nEOF",
+                        "bash -e <<-EOF\n\tcd api\n\tpytest\n\tEOF", "bash -e <<'EOF'\ncd api\nls\npytest\nEOF",
+                        "bash <<'EOF'\nset -e\ncd api\npytest\nEOF", "bash -e <<'EOF'\ncd api || true\npytest\nEOF"):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, self.CD_GONE))
+        for command in ("bash <<'EOF'\ncd api\npytest\nEOF", "bash -e <<'EOF'\npytest\ncd api\nEOF", "bash +e <<'EOF'\ncd api\npytest\nEOF",
+                        "bash -e <<'EOF'\ncd api\nEOF\npytest", "bash -s <<EOF\ncd api\npytest\nEOF"):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, self.CD_GONE))
+
+    def test_zsh_names_its_errexit_option_in_any_case_with_or_without_underscores(self):
+        gone = "Exit code 1\nzsh:cd:1: no such file or directory: api"
+        for command in ("zsh -o err_exit -c 'cd api; pytest -q'", "zsh -o ERR_EXIT -c 'cd api; pytest -q'", "zsh -o ErrExit -c 'cd api; pytest -q'",
+                        "zsh --errexit -c 'cd api; pytest -q'", "zsh --err_exit -c 'cd api; pytest -q'", "zsh --ERR_EXIT -c 'cd api; pytest -q'",
+                        "zsh -o errexit -c 'cd api; pytest -q'", "zsh -e -c 'cd api; pytest -q'", "zsh -o no_err_exit -o err_exit -c 'cd api; pytest -q'",
+                        "zsh -c 'setopt err_exit; cd api; pytest -q'", "zsh -c 'setopt errexit; cd api; pytest -q'",
+                        "zsh -c 'setopt ERR_EXIT; cd api; pytest -q'", "zsh -c 'setopt -e; cd api; pytest -q'"):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, gone))
+        for command in ("zsh -o err_exit +o err_exit -c 'cd api; pytest -q'", "zsh -o NO_ERR_EXIT -c 'cd api; pytest -q'", "zsh --no-errexit -c 'cd api; pytest -q'",
+                        "zsh --noerrexit -c 'cd api; pytest -q'", "zsh -e +e -c 'cd api; pytest -q'", "zsh -c 'cd api; pytest -q'"):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, gone))
+        self.assertTrue(gates._stops_on_error("zsh -o Err_Exit"))
+        self.assertFalse(gates._stops_on_error("bash -o ERR_EXIT"))
+
+    def test_a_cmd_path_error_is_a_failed_move_only_when_the_cmd_line_moves(self):
+        gone = "Exit code 1\nThe system cannot find the path specified."
+        self.assertEqual(transcript.not_started(gone)[1], [transcript.CMD_PATH])
+        for command in ('cmd /c "cd nodir && pytest"', 'cmd /c "chdir nodir && pytest"', 'cmd /c "pushd nodir && pytest"',
+                        'cmd /c cd nodir && pytest', 'cmd.exe /c "cd /d D:\\nodir && pytest -q"', 'cmd /c "cd nodir && cmd /c pytest"'):
+            for powershell in (False, True):
+                with self.subTest(command=command, powershell=powershell):
+                    self.assertTrue(self.asked_after(command, gone, powershell=powershell))
+        for command in ('cmd /c "cd nodir"\npytest -q', 'pytest -q\ncmd /c "cd nodir"'):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, gone))
+        for command in ("cd api && pytest -q", "pushd api && pytest -q", "pytest -q"):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, gone))
+
+    def test_a_failed_move_with_its_target_named_puts_the_failure_on_the_one_move_with_that_target(self):
+        def gone(target: str) -> str:
+            return f"Exit code 1\nbash: line 1: cd: {target}: No such file or directory"
+        for command, text, asked in (("cd a && pytest; cd b", gone("b"), False), ("cd a && pytest; cd b", gone("a"), True),
+                                     ("cd b && pytest; cd a", gone("b"), True), ("cd a && pytest\ncd b", gone("b"), False),
+                                     ("cd a && pytest; cd a", gone("a"), True), ("cd a && pytest; cd b && pytest", gone("b"), False),
+                                     ("cd a && pytest; cd b", gone("c"), True), ("cd a && pytest; cd \"b\"", gone("b"), True),
+                                     ("cd a && pytest; cd $B", gone("b"), True), ("cd a && pytest; cd b", gone("b") + "\nbash: line 1: cd: a: No such file or directory", True),
+                                     ("cd a && pytest; cd b", "Exit code 1\nbash: line 1: cd: too many arguments", True),
+                                     ("cd -P a && pytest; cd b", gone("b"), False), ("pushd a && pytest; pushd b", gone("b"), False),
+                                     ("sh -c 'cd a && pytest; cd b'", "Exit code 2\nsh: 1: cd: can't cd to b", False),
+                                     ("cd a && pytest; cd b", "Exit code 1\n(eval):cd:1: no such file or directory: b", False),
+                                     ("cd a && pytest; cd b", "Exit code 1\nzsh:cd:1: not a directory: b", False),
+                                     ("cd a && pytest; cd b", "Exit code 1\nbash: line 1: cd: b: Not a directory", False)):
+            with self.subTest(command=command, text=text):
+                self.assertEqual(self.asked_after(command, text), asked)
+
+    def test_a_move_whose_error_line_may_be_hidden_reads_as_failed_when_another_move_names_its_folder(self):
+        gone = "Exit code 1\nbash: line 1: cd: b: No such file or directory"
+        for command in ("cd a 2>/dev/null && pytest; cd b", "cd a &>/dev/null && pytest; cd b", "cd a &>>log && pytest; cd b",
+                        "exec 2>/dev/null; cd a && pytest; cd b", "exec &>/dev/null; cd a && pytest; cd b",
+                        "cd a >&/dev/null && pytest; cd b", "cd a >& /dev/null && pytest; cd b", "cd a >&log && pytest; cd b",
+                        "cd a |& grep -q x && pytest; cd b", "cd a |& tee log && pytest; cd b", "cd a 2>&1 | grep -q x && pytest; cd b"):
+            with self.subTest(command=command):
+                self.assertIsNone(gates._unfailed_moves(command, gone))
+                self.assertTrue(self.asked_after(command, gone))
+        for command in ("cd a && pytest; cd b", "cd a && pytest -q | tail -3; cd b", "cd a && pytest > out.txt; cd b", "cd a && pytest; cd b || true"):
+            with self.subTest(command=command):
+                self.assertIsNotNone(gates._unfailed_moves(command, gone))
+                self.assertFalse(self.asked_after(command, gone))
+
+    def test_a_failed_move_line_is_no_proof_of_the_other_moves_when_claude_code_cut_the_result(self):
+        line = "bash: line 1: cd: b: No such file or directory"
+        cut = "\n\n... [20012 characters truncated] ...\n\n"
+        kept = "<persisted-output>\nOutput too large (204.8KB). Full output saved to: /tmp/tool-results/a.txt\n\nPreview (first 2KB):\n"
+        for text in ("Exit code 1\n" + line + cut + "x" * 5000, "Exit code 1\n" + "x" * 5000 + cut + line,
+                     kept + line + "\n...\n</persisted-output>", "Exit code 1\n" + kept + line + "\n...\n</persisted-output>",
+                     "Exit code 1\n" + line + "\n" + "x" * 70_000):
+            with self.subTest(text=text[:40]):
+                self.assertIsNone(transcript.move_targets(text))
+                self.assertTrue(self.asked_after("cd a && pytest; cd b", text))
+        for text in ("Exit code 1\n" + line, "Exit code 1\n" + line + "\nsaw ... [3 characters truncated] ... in a log line"):
+            with self.subTest(text=text[:40]):
+                self.assertEqual(transcript.move_targets(text), ["b"])
+                self.assertFalse(self.asked_after("cd a && pytest; cd b", text))
+
+    def test_a_name_that_is_no_word_of_the_command_counts_only_a_plain_check_as_the_first_statement(self):
+        gone = "Exit code 127\nscripts/build.sh: line 3: tsc: command not found"
+        for command in ("bash scripts/build.sh && pytest -q", "sh scripts/build.sh; pytest -q", "python3 build.py && pytest -q",
+                        "git status && pytest -q", "./build && pytest -q", "make-all.sh\npytest -q", "poetry run build && pytest -q",
+                        "docker compose run web build && pytest -q", "bundle exec rake build && pytest -q", "env FOO=1 build && pytest -q",
+                        "cd api && pytest -q", "cd api; echo x; export A=1; pytest -q", "true && : && pytest -q", "cd api && python3 -m pytest -q"):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, gone))
+        for command, text in (("pytest -q && bash scripts/build.sh", gone),
+                              ("pytest -q; git status", gone), ("sh run_checks.sh", "Exit code 127\nrun_checks.sh: line 4: codecov: command not found"),
+                              ("bash scripts/test.sh && pytest -q", gone),
+                              ("FOO=1 pytest -q && bash scripts/build.sh", gone), ("bash scripts/build.sh && pytest -q", "Exit code 1\n" + gone[15:])):
+            with self.subTest(command=command, text=text[-40:]):
+                self.assertFalse(self.asked_after(command, text))
+
+    def test_a_wrappers_own_not_found_line_names_the_missing_program(self):
+        for line in ("xargs: zz-no-tool: No such file or directory", "env: zz-no-tool: No such file or directory",
+                     "env: 'zz-no-tool': No such file or directory", "nohup: zz-no-tool: No such file or directory",
+                     "nohup: failed to run command 'zz-no-tool': No such file or directory",
+                     "timeout: failed to run command 'zz-no-tool': No such file or directory",
+                     "stdbuf: failed to run command 'zz-no-tool': No such file or directory", "nice: 'zz-no-tool': No such file or directory",
+                     "ionice: failed to execute zz-no-tool: No such file or directory", "setsid: failed to execute zz-no-tool: No such file or directory",
+                     "flock: failed to execute zz-no-tool: No such file or directory", "env: \u2018zz-no-tool\u2019: No such file or directory",
+                     "xargs: zz-no-tool: Permission denied", "bash: line 1: zz-no-tool: command not found"):
+            with self.subTest(line=line):
+                self.assertEqual(transcript.not_started("Exit code 127\n" + line)[1], ["zz-no-tool"])
+        for line in ("cat: zz-no-tool: No such file or directory", "grep: zz-no-tool: No such file or directory", "env: a b: No such file or directory"):
+            with self.subTest(line=line):
+                self.assertEqual(transcript.not_started("Exit code 1\n" + line)[1], [])
+        for command, text in (("ls src/*.ts | xargs tsc --noEmit && pytest -q", "Exit code 127\nxargs: tsc: No such file or directory"),
+                              ("env ruff check .", "Exit code 127\nenv: 'ruff': No such file or directory"),
+                              ("env ruff check .", "Exit code 127\nenv: ruff: No such file or directory"),
+                              ("nohup pytest -q", "Exit code 127\nnohup: failed to run command 'pytest': No such file or directory"),
+                              ("nohup pytest -q", "Exit code 127\nnohup: pytest: No such file or directory"),
+                              ("timeout 60 pytest -q", "Exit code 127\ntimeout: failed to run command 'pytest': No such file or directory"),
+                              ("stdbuf -o0 pytest -q", "Exit code 127\nstdbuf: failed to run command 'pytest': No such file or directory"),
+                              ("nice pytest -q", "Exit code 127\nnice: 'pytest': No such file or directory"),
+                              ("ionice pytest -q", "Exit code 127\nionice: failed to execute pytest: No such file or directory")):
+            with self.subTest(command=command, text=text[-60:]):
+                self.assertTrue(self.asked_after(command, text))
+
+
+    def test_exit_127_with_no_line_naming_the_command_counts_no_check(self):
+        odd = "Exit code 127\nsomething the reader has no line for"
+        for command in ("bash scripts/build.sh && pytest -q", "git status && pytest -q", "env ruff check .", "xargs ruff check < files",
+                        "true && : && pytest -q", "cd api && pytest -q",
+                        "nohup pytest -q", "timeout 60 pytest -q", "poetry run pytest -q", "docker compose run web pytest", "bundle exec rspec"):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, odd))
+        for command in ("pytest -q", "sh run_checks.sh", "pytest -q && git status", ".venv/bin/pytest -q", "./gradlew test", "bash scripts/test.sh"):
+            with self.subTest(command=command, shown="a check that exits 127 or 126 may be the command that did not start"):
+                self.assertTrue(self.asked_after(command, odd))
+                self.assertTrue(self.asked_after(command, odd.replace("127", "126")))
+                self.assertFalse(self.asked_after(command, odd.replace("127", "1")))
+
+    def test_a_comment_in_the_command_leaves_no_check_after_a_name_that_is_no_word_of_it(self):
+        sh127 = "Exit code 127\nsh: eslint: command not found"
+        for command, text in (("# run pytest first\nnpm run build\npytest -q", sh127), ("npm run build # pytest -q\npytest -q", sh127),
+                              ("# make sure tests pass\npytest -q\nnpm run build", sh127), ("pytest -q # then npm run build", sh127),
+                              ("# npm test\npytest -q && make lint", sh127)):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, text))
+
+
+    def test_a_cut_notice_for_saved_output_counts_only_with_its_closing_tag(self):
+        line = "bash: line 1: cd: b: No such file or directory"
+        opened = "<persisted-output>\nOutput too large (204.8KB). Full output saved to: /tmp/a.txt\n\nPreview (first 2KB):\n"
+        self.assertTrue(transcript.cut(opened + line + "\n...\n</persisted-output>"))
+        self.assertTrue(transcript.cut("Exit code 1\n" + opened + line + "\n...\n</persisted-output>"))
+        self.assertFalse(transcript.cut("Exit code 1\n" + opened + line))
+        self.assertFalse(transcript.cut("Exit code 1\nsaw <persisted-output> in a line\n" + line + "\n</persisted-output>"))
+        self.assertEqual(transcript.move_targets("Exit code 1\n" + opened + line), ["b"])
+        text = "Exit code 1\n" + "<persisted-output>\n" * 3400
+        start = time.process_time()
+        transcript.cut(text)
+        self.assertLess(time.process_time() - start, 1.5 * SLOWDOWN)
+
+
+    def test_a_statement_that_holds_a_runner_in_any_shape_cuts_what_follows_it(self):
+        sh127 = "Exit code 127\nsh: eslint: command not found"
+        for command in ("npm run lint || pytest -q", "if npm run build; then pytest -q; fi", "(npm run build) && pytest -q",
+                        "$(npm run build) && pytest -q", "npm run build | tee log && pytest -q", "{ npm run build; } && pytest -q",
+                        "echo start && npm run build && pytest -q", "nohup npm run build && pytest -q", "while npm run build; do pytest -q; done"):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, sh127))
+
+
+    def test_a_cut_result_that_starts_with_exit_127_hides_which_name_did_not_start(self):
+        cut = "\n\n... [20012 characters truncated] ...\n\n"
+        command = "bash build.sh && pytest -q; tsc"
+        found = "Exit code 127\nbash: line 1: tsc: command not found"
+        self.assertTrue(self.asked_after(command, found + cut + "x" * 100))
+        self.assertTrue(self.asked_after(command, "Exit code 127\n" + "x" * 100 + cut + found))
+        self.assertTrue(self.asked_after(command, found + "\n" + "x" * 70_000))
+        self.assertFalse(self.asked_after(command, found))
+        self.assertFalse(self.asked_after(command, "Exit code 1\n" + found[15:] + cut + "x" * 100))
+        for command in ("pytest -q && bash build.sh", "pytest -q", "sh run_checks.sh"):
+            with self.subTest(command=command, shown="a cut result may hide the line of the check itself"):
+                self.assertTrue(self.asked_after(command, "Exit code 127\n" + "x" * 100 + cut + "x" * 100))
+                self.assertTrue(self.asked_after(command, "Exit code 126\n" + "x" * 100 + cut + "x" * 100))
+                self.assertFalse(self.asked_after(command, "Exit code 1\n" + "x" * 100 + cut + "x" * 100))
+        for command in ("tsc --noEmit", "cd web && tsc --noEmit", "tsc --noEmit && npm run typecheck", "bash -c 'tsc --noEmit'", "FOO=1 tsc --noEmit || cd web"):
+            with self.subTest(command=command, shown="the name that did not start is a word of the command and the check"):
+                self.assertTrue(self.asked_after(command, found + cut + "x" * 100))
+
+
+    def test_a_runner_that_ended_because_its_own_command_did_not_start_never_ran_the_check(self):
+        for command, text in (("npm test", "Exit code 127\nsh: nonexistent-tool-xyz: command not found"),
+                              ("npm run test", "Exit code 127\n> x@1.0.0 test\n> nonexistent-tool-xyz\n\nsh: nonexistent-tool-xyz: command not found"),
+                              ("make test", "Exit code 2\nmake: nonexistent-tool-xyz: No such file or directory\nmake: *** [test] Error 1"),
+                              ("make test", "Exit code 2\nnonexistent-tool-xyz; echo x\n/bin/sh: nonexistent-tool-xyz: command not found\nmake: *** [test] Error 127"),
+                              ("make -C api test", "Exit code 2\nmake[1]: nonexistent-tool-xyz: No such file or directory\nmake[1]: *** [test] Error 1"),
+                              ("yarn test", "Exit code 127\nyarn run v1.22.22\n$ nonexistent-tool-xyz\n/bin/sh: nonexistent-tool-xyz: command not found\n"
+                                           "error Command failed with exit code 127.\ninfo Visit https://yarnpkg.com/en/docs/cli/run for documentation"),
+                              ("pnpm test", "Exit code 127\n$ nonexistent-tool-xyz\nsh: nonexistent-tool-xyz: command not found\n ELIFECYCLE  Command failed with exit code 127."),
+                              ("just test", "Exit code 127\nsh: nonexistent-tool-xyz: command not found\nerror: Recipe `test` failed on line 2 with exit code 127"),
+                              ("npm test | tail -5", "sh: nonexistent-tool-xyz: command not found\nerror Command failed with exit code 127."),
+                              ("make test | tail -5", "make: nonexistent-tool-xyz: No such file or directory\nmake: *** [test] Error 1")):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, text))
+        for command, text in (("pytest -q && npm run lint", "Exit code 127\nsh: eslint: command not found"),
+                              ("pytest -q; make lint", "Exit code 2\nmake: eslint: No such file or directory\nmake: *** [lint] Error 1"),
+                              ("npm test", "Exit code 1\nsh: codecov: command not found\n1 failed, 2 passed"),
+                              ("make test", "Exit code 2\n/bin/sh: codecov: command not found\n3 passed\nmake: *** [test] Error 1"),
+                              ("make test", "Exit code 1\nmake: codecov: No such file or directory\nmake: [test] Error 1 (ignored)\n3 passed\n1 failed"),
+                              ("make test", "Exit code 1\n/bin/sh: codecov: command not found\nmake: [test] Error 127 (ignored)\n3 passed\n1 failed"),
+                              ("npm test", "Exit code 1\nsh: codecov: command not found\n3 passed\n1 failed"), ("sh run_checks.sh", "Exit code 1\nrun_checks.sh: line 4: codecov: command not found")):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, text))
+        self.assertTrue(self.asked_after("npm run build && npm test", "Exit code 127\nsh: eslint: command not found"))
+        self.assertTrue(self.asked_after("cd api && pytest -q\nnpm run lint", "Exit code 127\nsh: eslint: command not found"))
+
+    def test_a_runner_that_ended_on_a_command_that_did_not_start_leaves_what_follows_its_first_statement_unrun(self):
+        sh127 = "Exit code 127\nsh: eslint: command not found"
+        make = "Exit code 2\nmake: eslint: No such file or directory\nmake: *** [lint] Error 1"
+        yarn = "yarn run v1.22.22\n$ eslint\n/bin/sh: eslint: command not found\nerror Command failed with exit code 127."
+        for command, text in (("npm run lint && npm test", sh127), ("make lint && make test", make),
+                              ("npm run typecheck && npm test", "Exit code 127\nsh: tsc: command not found"),
+                              ("npm run build && pytest -q", "Exit code 127\nsh: tsc: command not found"),
+                              ("make build && pytest -q", "Exit code 2\nmake: tsc: No such file or directory\nmake: *** [build] Error 1"),
+                              ("npm run lint && pytest -q", sh127), ("npm run build; pytest -q", sh127), ("make lint\npytest -q", make),
+                              ("cd api && npm run lint && pytest -q", sh127), ("yarn test; echo done", "Exit code 127\n" + yarn),
+                              ("npm test || true", "Exit code 127\n" + yarn), ("npm test\necho done", sh127),
+                              ("npm run lint; npm test", sh127), ("make test | tail -5; echo done", make),
+                              ("cd api && npm run lint && npm test", sh127), ("pnpm test && echo ok", sh127),
+                              ("cd api && pytest -q\nnpm run lint", sh127), ("cd api && pytest; npm run build", sh127)):
+            with self.subTest(command=command, text=text[:30]):
+                self.assertTrue(self.asked_after(command, text))
+        for command in ("yarn test; echo done", "npm test || true", "yarn test && pytest -q"):
+            with self.subTest(command=command, text="no exit header, not an error"):
+                self.assertTrue(self.asked_after(command, yarn, error=False))
+        for command, text in (("pytest -q && npm run lint", sh127), ("pytest -q; make lint", make), ("pytest -q || true", sh127),
+                              ("pytest -q && npm run build", sh127), ("ruff check . && pytest -q; npm run build", sh127),
+                              ("make test", "Exit code 1\nmake: codecov: No such file or directory\nmake: [test] Error 1 (ignored)\n3 passed\n1 failed"),
+                              ("make lint; make test", "Exit code 1\n/bin/sh: codecov: command not found\nmake: [test] Error 127 (ignored)\n3 passed\n1 failed")):
+            with self.subTest(command=command, text=text[:30]):
+                self.assertFalse(self.asked_after(command, text))
+
+    def test_a_check_after_a_command_that_did_not_start_counts_only_as_the_first_plain_statement(self):
+        gone = "Exit code 127\nscripts/build.sh: line 3: tsc: command not found"
+        make126 = "Exit code 2\n/bin/sh: 1: ./gen.sh: Permission denied\nmake: *** [Makefile:3: test] Error 126"
+        for command, text in (("echo y | bash scripts/build.sh && pytest -q", gone), ("# build first; pytest after\nbash scripts/build.sh", gone),
+                              ("export X=$(tool) && pytest", gone), ("make test && pytest", make126),
+                              ("printf 'y\\n' | ./install.sh && pytest", gone), ("cd api & bash build.sh && pytest", gone),
+                              ("FOO=$(echo x) bash build.sh && pytest", gone), ('echo "build done; pytest next" && bash scripts/build.sh', gone),
+                              ("pytest -q 2>&1 | tail -3 && bash scripts/build.sh && pytest -q", gone), ("pytest -q &\nbash scripts/build.sh", gone),
+                              ("(pytest -q); bash scripts/build.sh", gone), ("pytest -q $(ls)\nbash scripts/build.sh", gone),
+                              ("pytest -q `ls`; bash scripts/build.sh", gone), ("pytest -q 'a b'; bash scripts/build.sh", gone),
+                              ("pytest -q < in.txt; bash scripts/build.sh", gone), ("pytest -q > out.txt; bash scripts/build.sh", gone),
+                              ("\npytest -q # x\nbash scripts/build.sh", gone), ("nohup pytest -q; bash scripts/build.sh", gone),
+                              ("npm test && bash scripts/build.sh", gone), ("cd api && pytest -q; npm run build", gone),
+                              ("# build first; pytest after\nbash scripts/build.sh && pytest -q", gone), ("cd api # ; pytest -q\nbash scripts/build.sh && pytest -q", gone),
+                              ('echo "build done; pytest next" && bash scripts/build.sh && pytest -q', gone),
+                              ('echo "build done; pytest -q; ok" && bash scripts/build.sh && pytest -q', gone)):
+            with self.subTest(command=command, text=text[:30]):
+                self.assertTrue(self.asked_after(command, text))
+        for command, text in (("pytest -q && npm run build", "Exit code 127\nsh: eslint: command not found"), ("tsc --noEmit; npm run build", "Exit code 127\nsh: eslint: command not found"),
+                              ("pytest -q\nbash scripts/build.sh", gone), ("FOO=1 pytest -q || bash scripts/build.sh", gone),
+                              ("pytest -q && bash scripts/build.sh && pytest -q", gone), ("ruff check . ; bash scripts/build.sh", gone)):
+            with self.subTest(command=command, text=text[:30]):
+                self.assertFalse(self.asked_after(command, text))
+
+    def test_a_backslash_in_the_first_statement_hides_which_program_ran(self):
+        gone = "Exit code 127\nbash: line 1: pytest: command not found"
+        for command in ("\\pytest -q", "pyt\\est -q", "pytest\\\n-q", "\\pytest -q && bash scripts/build.sh", "py\\test -q; npm run build"):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, gone))
+        self.assertFalse(self.asked_after("pytest -q && bash scripts/build.sh", gone.replace("pytest", "tsc")))
+
+    def test_a_powershell_or_cmd_not_recognized_line_is_a_command_that_did_not_start_whatever_the_exit_code(self):
+        term = "Exit code 1\n.\\gradlew.bat : The term '.\\gradlew.bat' is not recognized as the name of a cmdlet, function, script file, or operable program."
+        build = term.replace("gradlew.bat", "build.ps1")
+        for command, text in ((".\\gradlew.bat test", term), (".\\gradlew.bat test && Invoke-Pester", term)):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, text, powershell=True))
+        for command, text in (("Invoke-Pester; .\\build.ps1", build), ("Invoke-Pester -Path tests", "Exit code 1\nThe term 'git' is not recognized as the name of a cmdlet")):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, text, powershell=True))
+        self.assertTrue(self.asked_after("cd api && tsc --noEmit", "Exit code 1\n'node' is not recognized as an internal or external command,\noperable program or batch file."))
+        self.assertFalse(self.asked_after("pytest -q && cmd /c build.bat", "Exit code 1\n'build.bat' is not recognized as an internal or external command,\noperable program or batch file."))
+
+    def test_a_bad_interpreter_an_env_that_found_no_program_and_a_version_manager_shim_are_read(self):
+        for line, name in (("bash: /x/.venv/bin/pytest: /old/python: bad interpreter: No such file or directory", "pytest"),
+                           ("bash: line 1: /x/.venv/bin/pytest: /old/python: bad interpreter: No such file or directory", "pytest"),
+                           ("/bin/sh: ./badinterp: /old/python: bad interpreter: Permission denied", "badinterp"),
+                           ("(eval):1: ./pytest: bad interpreter: /old/python: no such file or directory", "pytest"),
+                           ("zsh:1: ./badinterp: bad interpreter: /old/python: no such file or directory", "badinterp"),
+                           ("/usr/bin/env: 'node': No such file or directory", "node"), ("env: node: No such file or directory", "node"),
+                           ("/usr/bin/env: node: No such file or directory", "node"), ("env: \u2018node\u2019: No such file or directory", "node"),
+                           ("pyenv: pytest: command not found", "pytest"), ("rbenv: rspec: command not found", "rspec"),
+                           ("nodenv: eslint: command not found", "eslint"), ("/opt/pyenv/libexec/pyenv: pytest: command not found", "pytest")):
+            with self.subTest(line=line):
+                self.assertEqual(transcript.not_started("Exit code 127\n" + line)[1], [name])
+        for line in ("cat: x: No such file or directory", "bash: x: bad interpreter", "x: bad interpreter: no such file", "pyenv: no such command `pytest'", "environment: x: command not found", "xenv: x: no such thing", "saw env: x: No such file or directory in a log"):
+            with self.subTest(line=line):
+                self.assertEqual(transcript.not_started("Exit code 127\n" + line)[1], [])
+        for command, text in (("pytest -q", "Exit code 126\nbash: /x/.venv/bin/pytest: /old/python: bad interpreter: No such file or directory"),
+                              (".venv/bin/pytest -q && npm run build", "Exit code 126\nbash: /x/.venv/bin/pytest: /old/python: bad interpreter: No such file or directory"),
+                              ("pytest -q", "Exit code 127\n(eval):1: pytest: bad interpreter: /old/python: no such file or directory"),
+                              ("pytest -q", "Exit code 127\npyenv: pytest: command not found\n\nThe `pytest' command exists in these Python versions:\n  3.11.4"),
+                              ("rspec", "Exit code 127\nrbenv: rspec: command not found"),
+                              ("eslint .", "Exit code 127\n/usr/bin/env: 'node': No such file or directory"), ("eslint .", "Exit code 127\nenv: node: No such file or directory"),
+                              ("pytest -q && eslint .", "Exit code 127\nenv: node: No such file or directory"),
+                              ("pytest -q && bash scripts/lint.sh", "Exit code 127\n/usr/bin/env: 'node': No such file or directory")):
+            with self.subTest(command=command, text=text[-50:]):
+                self.assertTrue(self.asked_after(command, text))
+        self.assertFalse(self.asked_after("pytest -q && npm run build", "Exit code 127\nsh: tsc: command not found"))
+
+    LAUNCHER_LINES = ("/usr/bin/env: 'node': No such file or directory", "env: node: No such file or directory", "env: \u2018node\u2019: No such file or directory",
+                      "env: node: Permission denied", "pyenv: pytest: command not found", "rbenv: rspec: command not found",
+                      "bash: /x/.venv/bin/pytest: /old/python: bad interpreter: No such file or directory",
+                      "bash: line 1: ./x.sh: /bin/bash\r: bad interpreter: No such file or directory",
+                      "/bin/sh: ./x.sh: /old/python: bad interpreter: Permission denied",
+                      "(eval):1: ./x.sh: bad interpreter: /bin/bash\r: no such file or directory",
+                      "zsh:1: ./x.sh: bad interpreter: /old/python: no such file or directory",
+                      "No preset version installed for command pytest\nPlease install a version by running one of the following:",
+                      "No version is set for command pytest", 'Volta error: Could not find executable "pytest"',
+                      "pyenv: version `3.11.4' is not installed (set by /x/.python-version)", "rbenv: version `3.2.2' is not installed (set by /x/.ruby-version)",
+                      "nodenv: version `20.1.0' is not installed (set by /x/.node-version)", "pyenv: version `3.11.4' is not installed (set by PYENV_VERSION environment variable)",
+                      "No version is set for shim: pytest", "mise ERROR No version is set for shim: pytest",
+                      "mise ERROR No version is set for shim: pytest. Run `mise use -g python@3.12` to set a default",
+                      "Tool not installed for shim: pytest\nMissing tool version: python@3.12", "mise ERROR Tools not installed for shim: pytest",
+                      "  env: node: No such file or directory", "\tpyenv: pytest: command not found", "  bash: /x/.venv/bin/pytest: /old/python: bad interpreter: No such file or directory",
+                      "  No version is set for command pytest", '  Volta error: Could not find executable "pytest"', "  pyenv: version `3.11.4' is not installed (set by /x/.python-version)")
+
+    def test_a_launcher_line_is_read_as_a_line_of_the_result(self):
+        for line in self.LAUNCHER_LINES:
+            self.assertTrue(transcript.launcher("Exit code 127\n" + line), line)
+            self.assertTrue(transcript.launcher(line), line)
+        for line in ("1 failed, 2 passed", "saw env: x: No such file or directory in a log", "environment: x: command not found", "sh: tsc: command not found",
+                     "xargs: tsc: No such file or directory", "pyenv: no such command `pytest'", "x: bad interpreter", "the shim says No version is set for command x",
+                     "saw pyenv: version `3' is not installed (set by x) in a log", "pyenv: version `3' is not installed", "environment: version `3' is not installed (set by x)",
+                     "the shim says No version is set for shim: x", "mise WARN No version is set for shim: x", "pyenv: versions are listed by pyenv versions"):
+            self.assertFalse(transcript.launcher("Exit code 1\n" + line), line)
+
+    def test_a_launcher_line_is_read_only_in_the_first_64_kib_of_the_result(self):
+        size = 65_536
+        for line in ("env: node: No such file or directory", "pyenv: version `3.11.4' is not installed (set by /x/.python-version)", "mise ERROR No version is set for shim: pytest"):
+            with self.subTest(line=line):
+                self.assertTrue(transcript.launcher("x" * (size - len(line) - 1) + "\n" + line))
+                self.assertFalse(transcript.launcher("x" * (size - 1) + "\n" + line))
+
+    def test_a_line_of_env_a_shim_or_a_bad_interpreter_leaves_every_check_unrun_whatever_the_exit_code(self):
+        for line in self.LAUNCHER_LINES:
+            for command in ("pytest -q", "npm test && node scripts/report.js", "./node_modules/.bin/eslint . 2>&1 | tail -20", "pytest -q; eslint ."):
+                with self.subTest(command=command, line=line[:40]):
+                    self.assertTrue(self.asked_after(command, "Exit code 1\n" + line))
+                    self.assertTrue(self.asked_after(command, line, error=False))
+        for command in ("pytest -q", "pytest -q && npm run build"):
+            self.assertFalse(self.asked_after(command, "Exit code 1\n1 failed, 2 passed"))
+        for command, text in (("npm test && node scripts/report.js", "Exit code 127\nenv: node: No such file or directory"),
+                              ("npm test && node scripts/report.js", "Exit code 127\n/usr/bin/env: 'node': No such file or directory"),
+                              ("eslint . && node x.js", "Exit code 127\nenv: node: No such file or directory"), ("jest; node x", "Exit code 127\nenv: node: No such file or directory"),
+                              ("timeout 60 npm test & node build.js", "Exit code 127\nenv: node: No such file or directory"),
+                              ("pip install pytest; ./run_tests.sh", "Exit code 127\npyenv: pytest: command not found"),
+                              ("pytest -q; ./run_tests.sh", "Exit code 127\npyenv: pytest: command not found")):
+            with self.subTest(command=command, text=text[-40:]):
+                self.assertTrue(self.asked_after(command, text))
+
+    def test_a_here_string_a_crlf_a_group_or_leading_blanks_in_the_first_statement(self):
+        gone = "Exit code 127\nscripts/build.sh: line 3: tsc: command not found"
+        for command in ("pytest -q <<< y; bash scripts/build.sh", "bash scripts/build.sh\r\npytest -q", "cd api\r\npytest -q", "{ pytest -q; } && bash scripts/build.sh",
+                        "{ pytest -q; }", "function f { pytest -q; }; bash scripts/build.sh", "f() { pytest -q; }; bash scripts/build.sh"):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, gone))
+                self.assertTrue(self.asked_after(command, "Exit code 127\nodd"))
+        for command in ("\npytest -q && bash scripts/build.sh", "\n\n  pytest -q; bash scripts/build.sh", " \t\npytest -q\r\nbash scripts/build.sh", "  pytest -q && bash scripts/build.sh"):
+            with self.subTest(command=command, shown="leading blanks and blank lines come before the first statement"):
+                self.assertFalse(self.asked_after(command, gone))
+
+    def test_exit_126_is_a_command_that_did_not_start_as_exit_127_is(self):
+        denied = "Exit code 126\nscripts/gen.sh: line 3: ./tool: Permission denied"
+        make = "Exit code 2\n/bin/sh: 1: ./gen.sh: Permission denied\nmake: *** [Makefile:3: test] Error 126"
+        yarn = "Exit code 126\nyarn run v1.22.22\n$ ./gen.sh\nerror Command failed with exit code 126."
+        pnpm = "Exit code 126\n$ ./gen.sh\nsh: ./gen.sh: Permission denied\n ELIFECYCLE  Command failed with exit code 126."
+        just = "Exit code 126\nsh: ./gen.sh: Permission denied\nerror: Recipe `test` failed on line 2 with exit code 126"
+        for command, text in (("make test && pytest -q", make), ("make -C api test; pytest -q", make), ("bash scripts/build.sh && pytest -q", denied),
+                              ("bash scripts/build.sh && pytest -q", "Exit code 126\nscripts/build.sh: line 3: ./tool: cannot execute binary file: Exec format error"),
+                              ("bash scripts/build.sh && pytest -q", "Exit code 126\n(eval):1: permission denied: ./tool"),
+                              ("bash scripts/build.sh && pytest -q", "Exit code 126\nsh: 1: ./tool: Exec format error"),
+                              ("yarn build && pytest -q", yarn), ("pnpm build; pytest -q", pnpm), ("just build && pytest -q", just),
+                              ("bash scripts/build.sh && pytest -q", "Exit code 126\nsomething the reader has no line for"), ("pytest -q && yarn build", yarn),
+                              ("npm test", "Exit code 126\nsh: ./gen.sh: Permission denied")):
+            with self.subTest(command=command, text=text[:40]):
+                self.assertTrue(self.asked_after(command, text))
+        for command, text in (("pytest -q && make test", make), ("pytest -q; bash scripts/build.sh", denied),
+                              ("bash scripts/build.sh && pytest -q", "Exit code 1\n" + denied[14:]), ("make test && pytest -q", "Exit code 1\n/bin/sh: ./gen.sh: Permission denied\nmake: [test] Error 126 (ignored)\n3 passed\n1 failed")):
+            with self.subTest(command=command, text=text[:40]):
+                self.assertFalse(self.asked_after(command, text))
+
+    def test_every_nested_shell_shape_reads_as_no_check_once_the_time_is_up(self):
+        gone = "Exit code 1\nbash: line 1: cd: x: No such file or directory"
+        options = "-o pipefail " * 16
+        shapes = ("bash -c \"bash -c 'bash -c \\\"cd x; pytest\\\"'\"", "bash -c 'eval \"cd x; pytest\"'", "bash -e -c 'pytest -q; cd x'",
+                  f"bash {options}-c 'cd x; pytest'", "bash -c 'cd x; pytest'", "bash -e -c 'bash -e -c \"pytest -q; cd x\"'", "eval 'cd x; pytest'",
+                  "cd x; " * 40 + "pytest", "bash -c 'cd x; bash -c \"cd x; pytest\"'")
+        hook = {"cwd": str(self.project)}
+        for command in shapes:
+            tail = Path(self.transcript(self.bash(command), self.result(gone))).read_text(encoding="utf-8")
+            with self.subTest(command=command):
+                self.assertTrue(gates._check_started_in(hook, tail, 0.0, {"toolu_1": True}))
+                for late in (False, True):
+                    gates._run_left, gates._run_until = 10, 0.0 if not late else time.monotonic() + 1000
+                    try:
+                        with self.expires_inside_inlining() if late else mock.patch.object(gates, "_RUN_SECONDS", 2.0):
+                            self.assertFalse(gates._check_started_in(hook, tail, 0.0, {"toolu_1": True}), late)
+                    finally:
+                        gates._run_left = None
+
+    def test_the_loops_of_the_nested_shell_path_stop_at_the_hook_runs_deadline(self):
+        long = "echo x; " * 5000
+        heredocs = "bash -e <<'EOF'\n" + "echo x\n" * 20_000 + "EOF\n"
+        moves = "cd a; " * 60
+        self.assertIsNone(gates._missing_word(long, ["pytest"]))
+        self.assertEqual(gates._stopped_heredocs(heredocs + "pytest", ["pytest"]), heredocs + "pytest")
+        gates._run_left, gates._run_until = 10, 0.0
+        try:
+            self.assertEqual(gates._missing_word(long, ["pytest"]), (0, len(long)))
+            self.assertEqual(gates._missing_word(long, ["pytest"], 100), (100, len(long)))
+            self.assertEqual(gates._stopped_heredocs(heredocs, ["pytest"]), heredocs)  # left as it was, for the caller's own check of the time
+            self.assertIsNone(gates._unfailed_moves(moves, "bash: line 1: cd: a: No such file or directory"))
+        finally:
+            gates._run_left = None
+
+    def test_inlining_a_shell_string_builds_its_names_once_and_stops_at_the_hook_runs_deadline(self):
+        command = "bash -e -c 'cd x; pytest' ; " * 3
+        seen = []
+        real = gates._missing_word
+
+        def spy(*args, **kwargs):
+            seen.append(id(kwargs.get("bases")))
+            return real(*args, **kwargs)
+        with mock.patch.object(gates, "_missing_word", spy):
+            gates._inline_shell_strings(command, ["cd", "pytest"])
+        self.assertEqual(len(seen), 3)
+        self.assertNotIn(id(None), seen)
+        self.assertEqual(len(set(seen)), 1)
+        gates._run_left, gates._run_until = 10, 0.0
+        try:
+            self.assertNotIn("pytest", gates._inline_shell_strings(command, ["cd"]))
+            self.assertNotIn("pytest", gates._inline_shell_strings("bash -c 'cd x; pytest'", ["cd"]))
+        finally:
+            gates._run_left = None
+
+    def test_a_check_after_a_statement_that_ends_at_a_line_break_or_semicolon_ran_though_an_operator_came_before(self):
+        for command, text in (("cd api &&\n true;\n pytest -q", self.CD_GONE), ("cd api &&\n true\npytest -q", self.CD_GONE),
+                              ("cd api &\npytest -q", self.CD_GONE), ("cd api # a note with &&\npytest -q", self.CD_GONE),
+                              ("missing_tool &&\n true; pytest -q", self.TOOL_GONE)):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, text))
+
+    def test_any_failed_cd_pushd_or_popd_line_means_the_move_did_not_happen(self):
+        failed = ("bash: line 1: cd: too many arguments", "sh: 1: cd: too many arguments", "(eval):cd:1: string not in pwd: my",
+                  "zsh:cd:1: string not in pwd: my", "zsh:cd:1: too many arguments", "bash: line 1: cd: HOME not set",
+                  "bash: line 1: cd: OLDPWD not set", "bash: line 1: cd: -x: invalid option\ncd: usage: cd [-L|-P] [dir]",
+                  "bash: line 1: pushd: nodir: No such file or directory", "bash: line 1: pushd: no other directory",
+                  "bash: line 1: popd: directory stack empty", "zsh:pushd:1: no such file or directory: nodir",
+                  "(eval):popd:1: directory stack empty", "bash: line 1: cd: a: Stale file handle", "cd: HOME not set",
+                  "/work/run.sh: line 4: cd: too many arguments")
+        for text in failed:
+            with self.subTest(text=text):
+                self.assertIn(transcript.CD, transcript.not_started(text)[1])
+        for text in ("cd-tool: not found", "grep: cd: No such file", "ccd: x: y", "(eval):cdx:1: no", "echo cd: nodir", "pushdx: a: b"):
+            with self.subTest(text=text):
+                self.assertNotIn(transcript.CD, transcript.not_started(text)[1])
+        for command, text in (("cd my dir && pytest -q", "bash: line 1: cd: too many arguments"),
+                              ("cd my dir && pytest -q", "(eval):cd:1: string not in pwd: my"),
+                              ("cd - && pytest -q", "bash: line 1: cd: OLDPWD not set"), ("cd && pytest -q", "bash: line 1: cd: HOME not set"),
+                              ("cd -x api && pytest -q", "bash: line 1: cd: -x: invalid option"),
+                              ("pushd nodir && pytest -q", "bash: line 1: pushd: nodir: No such file or directory"),
+                              ("popd && pytest -q", "bash: line 1: popd: directory stack empty"),
+                              ("pushd nodir && pytest -q", "(eval):pushd:1: no such file or directory: nodir"),
+                              ("sh -c 'pushd nodir && pytest -q'", "sh: 1: pushd: not found")):
+            with self.subTest(command=command, text=text):
+                self.assertTrue(self.asked_after(command, "Exit code 1\n" + text))
+
+    def test_a_failed_move_in_a_shell_that_stops_on_error_leaves_nothing_after_it_run(self):
+        for command in ("bash -e -c 'cd api; pytest -q'", "bash -ec 'cd api; pytest -q'", "sh -e -c 'cd api; pytest -q'",
+                        "bash -o errexit -c 'cd api; pytest -q'", "bash -eo pipefail -c 'cd api; pytest -q'",
+                        "bash --noprofile --norc -e -c 'cd api; pytest -q'", "bash -e -c 'cd api\npytest -q'",
+                        "bash -eu -o pipefail -c 'cd api; pytest -q'", "bash -e -c \"cd api; pytest -q\"",
+                        "bash -c 'set -e; cd api; pytest -q'", "bash -c 'set -o errexit; cd api; pytest -q'",
+                        "set -e; cd api; pytest -q", "set -eu; cd api; pytest -q", "set -euo pipefail\ncd api\npytest -q",
+                        "set -o errexit; cd api; pytest -q", "set -o pipefail -o errexit; cd api\npytest -q", "set -e\ncd api\npytest -q",
+                        "bash -e -c \"eval 'cd api; pytest -q'\"", "set -e; eval 'cd api; pytest -q'", "set -e; eval -- 'cd api; pytest -q'",
+                        "bash -e -c 'cd api\n\npytest -q'", "bash -e -c 'cd api; true; pytest -q'", "set -e; sh -c 'cd api; pytest -q'",
+                        "sudo bash -e -c 'cd api; pytest -q'", "bash -e -c 'cd api || true; pytest -q'", "set -ex; cd api; pytest -q"):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, self.CD_GONE))
+        for command in ("bash -c 'cd api; pytest -q'", "bash -e -c 'cd api'; pytest -q", "bash +e -c 'cd api; pytest -q'",
+                        "bash -e -c 'pytest -q; cd api'", "bash -c \"bash -c 'cd api; pytest -q'\"", "bash -e -c 'cd api'\npytest -q",
+                        "sh -c 'cd api; pytest -q'", "bash -o pipefail -c 'cd api; pytest -q'", "bash -e -c 'true' && cd api; pytest -q",
+                        "bash -e -c 'pytest -q' || cd api"):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, self.CD_GONE))
+
+    def test_eval_takes_a_string_after_its_double_dash_too(self):
+        for command, text in (("eval -- 'cd api' && pytest -q", self.CD_GONE), ("eval -- \"cd api\" && pytest -q", self.CD_GONE),
+                              ("eval 'cd api' && pytest -q", self.CD_GONE), ("eval -- 'missing_tool' && pytest -q", self.TOOL_GONE),
+                              ("bash -lc \"eval -- 'cd api' && pytest -q\"", self.CD_GONE)):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, text))
+        for command, text in (("eval -- 'cd api'; pytest -q", self.CD_GONE), ("eval -- 'missing_tool'\npytest -q", self.TOOL_GONE)):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, text))
+        self.assertEqual(gates._inline_shell_strings("eval -- 'pytest -q'"), "pytest -q")
+        self.assertEqual(gates._inline_shell_strings("eval 'pytest -q'"), "pytest -q")
+
+    def test_a_shell_string_of_100000_characters_reads_in_linear_time(self):
+        text = "Exit code 127\nbash: line 1: pytest: command not found"
+        for command in ("sh -" + "c" * 100_000, "bash -" + "c" * 100_000 + " 'pytest'", "sh " + "-a " * 33_000 + "-c",
+                        "sh" + " " * 100_000, "bash -c '" * 11_000, "eval '" * 16_000, "bash -c $'" * 10_000, "sh -o " * 16_000,
+                        "bash -e -c '" * 8_000, "bash " + "--a-b " * 16_000 + "-c", "sh --rcfile " * 8_000, "eval -- '" * 11_000,
+                        "cd x &&\n" * 12_000, "cd x # c\n" * 10_000, "cd x && \\\n" * 12_000, "# " * 50_000,
+                        ("sh " + "-o " * 40 + "x; ") * 2_500, ("sh " + "-o " * 16 + "x; ") * 2_000, "sh " + "-o " * 33_000 + "-c",
+                        "sh " + "-o x " * 25_000 + "-c", "bash " + "-ao " * 25_000 + "-c", "bash -e " + "-o -o " * 16_000):
+            with self.subTest(command=command[:14]):
+                start = time.process_time()
+                gates._inline_shell_strings(command)
+                transcript.not_started(command + "\n" + text)
+                self.assertLess(time.process_time() - start, 1.5 * SLOWDOWN)
+                store.drop_entry("edits", "s1")
+                start = time.process_time()
+                self.edit_then_stop(self.bash(command + "\npytest -q"), self.result(text))
+                self.assertLess(time.process_time() - start, 1.5 * SLOWDOWN)
+
+    def test_a_chain_of_moves_joined_by_and_reads_in_linear_time_with_a_failed_move(self):
+        text = self.CD_GONE.replace("api", "d0")
+        scanned = []
+        real = gates._missing_word
+
+        def counting(command, names, start=0, *args, **kwargs):
+            found = real(command, names, start, *args, **kwargs)
+            scanned.append(found[1] - start if found else len(command) - start)
+            return found
+
+        for moves, calls_made in ((30, 31), (500, 65), (2000, 65)):  # the read gives up past 64 moves
+            command = " && ".join(f"cd d{n}" for n in range(moves)) + " && pytest -q"
+            scanned.clear()
+            with mock.patch.object(gates, "_missing_word", counting):
+                gates._unfailed_moves(command, text)
+            with self.subTest(moves=moves):
+                self.assertEqual(len(scanned), calls_made)
+                self.assertLessEqual(sum(scanned), len(command))
+        self.assertEqual(gates._unfailed_moves("cd d0 && cd d1 && pytest -q", text), {9})
+
+    def test_a_run_of_status_words_after_a_failed_move_reads_in_linear_time(self):
+        for command in ("cd api; echo " + "$? " * 33_000, "cd api; echo " + "$? " * 33_000 + ";",
+                        "cd api; echo " + "$? " * 33_000 + "; pytest -q", "cd api; echo " + "$?" * 50_000 + ";",
+                        "cd api; " + "echo $?; " * 12_000, "cd api; echo " + "$? | " * 25_000):
+            with self.subTest(command=command[:30] + command[-12:]):
+                store.drop_entry("edits", "s1")
+                start = time.process_time()
+                self.edit_then_stop(self.bash(command), self.result(self.CD_GONE))
+                self.assertLess(time.process_time() - start, 1.5 * SLOWDOWN)
+
+    def test_the_part_after_a_missing_name_is_cut_at_a_status_test_in_time_that_grows_with_its_length(self):
+        def took(n: int, tail: str) -> float:
+            part = " echo " + "$? " * n + tail
+            best = []
+            for _ in range(3):
+                start = time.process_time()
+                gates._before_status(part)
+                best.append(time.process_time() - start)
+            return max(min(best), 0.005)
+        for tail in ("", ";", "; pytest"):
+            with self.subTest(tail=tail):
+                self.assertLess(took(8_000, tail), 3 * took(4_000, tail))
+
+    def test_the_status_cut_stops_at_the_hook_runs_deadline(self):
+        part = " echo " + "$? " * 5000 + "; pytest"
+        gates._run_left, gates._run_until = 10, 0.0
+        try:
+            self.assertEqual(gates._before_status(part), "")
+        finally:
+            gates._run_left = None
+
+    def test_a_result_of_64_kib_reads_in_linear_time_whatever_run_follows_a_failed_moves_target(self):
+        size = 65_536  # the part of a result that is read
+        heads = ("Exit code 2\nsh: 1: cd: can't cd to a", "Exit code 2\n(eval):cd:1: no such file or directory: a",
+                 "Exit code 2\nzsh:cd:1: not a directory: a", "Exit code 2\nzsh:pushd:1: permission denied: a",
+                 "Exit code 1\nbash: line 1: cd: a: No such file or directory", "Exit code 1\nbash: line 1: cd: a",
+                 "Exit code 2\nmake: a: No such file or directory", "Exit code 2\nmake: *** [t] Error 127",
+                 "Exit code 2\nmake: *** [t] Error 1", "Exit code 2\nThe system cannot find the path specified.",
+                 "Exit code 127\nsh: a: command not found", "Exit code 127\nenv: a: No such file or directory", "Exit code 127\n/usr/bin/env: 'a': Permission denied",
+                 "Exit code 127\npyenv: a: command not found", "Exit code 126\nbash: /x/a: /old/python: bad interpreter: No such file or directory",
+                 "Exit code 126\n/bin/sh: ./a: /old: bad interpreter: Permission denied", "Exit code 127\n(eval):1: ./a: bad interpreter: /old: no such file or directory",
+                 "Exit code 127\nzsh:1: ./a: bad interpreter: /old: no such file or directory", "Exit code 1\nThe term 'a' is not recognized",
+                 "Exit code 1\n'a' is not recognized as an internal or external command", "Exit code 1\nNo preset version installed for command a",
+                 "Exit code 1\nNo version is set for command a", 'Exit code 1\nVolta error: Could not find executable "a"',
+                 "Exit code 1\npyenv: version `3' is not installed (set by a", "Exit code 1\nrbenv: version `3' is not installed (set by a",
+                 "Exit code 1\nnodenv: version `3' is not installed (set by a", "Exit code 1\nNo version is set for shim: a",
+                 "Exit code 1\nmise ERROR No version is set for shim: a", "Exit code 1\nmise ERROR Tools not installed for shim: a",
+                 "Exit code 1\n \t env: a: No such file or directory", "Exit code 1\n \t pyenv: a: command not found")
+        for head in heads:
+            for gap in (" ", "\t", " \t"):
+                text = head + gap * ((size - len(head) - 1) // len(gap)) + "x"
+                with self.subTest(head=head[12:40], gap=repr(gap)):
+                    start = time.process_time()
+                    transcript.not_started(text)
+                    transcript.move_targets(text)
+                    transcript.runner_ended(text)
+                    transcript.launcher(text)
+                    self.assertLess(time.process_time() - start, 1.5 * SLOWDOWN)
+        text = heads[0] + " " * (size - len(heads[0]) - 1) + "x"
+        store.drop_entry("edits", "s1")
+        start = time.process_time()
+        self.edit_then_stop(self.bash("cd a && pytest -q"), self.result(text))
+        self.assertLess(time.process_time() - start, 1.5 * SLOWDOWN)
+
+    def test_a_check_that_started_counts_whatever_its_output_or_a_later_command_says(self):
+        for command, text in (("pytest -q", "Exit code 1\n=== 1 failed, 3 passed in 0.12s ==="),
+                              ("pytest -q; codecov", "Exit code 127\n/bin/bash: line 1: codecov: command not found"),
+                              ("pytest -q && codecov -f x", "Exit code 127\n/bin/bash: line 1: codecov: command not found"),
+                              ("sh run_checks.sh", "Exit code 127\nrun_checks.sh: line 4: pytest: command not found"),
+                              ("npm test", "Exit code 1\n> jest\nFAIL src/a.test.js\n1 failed")):
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                self.assertIsNone(self.edit_then_stop(self.bash(command), self.result(text)))
+
     def test_many_newer_refused_checks_take_one_scan_and_an_older_check_that_ran_still_counts(self):
         refused = "The user doesn't want to proceed with this tool use."
         rows = [self.bash("pytest -q", "toolu_ok"), self.result("1 passed", "toolu_ok", error=False)]
@@ -1163,7 +2050,7 @@ class StopCheck(StopTranscripts):
             rows += [self.bash("pytest -q", f"toolu_{n}"), self.result(refused, f"toolu_{n}")]
         scans = []
         scan = transcript.Rows.refused
-        with mock.patch.object(transcript.Rows, "refused", lambda rows, ids: scans.append(ids) or scan(rows, ids)):
+        with mock.patch.object(transcript.Rows, "refused", lambda rows, ids, *more: scans.append(ids) or scan(rows, ids, *more)):
             self.assertIsNone(self.edit_then_stop(*rows))
         self.assertEqual(len(scans), 1)
 
@@ -1279,6 +2166,7 @@ class StopCheck(StopTranscripts):
 
     def agent_shell_then_stop(self, *rows: dict):
         """An agent's shell ran these rows, then the agent stopped and the main conversation stopped."""
+        os.utime(self.project, (self.clock - 3600, self.clock - 3600))  # the folder was made before the agent's window
         main = self.transcript()
         hooks.agent_stopped({"session_id": "s1", "cwd": str(self.project), "agent_id": "a1",
                              "agent_type": "general-purpose", "agent_transcript_path": self.transcript(*rows),
@@ -1300,6 +2188,93 @@ class StopCheck(StopTranscripts):
             with self.subTest(name):
                 store.drop_entry("edits", "s1")
                 self.assertIsNone(self.agent_shell_then_stop(*(self.at(row, -5) if row is rows[0] else row for row in rows)))
+
+    def agent_shell_changing(self, command: str, change, result: str = "", notice: bool = False, ends: float = 3):
+        """An agent's shell call, stamped around `change()`, which touches the project's files; then the agent and the session stop."""
+        for name in ("src/app.py", "src/old.py"):
+            (self.project / name).parent.mkdir(exist_ok=True)
+            (self.project / name).write_text("x = 1\n", encoding="utf-8")
+            os.utime(self.project / name, (self.clock - 86400, self.clock - 86400))
+        self.clock = time.time()
+        time.sleep(0.05)
+        rows = [self.at({"type": "user", "message": {"role": "user", "content": "brief"}}, 0), self.at(self.bash(command), 0.1),
+                self.at(self.result(result, error=False), ends)]
+        if notice:
+            rows.append(self.at({"type": "attachment", "attachment": {"type": "queued_command", "prompt":
+                                 "<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>toolu_1</tool-use-id>\n"
+                                 "<status>completed</status>\n</task-notification>"}}, 4))
+        change()
+        self.advance(10)
+        return self.agent_shell_then_stop(*rows)
+
+    def test_an_agents_write_in_place_gets_the_ask(self):
+        self.assertIsNotNone(self.agent_shell_changing(
+            "sed -i s/1/2/ src/app.py", lambda: (self.project / "src" / "app.py").write_text("x = 2\n", encoding="utf-8")))
+
+    @unittest.skipIf(os.name == "nt", "Windows has no change time, so a chmod or a rename moves neither time the scan reads there")
+    def test_an_agents_move_a_time_keeping_copy_or_a_delete_gets_the_ask(self):
+        root = self.project
+        for command, change in (
+                ("mv src/old.py src/new.py", lambda: os.replace(root / "src" / "old.py", root / "src" / "new.py")),
+                ("cp -p src/app.py src/copy.py", lambda: shutil.copy2(root / "src" / "app.py", root / "src" / "copy.py")),
+                ("rm src/old.py", lambda: (root / "src" / "old.py").unlink())):
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                self.assertIsNotNone(self.agent_shell_changing(command, change))
+
+    @unittest.skipIf(os.name == "nt", "Windows has no change time, so a chmod or a rename moves neither time the scan reads there")
+    def test_a_file_an_agent_wrote_in_a_shell_call_counts_though_its_mode_changed_after_every_call_ended(self):
+        path = self.project / "src" / "app.py"
+
+        def change():
+            path.write_text("x = 2\n", encoding="utf-8")
+            os.utime(path, (self.clock + 0.15, self.clock + 0.15))  # inside the call, however slow the machine
+            time.sleep(0.5)
+            path.chmod(0o755)
+        self.assertIsNotNone(self.agent_shell_changing("sh gen.sh", change, ends=0.2))
+
+    @unittest.skipIf(os.name == "nt", "Windows has no change time, so a chmod or a rename moves neither time the scan reads there")
+    def test_a_file_written_in_the_window_counts_though_its_mode_changed_after_it(self):
+        path = self.project / "src" / "app.py"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x = 2\n", encoding="utf-8")
+        written = path.stat().st_mtime
+        time.sleep(0.05)
+        path.chmod(0o755)
+        self.assertGreater(path.stat().st_ctime, written + 0.01)
+        found = [name for _, name, _ in gates._scan(self.project, written - 1, written + 0.01)]
+        self.assertIn(str(path), found)
+
+    def test_an_agents_command_that_only_reads_gets_no_ask_and_a_new_cache_folder_asks_only_where_no_birth_time_explains_it(self):
+        def import_module():
+            (self.project / "src" / "__pycache__").mkdir()
+            (self.project / "src" / "__pycache__" / "app.pyc").write_bytes(b"x")
+        info = os.stat(self.project)
+        # the scan reads folders on POSIX only; with no birth time, or a folder time in whole seconds, a new cache folder can't be told from a delete
+        born = os.name == "nt" or (gates._born(info) is not None and info.st_mtime_ns % 1_000_000_000 != 0)
+        for command, change, asks in (("cat src/app.py", lambda: None, False), ("python3 -c 'import app'", import_module, not born)):
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                self.assertEqual(self.agent_shell_changing(command, change) is not None, asks)
+
+    def test_a_command_moved_to_the_background_at_its_timeout_still_writes_after_its_result(self):
+        moved = ("Command did not complete within its 120s timeout and was moved to the background (ID: b1abc). Output is being "
+                 "written to: /tmp/x/tasks/b1abc.output. You will be notified when it completes.")
+        later = ("Command was moved to the background (ID: b1abc) after running for 180s. Output is being written to: "
+                 "/tmp/x/tasks/b1abc.output.")
+        stays = "\nSession cwd remains /tmp/x; directory changes made by the backgrounded command do not apply to subsequent commands."
+        write = lambda: (self.project / "src" / "app.py").write_text("x = 2\n", encoding="utf-8")
+        for name, text in (("at its timeout", moved), ("for a background subagent", later), ("after a line it printed", "start\n" + moved),
+                           ("after much output", "19999\n20000\n" * 200 + later + "\n"), ("after a cd", "start\n" + moved + stays),
+                           ("after a cd with no output", moved + stays)):
+            with self.subTest(name):
+                store.drop_entry("edits", "s1")
+                self.assertIsNotNone(self.agent_shell_changing("sh gen.sh", write, text, notice=True, ends=-0.2))
+        # The same write after a result that says nothing moved is not read as that call's.
+        store.drop_entry("edits", "s1")
+        for text in ("(no output)", moved + "\ndone"):
+            store.drop_entry("edits", "s1")
+            self.assertIsNone(self.agent_shell_changing("sh gen.sh", write, text, notice=True, ends=-0.2))
 
     def test_a_session_edit_of_a_file_an_agent_edited_still_gets_the_ask(self):
         self.advance(10)

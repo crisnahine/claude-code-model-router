@@ -31,6 +31,8 @@ deadline=6
 # `launcher-limits` can be stale, so `limited` trusts neither alone (see there).
 state=
 failed=
+nl='
+'
 lower() {
   printf %s "$1" | tr ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
 }
@@ -77,47 +79,180 @@ config_folder() {
 # settings file over 2,097,152 bytes, so one that large names nothing, and none is read past that.
 names_option() {
   [ -f "$1" ] || return 1
+  [ -r "$1" ] || return 0
   size=$(wc -c 2>/dev/null <"$1") || return 0
   [ "$size" -le 2097152 ] 2>/dev/null || { [ "$size" -gt 2097152 ] 2>/dev/null && return 1; return 0; }
-  text=$(tr -d '\000' 2>/dev/null <"$1") || return 0
-  printf %s "$text" | grep -a -i -q -E \
-    'claude_plugin_option_(routing_mode|max_tier|min_tier|verify_gate|session_check|delegation|session_family)'
-  [ $? -ne 1 ] && return 0
-  printf %s "$text" | grep -a -q -E '\\u[0-9A-Fa-f]{4}'
+  LC_ALL=C tr -d '\000' 2>/dev/null <"$1" | LC_ALL=C grep -a -i -q -E \
+    'claude_plugin_option_(routing_mode|max_tier|min_tier|verify_gate|session_check|delegation|session_family)|\\u[0-9A-Fa-f]{4}'
   [ $? -ne 1 ]
 }
-# Whether two paths are one folder, through any link.
+# Whether two paths are one folder, through any link (-ef compares device and inode, so no process starts).
 same_folder() {
   [ "$1" = "$2" ] && return 0
   [ -d "$1" ] && [ -d "$2" ] || return 1
-  [ "$(cd -P "$1" 2>/dev/null && pwd -P)" = "$(cd -P "$2" 2>/dev/null && pwd -P)" ]
+  [ "$1" -ef "$2" ]
 }
-# Whether a project settings file in the working folder's or the project's repository names an option; the user's own
-# folder holds the user's file.
+# Prints the one non-blank line of stdin with the spaces JavaScript trims gone from both ends (the ASCII ones, the no-break and
+# Unicode spaces and the byte order mark), and two lines where a second line isn't blank. sed drops the short blank lines first,
+# since awk is slow per line under busybox, and ends the stream with a mark made from this shell's process ID, which awk needs, so a sed that failed is a failure here
+# and not an empty file. awk uses anchored matches only: an end-anchored `sub` or a `gsub` with many
+# matches takes seconds on a mebibyte of spaces under BSD awk, mawk and busybox.
+trim_edges() {
+  [ -n "${blank-}" ] || blank=$(printf '/^.{200}/!{/^(\302\240|\341\232\200|\342\200[\200-\212\250\251\257]|\342\201\237|\343\200\200|\357\273\277|[[:space:]])*$/d;}')
+  { LC_ALL=C sed -E -e '/^[[:space:]]*$/d' -e "$blank" 2>/dev/null && printf '\nend-%s\n' "$$"; } | LC_ALL=C MR_END="end-$$" awk '
+    BEGIN {
+      tok = "([ \t\013\014\015]|\302\240|\341\232\200|\342\200[\200-\212\250\251\257]|\342\201\237|\343\200\200|\357\273\277)"
+      lead = "^" tok "*"
+      all = lead "$"
+      cont = "[\200-\277]"
+      last = "^.*[^ \t\013\014\015\200-\212\232\237\240\250\251\257\273\277\302\341\342\343\357]"
+    }
+    function aligned(u, i) {
+      if (substr(u, i) ~ all) return 1
+      if (substr(u, i, 1) !~ cont) return 0
+      if (i > 1 && substr(u, i - 1) ~ all) return 1
+      return i > 2 && substr(u, i - 2) ~ all
+    }
+    # The bytes of the spaces at the end of `u`, found by halving: a byte starts them (or its lead byte, up to two before) once the rest is all spaces.
+    function trailing(u,   len, lo, hi, step, mid) {
+      len = length(u)
+      if (u ~ all) return len
+      hi = len + 1
+      for (step = 1; (lo = len + 1 - step) >= 1 && aligned(u, lo); step *= 2) hi = lo
+      if (lo < 1) lo = 1
+      while (hi - lo > 1) {
+        mid = int((lo + hi) / 2)
+        if (aligned(u, mid)) hi = mid
+        else lo = mid
+      }
+      return len + 1 - hi
+    }
+    {
+      line = $0
+      if (line == ENVIRON["MR_END"]) { done = 1; next }
+      if (line ~ all) next
+      size = length(line)
+      head = match(line, lead) ? RLENGTH : 0
+      top = match(line, last) ? RLENGTH : 0
+      tail = top < size ? trailing(substr(line, top + 1)) : 0
+      if (head || tail) line = substr(line, head + 1, size - head - tail)
+      if (seen++) { two = 1; exit }
+      first = line
+    }
+    END { if (!done && !two) exit 3; if (two) { print first; print "." } else if (seen) print first }' 2>/dev/null
+}
+# Sets `link` to the text of a .git or commondir file with the space around it gone (see `trim_edges`), and no second non-blank
+# line. Nothing for a file that isn't a regular file (a pipe or a device would block here) or is over the 1 MiB Claude Code
+# reads. `unsure` is set where awk can't run: the file's text is then unknown.
+link_line() {
+  link=
+  [ -f "$1" ] || return 1
+  size=$(wc -c 2>/dev/null <"$1") || return 1
+  [ "$size" -le 1048576 ] 2>/dev/null || return 1
+  link=$(trim_edges <"$1") || { link=; unsure=1; return 1; }
+  case $link in *"$nl"*) link=; return 1 ;; esac
+}
+# Sets `link` to `$1` with the same space gone from both ends.
+trim_space() {
+  link=$(printf '%s\n' "$1" | trim_edges) || { link=; unsure=1; }
+}
+# Sets `main` to the main checkout of the linked git worktree whose root is `$1`, or empty: the parent of the common git
+# directory, or that directory itself when it isn't named .git.
+main_checkout() {
+  main=
+  link_line "$1/.git" || return 1
+  text=$link
+  case $text in gitdir:*) line=${text#gitdir:} ;; *) return 1 ;; esac
+  case $line in
+    " "[[:alnum:]/._-]*) line=${line# } ;;
+    [[:alnum:]/._-]*) ;;
+    *) trim_space "$line"; line=$link ;;
+  esac
+  [ -n "$line" ] || return 1
+  case $line in /*) gitdir=$line ;; *) gitdir=$1/$line ;; esac
+  link_line "$gitdir/commondir" || return 1
+  common=$link
+  [ -n "$common" ] || return 1
+  case $common in /*) ;; *) common=$gitdir/$common ;; esac
+  # Claude Code keeps the local file at the main checkout only where the worktree's git directory is `<common>/worktrees/<name>`
+  # as the two are spelled, so a link or another folder in the file gives the worktree's own root.
+  lexical "$common"; common_lex=$lex
+  lexical "$gitdir"
+  [ "$lex" = "$common_lex/worktrees/${lex##*/}" ] || return 1
+  common=$(cd -P "$common" 2>/dev/null && pwd -P) || return 1
+  case $common in */.git) main=${common%/.git} ;; *) main=$common ;; esac
+  [ -n "$main" ]
+}
+# Sets `lex` to the absolute path `$1` with its `.` and `..` parts taken out as text, so a link in it stays.
+lexical() {
+  lex=
+  set -f
+  old=$IFS
+  IFS=/
+  for part in ${1#/}; do
+    case $part in
+      ''|.) ;;
+      ..) lex=${lex%/*} ;;
+      *) lex=$lex/$part ;;
+    esac
+  done
+  IFS=$old
+  set +f
+  [ -n "$lex" ] || lex=/
+}
+# Sets `up` to the folder above `$1`, as dirname gives it, for a path with no trailing slash.
+parent() {
+  case $1 in
+    */*) up=${1%/*}; [ -n "$up" ] || up=/ ;;
+    *) up=. ;;
+  esac
+}
+# Whether the user owns each folder given, its .git and its .claude where those exist: Claude Code applies a main checkout's
+# file only then, and checks the main checkout alone.
+owned() {
+  for folder; do
+    [ -O "$folder" ] || return 1
+    for entry in .git .claude; do
+      [ ! -e "$folder/$entry" ] || [ -O "$folder/$entry" ] || return 1
+    done
+  done
+}
+# Whether a project settings file Claude Code applies names an option; the user's own folder holds the user's file. It
+# reads .claude/settings.json and .claude/settings.local.json in the folder it started in, and .claude/settings.local.json at
+# the repository root (the main checkout's in a linked worktree), where the user owns the root's folder, .git and .claude and
+# it isn't the home folder; no folder between is read (measured on Claude Code 2.1.350 and 2.1.351).
 project_names_option() {
   user=$(config_folder)
+  seen=
   for start in "${CLAUDE_PROJECT_DIR-}" "${PWD-}"; do
     [ -n "$start" ] && [ -d "$start" ] || continue
-    root=$start
+    [ -z "$seen" ] || [ ! "$start" -ef "$seen" ] || continue
+    seen=$start
     d=$start
+    # A Windows path with backslashes has no parent `parent` can cut, so the walk takes the shell's own spelling.
+    case $d in *\\*) d=$(cd "$start" 2>/dev/null && pwd) || d=$start ;; esac
+    root=$d
+    repo=
     while :; do
       same_folder "$d" "${HOME-}" && break
-      if [ -e "$d/.git" ]; then root=$d; break; fi
-      up=$(dirname "$d")
+      if [ -e "$d/.git" ]; then root=$d; repo=1; break; fi
+      parent "$d"
       [ "$up" = "$d" ] && break
       d=$up
     done
-    d=$start
-    while :; do
-      if ! same_folder "$d/.claude" "$user"; then
-        names_option "$d/.claude/settings.json" && return 0
-        names_option "$d/.claude/settings.local.json" && return 0
+    if ! same_folder "$start/.claude" "$user"; then
+      names_option "$start/.claude/settings.json" && return 0
+      names_option "$start/.claude/settings.local.json" && return 0
+    fi
+    unsure=
+    if [ -n "$repo" ]; then
+      top=$root
+      if main_checkout "$root"; then top=$main; fi
+      if ! same_folder "$top" "${HOME-}" && ! same_folder "$top/.claude" "$user" && owned "$top"; then
+        names_option "$top/.claude/settings.local.json" && return 0
       fi
-      [ "$d" = "$root" ] && break
-      up=$(dirname "$d")
-      [ "$up" = "$d" ] && break
-      d=$up
-    done
+    fi
+    [ -z "$unsure" ] || return 0
   done
   return 1
 }

@@ -9,7 +9,7 @@ from typing import Literal, Mapping, Optional, TypedDict
 from . import agents, ladder
 from .config import DEFAULT_EFFORT, EFFORTS, HIDDEN, PLUGIN_NAME, Level, plain
 from .registry import Registry, Rule
-from .settings import Settings, truthy
+from .settings import SETS, UNKNOWN, Settings, truthy
 
 
 Action = Literal["keep", "rewrite", "deny"]
@@ -69,6 +69,7 @@ class Facts:
     runs: Mapping[str, str] = field(default_factory=dict)  # Snapshot.runs: a name that runs on another family's model
     moved_by: Mapping[str, str] = field(default_factory=dict)  # Snapshot.moved_by: the setting that moves each of them
     project_moves: frozenset = frozenset()  # Snapshot.project_moves: the names in `runs` that a project's settings move
+    start: str | None = None  # Snapshot.start
     unread: tuple = ()  # Snapshot.unread: project settings files this setup can't read, which may move a model past a limit
 
 
@@ -680,10 +681,22 @@ def _blank(facts: Facts) -> Decision:
             "no_step": False, "bound": None, "no_model": False}
 
 
-def unread_line(files: tuple, what: str, limited: bool = True) -> str:
+def unread_line(files: tuple, what: str, limited: bool = True, start: str | None = None) -> str:
     """The refusal for a project settings file that can't be read, which may hold a modelOverrides entry or an env model
     variable that runs a model outside the cap or the floor, or with neither set above the session's model; `what` is what
-    can't go ahead."""
+    can't go ahead; `start` is the folder the session started in, where it is a plain path."""
+    moved = [f for f in files if SETS in f]
+    if moved:
+        files = tuple(f for f in files if f not in moved)
+        line = (f"the session may have moved into another folder or entered a worktree, and its {' and '.join(moved)} would then "
+                f"apply to Claude Code but not to this reader, which can't tell a /cd from a cd in a shell, or either from "
+                f"EnterWorktree, so {what}. Either cd back to the "
+                f"folder the session started in{f' ({start})' if start else ''} (the user can /cd back, or call ExitWorktree after "
+                f"a worktree), or ask the user to remove those keys from the file, or to "
+                "change max_tier or min_tier in /config.")
+        if not files:
+            return line
+        return unread_line(files, what, limited, start) + " Also, " + line
     if not limited:
         return (f"this folder's {' and '.join(files)} can't be read, so the router can't tell whether its "
                 f"modelOverrides or the model variables in its env run a model above the session's model, and {what}. "
@@ -697,7 +710,7 @@ def _unread(facts: Facts, limited: bool = True) -> Decision:
     """A settings file in the project that can't be read may move a model past the cap or the floor, or with neither past
     the session's model, so no call starts."""
     return dict(_blank(facts), action="deny", reason="Model Router: " + unread_line(
-        facts.unread, f"{facts.agent} can't start", limited))
+        facts.unread, f"{facts.agent} can't start", limited, facts.start))
 
 
 def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
@@ -1163,6 +1176,18 @@ def _runs(reg: Registry, facts: Facts, settings: Settings, model: object = "") -
         reg, facts.tool_input.get("model") if model == "" else model, {"name": facts.agent, **facts.definition},
         settings.subagent_model, settings.force, facts.closed, settings.workflow_model if facts.workflow else None,
         facts.blocked, facts)
+
+
+def explore_under_fable(reg: Registry, facts: Facts, settings: Settings, definition: dict, parent: str | None,
+                        ran: str) -> str | None:
+    """Where the built-in Explore goes when `ran` says it runs on the session's model and that is Fable: the Opus model the
+    `opus` alias runs here on the Anthropic API path, where Claude Code moves it (sub-agents.md); the session's model on a
+    third-party provider; None where the provider isn't known, so what it runs on can't be told."""
+    if ran != SESSION or definition.get("source") != "builtin" or definition.get("name") != "Explore" or reg.family(parent) != "fable":
+        return ran
+    if settings.provider is None:
+        return runs_as(reg, facts, "opus") or ran
+    return None if settings.provider == UNKNOWN else ran
 
 
 SESSION = "session"

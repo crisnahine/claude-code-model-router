@@ -3,8 +3,8 @@
 A plugin for Claude Code that makes the main session hand work to agents and keeps each agent's model and effort within the limits you set.
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="28" alt="version 0.2.8.4"></a>
-  <a href="#requirements"><img src="docs/assets/badge-claude-code.svg" height="28" alt="Claude Code 2.1.345 or later"></a>
+  <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="28" alt="version 0.2.8.5"></a>
+  <a href="#requirements"><img src="docs/assets/badge-claude-code.svg" height="28" alt="Claude Code 2.1.350 or later"></a>
   <a href="#requirements"><img src="docs/assets/badge-python.svg" height="28" alt="Python 3.9 or later"></a>
   <a href="CONTRIBUTING.md"><img src="docs/assets/badge-dependencies.svg" height="28" alt="dependencies: none, standard library only"></a>
   <a href="LICENSE"><img src="docs/assets/badge-license.svg" height="28" alt="license: Apache-2.0"></a>
@@ -33,7 +33,7 @@ From a shell, `claude plugin install` takes the same arguments. `claude plugin u
 
 ## Requirements
 
-Claude Code 2.1.345 or later, `sh` and Python 3.9 or later as `python3` or `python`, all on your `PATH`. On Windows `sh` comes with Git for Windows. Without `sh` the hooks do nothing, and the mod runs the runtime with the first of `python3`, `python` and `py -3` that starts, so it still routes. Without Python they do nothing either, except that while `max_tier` or `min_tier` is set a call that starts an agent or a skill is refused, with a line that says why. The launcher reads the variables a hook sees and a file Python keeps from your own options, since a project's settings `env` block can set those variables. Where the two disagree it refuses the call, with a line that says how to fix it. The same check decides whether a check on an agent, a skill or a prompt gets the 6-second deadline. Before that file exists, a project that names a Model Router option in its settings gets the call refused under any value. Without Python, the mod still holds a model a call names to `max_tier` and `min_tier`. Model Router supports the newest Claude Code release and the one before it, today 2.1.346 and 2.1.345. Check yours with `claude --version`. The native installer's default channel serves the newest release. npm's `latest` tag and the `stable` channel can lag behind it, so with npm install `@anthropic-ai/claude-code@next`.
+Claude Code 2.1.350 or later, `sh` and Python 3.9 or later as `python3` or `python`, all on your `PATH`. On Windows `sh` comes with Git for Windows. Without `sh` the hooks do nothing, and the mod runs the runtime with the first of `python3`, `python` and `py -3` that starts, so it still routes. Without Python they do nothing either, except that while `max_tier` or `min_tier` is set a call that starts an agent or a skill is refused, with a line that says why. The launcher reads the variables a hook sees and a file Python keeps from your own options, since a project's settings `env` block can set those variables. Where the two disagree it refuses the call, with a line that says how to fix it. The same check decides whether a check on an agent, a skill or a prompt gets the 6-second deadline. Before that file exists, a project that names a Model Router option in its settings gets the call refused under any value. Without Python, the mod still holds a model a call names to `max_tier` and `min_tier`. Model Router supports the newest Claude Code release and the one before it, today 2.1.351 and 2.1.350. Check yours with `claude --version`. The native installer's default channel serves the newest release. npm's `latest` tag and the `stable` channel can lag behind it, so with npm install `@anthropic-ai/claude-code@next`.
 
 ## How a call's model is chosen
 
@@ -47,7 +47,7 @@ Claude marks a redo by starting the call's `description` with "Redo:". It climbs
 
 When a subagent changed a project file, by a file tool or its shell, and no test runner, linter or type checker ran afterwards, the `Stop` hook asks Claude once to run the work's own check. The session's own edits bring no ask, so a session that starts no agent ends its turns as it does without the plugin. The ask says the agent's report is the only word on the work, and for work with no check to run (a document, an analysis, code no test covers) it asks for a review by `model-router:reviewer`. An agent whose name says it reviews, such as `model-router:reviewer`, counts as the check when it read files after a message from the main conversation that came after the edit: its brief, or a message sent on to it later. It stays quiet while any background task runs but a shell or monitor task, which does not hold it.
 
-When an agent's shell command changed a project file, the plugin tells the main session which files, beside the agent's report when it comes back. A helper that rewrites a page as a side effect then shows to the main session even when the report leaves it out, and the agent isn't sent back to write its report again. When an agent's work comes back and no check has run on it, the plugin says so beside the result, so the check or the review starts before Claude writes its closing reply.
+When an agent's shell command changed a project file or folder, the plugin tells the main session which files or folders, beside the agent's report when it comes back. A helper that rewrites a page as a side effect then shows to the main session even when the report leaves it out, and the agent isn't sent back to write its report again. When an agent's work comes back and no check has run on it, the plugin says so beside the result, so the check or the review starts before Claude writes its closing reply.
 
 ## In a session
 

@@ -139,7 +139,7 @@ def started(pid: object) -> float | None:
     return None
 
 
-# Claude Code's options on 2.1.345 and 2.1.346, hidden ones included, by what each takes, as measured: a command line
+# Claude Code's options on 2.1.350 and 2.1.351, hidden ones included, by what each takes, as measured: a command line
 # refuses to start on any other, though a `--bg` worker's own arguments are others. Its parser gives a value option the
 # next argument whatever it holds, a list option that one and those after it up to the next that starts with "-", and an
 # optional one the next unless that starts with "-"; the last of a repeated option wins.
@@ -165,7 +165,7 @@ _TAKES = {
         "--correlation-id", "--debug-file", "--deep-link-cwd-b64", "--deep-link-last-fetch", "--deep-link-repo",
         "--effort", "--environment", "--fallback-model", "--fast-mode", "--forward-home-settings",
         "--handle-uri", "--inherit-permission-mode", "--initialize-fields", "--input-format",
-        "--instruction-dirs", "--json-schema", "--launch-model-request", "--lead-verify-key",
+        "--instruction-dirs", "--json-schema", "--launch-model-request", "--lead-shell-folder", "--lead-verify-key",
         "--managed-settings", "--max-budget-usd", "--max-thinking-tokens", "--max-turns",
         "--messaging-socket-path", "--metadata", "--model", "--name", "--on-branch", "--output-format",
         "--parent-session-id", "--permission-mode", "--permission-prompt-tool", "--permission-prompts",

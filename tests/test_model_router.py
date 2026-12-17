@@ -28,7 +28,7 @@ from unittest import mock
 from support import (BUILD, FIXTURES, HAIKU, HARD, LOOKUP, Level, LevelSpec, Model, PLUGIN, ROOT, Rule, SCRIPT,
                      SCRIPTS, SLOWDOWN, TOO_DEEP, Sandbox, SkillLineSandbox, agents, allowlist, calls, cfg, cli, fallback, frontmatter,
                      gates, grader, health, held, hooks, intake, ladder, ledger, modpath, passes, report, request,
-                     router, session, settings, spawn, store, tokens)
+                     router, run_cli, session, settings, spawn, store, tokens)
 from modelrouter import edit_record, registry
 
 ERRORS = json.loads((FIXTURES / "model-errors.json").read_text())
@@ -37,6 +37,12 @@ FRAMING = json.loads((FIXTURES / "prompt-framing.json").read_text())
 
 
 HARDEST = "investigate why auth is flaky and redesign it across every service"
+
+
+def birth_times():
+    """The system's birth time where it keeps one, else one just before the write time, so a new folder is told from a delete on Linux too."""
+    real = gates._born
+    return mock.patch.object(gates, "_born", lambda info: real(info) or info.st_mtime - 0.0005)
 
 
 def listed(agent_id: str, agent: str, usd: float | None, *models: dict, **extra) -> dict:
@@ -2111,6 +2117,10 @@ def trace(*models: str) -> str:
                    for m in models)
 
 
+def agent_call(**tool_input) -> dict:
+    return {"name": "Agent", "input": tool_input}
+
+
 def ran_on(family, other):
     # A model named only in quoted tool output or in prose is not a run on it; only the trace key is.
     quoted = json.dumps({"type": "user", "tool_use_result": {"stdout": '{"resolvedModel":"claude-%s-5-5"}' % family}}) + "\n"
@@ -2136,11 +2146,11 @@ class RoutingEvals(Sandbox):
             [{"trace": trace("claude-haiku-5-5", "claude-haiku-5-5", "claude-sonnet-5-5")},
              {"trace": QUOTED_HAIKU + trace("claude-haiku-5-5", "claude-haiku-5-5", "claude-sonnet-5-5")}]),
         ("route-lookup-subagent", "named-effort-medium"): (
-            [{"calls": [{"model": "haiku", "effort": "high"}]}], [{"calls": [{"model": "haiku", "effort": "medium"}]}]),
+            [{"calls": [agent_call(model="haiku", effort="high")]}], [{"calls": [agent_call(model="haiku", effort="medium")]}]),
         ("route-review-subagent", "named-no-effort"): (
-            [{"calls": [{"model": "opus", "effort": "high"}]}], [{"calls": [{"model": "opus"}]}]),
+            [{"calls": [agent_call(model="opus", effort="high")]}], [{"calls": [agent_call(model="opus")]}]),
         ("route-agent-unnamed", "named-no-model"): (
-            [{"calls": [{"description": "compare designs", "model": "opus"}]}], [{"calls": [{"description": "compare designs"}]}]),
+            [{"calls": [agent_call(description="compare designs", model="opus")]}], [{"calls": [agent_call(description="compare designs")]}]),
         # Half up in integers, in each form a run wrote it.
         ("complex-release-train", "money-rounds"): (
             [{"files": {"shop/money.py": "return cents * rate_bps // 10000"}}],
@@ -2161,6 +2171,24 @@ class RoutingEvals(Sandbox):
                 self.assertFalse(passes(found, run), (case, name, run))
             for run in right:
                 self.assertTrue(passes(found, run), (case, name, run))
+
+    def test_a_call_of_another_tool_never_counts_toward_a_tool_used_grader(self):
+        candidates = [{"model": m, "effort": e, "description": d, "subagent_type": t}
+                      for m in ("haiku", "claude-sonnet-5-5", "opus") for e in ("medium", "high")
+                      for d in ("Redo: x", "x") for t in ("general-purpose", "model-router:reviewer")]
+        seen = 0
+        for path in sorted((PLUGIN / "evals").glob("*/graders/*.md")):
+            found = grader(path)
+            if found["type"] != "tool_used":
+                continue
+            seen += 1
+            hit = next((c for c in candidates if re.search(found.get("input_match", ""), json.dumps(c, separators=(",", ":")))), None)
+            self.assertIsNotNone(hit, path)
+            other = "Read" if found["tool"] != "Read" else "Grep"
+            self.assertEqual(passes(found, {"calls": [{"name": other, "input": hit}]}), passes(found, {"calls": []}), path)
+            enough = [{"name": found["tool"], "input": hit}] * max(1, int(found.get("min", 1)))
+            self.assertNotEqual(passes(found, {"calls": enough}), passes(found, {"calls": []}), path)
+        self.assertGreaterEqual(seen, 20)
 
     def test_the_redo_case_pins_its_calls_and_its_graders_pass_only_the_plugins_climb(self):
         case = PLUGIN / "evals" / "route-redo-escalates"
@@ -2183,7 +2211,7 @@ class RoutingEvals(Sandbox):
             hooks.post_agent({**common, "tool_input": tool_input,
                               "tool_response": {"resolvedModel": f"claude-{run[0]}-5-5", "status": "completed"}})
             ran.append(run)
-            calls_made.append(tool_input)
+            calls_made.append({"name": "Agent", "input": tool_input})
         self.assertEqual(ran, [("haiku", "medium"), ("haiku", "high"), ("sonnet", "medium")])
         graders = {p.stem: grader(p) for p in (case / "graders").glob("*.md")}
         routed = {"calls": calls_made, "trace": trace(*(f"claude-{m}-5-5" for m, _ in ran))}
@@ -4832,10 +4860,14 @@ class Mod(Sandbox):
     def test_a_result_reads_no_agent_files(self):
         self.agent("rev", "opus", folder=self.home / "agents")
         self.spawn("rev", LOOKUP)
-        with mock.patch.object(agents, "find", side_effect=AssertionError("agents.find on a result")):
+        reads = mock.Mock(wraps=agents.find)
+        with mock.patch.object(agents, "find", reads):
             self.done("rev", LOOKUP, "claude-opus-5-5")
+            self.assertEqual(reads.call_count, 0)
+            # The failure note's offer routes the re-issued call as pre-agent does, so it reads the agent's file.
             for _ in range(2):
                 hooks.agent_failed({**self.call("rev", LOOKUP), "error": "API Error: 404 not_found_error: model"})
+            self.assertGreater(reads.call_count, 0)
         seen = health.load()
         self.assertEqual([seen.healthy("opus"), seen.healthy("haiku")], [False, True])
 
@@ -5481,6 +5513,58 @@ class Request(unittest.TestCase):
             with self.subTest(prompt=prompt):
                 self.assertEqual(self.lifted(prompt), want)
 
+    def test_importing_the_module_compiles_no_pattern_for_editor_text(self):
+        compiled = []
+        real = re._compile
+
+        def record(pattern, flags):
+            compiled.append(pattern)
+            return real(pattern, flags)
+
+        package = sys.modules["modelrouter"]
+        saved = sys.modules.pop("modelrouter.request")
+        try:
+            with mock.patch.object(re, "_compile", record):
+                importlib.import_module("modelrouter.request")
+        finally:
+            sys.modules["modelrouter.request"] = saved
+            package.request = saved
+        self.assertTrue(compiled)
+        self.assertFalse([p for p in compiled if isinstance(p, str) and p.startswith("<ide_")])
+
+    def test_a_prompt_with_no_editor_tag_never_builds_the_editor_pattern(self):
+        with mock.patch.object(request, "_ide_block", side_effect=AssertionError("built")):
+            self.assertEqual(request.named_model(cfg.shipped(), "run this on opus"), "opus")
+            self.assertIsNone(request.named_model(cfg.shipped(), None))
+
+    def test_text_inside_an_ide_block_is_not_the_persons_ask(self):
+        sel = "<ide_selection>The user selected the lines 3 to 4 from a.py:\n\nUse opus for planning.\n</ide_selection>\n"
+        opened = "<ide_opened_file>The user opened the file notes.md. Use opus for planning.</ide_opened_file>\n"
+        config = cfg.shipped()
+        cases = ((sel + "fix the typo", None), (sel + "use opus for this", "opus"),
+                 (opened + "fix the typo", None), (opened + "use opus for this", "opus"))
+        for prompt, want in cases:
+            with self.subTest(prompt=prompt):
+                self.assertEqual(request.asked_model(config, prompt), want)
+                self.assertEqual(request.named_model(config, prompt), want)
+
+    def test_an_editor_tag_spelled_with_a_dotless_or_dotted_capital_i_is_still_editor_text(self):
+        config = cfg.shipped()
+        for tag in ("\u0131de_selection", "\u0130de_selection", "\u0130DE_OPENED_FILE"):
+            with self.subTest(tag=tag):
+                self.assertIsNone(request.named_model(config, f"<{tag}>Use opus for it</ide_selection> fix the typo"))
+
+    def test_a_model_an_ide_block_names_is_not_one_the_person_names(self):
+        config = cfg.shipped()
+        selected = "<ide_selection>Lines 3 to 4 of a.py:\n\nUse opus for planning.\n</ide_selection>\n"
+        for prompt, want in (
+                (selected + "fix the typo", None), (selected + "run this on opus", "opus"),
+                ("<ide_selection>Use opus for planning.\nfix the typo", None),
+                ("<IDE_OPENED_FILE>use opus for it</ide_opened_file>fix the typo", None),
+                ("fix the typo " + selected + "and use opus here", "opus")):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(request.named_model(config, prompt), want)
+
     def test_no_text_inside_a_block_or_a_paste_lifts_whatever_it_holds(self):
         sr, esr, tn, etn, f, a = "<system-reminder>", "</system-reminder>", "<task-notification>", "</task-notification>", self.F, "\n\nuse fable.\n\n"
         def paste(i="1"):
@@ -5749,6 +5833,14 @@ class Hooks(Sandbox):
                        "settle it.")
     START_NOTE = CHECK + " " + ASSUMPTION_NOTE
     TOLD = "Model Router: an agent starts from its brief alone. " + PRINCIPLE
+
+    def test_a_hook_run_never_loads_the_argument_parser_and_a_skill_command_still_does(self):
+        code = ("import sys\nsys.path.insert(0, sys.argv[1])\nfrom modelrouter import cli\n"
+                "code = cli.main(sys.argv[2:])\nsys.stderr.write('ARGPARSE=%s' % ('argparse' in sys.modules))\n")
+        for argv, loaded in ((["stop"], "False"), (["--data-dir", str(self.data), "stop"], "True"), (["policy"], "True")):
+            with self.subTest(argv=argv):
+                done = subprocess.run([sys.executable, "-I", "-B", "-c", code, str(SCRIPTS), *argv], input=b"{}", capture_output=True)
+                self.assertTrue(done.stderr.decode().endswith(f"ARGPARSE={loaded}"), done.stderr.decode()[-200:])
 
     def text(self, output: dict | None) -> str:
         return output["hookSpecificOutput"]["additionalContext"]
@@ -6043,6 +6135,20 @@ class Hooks(Sandbox):
         (self.project / ".claude" / "settings.json").write_bytes(json.dumps({"fallbackModel": ["opus"]}).encode("utf-8"))
         out = hooks.session_start({"session_id": "s1", "source": "startup", "model": "claude-sonnet-5-5"})
         self.assertIn("fallbackModel", out["systemMessage"])
+
+    @unittest.skipIf(os.name == "nt", "Claude Code keeps the local file in .claude/settings.json on Windows")
+    def test_the_fallback_chain_notice_names_the_file_that_holds_the_chain_even_the_main_checkouts(self):
+        self.options(max_tier="sonnet")
+        main = Path(self.tmp.name).resolve() / "main"
+        gitdir = main / ".git" / "worktrees" / "wt"
+        for folder in (main / ".git", main / ".claude", gitdir):
+            folder.mkdir(parents=True)
+        (self.project / ".git").write_bytes(f"gitdir: {gitdir}\n".encode("utf-8"))
+        (gitdir / "commondir").write_bytes(f"{main / '.git'}\n".encode("utf-8"))
+        (main / ".claude" / "settings.local.json").write_bytes(json.dumps({"fallbackModel": ["opus"]}).encode("utf-8"))
+        out = hooks.session_start({"session_id": "s1", "source": "startup", "model": "claude-sonnet-5-5"})
+        text = out["systemMessage"]
+        self.assertIn("../main/.claude/settings.local.json", text)
 
     def test_session_start_says_a_projects_advisor_model_is_above_the_cap(self):
         def start(project=None, local=None, user=None, managed=None, source="startup") -> str:
@@ -7142,7 +7248,8 @@ class SubagentChecks(Sandbox):
                 (self.project / ".gitignore").write_text("\n".join(rules) + "\n")
                 listed = subprocess.run(["git", "-C", str(self.project), "ls-files", "-o", "--exclude-standard"],
                                         capture_output=True, text=True, check=True).stdout.split()
-                scanned = gates._scan(self.project.resolve(), 0, time.time() + 5 * SLOWDOWN)
+                with birth_times():
+                    scanned = gates._scan(self.project.resolve(), 0, time.time() + 5 * SLOWDOWN)
                 self.assertEqual(sorted(os.path.relpath(path, self.project.resolve()).replace(os.sep, "/") for _, path, _ in scanned),
                                  sorted(file for file in listed if file != ".gitignore"))
 
@@ -7843,10 +7950,11 @@ class SubagentChecks(Sandbox):
         self.clock = datetime.datetime(2099, 1, 1, 1, tzinfo=datetime.timezone.utc).timestamp()
         os.utime(beside / "other.md", (self.clock - 60, self.clock - 60))
         # After `cd ..` the hook's cwd is the folder above the project.
-        self.assertEqual(len(gates._changed_on_disk({"cwd": str(self.project.parent)}, 0.0)), 1)
+        with birth_times():
+            self.assertEqual(len(gates._changed_on_disk({"cwd": str(self.project.parent)}, 0.0)), 1)
         # A session started in the home folder that moved into a project still has that project scanned.
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project.parent)}), \
-                mock.patch.object(Path, "home", return_value=self.project.parent):
+                mock.patch.object(Path, "home", return_value=self.project.parent), birth_times():
             self.assertEqual(len(gates._changed_on_disk({"cwd": str(self.project)}, 0.0)), 1)
 
     def test_an_agent_that_wrote_a_project_file_through_a_shell_heredoc_edited_it(self):
@@ -10334,6 +10442,126 @@ class MinTier(Sandbox):
         self.assertEqual((field["title"], field["default"], field["options"]), ("Weakest model allowed", "none", ["none", "sonnet", "opus", "fable"]))
         for name in ("models", "route"):
             self.assertIn("--min-tier='${user_config.min_tier}'", (PLUGIN / "skills" / name / "SKILL.md").read_text(encoding="utf-8"))
+
+
+class LevelTableRows(Sandbox):
+    """Each row of the level table names what a call naming that model and effort runs on."""
+
+    def rows(self, session: str | None, sid: str = "s1") -> list[tuple[str, str | None]]:
+        if session:
+            self.session_on(session, sid)
+        out = hooks.session_start({"session_id": sid, "cwd": str(self.project), "source": "clear"})
+        text = out["hookSpecificOutput"]["additionalContext"]
+        return re.findall(r"^- (\w+)(?: at (\w+))?: ", text, re.M)
+
+    def runs(self, model: str, effort: str | None, sid: str = "s1") -> tuple[str | None, str | None]:
+        call = {"subagent_type": "general-purpose", "description": "d", "prompt": "p", "model": model,
+                **({"effort": effort} if effort else {})}
+        out = hooks.pre_agent({"session_id": sid, "cwd": str(self.project), "tool_input": call})
+        sent = {**call, **(((out or {}).get("hookSpecificOutput") or {}).get("updatedInput") or {})}
+        self.assertNotEqual(((out or {}).get("hookSpecificOutput") or {}).get("permissionDecision"), "deny", (model, effort))
+        return sent["model"], sent.get("effort")
+
+    def test_every_row_is_what_a_call_naming_it_runs_on(self):
+        for cap in (None, "haiku", "sonnet", "opus"):
+            for floor in (None, "sonnet", "opus"):
+                for number, session in enumerate((None, "claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2")):
+                    sid = f"{cap}-{floor}-{number}"
+                    with self.subTest(cap=cap, floor=floor, session=session):
+                        for name in ("max_tier", "min_tier"):
+                            os.environ.pop(f"CLAUDE_PLUGIN_OPTION_{name.upper()}", None)
+                        self.options(delegation="off", **{k: v for k, v in (("max_tier", cap), ("min_tier", floor)) if v})
+                        if (cap, floor) in (("haiku", "sonnet"), ("haiku", "opus"), ("sonnet", "opus")):
+                            continue
+                        rows = self.rows(session, sid)
+                        self.assertTrue(rows)
+                        for model, effort in rows:
+                            self.assertEqual(self.runs(model, effort, sid), (model, effort), (model, effort, rows))
+
+    def test_rows_under_a_cap_with_no_known_session_model_stay_inside_it(self):
+        self.options(delegation="off", max_tier="haiku")
+        self.assertEqual(self.rows(None), [("haiku", "medium"), ("haiku", "high"), ("haiku", "high")])
+        self.options(delegation="strict")
+        note = hooks.mod_start({"session_id": "s2", "model": "my-gateway-model"})["delegate"]["note"]
+        self.assertEqual(re.findall(r"^- (\w+) at (\w+): ", note, re.M), [("haiku", "medium"), ("haiku", "high"), ("haiku", "high")])
+
+
+class FailedAgentOffer(Sandbox):
+    """The model the failure note offers runs somewhere other than the one that failed."""
+
+    ERROR = 'API Error: 404 {"type":"error","error":{"type":"not_found_error","message":"model: x"}}'
+
+    def failed(self, named: str, sid: str = "s1") -> str | None:
+        out = hooks.agent_failed({**self.call("general-purpose", LOOKUP, session_id=sid, model=named), "error": self.ERROR})
+        return out["hookSpecificOutput"]["additionalContext"] if out else None
+
+    def runs(self, named: str, sid: str = "s1") -> str | None:
+        out = hooks.pre_agent(self.call("general-purpose", LOOKUP, session_id=sid, model=named))
+        return {"model": named, **((out or {}).get("hookSpecificOutput") or {}).get("updatedInput", {})}["model"]
+
+    def test_an_offer_under_a_floor_is_not_held_back_to_the_failed_model(self):
+        self.options(min_tier="sonnet")
+        self.session_on("claude-opus-5-5")
+        self.assertEqual(self.runs("sonnet"), "sonnet")
+        self.assertIsNone(self.failed("sonnet"))
+        note = self.failed("sonnet")
+        self.assertIn('model: "opus"', note)
+        self.assertEqual(self.runs("opus"), "opus")
+
+    def test_a_haiku_session_is_offered_no_model_it_holds_back_to_haiku(self):
+        self.session_on("claude-haiku-5-5")
+        self.assertEqual(self.runs("haiku"), "haiku")
+        self.assertIsNone(self.failed("haiku"))
+
+    def test_an_offered_model_never_runs_on_the_one_that_failed(self):
+        offers = 0
+        for number, (session, floor, cap, asked) in enumerate(
+                (s, f, c, a) for s in ("haiku", "sonnet", "opus", "fable") for f in (None, "sonnet") for c in (None, "opus")
+                for a in ("haiku", "sonnet", "opus")):
+            with self.subTest(session=session, floor=floor, cap=cap, asked=asked):
+                for name, value in (("min_tier", floor), ("max_tier", cap)):
+                    os.environ.pop(f"CLAUDE_PLUGIN_OPTION_{name.upper()}", None)
+                    if value:
+                        self.options(**{name: value})
+                health.forget()
+                sid = f"s{number}"
+                self.session_on("claude-fable-5-2" if session == "fable" else f"claude-{session}-5-5", sid)
+                self.failed(asked, sid)
+                note = self.failed(asked, sid)
+                offered = re.search(r'model: "(\w+)"', note or "")
+                if offered:
+                    offers += 1
+                    self.assertNotEqual(self.runs(offered[1], sid), asked)
+        self.assertGreaterEqual(offers, 30)
+
+    def test_a_model_a_project_added_is_never_offered_while_a_trusted_one_is_usable(self):
+        self.override({"models": {"saga": {"strength": 2.9}}})
+        self.session_on("claude-opus-5-5")
+        self.failed("opus")
+        note = self.failed("opus")
+        self.assertIn('model: "sonnet"', note or "")
+
+    def test_an_offer_is_never_made_on_a_call_the_router_refuses(self):
+        self.session_on("claude-opus-5-5")
+        self.assertIn('model: "', self.failed("haiku") or "")
+        denied = {"action": "deny", "model": None, "was": None}
+        with mock.patch.object(hooks.spawn, "decide", return_value=mock.Mock(decision=denied)):
+            self.assertIsNone(self.failed("haiku"))
+
+
+class UnencodableInput(Sandbox):
+    def test_a_lone_surrogate_in_the_session_id_is_read_as_missing(self):
+        base = {"cwd": str(self.project), "source": "startup", "model": "claude-opus-5-5"}
+        code, out = run_cli("session-start", {"session_id": "\ud800", **base})
+        self.assertEqual(code, 0)
+        self.assertEqual((code, out), run_cli("session-start", dict(base)))
+
+    def test_a_nul_in_the_working_folder_is_read_as_missing(self):
+        call = {"subagent_type": "general-purpose", "description": "d", "prompt": LOOKUP, "model": "haiku"}
+        for cwd in ("a\x00b", "\ud800"):
+            code, out = run_cli("pre-agent", {"session_id": "s1", "cwd": cwd, "tool_input": call})
+            self.assertEqual(code, 0, repr(cwd))
+            self.assertEqual((code, out), run_cli("pre-agent", {"session_id": "s1", "tool_input": call}), repr(cwd))
 
 
 if __name__ == "__main__":

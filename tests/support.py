@@ -259,9 +259,15 @@ def grader(path: Path) -> dict:
 
 
 def passes(found: dict, run: dict) -> bool:
-    """Whether `claude plugin eval` passes `run` (its Agent calls' inputs, last message and trace) on this grader."""
+    """Whether `claude plugin eval` passes `run` (its calls as {"name", "input"}, files, last message and trace) on this grader.
+
+    Patterns run with Python `re`, the eval's engine is JavaScript. CRLF is folded to LF under `m`, where JavaScript's `$` stops before a CR;
+    `\\w`, `\\d` and `\\b` on non-ASCII text still differ, as do `.` (JavaScript's stops at a line or paragraph
+    separator, Python's only at `\\n`) and a literal `\\n` in the pattern.
+    """
     if found["type"] == "tool_used":
-        count = sum(bool(re.search(found.get("input_match", ""), json.dumps(call))) for call in run.get("calls", []))
+        count = sum(bool(re.search(found.get("input_match", ""), json.dumps(call.get("input"), separators=(",", ":"), ensure_ascii=False)))
+                    for call in run.get("calls", []) if call.get("name") == found["tool"])
         return int(found.get("min", 1)) <= count <= int(found.get("max", count))
     target = found["target"]
     if target.startswith("{"):  # a file the run wrote: { source: file, path: P }
@@ -269,6 +275,8 @@ def passes(found: dict, run: dict) -> bool:
     else:
         text = run.get(target, "")
     flags = (re.I if "i" in found.get("flags", "") else 0) | (re.M if "m" in found.get("flags", "") else 0)
+    if flags & re.M:
+        text = text.replace("\r\n", "\n")
     if str(found.get("match")).startswith("count:"):
         return len(list(re.finditer(found["pattern"], text, flags))) == int(found["match"][6:])
     hit = re.search(found["pattern"], text, flags)

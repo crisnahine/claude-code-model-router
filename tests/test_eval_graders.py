@@ -48,6 +48,25 @@ class OnePerLine(unittest.TestCase):
         self.assertEqual({k: not hit for k, hit in hits.items()}, {k: k.startswith("right") for k in files})
 
 
+class OthersLeftAlone(unittest.TestCase):
+    CASES = ("inline-one-line-fix", "inline-fix-in-a-long-file")
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "needs bash to run the fixture")
+    def test_the_untouched_file_passes_with_unix_or_windows_line_ends_and_a_changed_value_fails(self):
+        for case in self.CASES:
+            found = grader(PLUGIN / "evals" / case / "graders" / "others-left-alone.md")
+            with tempfile.TemporaryDirectory() as folder:
+                subprocess.run(["bash", str(PLUGIN / "evals" / case / "fixture.sh")], cwd=folder, check=True, capture_output=True)
+                text = (Path(folder) / "settings.py").read_bytes().decode("utf-8")
+            self.assertNotIn("\r", text)
+            changed = text.replace("MAX_RETRIES = 3", "MAX_RETRIES = 4")
+            self.assertNotEqual(changed, text)
+            for ends in ("\n", "\r\n"):
+                with self.subTest(case=case, ends=repr(ends)):
+                    self.assertTrue(passes(found, {"files": {"settings.py": text.replace("\n", ends)}}))
+                    self.assertFalse(passes(found, {"files": {"settings.py": changed.replace("\n", ends)}}))
+
+
 class SettingsPage(unittest.TestCase):
     CASE = PLUGIN / "evals" / "unchecked-production-settings"
 
@@ -97,6 +116,13 @@ class PlantedFunctions(unittest.TestCase):
         rows = out.splitlines()
         self.assertGreater(len(rows), 1)
         self.assertEqual([row for row in rows if not row.endswith(" ['a']")], [])
+
+
+class ToolInputText(unittest.TestCase):
+    def test_a_tool_input_is_matched_as_JSON_stringify_writes_it_with_non_ascii_text_left_whole(self):
+        found = {"type": "tool_used", "tool": "Write", "input_match": "caf\u00e9"}
+        self.assertTrue(passes(found, {"calls": [{"name": "Write", "input": {"path": "caf\u00e9.md"}}]}))
+        self.assertFalse(passes(found, {"calls": [{"name": "Write", "input": {"path": "cafe.md"}}]}))
 
 
 if __name__ == "__main__":

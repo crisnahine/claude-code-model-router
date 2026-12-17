@@ -1,13 +1,13 @@
 """Command line: hook commands read hook JSON on stdin; policy, models, explain and usage serve skills and scripts."""
 from __future__ import annotations
 
-import argparse
 import io
 import json
 import os
 import re
 import shlex
 import sys
+import types
 import unicodedata
 
 from . import agents, health, hooks, report, settings, skills, store
@@ -16,15 +16,28 @@ from . import agents, health, hooks, report, settings, skills, store
 # Hook fields the handlers use as text: as file keys, paths, or things to match against.
 _TEXT_FIELDS = ("session_id", "cwd", "transcript_path", "prompt", "agent_id", "agent_type",
                 "model", "to_model", "error")
+_FREE_TEXT = ("prompt", "error")
 _SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
 
 def _well_formed(hook_input: object) -> dict:
-    """Hook input with anything of the wrong type dropped, so a handler sees a field as text or not at all."""
+    """Hook input with anything of the wrong type dropped, so a handler sees a field as text or not at all. A field
+    that can't be written as UTF-8, or that holds a NUL (outside free text), is dropped too."""
     if not isinstance(hook_input, dict):
         return {}
     return {key: value for key, value in hook_input.items()
-            if key not in _TEXT_FIELDS or isinstance(value, str)}
+            if key not in _TEXT_FIELDS or _usable(key, value)}
+
+
+def _usable(key: str, value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    if not value.isascii():
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            return False
+    return key in _FREE_TEXT or "\x00" not in value
 
 
 _NEWER = "left as is: {} was written by a newer Model Router release."
@@ -86,8 +99,8 @@ def _days(typed: str) -> int | None:
     return 36500 if len(digits) > 5 else min(int(digits), 36500)
 
 
-def main(argv: list[str] | None = None) -> int:
-    global hook_bytes
+def _parser():
+    import argparse
     parser = argparse.ArgumentParser(prog="model-router")
     parser.add_argument("--data-dir", help="plugin data directory; skills pass ${CLAUDE_PLUGIN_DATA}")
     options = argparse.ArgumentParser(add_help=False)
@@ -114,19 +127,28 @@ def main(argv: list[str] | None = None) -> int:
     for name, p in (("models", models), ("usage", usage)):
         p.add_argument(_WORDS, action="store_true", dest="words_from_stdin")
         p.error = lambda message, cmd=name: _reject(cmd, message)  # type: ignore[method-assign]
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    global hook_bytes
     for stream in (sys.stdout, sys.stderr):
         # A pipe on Windows takes the locale's code page, which can't hold every word a user types.
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
     typed = sys.argv[1:] if argv is None else list(argv)
-    try:
-        args, extra = parser.parse_known_args(typed)
-        if getattr(args, "words_from_stdin", False):
-            typed = [word for word in typed if word != _WORDS] + _typed_words()
+    if len(typed) == 1 and typed[0] in hooks.HANDLERS:  # a hook takes no flags, so argparse has nothing to read
+        parser, args, extra = None, types.SimpleNamespace(cmd=typed[0], data_dir=None), []
+    else:
+        parser = _parser()
+        try:
             args, extra = parser.parse_known_args(typed)
-    except _Typed as exc:
-        print(exc, file=sys.stderr if "--json" in typed else sys.stdout)
-        return 0
+            if getattr(args, "words_from_stdin", False):
+                typed = [word for word in typed if word != _WORDS] + _typed_words()
+                args, extra = parser.parse_known_args(typed)
+        except _Typed as exc:
+            print(exc, file=sys.stderr if "--json" in typed else sys.stdout)
+            return 0
     if extra and args.cmd not in _TAKES:
         parser.error("unrecognized arguments: " + " ".join(extra))
     if args.data_dir and "${" not in args.data_dir:
