@@ -1276,6 +1276,24 @@ class AccuracyAndBeyond(unittest.TestCase):
         self.assertIn("1 of 2 runs have a quality error", line)
 
 
+class AnchoredRules(unittest.TestCase):
+    def test_file_rules_name_the_work_folder_by_absolute_path_in_both_spellings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            link = Path(tmp) / "link"
+            link.symlink_to(Path(tmp).resolve() / "real", target_is_directory=True)
+            (Path(tmp) / "real").mkdir()
+            work = link / "work"
+            options = {"claude": ["claude"], "model": "m", "budget": 1, "scratch": str(link)}
+            (link / "work").mkdir()
+            cmd, _ = run.command("x", {"id": "d"}, options, {}, "workflow")
+            tools = cmd[cmd.index("--allowedTools") + 1:]
+            spelled, real = str(work.absolute()).lstrip("/"), str(work.resolve()).lstrip("/")
+            self.assertNotEqual(spelled, real)
+            self.assertEqual(tools, ["Bash", f"Edit(//{spelled}/**)", f"Edit(//{real}/**)", "Workflow",
+                                     f"Read(//{spelled}/**)", f"Read(//{real}/**)"])
+            self.assertFalse([t for t in tools if "./" in t])
+
+
 class Recorder(unittest.TestCase):
     task = {"id": "t", "class": "lookup"}
     config = {"id": "plugin", "plugin": True}
@@ -4935,7 +4953,9 @@ class DelegationTasks(unittest.TestCase):
                 with unittest.mock.patch.dict("os.environ", {"STUB_SEEN": str(seen)}):
                     run.run_one(self.task(task_id), defaults, options)
                 argv = json.loads(seen.read_text())["argv"]
-                self.assertEqual(argv[argv.index("--allowedTools") + 1:], [*run.TOOLS, *extra])
+                got = argv[argv.index("--allowedTools") + 1:]
+                self.assertEqual([t for t in got if "(" not in t], ["Bash", *[e for e in extra if "(" not in e]])
+                self.assertFalse([t for t in got if t.endswith("(./**)")])  # every file rule is anchored
                 self.assertNotIn("Read", argv)  # a bare Read would approve reading anywhere
 
     def test_an_unknown_shape_is_an_error(self):
@@ -5250,7 +5270,7 @@ class Harness(unittest.TestCase):
         denied = {f["path"] for f in sandbox["credentials"]["files"]}
         self.assertTrue({"~/.ssh", "~/.aws", "~/.claude", "~/.claude.json"} <= denied)
         tools = cmd[cmd.index("--allowedTools") + 1:]
-        self.assertEqual(tools, list(run.TOOLS))
+        self.assertEqual(tools, list(run.TOOLS))  # no scratch folder given: the rule stays relative
         self.assertIn("Bash", tools)
 
     def test_where_no_sandbox_can_start_the_run_stops_and_the_readme_says_what_happens(self):
@@ -5512,7 +5532,7 @@ class Harness(unittest.TestCase):
         # The file tools get no blanket approval: in dontAsk mode they then read and edit only the work dir.
         tools = cmd[cmd.index("--allowedTools") + 1:]
         self.assertFalse({"Read", "Edit", "Write", "Glob", "Grep"} & set(tools))
-        self.assertEqual(tools, list(run.TOOLS))
+        self.assertEqual(tools, list(run.anchored(run.TOOLS, Path(options["scratch"]) / "work")))
 
     @unittest.skipIf(sys.platform == "win32", "the OS sandbox these paths are for runs on macOS, Linux and WSL2")
     def test_a_run_reads_only_its_own_scratch_folder_and_has_a_temp_folder_of_its_own(self):

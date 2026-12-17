@@ -53,7 +53,7 @@ STEERING = ("ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_", "ANTHROPIC_SMALL_FAST_MODEL
 ISOLATION = {"CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 # dontAsk lets the file tools read the work dir without a rule and denies the rest; Edit rules cover Write too
 # (https://code.claude.com/docs/en/permissions). A bare Read or Edit would approve them anywhere on the machine.
-TOOLS = ("Bash", "Edit(./**)")
+TOOLS = ("Bash", "Edit(./**)")  # ./ is the session's current directory, so `command` anchors it to the work folder
 # A workflow task's script runs through the Workflow tool, which needs Read for a script given by path
 # (https://code.claude.com/docs/en/workflows.md); scoped like Edit, so the file tools still reach only the work dir.
 WORKFLOW_TOOLS = ("Workflow", "Read(./**)")
@@ -299,6 +299,15 @@ def provider_on(env) -> bool:
     return any(env.get(k, "").strip().lower() in ("1", "true", "yes", "on") for k in PROVIDERS)
 
 
+def anchored(tools: tuple, work: Path) -> tuple:
+    """`tools` with each `Read(./**)` and `Edit(./**)` pinned to the work folder. `./` follows a Bash `cd`, which denied a
+    Write once the session sat in a subfolder; `//` is an absolute path (https://code.claude.com/docs/en/permissions.md),
+    given as spelled and resolved, since /tmp is /private/tmp on macOS."""
+    spellings = list(dict.fromkeys([str(work.absolute()), str(work.resolve())]))
+    return tuple(rule for t in tools
+                 for rule in ([f"{t[:-6]}(/{w}/**)" for w in spellings] if t.endswith("(./**)") else [t]))
+
+
 def command(prompt: str, config: dict, options: dict, base_env: dict, shape: str = "single") -> tuple[list[str], dict]:
     provider = provider_on(base_env)
     env = {k: v for k, v in base_env.items()
@@ -322,6 +331,8 @@ def command(prompt: str, config: dict, options: dict, base_env: dict, shape: str
     if config.get("plugin"):
         cmd += ["--plugin-dir", frozen_copy(config, options)[0]]
     tools = TOOLS + (WORKFLOW_TOOLS if shape == "workflow" else ())
+    if options.get("scratch"):
+        tools = anchored(tools, Path(options["scratch"]) / "work")
     return cmd + ["--allowedTools", *tools], env
 
 

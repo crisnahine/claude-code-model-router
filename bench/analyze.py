@@ -1185,7 +1185,7 @@ def _page(results: Results, summary: list[dict]) -> dict:
         "https://code.claude.com/docs/en/env-vars), so `~/.claude.json`, user settings, plugins and transcripts "
         "never come from the machine's own. It runs with `--output-format stream-json --verbose`, "
         "`--setting-sources project`, `--strict-mcp-config`, `--permission-mode dontAsk`, `--allowedTools` "
-        + ", ".join(f"`{t}`" for t in run.TOOLS) + " (so the file tools read and edit only the work dir), and one "
+        + ", ".join(f"`{t}`" for t in run.TOOLS) + " (so the file tools read and edit only the work dir; `./` follows a Bash `cd`, so each such rule is written as `//<work dir>/**`, in the path as given and as resolved), and one "
         "`--settings` JSON that runs Bash in the OS sandbox "
         "with `sandbox.enabled`, `sandbox.autoAllowBashIfSandboxed`, `sandbox.allowUnsandboxedCommands: false` "
         "and `sandbox.failIfUnavailable`, plus `sandbox.credentials` deny entries for credential folders and for "
