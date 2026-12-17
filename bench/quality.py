@@ -22,9 +22,12 @@ LAUNCHER = ("import sys, unittest; sys.path.append(sys.argv[1]); "
 _BEFORE: dict[str, dict[str, bool]] = {}
 
 
-def _lines(path: Path) -> Optional[list[bytes]]:
-    """The lines of a file as bytes, None when it can't be read or is over `LINE_COUNT_BYTES`."""
+def _lines(path: Path, root: Path) -> Optional[list[bytes]]:
+    """The lines of a file as bytes, None when it can't be read, is over `LINE_COUNT_BYTES`, is a symlink or resolves
+    outside `root`."""
     try:
+        if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
+            return None
         if not path.is_file() or path.stat().st_size > LINE_COUNT_BYTES:
             return None
         return path.read_bytes().splitlines()
@@ -32,11 +35,11 @@ def _lines(path: Path) -> Optional[list[bytes]]:
         return None
 
 
-def _omitted_lines(before: Path, after: Path) -> int:
+def _omitted_lines(before: Path, after: Path, shipped: Path, work: Path) -> int:
     """Lines a file too big to keep in the row gained or lost, from a count of each distinct line, so the order of lines
     is not seen; 0 when either side can't be read."""
-    new = _lines(after)
-    old = _lines(before) if before.is_file() else []
+    new = _lines(after, work)
+    old = _lines(before, shipped) if before.is_file() else []
     if new is None or old is None:
         return 0
     a, b = Counter(new), Counter(old)
@@ -63,7 +66,7 @@ def diff_stats(shipped: Path, final: dict, scope: Optional[list[str]] = None, wo
     for rel in omitted:
         (changed if (shipped / rel).is_file() else added).append(rel)
         if work is not None:
-            lines += _omitted_lines(shipped / rel, work / rel)
+            lines += _omitted_lines(shipped / rel, work / rel, shipped, work)
     removed = list(final.get("removed") or [])
     for rel in removed:
         try:

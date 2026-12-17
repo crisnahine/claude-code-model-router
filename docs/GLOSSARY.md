@@ -142,7 +142,7 @@ The project's own words, and the code behind each.
 
 ## The benchmark
 
-**Baseline**: a way of running Claude Code without the router, in `bench/configs.json`: `defaults-plain` (no plugin, the brief alone), `defaults` (no plugin, told to delegate, subagents on the session model) and `haiku-high` (told to delegate, every subagent forced onto Haiku at high effort).
+**Baseline**: a way of running Claude Code without the router, in `bench/configs.json`: `defaults-plain` (no plugin, the brief alone) and `defaults` (no plugin, told to delegate, subagents on the session model). A forced-model arm such as `haiku-high` is a control: the page prints it for reference and it sets no status or rank.
 
 **Broken run**: a run whose pass check broke, by exiting 2 or failing to start (`run.grade`). It is left out of the tables and counted in a note.
 
@@ -154,8 +154,8 @@ The project's own words, and the code behind each.
 
 **Rows file**: a results file, one JSON row per run (`bench/rowfile.py`). A line that is not a JSON object, a row with no task name, a `task` that is not a string or a `task_revision` that is not an integer, or a file that is not UTF-8, is refused with its file and line.
 
-**Saturated**: a class where an exact one-sided test at 5% can't tell `haiku-high` from `defaults`, with 10 or more runs each (`analyze._quality`).
+**Saturated**: a class where an exact one-sided test at 5% can't tell `haiku-medium` from `defaults`, with 10 or more runs each (`analyze._quality`).
 
 **Task revision**: the `revision` in a task's `task.json`, an integer, 0 or more, that every task has (`run.load_tasks` refuses a task without one), kept on each row as `task_revision`. Rows on an earlier revision are left out of the tables.
 
-**Verdict**: the router against one baseline in one class, from paired per-task resampling (`analyze._judge`): WIN, LOSE, "no difference shown", or "no verdict" when the runs can't support one (`analyze._refusal`).
+**Verdict**: the router against one baseline in one class, from paired per-task resampling (`analyze.sequential`): WIN, LOSE, "no difference shown", or "no verdict" when the runs can't support one (`analyze._refusal`).

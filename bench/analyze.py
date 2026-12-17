@@ -226,7 +226,7 @@ def _log_cost_ratios(ours: list[dict], theirs: list[dict]) -> list[float]:
     return out
 
 
-def cost_test(ours: list[dict], theirs: list[dict]) -> Optional[tuple[float, float]]:
+def cost_test(ours: list[dict], theirs: list[dict]) -> Optional[tuple[float, float, int]]:
     """A paired test on the per-task log ratios of mean cost per run: their mean, its standard error (the sample
     standard deviation over the square root of the task count) and the degrees of freedom (tasks less one), for a t
     bound; None with fewer than 2 tasks."""
@@ -371,11 +371,6 @@ def _at(p: Paired, solved: tuple) -> tuple[str, str, bool]:
     return "NONE", seen, False
 
 
-def _judge(p: Paired, solved: tuple) -> tuple[str, str]:
-    """`_at`'s verdict and reason."""
-    return _at(p, solved)[:2]
-
-
 def _first_runs(rows: list[dict], k: int) -> list[dict]:
     """The first `k` runs of each task, in run order."""
     out: list[dict] = []
@@ -441,7 +436,7 @@ def splitting_tasks(runs: list[dict]) -> list[str] | None:
 
 
 def _quality(cells: dict, runs: list[dict]) -> dict:
-    """Whether a class's tasks tell models apart: when `haiku-high` can't be told from `defaults` by an exact one-sided
+    """Whether a class's tasks tell models apart: when `haiku-medium` can't be told from `defaults` by an exact one-sided
     test, the class is `saturated` and an equal pass rate there says nothing."""
     weak, strong = SPLIT_WEAK, SPLIT_STRONG
     out = {"saturated": None, "splits": splitting_tasks(runs)}
@@ -1032,6 +1027,7 @@ def _page(results: Results, summary: list[dict]) -> dict:
         "runs of each task. The study is read group by group. At each look reached, in order, every number is "
         "computed on the first 4, 6, 8 or 10 runs of each task (in run order). The first look that gives a WIN, a "
         "LOSE or a futility stop decides. Runs past 10 are not read, and before the first look nothing is decided. "
+        "Only the verdict reads the first runs: the cells, the rank and the saturation line count every run. "
         "WIN, at a look only: the lower "
         "bound of the router's pass rate minus the baseline's, at that look's z (2.9, 2.5, 2.2 and 2.0), is above "
         f"minus {MARGIN_TEXT}, and the upper bound of the cost test at the same z is below zero. The pass rate "

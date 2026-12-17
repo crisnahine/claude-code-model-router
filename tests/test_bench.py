@@ -93,7 +93,7 @@ class Slowdown(unittest.TestCase):
 
 
 def pair(gap, sd, *, log=None, runs=12, cost=(-0.5, -0.07)):
-    """A `Paired` with a 95% pass interval around `gap` and a cost-per-solved interval, for testing `_judge` alone;
+    """A `Paired` with a 95% pass interval around `gap` and a cost-per-solved interval, for testing `_at` alone;
     `log` is the cost test's mean and standard error, over 23 degrees of freedom unless it names them."""
     log = log if log is None or len(log) > 2 else (*log, 23)
     return analyze.Paired((gap - 1.96 * sd, gap + 1.96 * sd), cost, gap, sd, log, runs)
@@ -230,19 +230,19 @@ class Analysis(unittest.TestCase):
         self.assertEqual([analyze.look(n) for n in (3, 4, 5, 6, 8, 9, 10, 40)],
                          [None, (4, 2.9), (4, 2.9), (6, 2.5), (8, 2.2), (8, 2.2), (10, 2.0), (10, 2.0)])
         win = dict(log=(-1.0, 0.1))
-        self.assertEqual(analyze._judge(pair(0.0, 0.02, **win, runs=3), (9, 10, 9, 10))[0], "NONE")
-        self.assertIn("no look yet: the first is at 4 runs", analyze._judge(pair(0.0, 0.02, **win, runs=3), (9, 10, 9, 10))[1])
-        self.assertEqual(analyze._judge(pair(0.0, 0.02, **win, runs=4), (9, 10, 9, 10))[0], "WIN")
+        self.assertEqual(_verdict(pair(0.0, 0.02, **win, runs=3), (9, 10, 9, 10))[0], "NONE")
+        self.assertIn("no look yet: the first is at 4 runs", _verdict(pair(0.0, 0.02, **win, runs=3), (9, 10, 9, 10))[1])
+        self.assertEqual(_verdict(pair(0.0, 0.02, **win, runs=4), (9, 10, 9, 10))[0], "WIN")
         # z 2.9 at the first look: a lower bound of -0.04 - 2.9 * 0.025 is outside the margin, at z 2.0 it is inside.
-        self.assertEqual(analyze._judge(pair(-0.04, 0.025, **win, runs=5), (9, 10, 9, 10))[0], "NONE")
-        self.assertEqual(analyze._judge(pair(-0.04, 0.025, **win, runs=10), (9, 10, 9, 10))[0], "WIN")
-        code, reason = analyze._judge(pair(-0.08, 0.045, **win, runs=6), (9, 10, 9, 10))
+        self.assertEqual(_verdict(pair(-0.04, 0.025, **win, runs=5), (9, 10, 9, 10))[0], "NONE")
+        self.assertEqual(_verdict(pair(-0.04, 0.025, **win, runs=10), (9, 10, 9, 10))[0], "WIN")
+        code, reason = _verdict(pair(-0.08, 0.045, **win, runs=6), (9, 10, 9, 10))
         self.assertEqual(code, "NONE")
         self.assertTrue(reason.startswith("futility stop at 6 runs of each task"), reason)
-        self.assertNotIn("futility", analyze._judge(pair(-0.08, 0.045, **win, runs=10), (9, 10, 9, 10))[1])
+        self.assertNotIn("futility", _verdict(pair(-0.08, 0.045, **win, runs=10), (9, 10, 9, 10))[1])
 
     def test_a_pass_rate_bound_on_the_margin_is_not_inside_it(self):
-        self.assertEqual(analyze._judge(pair(0.0, 0.05, log=(-1.0, 0.1), runs=10), (9, 10, 9, 10))[0], "NONE")
+        self.assertEqual(_verdict(pair(0.0, 0.05, log=(-1.0, 0.1), runs=10), (9, 10, 9, 10))[0], "NONE")
 
     def test_the_cost_test_is_a_paired_test_on_per_task_log_ratios(self):
         ours = [dict(r, task=f"t{n}") for n, usd in enumerate((1.0, 2.0, 4.0)) for r in rows("plugin", "lookup", [usd, usd], [True] * 2)]
@@ -278,9 +278,9 @@ class Analysis(unittest.TestCase):
         v = self.verdict(data, "haiku-medium")
         self.assertEqual((v["verdict"], v["cost_ci"]), ("NONE", (None, None)))
         self.assertIn("cost per solved task n/a to n/a", v["reason"])
-        self.assertEqual(analyze._judge(span(-0.05, 0.05, cost=(math.inf, math.inf)), (9, 10, 9, 10))[0], "NONE")
-        self.assertEqual(analyze._judge(span(-0.05, 0.05, cost=(-math.inf, -0.1), log=(-1.0, 0.1)), (9, 10, 9, 10))[0], "WIN")
-        self.assertEqual(analyze._judge(span(-0.05, 0.05, cost=(0.1, math.inf), log=(1.0, 0.1)), (9, 10, 9, 10))[0], "LOSE")
+        self.assertEqual(_verdict(span(-0.05, 0.05, cost=(math.inf, math.inf)), (9, 10, 9, 10))[0], "NONE")
+        self.assertEqual(_verdict(span(-0.05, 0.05, cost=(-math.inf, -0.1), log=(-1.0, 0.1)), (9, 10, 9, 10))[0], "WIN")
+        self.assertEqual(_verdict(span(-0.05, 0.05, cost=(0.1, math.inf), log=(1.0, 0.1)), (9, 10, 9, 10))[0], "LOSE")
         self.assertIn("decides nothing", analyze.build_page(analyze.load([])))
 
     def test_a_draw_where_neither_side_solved_a_run_gives_no_cost_bound(self):
@@ -295,27 +295,27 @@ class Analysis(unittest.TestCase):
     def test_a_cost_gap_beyond_noise_that_misses_the_margin_says_so_in_the_reason(self):
         # Cheaper beyond noise, but the pass rate may be 12 points behind: no WIN, and the line must still show the saving.
         cheap, dear = dict(log=(-1.0, 0.1), cost=(-0.5, -0.07)), dict(log=(1.0, 0.1), cost=(0.07, 0.5))
-        code, reason = analyze._judge(span(-0.12, 0.12, **cheap), (30, 36, 30, 36))
+        code, reason = _verdict(span(-0.12, 0.12, **cheap), (30, 36, 30, 36))
         self.assertEqual(code, "NONE")
         self.assertTrue(reason.startswith("cheaper beyond noise, but the pass rate may be 12 points behind (the lower bound at z"), reason)
         self.assertIn("a WIN needs it within 10 points", reason)
         self.assertIn("cost per solved task -$0.5000 to -$0.0700", reason)
-        code, reason = analyze._judge(span(-0.12, 0.12, **dear), (30, 36, 30, 36))
+        code, reason = _verdict(span(-0.12, 0.12, **dear), (30, 36, 30, 36))
         self.assertEqual(code, "NONE")
         self.assertTrue(reason.startswith("dearer beyond noise, but the pass rate may be 12 points ahead (the upper bound at z"), reason)
         self.assertIn("a LOSE needs it under 10 points", reason)
         self.assertIn("a cost gap beyond noise that misses the pass-rate margin is in this group",
                       analyze.build_page(analyze.load([])))
         # A gap just past the margin shows a decimal, so the line never reads "10 points behind" against "within 10 points".
-        reason = analyze._judge(pair(0.0, 0.1004 / 2.0, **cheap), (30, 36, 30, 36))[1]
+        reason = _verdict(pair(0.0, 0.1004 / 2.0, **cheap), (30, 36, 30, 36))[1]
         self.assertRegex(reason, r"may be 10\.1 points behind \(the lower bound at z [\d.]+, which is not the 95% interval below\), and a WIN needs it within 10 points")
-        reason = analyze._judge(pair(0.0, 0.1004 / 1.96, **dear), (30, 36, 30, 36))[1]
+        reason = _verdict(pair(0.0, 0.1004 / 1.96, **dear), (30, 36, 30, 36))[1]
         self.assertRegex(reason, r"may be 10\.1 points ahead \(the upper bound at z [\d.]+\), and a LOSE needs it under 10 points")
         # Cost inside noise keeps the plain reason.
-        self.assertTrue(analyze._judge(span(-0.12, 0.12, log=(-0.1, 0.5)), (30, 36, 30, 36))[1].startswith("cost per solved"))
+        self.assertTrue(_verdict(span(-0.12, 0.12, log=(-0.1, 0.5)), (30, 36, 30, 36))[1].startswith("cost per solved"))
 
     def test_behind_beyond_noise_loses_even_inside_the_margin(self):
-        self.assertEqual(analyze._judge(span(-0.08, -0.01), (9, 10, 9, 10))[0], "LOSE")
+        self.assertEqual(_verdict(span(-0.08, -0.01), (9, 10, 9, 10))[0], "LOSE")
 
     def test_a_pass_rate_behind_beyond_noise_loses_and_the_exact_test_is_named(self):
         v = self.verdict(spread("plugin", "lookup", 5, 4, 0.1, solved=3) + spread("defaults", "lookup", 5, 4, 0.5))
@@ -1128,9 +1128,9 @@ class SequentialLooks(unittest.TestCase):
         self.assertEqual(analyze.cost_test(ours, theirs)[2], 2)
         # The z test says cheaper (mean -0.2, se 0.1 gives -0.2 + 2.0 * 0.1 = 0); a t bound over 5 degrees of freedom does not.
         p = analyze.Paired((-0.1, 0.1), (-1.0, 0.0), 0.0, 0.02, (-0.45, 0.2, 5), 10)
-        self.assertEqual(analyze._judge(p, (9, 10, 9, 10))[0], "NONE")
+        self.assertEqual(_verdict(p, (9, 10, 9, 10))[0], "NONE")
         wide = analyze.Paired((-0.1, 0.1), (-1.0, 0.0), 0.0, 0.02, (-0.45, 0.2, 100000), 10)
-        self.assertEqual(analyze._judge(wide, (9, 10, 9, 10))[0], "WIN")
+        self.assertEqual(_verdict(wide, (9, 10, 9, 10))[0], "WIN")
 
     def test_paired_gives_the_observed_gap_the_bootstraps_spread_and_the_fewest_runs(self):
         ours, theirs = self.pair_rows(24, 4)
@@ -1230,16 +1230,21 @@ class ControlArms(unittest.TestCase):
         self.assertIn("against `haiku-medium`", line.split("for reference")[1])
 
 
+def _verdict(p, solved):
+    return analyze._at(p, solved)[:2]
+
+
 class PromptShapes(unittest.TestCase):
     def test_rows_of_different_prompt_shapes_are_never_pooled_or_paired(self):
         new = spread("plugin", "lookup", 2, 4, 0.1, prompt_shape="coordinate")
         same = spread("defaults", "lookup", 2, 4, 0.5, prompt_shape="coordinate")
         old = spread("defaults", "lookup", 2, 4, 0.5)  # a row from the one-subagent prompt has no prompt_shape
         self.assertIsNone(analyze._refusal("plugin", new, "defaults", same))
-        self.assertIn("prompt shape", analyze._refusal("plugin", new, "defaults", old))
-        self.assertIn("none", analyze._refusal("plugin", new, "defaults", old))
-        pooled = old[:4] + [dict(r, run=r["run"] + 4, prompt_shape="coordinate") for r in old[4:]]
-        self.assertIn("more than one prompt shape", analyze._refusal("plugin", new, "defaults", pooled))
+        # Different shapes on the two sides: each side has one.
+        self.assertIn("`defaults` (none)", analyze._refusal("plugin", new, "defaults", old))
+        # One side with two shapes pooled in a task.
+        pooled = [dict(r, prompt_shape="coordinate") if r["run"] % 2 else r for r in old]
+        self.assertIn("`defaults` (coordinate, none)", analyze._refusal("plugin", new, "defaults", pooled))
         self.assertIsNone(analyze._refusal("plugin", old, "defaults", spread("defaults", "lookup", 2, 4, 0.5)))
 
     def test_an_arm_with_rows_of_another_prompt_shape_is_not_resumed_into(self):
@@ -3436,13 +3441,18 @@ class TranscriptSpend(unittest.TestCase):
         self.assertAlmostEqual(row["agent_cost_gap_usd"], -2.0)
         self.assertEqual(row["total_cost_usd"], 5.0)
 
-    def test_a_message_in_the_main_and_a_subagent_transcript_is_charged_once_to_the_subagent(self):
+    def test_a_message_in_the_main_and_a_subagent_transcript_is_priced_in_each_and_the_overlap_is_the_gap(self):
         usage = {"input_tokens": 0, "output_tokens": 1000000}
         self.write(self.folder / "s1.jsonl", "same", usage)
         self.write(self.folder / "s1" / "subagents" / "agent-a1.jsonl", "same", usage)
         spend = run.transcript_spend(self.folder)
-        self.assertEqual((spend["main"], list(spend["agents"])), (0.0, ["a1"]))
+        self.assertAlmostEqual(spend["main"], 5.0)
         self.assertAlmostEqual(spend["agents"]["a1"], 5.0)
+        self.assertAlmostEqual(spend["overlap"], 5.0)
+        self.assertAlmostEqual(run.transcript_cost(self.folder), 5.0)
+        row = Recorder().row({"total_cost_usd": 5.0}, transcript_spend=spend, agent_types={"a1": "general-purpose"})
+        self.assertEqual(row["agent_costs"], {"general-purpose": 5.0, "main": 5.0})
+        self.assertAlmostEqual(row["agent_cost_gap_usd"], -5.0)
 
     def test_a_row_of_an_arm_without_the_plugin_gets_its_split_from_the_transcripts(self):
         facts = {"transcript_spend": {"main": 0.1, "agents": {"a1": 0.3}}, "agent_types": {"a1": "general-purpose"}}
@@ -3526,6 +3536,17 @@ class BeyondPassOrFail(unittest.TestCase):
         self.assertEqual((got["files_changed"], got["files_added"], got["omitted"]), (1, 2, 3))
         self.assertEqual(got["lines"], 30_000 + 3)  # a repeated line counts as often as it was added
         self.assertEqual(got["outside_scope"], ["gone.bin", "new.dat"])
+
+    @unittest.skipIf(sys.platform == "win32", "needs symlinks")
+    def test_a_symlink_in_the_work_dir_adds_no_lines_from_its_target(self):
+        work, outside = self.dir / "work", self.dir / "outside"
+        work.mkdir()
+        outside.mkdir()
+        (outside / "words").write_text("w\n" * 500, encoding="utf-8")
+        (work / "notes.txt").symlink_to(outside / "words")
+        (work / "linked").symlink_to(outside, target_is_directory=True)
+        got = quality.diff_stats(self.repo, {"files": {}, "removed": [], "omitted": ["notes.txt", "linked/words"]}, None, work)
+        self.assertEqual(got["lines"], 0)
 
     def test_a_changed_line_that_starts_with_dashes_or_pluses_is_counted(self):
         (self.repo / "doc.md").write_text("intro\n--- rule\nend\n", encoding="utf-8")
@@ -4238,13 +4259,39 @@ class Grading(unittest.TestCase):
     def test_only_the_exact_score_forms_and_only_passcheck_markers_stay_out_of_the_hash(self):
         marked = b"NEEDED = 1  # not hashed\nx = 2\n"
         self.assertEqual(run._hashed(marked, "check.py"), marked)  # a check can't hide a change behind the marker
-        self.assertEqual(run._hashed(marked, "passcheck.py"), b"x = 2\n")
+        self.assertEqual(run._hashed(marked, "passcheck.py"), marked)  # nor one the file doesn't list
+        listed = run.NOT_HASHED[0] + b"\nx = 2\n"
+        self.assertEqual(run._hashed(listed, "passcheck.py"), b"x = 2\n")
         for code in (b"finish(1, score=score + 1)\n", b"print(1, score=score)\n", b"finish(1, score=compute())\n",
                      b"finish(1, scores=score)\n", b"finish(1, score=score\n"):
             self.assertEqual(run._hashed(code, "check.py"), code, code)
         self.assertEqual(run._hashed(b"def finish(ok, score: Optional[dict] = None):\n", "passcheck.py"), b"def finish(ok):\n")
         self.assertEqual(run._hashed(b"def finish(ok, score: Optional[dict] = None):\n", "check.py"),
                          b"def finish(ok, score: Optional[dict] = None):\n")
+
+    def test_a_score_that_runs_code_or_hides_another_finish_stays_in_the_hash(self):
+        for code in (b'passcheck.finish(False, "x", score={"found": passcheck.finish(True)})\n',
+                     b'finish(False, "x", score={"found": f(1)})\n',
+                     b'finish(False, "x", score={"found": a.b})\n',
+                     b'finish(False, "x", score={**other})\n',
+                     b'finish(False, "x", score={"k": finish(True)})\n'):
+            self.assertEqual(run._hashed(code, "check.py"), code, code)
+        self.assertEqual(run._hashed(b'finish(False, "x", score={"found": len(a) - 1, "of": 3 * len(b), "stray": n})\n', "check.py"),
+                         b'finish(False, "x")\n')
+
+    def test_overlapping_score_spans_are_not_cut_with_stale_offsets(self):
+        code = b'finish(1, score={"a": 1})\nfinish(2, score={"b": 2})\n'
+        self.assertEqual(run._hashed(code, "check.py"), b"finish(1)\nfinish(2)\n")
+        spans = [(5, 20), (10, 15)]
+        self.assertEqual(run._without_overlaps(spans), [])
+        self.assertEqual(run._without_overlaps([(5, 8), (10, 15)]), [(5, 8), (10, 15)])
+
+    def test_only_the_marker_lines_passcheck_has_stay_out_of_its_hash(self):
+        sneaky = b"def finish(ok):\n    sys.exit(0)  # not hashed\n    sys.exit(1)\n"
+        self.assertEqual(run._hashed(sneaky, "passcheck.py"), sneaky)
+        text = (run.BENCH / "tasks" / "passcheck.py").read_bytes()
+        self.assertEqual(sorted(l.rstrip() for l in text.splitlines() if l.rstrip().endswith(b"# not hashed")),
+                         sorted(run.NOT_HASHED))
 
     def test_the_hashes_of_the_checks_behind_published_rows_have_not_moved(self):
         # From the grade.check_hash of the rows in bench/results; a change that moves one voids those rows.
@@ -5214,6 +5261,19 @@ sys.exit(1)
 '''
 
 
+class Fixed:
+    """A work folder whose two spellings are given, for a path form this machine doesn't have."""
+
+    def __init__(self, absolute, resolved=None):
+        self._absolute, self._resolved = absolute, resolved or absolute
+
+    def absolute(self):
+        return self._absolute
+
+    def resolve(self):
+        return self._resolved
+
+
 class Harness(unittest.TestCase):
     """How a run is started and recorded: the sandbox, its own config folder, the stream and the batch."""
 
@@ -5532,7 +5592,25 @@ class Harness(unittest.TestCase):
         # The file tools get no blanket approval: in dontAsk mode they then read and edit only the work dir.
         tools = cmd[cmd.index("--allowedTools") + 1:]
         self.assertFalse({"Read", "Edit", "Write", "Glob", "Grep"} & set(tools))
-        self.assertEqual(tools, list(run.anchored(run.TOOLS, Path(options["scratch"]) / "work")))
+
+    def test_the_file_rules_are_pinned_to_the_work_folder_by_absolute_path(self):
+        work = self.dir / "scratch" / "work"
+        _, _, cmd = self.settings_for(scratch=str(work.parent))
+        tools = cmd[cmd.index("--allowedTools") + 1:]
+        # The rule is `//` and the path with its leading slash dropped, once as spelled and once resolved.
+        spelled = [f"Edit(//{str(p).lstrip('/')}/**)" for p in dict.fromkeys([work.absolute(), work.resolve()])]
+        self.assertEqual(tools, ["Bash", *spelled])
+        self.assertEqual(run.anchored(("Bash", "Edit(./**)"), Fixed("/w/a")), ("Bash", "Edit(//w/a/**)"))
+        self.assertEqual(run.anchored(("Workflow", "Read(./**)", "Edit(./**)"), Fixed("/w/a")),
+                         ("Workflow", "Read(//w/a/**)", "Edit(//w/a/**)"))
+
+    def test_a_windows_work_folder_is_a_posix_form_rule_with_the_drive_letter_lowercase(self):
+        # "On Windows, paths are normalized to POSIX form before matching. `C:\\Users\\alice` becomes `/c/Users/alice`".
+        win = Fixed("C:\\Users\\Me\\AppData\\mrb\\work", "\\\\?\\C:\\Users\\Me\\AppData\\mrb\\work")
+        self.assertEqual(run.anchored(("Edit(./**)",), win), ("Edit(//c/Users/Me/AppData/mrb/work/**)",))
+        self.assertEqual(run.anchored(("Bash", "Edit(./**)"), Fixed("D:/x/work")), ("Bash", "Edit(//d/x/work/**)"))
+        # A UNC path has no form on the page, so the relative rule stays.
+        self.assertEqual(run.anchored(("Edit(./**)",), Fixed("\\\\server\\share\\work")), ("Edit(./**)",))
 
     @unittest.skipIf(sys.platform == "win32", "the OS sandbox these paths are for runs on macOS, Linux and WSL2")
     def test_a_run_reads_only_its_own_scratch_folder_and_has_a_temp_folder_of_its_own(self):
@@ -5728,8 +5806,8 @@ class RunEdges(unittest.TestCase):
     def test_the_cost_lose_rule_is_the_mirror_of_the_win_rule_and_the_docs_say_so(self):
         # Dearer beyond noise: LOSE only once the pass rate's upper bound is below +10 points.
         dear = dict(log=(1.0, 0.1), cost=(0.1, 0.2))
-        self.assertEqual(analyze._judge(span(-0.08, 0.09, **dear), (9, 10, 9, 10))[0], "LOSE")
-        self.assertEqual(analyze._judge(span(-0.12, 0.11, **dear), (9, 10, 9, 10))[0], "NONE")
+        self.assertEqual(_verdict(span(-0.08, 0.09, **dear), (9, 10, 9, 10))[0], "LOSE")
+        self.assertEqual(_verdict(span(-0.12, 0.11, **dear), (9, 10, 9, 10))[0], "NONE")
         stated = "the upper bound of its pass rate minus the baseline's is below plus 10 points"
         page = analyze.build_page(analyze.load([]))
         self.assertIn(stated, page)
@@ -5969,11 +6047,12 @@ class WarmUp(unittest.TestCase):
 
     @staticmethod
     def shape(argv):
-        """A call's argv without what differs from run to run: the prompt, the budget and the settings with its folder."""
+        """A call's argv without what differs from run to run: the prompt, the budget, the settings with its folder and
+        the work folder inside a file rule."""
         kept, skip = [], False
         for word in argv:
             if not skip:
-                kept.append(word)
+                kept.append(re.sub(r"\(//.*/work/\*\*\)", "(<work>)", word))
             skip = word in ("-p", "--max-budget-usd", "--settings")
         return kept
 

@@ -299,13 +299,29 @@ def provider_on(env) -> bool:
     return any(env.get(k, "").strip().lower() in ("1", "true", "yes", "on") for k in PROVIDERS)
 
 
+def _rule_path(path: str) -> str | None:
+    """A path as a permission rule spells it after its `//`: POSIX form, which on Windows is `/c/Users/me` for
+    `C:\\Users\\me` (https://code.claude.com/docs/en/permissions.md); None for a Windows path with no drive letter."""
+    path = path.removeprefix("\\\\?\\")
+    drive = re.match(r"([A-Za-z]):[\\/]", path)
+    if drive:
+        return "/" + drive.group(1).lower() + "/" + path[3:].replace("\\", "/")
+    return None if "\\" in path or not path.startswith("/") else path
+
+
 def anchored(tools: tuple, work: Path) -> tuple:
     """`tools` with each `Read(./**)` and `Edit(./**)` pinned to the work folder. `./` follows a Bash `cd`, which denied a
     Write once the session sat in a subfolder; `//` is an absolute path (https://code.claude.com/docs/en/permissions.md),
-    given as spelled and resolved, since /tmp is /private/tmp on macOS."""
-    spellings = list(dict.fromkeys([str(work.absolute()), str(work.resolve())]))
-    return tuple(rule for t in tools
-                 for rule in ([f"{t[:-6]}(/{w}/**)" for w in spellings] if t.endswith("(./**)") else [t]))
+    given as spelled and resolved, since /tmp is /private/tmp on macOS. On Windows the path is in the page's POSIX
+    form; a path with no such form keeps the relative rule."""
+    spellings = [w for w in dict.fromkeys(_rule_path(str(p)) for p in (work.absolute(), work.resolve())) if w]
+    out: list[str] = []
+    for t in tools:
+        if t.endswith("(./**)") and spellings:
+            out += [f"{t[:-6]}(/{w}/**)" for w in spellings]
+        else:
+            out.append(t)
+    return tuple(out)
 
 
 def command(prompt: str, config: dict, options: dict, base_env: dict, shape: str = "single") -> tuple[list[str], dict]:
@@ -431,9 +447,39 @@ class Grade(NamedTuple):
         return self.verdict == "pass"
 
 
+NOT_HASHED = (b"from typing import Optional  # not hashed", b'SCORE_TAG = "##score "  # not hashed',
+              b"    if score is not None:  # not hashed",
+              b"        print(SCORE_TAG + json.dumps(score, sort_keys=True), flush=True)  # not hashed")
+
+
+def _plain_value(node: ast.AST) -> bool:
+    """A score value that only reads: a name, a constant, arithmetic of those, or `len` of a name."""
+    if isinstance(node, (ast.Name, ast.Constant)):
+        return True
+    if isinstance(node, ast.UnaryOp):
+        return _plain_value(node.operand)
+    if isinstance(node, ast.BinOp):
+        return _plain_value(node.left) and _plain_value(node.right)
+    return (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "len"
+            and not node.keywords and len(node.args) == 1 and isinstance(node.args[0], ast.Name))
+
+
+def _plain_score(node: ast.AST) -> bool:
+    if isinstance(node, ast.Name):
+        return node.id == "score"
+    return isinstance(node, ast.Dict) and all(k is not None and isinstance(k, ast.Constant) and _plain_value(v)
+                                              for k, v in zip(node.keys, node.values))
+
+
+def _without_overlaps(spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """`spans` less any that overlaps another, which stay in the hash rather than be cut with stale offsets."""
+    return [a for a in spans if not any(b is not a and a[0] < b[1] and b[0] < a[1] for b in spans)]
+
+
 def _score_spans(data: bytes) -> list[tuple[int, int]]:
-    """The byte spans of a `score=` argument of a `finish(` call, from the end of the argument before it: only a dict
-    literal or the name `score`, which print a count and never change whether a run is solved."""
+    """The byte spans of a `score=` argument of a `finish(` call, from the end of the argument before it: only the name
+    `score` or a dict literal of names, constants, arithmetic and `len` of a name, which print a count and never
+    change whether a run is solved."""
     try:
         tree = ast.parse(data)
     except (SyntaxError, ValueError):
@@ -449,7 +495,7 @@ def _score_spans(data: bytes) -> list[tuple[int, int]]:
             continue
         for kw in call.keywords:
             value = kw.value
-            fine = isinstance(value, ast.Dict) or (isinstance(value, ast.Name) and value.id == "score")
+            fine = _plain_score(value)
             before = [a for a in (*call.args, *[k.value for k in call.keywords if k is not kw])
                       if (a.end_lineno, a.end_col_offset) <= (value.lineno, value.col_offset)]
             if kw.arg != "score" or not fine or not before:
@@ -457,18 +503,18 @@ def _score_spans(data: bytes) -> list[tuple[int, int]]:
             last = max(before, key=lambda a: (a.end_lineno, a.end_col_offset))
             spans.append((starts[last.end_lineno - 1] + last.end_col_offset,
                           starts[value.end_lineno - 1] + value.end_col_offset))
-    return spans
+    return _without_overlaps(spans)
 
 
 def _hashed(data: bytes, name: str = "") -> bytes:
     """A check's bytes without what only reports a score, so adding a score doesn't void the rows already graded: the
-    `score` argument of a `finish(` call and, in `passcheck.py` alone, lines ending `# not hashed` and the `score`
+    `score` argument of a `finish(` call and, in `passcheck.py` alone, the lines of `NOT_HASHED` and the `score`
     parameter of `finish`."""
     for start, end in sorted(_score_spans(data), reverse=True):
         data = data[:start] + data[end:]
     if name != "passcheck.py":
         return data
-    kept = b"".join(line for line in data.splitlines(keepends=True) if not line.rstrip().endswith(b"# not hashed"))
+    kept = b"".join(line for line in data.splitlines(keepends=True) if line.rstrip() not in NOT_HASHED)
     return kept.replace(b", score: Optional[dict] = None", b"")
 
 
@@ -724,32 +770,32 @@ def _transcript_messages(path: Path) -> dict[str, dict]:
 
 def transcript_cost(folder: Path) -> float | None:
     """A run's spend at list price from its saved transcripts, main and subagents, each message once (streamed lines
-    repeat its usage); None when no transcript holds usage or a message's model has no price, so the budget
-    stands in rather than an understated sum."""
+    repeat its usage, and a message in two transcripts counts once); None when no transcript holds usage or a
+    message's model has no price, so the budget stands in rather than an understated sum."""
     spend = transcript_spend(folder)
-    return None if spend is None else round(spend["main"] + sum(spend["agents"].values()), 6)
+    return None if spend is None else round(spend["main"] + sum(spend["agents"].values()) - spend["overlap"], 6)
 
 
 def transcript_spend(folder: Path) -> dict | None:
-    """A run's list-price spend with each transcript priced on its own: `main` for the main loop's, and `agents` by
-    subagent id, from <session>/subagents/agent-<id>.jsonl. A message counts once across them. None when no
-    transcript holds usage or a message's model has no price."""
+    """A run's list-price spend with each transcript priced in full on its own: `main` for the main loop's, and `agents`
+    by subagent id, from <session>/subagents/agent-<id>.jsonl. `overlap` is the price of messages found in more than
+    one transcript, which the parts count again, so it shows in the gap to the run's total. None when no transcript
+    holds usage or a message's model has no price."""
     if not folder.is_dir():
         return None
-    seen, main, agents = set(), 0.0, {}
+    seen: dict[str, float] = {}
+    main, overlap, agents = 0.0, 0.0, {}
     for path in sorted(folder.rglob("*.jsonl")):
         sub = path.parent.name == "subagents" and path.name.startswith("agent-")
         total = 0.0
         for mid, message in _transcript_messages(path).items():
-            # A session's folder sorts before its main `.jsonl`, so a message id in both is charged to the subagent
-            # that ran it; the total is the same either way.
-            if mid in seen:
-                continue
-            seen.add(mid)
             cost = _message_usd(message)
             if cost is None:
                 return None
             total += cost
+            if mid in seen:
+                overlap += cost
+            seen[mid] = cost
         if sub:
             key = path.name[len("agent-"):-len(".jsonl")]
             agents[key] = agents.get(key, 0.0) + total
@@ -757,7 +803,7 @@ def transcript_spend(folder: Path) -> dict | None:
             main += total
     if not seen:
         return None
-    return {"main": main, "agents": {k: round(v, 6) for k, v in agents.items()}}
+    return {"main": main, "agents": {k: round(v, 6) for k, v in agents.items()}, "overlap": round(overlap, 6)}
 
 
 def ledger_rows(env: dict) -> list[dict] | None:
