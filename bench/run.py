@@ -349,6 +349,8 @@ def command(prompt: str, config: dict, options: dict, base_env: dict, shape: str
     tools = TOOLS + (WORKFLOW_TOOLS if shape == "workflow" else ())
     if options.get("scratch"):
         tools = anchored(tools, Path(options["scratch"]) / "work")
+        if hasattr(os, "getuid"):  # a sandboxed command's temp files land here, and the session reads them back
+            tools += anchored(("Read(./**)",), Path(options["scratch"]) / f"claude-{os.getuid()}")
     return cmd + ["--allowedTools", *tools], env
 
 

@@ -1294,8 +1294,11 @@ class AnchoredRules(unittest.TestCase):
             tools = cmd[cmd.index("--allowedTools") + 1:]
             spelled, real = str(work.absolute()).lstrip("/"), str(work.resolve()).lstrip("/")
             self.assertNotEqual(spelled, real)
+            temp = [f"Read(//{str(p).lstrip('/')}/**)" for p in (link / f"claude-{os.getuid()}",
+                                                                 Path(tmp).resolve() / "real" / f"claude-{os.getuid()}")
+                    ] if hasattr(os, "getuid") else []
             self.assertEqual(tools, ["Bash", f"Edit(//{spelled}/**)", f"Edit(//{real}/**)", "Workflow",
-                                     f"Read(//{spelled}/**)", f"Read(//{real}/**)"])
+                                     f"Read(//{spelled}/**)", f"Read(//{real}/**)", *temp])
             self.assertFalse([t for t in tools if "./" in t])
 
 
@@ -5618,7 +5621,10 @@ class Harness(unittest.TestCase):
         tools = cmd[cmd.index("--allowedTools") + 1:]
         # The rule is `//` and the path with its leading slash dropped, once as spelled and once resolved.
         spelled = [f"Edit(//{str(p).lstrip('/')}/**)" for p in dict.fromkeys([work.absolute(), work.resolve()])]
-        self.assertEqual(tools, ["Bash", *spelled])
+        temp = work.parent / f"claude-{getattr(os, 'getuid', lambda: 0)()}"  # the run's own temp folder, read back
+        read = ([f"Read(//{str(p).lstrip('/')}/**)" for p in dict.fromkeys([temp.absolute(), temp.resolve()])]
+                if hasattr(os, "getuid") else [])
+        self.assertEqual(tools, ["Bash", *spelled, *read])
         self.assertEqual(run.anchored(("Bash", "Edit(./**)"), Fixed("/w/a")), ("Bash", "Edit(//w/a/**)"))
         self.assertEqual(run.anchored(("Workflow", "Read(./**)", "Edit(./**)"), Fixed("/w/a")),
                          ("Workflow", "Read(//w/a/**)", "Edit(//w/a/**)"))
@@ -6071,7 +6077,7 @@ class WarmUp(unittest.TestCase):
         kept, skip = [], False
         for word in argv:
             if not skip:
-                kept.append(re.sub(r"\(//.*/work/\*\*\)", "(<work>)", word))
+                kept.append(re.sub(r"\(//.*/(work|claude-\d+)/\*\*\)", r"(<\1>)", word))
             skip = word in ("-p", "--max-budget-usd", "--settings")
         return kept
 
