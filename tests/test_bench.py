@@ -3196,6 +3196,25 @@ class Sessions(unittest.TestCase):
             self.assertTrue((folder / "session" / "s1" / "subagents" / "agent-a1.jsonl").is_file())
             self.assertFalse((home / "projects").exists())  # the host's folder is never used
 
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "needs named pipes")
+    def test_keep_leaves_out_a_pipe_the_run_left_in_its_scratch_folder(self):
+        def leaves_a_pipe(cmd, work, env, timeout, timing):
+            out = claude_call(cmd, work, env, timeout, timing)
+            os.mkfifo(Path(work).parent / "pipe")
+            return out
+
+        claude_call = run.run_claude
+        with tempfile.TemporaryDirectory() as tmp:
+            home, kept = Path(tmp) / "config", Path(tmp) / "kept"
+            task = next(t for t in run.load_tasks() if t["id"] == "lookup-retry-limit")
+            options = run_options(stub(tmp, SESSION_STUB), keep=str(kept))
+            with unittest.mock.patch.dict("os.environ", {"CLAUDE_CONFIG_DIR": str(home)}), \
+                    unittest.mock.patch.object(run, "run_claude", leaves_a_pipe):
+                row = run.run_one(task, next(c for c in run.load_configs() if c["id"] == "plugin"), options)
+            [folder] = list(kept.iterdir())
+            self.assertEqual((row["passed"], (folder / "pipe").exists()), (True, False))
+            self.assertTrue((folder / "work" / "app" / "settings.py").is_file())
+
 
 class Stopped(unittest.TestCase):
     """Once claude starts the run costs money: whatever stops it or the steps after it, its row is written and
