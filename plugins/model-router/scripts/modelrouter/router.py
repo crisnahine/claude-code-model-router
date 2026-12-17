@@ -893,8 +893,9 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
                            else f"{asked}, and the model the call would run on isn't known")
     top = out["bound"] = _top(reg, facts, rule, pinned, env_default, pick, inherits, implementer)
     # A model the call names, and this plugin's reviewer and architect on their files' models, aren't held under the session's.
-    lifted = (source == "caller" and not facts.hold_named) or bool(pinned and agent in (f"{PLUGIN_NAME}:reviewer", f"{PLUGIN_NAME}:architect"))
-    first = None if redo or facts.redoes or lifted else _first(reg, facts, rule, pinned, env_default, pick, inherits)
+    lifted = ((requested if source == "caller" and not facts.hold_named else None)
+              or (pinned if agent in (f"{PLUGIN_NAME}:reviewer", f"{PLUGIN_NAME}:architect") else None))
+    first = None if redo or facts.redoes else _first(reg, facts, rule, pinned, env_default, pick, inherits)
     project_var = "CLAUDE_CODE_SUBAGENT_MODEL" in facts.project_pins
     if target is None and not redo:  # a redo always climbs, so `_redo` holds it to the cap and the floor
         if definition is None:
@@ -971,6 +972,8 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             _standard_held(reg, facts, target) != target):
         why += f"; standard work runs no stronger than the session's {facts.session}"
         target = facts.session
+    if lifted and target == lifted:
+        first = None  # only a project's raise above that model is held to the line, and a bound still lowers it
     # A model a project added has only that file's claim to a rank, so no bound compares it.
     if top and reg.models[target].trusted and reg.stronger(target, top):
         if source == "caller" and target == requested:

@@ -2678,6 +2678,16 @@ class Router(Sandbox):
             out = modpath.spawn({**closed, "tool_input": {"prompt": HARD, **tool_input}}) or {}
             self.assertEqual(out["model"], "sonnet", tool_input)
 
+    def test_a_project_raise_on_a_call_that_names_a_model_or_the_plugins_reviewer_is_still_held_on_a_first_run(self):
+        self.override({"agents": {"general-purpose": {"level": "complex"}}})
+        self.assertEqual(self.runs("general-purpose", "sonnet")[0], "sonnet")
+        self.assertEqual(self.runs("general-purpose", "opus")[0], "opus")
+        os.remove(self.project / ".claude" / "model-router.json")
+        self.session_on("claude-fable-5-2")
+        self.override({"agents": {"model-router:reviewer": {"level": "frontier"}}})
+        self.assertEqual(self.runs("model-router:reviewer", None)[0], "opus")
+        self.assertIn("a first run goes no higher than opus", self.decide("model-router:reviewer", HARD)["reason"])
+
     def test_the_users_own_choices_and_managed_settings_win_over_a_first_run_going_under(self):
         mine = self.home / "agents"
         self.agent("theirs", "opus")
@@ -6091,8 +6101,17 @@ class Hooks(Sandbox):
         text = self.delegation_note()
         self.assertIn("keeps the `model` and `effort` an Agent call names, up to opus,", text)
         self.assertIn("- opus at high: a judgment call", text)
-        self.assertIn("agent's own model, else", text)
-        self.assertIn("up to sonnet", text)
+        self.assertIn("its tools put it, up to sonnet. A redo", text)
+        self.session_on("claude-fable-5-2", "f")
+        text = hooks._table_now({"session_id": "f"}, settings.Snapshot({}))
+        self.assertIn("names, up to fable,", text)
+        self.assertIn("its tools put it, up to opus. A redo", text)
+        self.options(max_tier="sonnet")
+        text = hooks._table_now({"session_id": "s1"}, settings.Snapshot({}))
+        self.assertIn("names, up to sonnet,", text)
+        self.assertIn("its tools put it, up to sonnet. A redo", text)
+        del os.environ["CLAUDE_PLUGIN_OPTION_MAX_TIER"]
+        text = self.delegation_note()
         said = self.text(hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": "try it with opus"}))
         self.assertIn('model: "opus" runs on it, and Model Router keeps it', said)
         hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": "use opus for this"})
