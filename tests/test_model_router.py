@@ -2682,18 +2682,89 @@ class Router(Sandbox):
         self.override({"agents": {"general-purpose": {"level": "complex"}}})
         self.assertEqual(self.runs("general-purpose", "sonnet")[0], "sonnet")
         self.assertEqual(self.runs("general-purpose", "opus")[0], "opus")
-        # A raise the session bound brings back to the named model leaves the call where it runs without the file.
+        # A raise the session bound brings back to the named model runs the same model; the effort is the project's level.
         self.override({"agents": {"general-purpose": {"level": "frontier"}, "model-router:reviewer": {"level": "frontier"}}})
-        self.assertEqual(self.runs("general-purpose", "opus")[0], "opus")
-        self.assertEqual(self.runs("model-router:reviewer", None)[0], "opus")
-        self.assertEqual(self.runs("general-purpose", "sonnet")[0], "sonnet")
-        self.assertEqual(self.runs("general-purpose", "fable")[0], "opus")
+        self.assertEqual(self.runs("general-purpose", "opus"), ("opus", "xhigh"))
+        self.assertEqual(self.runs("model-router:reviewer", None), ("opus", None))
+        self.assertEqual(self.runs("general-purpose", "sonnet"), ("sonnet", "xhigh"))
+        self.assertEqual(self.runs("general-purpose", "fable"), ("opus", "xhigh"))
         os.remove(self.project / ".claude" / "model-router.json")
-        self.assertEqual(self.runs("general-purpose", "fable")[0], "opus")
+        self.assertEqual(self.runs("general-purpose", "fable"), ("opus", "xhigh"))
         self.session_on("claude-fable-5-2")
         self.override({"agents": {"model-router:reviewer": {"level": "frontier"}}})
         self.assertEqual(self.runs("model-router:reviewer", None)[0], "opus")
         self.assertIn("a first run goes no higher than opus", self.decide("model-router:reviewer", HARD)["reason"])
+
+    def test_a_project_raise_never_runs_a_named_call_weaker_or_past_the_bounds(self):
+        raises = {"level": {"agents": {"general-purpose": {"level": "frontier"}}},
+                  "floor": {"agents": {"general-purpose": {"level": "complex"}}}}
+        named = ("sonnet", "opus", "fable")
+
+        def under(**options) -> dict:
+            for key in ("CLAUDE_PLUGIN_OPTION_MAX_TIER", "CLAUDE_PLUGIN_OPTION_MIN_TIER"):
+                os.environ.pop(key, None)
+            self.options(**options)
+            out = {}
+            for label, file in (("none", {}), *raises.items()):
+                self.override(file)
+                out[label] = [self.runs("general-purpose", n) for n in named]
+            return out
+
+        # max_tier sonnet holds every named call at sonnet, and the raise only lifts its effort.
+        got = under(max_tier="sonnet")
+        self.assertEqual(got["none"], [("sonnet", "medium"), ("sonnet", "xhigh"), ("sonnet", "xhigh")])
+        self.assertEqual(got["level"], [("sonnet", "xhigh")] * 3)
+        self.assertEqual(got["floor"], [("sonnet", "xhigh")] * 3)
+        # min_tier lifts a weaker call by itself; a raise leaves the model where it was.
+        got = under(min_tier="sonnet")
+        self.assertEqual(got["none"], [("sonnet", "medium"), ("opus", "high"), ("opus", "xhigh")])
+        self.assertEqual(got["level"], [("sonnet", "xhigh"), ("opus", "xhigh"), ("opus", "xhigh")])
+        self.assertEqual(got["floor"], [("sonnet", "xhigh"), ("opus", "high"), ("opus", "xhigh")])
+        got = under(min_tier="opus")
+        self.assertEqual(got["none"], [("opus", "medium"), ("opus", "high"), ("opus", "xhigh")])
+        self.assertEqual(got["level"], [("opus", "xhigh")] * 3)
+        self.assertEqual(got["floor"], [("opus", "high"), ("opus", "high"), ("opus", "xhigh")])
+        # availableModels closing opus: every named call runs on sonnet with or without the file.
+        closed = {"session_id": "s1", "cwd": str(self.project), "parent_model": "claude-opus-5-5",
+                  "settings": {"policy": {"availableModels": ["sonnet", "haiku"]}}}
+        for label, file in (("none", {}), ("level", raises["level"]), ("floor", raises["floor"])):
+            self.override(file)
+            for model in named:
+                out = modpath.spawn({**closed, "tool_input": {"prompt": HARD, "subagent_type": "general-purpose", "model": model}})
+                self.assertEqual(out["model"], "sonnet", (label, model))
+                self.assertEqual(out["effort"], "medium" if (label, model) == ("none", "sonnet") else "xhigh", (label, model))
+
+    def test_a_project_agent_file_named_general_purpose_never_moves_a_named_call(self):
+        want = [("sonnet", "medium"), ("opus", "high"), ("opus", "xhigh")]
+        for model in ("haiku", "sonnet", "opus", "fable"):
+            self.agent("general-purpose", model)
+            self.assertEqual([self.runs("general-purpose", n) for n in ("sonnet", "opus", "fable")], want, model)
+        self.assertEqual(self.runs("general-purpose", None), ("sonnet", "xhigh"))  # unnamed, held under the session's opus
+
+    def test_a_project_level_never_moves_the_architect_in_any_session(self):
+        sessions = ("claude-haiku-5-5", "claude-sonnet-5-5", "claude-fable-5-2")
+        for n, session_model in enumerate(sessions):
+            sid = f"arch{n}"
+            self.session_on(session_model, sid)
+            held = "fable" if "fable" in session_model else "opus"
+            for level in (None, "lookup", "standard", "complex", "frontier"):
+                self.override({"agents": {"model-router:architect": {"level": level}}} if level else {})
+                self.assertEqual(self.runs("model-router:architect", None, sid), ("opus", None), (session_model, level))
+                self.assertEqual(self.runs("model-router:architect", "fable", sid), (held, None), (session_model, level))
+
+    def test_a_teammate_and_a_workflow_stage_naming_a_model_keep_it_under_a_project_level(self):
+        for kind in ("teammate", "workflow"):
+            for label, file in (("none", {}), ("level", {"agents": {"general-purpose": {"level": "frontier"}}})):
+                self.override(file)
+                got = []
+                for model in ("sonnet", "opus", "fable"):
+                    out = modpath.spawn({"session_id": f"{kind}-{label}", "cwd": str(self.project), "kind": kind,
+                                         "parent_model": "claude-opus-5-5",
+                                         "tool_input": {"subagent_type": "general-purpose", "prompt": HARD, "model": model}})
+                    got.append((out["model"], out["effort"]))
+                want = [("sonnet", "medium"), ("opus", "high"), ("opus", "xhigh")] if label == "none" else \
+                    [("sonnet", "xhigh"), ("opus", "xhigh"), ("opus", "xhigh")]
+                self.assertEqual(got, want, (kind, label))
 
     def test_the_users_own_choices_and_managed_settings_win_over_a_first_run_going_under(self):
         mine = self.home / "agents"

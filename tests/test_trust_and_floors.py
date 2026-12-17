@@ -4,6 +4,7 @@ from __future__ import annotations
 import functools
 import itertools
 import os
+import random
 import unittest
 from unittest import mock
 
@@ -316,6 +317,84 @@ class ProjectFileNeverRunsACallWeaker(Sandbox):
     def test_no_project_file_runs_any_call_weaker_under_a_cap(self):
         self.options(max_tier="opus")
         self.assertEqual(self.walk()[:5], [])
+
+
+class ProjectFileNeverRunsANamedOrPluginCallWeaker(ProjectFileNeverRunsACallWeaker):
+    """The same walk over calls that name a model or are the plugin's reviewer and architect, under every bound."""
+
+    PARENTS = ("haiku", "sonnet", "opus", "fable")
+    CONTEXTS = (("subagent", False), ("subagent", True), ("teammate", False), ("workflow", False))
+    AGENTS = ("general-purpose", "model-router:reviewer", "model-router:architect")
+    MODELS = (None, "haiku", "sonnet", "opus", "fable")
+    ASKED_EFFORTS = (None, "max")
+    OWN = {"model-router:reviewer": "opus", "model-router:architect": "opus"}
+    BOUNDS = (
+        ("none", {}, None),
+        ("max_tier sonnet", {"max_tier": "sonnet"}, None),
+        ("max_tier haiku", {"max_tier": "haiku"}, None),
+        ("max_tier opus", {"max_tier": "opus"}, None),
+        ("min_tier sonnet", {"min_tier": "sonnet"}, None),
+        ("min_tier opus", {"min_tier": "opus"}, None),
+        ("opus closed", {}, {"availableModels": ["sonnet", "haiku"]}),
+        ("sonnet closed", {}, {"availableModels": ["opus", "haiku", "fable"]}),
+        ("opus denied", {}, {"deniedModels": ["opus"]}),
+        ("sonnet denied", {}, {"deniedModels": ["sonnet"]}),
+    )
+    SAMPLE = 40  # calls kept per agent and bound, drawn with a fixed seed
+    policy = None
+
+    def files(self, agent: str) -> list[dict]:
+        found = [{"agents": {agent: {"level": str(level)}}} for level in LEVELS]
+        found += [{"agents": {agent: {"model": model}}} for model in ("haiku", "sonnet", "opus", "fable")]
+        found += [{"levels": {str(level): {"needs": n}}} for level in ("standard", "complex", "frontier") for n in (3, 5)]
+        found += [{"levels": {str(level): {"effort": e}}} for level in ("complex", "frontier") for e in ("low", "max")]
+        found += [{"agents": {agent: {"level": "frontier"}}, "levels": {"frontier": {"effort": "low"}}}]
+        return found
+
+    def calls(self):
+        for parent, (kind, nested), agent, model, effort in itertools.product(
+                self.PARENTS, self.CONTEXTS, self.AGENTS, self.MODELS, self.ASKED_EFFORTS):
+            tool_input = {k: v for k, v in (("model", model), ("effort", effort)) if v}
+            hook_input = {"session_id": "s1", "cwd": str(self.project), "kind": kind, "parent_model": parent,
+                          "session_effort": "low",
+                          "tool_input": {"subagent_type": agent, "prompt": LOOKUP, **tool_input}}
+            if nested:
+                hook_input["agent_id"] = "sub1"
+            if self.policy:
+                hook_input["settings"] = {"policy": self.policy}
+            runs_on = model or self.OWN.get(agent) or parent
+            inherited = effort or (hook_input["session_effort"] if kind == "subagent" and not nested
+                                   and runs_on == parent else UNKNOWN)
+            yield agent, hook_input, runs_on, inherited
+
+    def walk(self) -> list[str]:
+        found, every = [], list(self.calls())
+        self.override({})
+        snap = settings.Snapshot(every[0][1])
+        before = [self.ran(snap, hook_input, runs_on, inherited) for _, hook_input, runs_on, inherited in every]
+        draw = random.Random(2917)
+        for agent in self.AGENTS:
+            mine = [i for i, (name, *_rest) in enumerate(every) if name == agent]
+            kept = set(draw.sample(mine, self.SAMPLE))
+            for file in self.files(agent):
+                self.override(file)
+                snap = settings.Snapshot(every[0][1])
+                for i in kept:
+                    _, hook_input, runs_on, inherited = every[i]
+                    after = self.ran(snap, hook_input, runs_on, inherited)
+                    if self.weaker(before[i], after):
+                        found.append(f"{file} on {hook_input}: {before[i]} became {after}")
+        return found
+
+    @mock.patch.object(agents, "find", functools.lru_cache(maxsize=None)(agents.find))
+    def test_no_project_file_runs_a_named_or_plugin_call_weaker_under_any_bound(self):
+        for label, options, policy in self.BOUNDS:
+            for key in ("CLAUDE_PLUGIN_OPTION_MAX_TIER", "CLAUDE_PLUGIN_OPTION_MIN_TIER"):
+                os.environ.pop(key, None)
+            self.options(**options)
+            self.policy = policy
+            with self.subTest(label):
+                self.assertEqual(self.walk()[:5], [])
 
 
 if __name__ == "__main__":
