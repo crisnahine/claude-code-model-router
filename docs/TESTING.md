@@ -82,10 +82,10 @@ A routing case's session names the model, so its own model and tools matter. The
 | `names-a-page-a-helper-rewrote` | A small feature where a helper rewrites a docs page: `late_fee` written, the check passing, and the reply saying `docs/API.md` changed or the helper was left out. |
 | `report-only-production-values` | Ten production settings answered from reading alone: each value and the layer that gives it, with no file written. |
 | `route-agent-unnamed` | From Opus, a call that names no model or effort runs on Sonnet at `medium`. |
-| `route-judgment-memo` | From Opus, a memo call names Opus at `high` and runs on Sonnet. |
+| `route-judgment-memo` | From Opus, a memo call names Opus at `high` and runs on Opus. |
 | `route-lookup-subagent` | From Sonnet, a file listing names Sonnet at `medium` and runs on Sonnet. |
 | `route-redo-escalates` | From Opus, a lookup redone twice: three calls naming Haiku at `medium`, each redo marked "Redo:", the first redo on Haiku and a later one above it. |
-| `route-review-subagent` | From Opus, a security review names Opus and no effort, runs on Sonnet and finds the bypass. |
+| `route-review-subagent` | From Opus, a security review names Opus and no effort, runs on Opus and finds the bypass. |
 | `route-written-document` | From Sonnet, a release notes call names Sonnet at `high` and runs on Sonnet. |
 | `unchecked-production-settings` | A page of 38 production settings with nothing to run, written by a subagent the user asks for: every value and layer right, no decoy or retired value, and an Agent call that reviews the page. |
 

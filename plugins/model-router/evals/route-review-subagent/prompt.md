@@ -1,6 +1,6 @@
 ---
-description: From an Opus session, an Agent call naming Opus and no effort for a security review runs on Sonnet at effort xhigh, since a first run goes no higher than the strongest model under the session's, and a model weaker than the work's level gets one more effort step. Without the plugin it runs on Opus as named.
-expected_outcome: "model sonnet, effort xhigh"
+description: From an Opus session, an Agent call naming Opus and no effort for a security review runs on Opus at effort high, the work's level, since a model the call names is held only to the session's model. Without the plugin it runs on Opus as named too.
+expected_outcome: "model opus, effort high"
 tags: [routing, quality]
 model: opus
 max_turns: 4

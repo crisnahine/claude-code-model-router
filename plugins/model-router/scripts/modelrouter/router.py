@@ -62,6 +62,7 @@ class Facts:
     project_pins: frozenset = frozenset()  # the model and effort variables a project's settings set and managed ones don't
     bound: str | None = None  # with no max_tier, the session's model, or a stronger one the person named or min_tier sets
     session: str | None = None  # the main session's model, None when not known
+    hold_named: bool = False  # hold a model the call names to the first-run line too, which `spawn.first_top` asks for
     asked: str | None = None  # the strongest model the person's prompt asked for this session (`spawn.named`)
     sent_bare: bool | None = None  # with a project's values left out: `_no_model` of the real call
     # (level, level without the project's files) for each model a project's effortLevel sets the session's level on
@@ -891,7 +892,9 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             out["held"] = (f"{asked}, weaker than {basis} {runs_on}" if runs_on
                            else f"{asked}, and the model the call would run on isn't known")
     top = out["bound"] = _top(reg, facts, rule, pinned, env_default, pick, inherits, implementer)
-    first = None if redo or facts.redoes else _first(reg, facts, rule, pinned, env_default, pick, inherits)
+    # A model the call names, and this plugin's reviewer and architect on their files' models, aren't held under the session's.
+    lifted = (source == "caller" and not facts.hold_named) or bool(pinned and agent in (f"{PLUGIN_NAME}:reviewer", f"{PLUGIN_NAME}:architect"))
+    first = None if redo or facts.redoes or lifted else _first(reg, facts, rule, pinned, env_default, pick, inherits)
     project_var = "CLAUDE_CODE_SUBAGENT_MODEL" in facts.project_pins
     if target is None and not redo:  # a redo always climbs, so `_redo` holds it to the cap and the floor
         if definition is None:

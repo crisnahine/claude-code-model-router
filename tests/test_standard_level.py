@@ -48,7 +48,7 @@ class StandardLevel(Sandbox):
 
     def test_lookup_and_complex_work_keep_their_rows(self):
         self.assertEqual(self.runs("reader"), ("haiku", "medium"))
-        self.assertEqual(self.runs("model-router:reviewer"), ("sonnet", "high"))
+        self.assertEqual(self.runs("model-router:reviewer"), ("opus", "high"))
 
     def test_a_named_model_and_effort_are_kept_and_a_named_sonnet_gets_standards_effort(self):
         self.assertEqual(self.runs("general-purpose", model="haiku", effort="high"), ("haiku", "high"))
