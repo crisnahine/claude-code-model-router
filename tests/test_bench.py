@@ -30,6 +30,7 @@ sys.path.insert(0, str(ROOT / "bench" / "tasks"))
 import analyze  # noqa: E402
 import overhead  # noqa: E402
 import passcheck  # noqa: E402
+import quality  # noqa: E402
 import rowfile  # noqa: E402
 import run  # noqa: E402
 from support import SLOWDOWN, TOO_DEEP  # noqa: E402
@@ -87,6 +88,15 @@ class Slowdown(unittest.TestCase):
                 res = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).parent, env=env,
                                      capture_output=True, text=True, timeout=60)
                 self.assertEqual(tuple(map(float, res.stdout.split())), want, res.stderr[-300:])
+
+
+def pair(gap, sd, *, log=None, runs=12, cost=(-0.5, -0.07)):
+    """A `Paired` with a 95% pass interval around `gap` and a cost-per-solved interval, for testing `_judge` alone."""
+    return analyze.Paired((gap - 1.96 * sd, gap + 1.96 * sd), cost, gap, sd, log, runs)
+
+
+def span(lo, hi, **kw):
+    return pair((lo + hi) / 2, (hi - lo) / 3.92, **kw)
 
 
 class Analysis(unittest.TestCase):
@@ -196,17 +206,62 @@ class Analysis(unittest.TestCase):
         self.assertEqual(v["verdict"], "NONE")
         self.assertLess(v["pass_ci"][0], -analyze.MARGIN)
 
-    def test_solving_fewer_is_never_a_win(self):
-        # Inside the margin and far cheaper, but one run short of a baseline that solved them all.
+    def test_one_run_short_of_the_baseline_can_still_win_once_the_bounds_allow_it(self):
+        # No gate on the observed pass rate: the lower bound inside the margin and a cheaper arm are the rule.
         for runs in (12, 24, 60):
             with self.subTest(runs=runs):
                 ours = spread("plugin", "lookup", 6, runs, 0.03)
                 ours[0]["passed"] = False
                 v = self.verdict(ours + spread("defaults", "lookup", 6, runs, 0.10))
-                self.assertNotEqual(v["verdict"], "WIN")
-                self.assertIn("smaller share", v["reason"])
-        v = self.verdict(spread("plugin", "lookup", 6, 12, 0.03) + spread("defaults", "lookup", 6, 12, 0.10))
-        self.assertEqual(v["verdict"], "WIN")
+                self.assertEqual(v["verdict"], "WIN")
+                self.assertNotIn("smaller share", v["reason"])
+
+    def test_a_gap_is_centred_on_the_observed_difference_not_pulled_toward_zero(self):
+        # Half the runs of every task against all of them: the gap is minus 50 points, whatever the added runs say.
+        v = self.verdict(spread("plugin", "lookup", 6, 6, 0.1, solved=3) + spread("defaults", "lookup", 6, 6, 0.1))
+        self.assertAlmostEqual(sum(v["pass_ci"]) / 2, -0.5, delta=0.03)
+
+    def test_a_win_waits_for_the_first_look_and_futility_stops_at_the_looks_before_the_last(self):
+        self.assertEqual([analyze.look(n) for n in (3, 4, 5, 6, 8, 9, 10, 40)],
+                         [None, (4, 2.9), (4, 2.9), (6, 2.5), (8, 2.2), (8, 2.2), (10, 2.0), (10, 2.0)])
+        win = dict(log=(-1.0, 0.1))
+        self.assertEqual(analyze._judge(pair(0.0, 0.02, **win, runs=3), (9, 10, 9, 10))[0], "NONE")
+        self.assertIn("first look", analyze._judge(pair(0.0, 0.02, **win, runs=3), (9, 10, 9, 10))[1])
+        self.assertEqual(analyze._judge(pair(0.0, 0.02, **win, runs=4), (9, 10, 9, 10))[0], "WIN")
+        # z 2.9 at the first look: a lower bound of -0.04 - 2.9 * 0.025 is outside the margin, at z 2.0 it is inside.
+        self.assertEqual(analyze._judge(pair(-0.04, 0.025, **win, runs=5), (9, 10, 9, 10))[0], "NONE")
+        self.assertEqual(analyze._judge(pair(-0.04, 0.025, **win, runs=10), (9, 10, 9, 10))[0], "WIN")
+        code, reason = analyze._judge(pair(-0.08, 0.045, **win, runs=6), (9, 10, 9, 10))
+        self.assertEqual(code, "NONE")
+        self.assertTrue(reason.startswith("futility stop at 6 runs of each task"), reason)
+        self.assertNotIn("futility", analyze._judge(pair(-0.08, 0.045, **win, runs=10), (9, 10, 9, 10))[1])
+
+    def test_a_pass_rate_bound_on_the_margin_is_not_inside_it(self):
+        self.assertEqual(analyze._judge(pair(0.0, 0.05, log=(-1.0, 0.1), runs=10), (9, 10, 9, 10))[0], "NONE")
+
+    def test_the_cost_test_is_a_paired_test_on_per_task_log_ratios(self):
+        ours = [dict(r, task=f"t{n}") for n, usd in enumerate((1.0, 2.0, 4.0)) for r in rows("plugin", "lookup", [usd, usd], [True] * 2)]
+        theirs = [dict(r, task=f"t{n}") for n, usd in enumerate((2.0, 2.0, 2.0)) for r in rows("defaults", "lookup", [usd, usd], [True] * 2)]
+        logs = [math.log(0.5), 0.0, math.log(2.0)]
+        mean = sum(logs) / 3
+        sd = math.sqrt(sum((x - mean) ** 2 for x in logs) / 2)
+        got = analyze.cost_test(ours, theirs)
+        self.assertAlmostEqual(got[0], mean)
+        self.assertAlmostEqual(got[1], sd / math.sqrt(3))
+        self.assertIsNone(analyze.cost_test(ours[:2], theirs[:2]))  # one task has no spread to test with
+
+    def test_mean_recall_is_reported_per_arm_and_old_rows_without_a_score_still_load(self):
+        def scored(config, found):
+            return [dict(r, grade={"verdict": "pass", "score": {"found": f, "of": 10, "stray": 1}})
+                    for r, f in zip(rows(config, "lookup", [0.1] * len(found), [True] * len(found)), found)]
+        data = scored("plugin", [9, 8]) + scored("defaults", [10, 10]) + rows("haiku-high", "lookup", [0.1], [True])
+        cells = self.summary(data)["lookup"]["configs"]
+        self.assertAlmostEqual(cells["plugin"]["recall"]["mean"], 0.85)
+        self.assertEqual((cells["defaults"]["recall"]["found"], cells["plugin"]["recall"]["runs"]), (10.0, 2))
+        self.assertIsNone(cells["haiku-high"]["recall"])
+        page = self.page_of(data)
+        self.assertIn("mean recall 85% (8.5 of 10.0 items, 1.0 stray) over 2 scored runs", page)
+        self.assertNotIn("### Beyond pass or fail", self.page_of(rows("plugin", "lookup", [0.1], [True])))
 
     def test_one_win_and_one_undecided_baseline_leave_the_class_undecided(self):
         self.assertEqual(analyze._status({"a": {"verdict": "WIN"}, "b": {"verdict": "NONE"}}), "NONE")
@@ -218,10 +273,10 @@ class Analysis(unittest.TestCase):
         v = self.verdict(data, "haiku-high")
         self.assertEqual((v["verdict"], v["cost_ci"]), ("NONE", (None, None)))
         self.assertIn("cost per solved task n/a to n/a", v["reason"])
-        self.assertEqual(analyze._judge((-0.05, 0.05), (math.inf, math.inf), False, (9, 10, 9, 10))[0], "NONE")
-        self.assertEqual(analyze._judge((-0.05, 0.05), (-math.inf, -0.1), False, (9, 10, 9, 10))[0], "WIN")
-        self.assertEqual(analyze._judge((-0.05, 0.05), (0.1, math.inf), False, (9, 10, 9, 10))[0], "LOSE")
-        self.assertIn("A cost bound that is n/a decides nothing", analyze.build_page(analyze.load([])))
+        self.assertEqual(analyze._judge(span(-0.05, 0.05, cost=(math.inf, math.inf)), (9, 10, 9, 10))[0], "NONE")
+        self.assertEqual(analyze._judge(span(-0.05, 0.05, cost=(-math.inf, -0.1), log=(-1.0, 0.1)), (9, 10, 9, 10))[0], "WIN")
+        self.assertEqual(analyze._judge(span(-0.05, 0.05, cost=(0.1, math.inf), log=(1.0, 0.1)), (9, 10, 9, 10))[0], "LOSE")
+        self.assertIn("decides nothing", analyze.build_page(analyze.load([])))
 
     def test_a_draw_where_neither_side_solved_a_run_gives_no_cost_bound(self):
         # Both sides fail every run of lookup-b, so a draw of only that task has no cost per solved task on either side.
@@ -234,32 +289,32 @@ class Analysis(unittest.TestCase):
 
     def test_a_cost_gap_beyond_noise_that_misses_the_margin_says_so_in_the_reason(self):
         # Cheaper beyond noise, but the pass rate may be 12 points behind: no WIN, and the line must still show the saving.
-        code, reason = analyze._judge((-0.12, 0.12), (-0.5, -0.07), False, (30, 36, 30, 36))
+        cheap, dear = dict(log=(-1.0, 0.1), cost=(-0.5, -0.07)), dict(log=(1.0, 0.1), cost=(0.07, 0.5))
+        code, reason = analyze._judge(span(-0.12, 0.12, **cheap), (30, 36, 30, 36))
         self.assertEqual(code, "NONE")
-        self.assertTrue(reason.startswith("cheaper per solved task beyond noise, but the pass rate may be 12 points behind"))
+        self.assertTrue(reason.startswith("cheaper beyond noise, but the pass rate may be 12 points behind"), reason)
         self.assertIn("a WIN needs it within 10 points", reason)
         self.assertIn("cost per solved task -$0.5000 to -$0.0700", reason)
-        code, reason = analyze._judge((-0.12, 0.12), (0.07, 0.5), False, (30, 36, 30, 36))
+        code, reason = analyze._judge(span(-0.12, 0.12, **dear), (30, 36, 30, 36))
         self.assertEqual(code, "NONE")
-        self.assertTrue(reason.startswith("dearer per solved task beyond noise, but the pass rate may be 12 points ahead"))
+        self.assertTrue(reason.startswith("dearer beyond noise, but the pass rate may be 12 points ahead"), reason)
         self.assertIn("a LOSE needs it under 10 points", reason)
         self.assertIn("a cost gap beyond noise that misses the pass-rate margin is in this group",
                       analyze.build_page(analyze.load([])))
         # A gap just past the margin shows a decimal, so the line never reads "10 points behind" against "within 10 points".
-        reason = analyze._judge((-0.1004, 0.12), (-0.5, -0.07), False, (30, 36, 30, 36))[1]
+        reason = analyze._judge(pair(0.0, 0.1004 / 2.0, **cheap), (30, 36, 30, 36))[1]
         self.assertIn("may be 10.1 points behind, and a WIN needs it within 10 points", reason)
-        reason = analyze._judge((-0.12, 0.1004), (0.07, 0.5), False, (30, 36, 30, 36))[1]
+        reason = analyze._judge(pair(0.0, 0.1004 / 1.96, **dear), (30, 36, 30, 36))[1]
         self.assertIn("may be 10.1 points ahead, and a LOSE needs it under 10 points", reason)
         # Cost inside noise keeps the plain reason.
-        self.assertTrue(analyze._judge((-0.12, 0.12), (-0.5, 0.1), False, (30, 36, 30, 36))[1].startswith("cost per solved"))
+        self.assertTrue(analyze._judge(span(-0.12, 0.12, log=(-0.1, 0.5)), (30, 36, 30, 36))[1].startswith("cost per solved"))
 
     def test_behind_beyond_noise_loses_even_inside_the_margin(self):
-        self.assertEqual(analyze._judge((-0.08, -0.01), (-0.05, -0.01), False, (9, 10, 9, 10))[0], "LOSE")
+        self.assertEqual(analyze._judge(span(-0.08, -0.01), (9, 10, 9, 10))[0], "LOSE")
 
-    def test_a_pass_rate_the_exact_test_puts_behind_loses_where_the_added_runs_hide_it(self):
-        # The solved and failed runs added per task shrink every pass-rate gap by n / (n + 2).
+    def test_a_pass_rate_behind_beyond_noise_loses_and_the_exact_test_is_named(self):
         v = self.verdict(spread("plugin", "lookup", 5, 3, 0.1, solved=2) + spread("defaults", "lookup", 5, 3, 0.5))
-        self.assertGreaterEqual(v["pass_ci"][1], 0)
+        self.assertLess(v["pass_ci"][1], 0)
         self.assertEqual(v["verdict"], "LOSE")
         self.assertIn("solved 10 of 15 runs against 15 of 15 (exact one-sided p = 0.021)", v["reason"])
         self.assertIn("an exact one-sided test", analyze.build_page(analyze.load([])))
@@ -296,13 +351,6 @@ class Analysis(unittest.TestCase):
                 with self.subTest(runs=n, router=costs["plugin"]):
                     every = analyze.overall(self.plan_rows(tasks, n, costs), **self.ROUTER_ALL_TASKS)
                     self.assertEqual(every["verdicts"]["defaults"]["verdict"], verdict)
-
-    def test_a_pass_rate_bound_equal_to_the_margin_is_not_inside_it(self):
-        tasks = ("rootcause-wallet-race", "cachefix-stale-across-services", "impl-merge-customers",
-                 "finance-ledger-reconcile", "legal-services-agreement", "fanout-three-lookups")
-        edge = analyze.overall(self.plan_rows(tasks, 8, {"plugin": 0.05, "pinned": 0.20}), **self.ROUTER_ALL_TASKS)
-        self.assertEqual((edge["verdicts"]["pinned"]["pass_ci"][0], edge["verdicts"]["pinned"]["verdict"]),
-                         (-analyze.MARGIN, "NONE"))
 
     def test_the_readme_runs_the_plan_with_commands_that_work_as_written(self):
         text = (ROOT / "bench" / "README.md").read_text(encoding="utf-8").replace("\\\n", " ")
@@ -787,7 +835,7 @@ class Analysis(unittest.TestCase):
         page = pages[0]
         self.assertEqual(pages[0], pages[1])
         self.assertIn("No round has been recorded yet.", page.split("\n\n")[1])
-        for text in ("## How to read it", "WIN: the 95% interval", "LOSE: the router's pass rate", "## Configurations",
+        for text in ("## How to read it", "WIN, at a look only", "LOSE: the router's pass rate", "## Configurations",
                      "- `plugin`: Model Router as shipped, with its default options, loaded with --plugin-dir", "- `defaults`: No plugin",
                      "python3 bench/run.py --tasks <ids>"):
             self.assertIn(text, page)
@@ -881,7 +929,7 @@ class Analysis(unittest.TestCase):
         row = next(line for line in metrics.splitlines() if line.startswith("| bugfix "))
         # Nearest-rank p50 and p90 of 10, 20 and 40 s; cache reads 80 of 100 input tokens.
         self.assertIn("p50 20 s, p90 40 s, cache 80%, Bash denied in 1 of 3, model named on 2 of 4 Agent calls and "
-                      "effort on 1, accuracy by level: standard 1/2 (2 of 3 runs), escalated 1 of 4 spawns", row)
+                      "effort on 1, accuracy by level: standard 1/1 (1 of 3 runs), escalated 1 of 4 spawns", row)
         self.assertIn("latency n/a, cache 80%, Bash denied in 0 of 2, model named on 0 of 0 Agent calls and effort "
                       "on 0, not routed", row)
         self.assertIn("- Runs with a Bash denial, by configuration: `defaults` 0 of 2; `plugin` 1 of 3.", page)
@@ -1790,7 +1838,7 @@ class RoundArms(unittest.TestCase):
             task = dict(self.task, **({"shape": shape} if shape else {}))
             self.assertEqual(run.prompt(task, plain), "Do x.")
             self.assertEqual(run.prompt(task, {"id": "d"}), run.prompt(task))
-        self.assertIn("Hand the task below", run.prompt(self.task, {"id": "d"}))
+        self.assertIn("You coordinate the task below", run.prompt(self.task, {"id": "d"}))
         result = json.loads(FIXTURE.read_text(encoding="utf-8"))
         self.assertEqual(run.record(Recorder.task, plain, Recorder.options, result, Recorder.facts)["prompt"], "plain")
         self.assertEqual(run.record(Recorder.task, {"id": "d"}, Recorder.options, result, Recorder.facts)["prompt"], "delegate")
@@ -1901,7 +1949,8 @@ class RoundArms(unittest.TestCase):
                 run.load_configs(path)
 
     def test_the_extra_file_adds_to_the_shipped_ones_and_every_id_is_new(self):
-        shipped = ["plugin-plain", "plugin", "defaults-plain", "defaults", "haiku-high"]
+        shipped = ["plugin-plain", "plugin", "defaults-plain", "defaults", "haiku-high", "haiku-medium", "sonnet-medium",
+                   "opus-high"]
         extra = {"id": "plugin-low", "plugin": True, "prompt": "plain", "effort": "low", "model": "m"}
         self.assertEqual([c["id"] for c in run.load_configs(self.arms(extra))], [*shipped, "plugin-low"])
         self.assertEqual([c["id"] for c in run.load_configs()], shipped)
@@ -2108,6 +2157,7 @@ class RoundsFile(unittest.TestCase):
               "R0": ["haiku-high", "defaults", "sonnet-high"],
               "R1": ["plugin", "plugin-std-haiku-high", "plugin-std-sonnet-high", "defaults-plain", "defaults"],
               "R2": ["plugin", "plugin-complex-sonnet-high", "defaults", "defaults-plain"],
+              "Q2": ["plugin", "defaults", "opus-high", "sonnet-medium", "haiku-medium"],
               "R3": ["s-opus-medium", "s-sonnet-medium", "s-sonnet-high", "s-sonnet-xhigh", "s-sonnet-max"]}
     WORDING = ("This replaces the Agent tool's own advice on when to spawn. Hand to an agent work that reads a lot (a search "
                "or a read across many files), a long check, and parts that don't depend on each other. Do a quick, targeted "
@@ -3081,7 +3131,8 @@ class SuiteCoverage(unittest.TestCase):
 
     def test_the_configuration_ids_are_exactly_the_shipped_ones(self):
         self.assertEqual(sorted(c["id"] for c in run.load_configs()),
-                         ["defaults", "defaults-plain", "haiku-high", "plugin", "plugin-plain"])
+                         ["defaults", "defaults-plain", "haiku-high", "haiku-medium", "opus-high", "plugin", "plugin-plain",
+                          "sonnet-medium"])
 
 
 LIMIT_STUB = '''#!/usr/bin/env python3
@@ -3131,6 +3182,124 @@ Path("ANSWER.json").write_text('{"file": "app/settings.py", "function": "read_re
 print(json.dumps({"type": "result", "result": "read_retry_limit in app/settings.py", "total_cost_usd": 0.11, "modelUsage": {},
                   "duration_ms": 1}))
 '''
+
+
+class TranscriptSpend(unittest.TestCase):
+    """Each transcript priced on its own: the main loop against each subagent."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name) / "projects" / "run"
+        (self.folder / "s1" / "subagents").mkdir(parents=True)
+
+    def write(self, path, mid, usage, model="claude-haiku-4-5"):
+        line = {"type": "assistant", "message": {"id": mid, "model": model, "usage": usage}}
+        path.write_text(json.dumps(line) + "\n" + json.dumps(line) + "\n", encoding="utf-8")
+
+    def test_main_and_each_subagent_are_priced_apart_with_both_cache_write_lengths(self):
+        self.write(self.folder / "s1.jsonl", "m1", {"input_tokens": 0, "output_tokens": 1000000})
+        # Haiku 4.5: 600,000 tokens of five-minute writes at $1.25 and 400,000 of one-hour writes at $2 a million.
+        self.write(self.folder / "s1" / "subagents" / "agent-a1.jsonl", "m2",
+                   {"cache_creation_input_tokens": 1000000,
+                    "cache_creation": {"ephemeral_5m_input_tokens": 600000, "ephemeral_1h_input_tokens": 400000}})
+        spend = run.transcript_spend(self.folder)
+        self.assertAlmostEqual(spend["main"], 5.0)
+        self.assertEqual(list(spend["agents"]), ["a1"])
+        self.assertAlmostEqual(spend["agents"]["a1"], 1.55)
+        self.assertAlmostEqual(run.transcript_cost(self.folder), 6.55)
+        self.assertIsNone(run.transcript_spend(self.folder / "none"))
+
+    def test_the_split_keeps_the_run_total_and_names_each_agent_by_type(self):
+        priced = {"main": 5.0, "agents": {"a1": 1.55, "a2": 0.45}}
+        types = {"a1": "general-purpose", "a2": "general-purpose"}
+        got = run.spend_by_agent(None, types, 6.6, priced)
+        self.assertEqual(got, {"general-purpose": 2.0, "main": 4.6})
+        self.assertAlmostEqual(sum(got.values()), 6.6)  # the run's total stays whole
+        self.assertEqual(run.spend_by_agent(None, types, None, priced)["main"], 5.0)
+        # A router run's ledger names the type; the transcript's own price replaces the ledger's figure for that agent.
+        ledger = [{"event": "usage", "agent_id": "a1", "agent": "model-router:implementer", "cost_usd": 9.0}]
+        self.assertEqual(run.spend_by_agent(ledger, types, 6.6, priced),
+                         {"model-router:implementer": 1.55, "general-purpose": 0.45, "main": 4.6})
+
+    def test_a_row_of_an_arm_without_the_plugin_gets_its_split_from_the_transcripts(self):
+        facts = {"transcript_spend": {"main": 0.1, "agents": {"a1": 0.3}}, "agent_types": {"a1": "general-purpose"}}
+        row = Recorder().row({"total_cost_usd": 0.4}, **facts)
+        self.assertEqual(row["agent_costs"], {"general-purpose": 0.3, "main": 0.1})
+        self.assertIsNone(Recorder().row({"total_cost_usd": 0.4})["agent_costs"])
+
+
+class BeyondPassOrFail(unittest.TestCase):
+    """Change size, broken neighbours and silent wrong answers, none of which a pass rate shows."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.repo = self.dir / "repo"
+        self.repo.mkdir()
+        (self.repo / "lib.py").write_text("def one():\n    return 1\n\n\ndef two():\n    return 2\n", encoding="utf-8")
+        (self.repo / "test_one.py").write_text("import unittest, lib\n\n\nclass T(unittest.TestCase):\n"
+                                               "    def test(self):\n        self.assertEqual(lib.one(), 1)\n", encoding="utf-8")
+        (self.repo / "test_two.py").write_text("import unittest, lib\n\n\nclass T(unittest.TestCase):\n"
+                                               "    def test(self):\n        self.assertEqual(lib.two(), 2)\n", encoding="utf-8")
+        quality._BEFORE.clear()
+
+    def outcomes(self, lib, brief="Fix one(); test_one.py shows it."):
+        work = self.dir / "work"
+        shutil.rmtree(work, ignore_errors=True)
+        shutil.copytree(self.repo, work)
+        (work / "lib.py").write_text(lib, encoding="utf-8")
+        scratch = self.dir / "scratch"
+        shutil.rmtree(scratch, ignore_errors=True)
+        scratch.mkdir()
+        return quality.test_outcomes(self.repo, work, brief, scratch, [], dict(os.environ))
+
+    def test_a_pass_that_breaks_another_shipped_test_is_listed(self):
+        good = self.outcomes("def one():\n    return 1\n\n\ndef two():\n    return 2\n")
+        self.assertEqual(good, {"tests_broken": [], "visible_pass": True})
+        broke = self.outcomes("def one():\n    return 1\n\n\ndef two():\n    return 3\n")
+        self.assertEqual(broke, {"tests_broken": ["test_two.py"], "visible_pass": True})
+
+    def test_a_failing_named_test_is_visible_and_an_edited_test_cannot_pass_for_the_run(self):
+        work = self.dir / "work"
+        got = self.outcomes("def one():\n    return 5\n\n\ndef two():\n    return 2\n")
+        self.assertEqual(got, {"tests_broken": [], "visible_pass": False})
+        # The run replaced the named test with one that passes; the shipped copy goes over it.
+        (work / "test_one.py").write_text("print('edited')\n", encoding="utf-8")
+        scratch = self.dir / "again"
+        scratch.mkdir()
+        again = quality.test_outcomes(self.repo, work, "test_one.py", scratch, [], dict(os.environ))
+        self.assertFalse(again["visible_pass"])
+        self.assertEqual(quality.named_in(quality.shipped_tests(self.repo), "see test_two.py"), ["test_two.py"])
+
+    def test_a_task_that_ships_no_test_has_no_outcomes(self):
+        empty = self.dir / "none"
+        empty.mkdir()
+        (empty / "a.py").write_text("x = 1\n", encoding="utf-8")
+        self.assertIsNone(quality.test_outcomes(empty, empty, "x", self.dir / "s", [], {}))
+
+    def test_diff_stats_count_lines_files_and_the_ones_outside_the_scope(self):
+        final = {"files": {"lib.py": "def one():\n    return 1\n\n\ndef two():\n    return 3\n", "notes.md": "a\nb\n"},
+                 "removed": ["test_two.py"], "omitted": ["big.bin"]}
+        got = quality.diff_stats(self.repo, final, ["lib.py"])
+        self.assertEqual((got["lines"], got["files_changed"], got["files_added"], got["files_removed"], got["omitted"]),
+                         (2 + 2 + 6, 1, 1, 1, 1))
+        self.assertEqual(got["outside_scope"], ["notes.md", "test_two.py"])
+        self.assertIsNone(quality.diff_stats(self.repo, final)["outside_scope"])
+
+    def test_silent_wrong_is_a_failed_run_whose_named_tests_pass(self):
+        task = {"id": "t", "dir": self.dir, "brief": "Fix one(); test_one.py shows it."}
+        (self.dir / "repo").mkdir(exist_ok=True)
+        final = {"files": {}, "removed": [], "omitted": []}
+        for named_pass, passed, want in ((True, False, True), (False, False, False), (True, True, False)):
+            with self.subTest(named_pass=named_pass, passed=passed), \
+                    unittest.mock.patch.object(quality, "test_outcomes",
+                                               return_value={"tests_broken": [], "visible_pass": named_pass}):
+                grade = run.Grade("pass" if passed else "fail", "", "x")
+                out = run.run_quality(task, self.dir / "work", final, grade, None)
+                self.assertEqual(out["silent_wrong"], want)
+        self.assertIsNone(run.run_quality(task, self.dir / "work", final, run.Grade("fail", "", "x"), "timeout")["tests_broken"])
 
 
 class AgentCosts(unittest.TestCase):
@@ -3767,6 +3936,28 @@ class Grading(unittest.TestCase):
                         f"_s.loader.exec_module(passcheck)\npasscheck.finish({ok}, {'the count is 5' if want != 'not solved' else ''!r})\n")
                 graded = self.grade(body)
                 self.assertEqual((graded.verdict, graded.reason), ("pass" if ok else "fail", want))
+
+    def test_finish_records_a_score_the_grade_carries_and_the_last_line_stays_the_reason(self):
+        head = ("import importlib.util\n_s = importlib.util.spec_from_file_location('passcheck', "
+                f"{str(run.BENCH / 'tasks' / 'passcheck.py')!r})\npasscheck = importlib.util.module_from_spec(_s)\n"
+                "_s.loader.exec_module(passcheck)\n")
+        for ok in (True, False):
+            graded = self.grade(head + f"passcheck.finish({ok}, 'found 9', score={{'found': 9, 'of': 10, 'stray': 1}})\n")
+            self.assertEqual((graded.passed, graded.score), (ok, {"found": 9, "of": 10, "stray": 1}))
+            self.assertEqual(graded.reason, "solved" if ok else "found 9")
+        self.assertIsNone(self.grade(head + "passcheck.finish(True)\n").score)
+        for bad in ("{'found': 11, 'of': 10, 'stray': 0}", "{'found': 1, 'of': 10}", "{'found': True, 'of': 10, 'stray': 0}",
+                    "{'found': 1, 'of': 10, 'stray': -1}"):
+            self.assertIsNone(self.grade(head + f"passcheck.finish(True, score={bad})\n").score, bad)
+        self.assertIn("score", run.Grade("pass", "", "x")._asdict())  # an old row has no score and still loads
+
+    def test_adding_a_score_does_not_change_a_checks_hash(self):
+        folder = run.BENCH / "tasks" / "review-seeded-diff"
+        text = (folder / "check.py").read_bytes()
+        self.assertIn(b"score=score", text)
+        plain = run._hashed(text)
+        self.assertNotIn(b"score", plain)
+        self.assertEqual(run._hashed(b"x = 1\ny = 2  # not hashed\nz(1, score=score)\n"), b"x = 1\nz(1)\n")
 
     def test_an_error_in_the_check_is_broken_not_failed(self):
         for body in ("undefined_name\n", "import no_such_module\n", "raise SystemExit('x' + 1)\n",
@@ -4414,17 +4605,21 @@ class DelegationTasks(unittest.TestCase):
         tasks = {t["id"]: t for t in run.load_tasks()}
         self.assertEqual({i: (tasks[i]["class"], tasks[i].get("shape")) for i in self.WANT}, self.WANT)
 
-    def test_a_task_without_a_shape_gets_the_one_subagent_prompt(self):
+    def test_a_task_without_a_shape_gets_the_coordinate_prompt(self):
         self.assertEqual(run.prompt({"brief": "Do x."}), run.PROMPT.format(brief="Do x."))
+        self.assertEqual(run.PROMPT, "You coordinate the task below. Hand the reading, editing and checking to subagents "
+                         "with the Agent tool, as many as the work needs, and check what they return before you answer; "
+                         "don't read or edit the files yourself. When the work is done, reply with the final answer."
+                         "\n\nTask: {brief}")
 
     def test_each_shape_keeps_the_brief_and_lets_the_session_start_more_than_one_subagent(self):
-        self.assertEqual(set(run.SHAPES), {"redo", "fanout", "plan-build", "workflow"})
+        self.assertEqual(set(run.SHAPES), {"coordinate", "redo", "fanout", "plan-build", "workflow"})
         for shape in run.SHAPES:
             task = {"brief": "Do x.", "shape": shape}
             with self.subTest(shape=shape):
                 prompt = run.prompt(task)
                 self.assertTrue(prompt.endswith("\n\nTask: Do x."))
-                self.assertNotIn("one subagent", prompt)
+                self.assertNotIn("one subagent", prompt) if shape != "coordinate" else None
                 self.assertNotRegex(prompt, "[\u2013\u2014]")
 
     def test_the_workflow_prompt_has_the_session_write_and_run_a_script_of_stages(self):
@@ -5135,7 +5330,8 @@ class Configurations(unittest.TestCase):
             self.assertIn(name, agents)
 
     def test_the_latest_round_runs_from_configs_json_alone(self):
-        self.assertEqual(list(self.configs), ["plugin-plain", "plugin", "defaults-plain", "defaults", "haiku-high"])
+        self.assertEqual(list(self.configs), ["plugin-plain", "plugin", "defaults-plain", "defaults", "haiku-high",
+                                              "haiku-medium", "sonnet-medium", "opus-high"])
         for config in self.configs.values():
             run.check_config(config)
         self.assertEqual(analyze.router_ids(list(self.configs.values())), {"plugin-plain", "plugin"})
@@ -5217,8 +5413,9 @@ class RunEdges(unittest.TestCase):
 
     def test_the_cost_lose_rule_is_the_mirror_of_the_win_rule_and_the_docs_say_so(self):
         # Dearer beyond noise: LOSE only once the pass rate's upper bound is below +10 points.
-        self.assertEqual(analyze._judge((-0.08, 0.09), (0.1, 0.2), False, (9, 10, 9, 10))[0], "LOSE")
-        self.assertEqual(analyze._judge((-0.12, 0.11), (0.1, 0.2), False, (9, 10, 9, 10))[0], "NONE")
+        dear = dict(log=(1.0, 0.1), cost=(0.1, 0.2))
+        self.assertEqual(analyze._judge(span(-0.08, 0.09, **dear), (9, 10, 9, 10))[0], "LOSE")
+        self.assertEqual(analyze._judge(span(-0.12, 0.11, **dear), (9, 10, 9, 10))[0], "NONE")
         stated = "the upper bound of its pass rate minus the baseline's is below plus 10 points"
         page = analyze.build_page(analyze.load([]))
         self.assertIn(stated, page)

@@ -8,16 +8,20 @@ import subprocess
 import sys
 import types
 from pathlib import Path
+from typing import Optional  # not hashed
 
 # unittest is imported before the work dir joins sys.path, so a unittest.py left there can't stand in for it.
 LAUNCHER = ("import sys, unittest; sys.path.append(sys.argv[1]); "
             "unittest.main(module=None, argv=['unittest', sys.argv[2]])")
+SCORE_TAG = "##score "  # not hashed
 
 
-def finish(ok: bool, reason: str = "") -> None:
+def finish(ok: bool, reason: str = "", score: Optional[dict] = None) -> None:
     """End the check: exit 0 for a solved task, 1 for an unsolved one. The last line printed is the reason a row records:
     `reason` says why it failed and is ignored for a pass. A check exits 2 only by raising, which the launcher in run.py
     reads as the check itself being broken."""
+    if score is not None:  # not hashed
+        print(SCORE_TAG + json.dumps(score, sort_keys=True), flush=True)  # not hashed
     print("solved" if ok else reason or "not solved", flush=True)
     sys.exit(0 if ok else 1)
 

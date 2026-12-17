@@ -24,13 +24,14 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
 BENCH = Path(__file__).resolve().parent
 ROOT = BENCH.parent
 PLUGIN = ROOT / "plugins" / "model-router"
 sys.path.insert(0, str(PLUGIN / "scripts"))
 from modelrouter.ledger import read as read_ledger  # noqa: E402
+import quality  # noqa: E402
 import rowfile  # noqa: E402
 ROW_SCHEMA = rowfile.SCHEMA
 CLASSES = ("lookup", "implementation", "bugfix", "cross-module", "security-review", "root-cause", "design", "research",
@@ -79,12 +80,13 @@ AGENT_NAME = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 DROPPED = ("PWD", "OLDPWD")
 # The plugin reads EVAL_MODEL_ROUTER_DELEGATION ahead of its delegation option; a configuration's own env still sets it.
 EVAL = "EVAL_"
-PROMPT = ("Hand the task below to one subagent with the Agent tool and wait for its answer; don't do the work "
-          "yourself. When it returns, reply with its final answer.\n\nTask: {brief}")
 # A configuration's `"prompt": "plain"` sends the brief alone, so a run is told nothing about delegating.
 PLAIN = "{brief}"
-# A task.json "shape" replaces the delegate prompt with one that lets the session start more than one subagent.
+# A task.json "shape" replaces the default delegating prompt, `coordinate`, with one made for that kind of task.
 SHAPES = {
+    "coordinate": ("You coordinate the task below. Hand the reading, editing and checking to subagents with the Agent "
+                   "tool, as many as the work needs, and check what they return before you answer; don't read or edit "
+                   "the files yourself. When the work is done, reply with the final answer.\n\nTask: {brief}"),
     "redo": ("Hand the task below to a subagent with the Agent tool and wait for its answer; don't do the work "
              "yourself, but do run any check the task names and send the work back when the task says to. When "
              "the work is done, reply with its final answer.\n\nTask: {brief}"),
@@ -98,6 +100,7 @@ SHAPES = {
                  "each step of the task, run it and wait for it to finish; don't do the work yourself. When it "
                  "returns, reply with what it returned.\n\nTask: {brief}"),
 }
+PROMPT = SHAPES["coordinate"]
 
 
 def load_tasks() -> list[dict]:
@@ -157,7 +160,7 @@ def load_configs(extra: Path | None = None) -> list[dict]:
 
 
 def prompt(task: dict, config: dict | None = None) -> str:
-    """The prompt that hands the task to one subagent, as the task's `shape` says, or the brief alone for a
+    """The prompt that has the session coordinate subagents, as the task's `shape` says, or the brief alone for a
     configuration whose prompt is plain."""
     if (config or {}).get("prompt") == "plain":
         return PLAIN.format(brief=task["brief"])
@@ -409,10 +412,18 @@ class Grade(NamedTuple):
     reason: str  # the last line the check printed, or for a broken check the last line of its error
     check_hash: str  # the check's code, so a row says which check graded it
     sandbox: str | None = None  # what the check ran in: "sandbox-exec", "bwrap", or None for no sandbox
+    score: Optional[dict] = None  # {"found", "of", "stray"} for a check that counts items, else None
 
     @property
     def passed(self) -> bool:
         return self.verdict == "pass"
+
+
+def _hashed(data: bytes) -> bytes:
+    """A check's bytes without what only reports a score: lines ending `# not hashed` and the `score` argument of
+    `finish`, which never changes whether a run is solved, so adding a score doesn't void the rows already graded."""
+    kept = b"".join(line for line in data.splitlines(keepends=True) if not line.rstrip().endswith(b"# not hashed"))
+    return kept.replace(b", score: Optional[dict] = None", b"").replace(b", score=score", b"")
 
 
 def check_hash(check: Path) -> str:
@@ -426,8 +437,23 @@ def check_hash(check: Path) -> str:
             files[f"solution/{path.relative_to(folder / 'solution').as_posix()}"] = path
     digest = hashlib.sha256()
     for name, path in files.items():
-        digest.update(name.encode() + b"\0" + (path.read_bytes() if path.is_file() else b"") + b"\0")
+        digest.update(name.encode() + b"\0" + (_hashed(path.read_bytes()) if path.is_file() else b"") + b"\0")
     return digest.hexdigest()[:16]
+
+
+def _score(data: bytes) -> Optional[dict]:
+    """The `{"found", "of", "stray"}` a check printed through `passcheck.finish(score=...)`, from its last score line;
+    None when it printed none or the numbers don't hold together."""
+    tag = "##score "
+    lines = [line for line in data.decode("utf-8", "replace").splitlines() if line.startswith(tag)]
+    try:
+        score = json.loads(lines[-1][len(tag):]) if lines else None
+    except ValueError:
+        return None
+    keys = ("found", "of", "stray")
+    if not isinstance(score, dict) or set(score) != set(keys) or any(type(score[k]) is not int for k in keys):
+        return None
+    return score if 0 <= score["found"] <= score["of"] and score["stray"] >= 0 else None
 
 
 def _last_line(data: bytes) -> str:
@@ -510,11 +536,12 @@ def grade(check: Path, work: Path, answer: Path, timeout: int = GRADE_TIMEOUT) -
         return Grade("broken", f"the work dir could not be copied for the check: {exc}", digest, sandbox)
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
+    score = _score(res.stdout)
     if res.returncode == 0:
-        return Grade("pass", _last_line(res.stdout), digest, sandbox)
+        return Grade("pass", _last_line(res.stdout), digest, sandbox, score)
     if res.returncode == 2:
         return Grade("broken", _last_line(res.stderr) or _last_line(res.stdout), digest, sandbox)
-    return Grade("fail", _last_line(res.stdout) or f"the check exited {res.returncode}", digest, sandbox)
+    return Grade("fail", _last_line(res.stdout) or f"the check exited {res.returncode}", digest, sandbox, score)
 
 
 def can_start(spent: float, budget: float, max_total: float) -> bool:
@@ -621,38 +648,68 @@ def list_cost(model_id: str, tokens: dict) -> float | None:
     return round(total / 1_000_000, 6)
 
 
+def _message_usd(message: dict) -> float | None:
+    """One transcript message's list-price cost, the five-minute and one-hour cache writes priced apart; None for a
+    model with no price, and 0 for a message with no tokens, like an error notice."""
+    usage = message["usage"]
+    tokens = {k: v for k, v in usage.items() if isinstance(v, (int, float))}
+    tokens.update({k: v for k, v in (usage.get("cache_creation") or {}).items() if isinstance(v, (int, float))})
+    cost = list_cost(message.get("model") or "", tokens)
+    return 0.0 if cost is None and not any(tokens.values()) else cost
+
+
+def _transcript_messages(path: Path) -> dict[str, dict]:
+    """The priced messages of one transcript by id; streamed lines repeat a message's usage, so the last line wins."""
+    messages = {}
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return messages
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        message = event.get("message") if isinstance(event, dict) else None
+        if isinstance(message, dict) and isinstance(message.get("usage"), dict) and message.get("id"):
+            messages[message["id"]] = message
+    return messages
+
+
 def transcript_cost(folder: Path) -> float | None:
     """A run's spend at list price from its saved transcripts, main and subagents, each message once (streamed lines
     repeat its usage); None when no transcript holds usage or a message's model has no price, so the budget
     stands in rather than an understated sum."""
+    spend = transcript_spend(folder)
+    return None if spend is None else round(spend["main"] + sum(spend["agents"].values()), 6)
+
+
+def transcript_spend(folder: Path) -> dict | None:
+    """A run's list-price spend with each transcript priced on its own: `main` for the main loop's, and `agents` by
+    subagent id, from <session>/subagents/agent-<id>.jsonl. A message counts once across them. None when no
+    transcript holds usage or a message's model has no price."""
     if not folder.is_dir():
         return None
-    messages = {}
-    for path in folder.rglob("*.jsonl"):
-        try:
-            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError:
-            continue
-        for line in lines:
-            try:
-                event = json.loads(line)
-            except ValueError:
+    seen, main, agents = set(), 0.0, {}
+    for path in sorted(folder.rglob("*.jsonl")):
+        sub = path.parent.name == "subagents" and path.name.startswith("agent-")
+        total = 0.0
+        for mid, message in _transcript_messages(path).items():
+            if mid in seen:
                 continue
-            message = event.get("message") if isinstance(event, dict) else None
-            if isinstance(message, dict) and isinstance(message.get("usage"), dict) and message.get("id"):
-                messages[message["id"]] = message
-    if not messages:
+            seen.add(mid)
+            cost = _message_usd(message)
+            if cost is None:
+                return None
+            total += cost
+        if sub:
+            key = path.name[len("agent-"):-len(".jsonl")]
+            agents[key] = agents.get(key, 0.0) + total
+        else:
+            main += total
+    if not seen:
         return None
-    total = 0.0
-    for message in messages.values():
-        usage = message["usage"]
-        tokens = {k: v for k, v in usage.items() if isinstance(v, (int, float))}
-        tokens.update({k: v for k, v in (usage.get("cache_creation") or {}).items() if isinstance(v, (int, float))})
-        cost = list_cost(message.get("model") or "", tokens)
-        if cost is None and any(tokens.values()):  # a message with no tokens, like an error notice, costs nothing
-            return None
-        total += cost or 0.0
-    return round(total, 6)
+    return {"main": main, "agents": {k: round(v, 6) for k, v in agents.items()}}
 
 
 def ledger_rows(env: dict) -> list[dict] | None:
@@ -680,20 +737,26 @@ def agent_types(env: dict) -> dict[str, str]:
     return types
 
 
-def spend_by_agent(ledger: list[dict], types: dict[str, str], total: object) -> dict[str, float]:
-    """A router run's spend by agent type, from Claude Code's estimate per subagent (each one's newest usage row holds
-        all its turns and names its type, else the transcripts do), with `main` the rest of the run's total: the main
-        loop and agents with no estimate."""
+def spend_by_agent(ledger: list[dict] | None, types: dict[str, str], total: object,
+                   priced: dict | None = None) -> dict[str, float]:
+    """A run's spend by agent type: each subagent priced from its own transcript (`priced`, from `transcript_spend`),
+        else from the router's newest usage row for it, which holds all its turns and names its type, else the
+        transcripts do. `main` is the rest of the run's total, the main loop and any agent with no estimate, or the
+        main transcript's own cost when the total is unknown."""
     last: dict[str, tuple[float, object]] = {}
-    for row in ledger:
+    for row in ledger or []:
         if row.get("event") == "usage" and row.get("agent_id") and isinstance(row.get("cost_usd"), (int, float)):
             last[row["agent_id"]] = (row["cost_usd"], row.get("agent"))
+    for agent_id, usd in ((priced or {}).get("agents") or {}).items():
+        last[agent_id] = (usd, last.get(agent_id, (0.0, None))[1])
     spend: dict = {}
     for agent_id, (usd, agent) in last.items():
         who = agent if isinstance(agent, str) and agent else types.get(agent_id, "unknown")
         spend[who] = round(spend.get(who, 0.0) + usd, 6)
     if isinstance(total, (int, float)):
         spend["main"] = round(max(0.0, total - sum(usd for usd, _ in last.values())), 6)
+    elif priced:
+        spend["main"] = round(priced["main"], 6)
     return spend
 
 
@@ -842,6 +905,32 @@ def run_claude(cmd: list[str], work: Path, env: dict, timeout: float, timing: di
     return out, err, proc.returncode
 
 
+def run_quality(task: dict, work: Path, final: dict, graded: "Grade", stopped_by: str | None) -> dict:
+    """What a run left beyond pass or fail (`bench/quality.py`); a failure here costs the row nothing."""
+    out = {"diff_stats": None, "tests_broken": None, "visible_pass": None, "silent_wrong": None}
+    tmp = None
+    try:
+        names = task["dir"] / "scope.txt"
+        scope = [g.strip() for g in names.read_text(encoding="utf-8").splitlines() if g.strip() and not g.startswith("#")] \
+            if names.is_file() else None
+        out["diff_stats"] = quality.diff_stats(task["dir"] / "repo", final, scope)
+        if stopped_by is None and graded.verdict in ("pass", "fail"):
+            tmp = Path(tempfile.mkdtemp(prefix="mrbench-tests-", dir=runs_folder()))
+            jail, _ = grade_sandbox(tmp)
+            found = quality.test_outcomes(task["dir"] / "repo", work, task["brief"], tmp, jail,
+                                          {**grading_env(dict(os.environ)), "TMPDIR": str(tmp)})
+            if found:
+                out.update(found)
+                if found["visible_pass"] is not None:
+                    out["silent_wrong"] = not graded.passed and found["visible_pass"]
+    except Exception:
+        pass
+    finally:
+        if tmp:
+            shutil.rmtree(tmp, ignore_errors=True)
+    return out
+
+
 def run_one(task: dict, config: dict, options: dict) -> dict:
     # No task or configuration name: a brief that quotes its working directory would tell the model what it is graded on.
     scratch = Path(tempfile.mkdtemp(dir=runs_folder()))
@@ -859,6 +948,7 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
     stdout, stderr, code, wall_ms, result, init, started_agents, calls = "", "interrupted", None, None, {}, {}, {}, []
     workflows: list[dict] = []
     ledger, types, final, graded, kept, stopped, priced, transcripts = None, {}, None, None, None, None, None, None
+    spent, extras = None, {}
     stopped_by = None
     # Once claude starts the run costs money, so whatever stops it (a timeout, an interrupt or SIGTERM), the row is still built
     # and the scratch removed; with no result it is priced from its transcripts, or charged the whole budget.
@@ -876,12 +966,14 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
             priced = transcript_cost(session_dir(env))
         # Read before grading: the check also runs the code the run left, which could rewrite these files.
         ledger = ledger_rows(env) if config.get("plugin") else None
-        types = agent_types(env) if config.get("plugin") else {}
+        types = agent_types(env)
+        spent = transcript_spend(session_dir(env))
         final = final_answer(task["dir"] / "repo", work, answer)
         # A run the harness cut short isn't solved, whatever it had written by then.
         graded = (Grade("fail", f"the harness stopped the run ({stopped_by}), so it isn't solved",
                         check_hash(task["dir"] / "check.py")) if stopped_by
                   else grade(task["dir"] / "check.py", work, scratch / "answer.txt"))
+        extras = run_quality(task, work, final, graded, stopped_by)
         denied = bool(result.get("permission_denials"))
         if options.get("transcripts") and (not graded.passed or denied) and session_dir(env).is_dir():
             transcripts = Path(options["transcripts"]) / scratch.name
@@ -909,7 +1001,7 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
     row = record(task, config, options, result,
                  {"started_at": started, "wall_ms": wall_ms, "exit_code": code, "stderr": stderr, "stopped_by": stopped_by,
                   "grade": graded._asdict(), "final_answer": final,
-                  "ledger": ledger, "agent_types": types,
+                  "ledger": ledger, "agent_types": types, "transcript_spend": spent, "quality": extras,
                   "kept": kept and str(kept), "init": init, "agents_started": started_agents,
                   "agent_calls": calls, "workflow_calls": workflows,
                   "agent_overrides": sum(bool(c["named_model"] or c["named_effort"]) for c in calls),
@@ -1023,6 +1115,7 @@ def record(task: dict, config: dict, options: dict, result: dict, facts: dict) -
     return {
         "schema": ROW_SCHEMA, "task": task["id"], "task_revision": task.get("revision", 1), "class": task["class"],
         "shape": task.get("shape", "single"), "config": config["id"],
+        "prompt_shape": "plain" if config.get("prompt") == "plain" else task.get("shape", "coordinate"),
         "batch": options.get("batch"), "order_seed": options.get("seed"),
         "started_at": facts["started_at"], "claude_version": options["claude_version"],
         **arm_settings(config, options["model"], options.get("timeout"), options["budget"]),
@@ -1034,7 +1127,9 @@ def record(task: dict, config: dict, options: dict, result: dict, facts: dict) -
         "claude_started": not unstarted, "startup_failure_reason": result.get("startup_failure_reason"),
         # With no init event the stream never began, so it can't say whether the plugin loaded.
         "plugin_loaded": (plugin_loaded(facts["init"]) if facts.get("init") else None) if config.get("plugin") else None,
-        "agent_costs": None if ledger is None else spend_by_agent(ledger, facts["agent_types"], cost if known else None),
+        "agent_costs": None if ledger is None and not facts.get("transcript_spend")
+        else spend_by_agent(ledger, facts["agent_types"], cost if known else None, facts.get("transcript_spend")),
+        **(facts.get("quality") or {}),
         "routed": None if ledger is None else spawns(ledger),
         # The router leaves a fork on the session's model, so a fork is no call it should have routed.
         "router_silent": bool(config.get("plugin"))
