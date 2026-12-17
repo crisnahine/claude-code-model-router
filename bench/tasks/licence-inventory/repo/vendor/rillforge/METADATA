@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: rillforge
+Version: 2.9.8
+Summary: Small helpers for retrying work with a delay that grows after each failure.
+Home-page: https://example.org/rillforge
+Author: the Ostrava developers
+Requires-Python: >=3.8

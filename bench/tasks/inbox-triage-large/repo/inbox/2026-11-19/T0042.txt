@@ -1,0 +1,54 @@
+Ticket: T0042
+Received: 2026-11-19 12:54
+From: Gideon Kowalski <gideon.kowalski@redmerecycles.example.org>
+Account: Redmere Cycles (plan: Enterprise)
+
+-- form --
+Product area: Team members
+What happened: the page will not load
+Refund requested: none
+-- end form --
+
+Some of our people cannot get into their accounts the way they used to. The page involved is Team members, and what we see is that the page will not load. Please tell me if you need a screen recording, and I will make one tonight. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. A similar thing happened last spring and cleared by itself after a day, but this time it has lasted longer. I have not made any changes to our contract or our plan, in case that matters. I would rather you keep the whole thread on this ticket so my team can follow it. Our own IT team looked at our network and found nothing that would explain it. My manager asked me to get this resolved before our next planning meeting, which is on Thursday. The people most affected are in our operations team, who rely on this for their daily routine. Our invoice total this month was $2,461.02, in case that helps you find us.
+
+--- reply from Ines (support) ---
+I have asked the team that owns this area to look at the logs for your workspace.
+While we look, you can keep working as you do now; nothing you do will make this worse.
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+
+--- details pasted by the customer ---
+2026-11-01 14:29:26 req-27442 PUT /web/sessions/7082 status=200 ms=1493
+2026-11-01 14:30:41 req-19425 POST /app/records/8828 status=200 ms=1574
+2026-11-01 14:32:01 req-44404 PUT /internal/events/729 status=200 ms=1350
+2026-11-01 14:33:11 req-91247 POST /v2/sessions/6867 status=204 ms=1046
+2026-11-01 14:33:36 req-30288 POST /v2/items/8799 status=400 ms=2278
+2026-11-01 14:33:45 req-92465 PUT /internal/events/5749 status=200 ms=1680
+2026-11-01 14:34:27 req-87762 POST /app/events/9138 status=409 ms=2202
+2026-11-01 14:34:42 req-29610 POST /v2/jobs/430 status=409 ms=724
+2026-11-01 14:34:48 req-79842 GET /v2/items/3583 status=200 ms=2308
+2026-11-01 14:35:50 req-20035 GET /v2/items/7940 status=200 ms=2173
+2026-11-01 14:36:18 req-73005 GET /web/items/7950 status=500 ms=1266
+2026-11-01 14:37:34 req-95249 PUT /internal/sessions/509 status=400 ms=125
+2026-11-01 14:38:40 req-46926 GET /app/sessions/6883 status=500 ms=2003
+2026-11-01 14:39:51 req-44555 PUT /internal/items/9623 status=200 ms=1371
+2026-11-01 14:41:09 req-20459 POST /app/items/6275 status=404 ms=748
+2026-11-01 14:41:11 req-15488 GET /v2/items/1518 status=204 ms=959
+2026-11-01 14:42:22 req-14270 GET /v2/items/9915 status=204 ms=282
+2026-11-01 14:43:02 req-65704 GET /web/records/1893 status=200 ms=1915
+2026-11-01 14:43:45 req-64148 PUT /app/items/7381 status=409 ms=1234
+2026-11-01 14:44:08 req-11243 GET /web/records/5749 status=404 ms=1545
+2026-11-01 14:45:12 req-19101 PUT /internal/items/3357 status=404 ms=2220
+2026-11-01 14:45:39 req-75984 POST /web/sessions/8228 status=200 ms=552
+2026-11-01 14:46:47 req-80129 PUT /internal/events/8283 status=409 ms=402
+2026-11-01 14:46:53 req-75309 GET /v2/jobs/7696 status=404 ms=1136
+2026-11-01 14:47:42 req-52238 POST /v2/records/9627 status=400 ms=1032
+2026-11-01 14:47:49 req-96946 PUT /app/events/1393 status=500 ms=499
+
+--- follow-up from Gideon ---
+We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. Our account manager suggested that I send this to support directly, which is why I am writing here. I have copied in a few details below that may help your team find the cause.
+
+--
+Gideon Kowalski
+Redmere Cycles
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

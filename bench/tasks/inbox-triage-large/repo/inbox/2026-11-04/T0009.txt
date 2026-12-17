@@ -1,0 +1,54 @@
+Ticket: T0009
+Received: 2026-11-04 11:20
+From: Priya Haddad <priya.haddad@penwicklabs.example.org>
+Account: Penwick Labs (plan: Enterprise)
+
+-- form --
+Product area: user invites
+What happened: a setting does not stay changed
+Refund requested: none
+-- end form --
+
+I am the account owner and I am trying to change who can use our workspace. The page involved is user invites, and what we see is that a setting does not stay changed. We use the product every day for our core work, so we notice a change quickly. I am sending this from my own address because the shared support mailbox at our company is not monitored today. We keep a short list of known issues on our side, and this one is not on it. We are happy to jump on a call if that is faster than writing back and forth. We would like a written summary of the cause once you find it, for our records. We run the product on the latest version of two common browsers and the result is the same in both. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. We had no trouble with this until the start of the month, so the timing may point you to something that changed. Our invoice total this month was $6,520.07, in case that helps you find us.
+
+--- reply from Ravi (support) ---
+I have asked the team that owns this area to look at the logs for your workspace.
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+I attached the support article that covers the usual causes, in case one of them fits.
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+
+--- details pasted by the customer ---
+2026-11-01 08:25:20 req-94726 POST /v2/jobs/5497 status=200 ms=307
+2026-11-01 08:25:46 req-45331 GET /web/jobs/8199 status=200 ms=1693
+2026-11-01 08:25:51 req-48010 PUT /web/records/6788 status=204 ms=1598
+2026-11-01 08:26:08 req-91739 POST /web/sessions/3742 status=409 ms=1128
+2026-11-01 08:27:19 req-27132 PUT /v2/items/6027 status=200 ms=183
+2026-11-01 08:27:31 req-93607 GET /web/jobs/7776 status=409 ms=2099
+2026-11-01 08:27:58 req-31617 GET /web/events/9591 status=200 ms=329
+2026-11-01 08:29:20 req-70435 GET /web/sessions/5692 status=204 ms=1429
+2026-11-01 08:29:26 req-98357 PUT /web/events/8402 status=200 ms=47
+2026-11-01 08:30:05 req-21888 POST /app/records/7141 status=200 ms=1435
+2026-11-01 08:31:05 req-63630 PUT /internal/records/4033 status=200 ms=674
+2026-11-01 08:32:31 req-93347 PUT /web/jobs/5047 status=500 ms=1447
+2026-11-01 08:33:06 req-96657 POST /v2/sessions/7840 status=200 ms=753
+2026-11-01 08:34:14 req-59372 POST /v2/items/8569 status=204 ms=185
+2026-11-01 08:35:07 req-58797 PUT /web/events/4894 status=200 ms=1250
+2026-11-01 08:35:12 req-15617 GET /web/records/9991 status=200 ms=2380
+2026-11-01 08:35:48 req-90925 POST /app/events/777 status=204 ms=1870
+2026-11-01 08:35:54 req-18601 GET /internal/records/9341 status=200 ms=1262
+2026-11-01 08:36:01 req-95139 PUT /v2/events/3104 status=200 ms=1036
+2026-11-01 08:36:29 req-21802 POST /app/sessions/3237 status=200 ms=1354
+2026-11-01 08:37:24 req-44617 POST /internal/jobs/2034 status=200 ms=804
+2026-11-01 08:38:51 req-19877 GET /web/jobs/3490 status=404 ms=782
+2026-11-01 08:39:52 req-89298 GET /app/records/5234 status=404 ms=243
+2026-11-01 08:40:03 req-14234 GET /app/items/2026 status=200 ms=891
+2026-11-01 08:41:33 req-99853 PUT /app/events/446 status=400 ms=2274
+2026-11-01 08:42:09 req-16755 PUT /internal/jobs/9658 status=200 ms=1889
+
+--- follow-up from Priya ---
+I have not made any changes to our contract or our plan, in case that matters. A similar thing happened last spring and cleared by itself after a day, but this time it has lasted longer. My manager asked me to get this resolved before our next planning meeting, which is on Thursday. Please tell me if you need a screen recording, and I will make one tonight.
+
+--
+Priya Haddad
+Penwick Labs
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

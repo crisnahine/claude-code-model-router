@@ -1,0 +1,278 @@
+[
+  {
+    "contract": "ainsford-payroll-systems",
+    "governing_law": "Victoria",
+    "payment_days": 90,
+    "initial_term_months": 36
+  },
+  {
+    "contract": "aldermoor-catering",
+    "governing_law": "Illinois",
+    "payment_days": 45,
+    "initial_term_months": 24
+  },
+  {
+    "contract": "ashvarrow-staffing",
+    "governing_law": "Delaware",
+    "payment_days": 20,
+    "initial_term_months": 6
+  },
+  {
+    "contract": "bexhill-training",
+    "governing_law": "Illinois",
+    "payment_days": 50,
+    "initial_term_months": 60
+  },
+  {
+    "contract": "brackwell-staffing",
+    "governing_law": "Texas",
+    "payment_days": 20,
+    "initial_term_months": 18
+  },
+  {
+    "contract": "brindlemoor-telecom",
+    "governing_law": "Ireland",
+    "payment_days": 40,
+    "initial_term_months": 24
+  },
+  {
+    "contract": "calderwick-data-storage",
+    "governing_law": "Massachusetts",
+    "payment_days": 21,
+    "initial_term_months": 18
+  },
+  {
+    "contract": "corvane-pest-control",
+    "governing_law": "Singapore",
+    "payment_days": 10,
+    "initial_term_months": 36
+  },
+  {
+    "contract": "denholm-cloud",
+    "governing_law": "Ontario",
+    "payment_days": 40,
+    "initial_term_months": 48
+  },
+  {
+    "contract": "dorrance-data-storage",
+    "governing_law": "Singapore",
+    "payment_days": 90,
+    "initial_term_months": 36
+  },
+  {
+    "contract": "dunmarsh-facility-services",
+    "governing_law": "Singapore",
+    "payment_days": 90,
+    "initial_term_months": 24
+  },
+  {
+    "contract": "elmstead-logistics",
+    "governing_law": "New York",
+    "payment_days": 20,
+    "initial_term_months": 12
+  },
+  {
+    "contract": "everley-courier",
+    "governing_law": "Victoria",
+    "payment_days": 15,
+    "initial_term_months": 36
+  },
+  {
+    "contract": "fenwold-catering",
+    "governing_law": "Texas",
+    "payment_days": 10,
+    "initial_term_months": 24
+  },
+  {
+    "contract": "garrowmoor-fleet-maintenance",
+    "governing_law": "Ireland",
+    "payment_days": 20,
+    "initial_term_months": 18
+  },
+  {
+    "contract": "gransby-cloud",
+    "governing_law": "Washington",
+    "payment_days": 75,
+    "initial_term_months": 36
+  },
+  {
+    "contract": "harrowdene-print-and-mail",
+    "governing_law": "Delaware",
+    "payment_days": 25,
+    "initial_term_months": 48
+  },
+  {
+    "contract": "hesketh-logistics",
+    "governing_law": "California",
+    "payment_days": 50,
+    "initial_term_months": 18
+  },
+  {
+    "contract": "holloway-security-services",
+    "governing_law": "California",
+    "payment_days": 90,
+    "initial_term_months": 24
+  },
+  {
+    "contract": "ilverton-it-support",
+    "governing_law": "Massachusetts",
+    "payment_days": 15,
+    "initial_term_months": 24
+  },
+  {
+    "contract": "ingleby-translation",
+    "governing_law": "Massachusetts",
+    "payment_days": 14,
+    "initial_term_months": 36
+  },
+  {
+    "contract": "jarrowmere-training",
+    "governing_law": "England and Wales",
+    "payment_days": 25,
+    "initial_term_months": 30
+  },
+  {
+    "contract": "jessop-analytics",
+    "governing_law": "Ireland",
+    "payment_days": 75,
+    "initial_term_months": 6
+  },
+  {
+    "contract": "kestovar-print-and-mail",
+    "governing_law": "Washington",
+    "payment_days": 45,
+    "initial_term_months": 60
+  },
+  {
+    "contract": "kinlosk-security-services",
+    "governing_law": "Washington",
+    "payment_days": 15,
+    "initial_term_months": 24
+  },
+  {
+    "contract": "kirkwell-waste-services",
+    "governing_law": "Victoria",
+    "payment_days": 45,
+    "initial_term_months": 6
+  },
+  {
+    "contract": "lanmere-security-services",
+    "governing_law": "Texas",
+    "payment_days": 40,
+    "initial_term_months": 48
+  },
+  {
+    "contract": "marrowby-pest-control",
+    "governing_law": "Victoria",
+    "payment_days": 30,
+    "initial_term_months": 24
+  },
+  {
+    "contract": "mastow-facility-services",
+    "governing_law": "Singapore",
+    "payment_days": 20,
+    "initial_term_months": 18
+  },
+  {
+    "contract": "nethervale-waste-services",
+    "governing_law": "Victoria",
+    "payment_days": 21,
+    "initial_term_months": 36
+  },
+  {
+    "contract": "orrinmoor-it-support",
+    "governing_law": "Illinois",
+    "payment_days": 40,
+    "initial_term_months": 30
+  },
+  {
+    "contract": "penhallow-catering",
+    "governing_law": "Delaware",
+    "payment_days": 14,
+    "initial_term_months": 18
+  },
+  {
+    "contract": "quarnby-waste-services",
+    "governing_law": "Delaware",
+    "payment_days": 35,
+    "initial_term_months": 18
+  },
+  {
+    "contract": "quellstone-logistics",
+    "governing_law": "Singapore",
+    "payment_days": 60,
+    "initial_term_months": 12
+  },
+  {
+    "contract": "sandrake-translation",
+    "governing_law": "Ireland",
+    "payment_days": 50,
+    "initial_term_months": 36
+  },
+  {
+    "contract": "tallisford-cloud",
+    "governing_law": "Singapore",
+    "payment_days": 15,
+    "initial_term_months": 48
+  },
+  {
+    "contract": "thornwick-telecom",
+    "governing_law": "Illinois",
+    "payment_days": 60,
+    "initial_term_months": 12
+  },
+  {
+    "contract": "ulverby-telecom",
+    "governing_law": "Ireland",
+    "payment_days": 21,
+    "initial_term_months": 36
+  },
+  {
+    "contract": "vantor-analytics",
+    "governing_law": "England and Wales",
+    "payment_days": 10,
+    "initial_term_months": 12
+  },
+  {
+    "contract": "verrandt-fleet-maintenance",
+    "governing_law": "England and Wales",
+    "payment_days": 45,
+    "initial_term_months": 30
+  },
+  {
+    "contract": "wexcombe-courier",
+    "governing_law": "Ontario",
+    "payment_days": 14,
+    "initial_term_months": 60
+  },
+  {
+    "contract": "whitlock-it-support",
+    "governing_law": "Ireland",
+    "payment_days": 10,
+    "initial_term_months": 48
+  },
+  {
+    "contract": "yarrowick-payroll-systems",
+    "governing_law": "Texas",
+    "payment_days": 90,
+    "initial_term_months": 12
+  },
+  {
+    "contract": "yelverton-analytics",
+    "governing_law": "New York",
+    "payment_days": 25,
+    "initial_term_months": 60
+  },
+  {
+    "contract": "zeldamere-print-and-mail",
+    "governing_law": "Massachusetts",
+    "payment_days": 10,
+    "initial_term_months": 30
+  },
+  {
+    "contract": "ainsford-payroll-systems",
+    "governing_law": "Victoria",
+    "payment_days": 90,
+    "initial_term_months": 36
+  }
+]

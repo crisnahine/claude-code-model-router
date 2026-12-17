@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: cobaltgrid
+Version: 1.15.2
+Summary: Turns a folder of templates into files, with a cache so a rebuild only redoes what changed.
+Home-page: https://example.org/cobaltgrid
+Author: Marlow Labs
+Requires-Python: >=3.8

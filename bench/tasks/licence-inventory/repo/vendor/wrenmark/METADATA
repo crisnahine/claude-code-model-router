@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: wrenmark
+Version: 1.18.5
+Summary: Parses dates written in the many ways people type them and returns one clean form.
+Home-page: https://example.org/wrenmark
+Author: Northgate Open Tools
+Requires-Python: >=3.8

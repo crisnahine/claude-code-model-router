@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: zephyrrelay
+Version: 3.17.3
+Summary: A thin layer over the platform's file watcher that hides its differences between systems.
+Home-page: https://example.org/zephyrrelay
+Author: the Penwick project
+Requires-Python: >=3.8

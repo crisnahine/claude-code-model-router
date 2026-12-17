@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: flintbar
+Version: 2.6.3
+Summary: Builds and signs a short-lived token from a set of claims and checks it on the way back.
+Home-page: https://example.org/flintbar
+Author: the Ostrava developers
+Requires-Python: >=3.8

@@ -1,0 +1,54 @@
+Ticket: T0030
+Received: 2026-11-13 10:23
+From: Marcus Haddad <marcus.haddad@kestrelbakery.example.org>
+Account: Kestrel Bakery (plan: Free)
+
+-- form --
+Area: account profile
+Symptom: a confirmation email never arrived
+Refund requested: none
+-- end form --
+
+Some of our people cannot get into their accounts the way they used to. The page involved is account profile, and what we see is that a confirmation email never arrived. I have copied in a few details below that may help your team find the cause. We had no trouble with this until the start of the month, so the timing may point you to something that changed. My manager asked me to get this resolved before our next planning meeting, which is on Thursday. We are happy to jump on a call if that is faster than writing back and forth. Two of my colleagues see exactly what I see, so I do not think it is only my computer. Our own IT team looked at our network and found nothing that would explain it. We keep a short list of known issues on our side, and this one is not on it. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. Our invoice total this month was $8,664.44, in case that helps you find us.
+
+--- reply from Mei (support) ---
+I attached the support article that covers the usual causes, in case one of them fits.
+Thanks for the report. I have read it and added your account details to the ticket.
+I checked the account and can see the activity you describe on the dates you gave.
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+
+--- details pasted by the customer ---
+2026-11-01 11:05:40 req-81252 POST /app/items/4674 status=204 ms=2352
+2026-11-01 11:06:58 req-52843 POST /v2/sessions/3138 status=200 ms=804
+2026-11-01 11:07:58 req-44086 PUT /web/events/6093 status=400 ms=1856
+2026-11-01 11:09:03 req-35340 POST /app/records/7302 status=204 ms=1461
+2026-11-01 11:09:38 req-64290 PUT /v2/records/7560 status=204 ms=23
+2026-11-01 11:09:52 req-36104 POST /web/records/486 status=204 ms=846
+2026-11-01 11:10:10 req-41296 PUT /app/jobs/9657 status=400 ms=2074
+2026-11-01 11:10:16 req-48064 POST /app/jobs/188 status=404 ms=360
+2026-11-01 11:10:31 req-72961 GET /web/sessions/1809 status=409 ms=1748
+2026-11-01 11:10:39 req-65325 GET /internal/sessions/238 status=404 ms=1290
+2026-11-01 11:11:10 req-35509 PUT /app/events/4553 status=409 ms=1278
+2026-11-01 11:12:13 req-76904 GET /internal/items/5868 status=400 ms=1978
+2026-11-01 11:13:01 req-13518 PUT /app/events/5050 status=500 ms=1357
+2026-11-01 11:14:20 req-54333 POST /web/jobs/3841 status=200 ms=1278
+2026-11-01 11:15:31 req-85580 PUT /internal/jobs/1777 status=204 ms=2280
+2026-11-01 11:16:40 req-32208 PUT /v2/records/834 status=200 ms=463
+2026-11-01 11:17:25 req-88967 POST /web/events/2256 status=200 ms=2342
+2026-11-01 11:18:22 req-92612 POST /app/records/5273 status=200 ms=1869
+2026-11-01 11:19:22 req-57130 GET /app/items/9074 status=409 ms=1765
+2026-11-01 11:19:27 req-34414 GET /app/items/1414 status=200 ms=528
+2026-11-01 11:19:42 req-55247 POST /app/sessions/5207 status=500 ms=640
+2026-11-01 11:20:54 req-11041 PUT /app/sessions/8942 status=204 ms=1109
+2026-11-01 11:21:48 req-19074 GET /app/records/6070 status=404 ms=1238
+2026-11-01 11:22:31 req-23545 POST /v2/events/2504 status=500 ms=1720
+2026-11-01 11:22:37 req-15940 PUT /app/records/2975 status=204 ms=1714
+2026-11-01 11:23:56 req-61683 POST /v2/events/4647 status=409 ms=2202
+
+--- follow-up from Marcus ---
+We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine. I checked your status page and it shows no incident, so I assume this is specific to our account. Our account manager suggested that I send this to support directly, which is why I am writing here. Please tell me if you need a screen recording, and I will make one tonight.
+
+--
+Marcus Haddad
+Kestrel Bakery
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

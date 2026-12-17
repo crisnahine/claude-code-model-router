@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: emberwire
+Version: 4.15.3
+Summary: Small helpers for retrying work with a delay that grows after each failure.
+Home-page: https://example.org/emberwire
+Author: J. Okafor
+Requires-Python: >=3.8

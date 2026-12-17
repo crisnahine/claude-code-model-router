@@ -1,0 +1,54 @@
+Ticket: T0002
+Received: 2026-11-02 12:44
+From: Mira Novak <mira.novak@wyndhamtools.example.org>
+Account: Wyndham Tools (plan: Business)
+
+-- form --
+Product area: invoice page
+What happened: the page will not load
+The customer asks for a refund of $760.50
+-- end form --
+
+Our finance team flagged a problem with the amount we were billed this month. The page involved is invoice page, and what we see is that the page will not load. I have copied in a few details below that may help your team find the cause. I am sending this from my own address because the shared support mailbox at our company is not monitored today. We are happy to jump on a call if that is faster than writing back and forth. My manager asked me to get this resolved before our next planning meeting, which is on Thursday. I checked your status page and it shows no incident, so I assume this is specific to our account. A similar thing happened last spring and cleared by itself after a day, but this time it has lasted longer. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. We keep a short list of known issues on our side, and this one is not on it. Our invoice total this month was $2,222.40, in case that helps you find us.
+
+--- reply from Kofi (support) ---
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+I attached the support article that covers the usual causes, in case one of them fits.
+I checked the account and can see the activity you describe on the dates you gave.
+
+--- details pasted by the customer ---
+2026-11-01 09:22:18 req-42374 POST /v2/events/2814 status=500 ms=1544
+2026-11-01 09:23:46 req-50182 POST /web/records/6325 status=204 ms=1504
+2026-11-01 09:25:04 req-80267 PUT /internal/items/660 status=500 ms=1902
+2026-11-01 09:26:16 req-91839 PUT /internal/items/7623 status=200 ms=961
+2026-11-01 09:27:39 req-30384 GET /web/records/2984 status=404 ms=1011
+2026-11-01 09:28:44 req-41271 PUT /app/jobs/9543 status=500 ms=2016
+2026-11-01 09:29:16 req-92975 GET /v2/events/194 status=200 ms=933
+2026-11-01 09:29:25 req-54900 GET /web/events/3445 status=500 ms=890
+2026-11-01 09:29:51 req-31747 PUT /web/jobs/5378 status=204 ms=473
+2026-11-01 09:31:14 req-72228 GET /app/sessions/9751 status=200 ms=1922
+2026-11-01 09:31:16 req-96378 GET /app/jobs/752 status=200 ms=2372
+2026-11-01 09:31:52 req-17057 GET /app/records/815 status=500 ms=1693
+2026-11-01 09:32:44 req-57196 PUT /v2/sessions/3166 status=200 ms=136
+2026-11-01 09:33:45 req-38248 GET /v2/sessions/6200 status=200 ms=843
+2026-11-01 09:34:31 req-93546 GET /internal/events/5851 status=500 ms=876
+2026-11-01 09:35:06 req-87834 POST /app/jobs/6037 status=404 ms=1776
+2026-11-01 09:36:35 req-26090 GET /v2/events/6511 status=404 ms=2257
+2026-11-01 09:37:58 req-54055 GET /app/jobs/7210 status=204 ms=638
+2026-11-01 09:39:02 req-33779 GET /internal/sessions/863 status=400 ms=2362
+2026-11-01 09:39:29 req-69693 PUT /v2/records/4340 status=500 ms=1477
+2026-11-01 09:39:31 req-14165 PUT /app/items/6065 status=200 ms=1118
+2026-11-01 09:39:57 req-98786 POST /internal/items/2574 status=200 ms=109
+2026-11-01 09:40:09 req-15587 PUT /web/events/6418 status=204 ms=2237
+2026-11-01 09:40:28 req-14723 GET /web/events/7460 status=500 ms=1461
+2026-11-01 09:40:39 req-87683 PUT /internal/jobs/7732 status=200 ms=116
+2026-11-01 09:41:37 req-95628 GET /internal/events/4079 status=200 ms=2234
+
+--- follow-up from Mira ---
+I can give you a login for a test user if you would like to see it for yourselves. The people most affected are in our operations team, who rely on this for their daily routine. We had no trouble with this until the start of the month, so the timing may point you to something that changed. If this is a known limit of the product, please say so and point me to where it is written down.
+
+--
+Mira Novak
+Wyndham Tools
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

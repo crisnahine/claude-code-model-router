@@ -1,0 +1,54 @@
+Ticket: T0025
+Received: 2026-11-12 16:56
+From: Hana Rossi <hana.rossi@penwicklabs.example.org>
+Account: Penwick Labs (plan: Starter)
+
+-- form --
+Section: plan switch
+Problem: a feature we used last week is gone
+Refund requested: none
+-- end form --
+
+I am writing about a charge on our account that does not match what we agreed. The page involved is plan switch, and what we see is that a feature we used last week is gone. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. I can give you a login for a test user if you would like to see it for yourselves. I am sending this from my own address because the shared support mailbox at our company is not monitored today. Nobody on our side changed anything in the settings before this started, as far as we can tell. Two of my colleagues see exactly what I see, so I do not think it is only my computer. I have copied in a few details below that may help your team find the cause. My manager asked me to get this resolved before our next planning meeting, which is on Thursday. Our invoice total this month was $6,773.23, in case that helps you find us.
+
+--- reply from Kofi (support) ---
+Thanks for the report. I have read it and added your account details to the ticket.
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+While we look, you can keep working as you do now; nothing you do will make this worse.
+I have asked the team that owns this area to look at the logs for your workspace.
+
+--- details pasted by the customer ---
+2026-11-01 14:26:46 req-25524 PUT /app/items/7556 status=500 ms=1326
+2026-11-01 14:27:42 req-37101 PUT /web/events/6346 status=200 ms=1337
+2026-11-01 14:28:13 req-20413 PUT /v2/items/8725 status=400 ms=1689
+2026-11-01 14:28:27 req-27370 PUT /web/items/5394 status=200 ms=351
+2026-11-01 14:29:46 req-10939 POST /v2/records/718 status=400 ms=1962
+2026-11-01 14:29:47 req-88169 POST /web/items/6252 status=200 ms=219
+2026-11-01 14:30:17 req-22159 POST /v2/records/8037 status=200 ms=757
+2026-11-01 14:31:04 req-67428 POST /internal/events/2148 status=200 ms=2261
+2026-11-01 14:31:32 req-57522 GET /internal/sessions/6019 status=204 ms=1881
+2026-11-01 14:32:17 req-43171 POST /app/events/5975 status=400 ms=963
+2026-11-01 14:32:22 req-15842 GET /internal/items/6693 status=204 ms=1175
+2026-11-01 14:33:00 req-39315 GET /internal/sessions/3710 status=400 ms=2121
+2026-11-01 14:33:27 req-62183 POST /internal/records/9842 status=404 ms=997
+2026-11-01 14:34:11 req-50135 GET /internal/items/6362 status=200 ms=571
+2026-11-01 14:34:57 req-79320 GET /web/events/8328 status=404 ms=648
+2026-11-01 14:35:47 req-58661 POST /app/jobs/8047 status=200 ms=2287
+2026-11-01 14:36:43 req-33380 POST /web/items/6098 status=400 ms=737
+2026-11-01 14:37:14 req-90508 GET /v2/jobs/6509 status=200 ms=316
+2026-11-01 14:37:29 req-19391 PUT /v2/items/7432 status=500 ms=1032
+2026-11-01 14:38:42 req-86200 GET /app/jobs/907 status=500 ms=42
+2026-11-01 14:39:16 req-46829 PUT /web/jobs/4210 status=200 ms=145
+2026-11-01 14:39:57 req-60439 POST /app/events/7833 status=200 ms=2350
+2026-11-01 14:40:16 req-99785 GET /v2/events/7795 status=404 ms=1333
+2026-11-01 14:41:15 req-98767 POST /internal/sessions/4418 status=400 ms=1514
+2026-11-01 14:41:54 req-55648 POST /web/records/8063 status=200 ms=662
+2026-11-01 14:42:24 req-17646 POST /web/records/8110 status=200 ms=2029
+
+--- follow-up from Hana ---
+We had no trouble with this until the start of the month, so the timing may point you to something that changed. We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine. We keep a short list of known issues on our side, and this one is not on it. We would like a written summary of the cause once you find it, for our records.
+
+--
+Hana Rossi
+Penwick Labs
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

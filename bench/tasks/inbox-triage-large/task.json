@@ -1,0 +1,5 @@
+{
+  "class": "operations",
+  "revision": 1,
+  "brief": "inbox/ holds our support tickets, one file per ticket in a folder for each day, and TRIAGE.md says which queue a ticket belongs to. Write TRIAGE.json in the repository root: an object with exactly two keys. \"queues\" maps every ticket id (the file name without .txt, such as \"T0001\") to its queue name, and \"refunds_over_500\" is the list of ids of the tickets that ask for a refund of more than $500.00."
+}

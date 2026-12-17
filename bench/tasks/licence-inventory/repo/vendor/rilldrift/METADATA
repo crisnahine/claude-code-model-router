@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: rilldrift
+Version: 4.11.3
+Summary: Turns a folder of templates into files, with a cache so a rebuild only redoes what changed.
+Home-page: https://example.org/rilldrift
+Author: Redmere Software Collective
+Requires-Python: >=3.8

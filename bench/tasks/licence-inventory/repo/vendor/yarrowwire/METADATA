@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: yarrowwire
+Version: 4.10.4
+Summary: Reads and checks a stream of records and reports the ones that do not fit the schema.
+Home-page: https://example.org/yarrowwire
+Author: J. Okafor
+Requires-Python: >=3.8

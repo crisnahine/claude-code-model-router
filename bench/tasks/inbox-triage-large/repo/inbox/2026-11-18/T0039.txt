@@ -1,0 +1,54 @@
+Ticket: T0039
+Received: 2026-11-18 09:50
+From: Priya Mbeki <priya.mbeki@greylagenergy.example.org>
+Account: Greylag Energy (plan: Business)
+
+-- form --
+Module: login
+Issue: it is much slower than before
+Refund requested: none
+-- end form --
+
+Some of our people cannot get into their accounts the way they used to. The page involved is login, and what we see is that it is much slower than before. The people most affected are in our operations team, who rely on this for their daily routine. We would like a written summary of the cause once you find it, for our records. Nobody on our side changed anything in the settings before this started, as far as we can tell. Our own IT team looked at our network and found nothing that would explain it. I have not made any changes to our contract or our plan, in case that matters. We run the product on the latest version of two common browsers and the result is the same in both. I would rather you keep the whole thread on this ticket so my team can follow it. We keep a short list of known issues on our side, and this one is not on it. Our invoice total this month was $4,572.03, in case that helps you find us.
+
+--- reply from Sam (support) ---
+While we look, you can keep working as you do now; nothing you do will make this worse.
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+I checked the account and can see the activity you describe on the dates you gave.
+I attached the support article that covers the usual causes, in case one of them fits.
+
+--- details pasted by the customer ---
+2026-11-01 13:09:23 req-81757 GET /app/events/2156 status=200 ms=544
+2026-11-01 13:10:06 req-55755 POST /v2/items/9437 status=204 ms=548
+2026-11-01 13:11:24 req-79117 GET /app/jobs/1812 status=200 ms=801
+2026-11-01 13:12:16 req-68538 PUT /v2/jobs/5995 status=400 ms=1785
+2026-11-01 13:12:44 req-25380 POST /app/events/881 status=409 ms=806
+2026-11-01 13:13:16 req-38802 PUT /app/sessions/628 status=200 ms=886
+2026-11-01 13:14:01 req-34381 POST /v2/records/2241 status=204 ms=1840
+2026-11-01 13:15:21 req-15582 PUT /app/jobs/1681 status=200 ms=469
+2026-11-01 13:16:31 req-36413 GET /web/sessions/8796 status=200 ms=458
+2026-11-01 13:16:37 req-60433 PUT /v2/records/4857 status=200 ms=743
+2026-11-01 13:18:02 req-22633 POST /internal/records/2252 status=400 ms=1584
+2026-11-01 13:18:40 req-87328 GET /v2/items/2688 status=200 ms=736
+2026-11-01 13:19:52 req-75111 GET /app/events/7233 status=200 ms=1595
+2026-11-01 13:20:39 req-54835 POST /v2/sessions/1806 status=409 ms=1873
+2026-11-01 13:21:10 req-76659 GET /web/records/2323 status=409 ms=1893
+2026-11-01 13:21:15 req-17563 POST /app/records/7221 status=404 ms=785
+2026-11-01 13:21:41 req-90036 PUT /app/items/3593 status=200 ms=1424
+2026-11-01 13:23:07 req-54023 PUT /app/sessions/1671 status=400 ms=1868
+2026-11-01 13:24:04 req-35730 POST /app/records/9599 status=400 ms=28
+2026-11-01 13:24:28 req-22048 POST /web/events/9119 status=200 ms=1950
+2026-11-01 13:25:19 req-64507 GET /app/events/7497 status=404 ms=2014
+2026-11-01 13:26:26 req-36153 PUT /v2/events/6815 status=404 ms=1468
+2026-11-01 13:26:59 req-82237 PUT /app/jobs/4088 status=200 ms=1608
+2026-11-01 13:27:47 req-52327 PUT /internal/events/3458 status=200 ms=1869
+2026-11-01 13:28:51 req-14491 GET /web/items/407 status=200 ms=896
+2026-11-01 13:29:13 req-13503 GET /internal/events/3390 status=204 ms=2346
+
+--- follow-up from Priya ---
+It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. We had no trouble with this until the start of the month, so the timing may point you to something that changed. If this is a known limit of the product, please say so and point me to where it is written down. We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine.
+
+--
+Priya Mbeki
+Greylag Energy
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

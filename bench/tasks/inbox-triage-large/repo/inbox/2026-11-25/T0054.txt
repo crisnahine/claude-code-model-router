@@ -1,0 +1,54 @@
+Ticket: T0054
+Received: 2026-11-25 08:45
+From: Amara Mbeki <amara.mbeki@saltmarshpress.example.org>
+Account: Saltmarsh Press (plan: Business)
+
+-- form --
+Product area: Backups
+What happened: a number on the page looks wrong
+Refund requested: none
+-- end form --
+
+A task that moves our data around did not finish the way it should. The page involved is Backups, and what we see is that a number on the page looks wrong. We would like a written summary of the cause once you find it, for our records. We are happy to jump on a call if that is faster than writing back and forth. My manager asked me to get this resolved before our next planning meeting, which is on Thursday. If this is a known limit of the product, please say so and point me to where it is written down. Our own IT team looked at our network and found nothing that would explain it. I can give you a login for a test user if you would like to see it for yourselves. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. I would rather you keep the whole thread on this ticket so my team can follow it. Our invoice total this month was $4,065.95, in case that helps you find us.
+
+--- reply from Mei (support) ---
+I checked the account and can see the activity you describe on the dates you gave.
+While we look, you can keep working as you do now; nothing you do will make this worse.
+I have asked the team that owns this area to look at the logs for your workspace.
+Thanks for the report. I have read it and added your account details to the ticket.
+
+--- details pasted by the customer ---
+2026-11-01 09:59:13 req-69237 POST /web/items/2418 status=400 ms=1299
+2026-11-01 09:59:15 req-27805 PUT /v2/sessions/1343 status=404 ms=279
+2026-11-01 10:00:20 req-20749 PUT /web/sessions/4603 status=404 ms=79
+2026-11-01 10:01:14 req-36102 GET /internal/events/3280 status=204 ms=260
+2026-11-01 10:02:28 req-56195 POST /web/sessions/9214 status=204 ms=58
+2026-11-01 10:03:05 req-96759 PUT /v2/events/4997 status=400 ms=56
+2026-11-01 10:04:08 req-39410 GET /v2/items/3719 status=400 ms=1885
+2026-11-01 10:05:35 req-20155 PUT /web/records/846 status=200 ms=1252
+2026-11-01 10:05:59 req-82677 GET /v2/jobs/8219 status=200 ms=1553
+2026-11-01 10:06:10 req-94675 GET /v2/sessions/6723 status=200 ms=771
+2026-11-01 10:06:58 req-94940 POST /v2/events/6887 status=404 ms=1423
+2026-11-01 10:07:51 req-13633 POST /web/jobs/5679 status=409 ms=2373
+2026-11-01 10:08:57 req-19543 GET /web/events/7807 status=200 ms=182
+2026-11-01 10:10:19 req-47733 PUT /web/jobs/7212 status=204 ms=2230
+2026-11-01 10:11:16 req-16707 PUT /v2/sessions/120 status=500 ms=889
+2026-11-01 10:12:31 req-10497 POST /app/sessions/9606 status=400 ms=683
+2026-11-01 10:13:51 req-71460 POST /v2/sessions/1463 status=200 ms=1079
+2026-11-01 10:14:20 req-42431 POST /web/records/5365 status=200 ms=2247
+2026-11-01 10:15:36 req-35867 POST /web/jobs/1217 status=200 ms=670
+2026-11-01 10:16:56 req-93588 GET /internal/sessions/9753 status=200 ms=966
+2026-11-01 10:17:12 req-89715 PUT /v2/items/3850 status=204 ms=333
+2026-11-01 10:18:01 req-32524 POST /v2/jobs/7029 status=404 ms=319
+2026-11-01 10:18:58 req-25874 POST /v2/jobs/9587 status=409 ms=247
+2026-11-01 10:19:53 req-12140 PUT /web/jobs/899 status=204 ms=1409
+2026-11-01 10:20:35 req-18284 PUT /web/events/1114 status=409 ms=648
+2026-11-01 10:20:37 req-73055 PUT /internal/items/2936 status=204 ms=2133
+
+--- follow-up from Amara ---
+A similar thing happened last spring and cleared by itself after a day, but this time it has lasted longer. We had no trouble with this until the start of the month, so the timing may point you to something that changed. We run the product on the latest version of two common browsers and the result is the same in both. I have not made any changes to our contract or our plan, in case that matters.
+
+--
+Amara Mbeki
+Saltmarsh Press
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

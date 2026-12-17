@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: slategrid
+Version: 4.10.2
+Summary: Turns a folder of templates into files, with a cache so a rebuild only redoes what changed.
+Home-page: https://example.org/slategrid
+Author: A. Lindqvist and contributors
+Requires-Python: >=3.8

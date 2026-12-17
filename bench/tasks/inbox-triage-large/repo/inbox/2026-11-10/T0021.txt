@@ -1,0 +1,54 @@
+Ticket: T0021
+Received: 2026-11-10 16:21
+From: Ivan Aguilar <ivan.aguilar@redmerecycles.example.org>
+Account: Redmere Cycles (plan: Business)
+
+-- form --
+Module: saved card
+Issue: a confirmation email never arrived
+The customer asks for a refund of $199.00
+-- end form --
+
+Our finance team flagged a problem with the amount we were billed this month. The page involved is saved card, and what we see is that a confirmation email never arrived. I checked your status page and it shows no incident, so I assume this is specific to our account. If this is a known limit of the product, please say so and point me to where it is written down. I have copied in a few details below that may help your team find the cause. Our own IT team looked at our network and found nothing that would explain it. We are happy to jump on a call if that is faster than writing back and forth. We run the product on the latest version of two common browsers and the result is the same in both. We use the product every day for our core work, so we notice a change quickly. Our account manager suggested that I send this to support directly, which is why I am writing here. Our invoice total this month was $5,818.10, in case that helps you find us.
+
+--- reply from Ines (support) ---
+I have asked the team that owns this area to look at the logs for your workspace.
+Thanks for the report. I have read it and added your account details to the ticket.
+I attached the support article that covers the usual causes, in case one of them fits.
+While we look, you can keep working as you do now; nothing you do will make this worse.
+
+--- details pasted by the customer ---
+2026-11-01 16:54:17 req-68297 GET /web/items/2492 status=500 ms=1825
+2026-11-01 16:55:40 req-92585 POST /app/records/2318 status=200 ms=518
+2026-11-01 16:55:43 req-28969 POST /app/items/7035 status=204 ms=1364
+2026-11-01 16:55:52 req-50112 GET /internal/jobs/3011 status=409 ms=1411
+2026-11-01 16:56:48 req-44396 POST /app/items/5172 status=204 ms=2371
+2026-11-01 16:57:41 req-55533 GET /v2/records/2002 status=400 ms=1512
+2026-11-01 16:58:07 req-53585 PUT /app/items/2001 status=400 ms=2205
+2026-11-01 16:58:36 req-33823 PUT /web/jobs/198 status=404 ms=1167
+2026-11-01 16:59:15 req-88099 POST /web/jobs/695 status=204 ms=1351
+2026-11-01 16:59:27 req-96124 PUT /v2/jobs/6628 status=200 ms=2038
+2026-11-01 17:00:01 req-93170 POST /internal/events/7222 status=204 ms=1775
+2026-11-01 17:01:18 req-97231 POST /app/jobs/7085 status=200 ms=1797
+2026-11-01 17:02:37 req-30249 PUT /internal/items/4980 status=204 ms=1753
+2026-11-01 17:03:20 req-87925 GET /internal/events/6850 status=200 ms=542
+2026-11-01 17:04:25 req-15411 POST /app/jobs/4413 status=500 ms=2319
+2026-11-01 17:05:41 req-12867 GET /app/items/2289 status=204 ms=442
+2026-11-01 17:06:25 req-64001 POST /internal/records/8558 status=400 ms=2050
+2026-11-01 17:06:40 req-26115 POST /v2/records/8968 status=400 ms=503
+2026-11-01 17:07:53 req-48388 PUT /app/records/4301 status=500 ms=1182
+2026-11-01 17:09:23 req-77068 POST /internal/items/3044 status=400 ms=778
+2026-11-01 17:10:17 req-55194 POST /v2/records/211 status=400 ms=1824
+2026-11-01 17:10:35 req-40196 POST /web/sessions/9044 status=500 ms=1676
+2026-11-01 17:11:01 req-55881 PUT /internal/records/1023 status=409 ms=1192
+2026-11-01 17:11:50 req-22243 GET /app/sessions/1686 status=500 ms=649
+2026-11-01 17:12:23 req-14669 GET /v2/records/1044 status=500 ms=1932
+2026-11-01 17:13:51 req-72036 GET /internal/events/902 status=200 ms=427
+
+--- follow-up from Ivan ---
+My manager asked me to get this resolved before our next planning meeting, which is on Thursday. We keep a short list of known issues on our side, and this one is not on it. Two of my colleagues see exactly what I see, so I do not think it is only my computer. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find.
+
+--
+Ivan Aguilar
+Redmere Cycles
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

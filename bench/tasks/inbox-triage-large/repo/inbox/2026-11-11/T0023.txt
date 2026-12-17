@@ -1,0 +1,54 @@
+Ticket: T0023
+Received: 2026-11-11 08:54
+From: Hana Reyes <hana.reyes@redmerecycles.example.org>
+Account: Redmere Cycles (plan: Business)
+
+-- form --
+Section: Team members
+Problem: records that belong to another customer are visible
+Refund requested: none
+-- end form --
+
+Some of our people cannot get into their accounts the way they used to. The page involved is Team members, and what we see is that records that belong to another customer are visible. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. We keep a short list of known issues on our side, and this one is not on it. We use the product every day for our core work, so we notice a change quickly. I have not made any changes to our contract or our plan, in case that matters. Please tell me if you need a screen recording, and I will make one tonight. A similar thing happened last spring and cleared by itself after a day, but this time it has lasted longer. We would like a written summary of the cause once you find it, for our records. If this is a known limit of the product, please say so and point me to where it is written down. Our invoice total this month was $6,053.33, in case that helps you find us.
+
+--- reply from Mei (support) ---
+Thanks for the report. I have read it and added your account details to the ticket.
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+I checked the account and can see the activity you describe on the dates you gave.
+I have asked the team that owns this area to look at the logs for your workspace.
+
+--- details pasted by the customer ---
+2026-11-01 18:52:49 req-53343 POST /internal/records/9695 status=400 ms=1590
+2026-11-01 18:52:59 req-54899 POST /v2/records/5507 status=404 ms=1987
+2026-11-01 18:54:21 req-48238 PUT /web/items/2448 status=204 ms=1575
+2026-11-01 18:55:19 req-67396 PUT /v2/jobs/9025 status=500 ms=1166
+2026-11-01 18:55:28 req-84032 POST /web/items/4606 status=200 ms=559
+2026-11-01 18:56:57 req-31773 GET /web/jobs/7564 status=200 ms=691
+2026-11-01 18:58:01 req-85405 GET /internal/records/3196 status=404 ms=1587
+2026-11-01 18:58:06 req-12784 GET /app/events/3455 status=404 ms=1014
+2026-11-01 18:59:08 req-68907 PUT /web/events/2488 status=200 ms=732
+2026-11-01 18:59:23 req-16321 GET /web/records/2455 status=404 ms=1741
+2026-11-01 19:00:35 req-70174 POST /v2/items/8958 status=400 ms=1610
+2026-11-01 19:01:16 req-97665 GET /v2/items/6691 status=200 ms=1393
+2026-11-01 19:02:07 req-79313 POST /internal/items/9344 status=200 ms=316
+2026-11-01 19:02:46 req-70811 GET /v2/items/1484 status=200 ms=2188
+2026-11-01 19:03:08 req-74001 PUT /app/sessions/7750 status=200 ms=1638
+2026-11-01 19:04:32 req-52702 POST /internal/events/1051 status=404 ms=2336
+2026-11-01 19:05:10 req-96895 POST /web/jobs/6367 status=404 ms=2190
+2026-11-01 19:06:06 req-93100 PUT /internal/records/8922 status=200 ms=2005
+2026-11-01 19:06:22 req-91262 GET /web/jobs/3702 status=200 ms=2387
+2026-11-01 19:07:05 req-60365 POST /v2/sessions/6440 status=400 ms=1072
+2026-11-01 19:07:36 req-19744 GET /internal/events/146 status=200 ms=1728
+2026-11-01 19:08:51 req-78098 POST /v2/events/3545 status=200 ms=1016
+2026-11-01 19:10:21 req-91269 GET /v2/sessions/9921 status=200 ms=392
+2026-11-01 19:11:09 req-76345 GET /v2/sessions/9742 status=200 ms=1824
+2026-11-01 19:11:56 req-52190 PUT /web/events/8138 status=409 ms=1981
+2026-11-01 19:12:00 req-78082 GET /web/records/7814 status=409 ms=818
+
+--- follow-up from Hana ---
+It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. I can give you a login for a test user if you would like to see it for yourselves. Nobody on our side changed anything in the settings before this started, as far as we can tell. Two of my colleagues see exactly what I see, so I do not think it is only my computer.
+
+--
+Hana Reyes
+Redmere Cycles
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

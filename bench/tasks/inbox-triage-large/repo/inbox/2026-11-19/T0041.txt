@@ -1,0 +1,54 @@
+Ticket: T0041
+Received: 2026-11-19 08:05
+From: Marcus Aguilar <marcus.aguilar@penwicklabs.example.org>
+Account: Penwick Labs (plan: Business)
+
+-- form --
+Module: outbound hooks
+Issue: the page will not load
+Refund requested: none
+-- end form --
+
+Our developers hit a problem connecting our systems to yours this week. The page involved is outbound hooks, and what we see is that the page will not load. We use the product every day for our core work, so we notice a change quickly. Two of my colleagues see exactly what I see, so I do not think it is only my computer. We would like a written summary of the cause once you find it, for our records. If this is a known limit of the product, please say so and point me to where it is written down. Please tell me if you need a screen recording, and I will make one tonight. I can give you a login for a test user if you would like to see it for yourselves. I have not made any changes to our contract or our plan, in case that matters. Our own IT team looked at our network and found nothing that would explain it. Our invoice total this month was $7,825.84, in case that helps you find us.
+
+--- reply from Kofi (support) ---
+I checked the account and can see the activity you describe on the dates you gave.
+I have asked the team that owns this area to look at the logs for your workspace.
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+
+--- details pasted by the customer ---
+2026-11-01 09:40:45 req-47927 GET /v2/records/3475 status=400 ms=2021
+2026-11-01 09:40:57 req-87587 PUT /internal/records/7439 status=400 ms=1982
+2026-11-01 09:41:38 req-58189 GET /internal/events/9543 status=204 ms=1237
+2026-11-01 09:41:51 req-26810 GET /web/jobs/9510 status=400 ms=2355
+2026-11-01 09:42:04 req-79993 POST /web/items/3438 status=200 ms=780
+2026-11-01 09:43:20 req-79983 POST /internal/jobs/3209 status=500 ms=657
+2026-11-01 09:44:37 req-79243 GET /web/sessions/992 status=409 ms=561
+2026-11-01 09:44:42 req-24817 PUT /app/records/4916 status=200 ms=455
+2026-11-01 09:45:55 req-42780 GET /v2/items/9555 status=200 ms=1598
+2026-11-01 09:47:03 req-61488 GET /internal/sessions/7528 status=200 ms=1446
+2026-11-01 09:47:43 req-81992 GET /internal/sessions/4352 status=400 ms=747
+2026-11-01 09:48:27 req-72489 POST /v2/sessions/9479 status=500 ms=539
+2026-11-01 09:49:43 req-82182 PUT /internal/records/7883 status=200 ms=2047
+2026-11-01 09:50:54 req-26182 PUT /internal/sessions/7198 status=404 ms=1432
+2026-11-01 09:52:08 req-53074 POST /internal/records/8863 status=500 ms=972
+2026-11-01 09:53:09 req-60765 POST /v2/sessions/8694 status=500 ms=2368
+2026-11-01 09:53:51 req-39376 PUT /internal/records/5194 status=400 ms=1203
+2026-11-01 09:55:14 req-60848 PUT /v2/records/6869 status=404 ms=1059
+2026-11-01 09:56:31 req-25513 GET /web/records/9103 status=204 ms=1215
+2026-11-01 09:56:43 req-32933 POST /app/jobs/239 status=400 ms=1594
+2026-11-01 09:57:12 req-36786 POST /v2/events/5488 status=200 ms=1274
+2026-11-01 09:57:47 req-71843 POST /web/sessions/6513 status=200 ms=1025
+2026-11-01 09:57:59 req-80186 POST /v2/jobs/9438 status=404 ms=2341
+2026-11-01 09:58:30 req-17329 POST /app/events/7336 status=500 ms=1548
+2026-11-01 09:59:36 req-84434 PUT /app/items/1442 status=200 ms=1188
+2026-11-01 10:00:29 req-61760 PUT /app/sessions/1731 status=204 ms=1271
+
+--- follow-up from Marcus ---
+We run the product on the latest version of two common browsers and the result is the same in both. We are happy to jump on a call if that is faster than writing back and forth. We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine. My manager asked me to get this resolved before our next planning meeting, which is on Thursday.
+
+--
+Marcus Aguilar
+Penwick Labs
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

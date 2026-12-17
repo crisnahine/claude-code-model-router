@@ -1,0 +1,54 @@
+Ticket: T0027
+Received: 2026-11-12 14:08
+From: Noor Reyes <noor.reyes@wyndhamtools.example.org>
+Account: Wyndham Tools (plan: Business)
+
+-- form --
+Section: user invites
+Problem: an error message appears and nothing is saved
+Refund requested: none
+-- end form --
+
+Some of our people cannot get into their accounts the way they used to. The page involved is user invites, and what we see is that an error message appears and nothing is saved. I have copied in a few details below that may help your team find the cause. If this is a known limit of the product, please say so and point me to where it is written down. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. A similar thing happened last spring and cleared by itself after a day, but this time it has lasted longer. The people most affected are in our operations team, who rely on this for their daily routine. Please tell me if you need a screen recording, and I will make one tonight. I checked your status page and it shows no incident, so I assume this is specific to our account. Our invoice total this month was $1,669.17, in case that helps you find us.
+
+--- reply from Ines (support) ---
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+Thanks for the report. I have read it and added your account details to the ticket.
+While we look, you can keep working as you do now; nothing you do will make this worse.
+I checked the account and can see the activity you describe on the dates you gave.
+
+--- details pasted by the customer ---
+2026-11-01 18:17:59 req-66514 POST /app/sessions/1012 status=500 ms=1515
+2026-11-01 18:18:06 req-71983 PUT /v2/events/1057 status=200 ms=1206
+2026-11-01 18:18:44 req-94988 GET /internal/jobs/2765 status=409 ms=2022
+2026-11-01 18:20:03 req-93466 GET /v2/events/9778 status=204 ms=824
+2026-11-01 18:20:21 req-26614 POST /app/items/3911 status=200 ms=471
+2026-11-01 18:21:36 req-48392 POST /internal/jobs/8994 status=500 ms=2115
+2026-11-01 18:21:50 req-41245 GET /app/sessions/4079 status=404 ms=2128
+2026-11-01 18:23:06 req-84818 POST /v2/items/4711 status=400 ms=766
+2026-11-01 18:23:37 req-64166 PUT /v2/jobs/7077 status=200 ms=1054
+2026-11-01 18:24:11 req-94619 POST /v2/jobs/3207 status=200 ms=1880
+2026-11-01 18:25:09 req-61583 POST /web/events/5397 status=200 ms=2210
+2026-11-01 18:25:15 req-94997 GET /app/sessions/7377 status=404 ms=1938
+2026-11-01 18:25:20 req-19249 POST /v2/sessions/2072 status=404 ms=965
+2026-11-01 18:26:13 req-97720 PUT /v2/items/1781 status=404 ms=1185
+2026-11-01 18:26:54 req-33267 POST /internal/sessions/5022 status=400 ms=60
+2026-11-01 18:27:02 req-61697 POST /internal/events/4321 status=200 ms=2213
+2026-11-01 18:27:30 req-21341 GET /v2/events/9673 status=200 ms=260
+2026-11-01 18:28:47 req-58785 GET /app/jobs/2764 status=204 ms=1394
+2026-11-01 18:28:53 req-97494 POST /web/jobs/9123 status=404 ms=1031
+2026-11-01 18:29:56 req-17499 GET /web/records/9355 status=400 ms=965
+2026-11-01 18:31:23 req-32539 PUT /web/records/6202 status=200 ms=257
+2026-11-01 18:32:51 req-24116 GET /web/sessions/7424 status=404 ms=1427
+2026-11-01 18:33:13 req-21663 GET /v2/events/5653 status=204 ms=692
+2026-11-01 18:34:37 req-68536 PUT /internal/jobs/7882 status=400 ms=917
+2026-11-01 18:35:10 req-22575 PUT /web/items/6802 status=400 ms=1182
+2026-11-01 18:35:15 req-82528 GET /app/records/6652 status=404 ms=1947
+
+--- follow-up from Noor ---
+Nobody on our side changed anything in the settings before this started, as far as we can tell. Our account manager suggested that I send this to support directly, which is why I am writing here. We keep a short list of known issues on our side, and this one is not on it. Our own IT team looked at our network and found nothing that would explain it.
+
+--
+Noor Reyes
+Wyndham Tools
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

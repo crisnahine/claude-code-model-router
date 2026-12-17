@@ -1,0 +1,54 @@
+Ticket: T0014
+Received: 2026-11-06 10:18
+From: Rafael Lindqvist <rafael.lindqvist@quillandsparrow.example.org>
+Account: Quill and Sparrow (plan: Free)
+
+-- form --
+Section: Profile settings
+Problem: an error message appears and nothing is saved
+Refund requested: none
+-- end form --
+
+A colleague asked me to report a problem with a profile on our account. The page involved is Profile settings, and what we see is that an error message appears and nothing is saved. We are happy to jump on a call if that is faster than writing back and forth. I am sending this from my own address because the shared support mailbox at our company is not monitored today. I have copied in a few details below that may help your team find the cause. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. We would like a written summary of the cause once you find it, for our records. Our account manager suggested that I send this to support directly, which is why I am writing here. I checked your status page and it shows no incident, so I assume this is specific to our account. We run the product on the latest version of two common browsers and the result is the same in both. Our invoice total this month was $4,241.76, in case that helps you find us.
+
+--- reply from Ines (support) ---
+Thanks for the report. I have read it and added your account details to the ticket.
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+While we look, you can keep working as you do now; nothing you do will make this worse.
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+
+--- details pasted by the customer ---
+2026-11-01 12:30:12 req-71246 POST /v2/events/2647 status=404 ms=1845
+2026-11-01 12:31:07 req-63035 PUT /internal/jobs/1224 status=404 ms=1631
+2026-11-01 12:32:36 req-80480 GET /internal/events/8994 status=200 ms=2383
+2026-11-01 12:34:04 req-53308 POST /v2/events/9391 status=200 ms=2397
+2026-11-01 12:34:29 req-89084 PUT /web/sessions/1995 status=400 ms=1481
+2026-11-01 12:34:53 req-35375 POST /app/records/6767 status=400 ms=845
+2026-11-01 12:36:03 req-72304 GET /app/events/7183 status=200 ms=1169
+2026-11-01 12:36:48 req-67395 GET /v2/jobs/514 status=404 ms=2075
+2026-11-01 12:37:40 req-38272 POST /internal/items/3268 status=500 ms=464
+2026-11-01 12:37:58 req-11387 GET /app/items/3207 status=500 ms=1398
+2026-11-01 12:38:04 req-90094 GET /app/sessions/9865 status=500 ms=349
+2026-11-01 12:38:42 req-45824 GET /v2/sessions/5000 status=500 ms=1257
+2026-11-01 12:38:47 req-88895 POST /app/events/2303 status=200 ms=1360
+2026-11-01 12:38:58 req-62856 POST /app/jobs/5507 status=404 ms=1168
+2026-11-01 12:40:09 req-66927 GET /internal/jobs/8442 status=200 ms=1975
+2026-11-01 12:41:15 req-27407 POST /app/jobs/4449 status=409 ms=1579
+2026-11-01 12:42:12 req-23085 GET /app/sessions/532 status=404 ms=1357
+2026-11-01 12:43:07 req-27391 POST /v2/items/5613 status=200 ms=243
+2026-11-01 12:44:27 req-23538 GET /app/jobs/8830 status=409 ms=1969
+2026-11-01 12:44:39 req-85760 GET /app/events/9106 status=200 ms=336
+2026-11-01 12:45:39 req-72627 GET /app/events/1208 status=204 ms=425
+2026-11-01 12:46:49 req-90434 POST /app/records/4961 status=204 ms=1143
+2026-11-01 12:47:05 req-93141 GET /internal/records/7537 status=200 ms=748
+2026-11-01 12:47:46 req-28133 GET /internal/records/4146 status=200 ms=2096
+2026-11-01 12:48:43 req-50186 POST /internal/jobs/4915 status=204 ms=788
+2026-11-01 12:49:53 req-46652 GET /web/jobs/5883 status=200 ms=1754
+
+--- follow-up from Rafael ---
+Please tell me if you need a screen recording, and I will make one tonight. We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine. Our own IT team looked at our network and found nothing that would explain it. We use the product every day for our core work, so we notice a change quickly.
+
+--
+Rafael Lindqvist
+Quill and Sparrow
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

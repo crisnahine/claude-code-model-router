@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: amberrelay
+Version: 4.15.2
+Summary: A thin layer over the platform's file watcher that hides its differences between systems.
+Home-page: https://example.org/amberrelay
+Author: the quillbar authors
+Requires-Python: >=3.8

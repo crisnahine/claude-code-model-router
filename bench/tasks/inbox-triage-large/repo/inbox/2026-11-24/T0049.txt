@@ -1,0 +1,54 @@
+Ticket: T0049
+Received: 2026-11-24 09:16
+From: Dmitri Fitzgerald <dmitri.fitzgerald@ostravaprint.example.org>
+Account: Ostrava Print (plan: Free)
+
+-- form --
+Module: outbound hooks
+Issue: records that belong to another customer are visible
+Refund requested: none
+-- end form --
+
+An automation that has run for months has stopped doing its job. The page involved is outbound hooks, and what we see is that records that belong to another customer are visible. I can give you a login for a test user if you would like to see it for yourselves. My manager asked me to get this resolved before our next planning meeting, which is on Thursday. I have not made any changes to our contract or our plan, in case that matters. We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine. Nobody on our side changed anything in the settings before this started, as far as we can tell. Our own IT team looked at our network and found nothing that would explain it. A similar thing happened last spring and cleared by itself after a day, but this time it has lasted longer. Please tell me if you need a screen recording, and I will make one tonight. Our invoice total this month was $3,976.15, in case that helps you find us.
+
+--- reply from Kofi (support) ---
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+I checked the account and can see the activity you describe on the dates you gave.
+Thanks for the report. I have read it and added your account details to the ticket.
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+
+--- details pasted by the customer ---
+2026-11-01 16:23:49 req-39373 PUT /web/jobs/6747 status=404 ms=968
+2026-11-01 16:25:15 req-25270 PUT /app/records/4424 status=409 ms=2164
+2026-11-01 16:26:16 req-23928 POST /web/sessions/4212 status=400 ms=505
+2026-11-01 16:26:25 req-34445 GET /web/sessions/5858 status=200 ms=1309
+2026-11-01 16:27:18 req-96377 PUT /v2/items/6400 status=200 ms=700
+2026-11-01 16:27:22 req-81421 GET /web/jobs/8457 status=404 ms=1372
+2026-11-01 16:27:31 req-71219 GET /app/records/7637 status=200 ms=719
+2026-11-01 16:27:39 req-51985 POST /app/sessions/7901 status=200 ms=363
+2026-11-01 16:28:06 req-98884 GET /v2/jobs/1378 status=400 ms=482
+2026-11-01 16:28:53 req-27556 POST /web/items/7286 status=404 ms=2211
+2026-11-01 16:29:49 req-62925 PUT /app/records/1204 status=204 ms=1404
+2026-11-01 16:31:16 req-19954 GET /web/records/1058 status=400 ms=1847
+2026-11-01 16:31:51 req-89500 GET /v2/items/6567 status=409 ms=1872
+2026-11-01 16:32:43 req-11152 PUT /web/jobs/6556 status=200 ms=1072
+2026-11-01 16:33:40 req-79759 POST /web/items/4895 status=200 ms=1808
+2026-11-01 16:35:02 req-99196 POST /app/sessions/2299 status=404 ms=1670
+2026-11-01 16:35:47 req-52820 PUT /web/jobs/4939 status=400 ms=1222
+2026-11-01 16:36:11 req-24566 POST /app/records/5049 status=400 ms=1117
+2026-11-01 16:37:32 req-96611 GET /app/items/6340 status=409 ms=2019
+2026-11-01 16:38:59 req-12894 POST /web/events/1923 status=200 ms=263
+2026-11-01 16:39:12 req-15343 PUT /internal/events/2141 status=200 ms=726
+2026-11-01 16:39:29 req-76254 PUT /app/records/5086 status=500 ms=814
+2026-11-01 16:39:48 req-67121 GET /internal/records/9953 status=400 ms=2360
+2026-11-01 16:40:46 req-11158 GET /internal/sessions/5627 status=409 ms=2185
+2026-11-01 16:41:36 req-37404 PUT /app/events/9036 status=400 ms=1982
+2026-11-01 16:42:32 req-88190 GET /app/sessions/7857 status=404 ms=548
+
+--- follow-up from Dmitri ---
+We use the product every day for our core work, so we notice a change quickly. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. I have copied in a few details below that may help your team find the cause. Two of my colleagues see exactly what I see, so I do not think it is only my computer.
+
+--
+Dmitri Fitzgerald
+Ostrava Print
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

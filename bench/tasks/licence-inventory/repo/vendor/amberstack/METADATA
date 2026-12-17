@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: amberstack
+Version: 4.12.1
+Summary: Reads and checks a stream of records and reports the ones that do not fit the schema.
+Home-page: https://example.org/amberstack
+Author: Redmere Software Collective
+Requires-Python: >=3.8

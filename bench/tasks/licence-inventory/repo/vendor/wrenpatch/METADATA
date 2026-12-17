@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: wrenpatch
+Version: 2.18.8
+Summary: Turns a folder of templates into files, with a cache so a rebuild only redoes what changed.
+Home-page: https://example.org/wrenpatch
+Author: the quillbar authors
+Requires-Python: >=3.8

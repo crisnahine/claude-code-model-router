@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: quillcache
+Version: 2.12.9
+Summary: Small helpers for retrying work with a delay that grows after each failure.
+Home-page: https://example.org/quillcache
+Author: Redmere Software Collective
+Requires-Python: >=3.8

@@ -1,0 +1,54 @@
+Ticket: T0019
+Received: 2026-11-10 10:29
+From: Sana Kowalski <sana.kowalski@marlowtextiles.example.org>
+Account: Marlow Textiles (plan: Free)
+
+-- form --
+Product area: third-party sync
+What happened: the page will not load
+Refund requested: none
+-- end form --
+
+Our developers hit a problem connecting our systems to yours this week. The page involved is third-party sync, and what we see is that the page will not load. A similar thing happened last spring and cleared by itself after a day, but this time it has lasted longer. We keep a short list of known issues on our side, and this one is not on it. If this is a known limit of the product, please say so and point me to where it is written down. Two of my colleagues see exactly what I see, so I do not think it is only my computer. I checked your status page and it shows no incident, so I assume this is specific to our account. The people most affected are in our operations team, who rely on this for their daily routine. We are happy to jump on a call if that is faster than writing back and forth. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. Our invoice total this month was $7,627.74, in case that helps you find us.
+
+--- reply from Kofi (support) ---
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+I attached the support article that covers the usual causes, in case one of them fits.
+I checked the account and can see the activity you describe on the dates you gave.
+While we look, you can keep working as you do now; nothing you do will make this worse.
+
+--- details pasted by the customer ---
+2026-11-01 14:18:57 req-59795 POST /v2/jobs/3712 status=200 ms=1035
+2026-11-01 14:19:44 req-20991 GET /web/items/6931 status=500 ms=516
+2026-11-01 14:20:39 req-57600 PUT /app/items/8782 status=404 ms=2183
+2026-11-01 14:20:42 req-85995 GET /v2/items/3242 status=200 ms=2208
+2026-11-01 14:21:06 req-18481 POST /internal/items/4305 status=200 ms=1784
+2026-11-01 14:22:25 req-64459 GET /web/items/2985 status=200 ms=1221
+2026-11-01 14:23:06 req-15998 POST /v2/events/8625 status=400 ms=260
+2026-11-01 14:23:29 req-55520 GET /app/items/4084 status=204 ms=987
+2026-11-01 14:24:04 req-82546 POST /app/events/955 status=204 ms=1472
+2026-11-01 14:24:58 req-61299 POST /web/sessions/5604 status=200 ms=1674
+2026-11-01 14:26:20 req-76761 PUT /v2/jobs/9544 status=204 ms=1110
+2026-11-01 14:26:46 req-24670 POST /internal/sessions/4477 status=409 ms=2385
+2026-11-01 14:27:31 req-84133 GET /internal/items/9351 status=404 ms=1678
+2026-11-01 14:27:58 req-30704 POST /app/items/3696 status=500 ms=1402
+2026-11-01 14:28:17 req-91579 GET /internal/records/4078 status=409 ms=419
+2026-11-01 14:28:21 req-28975 POST /v2/events/7021 status=500 ms=1756
+2026-11-01 14:28:44 req-39683 PUT /app/records/1780 status=204 ms=150
+2026-11-01 14:28:50 req-13968 PUT /internal/items/9928 status=204 ms=562
+2026-11-01 14:30:15 req-94494 POST /v2/items/8267 status=409 ms=1561
+2026-11-01 14:31:33 req-63754 PUT /web/events/8482 status=204 ms=1269
+2026-11-01 14:31:34 req-35749 POST /app/items/8902 status=409 ms=2045
+2026-11-01 14:31:52 req-78324 GET /internal/jobs/4679 status=204 ms=1505
+2026-11-01 14:32:23 req-95512 PUT /web/records/3591 status=204 ms=454
+2026-11-01 14:32:39 req-67952 POST /app/items/8926 status=409 ms=1821
+2026-11-01 14:33:47 req-61320 PUT /app/jobs/7809 status=200 ms=739
+2026-11-01 14:34:29 req-71387 GET /v2/items/3456 status=400 ms=2372
+
+--- follow-up from Sana ---
+I have not made any changes to our contract or our plan, in case that matters. Nobody on our side changed anything in the settings before this started, as far as we can tell. Please tell me if you need a screen recording, and I will make one tonight. We use the product every day for our core work, so we notice a change quickly.
+
+--
+Sana Kowalski
+Marlow Textiles
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

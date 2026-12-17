@@ -1,0 +1,54 @@
+Ticket: T0034
+Received: 2026-11-17 07:31
+From: Marcus Moreau <marcus.moreau@lowtherclinic.example.org>
+Account: Lowther Clinic (plan: Business)
+
+-- form --
+Product area: account profile
+What happened: a setting does not stay changed
+Refund requested: none
+-- end form --
+
+A colleague asked me to report a problem with a profile on our account. The page involved is account profile, and what we see is that a setting does not stay changed. My manager asked me to get this resolved before our next planning meeting, which is on Thursday. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine. The people most affected are in our operations team, who rely on this for their daily routine. I would rather you keep the whole thread on this ticket so my team can follow it. Please tell me if you need a screen recording, and I will make one tonight. I can give you a login for a test user if you would like to see it for yourselves. I have not made any changes to our contract or our plan, in case that matters. Our invoice total this month was $6,124.13, in case that helps you find us.
+
+--- reply from Ravi (support) ---
+I attached the support article that covers the usual causes, in case one of them fits.
+Thanks for the report. I have read it and added your account details to the ticket.
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+I have asked the team that owns this area to look at the logs for your workspace.
+
+--- details pasted by the customer ---
+2026-11-01 18:21:46 req-65716 GET /app/events/7980 status=400 ms=292
+2026-11-01 18:22:23 req-38219 PUT /web/sessions/3778 status=400 ms=260
+2026-11-01 18:23:32 req-78416 PUT /web/records/7052 status=400 ms=1873
+2026-11-01 18:23:59 req-57630 POST /web/records/8330 status=200 ms=1499
+2026-11-01 18:24:00 req-31600 PUT /web/records/6888 status=400 ms=79
+2026-11-01 18:24:44 req-27128 GET /v2/sessions/6997 status=200 ms=1331
+2026-11-01 18:25:48 req-10865 GET /v2/sessions/6559 status=404 ms=1303
+2026-11-01 18:26:35 req-92616 GET /web/items/4625 status=400 ms=200
+2026-11-01 18:27:02 req-71418 POST /web/sessions/9294 status=200 ms=1939
+2026-11-01 18:27:29 req-79567 PUT /v2/records/4124 status=200 ms=2259
+2026-11-01 18:27:52 req-93011 POST /app/sessions/5048 status=204 ms=352
+2026-11-01 18:27:53 req-16170 POST /internal/items/6161 status=200 ms=1384
+2026-11-01 18:28:44 req-66286 GET /app/events/7527 status=404 ms=779
+2026-11-01 18:29:34 req-38058 GET /app/items/2478 status=200 ms=2170
+2026-11-01 18:30:29 req-46651 POST /internal/events/5796 status=200 ms=1959
+2026-11-01 18:30:52 req-78586 PUT /app/records/5278 status=400 ms=1995
+2026-11-01 18:31:05 req-65220 POST /internal/sessions/2367 status=404 ms=1411
+2026-11-01 18:31:54 req-38154 GET /internal/items/8502 status=409 ms=117
+2026-11-01 18:32:24 req-49022 GET /internal/jobs/7613 status=400 ms=715
+2026-11-01 18:33:27 req-43757 PUT /app/sessions/1342 status=204 ms=660
+2026-11-01 18:34:00 req-15581 GET /internal/records/8193 status=200 ms=1727
+2026-11-01 18:35:12 req-61060 GET /v2/jobs/9630 status=404 ms=2258
+2026-11-01 18:35:32 req-18410 POST /app/items/3351 status=200 ms=626
+2026-11-01 18:35:54 req-24666 POST /v2/items/151 status=204 ms=2391
+2026-11-01 18:36:01 req-44879 POST /app/sessions/4596 status=200 ms=139
+2026-11-01 18:37:05 req-24985 POST /v2/sessions/8651 status=400 ms=1493
+
+--- follow-up from Marcus ---
+A similar thing happened last spring and cleared by itself after a day, but this time it has lasted longer. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. We use the product every day for our core work, so we notice a change quickly. We would like a written summary of the cause once you find it, for our records.
+
+--
+Marcus Moreau
+Lowther Clinic
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

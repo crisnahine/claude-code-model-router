@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: yarrowmark
+Version: 4.15.5
+Summary: Splits long text into pieces that respect sentence and paragraph breaks.
+Home-page: https://example.org/yarrowmark
+Author: A. Lindqvist and contributors
+Requires-Python: >=3.8
