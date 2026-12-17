@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from support import PLUGIN, SLOWDOWN, TOO_DEEP, Sandbox, run_hook
-from modelrouter import hooks, router, session, settings, skills, spawn, store
+from modelrouter import agents, hooks, router, session, settings, skills, spawn, store
 from modelrouter import config as cfg
 from modelrouter import mod as modpath
 
@@ -1372,6 +1372,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
             self.assertIn("stopped before", asked)
             self.assertIn("additionalDirectories", asked)
             self.assertNotIn("--add-dir", asked)
+            self.assertIn("additionalDirectories", self.asked("x:nosuch"))
             self.assertEqual(self.verdict("mine"), "")
 
     def test_a_skill_of_the_project_or_the_user_runs_over_a_listed_folders_of_its_name(self):
@@ -1405,7 +1406,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                 self.assertEqual(self.verdict(), "")
 
     def test_a_skill_called_by_its_added_folders_name_is_held_to_the_limits(self):
-        """Measured on Claude Code 2.1.349 and 2.1.350: where a project's skill has the plain name, an added folder's is `folder:skill`."""
+        """Measured on Claude Code 2.1.350 and 2.1.351: where a project's skill has the plain name, an added folder's is `folder:skill`."""
         (self.project / ".git").mkdir()
         extra = Path(self.tmp.name) / "tools" / "My Cli"
         self.put("context: fork\nmodel: haiku\n")
@@ -1468,6 +1469,86 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.installed(self.home / "nowhere")
         self.assertEqual(self.verdict("a-b"), "")
 
+    def market_plugin(self, manifest: dict | None, files: dict[str, str], entry: dict | None = None) -> None:
+        """The plugin `mani` installed from the marketplace `mk`, with its plugin.json, its files and its marketplace entry."""
+        plugins = self.home / "plugins"
+        shutil.rmtree(plugins, ignore_errors=True)
+        root, market = plugins / "cache" / "mk" / "mani" / "1.0.0", plugins / "marketplaces" / "mk"
+        for path, text in files.items():
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_bytes(text.encode("utf-8"))
+        if manifest is not None:
+            (root / ".claude-plugin").mkdir(parents=True)
+            (root / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": "mani", **manifest}))
+        (market / ".claude-plugin").mkdir(parents=True)
+        (market / ".claude-plugin" / "marketplace.json").write_text(json.dumps(
+            {"name": "mk", "plugins": [{"name": "other", "skills": ["./more/nope"]}, {"name": "mani", "source": "./x", **(entry or {})}]}))
+        self.installed(root, "mani@mk")
+        (plugins / "known_marketplaces.json").write_text(json.dumps({"mk": {"installLocation": str(market)}}))
+
+    def test_a_plugins_fork_is_found_wherever_its_manifest_or_marketplace_entry_declares_it(self):
+        """Measured on Claude Code 2.1.351: each of these ran on the model it names, called by the name given here."""
+        fork = "---\ndescription: d\ncontext: fork\nmodel: opus\n---\nx\n"
+        bare, plain = fork.replace("model: opus\n", ""), "---\ndescription: d\n---\nx\n"
+        for label, name, manifest, files, entry in (
+                ("a listed skill folder", "mani:next-js", {"skills": ["./more/next.js"]}, {"more/next.js/SKILL.md": fork}, None),
+                ("a root skill with no name", "mani:mani", {}, {"SKILL.md": fork}, None),
+                ("a root skill with a name", "mani:My-Tool", {}, {"SKILL.md": fork.replace("---\n", "---\nname: My Tool\n", 1)}, None),
+                ("a commands folder", "mani:dep", {"commands": ["./cmds"]}, {"cmds/dep.md": fork}, None),
+                ("a folder in it", "mani:sub:dep", {"commands": "./cmds"}, {"cmds/sub/dep.md": fork}, None),
+                ("a command file", "mani:one", {"commands": ["./one.md"]}, {"one.md": fork}, None),
+                ("a map to a file", "mani:about", {"commands": {"about": {"source": "./x/y.md"}}}, {"x/y.md": fork}, None),
+                ("a map with the model", "mani:about", {"commands": {"about": {"source": "./x/y.md", "model": "opus"}}}, {"x/y.md": bare}, None),
+                ("a map with the text", "mani:about", {"commands": {"about": {"content": fork}}}, {}, None),
+                ("an entry's skill", "mani:one", None, {"more/one/SKILL.md": fork}, {"skills": ["./more/one"], "strict": False}),
+                ("an entry's skill beside a manifest", "mani:one", {}, {"more/one/SKILL.md": fork, "skills/z/SKILL.md": plain}, {"skills": ["./more/one"]}),
+                ("an entry's command", "mani:dep", None, {"cmds/dep.md": fork}, {"commands": ["./cmds/dep.md"], "strict": False})):
+            with self.subTest(label):
+                self.market_plugin(manifest, files, entry)
+                self.assertEqual(self.verdict(name), "deny")
+                self.assertEqual(self.verdict("mani:nosuch"), "")
+                self.market_plugin(manifest and json.loads(json.dumps(manifest).replace("opus", "haiku")),
+                                   {path: text.replace("opus", "haiku") for path, text in files.items()}, entry)
+                self.assertEqual(self.verdict(name), "")
+
+    def test_a_plugins_command_map_that_names_no_fork_goes_ahead(self):
+        for value in ({"about": {"content": "Explain this.", "model": "opus"}}, {"about": {"source": "./y.md", "model": "opus"}},
+                      {"about": 5, "x": {"content": 5}, "y": {"source": ["a"]}}, {"about": {"source": "../../out.md"}}, [5, "", "a\0b"], 7):
+            with self.subTest(value=value):
+                self.market_plugin({"commands": value}, {"y.md": "---\ndescription: d\n---\nx\n"}, {"commands": value})
+                self.assertEqual((self.verdict("mani:about"), self.verdict("about")), ("", ""))
+
+    def test_a_plugin_skill_whose_name_holds_a_colon_is_found_by_it(self):
+        self.market_plugin({}, {"skills/n0/SKILL.md": "---\nname: a:b\ndescription: d\ncontext: fork\nmodel: opus\n---\nx\n"})
+        self.assertEqual((self.verdict("mani:a:b"), self.verdict("mani:a:c")), ("deny", ""))
+
+    def test_an_added_folders_skill_never_counts_as_the_projects_own(self):
+        """With one name in an `--add-dir` and a listed folder, either may run, so the listed one still counts."""
+        (self.project / ".git").mkdir()
+        added, listed = Path(self.tmp.name) / "added", Path(self.tmp.name) / "listed"
+        self.put("context: fork\nmodel: haiku\n", added / ".claude" / "skills")
+        self.put("context: fork\nmodel: opus\n", listed / ".claude" / "skills")
+        self.listing(str(listed))
+        os.environ["CLAUDE_PID"] = "4242"
+        with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--add-dir", str(added)]):
+            self.assertEqual(self.verdict(), "deny")
+
+    def test_a_folder_both_added_and_listed_is_searched_once(self):
+        (self.project / ".git").mkdir()
+        extra = Path(self.tmp.name) / "extra"
+        self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills")
+        self.listing(str(extra), "../extra")
+        os.environ["CLAUDE_PID"] = "4242"
+        with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--add-dir", str(extra)]):
+            self.assertEqual(skills._beside(self.project, True), [])
+            self.assertEqual([path for path, _ in skills._files("forky", self.project, True, limited=True)[0]],
+                             [extra / ".claude" / "skills" / "forky" / "SKILL.md"])
+
+    def test_a_name_with_no_plain_letter_matches_no_plugin_skill_but_its_own(self):
+        self.put("context: fork\nmodel: haiku\n", name="\u6d4b\u8bd5")
+        self.market_plugin({}, {"skills/\u5ba1\u67e5/SKILL.md": "---\ndescription: d\ncontext: fork\nmodel: opus\n---\nx\n"})
+        self.assertEqual((self.verdict("\u6d4b\u8bd5"), self.verdict("mani:-")), ("", "deny"))
+
     def test_a_linked_worktrees_main_checkout_counts_as_the_projects_own(self):
         (self.project / ".git").mkdir()
         tree, extra = Path(self.tmp.name) / "tree", Path(self.tmp.name) / "extra"
@@ -1477,8 +1558,13 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         (tree / ".claude").mkdir()
         (tree / ".claude" / "settings.local.json").write_text(json.dumps({"permissions": {"additionalDirectories": [str(extra)]}}))
         call = {"session_id": "s1", "cwd": str(tree), "tool_name": "Skill", "tool_input": {"skill": "forky"}}
-        with mock.patch.object(cfg, "main_checkout", lambda folder, held=False: self.project if folder == tree else None):
+        with mock.patch.object(cfg, "main_checkout", lambda folder, held=False: self.project if folder == tree else None), \
+                mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
             self.assertIsNone(hooks.pre_skill(call))
+            # A worktree that had skills of its own at the start never loaded its main checkout's.
+            had = [(self.project, tree, True, True)]
+            with mock.patch.object(agents, "recorded_through", lambda: had):
+                self.assertEqual(hooks.pre_skill(call)["hookSpecificOutput"]["permissionDecision"], "deny")
             shutil.rmtree(self.project / ".claude" / "skills")
             self.assertEqual(hooks.pre_skill(call)["hookSpecificOutput"]["permissionDecision"], "deny")
 

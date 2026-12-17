@@ -423,32 +423,39 @@ def installed_roots(plugin: str | None = None) -> list[Path]:
     return list(dict.fromkeys(roots))
 
 
-def _listed(plugin: str, root: Path) -> list[Path]:
-    """The agent files the plugin's manifest and marketplace entry name, which replace the agents/ scan when any are
-    named."""
+def manifests(root: Path, plugin: str | None = None) -> list[dict]:
+    """The plugin.json of the plugin installed at `root`, and its entry in each marketplace it was installed from, whose
+    component fields Claude Code adds to it."""
+    def load(path: Path) -> dict:
+        return cfg._kept(("json", path), lambda: store.load_dict(path))
+
     plugins = store.claude_home() / "plugins"
-    sources = [store.load_dict(root / ".claude-plugin" / "plugin.json")]
-    record = store.load_dict(plugins / "installed_plugins.json").get("plugins")
-    known = store.load_dict(plugins / "known_marketplaces.json")
+    sources = [load(root / ".claude-plugin" / "plugin.json")]
+    record, known = load(plugins / "installed_plugins.json").get("plugins"), load(plugins / "known_marketplaces.json")
     for key, installs in record.items() if isinstance(record, dict) else []:
         name, _, market = str(key).partition("@")
         installs = installs if isinstance(installs, list) else [installs]
-        if name != plugin or str(root) not in [i.get("installPath") for i in installs if isinstance(i, dict)]:
+        if plugin not in (None, name) or str(root) not in [i.get("installPath") for i in installs if isinstance(i, dict)]:
             continue
         location = known.get(market)
         location = location.get("installLocation") if isinstance(location, dict) else None
-        entries = store.load_dict(Path(location) / ".claude-plugin" / "marketplace.json").get("plugins") \
-            if isinstance(location, str) else None
-        sources += [e for e in entries if isinstance(e, dict) and e.get("name") == plugin] \
-            if isinstance(entries, list) else []
-    listed = []
-    for source in sources:
-        value = source.get("agents")
-        for item in [value] if isinstance(value, str) else value if isinstance(value, list) else []:
-            # Claude Code doesn't load a listed path that escapes the plugin root.
-            if isinstance(item, str) and _inside(root / item, root):
-                listed.append(root / item)
-    return listed
+        entries = load(Path(location) / ".claude-plugin" / "marketplace.json").get("plugins") if isinstance(location, str) else None
+        sources += [e for e in entries if isinstance(e, dict) and e.get("name") == name] if isinstance(entries, list) else []
+    return sources
+
+
+def named_paths(value: object) -> list[str]:
+    """The paths a manifest field names, given as one or as a list."""
+    return [item for item in ([value] if isinstance(value, str) else value if isinstance(value, list) else [])
+            if isinstance(item, str) and item]
+
+
+def _listed(plugin: str, root: Path) -> list[Path]:
+    """The agent files the plugin's manifest and marketplace entry name, which replace the agents/ scan when any are
+    named."""
+    # Claude Code doesn't load a listed path that escapes the plugin root.
+    return [root / item for source in manifests(root, plugin) for item in named_paths(source.get("agents"))
+            if _inside(root / item, root)]
 
 
 def _inside(path: Path, root: Path) -> bool:
@@ -576,7 +583,7 @@ def recorded(project: Path, roots: bool = False) -> list[Path]:
 def recorded_listed() -> list[Path]:
     """The folders a local settings file listed when this session first started."""
     kept = _record(launch.started(os.environ.get("CLAUDE_PID"))).get("listed")
-    return [Path(folder) for folder in kept if isinstance(folder, str)] if isinstance(kept, list) else []
+    return [Path(folder) for folder in kept if isinstance(folder, str) and "\0" not in folder] if isinstance(kept, list) else []
 
 
 def _there_at(tree: Path, kind: str, began: float, made: bool) -> bool:

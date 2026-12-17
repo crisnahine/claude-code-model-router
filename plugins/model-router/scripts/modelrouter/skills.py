@@ -9,6 +9,7 @@ import re
 import sys
 import time
 from collections import deque
+from collections.abc import Iterable
 from pathlib import Path
 
 from . import agents, launch, router, session, settings, spawn, store
@@ -31,12 +32,14 @@ class _Search:
     """What one lookup may spend on folders, files and work; `cut` says it ran out, or left folders unlisted. Under a limit
     the counts are the whole limit, so a slow disk or a busy machine doesn't change what is found. `until`, a clock time
     given only where no limit is set, also stops it. With `unsure`, a skill file whose `name` this reader can't tell may
-    be the one asked for, and `guessed` holds each such file found."""
+    be the one asked for, and `guessed` holds each such file found. `forms` holds the text and model a plugin's manifest
+    gives a command, by the file it names."""
 
     def __init__(self, unsure: bool = False, until: float | None = None) -> None:
         self.dirs, self.files, self.work, self.cut, self.unsure = SCAN_DIRS, SCAN_FILES, SCAN_WORK, False, unsure
         self.until = until
         self.guessed: set[Path] = set()
+        self.forms: dict[Path, list[tuple[bytes | None, str | None]]] = {}
 
     def _out(self) -> bool:
         out = self.work < 0 or (self.until is not None and time.monotonic() > self.until)
@@ -301,13 +304,12 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, nested: bool = 
     reg, bound = snap.registry, None
     facts = router.Facts(agent=name, tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
     try:
-        files, cut, guessed = _files(name, snap.project, limited, None if limited else time.monotonic() + OPEN_SECONDS, nested,
+        files, cut, search = _files(name, snap.project, limited, None if limited else time.monotonic() + OPEN_SECONDS, nested,
                                      limited)
     except UnicodeError:
-        files, cut, guessed = [], False, set()  # a name that no folder can hold
+        files, cut, search = [], False, _Search()  # a name that no folder can hold
     read = []
-    for path, source in files:
-        info = _read(path)
+    for path, source, info in ((path, source, info) for path, source in files for info in _infos(path, search)):
         read.append(info)
         shown = settings.shown(path, snap.project) if source == "project" else \
             cfg.plain(f"{path.parent.name}/{path.name}", None) or "a skill file"
@@ -315,7 +317,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, nested: bool = 
             if limited:
                 full = (source != "project" and cfg.plain(path.as_posix(), None)) or shown
                 why = (f"the skill file {full}, whose name the router can't read, may be {skill}, and the router can't "
-                       f"tell which model its subagent runs on, so {it} can't run" if path in guessed else
+                       f"tell which model its subagent runs on, so {it} can't run" if path in search.guessed else
                        f"the skill file {full} can't be read here, so the router can't tell which model its subagent "
                        f"runs on, and {it} can't run")
                 return _deny(f"{why}. Ask the user to fix the frontmatter of {full}, or to change max_tier or min_tier in "
@@ -400,7 +402,8 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, nested: bool = 
             if listed else ""
         fix = f"start Claude Code with {ADD_DIRS} --add-dir folders or fewer" if many else \
             f"list {LISTED_DIRS} folders or fewer and start a new session" if listed else \
-            "have git ignore the repository's large folders"
+            "have git ignore the repository's large folders" + (
+                ", list fewer folders in settings.local.json" if _beside(snap.project, limited) else "")
         return _deny(f"the search for {skill} stopped before it had looked in every folder{why}, so the router can't "
                      f"tell whether a skill of that name in a folder it didn't reach forks a subagent onto a model "
                      f"outside the max_tier or min_tier the user set, and {it} can't run. Ask the user to {fix}, or to "
@@ -469,6 +472,11 @@ def _dashed(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9_]+", "-", name)
 
 
+def _called(own: str | None, name: str) -> bool:
+    """Whether a plugin's skill whose folder or `name` is `own` is called `name`, as written or with dashes."""
+    return _same(own, name) or bool(own) and _same(_dashed(own), re.sub("-+", "-", name))
+
+
 def _in_skills(root: Path, leaf: str, source: str, search: _Search, whole: str | None = None) -> list[Found]:
     """The skill files in the folders of a skills folder whose folder name or `name` (or its part after a colon) is `leaf`;
     with `whole`, only those whose folder name or `name` is that, with its colon. A `name` this reader can't tell matches
@@ -484,7 +492,7 @@ def _in_skills(root: Path, leaf: str, source: str, search: _Search, whole: str |
         path = Path(entry.path) / "SKILL.md"
         if path in seen or not os.path.lexists(path):
             continue
-        if _same(entry.name, whole or leaf) or source == "plugin" and _same(_dashed(entry.name), _dashed(whole or leaf)):
+        if _same(entry.name, whole or leaf) or source == "plugin" and _called(entry.name, whole or leaf):
             found.append((path, source))
         elif search.spend("files"):
             info = _read(path, search)
@@ -495,17 +503,19 @@ def _in_skills(root: Path, leaf: str, source: str, search: _Search, whole: str |
     return found
 
 
-def _in_folder(folder: Path, leaf: str, source: str, search: _Search, whole: str | None = None) -> list[Found]:
-    """The skill file that sits in `folder` itself, a skill folder a plugin's manifest names, when `leaf` is its folder
-    name or its `name`."""
+def _in_folder(folder: Path, leaf: str, source: str, search: _Search, whole: str | None = None,
+               names: Iterable[str] = ()) -> list[Found]:
+    """The skill file that sits in `folder` itself, a skill folder a plugin's manifest names or the plugin's own, when
+    `leaf` is its folder name, its `name` or one of `names`."""
     path = folder / "SKILL.md"
     if not os.path.lexists(path):
         return []
-    if whole is None and _same(folder.name, leaf):
+    if any(_called(own, whole or leaf) for own in (folder.name, *names)):
         return [(path, source)]
     if not search.spend("files"):
         return []
-    return [(path, source)] if _named_as(path, _read(path, search), leaf, whole, search) else []
+    info = _read(path, search)
+    return [(path, source)] if _named_as(path, info, leaf, whole, search) or _called(info["name"], whole or leaf) else []
 
 
 def _named_as(path: Path, info: dict, leaf: str, whole: str | None, search: _Search) -> bool:
@@ -632,7 +642,7 @@ def _added(project: Path) -> tuple[list[Path], bool]:
 
 
 def listed_folders(project: Path, limited: bool = False) -> list[Path]:
-    """The folders with a `.claude` that a settings.local.json lists. Measured on Claude Code 2.1.349 and 2.1.350: one loads its skills,
+    """The folders with a `.claude` that a settings.local.json lists. Measured on Claude Code 2.1.350 and 2.1.351: one loads its skills,
     commands and agents where it is trusted and git doesn't track that file, and none nested below it. Neither condition is
     checked here, so a folder here is only maybe loaded. `limited` adds the folders listed when the session started, which
     Claude Code keeps."""
@@ -673,26 +683,56 @@ def _plugin_roots(only: str | None = None) -> list[Path]:
     return list(dict.fromkeys(roots + agents.installed_roots(only)))
 
 
+def _manifests(root: Path, search: _Search) -> list[dict]:
+    """What declares the plugin's skills and commands. With no limit a plugin's skill is never refused, so its marketplace
+    entries aren't read."""
+    return cfg._kept(("manifests", root, search.unsure), lambda: agents.manifests(root) if search.unsure else
+                     [store.load_dict(root / ".claude-plugin" / "plugin.json")])
+
+
 def _in_plugin(root: Path, leaf: str, search: _Search, whole: str | None = None) -> list[Found]:
-    """The skills of a plugin: its skills/ folder, the folders its manifest's `skills` names, and a SKILL.md at its root
-    when it has neither."""
-    listed = store.load_dict(root / ".claude-plugin" / "plugin.json").get("skills")
-    named = [item for item in ([listed] if isinstance(listed, str) else listed if isinstance(listed, list) else [])
-             if isinstance(item, str) and item]
+    """The skills of a plugin: its skills/ folder, the folders its manifest or marketplace entry names in `skills`, and a
+    SKILL.md at its root when it has neither, which goes by the plugin's name too."""
+    sources = _manifests(root, search)
+    named = [item for source in sources for item in agents.named_paths(source.get("skills"))]
+    own = [root.parent.name, *(source["name"] for source in sources if isinstance(source.get("name"), str))]
     found = _in_skills(root / "skills", leaf, "plugin", search, whole)
     for item in named:
         if agents._inside(root / item, root):  # Claude Code loads no listed path that leaves the plugin
-            found += _in_folder(root / item, leaf, "plugin", search, whole) + _in_skills(root / item, leaf, "plugin", search, whole)
+            found += _in_folder(root / item, leaf, "plugin", search, whole, own if root / item == root else ()) \
+                + _in_skills(root / item, leaf, "plugin", search, whole)
     if not named and not (root / "skills").is_dir():
-        found += _in_folder(root, leaf, "plugin", search, whole)
+        found += _in_folder(root, leaf, "plugin", search, whole, own)
+    return found
+
+
+def _plugin_commands(root: Path, prefix: list[str], leaf: str, search: _Search) -> list[Found]:
+    """The commands of a plugin: its commands/ folder, and the files, folders and map of names that its manifest or
+    marketplace entry gives in `commands`."""
+    found, called = _commands(root / "commands", prefix, leaf, "plugin", search), ":".join([*prefix, leaf])
+    for declared in (source.get("commands") for source in _manifests(root, search)):
+        for item in agents.named_paths(declared):
+            if agents._inside(root / item, root):
+                single = (root / item).is_file()
+                found += _commands(root / item, prefix, leaf, "plugin", search) if not single else \
+                    [(root / item, "plugin")] if _same((root / item).stem, called) else []
+        for name, entry in declared.items() if isinstance(declared, dict) else ():
+            if not isinstance(entry, dict) or not _same(name, called):
+                continue
+            file, text, model = entry.get("source"), entry.get("content"), entry.get("model")
+            path = root / (file if isinstance(file, str) else ".claude-plugin/plugin.json")
+            if isinstance(text, str) or isinstance(file, str) and agents._inside(path, root):
+                found.append((path, "plugin"))
+                search.forms.setdefault(path, []).append((text.encode("utf-8", "replace") if isinstance(text, str) else None,
+                                                          model if isinstance(model, str) else None))
     return found
 
 
 def _files(name: str, project: Path, unsure: bool = False, until: float | None = None, nested: bool = True,
-           limited: bool = False) -> tuple[list[Found], bool, set[Path]]:
+           limited: bool = False) -> tuple[list[Found], bool, _Search]:
     """Every file a skill or command called `name` may be, wherever Claude Code loads one from, by folder name or the name
     its frontmatter gives (or, with `unsure`, a `name` this reader can't tell); whether the search stopped short of
-    looking everywhere; and the files found only for a `name` it can't tell. A bare name walks the nested skills folders,
+    looking everywhere; and the search, with the files found only for a `name` it can't tell. A bare name walks the nested skills folders,
     the slow part in a large repository, unless a project, added, managed or personal folder Claude Code loaded at start
     has a skill folder or a command file of exactly that name, which Claude Code runs over a nested one; a nested twin
     can take the name from a skill that only its `name` gives. Without `nested` a colon name skips the walk when its
@@ -727,7 +767,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
 
     def outranks(folder: Path, entry: str, path: Path, hits: list[Found], mains: set[Path]) -> tuple[bool, bool]:
         """Whether a hit is the one that runs over a nested skill of the name, and over a listed folder's."""
-        # Measured on 2.1.349 and 2.1.350: a skill folder or a command file of exactly the name, in a folder Claude Code
+        # Measured on 2.1.350 and 2.1.351: a skill folder or a command file of exactly the name, in a folder Claude Code
         # loaded at start, wins over a nested skill, and a skill that only gives the name in its `name` doesn't. Any other
         # folder, one a `/cd` moved to included, and another case are left to the walk.
         base = folder.parent
@@ -752,26 +792,26 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
             wins = outranks(base / "commands", f"{leaf}.md", base / "commands" / f"{leaf}.md", hits, command_mains)
             shadowed, own = shadowed or wins[0], own or wins[1]
             found += hits
-        # Measured on 2.1.349 and 2.1.350: a project's or the user's own skill or command of exactly the name runs over a listed folder's.
+        # Measured on 2.1.350 and 2.1.351: a project's or the user's own skill or command of exactly the name runs over a listed folder's.
         search.cut = search.cut or not own and len(listed) > LISTED_DIRS
         for folder in listed[:LISTED_DIRS] if not own else ():
             found += _in_skills(folder / ".claude" / "skills", leaf, "user", search) \
                 + _in_commands(folder / ".claude" / "commands", [], leaf, "user", search)
         for root in _plugin_roots():
-            found += _in_plugin(root, leaf, search) + _in_commands(root / "commands", [], leaf, "plugin", search)
+            found += _in_plugin(root, leaf, search) + _plugin_commands(root, [], leaf, search)
         if shadowed:  # no nested skill runs over it, so the walk can't change what runs
-            return found, search.cut, search.guessed
+            return found, search.cut, search
         for skills in _nested(folders, search, added):
             found += _in_skills(skills, leaf, "project", search)
-        return found, search.cut, search.guessed
+        return found, search.cut, search
     search.cut, listed = search.cut or len(listed) > LISTED_DIRS, listed[:LISTED_DIRS]
     if "/" not in prefix[0]:  # a plugin's own skill or command
         for root in _plugin_roots(prefix[0]):
             hits = _in_plugin(root, leaf, search, whole=":".join([*prefix[1:], leaf]) if prefix[1:] else None) \
-                + _commands(root / "commands", prefix[1:], leaf, "plugin", search)
+                + _plugin_commands(root, prefix[1:], leaf, search)
             shadowed = shadowed or any(path not in search.guessed for path, _ in hits)
             found, settles = found + hits, settles + hits
-    # Measured on 2.1.349 and 2.1.350: a skill of an added folder whose plain name another one has is called `folder:skill`, or
+    # Measured on 2.1.350 and 2.1.351: a skill of an added folder whose plain name another one has is called `folder:skill`, or
     # `parent/folder:skill` where two folders share a name.
     for folder in (*added, *listed):
         for i in range(1, len(prefix) + 1):
@@ -791,17 +831,30 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     # No nested skill can take a colon name over a plugin's own, so with every other folder read the plugin's settles it.
     shadowed = shadowed and not search.cut
     if not nested and any(path not in search.guessed for path, _ in settles):
-        return found, search.cut and not shadowed, search.guessed
+        return found, search.cut and not shadowed, search
     for skills in _nested(folders, search, added):
         found += _in_skills(skills, leaf, "project", search, whole=name)
-    return found, search.cut and not shadowed, search.guessed
+    return found, search.cut and not shadowed, search
 
 
-def _read(path: Path, search: _Search | None = None) -> dict:
+def _infos(path: Path, search: _Search) -> list[dict]:
+    """What the skill file says, and for a command that a plugin's manifest maps, what it says with the map's text and with
+    the map's model, since either may be the one Claude Code runs."""
+    found = []
+    for text, model in search.forms.get(path, [(None, None)]):
+        info = _read(path, text=text)
+        found.append(info)
+        if model:
+            inherits = model.lower() == "inherit"
+            found.append({**info, "model": None if inherits else model, "inherits": inherits})
+    return found
+
+
+def _read(path: Path, search: _Search | None = None, text: bytes | None = None) -> dict:
     """What a skill file says about a fork, and whether this reader is sure of it (`sure`): not when the frontmatter has a
     shape this reader can't follow, or a `context`, `model` or `agent` it can't tell the value of. `search` pays for
-    reading it."""
-    raw = store.read_head(path, agents.HEAD_BYTES)
+    reading it. `text` is read in place of the file."""
+    raw = store.read_head(path, agents.HEAD_BYTES) if text is None else text[:agents.HEAD_BYTES]
     if search is not None and raw is not None:
         front = raw.find(b"\n---", 3) % (len(raw) + 1)  # the frontmatter, or the whole head when it doesn't close
         search.work -= 1000 + 64 * front + 512 * raw.count(b"\n", 0, front)
