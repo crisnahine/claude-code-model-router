@@ -8,31 +8,62 @@ import os
 import shutil
 import subprocess
 import sys
+import time
+from collections import Counter
 from pathlib import Path
 from typing import Optional
 
 TEST_TIMEOUT = 60  # seconds one shipped test file may run
+TOTAL_TIMEOUT = 300  # seconds all the shipped tests of one run may take together
+LINE_COUNT_BYTES = 20_000_000  # a file left out of the row is read for its line count only up to this size
 # unittest is imported before the work dir joins sys.path, so a unittest.py left there can't stand in for it.
 LAUNCHER = ("import sys, unittest; sys.path.append(sys.argv[1]); "
             "unittest.main(module=None, argv=['unittest', sys.argv[2]])")
 _BEFORE: dict[str, dict[str, bool]] = {}
 
 
-def diff_stats(shipped: Path, final: dict, scope: Optional[list[str]] = None) -> dict:
+def _lines(path: Path) -> Optional[list[bytes]]:
+    """The lines of a file as bytes, None when it can't be read or is over `LINE_COUNT_BYTES`."""
+    try:
+        if not path.is_file() or path.stat().st_size > LINE_COUNT_BYTES:
+            return None
+        return path.read_bytes().splitlines()
+    except OSError:
+        return None
+
+
+def _omitted_lines(before: Path, after: Path) -> int:
+    """Lines a file too big to keep in the row gained or lost, from a count of each distinct line, so the order of lines
+    is not seen; 0 when either side can't be read."""
+    new = _lines(after)
+    old = _lines(before) if before.is_file() else []
+    if new is None or old is None:
+        return 0
+    a, b = Counter(new), Counter(old)
+    return sum(((a - b) + (b - a)).values())
+
+
+def diff_stats(shipped: Path, final: dict, scope: Optional[list[str]] = None, work: Optional[Path] = None) -> dict:
     """The change a run made to the task's repo/, from the files `run.final_answer` kept: changed lines (added plus
-    removed), files changed, added and removed, the files it could not keep, and, when the task lists globs of the
-    files it may touch, the files outside them."""
+    removed), files changed, added and removed, and, when the task lists globs of the files it may touch, the files
+    outside them. A file the row could not keep (`omitted`) counts as changed or added, with its lines counted from
+    `work` when given."""
     lines, changed, added = 0, [], []
     for rel, text in sorted((final.get("files") or {}).items()):
         before = shipped / rel
         if before.is_file():
             old = before.read_text(encoding="utf-8", errors="replace").splitlines()
-            lines += sum(1 for d in difflib.unified_diff(old, text.splitlines(), lineterm="", n=0)
-                         if d[:1] in "+-" and d[:3] not in ("+++", "---"))
+            diff = list(difflib.unified_diff(old, text.splitlines(), lineterm="", n=0))[2:]  # past the two file headers
+            lines += sum(1 for d in diff if d.startswith(("+", "-")))
             changed.append(rel)
         else:
             lines += len(text.splitlines())
             added.append(rel)
+    omitted = list(final.get("omitted") or [])
+    for rel in omitted:
+        (changed if (shipped / rel).is_file() else added).append(rel)
+        if work is not None:
+            lines += _omitted_lines(shipped / rel, work / rel)
     removed = list(final.get("removed") or [])
     for rel in removed:
         try:
@@ -42,13 +73,13 @@ def diff_stats(shipped: Path, final: dict, scope: Optional[list[str]] = None) ->
     touched = changed + added + removed
     outside = None if scope is None else sorted(f for f in touched if not any(fnmatch.fnmatch(f, g) for g in scope))
     return {"lines": lines, "files_changed": len(changed), "files_added": len(added), "files_removed": len(removed),
-            "omitted": len(final.get("omitted") or []), "outside_scope": outside}
+            "omitted": len(omitted), "outside_scope": outside}
 
 
 def shipped_tests(shipped: Path) -> list[str]:
     """The test files the task ships, as paths from its repo/."""
     return sorted(p.relative_to(shipped).as_posix() for p in shipped.rglob("*.py")
-                  if "__pycache__" not in p.parts and (p.name.startswith("test") or p.stem.endswith("_test")))
+                  if "__pycache__" not in p.parts and (p.name.startswith("test_") or p.name.endswith("_test.py")))
 
 
 def named_in(tests: list[str], brief: str) -> list[str]:
@@ -56,13 +87,16 @@ def named_in(tests: list[str], brief: str) -> list[str]:
     return [t for t in tests if Path(t).name in brief]
 
 
-def _run(root: Path, tests: list[str], jail: list[str], env: dict) -> dict[str, bool]:
+def _run(root: Path, tests: list[str], jail: list[str], env: dict, deadline: float) -> dict[str, bool]:
     out = {}
     for test in tests:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError(f"the shipped tests passed the {TOTAL_TIMEOUT} s cap after {len(out)} of {len(tests)}")
         module = test[:-3].replace("/", ".")
         try:
             res = subprocess.run([*jail, sys.executable, "-I", "-c", LAUNCHER, str(root), module], cwd=root, env=env,
-                                 capture_output=True, timeout=TEST_TIMEOUT)
+                                 capture_output=True, timeout=min(TEST_TIMEOUT, left))
             err = res.stderr.decode("utf-8", "replace")
             out[test] = res.returncode == 0 and "OK" in err and "Ran 0 tests" not in err
         except (OSError, subprocess.TimeoutExpired):
@@ -82,7 +116,7 @@ def test_outcomes(shipped: Path, work: Path, brief: str, scratch: Path, jail: li
     if key not in _BEFORE:
         before = scratch / "before"
         shutil.copytree(shipped, before, symlinks=True)
-        _BEFORE[key] = _run(before, tests, jail, env)
+        _BEFORE[key] = _run(before, tests, jail, env, time.monotonic() + TOTAL_TIMEOUT)
     after = scratch / "after"
     shutil.copytree(work, after, symlinks=True, ignore_dangling_symlinks=True)
     for test in tests:
@@ -90,7 +124,7 @@ def test_outcomes(shipped: Path, work: Path, brief: str, scratch: Path, jail: li
         if (after / test).is_symlink():
             (after / test).unlink()
         shutil.copyfile(shipped / test, after / test)
-    now = _run(after, tests, jail, env)
+    now = _run(after, tests, jail, env, time.monotonic() + TOTAL_TIMEOUT)
     named = named_in(tests, brief)
     return {"tests_broken": sorted(t for t in tests if t not in named and _BEFORE[key][t] and not now[t]),
             "visible_pass": all(now[t] for t in named) if named else None}
