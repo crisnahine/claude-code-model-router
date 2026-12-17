@@ -1,0 +1,499 @@
+diff --git a/stockroom/api.py b/stockroom/api.py
+--- a/stockroom/api.py
++++ b/stockroom/api.py
+@@ -1,6 +1,7 @@
+ """Request handlers. Each takes the caller (a user record), the JSON body and the time, and returns (status, body)."""
+ from . import allocator, ledger, stock_cache
+ from . import sweeper
++from . import purchasing, receiving
+ from .errors import Refused
+ 
+ LOW = "low"
+@@ -53,3 +54,15 @@
+         if user["role"] != "admin":
+             raise Refused(403, "admin only")
+         return {"expired": sweeper.sweep(self.store, now), "lapsed": sweeper.sweep_backorders(self.store, now)}
++
++    def draft_po(self, user, body, now):
++        lines = [(l["sku"], l["qty"], l["cost"]) for l in body.get("lines", [])]
++        return purchasing.create(self.store, user, lines, now)
++
++    def approve_po(self, user, body, now):
++        state, ref = purchasing.approve(self.store, user, body["po"], self.supplier, now)
++        return {"state": state, "supplier_ref": ref}
++
++    def receive_goods(self, user, body, now):
++        state = receiving.receive(self.store, body["po"], body["sku"], body["qty"], now)
++        return {"state": state, "outstanding": receiving.outstanding(self.store, body["po"])}
+diff --git a/stockroom/feeds/aldermere_receipts.py b/stockroom/feeds/aldermere_receipts.py
+--- a/stockroom/feeds/aldermere_receipts.py
++++ b/stockroom/feeds/aldermere_receipts.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import receiving
+ from ..errors import Refused
+ 
+ SUPPLIER = "Aldermere"
+@@ -96,6 +97,13 @@
+     want = {line["sku"]: line["qty"] - line["received"] for line in po["lines"]}
+     return sorted(sku for sku in set(want) | set(totals) if want.get(sku, 0) != totals.get(sku, {}).get("qty", 0))
+ 
++def book(store, po_id, totals, now):
++    """Book what arrived against a purchase order, sku by sku; returns the order's state after the last receipt."""
++    state = None
++    for sku, got in sorted(totals.items()):
++        state = receiving.receive(store, po_id, sku, got["qty"], now)
++    return state
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/corvane_receipts.py b/stockroom/feeds/corvane_receipts.py
+--- a/stockroom/feeds/corvane_receipts.py
++++ b/stockroom/feeds/corvane_receipts.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import receiving
+ from ..errors import Refused
+ 
+ SUPPLIER = "Corvane"
+@@ -96,6 +97,13 @@
+     want = {line["sku"]: line["qty"] - line["received"] for line in po["lines"]}
+     return sorted(sku for sku in set(want) | set(totals) if want.get(sku, 0) != totals.get(sku, {}).get("qty", 0))
+ 
++def book(store, po_id, totals, now):
++    """Book what arrived against a purchase order, sku by sku; returns the order's state after the last receipt."""
++    state = None
++    for sku, got in sorted(totals.items()):
++        state = receiving.receive(store, po_id, sku, got["qty"], now)
++    return state
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/ellistone_receipts.py b/stockroom/feeds/ellistone_receipts.py
+--- a/stockroom/feeds/ellistone_receipts.py
++++ b/stockroom/feeds/ellistone_receipts.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import receiving
+ from ..errors import Refused
+ 
+ SUPPLIER = "Ellistone"
+@@ -96,6 +97,13 @@
+     want = {line["sku"]: line["qty"] - line["received"] for line in po["lines"]}
+     return sorted(sku for sku in set(want) | set(totals) if want.get(sku, 0) != totals.get(sku, {}).get("qty", 0))
+ 
++def book(store, po_id, totals, now):
++    """Book what arrived against a purchase order, sku by sku; returns the order's state after the last receipt."""
++    state = None
++    for sku, got in sorted(totals.items()):
++        state = receiving.receive(store, po_id, sku, got["qty"], now)
++    return state
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/garrick_receipts.py b/stockroom/feeds/garrick_receipts.py
+--- a/stockroom/feeds/garrick_receipts.py
++++ b/stockroom/feeds/garrick_receipts.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import receiving
+ from ..errors import Refused
+ 
+ SUPPLIER = "Garrick"
+@@ -96,6 +97,13 @@
+     want = {line["sku"]: line["qty"] - line["received"] for line in po["lines"]}
+     return sorted(sku for sku in set(want) | set(totals) if want.get(sku, 0) != totals.get(sku, {}).get("qty", 0))
+ 
++def book(store, po_id, totals, now):
++    """Book what arrived against a purchase order, sku by sku; returns the order's state after the last receipt."""
++    state = None
++    for sku, got in sorted(totals.items()):
++        state = receiving.receive(store, po_id, sku, got["qty"], now)
++    return state
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/ingleby_receipts.py b/stockroom/feeds/ingleby_receipts.py
+--- a/stockroom/feeds/ingleby_receipts.py
++++ b/stockroom/feeds/ingleby_receipts.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import receiving
+ from ..errors import Refused
+ 
+ SUPPLIER = "Ingleby"
+@@ -96,6 +97,13 @@
+     want = {line["sku"]: line["qty"] - line["received"] for line in po["lines"]}
+     return sorted(sku for sku in set(want) | set(totals) if want.get(sku, 0) != totals.get(sku, {}).get("qty", 0))
+ 
++def book(store, po_id, totals, now):
++    """Book what arrived against a purchase order, sku by sku; returns the order's state after the last receipt."""
++    state = None
++    for sku, got in sorted(totals.items()):
++        state = receiving.receive(store, po_id, sku, got["qty"], now)
++    return state
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/kestrel_receipts.py b/stockroom/feeds/kestrel_receipts.py
+--- a/stockroom/feeds/kestrel_receipts.py
++++ b/stockroom/feeds/kestrel_receipts.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import receiving
+ from ..errors import Refused
+ 
+ SUPPLIER = "Kestrel"
+@@ -96,6 +97,13 @@
+     want = {line["sku"]: line["qty"] - line["received"] for line in po["lines"]}
+     return sorted(sku for sku in set(want) | set(totals) if want.get(sku, 0) != totals.get(sku, {}).get("qty", 0))
+ 
++def book(store, po_id, totals, now):
++    """Book what arrived against a purchase order, sku by sku; returns the order's state after the last receipt."""
++    state = None
++    for sku, got in sorted(totals.items()):
++        state = receiving.receive(store, po_id, sku, got["qty"], now)
++    return state
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/marlowe_receipts.py b/stockroom/feeds/marlowe_receipts.py
+--- a/stockroom/feeds/marlowe_receipts.py
++++ b/stockroom/feeds/marlowe_receipts.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import receiving
+ from ..errors import Refused
+ 
+ SUPPLIER = "Marlowe"
+@@ -96,6 +97,13 @@
+     want = {line["sku"]: line["qty"] - line["received"] for line in po["lines"]}
+     return sorted(sku for sku in set(want) | set(totals) if want.get(sku, 0) != totals.get(sku, {}).get("qty", 0))
+ 
++def book(store, po_id, totals, now):
++    """Book what arrived against a purchase order, sku by sku; returns the order's state after the last receipt."""
++    state = None
++    for sku, got in sorted(totals.items()):
++        state = receiving.receive(store, po_id, sku, got["qty"], now)
++    return state
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/oakhurst_receipts.py b/stockroom/feeds/oakhurst_receipts.py
+--- a/stockroom/feeds/oakhurst_receipts.py
++++ b/stockroom/feeds/oakhurst_receipts.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import receiving
+ from ..errors import Refused
+ 
+ SUPPLIER = "Oakhurst"
+@@ -96,6 +97,13 @@
+     want = {line["sku"]: line["qty"] - line["received"] for line in po["lines"]}
+     return sorted(sku for sku in set(want) | set(totals) if want.get(sku, 0) != totals.get(sku, {}).get("qty", 0))
+ 
++def book(store, po_id, totals, now):
++    """Book what arrived against a purchase order, sku by sku; returns the order's state after the last receipt."""
++    state = None
++    for sku, got in sorted(totals.items()):
++        state = receiving.receive(store, po_id, sku, got["qty"], now)
++    return state
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/quillon_receipts.py b/stockroom/feeds/quillon_receipts.py
+--- a/stockroom/feeds/quillon_receipts.py
++++ b/stockroom/feeds/quillon_receipts.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import receiving
+ from ..errors import Refused
+ 
+ SUPPLIER = "Quillon"
+@@ -96,6 +97,13 @@
+     want = {line["sku"]: line["qty"] - line["received"] for line in po["lines"]}
+     return sorted(sku for sku in set(want) | set(totals) if want.get(sku, 0) != totals.get(sku, {}).get("qty", 0))
+ 
++def book(store, po_id, totals, now):
++    """Book what arrived against a purchase order, sku by sku; returns the order's state after the last receipt."""
++    state = None
++    for sku, got in sorted(totals.items()):
++        state = receiving.receive(store, po_id, sku, got["qty"], now)
++    return state
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/selwyn_receipts.py b/stockroom/feeds/selwyn_receipts.py
+--- a/stockroom/feeds/selwyn_receipts.py
++++ b/stockroom/feeds/selwyn_receipts.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import receiving
+ from ..errors import Refused
+ 
+ SUPPLIER = "Selwyn"
+@@ -96,6 +97,13 @@
+     want = {line["sku"]: line["qty"] - line["received"] for line in po["lines"]}
+     return sorted(sku for sku in set(want) | set(totals) if want.get(sku, 0) != totals.get(sku, {}).get("qty", 0))
+ 
++def book(store, po_id, totals, now):
++    """Book what arrived against a purchase order, sku by sku; returns the order's state after the last receipt."""
++    state = None
++    for sku, got in sorted(totals.items()):
++        state = receiving.receive(store, po_id, sku, got["qty"], now)
++    return state
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/underhill_receipts.py b/stockroom/feeds/underhill_receipts.py
+--- a/stockroom/feeds/underhill_receipts.py
++++ b/stockroom/feeds/underhill_receipts.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import receiving
+ from ..errors import Refused
+ 
+ SUPPLIER = "Underhill"
+@@ -96,6 +97,13 @@
+     want = {line["sku"]: line["qty"] - line["received"] for line in po["lines"]}
+     return sorted(sku for sku in set(want) | set(totals) if want.get(sku, 0) != totals.get(sku, {}).get("qty", 0))
+ 
++def book(store, po_id, totals, now):
++    """Book what arrived against a purchase order, sku by sku; returns the order's state after the last receipt."""
++    state = None
++    for sku, got in sorted(totals.items()):
++        state = receiving.receive(store, po_id, sku, got["qty"], now)
++    return state
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/wetherby_receipts.py b/stockroom/feeds/wetherby_receipts.py
+--- a/stockroom/feeds/wetherby_receipts.py
++++ b/stockroom/feeds/wetherby_receipts.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import receiving
+ from ..errors import Refused
+ 
+ SUPPLIER = "Wetherby"
+@@ -96,6 +97,13 @@
+     want = {line["sku"]: line["qty"] - line["received"] for line in po["lines"]}
+     return sorted(sku for sku in set(want) | set(totals) if want.get(sku, 0) != totals.get(sku, {}).get("qty", 0))
+ 
++def book(store, po_id, totals, now):
++    """Book what arrived against a purchase order, sku by sku; returns the order's state after the last receipt."""
++    state = None
++    for sku, got in sorted(totals.items()):
++        state = receiving.receive(store, po_id, sku, got["qty"], now)
++    return state
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/purchasing.py b/stockroom/purchasing.py
+new file mode 100644
+--- /dev/null
++++ b/stockroom/purchasing.py
+@@ -0,0 +1,53 @@
++"""Purchase orders: a clerk drafts one, an approver approves it, and approval sends it to the supplier."""
++from .errors import Refused, SupplierDown
++from .retry import with_retries
++
++ROLES = ("clerk", "buyer", "approver")
++
++
++def create(store, user, lines, now):
++    """Draft a purchase order from (sku, qty, unit_cost) lines and return a copy of it."""
++    if user["role"] not in ROLES:
++        raise Refused(403, "you can't draft purchase orders")
++    if not lines:
++        raise Refused(400, "a purchase order needs at least one line")
++    drafted = []
++    for sku, qty, cost in lines:
++        if sku not in store.skus:
++            raise Refused(404, f"no sku {sku}")
++        if type(qty) is not int or qty < 1 or type(cost) is not int or cost < 0:
++            raise Refused(400, "quantity is a whole number from 1 and cost is whole cents")
++        drafted.append({"sku": sku, "qty": qty, "cost": cost, "received": 0})
++    po = {"id": store.new_id("P"), "created_by": user["name"], "state": "draft", "lines": drafted,
++          "supplier_ref": None, "at": now}
++    store.pos[po["id"]] = po
++    return dict(po)
++
++
++def approve(store, user, po_id, supplier, now):
++    """Approve a draft and send it to the supplier. Returns the purchase order's state and the supplier's reference."""
++    po = store.pos.get(po_id)
++    if po is None:
++        raise Refused(404, f"no purchase order {po_id}")
++    if user["role"] != "approver":
++        raise Refused(403, "only an approver can approve a purchase order")
++    if po["state"] != "draft":
++        raise Refused(409, f"{po_id} is {po['state']}, not a draft")
++    po["state"] = "approved"
++    lines = [(l["sku"], l["qty"], l["cost"]) for l in po["lines"]]
++    try:
++        order = with_retries(lambda: supplier.submit(lines, key=po["id"]))
++    except SupplierDown:
++        return po["state"], None
++    po["supplier_ref"], po["state"] = order["ref"], "sent"
++    return po["state"], order["ref"]
++
++
++def resend(store, po_id, supplier):
++    """Send an approved order the supplier never got; the key is the order's id, so a repeat can't place it twice."""
++    po = store.pos[po_id]
++    if po["state"] != "approved":
++        return po["state"], po["supplier_ref"]
++    order = with_retries(lambda: supplier.submit([(l["sku"], l["qty"], l["cost"]) for l in po["lines"]], key=po["id"]))
++    po["supplier_ref"], po["state"] = order["ref"], "sent"
++    return po["state"], order["ref"]
+diff --git a/stockroom/receiving.py b/stockroom/receiving.py
+new file mode 100644
+--- /dev/null
++++ b/stockroom/receiving.py
+@@ -0,0 +1,38 @@
++"""Receiving goods against a purchase order that was sent to the supplier."""
++from . import ledger
++from .errors import Refused
++
++
++def receive(store, po_id, sku, qty, now):
++    """Book `qty` units of `sku` that arrived against a purchase order. Returns the order's state afterwards."""
++    po = store.pos.get(po_id)
++    if po is None:
++        raise Refused(404, f"no purchase order {po_id}")
++    if po["state"] not in ("sent", "partial"):
++        raise Refused(409, f"{po_id} is {po['state']}; nothing is expected against it")
++    line = next((l for l in po["lines"] if l["sku"] == sku), None)
++    if line is None:
++        raise Refused(409, f"{sku} is not on {po_id}")
++    if type(qty) is not int or qty < 1:
++        raise Refused(400, "quantity must be a whole number from 1")
++    if qty > line["qty"]:
++        raise Refused(409, f"{qty} of {sku} is more than was ordered")
++    item = store.skus[sku]
++    cost = line["cost"]
++    with store.sku_lock(sku):
++        item["on_hand"] += qty
++    line["received"] += qty
++    entry = ledger.post(store, "receipt", {"order": po_id, "amount": qty * cost})
++    po.setdefault("receipts", []).append({"sku": sku, "qty": qty, "entry": entry["id"], "at": now})
++    po["last_receipt_at"] = now
++    if any(l["received"] >= l["qty"] for l in po["lines"]):
++        po["state"] = "received"
++    else:
++        po["state"] = "partial"
++    return po["state"]
++
++
++def outstanding(store, po_id):
++    """Units still to arrive, per sku."""
++    po = store.pos[po_id]
++    return {l["sku"]: l["qty"] - l["received"] for l in po["lines"] if l["received"] < l["qty"]}
+diff --git a/stockroom/store.py b/stockroom/store.py
+--- a/stockroom/store.py
++++ b/stockroom/store.py
+@@ -19,6 +19,7 @@
+         self.reservations = {}
+         self.shipments = {}
+         self.backorders = []
++        self.pos = {}
+ 
+     def new_id(self, prefix):
+         return f"{prefix}{next(self._ids)}"
+diff --git a/test_purchasing.py b/test_purchasing.py
+new file mode 100644
+--- /dev/null
++++ b/test_purchasing.py
+@@ -0,0 +1,55 @@
++import unittest
++
++from stockroom import purchasing, receiving, retry, stock_cache
++from stockroom.errors import Refused
++from stockroom.store import Store
++from stockroom.suppliers import Supplier
++
++NOW = 1_700_000_000_000
++
++
++class PurchasingTests(unittest.TestCase):
++    def setUp(self):
++        retry.SLEEP = lambda seconds: None
++        stock_cache.clear()
++        self.store = Store()
++        self.store.add_sku("bolt", 10, 25)
++        self.clerk = self.store.add_user("cy", "clerk")
++        self.boss = self.store.add_user("bo", "approver")
++        self.supplier = Supplier()
++
++    def sent(self, qty=5):
++        po = purchasing.create(self.store, self.clerk, [("bolt", qty, 12)], NOW)
++        purchasing.approve(self.store, self.boss, po["id"], self.supplier, NOW)
++        return po["id"]
++
++    def test_a_clerk_cannot_approve(self):
++        po = purchasing.create(self.store, self.clerk, [("bolt", 5, 12)], NOW)
++        with self.assertRaises(Refused):
++            purchasing.approve(self.store, self.clerk, po["id"], self.supplier, NOW)
++
++    def test_approval_sends_the_order_once(self):
++        po_id = self.sent()
++        self.assertEqual(self.store.pos[po_id]["state"], "sent")
++        self.assertEqual(len(self.supplier.orders), 1)
++
++    def test_a_supplier_that_is_down_leaves_the_order_approved(self):
++        self.supplier.down = 5
++        po = purchasing.create(self.store, self.clerk, [("bolt", 5, 12)], NOW)
++        self.assertEqual(purchasing.approve(self.store, self.boss, po["id"], self.supplier, NOW), ("approved", None))
++
++    def test_receiving_adds_stock_and_closes_the_order(self):
++        po_id = self.sent(5)
++        self.assertEqual(receiving.receive(self.store, po_id, "bolt", 2, NOW), "partial")
++        self.assertEqual(receiving.receive(self.store, po_id, "bolt", 3, NOW), "received")
++        self.assertEqual(self.store.skus["bolt"]["on_hand"], 15)
++
++    def test_receiving_a_sku_that_is_not_on_the_order_is_refused(self):
++        po_id = self.sent()
++        self.store.add_sku("nut", 1, 5)
++        with self.assertRaises(Refused):
++            receiving.receive(self.store, po_id, "nut", 1, NOW)
++
++
++if __name__ == "__main__":
++    unittest.main()

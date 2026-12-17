@@ -1,0 +1,495 @@
+diff --git a/stockroom/allocator.py b/stockroom/allocator.py
+new file mode 100644
+--- /dev/null
++++ b/stockroom/allocator.py
+@@ -0,0 +1,64 @@
++"""Reserving stock for an order. A reservation holds units from the shelf for RESERVE_TTL; the sweeper lets it go."""
++from . import config, ledger, stock_cache
++from .errors import Refused
++
++
++def reserve(store, order_id, lines, now):
++    """Reserve every (sku, qty) line of an order, or none of them. Returns the reservations made."""
++    if not 1 <= len(lines) <= config.MAX_LINES_PER_ORDER:
++        raise Refused(400, "an order has 1 to %d lines" % config.MAX_LINES_PER_ORDER)
++    made = []
++    try:
++        for sku, qty in lines:
++            made.append(_reserve_line(store, order_id, sku, qty, now))
++    except Refused:
++        for res in made:
++            release(store, res["id"])
++        raise
++    return made
++
++
++def _reserve_line(store, order_id, sku, qty, now):
++    if type(qty) is not int or not 1 <= qty <= config.MAX_PER_LINE:
++        raise Refused(400, "quantity must be a whole number from 1 to %d" % config.MAX_PER_LINE)
++    item = store.skus.get(sku)
++    if item is None:
++        raise Refused(404, f"no sku {sku}")
++    with store.sku_lock(sku):
++        available = item["on_hand"] - item["reserved"]
++        if qty >= available:
++            return _backorder(store, order_id, sku, qty, now)
++        item["reserved"] += qty
++        res = {"id": store.new_id("R"), "order": order_id, "sku": sku, "qty": qty, "at": now, "state": "held",
++               "backorder": False}
++        store.reservations[res["id"]] = res
++        ledger.post(store, "hold", res)
++    stock_cache.drop(sku)
++    return res
++
++
++def _backorder(store, order_id, sku, qty, now):
++    """Take an order for stock the supplier has not shipped yet, if its shipment is far enough off."""
++    shipment = store.shipments.get(sku)
++    if shipment is None or shipment["leaves_at"] - now < config.BACKORDER_CUTOFF:
++        raise Refused(409, f"{sku} is out of stock")
++    res = {"id": store.new_id("R"), "order": order_id, "sku": sku, "qty": qty, "at": now, "state": "backorder",
++           "backorder": True}
++    store.reservations[res["id"]] = res
++    store.backorders.append(res["id"])
++    return res
++
++
++def release(store, reservation_id):
++    """Give a reservation's units back to the shelf, or drop a backorder. Releasing twice does nothing."""
++    res = store.reservations.get(reservation_id)
++    if res is None or res["state"] not in ("held", "backorder"):
++        return
++    if res["backorder"]:
++        res["state"] = "released"
++        store.backorders.remove(res["id"])
++        return
++    with store.sku_lock(res["sku"]):
++        store.skus[res["sku"]]["reserved"] -= res["qty"]
++        res["state"] = "released"
++    stock_cache.drop(res["sku"])
+diff --git a/stockroom/api.py b/stockroom/api.py
+--- a/stockroom/api.py
++++ b/stockroom/api.py
+@@ -1,5 +1,6 @@
+ """Request handlers. Each takes the caller (a user record), the JSON body and the time, and returns (status, body)."""
+ from . import allocator, ledger, stock_cache
++from . import sweeper
+ from .errors import Refused
+ 
+ LOW = "low"
+@@ -37,3 +38,18 @@
+ 
+     def ledger_total(self, user, body, now):
+         return {"balance": ledger.balance(self.store)}
++
++    def reserve_order(self, user, body, now):
++        order_id = self.store.new_id("O")
++        lines = [(l["sku"], l["qty"]) for l in body.get("lines", [])]
++        made = allocator.reserve(self.store, order_id, lines, now)
++        return {"order": order_id, "reservations": [r["id"] for r in made]}
++
++    def cancel_order(self, user, body, now):
++        ledger.void_batch(self.store, body["order"])
++        return {"cancelled": body["order"]}
++
++    def sweep(self, user, body, now):
++        if user["role"] != "admin":
++            raise Refused(403, "admin only")
++        return {"expired": sweeper.sweep(self.store, now), "lapsed": sweeper.sweep_backorders(self.store, now)}
+diff --git a/stockroom/config.py b/stockroom/config.py
+--- a/stockroom/config.py
++++ b/stockroom/config.py
+@@ -3,3 +3,5 @@
+ MAX_PER_LINE = 100        # units of one sku in one order line
+ MAX_LINES_PER_ORDER = 20
+ LOW_STOCK = 5             # at or below this many available, the listing says "low"
++RESERVE_TTL = 15 * 60 * 1000       # how long an order's reservation holds the stock
++BACKORDER_CUTOFF = 36 * 60 * 60    # a backorder is refused when the supplier's shipment leaves within this long
+diff --git a/stockroom/feeds/brightwell_shipments.py b/stockroom/feeds/brightwell_shipments.py
+--- a/stockroom/feeds/brightwell_shipments.py
++++ b/stockroom/feeds/brightwell_shipments.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import allocator
+ from ..errors import Refused
+ 
+ SUPPLIER = "Brightwell"
+@@ -98,6 +99,10 @@
+     shipment = store.shipments.get(sku)
+     return None if shipment is None else (shipment["leaves_at"] - now) // HOUR_MS
+ 
++def hold_for(store, order_id, sku, qty, now):
++    """Reserve `qty` units of one of this supplier's skus for an order; it becomes a backorder when none are free."""
++    return allocator.reserve(store, order_id, [(normalize_sku(sku), qty)], now)[0]["id"]
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/dunmarsh_shipments.py b/stockroom/feeds/dunmarsh_shipments.py
+--- a/stockroom/feeds/dunmarsh_shipments.py
++++ b/stockroom/feeds/dunmarsh_shipments.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import allocator
+ from ..errors import Refused
+ 
+ SUPPLIER = "Dunmarsh"
+@@ -98,6 +99,10 @@
+     shipment = store.shipments.get(sku)
+     return None if shipment is None else (shipment["leaves_at"] - now) // HOUR_MS
+ 
++def hold_for(store, order_id, sku, qty, now):
++    """Reserve `qty` units of one of this supplier's skus for an order; it becomes a backorder when none are free."""
++    return allocator.reserve(store, order_id, [(normalize_sku(sku), qty)], now)[0]["id"]
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/farrowby_shipments.py b/stockroom/feeds/farrowby_shipments.py
+--- a/stockroom/feeds/farrowby_shipments.py
++++ b/stockroom/feeds/farrowby_shipments.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import allocator
+ from ..errors import Refused
+ 
+ SUPPLIER = "Farrowby"
+@@ -98,6 +99,10 @@
+     shipment = store.shipments.get(sku)
+     return None if shipment is None else (shipment["leaves_at"] - now) // HOUR_MS
+ 
++def hold_for(store, order_id, sku, qty, now):
++    """Reserve `qty` units of one of this supplier's skus for an order; it becomes a backorder when none are free."""
++    return allocator.reserve(store, order_id, [(normalize_sku(sku), qty)], now)[0]["id"]
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/halloran_shipments.py b/stockroom/feeds/halloran_shipments.py
+--- a/stockroom/feeds/halloran_shipments.py
++++ b/stockroom/feeds/halloran_shipments.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import allocator
+ from ..errors import Refused
+ 
+ SUPPLIER = "Halloran"
+@@ -98,6 +99,10 @@
+     shipment = store.shipments.get(sku)
+     return None if shipment is None else (shipment["leaves_at"] - now) // HOUR_MS
+ 
++def hold_for(store, order_id, sku, qty, now):
++    """Reserve `qty` units of one of this supplier's skus for an order; it becomes a backorder when none are free."""
++    return allocator.reserve(store, order_id, [(normalize_sku(sku), qty)], now)[0]["id"]
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/jessamy_shipments.py b/stockroom/feeds/jessamy_shipments.py
+--- a/stockroom/feeds/jessamy_shipments.py
++++ b/stockroom/feeds/jessamy_shipments.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import allocator
+ from ..errors import Refused
+ 
+ SUPPLIER = "Jessamy"
+@@ -98,6 +99,10 @@
+     shipment = store.shipments.get(sku)
+     return None if shipment is None else (shipment["leaves_at"] - now) // HOUR_MS
+ 
++def hold_for(store, order_id, sku, qty, now):
++    """Reserve `qty` units of one of this supplier's skus for an order; it becomes a backorder when none are free."""
++    return allocator.reserve(store, order_id, [(normalize_sku(sku), qty)], now)[0]["id"]
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/linthwaite_shipments.py b/stockroom/feeds/linthwaite_shipments.py
+--- a/stockroom/feeds/linthwaite_shipments.py
++++ b/stockroom/feeds/linthwaite_shipments.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import allocator
+ from ..errors import Refused
+ 
+ SUPPLIER = "Linthwaite"
+@@ -98,6 +99,10 @@
+     shipment = store.shipments.get(sku)
+     return None if shipment is None else (shipment["leaves_at"] - now) // HOUR_MS
+ 
++def hold_for(store, order_id, sku, qty, now):
++    """Reserve `qty` units of one of this supplier's skus for an order; it becomes a backorder when none are free."""
++    return allocator.reserve(store, order_id, [(normalize_sku(sku), qty)], now)[0]["id"]
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/netherby_shipments.py b/stockroom/feeds/netherby_shipments.py
+--- a/stockroom/feeds/netherby_shipments.py
++++ b/stockroom/feeds/netherby_shipments.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import allocator
+ from ..errors import Refused
+ 
+ SUPPLIER = "Netherby"
+@@ -98,6 +99,10 @@
+     shipment = store.shipments.get(sku)
+     return None if shipment is None else (shipment["leaves_at"] - now) // HOUR_MS
+ 
++def hold_for(store, order_id, sku, qty, now):
++    """Reserve `qty` units of one of this supplier's skus for an order; it becomes a backorder when none are free."""
++    return allocator.reserve(store, order_id, [(normalize_sku(sku), qty)], now)[0]["id"]
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/pennine_shipments.py b/stockroom/feeds/pennine_shipments.py
+--- a/stockroom/feeds/pennine_shipments.py
++++ b/stockroom/feeds/pennine_shipments.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import allocator
+ from ..errors import Refused
+ 
+ SUPPLIER = "Pennine"
+@@ -98,6 +99,10 @@
+     shipment = store.shipments.get(sku)
+     return None if shipment is None else (shipment["leaves_at"] - now) // HOUR_MS
+ 
++def hold_for(store, order_id, sku, qty, now):
++    """Reserve `qty` units of one of this supplier's skus for an order; it becomes a backorder when none are free."""
++    return allocator.reserve(store, order_id, [(normalize_sku(sku), qty)], now)[0]["id"]
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/ravensworth_shipments.py b/stockroom/feeds/ravensworth_shipments.py
+--- a/stockroom/feeds/ravensworth_shipments.py
++++ b/stockroom/feeds/ravensworth_shipments.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import allocator
+ from ..errors import Refused
+ 
+ SUPPLIER = "Ravensworth"
+@@ -98,6 +99,10 @@
+     shipment = store.shipments.get(sku)
+     return None if shipment is None else (shipment["leaves_at"] - now) // HOUR_MS
+ 
++def hold_for(store, order_id, sku, qty, now):
++    """Reserve `qty` units of one of this supplier's skus for an order; it becomes a backorder when none are free."""
++    return allocator.reserve(store, order_id, [(normalize_sku(sku), qty)], now)[0]["id"]
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/thornbury_shipments.py b/stockroom/feeds/thornbury_shipments.py
+--- a/stockroom/feeds/thornbury_shipments.py
++++ b/stockroom/feeds/thornbury_shipments.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import allocator
+ from ..errors import Refused
+ 
+ SUPPLIER = "Thornbury"
+@@ -98,6 +99,10 @@
+     shipment = store.shipments.get(sku)
+     return None if shipment is None else (shipment["leaves_at"] - now) // HOUR_MS
+ 
++def hold_for(store, order_id, sku, qty, now):
++    """Reserve `qty` units of one of this supplier's skus for an order; it becomes a backorder when none are free."""
++    return allocator.reserve(store, order_id, [(normalize_sku(sku), qty)], now)[0]["id"]
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/valeridge_shipments.py b/stockroom/feeds/valeridge_shipments.py
+--- a/stockroom/feeds/valeridge_shipments.py
++++ b/stockroom/feeds/valeridge_shipments.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import allocator
+ from ..errors import Refused
+ 
+ SUPPLIER = "Valeridge"
+@@ -98,6 +99,10 @@
+     shipment = store.shipments.get(sku)
+     return None if shipment is None else (shipment["leaves_at"] - now) // HOUR_MS
+ 
++def hold_for(store, order_id, sku, qty, now):
++    """Reserve `qty` units of one of this supplier's skus for an order; it becomes a backorder when none are free."""
++    return allocator.reserve(store, order_id, [(normalize_sku(sku), qty)], now)[0]["id"]
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/yarrow_shipments.py b/stockroom/feeds/yarrow_shipments.py
+--- a/stockroom/feeds/yarrow_shipments.py
++++ b/stockroom/feeds/yarrow_shipments.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import allocator
+ from ..errors import Refused
+ 
+ SUPPLIER = "Yarrow"
+@@ -98,6 +99,10 @@
+     shipment = store.shipments.get(sku)
+     return None if shipment is None else (shipment["leaves_at"] - now) // HOUR_MS
+ 
++def hold_for(store, order_id, sku, qty, now):
++    """Reserve `qty` units of one of this supplier's skus for an order; it becomes a backorder when none are free."""
++    return allocator.reserve(store, order_id, [(normalize_sku(sku), qty)], now)[0]["id"]
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/ledger.py b/stockroom/ledger.py
+--- a/stockroom/ledger.py
++++ b/stockroom/ledger.py
+@@ -1,4 +1,5 @@
+ """The ledger: one entry per money or stock event, appended under the ledger lock."""
++from . import allocator
+ 
+ 
+ def post(store, kind, record):
+@@ -20,3 +21,12 @@
+     """Sum of every entry that is not void."""
+     with store.ledger_lock:
+         return sum(e["amount"] for e in store.ledger if not e["void"])
++
++
++def void_batch(store, order_id):
++    """Cancel an order's holds: each hold entry is voided and its reserved stock goes back."""
++    with store.ledger_lock:
++        for entry in store.ledger:
++            if entry["order"] == order_id and entry["kind"] == "hold" and not entry["void"]:
++                entry["void"] = True
++                allocator.release(store, entry["reservation"])
+diff --git a/stockroom/store.py b/stockroom/store.py
+--- a/stockroom/store.py
++++ b/stockroom/store.py
+@@ -16,6 +16,9 @@
+         self._sku_locks = {}
+         self._invoice_locks = {}
+         self._ids = itertools.count(1)
++        self.reservations = {}
++        self.shipments = {}
++        self.backorders = []
+ 
+     def new_id(self, prefix):
+         return f"{prefix}{next(self._ids)}"
+diff --git a/stockroom/sweeper.py b/stockroom/sweeper.py
+new file mode 100644
+--- /dev/null
++++ b/stockroom/sweeper.py
+@@ -0,0 +1,31 @@
++"""The sweeper: a job that runs every minute and lets go of reservations that were never turned into a sale."""
++from . import config, stock_cache
++
++
++def sweep(store, now):
++    """Expire every held reservation older than RESERVE_TTL and return how many were expired."""
++    expired = 0
++    for res in list(store.reservations.values()):
++        if res["state"] != "held" or now - res["at"] < config.RESERVE_TTL:
++            continue
++        with store.sku_lock(res["sku"]):
++            item = store.skus[res["sku"]]
++            item["reserved"] -= res["qty"]
++            item["on_hand"] += res["qty"]
++            res["state"] = "expired"
++        stock_cache.drop(res["sku"])
++        expired += 1
++    return expired
++
++
++def sweep_backorders(store, now):
++    """Drop the backorders whose shipment has left without them; return the ids dropped."""
++    gone = []
++    for res_id in list(store.backorders):
++        res = store.reservations[res_id]
++        shipment = store.shipments.get(res["sku"])
++        if shipment is None or shipment["leaves_at"] <= now:
++            res["state"] = "lapsed"
++            store.backorders.remove(res_id)
++            gone.append(res_id)
++    return gone
+diff --git a/test_allocator.py b/test_allocator.py
+new file mode 100644
+--- /dev/null
++++ b/test_allocator.py
+@@ -0,0 +1,48 @@
++import unittest
++
++from stockroom import allocator, config, ledger, stock_cache, sweeper
++from stockroom.errors import Refused
++from stockroom.store import Store
++
++NOW = 1_700_000_000_000
++
++
++class AllocatorTests(unittest.TestCase):
++    def setUp(self):
++        stock_cache.clear()
++        self.store = Store()
++        self.store.add_sku("bolt", 10, 25)
++        self.store.add_sku("nut", 4, 10)
++
++    def test_a_reservation_holds_units_and_posts_a_hold(self):
++        made = allocator.reserve(self.store, "O1", [("bolt", 3)], NOW)
++        self.assertEqual(self.store.skus["bolt"]["reserved"], 3)
++        self.assertEqual(len(ledger.entries(self.store, "hold")), 1)
++        self.assertEqual(made[0]["state"], "held")
++
++    def test_an_order_with_a_refused_line_holds_nothing(self):
++        with self.assertRaises(Refused):
++            allocator.reserve(self.store, "O1", [("bolt", 3), ("nope", 1)], NOW)
++        self.assertEqual(self.store.skus["bolt"]["reserved"], 0)
++
++    def test_a_backorder_needs_a_shipment_far_enough_off(self):
++        self.store.shipments["nut"] = {"leaves_at": NOW + 10 * 24 * 3600 * 1000, "qty": 100}
++        made = allocator.reserve(self.store, "O1", [("nut", 9)], NOW)
++        self.assertTrue(made[0]["backorder"])
++        with self.assertRaises(Refused):
++            allocator.reserve(self.store, "O2", [("bolt", 50)], NOW)
++
++    def test_the_sweeper_lets_go_of_old_holds(self):
++        allocator.reserve(self.store, "O1", [("bolt", 3)], NOW)
++        self.assertEqual(sweeper.sweep(self.store, NOW + config.RESERVE_TTL - 1), 0)
++        self.assertEqual(sweeper.sweep(self.store, NOW + config.RESERVE_TTL), 1)
++        self.assertEqual(self.store.skus["bolt"]["reserved"], 0)
++
++    def test_void_batch_gives_the_units_back(self):
++        allocator.reserve(self.store, "O1", [("bolt", 3), ("nut", 2)], NOW)
++        ledger.void_batch(self.store, "O1")
++        self.assertEqual((self.store.skus["bolt"]["reserved"], self.store.skus["nut"]["reserved"]), (0, 0))
++
++
++if __name__ == "__main__":
++    unittest.main()

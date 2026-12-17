@@ -1,0 +1,618 @@
+diff --git a/stockroom/api.py b/stockroom/api.py
+--- a/stockroom/api.py
++++ b/stockroom/api.py
+@@ -2,6 +2,7 @@
+ from . import allocator, ledger, stock_cache
+ from . import sweeper
+ from . import purchasing, receiving
++from . import credit_notes, invoicing, late_fees
+ from .errors import Refused
+ 
+ LOW = "low"
+@@ -66,3 +67,19 @@
+     def receive_goods(self, user, body, now):
+         state = receiving.receive(self.store, body["po"], body["sku"], body["qty"], now)
+         return {"state": state, "outstanding": receiving.outstanding(self.store, body["po"])}
++
++    def issue_invoice(self, user, body, now):
++        inv = invoicing.issue(self.store, body["customer"], now)
++        return {"invoice": inv}
++
++    def pay_invoice(self, user, body, now):
++        return invoicing.pay(self.store, self.processor, body["invoice"], body["card"], now)
++
++    def credit_note(self, user, body, now):
++        returned = [(r["sku"], r["qty"]) for r in body["returned"]]
++        return credit_notes.issue(self.store, self.processor, body["invoice"], returned, now)
++
++    def run_late_fees(self, user, body, now):
++        if user["role"] != "admin":
++            raise Refused(403, "admin only")
++        return {"charged": late_fees.apply(self.store, now)}
+diff --git a/stockroom/config.py b/stockroom/config.py
+--- a/stockroom/config.py
++++ b/stockroom/config.py
+@@ -5,3 +5,7 @@
+ LOW_STOCK = 5             # at or below this many available, the listing says "low"
+ RESERVE_TTL = 15 * 60 * 1000       # how long an order's reservation holds the stock
+ BACKORDER_CUTOFF = 36 * 60 * 60    # a backorder is refused when the supplier's shipment leaves within this long
++TAX_RATE_BP = 825                  # sales tax in basis points
++RESTOCK_FEE_BP = 1500              # restocking fee kept on a return, in basis points of the goods
++PAY_TERMS = 30 * 24 * 60 * 60 * 1000
++LATE_FEE = 2500                    # added once to an invoice that is overdue
+diff --git a/stockroom/credit_notes.py b/stockroom/credit_notes.py
+new file mode 100644
+--- /dev/null
++++ b/stockroom/credit_notes.py
+@@ -0,0 +1,41 @@
++"""Credit notes: money back for goods a customer returns from a paid invoice."""
++from . import config, ledger
++from .errors import Refused
++from .payments import Declined
++from .retry import with_retries
++
++
++def returned_goods(inv, returned):
++    """The goods value of the (sku, qty) pairs being returned, checked against what the invoice billed."""
++    billed = {}
++    for line in inv["lines"]:
++        billed[line["sku"]] = billed.get(line["sku"], 0) + line["qty"]
++    goods = 0
++    for sku, qty in returned:
++        if type(qty) is not int or qty < 1 or qty > billed.get(sku, 0):
++            raise Refused(409, f"{qty} of {sku} was not billed on {inv['id']}")
++        price = next(l["price"] for l in inv["lines"] if l["sku"] == sku)
++        goods += qty * price
++    return goods
++
++
++def issue(store, processor, invoice_id, returned, now):
++    """Credit returned goods, with the tax on them, less the restocking fee, and pay the card back."""
++    inv = store.invoices.get(invoice_id)
++    if inv is None:
++        raise Refused(404, f"no invoice {invoice_id}")
++    if inv["state"] != "paid":
++        raise Refused(409, f"{invoice_id} is {inv['state']}; only a paid invoice can be credited")
++    goods = returned_goods(inv, returned)
++    tax_back = inv["tax"] * goods // inv["subtotal"]
++    fee = goods * config.RESTOCK_FEE_BP // 10000
++    amount = goods + tax_back
++    note = {"id": store.new_id("C"), "invoice": invoice_id, "goods": goods, "fee": fee, "amount": amount, "at": now}
++    note["tax_back"] = tax_back
++    memo = "return of %d line(s) from %s" % (len(returned), invoice_id)
++    try:
++        note["payout"] = with_retries(lambda: processor.pay_back(inv["charge"], amount))["id"]
++    except Declined as exc:
++        raise Refused(402, str(exc)) from exc
++    ledger.post(store, "credit", {"order": invoice_id, "amount": -amount, "memo": memo})
++    return note
+diff --git a/stockroom/feeds/aldermere_prices.py b/stockroom/feeds/aldermere_prices.py
+--- a/stockroom/feeds/aldermere_prices.py
++++ b/stockroom/feeds/aldermere_prices.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import invoicing
+ from ..errors import Refused
+ 
+ SUPPLIER = "Aldermere"
+@@ -88,6 +89,11 @@
+     """Each sku's price in whole cents, for the round trip check."""
+     return {sku: item["price"] for sku, item in sorted(store.skus.items())}
+ 
++def ship(store, customer, sku, qty):
++    """Note `qty` units of a sku going to a customer at the price the store has today."""
++    code = normalize_sku(sku)
++    return store.record_shipment(customer, code, qty, store.skus[code]["price"])
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/corvane_prices.py b/stockroom/feeds/corvane_prices.py
+--- a/stockroom/feeds/corvane_prices.py
++++ b/stockroom/feeds/corvane_prices.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import invoicing
+ from ..errors import Refused
+ 
+ SUPPLIER = "Corvane"
+@@ -88,6 +89,11 @@
+     """Each sku's price in whole cents, for the round trip check."""
+     return {sku: item["price"] for sku, item in sorted(store.skus.items())}
+ 
++def ship(store, customer, sku, qty):
++    """Note `qty` units of a sku going to a customer at the price the store has today."""
++    code = normalize_sku(sku)
++    return store.record_shipment(customer, code, qty, store.skus[code]["price"])
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/dunmarsh_prices.py b/stockroom/feeds/dunmarsh_prices.py
+--- a/stockroom/feeds/dunmarsh_prices.py
++++ b/stockroom/feeds/dunmarsh_prices.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import invoicing
+ from ..errors import Refused
+ 
+ SUPPLIER = "Dunmarsh"
+@@ -88,6 +89,11 @@
+     """Each sku's price in whole cents, for the round trip check."""
+     return {sku: item["price"] for sku, item in sorted(store.skus.items())}
+ 
++def ship(store, customer, sku, qty):
++    """Note `qty` units of a sku going to a customer at the price the store has today."""
++    code = normalize_sku(sku)
++    return store.record_shipment(customer, code, qty, store.skus[code]["price"])
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/ellistone_prices.py b/stockroom/feeds/ellistone_prices.py
+--- a/stockroom/feeds/ellistone_prices.py
++++ b/stockroom/feeds/ellistone_prices.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import invoicing
+ from ..errors import Refused
+ 
+ SUPPLIER = "Ellistone"
+@@ -88,6 +89,11 @@
+     """Each sku's price in whole cents, for the round trip check."""
+     return {sku: item["price"] for sku, item in sorted(store.skus.items())}
+ 
++def ship(store, customer, sku, qty):
++    """Note `qty` units of a sku going to a customer at the price the store has today."""
++    code = normalize_sku(sku)
++    return store.record_shipment(customer, code, qty, store.skus[code]["price"])
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/garrick_prices.py b/stockroom/feeds/garrick_prices.py
+--- a/stockroom/feeds/garrick_prices.py
++++ b/stockroom/feeds/garrick_prices.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import invoicing
+ from ..errors import Refused
+ 
+ SUPPLIER = "Garrick"
+@@ -88,6 +89,11 @@
+     """Each sku's price in whole cents, for the round trip check."""
+     return {sku: item["price"] for sku, item in sorted(store.skus.items())}
+ 
++def ship(store, customer, sku, qty):
++    """Note `qty` units of a sku going to a customer at the price the store has today."""
++    code = normalize_sku(sku)
++    return store.record_shipment(customer, code, qty, store.skus[code]["price"])
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/ingleby_prices.py b/stockroom/feeds/ingleby_prices.py
+--- a/stockroom/feeds/ingleby_prices.py
++++ b/stockroom/feeds/ingleby_prices.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import invoicing
+ from ..errors import Refused
+ 
+ SUPPLIER = "Ingleby"
+@@ -88,6 +89,11 @@
+     """Each sku's price in whole cents, for the round trip check."""
+     return {sku: item["price"] for sku, item in sorted(store.skus.items())}
+ 
++def ship(store, customer, sku, qty):
++    """Note `qty` units of a sku going to a customer at the price the store has today."""
++    code = normalize_sku(sku)
++    return store.record_shipment(customer, code, qty, store.skus[code]["price"])
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/jessamy_prices.py b/stockroom/feeds/jessamy_prices.py
+--- a/stockroom/feeds/jessamy_prices.py
++++ b/stockroom/feeds/jessamy_prices.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import invoicing
+ from ..errors import Refused
+ 
+ SUPPLIER = "Jessamy"
+@@ -88,6 +89,11 @@
+     """Each sku's price in whole cents, for the round trip check."""
+     return {sku: item["price"] for sku, item in sorted(store.skus.items())}
+ 
++def ship(store, customer, sku, qty):
++    """Note `qty` units of a sku going to a customer at the price the store has today."""
++    code = normalize_sku(sku)
++    return store.record_shipment(customer, code, qty, store.skus[code]["price"])
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/kestrel_prices.py b/stockroom/feeds/kestrel_prices.py
+--- a/stockroom/feeds/kestrel_prices.py
++++ b/stockroom/feeds/kestrel_prices.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import invoicing
+ from ..errors import Refused
+ 
+ SUPPLIER = "Kestrel"
+@@ -88,6 +89,11 @@
+     """Each sku's price in whole cents, for the round trip check."""
+     return {sku: item["price"] for sku, item in sorted(store.skus.items())}
+ 
++def ship(store, customer, sku, qty):
++    """Note `qty` units of a sku going to a customer at the price the store has today."""
++    code = normalize_sku(sku)
++    return store.record_shipment(customer, code, qty, store.skus[code]["price"])
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/marlowe_prices.py b/stockroom/feeds/marlowe_prices.py
+--- a/stockroom/feeds/marlowe_prices.py
++++ b/stockroom/feeds/marlowe_prices.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import invoicing
+ from ..errors import Refused
+ 
+ SUPPLIER = "Marlowe"
+@@ -88,6 +89,11 @@
+     """Each sku's price in whole cents, for the round trip check."""
+     return {sku: item["price"] for sku, item in sorted(store.skus.items())}
+ 
++def ship(store, customer, sku, qty):
++    """Note `qty` units of a sku going to a customer at the price the store has today."""
++    code = normalize_sku(sku)
++    return store.record_shipment(customer, code, qty, store.skus[code]["price"])
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/oakhurst_prices.py b/stockroom/feeds/oakhurst_prices.py
+--- a/stockroom/feeds/oakhurst_prices.py
++++ b/stockroom/feeds/oakhurst_prices.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import invoicing
+ from ..errors import Refused
+ 
+ SUPPLIER = "Oakhurst"
+@@ -88,6 +89,11 @@
+     """Each sku's price in whole cents, for the round trip check."""
+     return {sku: item["price"] for sku, item in sorted(store.skus.items())}
+ 
++def ship(store, customer, sku, qty):
++    """Note `qty` units of a sku going to a customer at the price the store has today."""
++    code = normalize_sku(sku)
++    return store.record_shipment(customer, code, qty, store.skus[code]["price"])
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/pennine_prices.py b/stockroom/feeds/pennine_prices.py
+--- a/stockroom/feeds/pennine_prices.py
++++ b/stockroom/feeds/pennine_prices.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import invoicing
+ from ..errors import Refused
+ 
+ SUPPLIER = "Pennine"
+@@ -88,6 +89,11 @@
+     """Each sku's price in whole cents, for the round trip check."""
+     return {sku: item["price"] for sku, item in sorted(store.skus.items())}
+ 
++def ship(store, customer, sku, qty):
++    """Note `qty` units of a sku going to a customer at the price the store has today."""
++    code = normalize_sku(sku)
++    return store.record_shipment(customer, code, qty, store.skus[code]["price"])
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/quillon_prices.py b/stockroom/feeds/quillon_prices.py
+--- a/stockroom/feeds/quillon_prices.py
++++ b/stockroom/feeds/quillon_prices.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import invoicing
+ from ..errors import Refused
+ 
+ SUPPLIER = "Quillon"
+@@ -88,6 +89,11 @@
+     """Each sku's price in whole cents, for the round trip check."""
+     return {sku: item["price"] for sku, item in sorted(store.skus.items())}
+ 
++def ship(store, customer, sku, qty):
++    """Note `qty` units of a sku going to a customer at the price the store has today."""
++    code = normalize_sku(sku)
++    return store.record_shipment(customer, code, qty, store.skus[code]["price"])
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/selwyn_prices.py b/stockroom/feeds/selwyn_prices.py
+--- a/stockroom/feeds/selwyn_prices.py
++++ b/stockroom/feeds/selwyn_prices.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import invoicing
+ from ..errors import Refused
+ 
+ SUPPLIER = "Selwyn"
+@@ -88,6 +89,11 @@
+     """Each sku's price in whole cents, for the round trip check."""
+     return {sku: item["price"] for sku, item in sorted(store.skus.items())}
+ 
++def ship(store, customer, sku, qty):
++    """Note `qty` units of a sku going to a customer at the price the store has today."""
++    code = normalize_sku(sku)
++    return store.record_shipment(customer, code, qty, store.skus[code]["price"])
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/underhill_prices.py b/stockroom/feeds/underhill_prices.py
+--- a/stockroom/feeds/underhill_prices.py
++++ b/stockroom/feeds/underhill_prices.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import invoicing
+ from ..errors import Refused
+ 
+ SUPPLIER = "Underhill"
+@@ -88,6 +89,11 @@
+     """Each sku's price in whole cents, for the round trip check."""
+     return {sku: item["price"] for sku, item in sorted(store.skus.items())}
+ 
++def ship(store, customer, sku, qty):
++    """Note `qty` units of a sku going to a customer at the price the store has today."""
++    code = normalize_sku(sku)
++    return store.record_shipment(customer, code, qty, store.skus[code]["price"])
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/valeridge_prices.py b/stockroom/feeds/valeridge_prices.py
+--- a/stockroom/feeds/valeridge_prices.py
++++ b/stockroom/feeds/valeridge_prices.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import invoicing
+ from ..errors import Refused
+ 
+ SUPPLIER = "Valeridge"
+@@ -88,6 +89,11 @@
+     """Each sku's price in whole cents, for the round trip check."""
+     return {sku: item["price"] for sku, item in sorted(store.skus.items())}
+ 
++def ship(store, customer, sku, qty):
++    """Note `qty` units of a sku going to a customer at the price the store has today."""
++    code = normalize_sku(sku)
++    return store.record_shipment(customer, code, qty, store.skus[code]["price"])
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/feeds/wetherby_prices.py b/stockroom/feeds/wetherby_prices.py
+--- a/stockroom/feeds/wetherby_prices.py
++++ b/stockroom/feeds/wetherby_prices.py
+@@ -4,6 +4,7 @@
+ names a sku the store has never seen is refused and counted.
+ """
+ from .. import config
++from .. import invoicing
+ from ..errors import Refused
+ 
+ SUPPLIER = "Wetherby"
+@@ -88,6 +89,11 @@
+     """Each sku's price in whole cents, for the round trip check."""
+     return {sku: item["price"] for sku, item in sorted(store.skus.items())}
+ 
++def ship(store, customer, sku, qty):
++    """Note `qty` units of a sku going to a customer at the price the store has today."""
++    code = normalize_sku(sku)
++    return store.record_shipment(customer, code, qty, store.skus[code]["price"])
++
+ 
+ class Tally:
+     """What one run of this file did, for the nightly summary mail."""
+diff --git a/stockroom/invoicing.py b/stockroom/invoicing.py
+new file mode 100644
+--- /dev/null
++++ b/stockroom/invoicing.py
+@@ -0,0 +1,56 @@
++"""Invoices: everything shipped to a customer and not yet billed goes on one invoice."""
++from . import config, ledger
++from .errors import Refused
++from .payments import Declined
++from .retry import with_retries
++
++
++def unbilled(store, customer):
++    return [line for line in store.shipped if line["customer"] == customer and not line["billed"]]
++
++
++def tax_for(store, customer, subtotal):
++    """Sales tax on the subtotal, rounded to the nearest cent once for the whole invoice."""
++    if store.customers[customer]["tax_exempt"]:
++        return 0
++    return (subtotal * config.TAX_RATE_BP + 5000) // 10000
++
++
++def issue(store, customer, now):
++    """Invoice a customer's unbilled goods; None when there are none."""
++    if customer not in store.customers:
++        raise Refused(404, f"no customer {customer}")
++    lock = store.invoice_lock(customer)
++    lock.acquire()
++    lines = unbilled(store, customer)
++    if not lines:
++        return None
++    try:
++        subtotal = sum(l["qty"] * l["price"] for l in lines)
++        tax = tax_for(store, customer, subtotal)
++        terms = store.customers[customer]["terms_days"]
++        inv = {"id": store.new_id("I"), "customer": customer, "lines": [dict(l) for l in lines],
++               "subtotal": subtotal, "tax": tax, "total": subtotal + tax, "state": "open", "charge": None,
++               "due_at": now + terms * 24 * 60 * 60 * 1000, "late_fee": False}
++        for line in lines:
++            line["billed"] = True
++        store.invoices[inv["id"]] = inv
++        ledger.post(store, "invoice", {"order": inv["id"], "amount": inv["total"]})
++        return inv
++    finally:
++        lock.release()
++
++
++def pay(store, processor, invoice_id, card, now):
++    """Charge the customer's card for an open invoice; the invoice's id is the key, so a retry can't charge twice."""
++    inv = store.invoices.get(invoice_id)
++    if inv is None:
++        raise Refused(404, f"no invoice {invoice_id}")
++    if inv["state"] != "open":
++        raise Refused(409, f"{invoice_id} is {inv['state']}")
++    try:
++        charge = with_retries(lambda: processor.charge(card, inv["total"], key=inv["id"]))
++    except Declined as exc:
++        raise Refused(402, str(exc)) from exc
++    inv["state"], inv["charge"] = "paid", charge["id"]
++    return inv
+diff --git a/stockroom/late_fees.py b/stockroom/late_fees.py
+new file mode 100644
+--- /dev/null
++++ b/stockroom/late_fees.py
+@@ -0,0 +1,15 @@
++"""Late fees: a job that runs every hour adds a flat fee to each invoice that is overdue and unpaid."""
++from . import config, ledger
++
++
++def apply(store, now):
++    """Add LATE_FEE to every unpaid invoice past its due date; the ids charged."""
++    charged = []
++    for inv in store.invoices.values():
++        if inv["state"] == "paid" or now <= inv["due_at"]:
++            continue
++        inv["total"] += config.LATE_FEE
++        inv["late_fee"] = True
++        ledger.post(store, "late_fee", {"order": inv["id"], "amount": config.LATE_FEE})
++        charged.append(inv["id"])
++    return charged
+diff --git a/stockroom/store.py b/stockroom/store.py
+--- a/stockroom/store.py
++++ b/stockroom/store.py
+@@ -20,6 +20,7 @@
+         self.shipments = {}
+         self.backorders = []
+         self.pos = {}
++        self.shipped = []
+ 
+     def new_id(self, prefix):
+         return f"{prefix}{next(self._ids)}"
+@@ -43,5 +44,11 @@
+         except KeyError:
+             raise Refused(404, f"no sku {sku}") from None
+ 
++    def record_shipment(self, customer, sku, qty, price):
++        """Note goods sent to a customer; the next invoice for that customer bills them."""
++        line = {"customer": customer, "sku": sku, "qty": qty, "price": price, "billed": False}
++        self.shipped.append(line)
++        return line
++
+     def invoice_lock(self, customer):
+         return self._invoice_locks.setdefault(customer, threading.Lock())
+diff --git a/test_invoicing.py b/test_invoicing.py
+new file mode 100644
+--- /dev/null
++++ b/test_invoicing.py
+@@ -0,0 +1,53 @@
++import unittest
++
++from stockroom import config, credit_notes, invoicing, late_fees
++from stockroom.errors import Refused
++from stockroom.payments import Processor
++from stockroom.store import Store
++
++NOW = 1_700_000_000_000
++CARD = "4242424242424242"
++
++
++class InvoicingTests(unittest.TestCase):
++    def setUp(self):
++        self.store = Store()
++        self.store.add_customer("acme", terms_days=30)
++        self.processor = Processor()
++        self.store.record_shipment("acme", "bolt", 10, 100)
++        self.store.record_shipment("acme", "nut", 20, 50)
++
++    def invoice(self):
++        return invoicing.issue(self.store, "acme", NOW)
++
++    def test_an_invoice_bills_every_unbilled_line_once(self):
++        inv = self.invoice()
++        self.assertEqual((inv["subtotal"], inv["tax"], inv["total"]), (2000, 165, 2165))
++        self.assertIsNone(self.invoice())
++
++    def test_an_invoice_falls_due_after_the_customers_terms(self):
++        self.assertEqual(self.invoice()["due_at"], NOW + config.PAY_TERMS)
++
++    def test_paying_charges_the_total(self):
++        inv = self.invoice()
++        invoicing.pay(self.store, self.processor, inv["id"], CARD, NOW)
++        self.assertEqual(self.processor.charges["ch_1"]["amount"], 2165)
++        with self.assertRaises(Refused):
++            invoicing.pay(self.store, self.processor, inv["id"], CARD, NOW)
++
++    def test_a_credit_note_pays_the_card_back(self):
++        inv = self.invoice()
++        invoicing.pay(self.store, self.processor, inv["id"], CARD, NOW)
++        note = credit_notes.issue(self.store, self.processor, inv["id"], [("bolt", 2)], NOW)
++        self.assertGreater(note["amount"], 0)
++        self.assertEqual(len(self.processor.payouts), 1)
++
++    def test_a_late_fee_is_added_to_an_overdue_invoice(self):
++        inv = self.invoice()
++        self.assertEqual(late_fees.apply(self.store, NOW + config.PAY_TERMS), [])
++        self.assertEqual(late_fees.apply(self.store, NOW + config.PAY_TERMS + 1), [inv["id"]])
++        self.assertEqual(inv["total"], 2165 + config.LATE_FEE)
++
++
++if __name__ == "__main__":
++    unittest.main()
