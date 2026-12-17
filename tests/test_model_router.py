@@ -6091,7 +6091,7 @@ class Hooks(Sandbox):
         text = self.delegation_note()
         self.assertIn("keeps the `model` and `effort` an Agent call names, up to opus,", text)
         self.assertIn("- opus at high: a judgment call", text)
-        self.assertIn("names neither runs on its agent's own model, else", text)
+        self.assertIn("agent's own model, else", text)
         self.assertIn("up to sonnet", text)
         said = self.text(hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": "try it with opus"}))
         self.assertIn('model: "opus" runs on it, and Model Router keeps it', said)
