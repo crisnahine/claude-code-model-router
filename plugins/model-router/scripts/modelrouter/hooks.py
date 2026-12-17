@@ -145,7 +145,7 @@ def _table(options: settings.Settings, reg: Registry, top: str | None = None, li
                          f"{called or _within(options)}{fills}. Here every Agent call names both, by the work:\n"), True
     above = ("on a stronger model than the run it redoes" if fixed or options.subagent_effort
              else "above the run it redoes, effort before model")
-    rows = _rows(reg, efforts, options.floor, top, options.cap)
+    rows = _rows(reg, efforts, options.floor, named, options.cap)
     return (f"{lead}{rows}A call that names neither runs on {neither}. "
             + redo.format(above=above))
 

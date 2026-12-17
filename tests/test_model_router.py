@@ -6090,8 +6090,9 @@ class Hooks(Sandbox):
         self.assertIsNone(hooks.session_start({"session_id": "s1", "model": "claude-opus-5-5"}))
         text = self.delegation_note()
         self.assertIn("keeps the `model` and `effort` an Agent call names, up to opus,", text)
-        self.assertIn("- sonnet at high: a judgment call", text)
-        self.assertNotIn("- opus", text)
+        self.assertIn("- opus at high: a judgment call", text)
+        self.assertIn("names neither runs on its agent's own model, else", text)
+        self.assertIn("up to sonnet", text)
         said = self.text(hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": "try it with opus"}))
         self.assertIn('model: "opus" runs on it, and Model Router keeps it', said)
         hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": "use opus for this"})
@@ -6105,6 +6106,19 @@ class Hooks(Sandbox):
         ran = [self.decide(a, HARD, session_id="s2", **m) for a, m in (("model-router:reviewer", {}),
                                                                          ("general-purpose", {"model": "opus"}))]
         self.assertEqual([d["model"] or d["was"] for d in ran], ["opus", "sonnet"])
+
+    def test_the_tables_rows_end_where_a_call_that_names_a_model_ends(self):
+        def rows(model: str, sid: str) -> list:
+            self.session_on(model, sid)
+            text = hooks._table_now({"session_id": sid}, settings.Snapshot({}))
+            return re.findall(r"^- (\w+) at (\w+): ", text, re.M)
+
+        low, mid = [("haiku", "medium"), ("sonnet", "medium")], ("sonnet", "high")
+        self.assertEqual(rows("claude-opus-5-5", "o"), [*low, ("opus", "high")])
+        self.assertEqual(rows("claude-sonnet-5-5", "s"), [*low, mid])
+        self.assertEqual(rows("claude-fable-5-2", "f"), [*low, ("opus", "high")])
+        self.options(max_tier="sonnet")
+        self.assertEqual(rows("claude-opus-5-5", "c"), [*low, mid])
 
     def test_session_start_says_the_router_names_a_model_over_the_subagent_model_default(self):
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="sonnet")
