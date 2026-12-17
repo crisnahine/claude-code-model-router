@@ -8937,6 +8937,20 @@ class Launcher(Sandbox):
         res = self.hook("pre-agent", self.limited(fake, max_tier="sonnet"), call, launcher)
         self.assertEqual(json.loads(res.stdout)["hookSpecificOutput"]["updatedInput"]["model"], "haiku")
 
+    def test_a_timer_stopped_between_its_kill_and_its_exit_still_reads_as_the_deadline(self):
+        launcher = Path(self.quick(1))
+        text = launcher.read_text(encoding="utf-8")
+        self.assertIn('kill -9 "$job")', text)
+        # A slow runner can pause the timer there, and the launcher stops the timer as soon as the hook ends.
+        launcher.write_bytes(text.replace('kill -9 "$job")', 'kill -9 "$job"; sleep 1)').encode("utf-8"))
+        fake = self.fake_pythons("late", "real")
+        for name in ("pre-agent", "user-prompt"):
+            with self.subTest(hook=name):
+                res = self.hook(name, self.limited(fake, max_tier="sonnet"), "{}", launcher.as_posix())
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertIn("in time", res.stdout)
+                self.assertNotIn("137", res.stdout)
+
     def test_a_child_that_outlives_a_killed_hook_does_not_hold_the_answer_past_the_deadline(self):
         launcher = self.quick(1)
         fake = self.fake_pythons("lingers", "real")
