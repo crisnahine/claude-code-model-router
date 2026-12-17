@@ -6,7 +6,7 @@
 
 Times and sizes come from `python3 bench/overhead.py` (`--json` for JSON), which makes no paid call and works in throwaway folders.
 
-Measured on 2026-12-16 at `9f080974`, on an Apple M3 Pro (11 cores), macOS 27.2.1, Node 22.22.3 and Claude Code 2.1.348. The one-minute load average, read before each run, was 1.95 to 3.83. Each hook runs beside a stand-in for Claude Code, a Python process started as `claude` whose ID reaches the hooks as `CLAUDE_PID`, so they read its start time and arguments as in a session. Each figure in the tables is the mean of the medians of 3 runs of the script, made in turn with Apple's Python 3.9.6 as `python3` and again with Python 3.13.14. Each was first on `PATH`, so the launcher ran the hooks on it too. Over the 3 runs a row's median moved by at most 1.22 times (`session-start` on 3.13, 72.8 ms in one run against 59.9 and 59.5 in the others), and the bare launcher's by at most 1.14 times. `strict` is the default, and the tables are at `strict`.
+Measured on 2026-12-16 at `9f080974`, on an Apple M3 Pro (11 cores), macOS 27.2.1, Node 22.22.3 and Claude Code 2.1.348. The one-minute load average, read before each run, was 1.95 to 3.83. Each hook runs beside a stand-in for Claude Code, a Python process started as `claude` whose ID reaches the hooks as `CLAUDE_PID`, so they read its start time and arguments as in a session. Each figure in the tables is the mean of the medians of 3 runs of the script, made in turn with Apple's Python 3.9.6 as `python3` and again with Python 3.13.14. Each was first on `PATH`, so the launcher ran the hooks on it too. Over the 3 runs a row's median moved by at most 1.22 times (`session-start` on 3.13, 72.8 ms in one run against 59.9 and 59.5 in the others), and the bare launcher's by at most 1.14 times. `strict` is the default, and the tables are at `strict`. The skill lookup and `session-start` have changed since that commit. Nine hooks called in turn at `216becce`, which has the same hook code as that commit, and at `4869beb7`, 40 times each on each Python, have medians within 4 ms of each other.
 
 ## Hook time
 
@@ -61,7 +61,7 @@ After 1,000 routed calls through the real hook functions, half the sessions on e
 | `switches.json` | 7,249 | 200 sessions, a day idle |
 | `state.json` | 265 | one entry per model or failed full ID, in a table per provider |
 | `briefs.json` | 4,355 | 200 sessions. The flags `told`, `table`, `note` and `retable`, the model the last table was built for (`table_for`) and the model a delegating session last switched to (`switched`). `leaves-table` once the mod answered the session's start (`mod`). The last delegation note's id and answer (`note_ask`): 142 bytes while a claim waits, 218 when it also names the note given before it, 116 to 200 after a void and 44 to 65 once confirmed. Those sizes are for the mod's 11-character ids. This run sends no note. The time each entry was written. |
-| `agent-folders.json` | 1,314 | one record per Claude Code process still running: a session start drops the record of a process that ended |
+| `agent-folders.json` | 1,326 | one record per Claude Code process still running: a session start drops the record of a process that ended |
 
 The script also lowers the caps and runs past them twice. Every file stayed bounded, and `OverheadBench.test_the_overhead_bench_reports_every_hook_and_state_file` holds `ledger.jsonl` and `state.json` to it. A spawn takes one lock per file it writes: 2 through the mod, 3 without it (`SpawnPaths.test_a_spawn_takes_one_lock_per_state_file_it_writes`).
 
