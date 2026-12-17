@@ -664,7 +664,8 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         (self.project / ".git").mkdir()
         sub.mkdir()
         deep.mkdir(parents=True)
-        for holder in (self.project, sub):  # the repository root's file, then the starting folder's
+        # The repository root's file, which Windows leaves with the root's own sessions, then the starting folder's.
+        for holder in (sub,) if os.name == "nt" else (self.project, sub):
             for name in (str(extra), "../../extra"):
                 with self.subTest(holder=holder.name, name=name), mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(sub)}):
                     path = self.listing(holder, name)

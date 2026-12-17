@@ -1557,6 +1557,10 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.put("context: fork\nmodel: opus\n")
         self.market_plugin({"commands": ["./" + "c" * 5000]}, {"README.md": "x"})
         self.assertEqual((self.verdict(), self.verdict("mani:x")), ("deny", ""))
+        # Python 3.13 on Windows resolves a path that holds a NUL, so it gets as far as the folder reads.
+        self.market_plugin({"commands": ["./a\0b"], "skills": ["./c\0d"]}, {"README.md": "x"})
+        with mock.patch.object(agents, "_inside", lambda path, root: True):
+            self.assertEqual((self.verdict(), self.verdict("mani:x"), self.verdict("mani:a:x")), ("deny", "", ""))
         self.installed(Path("/no\0where"), "bad@mk")
         self.assertEqual((self.verdict(), self.verdict("bad:x")), ("deny", ""))
 

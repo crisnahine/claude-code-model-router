@@ -446,7 +446,7 @@ def _subdirs(folder: Path, search: _Search) -> list[os.DirEntry]:
                     search.cut = True
                     break
                 found.append(entry)
-    except (OSError, UnicodeError):
+    except (OSError, ValueError):
         return []
     return sorted(found, key=lambda e: e.name)
 
@@ -568,7 +568,7 @@ def _in_commands(root: Path, below: list[str], leaf: str, source: str, search: _
                 if folders > SCAN_ENTRIES:
                     search.cut = True
                     break
-    except (OSError, UnicodeError):
+    except (OSError, ValueError):
         pass
     return [(path, source) for path in found]
 
