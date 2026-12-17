@@ -3196,7 +3196,7 @@ class Sessions(unittest.TestCase):
             self.assertEqual(row["kept"], str(folder))
             self.assertTrue((folder / "work" / "app" / "settings.py").is_file())
             self.assertEqual((folder / "answer.txt").read_text(), "read_retry_limit in app/settings.py")
-            self.assertTrue((folder / "session" / "s1" / "subagents" / "agent-a1.jsonl").is_file())
+            self.assertTrue((folder / "config" / "projects" / "run" / "s1" / "subagents" / "agent-a1.jsonl").is_file())
             self.assertFalse((home / "projects").exists())  # the host's folder is never used
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "needs named pipes")
@@ -3244,16 +3244,38 @@ class KeepCopy(unittest.TestCase):
         self.assertEqual(run.keep_copy(self.source, self.target), self.target)
         self.assertEqual((self.target / "work" / "notes.md").read_text(), "notes\n")
 
-    def test_a_file_that_fails_to_copy_drops_the_copy_with_its_keys_and_the_batch_goes_on(self):
-        (self.source / "work" / "notes.md").write_text("key sk-ant-FAKE123\n")
+    def failing_copy(self, src: Path):
+        """A copytree that copies everything, then reports `src` as the entry that failed."""
         copytree = shutil.copytree
 
         def partial(source, target, *args, **kw):
             copytree(source, target, *args, **kw)
             if Path(source) == self.source:
-                raise shutil.Error([(str(source), str(target), "removed mid-copy")])
+                raise shutil.Error([(str(src), str(target / "x"), "[Errno 2] No such file or directory")])
 
-        with unittest.mock.patch.object(run.shutil, "copytree", partial):
+        return unittest.mock.patch.object(run.shutil, "copytree", partial)
+
+    def test_a_file_gone_by_copy_time_drops_the_copy_with_its_keys_and_the_batch_goes_on(self):
+        (self.source / "work" / "notes.md").write_text("key sk-ant-FAKE123\n")
+        with self.failing_copy(self.source / "work" / "gone"):
+            self.assertIsNone(run.keep_copy(self.source, self.target))
+        self.assertFalse(self.target.exists())
+
+    def test_a_failure_on_a_file_that_is_still_there_stops_the_batch_and_drops_the_copy(self):
+        (self.source / "work" / "notes.md").write_text("key sk-ant-FAKE123\n")  # as on a full disk
+        with self.failing_copy(self.source / "work" / "notes.md"), self.assertRaises(shutil.Error):
+            run.keep_copy(self.source, self.target)
+        self.assertFalse(self.target.exists())
+
+    @unittest.skipIf(sys.platform == "win32" or getattr(os, "geteuid", lambda: 1)() == 0,
+                     "needs POSIX file modes, which root ignores")
+    def test_a_failed_copy_of_a_read_only_folder_is_still_removed(self):
+        cache = self.source / "work" / "cache"
+        cache.mkdir()
+        (cache / "mod.go").write_text("key sk-ant-FAKE123\n")
+        cache.chmod(0o555)
+        self.addCleanup(cache.chmod, 0o700)
+        with self.failing_copy(self.source / "work" / "gone"):
             self.assertIsNone(run.keep_copy(self.source, self.target))
         self.assertFalse(self.target.exists())
 

@@ -606,8 +606,9 @@ def grade_sandbox(scratch: Path) -> tuple[list[str], str | None]:
 
 
 def keep_copy(source: Path, target: Path) -> Path | None:
-    """`source` copied to `target` with every key blanked, or None. A file the run left that can't be copied drops this
-    copy, not the batch; a keep folder that can't be written still stops it. A failed copy is removed, keys and all."""
+    """`source` copied to `target` with every key blanked, or None. A file the run left that is gone or unreadable by
+    copy time drops this copy, not the batch; any other failure, such as a full disk or a keep folder that can't be
+    written, stops it. A failed copy is removed, keys and all."""
     if not os.access(source, os.R_OK | os.X_OK):  # the ignore callback never sees the root, and the harness owns it
         os.chmod(source, stat.S_IRWXU)
     made = not target.exists()
@@ -615,13 +616,27 @@ def keep_copy(source: Path, target: Path) -> Path | None:
         shutil.copytree(source, target, symlinks=True, ignore=_uncopyable)
         rowfile.redact_files(target)
         return target
-    except shutil.Error:
-        shutil.rmtree(target, ignore_errors=True)
-        return None
+    except shutil.Error as exc:
+        if made:
+            remove_tree(target)
+        if all(not os.access(src, os.R_OK) for src, _, _ in exc.args[0]):
+            return None
+        raise
     except BaseException:
         if made:
-            shutil.rmtree(target, ignore_errors=True)
+            remove_tree(target)
         raise
+
+
+def remove_tree(folder: Path) -> None:
+    """`folder` removed even where a copy kept a folder read-only, as a Go module cache is."""
+    def writable(func, path, _):
+        os.chmod(os.path.dirname(path), stat.S_IRWXU)
+        if os.path.isdir(path) and not os.path.islink(path):
+            os.chmod(path, stat.S_IRWXU)
+        func(path)
+
+    shutil.rmtree(folder, **({"onexc": writable} if sys.version_info >= (3, 12) else {"onerror": writable}))
 
 
 # Only stops a check that hangs. On an idle machine a grade takes about 22 s for a fast right answer and about 40 s for
@@ -1102,12 +1117,8 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
         denied = bool(result.get("permission_denials"))
         if options.get("transcripts") and (not graded.passed or denied) and session_dir(env).is_dir():
             transcripts = keep_copy(session_dir(env), Path(options["transcripts"]) / scratch.name)
-        if options.get("keep"):
-            target = Path(options["keep"]) / scratch.name
-            kept = keep_copy(scratch, target)
-            if kept and session_dir(env).is_dir() and not keep_copy(session_dir(env), target / "session"):
-                shutil.rmtree(target, ignore_errors=True)
-                kept = None
+        if options.get("keep"):  # the run's config folder, transcripts and all, is inside its scratch folder
+            kept = keep_copy(scratch, Path(options["keep"]) / scratch.name)
     except BaseException as exc:
         stopped = exc
         if isinstance(exc, Terminated):
