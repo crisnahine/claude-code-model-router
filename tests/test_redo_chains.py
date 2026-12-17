@@ -200,7 +200,7 @@ class Walk:
                 where = f"{self.setup} | {p} | first {first} -> ran {run}"
                 self.held(check, where, run)
                 self.recorded(check, where, run, record)
-                if not first[0]:  # a model the call names isn't held under the session's
+                if not first[0] or self.reg.stronger(run.model, first[0]):  # a model the call names isn't held, a raise on it is
                     self.under(check, where, run)
             stack = [({p: (starts[p][3], starts[p][0]) for p in self.paths}, [f"first {first} -> {self.show(starts)}"])]
             while stack:
