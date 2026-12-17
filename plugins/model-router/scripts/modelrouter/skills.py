@@ -864,12 +864,13 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
 
 def _infos(path: Path, search: _Search) -> list[dict]:
     """What the skill file says, and for a command that a plugin's manifest maps, what it says with the map's text and the
-    map's model, which Claude Code runs over the file's (measured on 2.1.351)."""
+    map's model, which Claude Code runs over the file's, trimmed, one of blanks naming none (measured on 2.1.351)."""
     found = []
     for text, model in search.forms.get(path, [(None, None)]):
         info = _read(path, text=text)
-        inherits = (model or "").lower() == "inherit"
-        found.append({**info, "model": None if inherits else model, "inherits": inherits} if model else info)
+        named = (model or "").strip()
+        inherits = named.lower() == "inherit"
+        found.append({**info, "model": None if inherits else named or None, "inherits": inherits} if model else info)
     return found
 
 

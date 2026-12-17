@@ -1532,6 +1532,21 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.market_plugin({"commands": {"about": {"source": "./y.md", "model": "inherit"}}}, {"y.md": text.format("haiku")})
         self.assertEqual(self.verdict("mani:about"), "deny")
 
+    def test_a_blank_model_in_a_command_map_names_none_and_a_padded_one_is_trimmed(self):
+        """Measured on Claude Code 2.1.351: blanks take the place of the file's model and the fork runs on
+        CLAUDE_CODE_SUBAGENT_MODEL, else the session's model."""
+        text = "---\ndescription: d\ncontext: fork\nmodel: {}\n---\nx\n"
+        self.options(max_tier="sonnet")
+        for model, file, session, variable, decision in (
+                ("  ", "opus", "claude-sonnet-5-5", None, ""), ("\t", "haiku", "claude-opus-5-5", None, "deny"),
+                ("  ", "haiku", "claude-sonnet-5-5", "opus", "deny"), (" haiku ", "opus", "claude-sonnet-5-5", None, ""),
+                (" inherit ", "haiku", "claude-opus-5-5", None, "deny"), (" inherit ", "opus", "claude-sonnet-5-5", None, "")):
+            with self.subTest(model=model, file=file, session=session, variable=variable):
+                self.session_on(session)
+                with mock.patch.dict(os.environ, {"CLAUDE_CODE_SUBAGENT_MODEL": variable} if variable else {}):
+                    self.market_plugin({"commands": {"about": {"source": "./y.md", "model": model}}}, {"y.md": text.format(file)})
+                    self.assertEqual(self.verdict("mani:about"), decision)
+
     def test_a_skill_file_in_a_commands_folder_is_found_by_its_folders_name(self):
         """Measured on Claude Code 2.1.351: `commands/a/foo/SKILL.md` is `/a:foo`, and one in the folder itself is `/commands`."""
         fork = "---\ndescription: d\ncontext: fork\nmodel: opus\n---\nx\n"
