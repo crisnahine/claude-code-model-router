@@ -1376,11 +1376,11 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         for folder in extra:
             (folder / ".claude").mkdir(parents=True)
         self.put("context: fork\nmodel: opus\n", extra[-1] / ".claude" / "skills")
-        self.put("context: fork\nmodel: haiku\n", name="mine")
+        self.put(skill("context: fork\nmodel: haiku\n").replace(b"forky", b"mine"), name="mine")
         self.listing(*map(str, extra))
         self.assertIn("SKILL.md", self.asked())
         self.assertEqual((self.verdict("nosuch"), self.verdict("mine")), ("", ""))
-        with mock.patch.object(skills, "LISTED_DIRS", 10):
+        with mock.patch.object(skills, "LISTED_DIRS", 10), mock.patch.object(skills.launch, "started", lambda pid: time.time() + 60):
             asked = self.asked("nosuch")
             self.assertIn("stopped before", asked)
             self.assertIn("additionalDirectories", asked)
@@ -1396,17 +1396,42 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.listing(str(extra))
         self.assertEqual(self.verdict(), "deny")
         command = self.project / ".claude" / "commands" / "forky.md"
-        for own in (self.project / ".claude" / "skills", self.home / "skills"):
-            with self.subTest(own=own.parent.name):
-                path = self.put(low, own)
-                self.assertEqual(self.verdict(), "")
-                shutil.rmtree(path.parent)
-        command.parent.mkdir()
-        command.write_bytes(skill(low))
-        self.assertEqual(self.verdict(), "")
         os.environ["CLAUDE_PID"] = "4242"
-        with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--add-dir", str(extra)]):
-            self.assertEqual(self.verdict(), "deny")
+        with mock.patch.object(skills.launch, "started", lambda pid: time.time() + 60):
+            for own in (self.project / ".claude" / "skills", self.home / "skills"):
+                with self.subTest(own=own.parent.name):
+                    path = self.put(low, own)
+                    self.assertEqual(self.verdict(), "")
+                    shutil.rmtree(path.parent)
+            command.parent.mkdir()
+            command.write_bytes(skill(low))
+            self.assertEqual(self.verdict(), "")
+            with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--add-dir", str(extra)]):
+                self.assertEqual(self.verdict(), "deny")
+
+    def test_a_listed_folders_skill_is_held_beside_one_of_its_name_that_names_itself_otherwise_or_came_later(self):
+        """The project's or the user's own runs over it for sure only where that one gives its name and was there at the start."""
+        (self.project / ".git").mkdir()
+        extra, low = Path(self.tmp.name) / "extra", "context: fork\nmodel: haiku\n"
+        self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills")
+        self.listing(str(extra))
+        other = skill(low).replace(b"name: forky", b"name: other")
+        os.environ["CLAUDE_PID"] = "4242"
+        for label, body, start in (("named other", other, 60), ("made later", skill(low), -60),
+                                   ("start unknown", skill(low), None)):
+            began = None if start is None else time.time() + start
+            with mock.patch.object(skills.launch, "started", lambda pid: began):
+                for own in (self.project / ".claude" / "skills", self.home / "skills"):
+                    with self.subTest(label, own=own.parent.name):
+                        path = self.put(body, own)
+                        self.assertEqual(self.verdict(), "deny")
+                        shutil.rmtree(path.parent)
+                command = self.project / ".claude" / "commands" / "forky.md"
+                command.parent.mkdir(exist_ok=True)
+                command.write_bytes(body)
+                with self.subTest(label, own="command"):
+                    self.assertEqual(self.verdict(), "deny")
+                command.unlink()
 
     def test_a_listed_home_folder_leaves_the_users_own_skill_to_settle_the_name(self):
         (self.project / ".git").mkdir()
@@ -1745,7 +1770,8 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         (tree / ".claude" / "settings.local.json").write_text(json.dumps({"permissions": {"additionalDirectories": [str(extra)]}}))
         call = {"session_id": "s1", "cwd": str(tree), "tool_name": "Skill", "tool_input": {"skill": "forky"}}
         with mock.patch.object(cfg, "main_checkout", lambda folder, held=False: self.project if folder == tree else None), \
-                mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
+                mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}), \
+                mock.patch.object(skills.launch, "started", lambda pid: time.time() + 60):
             self.assertIsNone(hooks.pre_skill(call))
             # A worktree that had skills of its own at the start never loaded its main checkout's.
             had = [(self.project, tree, True, True)]
