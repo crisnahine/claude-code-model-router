@@ -78,6 +78,8 @@ export const PRICES: Readonly<Record<string, readonly number[]>> = {
 }
 // Priced by the size of each request, which an agent's totals can't tell, so no session on one gets an estimate.
 export const TIERED: readonly string[] = ['claude-haiku-5-5']
+// Each TIERED model's rates on its shortest prompts, the least any of its requests lists at.
+export const LEAST: Readonly<Record<string, readonly number[]>> = { 'claude-haiku-5-5': [0.1, 0.5, 0.01, 0.125, 0.2] }
 
 // A model's name can come from a repository's settings, so only a short plain one is drawn, as the status text does.
 const PLAIN_NAME = /^[A-Za-z0-9._:/@[\]-]{1,100}$/
@@ -177,11 +179,27 @@ function listed(tokens: readonly Tokens[], rate: readonly number[]): number {
 
 type Left = { running: number; unpriced: number; none: number }
 
+// A web search or a surcharge only adds to Claude Code's figure for an agent's tokens at list price, so one below that
+// figure, past rounding, is at other rates, such as a managed modelPricing table's.
+function belowList(agent: Agent): boolean {
+  if (agent.unpriced || typeof agent.usd !== 'number' || !agent.tokens?.length) return false
+  let least = 0
+  for (const one of agent.tokens) {
+    const rate = rates(one.model) ?? LEAST[bare(one.model)]
+    if (!rate) return false
+    least += listed([one], rate)
+  }
+  return agent.usd < least * 0.995 - 1e-9
+}
+
+export const pricedBelowList = (agents: readonly Agent[]): boolean => agents.some(belowList)
+
 // What the agents cost, as Claude Code estimates it, against their tokens at the session model's list price. An agent
-// with an unknown price, or with no cost or tokens yet, is left out, and with no list price for the session's model there is no answer.
+// with an unknown price, or with no cost or tokens yet, is left out. With no list price for the session's model, or an
+// agent Claude Code prices below list price, there is no answer, since the two sides would be at different rates.
 export function saved(agents: readonly Agent[], session: string | undefined): { agents: number; cost: number; would: number; left: Left } | undefined {
   const rate = rates(session)
-  if (!rate || !session) return undefined
+  if (!rate || !session || pricedBelowList(agents)) return undefined
   let cost = 0
   let would = 0
   let priced = 0
@@ -274,9 +292,10 @@ function shortLines(board: Board, gauge: Gauge | undefined, width: number, look:
     const meter = [...bar(gauge.moved, gauge.bar, cells, near(gauge), look), { text: tail }]
     out.push(...(beside ? [[...head, { text: '  ' }, ...meter]] : [head, meter]))
   }
-  const label: Part = { text: 'estimate at list price', dim: true }
+  const label: Part = { text: 'estimate against list price', dim: true }
   const sum = saved(board.agents, board.model)
-  const why = board.model && !rates(board.model) ? "no estimate: no list price for the session's model" : 'no estimate yet'
+  const why = board.model && !rates(board.model) ? "no estimate: no list price for the session's model"
+    : pricedBelowList(board.agents) ? 'no estimate: costs are below list price' : 'no estimate yet'
   if (!sum || !board.model) return [...out, [{ text: 'SAVED', bold: true }, { text: `  ${why}`, dim: true }]]
   const gain = sum.would - sum.cost
   const line: Part[] = [{ text: 'SAVED', bold: true }, { text: '  ' },
@@ -286,11 +305,12 @@ function shortLines(board: Board, gauge: Gauge | undefined, width: number, look:
 }
 
 function savedLines(board: Board, look: Look): Part[][] {
-  const head: Part[] = [{ text: 'SAVED', bold: true }, { text: '  estimate at list price', dim: true }]
+  const head: Part[] = [{ text: 'SAVED', bold: true }, { text: '  estimate against list price', dim: true }]
   const sum = saved(board.agents, board.model)
   if (!sum || !board.model) {
     const why = board.model && !rates(board.model) ? "the session's model has no list price here" : !board.agents.length ? 'no agent has run yet'
-      : !board.model ? "the session's model is not known yet" : 'no agent has a cost yet'
+      : !board.model ? "the session's model is not known yet"
+        : pricedBelowList(board.agents) ? 'Claude Code prices an agent below list price, as a managed modelPricing table does' : 'no agent has a cost yet'
     return [head, [{ text: `No estimate: ${why}.`, dim: true }]]
   }
   const gain = sum.would - sum.cost
@@ -355,16 +375,16 @@ export function paneLines(view: Routes | undefined, board: Board | undefined, wi
   if (rows !== undefined && rows < 22) {
     lines.pop()
     lines.push(...shortLines(desk, gauge, width, look))
-    const note = 'costs are estimates at list price'
+    const note = "costs are Claude Code's estimates"
     const noted = costed && size(header) + 3 + note.length <= width
     lines.push(noted ? [...header, dot(look), { text: note, dim: true }] : header)
     const footer = costed && !noted ? 1 : 0
     lines.push(...listed(fitting(rows - lines.length - footer)))
-    if (footer) lines.push([{ text: 'Each cost is an estimate at list price.', dim: true }])
+    if (footer) lines.push([{ text: "Each cost is Claude Code's estimate.", dim: true }])
     return lines
   }
   lines.push(header, ...listed(Math.max(3, Math.floor(((rows ?? 36) - 13) / each))))
-  if (costed) lines.push([{ text: 'Each cost is an estimate at list price.', dim: true }])
+  if (costed) lines.push([{ text: "Each cost is Claude Code's estimate.", dim: true }])
   lines.push([], ...delegationLines(gauge, width, look), [], ...savedLines(desk, look), [],
     [{ text: '/model-router view closes this', dim: true }])
   return lines
