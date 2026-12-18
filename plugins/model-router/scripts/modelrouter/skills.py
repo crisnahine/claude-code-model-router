@@ -910,7 +910,8 @@ def _fits(path: Path | str, most: int) -> bool:
 
 def _newest(path: Path | str) -> float | None:
     """When `path`, or what a link at it leads to, was last made, moved or changed, or None where that can't be read.
-    Nothing sets the status change time back, so a rename, a link swapped in or a reset time can't hide a change."""
+    Off Windows nothing sets the status change time back, so a rename, a link swapped in or a reset time can't hide a
+    change."""
     try:
         stats = (os.lstat(path), os.stat(path))
     except (OSError, ValueError):

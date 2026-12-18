@@ -469,6 +469,7 @@ class AFileChangedSinceTheStartRefuses(SessionPluginCase):
         self.began(time.time() - 3600)
         self.assertEqual(self.verdict("devp:deploy"), "deny")
 
+    @unittest.skipIf(os.name == "nt", "Windows has no status time, and a program can set every file time back")
     def test_a_change_counts_by_its_status_time_too(self):
         path = self.put("context: fork\nmodel: haiku\n")
         self.began(time.time() - 30)
