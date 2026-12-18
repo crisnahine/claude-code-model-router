@@ -2550,7 +2550,7 @@ class TheFoldersClaudeCodeLoadsSkillsFrom(SkillCase):
                     os.environ["CLAUDE_PROJECT_DIR"] = value
                 self.assertEqual(self.walks("eff"), (1, "high"))
 
-    def test_a_skill_folder_of_the_name_in_a_home_added_or_managed_folder_settles_the_lookup(self):
+    def test_a_skill_folder_of_the_name_in_a_home_or_added_folder_settles_the_lookup_and_an_unprobed_managed_one_doesnt(self):
         (self.project / ".git").mkdir()
         extra, managed = Path(self.tmp.name) / "extra", Path(self.tmp.name) / "managed"
         self.put("effort: high\n", self.home / "skills", name="homeskill")
@@ -2559,9 +2559,9 @@ class TheFoldersClaudeCodeLoadsSkillsFrom(SkillCase):
         with mock.patch.dict(os.environ, {"CLAUDE_PID": "4242"}), \
                 mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--add-dir", str(extra)]), \
                 mock.patch.object(settings, "MANAGED_SETTINGS", (str(managed / "managed-settings.json"),)):
-            for name in ("homeskill", "addedskill", "mgskill"):
+            for name, walks in (("homeskill", 0), ("addedskill", 0), ("mgskill", 1)):
                 with self.subTest(name=name):
-                    self.assertEqual(self.walks(name), (0, "high"))
+                    self.assertEqual(self.walks(name), (walks, "high"))
 
     def test_a_launch_in_the_home_folder_settles_nothing_from_it(self):
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(Path.home())}):

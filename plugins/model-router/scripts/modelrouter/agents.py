@@ -1097,11 +1097,11 @@ def _identity(folder: Path) -> list | None:
 
 
 def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = (), source: str | None = "startup",
-                     listed: Iterable[Path] = ()) -> None:
-    """Keeps what each project's agents folder is, the folders skills were looked for in (`roots`) and the ones a local
-    settings file lists (`listed`), once per Claude Code process, which reads its agents and skills when it starts: a later session start in it, after a clear or a
-    compaction, keeps the first. Only a session start as the process starts names worktrees it made: `source` startup, or
-    a resume or fork its arguments asked for."""
+                     listed: Iterable[Path] = (), skills: Callable[[], dict] | None = None) -> None:
+    """Keeps what each project's agents folder is, the folders skills were looked for in (`roots`), the ones a local
+    settings file lists (`listed`) and what `skills()` gives, once per Claude Code process, which reads its agents and
+    skills when it starts: a later session start in it, after a clear or a compaction, keeps the first. Only a session
+    start as the process starts names worktrees it made: `source` startup, or a resume or fork its arguments asked for."""
     pid = os.environ.get("CLAUDE_PID")
     began = launch.started(pid)
     if began is None:
@@ -1128,12 +1128,26 @@ def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = (), sourc
             del data[key]
         if not (isinstance(data.get(str(pid)), dict) and _same_start(data[str(pid)], began)):
             data[str(pid)] = {"started": began, "folders": seen, "roots": kept, "through": linked, "made": made,
-                              "listed": [str(folder) for folder in listed],
+                              "listed": [str(folder) for folder in listed], "skills": _held_by(skills),
                               "_at": store.now()}
     try:
         store.try_update(store.data_dir() / f"{FOLDERS}.json", keep, durable=False, patient=True)
     except OSError:
         pass
+
+
+def _held_by(skills: Callable[[], dict] | None) -> dict | None:
+    try:
+        return skills() if skills else None
+    except (OSError, ValueError):
+        return None
+
+
+def recorded_skills() -> dict:
+    """What this process's first session start kept for the skill lookup (`skills.start_folders`), or {}."""
+    pid = os.environ.get("CLAUDE_PID")
+    kept = cfg._kept(("recorded skills", pid), lambda: _record(launch.started(pid)).get("skills"))
+    return kept if isinstance(kept, dict) else {}
 
 
 def _record(began: float | None) -> dict:
@@ -1348,9 +1362,8 @@ def _in_listed(name: str, folders: list[Path], budget: _Budget, after: float | N
 
 
 def find_each(agent_type: str, project: Path, first: Iterable[Path] = (), **lookup) -> list[tuple[dict, Path | None, Path | None]]:
-    """Each definition the agent's name may run, with its file and plugin folder where it is a plugin's: for a colon name,
-    the one in each of the `first` plugin folders and the installed one, since a session's plugin may or may not have
-    replaced it; else the one `find` gives."""
+    """Each definition the agent's name may run, with its file and plugin folder where it is a plugin's. A colon name gives
+    one from each `first` plugin folder and the installed one, since either may run; else `find` gives one."""
     if ":" not in agent_type:
         found = find(agent_type, project, **lookup)
         return [(found, None, None)] if found else []

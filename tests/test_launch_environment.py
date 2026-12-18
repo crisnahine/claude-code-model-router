@@ -197,6 +197,13 @@ class ArgumentsReadAsClaudeCodesParserReadsThem(unittest.TestCase):
         self.assertEqual(kernel.opened, [(0x1000, 4242)])
         self.assertEqual(kernel.closed, [77])
 
+    @unittest.skipUnless(os.name == "nt", "the real kernel32 runs on Windows only")
+    def test_on_windows_this_processs_start_time_comes_from_the_real_kernel32(self):
+        began = launch.started(str(os.getpid()))
+        self.assertIsInstance(began, float)
+        self.assertLess(time.time() - 3600, began)
+        self.assertLessEqual(began, time.time() + 1)
+
     def test_on_windows_a_process_that_cant_be_opened_or_read_has_no_start_time(self):
         for kernel in (FakeKernel32(5, handle=0), FakeKernel32(5, reads=False), FakeKernel32(0)):
             with self.subTest(kernel=kernel), mock.patch.object(launch.sys, "platform", "win32"), \

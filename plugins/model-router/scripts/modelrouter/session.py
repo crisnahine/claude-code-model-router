@@ -280,9 +280,10 @@ def _limit(name: str) -> str | None:
 
 def note_mod(session_id: object) -> None:
     """The mod's session start: this session's Claude Code process runs the mod, holding the limits in its options. A
-    record whose process ended goes, so a long session's record outlasts any number of short ones."""
+    record whose process ended goes, so a long session's record outlasts any number of short ones. With no start time
+    nothing is kept, since a record can't tell the process from a later one with its id."""
     here = _process()
-    if not isinstance(session_id, str) or not session_id or not here["pid"]:
+    if not isinstance(session_id, str) or not session_id or not here["pid"] or here["began"] is None:
         return
     # A mod-start runs with the mod's own options, which it holds whatever the hooks' environment says.
     mine = {"began": here["began"], "max": _limit("max_tier"), "min": _limit("min_tier"), "at": store.now()}
@@ -293,7 +294,7 @@ def note_mod(session_id: object) -> None:
             return False
         if pid not in alive:
             alive[pid] = _same_process(record, {"pid": pid, "began": launch.started(pid)})
-        return alive[pid] or record.get("began") is None
+        return alive[pid]
 
     def change(data: dict) -> None:
         for key in list(data):
@@ -327,8 +328,7 @@ def mod_runs(session_id: object, options: settings.Settings) -> bool:
 def _same_process(entry: dict, here: dict) -> bool:
     # On Linux a start time reads a few hundredths of a second apart from one read to the next.
     began, was = here["began"], entry.get("began")
-    return (began is None and was is None or
-            store.is_number(began) and store.is_number(was) and abs(began - was) < 1)
+    return store.is_number(began) and store.is_number(was) and abs(began - was) < 1
 
 
 def transcript_tail(transcript_path: object, size: int) -> str | None:

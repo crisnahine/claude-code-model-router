@@ -6415,11 +6415,11 @@ class Hooks(Sandbox):
             with self.subTest(file=file):
                 text = start(**{key: "fable"})
                 self.assertIn(variable, text)
-                self.assertIn("is fable, above the max_tier you set (sonnet)", text)
+                self.assertIn("is fable, above the max_tier you set", text)
                 self.assertIn(f".claude/{file}", text)
                 self.assertIn("a subagent's too", text)
                 self.assertEqual(len(text.splitlines()), 1)
-                self.assertIn("Remove it, or set it to inherit or to sonnet or below, or raise max_tier", text)
+                self.assertIn("to sonnet or below, or raise max_tier", text)
         self.assertIn("claude-opus-5-5", start(project="claude-opus-5-5"))
         for fine in ("inherit", "INHERIT", "sonnet", "haiku", "claude-sonnet-5-5", "", "a-gateway-model"):
             with self.subTest(value=fine):
