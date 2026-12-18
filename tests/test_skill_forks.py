@@ -1602,95 +1602,34 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.market_plugin({"name": "other"}, {"skills/n0/SKILL.md": fork, "commands/dep.md": fork})
         self.assertEqual([self.verdict(name) for name in ("other:n0", "other:dep", "another:n0")], ["deny", "deny", ""])
 
-    def two_installs(self) -> tuple[Path, dict]:
-        """foo@m1 on haiku and bar@m2 on opus, whose manifests both give the name foo, under max_tier sonnet; the user's
-        settings file and what it held."""
+    def test_an_install_the_settings_switch_off_is_still_held_to_the_limits(self):
+        """Of two installs whose manifests give one name, the switched-off one's fork still counts, as the hook can't tell
+        for sure which settings the session read."""
         plugins, record = self.home / "plugins", {}
         for key, model in (("foo@m1", "haiku"), ("bar@m2", "opus")):
             root = plugins / "cache" / key.replace("@", "-")
             (root / ".claude-plugin").mkdir(parents=True)
-            (root / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": "foo"}))
+            (root / ".claude-plugin" / "plugin.json").write_bytes(b'{"name": "foo"}')
             self.put(f"context: fork\nmodel: {model}\n", root / "skills", name="deploy")
             record[key] = [{"installPath": str(root)}]
-        (plugins / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": record}))
+        (plugins / "installed_plugins.json").write_bytes(json.dumps({"version": 2, "plugins": record}).encode("utf-8"))
         self.save_options(max_tier="sonnet")
-        os.environ["CLAUDE_PID"] = "4242"
-        return self.home / "settings.json", json.loads((self.home / "settings.json").read_text())
-
-    def test_a_plugin_the_settings_switch_off_leaves_its_skills_names_to_one_switched_on(self):
-        """Measured on Claude Code 2.1.351: of two installs whose manifests give one name, one whose `enabledPlugins` value
-        is false loads nothing. The value comes from the highest source that names it, and is unsure where the session was
-        started with --settings, a file it reads changed since, or one can't be read."""
-        (user, saved), argv = self.two_installs(), ["claude"]
-        with mock.patch.object(skills.launch, "argv", lambda pid: argv), \
-                mock.patch.object(skills.launch, "started", lambda pid: time.time() + 60):
-            for users, project, local, decision in (
-                    ({"foo@m1": True, "bar@m2": False}, None, None, ""), ({"foo@m1": False, "bar@m2": True}, None, None, "deny"),
-                    ({"foo@m1": True, "bar@m2": True}, None, None, "deny"), ({"bar@m2": False}, {"bar@m2": True}, None, "deny"),
-                    ({"bar@m2": True}, {"bar@m2": False}, None, ""), ({}, {"bar@m2": False}, {"bar@m2": True}, "deny"),
-                    ({"bar@m2": True}, None, {"bar@m2": False}, ""),
-                    ({"bar@m2": False}, None, b"[" * TOO_DEEP + b"]" * TOO_DEEP, "deny")):
-                with self.subTest(users=users, project=project, local="unread" if isinstance(local, bytes) else local):
-                    user.write_text(json.dumps({**saved, "enabledPlugins": users}))
-                    for name, value in (("settings.json", project), ("settings.local.json", local)):
-                        (self.project / ".claude" / name).unlink(missing_ok=True)
-                        if value is not None:
-                            self.settings_file({"enabledPlugins": value} if isinstance(value, dict) else value, name)
-                    self.assertEqual((self.verdict("foo:deploy"), self.verdict("deploy")), (decision, decision))
-            user.write_text(json.dumps({**saved, "enabledPlugins": {"bar@m2": False}}))
-            (self.project / ".claude" / "settings.local.json").unlink()
-            self.assertEqual(self.verdict("foo:deploy"), "")
-            (self.home / "remote-settings.json").write_text("{}")
-            self.assertEqual(self.verdict("foo:deploy"), "deny")
-            (self.home / "remote-settings.json").unlink()
-            argv = ["claude", "--settings", "{}"]
-            self.assertEqual(self.verdict("foo:deploy"), "deny")
-        argv = ["claude"]
-        with mock.patch.object(skills.launch, "argv", lambda pid: argv), \
-                mock.patch.object(skills.launch, "started", lambda pid: time.time() - 60):
-            self.assertEqual(self.verdict("foo:deploy"), "deny")
-
-    def test_settings_given_another_way_than_the_files_keep_every_install(self):
-        """Claude Code 2.1.351 and 2.1.352 also take settings from --managed-settings and from an initialize request."""
-        user, saved = self.two_installs()
-        user.write_text(json.dumps({**saved, "enabledPlugins": {"bar@m2": False}}))
-        on, stream = '{"enabledPlugins": {"bar@m2": true}}', ("--await-initialize", "--input-format", "stream-json")
-        for args in ((), ("--settings", on), ("--setting-sources", "user"), ("--managed-settings", on),
-                     (*stream, "--managed-settings-in-initialize"), (*stream, "--initialize-fields", "settings"), stream):
-            with self.subTest(args=args), mock.patch.object(skills.launch, "argv", lambda pid, a=args: ["claude", *a]), \
-                    mock.patch.object(skills.launch, "started", lambda pid: time.time() + 60):
-                self.assertEqual((self.verdict("foo:deploy"), self.verdict("deploy")), ("deny", "deny") if args else ("", ""))
-
-    def test_the_switched_off_check_reads_the_settings_once_and_only_under_a_limit(self):
-        user, saved = self.two_installs()
-        user.write_text(json.dumps({**saved, "enabledPlugins": {"bar@m2": False}}))
-        paths = settings._paths(self.project)
-        one_pass = len(settings.MANAGED_SETTINGS) + sum(len(paths[source]) for source in ("local", "project", "user"))
-        looked = mock.Mock(wraps=settings._changed_since)
-        with mock.patch.object(skills.launch, "argv", lambda pid: ["claude"]), \
-                mock.patch.object(skills.launch, "started", lambda pid: time.time() + 60), \
-                mock.patch.object(settings, "_changed_since", looked):
-            self.assertEqual(self.verdict("deploy"), "")
-            self.assertEqual(looked.call_count, one_pass)
-            looked.reset_mock()
-            self.save_options()
-            os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
-            self.assertEqual(self.verdict("deploy"), "")
-            self.assertEqual(looked.call_count, 0)
-
-    def test_a_folder_a_cd_moved_to_keeps_every_install(self):
-        """Claude Code applies the plugins the new folder's settings enable after a `/cd`, while CLAUDE_PROJECT_DIR stays the
-        start folder."""
-        user, saved = self.two_installs()
-        user.write_text(json.dumps({**saved, "enabledPlugins": {"bar@m2": False}}))
-        other = Path(self.tmp.name) / "other"
-        (other / ".claude").mkdir(parents=True)
-        (other / ".claude" / "settings.json").write_text(json.dumps({"enabledPlugins": {"bar@m2": True}}))
-        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}), \
+        user = self.home / "settings.json"
+        saved = json.loads(user.read_bytes())
+        off = {"enabledPlugins": {"foo@m1": True, "bar@m2": False}}
+        with mock.patch.dict(os.environ, {"CLAUDE_PID": "4242"}), \
                 mock.patch.object(skills.launch, "argv", lambda pid: ["claude"]), \
                 mock.patch.object(skills.launch, "started", lambda pid: time.time() + 60):
-            self.assertEqual([self.denied(cwd, name) for cwd in (self.project, other) for name in ("foo:deploy", "deploy")],
-                             [False, False, True, True])
+            for where in ("user", "settings.json", "settings.local.json"):
+                with self.subTest(where=where):
+                    if where == "user":
+                        user.write_bytes(json.dumps({**saved, **off}).encode("utf-8"))
+                    else:
+                        user.write_bytes(json.dumps(saved).encode("utf-8"))
+                        self.settings_file(off, where)
+                    self.assertEqual((self.verdict("foo:deploy"), self.verdict("deploy")), ("deny", "deny"))
+                    for name in ("settings.json", "settings.local.json"):
+                        (self.project / ".claude" / name).unlink(missing_ok=True)
 
     def test_a_fork_to_a_plugin_agent_goes_by_the_name_and_model_claude_code_reads_from_its_file(self):
         """Measured on Claude Code 2.1.351: a frontmatter YAML can't read, or a name over 256 characters, leaves the agent
