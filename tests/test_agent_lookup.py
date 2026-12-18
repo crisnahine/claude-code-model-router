@@ -129,7 +129,7 @@ class SkippedAgentFiles(Sandbox):
                       "description: 'd'\n  x: y\n", "description: d\n  x: y\n", "description: d\n\tx: y\n",
                       "description: d\n  x:\n", "description: d\n- item\n", 'description: "d"\n- item\n',
                       "description: |\n  a\n- item\n", "tools: [Read]\n  x: y\ndescription: d\n", "description: - reviews code\n",
-                      "description: -\n", None, "no close"):
+                      "description: -\n", 'description: "d\ne"\n', None, "no close"):
             with self.subTest(front=front):
                 text = "plain text, no frontmatter\n" if front is None else "---\nname: probe2\nmodel: haiku\n" + (
                     "description: d\n" if front == "no close" else f"{front}---\n") + "body\n"
