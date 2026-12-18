@@ -91,12 +91,19 @@ _NO_STRING = re.compile(r"(?i)|''|\"\"|null|~|true|false|[-+]?(?:\d+(?:\.\d*)?|\
 
 
 def _is_text(block: str, key: str) -> bool:
-    """Whether the frontmatter's `key` is text to Claude Code, on its own line or on the indented lines under it."""
+    """Whether the frontmatter's `key` is text to Claude Code, on its own line or on the indented lines under it. A map or
+    a list is not, though a flow one with more after it is, as Claude Code quotes the value when YAML can't read it."""
     found = re.search(r"^%s:(.*)$" % key, block, re.M)
     if not found:
         return False
     value = _uncomment(found.group(1))
-    return not _NO_STRING.fullmatch(value) or not value and bool(re.match(r"\n[ \t]+[^\s#]", block[found.end():]))
+    if value:
+        bare = _QUOTED.sub("", value)
+        flow = sum(map(bare.count, "[{")) == sum(map(bare.count, "]}")) and value[0] in "[{" and bare[-1:] in ("]", "}")
+        return not (flow or _NO_STRING.fullmatch(value))
+    below = re.match(r"\n[ \t]+([^\s#].*)", block[found.end():])
+    line = _uncomment(below.group(1)) if below else ""
+    return bool(line) and not (_ITEM.match(line) or _KEY_INSIDE.search(_QUOTED.sub('""', line)))
 
 
 def _uncomment(text: str) -> str:

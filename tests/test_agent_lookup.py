@@ -146,6 +146,19 @@ class SkippedAgentFiles(Sandbox):
         path.write_bytes(f"---\nname: {grin * 128}\ndescription: d\n---\nbody\n".encode("utf-8"))
         self.assertEqual(agents.parse(path, "user")["name"], grin * 128)
 
+    def test_a_description_that_is_a_map_or_a_list_is_no_text(self):
+        """Measured on Claude Code 2.1.351 and 2.1.352: it skips a project agent whose description is one, and reads one
+        that YAML only takes as text after it quotes the value."""
+        folder = self.project / ".claude" / "agents"
+        folder.mkdir(parents=True)
+        for value, kept in (("{d: e}", False), ("[d]", False), ("[d, e]", False), ("[]", False), ("[d] # c", False),
+                            ('{"d": e}', False), ("\n  d: e", False), ("\n  - d", False), ("\n  -", False),
+                            ("\n  # c\n  d: e", False), ("\n  my key: e", False), ('\n  "d": e', False),
+                            ("[d] x", True), ('\n  "d: e"', True), ("\n  d:e", True), ("\n  -d", True), ("\n  d e", True)):
+            with self.subTest(value=value):
+                (folder / "probe.md").write_bytes(f"---\nname: probe\ndescription: {value}\nmodel: haiku\n---\nx\n".encode())
+                self.assertEqual(agents.parse(folder / "probe.md", "project") is not None, kept)
+
     def test_frontmatter_yaml_reads_keeps_its_name_and_model(self):
         """Measured on Claude Code 2.1.351, beside the shapes above that it can't read."""
         folder = self.project / ".claude" / "agents"

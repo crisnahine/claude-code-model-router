@@ -347,6 +347,19 @@ class AForkSkillModelIsPlacedLikeAnAgentCallsModel(SkillCase):
         self.put("context: fork\nmodel: claude-haiku-4-5\n")  # another ID the entry does not name
         self.assertEqual(self.verdict(), "")
 
+    def test_a_project_agent_whose_description_is_a_map_or_a_list_is_none_so_its_fork_runs_on_the_session(self):
+        """Measured on Claude Code 2.1.351 and 2.1.352: it skips the file, and a fork to a name no agent has runs
+        general-purpose on the session's model."""
+        self.options(max_tier="sonnet")
+        self.session_on("claude-opus-5-5")
+        (self.project / ".claude" / "agents").mkdir(parents=True)
+        for value, decision in (("{d: e}", "deny"), ("[d]", "deny"), ("\n  d: e", "deny"), ("\n  - d", "deny"), ("d", "")):
+            with self.subTest(value=value):
+                (self.project / ".claude" / "agents" / "probe2.md").write_bytes(
+                    f"---\nname: probe2\ndescription: {value}\nmodel: haiku\n---\nbody\n".encode())
+                self.put("context: fork\nagent: probe2\n")
+                self.assertEqual(self.verdict(), decision)
+
     def test_the_default_alias_counts_as_the_strongest_model(self):
         self.put("context: fork\nmodel: default\n")
         self.options(max_tier="sonnet")
