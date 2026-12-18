@@ -2545,6 +2545,9 @@ class Prices(unittest.TestCase):
         flat = {key: [float(price[name]) for name in names] for key, price in prices.items() if "over_100k" not in price}
         self.assertEqual(listed, flat)
         self.assertEqual(tiered, {key for key, price in prices.items() if "over_100k" in price})
+        least = view.split("export const LEAST", 1)[1].split("\n", 1)[0]
+        floors = {key: [float(n) for n in rates.split(",")] for key, rates in re.findall(r"'([\w-]+)': \[([\d., ]+)\]", least)}
+        self.assertEqual(floors, {key: [float(prices[key][name]) for name in names] for key in tiered})
 
     def test_the_plugin_carries_no_price(self):
         sys.path.insert(0, str(run.PLUGIN / "scripts"))

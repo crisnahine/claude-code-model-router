@@ -186,7 +186,7 @@ def session_start(hook_input: dict) -> dict | None:
         notices.extend(_chain(snap))
         notices.extend(_advisor(snap))
         notices.extend(_web_search(snap))
-    out =_context("SessionStart", note) if note else {}
+    out = _context("SessionStart", note) if note else {}
     if notices and hook_input.get("source") not in ("clear", "compact"):
         out["systemMessage"] = "Model Router: " + " ".join(notices)
     return out or None
