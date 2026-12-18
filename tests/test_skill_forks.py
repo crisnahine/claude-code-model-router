@@ -1443,16 +1443,38 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         for name in ("forky", "other"):
             self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills", name=name)
         os.environ["CLAUDE_PID"] = "4242"
-        with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--add-dir", str(extra)]):
+        with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--add-dir", str(extra)]), \
+                mock.patch.object(skills.launch, "started", lambda pid: time.time() + 60):
             for own in (self.project / ".claude" / "skills", self.home / "skills"):
                 with self.subTest(own=own.parent.name):
                     path = self.put(low, own)
                     self.assertEqual([self.verdict(name) for name in ("forky", "extra:forky", "other")], ["", "deny", "deny"])
                     shutil.rmtree(path.parent)
+            path = self.put(skill(low).replace(b"name: forky\n", b""))
+            self.assertEqual(self.verdict(), "")
+            shutil.rmtree(path.parent)
             command = self.project / ".claude" / "commands" / "forky.md"
             command.parent.mkdir()
             command.write_bytes(skill(low))
             self.assertEqual(self.verdict(), "deny")
+
+    def test_an_added_folders_skill_is_held_beside_a_skill_folder_of_its_name_that_names_itself_otherwise_or_came_later(self):
+        """Its plain name is left to the other only where that one's folder gives its name and was there at the start."""
+        (self.project / ".git").mkdir()
+        extra, low = Path(self.tmp.name) / "extra", "context: fork\nmodel: haiku\n"
+        self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills")
+        other = skill(low).replace(b"name: forky", b"name: other")
+        os.environ["CLAUDE_PID"] = "4242"
+        with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--add-dir", str(extra)]):
+            for label, body, start in (("named other", other, 60), ("made later", skill(low), -60),
+                                       ("start unknown", skill(low), None)):
+                began = None if start is None else time.time() + start
+                for own in (self.project / ".claude" / "skills", self.home / "skills"):
+                    with self.subTest(label, own=own.parent.name), \
+                            mock.patch.object(skills.launch, "started", lambda pid: began):
+                        path = self.put(body, own)
+                        self.assertEqual(self.verdict(), "deny")
+                        shutil.rmtree(path.parent)
 
     def test_a_skill_called_by_the_name_of_a_link_to_its_added_folder_is_held_to_the_limits(self):
         (self.project / ".git").mkdir()

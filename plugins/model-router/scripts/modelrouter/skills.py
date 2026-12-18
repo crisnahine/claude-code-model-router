@@ -808,14 +808,16 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     shadowed, own, settles = False, False, []
     if not prefix:
         lent, read = range(len(roots), len(roots) + len(added)), []  # where the added folders sit in skill_bases
+        renamed = False
         for i, (base, source) in enumerate(skill_bases):
             hits = _in_skills(base / "skills", leaf, source, search)
             wins = outranks(base / "skills", leaf, base / "skills" / leaf / "SKILL.md", hits, skill_mains)
             shadowed, own = shadowed or wins[0], own or wins[1]
+            renamed = renamed or bool(wins[1] and added) and _named_at_start(base / "skills" / leaf)
             read.append((i in lent, hits))
         # Measured on 2.1.351: an added folder's skill is `folder:skill` where a project, personal or managed skill folder
         # has the name, while a project's command leaves it the plain name.
-        found += [hit for added_here, hits in read if not (added_here and own) for hit in hits]
+        found += [hit for added_here, hits in read if not (added_here and renamed) for hit in hits]
         for base, source in command_bases:
             hits = _in_commands(base / "commands", [], leaf, source, search)
             wins = outranks(base / "commands", f"{leaf}.md", base / "commands" / f"{leaf}.md", hits, command_mains)
@@ -864,6 +866,21 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     for skills in _nested(folders, search, added):
         found += _in_skills(skills, leaf, "project", search, whole=name)
     return found, search.cut and not shadowed, search
+
+
+def _named_at_start(folder: Path) -> bool:
+    """Whether the skill folder takes its plain name from an added folder's skill of that name for sure: it names no
+    other, and it and its SKILL.md were there as they are when Claude Code started. Only that case was measured."""
+    began, path = launch.started(os.environ.get("CLAUDE_PID")), folder / "SKILL.md"
+    try:
+        stats = [os.lstat(folder), os.stat(folder), os.lstat(path), os.stat(path)]
+    except (OSError, ValueError):
+        return False
+    # A second's margin, since on Linux the start can read a little late.
+    if began is None or any(max(stat.st_mtime, stat.st_ctime) >= began - 1 for stat in stats):
+        return False
+    info = _read(path)
+    return info["name_sure"] and info["name"] in (None, folder.name)
 
 
 def _infos(path: Path, search: _Search) -> list[dict]:
