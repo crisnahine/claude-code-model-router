@@ -6343,6 +6343,67 @@ class Hooks(Sandbox):
         self.options(min_tier="opus")
         self.assertEqual(start(project={"advisorModel": "opus"}), "")
 
+    def test_session_start_says_a_projects_web_search_model_is_above_the_cap(self):
+        variable = "CLAUDE_CODE_WEB_SEARCH_MODEL"
+
+        def start(project=None, local=None, user=None, managed=None, live=None, layers=None, source="startup") -> str:
+            # Each start sends every source's layer, so one that set availableModels or modelOverrides doesn't stay.
+            folder = self.project / ".claude"
+            folder.mkdir(exist_ok=True)
+            for path, value in ((folder / "settings.json", project), (folder / "settings.local.json", local),
+                                (self.home / "settings.json", user), (Path(self.tmp.name) / "managed-settings.json", managed)):
+                path.unlink(missing_ok=True)
+                if value is not None:
+                    path.write_bytes(json.dumps({"env": value if isinstance(value, dict) else {variable: value}}).encode("utf-8"))
+            # The hook's environment holds what the winning settings file sets, unless something above the files set it.
+            won = next((v for v in (managed, local, project, user) if isinstance(v, str)), None)
+            os.environ.pop(variable, None)
+            if (live if live is not None else won) is not None:
+                os.environ[variable] = live if live is not None else won
+            modpath.start({"session_id": "s1", "settings": {"policy": {}, "user": {}, "project": {}, "local": {}, "flag": {}, **(layers or {})}})
+            with mock.patch.object(settings, "MANAGED_SETTINGS", (str(Path(self.tmp.name) / "managed-settings.json"),)):
+                out = hooks.session_start({"session_id": "s1", "source": source, "model": "claude-sonnet-5-5"})
+            return (out or {}).get("systemMessage", "")
+        self.options(max_tier="sonnet")
+        for file, key in (("settings.json", "project"), ("settings.local.json", "local")):
+            with self.subTest(file=file):
+                text = start(**{key: "fable"})
+                self.assertIn(variable, text)
+                self.assertIn("is fable, above the max_tier you set (sonnet)", text)
+                self.assertIn(f".claude/{file}", text)
+                self.assertIn("a subagent's too", text)
+                self.assertEqual(len(text.splitlines()), 1)
+                self.assertIn("Remove it, or set it to inherit or to sonnet or below, or raise max_tier", text)
+        self.assertIn("claude-opus-5-5", start(project="claude-opus-5-5"))
+        for fine in ("inherit", "INHERIT", "sonnet", "haiku", "claude-sonnet-5-5", "", "a-gateway-model"):
+            with self.subTest(value=fine):
+                self.assertEqual(start(project=fine), "")
+        self.assertEqual(start(project={variable: 7}), "")
+        # The user's own and managed values are theirs, and a higher source or a --settings value outranks the project's.
+        self.assertEqual(start(user="fable"), "")
+        self.assertEqual(start(managed="fable"), "")
+        self.assertEqual(start(project="fable", managed="haiku"), "")
+        self.assertEqual(start(project="fable", local="haiku"), "")
+        self.assertEqual(start(project="fable", live="sonnet"), "")
+        text = start(project="haiku", local="opus")
+        self.assertIn(".claude/settings.local.json", text)
+        self.assertNotIn(".claude/settings.json", text)
+        self.assertEqual(start(project="fable", user="haiku").count(variable), 1)
+        # A model an alias variable or modelOverrides runs on a stronger family counts as that family.
+        self.assertIn("claude-haiku-4-5-20251001", start(project="claude-haiku-4-5-20251001",
+                                                        layers={"project": {"modelOverrides": {"claude-haiku-4-5-20251001": "claude-fable-5-2"}}}))
+        self.assertEqual(start(project="claude-haiku-4-5-20251001"), "")
+        os.environ["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = "claude-opus-5-5"
+        self.assertIn("is haiku", start(project="haiku"))
+        os.environ.pop("ANTHROPIC_DEFAULT_HAIKU_MODEL")
+        # Claude Code ignores a model availableModels blocks.
+        self.assertEqual(start(project="fable", layers={"user": {"availableModels": ["sonnet", "haiku"]}}), "")
+        self.assertEqual(start(project="fable", source="clear"), "")
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
+        self.assertEqual(start(project="fable"), "")
+        self.options(min_tier="opus")
+        self.assertEqual(start(project="fable"), "")
+
     def test_notices_for_the_user_are_shown_to_the_user_when_a_session_opens(self):
         # systemMessage is "shown to the user" and additionalContext is for Claude (hooks.md, JSON output).
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1",
