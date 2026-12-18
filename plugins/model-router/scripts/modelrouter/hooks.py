@@ -244,8 +244,7 @@ def _web_search(snap: settings.Snapshot) -> list[str]:
         return []
     facts = router.Facts(agent="WebSearch", tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
     ran, family, lists = router.runs_as(reg, facts, model), router.placed(reg, model), snap.listed
-    # Claude Code ignores a model the lists block, a managed deny of the ID the alias runs as too (probed); `inherit`
-    # places in no family.
+    # Claude Code ignores a model the lists block, by family or by the ID it runs as (probed); `inherit` places in none.
     model_id = snap.runs_as(model, sent=False)
     denied = bool(model_id and family) and not dataclasses.replace(lists, allow=None).lists_permit(reg, family, model_id)
     if not ran or not reg.stronger(ran, cap) or family not in lists.permitted(reg, snap.sendable) or denied:

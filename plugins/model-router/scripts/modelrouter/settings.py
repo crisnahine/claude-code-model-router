@@ -864,8 +864,8 @@ class Snapshot:
 
     @cached_property
     def listed(self) -> allowlist.Allowlist:
-        """The lists as Claude Code applies them: each source as the mod read it, else `availableModels` as its settings
-        files hold it, for a hook that runs before the mod sends its layers, such as SessionStart."""
+        """The lists as Claude Code applies them: each source as the mod read it, else `availableModels` and the managed
+        `deniedModels` as the settings files hold them, for a hook that runs before the mod sends its layers, such as SessionStart."""
         missing = [s for s in ("policy", "user", "project", "local") if s not in self.allowed.sent]
         if not missing:
             return self.allowed
