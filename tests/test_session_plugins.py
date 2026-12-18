@@ -161,6 +161,16 @@ class APluginDirFolderIsSearched(SessionPluginCase):
         self.assertEqual(self.verdict("devp:gamma"), "deny")
         self.assertEqual(self.verdict("devp:beta"), "deny")
 
+    def test_a_name_matches_in_its_own_case_only(self):
+        root = self.plugin(self.other / "devp", "devp")
+        (root / "skills" / "oscar").mkdir()
+        (root / "skills" / "oscar" / "SKILL.md").write_bytes(FORK.format("opus").replace("---\n", "---\nname: Papa\n", 1).encode())
+        self.started(["claude", "--plugin-dir", str(root)])
+        self.assertEqual(self.verdict("Papa"), "deny")
+        self.assertEqual(self.verdict("papa"), "")
+        self.assertEqual(self.verdict("devp:papa"), "")
+        self.assertEqual(self.verdict("Devp:deploy"), "")
+
     def test_a_plugin_command_goes_by_its_name_with_or_without_the_plugins(self):
         command = "---\nname: plug-named\ncontext: fork\nmodel: opus\n---\nx\n".encode()
         installed = self.plugin(self.home / "plugins" / "cache" / "mk" / "acme" / "1.0", "acme", "haiku", PLAIN)
@@ -253,6 +263,13 @@ class APluginTheRouterCantReadRefuses(SessionPluginCase):
     def test_the_routers_own_skills_still_run(self):
         self.started(["claude", "--plugin-url", "https://x.test/a.zip"])
         self.assertEqual(self.verdict("model-router:route"), "")
+
+    def test_only_the_routers_exact_name_is_its_own(self):
+        for argv in (["claude", "--plugin-url", "https://x.test/a.zip"], STREAM):
+            self.started(argv)
+            for name in ("Model-Router:deploy", "MODEL-ROUTER:evil"):
+                with self.subTest(argv=argv[1], name=name):
+                    self.assertEqual(self.verdict(name), "deny")
 
     def test_an_archive_refuses_every_plugin_skill_under_a_limit(self):
         self.other.mkdir()
@@ -426,6 +443,13 @@ class ThePluginCacheVariable(SessionPluginCase):
         moved = Path.home() / "plugins"
         with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_DATA": str(moved / "data" / "model-router-inline"),
                                           "CLAUDE_CODE_PLUGIN_CACHE_DIR": str(moved)}):
+            os.environ.pop("CLAUDE_CONFIG_DIR")
+            self.assertEqual(store.claude_home(), Path.home() / ".claude")
+
+    def test_a_relative_value_names_no_config_folder(self):
+        (self.project / ".claude.json").write_bytes(b"{}")
+        data = self.project / "plugins" / "data" / "model-router-inline"
+        with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_DATA": str(data), "CLAUDE_CODE_PLUGIN_CACHE_DIR": "plugins"}):
             os.environ.pop("CLAUDE_CONFIG_DIR")
             self.assertEqual(store.claude_home(), Path.home() / ".claude")
 

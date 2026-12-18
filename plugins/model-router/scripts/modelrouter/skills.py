@@ -476,7 +476,8 @@ def _isdir(entry: os.DirEntry) -> bool:
 
 
 def _same(a: str | None, b: str) -> bool:
-    return (a or "").casefold() == b.casefold()
+    """Whether two names are one: Claude Code's names keep their case."""
+    return (a or "") == b
 
 
 def _tail(name: str | None) -> str:
@@ -577,7 +578,7 @@ def _in_commands(root: Path, below: list[str], leaf: str, source: str, search: _
         with os.scandir(folder) as listing:
             folders = 0
             for entry in listing:
-                if _same(entry.name, want) and not _isdir(entry):
+                if _same(entry.name[:-3], leaf) and entry.name[-3:].lower() == ".md" and not _isdir(entry):
                     return [(Path(entry.path), source)]
                 if _same(entry.name, leaf):
                     found += _skill_in(entry.path)
