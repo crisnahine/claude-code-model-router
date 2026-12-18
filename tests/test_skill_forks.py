@@ -1565,13 +1565,16 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
 
     def test_a_blank_model_in_a_command_map_names_none_and_a_padded_one_is_trimmed(self):
         """Measured on Claude Code 2.1.351: blanks take the place of the file's model and the fork runs on
-        CLAUDE_CODE_SUBAGENT_MODEL, else the session's model."""
+        CLAUDE_CODE_SUBAGENT_MODEL, else the session's model. The trim is JavaScript's, which takes a byte order mark and
+        leaves NEL."""
         text = "---\ndescription: d\ncontext: fork\nmodel: {}\n---\nx\n"
         self.options(max_tier="sonnet")
         for model, file, session, variable, decision in (
                 ("  ", "opus", "claude-sonnet-5-5", None, ""), ("\t", "haiku", "claude-opus-5-5", None, "deny"),
                 ("  ", "haiku", "claude-sonnet-5-5", "opus", "deny"), (" haiku ", "opus", "claude-sonnet-5-5", None, ""),
-                (" inherit ", "haiku", "claude-opus-5-5", None, "deny"), (" inherit ", "opus", "claude-sonnet-5-5", None, "")):
+                (" inherit ", "haiku", "claude-opus-5-5", None, "deny"), (" inherit ", "opus", "claude-sonnet-5-5", None, ""),
+                ("\ufeffinherit", "opus", "claude-sonnet-5-5", None, ""), ("\ufeff", "opus", "claude-sonnet-5-5", None, ""),
+                ("inherit\x85", "haiku", "claude-sonnet-5-5", None, "deny")):
             with self.subTest(model=model, file=file, session=session, variable=variable):
                 self.session_on(session)
                 with mock.patch.dict(os.environ, {"CLAUDE_CODE_SUBAGENT_MODEL": variable} if variable else {}):

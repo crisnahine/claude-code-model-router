@@ -876,7 +876,7 @@ def _infos(path: Path, search: _Search) -> list[dict]:
     found = []
     for text, model in search.forms.get(path, [(None, None)]):
         info = _read(path, text=text)
-        named = (model or "").strip()
+        named = (model or "").strip(cfg._JS_SPACE)
         inherits = named.lower() == "inherit"
         found.append({**info, "model": None if inherits else named or None, "inherits": inherits} if model else info)
     return found
