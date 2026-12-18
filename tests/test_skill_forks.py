@@ -1586,6 +1586,49 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.market_plugin({"name": "other"}, {"skills/n0/SKILL.md": fork, "commands/dep.md": fork})
         self.assertEqual([self.verdict(name) for name in ("other:n0", "other:dep", "another:n0")], ["deny", "deny", ""])
 
+    def test_a_plugin_the_settings_switch_off_leaves_its_skills_names_to_one_switched_on(self):
+        """Measured on Claude Code 2.1.351: of two installs whose manifests give one name, one whose `enabledPlugins` value
+        is false loads nothing. The value comes from the highest source that names it, and is unsure where the session was
+        started with --settings, a file it reads changed since, or one can't be read."""
+        plugins, record = self.home / "plugins", {}
+        for key, model in (("foo@m1", "haiku"), ("bar@m2", "opus")):
+            root = plugins / "cache" / key.replace("@", "-")
+            (root / ".claude-plugin").mkdir(parents=True)
+            (root / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": "foo"}))
+            self.put(f"context: fork\nmodel: {model}\n", root / "skills", name="deploy")
+            record[key] = [{"installPath": str(root)}]
+        (plugins / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": record}))
+        self.save_options(max_tier="sonnet")
+        os.environ["CLAUDE_PID"] = "4242"
+        user, argv, saved = self.home / "settings.json", ["claude"], json.loads((self.home / "settings.json").read_text())
+        with mock.patch.object(skills.launch, "argv", lambda pid: argv), \
+                mock.patch.object(skills.launch, "started", lambda pid: time.time() + 60):
+            for users, project, local, decision in (
+                    ({"foo@m1": True, "bar@m2": False}, None, None, ""), ({"foo@m1": False, "bar@m2": True}, None, None, "deny"),
+                    ({"foo@m1": True, "bar@m2": True}, None, None, "deny"), ({"bar@m2": False}, {"bar@m2": True}, None, "deny"),
+                    ({"bar@m2": True}, {"bar@m2": False}, None, ""), ({}, {"bar@m2": False}, {"bar@m2": True}, "deny"),
+                    ({"bar@m2": True}, None, {"bar@m2": False}, ""),
+                    ({"bar@m2": False}, None, b"[" * TOO_DEEP + b"]" * TOO_DEEP, "deny")):
+                with self.subTest(users=users, project=project, local="unread" if isinstance(local, bytes) else local):
+                    user.write_text(json.dumps({**saved, "enabledPlugins": users}))
+                    for name, value in (("settings.json", project), ("settings.local.json", local)):
+                        (self.project / ".claude" / name).unlink(missing_ok=True)
+                        if value is not None:
+                            self.settings_file({"enabledPlugins": value} if isinstance(value, dict) else value, name)
+                    self.assertEqual((self.verdict("foo:deploy"), self.verdict("deploy")), (decision, decision))
+            user.write_text(json.dumps({**saved, "enabledPlugins": {"bar@m2": False}}))
+            (self.project / ".claude" / "settings.local.json").unlink()
+            self.assertEqual(self.verdict("foo:deploy"), "")
+            (self.home / "remote-settings.json").write_text("{}")
+            self.assertEqual(self.verdict("foo:deploy"), "deny")
+            (self.home / "remote-settings.json").unlink()
+            argv = ["claude", "--settings", "{}"]
+            self.assertEqual(self.verdict("foo:deploy"), "deny")
+        argv = ["claude"]
+        with mock.patch.object(skills.launch, "argv", lambda pid: argv), \
+                mock.patch.object(skills.launch, "started", lambda pid: time.time() - 60):
+            self.assertEqual(self.verdict("foo:deploy"), "deny")
+
     def test_a_fork_to_a_plugin_agent_goes_by_the_name_and_model_claude_code_reads_from_its_file(self):
         """Measured on Claude Code 2.1.351: a frontmatter YAML can't read, or a name over 256 characters, leaves the agent
         its file's stem, and a fork to a name that is no agent runs general-purpose on the session's model."""

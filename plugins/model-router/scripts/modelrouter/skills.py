@@ -690,16 +690,20 @@ def _ends_in(folder: Path, name: str) -> bool:
                for path in (os.path.normpath(folder), os.path.realpath(folder)))
 
 
-def _plugin_roots(only: str | None = None, limited: bool = False) -> list[Path]:
+def _plugin_roots(project: Path, only: str | None = None, limited: bool = False) -> list[Path]:
     """This plugin's folder and each installed plugin's from Claude Code's install record, or the one plugin `only` names.
-    Under a limit that is also one whose manifest gives it the name, which can differ from its marketplace's."""
+    Under a limit that is also one whose manifest gives it the name, which can differ from its marketplace's. An install
+    the settings switch off is left out, so its skills take no name from another plugin's (measured on 2.1.351)."""
     roots = [cfg.PLUGIN_ROOT] if only in (None, cfg.PLUGIN_NAME) else []
     if only == cfg.PLUGIN_NAME:
         return roots
     roots += agents.installed_roots(only)
     if only is not None and limited:
         roots += [root for root in agents.installed_roots() if agents.manifest(root).get("name") == only]
-    return list(dict.fromkeys(roots))
+    keys = {Path(path): pairs for path, pairs in agents._installs().items()}
+    return [root for root in dict.fromkeys(roots) if root == cfg.PLUGIN_ROOT or not keys.get(root) or not all(
+        cfg._kept(("plugin_off", project, key), lambda: settings.plugin_off(project, key))
+        for key in (f"{name}@{market}" for name, market in keys[root]))]
 
 
 def _manifests(root: Path, search: _Search) -> list[dict]:
@@ -826,7 +830,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
         for folder in listed[:LISTED_DIRS] if not own else ():
             found += _in_skills(folder / ".claude" / "skills", leaf, "user", search) \
                 + _in_commands(folder / ".claude" / "commands", [], leaf, "user", search)
-        for root in _plugin_roots():
+        for root in _plugin_roots(project):
             found += _in_plugin(root, leaf, search) + _plugin_commands(root, [], leaf, search)
         if shadowed:  # no nested skill runs over it, so the walk can't change what runs
             return found, search.cut, search
@@ -835,7 +839,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
         return found, search.cut, search
     search.cut, listed = search.cut or len(listed) > LISTED_DIRS, listed[:LISTED_DIRS]
     if "/" not in prefix[0]:  # a plugin's own skill or command
-        for root in _plugin_roots(prefix[0], limited):
+        for root in _plugin_roots(project, prefix[0], limited):
             hits = _in_plugin(root, leaf, search, whole=":".join([*prefix[1:], leaf]) if prefix[1:] else None) \
                 + _plugin_commands(root, prefix[1:], leaf, search)
             shadowed = shadowed or any(path not in search.guessed for path, _ in hits)
