@@ -1667,10 +1667,13 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         (root / "agents").mkdir(parents=True)
         (root / "agents" / "file.md").write_bytes(b'---\nname: bad\ndescription: "left open\nmodel: haiku\n---\nx\n')
         (root / "agents" / "long.md").write_bytes(f"---\nname: {'x' * 300}\ndescription: d\nmodel: haiku\n---\nx\n".encode())
+        # Measured on 2.1.351 and 2.1.352: this one runs on the session's model, not opus.
+        (root / "agents" / "dash.md").write_bytes(b"---\nname: dash\ndescription: - reviews code\nmodel: opus\n---\nx\n")
         self.options(max_tier="sonnet")
         for agent, session, decision in (("acme:bad", "claude-opus-5-5", "deny"), ("acme:file", "claude-opus-5-5", "deny"),
                                          ("acme:file", "claude-sonnet-5-5", ""), ("acme:" + "x" * 300, "claude-opus-5-5", "deny"),
-                                         ("acme:long", "claude-opus-5-5", "")):
+                                         ("acme:long", "claude-opus-5-5", ""), ("acme:dash", "claude-sonnet-5-5", ""),
+                                         ("acme:dash", "claude-opus-5-5", "deny")):
             with self.subTest(agent=agent[:20], session=session):
                 self.session_on(session)
                 self.put(f"context: fork\nagent: {agent}\n")

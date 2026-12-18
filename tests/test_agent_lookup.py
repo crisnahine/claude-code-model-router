@@ -120,7 +120,7 @@ class SkippedAgentFiles(Sandbox):
     def test_a_file_whose_frontmatter_yaml_cannot_read_is_a_plugin_agent_of_its_stem_and_no_other(self):
         """Measured on Claude Code 2.1.351: it reads none of such a frontmatter, or of a missing one, so a plugin's agent
         goes by its file's stem on the session's model, and a project's or user's is skipped. So does a name of more than
-        256 UTF-16 units."""
+        256 UTF-16 units. A list item on a key's line was measured on 2.1.352 too."""
         folder = self.project / ".claude" / "agents"
         folder.mkdir(parents=True)
         path, grin = folder / "probe.md", "\U0001F600"
@@ -128,7 +128,8 @@ class SkippedAgentFiles(Sandbox):
                       'description: "d" x\n', 'description: "d\n  e" x\n', 'description: "d"\n  more\n',
                       "description: 'd'\n  x: y\n", "description: d\n  x: y\n", "description: d\n\tx: y\n",
                       "description: d\n  x:\n", "description: d\n- item\n", 'description: "d"\n- item\n',
-                      "description: |\n  a\n- item\n", "tools: [Read]\n  x: y\ndescription: d\n", None, "no close"):
+                      "description: |\n  a\n- item\n", "tools: [Read]\n  x: y\ndescription: d\n", "description: - reviews code\n",
+                      "description: -\n", None, "no close"):
             with self.subTest(front=front):
                 text = "plain text, no frontmatter\n" if front is None else "---\nname: probe2\nmodel: haiku\n" + (
                     "description: d\n" if front == "no close" else f"{front}---\n") + "body\n"
@@ -136,6 +137,8 @@ class SkippedAgentFiles(Sandbox):
                 found = agents.parse(path, "plugin")
                 self.assertEqual((found["name"], found["model"], found.get("model_unread")), ("probe", None, None))
                 self.assertIsNone(agents.parse(path, "project"))
+        path.write_bytes(b"---\nname: probe2\ndescription: d\nmodel: - x\n---\nbody\n")
+        self.assertEqual((agents.parse(path, "plugin")["name"], agents.parse(path, "project")), ("probe", None))
         for name in ("p" * 257, grin * 129):
             path.write_bytes(f"---\nname: {name}\ndescription: d\nmodel: haiku\n---\nbody\n".encode("utf-8"))
             self.assertEqual((agents.parse(path, "plugin")["name"], agents.parse(path, "plugin")["model"]), ("probe", "haiku"))
