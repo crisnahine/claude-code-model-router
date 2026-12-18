@@ -94,7 +94,7 @@ CMD_PATH = "cmd-path"  # in the names `not_started` gives, for that line
 _MOVE_TARGETS = (r"^(?:\S*(?:ba|z|da|k|)sh: )?(?:(?:line )?\d+: )?(?:cd|pushd): (?:can't cd to ([^\s:][^\n]*)|([^\s:][^:\n]*): [A-Z][^\n]*)$",
                  r"^(?:\(eval\)|\S*(?:ba|z|da|k|)sh):(?:cd|pushd):\d+: (?:no such file or directory|not a directory|permission denied): ([^\s:][^\n]*)$")
 # Claude Code cuts a long Bash result: its middle with a notice line, all but a preview when the output is saved to a file,
-# or all but the end of what a command it moved to the background had printed, under a first line that says so.
+# or all but the end of what a command it moved to the background had printed, under a line that says so.
 _CUT = r"^(?:\.\.\. \[\d+ characters truncated\] \.\.\.|\[\u2026 earlier output omitted; full output: [^\n]*\])[ \t\r]*$"
 _SAVED = r"^<persisted-output>"
 _SAVED_END = "</persisted-output>"
