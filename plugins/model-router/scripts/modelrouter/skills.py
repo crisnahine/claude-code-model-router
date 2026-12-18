@@ -30,7 +30,8 @@ PLUGIN_DIRS = 20  # folders a session loads plugins from that are searched; more
 # (measured on 2.1.351 and 2.1.352).
 SKILL_BYTES = 1_000_000
 FILE_BYTES = 1 << 20
-Found = tuple[Path, str]  # a skill file and where it comes from: "project", "user" or "plugin"
+Found = tuple[Path, str]  # a skill file and where it comes from: "project", "user", "plugin" or "synced"
+SYNCED = "anthropic-skills"  # the prefix of a skill Claude Code synced from claude.ai
 
 
 class _Search:
@@ -501,7 +502,7 @@ def _in_skills(root: Path, leaf: str, source: str, search: _Search, whole: str |
     only where the search is `unsure`."""
     found: list[Found] = []
     seen: set[Path] = set()
-    most = FILE_BYTES if source == "plugin" else SKILL_BYTES
+    most = SKILL_BYTES if source in ("project", "user") else FILE_BYTES
     if whole is None and _safe(leaf) and os.path.lexists(root / leaf / "SKILL.md"):
         seen.add(root / leaf / "SKILL.md")  # by name, so a folder listing cut short can't hide it
         found.append((root / leaf / "SKILL.md", source))
@@ -942,7 +943,14 @@ def _top(path: Path, search: _Search) -> Path:
 def _changed(path: Path, top: Path, began: float) -> bool:
     """Whether a skill file, or a folder on the way to it from `top`, changed since Claude Code read it: at its start at
     `began`, or later for a worktree it made itself."""
-    return _since(_chain(path, top), agents.read_at(path.parent, began))
+    # Each sync round rewrites files in its account's folder; a folder swapped in there still changes `synced`.
+    synced = store.claude_home() / "skills" / "synced"
+    return _since([p for p in _chain(path, top) if p.parent != synced], agents.read_at(path.parent, began))
+
+
+def _synced(search: _Search) -> list[Path]:
+    """The folders, one per account, that Claude Code syncs claude.ai skills into; a session loads its own account's."""
+    return [Path(entry.path) for entry in _subdirs(store.claude_home() / "skills" / "synced", search)]
 
 
 def _unheld(name: str, skill: str, it: str, files: list[Path], search: _Search, project: Path) -> str:
@@ -1242,6 +1250,8 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
             hits = [(path, source) for path, _ in _plugin_named(root, leaf, search, limited or source == "project")]
             search.homes.update((path, root) for path, _ in hits)
             found += hits
+        for bucket in _synced(search) if limited and not kept else ():
+            found += _in_skills(bucket, leaf, "synced", search)
         if shadowed:  # no nested skill runs over it, so the walk can't change what runs
             return found, search.cut, search
         for skills in _nested(folders, search, added):
@@ -1258,6 +1268,9 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
             search.homes.update((path, root) for path, _ in hits)
             shadowed = shadowed or any(path not in search.guessed for path, _ in hits)
             found, settles = found + hits, settles + hits
+    for bucket in _synced(search) if limited and prefix == [SYNCED] else ():
+        hits = _in_skills(bucket, leaf, "synced", search)
+        found, settles = found + hits, settles + hits
     # Measured on 2.1.350 and 2.1.351: a skill of an added folder whose plain name another one has is called `folder:skill`, or
     # `parent/folder:skill` where two folders share a name.
     for folder in (*added, *listed):

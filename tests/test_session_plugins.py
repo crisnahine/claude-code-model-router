@@ -782,3 +782,65 @@ class PluginsInASkillsFolderOrSynced(SessionPluginCase):
             self.assertEqual(self.verdict("devs:deploy"), "")
         manifest = self.home / "skills" / "devs" / ".claude-plugin" / "plugin.json"
         self.assertNotIn(os.path.normpath(manifest), looked)
+
+
+class ASkillSyncedFromClaudeAi(SessionPluginCase):
+    """Claude Code keeps the skills it syncs from claude.ai in a folder per account under `skills/synced` and runs one as
+    `anthropic-skills:<name>`, or by its bare name where nothing else has it."""
+
+    def synced(self, model: str, bucket: str = "org_acct", name: str = "zulu") -> Path:
+        path = store.claude_home() / "skills" / "synced" / bucket / name / "SKILL.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(FORK.format(model).encode("utf-8"))
+        return path
+
+    def test_a_fork_above_the_cap_is_refused_by_either_name(self):
+        self.synced("opus")
+        for name in ("anthropic-skills:zulu", "zulu"):
+            with self.subTest(name=name):
+                self.assertEqual(self.verdict(name), "deny")
+
+    def test_every_accounts_folder_is_searched(self):
+        self.synced("haiku")
+        self.synced("opus", "org2_acct2")
+        self.assertEqual(self.verdict("anthropic-skills:zulu"), "deny")
+
+    def test_a_fork_inside_the_cap_runs(self):
+        self.synced("haiku")
+        for name in ("anthropic-skills:zulu", "zulu"):
+            with self.subTest(name=name):
+                self.assertEqual(self.verdict(name), "")
+
+    def test_a_personal_skill_of_the_name_takes_the_bare_name(self):
+        self.synced("opus")
+        self.put(FORK.format("haiku").encode(), store.claude_home() / "skills", name="zulu")
+        self.assertEqual(self.verdict("zulu"), "")
+        self.assertEqual(self.verdict("anthropic-skills:zulu"), "deny")
+
+    def test_a_typed_name_is_held_too(self):
+        self.synced("opus")
+        out = hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "hook_event_name": "UserPromptExpansion",
+                                 "expansion_type": "slash_command", "command_name": "anthropic-skills:zulu",
+                                 "command_args": "", "command_source": "userSettings", "prompt": "/anthropic-skills:zulu"})
+        self.assertEqual((out or {}).get("decision"), "block")
+
+    def test_a_folder_listing_cut_short_refuses(self):
+        for bucket in ("a", "b", "c"):
+            (store.claude_home() / "skills" / "synced" / bucket).mkdir(parents=True)
+        with mock.patch.object(skills, "SCAN_ENTRIES", 2):
+            self.assertEqual(self.verdict("anthropic-skills:zulu"), "deny")
+
+    def test_the_sync_rewriting_its_accounts_folder_changes_nothing(self):
+        path = self.synced("haiku")
+        with self.newer(path.parent.parent):
+            self.assertEqual(self.verdict("anthropic-skills:zulu"), "")
+        for moved in (path.parent, path.parent.parent.parent):
+            with self.subTest(moved=moved.name), self.newer(moved):
+                self.assertEqual(self.verdict("anthropic-skills:zulu"), "deny")
+
+    def test_with_no_limit_the_synced_folders_are_not_read(self):
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
+        self.synced("opus")
+        with mock.patch.object(skills, "_synced", side_effect=AssertionError):
+            self.assertEqual(self.verdict("zulu"), "")
+            self.assertEqual(self.verdict("anthropic-skills:zulu"), "")
