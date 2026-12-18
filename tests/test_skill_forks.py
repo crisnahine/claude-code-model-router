@@ -616,6 +616,58 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         path.write_bytes(b"---\nname: forky # c\ndescription: [WIP] x\n---\nbody\n")
         self.assertFalse(skills._read(path)["name_sure"])
 
+    def test_a_line_yaml_cant_read_lets_the_retry_take_the_agent_whole(self):
+        """Measured on 2.1.351 and 2.1.352: beside a line YAML can't read, `agent: probe2 # c` names the agent `probe2 #
+        c`, which no file defines, so the fork runs general-purpose on the session's opus. With no such line, or a
+        `name` the retry takes whole, the fork runs probe2 on haiku."""
+        self.session_on("claude-opus-5-5")
+        self.options(max_tier="sonnet")
+        self.agent("probe2", "haiku")
+        agent, name = "context: fork\nagent: probe2 # c\n", "name: forky # c\ncontext: fork\nmodel: haiku\n"
+        for lines, tails, want in (("x: 'a'#c\n", (agent, name), "deny"), ('x: "a"#c\n', (agent, name), "deny"),
+                                   ("x:\n    deep\n\tmore\n", (agent, name), "deny"), ("x:\n  |\n# c\n", (agent, name), ""),
+                                   ("", (agent, name), ""), ("tools: [[Read,\n]\n]\n", (agent,), ""),
+                                   ("description: {a: b}\ntools: [[Read,\n]\n]\n", (agent,), ""),
+                                   ("description: [d]\xa0\n", (agent,), "deny"), ('description: "d"\xa0\n', (agent,), "deny"),
+                                   ("description: d\n\xa0\n", (agent,), "deny"),
+                                   ("description: {a: b}\xa0\n", (agent,), "deny"),
+                                   ("description: [d]\xa0\n", ("context: fork\nmodel: haiku # c\n",), "deny")):
+            for tail in tails:
+                head = lines if lines.startswith("description:") else "description: d\n" + lines
+                with self.subTest(head=head, tail=tail):
+                    self.put(f"---\n{head}{tail}---\nbody\n".encode())
+                    self.assertEqual(self.verdict(), want if tail != name else "")
+
+    def test_a_frontmatter_this_reader_cant_split_into_keys_leaves_its_agent_unread(self):
+        self.options(max_tier="sonnet")
+        self.agent("probe2", "haiku")
+        self.put(b"---\n- x\ncontext: fork\nagent: probe2 # c\n---\nbody\n")
+        self.assertEqual(self.verdict(), "deny")
+
+    def test_a_project_agent_claude_code_reads_otherwise_is_held_to_the_limit(self):
+        """Measured on 2.1.351 and 2.1.352, a fork skill's agent probe2 in the project and the user's folder: for each
+        frontmatter, Claude Code ran the user's file where the reader had the project's, or the other way round."""
+        self.session_on("claude-sonnet-5-5")
+        self.options(max_tier="sonnet")
+        self.put("context: fork\nagent: probe2\n")
+        nbsp, ideo = "\xa0", "\u3000"
+        project_haiku = (f"name: probe2\ndescription: d\n{nbsp}\n", f"name: probe2{nbsp}\ndescription: d\n",
+                         f"name: {ideo}probe2\ndescription: d\n", f"name: probe2\ndescription: 'd'{nbsp}\n",
+                         'name: probe2\ndescription: d\nnotes: "a\\qb"\n', 'name: probe2\ndescription: "a\\u12b"\n',
+                         'name: "probe2 "\ndescription: d\n', "name: ' probe2'\ndescription: d\n",
+                         "description:\n  |\n# c\nname: probe2\n", "name: probe2\ndescription: d\n\x0b\n")
+        project_opus = (f"name: probe2\ndescription: [d]{nbsp}\n", "name: probe2\ndescription: {d: e}\nx: 'a'#c\n",
+                        'name: probe2\ndescription: {d: e}\nx: "a"#c\n', "name: probe2\ndescription: {d: e}\nx:\n    deep\n\tmore\n",
+                        f"name: probe2\ndescription: {{a: b}}{ideo}\n", "name: probe2\ndescription: [d]\u2009\n")
+        for twin, mine, fronts in (("opus", "haiku", project_haiku), ("haiku", "opus", project_opus)):
+            self.agent("probe2", twin, self.home / "agents")
+            path = self.project / ".claude" / "agents" / "probe2.md"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            for front in fronts:
+                with self.subTest(front=front, model=mine):
+                    path.write_bytes(f"---\n{front}model: {mine}\n---\nbody\n".encode())
+                    self.assertEqual(self.verdict(), "deny")
+
     def test_a_skill_file_whose_frontmatter_holds_no_keys_refuses_no_other_skill(self):
         self.put("context: fork\nmodel: sonnet\n")
         for raw in (b"---\n---\nNotes.\n", b"---\r\n---\r\nNotes.\r\n", b"\xef\xbb\xbf---\n---\nNotes.\n",
@@ -1034,6 +1086,28 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                 start = time.monotonic()
                 self.asked("deep")
                 self.assertLess(time.monotonic() - start, 3 * SLOWDOWN)
+
+    def test_skill_files_the_retry_may_rewrite_end_the_search_in_time(self):
+        self.repository()
+        self.options(max_tier="sonnet")
+        shapes = {"blanks": b"description: a" + b" " * 23000 + b"b&\n",
+                  "keys": b"".join(b"k%d: a & b\n" % i for i in range(1900))}
+        for shape, body in shapes.items():
+            with self.subTest(shape=shape):
+                for i in range(300):
+                    self.put(b"---\nname: n%d\n" % i + body + b"model: haiku # c\n---\nbody\n", name=f"s{i:04}")
+                start = time.monotonic()
+                self.assertIn("stopped before", self.asked("deep"))
+                self.assertLess(time.monotonic() - start, 3 * SLOWDOWN)
+
+    def test_a_file_the_retry_may_rewrite_costs_the_search_more(self):
+        costs = []
+        for line in (b"model: haiku # c\n", b"model: haiku ...\n"):
+            path = self.put(b"---\nname: n\n" + b"k: v\n" * 2000 + line + b"---\nbody\n")
+            search = skills._Search()
+            skills._read(path, search)
+            costs.append(skills.SCAN_WORK - search.work)
+        self.assertGreater(costs[0], costs[1])
 
     def test_an_ignore_file_of_more_lines_than_the_reader_reads_hides_nothing(self):
         self.repository()

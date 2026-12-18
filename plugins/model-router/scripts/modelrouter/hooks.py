@@ -185,7 +185,8 @@ def session_start(hook_input: dict) -> dict | None:
                            "router sets only their effort, and refuses a stage whose model runs outside your limits.")
         notices.extend(_chain(snap))
         notices.extend(_advisor(snap))
-    out = _context("SessionStart", note) if note else {}
+        notices.extend(_web_search(snap))
+    out =_context("SessionStart", note) if note else {}
     if notices and hook_input.get("source") not in ("clear", "compact"):
         out["systemMessage"] = "Model Router: " + " ".join(notices)
     return out or None
@@ -228,6 +229,23 @@ def _advisor(snap: settings.Snapshot) -> list[str]:
     return [f"The advisorModel in this project's {settings.shown(found[1], snap.project)} is {cfg.plain(model, 'a model')}, above the "
             f"max_tier you set ({cap}): a subagent consults it, which the router can't hold. Remove it, or lower it to "
             f"{cap} or below, or raise max_tier."]
+
+
+def _web_search(snap: settings.Snapshot) -> list[str]:
+    """A notice when a project's settings `env` sets CLAUDE_CODE_WEB_SEARCH_MODEL above max_tier: every WebSearch, a
+    subagent's too, runs on that model, and neither the hooks nor the mod's step guard sees that request."""
+    found = snap.web_search
+    if not snap.options.cap or not found or found[0] not in ("project", "local"):
+        return []
+    reg, cap, model = snap.registry, snap.options.cap, found[2]
+    facts = router.Facts(agent="WebSearch", tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
+    ran = router.runs_as(reg, facts, model)
+    # Claude Code ignores a model availableModels blocks, and `inherit` places in no family.
+    if not ran or not reg.stronger(ran, cap) or router.placed(reg, model) not in snap.allowed.permitted(reg, snap.sendable):
+        return []
+    return [f"The {settings.WEB_SEARCH_MODEL} in this project's {settings.shown(found[1], snap.project)} is "
+            f"{cfg.plain(model, 'a model')}, above the max_tier you set ({cap}): every WebSearch runs on it, a subagent's too, "
+            f"which the router can't hold. Remove it, or set it to inherit or to {cap} or below, or raise max_tier."]
 
 
 def _told(hook_input: dict, options: settings.Settings) -> str | None:

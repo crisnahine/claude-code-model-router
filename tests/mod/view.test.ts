@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { PANE, PRICES, TIERED, began, boardOf, chip, closedByHand, drawPane, drawRow, familyOf, forget, modelName, money, noted, openAtStart, paneLines,
+import { LEAST, PANE, PRICES, TIERED, began, boardOf, chip, closedByHand, drawPane, drawRow, familyOf, forget, modelName, money, noted, openAtStart, paneLines,
   publish, rowParts, saved, snapshot, toggle } from '../../plugins/model-router/hooks/view.ts'
 import type { Desk, Line, Part } from '../../plugins/model-router/hooks/view.ts'
 
@@ -126,16 +126,40 @@ test('the saving is the agents tokens at the session models list price less what
   const sum = saved([agent('a', { usd: 3, tokens: [SONNET] })], 'claude-opus-5-5')
   assert.deepEqual(sum, { agents: 1, cost: 3, would: 6, left: { running: 0, unpriced: 0, none: 0 } }) // 1M input at $4 and 100k output at $20
   const cached = { input: 0, output: 0, cache_read: 1_000_000, cache_write: 1_000_000, cache_write_1h: 400_000, model: 'claude-sonnet-5-5' }
-  assert.equal(saved([agent('a', { usd: 1, tokens: [cached] })], 'claude-opus-5-5[1m]')?.would, 0.2 + 0.6 * 5 + 0.4 * 8)
+  assert.equal(saved([agent('a', { usd: 3.2, tokens: [cached] })], 'claude-opus-5-5[1m]')?.would, 0.2 + 0.6 * 5 + 0.4 * 8)
 })
 
 test('an agent on the sessions own model saves nothing, and one still running, with no price or with no cost is left out', () => {
   const own = { ...SONNET, model: 'claude-opus-5-5-20260101' }
-  const sum = saved([agent('a', { usd: 2, tokens: [own] }), agent('b'), agent('c', { usd: 1, unpriced: true, tokens: [SONNET], status: 'running' }),
+  const sum = saved([agent('a', { usd: 6, tokens: [own] }), agent('b'), agent('c', { usd: 1, unpriced: true, tokens: [SONNET], status: 'running' }),
     agent('d', { status: 'running' }), agent('e', { status: 'waiting' })], 'claude-opus-5-5')
-  assert.deepEqual(sum, { agents: 1, cost: 2, would: 2, left: { running: 1, unpriced: 1, none: 2 } })
+  assert.deepEqual(sum, { agents: 1, cost: 6, would: 6, left: { running: 1, unpriced: 1, none: 2 } })
   const lines = flat(paneLines(VIEW, { ...BOARD_NOW, agents: [...BOARD_NOW.agents, agent('a4', { status: 'running' }), agent('a5', { usd: 1, unpriced: true })] }, 100, 'bars'))
   assert.ok(lines.includes('Left out: 1 running, 1 with no known price, 1 with no cost or tokens.'), lines.join('\n'))
+})
+
+// The figures Claude Code 2.1.351 and 2.1.352 gave the mod for one agent of 100,000 input and 10,000 output tokens on Sonnet 5.5.
+const PROBED = { input: 100_000, output: 10_000, cache_read: 0, cache_write: 0, model: 'claude-sonnet-5-5' }
+
+test('no saving is shown once Claude Code prices an agent below its tokens at list price, as a modelPricing table does', () => {
+  const at = (usd: number, tokens: object[] = [PROBED]) => [agent('a', { usd, tokens }), agent('b', { usd: 0.3, tokens: [PROBED] })]
+  assert.equal(saved(at(0.3), 'claude-opus-5-5')?.would, 1.2)
+  for (const usd of [0.15, 0.298]) assert.equal(saved(at(usd), 'claude-opus-5-5'), undefined, String(usd)) // a 0.5 multiplier, and past rounding
+  // A web search adds $0.01 to the figure, and a row above list can't be told from one, so both keep the saving.
+  for (const usd of [0.2995, 0.31, 3]) assert.equal(saved(at(usd), 'claude-opus-5-5')?.agents, 2, String(usd))
+  // Haiku 5.5 lists at least at its rates on short prompts; a model with no price says nothing either way.
+  const haiku = { ...PROBED, model: 'claude-haiku-5-5' }
+  assert.equal(saved(at(0.015, [haiku]), 'claude-opus-5-5')?.agents, 2)
+  assert.equal(saved(at(0.0075, [haiku]), 'claude-opus-5-5'), undefined)
+  assert.equal(saved(at(0.001, [haiku, { ...PROBED, model: 'my-gateway-model' }]), 'claude-opus-5-5')?.agents, 2)
+  assert.equal(saved([agent('a', { usd: 0.01, unpriced: true, tokens: [PROBED] })], 'claude-opus-5-5'), undefined)
+  const board = { ...BOARD_NOW, agents: [...BOARD_NOW.agents, agent('a4', { usd: 0.15, tokens: [PROBED] })] }
+  const lines = flat(paneLines(VIEW, board, 100, 'bars'))
+  assert.ok(lines.includes('No estimate: Claude Code prices an agent below list price, as a managed modelPricing table does.'), lines.join('\n'))
+  assert.ok(lines.includes("Each cost is Claude Code's estimate."))
+  assert.ok(!lines.some(line => line.includes('less than on')), lines.join('\n'))
+  assert.ok(flat(paneLines(VIEW, board, 74, 'bars', 9)).includes('SAVED  no estimate: costs are below list price'))
+  assert.deepEqual(Object.keys(LEAST), [...TIERED])
 })
 
 test('no estimate is made for a session model with no list price', () => {
@@ -152,24 +176,26 @@ const VIEW = { cap: 'opus', floor: 'haiku', session: { model: 'opus', effort: 'h
   t1: { model: 'sonnet', was: 'opus', effort: 'medium', level: 'standard' }, t2: { model: 'haiku', was: 'haiku', effort: 'low', level: 'lookup' },
   t3: { model: 'opus', was: 'opus', effort: 'high', level: 'complex' } } }
 const BOARD_NOW = { model: 'claude-opus-5-5', routing: true, delegation: { strict: true, moved: 46200, bar: 100000, lifted: false }, agents: [
-  agent('a1', { name: 'write the parser', status: 'running', call: 't1', model: 'claude-sonnet-5-5', effort: 'medium', usd: 0.042, tokens: [SONNET] }),
+  // Each cost is its tokens at list price, as Claude Code gives it with no modelPricing table.
+  agent('a1', { name: 'write the parser', status: 'running', call: 't1', model: 'claude-sonnet-5-5', effort: 'medium', usd: 0.042,
+    tokens: [{ ...SONNET, input: 14_000, output: 1_400 }] }),
   agent('a2', { name: 'find the call sites', call: 't2', model: 'claude-haiku-4-5', effort: 'low', usd: 0.003,
-    tokens: [{ ...SONNET, model: 'claude-haiku-4-5' }] }),
+    tokens: [{ ...SONNET, input: 2_000, output: 200, model: 'claude-haiku-4-5' }] }),
   agent('a3', { name: 'review the diff', status: 'failed', call: 't3', model: 'claude-opus-5-5', effort: 'high' })] }
 
 test('the pane lists the cap, the floor, the session, each agent, the delegation count and the saving', () => {
   const lines = flat(paneLines(VIEW, BOARD_NOW, 100, 'bars'))
   assert.equal(lines[0], 'Routing auto · cap ▅ Opus · floor ▁ Haiku · session ▅ Opus 5.5 at high')
   assert.equal(lines[2], 'AGENTS  3 · 1 running · 1 failed')
-  assert.equal(lines[6], 'Each cost is an estimate at list price.')
+  assert.equal(lines[6], "Each cost is Claude Code's estimate.")
   assert.match(lines[3], /^● running +write the parser +▅ Opus → ▃ Sonnet 5\.5 · medium · standard +\$0\.042$/)
   assert.match(lines[4], /^✓ done +find the call sites +▁ Haiku 4\.5 · low · lookup +\$0\.003$/)
   assert.match(lines[5], /^✗ failed +review the diff +▅ Opus 5\.5 · high · complex +$/)
   assert.ok(lines.includes('DELEGATION  strict'))
   assert.ok(lines.includes('[46200/100000] 46,200 of 100,000 characters before a refusal'))
-  assert.ok(lines.includes('SAVED  estimate at list price'))
-  assert.ok(lines.includes("$11.96 less than on the session's ▅ Opus 5.5"), lines.join('\n'))
-  assert.ok(lines.includes('2 agents cost $0.045.') && lines.includes('On Opus 5.5 their tokens list at $12.00.'))
+  assert.ok(lines.includes('SAVED  estimate against list price'))
+  assert.ok(lines.includes("$0.051 less than on the session's ▅ Opus 5.5"), lines.join('\n'))
+  assert.ok(lines.includes('2 agents cost $0.045.') && lines.includes('On Opus 5.5 their tokens list at $0.096.'))
   assert.ok(lines.includes('Left out: 1 with no cost or tokens.'), lines.join('\n'))
   for (const line of lines) assert.ok(line.length <= 100, line)
 })
@@ -202,7 +228,7 @@ test('a narrow pane stacks each agent on two lines and keeps every line inside i
 test('a pane with no data says so and makes no number up', () => {
   const lines = flat(paneLines(undefined, undefined, 80, 'bars'))
   assert.deepEqual(lines, ['Routing auto', '', 'AGENTS  0', 'No agent has run in this session yet.', '', 'DELEGATION  not in force',
-    'This session is not asked to hand work to agents.', '', 'SAVED  estimate at list price', 'No estimate: no agent has run yet.', '',
+    'This session is not asked to hand work to agents.', '', 'SAVED  estimate against list price', 'No estimate: no agent has run yet.', '',
     '/model-router view closes this'])
   assert.ok(!lines.some(line => line.includes('$')))
   const unpriced = flat(paneLines(VIEW, { ...BOARD_NOW, model: 'claude-opus-5-6' }, 80, 'bars'))
@@ -416,7 +442,7 @@ test('a narrow pane with few rows keeps its newest agents and the cost note insi
   for (const [view, agents, rows] of [[routes('opus'), many, 12], [routes('claude-opus-5-5'), many.slice(0, 6), 20]] as const) {
     const lines = flat(paneLines(view, { agents: [...agents], model: 'claude-opus-5-5' }, 46, 'bars', rows))
     assert.ok(lines.length <= rows, lines.join('\n'))
-    assert.equal(lines.at(-1), 'Each cost is an estimate at list price.')
+    assert.equal(lines.at(-1), "Each cost is Claude Code's estimate.")
     assert.ok(lines.some(line => line.includes(`task ${agents.at(-1)!.id}`)), lines.join('\n'))
   }
 })
@@ -442,14 +468,14 @@ test('a pane with few rows leads with the count and the saving, then the agents 
   const lines = flat(paneLines(VIEW, BOARD_NOW, 74, 'bars', 9))
   assert.deepEqual(lines.slice(0, 5), ['Routing auto · cap ▅ Opus · floor ▁ Haiku · session ▅ Opus 5.5 at high',
     'DELEGATION  strict  ███████░░░░░░░░░ 46% of 100,000 characters',
-    'SAVED  $11.96 less than on ▅ Opus 5.5 · estimate at list price',
-    'AGENTS  3 · 1 running · 1 failed · costs are estimates at list price', '1 earlier agent not shown'])
+    'SAVED  $0.051 less than on ▅ Opus 5.5 · estimate against list price',
+    "AGENTS  3 · 1 running · 1 failed · costs are Claude Code's estimates", '1 earlier agent not shown'])
   assert.equal(lines.length, 9)
   assert.match(lines[7], /^✗ review the diff +failed$/)
   for (const line of lines) assert.ok(line.length <= 74, line)
   const docked = flat(paneLines(VIEW, BOARD_NOW, 46, 'bars', 20))
-  assert.deepEqual(docked.slice(2, 6), ['DELEGATION  strict', '███████░░░░░░░░░ 46% of 100,000 characters', "SAVED  $11.96 less than on ▅ Opus 5.5", 'estimate at list price'])
-  assert.equal(docked.at(-1), 'Each cost is an estimate at list price.')
+  assert.deepEqual(docked.slice(2, 6), ['DELEGATION  strict', '███████░░░░░░░░░ 46% of 100,000 characters', "SAVED  $0.051 less than on ▅ Opus 5.5", 'estimate against list price'])
+  assert.equal(docked.at(-1), "Each cost is Claude Code's estimate.")
   assert.ok(docked.length <= 20)
   for (const model of ['claude-haiku-5-5', 'my-gateway-model']) {
     const tiered = flat(paneLines(VIEW, { ...BOARD_NOW, model }, 74, 'bars', 9))

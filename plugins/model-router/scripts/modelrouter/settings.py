@@ -97,6 +97,7 @@ def switch(session_id: str | None, mode: str) -> None:
 
 PINS = ("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL",
         "CLAUDE_CODE_SUBAGENT_EFFORT", "CLAUDE_CODE_EFFORT_LEVEL")
+WEB_SEARCH_MODEL = "CLAUDE_CODE_WEB_SEARCH_MODEL"
 ANY_CASE = os.name == "nt"  # Windows reads an environment variable's name without case
 # A /cd keeps each earlier folder's project env live, so a session's newest working folders stay project folders.
 FOLDERS_KEPT = 20
@@ -858,6 +859,21 @@ class Snapshot:
             for path, data in _source(paths, source, self.read):
                 if isinstance(data.get("advisorModel"), str):
                     return source, path, data["advisorModel"]
+        return None
+
+    @cached_property
+    def web_search(self) -> tuple[str, Path, str] | None:
+        """The source, settings file and value of the WEB_SEARCH_MODEL the session runs with: the highest of the managed,
+        local, project and user settings whose `env` sets it, while this hook's environment holds that value. A `--settings`
+        file or a launch environment that outranks the file leaves None."""
+        paths, live = _paths(self.project), os.environ.get(WEB_SEARCH_MODEL)
+        for source in ("policy", "local", "project", "user"):
+            for path, data in _source(paths, source, self.read):
+                env = data.get("env")
+                value = next((v for v in reversed(_values(env, WEB_SEARCH_MODEL)) if isinstance(v, str)), None) \
+                    if isinstance(env, dict) else None
+                if value is not None:
+                    return (source, path, value) if value == live else None
         return None
 
     @cached_property

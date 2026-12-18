@@ -1364,7 +1364,11 @@ def _read_file(path: Path, search: _Search | None = None, text: bytes | None = N
         return {**unsure, "sure": sure, "name_sure": sure}
     # Where YAML can't read the frontmatter, the retry may take a model, agent or name whole, as `haiku # c`. It quotes
     # only a value that holds a YAML indicator, so most files skip the full read.
-    retried = agents.rewritten(*agents._shape(text)) & {"model", "agent", "name"} if _RETRY_PRONE.search(text) else set()
+    keys, retried = ("model", "agent", "name"), set()
+    if _RETRY_PRONE.search(text):
+        if search is not None:
+            search.work -= 1024 * text.count("\n")  # the full read costs about this much again per line
+        retried = agents.rewritten(*agents._shape(text), keys) & set(keys)
     (context, c), (model, m), (agent, a), (name, n), (effort, e) = (
         (None, False) if key in retried else agents._scalar(text, key)
         for key in ("context", "model", "agent", "name", "effort"))

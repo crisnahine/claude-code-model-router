@@ -66,6 +66,7 @@ STAND_IN = {
     "a line separator": {"worker.md": doc("name: worker\ndescription: x\u2028model: fable\n")},
     "a paragraph separator": {"worker.md": doc("name: worker\ndescription: x\u2029model: fable\n")},
     "a quote in a flow value then a quoted model key": {"worker.md": doc(HEAD + "tools: [a's] # it's\n\"model\": fable\n")},
+    "a model with an escape other than a quote or a backslash": {"worker.md": doc(HEAD + 'model: "fab\\x6ce"\n')},
 }
 
 LONE_CR = STAND_IN["a lone CR line break"]
@@ -73,7 +74,6 @@ FLOW_HIDDEN = STAND_IN["a quote in a flow value then a quoted model key"]
 
 # Forms the plugin reads, though a model of the file's may go unseen: the call is held to the cap as a no-model agent.
 READ_NO_MODEL = {
-    "a model with an escape": {"worker.md": doc(HEAD + 'model: "fab\\x6ce"\n')},
     "a model alias": {"worker.md": doc("x: &m fable\nname: worker\ndescription: does a job\nmodel: *m\n")},
     "a flow list model": {"worker.md": doc(HEAD + "model: [fable]\n")},
     "a model on the next line": {"worker.md": doc(HEAD + "model:\n  fable\n")},
