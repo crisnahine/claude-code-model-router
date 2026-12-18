@@ -1661,6 +1661,23 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                     mock.patch.object(skills.launch, "started", lambda pid: time.time() + 60):
                 self.assertEqual((self.verdict("foo:deploy"), self.verdict("deploy")), ("deny", "deny") if args else ("", ""))
 
+    def test_the_switched_off_check_reads_the_settings_once_and_only_under_a_limit(self):
+        user, saved = self.two_installs()
+        user.write_text(json.dumps({**saved, "enabledPlugins": {"bar@m2": False}}))
+        paths = settings._paths(self.project)
+        one_pass = len(settings.MANAGED_SETTINGS) + sum(len(paths[source]) for source in ("local", "project", "user"))
+        looked = mock.Mock(wraps=settings._changed_since)
+        with mock.patch.object(skills.launch, "argv", lambda pid: ["claude"]), \
+                mock.patch.object(skills.launch, "started", lambda pid: time.time() + 60), \
+                mock.patch.object(settings, "_changed_since", looked):
+            self.assertEqual(self.verdict("deploy"), "")
+            self.assertEqual(looked.call_count, one_pass)
+            looked.reset_mock()
+            self.save_options()
+            os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
+            self.assertEqual(self.verdict("deploy"), "")
+            self.assertEqual(looked.call_count, 0)
+
     def test_a_folder_a_cd_moved_to_keeps_every_install(self):
         """Claude Code applies the plugins the new folder's settings enable after a `/cd`, while CLAUDE_PROJECT_DIR stays the
         start folder."""

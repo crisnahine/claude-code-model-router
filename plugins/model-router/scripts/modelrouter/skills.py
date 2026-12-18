@@ -692,18 +692,22 @@ def _ends_in(folder: Path, name: str) -> bool:
 
 def _plugin_roots(project: Path, only: str | None = None, limited: bool = False) -> list[Path]:
     """This plugin's folder and each installed plugin's from Claude Code's install record, or the one plugin `only` names.
-    Under a limit that is also one whose manifest gives it the name, which can differ from its marketplace's. An install
-    the settings switch off is left out, so its skills take no name from another plugin's (measured on 2.1.351)."""
+    Under a limit that is also one whose manifest gives it the name, which can differ from its marketplace's, and an
+    install the settings switch off is left out, so its skills take no name from another plugin's (measured on 2.1.351)."""
     roots = [cfg.PLUGIN_ROOT] if only in (None, cfg.PLUGIN_NAME) else []
     if only == cfg.PLUGIN_NAME:
         return roots
     roots += agents.installed_roots(only)
     if only is not None and limited:
         roots += [root for root in agents.installed_roots() if agents.manifest(root).get("name") == only]
+    roots = list(dict.fromkeys(roots))
+    # With no limit no plugin's skill is refused, so the settings aren't read.
+    off = cfg._kept(("plugins_off", project), lambda: settings.plugins_off(project)) if limited else frozenset()
+    if not off:
+        return roots
     keys = {Path(path): pairs for path, pairs in agents._installs().items()}
-    return [root for root in dict.fromkeys(roots) if root == cfg.PLUGIN_ROOT or not keys.get(root) or not all(
-        cfg._kept(("plugin_off", project, key), lambda: settings.plugin_off(project, key))
-        for key in (f"{name}@{market}" for name, market in keys[root]))]
+    return [root for root in roots if root == cfg.PLUGIN_ROOT or not keys.get(root)
+            or not all(f"{name}@{market}" in off for name, market in keys[root])]
 
 
 def _manifests(root: Path, search: _Search) -> list[dict]:
@@ -830,7 +834,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
         for folder in listed[:LISTED_DIRS] if not own else ():
             found += _in_skills(folder / ".claude" / "skills", leaf, "user", search) \
                 + _in_commands(folder / ".claude" / "commands", [], leaf, "user", search)
-        for root in _plugin_roots(project):
+        for root in _plugin_roots(project, limited=limited):
             found += _in_plugin(root, leaf, search) + _plugin_commands(root, [], leaf, search)
         if shadowed:  # no nested skill runs over it, so the walk can't change what runs
             return found, search.cut, search

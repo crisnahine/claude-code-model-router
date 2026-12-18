@@ -456,33 +456,34 @@ SETTINGS_OPTIONS = ("--settings", "--setting-sources", "--managed-settings", "--
                     "--initialize-fields", "--await-initialize")
 
 
-def plugin_off(project: Path, key: str, read: dict | None = None) -> bool:
-    """Whether Claude Code loaded no plugin of the install `key` (name@marketplace) for this session, by the
-    `enabledPlugins` entry of the highest source that names it being false. False where the session may have read other
-    entries: its arguments can't be read for sure, set an option of SETTINGS_OPTIONS or move it, the hook runs in another
-    folder than the start, a settings file changed since it started or can't be read, or the entries may come from
-    server-managed settings or a policy helper."""
+def plugins_off(project: Path, read: dict | None = None) -> frozenset[str]:
+    """The installs (name@marketplace) Claude Code loaded none of for this session: those whose `enabledPlugins` entry in
+    the highest source that names them is false. None where the session may have read other entries: its arguments
+    can't be read for sure, set an option of SETTINGS_OPTIONS or move it, the hook runs in another folder than the start,
+    a settings file changed since it started or can't be read, or the entries may come from server-managed settings or
+    a policy helper."""
     pid = os.environ.get("CLAUDE_PID")
     began = launch.started(pid)
     found, sure = launch.options(launch.argv(pid))
     if began is None or not sure or launch.moved(found) or any(o in SETTINGS_OPTIONS for o, _ in found):
-        return False
+        return frozenset()
     if os.path.lexists(store.claude_home() / "remote-settings.json"):
-        return False
-    paths = _paths(project)
+        return frozenset()
+    paths, read = _paths(project), {} if read is None else read
     if paths["foreign"]:  # after a /cd Claude Code applies the plugins the new folder's settings enable
-        return False
+        return frozenset()
     files = [*map(Path, MANAGED_SETTINGS), *(p for s in ("local", "project", "user") for p in paths[s])]
     if any(_read(p, read) is None or _changed_since(p, began) for p in files):
-        return False
+        return frozenset()
     if any("policyHelper" in d for d in _managed(read)):
-        return False
+        return frozenset()
+    entries: dict = {}
     for source in ("policy", "local", "project", "user"):
         for _, data in _source(paths, source, read):
             plugins = data.get("enabledPlugins")
-            if isinstance(plugins, dict) and key in plugins:
-                return plugins[key] is False
-    return False
+            for key, value in plugins.items() if isinstance(plugins, dict) else ():
+                entries.setdefault(key, value)
+    return frozenset(key for key, value in entries.items() if value is False)
 
 
 def _changed_since(path: Path, began: float) -> bool:
