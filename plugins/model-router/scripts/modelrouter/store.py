@@ -57,10 +57,12 @@ def set_clock(clock: Callable[[], float] | None) -> None:
 
 
 def claude_home() -> Path:
-    # The scrub removes CLAUDE_CONFIG_DIR from hooks but keeps CLAUDE_PLUGIN_DATA, so read the folder from there.
+    # The scrub removes CLAUDE_CONFIG_DIR from hooks but keeps CLAUDE_PLUGIN_DATA, so read the folder from there, unless
+    # CLAUDE_CODE_PLUGIN_CACHE_DIR put the data folder outside it.
     config = os.environ.get("CLAUDE_CONFIG_DIR")
     data = Path(os.environ.get("CLAUDE_PLUGIN_DATA") or ".")
-    if not config and data.is_absolute() and data.parent.name == "data" and data.parent.parent.name == "plugins":
+    if not config and data.is_absolute() and data.parent.name == "data" and data.parent.parent.name == "plugins" \
+            and not os.environ.get("CLAUDE_CODE_PLUGIN_CACHE_DIR", "").strip():
         return data.parent.parent.parent
     return Path(config or Path.home() / ".claude")
 
