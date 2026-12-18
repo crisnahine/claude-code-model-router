@@ -1,6 +1,6 @@
-"""A plugin loaded for one session (`--plugin-dir`, `--plugin-dir-no-mcp`, `--plugin-url`, `CLAUDE_CODE_PLUGIN_DIRS`) has
-no install record, so the Skill hook finds its fork skills where Claude Code loads them. Measured on Claude Code 2.1.351
-against a local endpoint."""
+"""A plugin loaded for one session (`--plugin-dir`, `--plugin-dir-no-mcp`, `--plugin-url`, `CLAUDE_CODE_PLUGIN_DIRS`), from
+a skills folder or synced from claude.ai has no install record, so the Skill hook finds its fork skills where Claude Code
+loads them. Measured on Claude Code 2.1.351 against a local endpoint, but for the synced and project skills folder ones."""
 from __future__ import annotations
 
 import json
@@ -203,3 +203,26 @@ class ThePluginCacheVariable(SessionPluginCase):
                                           "CLAUDE_CODE_PLUGIN_CACHE_DIR": str(moved)}):
             os.environ.pop("CLAUDE_CONFIG_DIR")
             self.assertEqual(store.claude_home(), Path.home() / ".claude")
+
+
+class PluginsInASkillsFolderOrSynced(SessionPluginCase):
+    def test_a_plugin_in_the_users_skills_folder_is_searched(self):
+        self.plugin(self.home / "skills" / "devs", "devs")
+        self.assertEqual(self.verdict("devs:deploy"), "deny")
+
+    def test_a_plugin_in_the_projects_skills_folder_is_searched(self):
+        self.plugin(self.project / ".claude" / "skills" / "devs", "devs")
+        self.assertEqual(self.verdict("devs:deploy"), "deny")
+
+    def test_a_plugin_synced_from_claude_ai_is_searched(self):
+        self.plugin(self.home / "plugins" / "synced" / "acct_org" / "devs", "devs")
+        self.assertEqual(self.verdict("devs:deploy"), "deny")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_PLUGIN_CACHE_DIR": str(Path(self.tmp.name) / "alt")}):
+            self.assertEqual(self.verdict("devs:deploy"), "deny")
+
+    def test_with_no_limit_such_a_plugin_is_not_searched(self):
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
+        self.plugin(self.home / "skills" / "devs", "devs")
+        with mock.patch.object(skills, "_unrecorded") as unrecorded:
+            self.assertEqual(self.verdict("devs:deploy"), "")
+        unrecorded.assert_not_called()

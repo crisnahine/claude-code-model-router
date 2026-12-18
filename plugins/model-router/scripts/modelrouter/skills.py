@@ -756,7 +756,9 @@ def _find_unrecorded(project: Path) -> tuple[list[tuple[Path, list[str]]], str]:
     """Measured on Claude Code 2.1.351: `--plugin-dir` and `--plugin-dir-no-mcp` take one folder each, a relative one
     read from where the session started, and `CLAUDE_CODE_PLUGIN_DIRS` lists folders as the platform lists paths, absolute
     or starting with `~`, skipping the rest. A folder that is no plugin loads each folder in it with a manifest, and a
-    plugin goes by its manifest's name, else its folder's."""
+    plugin goes by its manifest's name, else its folder's. A plugin with a manifest in the user's skills folder loads too.
+    Unmeasured, since one needs a trusted interactive session and the other a claude.ai account, the plugins in the
+    project's skills folder and those synced from claude.ai into `plugins/synced/<account>/` are searched as well."""
     argv, parsed, sure = _launch()
     why = {"unsure"} if argv and not sure else set()
     if any(option == "--plugin-url" for option, _ in parsed) or not sure and launch.mentions(argv, "--plugin-url"):
@@ -786,6 +788,17 @@ def _find_unrecorded(project: Path) -> tuple[list[tuple[Path, list[str]]], str]:
             why |= {"many"} if more else set()
         elif os.path.exists(folder):
             why.add("archive")
+    home = store.claude_home()
+    bases = [home / "skills", *dict.fromkeys(folder / ".claude" / "skills" for folder in (start, project))]
+    try:
+        with os.scandir(home / "plugins" / "synced") as listing:
+            bases += sorted(Path(entry.path) for entry in listing if not entry.name.startswith(".") and _isdir(entry))
+    except (OSError, ValueError):
+        pass
+    for base in bases:
+        inside, more = _with_manifests(base)
+        roots += inside
+        why |= {"many"} if more else set()
     found = [(root, [root.name, *[n for n in [agents.manifest(root).get("name")] if isinstance(n, str)]])
              for root in dict.fromkeys(roots)]
     return found, next((reason for reason in (*UNREAD_PLUGINS, "unsure") if reason in why), "")
