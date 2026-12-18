@@ -359,9 +359,9 @@ def _flow(text: str) -> tuple[int, str]:
 
 def _value(text: str, anchors: tuple[set[str], str]) -> tuple[str | None, str, bool | None]:
     """How YAML's first read takes a value written after its key's colon: _OK, "error", or None for a shape not measured;
-    its kind (empty, plain, quoted, flow, block, or open and openq for a flow or a quote left open on the line); and
-    whether it is text, None where that depends on the lines below or is unsure. `anchors`: the names set by a top-level
-    `key: &name` line above, and the whole frontmatter."""
+    its kind (empty, plain, quoted, flow, block scalar, or open and openq for a flow or a quote left open on the line);
+    and whether it is text, None where that depends on the lines below or is unsure. `anchors`: the names set by a
+    top-level `key: &name` line above, and the whole frontmatter."""
     s = text.strip(" \t")
     if not s or s[0] == "#":
         return _OK, "empty", False
@@ -387,7 +387,7 @@ def _value(text: str, anchors: tuple[set[str], str]) -> tuple[str | None, str, b
     if c in "|>":
         header = _HEADER.match(s)
         if _BLOCK_HEADER.fullmatch(header.group()) and _comment(s[header.end():]):
-            return _OK, "block", None
+            return _OK, "block scalar", None
         return (None if _HASH.search(s) else "error"), "plain", None
     if c in "&!":
         found = _PROPERTY.match(s)
@@ -599,11 +599,11 @@ def _nested(lines: list[str], anchors: tuple[set[str], str]) -> str | None:
         first, kind, _ = _value(value, anchors)
         if first == "error":
             return _BROKEN
-        if first is None or kind in ("open", "openq") or kind in ("block", "empty") and not key:
+        if first is None or kind in ("open", "openq") or kind in ("block scalar", "empty") and not key:
             return None
         opened, last = bool(key) and kind == "empty", kind
         noted = kind == "plain" and bool(_HASH.search(value))
-        block = column if kind == "block" else None
+        block = column if kind == "block scalar" else None
     return _OK
 
 
@@ -663,7 +663,7 @@ class _Entry:
                 first, self.text = found, False if found == _OK else None
         elif first == _OK and kind == "openq":
             first, self.text = _quote_below(text.strip(" \t"), lines)
-        elif first == _OK and kind == "block":
+        elif first == _OK and kind == "block scalar":
             first, held = _block_below(lines, text.strip(" \t"), 0)
             self.text = held
         # After the retry: a quoted line is text, and lines under it are an error. A flow value on its line alone reads
