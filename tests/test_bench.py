@@ -3271,6 +3271,17 @@ class KeepCopy(unittest.TestCase):
         self.assertTrue(Path(self.target, "work", "a", "a", "a", "a").is_dir())
         self.assertFalse(Path(self.target, "work", "a", "a", "a", "a", "a").exists())
 
+    @unittest.skipIf(sys.platform == "win32", "needs symlinks")
+    def test_a_link_chain_the_system_cannot_follow_is_kept_and_the_keys_beside_it_are_blanked(self):
+        # Each link adds a long name to the one before it, so following the last runs past the path limit.
+        work = self.source / "work"
+        (work / "notes.md").write_text("key sk-ant-FAKE123\n")
+        for i in range(1, 26):
+            os.symlink(f"c{i - 1}/" + "y" * 200, work / f"c{i}")
+        self.assertEqual(run.keep_copy(self.source, self.target), self.target)
+        self.assertTrue((self.target / "work" / "c25").is_symlink())
+        self.assertNotIn("sk-ant-FAKE123", (self.target / "work" / "notes.md").read_text())
+
     def failing_copy(self, src: Path):
         """A copytree that copies everything, then reports `src` as the entry that failed."""
         copytree = shutil.copytree
