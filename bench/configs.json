@@ -15,6 +15,30 @@
     "env": {}
   },
   {
+    "id": "plugin-held",
+    "description": "Model Router as shipped, with its default options and a patch that holds every first run under the session's model: a call that names a model, and the plugin's reviewer and architect, run no higher than the strongest model under the session's, and the table of models the session gets ends there",
+    "plugin": true,
+    "judged": true,
+    "env": {},
+    "patch": [
+      {
+        "file": "scripts/modelrouter/router.py",
+        "old": "    lifted = ((requested if source == \"caller\" and not facts.hold_named else None)\n              or (pinned if agent in (f\"{PLUGIN_NAME}:reviewer\", f\"{PLUGIN_NAME}:architect\") else None))",
+        "new": "    lifted = None"
+      },
+      {
+        "file": "scripts/modelrouter/hooks.py",
+        "old": "    rows = _rows(reg, efforts, options.floor, named, options.cap)",
+        "new": "    rows = _rows(reg, efforts, options.floor, top, options.cap)"
+      },
+      {
+        "file": "scripts/modelrouter/hooks.py",
+        "old": "    called = f\"up to {named}\" if named else \"\"",
+        "new": "    called = held"
+      }
+    ]
+  },
+  {
     "id": "defaults-plain",
     "description": "No plugin and the brief sent as it is: Claude Code's own defaults, told nothing about delegating",
     "plugin": false,

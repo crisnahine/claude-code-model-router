@@ -597,7 +597,7 @@ def sessions(results: Results, router: str | None = None) -> list[tuple]:
     """One summary per session model, since a configuration costs differently on each, with its class rows and its all-
         tasks row; its router is `router`, or else the first configuration configs.json marks `judged` that has rows in
         that session's group. Each other judged router whose own baseline has rows there gets its verdicts too. A
-        router is never judged against another judged router's own baseline."""
+        router is never judged against another judged router's own baseline, unless that baseline is its own too."""
     groups: dict[str, list[dict]] = {}
     for r in results.rows:
         groups.setdefault(r.get("main_model") or "unknown", []).append(r)
@@ -610,8 +610,9 @@ def sessions(results: Results, router: str | None = None) -> list[tuple]:
         extra = [] if router else [c for c in judged if c != chosen and c in ran and own.get(c) in ran]
 
         def judge(name: str) -> tuple:
+            # Two routers can share one baseline, as a router and its patched copy do; each is judged against it.
             kwargs = {"routers": results.routers, "router": name, "session": model, "controls": results.controls,
-                      "exclude": frozenset(b for r, b in own.items() if r != name)}
+                      "exclude": frozenset(b for r, b in own.items() if r != name and b != own.get(name))}
             return summarize(group, **kwargs), overall(group, **kwargs)
         out.append((model, chosen, *judge(chosen), group, [(name, *judge(name)) for name in extra]))
     return out
@@ -746,12 +747,22 @@ def _beyond(rows: list[dict]) -> list[str]:
     return ["### Beyond pass or fail", "", *out] if out else []
 
 
+def ran_as(rows: list[dict]) -> str | None:
+    """The model a session model's name ran as, where the name is another one, such as the alias `opus`: the one model
+    in the usage (`models`) of every row that records any. None when that isn't one model or is the name itself."""
+    used = [set(r["models"]) for r in rows if r.get("models")]
+    common = set.intersection(*used) if used else set()
+    return next(iter(common)) if len(common) == 1 and common != {r.get("main_model") for r in rows} else None
+
+
 def render_sessions(parts: list[tuple], meta: dict, routers: frozenset[str]) -> str:
     body = []
     for model, router, summary, every, rows, extra in parts:
         rows_here = summary + ([every] if every else [])
-        body += [f"## Results: session model `{model}`", "",
-                 f"Every run here had `{model}` as its session model; router: `{router}`.", "",
+        model_id = ran_as(rows)
+        body += [f"## Results: session model `{model}`" + (f" (`{model_id}`)" if model_id else ""), "",
+                 f"Every run here had `{model}` as its session model"
+                 + (f" (`--model`), which ran as `{model_id}`" if model_id else "") + f"; router: `{router}`.", "",
                  *_table(rows_here), ""]
         for name, more, more_every in extra:
             body += [f"Verdicts for `{name}`, by the same rule:", "",
@@ -977,10 +988,12 @@ def _notes(results: Results) -> list[str]:
                      "priced from their saved transcripts, which are not published (git ignores `transcripts/`), so "
                      "their cost can't be rechecked from the results files.")
     inherit = Counter()
+    # By the model each session model's name ran as, so an alias's own model is not read as another one.
+    ran = {m: ran_as([r for r in rows if r.get("main_model") == m]) or m for m in {r.get("main_model") for r in rows}}
     for r in rows:
         if r["config"] == SPLIT_STRONG:
             for name, usage in r["models"].items():
-                if name != r.get("main_model"):
+                if name != ran[r.get("main_model")]:
                     inherit[(r["main_model"], name)] += usage.get("costUSD") or 0.0
     for (main_model, name), usd in sorted(inherit.items()):
         if not usd:
@@ -989,7 +1002,9 @@ def _notes(results: Results) -> list[str]:
                     for u in r["models"].values())
         who = sorted({a["agent"] for r in rows if r["config"] == SPLIT_STRONG and r.get("main_model") == main_model
                       for a in r.get("agent_calls") or [] if a.get("ran_on") == name})
-        lines.append(f"- `{SPLIT_STRONG}` on `{main_model}`: not every agent ran on the session model. {usd / every:.0%} "
+        share = f"{usd / every:.0%}"
+        share = f"Under 1% (${usd:.4f})" if share == "0%" else share
+        lines.append(f"- `{SPLIT_STRONG}` on `{main_model}`: not every agent ran on the session model. {share} "
                      f"of that configuration's cost ran on `{name}`" + (f" ({', '.join(f'`{w}`' for w in who)})" if who else "")
                      + ", so it is not an all-session-model baseline there.")
     return lines
@@ -1000,6 +1015,20 @@ def _build_name(digest: str, rows: list[dict]) -> str:
     versions = {v for r in rows if r.get("plugin_hash") == digest
                 for v in [r.get("plugin_version")] if isinstance(v, str) and v}
     return f"version {versions.pop()}" if len(versions) == 1 else PLUGIN_BUILDS.get(digest, "an unnamed build")
+
+
+def _builds_text(rows: list[dict], patched: frozenset[str]) -> str:
+    """The plugin builds the router runs loaded. When a configuration with a `patch` ran, each build is named with the
+    configurations that loaded it, so a patched copy's own `plugin_hash` doesn't read as another release."""
+    builds = sorted({r["plugin_hash"] for r in rows if r.get("plugin_hash")})
+    users = {h: sorted({r["config"] for r in rows if r.get("plugin_hash") == h}) for h in builds}
+    if not any(set(names) & patched for names in users.values()):
+        return (" The Model Router runs loaded " + ", ".join(f"{_build_name(h, rows)} (`plugin_hash` `{h}`)"
+                                                           for h in builds) + ".") if builds else ""
+    return "".join(f" The runs of {' and '.join(f'`{c}`' for c in users[h])} loaded {_build_name(h, rows)}"
+                   + (f" with the `patch` from {'its entry' if len(users[h]) == 1 else 'their entries'} in "
+                      "`bench/configs.json`" if set(users[h]) <= patched else "")
+                   + f" (`plugin_hash` `{h}`)." for h in builds)
 
 
 def _page(results: Results, summary: list[dict]) -> dict:
@@ -1104,7 +1133,6 @@ def _page(results: Results, summary: list[dict]) -> dict:
     versions = sorted({r["claude_version"] for r in rows})
     main = sorted({r["main_model"] for r in rows})
     dates = sorted(r["started_at"][:10] for r in rows)
-    builds = sorted({r["plugin_hash"] for r in rows if r.get("plugin_hash")})
     used = sorted({r["config"] for r in rows})
     described = {c["id"]: c["description"] for c in results.configs}
     models: dict[str, list[float]] = {}
@@ -1131,8 +1159,7 @@ def _page(results: Results, summary: list[dict]) -> dict:
         "# Benchmarks", "",
         f"Cost and quality of Model Router against Claude Code without it. {len(rows)} runs, "
         f"${total:.2f} at list price, on {dates[0]}" + (f" to {dates[-1]}" if dates[-1] != dates[0] else "") + "."
-        + (" The Model Router runs loaded " + ", ".join(
-            f"{_build_name(h, rows)} (`plugin_hash` `{h}`)" for h in builds) + "." if builds else ""),
+        + _builds_text(rows, frozenset(c["id"] for c in results.configs if c.get("patch"))),
         "",
         "No row here has a verdict against any baseline: the runs can't support one (each row's line says why). "
         "Claim nothing from them beyond what the raw data shows."
@@ -1146,8 +1173,10 @@ def _page(results: Results, summary: list[dict]) -> dict:
     body = "\n".join([
         *read,
         "## Setup", "",
-        f"- Claude Code: {', '.join(versions)}. Session models: {', '.join(main) or 'n/a'} (`--model`), "
-        "one results table each. Inside a table every configuration ran on that session model.",
+        f"- Claude Code: {', '.join(versions)}. Session models, as `--model` names them: "
+        + (", ".join(m + (f" (run as `{ran}`)" if ran else "")
+                     for m in main for ran in [ran_as([r for r in rows if r["main_model"] == m])]) or "n/a")
+        + ", one results table each. Inside a table every configuration ran on that session model.",
         "- How the runs were paid for, by session model (`auth`, the `apiKeySource` of the run's `system/init` event): "
         + "; ".join(f"`{model}`: " + "; ".join(
             f"{PAID.get(how, f'`{how}`') if how else 'not recorded'} in {n} run{'s' * (n != 1)}"

@@ -364,8 +364,8 @@ class Analysis(unittest.TestCase):
                     for block in re.findall(r"```bash\n(.*?)```", text, re.S) for line in block.splitlines()
                     if "bench/run.py" in line]
         flat = " ".join(" ".join(commands).split())
-        self.assertRegex(flat, r"--configs plugin-plain defaults-plain --runs 1 --first-run 0 .*--budget 3 --max-total 12 "
-                               r"--timeout 1800 --model claude-opus-5-5 ")
+        self.assertRegex(flat, r"--configs plugin plugin-held defaults sonnet-medium haiku-medium --runs 1 --first-run 0 "
+                               r".*--budget 6 --max-total 120 --timeout 2400 --model opus ")
         bare = {k: v for k, v in os.environ.items() if k not in run.AUTH and not k.startswith("CLAUDE_CODE_USE_")}
         for command in commands:
             argv = shlex.split(command.replace("$HOME", str(Path.home())))
@@ -380,7 +380,7 @@ class Analysis(unittest.TestCase):
         data = [dict(r, main_model=OPUS) for r in spread("plugin", "lookup", 2, 4, 0.1)
                 + spread("plugin-variant", "lookup", 2, 4, 0.1) + spread("defaults", "lookup", 2, 4, 0.1)]
         base = analyze.load([])
-        self.assertEqual([c["id"] for c in base.configs if c.get("judged")], ["plugin-plain", "plugin"])
+        self.assertEqual([c["id"] for c in base.configs if c.get("judged")], ["plugin-plain", "plugin", "plugin-held"])
         variant_first = [{"id": "plugin-variant", "plugin": True}, *base.configs]
         results = dataclasses.replace(base, rows=data, configs=variant_first)
         self.assertEqual([part[1] for part in analyze.sessions(results)], ["plugin"])
@@ -400,6 +400,15 @@ class Analysis(unittest.TestCase):
         self.assertEqual({model: part[1] for model, part in parts.items()}, {OPUS: "plugin", fable: "plugin-plain"})
         self.assertEqual(set(parts[OPUS][3]["verdicts"]), {"defaults", "haiku-medium"})
         self.assertEqual(set(parts[fable][3]["verdicts"]), {"defaults-plain", "haiku-medium"})  # `defaults` is `plugin`'s own baseline
+
+    def test_a_router_and_its_patched_copy_are_each_judged_against_their_shared_baseline(self):
+        data = [dict(r, main_model=OPUS) for config in ("plugin", "plugin-held", "defaults", "haiku-medium")
+                for r in spread(config, "lookup", 2, 4, 0.1)]
+        (_, router, _, every, _, extra), = analyze.sessions(dataclasses.replace(analyze.load([]), rows=data))
+        self.assertEqual((router, [name for name, *_ in extra]), ("plugin", ["plugin-held"]))
+        # Neither is the other's baseline, and both keep `defaults`, which each of them pairs with.
+        self.assertEqual(set(every["verdicts"]), {"defaults", "haiku-medium"})
+        self.assertEqual(set(extra[0][2]["verdicts"]), {"defaults", "haiku-medium"})
 
     def test_behind_beyond_noise_loses_however_cheap(self):
         v = self.verdict(spread("plugin", "lookup", 6, 10, 0.01, solved=2) + spread("defaults", "lookup", 6, 10, 0.50))
@@ -2157,8 +2166,8 @@ class RoundArms(unittest.TestCase):
                 run.load_configs(path)
 
     def test_the_extra_file_adds_to_the_shipped_ones_and_every_id_is_new(self):
-        shipped = ["plugin-plain", "plugin", "defaults-plain", "defaults", "haiku-high", "haiku-medium", "sonnet-medium",
-                   "opus-high"]
+        shipped = ["plugin-plain", "plugin", "plugin-held", "defaults-plain", "defaults", "haiku-high", "haiku-medium",
+                   "sonnet-medium", "opus-high"]
         extra = {"id": "plugin-low", "plugin": True, "prompt": "plain", "effort": "low", "model": "m"}
         self.assertEqual([c["id"] for c in run.load_configs(self.arms(extra))], [*shipped, "plugin-low"])
         self.assertEqual([c["id"] for c in run.load_configs()], shipped)
@@ -2366,6 +2375,7 @@ class RoundsFile(unittest.TestCase):
               "R1": ["plugin", "plugin-std-haiku-high", "plugin-std-sonnet-high", "defaults-plain", "defaults"],
               "R2": ["plugin", "plugin-complex-sonnet-high", "defaults", "defaults-plain"],
               "Q2": ["plugin", "defaults", "opus-high", "sonnet-medium", "haiku-medium"],
+              "Q3": ["plugin", "plugin-held", "defaults", "sonnet-medium", "haiku-medium"],
               "R3": ["s-opus-medium", "s-sonnet-medium", "s-sonnet-high", "s-sonnet-xhigh", "s-sonnet-max"]}
     WORDING = ("This replaces the Agent tool's own advice on when to spawn. Hand to an agent work that reads a lot (a search "
                "or a read across many files), a long check, and parts that don't depend on each other. Do a quick, targeted "
@@ -2391,6 +2401,7 @@ class RoundsFile(unittest.TestCase):
     def test_the_arms_set_what_the_readme_says(self):
         plain = {"prompt": "plain"}
         want = {"plugin-plain": {"plugin": True, "judged": True, **plain}, "plugin-off-plain": {"plugin": True, **plain},
+                "plugin-held": {"plugin": True, "judged": True},
                 "plugin-reworded-plain": {"plugin": True, **plain},
                 "defaults-plain": {"plugin": False, **plain}, "defaults-plain-low": {"plugin": False, "effort": "low", **plain},
                 "sonnet-high": {"plugin": False}, "plugin-std-haiku-high": {"plugin": True},
@@ -2406,7 +2417,7 @@ class RoundsFile(unittest.TestCase):
                                                                 "CLAUDE_CODE_SUBAGENT_EFFORT": "high"})
         self.assertEqual({a for a, c in self.configs.items() if c.get("patch")},
                          {"plugin-off-plain", "plugin-reworded-plain", "plugin-std-haiku-high", "plugin-std-sonnet-high",
-                          "plugin-complex-sonnet-high"})
+                          "plugin-complex-sonnet-high", "plugin-held"})
         self.assertEqual(run.patch_key(self.configs["plugin-plain"]), run.patch_key(self.configs["plugin"]))
 
     def test_every_patch_matches_the_plugin_exactly_once(self):
@@ -3462,8 +3473,8 @@ class SuiteCoverage(unittest.TestCase):
 
     def test_the_configuration_ids_are_exactly_the_shipped_ones(self):
         self.assertEqual(sorted(c["id"] for c in run.load_configs()),
-                         ["defaults", "defaults-plain", "haiku-high", "haiku-medium", "opus-high", "plugin", "plugin-plain",
-                          "sonnet-medium"])
+                         ["defaults", "defaults-plain", "haiku-high", "haiku-medium", "opus-high", "plugin", "plugin-held",
+                          "plugin-plain", "sonnet-medium"])
 
 
 LIMIT_STUB = '''#!/usr/bin/env python3
@@ -4424,11 +4435,23 @@ class Grading(unittest.TestCase):
 
     def test_the_hashes_of_the_checks_behind_published_rows_have_not_moved(self):
         # From the grade.check_hash of the rows in bench/results; a change that moves one voids those rows.
-        pinned = {"review-seeded-diff": "669f86b6f87cca45", "bugfix-pagination": "13a8142912ad42bd",
-                  "cachefix-stale-across-services": "a7fb8d5b64a391a8", "lookup-retry-limit": "4bf002303fc6a01e",
-                  "rootcause-wallet-race": "77bb8ad243b94dc5", "security-tar-symlink-chain": "ce094a7d941d3cca"}
+        pinned = {"audit-retry-budgets": "881141dba4af1102", "cachefix-stale-across-services": "a7fb8d5b64a391a8",
+                  "config-service-timeouts": "a70bd43a5df26271", "config-tenant-limits": "89fbd2d9b9f7dcfe",
+                  "contract-renewals": "88698dde5a1f7633", "deadlock-three-modules": "1656c6eb15e1118b",
+                  "finance-ledger-reconcile": "188de8f3a4a003df", "httpkit-v2-six-services": "0d4833e68f5f1900",
+                  "inbox-triage-large": "cd10a49be31d4d1f", "licence-inventory": "b48016ab20068a78",
+                  "migrate-ledger-v3": "1b773938c329102d", "migrate-logging-six-packages": "0affc14a0317c831",
+                  "perf-nlogn-rewrite": "25a4baa796587346", "research-rolled-back-limits": "b5b9d1cf6b5133c4",
+                  "research-superseded-notices": "7127d00d8aa57211", "review-billing-change": "5806414c96ab126f",
+                  "review-dispatch-change": "08c8c50479b6b19a", "review-seeded-diff": "669f86b6f87cca45",
+                  "review-three-changes": "5f4a287b048df937", "rules-expense-claims": "ca82de25454a0cf1",
+                  "rules-service-credits": "3e93e6b28f1d346c", "security-tar-symlink-chain": "ce094a7d941d3cca",
+                  "vendor-fields-extract": "c079c10da1abcaad", "wallet-race-in-payments": "be274a8f011d4eb9"}
         tasks = run.BENCH / "tasks"
         self.assertEqual({t: run.check_hash(tasks / t / "check.py") for t in pinned}, pinned)
+        published = {r["task"] for path in (ROOT / "bench" / "results").glob("*.jsonl")
+                     for r in rowfile.read(path, check_schema=False)}
+        self.assertEqual(published, set(pinned))
         digest = lambda path: hashlib.sha256(run._hashed(path.read_bytes(), path.name)).hexdigest()  # noqa: E731
         self.assertEqual(digest(tasks / "passcheck.py"), "83e4177f18113b9d3068a0ed9a104fe19234a8dd40e5a868b18dcfadf823e2b3")
         self.assertEqual(digest(tasks / "review-seeded-diff" / "check.py"),
@@ -4617,6 +4640,43 @@ class Pilot(unittest.TestCase):
                                     for line in path.read_text(encoding="utf-8").splitlines()), encoding="utf-8")
             page = analyze.build_page(analyze.load([path]))
         self.assertIn("loaded version 9.9.9 (`plugin_hash` `ab12`)", page)
+
+    @staticmethod
+    def fixture_page(change=lambda row: row, more=lambda rows: []):
+        """The page of the fixture's rows, each passed through `change`, with the rows `more` makes from them added."""
+        lines = (ROOT / "tests" / "fixtures" / "bench-page-rows.jsonl").read_text(encoding="utf-8").splitlines()
+        data = [change(dict(json.loads(line), run=n)) for n, line in enumerate(lines)]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rows.jsonl"
+            path.write_text("".join(json.dumps(r) + "\n" for r in data + more(data)), encoding="utf-8")
+            return analyze.build_page(analyze.load([path]))
+
+    def test_a_patched_arms_build_is_named_with_the_arm_that_loaded_it(self):
+        page = self.fixture_page(lambda r: dict(r, plugin_version="9.9.9"),
+                                 lambda rows: [dict(r, config="plugin-held", plugin_hash="b0") for r in rows
+                                               if r["config"] == "plugin"])
+        self.assertIn("`plugin` loaded version 9.9.9 (", page)
+        self.assertIn("`plugin-held` loaded version 9.9.9 with", page)
+        self.assertIn("its entry in `bench/configs.json`", page)
+        self.assertNotIn("The Model Router runs loaded", page)
+
+    def test_an_alias_session_model_is_named_with_the_model_it_ran_as(self):
+        page = self.fixture_page(lambda r: dict(r, main_model="opus"))
+        self.assertIn("\n## Results: session model `opus` (", page)
+        self.assertIn("which ran as `claude-opus-5-5`", page)
+        self.assertIn("opus (run as `claude-opus-5-5`)", page)
+        # The alias's own model is the session's, never another one `defaults` ran on.
+        self.assertIn("`defaults` on `opus`: not every", page)
+        self.assertNotIn("cost ran on `claude-opus-5-5`", page)
+        self.assertEqual(analyze.ran_as([{"main_model": "x", "models": {"x": {}}}]), None)
+
+    def test_a_share_under_one_percent_gives_its_dollars(self):
+        def tiny(row):
+            return dict(row, models={**row["models"], "claude-haiku-4-5": {"costUSD": 0.0001}}) \
+                if row["config"] == "defaults" else row
+        page = self.fixture_page(tiny)
+        self.assertIn("Under 1% ($0.0004) of that", page)
+        self.assertNotRegex(page, r"\b0% of that")
 
     def test_the_page_says_each_configurations_prompt_as_its_rows_record_it(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -5893,12 +5953,13 @@ class Configurations(unittest.TestCase):
             self.assertIn(name, agents)
 
     def test_the_latest_round_runs_from_configs_json_alone(self):
-        self.assertEqual(list(self.configs), ["plugin-plain", "plugin", "defaults-plain", "defaults", "haiku-high",
-                                              "haiku-medium", "sonnet-medium", "opus-high"])
+        self.assertEqual(list(self.configs), ["plugin-plain", "plugin", "plugin-held", "defaults-plain", "defaults",
+                                              "haiku-high", "haiku-medium", "sonnet-medium", "opus-high"])
         for config in self.configs.values():
             run.check_config(config)
-        self.assertEqual(analyze.router_ids(list(self.configs.values())), {"plugin-plain", "plugin"})
-        self.assertEqual([c for c, config in self.configs.items() if config.get("judged")], ["plugin-plain", "plugin"])
+        self.assertEqual(analyze.router_ids(list(self.configs.values())), {"plugin-plain", "plugin", "plugin-held"})
+        self.assertEqual([c for c, config in self.configs.items() if config.get("judged")],
+                         ["plugin-plain", "plugin", "plugin-held"])
         # What rows already written for these arms record: run.py refuses to add to a file whose rows differ.
         for arm, recorded in (("plugin-plain", {"prompt": "plain", "plugin": True}),
                               ("defaults-plain", {"prompt": "plain", "plugin": False}),
@@ -5906,6 +5967,11 @@ class Configurations(unittest.TestCase):
             row = {"main_model": OPUS, "session_effort": None, "timeout": 900, "budget_usd": 2.0, "env_hash": "44136fa3",
                    **recorded}
             self.assertEqual(run.arm_settings(self.configs[arm], OPUS, 900, 2.0), run.row_settings(row), arm)
+        # The published rows ran with what their arms set today, so the same commands add to them.
+        published = analyze.load(sorted((ROOT / "bench" / "results").glob("*.jsonl"))).rows
+        (model, timeout, budget), = {(r["main_model"], r["timeout"], r["budget_usd"]) for r in published}
+        tasks = {t["id"]: t for t in run.load_tasks()}
+        self.assertEqual(run.settings_mismatch(published, self.configs, tasks, model, timeout, budget), [])
         bare = {k: v for k, v in os.environ.items() if k not in run.AUTH and not k.startswith("CLAUDE_CODE_USE_")}
         with unittest.mock.patch.dict("os.environ", bare, clear=True), contextlib.redirect_stderr(io.StringIO()) as err, \
                 self.assertRaises(SystemExit):
