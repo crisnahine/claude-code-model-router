@@ -97,13 +97,13 @@ AGENTS  3 · 1 failed
   ▃ Sonnet 5.5 · medium · standard
 ✗ review the diff                        failed
   ▇ Fable → ▃ Sonnet 5.5 · high · frontier
-Each cost is an estimate at list price.
+Each cost is Claude Code's estimate.
 
 DELEGATION  strict
 ███████████████████░░░░░░░░░░░░░░░░░░░░░  48%
 48,000 of 100,000 characters before a refusal
 
-SAVED  estimate at list price
+SAVED  estimate against list price
 $0.244 less than on the session's ▅ Opus 5.5
 2 agents cost $0.244.
 On Opus 5.5 their tokens list at $0.488.
