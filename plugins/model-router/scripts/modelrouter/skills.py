@@ -1250,8 +1250,10 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     if "/" not in prefix[0]:  # a plugin's own skill or command
         for root, rest, source in _plugin_matches(name, limited, project):
             inner = rest.split(":")[:-1]
+            # With no limit an installed plugin's command matters only for an effort note, which its file name gives.
+            named = _named_commands(root, rest, search, colon=True) if limited or source == "project" else []
             hits = [(path, source) for path, _ in _in_plugin(root, leaf, search, whole=rest if inner else None)
-                    + _plugin_commands(root, inner, leaf, search) + _named_commands(root, rest, search, colon=True)]
+                    + _plugin_commands(root, inner, leaf, search) + named]
             search.homes.update((path, root) for path, _ in hits)
             shadowed = shadowed or any(path not in search.guessed for path, _ in hits)
             found, settles = found + hits, settles + hits
