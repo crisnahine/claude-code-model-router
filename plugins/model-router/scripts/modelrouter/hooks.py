@@ -238,10 +238,13 @@ def _web_search(snap: settings.Snapshot) -> list[str]:
     if not snap.options.cap or not found or found[0] not in ("project", "local"):
         return []
     reg, cap, model = snap.registry, snap.options.cap, found[2]
+    # Probed: outside plan mode `opusplan` searches on Sonnet, and `default` goes out as that name.
+    if model.strip().lower().split("[")[0] in ("opusplan", "default"):
+        return []
     facts = router.Facts(agent="WebSearch", tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
     ran = router.runs_as(reg, facts, model)
     # Claude Code ignores a model availableModels blocks, and `inherit` places in no family.
-    if not ran or not reg.stronger(ran, cap) or router.placed(reg, model) not in snap.allowed.permitted(reg, snap.sendable):
+    if not ran or not reg.stronger(ran, cap) or router.placed(reg, model) not in snap.listed.permitted(reg, snap.sendable):
         return []
     return [f"The {settings.WEB_SEARCH_MODEL} in this project's {settings.shown(found[1], snap.project)} is "
             f"{cfg.plain(model, 'a model')}, above the max_tier you set ({cap}): every WebSearch runs on it, a subagent's too, "

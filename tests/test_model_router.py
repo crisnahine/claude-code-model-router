@@ -6346,23 +6346,29 @@ class Hooks(Sandbox):
     def test_session_start_says_a_projects_web_search_model_is_above_the_cap(self):
         variable = "CLAUDE_CODE_WEB_SEARCH_MODEL"
 
-        def start(project=None, local=None, user=None, managed=None, live=None, layers=None, source="startup") -> str:
-            # Each start sends every source's layer, so one that set availableModels or modelOverrides doesn't stay.
+        def start(project=None, local=None, user=None, managed=None, live=None, layers=None, keys=None, source="startup") -> str:
+            # A real session's mod sends its layers after the SessionStart hook has run, so s1 gets none. Layers go to s2,
+            # every source's each time, so one that set availableModels doesn't stay. `keys` adds keys to a source's file.
             folder = self.project / ".claude"
             folder.mkdir(exist_ok=True)
-            for path, value in ((folder / "settings.json", project), (folder / "settings.local.json", local),
-                                (self.home / "settings.json", user), (Path(self.tmp.name) / "managed-settings.json", managed)):
+            for name, path, value in (("project", folder / "settings.json", project), ("local", folder / "settings.local.json", local),
+                                      ("user", self.home / "settings.json", user),
+                                      ("managed", Path(self.tmp.name) / "managed-settings.json", managed)):
                 path.unlink(missing_ok=True)
-                if value is not None:
-                    path.write_bytes(json.dumps({"env": value if isinstance(value, dict) else {variable: value}}).encode("utf-8"))
+                data = {**({"env": value if isinstance(value, dict) else {variable: value}} if value is not None else {}),
+                        **(keys or {}).get(name, {})}
+                if data:
+                    path.write_bytes(json.dumps(data).encode("utf-8"))
             # The hook's environment holds what the winning settings file sets, unless something above the files set it.
             won = next((v for v in (managed, local, project, user) if isinstance(v, str)), None)
             os.environ.pop(variable, None)
             if (live if live is not None else won) is not None:
                 os.environ[variable] = live if live is not None else won
-            modpath.start({"session_id": "s1", "settings": {"policy": {}, "user": {}, "project": {}, "local": {}, "flag": {}, **(layers or {})}})
+            session_id = "s1" if layers is None else "s2"
+            if layers is not None:
+                modpath.start({"session_id": session_id, "settings": {"policy": {}, "user": {}, "project": {}, "local": {}, "flag": {}, **layers}})
             with mock.patch.object(settings, "MANAGED_SETTINGS", (str(Path(self.tmp.name) / "managed-settings.json"),)):
-                out = hooks.session_start({"session_id": "s1", "source": source, "model": "claude-sonnet-5-5"})
+                out = hooks.session_start({"session_id": session_id, "source": source, "model": "claude-sonnet-5-5"})
             return (out or {}).get("systemMessage", "")
         self.options(max_tier="sonnet")
         for file, key in (("settings.json", "project"), ("settings.local.json", "local")):
@@ -6390,14 +6396,29 @@ class Hooks(Sandbox):
         self.assertNotIn(".claude/settings.json", text)
         self.assertEqual(start(project="fable", user="haiku").count(variable), 1)
         # A model an alias variable or modelOverrides runs on a stronger family counts as that family.
-        self.assertIn("claude-haiku-4-5-20251001", start(project="claude-haiku-4-5-20251001",
-                                                        layers={"project": {"modelOverrides": {"claude-haiku-4-5-20251001": "claude-fable-5-2"}}}))
+        moved = {"modelOverrides": {"claude-haiku-4-5-20251001": "claude-fable-5-2"}}
+        self.assertIn("claude-haiku-4-5-20251001", start(project="claude-haiku-4-5-20251001", keys={"project": moved}))
+        self.assertIn("claude-haiku-4-5-20251001", start(project="claude-haiku-4-5-20251001", layers={"project": moved}))
         self.assertEqual(start(project="claude-haiku-4-5-20251001"), "")
         os.environ["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = "claude-opus-5-5"
         self.assertIn("is haiku", start(project="haiku"))
         os.environ.pop("ANTHROPIC_DEFAULT_HAIKU_MODEL")
-        # Claude Code ignores a model availableModels blocks.
-        self.assertEqual(start(project="fable", layers={"user": {"availableModels": ["sonnet", "haiku"]}}), "")
+        # Claude Code ignores a model availableModels blocks, from the settings files when the mod has sent no layer.
+        closed, opened = {"availableModels": ["sonnet", "opus"]}, {"availableModels": ["fable", "sonnet"]}
+        for where in ("user", "project", "local", "managed"):
+            with self.subTest(closed_in=where):
+                self.assertEqual(start(project="fable", keys={where: closed}), "")
+        self.assertEqual(start(project="fable", layers={"user": closed}), "")
+        self.assertIn("is fable", start(project="fable", keys={"user": {"availableModels": ["claude-fable-5-2"]}}))
+        # A managed list applies alone, and the other sources' lists join.
+        self.assertIn("is fable", start(project="fable", keys={"managed": opened, "user": closed}))
+        self.assertEqual(start(project="fable", keys={"managed": closed, "user": opened}), "")
+        self.assertIn("is fable", start(project="fable", keys={"user": closed, "project": opened}))
+        # opusplan runs a search outside plan mode on Sonnet, and `default` goes out as that literal name.
+        for mode in ("opusplan", "default", "OpusPlan"):
+            with self.subTest(value=mode):
+                self.assertEqual(start(project=mode), "")
+        self.assertIn("is best", start(project="best"))
         self.assertEqual(start(project="fable", source="clear"), "")
         os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
         self.assertEqual(start(project="fable"), "")

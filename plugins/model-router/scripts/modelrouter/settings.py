@@ -389,6 +389,23 @@ def fallback_layers(project: Path, sources: list, read: dict | None = None) -> d
     return found
 
 
+def list_layers(project: Path, sources: list, read: dict | None = None) -> dict:
+    """The `availableModels` each of `sources` sets in its settings files, for a hook the mod sent no layer for: every
+    file of a source joined, and for policy the list of the highest-ranked managed source that sets one (model-config.md,
+    Merge behavior). A value that isn't a list counts as unset."""
+    paths = _paths(project)
+    found = {}
+    for source in sources:
+        if source == "policy":
+            pairs = next((pairs for pairs in _managed_sources(read) if any("availableModels" in d for _, d in pairs)), [])
+        else:
+            pairs = _source(paths, source, read)
+        lists = [d["availableModels"] for _, d in pairs if isinstance(d.get("availableModels"), list)]
+        if lists:
+            found[source] = {"availableModels": [entry for entries in lists for entry in entries]}
+    return found
+
+
 def fallback_file(project: Path, source: str, read: dict | None = None) -> Path | None:
     """The settings file of `source` that holds the `fallbackModel` chain `fallback_layers` takes, or None."""
     return next((p for p, d in _source(_paths(project), source, read) if isinstance(d.get("fallbackModel"), list)), None)
@@ -841,6 +858,16 @@ class Snapshot:
         layers = {s: layer for s, layer in self.allowed.efforts if s in self.allowed.sent}
         merged = allowlist.from_layers({**layers, **fallback_layers(self.project, missing, self.read)})
         return next(((s, tuple(layer["fallbackModel"])) for s, layer in merged.efforts if "fallbackModel" in layer), None)
+
+    @cached_property
+    def listed(self) -> allowlist.Allowlist:
+        """The lists as Claude Code applies them: each source as the mod read it, else `availableModels` as its settings
+        files hold it, for a hook that runs before the mod sends its layers, such as SessionStart."""
+        missing = [s for s in ("policy", "user", "project", "local") if s not in self.allowed.sent]
+        if not missing:
+            return self.allowed
+        layers = {s: layer for s, layer in self.allowed.efforts if s in self.allowed.sent}
+        return allowlist.from_layers({**layers, **list_layers(self.project, missing, self.read)}, self.options.provider)
 
     @cached_property
     def effort_lock(self) -> str | None:
