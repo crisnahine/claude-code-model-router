@@ -786,7 +786,7 @@ class _Index:
     """The first definition of each name in `paths`, read in order only as far as a lookup needs."""
 
     def __init__(self, paths: Iterable[Path], source: str) -> None:
-        self.paths, self.source, self.names = iter(paths), source, {}
+        self.paths, self.source, self.names, self.files = iter(paths), source, {}, {}
 
     def get(self, name: str) -> dict | None:
         while name not in self.names:
@@ -796,22 +796,28 @@ class _Index:
             found = parse(path, self.source)
             if found:
                 self.names.setdefault(found["name"], found)
+                self.files.setdefault(found["name"], path)
         return dict(self.names[name])
 
 
-def _indexed(key: tuple, paths: Callable[[], Iterable[Path]], source: str, name: str) -> dict | None:
-    """The first definition of `name` in `paths`, whose files a hook run reads once however many names it looks up."""
+def _indexed(key: tuple, paths: Callable[[], Iterable[Path]], source: str, name: str,
+             where: list[Path] | None = None) -> dict | None:
+    """The first definition of `name` in `paths`, whose files a hook run reads once however many names it looks up;
+    `where` gets its file."""
     index = _run.indexes.get(key) if _run else None
     if index is None:
         index = _Index(paths(), source)
         if _run:
             _run.indexes[key] = index
-    return index.get(name)
+    found = index.get(name)
+    if found and where is not None:
+        where.append(index.files[name])
+    return found
 
 
-def _search(folders: list[tuple[str, Path]], name: str) -> dict | None:
+def _search(folders: list[tuple[str, Path]], name: str, where: list[Path] | None = None) -> dict | None:
     for source, folder in folders:
-        found = _indexed(("folder", source, folder), lambda: islice(_markdown_files(folder), 500), source, name)
+        found = _indexed(("folder", source, folder), lambda: islice(_markdown_files(folder), 500), source, name, where)
         if found:
             return found
     return None
@@ -870,13 +876,14 @@ def _plugin(plugin: str, ours: bool) -> tuple[list[Path], list[Path]]:
     return found
 
 
-def _uninstalled(root: Path, leaf: str) -> dict | None:
+def _uninstalled(root: Path, leaf: str, where: list[Path] | None = None) -> dict | None:
     """A plugin agent of a plugin with no install record: the files its manifest names, else its agents folder, else
     any agents folder in it."""
     named = [root / item for item in named_paths(manifest(root).get("agents")) if _inside(root / item, root)]
     if named:
-        return _indexed(("listed at", root), lambda: named, "plugin", leaf)
-    return _search([("plugin", root / "agents")], leaf) or _indexed(("walk", root), lambda: _agent_files(root), "plugin", leaf)
+        return _indexed(("listed at", root), lambda: named, "plugin", leaf, where)
+    return _search([("plugin", root / "agents")], leaf, where) \
+        or _indexed(("walk", root), lambda: _agent_files(root), "plugin", leaf, where)
 
 
 def _agent_files(root: Path) -> list[Path]:
@@ -1275,30 +1282,54 @@ def _in_listed(name: str, folders: list[Path], budget: _Budget, after: float | N
     return _stand_in(name) if changed else found
 
 
+def find_each(agent_type: str, project: Path, first: Iterable[Path] = (), **lookup) -> list[tuple[dict, Path | None, Path | None]]:
+    """Each definition the agent's name may run, with its file and plugin folder where it is a plugin's: for a colon name,
+    the one in each of the `first` plugin folders and the installed one, since a session's plugin may or may not have
+    replaced it; else the one `find` gives."""
+    if ":" not in agent_type:
+        found = find(agent_type, project, **lookup)
+        return [(found, None, None)] if found else []
+    plugin, name = agent_type.split(":", 1)
+    leaf, each = name.split(":")[-1], []
+    for root in first:
+        where: list[Path] = []
+        found = _uninstalled(root, leaf, where)
+        each += [(found, where[0] if where else None, root)] if found else []
+    where = []
+    found = find(agent_type, project, where=where, **lookup)
+    if found:
+        roots = _plugin(plugin, plugin == cfg.PLUGIN_NAME)[0]
+        file = where[0] if where else None
+        each.append((found, file, next((root for root in roots if file and root in file.parents), None)))
+    return each
+
+
 def find(agent_type: str, project: Path, every: bool = False, added: Iterable[Path] = (),
-         after: float | None = None, listed: Iterable[Path] = (), first: Iterable[Path] = ()) -> dict | None:
+         after: float | None = None, listed: Iterable[Path] = (), first: Iterable[Path] = (),
+         where: list[Path] | None = None) -> dict | None:
     """The agent's definition, or None when it can't be found, so an agent we can't see keeps any model of its own. With
     `every`, project agents come from every folder Claude Code loads them from, whoever owns it, and `added` folders'
     own `.claude/agents`, for a check that only refuses; `listed` folders' come after those. With `after`, a project file
     of the agent's name changed since then gives the stand-in. A plugin agent is looked for in the `first` plugin folders
-    before the installed ones: a session's plugin replaces an installed one of its name."""
+    before the installed ones: a session's plugin replaces an installed one of its name. `where` gets a plugin agent's
+    file."""
     if ":" in agent_type:
         plugin, name = agent_type.split(":", 1)
         leaf = name.split(":")[-1]
         for root in first:
-            found = _uninstalled(root, leaf)
+            found = _uninstalled(root, leaf, where)
             if found:
                 return found
         ours = plugin == cfg.PLUGIN_NAME
         roots, named = _plugin(plugin, ours)
         if named:
-            return _indexed(("listed", plugin), lambda: named, "plugin", leaf)
-        found = _search([("plugin", root / "agents") for root in roots], leaf)
+            return _indexed(("listed", plugin), lambda: named, "plugin", leaf, where)
+        found = _search([("plugin", root / "agents") for root in roots], leaf, where)
         if found or ours:
             return found
         # A plugin may keep its agents somewhere other than agents/.
         for root in roots:
-            found = _indexed(("walk", root), lambda: _agent_files(root), "plugin", leaf)
+            found = _indexed(("walk", root), lambda: _agent_files(root), "plugin", leaf, where)
             if found:
                 return found
         return None
