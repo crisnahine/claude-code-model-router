@@ -1645,6 +1645,20 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                     mock.patch.object(skills.launch, "started", lambda pid: time.time() + 60):
                 self.assertEqual((self.verdict("foo:deploy"), self.verdict("deploy")), ("deny", "deny") if args else ("", ""))
 
+    def test_a_folder_a_cd_moved_to_keeps_every_install(self):
+        """Claude Code applies the plugins the new folder's settings enable after a `/cd`, while CLAUDE_PROJECT_DIR stays the
+        start folder."""
+        user, saved = self.two_installs()
+        user.write_text(json.dumps({**saved, "enabledPlugins": {"bar@m2": False}}))
+        other = Path(self.tmp.name) / "other"
+        (other / ".claude").mkdir(parents=True)
+        (other / ".claude" / "settings.json").write_text(json.dumps({"enabledPlugins": {"bar@m2": True}}))
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}), \
+                mock.patch.object(skills.launch, "argv", lambda pid: ["claude"]), \
+                mock.patch.object(skills.launch, "started", lambda pid: time.time() + 60):
+            self.assertEqual([self.denied(cwd, name) for cwd in (self.project, other) for name in ("foo:deploy", "deploy")],
+                             [False, False, True, True])
+
     def test_a_fork_to_a_plugin_agent_goes_by_the_name_and_model_claude_code_reads_from_its_file(self):
         """Measured on Claude Code 2.1.351: a frontmatter YAML can't read, or a name over 256 characters, leaves the agent
         its file's stem, and a fork to a name that is no agent runs general-purpose on the session's model."""

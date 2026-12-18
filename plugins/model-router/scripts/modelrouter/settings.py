@@ -459,8 +459,9 @@ SETTINGS_OPTIONS = ("--settings", "--setting-sources", "--managed-settings", "--
 def plugin_off(project: Path, key: str, read: dict | None = None) -> bool:
     """Whether Claude Code loaded no plugin of the install `key` (name@marketplace) for this session, by the
     `enabledPlugins` entry of the highest source that names it being false. False where the session may have read other
-    entries: its arguments can't be read for sure, set an option of SETTINGS_OPTIONS or move it, a settings file changed
-    since it started or can't be read, or the entries may come from server-managed settings or a policy helper."""
+    entries: its arguments can't be read for sure, set an option of SETTINGS_OPTIONS or move it, the hook runs in another
+    folder than the start, a settings file changed since it started or can't be read, or the entries may come from
+    server-managed settings or a policy helper."""
     pid = os.environ.get("CLAUDE_PID")
     began = launch.started(pid)
     found, sure = launch.options(launch.argv(pid))
@@ -469,7 +470,9 @@ def plugin_off(project: Path, key: str, read: dict | None = None) -> bool:
     if os.path.lexists(store.claude_home() / "remote-settings.json"):
         return False
     paths = _paths(project)
-    files = [*map(Path, MANAGED_SETTINGS), *(p for s in ("local", "project", "user") for p in paths[s] if p not in paths["foreign"])]
+    if paths["foreign"]:  # after a /cd Claude Code applies the plugins the new folder's settings enable
+        return False
+    files = [*map(Path, MANAGED_SETTINGS), *(p for s in ("local", "project", "user") for p in paths[s])]
     if any(_read(p, read) is None or _changed_since(p, began) for p in files):
         return False
     if any("policyHelper" in d for d in _managed(read)):
