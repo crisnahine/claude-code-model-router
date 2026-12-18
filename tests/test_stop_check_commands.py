@@ -1593,6 +1593,16 @@ class StopCheck(StopTranscripts):
         self.assertFalse(self.asked_after("bash build.sh && pytest -q; tsc", failed + moved, error=False))
         self.assertFalse(transcript.cut("saw " + omitted + line + moved))
 
+    def test_a_result_whose_output_a_full_disk_may_have_cut_short_is_cut(self):
+        full = ("Exit code 1\nDisk full: this computer's volume holding /tmp/claude-501 (Claude Code's temporary directory) has 0 MB "
+                "free, so this command's output may be cut short and its own writes may have failed with \"No space left on device\".\n")
+        line = "bash: line 1: cd: b: No such file or directory"
+        self.assertTrue(transcript.cut(full + line))
+        self.assertIsNone(transcript.move_targets(full + line))
+        self.assertTrue(self.asked_after("cd b; cd a && pytest", full + line))
+        self.assertFalse(self.asked_after("cd b; cd a && pytest", "Exit code 1\n" + line))
+        self.assertFalse(transcript.cut("Exit code 1\nsaw Disk full: x, so this command's output may be cut short\n" + line))
+
 
     def test_a_statement_that_holds_a_runner_in_any_shape_cuts_what_follows_it(self):
         sh127 = "Exit code 127\nsh: eslint: command not found"
