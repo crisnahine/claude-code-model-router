@@ -74,6 +74,11 @@ def write_rows(path, items):
     path.write_bytes("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(items)).encode("utf-8"))
 
 
+def shipped_copies(folder: str) -> dict:
+    """The plugin copy for each shipped configuration's patch, as `run.main` maps them, all at `folder`."""
+    return {run.patch_key(c): (folder, "h") for c in run.load_configs() if c.get("plugin")}
+
+
 def spread(config, cls, tasks, runs, cost, solved=None, **extra):
     """`runs` rows on each of `tasks` tasks, all solved unless `solved` says how many per task."""
     solved = runs if solved is None else solved
@@ -1621,7 +1626,8 @@ class Runner(unittest.TestCase):
             self.assertEqual(sorted(steering), sorted(set(steering) & set(env)), switch)
 
     def test_a_shell_s_eval_variables_do_not_reach_a_run_but_a_configuration_s_own_do(self):
-        options = {"model": "sonnet", "budget": 0.5, "claude": ["claude"], "plugin_dir": "/p/model-router"}
+        options = {"model": "sonnet", "budget": 0.5, "claude": ["claude"], "plugin_dir": "/p/model-router",
+                   "frozen": shipped_copies("/p/model-router")}
         shell = {"PATH": "/bin", "EVAL_MODEL_ROUTER_DELEGATION": "off", "eval_other": "x"}
         for config in run.load_configs():
             _, env = run.command("do it", config, options, shell)
@@ -2033,8 +2039,9 @@ class RoundArms(unittest.TestCase):
             self.assertEqual(cmd[cmd.index("--effort") + 1], effort)
             self.assertLess(cmd.index("--effort"), cmd.index("--allowedTools"))
             self.assertNotIn("CLAUDE_CODE_EFFORT_LEVEL", env)  # that variable would fix every subagent's effort too
+        options = dict(self.options, frozen=shipped_copies("/p"))
         for config in run.load_configs():
-            self.assertNotIn("--effort", run.command("x", config, self.options, {})[0], config["id"])
+            self.assertNotIn("--effort", run.command("x", config, options, {})[0], config["id"])
         result = json.loads(FIXTURE.read_text(encoding="utf-8"))
         facts = dict(Recorder.facts)
         row = run.record(Recorder.task, {"id": "e", "effort": "max"}, Recorder.options, result, facts)
@@ -3141,7 +3148,8 @@ class PluginState(unittest.TestCase):
             self.assertIn("bench_dirty", first)
 
     def test_every_run_gets_its_own_config_folder_and_project_name(self):
-        options = {"claude": ["claude"], "model": "sonnet", "budget": 0.5, "plugin_dir": "/p", "config_dir": "/s/config"}
+        options = {"claude": ["claude"], "model": "sonnet", "budget": 0.5, "plugin_dir": "/p", "config_dir": "/s/config",
+                   "frozen": shipped_copies("/p")}
         host = {"CLAUDE_CONFIG_DIR": "/home/me/.claude", "CLAUDE_CODE_PLUGIN_CACHE_DIR": "/elsewhere"}
         for config in run.load_configs():
             _, env = run.command("do it", config, options, host)
