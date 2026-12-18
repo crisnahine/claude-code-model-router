@@ -106,13 +106,45 @@ def environ(pid: object, names: Iterable[str]) -> dict[str, str]:
     return values
 
 
+def _kernel32():
+    import ctypes
+    return ctypes.WinDLL("kernel32", use_last_error=True)
+
+
+def _windows_started(pid: int) -> float | None:
+    """When process `pid` started on Windows: its creation time from GetProcessTimes."""
+    import ctypes
+
+    class FileTime(ctypes.Structure):
+        _fields_ = [("dwLowDateTime", ctypes.c_uint32), ("dwHighDateTime", ctypes.c_uint32)]
+
+    kernel32 = _kernel32()
+    kernel32.OpenProcess.argtypes, kernel32.OpenProcess.restype = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32], ctypes.c_void_p
+    kernel32.GetProcessTimes.argtypes = [ctypes.c_void_p, *[ctypes.POINTER(FileTime)] * 4]
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        times = [FileTime() for _ in range(4)]
+        if not kernel32.GetProcessTimes(handle, *map(ctypes.pointer, times)):
+            return None
+    finally:
+        kernel32.CloseHandle(handle)
+    created = times[0].dwHighDateTime << 32 | times[0].dwLowDateTime
+    # A FILETIME counts 100 ns from 1601.
+    return (created - 116_444_736_000_000_000) / 1e7 if created > 116_444_736_000_000_000 else None
+
+
 def started(pid: object) -> float | None:
-    """When process `pid` started, in seconds since the epoch, or None where that can't be read (Windows). On Linux it can
-    read a few hundredths of a second late, never early."""
+    """When process `pid` started, in seconds since the epoch, or None where that can't be read. On Linux it can read a
+    few hundredths of a second late, never early."""
     found = _pid(pid)
     if not found:
         return None
     try:
+        if sys.platform == "win32":
+            return _windows_started(int(found))
         if sys.platform.startswith("linux"):
             import os
             import time

@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 
 from . import launch, router, settings, store, transcript
-from .config import API_MEDIUM, DEFAULT_EFFORT, EFFORT_FROM, EFFORTS, XHIGH_DEFAULT, current, load, project_dir, version
+from .config import API_MEDIUM, DEFAULT_EFFORT, EFFORT_FROM, EFFORTS, XHIGH_DEFAULT, base_config, current, load, project_dir, version
 from .registry import ALIAS_ONLY, Registry
 
 HEADER = "Model Router"  # $.ui.ask's chip takes 12 characters at most
@@ -265,7 +265,7 @@ def record(session_id: str | None, model: object) -> None:
         store.save_entry("sessions", session_id, {"model": model})
 
 
-MODS = "mods"  # per session: the Claude Code process whose mod announced it
+MODS = "mods"  # per session and Claude Code process: the limits its mod announced the session with
 
 
 def _process() -> dict:
@@ -273,27 +273,62 @@ def _process() -> dict:
     return {"pid": pid, "began": launch.started(pid)}
 
 
+def _limit(name: str) -> str | None:
+    value = os.environ.get(f"CLAUDE_PLUGIN_OPTION_{name.upper()}", "").strip().lower()
+    return value or None
+
+
 def note_mod(session_id: object) -> None:
-    """The mod's session start: this session's Claude Code process runs the mod."""
-    if isinstance(session_id, str) and session_id:
-        here = _process()
-        if not _same_process(store.load_entry(MODS, session_id), here):
-            store.save_entry(MODS, session_id, here)
-
-
-def mod_runs(session_id: object) -> bool:
-    """Whether the mod announced this session from the Claude Code process this hook runs for."""
-    if not isinstance(session_id, str) or not session_id:
-        return False
+    """The mod's session start: this session's Claude Code process runs the mod, holding the limits in its options. A
+    record whose process ended goes, so a long session's record outlasts any number of short ones."""
     here = _process()
-    return bool(here["pid"]) and _same_process(store.load_entry(MODS, session_id), here)
+    if not isinstance(session_id, str) or not session_id or not here["pid"]:
+        return
+    # A mod-start runs with the mod's own options, which it holds whatever the hooks' environment says.
+    mine = {"began": here["began"], "max": _limit("max_tier"), "min": _limit("min_tier"), "at": store.now()}
+    alive: dict[str, bool] = {}
+
+    def lives(pid: str, record: object) -> bool:
+        if not isinstance(record, dict):
+            return False
+        if pid not in alive:
+            alive[pid] = _same_process(record, {"pid": pid, "began": launch.started(pid)})
+        return alive[pid] or record.get("began") is None
+
+    def change(data: dict) -> None:
+        for key in list(data):
+            entry = data[key]
+            kept = {pid: r for pid, r in entry.items() if pid != "_at" and lives(pid, r)} if isinstance(entry, dict) else {}
+            if kept:
+                data[key] = {**kept, "_at": max(store.stamp(r.get("at")) for r in kept.values())}
+            else:
+                del data[key]
+        data[session_id] = {**data.get(session_id, {}), here["pid"]: mine, "_at": mine["at"]}
+        for old in sorted(data, key=lambda k: store.stamp(data[k].get("_at")))[:-store.KEEP_ENTRIES]:
+            del data[old]
+
+    store.try_update(store.data_dir() / f"{MODS}.json", change, durable=False)
+
+
+def mod_runs(session_id: object, options: settings.Settings) -> bool:
+    """Whether the mod announced this session from the Claude Code process this hook runs for, holding every limit this
+    hook holds: a cap or floor the mod can't name (one the user's own registry adds) is none it holds."""
+    here = _process()
+    if not isinstance(session_id, str) or not session_id or not here["pid"]:
+        return False
+    record = store.load_entry(MODS, session_id).get(here["pid"])
+    if not isinstance(record, dict) or not _same_process(record, here):
+        return False
+    tiers = base_config().get("models") or {}
+    return all(not held or held == record.get(key) and held in tiers
+               for held, key in ((options.cap, "max"), (options.floor, "min")))
 
 
 def _same_process(entry: dict, here: dict) -> bool:
     # On Linux a start time reads a few hundredths of a second apart from one read to the next.
     began, was = here["began"], entry.get("began")
-    return entry.get("pid") == here["pid"] and (began is None and was is None or
-                                                store.is_number(began) and store.is_number(was) and abs(began - was) < 1)
+    return (began is None and was is None or
+            store.is_number(began) and store.is_number(was) and abs(began - was) < 1)
 
 
 def transcript_tail(transcript_path: object, size: int) -> str | None:

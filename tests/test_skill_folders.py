@@ -638,7 +638,7 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
     def denied(self, *argv: str, cwd: Path | None = None) -> bool:
         # The mod runs, so the skill file the test made after the start it sets doesn't refuse by its own times.
         with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", *argv]), \
-                mock.patch("modelrouter.session.mod_runs", lambda session_id: True, create=True):
+                mock.patch("modelrouter.session.mod_runs", lambda *args: True, create=True):
             out = hooks.pre_skill({"session_id": "s1", "cwd": str(cwd or self.project), "tool_name": "Skill",
                                    "tool_input": {"skill": "deploy"}})
         return bool(out) and out["hookSpecificOutput"]["permissionDecision"] == "deny"

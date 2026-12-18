@@ -31,6 +31,24 @@ def darwin_block(argv: list[str], env: list[str], path: str = "/bin/claude") -> 
     return len(argv).to_bytes(4, sys.byteorder) + b"\0".join(parts) + b"\0"
 
 
+class FakeKernel32:
+    """kernel32's three calls a start time takes, on any system: the creation time is `created` as a FILETIME."""
+
+    def __init__(self, created: int, handle: int = 77, reads: bool = True) -> None:
+        self.created, self.handle, self.opened, self.closed = created, handle, [], []
+
+        def open_process(access, inherit, pid):
+            self.opened.append((access, pid))
+            return self.handle
+
+        def times(handle, creation, exited, kernel, user):
+            creation.contents.dwLowDateTime = self.created & 0xFFFFFFFF
+            creation.contents.dwHighDateTime = self.created >> 32
+            return int(reads)
+        self.OpenProcess, self.GetProcessTimes = open_process, times
+        self.CloseHandle = lambda handle: self.closed.append(handle)
+
+
 class LaunchEnvironment(Sandbox):
     def test_only_the_names_asked_for_come_back_from_a_linux_environment_block(self):
         block = f"PATH=/bin\0ANTHROPIC_MODEL=opus\0SECRET_TOKEN={CANARY}\0CLAUDE_CODE_SUBAGENT_EFFORT=low\0".encode()
@@ -167,9 +185,24 @@ class ArgumentsReadAsClaudeCodesParserReadsThem(unittest.TestCase):
         for pid in (None, "", "abc", "-1", "99999999"):
             with self.subTest(pid=pid):
                 self.assertIsNone(launch.started(pid))
-        with mock.patch.object(launch.sys, "platform", "win32"):
+        with mock.patch.object(launch.sys, "platform", "win32"), mock.patch.object(launch, "_kernel32", side_effect=OSError):
             self.assertIsNone(launch.started(str(os.getpid())))
             self.assertIsNone(launch.argv(str(os.getpid())))
+
+    def test_on_windows_the_start_time_is_the_process_creation_time(self):
+        # 2026-12-18 00:00:00 UTC as a FILETIME: 100 ns intervals since 1601.
+        kernel = FakeKernel32(1_797_552_000 * 10_000_000 + 116_444_736_000_000_000)
+        with mock.patch.object(launch.sys, "platform", "win32"), mock.patch.object(launch, "_kernel32", return_value=kernel):
+            self.assertEqual(launch.started(PID), 1_797_552_000.0)
+        self.assertEqual(kernel.opened, [(0x1000, 4242)])
+        self.assertEqual(kernel.closed, [77])
+
+    def test_on_windows_a_process_that_cant_be_opened_or_read_has_no_start_time(self):
+        for kernel in (FakeKernel32(5, handle=0), FakeKernel32(5, reads=False), FakeKernel32(0)):
+            with self.subTest(kernel=kernel), mock.patch.object(launch.sys, "platform", "win32"), \
+                    mock.patch.object(launch, "_kernel32", return_value=kernel):
+                self.assertIsNone(launch.started(PID))
+                self.assertEqual(len(kernel.closed), len(kernel.opened) if kernel.handle else 0)
 
     def test_on_linux_the_start_time_is_the_twenty_second_field_of_stat_after_boot(self):
         stat = b"42 (a) b) S " + b" ".join(str(field * 100).encode() for field in range(4, 53))
