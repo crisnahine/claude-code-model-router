@@ -628,15 +628,41 @@ def grade_sandbox(scratch: Path) -> tuple[list[str], str | None]:
     return [], None
 
 
+def path_limit(folder: Path) -> int:
+    """The length in bytes a path under `folder` must stay below, from its nearest existing folder."""
+    while not folder.exists() and folder.parent != folder:
+        folder = folder.parent
+    try:
+        value = os.pathconf(folder, "PC_PATH_MAX")
+    except (AttributeError, OSError, ValueError):
+        value = -1
+    return value if value > 0 else 260 if os.name == "nt" else 1024  # -1 is a limit the system leaves open
+
+
+KEEP_DEPTH = 200  # folders below a run's own; copytree recurses per level, and Python stops near 1,000 frames
+
+
 def keep_copy(source: Path, target: Path) -> Path | None:
-    """`source` copied to `target` with every key blanked, or None. A file the run left that is gone or unreadable by
-    copy time drops this copy, not the batch; any other failure, such as a full disk or a keep folder that can't be
-    written, stops it. A failed copy is removed, keys and all."""
+    """`source` copied to `target` with every key blanked, or None. An entry whose path in the copy would be too long
+    for the system, or more than KEEP_DEPTH folders down, is left out. A file the run left that is gone or unreadable by copy time drops this copy, not the
+    batch; any other failure, such as a full disk or a keep folder that can't be written, stops it. A failed copy is
+    removed, keys and all."""
     if not os.access(source, os.R_OK | os.X_OK):  # the ignore callback never sees the root, and the harness owns it
         os.chmod(source, stat.S_IRWXU)
-    made = not target.exists()
+    made, limit = not target.exists(), path_limit(target)
+    # The system checks the path as given and again as its links resolve, so the longer of the two counts.
+    roots = (os.fsencode(target), os.fsencode(os.path.realpath(target)))
+
+    def ignore(folder: str, names: list[str]) -> list[str]:
+        rel = os.path.relpath(folder, source)
+        if rel != os.curdir and len(Path(rel).parts) >= KEEP_DEPTH:
+            return names
+        rel = b"" if rel == os.curdir else os.fsencode(rel) + os.fsencode(os.sep)
+        room = limit - max(map(len, roots)) - len(rel) - 1  # the separator before the name
+        return [*_uncopyable(folder, names), *(n for n in names if len(os.fsencode(n)) >= room)]
+
     try:
-        shutil.copytree(source, target, symlinks=True, ignore=_uncopyable)
+        shutil.copytree(source, target, symlinks=True, ignore=ignore)
         rowfile.redact_files(target)
         return target
     except shutil.Error as exc:

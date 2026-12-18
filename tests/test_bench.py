@@ -3246,6 +3246,31 @@ class KeepCopy(unittest.TestCase):
         self.assertEqual(run.keep_copy(self.source, self.target), self.target)
         self.assertEqual((self.target / "work" / "notes.md").read_text(), "notes\n")
 
+    @unittest.skipIf(sys.platform == "win32", "Windows has its own path limit")
+    def test_a_path_too_long_for_the_copy_is_left_out_and_the_rest_is_kept(self):
+        # A task's check can build a nested folder that fits under the run but not under the longer keep folder.
+        source, limit = Path(os.path.realpath(self.source)), run.path_limit(self.tmp)
+        (source / "work" / "notes.md").write_text("notes\n")
+        deep = str(source / "work")
+        while len(os.fsencode(deep)) + 207 <= limit - 5:  # long names keep the folder shallow on every system
+            deep += "/" + "d" * 200
+        os.makedirs(deep)
+        Path(deep, "f" * (limit - 4 - len(os.fsencode(deep)))).write_text("x")
+        self.assertEqual(run.keep_copy(source, self.target), self.target)
+        self.assertEqual((self.target / "work" / "notes.md").read_text(), "notes\n")
+        self.assertFalse([p for p in (self.target / "work").rglob("f*") if p.is_file()])
+
+    @unittest.mock.patch.object(run, "KEEP_DEPTH", 5)
+    def test_a_folder_too_deep_to_copy_is_left_out_and_the_rest_is_kept(self):
+        (self.source / "work" / "notes.md").write_text("notes\n")
+        deep = Path(self.source, "work", "a", "a", "a", "a", "a")
+        deep.mkdir(parents=True)
+        (deep / "f").write_text("x")
+        self.assertEqual(run.keep_copy(self.source, self.target), self.target)
+        self.assertEqual((self.target / "work" / "notes.md").read_text(), "notes\n")
+        self.assertTrue(Path(self.target, "work", "a", "a", "a", "a").is_dir())
+        self.assertFalse(Path(self.target, "work", "a", "a", "a", "a", "a").exists())
+
     def failing_copy(self, src: Path):
         """A copytree that copies everything, then reports `src` as the entry that failed."""
         copytree = shutil.copytree
