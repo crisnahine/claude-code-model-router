@@ -421,6 +421,14 @@ class ThePluginCacheVariable(SessionPluginCase):
             os.environ.pop("CLAUDE_CONFIG_DIR")
             self.assertEqual(store.claude_home(), Path.home() / ".claude")
 
+    def test_the_home_folder_is_no_config_folder_for_its_claude_json(self):
+        (Path.home() / ".claude.json").write_bytes(b"{}")
+        moved = Path.home() / "plugins"
+        with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_DATA": str(moved / "data" / "model-router-inline"),
+                                          "CLAUDE_CODE_PLUGIN_CACHE_DIR": str(moved)}):
+            os.environ.pop("CLAUDE_CONFIG_DIR")
+            self.assertEqual(store.claude_home(), Path.home() / ".claude")
+
     def test_a_config_folder_it_sits_in_is_still_read_from_the_data_path(self):
         config = Path(self.tmp.name) / "cfg"
         (config / "plugins").mkdir(parents=True)
