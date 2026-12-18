@@ -97,7 +97,7 @@ _MOVE_TARGETS = (r"^(?:\S*(?:ba|z|da|k|)sh: )?(?:(?:line )?\d+: )?(?:cd|pushd): 
 # or all but the end of what a command it moved to the background had printed, under a line that says so. On a full
 # disk it says the output may be cut short, with the volume's path in the middle of that line.
 _CUT = (r"^(?:(?:\.\.\. \[\d+ characters truncated\] \.\.\.|\[\u2026 earlier output omitted; full output: [^\n]*\])[ \t\r]*$"
-        r"|Disk full: [^\n]*this command's output may be cut short)")
+        r"|Disk (?:full|quota used up): [^\n]*this command's output may be cut short)")
 _SAVED = r"^<persisted-output>"
 _SAVED_END = "</persisted-output>"
 # A runner that stopped on its own command not starting (127) or not running (126): the shell's exit code for it, or the runner's own line.

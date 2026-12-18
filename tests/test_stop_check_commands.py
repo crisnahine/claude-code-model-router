@@ -1602,7 +1602,8 @@ class StopCheck(StopTranscripts):
         self.assertTrue(self.asked_after("cd b; cd a && pytest", full + line))
         self.assertFalse(self.asked_after("cd b; cd a && pytest", "Exit code 1\n" + line))
         self.assertFalse(transcript.cut("Exit code 1\nsaw Disk full: x, so this command's output may be cut short\n" + line))
-
+        quota = full.replace("Disk full", "Disk quota used up")
+        self.assertTrue(transcript.cut(quota + line))
 
     def test_a_statement_that_holds_a_runner_in_any_shape_cuts_what_follows_it(self):
         sh127 = "Exit code 127\nsh: eslint: command not found"
