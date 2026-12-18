@@ -403,7 +403,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, nested: bool = 
                      f"outside the max_tier or min_tier the user set, and {it} can't run. Ask the user to {fix}, or to "
                      "change max_tier or min_tier in /config.")
     unseen = _unseen(name, skill, it, files, search, snap.project, why) if limited and not ours else ""
-    if unseen and not session.mod_runs(hook_input.get("session_id")):
+    if unseen and not session.mod_runs(hook_input.get("session_id"), snap.options):
         return _deny(unseen)
     deep = [path for path, why in settings.unread_files(snap.project, ["local"], snap.read) if why == settings.DEEP] \
         if limited and not read else []

@@ -38,6 +38,7 @@ class SessionPluginCase(SkillCase):
 
     def began(self, when: float | None) -> None:
         """When Claude Code's process started, for the rest of the test."""
+        self.when = when
         patch = mock.patch.object(skills.launch, "started", lambda pid: when)
         patch.start()
         self.addCleanup(patch.stop)
@@ -371,6 +372,67 @@ class WithoutTheModUnseenPluginsRefuse(SessionPluginCase):
         (self.home / "skills" / "deploy" / "SKILL.md").unlink()
         self.mod_ran()
         self.assertEqual(self.verdict("deploy"), "")
+
+
+class TheModsRecord(SessionPluginCase):
+    """The mod's start vouches for one Claude Code process, by its id and start time, holding the limits this hook holds."""
+
+    def setUp(self):
+        super().setUp()
+        self.installed(self.plugin(self.home / "plugins" / "cache" / "mk" / "acme" / "1.0", "acme", "haiku", PLAIN), "acme@mk")
+        self.started(STREAM)
+
+    def mod_under(self, pid: str = "4242", **options: str) -> None:
+        with mock.patch.dict(os.environ, {"CLAUDE_PID": pid, **{f"CLAUDE_PLUGIN_OPTION_{k.upper()}": v for k, v in options.items()}}):
+            self.mod_ran()
+
+    def test_a_process_with_another_start_time_does_not_count(self):
+        self.began(1000.0)
+        self.mod_ran()
+        self.began(2000.0)
+        self.assertEqual(self.verdict("acme:deploy"), "deny")
+        self.began(1000.4)
+        self.assertEqual(self.verdict("acme:deploy"), "")
+
+    def test_a_mod_that_holds_other_limits_does_not_count(self):
+        self.options(min_tier="sonnet")
+        for mod in ({"max_tier": "none"}, {"max_tier": "opus"}, {"min_tier": "none"}, {"max_tier": " Sonnet "}):
+            with self.subTest(mod=mod):
+                self.mod_under(**{"max_tier": "sonnet", "min_tier": "sonnet", **mod})
+                want = "" if mod["max_tier" if "max_tier" in mod else "min_tier"].strip() == "Sonnet" else "deny"
+                self.assertEqual(self.verdict("acme:deploy"), want)
+
+    def test_a_cap_the_mod_cant_hold_does_not_count(self):
+        (self.home / "model-router.json").write_bytes(json.dumps({"models": {"mymodel": {
+            "id": "my-model", "strength": 2.5, "family": "x"}}}).encode())
+        self.options(max_tier="mymodel")
+        self.assertEqual(self.verdict("acme:deploy"), "deny")
+        self.mod_under(max_tier="mymodel")
+        self.assertEqual(self.verdict("acme:deploy"), "deny")
+
+    def test_two_processes_of_one_session_each_keep_their_record(self):
+        self.mod_under("4343")
+        self.mod_ran()
+        self.mod_under("4343")
+        self.assertEqual(self.verdict("acme:deploy"), "")
+
+    def test_the_record_outlives_many_ended_sessions(self):
+        self.mod_ran()
+        # Each short session's process is alive at its own start and gone by the next one's.
+        live = {"4242"}
+        with mock.patch.object(skills.launch, "started", lambda pid: self.when if pid in live else None):
+            for n in range(store.KEEP_ENTRIES + 5):
+                live = {"4242", str(5000 + n)}
+                with mock.patch.dict(os.environ, {"CLAUDE_PID": str(5000 + n)}):
+                    modpath.start({"session_id": f"other{n}"})
+        self.assertEqual(self.verdict("acme:deploy"), "")
+        self.assertLess(len(store.load_state_file(store.data_dir() / "mods.json")), 3)
+
+    def test_a_record_of_a_process_that_ended_goes(self):
+        self.mod_ran()
+        with mock.patch.object(skills.launch, "started", lambda pid: None if pid == "4242" else 5.0):
+            self.mod_under("4343")
+        self.assertEqual(list(store.load_entry("mods", "s1")), ["4343", "_at"])
 
 
 class AFileChangedSinceTheStartRefuses(SessionPluginCase):
