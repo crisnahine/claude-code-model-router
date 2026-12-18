@@ -1239,7 +1239,7 @@ class AForkRunsOnTheSessionsModel(Files):
                               "tool_input": {"subagent_type": "fork", "prompt": BUILD}}) or {}
 
     def test_the_mod_path_starts_a_fork_and_names_a_model_inside_the_limits_for_its_steps(self):
-        # The mod's step guard holds each request of the fork to that model (tests/mod/router.test.ts, the turn.step tests).
+        # The mod's step guard holds the requests of the fork's turns to that model (tests/mod/router.test.ts, the turn.step tests).
         for options, parent in (({"max_tier": "sonnet"}, "claude-opus-5-5"), ({"min_tier": "sonnet"}, "claude-haiku-5-5"),
                                 ({"max_tier": "sonnet"}, None)):
             with self.subTest(options=options, parent=parent):
