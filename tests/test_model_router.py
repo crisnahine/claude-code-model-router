@@ -6258,6 +6258,35 @@ class Hooks(Sandbox):
         self.assertEqual(start(project={"fallbackModel": ["opus"]}, policy={"fallbackModel": ["haiku"]}), "")
         self.assertEqual(start(project={"fallbackModel": ["opus"]}, local={"fallbackModel": ["haiku"]}), "")
         self.assertIn("fallbackModel", start(project={"fallbackModel": ["haiku"]}, local={"fallbackModel": ["opus"]}))
+        self.assertEqual(start(project={"fallbackModel": ["fable"]}, user={"availableModels": ["sonnet", "opus"]}), "")
+
+        def from_files(chain: list, user: dict | None = None, managed: dict | None = None) -> str:
+            # A real session's mod sends its layers after the SessionStart hook has run, so this session gets none.
+            folder = self.project / ".claude"
+            folder.mkdir(exist_ok=True)
+            (folder / "settings.json").write_bytes(json.dumps({"fallbackModel": chain}).encode("utf-8"))
+            for path, data in ((self.home / "settings.json", user), (Path(self.tmp.name) / "managed-settings.json", managed)):
+                path.unlink(missing_ok=True)
+                if data is not None:
+                    path.write_bytes(json.dumps(data).encode("utf-8"))
+            with mock.patch.object(settings, "MANAGED_SETTINGS", (str(Path(self.tmp.name) / "managed-settings.json"),)):
+                out = hooks.session_start({"session_id": "s9", "source": "startup", "model": "claude-sonnet-5-5"})
+            return (out or {}).get("systemMessage", "")
+        # Claude Code drops an entry whose family the lists block, and runs a blocked alias on a version they permit.
+        closed = {"availableModels": ["sonnet", "opus"]}
+        for user, managed in ((closed, None), (None, closed), (None, {"deniedModels": ["fable"]})):
+            with self.subTest(user=user, managed=managed):
+                text = from_files(["fable", "opus"], user=user, managed=managed)
+                self.assertIn("holds opus, above", text)
+                self.assertNotIn("fable", text)
+        self.assertEqual(from_files(["fable", "opus"], user={"availableModels": ["sonnet"]}), "")
+        self.assertIn("holds fable, above", from_files(["fable"], user={"availableModels": ["sonnet", "claude-fable-5-1"]}))
+        self.assertIn("holds opus, above", from_files(["opus"], user={"availableModels": ["sonnet", "claude-opus-4-8"]}))
+        self.assertIn("holds opus, above", from_files(["opus"], managed={"deniedModels": ["claude-opus-5-5"]}))
+        # A full ID runs only as itself, and only a managed deny counts.
+        self.assertEqual(from_files(["claude-fable-5-2"], user={"availableModels": ["sonnet", "claude-fable-5-1"]}), "")
+        self.assertEqual(from_files(["claude-opus-5-5"], managed={"deniedModels": ["claude-opus-5-5"]}), "")
+        self.assertIn("holds fable, above", from_files(["fable"], user={"deniedModels": ["fable"]}))
         os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
         self.assertEqual(start(project={"fallbackModel": ["opus"]}), "")
 
@@ -6337,6 +6366,17 @@ class Hooks(Sandbox):
         moved = {"advisorModel": "claude-haiku-4-5-20251001", "modelOverrides": {"claude-haiku-4-5-20251001": "claude-fable-5-2"}}
         self.assertIn("claude-haiku-4-5-20251001", start(project=moved))
         self.assertEqual(start(project={"advisorModel": "claude-haiku-4-5-20251001"}), "")
+        # Claude Code runs no advisor the lists block, by family or by the ID it runs as, and moves it to no other version.
+        closed = {"availableModels": ["sonnet", "opus"]}
+        for value, user, managed in (("fable", closed, None), ("fable", None, closed), ("fable", None, {"deniedModels": ["fable"]}),
+                                     ("opus", None, {"deniedModels": ["claude-opus-5-5"]}),
+                                     ("opus", {"availableModels": ["sonnet", "claude-opus-4-8"]}, None),
+                                     ("claude-fable-5-2", {"availableModels": ["sonnet", "claude-fable-5-1"]}, None)):
+            with self.subTest(value=value, user=user, managed=managed):
+                self.assertEqual(start(project={"advisorModel": value}, user=user, managed=managed), "")
+        self.assertIn("is fable", start(project={"advisorModel": "fable"}, user={"availableModels": ["fable", "sonnet"]}))
+        self.assertIn("is fable", start(project={"advisorModel": "fable"}, user={"deniedModels": ["fable"]}))
+        self.assertIn("is opus", start(project={"advisorModel": "opus"}, managed={"deniedModels": ["claude-opus-4-8"]}))
         self.assertEqual(start(project={"advisorModel": "opus"}, source="clear"), "")
         os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
         self.assertEqual(start(project={"advisorModel": "opus"}), "")
@@ -6421,6 +6461,9 @@ class Hooks(Sandbox):
                 self.assertEqual(start(project=value, layers={"policy": {"deniedModels": [entry]}}), "")
         self.assertIn("is opus", start(project="opus", keys={"managed": {"deniedModels": ["claude-opus-4-8"]}}))
         self.assertIn("is fable", start(project="fable", keys={"user": {"deniedModels": ["fable"]}}))
+        # The ID it runs as must be listed too, as Claude Code moves the search to no other version.
+        self.assertEqual(start(project="opus", keys={"user": {"availableModels": ["sonnet", "claude-opus-4-8"]}}), "")
+        self.assertEqual(start(project="claude-fable-5-2", keys={"user": {"availableModels": ["sonnet", "claude-fable-5-1"]}}), "")
         # opusplan runs a search outside plan mode on Sonnet, and `default` goes out as that literal name.
         for mode in ("opusplan", "default", "OpusPlan"):
             with self.subTest(value=mode):

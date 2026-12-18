@@ -200,7 +200,8 @@ def _chain(snap: settings.Snapshot) -> list[str]:
         return []
     reg, cap = snap.registry, snap.options.cap
     facts = router.Facts(agent="fallbackModel", tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
-    above = [e for e in snap.fallback[1] if (ran := router.runs_as(reg, facts, e)) and reg.stronger(ran, cap)]
+    above = [e for e in snap.fallback[1] if (ran := router.runs_as(reg, facts, e)) and reg.stronger(ran, cap)
+             and not _listed_out(snap, e, moves=True)]
     if not above:
         return []
     path = settings.fallback_file(snap.project, snap.fallback[0], snap.read)
@@ -225,7 +226,7 @@ def _advisor(snap: settings.Snapshot) -> list[str]:
     reg, cap, model = snap.registry, snap.options.cap, found[2]
     facts = router.Facts(agent="advisorModel", tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
     ran = router.runs_as(reg, facts, model)
-    if not ran or not reg.stronger(ran, cap):
+    if not ran or not reg.stronger(ran, cap) or _listed_out(snap, model):
         return []
     return [f"The advisorModel in this project's {settings.shown(found[1], snap.project)} is {cfg.plain(model, 'a model')}, above the "
             f"max_tier you set ({cap}): a subagent consults it, which the router can't hold. Remove it, or lower it to "
@@ -243,15 +244,31 @@ def _web_search(snap: settings.Snapshot) -> list[str]:
     if model.strip().lower().split("[")[0] in ("opusplan", "default"):
         return []
     facts = router.Facts(agent="WebSearch", tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
-    ran, family, lists = router.runs_as(reg, facts, model), router.placed(reg, model), snap.listed
-    # Claude Code ignores a model the lists block, by family or by the ID it runs as (probed); `inherit` places in none.
-    model_id = snap.runs_as(model, sent=False)
-    denied = bool(model_id and family) and not dataclasses.replace(lists, allow=None).lists_permit(reg, family, model_id)
-    if not ran or not reg.stronger(ran, cap) or family not in lists.permitted(reg, snap.sendable) or denied:
+    ran = router.runs_as(reg, facts, model)
+    if not ran or not reg.stronger(ran, cap) or _listed_out(snap, model):
         return []
     return [f"The {settings.WEB_SEARCH_MODEL} in this project's {settings.shown(found[1], snap.project)} is "
             f"{cfg.plain(model, 'a model')}, above the max_tier you set ({cap}): every WebSearch runs on it, a subagent's too, "
             f"which the router can't hold. Remove it, or set it to inherit or to {cap} or below, or raise max_tier."]
+
+
+def _listed_out(snap: settings.Snapshot, model: str, moves: bool = False) -> bool:
+    """Whether availableModels or a managed deniedModels keeps Claude Code from running `model`, as the lists stand at
+    session start: they block its family, or the ID it runs as. With `moves`, as a fallbackModel chain does, Claude Code
+    runs a blocked alias on a version they permit, so only a full ID counts by its ID. Probed on 2.1.351 and 2.1.352."""
+    reg, lists = snap.registry, snap.listed
+    family = reg.family(model)
+    if not family:
+        return False
+    if family not in lists.permitted(reg, snap.sendable):
+        return True
+    model_id = snap.runs_as(model, sent=False)
+    if not model_id or moves and not cfg.version(model, family):
+        return False
+    # An alias variable can point the family at a name no allow entry places; only a deny entry can match that one.
+    if reg.family(model_id, twins=False) != family:
+        lists = dataclasses.replace(lists, allow=None)
+    return not lists.lists_permit(reg, family, model_id)
 
 
 def _told(hook_input: dict, options: settings.Settings) -> str | None:
