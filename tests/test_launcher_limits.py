@@ -1753,7 +1753,7 @@ LAUNCHER_TEXT = (SCRIPTS / "model-router.sh").read_text(encoding="utf-8")
 # docs/SECURITY.md names these as all the launcher needs besides sh.
 LAUNCHER_TOOLS = ("tr", "sed", "grep", "awk", "dirname", "cat", "wc", "rm", "rmdir", "mktemp", "sleep", "kill")
 SHELL_WORDS = {"if", "then", "else", "elif", "fi", "case", "esac", "for", "while", "until", "do", "done", "in", "return", "exit",
-               "printf", "echo", "read", "cd", "pwd", "command", "exec", "wait", "set", "umask", "break", "continue", "test"}
+               "printf", "echo", "read", "cd", "pwd", "command", "exec", "wait", "set", "umask", "trap", "break", "continue", "test"}
 
 
 def programs(script: str) -> set:
