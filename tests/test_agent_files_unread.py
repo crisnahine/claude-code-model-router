@@ -61,13 +61,11 @@ STAND_IN = {
     "a quoted model key": {"worker.md": doc(HEAD + '"model": fable\n')},
     "a space before the model colon": {"worker.md": doc(HEAD + "model : fable\n")},
     "a model key with no space after the colon": {"worker.md": doc(HEAD + "model:fable\n")},
-    "a flow list never closed": {"worker.md": doc(HEAD + "tools: [Read\nmodel: fable\n")},
     "a lone CR line break": {"worker.md": doc("name: worker\ndescription: x\rmodel: fable\n")},
     "a NEL line break": {"worker.md": doc("name: worker\ndescription: x\x85model: fable\n")},
     "a line separator": {"worker.md": doc("name: worker\ndescription: x\u2028model: fable\n")},
     "a paragraph separator": {"worker.md": doc("name: worker\ndescription: x\u2029model: fable\n")},
     "a quote in a flow value then a quoted model key": {"worker.md": doc(HEAD + "tools: [a's] # it's\n\"model\": fable\n")},
-    "a model line inside a flow value a quote miscounts": {"worker.md": doc(HEAD + "tools: [a's] # it's\nmodel: fable\nx: y]\n")},
 }
 
 LONE_CR = STAND_IN["a lone CR line break"]
@@ -134,6 +132,9 @@ READ = {
     "a model then an indented comment": ({"worker.md": doc(STD + "  # why\ntools: Read\n")}, "fable"),
     "a model before a dash list of tools": ({"worker.md": doc(STD + "tools:\n- Read\n")}, "fable"),
     "an empty model before another key": ({"worker.md": doc(HEAD + "model:\ntools: Read\n")}, None),
+    # Claude Code 2.1.352 lists both: the retry quotes the open list, and `[a's]` is a list YAML closes.
+    "a flow list never closed": ({"worker.md": doc(HEAD + "tools: [Read\nmodel: fable\n")}, "fable"),
+    "a quote inside a flow list": ({"worker.md": doc(HEAD + "tools: [a's] # it's\nmodel: fable\nx: y]\n")}, "fable"),
     "a model key in a block description": ({"worker.md": doc("name: worker\ndescription: |\n  model: haiku\n")}, None),
 }
 
@@ -502,13 +503,18 @@ class TheCallAlwaysNamesTheModelForAProjectAgent(Files):
                     if "deny" not in (answer or {}):
                         self.at_or_under_sonnet((answer or {}).get("model"))
 
-    def test_every_random_frontmatter_is_read_as_the_agent_or_the_stand_in(self):
-        skipped = {42, 77, 87, 95, 163, 187}  # Claude Code 2.1.351 reads none of these, so it skips the file
+    def test_every_random_frontmatter_is_read_as_claude_code_reads_it_or_held_to_the_cap(self):
+        """Claude Code 2.1.351 and 2.1.352 load these and skip the rest: one it loads gives the agent or the stand-in, and
+        one it skips gives none or the stand-in, never an agent read for sure."""
+        loaded = {1, 5, 8, 23, 25, 32, 34, 35, 36, 47, 52, 61, 74, 88, 111, 112, 119, 131, 141, 153, 161, 186, 193, 197}
         for n, body in enumerate(random_frontmatters()):
             with self.subTest(n=n):
                 self.put({"worker.md": doc(body)})
-                found = (agents.find("worker", self.project) or {}).get("source")
-                self.assertEqual(found, None if n in skipped else "project")
+                found = agents.find("worker", self.project)
+                if n in loaded:
+                    self.assertEqual((found or {}).get("source"), "project")
+                else:
+                    self.assertTrue(found is None or agents.blind(found))
 
     def test_clean_files_get_their_own_model_held_to_the_cap(self):
         for text, model in ((doc(HEAD + "model: haiku\n"), "haiku"), (doc(STD), "sonnet"), (doc(HEAD), "sonnet"),
