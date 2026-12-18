@@ -916,8 +916,11 @@ def _read(path: Path, search: _Search | None = None, text: bytes | None = None) 
     if text is None:  # Claude Code reads a short file with no close as plain text
         sure = len(raw) < agents.HEAD_BYTES
         return {**unsure, "sure": sure, "name_sure": sure}
+    # Where YAML can't read the frontmatter, the retry may take a model, agent or name whole, as `haiku # c`.
+    retried = agents.rewritten(*agents._shape(text)) & {"model", "agent", "name"}
     (context, c), (model, m), (agent, a), (name, n), (effort, e) = (
-        agents._scalar(text, key) for key in ("context", "model", "agent", "name", "effort"))
+        (None, False) if key in retried else agents._scalar(text, key)
+        for key in ("context", "model", "agent", "name", "effort"))
     plain = not agents._odd_shape(text)
     inherits = (model or "").lower() == "inherit"
     level = (effort or "").lower() if e and plain else None

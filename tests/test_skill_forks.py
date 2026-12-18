@@ -580,14 +580,16 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                 self.assertNotIn("pwned", text)
 
     def test_a_refusal_never_echoes_control_characters_in_the_agent_a_skill_names(self):
-        self.put(b"---\nname: forky\ndescription: x\ncontext: fork\nagent: x\x1b[2J\x1b]0;pwned\x07y\n---\nbody\n")
-        out = hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "hook_event_name": "UserPromptExpansion",
-                                 "expansion_type": "slash_command", "command_name": "forky", "prompt": "/forky"})
-        for text in (self.asked(), (out or {}).get("reason", "")):
-            with self.subTest(text=text):
-                self.assertIn("its agent", text)
-                self.assertNotRegex(text, "[\x00-\x1f\x7f-\x9f]")
-                self.assertNotIn("pwned", text)
+        # With a bracket in it, the agent is a value the retry may take whole, so the file is the unread one.
+        for agent, said in ((b"x\x1b[2J\x1b]0;pwned\x07y", "can't be read"), (b"x\x1bP0;pwned\x07y", "its agent")):
+            self.put(b"---\nname: forky\ndescription: x\ncontext: fork\nagent: " + agent + b"\n---\nbody\n")
+            out = hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "hook_event_name": "UserPromptExpansion",
+                                     "expansion_type": "slash_command", "command_name": "forky", "prompt": "/forky"})
+            for text in (self.asked(), (out or {}).get("reason", "")):
+                with self.subTest(text=text):
+                    self.assertIn(said, text)
+                    self.assertNotRegex(text, "[\x00-\x1f\x7f-\x9f]")
+                    self.assertNotIn("pwned", text)
 
     def test_frontmatter_that_closes_mid_line_is_read_as_claude_code_reads_it(self):
         self.options(max_tier="sonnet")
@@ -597,6 +599,22 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.assertEqual(self.verdict("deploy"), "deny")
         self.put(b"---\nname: forky\ndescription: x---\ncontext: fork\nmodel: opus\n---\nbody\n")
         self.assertEqual(self.verdict("forky"), "")
+
+    def test_a_value_the_quoting_retry_takes_whole_is_unread_under_a_limit(self):
+        """Measured on Claude Code 2.1.351 and 2.1.352: where YAML can't read the frontmatter, a fork skill's `model: haiku
+        # c` runs on the model `haiku # c`, and `"haiku" # c` on haiku."""
+        self.options(max_tier="sonnet")
+        for front, want in (("description: [WIP] x\ncontext: fork\nmodel: haiku # c\n", "deny"),
+                            ("description: d\ncontext: fork\nmodel: haiku # c\nnotes: a: b\n", "deny"),
+                            ("description: [WIP] x\ncontext: fork\nagent: Explore # c\n", "deny"),
+                            ('description: [WIP] x\ncontext: fork\nmodel: "haiku" # c\n', ""),
+                            ("description: d\ncontext: fork\nmodel: haiku # c\n", ""),
+                            ("description: [WIP] x\ncontext: fork\nmodel: haiku\n", "")):
+            with self.subTest(front=front):
+                path = self.put(f"---\nname: forky\n{front}---\nbody\n".encode())
+                self.assertEqual(self.verdict(), want)
+        path.write_bytes(b"---\nname: forky # c\ndescription: [WIP] x\n---\nbody\n")
+        self.assertFalse(skills._read(path)["name_sure"])
 
     def test_a_skill_file_whose_frontmatter_holds_no_keys_refuses_no_other_skill(self):
         self.put("context: fork\nmodel: sonnet\n")

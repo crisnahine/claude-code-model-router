@@ -679,6 +679,13 @@ def _is_text(state: str | None, entries: dict[str, _Entry] | None, key: str) -> 
     return False if entry.text is False and entry.after is False else None
 
 
+def rewritten(state: str | None, entries: dict[str, _Entry] | None) -> set[str]:
+    """The top-level keys whose value Claude Code's retry may take whole, comment and all, where the retry may run."""
+    if state not in ("retry", None):
+        return set()
+    return {key for key, entry in (entries or {}).items() if entry.quoted is not False}
+
+
 # A top-level line whose key YAML could read as the one asked for: quoted, a complex key, after an anchor or tag, a space
 # before the colon. YAML keys are case-sensitive, and Claude Code reads `model` alone, so `Model` is another key.
 _MAYBE_KEY = r"""(?:[?{\[,-][ \t]*|[&!]\S*[ \t]+)*["']?%s["']?[ \t]*(?::|$)"""
@@ -735,13 +742,12 @@ def read(path: Path, source: str) -> tuple[dict | None, bool]:
         text, state, entries = "", "calm", {}
     name = _field(text, "name")
     named, described = _is_text(state, entries, "name"), _is_text(state, entries, "description")
-    spots = [(entries or {}).get(key) for key in ("name", "model")]
+    spots, retried = [(entries or {}).get(key) for key in ("name", "model")], rewritten(state, entries)
     # This reader takes the first of a repeated key and Claude Code the last. A name the retry rewrites, or a name or
     # model that goes on in the lines under it, this reader can't see.
     unread = (state is None or named is None or bool(named and name is None) or _keys(text, "name") > 1
-              or _keys(text, "model") > 1
-              or any(spot is not None and spot.below and not spot.empty for spot in spots)
-              or state == "retry" and spots[0] is not None and spots[0].quoted is not False)
+              or _keys(text, "model") > 1 or "name" in retried
+              or any(spot is not None and spot.below and not spot.empty for spot in spots))
     # Claude Code skips such a project or user file; a plugin agent with no name, or one over 256 UTF-16 units, keeps its
     # filename.
     if name and len(name.encode("utf-16-le")) > 512:
@@ -754,9 +760,7 @@ def read(path: Path, source: str) -> tuple[dict | None, bool]:
         if not name or name.startswith("-") or ":" in name:
             return None, unread
         unread = unread or described is None
-    model, sure = _scalar(text, "model")
-    if state == "retry" and spots[1] is not None and spots[1].quoted is not False:
-        model, sure = None, False  # the retry keeps such a value whole, comment and all
+    model, sure = (None, False) if "model" in retried else _scalar(text, "model")
     hidden = unread or not sure
     return {
         "source": source,
