@@ -265,6 +265,37 @@ def record(session_id: str | None, model: object) -> None:
         store.save_entry("sessions", session_id, {"model": model})
 
 
+MODS = "mods"  # per session: the Claude Code process whose mod announced it
+
+
+def _process() -> dict:
+    pid = os.environ.get("CLAUDE_PID")
+    return {"pid": pid, "began": launch.started(pid)}
+
+
+def note_mod(session_id: object) -> None:
+    """The mod's session start: this session's Claude Code process runs the mod."""
+    if isinstance(session_id, str) and session_id:
+        here = _process()
+        if not _same_process(store.load_entry(MODS, session_id), here):
+            store.save_entry(MODS, session_id, here)
+
+
+def mod_runs(session_id: object) -> bool:
+    """Whether the mod announced this session from the Claude Code process this hook runs for."""
+    if not isinstance(session_id, str) or not session_id:
+        return False
+    here = _process()
+    return bool(here["pid"]) and _same_process(store.load_entry(MODS, session_id), here)
+
+
+def _same_process(entry: dict, here: dict) -> bool:
+    # On Linux a start time reads a few hundredths of a second apart from one read to the next.
+    began, was = here["began"], entry.get("began")
+    return entry.get("pid") == here["pid"] and (began is None and was is None or
+                                                store.is_number(began) and store.is_number(was) and abs(began - was) < 1)
+
+
 def transcript_tail(transcript_path: object, size: int) -> str | None:
     """The last `size` bytes of the transcript as text, or None when it can't be read."""
     if not isinstance(transcript_path, str) or not transcript_path:

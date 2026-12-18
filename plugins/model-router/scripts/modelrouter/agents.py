@@ -402,6 +402,15 @@ def _plugin(plugin: str, ours: bool) -> tuple[list[Path], list[Path]]:
     return found
 
 
+def _uninstalled(root: Path, leaf: str) -> dict | None:
+    """A plugin agent of a plugin with no install record: the files its manifest names, else its agents folder, else
+    any agents folder in it."""
+    named = [root / item for item in named_paths(manifest(root).get("agents")) if _inside(root / item, root)]
+    if named:
+        return _indexed(("listed at", root), lambda: named, "plugin", leaf)
+    return _search([("plugin", root / "agents")], leaf) or _indexed(("walk", root), lambda: _agent_files(root), "plugin", leaf)
+
+
 def _agent_files(root: Path) -> list[Path]:
     try:
         return [p for p in islice(_markdown_files(root), 2000) if "agents" in p.parts]
@@ -411,9 +420,12 @@ def _agent_files(root: Path) -> list[Path]:
 
 def plugins_folder() -> Path:
     """Where Claude Code keeps its plugin install records and cache: `CLAUDE_CODE_PLUGIN_CACHE_DIR`, which it reads only
-    from the launch environment and the user's settings, as a hook gets it, else `plugins` in its config folder."""
+    from the launch environment and the user's settings, as a hook gets it, a relative one from the folder it started
+    in, else `plugins` in its config folder."""
     moved = os.environ.get("CLAUDE_CODE_PLUGIN_CACHE_DIR", "")
-    return Path(os.path.expanduser(moved)) if moved.strip() and "\0" not in moved else store.claude_home() / "plugins"
+    if not moved.strip() or "\0" in moved:
+        return store.claude_home() / "plugins"
+    return Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd(), os.path.expanduser(moved))
 
 
 def installed_roots(plugin: str | None = None) -> list[Path]:
@@ -796,14 +808,19 @@ def _in_listed(name: str, folders: list[Path], budget: _Budget, after: float | N
 
 
 def find(agent_type: str, project: Path, every: bool = False, added: Iterable[Path] = (),
-         after: float | None = None, listed: Iterable[Path] = ()) -> dict | None:
+         after: float | None = None, listed: Iterable[Path] = (), first: Iterable[Path] = ()) -> dict | None:
     """The agent's definition, or None when it can't be found, so an agent we can't see keeps any model of its own. With
     `every`, project agents come from every folder Claude Code loads them from, whoever owns it, and `added` folders'
     own `.claude/agents`, for a check that only refuses; `listed` folders' come after those. With `after`, a project file
-    of the agent's name changed since then gives the stand-in."""
+    of the agent's name changed since then gives the stand-in. A plugin agent is looked for in the `first` plugin folders
+    before the installed ones: a session's plugin replaces an installed one of its name."""
     if ":" in agent_type:
         plugin, name = agent_type.split(":", 1)
         leaf = name.split(":")[-1]
+        for root in first:
+            found = _uninstalled(root, leaf)
+            if found:
+                return found
         ours = plugin == cfg.PLUGIN_NAME
         roots, named = _plugin(plugin, ours)
         if named:
