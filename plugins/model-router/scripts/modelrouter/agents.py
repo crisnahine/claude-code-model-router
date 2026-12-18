@@ -1192,7 +1192,7 @@ def _there_at(tree: Path, kind: str, began: float, made: bool) -> bool:
 
 def _since(path: Path, began: float) -> bool:
     """Whether `path` itself, not what a link leads to, was made, moved or changed at or after `began`, or can't be read.
-    Nothing sets the status change time back, so a link, a move or a reset time can't hide a change."""
+    Off Windows nothing sets the status change time back, so a link, a move or a reset time can't hide a change."""
     try:
         info = os.lstat(path)
     except (OSError, ValueError):
@@ -1347,7 +1347,7 @@ def _changed(path: Path, after: float | None) -> bool:
         stat = path.stat()
     except OSError:
         return True
-    # A rewrite can set the change time back, or a move bring an older file in; neither sets the status time back.
+    # A rewrite can set the change time back, or a move bring an older file in; off Windows neither sets the status time back.
     return max(stat.st_mtime, stat.st_ctime) > after
 
 
