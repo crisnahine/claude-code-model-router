@@ -716,12 +716,16 @@ def _in_plugin(root: Path, leaf: str, search: _Search, whole: str | None = None)
     named = [item for source in sources for item in agents.named_paths(source.get("skills"))]
     own = [root.parent.name, *(source["name"] for source in sources if isinstance(source.get("name"), str))]
     found = _in_skills(root / "skills", leaf, "plugin", search, whole)
+    # A folder the manifest and the marketplace entry both list, or the skills folder, is read once.
+    default, seen = os.path.normpath(root / "skills"), set()
     for item in named:
-        if agents._inside(root / item, root):  # Claude Code loads no listed path that leaves the plugin
+        key = os.path.normpath(root / item)
+        if key not in seen and agents._inside(root / item, root):  # Claude Code loads no listed path that leaves the plugin
+            seen.add(key)
             # One in skills/ itself was read above.
             found += ([] if (root / item).parent == root / "skills" else
                       _in_folder(root / item, leaf, "plugin", search, whole, own if root / item == root else ())) \
-                + _in_skills(root / item, leaf, "plugin", search, whole)
+                + ([] if key == default else _in_skills(root / item, leaf, "plugin", search, whole))
     if not named and not (root / "skills").is_dir():
         found += _in_folder(root, leaf, "plugin", search, whole, own)
     return found
@@ -803,15 +807,21 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     # Every folder but the nested ones is read first, so only nested ones can be left unread when the search stops.
     shadowed, own, settles = False, False, []
     if not prefix:
-        for base, source in skill_bases:
+        lent, read = range(len(roots), len(roots) + len(added)), []  # where the added folders sit in skill_bases
+        for i, (base, source) in enumerate(skill_bases):
             hits = _in_skills(base / "skills", leaf, source, search)
             wins = outranks(base / "skills", leaf, base / "skills" / leaf / "SKILL.md", hits, skill_mains)
-            shadowed, own = shadowed or wins[0], own or wins[1]
-            found += hits
+            shadowed = shadowed or wins[0]
+            own = own or bool(wins[1] and (added or listed)) and _named_at_start(base / "skills" / leaf / "SKILL.md")
+            read.append((i in lent, hits))
+        # Measured on 2.1.351: an added folder's skill is `folder:skill` where a project, personal or managed skill folder
+        # has the name, while a project's command leaves it the plain name.
+        found += [hit for added_here, hits in read if not (added_here and own) for hit in hits]
         for base, source in command_bases:
             hits = _in_commands(base / "commands", [], leaf, source, search)
             wins = outranks(base / "commands", f"{leaf}.md", base / "commands" / f"{leaf}.md", hits, command_mains)
-            shadowed, own = shadowed or wins[0], own or wins[1]
+            shadowed = shadowed or wins[0]
+            own = own or bool(wins[1] and listed) and _named_at_start(base / "commands" / f"{leaf}.md")
             found += hits
         # Measured on 2.1.350 and 2.1.351: a project's or the user's own skill or command of exactly the name runs over a listed folder's.
         search.cut = search.cut or not own and len(listed) > LISTED_DIRS
@@ -858,15 +868,36 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     return found, search.cut and not shadowed, search
 
 
+def _named_at_start(path: Path) -> bool:
+    """Whether a skill folder's SKILL.md or a command file keeps its plain name over an added or listed folder's skill of
+    that name for sure: it names no other, and it, and a skill's folder, were there as they are when Claude Code started.
+    Only that case was measured."""
+    skill = path.name == "SKILL.md" and path.parent.parent.name == "skills"
+    began, held = launch.started(os.environ.get("CLAUDE_PID")), [path, path.parent] if skill else [path]
+    try:
+        stats = [stat for p in held for stat in (os.lstat(p), os.stat(p))]
+    except (OSError, ValueError):
+        return False
+    # A second's margin, since on Linux the start can read a little late.
+    if began is None or any(max(stat.st_mtime, stat.st_ctime) >= began - 1 for stat in stats):
+        return False
+    info = _read(path)
+    return info["name_sure"] and info["name"] in (None, path.parent.name if skill else path.stem)
+
+
 def _infos(path: Path, search: _Search) -> list[dict]:
     """What the skill file says, and for a command that a plugin's manifest maps, what it says with the map's text and the
-    map's model, which Claude Code runs over the file's (measured on 2.1.351)."""
+    map's model, which Claude Code runs over the file's, trimmed, one of blanks naming none (measured on 2.1.351)."""
     found = []
     for text, model in search.forms.get(path, [(None, None)]):
         info = _read(path, text=text)
-        inherits = (model or "").lower() == "inherit"
-        found.append({**info, "model": None if inherits else model, "inherits": inherits} if model else info)
+        named = (model or "").strip(cfg._JS_SPACE)
+        inherits = named.lower() == "inherit"
+        found.append({**info, "model": None if inherits else named or None, "inherits": inherits} if model else info)
     return found
+
+
+_RETRY_PRONE = re.compile(r"^(?:model|agent|name):[^\n]*?(?:[{}\[\]*&#!|>%@`]|: )", re.M)
 
 
 def _read(path: Path, search: _Search | None = None, text: bytes | None = None) -> dict:
@@ -888,8 +919,12 @@ def _read(path: Path, search: _Search | None = None, text: bytes | None = None) 
     if text is None:  # Claude Code reads a short file with no close as plain text
         sure = len(raw) < agents.HEAD_BYTES
         return {**unsure, "sure": sure, "name_sure": sure}
+    # Where YAML can't read the frontmatter, the retry may take a model, agent or name whole, as `haiku # c`. It quotes
+    # only a value that holds a YAML indicator, so most files skip the full read.
+    retried = agents.rewritten(*agents._shape(text)) & {"model", "agent", "name"} if _RETRY_PRONE.search(text) else set()
     (context, c), (model, m), (agent, a), (name, n), (effort, e) = (
-        agents._scalar(text, key) for key in ("context", "model", "agent", "name", "effort"))
+        (None, False) if key in retried else agents._scalar(text, key)
+        for key in ("context", "model", "agent", "name", "effort"))
     plain = not agents._odd_shape(text)
     inherits = (model or "").lower() == "inherit"
     level = (effort or "").lower() if e and plain else None
