@@ -45,7 +45,10 @@ LAST_LOSE_Z = 1.96
 LABELS = {"WIN": "WIN", "LOSE": "LOSE", "NONE": "no difference shown", "REFUSED": "no verdict"}
 SPLIT_STRONG, SPLIT_WEAK = "defaults", "haiku-medium"  # the pair a task must split to count as telling models apart
 # Names for builds whose rows predate `plugin_version`: the `plugin_hash` of `plugins/model-router` at a release tag.
-PLUGIN_BUILDS = {"681fdbd5003be897": "version 0.2.0 at tag `v0.2.0`"}
+# A name here wins over the rows' `plugin_version`, which can lag the code a build holds.
+_AT_7FD1 = "0.2.9's routing code at commit `7fd1f317`, where `plugin.json` still read 0.2.8.5"
+PLUGIN_BUILDS = {"681fdbd5003be897": "version 0.2.0 at tag `v0.2.0`", "8a4f859f1282aecc": _AT_7FD1,
+                 "b05261623c4066d4": _AT_7FD1}
 ALL = "all tasks"  # the row whose verdicts pair every task in a table, whatever its class
 
 
@@ -602,11 +605,14 @@ def sessions(results: Results, router: str | None = None) -> list[tuple]:
     for r in results.rows:
         groups.setdefault(r.get("main_model") or "unknown", []).append(r)
     judged = [c["id"] for c in results.configs if c.get("judged")]
+    patched = {c["id"] for c in results.configs if c.get("patch")}
     own = pairs(results.configs)
     out = []
     for model, group in sorted(groups.items()):
         ran = {r["config"] for r in group}
-        chosen = router or next((c for c in judged if c in ran), judged[0] if judged else "plugin")
+        # A patched copy is never the page's router by default; it shows under "Verdicts for".
+        plain = [c for c in judged if c not in patched]
+        chosen = router or next((c for c in plain if c in ran), plain[0] if plain else "plugin")
         extra = [] if router else [c for c in judged if c != chosen and c in ran and own.get(c) in ran]
 
         def judge(name: str) -> tuple:
@@ -748,11 +754,14 @@ def _beyond(rows: list[dict]) -> list[str]:
 
 
 def ran_as(rows: list[dict]) -> str | None:
-    """The model a session model's name ran as, where the name is another one, such as the alias `opus`: the one model
-    in the usage (`models`) of every row that records any. None when that isn't one model or is the name itself."""
-    used = [set(r["models"]) for r in rows if r.get("models")]
-    common = set.intersection(*used) if used else set()
-    return next(iter(common)) if len(common) == 1 and common != {r.get("main_model") for r in rows} else None
+    """The model a session model's name ran as, where the name is another one, such as the alias `opus`: of the models
+    in the usage (`models`) of every row that records any, the one that cost most. None when there is none or it is the
+    name itself."""
+    used = [r["models"] for r in rows if r.get("models")]
+    common = set.intersection(*(set(u) for u in used)) if used else set()
+    cost = lambda m: sum(float((u.get(m) or {}).get("costUSD") or 0) for u in used)
+    top = max(sorted(common), key=cost) if common else None
+    return top if top is not None and top not in {r.get("main_model") for r in rows} else None
 
 
 def render_sessions(parts: list[tuple], meta: dict, routers: frozenset[str]) -> str:
@@ -1011,10 +1020,12 @@ def _notes(results: Results) -> list[str]:
 
 
 def _build_name(digest: str, rows: list[dict]) -> str:
-    """The plugin version the rows of a build record, or for rows from before `plugin_version`, PLUGIN_BUILDS' name."""
+    """PLUGIN_BUILDS' name for a build, else the plugin version its rows record."""
+    if digest in PLUGIN_BUILDS:
+        return PLUGIN_BUILDS[digest]
     versions = {v for r in rows if r.get("plugin_hash") == digest
                 for v in [r.get("plugin_version")] if isinstance(v, str) and v}
-    return f"version {versions.pop()}" if len(versions) == 1 else PLUGIN_BUILDS.get(digest, "an unnamed build")
+    return f"version {versions.pop()}" if len(versions) == 1 else "an unnamed build"
 
 
 def _builds_text(rows: list[dict], patched: frozenset[str]) -> str:

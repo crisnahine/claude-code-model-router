@@ -16,7 +16,7 @@
   },
   {
     "id": "plugin-held",
-    "description": "Model Router as shipped, with its default options and a patch that holds every first run under the session's model: a call that names a model, and the plugin's reviewer and architect, run no higher than the strongest model under the session's, and the table of models the session gets ends there",
+    "description": "Model Router with its default options and a patch that holds every first run under the session's model: a call that names a model, and the plugin's reviewer and architect, run no higher than the strongest model under the session's, and the table of models the session gets ends there",
     "plugin": true,
     "judged": true,
     "env": {},

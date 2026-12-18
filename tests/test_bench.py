@@ -415,6 +415,13 @@ class Analysis(unittest.TestCase):
         self.assertEqual(set(every["verdicts"]), {"defaults", "haiku-medium"})
         self.assertEqual(set(extra[0][2]["verdicts"]), {"defaults", "haiku-medium"})
 
+    def test_a_patched_copy_is_never_the_pages_router_by_default(self):
+        data = [dict(r, main_model=OPUS) for config in ("plugin-held", "defaults", "haiku-medium")
+                for r in spread(config, "lookup", 2, 4, 0.1)]
+        (_, router, _, _, _, extra), = analyze.sessions(dataclasses.replace(analyze.load([]), rows=data))
+        self.assertNotEqual(router, "plugin-held")
+        self.assertEqual([name for name, *_ in extra], ["plugin-held"])
+
     def test_behind_beyond_noise_loses_however_cheap(self):
         v = self.verdict(spread("plugin", "lookup", 6, 10, 0.01, solved=2) + spread("defaults", "lookup", 6, 10, 0.50))
         self.assertEqual(v["verdict"], "LOSE")
@@ -4660,13 +4667,18 @@ class Pilot(unittest.TestCase):
             return analyze.build_page(analyze.load([path]))
 
     def test_a_patched_arms_build_is_named_with_the_arm_that_loaded_it(self):
-        page = self.fixture_page(lambda r: dict(r, plugin_version="9.9.9"),
+        page = self.fixture_page(lambda r: dict(r, plugin_version="9.9.9", plugin_hash=r.get("plugin_hash") and "a1"),
                                  lambda rows: [dict(r, config="plugin-held", plugin_hash="b0") for r in rows
                                                if r["config"] == "plugin"])
         self.assertIn("`plugin` loaded version 9.9.9 (", page)
         self.assertIn("`plugin-held` loaded version 9.9.9 with", page)
         self.assertIn("its entry in `bench/configs.json`", page)
         self.assertNotIn("The Model Router runs loaded", page)
+
+    def test_a_named_build_wins_over_the_version_its_rows_record(self):
+        page = self.fixture_page(lambda r: dict(r, plugin_version="0.2.8.5", plugin_hash="8a4f859f1282aecc"))
+        self.assertIn("loaded 0.2.9's routing code at commit", page)
+        self.assertNotIn("loaded version 0.2.8.5", page)
 
     def test_an_alias_session_model_is_named_with_the_model_it_ran_as(self):
         page = self.fixture_page(lambda r: dict(r, main_model="opus"))
@@ -4677,6 +4689,8 @@ class Pilot(unittest.TestCase):
         self.assertIn("`defaults` on `opus`: not every", page)
         self.assertNotIn("cost ran on `claude-opus-5-5`", page)
         self.assertEqual(analyze.ran_as([{"main_model": "x", "models": {"x": {}}}]), None)
+        both = {"m": {"costUSD": 2}, "h": {"costUSD": 1}}
+        self.assertEqual(analyze.ran_as([{"main_model": "opus", "models": both}] * 2), "m")
 
     def test_a_share_under_one_percent_gives_its_dollars(self):
         def tiny(row):
