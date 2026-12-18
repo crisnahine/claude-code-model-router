@@ -117,6 +117,47 @@ class SkippedAgentFiles(Sandbox):
             kept.write_text(f"---\nname: {'p' * 256}\n{described}---\nbody\n")
             self.assertEqual(agents.parse(kept, "user")["name"], "p" * 256, described)
 
+    def test_a_file_whose_frontmatter_yaml_cannot_read_is_a_plugin_agent_of_its_stem_and_no_other(self):
+        """Measured on Claude Code 2.1.351: it reads none of such a frontmatter, or of a missing one, so a plugin's agent
+        goes by its file's stem on the session's model, and a project's or user's is skipped. So does a name of more than
+        256 UTF-16 units."""
+        folder = self.project / ".claude" / "agents"
+        folder.mkdir(parents=True)
+        path, grin = folder / "probe.md", "\U0001F600"
+        for front in ('description: "d left open\n', "description: 'it''s\n", 'description: "d \\" x\n',
+                      'description: "d" x\n', 'description: "d\n  e" x\n', 'description: "d"\n  more\n',
+                      "description: 'd'\n  x: y\n", "description: d\n  x: y\n", "description: d\n\tx: y\n",
+                      "description: d\n  x:\n", "description: d\n- item\n", 'description: "d"\n- item\n',
+                      "description: |\n  a\n- item\n", "tools: [Read]\n  x: y\ndescription: d\n", None, "no close"):
+            with self.subTest(front=front):
+                text = "plain text, no frontmatter\n" if front is None else "---\nname: probe2\nmodel: haiku\n" + (
+                    "description: d\n" if front == "no close" else f"{front}---\n") + "body\n"
+                path.write_bytes(text.encode("utf-8"))
+                found = agents.parse(path, "plugin")
+                self.assertEqual((found["name"], found["model"], found.get("model_unread")), ("probe", None, None))
+                self.assertIsNone(agents.parse(path, "project"))
+        for name in ("p" * 257, grin * 129):
+            path.write_bytes(f"---\nname: {name}\ndescription: d\nmodel: haiku\n---\nbody\n".encode("utf-8"))
+            self.assertEqual((agents.parse(path, "plugin")["name"], agents.parse(path, "plugin")["model"]), ("probe", "haiku"))
+            self.assertIsNone(agents.parse(path, "user"))
+        path.write_bytes(f"---\nname: {grin * 128}\ndescription: d\n---\nbody\n".encode("utf-8"))
+        self.assertEqual(agents.parse(path, "user")["name"], grin * 128)
+
+    def test_frontmatter_yaml_reads_keeps_its_name_and_model(self):
+        """Measured on Claude Code 2.1.351, beside the shapes above that it can't read."""
+        folder = self.project / ".claude" / "agents"
+        folder.mkdir(parents=True)
+        for front in ('description: "d\n  more"\n', "description: 'it''s'\n", 'description: "d \\\\"\n',
+                      "description: d\n\tmore\n", "description: d\n  x:y\n", "description: |\n  a: b\n",
+                      "tools:\n- Read\ndescription: d\n", "tools:\n# c\n- Read\ndescription: d\n", "description: d\n  # c\n",
+                      'description: "d" # c\n', 'description: "d"#c\n', "description: d\n  - x\n",
+                      "tools: [Read,\n  Grep]\ndescription: d\n", "description: d: a: b\n", "description:\n  d: e\n",
+                      'description: d "x\n'):
+            with self.subTest(front=front):
+                (folder / "probe.md").write_bytes(f"---\nname: probe2\n{front}model: haiku\n---\nbody\n".encode("utf-8"))
+                found = agents.parse(folder / "probe.md", "plugin")
+                self.assertEqual((found["name"], found["model"]), ("probe2", "haiku"))
+
 
 class AgentFilesThatAreRead(Sandbox):
     LIMIT = 3.0 * SLOWDOWN  # seconds: far over a linear read on a slow runner, far under a backtracking one

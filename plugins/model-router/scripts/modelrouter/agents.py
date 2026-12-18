@@ -5,8 +5,9 @@ from __future__ import annotations
 import os
 import re
 import time
+from bisect import bisect_right
 from collections.abc import Callable, Iterable
-from itertools import islice
+from itertools import accumulate, islice
 from pathlib import Path
 
 from . import config as cfg
@@ -236,6 +237,71 @@ def _odd_shape(text: str) -> bool:
     return first[:1] in (" ", "\t") or depth > 0  # a flow value left open is a YAML error Claude Code may read around
 
 
+_ITEM = re.compile(r"-(?:[ \t]|$)")
+_KEY_INSIDE = re.compile(r":(?:[ \t]|$)")
+
+
+def _broken(text: str) -> bool:
+    """Whether YAML reads none of the frontmatter, in the shapes Claude Code 2.1.351 was measured to fail on. Other YAML
+    errors aren't caught, so a False here proves nothing."""
+    if _ODD_BREAK.search(text):  # YAML splits lines this reader doesn't
+        return False
+    lines = [line.rstrip("\r") for line in text.split("\n")]
+    joined, starts = "\n".join(lines), list(accumulate((len(line) + 1 for line in lines), initial=0))
+    after, i = None, 0  # what the last key's value was: quoted, plain, flow, literal (| or >), or None if unsure
+    while i < len(lines):
+        line, i = lines[i], i + 1
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if line[0] in " \t":
+            # A quoted or flow value can't go on below its line; a plain one can, but with no key inside.
+            keyed = _KEY_INSIDE.search(re.split(r"[ \t]#", line, maxsplit=1)[0])
+            if after in ("quoted", "flow") or after == "plain" and keyed:
+                return True
+            continue
+        if _ITEM.match(line):  # a list where the key above already has a value
+            if after:
+                return True
+            continue
+        value, after = _uncomment(line.split(":", 1)[1]) if _KEYLINE.match(line) else "", None
+        if value[:1] in ("'", '"'):
+            end = _quote_end(joined, starts[i - 1] + line.index(value[0], line.index(":")))
+            if end < 0:
+                return True
+            last = bisect_right(starts, end - 1) - 1  # the line the quote closes on
+            tail = joined[end:starts[last] + len(lines[last])].lstrip(" \t")
+            if any(row[:1] not in ("", " ", "\t") for row in lines[i:last + 1]):
+                return True
+            if tail and not tail.startswith(("#", ": ")):  # YAML reads `"a": b` as a map, but not `"a":b` or `"a":`
+                return True
+            i, after = last + 1, None if tail.startswith(":") else "quoted"
+        elif _ITEM.match(value):
+            return True
+        elif value[:1] in ("|", ">"):
+            after = "literal"
+        elif value[:1] in ("[", "{"):
+            bare = _QUOTED.sub("", value)
+            closed = sum(map(bare.count, "[{")) == sum(map(bare.count, "]}")) and bare[-1:] in ("]", "}")
+            after = "flow" if closed else None
+        elif value and value[0] not in "&!*?%@`,:" and not _KEY_INSIDE.search(value):
+            after = "plain"
+    return False
+
+
+def _quote_end(text: str, start: int) -> int:
+    """Just past the quote that closes the quoted scalar opening at `start`, or -1: `\\` escapes in double quotes, and
+    `''` is a quote in single ones."""
+    quote, i = text[start], start + 1
+    while i < len(text):
+        if text[i] == "\\" and quote == '"' or text[i:i + 2] == "''" and quote == "'":
+            i += 2
+        elif text[i] == quote:
+            return i + 1
+        else:
+            i += 1
+    return -1
+
+
 # A top-level line whose key YAML could read as the one asked for: quoted, a complex key, after an anchor or tag, a space
 # before the colon. YAML keys are case-sensitive, and Claude Code reads `model` alone, so `Model` is another key.
 _MAYBE_KEY = r"""(?:[?{\[,-][ \t]*|[&!]\S*[ \t]+)*["']?%s["']?[ \t]*(?::|$)"""
@@ -281,17 +347,25 @@ def read(path: Path, source: str) -> tuple[dict | None, bool]:
     if raw is None:
         return None, False
     head = raw.decode("utf-8-sig", "replace")
-    if not _OPEN.match(head):
-        return None, False
-    text = frontmatter(head)
-    if text is None:  # Claude Code skips a short file with no close; a longer one may close past the head
-        return None, len(raw) >= HEAD_BYTES
+    text = frontmatter(head) if _OPEN.match(head) else ""
+    if text is None and len(raw) >= HEAD_BYTES:  # a long file may close past the head
+        return None, True
+    # Claude Code skips a project or user file whose frontmatter it can't read, and loads a plugin's under its filename.
+    if text is None or _broken(text):
+        if source != "plugin":
+            return None, False
+        text = ""
     name = _field(text, "name")
     # Claude Code takes the last of a repeated key, this reader the first.
     unread = (_keys(text, "name") > 1 or _keys(text, "model") > 1 or (name is None and _is_text(text, "name"))
               or _odd_shape(text))
-    # Claude Code skips such a project or user file; a plugin agent with no name keeps its filename.
-    if source != "plugin" and (not name or name.startswith("-") or ":" in name or len(name) > 256
+    # Claude Code skips such a project or user file; a plugin agent with no name, or one over 256 UTF-16 units, keeps its
+    # filename.
+    if name and len(name.encode("utf-16-le")) > 512:
+        if source != "plugin":
+            return None, unread
+        name = None
+    if source != "plugin" and (not name or name.startswith("-") or ":" in name
                                or not (_is_text(text, "name") and _is_text(text, "description"))):
         return None, unread
     model, sure = _scalar(text, "model")

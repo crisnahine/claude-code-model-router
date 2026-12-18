@@ -1586,6 +1586,23 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.market_plugin({"name": "other"}, {"skills/n0/SKILL.md": fork, "commands/dep.md": fork})
         self.assertEqual([self.verdict(name) for name in ("other:n0", "other:dep", "another:n0")], ["deny", "deny", ""])
 
+    def test_a_fork_to_a_plugin_agent_goes_by_the_name_and_model_claude_code_reads_from_its_file(self):
+        """Measured on Claude Code 2.1.351: a frontmatter YAML can't read, or a name over 256 characters, leaves the agent
+        its file's stem, and a fork to a name that is no agent runs general-purpose on the session's model."""
+        root = self.home / "plugins" / "cache" / "market" / "acme" / "1.0"
+        self.installed(root)
+        (root / "agents").mkdir(parents=True)
+        (root / "agents" / "file.md").write_bytes(b'---\nname: bad\ndescription: "left open\nmodel: haiku\n---\nx\n')
+        (root / "agents" / "long.md").write_bytes(f"---\nname: {'x' * 300}\ndescription: d\nmodel: haiku\n---\nx\n".encode())
+        self.options(max_tier="sonnet")
+        for agent, session, decision in (("acme:bad", "claude-opus-5-5", "deny"), ("acme:file", "claude-opus-5-5", "deny"),
+                                         ("acme:file", "claude-sonnet-5-5", ""), ("acme:" + "x" * 300, "claude-opus-5-5", "deny"),
+                                         ("acme:long", "claude-opus-5-5", "")):
+            with self.subTest(agent=agent[:20], session=session):
+                self.session_on(session)
+                self.put(f"context: fork\nagent: {agent}\n")
+                self.assertEqual(self.verdict(), decision)
+
     def test_odd_plugin_records_do_not_stop_the_check(self):
         self.put("context: fork\nmodel: opus\n")
         self.market_plugin({"commands": ["./" + "c" * 5000]}, {"README.md": "x"})
