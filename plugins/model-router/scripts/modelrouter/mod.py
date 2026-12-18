@@ -67,6 +67,7 @@ OK = {"ok": True}  # the launcher answers nothing when no Python runs, so this t
 def start(hook_input: dict) -> dict:
     """A session started, or a /clear began one: keep the settings layers the mod read, and clear old marks."""
     allowlist.remember(hook_input.get("session_id"), hook_input.get("settings"))
+    session.note_mod(hook_input.get("session_id"))
     _sweep()
     return OK
 

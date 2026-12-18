@@ -1675,7 +1675,8 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
             root = plugins / "cache" / key.replace("@", "-")
             (root / ".claude-plugin").mkdir(parents=True)
             (root / ".claude-plugin" / "plugin.json").write_bytes(b'{"name": "foo"}')
-            self.put(f"context: fork\nmodel: {model}\n", root / "skills", name="deploy")
+            # A bare name reaches a plugin's skill only by its `name`.
+            self.put(f"name: deploy\ncontext: fork\nmodel: {model}\n", root / "skills", name="deploy")
             record[key] = [{"installPath": str(root)}]
         (plugins / "installed_plugins.json").write_bytes(json.dumps({"version": 2, "plugins": record}).encode("utf-8"))
         self.save_options(max_tier="sonnet")
@@ -1847,9 +1848,11 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.put("context: fork\nmodel: opus\n", root / "skills", name="usual")
         (root / "one").mkdir()
         (root / "one" / "SKILL.md").write_bytes(skill("context: fork\nmodel: opus\n").replace(b"name: forky", b"name: single"))
-        for name in ("listed", "acme:listed", "usual", "single", "acme:single"):
+        # A bare name reaches a plugin's skill only by its `name` (measured on 2.1.351 and 2.1.352).
+        for name, verdict in (("listed", ""), ("acme:listed", "deny"), ("usual", ""), ("acme:usual", "deny"),
+                              ("single", "deny"), ("acme:single", "deny")):
             with self.subTest(name=name):
-                self.assertEqual(self.verdict(name), "deny")
+                self.assertEqual(self.verdict(name), verdict)
 
     def test_a_skill_at_a_plugins_root_is_found_when_the_plugin_has_no_skills_folder(self):
         root = self.home / "plugins" / "cache" / "market" / "solo" / "1.0"
@@ -2194,7 +2197,7 @@ class ASkillsEffortRunsTheRestOfItsTurn(SkillCase):
             self.prompt("s9")
             self.asked("eff")  # a Skill call, which a folder of that name in a base skills folder settles too
         walked.assert_not_called()
-        typed_names = (("unknown-command", None), ("plug", "high"), ("front:part", "low"), ("named", "high"),
+        typed_names = (("unknown-command", None), ("plug", None), ("front:part", "low"), ("named", "high"),
                        ("proj:eff", "high"))
         for n, (typed, level) in enumerate(typed_names, 1):
             with mock.patch.object(skills, "_nested", walked):
@@ -2311,9 +2314,9 @@ class ATypedLookupSettlesOnlyWhereClaudeCodeWould(SkillCase):
         with mock.patch.object(skills, "SCAN_FILES", 0):
             self.assertEqual(self.walks("acme:plug")[1], None)
 
-    def test_a_bare_plugin_command_still_walks(self):
+    def test_a_bare_name_walks_past_a_plugin_command_of_its_file_name(self):
         self.plugin()
-        self.assertEqual(self.walks("pcmd"), (1, "low"))
+        self.assertEqual(self.walks("pcmd"), (1, None))
 
     def test_a_colon_plugin_skill_or_command_settles_the_search_with_no_limit(self):
         self.plugin()

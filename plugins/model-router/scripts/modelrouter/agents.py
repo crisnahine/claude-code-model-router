@@ -870,6 +870,15 @@ def _plugin(plugin: str, ours: bool) -> tuple[list[Path], list[Path]]:
     return found
 
 
+def _uninstalled(root: Path, leaf: str) -> dict | None:
+    """A plugin agent of a plugin with no install record: the files its manifest names, else its agents folder, else
+    any agents folder in it."""
+    named = [root / item for item in named_paths(manifest(root).get("agents")) if _inside(root / item, root)]
+    if named:
+        return _indexed(("listed at", root), lambda: named, "plugin", leaf)
+    return _search([("plugin", root / "agents")], leaf) or _indexed(("walk", root), lambda: _agent_files(root), "plugin", leaf)
+
+
 def _agent_files(root: Path) -> list[Path]:
     try:
         return [p for p in islice(_markdown_files(root), 2000) if "agents" in p.parts]
@@ -877,11 +886,21 @@ def _agent_files(root: Path) -> list[Path]:
         return []
 
 
+def plugins_folder() -> Path:
+    """Where Claude Code keeps its plugin install records and cache: `CLAUDE_CODE_PLUGIN_CACHE_DIR`, which it reads only
+    from the launch environment and the user's settings, as a hook gets it, a relative one from the folder it started
+    in, else `plugins` in its config folder."""
+    moved = os.environ.get("CLAUDE_CODE_PLUGIN_CACHE_DIR", "")
+    if not moved.strip() or "\0" in moved:
+        return store.claude_home() / "plugins"
+    return Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd(), os.path.expanduser(moved))
+
+
 def installed_roots(plugin: str | None = None) -> list[Path]:
     """Install folders of a plugin, or of every plugin, from Claude Code's install record alone, one file read and no
-    folder walk, so a plugin it doesn't list (`--plugin-dir`) isn't found."""
+    folder walk, so a plugin it doesn't list (one loaded for the session, or from a skills folder) isn't found."""
     roots: list[Path] = []
-    record = _load(store.claude_home() / "plugins" / "installed_plugins.json").get("plugins")
+    record = _load(plugins_folder() / "installed_plugins.json").get("plugins")
     for key, installs in record.items() if isinstance(record, dict) else []:
         if plugin is not None and str(key).split("@")[0] != plugin:
             continue
@@ -911,7 +930,7 @@ def _installs() -> dict[str, list[tuple[str, str]]]:
     """The plugin and marketplace names each install folder is recorded under."""
     def read() -> dict:
         found: dict[str, list[tuple[str, str]]] = {}
-        record = _load(store.claude_home() / "plugins" / "installed_plugins.json").get("plugins")
+        record = _load(plugins_folder() / "installed_plugins.json").get("plugins")
         for key, installs in record.items() if isinstance(record, dict) else []:
             name, _, market = str(key).partition("@")
             for install in installs if isinstance(installs, list) else [installs]:
@@ -919,21 +938,21 @@ def _installs() -> dict[str, list[tuple[str, str]]]:
                 if isinstance(path, str) and (name, market) not in found.setdefault(path, []):
                     found[path].append((name, market))
         return found
-    return cfg._kept(("installs", store.claude_home()), read)
+    return cfg._kept(("installs", plugins_folder()), read)
 
 
 def _entries(market: str) -> dict[str, list[dict]]:
     """A marketplace's entries by plugin name."""
     def read() -> dict:
         found: dict[str, list[dict]] = {}
-        location = _load(store.claude_home() / "plugins" / "known_marketplaces.json").get(market)
+        location = _load(plugins_folder() / "known_marketplaces.json").get(market)
         location = location.get("installLocation") if isinstance(location, dict) else None
         listed = _load(Path(location) / ".claude-plugin" / "marketplace.json").get("plugins") if isinstance(location, str) else None
         for entry in listed if isinstance(listed, list) else []:
             if isinstance(entry, dict) and isinstance(entry.get("name"), str):
                 found.setdefault(entry["name"], []).append(entry)
         return found
-    return cfg._kept(("entries", store.claude_home(), market), read)
+    return cfg._kept(("entries", plugins_folder(), market), read)
 
 
 def named_paths(value: object) -> list[str]:
@@ -1257,14 +1276,19 @@ def _in_listed(name: str, folders: list[Path], budget: _Budget, after: float | N
 
 
 def find(agent_type: str, project: Path, every: bool = False, added: Iterable[Path] = (),
-         after: float | None = None, listed: Iterable[Path] = ()) -> dict | None:
+         after: float | None = None, listed: Iterable[Path] = (), first: Iterable[Path] = ()) -> dict | None:
     """The agent's definition, or None when it can't be found, so an agent we can't see keeps any model of its own. With
     `every`, project agents come from every folder Claude Code loads them from, whoever owns it, and `added` folders'
     own `.claude/agents`, for a check that only refuses; `listed` folders' come after those. With `after`, a project file
-    of the agent's name changed since then gives the stand-in."""
+    of the agent's name changed since then gives the stand-in. A plugin agent is looked for in the `first` plugin folders
+    before the installed ones: a session's plugin replaces an installed one of its name."""
     if ":" in agent_type:
         plugin, name = agent_type.split(":", 1)
         leaf = name.split(":")[-1]
+        for root in first:
+            found = _uninstalled(root, leaf)
+            if found:
+                return found
         ours = plugin == cfg.PLUGIN_NAME
         roots, named = _plugin(plugin, ours)
         if named:

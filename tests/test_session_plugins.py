@@ -1,0 +1,475 @@
+"""A plugin loaded for one session (`--plugin-dir`, `--plugin-dir-no-mcp`, `--plugin-url`, `CLAUDE_CODE_PLUGIN_DIRS`, or
+over a stream-json input), from a skills folder or synced from claude.ai has no install record, so the Skill hook finds its
+fork skills where Claude Code loads them, and refuses where it can't while the mod isn't there to hold the fork. Measured on
+Claude Code 2.1.351 and 2.1.352 against a local endpoint, except the synced and project skills folder ones."""
+from __future__ import annotations
+
+import json
+import os
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from test_skill_forks import SkillCase
+from modelrouter import hooks, skills, store
+from modelrouter import mod as modpath
+
+FORK = "---\ndescription: d\ncontext: fork\nmodel: {}\n---\nx\n"
+PLAIN = "---\ndescription: d\n---\nx\n"
+STREAM = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+UNSURE = ["claude bg-spare", "--bg-spare", "/tmp/x.sock"]
+
+
+class SessionPluginCase(SkillCase):
+    def setUp(self):
+        super().setUp()
+        self.options(max_tier="sonnet")
+        os.environ["CLAUDE_PID"] = "4242"
+        self.started(["claude"])
+        self.began(time.time() + 60)
+        self.other = Path(self.tmp.name) / "other"
+
+    def started(self, argv: list[str] | None) -> None:
+        """Claude Code's launch arguments for the rest of the test."""
+        patch = mock.patch.object(skills.launch, "argv", lambda pid: argv)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def began(self, when: float | None) -> None:
+        """When Claude Code's process started, for the rest of the test."""
+        patch = mock.patch.object(skills.launch, "started", lambda pid: when)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def mod_ran(self, session: str = "s1") -> None:
+        """The mod's session start, as router.ts sends it."""
+        modpath.start({"session_id": session})
+
+    def plugin(self, folder: Path, name: str | None, model: str = "opus", text: str = FORK) -> Path:
+        """A plugin at `folder`, with a manifest naming it `name` (none for None), whose skill `deploy` forks on `model`."""
+        (folder / "skills" / "deploy").mkdir(parents=True, exist_ok=True)
+        (folder / "skills" / "deploy" / "SKILL.md").write_bytes(text.format(model).encode("utf-8"))
+        if name is not None:
+            (folder / ".claude-plugin").mkdir(exist_ok=True)
+            (folder / ".claude-plugin" / "plugin.json").write_bytes(json.dumps({"name": name}).encode("utf-8"))
+        return folder
+
+    def agent(self, root: Path, name: str, model: str) -> None:
+        (root / "agents").mkdir(parents=True, exist_ok=True)
+        (root / "agents" / f"{name}.md").write_bytes(f"---\nname: {name}\ndescription: d\nmodel: {model}\n---\nb\n".encode())
+
+
+class APluginDirFolderIsSearched(SessionPluginCase):
+    def test_a_fork_above_the_cap_is_refused_by_each_flag_form(self):
+        root = self.plugin(self.other / "devp", "devp")
+        for argv in (["claude", "--plugin-dir", str(root)], ["claude", f"--plugin-dir={root}"],
+                     ["claude", "--plugin-dir-no-mcp", str(root)], ["claude", "--model", "opus", "--plugin-dir", str(root)]):
+            with self.subTest(argv=argv):
+                self.started(argv)
+                text = self.asked("devp:deploy")
+                self.assertIn("devp:deploy", text)
+                self.assertIn("opus", text)
+                self.assertIn("max_tier", text)
+
+    def test_a_fork_inside_the_cap_runs(self):
+        root = self.plugin(self.other / "devp", "devp", "haiku")
+        self.started(["claude", "--plugin-dir", str(root)])
+        self.assertEqual(self.asked("devp:deploy"), "")
+
+    def test_each_of_two_flags_loads_its_own_plugin(self):
+        first = self.plugin(self.other / "devp", "devp", "haiku")
+        second = self.plugin(self.other / "devq", "devq")
+        self.started(["claude", "--plugin-dir", str(first), "--plugin-dir", str(second)])
+        self.assertEqual(self.verdict("devp:deploy"), "")
+        self.assertEqual(self.verdict("devq:deploy"), "deny")
+
+    def test_a_plugin_goes_by_its_manifests_name_or_else_its_folders(self):
+        bare = self.plugin(self.other / "devq", None)
+        named = self.plugin(self.other / "devp", "devx")
+        self.started(["claude", "--plugin-dir", str(bare), "--plugin-dir", str(named)])
+        self.assertEqual(self.verdict("devq:deploy"), "deny")
+        self.assertEqual(self.verdict("devx:deploy"), "deny")
+        self.assertEqual(self.verdict("other:deploy"), "")
+
+    @unittest.skipIf(os.name == "nt", "Windows allows no colon in a folder's name")
+    def test_a_folder_name_with_a_colon_is_the_plugins_whole_name(self):
+        root = self.plugin(self.other / "x:y", None)
+        self.started(["claude", "--plugin-dir", str(root)])
+        self.assertIn("x:y:deploy", self.asked("x:y:deploy"))
+        self.assertEqual(self.verdict("x:deploy"), "")
+
+    def test_a_folder_of_plugins_loads_each_one_with_a_manifest(self):
+        plugs = self.other / "plugs"
+        self.plugin(plugs / "devp", "devp", "haiku")
+        self.plugin(plugs / "devq", "devq")
+        self.started(["claude", "--plugin-dir", str(plugs)])
+        self.assertEqual(self.verdict("devp:deploy"), "")
+        self.assertEqual(self.verdict("devq:deploy"), "deny")
+
+    def test_a_relative_folder_is_read_from_where_the_session_started(self):
+        self.plugin(self.other / "devp", "devp")
+        self.started(["claude", "--plugin-dir", os.path.join("..", "other", "devp")])
+        self.assertEqual(self.verdict("devp:deploy"), "deny")
+
+    def test_a_dot_dot_names_the_plugin_after_the_folder_it_leads_to(self):
+        root = self.plugin(self.other / "devq", None)
+        (root / "sub").mkdir()
+        self.started(["claude", "--plugin-dir", str(root / "sub" / "..")])
+        self.assertEqual(self.verdict("devq:deploy"), "deny")
+        os.environ["CLAUDE_PROJECT_DIR"] = str(root / "sub")
+        self.started(["claude", "--plugin-dir", ".."])
+        self.assertEqual(self.verdict("devq:deploy"), "deny")
+
+    @unittest.skipIf(os.name == "nt", "a symlink needs a privilege on Windows")
+    def test_a_linked_folder_goes_by_the_links_name(self):
+        root = self.plugin(self.other / "devq", None)
+        os.symlink(root, self.other / "link")
+        self.started(["claude", "--plugin-dir", str(self.other / "link")])
+        self.assertEqual(self.verdict("link:deploy"), "deny")
+        self.assertEqual(self.verdict("devq:deploy"), "")
+
+    def test_a_relative_folder_in_a_session_that_moved_refuses_plugin_skills(self):
+        self.plugin(self.other / "devp", "devp", "haiku")
+        self.started(["claude", "-w", "wt", "--plugin-dir", os.path.join("..", "other", "devp")])
+        self.assertIn("--plugin-dir", self.asked("devp:deploy"))
+        self.assertEqual(self.asked("forky"), "")
+
+    def test_a_session_plugin_runs_over_an_installed_one_of_its_name(self):
+        installed = self.plugin(self.home / "plugins" / "cache" / "mk" / "devp" / "1.0.0", "devp", "haiku")
+        self.installed(installed, "devp@mk")
+        self.assertEqual(self.verdict("devp:deploy"), "")
+        self.started(["claude", "--plugin-dir", str(self.plugin(self.other / "devp", "devp"))])
+        self.assertEqual(self.verdict("devp:deploy"), "deny")
+
+    def test_a_typed_command_of_a_session_plugin_is_blocked(self):
+        self.started(["claude", "--plugin-dir", str(self.plugin(self.other / "devp", "devp"))])
+        out = hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "hook_event_name": "UserPromptExpansion",
+                                 "expansion_type": "slash_command", "command_name": "devp:deploy", "command_args": "",
+                                 "command_source": "plugin", "prompt": "/devp:deploy"}) or {}
+        self.assertEqual(out.get("decision"), "block")
+        self.assertIn("opus", out.get("reason", ""))
+
+    def test_a_bare_name_reaches_a_plugins_skill_only_by_its_name(self):
+        root = self.plugin(self.other / "devp", "devp")
+        (root / "skills" / "beta").mkdir()
+        (root / "skills" / "beta" / "SKILL.md").write_bytes(FORK.format("opus").replace("---\n", "---\nname: gamma\n", 1).encode())
+        self.started(["claude", "--plugin-dir", str(root)])
+        self.assertEqual(self.verdict("deploy"), "")
+        self.assertEqual(self.verdict("beta"), "")
+        self.assertIn("gamma", self.asked("gamma"))
+        self.assertEqual(self.verdict("devp:gamma"), "deny")
+        self.assertEqual(self.verdict("devp:beta"), "deny")
+
+    def test_a_plugin_command_goes_by_its_name_with_or_without_the_plugins(self):
+        command = "---\nname: plug-named\ncontext: fork\nmodel: opus\n---\nx\n".encode()
+        installed = self.plugin(self.home / "plugins" / "cache" / "mk" / "acme" / "1.0", "acme", "haiku", PLAIN)
+        self.installed(installed, "acme@mk")
+        session = self.plugin(self.other / "devp", "devp", "haiku", PLAIN)
+        self.started(["claude", "--plugin-dir", str(session)])
+        for root, plugin in ((installed, "acme"), (session, "devp")):
+            (root / "commands").mkdir()
+            (root / "commands" / "pcmd.md").write_bytes(command)
+            for name in ("plug-named", f"{plugin}:plug-named", f"{plugin}:pcmd"):
+                with self.subTest(name=name):
+                    self.assertIn(name, self.asked(name))
+            (root / "commands" / "pcmd.md").unlink()
+        self.assertEqual(self.verdict("pcmd"), "")
+
+    def test_with_no_limit_a_session_plugins_skill_is_not_refused(self):
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
+        root = self.plugin(self.other / "devp", "devp")
+        for argv in (["claude", "--plugin-dir", str(root)], ["claude", "--plugin-url", "https://x.test/a.zip"]):
+            with self.subTest(argv=argv):
+                self.started(argv)
+                self.assertEqual(self.verdict("devp:deploy"), "")
+
+
+class ThePluginDirsVariableIsSearched(SessionPluginCase):
+    def test_each_folder_it_lists_is_searched(self):
+        first = self.plugin(self.other / "devp", "devp", "haiku")
+        second = self.plugin(self.other / "devq", "devq")
+        for value in (os.pathsep.join([str(first), str(second)]), f"{os.pathsep}{os.pathsep} {second} {os.pathsep}"):
+            with self.subTest(value=value), mock.patch.dict(os.environ, {"CLAUDE_CODE_PLUGIN_DIRS": value}):
+                self.assertEqual(self.verdict("devp:deploy"), "")
+                self.assertEqual(self.verdict("devq:deploy"), "deny")
+
+    def test_a_folder_under_the_home_folder_may_start_with_a_tilde(self):
+        self.plugin(Path(self.tmp.name) / "pl" / "devq", "devq")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_PLUGIN_DIRS": "~/pl/devq"}):
+            self.assertEqual(self.verdict("devq:deploy"), "deny")
+
+    def test_a_relative_folder_is_skipped_as_claude_code_skips_it(self):
+        self.plugin(self.other / "devq", "devq")
+        third = self.plugin(self.other / "devr", "devr")
+        value = os.pathsep.join([os.path.join("..", "other", "devq"), str(third)])
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_PLUGIN_DIRS": value}):
+            self.assertEqual(self.verdict("devq:deploy"), "")
+            self.assertEqual(self.verdict("devr:deploy"), "deny")
+
+    def test_a_dot_dot_in_an_entry_is_read_as_the_folder_it_leads_to(self):
+        root = self.plugin(self.other / "devq", None)
+        (root / "sub").mkdir()
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_PLUGIN_DIRS": str(root / "sub" / "..")}):
+            self.assertEqual(self.verdict("devq:deploy"), "deny")
+
+    @unittest.skipUnless(os.name == "nt", "a rooted path with no drive is a Windows form")
+    def test_an_entry_rooted_with_no_drive_is_on_the_start_folders_drive(self):
+        root = self.plugin(self.other / "devq", "devq")
+        rooted = os.path.splitdrive(str(root))[1]
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_PLUGIN_DIRS": rooted}):
+            self.assertEqual(self.verdict("devq:deploy"), "deny")
+
+    def test_a_folder_of_plugins_loads_each_one_with_a_manifest(self):
+        self.plugin(self.other / "plugs" / "devq", "devq")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_PLUGIN_DIRS": str(self.other / "plugs")}):
+            self.assertEqual(self.verdict("devq:deploy"), "deny")
+
+    def test_it_is_read_where_no_launch_argument_can_be(self):
+        self.started(None)
+        self.plugin(self.other / "devq", "devq")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_PLUGIN_DIRS": str(self.other / "devq")}):
+            self.assertEqual(self.verdict("devq:deploy"), "deny")
+
+
+class APluginTheRouterCantReadRefuses(SessionPluginCase):
+    def setUp(self):
+        super().setUp()
+        self.installed(self.plugin(self.home / "plugins" / "cache" / "mk" / "acme" / "1.0", "acme", "haiku"), "acme@mk")
+        self.put("context: fork\nmodel: haiku\n")
+
+    def test_a_plugin_url_refuses_every_plugin_skill_under_a_limit(self):
+        self.assertEqual(self.verdict("acme:deploy"), "")
+        for argv in (["claude", "--plugin-url", "https://x.test/a.zip"], ["claude", "--plugin-url=file:///tmp/a.zip"]):
+            with self.subTest(argv=argv):
+                self.started(argv)
+                text = self.asked("acme:deploy")
+                self.assertIn("acme:deploy", text)
+                self.assertIn("--plugin-url", text)
+                self.assertIn("max_tier", text)
+                self.assertEqual(self.verdict("devz:deploy"), "deny")
+                self.assertEqual(self.verdict("forky"), "")
+
+    def test_the_routers_own_skills_still_run(self):
+        self.started(["claude", "--plugin-url", "https://x.test/a.zip"])
+        self.assertEqual(self.verdict("model-router:route"), "")
+
+    def test_an_archive_refuses_every_plugin_skill_under_a_limit(self):
+        self.other.mkdir()
+        (self.other / "devz.zip").write_bytes(b"PK\x05\x06" + bytes(18))
+        self.started(["claude", "--plugin-dir", str(self.other / "devz.zip")])
+        self.assertIn("archive", self.asked("acme:deploy"))
+        self.started(["claude"])
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_PLUGIN_DIRS": str(self.other / "devz.zip")}):
+            self.assertEqual(self.verdict("acme:deploy"), "deny")
+        self.assertEqual(self.verdict("acme:deploy"), "")
+
+    def test_more_plugin_folders_than_are_searched_refuse_plugin_skills(self):
+        many = os.pathsep.join(str(self.other / f"p{n}") for n in range(21))
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_PLUGIN_DIRS": many}):
+            self.assertIn("more than 20 folders", self.asked("acme:deploy"))
+            self.assertEqual(self.verdict("forky"), "")
+
+    def test_a_skills_folder_too_big_to_read_says_so(self):
+        with mock.patch.object(skills, "SCAN_ENTRIES", 3):
+            for n in range(4):
+                (self.home / "skills" / f"s{n}").mkdir(parents=True)
+            text = self.asked("acme:deploy")
+        self.assertIn("a skills folder", text)
+        self.assertNotIn("more than 20", text)
+
+
+class WithoutTheModUnseenPluginsRefuse(SessionPluginCase):
+    """Where plugins may reach the session unseen, over a stream-json input or launch arguments that can't be read for
+    sure, a plugin's skill is refused under a limit unless the mod announced this session from this process."""
+
+    def setUp(self):
+        super().setUp()
+        self.installed(self.plugin(self.home / "plugins" / "cache" / "mk" / "acme" / "1.0", "acme", "haiku", PLAIN), "acme@mk")
+        self.put("context: fork\nmodel: haiku\n")
+
+    def test_a_stream_json_session_refuses_a_plugin_skill_found_nowhere(self):
+        for argv in (STREAM, [*STREAM, "--await-initialize"], ["claude", "-p", "--input-format=stream-json"]):
+            with self.subTest(argv=argv):
+                self.started(argv)
+                text = self.asked("devp:deploy")
+                self.assertIn("devp:deploy", text)
+                self.assertIn("stream-json", text)
+
+    def test_a_stream_json_session_refuses_a_found_one_too(self):
+        self.started(STREAM)
+        self.assertEqual(self.verdict("acme:deploy"), "deny")
+
+    def test_a_bare_name_and_the_routers_own_skills_still_run(self):
+        self.started(STREAM)
+        self.assertEqual(self.verdict("forky"), "")
+        self.assertEqual(self.verdict("model-router:route"), "")
+
+    def test_once_the_mod_announced_the_session_they_run(self):
+        self.started(STREAM)
+        self.mod_ran()
+        self.assertEqual(self.verdict("atlassian:assess-release"), "")
+        self.assertEqual(self.verdict("acme:deploy"), "")
+
+    def test_the_mod_of_another_session_or_process_does_not_count(self):
+        self.started(STREAM)
+        self.mod_ran("s2")
+        self.assertEqual(self.verdict("acme:deploy"), "deny")
+        self.mod_ran()
+        with mock.patch.dict(os.environ, {"CLAUDE_PID": "4343"}):
+            self.assertEqual(self.verdict("acme:deploy"), "deny")
+
+    def test_unsure_arguments_refuse_a_plugin_skill_found_or_not(self):
+        self.started(UNSURE)
+        text = self.asked("devp:deploy")
+        self.assertIn("--bg", text)
+        self.assertIn("max_tier", text)
+        self.assertEqual(self.verdict("acme:deploy"), "deny")
+        self.mod_ran()
+        self.assertEqual(self.verdict("acme:deploy"), "")
+
+    def test_a_plugin_dir_gone_since_the_start_refuses_plugin_skills(self):
+        self.started(["claude", "--plugin-dir", str(self.other / "devp")])
+        text = self.asked("acme:deploy")
+        self.assertIn("acme:deploy", text)
+        self.assertIn("--plugin-dir", text)
+        self.assertEqual(self.verdict("forky"), "")
+        self.mod_ran()
+        self.assertEqual(self.verdict("acme:deploy"), "")
+
+    def test_folders_added_over_the_input_refuse_a_bare_name_with_no_skill_folder(self):
+        self.started([*STREAM, "--await-initialize", "--initialize-fields=additionalDirectories"])
+        self.assertIn("additionalDirectories", self.asked("deploy"))
+        (self.project / ".git").mkdir()
+        nested = self.project / "sub" / ".claude" / "skills" / "deploy"
+        nested.mkdir(parents=True)
+        (nested / "SKILL.md").write_bytes(PLAIN.encode())
+        self.assertEqual(self.verdict("deploy"), "deny")
+        (self.project / ".claude" / "commands").mkdir(parents=True)
+        (self.project / ".claude" / "commands" / "deploy.md").write_bytes(PLAIN.encode())
+        self.assertEqual(self.verdict("deploy"), "deny")
+        self.assertEqual(self.verdict("forky"), "")
+        self.put("context: fork\nmodel: haiku\n", self.home / "skills", name="deploy")
+        self.assertEqual(self.verdict("deploy"), "")
+        (self.home / "skills" / "deploy" / "SKILL.md").unlink()
+        self.mod_ran()
+        self.assertEqual(self.verdict("deploy"), "")
+
+
+class AFileChangedSinceTheStartRefuses(SessionPluginCase):
+    """Claude Code runs the copy of a skill it read at the start (measured on 2.1.351), so one changed since is unsure
+    without the mod."""
+
+    def test_a_project_skill_changed_since_the_start(self):
+        self.put("context: fork\nmodel: haiku\n")
+        self.assertEqual(self.verdict("forky"), "")
+        self.began(time.time() - 3600)
+        self.assertIn("forky", self.asked("forky"))
+        self.mod_ran()
+        self.assertEqual(self.verdict("forky"), "")
+
+    def test_a_session_plugins_skill_or_folder_changed_since_the_start(self):
+        root = self.plugin(self.other / "devp", "devp", "haiku")
+        self.started(["claude", "--plugin-dir", str(root)])
+        self.assertEqual(self.verdict("devp:deploy"), "")
+        self.began(time.time() - 3600)
+        self.assertEqual(self.verdict("devp:deploy"), "deny")
+
+    def test_with_no_start_time_nothing_counts_as_changed(self):
+        self.put("context: fork\nmodel: haiku\n")
+        self.began(None)
+        self.assertEqual(self.verdict("forky"), "")
+
+
+class AForkToASessionPluginsAgent(SessionPluginCase):
+    def test_the_session_plugins_agent_is_read_over_the_installed_ones(self):
+        installed = self.plugin(self.home / "plugins" / "cache" / "mk" / "devp" / "1.0.0", "devp", "haiku", PLAIN)
+        self.agent(installed, "fast", "haiku")
+        self.installed(installed, "devp@mk")
+        self.put("context: fork\nagent: devp:fast\n")
+        self.assertEqual(self.verdict("forky"), "")
+        session = self.plugin(self.other / "devp", "devp", "haiku", PLAIN)
+        self.agent(session, "fast", "opus")
+        self.started(["claude", "--plugin-dir", str(session)])
+        self.assertIn("opus", self.asked("forky"))
+
+    def test_an_agent_only_a_session_plugin_has_is_found(self):
+        session = self.plugin(self.other / "devq", "devq", "haiku", PLAIN)
+        self.agent(session, "reviewer", "haiku")
+        self.put("context: fork\nagent: devq:reviewer\n")
+        self.started(["claude", "--plugin-dir", str(session)])
+        self.assertEqual(self.asked("forky"), "")
+
+
+class ThePluginCacheVariable(SessionPluginCase):
+    def test_it_moves_the_install_record(self):
+        moved = Path(self.tmp.name) / "altplug"
+        root = self.plugin(moved / "cache" / "mk" / "acme" / "1.0", "acme")
+        moved.mkdir(exist_ok=True)
+        (moved / "installed_plugins.json").write_bytes(
+            json.dumps({"version": 2, "plugins": {"acme@mk": [{"installPath": str(root)}]}}).encode("utf-8"))
+        self.assertEqual(self.verdict("acme:deploy"), "")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_PLUGIN_CACHE_DIR": str(moved)}):
+            self.assertEqual(self.verdict("acme:deploy"), "deny")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_PLUGIN_CACHE_DIR": "altplug", "CLAUDE_PROJECT_DIR": self.tmp.name}):
+            self.assertEqual(self.verdict("acme:deploy"), "deny")
+
+    def test_a_data_path_under_it_names_no_config_folder(self):
+        moved = Path(self.tmp.name) / "seed" / "plugins"
+        with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_DATA": str(moved / "data" / "model-router-inline"),
+                                          "CLAUDE_CODE_PLUGIN_CACHE_DIR": str(moved)}):
+            os.environ.pop("CLAUDE_CONFIG_DIR")
+            self.assertEqual(store.claude_home(), Path.home() / ".claude")
+
+    def test_the_home_folder_is_no_config_folder_for_its_claude_json(self):
+        (Path.home() / ".claude.json").write_bytes(b"{}")
+        moved = Path.home() / "plugins"
+        with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_DATA": str(moved / "data" / "model-router-inline"),
+                                          "CLAUDE_CODE_PLUGIN_CACHE_DIR": str(moved)}):
+            os.environ.pop("CLAUDE_CONFIG_DIR")
+            self.assertEqual(store.claude_home(), Path.home() / ".claude")
+
+    def test_a_config_folder_it_sits_in_is_still_read_from_the_data_path(self):
+        config = Path(self.tmp.name) / "cfg"
+        (config / "plugins").mkdir(parents=True)
+        (config / ".claude.json").write_bytes(b"{}")
+        with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_DATA": str(config / "plugins" / "data" / "model-router-inline"),
+                                          "CLAUDE_CODE_PLUGIN_CACHE_DIR": str(config / "plugins")}):
+            os.environ.pop("CLAUDE_CONFIG_DIR")
+            self.assertEqual(store.claude_home(), config)
+
+
+class PluginsInASkillsFolderOrSynced(SessionPluginCase):
+    def test_a_plugin_in_the_users_skills_folder_is_searched(self):
+        self.plugin(self.home / "skills" / "devs", "devs")
+        self.assertEqual(self.verdict("devs:deploy"), "deny")
+
+    def test_a_plugin_in_the_projects_skills_folder_is_searched(self):
+        self.plugin(self.project / ".claude" / "skills" / "devs", "devs")
+        self.assertEqual(self.verdict("devs:deploy"), "deny")
+
+    def test_with_no_limit_the_project_rule_holds_one_in_the_projects_skills_folder(self):
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
+        self.plugin(self.project / ".claude" / "skills" / "devs", "devs")
+        self.assertIn("session's model", self.asked("devs:deploy"))
+        self.plugin(self.home / "skills" / "devu", "devu")
+        self.assertEqual(self.verdict("devu:deploy"), "")
+
+    def test_a_plugin_synced_from_claude_ai_is_searched(self):
+        self.plugin(self.home / "plugins" / "synced" / "acct_org" / "devs", "devs")
+        self.assertEqual(self.verdict("devs:deploy"), "deny")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_PLUGIN_CACHE_DIR": str(Path(self.tmp.name) / "alt")}):
+            self.assertEqual(self.verdict("devs:deploy"), "deny")
+
+    def test_with_no_limit_no_plugin_in_the_users_skills_folder_is_read(self):
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
+        self.plugin(self.home / "skills" / "devs", "devs")
+        looked, real = [], os.path.isfile
+
+        def isfile(path):
+            looked.append(os.path.normpath(os.fspath(path)))
+            return real(path)
+        with mock.patch("os.path.isfile", isfile):
+            self.assertEqual(self.verdict("devs:deploy"), "")
+        manifest = self.home / "skills" / "devs" / ".claude-plugin" / "plugin.json"
+        self.assertNotIn(os.path.normpath(manifest), looked)
