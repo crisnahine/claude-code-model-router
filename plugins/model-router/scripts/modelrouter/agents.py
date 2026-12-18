@@ -734,6 +734,8 @@ def read(path: Path, source: str) -> tuple[dict | None, bool]:
     text = frontmatter(head) if _OPEN.match(head) else ""
     if text is None and len(raw) >= HEAD_BYTES:  # a long file may close past the head
         return None, True
+    if not text and source != "plugin":  # no frontmatter, so no name: Claude Code skips the file
+        return None, False
     state, entries = ("broken", {}) if text is None else _shape(text)
     # Claude Code skips a project or user file whose frontmatter it can't read, and loads a plugin's under its filename.
     if state == "broken":

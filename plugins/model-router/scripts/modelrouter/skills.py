@@ -897,6 +897,9 @@ def _infos(path: Path, search: _Search) -> list[dict]:
     return found
 
 
+_RETRY_PRONE = re.compile(r"^(?:model|agent|name):[^\n]*?(?:[{}\[\]*&#!|>%@`]|: )", re.M)
+
+
 def _read(path: Path, search: _Search | None = None, text: bytes | None = None) -> dict:
     """What a skill file says about a fork, and whether this reader is sure of it (`sure`): not when the frontmatter has a
     shape this reader can't follow, or a `context`, `model` or `agent` it can't tell the value of. `search` pays for
@@ -916,8 +919,9 @@ def _read(path: Path, search: _Search | None = None, text: bytes | None = None) 
     if text is None:  # Claude Code reads a short file with no close as plain text
         sure = len(raw) < agents.HEAD_BYTES
         return {**unsure, "sure": sure, "name_sure": sure}
-    # Where YAML can't read the frontmatter, the retry may take a model, agent or name whole, as `haiku # c`.
-    retried = agents.rewritten(*agents._shape(text)) & {"model", "agent", "name"}
+    # Where YAML can't read the frontmatter, the retry may take a model, agent or name whole, as `haiku # c`. It quotes
+    # only a value that holds a YAML indicator, so most files skip the full read.
+    retried = agents.rewritten(*agents._shape(text)) & {"model", "agent", "name"} if _RETRY_PRONE.search(text) else set()
     (context, c), (model, m), (agent, a), (name, n), (effort, e) = (
         (None, False) if key in retried else agents._scalar(text, key)
         for key in ("context", "model", "agent", "name", "effort"))
