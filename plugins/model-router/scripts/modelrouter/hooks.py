@@ -2,6 +2,7 @@
 to hold the user's cap or floor on an agent call, or under strict delegation."""
 from __future__ import annotations
 
+import dataclasses
 import os
 import re
 from typing import Any, Callable
@@ -242,9 +243,12 @@ def _web_search(snap: settings.Snapshot) -> list[str]:
     if model.strip().lower().split("[")[0] in ("opusplan", "default"):
         return []
     facts = router.Facts(agent="WebSearch", tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
-    ran = router.runs_as(reg, facts, model)
-    # Claude Code ignores a model availableModels blocks, and `inherit` places in no family.
-    if not ran or not reg.stronger(ran, cap) or router.placed(reg, model) not in snap.listed.permitted(reg, snap.sendable):
+    ran, family, lists = router.runs_as(reg, facts, model), router.placed(reg, model), snap.listed
+    # Claude Code ignores a model the lists block, a managed deny of the ID the alias runs as too (probed); `inherit`
+    # places in no family.
+    model_id = snap.runs_as(model, sent=False)
+    denied = bool(model_id and family) and not dataclasses.replace(lists, allow=None).lists_permit(reg, family, model_id)
+    if not ran or not reg.stronger(ran, cap) or family not in lists.permitted(reg, snap.sendable) or denied:
         return []
     return [f"The {settings.WEB_SEARCH_MODEL} in this project's {settings.shown(found[1], snap.project)} is "
             f"{cfg.plain(model, 'a model')}, above the max_tier you set ({cap}): every WebSearch runs on it, a subagent's too, "

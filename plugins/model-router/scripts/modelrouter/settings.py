@@ -390,11 +390,11 @@ def fallback_layers(project: Path, sources: list, read: dict | None = None) -> d
 
 
 def list_layers(project: Path, sources: list, read: dict | None = None) -> dict:
-    """The `availableModels` each of `sources` sets in its settings files, for a hook the mod sent no layer for: every
-    file of a source joined, and for policy the list of the highest-ranked managed source that sets one (model-config.md,
-    Merge behavior). A value that isn't a list counts as unset."""
+    """The `availableModels` each of `sources` sets in its settings files, and the managed `deniedModels`, for a hook the
+    mod sent no layer for: every file of a source joined, and for policy the allow list of the highest-ranked managed
+    source that sets one (model-config.md, Merge behavior). A value that isn't a list counts as unset."""
     paths = _paths(project)
-    found = {}
+    found: dict = {}
     for source in sources:
         if source == "policy":
             pairs = next((pairs for pairs in _managed_sources(read) if any("availableModels" in d for _, d in pairs)), [])
@@ -403,6 +403,9 @@ def list_layers(project: Path, sources: list, read: dict | None = None) -> dict:
         lists = [d["availableModels"] for _, d in pairs if isinstance(d.get("availableModels"), list)]
         if lists:
             found[source] = {"availableModels": [entry for entries in lists for entry in entries]}
+    denied = [d["deniedModels"] for d in _managed(read) if isinstance(d.get("deniedModels"), list)] if "policy" in sources else []
+    if denied:
+        found.setdefault("policy", {})["deniedModels"] = [entry for entries in denied for entry in entries]
     return found
 
 

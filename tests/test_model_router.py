@@ -6414,6 +6414,13 @@ class Hooks(Sandbox):
         self.assertIn("is fable", start(project="fable", keys={"managed": opened, "user": closed}))
         self.assertEqual(start(project="fable", keys={"managed": closed, "user": opened}), "")
         self.assertIn("is fable", start(project="fable", keys={"user": closed, "project": opened}))
+        # A managed deniedModels blocks it too, by family or by the ID it runs as; only managed settings deny.
+        for value, entry in (("fable", "fable"), ("claude-fable-5-2", "claude-fable-5-2"), ("opus", "claude-opus-5-5")):
+            with self.subTest(value=value, denied=entry):
+                self.assertEqual(start(project=value, keys={"managed": {"deniedModels": [entry]}}), "")
+                self.assertEqual(start(project=value, layers={"policy": {"deniedModels": [entry]}}), "")
+        self.assertIn("is opus", start(project="opus", keys={"managed": {"deniedModels": ["claude-opus-4-8"]}}))
+        self.assertIn("is fable", start(project="fable", keys={"user": {"deniedModels": ["fable"]}}))
         # opusplan runs a search outside plan mode on Sonnet, and `default` goes out as that literal name.
         for mode in ("opusplan", "default", "OpusPlan"):
             with self.subTest(value=mode):
