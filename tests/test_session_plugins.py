@@ -1,6 +1,6 @@
 """A plugin loaded for one session (`--plugin-dir`, `--plugin-dir-no-mcp`, `--plugin-url`, `CLAUDE_CODE_PLUGIN_DIRS`), from
 a skills folder or synced from claude.ai has no install record, so the Skill hook finds its fork skills where Claude Code
-loads them. Measured on Claude Code 2.1.351 against a local endpoint, but for the synced and project skills folder ones."""
+loads them. Measured on Claude Code 2.1.351 against a local endpoint, except the synced and project skills folder ones."""
 from __future__ import annotations
 
 import json
