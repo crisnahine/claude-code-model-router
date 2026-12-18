@@ -208,12 +208,14 @@ class DocsAssets(unittest.TestCase):
             totals[row["config"]] = (runs + 1, solved + bool(row["passed"]), cost + row["total_cost_usd"],
                                      wall + row["wall_ms"] / 1000)
         texts = {name: (ROOT / name).read_text(encoding="utf-8") for name in ("README.md", "site/index.html", "site/llms.txt")}
-        for router, baseline in (("plugin-plain", "defaults-plain"), ("plugin", "defaults")):
+        for config, (runs, solved, spent, secs) in totals.items():
+            row = f"| {solved} of {runs} | ${spent / solved:.4f} | ${spent:.2f} | {secs:,.0f} s |"
+            self.assertTrue(row in texts["README.md"], f"README.md lacks {row} ({config})")
+        for router, baseline in (("plugin", "defaults"), ("plugin-held", "defaults")):
             (_, _, cost, wall), (_, _, base_cost, base_wall) = totals[router], totals[baseline]
             for config in (router, baseline):
                 runs, solved, spent, secs = totals[config]
-                wanted = {"README.md": [f"| {solved} of {runs} | ${spent / solved:.4f} | ${spent:.2f} | {secs:,.0f} s |"],
-                          "site/index.html": [f"${spent:.2f}", f"{secs:,.0f} s", f"{solved} of {runs}"],
+                wanted = {"site/index.html": [f"${spent:.2f}", f"{secs:,.0f} s", f"{solved} of {runs}"],
                           "site/llms.txt": [f"${spent:.2f}", f"{solved} of {runs}"]}
                 for name, figures in wanted.items():
                     for figure in figures:

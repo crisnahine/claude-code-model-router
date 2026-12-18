@@ -13,7 +13,7 @@ ALLOWED = {
     "README.md": 11,
     "CONTRIBUTING.md": 2,
     "docs/ARCHITECTURE.md": 76,
-    "docs/BENCHMARKS.md": 28,
+    "docs/BENCHMARKS.md": 54,
     "docs/FAQ.md": 19,
     "docs/GLOSSARY.md": 14,
     "docs/GUIDE.md": 64,

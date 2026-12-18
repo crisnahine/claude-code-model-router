@@ -131,23 +131,25 @@ Its state is in the plugin's data folder, readable only by you on macOS and Linu
 
 ## Benchmark
 
-`bench/` runs fixed tasks headless through Claude Code and compares tasks solved and cost per solved task. The published round ran 6 tasks under 4 setups, 6 runs of each, on an Opus 5.5 session (`claude-opus-5-5`) with Claude Code 2.1.339 and Model Router 0.2.8, on 2026-12-08. Each task's own check grades a run. Eight processes ran side by side, each with one task, one run index and one pair of setups, so both setups in a pair share their conditions, and each rows file gathers one chain of such processes. A login token paid for the 144 runs, so the dollars are Claude Code's list-price estimates, not money billed.
+`bench/` runs fixed tasks headless through Claude Code and grades each run with the task's own check. The published round asks one question: does an Opus session whose subagents Model Router sends to cheaper models solve tasks as well as one whose subagents all run on Opus, for less?
 
-| Brief sent as it is, 36 runs per setup | Solved | Cost per solved task | Cost, all runs | Wall time, all runs |
+It ran 24 tasks 4 times under each of 5 setups, 480 runs, on 2026-12-17 and 2026-12-18 with Claude Code 2.1.351. Every session ran on Opus (`--model opus`, which ran as `claude-opus-5-5`) and was told to hand the work to subagents. The runs used this release's code with `plugin.json` at 0.2.8.5, the version the page names. A login token paid, so the dollars are Claude Code's list-price estimates, not money billed.
+
+| Setup, 96 runs each | Solved | Cost per solved task | Cost, all runs | Wall time, all runs |
 | :- | :- | :- | :- | :- |
-| Model Router | 31 of 36 | $0.3166 | $9.81 | 1,590 s |
-| Claude Code's defaults | 32 of 36 | $0.3220 | $10.30 | 1,815 s |
+| Model Router (`plugin`) | 93 of 96 | $1.3423 | $124.84 | 44,255 s |
+| Model Router with first runs held under Opus (`plugin-held`) | 91 of 96 | $0.8961 | $81.54 | 33,571 s |
+| Claude Code's defaults, subagents on Opus (`defaults`) | 92 of 96 | $1.5359 | $141.31 | 35,608 s |
+| Every subagent on Sonnet at `medium` (`sonnet-medium`) | 89 of 96 | $0.7438 | $66.20 | 25,858 s |
+| Every subagent on Haiku at `medium` (`haiku-medium`) | 90 of 96 | $0.4576 | $41.18 | 48,857 s |
 
-| Session told to delegate, 36 runs per setup | Solved | Cost per solved task | Cost, all runs | Wall time, all runs |
-| :- | :- | :- | :- | :- |
-| Model Router | 30 of 36 | $0.2884 | $8.65 | 2,424 s |
-| Claude Code's defaults (subagents on the session model) | 30 of 36 | $0.5245 | $15.74 | 4,161 s |
+As it ships, Model Router cost 0.88 times what Claude Code's defaults cost and took 1.24 times the wall time, solving 93 of 96 against 92. The benchmark's rule shows no difference. Paired by task, a run cost 0.88 times the defaults', which is within noise, and the pass rate runs from 8 points behind to 9 ahead (95% interval).
 
-With the brief sent as it is, which is what a user gets, neither setup started an agent (the page prints "none"), and the benchmark's rule, fixed before the runs, shows no difference. Cost per solved task runs from $0.0870 less to $0.1025 more and the pass rate from 21 points behind to 15 ahead (95% intervals). Model Router's totals were 0.95 times the cost and 0.88 times the wall time of Claude Code's defaults. "No difference shown" is not parity, and the page claims nothing either way.
+`plugin-held` is the same router with a patch that holds every first run under the session's model, so a call that names Opus, and the plugin's reviewer and architect, run no higher than Sonnet. It cost 0.58 times what the defaults cost and took 0.94 times the wall time, solving 91 of 96 against 92. That saving is beyond noise: paired by task, a run cost 0.60 times the defaults', and a solved task cost $0.4060 to $0.9425 less (95% interval). The pass rate shows no difference, from 10 points behind to 8 ahead (95% interval). The rule still gives no WIN, since at its own bound the pass rate could be 15 points behind, past its 10-point margin.
 
-With the session told to delegate, Model Router's totals were 0.55 times the cost and 0.58 times the wall time of Claude Code's defaults, at 30 of 36 solved on both sides. Cost per solved task is $0.4989 to $0.0656 lower (95% interval), beyond noise. The pass-rate interval, 12 points behind to 12 ahead, reaches past the rule's 10-point margin, so the rule's label is "no difference shown" and the page claims no WIN.
+As Model Router ships, a call that names Opus and the plugin's reviewer and architect run on Opus. On the 5 tasks of the page's `security-review` class, `plugin` solved 19 of 20 runs, the defaults 18 and `plugin-held` 16, and the rule shows no difference in pass rate for either router. There `plugin` cost 1.22 times what the defaults cost per run, paired by task, a rise beyond noise.
 
-The round has 6 tasks, so a pass-rate gap smaller than about 12 points can't be seen. `review-seeded-diff` is solved in 4 of its 24 runs across the four setups, so it adds little to the pass rates. Wall time comes from a machine running 8 processes at once, and a gap of a few percent says nothing.
+The tasks mostly don't tell models apart. With every subagent on Haiku, 90 of 96 runs were solved, against 92 with every subagent on Opus, and the page finds no task that splits the two. Of its 9 rows, 6 are saturated and the other 3 have too few runs to say, so an equal pass rate here says little about quality. Rounds overlapped on one machine and shared the account's prompt cache and rate limits, so wall times are rough.
 
 [docs/BENCHMARKS.md](docs/BENCHMARKS.md) has every table, the method and the limits, and the raw rows are in [`bench/results/`](bench/results/).
 
