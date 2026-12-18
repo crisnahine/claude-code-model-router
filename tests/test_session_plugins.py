@@ -447,8 +447,9 @@ class TheModsRecord(SessionPluginCase):
 
 
 class AFileChangedSinceTheStartRefuses(SessionPluginCase):
-    """Claude Code runs the copy of a skill it read at the start (measured on 2.1.351), so one changed since is unsure
-    without the mod."""
+    """Claude Code keeps the copy of a plugin's skill it read at the start until a reload, and reads a project skill
+    again only after a while, so a file, or a folder on the way to it, changed since the start is unsure without the
+    mod."""
 
     def test_a_project_skill_changed_since_the_start(self):
         self.put("context: fork\nmodel: haiku\n")
