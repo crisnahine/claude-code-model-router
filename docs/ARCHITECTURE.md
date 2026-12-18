@@ -238,7 +238,7 @@ The ask is `additionalContext` on `Stop` naming the work's own check (tests, `mo
 
 ## State
 
-The data folder is `${CLAUDE_PLUGIN_DATA}`, else `plugins/data/model-router-local` under `CLAUDE_CONFIG_DIR` or `~/.claude`: mode 0700, and 0600 for the runtime's files. That config folder also holds the user's agents, your override file and the plugin install records. A hook run with `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` has no `CLAUDE_CONFIG_DIR`, since Claude Code removes it and keeps `CLAUDE_PLUGIN_DATA`, so then the folder is read from `CLAUDE_PLUGIN_DATA` when that is an absolute path ending in `plugins/data/<name>` (`store.claude_home`).
+The data folder is `${CLAUDE_PLUGIN_DATA}`, else `plugins/data/model-router-local` under `CLAUDE_CONFIG_DIR` or `~/.claude`: mode 0700, and 0600 for the runtime's files. That config folder also holds the user's agents, your override file and the plugin install records, which `CLAUDE_CODE_PLUGIN_CACHE_DIR` moves to the folder it names (`agents.plugins_folder`). A hook run with `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` has no `CLAUDE_CONFIG_DIR`, since Claude Code removes it and keeps `CLAUDE_PLUGIN_DATA`, so then the folder is read from `CLAUDE_PLUGIN_DATA` when that is an absolute path ending in `plugins/data/<name>` (`store.claude_home`).
 
 | File | Holds |
 | :- | :- |
