@@ -450,15 +450,21 @@ def listed_folders(project: Path) -> list[str]:
     return [name for names in lists if isinstance(names, list) for name in names if isinstance(name, str) and name]
 
 
+# Options that give a session settings other than its files, or pick which files it reads: on 2.1.351 and 2.1.352 an
+# initialize request can carry settings, which the two initialize options and --await-initialize let through.
+SETTINGS_OPTIONS = ("--settings", "--setting-sources", "--managed-settings", "--managed-settings-in-initialize",
+                    "--initialize-fields", "--await-initialize")
+
+
 def plugin_off(project: Path, key: str, read: dict | None = None) -> bool:
     """Whether Claude Code loaded no plugin of the install `key` (name@marketplace) for this session, by the
     `enabledPlugins` entry of the highest source that names it being false. False where the session may have read other
-    entries: its arguments can't be read for sure, set --settings or --setting-sources or move it, a settings file changed
+    entries: its arguments can't be read for sure, set an option of SETTINGS_OPTIONS or move it, a settings file changed
     since it started or can't be read, or the entries may come from server-managed settings or a policy helper."""
     pid = os.environ.get("CLAUDE_PID")
     began = launch.started(pid)
     found, sure = launch.options(launch.argv(pid))
-    if began is None or not sure or launch.moved(found) or any(o in ("--settings", "--setting-sources") for o, _ in found):
+    if began is None or not sure or launch.moved(found) or any(o in SETTINGS_OPTIONS for o, _ in found):
         return False
     if os.path.lexists(store.claude_home() / "remote-settings.json"):
         return False

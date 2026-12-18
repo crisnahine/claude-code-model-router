@@ -1586,10 +1586,9 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.market_plugin({"name": "other"}, {"skills/n0/SKILL.md": fork, "commands/dep.md": fork})
         self.assertEqual([self.verdict(name) for name in ("other:n0", "other:dep", "another:n0")], ["deny", "deny", ""])
 
-    def test_a_plugin_the_settings_switch_off_leaves_its_skills_names_to_one_switched_on(self):
-        """Measured on Claude Code 2.1.351: of two installs whose manifests give one name, one whose `enabledPlugins` value
-        is false loads nothing. The value comes from the highest source that names it, and is unsure where the session was
-        started with --settings, a file it reads changed since, or one can't be read."""
+    def two_installs(self) -> tuple[Path, dict]:
+        """foo@m1 on haiku and bar@m2 on opus, whose manifests both give the name foo, under max_tier sonnet; the user's
+        settings file and what it held."""
         plugins, record = self.home / "plugins", {}
         for key, model in (("foo@m1", "haiku"), ("bar@m2", "opus")):
             root = plugins / "cache" / key.replace("@", "-")
@@ -1600,7 +1599,13 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         (plugins / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": record}))
         self.save_options(max_tier="sonnet")
         os.environ["CLAUDE_PID"] = "4242"
-        user, argv, saved = self.home / "settings.json", ["claude"], json.loads((self.home / "settings.json").read_text())
+        return self.home / "settings.json", json.loads((self.home / "settings.json").read_text())
+
+    def test_a_plugin_the_settings_switch_off_leaves_its_skills_names_to_one_switched_on(self):
+        """Measured on Claude Code 2.1.351: of two installs whose manifests give one name, one whose `enabledPlugins` value
+        is false loads nothing. The value comes from the highest source that names it, and is unsure where the session was
+        started with --settings, a file it reads changed since, or one can't be read."""
+        (user, saved), argv = self.two_installs(), ["claude"]
         with mock.patch.object(skills.launch, "argv", lambda pid: argv), \
                 mock.patch.object(skills.launch, "started", lambda pid: time.time() + 60):
             for users, project, local, decision in (
@@ -1628,6 +1633,17 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         with mock.patch.object(skills.launch, "argv", lambda pid: argv), \
                 mock.patch.object(skills.launch, "started", lambda pid: time.time() - 60):
             self.assertEqual(self.verdict("foo:deploy"), "deny")
+
+    def test_settings_given_another_way_than_the_files_keep_every_install(self):
+        """Claude Code 2.1.351 and 2.1.352 also take settings from --managed-settings and from an initialize request."""
+        user, saved = self.two_installs()
+        user.write_text(json.dumps({**saved, "enabledPlugins": {"bar@m2": False}}))
+        on, stream = '{"enabledPlugins": {"bar@m2": true}}', ("--await-initialize", "--input-format", "stream-json")
+        for args in ((), ("--settings", on), ("--setting-sources", "user"), ("--managed-settings", on),
+                     (*stream, "--managed-settings-in-initialize"), (*stream, "--initialize-fields", "settings"), stream):
+            with self.subTest(args=args), mock.patch.object(skills.launch, "argv", lambda pid, a=args: ["claude", *a]), \
+                    mock.patch.object(skills.launch, "started", lambda pid: time.time() + 60):
+                self.assertEqual((self.verdict("foo:deploy"), self.verdict("deploy")), ("deny", "deny") if args else ("", ""))
 
     def test_a_fork_to_a_plugin_agent_goes_by_the_name_and_model_claude_code_reads_from_its_file(self):
         """Measured on Claude Code 2.1.351: a frontmatter YAML can't read, or a name over 256 characters, leaves the agent
