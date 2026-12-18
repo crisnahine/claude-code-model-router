@@ -5,9 +5,9 @@ from __future__ import annotations
 import os
 import re
 import time
-from bisect import bisect_right
+from collections import Counter
 from collections.abc import Callable, Iterable
-from itertools import accumulate, islice
+from itertools import islice
 from pathlib import Path
 
 from . import config as cfg
@@ -66,9 +66,20 @@ def end_run() -> None:
     cfg.walks = cfg.memo = None
 
 
+_KEYED: dict[tuple[str, str], re.Pattern] = {}
+
+
+def _keyed(pattern: str, key: str) -> re.Pattern:
+    """`pattern` with `key` in it, compiled once."""
+    found = _KEYED.get((pattern, key))
+    if found is None:
+        found = _KEYED[pattern, key] = re.compile(pattern % re.escape(key), re.M)
+    return found
+
+
 def _field(block: str, name: str) -> str | None:
     """A plain or quoted scalar on the key's own line, or None when it is empty, a quote is left open or it has an escape."""
-    found = re.search(r"^%s:(.*)$" % re.escape(name), block, re.M)
+    found = _keyed(r"^%s:(.*)$", name).search(block)
     value = _uncomment(found.group(1)) if found else ""
     if value[:1] in tuple("|>&*!{[?"):  # a block scalar, anchor, alias, tag, flow value or complex key
         return None
@@ -79,12 +90,13 @@ def _field(block: str, name: str) -> str | None:
         # YAML's '' and \ escapes are not decoded here, so the value is unknown rather than wrong.
         if value[0] in inner or "\\" in inner:
             return None
-        value = inner.strip()
+        value = inner
     return value or None
 
 
 # A tool entry as sub-agents.md writes them: Read, Bash(git status), mcp__github__*, Agent(worker, researcher).
 _TOOL = re.compile(r"[A-Za-z_*][\w*.-]*(?:\(.*\))?")
+_DASH = re.compile(r"-(?:\s|$)")
 _NOT_TEXT = re.compile(r"(?i)null|~|true|false|yes|no|on|off|[-+.\d]+")  # scalars YAML reads as no string
 # A plain value Claude Code's YAML reads as no string: null, a boolean or a number, in the spellings 2.1.351 and 2.1.352
 # were measured to take; `nUll`, `yes`, `0X1F` and `1_000` are text.
@@ -95,6 +107,8 @@ _SIGNED = re.compile(r"[-+](?:0x[0-9a-fA-F]+|\.(?:nan|NaN|NAN))")  # number spel
 
 def _uncomment(text: str) -> str:
     """`text` without a YAML comment: a # at the start or after a blank, outside quotes."""
+    if "#" not in text:
+        return text.strip()
     quote = None
     for i, c in enumerate(text):
         if quote:
@@ -130,6 +144,8 @@ def _below(lines: list[str]) -> list[str]:
     """The lines under a key, comments dropped, up to the next key."""
     found = []
     for line in lines:
+        if line[:1] not in ("", " ", "\t", "-", "#") and not line[0].isspace():
+            break
         text = _uncomment(line)
         if text and line[:1] not in (" ", "\t", "-"):
             break
@@ -147,14 +163,14 @@ def _tools(entries: list[str] | None) -> list[str] | None:
 def _list(block: str, name: str) -> list[str] | None:
     """A comma list, a [flow] list or `- item` lines as YAML reads them; None when absent, empty or unsure, so read_only
     takes the safe side: every tool for `tools`, none removed for `disallowedTools`."""
-    lines = [line.rstrip("\r") for line in block.split("\n")]
-    at = next((i for i, line in enumerate(lines) if re.match(r"%s:(?:[ \t]|$)" % re.escape(name), line)), None)
-    if at is None:
+    found = _keyed(r"^%s:(?:[ \t]|\r*$)", name).search(block)
+    if found is None:
         return None
-    value, following = _uncomment(lines[at][len(name) + 1:]), lines[at + 1:]
+    lines = block[found.start():].split("\n")  # a CR left at a line's end is stripped with the blanks
+    value, following = _uncomment(lines[0][len(name) + 1:]), lines[1:]
     below = _below(following)
     if not value:
-        if below and all(re.match(r"-(?:\s|$)", line) for line in below):
+        if below and all(_DASH.match(line) for line in below):
             return _tools([line[1:] for line in below])
         value, following, below = " ".join(below), [], []  # a flow list or a scalar indented under the key
     if value.startswith("["):
@@ -195,19 +211,24 @@ def frontmatter(head: str) -> str | None:
     return head[opener.end():close] if close >= 0 else None
 
 
-# Line breaks a YAML reader may split on that this reader doesn't: a CR alone, NEL, and the Unicode line and paragraph
-# separators.
-_ODD_BREAK = re.compile(r"\r(?!\n|\Z)|[\x85\u2028\u2029]")
+# Line breaks a YAML reader may split on that this reader doesn't (a CR alone, NEL, the Unicode line and paragraph
+# separators), and spaces and controls that JavaScript's trim or YAML treat otherwise than Python's strip.
+_ODD = re.compile("[\x85\u2028\u2029\x0b\x0c\x1c-\x1f\xa0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff]")
+_LONE_CR = re.compile("\r(?!\n|\\Z)")
 _KEYLINE = re.compile(r"[A-Za-z_][\w-]*:(?:[ \t]|$)")
 _QUOTED = re.compile(r"\"[^\"]*\"|'[^']*'")
 
 
+def _odd(text: str) -> bool:
+    return bool(_ODD.search(text) or "\r" in text and _LONE_CR.search(text))
+
+
 def _odd_shape(text: str) -> bool:
-    """Whether the frontmatter has a line break this reader doesn't split on, a top-level line that is not `key: value`,
-    a `- item`, a comment or part of an open [flow] value, a line at the start inside a flow value other than its
-    closing bracket, a name or model value that goes on in the next line, or a first line that is indented: YAML shapes
-    Claude Code reads that this reader does not."""
-    if _ODD_BREAK.search(text):
+    """Whether the frontmatter has a line break this reader doesn't split on or a space it doesn't read, a top-level
+    line that is not `key: value`, a `- item`, a comment or part of an open [flow] value, a line at the start inside a
+    flow value other than its closing bracket, a name or model value that goes on in the next line, or a first line
+    that is indented: YAML shapes Claude Code reads that this reader does not."""
+    if _odd(text):
         return True
     lines = [line.rstrip("\r") for line in text.split("\n")]
     depth = 0
@@ -231,18 +252,32 @@ def _odd_shape(text: str) -> bool:
     return first[:1] in (" ", "\t") or depth > 0  # a flow value left open is a YAML error Claude Code may read around
 
 
+_DOUBLE_STOP = re.compile(r'["\\]')
+_ESCAPE = -2
+
+
 def _quote_end(text: str, start: int) -> int:
-    """Just past the quote that closes the quoted scalar opening at `start`, or -1: `\\` escapes in double quotes, and
-    `''` is a quote in single ones."""
-    quote, i = text[start], start + 1
-    while i < len(text):
-        if text[i] == "\\" and quote == '"' or text[i:i + 2] == "''" and quote == "'":
+    """Just past the quote that closes the quoted scalar opening at `start`, -1 when none does, or _ESCAPE at a
+    `\\` escape in double quotes other than `\\"` and `\\\\`, the two measured. `''` is a quote in single ones."""
+    i = start + 1
+    if text[start] == "'":
+        while True:
+            i = text.find("'", i)
+            if i < 0:
+                return -1
+            if text[i + 1:i + 2] != "'":
+                return i + 1
             i += 2
-        elif text[i] == quote:
+    while True:
+        stop = _DOUBLE_STOP.search(text, i)
+        if stop is None:
+            return -1
+        i = stop.start()
+        if text[i] == '"':
             return i + 1
-        else:
-            i += 1
-    return -1
+        if text[i + 1:i + 2] not in ('"', "\\"):
+            return _ESCAPE
+        i += 2
 
 
 _ITEM = re.compile(r"-(?:[ \t]|$)")
@@ -255,11 +290,20 @@ _BLOCK_HEADER = re.compile(r"[|>](?:[+-]?[1-9]?|[1-9][+-])")
 _PROPERTY = re.compile(r"(&[^\s\[\]{},]+|!!str|!!seq)[ \t]+")
 _MAP_KEY = re.compile(r"""(?:[^\s:#'"\[\]{}&*!|>%@`?,-][^:#]*?|"[^"\\\n]*"|'[^'\n]*'):(?:[ \t]|$)""")
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+_HASH = re.compile(r"[ \t]#")  # where a comment may start: a # after a blank
+_CLOSER = re.compile(r"[\]}][ \t]*(?:#.*)?")  # a line at column 0 that closes a flow value
+_COMMENT = re.compile(r"[ \t]+#")
+_ESCAPED = re.compile(r"\\.")
+_HEADER = re.compile(r"[|>]\S*")
+_ALIAS = re.compile(r"\*([^\s\[\]{},]+)")
+_ANCHOR = re.compile(r"[ \t]+&([^\s\[\]{},]+)[ \t]")
+_RETRY_KEY = re.compile(r"[A-Za-z_-]+")
+_DIGIT = re.compile(r"[1-9]")
 
 
 def _comment(text: str) -> bool:
     """Whether `text` is blank or a comment: what YAML lets follow a value on its line."""
-    return not text.strip() or bool(re.match(r"[ \t]+#", text))
+    return not text.strip(" \t") or bool(_COMMENT.match(text))
 
 
 def _flow(text: str) -> tuple[int, str]:
@@ -326,12 +370,14 @@ def _value(text: str, anchors: tuple[set[str], str]) -> tuple[str | None, str, b
     c = s[0]
     if c in "'\"":
         end = _quote_end(s, 0)
+        if end == _ESCAPE:
+            return None, "quoted", None
         if end < 0:
             return _OK, "openq", None
-        if not _comment(" " + s[end:].lstrip(" \t")):
+        if not _comment(s[end:]):
             return "error", "quoted", None
         inner = s[1:end - 1]
-        bare = re.sub(r"\\.", "", inner) if c == '"' else inner
+        bare = _ESCAPED.sub("", inner) if c == '"' else inner
         return _OK, "quoted", True if bare.strip() else False if not inner else None
     if c in "[{":
         end, how = _flow(s)
@@ -339,18 +385,20 @@ def _value(text: str, anchors: tuple[set[str], str]) -> tuple[str | None, str, b
             return (_OK, "flow", False) if _comment(s[end:]) else ("error", "flow", None)
         return {"open": (_OK, "open", None), "error": ("error", "flow", None)}.get(how, (None, "flow", None))
     if c in "|>":
-        header = re.match(r"[|>]\S*", s)
+        header = _HEADER.match(s)
         if _BLOCK_HEADER.fullmatch(header.group()) and _comment(s[header.end():]):
             return _OK, "block", None
-        return (None if re.search(r"[ \t]#", s) else "error"), "plain", None
+        return (None if _HASH.search(s) else "error"), "plain", None
     if c in "&!":
         found = _PROPERTY.match(s)
-        first, kind, text = _value(s[found.end():], anchors) if found else (None, "plain", None)
+        if not found or s[found.end()] in "&!":  # an anchor and a tag together were not measured
+            return None, "plain", None
+        first, kind, text = _value(s[found.end():], anchors)
         if first == _OK and (kind == "flow" or kind == "plain" and text and found.group(1) != "!!seq"):
             return first, kind, text
         return None, "plain", None
     if c == "*":
-        alias = re.match(r"\*([^\s\[\]{},]+)", s)
+        alias = _ALIAS.match(s)
         if not alias or not _comment(s[alias.end():]):
             return None, "plain", None
         if alias.group(1) in anchors[0]:
@@ -360,7 +408,7 @@ def _value(text: str, anchors: tuple[set[str], str]) -> tuple[str | None, str, b
         return "error", "plain", None
     if c == ":" and (len(s) == 1 or s[1] in " \t"):
         return None, "plain", None
-    cut = re.search(r"[ \t]#", s)
+    cut = _HASH.search(s)
     plain = s[:cut.start()].rstrip(" \t") if cut else s
     if ":\t" in plain:
         return None, "plain", None
@@ -375,10 +423,10 @@ def _retry_quotes(key: str, text: str) -> bool | None:
     value = text.lstrip(" \t")
     if not value.strip() or not _SPECIAL.search(value):
         return False
-    if "\\" in value or "\t" in text[:len(text) - len(value)] or not re.fullmatch(r"[A-Za-z_-]+", key):
+    if "\\" in value or "\t" in text[:len(text) - len(value)] or not _RETRY_KEY.fullmatch(key):
         return None
-    cut = re.search(r"[ \t]+#", value)
-    bare = value[:cut.start()] if cut else value
+    cut = _HASH.search(value)
+    bare = value[:cut.start()].rstrip(" \t") if cut else value
     if value[0] in "'\"":
         end = _quote_end(value, 0)
         if end < 0 or end > len(bare) or bare != bare.rstrip(" \t"):
@@ -393,9 +441,10 @@ def _retry_quotes(key: str, text: str) -> bool | None:
     return True
 
 
-def _plain_below(lines: list[str], commented: bool) -> str | None:
+def _plain_below(lines: list[str], commented: bool, tab: bool = False) -> str | None:
     """Whether YAML reads `lines` as more of the plain value above them: _OK, _BROKEN, or None where unsure. A comment
-    ends the value, so more text after one is an error, as is a line that holds a key."""
+    ends the value, so more text after one is an error, as is a line that holds a key. With `tab`, the first line may
+    start with a tab, as measured under a value on its key's line; any other tab-led line is unsure."""
     col0 = False
     for line in lines:
         s = line.strip(" \t")
@@ -404,11 +453,12 @@ def _plain_below(lines: list[str], commented: bool) -> str | None:
         if s[0] == "#":
             commented, col0 = True, col0 or line[0] == "#"
             continue
-        if line[0] not in " \t" or col0:
+        if line[0] not in (" \t" if tab else " ") or col0:
             return None
+        tab = False
         if commented:
             return _BROKEN
-        cut = re.search(r"[ \t]#", s)
+        cut = _HASH.search(s)
         plain = s[:cut.start()] if cut else s
         if ": " in plain or plain.rstrip(" \t").endswith(":"):
             return _BROKEN
@@ -426,9 +476,10 @@ def _flow_below(first: str, lines: list[str]) -> tuple[str | None, int]:
     """Whether a flow value left open on `first` closes on the `lines` under it as YAML reads them: _OK, _BROKEN, None,
     or "open" when it never does; and how many of the lines it took."""
     taken = 0
-    while taken < len(lines) and (lines[taken][:1] in ("", " ", "\t", "#")
-                                  or re.fullmatch(r"[\]}][ \t]*(?:#.*)?", lines[taken])):
+    while taken < len(lines) and (lines[taken][:1] in ("", " ", "\t", "#") or _CLOSER.fullmatch(lines[taken])):
         taken += 1
+    if any(line[:1] == "\t" and line.strip(" \t") for line in lines[:taken]):
+        return None, taken
     joined = "\n".join([first, *lines[:taken]])
     end, how = _flow(joined)
     if how != "closed":
@@ -444,17 +495,19 @@ def _quote_below(first: str, lines: list[str]) -> tuple[str | None, bool | None]
     joined = "\n".join([first, *lines])
     end = _quote_end(joined, 0)
     used = joined.count("\n", 0, end)
+    if end == _ESCAPE or end > 0 and any(line[:1] == "\t" and line.strip(" \t") for line in lines[:used]):
+        return None, None
     if (end < 0 or any(line[:1] not in ("", " ", "\t") for line in lines[:used])
-            or not _comment(" " + joined[end:].split("\n", 1)[0].lstrip(" \t")) or _content(lines[used:])):
+            or not _comment(joined[end:].split("\n", 1)[0]) or _content(lines[used:])):
         return _BROKEN, None
     inner = joined[1:end - 1]
-    return _OK, True if (re.sub(r"\\.", "", inner) if first[0] == '"' else inner).strip() else None
+    return _OK, True if (_ESCAPED.sub("", inner) if first[0] == '"' else inner).strip() else None
 
 
 def _block_below(lines: list[str], header: str, column: int) -> tuple[str | None, bool]:
     """Whether the text of a block scalar whose key sits at `column` reads as YAML does, and whether it holds any. Text
     less indented than its first line, or a blank line before it that is wider, is an error."""
-    digit = re.search(r"[1-9]", header)
+    digit = _DIGIT.search(header)
     base, widest, held, ended = (column + int(digit.group()) if digit else None), 0, False, False
     for line in lines:
         indent = len(line) - len(line.lstrip(" "))
@@ -465,6 +518,11 @@ def _block_below(lines: list[str], header: str, column: int) -> tuple[str | None
             continue
         if line[indent] == "\t" and (base is None or indent < base):
             return None, held
+        if indent <= column:  # a comment at the key's column ends the block
+            if line[indent] != "#":
+                return None, held
+            ended = True
+            continue
         if base is None:
             if widest > indent:
                 return _BROKEN, True
@@ -509,7 +567,7 @@ def _nested(lines: list[str], anchors: tuple[set[str], str]) -> str | None:
             found = _plain_below([line], False)
             if found != _OK:
                 return found
-            noted = bool(re.search(r"[ \t]#", line))
+            noted = bool(_HASH.search(line))
             continue
         while True:
             item = _ITEM.match(line, column)
@@ -544,7 +602,7 @@ def _nested(lines: list[str], anchors: tuple[set[str], str]) -> str | None:
         if first is None or kind in ("open", "openq") or kind in ("block", "empty") and not key:
             return None
         opened, last = bool(key) and kind == "empty", kind
-        noted = kind == "plain" and bool(re.search(r"[ \t]#", value))
+        noted = kind == "plain" and bool(_HASH.search(value))
         block = column if kind == "block" else None
     return _OK
 
@@ -568,7 +626,7 @@ def _under(lines: list[str], anchors: tuple[set[str], str]) -> tuple[str | None,
     if first is None:
         return None, None
     if kind == "plain":
-        more = _plain_below(rest, bool(re.search(r"[ \t]#", s)))
+        more = _plain_below(rest, bool(_HASH.search(s)))
         return more, (True if _content(rest) else text)
     if kind in ("quoted", "flow"):
         return (_BROKEN if _content(rest) else _OK), text
@@ -594,7 +652,7 @@ class _Entry:
         elif first == _OK and kind == "empty" and content:
             first, self.text = _under(lines, anchors)
         elif first == _OK and kind == "plain" and content:
-            first, self.text = _plain_below(lines, bool(re.search(r"[ \t]#", text))), True
+            first, self.text = _plain_below(lines, bool(_HASH.search(text)), True), True
         elif first == _OK and kind in ("quoted", "flow") and content:
             first = _BROKEN
         elif first == _OK and kind == "open":
@@ -623,28 +681,29 @@ class _Entry:
 def _shape(text: str) -> tuple[str | None, dict[str, _Entry] | None]:
     """How Claude Code reads the frontmatter: "calm" (YAML reads it at once), "retry" (only after the retry quotes
     values), "broken" (it reads none of it), or None when unsure; and its top-level keys, None where a line isn't one."""
-    if _ODD_BREAK.search(text):
+    if _odd(text):
         return None, None
     lines = text.split("\n")
-    crlf = any(line.endswith("\r") for line in lines)
-    lines = [line[:-1] if line.endswith("\r") else line for line in lines]
+    crlf = "\r" in text  # every CR here ends a line
+    if crlf:
+        lines = [line[:-1] if line.endswith("\r") else line for line in lines]
     entries, seen, anchors, i = {}, [], (set(), text), 0
     while i < len(lines):
         line = lines[i]
         if not line.strip() or line.lstrip(" \t")[0] == "#":
             i += 1
             continue
-        if _ITEM.match(line) and entries:  # a list where the key above has a value: an error the retry leaves
+        if line[0] == "-" and _ITEM.match(line) and entries:  # a list where the key above has a value: an error the retry leaves
             return "broken", entries
         if not _KEYLINE.match(line):
             return None, None
         key, rest = line.split(":", 1)
         head = _value(rest, anchors)
         j = i + 1
-        while j < len(lines) and (lines[j][:1] in ("", " ", "\t", "#") or head[1] == "empty" and _ITEM.match(lines[j])):
+        # A flow value may close at column 0, over one line or more.
+        while j < len(lines) and (lines[j][:1] in ("", " ", "\t", "#") or head[1] == "empty" and _ITEM.match(lines[j])
+                                  or head[1] == "open" and _CLOSER.fullmatch(lines[j])):
             j += 1
-        if j < len(lines) and head[1] == "open" and re.fullmatch(r"[\]}][ \t]*(?:#.*)?", lines[j]):
-            j += 1  # a flow value may close at column 0
         entry = _Entry(key, rest, lines[i + 1:j], anchors, head)
         if entry.first == _BROKEN:  # no line below can mend it
             return "broken", entries
@@ -652,17 +711,20 @@ def _shape(text: str) -> tuple[str | None, dict[str, _Entry] | None]:
         if key in entries:  # Claude Code takes the last of a repeated key, seen only with text in both
             entry.alike = entries[key].alike and (entries[key].text, entries[key].after) == (entry.text, entry.after)
         entries[key] = entry
-        anchor = re.match(r"[ \t]+&([^\s\[\]{},]+)[ \t]", rest)
+        anchor = "&" in rest and _ANCHOR.match(rest)
         if anchor:
             anchors[0].add(anchor.group(1))
         i = j
     firsts = [entry.first for entry in seen]
+    # A tab-led line was measured only beside values the retry leaves, where the first read and the retry agree.
+    tabbed = "\t" in text and any(entry.quoted is not False for entry in seen) and any(
+        line[:1] == "\t" and line.lstrip(" \t")[:1] not in ("", "#") for line in lines)
     if _FAIL in firsts:
         retries = [entry.retry for entry in seen]
         if _BROKEN in retries:
             return "broken", entries
-        return (None if crlf or None in retries else "retry"), entries
-    return (None if None in firsts else "calm"), entries
+        return (None if crlf or tabbed or None in retries else "retry"), entries
+    return (None if tabbed or None in firsts else "calm"), entries
 
 
 def _is_text(state: str | None, entries: dict[str, _Entry] | None, key: str) -> bool | None:
@@ -679,16 +741,19 @@ def _is_text(state: str | None, entries: dict[str, _Entry] | None, key: str) -> 
     return False if entry.text is False and entry.after is False else None
 
 
-def rewritten(state: str | None, entries: dict[str, _Entry] | None) -> set[str]:
-    """The top-level keys whose value Claude Code's retry may take whole, comment and all, where the retry may run."""
+def rewritten(state: str | None, entries: dict[str, _Entry] | None, keys: Iterable[str] = ()) -> set[str]:
+    """The top-level keys whose value Claude Code's retry may take whole, comment and all, where the retry may run; all
+    of `keys` where this reader can't tell the frontmatter's keys."""
     if state not in ("retry", None):
         return set()
-    return {key for key, entry in (entries or {}).items() if entry.quoted is not False}
+    if entries is None:
+        return set(keys)
+    return {key for key, entry in entries.items() if entry.quoted is not False}
 
 
 # A top-level line whose key YAML could read as the one asked for: quoted, a complex key, after an anchor or tag, a space
 # before the colon. YAML keys are case-sensitive, and Claude Code reads `model` alone, so `Model` is another key.
-_MAYBE_KEY = r"""(?:[?{\[,-][ \t]*|[&!]\S*[ \t]+)*["']?%s["']?[ \t]*(?::|$)"""
+_MAYBE_KEY = r"""^(?:[?{\[,-][ \t]*|[&!]\S*[ \t]+)*["']?%s["']?[ \t]*(?::|\r*$)"""
 # A one-line plain scalar YAML reads as text: no indicator, digit, sign or dot first, no `: ` or ` #` inside, no tab.
 _PLAIN = re.compile(r"(?![-?:,\[\]{}#&*!|>'\"%@`.+\d\s])(?:(?!: | #)[^\t])*(?<![:\s])")
 _NO_MODEL = re.compile(r"|null|Null|NULL|~|''|\"\"")  # YAML values that set no value
@@ -698,10 +763,10 @@ def _scalar(text: str, key: str) -> tuple[str | None, bool]:
     """The frontmatter's `key`, and whether this reader is sure of it: sure only of no line whose key could be `key`, or
     of one `key:` line at the top level whose value is one plain or quoted word on that line. Any other shape may set a
     value this reader can't see."""
-    lines = [line.rstrip("\r") for line in text.split("\n")]
+    lines = text.split("\n")
     first = next((line for line in lines if line.strip() and not line.lstrip().startswith("#")), "")
-    maybe = re.compile(_MAYBE_KEY % re.escape(key))
-    keys = [i for i, line in enumerate(lines) if maybe.match(line)]
+    maybe = _keyed(_MAYBE_KEY, key)
+    keys = [i for i, line in enumerate(lines) if key in line and maybe.match(line)] if key in text else []
     if not keys:
         return None, first[:1] not in (" ", "\t")
     at = keys[0]
@@ -720,8 +785,7 @@ def _scalar(text: str, key: str) -> tuple[str | None, bool]:
     return (value, True) if _PLAIN.fullmatch(value) and not _NOT_TEXT.fullmatch(value) else (None, False)
 
 
-def _keys(text: str, key: str) -> int:
-    return len(re.findall(r"^%s:" % key, text, re.M))
+_TOP_KEY = re.compile(r"\n([A-Za-z_][\w-]*):")  # searched in the text after a line break, which is faster than ^
 
 
 def read(path: Path, source: str) -> tuple[dict | None, bool]:
@@ -743,12 +807,13 @@ def read(path: Path, source: str) -> tuple[dict | None, bool]:
             return None, False
         text, state, entries = "", "calm", {}
     name = _field(text, "name")
+    counts = Counter(_TOP_KEY.findall("\n" + text))
     named, described = _is_text(state, entries, "name"), _is_text(state, entries, "description")
     spots, retried = [(entries or {}).get(key) for key in ("name", "model")], rewritten(state, entries)
     # This reader takes the first of a repeated key and Claude Code the last. A name the retry rewrites, or a name or
     # model that goes on in the lines under it, this reader can't see.
-    unread = (state is None or named is None or bool(named and name is None) or _keys(text, "name") > 1
-              or _keys(text, "model") > 1 or "name" in retried
+    unread = (state is None or named is None or bool(named and name is None) or counts["name"] > 1
+              or counts["model"] > 1 or "name" in retried
               or any(spot is not None and spot.below and not spot.empty for spot in spots))
     # Claude Code skips such a project or user file; a plugin agent with no name, or one over 256 UTF-16 units, keeps its
     # filename.
@@ -771,9 +836,9 @@ def read(path: Path, source: str) -> tuple[dict | None, bool]:
         # An explicit inherit is the agent's own choice of the parent's model, which a missing field isn't.
         "inherits": (model or "").lower() == "inherit",
         "effort": _field(text, "effort"),
-        "tools": None if _keys(text, "tools") > 1 else _list(text, "tools"),
-        "disallowed": None if _keys(text, "disallowedTools") > 1 else _list(text, "disallowedTools"),
-        "memory": _keys(text, "memory") > 0,
+        "tools": None if counts["tools"] > 1 else _list(text, "tools"),
+        "disallowed": None if counts["disallowedTools"] > 1 else _list(text, "disallowedTools"),
+        "memory": "memory" in counts,
         **({"model_unread": True} if hidden else {}),
     }, unread
 
