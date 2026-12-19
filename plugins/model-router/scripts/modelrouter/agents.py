@@ -2,6 +2,7 @@
 agents, this plugin, another installed plugin, or Claude Code's built-ins."""
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -1149,15 +1150,43 @@ def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = (), sourc
         for key in [k for k, v in data.items() if k != str(pid) and not (isinstance(v, dict) and _same_start(v, launch.started(k)))]:
             del data[key]
         if not (isinstance(data.get(str(pid)), dict) and _same_start(data[str(pid)], began)):
+            held = _held_by(skills, made)
             data[str(pid)] = {"started": began, "folders": seen, "roots": kept, "through": linked, "made": made,
-                              "listed": [str(folder) for folder in listed], "skills": _held_by(skills, made),
-                              "_at": store.now()}
+                              "listed": [str(folder) for folder in listed], "skills": held is not None and
+                              _keep_skills(pid, began, held), "_at": store.now()}
+        _sweep_skills(data)
     try:
         store.try_update(store.data_dir() / f"{FOLDERS}.json", keep, durable=False, patient=True)
     except OSError:
         pass
-    for key in (("agent folders", pid), ("recorded skills", pid)):
+    for key in (("agent folders", pid), ("recorded skills", pid), ("made around", pid)):
         (cfg.memo or {}).pop(key, None)
+
+
+def _skills_path(pid: object) -> Path | None:
+    """The file of what a process's first session start kept for the skill lookup, apart from the shared record, so a
+    hook reads only its own process's."""
+    return store.data_dir() / f"{FOLDERS}-{pid}.json" if isinstance(pid, str) and pid.isdigit() else None
+
+
+def _keep_skills(pid: object, began: float, held: dict) -> bool:
+    path = _skills_path(pid)
+    try:
+        store.write_atomic(path, json.dumps({"started": began, "skills": held}, separators=(",", ":"))) if path else None
+    except (OSError, TypeError, ValueError):
+        return False
+    return path is not None
+
+
+def _sweep_skills(data: dict) -> None:
+    """Removes the skill files of processes the shared record no longer holds, but not one a session start may be
+    writing a record for now."""
+    try:
+        for path in store.data_dir().glob(f"{FOLDERS}-*.json"):
+            if path.stem[len(FOLDERS) + 1:] not in data and path.stat().st_mtime < time.time() - 60:
+                path.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def _held_by(skills: Callable[[list[str]], dict] | None, made: list[str]) -> dict | None:
@@ -1170,7 +1199,17 @@ def _held_by(skills: Callable[[list[str]], dict] | None, made: list[str]) -> dic
 def recorded_skills() -> dict:
     """What this process's first session start kept for the skill lookup (`skills.start_folders`), or {}."""
     pid = os.environ.get("CLAUDE_PID")
-    kept = cfg._kept(("recorded skills", pid), lambda: _record(launch.started(pid)).get("skills"))
+
+    def read() -> object:
+        began, path = launch.started(pid), _skills_path(pid)
+        if path is None or _record(began).get("skills") is not True:
+            return None
+        try:
+            data = store.loads(path.read_bytes())
+        except (OSError, ValueError):
+            return None
+        return data.get("skills") if isinstance(data, dict) and _same_start(data, began) else None
+    kept = cfg._kept(("recorded skills", pid), read)
     return kept if isinstance(kept, dict) else {}
 
 
@@ -1185,6 +1224,22 @@ def _remembered(began: float) -> dict | None:
     """The agents folders the Claude Code process started at `began` had when its first session started, or None."""
     folders = _record(began).get("folders")
     return folders if isinstance(folders, dict) else None
+
+
+def made_around() -> frozenset[str]:
+    """`around` for the worktrees this process made, as its first session start recorded them."""
+    pid = os.environ.get("CLAUDE_PID")
+    return cfg._kept(("made around", pid), lambda: around(_record(launch.started(pid)).get("made")))
+
+
+def around(trees: object) -> frozenset[str]:
+    """The folder that holds each worktree in `trees` and the `.claude` folder above it, which Claude Code changes as it
+    makes the worktree."""
+    found: set[str] = set()
+    for tree in (Path(t) for t in trees if isinstance(t, (str, Path))) if isinstance(trees, (list, tuple)) else ():
+        claude = next((folder for folder in tree.parents if folder.name.lower() == ".claude"), None)
+        found |= {str(tree.parent), str(claude)} if claude is not None else set()
+    return frozenset(found)
 
 
 def recorded(project: Path, roots: bool = False) -> list[Path]:

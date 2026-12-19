@@ -465,8 +465,8 @@ def _first(project: Path, key: str, read: dict | None = None) -> object:
 
 def _flag_layers(read: dict | None) -> list[tuple[Path | None, dict]] | None:
     """The settings the session's `--settings` flag gives, each with its file (None for inline JSON), or None where they
-    can't be told: the arguments can't be read for sure, the file can't be read, a relative file may have moved, or
-    `--setting-sources` leaves out a source. Arguments that can't be read at all, as on Windows, give none."""
+    can't be told: the arguments can't be read for sure, the file can't be read, a relative file may have moved, or the
+    arguments give `--setting-sources` at all. Arguments that can't be read at all, as on Windows, give none."""
     argv = launch.argv(os.environ.get("CLAUDE_PID"))
     found, sure = launch.options(argv)
     if argv and not sure or launch.last(found, "--setting-sources") is not None:
@@ -510,26 +510,33 @@ def managed_plugins(read: dict | None = None) -> list[str]:
     return [key for d in _managed(read) if isinstance(d.get("enabledPlugins"), dict) for key in d["enabledPlugins"]]
 
 
-def plugin_switch(project: Path, key: str, since: float | None, read: dict | None = None) -> tuple[bool, bool | None]:
-    """How `enabledPlugins` sets the plugin id `key`, and whether that is sure: the highest-ranked settings that name it
-    decide, managed first, then the `--settings` flag, local, project and the user's own. Sure only where every file
-    reads and, with `since`, none changed since then, so Claude Code started with the same answer. None where nothing
-    sets it."""
+def plugin_switches(project: Path, added: list[Path], since: float | None = None,
+                    read: dict | None = None) -> dict[str, bool | None] | None:
+    """Each plugin id `enabledPlugins` names, with the value that applies: the highest-ranked settings that name it
+    decide, managed first, then the `--settings` flag, local, project, the user's own and last the files of the folders
+    in `added`, the session's `--add-dir` ones (plugins/loading.md, "Find where a plugin is enabled"). None where a file
+    can't be read or, with `since`, changed since then. A value that isn't true or false is None, and so is a true that
+    only an added folder gives, since Claude Code skips that until the folder is trusted."""
     paths = _paths(project)
     flag = _flag_layers(read)
     files = [*map(Path, MANAGED_SETTINGS), *(p for source in ("local", "project", "user") for p in paths[source]
                                              if p not in paths["foreign"])]
-    if flag is None or any(_read(p, read) is None for p in files) or since is not None and (
-            any(_touched(p, since) for p in files) or any(p is not None and _touched(p, since) for p, _ in flag)):
-        return False, None
-    layers = [*_managed_files(read), *flag, *(pair for source in ("local", "project", "user")
-                                              for pair in _source(paths, source, read))]
-    for _, data in layers:
+    extra = [folder / ".claude" / name for folder in added for name in ("settings.json", "settings.local.json")]
+    if flag is None or any(_read(p, read) is None for p in (*files, *extra)) or since is not None and (
+            any(_touched(p, since) for p in (*files, *extra)) or any(p is not None and _touched(p, since) for p, _ in flag)):
+        return None
+    found: dict[str, bool | None] = {}
+    for _, data in [*_managed_files(read), *flag, *(pair for source in ("local", "project", "user")
+                                                     for pair in _source(paths, source, read))]:
         switches = data.get("enabledPlugins")
-        if isinstance(switches, dict) and key in switches:
-            value = switches[key]
-            return (True, value) if isinstance(value, bool) else (False, None)
-    return True, None
+        for key, value in switches.items() if isinstance(switches, dict) else ():
+            found.setdefault(key, value if isinstance(value, bool) else None)
+    low: dict[str, bool | None] = {}
+    for data in (d for path in extra for d in _read(path, read) or [] if isinstance(d, dict)):
+        switches = data.get("enabledPlugins")
+        for key, value in switches.items() if isinstance(switches, dict) else ():
+            low[key] = False if value is False and low.get(key, False) is False else None
+    return {**low, **found}
 
 
 def listed_folders(project: Path) -> list[str]:

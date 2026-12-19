@@ -1055,7 +1055,8 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         (self.home / "settings.json").write_bytes(json.dumps({"enabledPlugins": {"acme@market": True}}).encode())
         for i in range(80):
             (self.project / f"p{i:03}").mkdir()
-        with mock.patch.object(skills, "SCAN_DIRS", 10):
+        # Launch arguments it can't read, as on Windows, may load another plugin of the name.
+        with mock.patch.object(skills, "SCAN_DIRS", 10), mock.patch.object(skills.launch, "argv", lambda pid: ["claude"]):
             self.assertEqual(self.verdict("acme:tool"), "")
             for name in ("acme:other", "tool"):
                 with self.subTest(name=name):

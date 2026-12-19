@@ -1157,6 +1157,21 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
             self.assertEqual(sorted(store.load_state_file(path, durable=False)), ["4242", "77"])
             self.assertEqual(agents.recorded(self.project), [self.project])
 
+    def test_each_process_keeps_its_skill_record_apart_and_a_dead_ones_goes(self):
+        folder = store.data_dir()
+        (folder / f"{agents.FOLDERS}-1.json").write_text('{"started": 5.0, "skills": {}}')
+        os.utime(folder / f"{agents.FOLDERS}-1.json", (time.time() - 120, time.time() - 120))
+        (folder / f"{agents.FOLDERS}-5.json").write_text('{"started": 5.0, "skills": {}}')
+        (folder / f"{agents.FOLDERS}-77.json").write_text('{"started": 50.0, "skills": {"held": {}}}')
+        store.try_update(folder / f"{agents.FOLDERS}.json", lambda data: data.update({"77": {"started": 50.0, "skills": True}}))
+        os.environ["CLAUDE_PID"] = "4242"
+        with mock.patch.object(agents.launch, "started", side_effect=lambda pid: {"4242": 1000.0, "77": 50.0}.get(str(pid))):
+            agents.remember_folders([self.project], skills=lambda made: {"held": {"x": None}})
+            self.assertEqual(agents.recorded_skills(), {"held": {"x": None}})
+        self.assertEqual(sorted(p.name for p in folder.glob(f"{agents.FOLDERS}-*.json")),
+                         [f"{agents.FOLDERS}-4242.json", f"{agents.FOLDERS}-5.json", f"{agents.FOLDERS}-77.json"])
+        self.assertIs(store.load_entry(agents.FOLDERS, "4242")["skills"], True)
+
     def test_a_session_start_records_each_project_agents_folder_once_per_process(self):
         self.agent(self.project, "sonnet")
         os.environ["CLAUDE_PID"] = "4242"

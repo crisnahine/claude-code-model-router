@@ -3,6 +3,7 @@
 refuse the call: a Skill call has no model to rewrite."""
 from __future__ import annotations
 
+import copy
 import functools
 import itertools
 import os
@@ -328,9 +329,10 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, nested: bool = 
     skill, it = (f"the skill {label}", label) if label else ("the skill", "it")
     reg, bound = snap.registry, None
     facts = router.Facts(agent=name, tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
+    mod = limited and session.mod_runs(hook_input.get("session_id"), snap.options)
     try:
         files, cut, search = _files(name, snap.project, limited, None if limited else time.monotonic() + OPEN_SECONDS, nested,
-                                     limited)
+                                     limited, mod)
     except UnicodeError:
         files, cut, search = [], False, _Search()  # a name that no folder can hold
     read, agent_files = [], []
@@ -418,9 +420,11 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, nested: bool = 
                 return _deny(f"{skill} forks a subagent on {cfg.plain(named, None) or base if moved else base}{moved}, "
                              f"{where}, so it can't run. Ask the user to change the model the skill or its agent names "
                              f"({shown}), or max_tier or min_tier in /config{then}.")
-    ours = _plugin_style(name) and name.partition(":")[0] == cfg.PLUGIN_NAME
-    if limited and not ours and not session.mod_runs(hook_input.get("session_id"), snap.options):
-        unheld = _unheld(name, skill, it, [*(path for path, _ in files), *agent_files], search, snap.project)
+    if limited and not mod:
+        seen = [*(path for path, _ in files), *agent_files]
+        unheld = _beside_own(name, skill, it, seen, search, snap.project) \
+            if _plugin_style(name) and name.partition(":")[0] == cfg.PLUGIN_NAME else \
+            _unheld(name, skill, it, seen, search, snap.project)
         if unheld:
             return _deny(unheld)
     deep = [path for path, why in settings.unread_files(snap.project, ["local"], snap.read) if why == settings.DEEP] \
@@ -723,8 +727,11 @@ def added_folders(project: Path) -> list[Path]:
 def _ends_in(folder: Path, name: str) -> bool:
     """Whether `name` is the folder's own name, or its last ones joined by `/`, as given or through its links."""
     tail = name.casefold().split("/")
-    return any([part.casefold() for part in Path(path).parts[-len(tail):]] == tail
-               for path in (os.path.normpath(folder), os.path.realpath(folder)))
+    try:
+        return any([part.casefold() for part in Path(path).parts[-len(tail):]] == tail
+                   for path in (os.path.normpath(folder), os.path.realpath(folder)))
+    except (OSError, ValueError):  # a NUL in the folder
+        return False
 
 
 def _plugin_roots(only: str, limited: bool = False) -> list[Path]:
@@ -979,9 +986,11 @@ def _held() -> dict:
 
 
 def _since_read(folder: Path, began: float) -> float:
-    """From when a change in `folder` counts: Claude Code's read of it, less a second, since on Linux the start can read
-    a little late."""
-    return agents.read_at(folder, began) - 1
+    """From when a change in `folder` counts: Claude Code's read of it at the start, less a second, since on Linux the
+    start can read a little late. In a worktree this process made, it is when the record was kept, after the worktree
+    was made, and a session start can come less than a second after that."""
+    at = agents.read_at(folder, began)
+    return at if at > began else at - 1
 
 
 def _moved(path: Path | str, since: float) -> bool:
@@ -990,8 +999,10 @@ def _moved(path: Path | str, since: float) -> bool:
 
 def _written(folder: Path, home: Path | None = None) -> bool:
     """Whether Claude Code writes in `folder` as it starts or syncs, so its own time can't tell a change: the config
-    folder, the synced folders and their account folders."""
+    folder, the synced folders and their account folders, and the folders around a worktree this process made."""
     text, base = str(folder), str(home or store.claude_home())
+    if text in agents.made_around():
+        return True
     if not text.startswith(base):
         return False
     synced = _synced_folders(base)
@@ -1011,12 +1022,14 @@ def _renamed_in(step: Path, since: float) -> bool:
 def _changed(path: Path, top: Path, began: float) -> Path | None:
     """The change nearest the skill file on the way to it from `top`: the file, or the first folder above it, that
     changed since Claude Code read it, else None. A folder the session start recorded counts only once it is another
-    folder, or was missing then, and on Windows a skills or commands folder also by its own write time."""
+    folder, or was missing then, and on Windows a skills or commands folder also by its own write time; above one that
+    is the folder it was, nothing counts."""
     held, since, home = _held(), _since_read(path.parent, began), store.claude_home()
     for step in _chain(path, top):
         if str(step) in held:
             if not agents.same_folder(step, held[str(step)]) or _renamed_in(step, since):
                 return step
+            break  # the folder it was, so nothing above it changes what is below
         # Each sync round rewrites files in its account's folder; one swapped in still changes the folder above.
         elif step.parent not in (home / "skills" / "synced", home / "plugins" / "synced") and (
                 (when := _newest(step)) is None or when >= since):
@@ -1028,9 +1041,9 @@ def _stirred(folder: Path, kind: str, wanted: Iterable[str], top: Path, began: f
     """The first of `folder`, the folders on the way to it from `top`, and what in it can change which file a name
     reaches, that isn't as Claude Code read it, else None; and the paths in it that were timed. A skills folder counts
     with each skill folder and its SKILL.md; a commands folder whose files go by path, with the file and folder of each
-    name in `wanted`; a plugin's commands folder, with every folder and .md file in it. A folder missing at the start
-    loaded nothing."""
-    wanted = frozenset(wanted) if kind == "commands" else frozenset()
+    name in `wanted`; a "colon" one, with the entry of each name in `wanted`; a plugin's commands folder, with every
+    folder and .md file in it. A folder missing at the start loaded nothing."""
+    wanted = frozenset(wanted) if kind in ("commands", "colon") else frozenset()
     return cfg._kept(("stirred", folder, kind, wanted, top, began), lambda: _stir(folder, kind, wanted, top, began))
 
 
@@ -1046,7 +1059,7 @@ def _stir(folder: Path, kind: str, wanted: frozenset[str], top: Path, began: flo
         if was != () and not agents.same_folder(step, was):
             return step, timed
         if was != () and step != folder and not _renamed_in(step, since):
-            continue
+            break  # the folder it was, so nothing above it changes what is below
         if not _written(step, home) and _moved(step, since):
             return step, timed
     if not os.path.lexists(folder):
@@ -1054,9 +1067,14 @@ def _stir(folder: Path, kind: str, wanted: frozenset[str], top: Path, began: flo
         up = next((p for p in folder.parents if os.path.lexists(p)), None)
         if up is None or held.get(str(up), ()) is None:
             return None, timed
+        if up == home and folder.parent == home:
+            # Not recorded as missing, so the config folder's own time decides, though Claude Code may write there.
+            return (up if _moved(up, since) else None), timed
         return (up if not _written(up, home) and _moved(up, _since_read(up, began)) else None), timed
     # Paths stay strings here, since a large folder has thousands of entries.
-    if kind == "commands":
+    if kind == "colon":
+        paths = [str(folder / name) for name in wanted]
+    elif kind == "commands":
         paths = [str(folder / entry) for name in wanted for entry in (f"{name}.md", name)] + [str(folder / "SKILL.md")]
     else:
         paths, written, personal = [], _written(folder, home), folder == home / "skills"
@@ -1083,19 +1101,22 @@ def _stir(folder: Path, kind: str, wanted: frozenset[str], top: Path, began: flo
     return None, timed
 
 
-def _left(search: _Search, began: float) -> Path | None:
+def _left(search: _Search, began: float, name: str) -> Path | None:
     """The first folder the search listed, or what in it can change which file a name reaches, that isn't as Claude
-    Code read it, else None: a skill deleted, renamed or renamed by `name` there may still run."""
+    Code read it, else None: a skill deleted, renamed or renamed by `name` there may still run. Where a plugin Claude
+    Code surely loaded has the colon name, a folder listed for a skill of that name counts only by a skill folder of
+    exactly the name."""
     timed: set[str] = set()
     skip, home = search.broad if search.answered else set(), store.claude_home()
     for folder in dict.fromkeys(search.looked):
-        if folder in skip:
-            continue
         top = _top_of(folder, search.within.get(folder), home)
-        step, seen = _stirred(folder, search.kinds.get(folder, "plugin"), search.wanted.get(folder, ()), top, began)
+        if folder in skip:
+            step = _colon_gone(folder, name, top, began)
+        else:
+            step, seen = _stirred(folder, search.kinds.get(folder, "plugin"), search.wanted.get(folder, ()), top, began)
+            timed |= seen
         if step is not None:
             return step
-        timed |= seen
     reads: dict[Path, float] = {}
     for path in dict.fromkeys([*search.read, *search.dropped]):
         if str(path) in timed or path.parent in skip or path.parent.parent in skip:
@@ -1105,6 +1126,30 @@ def _left(search: _Search, began: float) -> Path | None:
         if _moved(path, reads[path.parent]):
             return path
     return None
+
+
+def _colon_gone(folder: Path, name: str, top: Path, began: float) -> Path | None:
+    """Where a skill folder of exactly the colon name, which Claude Code runs over the plugin's own skill of that name
+    (measured on 2.1.351 and 2.1.352), may have been in `folder` at the start and is gone or another folder now: by the
+    entries the session start recorded there, else by `folder`, its entry of the name and the folders on the way."""
+    kept = agents.recorded_skills().get("colon")
+    entries = kept.get(str(folder)) if isinstance(kept, dict) else None
+    if isinstance(entries, dict):
+        was = entries.get(name)
+        return None if was is None or agents.same_folder(folder / name, was) else folder / name
+    return _stirred(folder, "colon", [name], top, began)[0]
+
+
+def _beside_own(name: str, skill: str, it: str, files: list[Path], search: _Search, project: Path) -> str:
+    """`_unseen` for one of this plugin's own names: this plugin is loaded, so only another skill of the name, or a copy
+    of one that changed since the start, can run in place of its own, whose files the check leaves alone."""
+    def ours(path: Path) -> bool:
+        return path == cfg.PLUGIN_ROOT or cfg.PLUGIN_ROOT in path.parents
+    others = copy.copy(search)
+    others.looked = [folder for folder in search.looked if not ours(folder)]
+    others.read = [path for path in search.read if not ours(path)]
+    others.dropped = [path for path in search.dropped if not ours(path)]
+    return _unseen(name, skill, it, [path for path in files if not ours(path)], others, project, set(), False, False)
 
 
 def _synced(search: _Search) -> list[Path]:
@@ -1153,10 +1198,16 @@ def _unseen(name: str, skill: str, it: str, files: list[Path], search: _Search, 
         return (f"this session's launch arguments can't be read for sure, as in a `--bg` session, so the router can't "
                 f"tell which plugins they load or whether one replaces {skill}, {MOD}, so {it} can't run. Ask the user to "
                 "run it in a session started without --bg, or with no max_tier or min_tier set in /config.")
+    left = None if settled or began is None else _left(search, began, name)
+    if left is not None:
+        return (f"{_shown(left, project)} changed after this session started, and Claude Code may still run a copy of "
+                f"{skill} it read before, from a skill since deleted, renamed or given another name there, which the "
+                f"router can't read, {MOD}, so {it} can't run. {RESTART}")
     if ":" not in name and _over_input()[1] and not _settled(name, project, False):
         return (f"this session can add folders over its input (--initialize-fields names additionalDirectories), which "
-                f"the router can't read, and no skill folder named {it} was found, {MOD}, so {it} can't run. Ask the user "
-                f"to {LET_MOD}, or to change max_tier or min_tier in /config.")
+                f"the router can't read, and no project or personal skill folder named {it} that Claude Code read at the "
+                f"start holds the name, {MOD}, so {it} can't run. Ask the user to {LET_MOD}, or to change max_tier or "
+                "min_tier in /config.")
     if "stdin" in why:
         return (f"this session reads its input as stream-json, as the Agent SDK and the IDE extensions do, and a plugin "
                 f"sent over that input may hold {skill}, which the router can't read, {MOD}, so {it} can't run. Ask the "
@@ -1168,11 +1219,6 @@ def _unseen(name: str, skill: str, it: str, files: list[Path], search: _Search, 
     if reach and began is not None and _plugins_moved(name, search, project, began):
         return (f"a plugin folder {skill} may come from changed after this session started, and Claude Code runs what it "
                 f"held then until the plugins reload, which the router can't read, {MOD}, so {it} can't run. {RESTART}")
-    left = None if settled or began is None else _left(search, began)
-    if left is not None:
-        return (f"{_shown(left, project)} changed after this session started, and Claude Code may still run a copy of "
-                f"{skill} it read before, from a skill since deleted, renamed or given another name there, which the "
-                f"router can't read, {MOD}, so {it} can't run. {RESTART}")
     return ""
 
 
@@ -1204,13 +1250,15 @@ def _plugins_moved(name: str, search: _Search, project: Path, began: float) -> b
 
 def start_folders(project: Path, made: Iterable[str] = ()) -> dict:
     """What the session start keeps for the skill lookup: which folder each top folder on the way to a skill, and each
-    synced skill, is (`held`), which plugins each folder the session loads plugins from holds (`groups`), and the name
-    each plugin with no install record goes by (`names`). A folder changed since Claude Code read it, at its start or
-    for a worktree in `made` as the record is kept, may not be the one it read, and one with no file number can't be
-    told by it, so both are left to the time check."""
+    synced skill, is (`held`), which plugins each folder the session loads plugins from holds (`groups`), the name each
+    plugin with no install record goes by (`names`), the entries of each skills folder whose names hold a colon
+    (`colon`), and how `enabledPlugins` sets each plugin id (`switch`). A folder changed since Claude Code read it at its
+    start may not be the one it read, and one with no file number can't be told by it, so both are left to the time
+    check. A worktree in `made`, which this process made under a second ago, is kept as it is."""
     home = store.claude_home()
     began = launch.started(os.environ.get("CLAUDE_PID"))
     trees = [Path(tree) for tree in made]
+    around = agents.around(trees)
     managed = [Path(settings.MANAGED_SETTINGS[0]).parent / ".claude"] if settings.MANAGED_SETTINGS else []
     roots = cfg.skill_folders(project)
     mains = [main for folder in roots if (main := cfg.main_checkout(folder))]
@@ -1220,21 +1268,22 @@ def start_folders(project: Path, made: Iterable[str] = ()) -> dict:
     accounts = _with_manifests(synced, any_folder=True)[0]
     tops += [synced, *accounts, *(skill for account in accounts for skill in _with_manifests(account, any_folder=True)[0]),
              plugins]
-    tops += [step for root, _ in _every_plugin(True, project) for step in (root, root.parent)]
+    tops += [root for root, _ in _every_plugin(True, project)]
 
-    def since(folder: Path) -> float:
-        made_here = any(folder == tree or tree in folder.parents for tree in trees)
-        return (store.now() if made_here else began) - 1
+    def fresh(folder: Path) -> bool:
+        return str(folder) in around or any(folder == tree or tree in folder.parents for tree in trees)
 
     def kept(folder: Path) -> bool:
         # Claude Code writes in the config folder and the synced ones as it starts or syncs, so their times can't tell.
-        if began is None or _written(folder, home) or os.path.dirname(os.path.dirname(str(folder))) == str(synced):
+        if began is None or fresh(folder) or _written(folder, home) or \
+                os.path.dirname(os.path.dirname(str(folder))) == str(synced):
             return True
         if os.path.lexists(folder):
-            return not _moved(folder, since(folder))
-        # Missing at the start only where the nearest folder above is as it was then.
+            return not _moved(folder, began - 1)
+        # Missing at the start where the nearest folder above is as it was then. Claude Code writes in the config folder
+        # as it starts, so a folder missing from it when the record is kept is taken as missing then.
         up = next((p for p in folder.parents if os.path.lexists(p)), None)
-        return up is not None and (_written(up, home) or not _moved(up, since(up)))
+        return up is not None and (fresh(up) or _written(up, home) or not _moved(up, began - 1))
 
     def known(folder: Path) -> tuple | None | bool:
         identity = agents._identity(folder)
@@ -1248,7 +1297,27 @@ def start_folders(project: Path, made: Iterable[str] = ()) -> dict:
     names = {str(root): own for root, (own,) in _unrecorded(project)[0]
              if plugins in root.parents or kept(root / ".claude-plugin" / "plugin.json")}
     held = {str(step): identity for step in dict.fromkeys(tops) if (identity := known(step)) is not False}
-    return {"held": held, "groups": groups, "names": names}
+    colon = {str(folder): entries for folder in dict.fromkeys(base / "skills" for base in (*bases, *managed, home))
+             if isinstance(held.get(str(folder)), tuple) and (entries := _colon_entries(folder)) is not None}
+    return {"held": held, "groups": groups, "names": names, "colon": colon, "switch": _switches(project)}
+
+
+def _colon_entries(folder: Path) -> dict | None:
+    """The entries of a skills folder whose names hold a colon, by what each is; None where it can't be listed whole."""
+    found: dict[str, tuple] = {}
+    try:
+        with os.scandir(folder) as listing:
+            for count, entry in enumerate(listing):
+                if count >= SCAN_ENTRIES:
+                    return None
+                if ":" in entry.name:
+                    identity = agents._identity(entry.path)
+                    if not isinstance(identity, tuple):
+                        return None
+                    found[entry.name] = identity
+    except (OSError, ValueError):
+        return None
+    return found
 
 
 def _with_manifests(folder: Path | str, any_folder: bool = False) -> tuple[list[Path], bool]:
@@ -1403,7 +1472,7 @@ def _plugin_commands(root: Path, prefix: list[str], leaf: str, search: _Search) 
 
 
 def _files(name: str, project: Path, unsure: bool = False, until: float | None = None, nested: bool = True,
-           limited: bool = False) -> tuple[list[Found], bool, _Search]:
+           limited: bool = False, held: bool = False) -> tuple[list[Found], bool, _Search]:
     """Every file a skill or command called `name` may be, wherever Claude Code loads one from, by folder name or the name
     its frontmatter gives (or, with `unsure`, a `name` this reader can't tell); whether the search stopped short of
     looking everywhere; and the search, with the files found only for a `name` it can't tell. A bare name walks the nested skills folders,
@@ -1411,7 +1480,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     has a skill folder or a command file of exactly that name, which Claude Code runs over a nested one; a nested twin
     can take the name from a skill that only its `name` gives. Without `nested` a colon name skips the walk when its
     plugin's skill or command, or a skill in the folder its prefix names, has it. `limited` adds the folders the
-    session's first start looked in."""
+    session's first start looked in, and `held` says the mod holds every subagent to the limits."""
     search, found = _Search(unsure, until), []
     *prefix, leaf = name.split(":")
     folders = cfg.project_folders(project)
@@ -1505,9 +1574,9 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
             hits = [(path, source) for path, _ in _in_plugin(root, leaf, search, whole=rest if inner else None)
                     + _plugin_commands(root, inner, leaf, search) + named]
             _inside_plugin(search, root, hits, marks)
-            # Under a limit only a plugin Claude Code surely loaded holds the name over a skill elsewhere of that `name`.
+            # Without the mod, only a plugin Claude Code surely loaded holds the name over a skill elsewhere of that `name`.
             shadowed = shadowed or any(path not in search.guessed for path, _ in hits) and (
-                not limited or _answers(root, name[:len(name) - len(rest) - 1], project))
+                not limited or held or root == cfg.PLUGIN_ROOT or _answers(root, name[:len(name) - len(rest) - 1], project))
             found, settles = found + hits, settles + hits
     for bucket in _synced(search) if limited and prefix == [SYNCED] else ():
         hits = _in_skills(bucket, leaf, "synced", search)
@@ -1531,8 +1600,8 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     for base, source in skill_bases + beside:  # a skill whose folder or `name` has the colon in it
         found += _in_skills(base / "skills", leaf, source, search, whole=name)
     # No nested skill can take a colon name over a plugin's own, so with every other folder read the plugin's settles it.
-    # Claude Code also runs the plugin's own over a project skill of that `name`, so a change where only such a skill
-    # could be leaves what runs alone.
+    # Claude Code also runs the plugin's own over a project skill whose `name` gives the colon name, though not over a
+    # skill folder of exactly that name, which `_colon_gone` checks.
     shadowed = search.answered = shadowed and not search.cut
     if not nested and any(path not in search.guessed for path, _ in settles):
         search.broad = set(search.looked[mark:]) - set(search.looked[:mark])
@@ -1562,11 +1631,10 @@ def _answers(root: Path, own: str, project: Path) -> bool:
     conflicts")."""
     argv, _, sure = _launch()
     plugins, unread = _unrecorded(project)
-    if argv and not sure or unread:  # a plugin it can't read may have the name
+    if not argv or not sure or unread:  # arguments it can't read, or a plugin it can't read, may give the name
         return False
-    began = launch.started(os.environ.get("CLAUDE_PID"))
-    home, since = store.claude_home(), None if began is None else began - 1
-    # A skills folder's plugin or a synced one ranks below an install, and loads only in a trusted session.
+    home = store.claude_home()
+    # A skills folder's plugin or a synced one ranks below an inline plugin and an install.
     low = {home / "skills", *(Path(f) / ".claude" / "skills" for f in (os.environ.get("CLAUDE_PROJECT_DIR") or project, project))}
     named = [r for r, names in plugins if own in names]
     inline = [r for r in named if r.parent not in low and home / "plugins" / "synced" not in r.parents]
@@ -1575,16 +1643,43 @@ def _answers(root: Path, own: str, project: Path) -> bool:
     if root in named and root not in inline or root in inline and not agents.manifest(root) and _with_manifests(root)[0]:
         return False
     if root in inline:
-        sure, on = settings.plugin_switch(project, f"{own}@inline", since)
+        sure, on = _switch(project, f"{own}@inline")
         return len(inline) == 1 and not locked and sure and on is not False \
             and agents.manifest(root).get("defaultEnabled") is not False
     ids, given = agents.plugin_ids(root), agents.manifest(root).get("name")
     if inline or root not in agents.installed_roots() or any(key not in ids for key in locked) or not (
             given == own or given is None and any(key.rpartition("@")[0] == own for key in ids)):
         return False
-    if any(r != root and agents.manifest(r).get("name") == own for r in agents.installed_roots()):
+    if any(r != root and own in _install_names(r) for r in agents.installed_roots()):
         return False
-    return any(settings.plugin_switch(project, key, since) == (True, True) for key in ids)
+    return any(_switch(project, key) == (True, True) for key in ids)
+
+
+def _install_names(root: Path) -> set[str]:
+    """The names an installed plugin may go by: its manifest's, else the plugin part of each id it is installed as."""
+    given = agents.manifest(root).get("name")
+    return {given} if isinstance(given, str) and given else {key.rpartition("@")[0] for key in agents.plugin_ids(root)}
+
+
+def _switches(project: Path, since: float | None = None) -> dict | None:
+    """`settings.plugin_switches` for this session; None where its `--add-dir` folders aren't known for sure."""
+    added, sure = _added(project)
+    return settings.plugin_switches(project, added, since) if sure else None
+
+
+def _switch(project: Path, key: str) -> tuple[bool, bool | None]:
+    """How `enabledPlugins` sets the plugin id `key`, and whether Claude Code surely started with that: the session start
+    recorded the same value, or with no record, no settings file changed since the start."""
+    record = agents.recorded_skills()
+    began = launch.started(os.environ.get("CLAUDE_PID"))
+    now = cfg._kept(("switches", project), lambda: _switches(project, None if record or began is None else began - 1))
+    if now is None or key in now and now[key] is None:
+        return False, None
+    if record:
+        then = record.get("switch")
+        if not isinstance(then, dict) or (key in then) != (key in now) or then.get(key) != now.get(key):
+            return False, None
+    return True, now.get(key)
 
 
 def _named_at_start(path: Path, top: Path, most: int) -> bool:
@@ -1609,17 +1704,21 @@ def _exact(folder: Path, entry: str) -> bool:
 def _settled(name: str, project: Path, commands: bool) -> bool:
     """Whether what Claude Code runs for the name is a project or personal skill folder, or with `commands` a project
     command file, of exactly the name, read at the start, with nothing changed since in its folder or in one ranked
-    above it: then no added folder's or plugin's skill of that `name` runs. Claude Code runs a managed skill over a
-    personal one, a personal one over a project's, and any skill over a command (skills.md, "Resolve skills that share
-    a name"). A managed skill is unprobed, and no doc ranks a personal command, so neither settles."""
+    above it: then no added folder's or plugin's skill of that `name` runs. Between skill folders of the name, Claude
+    Code runs a managed one over a personal one and a personal one over a project's, any skill runs over a command, and
+    an `--add-dir` folder's skill over a project's command (skills.md, "Resolve skills that share a name"). A managed
+    skill is unprobed, an added or listed folder's rank among the others is unprobed, and no doc ranks a personal
+    command, so none of them settles."""
     began = launch.started(os.environ.get("CLAUDE_PID"))
     if not _safe(name) or began is None:
         return False
     home = store.claude_home()
     projects = [folder / ".claude" for folder in cfg.skill_folders(project)]
     managed = [Path(settings.MANAGED_SETTINGS[0]).parent / ".claude"] if settings.MANAGED_SETTINGS else []
-    ranks = [[(base, False) for base in managed], [(home, True)], [(base, True) for base in projects]]
-    kinds = ["skills"] * 3
+    added = [folder / ".claude" for folder in (*added_folders(project), *_beside(project, True)[:LISTED_DIRS])]
+    ranks = [[(base, False) for base in managed], [(home, True)], [(base, True) for base in projects],
+             [(base, False) for base in added]]
+    kinds = ["skills"] * 4
     if commands:
         ranks, kinds = ranks + [[(home, False)], [(base, True) for base in projects]], kinds + ["commands"] * 2
     for rank, kind in zip(ranks, kinds):
