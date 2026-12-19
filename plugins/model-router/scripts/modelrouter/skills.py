@@ -849,7 +849,10 @@ def _take(block: bytes | None, main: bool, began: float, entry: dict, open_ids: 
                 entry["over"] = True
         at = block.find(LOAD_MARK, stop)
     if main:
-        marks = sorted(found for mark in (LISTING, MOVED) for found in _all(block, mark))
+        marks = list(_all(block, MOVED))
+        # Past the first full list, only one after a /cd adds anything, so a block with no /cd skips the search.
+        if marks or entry.get("offered") is None or entry.get("moved") and entry.get("after") is None:
+            marks = sorted([*marks, *_all(block, LISTING)])
         stop = -1
         for at in marks:
             if at < stop:
