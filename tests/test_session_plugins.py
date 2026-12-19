@@ -1540,6 +1540,7 @@ class ASkillFolderNamedForAPluginsSkill(SessionPluginCase):
         self.root = self.plugin(self.other / "q", "q", "haiku")
         self.started(["claude", "--plugin-dir", str(self.root)])
 
+    @unittest.skipIf(os.name == "nt", "Windows allows no colon in a folder's name")
     def test_a_project_or_personal_folder_of_the_name_gone_since_the_start_refuses(self):
         for where in (self.project / ".claude" / "skills", self.home / "skills"):
             with self.subTest(where=where.parent.name):
@@ -1550,6 +1551,7 @@ class ASkillFolderNamedForAPluginsSkill(SessionPluginCase):
                 shutil.rmtree(gone)
                 self.assertIn("restart Claude Code", self.asked("q:deploy"))
 
+    @unittest.skipIf(os.name == "nt", "Windows allows no colon in a folder's name")
     def test_one_beside_an_installed_plugin_counts_too(self):
         root = self.plugin(self.home / "plugins" / "cache" / "mk" / "p" / "1.0", "p", "haiku")
         self.installed(root, "p@mk")
@@ -1561,6 +1563,7 @@ class ASkillFolderNamedForAPluginsSkill(SessionPluginCase):
         shutil.rmtree(gone)
         self.assertEqual(self.verdict("p:deploy"), "deny")
 
+    @unittest.skipIf(os.name == "nt", "Windows allows no colon in a folder's name")
     def test_with_no_record_the_skills_folders_own_time_counts(self):
         gone = self.put(FORK.format("haiku").encode(), name="q:deploy").parent
         shutil.rmtree(gone)
@@ -1568,14 +1571,15 @@ class ASkillFolderNamedForAPluginsSkill(SessionPluginCase):
         with self.newer(gone.parent):
             self.assertEqual(self.verdict("q:deploy"), "deny")
 
+    @unittest.skipIf(os.name == "nt", "Windows allows no colon in a folder's name")
     def test_another_skill_added_or_edited_beside_it_changes_nothing(self):
         self.put(FORK.format("haiku").encode(), name="q:deploy")
         other = self.put(PLAIN.encode(), name="notes")
         self.start()
         with self.newer(other, other.parent, other.parent.parent):
-            # On Windows a change in the skills folder may be a rename that swapped q:deploy's copy in.
-            self.assertEqual(self.verdict("q:deploy"), "deny" if skills.WRITE_TIMES else "")
+            self.assertEqual(self.verdict("q:deploy"), "")
 
+    @unittest.skipIf(os.name == "nt", "Windows allows no colon in a folder's name")
     def test_one_named_for_this_plugins_own_skill_counts_too(self):
         gone = self.put(FORK.format("opus").encode(), name="model-router:route").parent
         self.start()
