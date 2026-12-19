@@ -3,6 +3,7 @@
 refuse the call: a Skill call has no model to rewrite."""
 from __future__ import annotations
 
+import functools
 import itertools
 import os
 import re
@@ -948,7 +949,12 @@ def _since(paths: Iterable[Path], began: float, absent: bool = True) -> bool:
 
 def _chain(path: Path, top: Path) -> list[Path]:
     """`path` and each folder above it up to `top`: a rename or a link anywhere on the way changes what a name leads to."""
-    return [path, *(folder for folder in path.parents if folder == top or top in folder.parents)]
+    steps = [path]
+    for folder in path.parents:
+        steps.append(folder)
+        if folder == top:
+            return steps
+    return [path]
 
 
 def _top(path: Path, search: _Search) -> Path:
@@ -957,8 +963,8 @@ def _top(path: Path, search: _Search) -> Path:
     return _top_of(path, search.homes.get(path))
 
 
-def _top_of(path: Path, root: Path | None) -> Path:
-    home = store.claude_home()
+def _top_of(path: Path, root: Path | None, home: Path | None = None) -> Path:
+    home = home or store.claude_home()
     if root is not None:
         synced = home / "plugins" / "synced"
         return synced if root.parent.parent == synced else root.parent
@@ -982,12 +988,19 @@ def _moved(path: Path | str, since: float) -> bool:
     return (when := _newest(path)) is not None and when >= since
 
 
-def _written(folder: Path) -> bool:
+def _written(folder: Path, home: Path | None = None) -> bool:
     """Whether Claude Code writes in `folder` as it starts or syncs, so its own time can't tell a change: the config
     folder, the synced folders and their account folders."""
-    home = store.claude_home()
-    return folder == home or any(synced in (folder, folder.parent) for synced in (home / "skills" / "synced",
-                                                                                    home / "plugins" / "synced"))
+    text, base = str(folder), str(home or store.claude_home())
+    if not text.startswith(base):
+        return False
+    synced = _synced_folders(base)
+    return text == base or text in synced or os.path.dirname(text) in synced
+
+
+@functools.lru_cache(maxsize=8)
+def _synced_folders(home: str) -> tuple[str, str]:
+    return str(Path(home, "skills", "synced")), str(Path(home, "plugins", "synced"))
 
 
 def _renamed_in(step: Path, since: float) -> bool:
@@ -1011,7 +1024,7 @@ def _changed(path: Path, top: Path, began: float) -> Path | None:
     return None
 
 
-def _stirred(folder: Path, kind: str, wanted: Iterable[str], top: Path, began: float) -> tuple[Path | None, set[Path]]:
+def _stirred(folder: Path, kind: str, wanted: Iterable[str], top: Path, began: float) -> tuple[Path | None, set[str]]:
     """The first of `folder`, the folders on the way to it from `top`, and what in it can change which file a name
     reaches, that isn't as Claude Code read it, else None; and the paths in it that were timed. A skills folder counts
     with each skill folder and its SKILL.md; a commands folder whose files go by path, with the file and folder of each
@@ -1021,7 +1034,7 @@ def _stirred(folder: Path, kind: str, wanted: Iterable[str], top: Path, began: f
     return cfg._kept(("stirred", folder, kind, wanted, top, began), lambda: _stir(folder, kind, wanted, top, began))
 
 
-def _stir(folder: Path, kind: str, wanted: frozenset[str], top: Path, began: float) -> tuple[Path | None, set[Path]]:
+def _stir(folder: Path, kind: str, wanted: frozenset[str], top: Path, began: float) -> tuple[Path | None, set[str]]:
     held, timed = _held(), set()
     if held.get(str(folder), ()) is None:
         return None, timed
@@ -1034,57 +1047,58 @@ def _stir(folder: Path, kind: str, wanted: frozenset[str], top: Path, began: flo
             return step, timed
         if was != () and step != folder and not _renamed_in(step, since):
             continue
-        if not _written(step) and _moved(step, since):
+        if not _written(step, home) and _moved(step, since):
             return step, timed
     if not os.path.lexists(folder):
         # Gone since, or never there: the nearest folder above that is there tells which.
         up = next((p for p in folder.parents if os.path.lexists(p)), None)
         if up is None or held.get(str(up), ()) is None:
             return None, timed
-        return (up if not _written(up) and _moved(up, _since_read(up, began)) else None), timed
+        return (up if not _written(up, home) and _moved(up, _since_read(up, began)) else None), timed
+    # Paths stay strings here, since a large folder has thousands of entries.
     if kind == "commands":
-        paths = [folder / entry for name in wanted for entry in (f"{name}.md", name)] + [folder / "SKILL.md"]
+        paths = [str(folder / entry) for name in wanted for entry in (f"{name}.md", name)] + [str(folder / "SKILL.md")]
     else:
-        paths = []
+        paths, written, personal = [], _written(folder, home), folder == home / "skills"
         try:
             with os.scandir(folder) as listing:
                 for entry in itertools.islice(listing, SCAN_ENTRIES):
-                    if entry.name.startswith(".") and _written(folder):
+                    if entry.name.startswith(".") and written:
                         continue  # a sync round's own files
-                    if folder == home / "skills" and entry.name == "synced":
+                    if personal and entry.name == "synced":
                         continue  # the synced skills have their own record
                     if _isdir(entry):
-                        paths += [Path(entry.path), Path(entry.path, "SKILL.md")] if kind == "skills" else [Path(entry.path)]
+                        paths += [entry.path, os.path.join(entry.path, "SKILL.md")] if kind == "skills" else [entry.path]
                     elif kind == "plugin" and entry.name.lower().endswith(".md"):
-                        paths.append(Path(entry.path))
+                        paths.append(entry.path)
         except (OSError, ValueError):
             pass
-        if _written(folder):  # an account folder of synced skills: each skill folder it held is recorded
-            paths += [Path(key) for key in held if Path(key).parent == folder]
+        if written:  # an account folder of synced skills: each skill folder it held is recorded
+            paths += [key for key in held if Path(key).parent == folder]
     for path in paths:
         timed.add(path)
-        was = held.get(str(path), ())
+        was = held.get(path, ())
         if was is not None and was != () and not agents.same_folder(path, was) or _moved(path, since):
-            return path, timed
+            return Path(path), timed
     return None, timed
 
 
 def _left(search: _Search, began: float) -> Path | None:
     """The first folder the search listed, or what in it can change which file a name reaches, that isn't as Claude
     Code read it, else None: a skill deleted, renamed or renamed by `name` there may still run."""
-    timed: set[Path] = set()
-    skip = search.broad if search.answered else set()
+    timed: set[str] = set()
+    skip, home = search.broad if search.answered else set(), store.claude_home()
     for folder in dict.fromkeys(search.looked):
         if folder in skip:
             continue
-        top = _top_of(folder, search.within.get(folder))
+        top = _top_of(folder, search.within.get(folder), home)
         step, seen = _stirred(folder, search.kinds.get(folder, "plugin"), search.wanted.get(folder, ()), top, began)
         if step is not None:
             return step
         timed |= seen
     reads: dict[Path, float] = {}
     for path in dict.fromkeys([*search.read, *search.dropped]):
-        if path in timed or path.parent in skip or path.parent.parent in skip:
+        if str(path) in timed or path.parent in skip or path.parent.parent in skip:
             continue
         if path.parent not in reads:
             reads[path.parent] = _since_read(path.parent, began)
@@ -1176,13 +1190,14 @@ def _plugins_moved(name: str, search: _Search, project: Path, began: float) -> b
     if any(isinstance(members, dict) and not all(agents.same_folder(root, was) for root, was in members.items())
            for members in groups.values()):
         return True
+    # A sync round rewrites an account folder's own files, so one with no record counts only through the folder above.
+    synced = store.claude_home() / "plugins" / "synced"
     # Claude Code keeps the name a plugin's manifest gave it at the start until the plugins reload.
     for root, (own,) in _unrecorded(project)[0]:
         kept = names.get(str(root))
-        if own != kept if kept is not None else _moved(root / ".claude-plugin" / "plugin.json", _since_read(root, began)):
+        if own != kept if kept is not None else synced not in root.parents and _moved(
+                root / ".claude-plugin" / "plugin.json", _since_read(root, began)):
             return True
-    # A sync round rewrites an account folder's own files, so one with no record counts only through the folder above.
-    synced = store.claude_home() / "plugins" / "synced"
     rest = [folder for folder in _session_folders(project) if str(folder) not in groups and folder.parent != synced]
     return _since(rest, began, absent=False)
 
@@ -1213,13 +1228,13 @@ def start_folders(project: Path, made: Iterable[str] = ()) -> dict:
 
     def kept(folder: Path) -> bool:
         # Claude Code writes in the config folder and the synced ones as it starts or syncs, so their times can't tell.
-        if began is None or _written(folder) or folder.parent.parent == synced:
+        if began is None or _written(folder, home) or os.path.dirname(os.path.dirname(str(folder))) == str(synced):
             return True
-        if os.path.lexists(folder):
-            return not _moved(folder, since(folder))
+        if (when := _newest(folder)) is not None:
+            return when < since(folder)
         # Missing at the start only where the nearest folder above is as it was then.
         up = next((p for p in folder.parents if os.path.lexists(p)), None)
-        return up is not None and (_written(up) or not _moved(up, since(up)))
+        return up is not None and (_written(up, home) or not _moved(up, since(up)))
 
     def known(folder: Path) -> tuple | None | bool:
         identity = agents._identity(folder)
