@@ -1349,7 +1349,7 @@ class ASkillSyncedFromClaudeAi(SessionPluginCase):
         self.installed(self.plugin(self.home / "plugins" / "cache" / "mk" / "acme" / "1.0", "acme", "haiku"), "acme@mk")
         bucket = self.home / "plugins" / "synced" / "org_acct"
         self.plugin(bucket / "devs", "devs", "haiku")
-        with self.newer(bucket):
+        with self.newer(bucket, bucket / "devs" / ".claude-plugin" / "plugin.json"):
             for name in ("acme:deploy", "devs:deploy"):
                 with self.subTest(name=name):
                     self.assertEqual(self.verdict(name), "")
