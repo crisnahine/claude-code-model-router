@@ -499,7 +499,7 @@ def _touched(path: Path, since: float) -> bool:
             paths = [path.parent]
         else:
             paths = [path, *path.iterdir()] if path.is_dir() else [path]
-        return any(max(info.st_mtime, info.st_ctime) >= since for info in map(os.lstat, paths))
+        return any(launch.changed_by(info) >= since for info in map(os.lstat, paths))
     except (OSError, ValueError):
         return True
 

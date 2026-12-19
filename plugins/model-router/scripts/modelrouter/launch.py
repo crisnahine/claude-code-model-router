@@ -4,6 +4,7 @@ environment is never kept, printed or logged."""
 from __future__ import annotations
 
 import json
+import os
 import sys
 from typing import Iterable
 
@@ -169,6 +170,21 @@ def started(pid: object) -> float | None:
     except (OSError, ValueError, IndexError, AttributeError, ImportError):
         pass
     return None
+
+
+# How much earlier than `started` a change made after the start can look: Linux counts a start in ticks and reads it up
+# to 0.02 s late (measured), and a Windows file time can trail by a clock tick.
+_START_SLACK = 0.03 if sys.platform.startswith("linux") else 0.02 if sys.platform == "win32" else 0.0
+
+
+def changed_by(info: os.stat_result) -> float:
+    """The latest time the last change to a file could have been, by its status, on the clock `started` reads: a time in
+    whole seconds can be up to a second early, or two where it is even, as on FAT, and one in hundredths a hundredth."""
+    return max(ns / 1e9 + _coarse(ns) for ns in (info.st_mtime_ns, info.st_ctime_ns)) + _START_SLACK
+
+
+def _coarse(ns: int) -> float:
+    return 2.0 if ns % 2_000_000_000 == 0 else 1.0 if ns % 1_000_000_000 == 0 else 0.01 if ns % 10_000_000 == 0 else 0.0
 
 
 # Claude Code's options on 2.1.350 and 2.1.351, hidden ones included, by what each takes, as measured: a command line
