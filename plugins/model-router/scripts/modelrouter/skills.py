@@ -15,7 +15,7 @@ from collections import deque
 from collections.abc import Iterable
 from pathlib import Path
 
-from . import agents, launch, router, session, settings, spawn, store
+from . import agents, launch, router, session, settings, spawn, store, transcript
 from . import config as cfg
 
 SCAN_DIRS = 20000  # folders walked below the repository for nested .claude/skills folders
@@ -33,6 +33,10 @@ SKILL_BYTES = 1_000_000
 FILE_BYTES = 1 << 20
 Found = tuple[Path, str]  # a skill file and where it comes from: "project", "user", "plugin" or "synced"
 SYNCED = "anthropic-skills"  # the prefix of a skill Claude Code synced from claude.ai
+LOADS = "nested-loads"  # per Claude Code process: how far each transcript was read, and the nested skill loads found
+LOADS_KEPT = 500
+LOAD_MARK = b'"dynamic_skill"'
+LOAD_CHUNK = 1 << 23
 # Windows Python reads no status change time, so a rename in a folder shows only in that folder's own write time.
 WRITE_TIMES = os.name == "nt"
 
@@ -59,6 +63,8 @@ class _Search:
         self.broad: set[Path] = set()  # folders listed for a skill whose own folder or `name` holds a colon name
         self.answered = False  # a plugin Claude Code surely loaded has the colon name, which no skill in `broad` can take
         self.below = False  # a nested skills folder holds a skill of the bare name
+        self.gone: list[Path] = []  # nested skills folders Claude Code loaded the name from that no longer hold it
+        self.untold = False  # nothing holds the name and the transcript, which says what was loaded, can't be read
 
     def listed(self, folder: Path, kind: str, name: str | None = None) -> None:
         """Keeps `folder` as listed, with its kind, and for a commands folder the name it was searched for."""
@@ -93,12 +99,13 @@ class _Search:
 
 
 class _Ignore:
-    """The folders git ignores below a repository root, as far as its .git/info/exclude and root .gitignore say so in a name
-    or path pattern of printable ASCII with `*`, `?`, a leading `**/` or trailing `/**`, or a `!` that takes one back. Claude
-    Code loads no nested skills folder from a folder git ignores, and none anywhere when there is no repository. A folder
-    stays searched where a `.gitignore` between the root and it holds a `!` line or is read short, where a `!` line has a
-    shape this reader doesn't follow, or where its path isn't ASCII, since git matches the bytes of the composed name. A `!`
-    line matches without case, so it takes back more."""
+    """The folders git ignores below a repository root, as far as its .git/info/exclude and root .gitignore say so in a
+    name or path pattern of printable ASCII with `*`, `?`, a leading `**/` or trailing `/**`, or a `!` that takes one
+    back. Claude Code loads no nested skills folder from a folder git ignores. With no repository it loads them all, so
+    nothing is skipped there (measured on 2.1.351 and 2.1.352). A folder stays searched where a `.gitignore` between the
+    root and it holds a `!` line or is read short, where a `!` line has a shape this reader doesn't follow, or where its
+    path isn't ASCII, since git matches the bytes of the composed name. A `!` line matches without case, so it takes
+    back more."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
@@ -301,9 +308,7 @@ def typed(hook_input: dict, snap: settings.Snapshot) -> dict | None:
     if not typed_command(hook_input):
         return None
     limited = bool(snap.options.cap or snap.options.floor)
-    # Also notes an `effort` the skill sets for the turn; with no limit that is all it does, so a colon name for its
-    # plugin's skill or command, or for a skill in the folder its prefix names, walks no nested folder.
-    out = _check(name.strip(), hook_input, snap, nested=limited)
+    out = _check(name.strip(), hook_input, snap)  # also notes an `effort` the skill sets for the turn
     if not limited:
         return None
     reason = ((out or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason")
@@ -317,7 +322,7 @@ def _you(text: str) -> str:
     return text.replace(", or to ", ", or ").replace("the user set", "you set")
 
 
-def _check(name: str, hook_input: dict, snap: settings.Snapshot, nested: bool = True) -> dict | None:
+def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:
     options = snap.options
     if options.mode != "auto" or not name:
         return None
@@ -331,9 +336,10 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, nested: bool = 
     reg, bound = snap.registry, None
     facts = router.Facts(agent=name, tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
     mod = limited and session.mod_runs(hook_input.get("session_id"), snap.options)
+    loaded = loaded_nested(hook_input) if limited and not mod else []
     try:
-        files, cut, search = _files(name, snap.project, limited, None if limited else time.monotonic() + OPEN_SECONDS, nested,
-                                     limited, mod)
+        files, cut, search = _files(name, snap.project, limited, None if limited else time.monotonic() + OPEN_SECONDS,
+                                     limited, mod, loaded)
     except UnicodeError:
         files, cut, search = [], False, _Search()  # a name that no folder can hold
     read, agent_files = [], []
@@ -668,6 +674,119 @@ def _distinct(paths: list[Path], search: _Search) -> list[Path]:
     return kept
 
 
+def loaded_nested(hook_input: dict) -> list[tuple[Path, frozenset[str]]] | None:
+    """The nested skills folders this Claude Code process loaded skills from, with the names each gave, as it writes each
+    load to the session's transcript, or to a subagent's own where that subagent's work loaded it. Claude Code keeps
+    running a loaded copy after its folder is removed, and a resume or a /clear loads none again, so a load from before
+    this process started counts for nothing. None where the transcript is named but can't be read, as with
+    --no-session-persistence; [] where the hook names none. Each file is read from where the last look stopped."""
+    named = hook_input.get("transcript_path")
+    if not isinstance(named, str) or not named or "\0" in named:
+        return []
+    main = Path(os.path.expanduser(named))
+    pid = os.environ.get("CLAUDE_PID")
+    began = launch.started(pid)
+    key = f"{pid}@{began}" if pid and began is not None else None
+
+    def look() -> list | None:
+        out: list | None = []
+
+        def change(entry: dict) -> None:
+            nonlocal out
+            seen = entry.get("seen") if isinstance(entry.get("seen"), dict) else {}
+            loads = entry.get("loads") if isinstance(entry.get("loads"), list) else []
+            for path in _transcripts(main):
+                offset = seen.get(str(path))
+                done, rows = _load_rows(path, offset if isinstance(offset, int) else 0)
+                if rows is None:
+                    if path == main:
+                        out = None
+                        return
+                    continue
+                seen[str(path)] = done
+                loads += [load for row in rows if (load := _load(row, began)) is not None and load not in loads]
+            entry.update(seen=seen, loads=loads[-LOADS_KEPT:])
+            out = entry["loads"]
+        if key is None:
+            change({})
+        else:
+            store.mutate_entry(LOADS, key, change, max_age=7 * 86400)
+        return out
+    loads = cfg._kept(("nested loads", named), look)
+    if loads is None:
+        return None
+    merged: dict[str, set[str]] = {}
+    for folder, names in loads:
+        merged.setdefault(folder, set()).update(names)
+    return [(Path(folder), frozenset(names)) for folder, names in merged.items()]
+
+
+def _transcripts(main: Path) -> list[Path]:
+    """The session's transcript and its subagents' transcripts beside it."""
+    try:
+        subs = sorted(p for p in (main.parent / main.stem / "subagents").iterdir() if p.suffix == ".jsonl")
+    except (OSError, ValueError):
+        subs = []
+    return [main, *subs]
+
+
+def _load_rows(path: Path, offset: int) -> tuple[int, list[bytes] | None]:
+    """Where whole lines of `path` end, and its lines from `offset` that hold a load; None where it can't be read. A file
+    shorter than `offset` was written again, so it is read from the start."""
+    rows: list[bytes] = []
+    try:
+        if os.stat(path).st_size == offset:
+            return offset, rows
+        with open(path, "rb") as fh:
+            if os.fstat(fh.fileno()).st_size < offset:
+                offset = 0
+            fh.seek(offset)
+            carry, done = b"", offset
+            while chunk := fh.read(LOAD_CHUNK):
+                data = carry + chunk
+                end = data.rfind(b"\n") + 1
+                block, carry = data[:end], data[end:]
+                at = block.find(LOAD_MARK)
+                while at >= 0:
+                    start, stop = block.rfind(b"\n", 0, at) + 1, block.find(b"\n", at)
+                    rows.append(block[start:stop])
+                    at = block.find(LOAD_MARK, stop)
+                done += len(block)
+    except (OSError, ValueError):
+        return offset, None
+    return done, rows
+
+
+def _load(raw: bytes, began: float | None) -> list | None:
+    """[folder, names] for a load Claude Code wrote at or after `began`, else None."""
+    try:
+        row = store.loads(raw)
+        attachment = row["attachment"]
+        folder, names = attachment["skillDir"], attachment["skillNames"]
+        at = transcript.time_of(str(row["timestamp"]))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+    if attachment.get("type") != "dynamic_skill" or not isinstance(folder, str) or not os.path.isabs(folder) \
+            or "\0" in folder or not isinstance(names, list) or began is not None and at < began - 0.05:
+        return None
+    return [folder, sorted({name for name in names if isinstance(name, str) and name})]
+
+
+def _recorded(loaded: list[tuple[Path, frozenset[str]]], below: list[str], leaf: str, search: _Search,
+              found: list[Found]) -> None:
+    """Adds each skill of the name in a nested folder Claude Code loaded it from, at the path the name gives where it
+    gives one, and keeps each such folder that no longer holds the name in `search.gone`. A path is matched by its end, so
+    a start folder reached through a link matches too."""
+    tail = (*below, ".claude", "skills")
+    for folder, names in loaded:
+        if leaf not in names or below and folder.parts[-len(tail):] != tail:
+            continue
+        hits = _in_skills(folder, leaf, "project", search)
+        found += [hit for hit in hits if hit not in found]
+        if not hits:
+            search.gone.append(folder)
+
+
 def _linked(entry: os.DirEntry) -> bool:
     """A symlink, or on Windows a junction, which `is_symlink` reads as a plain folder."""
     return entry.is_symlink() or (os.name == "nt" and store.junction(entry))
@@ -679,6 +798,19 @@ def _launch() -> tuple[list[str] | None, list[tuple[str, str | None]], bool]:
         argv = launch.argv(os.environ.get("CLAUDE_PID"))
         return (argv, *launch.options(argv))
     return cfg._kept(("launch", os.environ.get("CLAUDE_PID")), read)
+
+
+def _start(project: Path) -> Path:
+    """The folder Claude Code started in: CLAUDE_PROJECT_DIR, else `project`."""
+    session = os.environ.get("CLAUDE_PROJECT_DIR")
+    return Path(session) if session else project
+
+
+def _outside(folders: list[Path], project: Path) -> list[Path]:
+    """`folders` but those below the start folder. Claude Code loads a folder below it only as a nested one, after work
+    there, though a `cd` moved the hook's cwd into it; a `/cd` elsewhere loads that folder's chain too."""
+    start = _start(project)
+    return [folder for folder in folders if start not in folder.parents]
 
 
 def _added(project: Path) -> tuple[list[Path], bool]:
@@ -1061,6 +1193,8 @@ def _stir(folder: Path, kind: str, wanted: frozenset[str], top: Path, began: flo
         if not _written(step, home) and _moved(step, since):
             return step, timed
     if not os.path.lexists(folder):
+        if str(folder) not in held and _below_start(folder):
+            return None, timed  # Claude Code loads a nested folder only after work there, which `loaded_nested` checks
         # Gone since, or never there: the nearest folder above that is there tells which.
         up = next((p for p in folder.parents if os.path.lexists(p)), None)
         if up is None or held.get(str(up), ()) is None:
@@ -1097,6 +1231,12 @@ def _stir(folder: Path, kind: str, wanted: frozenset[str], top: Path, began: flo
         if was is not None and was != () and not agents.same_folder(path, was) or _moved(path, since):
             return Path(path), timed
     return None, timed
+
+
+def _below_start(folder: Path) -> bool:
+    """Whether `folder` is a `.claude/skills` or `.claude/commands` folder of a folder below the start folder."""
+    session = os.environ.get("CLAUDE_PROJECT_DIR")
+    return bool(session) and folder.parent.name.lower() == ".claude" and Path(session) in folder.parent.parent.parents
 
 
 def _left(search: _Search, began: float, name: str) -> Path | None:
@@ -1199,6 +1339,14 @@ def _unseen(name: str, skill: str, it: str, files: list[Path], search: _Search, 
     if changed is not None:
         return (f"{_shown(changed, project)} changed after this session started, and Claude Code may still run the copy of "
                 f"{skill} it read before, which the router can't read, {MOD}, so {it} can't run. {RESTART}")
+    if search.gone:
+        return (f"Claude Code loaded {skill} from {_shown(search.gone[0], project)} in this session, which no longer holds "
+                f"it, and may still run the copy it loaded, which the router can't read, {MOD}, so {it} can't run. {RESTART}")
+    if search.untold:
+        return (f"no file holds {skill}, and this session's transcript, which says which nested skills Claude Code loaded, "
+                f"can't be read, as with --no-session-persistence, so the router can't tell whether Claude Code still runs "
+                f"one loaded from a folder since removed, {MOD}, so {it} can't run. Ask the user to run it in a session "
+                "that keeps its transcript, or to change max_tier or min_tier in /config.")
     if "unsure" in why:
         return (f"this session's launch arguments can't be read for sure, as in a `--bg` session, so the router can't "
                 f"tell which plugins they load or whether one replaces {skill}, {MOD}, so {it} can't run. Ask the user to "
@@ -1479,20 +1627,22 @@ def _plugin_commands(root: Path, prefix: list[str], leaf: str, search: _Search) 
     return found
 
 
-def _files(name: str, project: Path, unsure: bool = False, until: float | None = None, nested: bool = True,
-           limited: bool = False, held: bool = False) -> tuple[list[Found], bool, _Search]:
-    """Every file a skill or command called `name` may be, wherever Claude Code loads one from, by folder name or the name
-    its frontmatter gives (or, with `unsure`, a `name` this reader can't tell); whether the search stopped short of
-    looking everywhere; and the search, with the files found only for a `name` it can't tell. A bare name walks the nested skills folders,
-    the slow part in a large repository, unless a project, added or personal folder Claude Code loaded at start
-    has a skill folder or a command file of exactly that name, which Claude Code runs over a nested one; a nested twin
-    can take the name from a skill that only its `name` gives. Without `nested` a colon name skips the walk when its
-    plugin's skill or command, or a skill in the folder its prefix names, has it. `limited` adds the folders the
-    session's first start looked in, and `held` says the mod holds every subagent to the limits."""
+def _files(name: str, project: Path, unsure: bool = False, until: float | None = None, limited: bool = False,
+           held: bool = False, loads: list[tuple[Path, frozenset[str]]] | None = ()) -> tuple[list[Found], bool, _Search]:
+    """Every file a skill or command called `name` may be, wherever Claude Code loads one from, by folder name or the
+    name its frontmatter gives (or, with `unsure`, a `name` this reader can't tell); whether the search stopped short of
+    looking everywhere; and the search, with the files found only for a `name` it can't tell. A bare name walks the
+    nested skills folders, the slow part in a large repository, unless a project, added or personal folder Claude Code
+    loaded at start has a skill folder or a command file of exactly that name, which Claude Code runs over a nested one;
+    a nested twin can take the name from a skill that only its `name` gives. A colon name walks none, since Claude Code
+    offers no nested skill whose folder or `name` holds a colon. `limited` adds the folders the session's first start
+    looked in, and `held` says the mod holds every subagent to the limits. `loads` is `loaded_nested`: the nested
+    folders Claude Code loaded skills from, None where that can't be told."""
     search, found = _Search(unsure, until), []
     *prefix, leaf = name.split(":")
-    folders = cfg.project_folders(project)
-    roots = list(dict.fromkeys([*cfg.skill_folders(project), *(agents.recorded(project, roots=True) if limited else ())]))
+    folders = _outside(cfg.project_folders(project), project)
+    roots = _outside(list(dict.fromkeys([*cfg.skill_folders(project), *(agents.recorded(project, roots=True) if limited
+                                                                        else ())])), project)
     (added, sure), listed = _added(project), _beside(project, limited)
     search.cut, added = len(added) > ADD_DIRS, added[:ADD_DIRS]
     managed = [Path(settings.MANAGED_SETTINGS[0]).parent] if settings.MANAGED_SETTINGS else []
@@ -1531,7 +1681,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
         return exact and base in loaded, exact and base.parent not in added
 
     # Every folder but the nested ones is read first, so only nested ones can be left unread when the search stops.
-    shadowed, own, settles, kept = False, False, [], False
+    shadowed, own, kept = False, False, False
     if not prefix:
         lent, read = range(len(roots), len(roots) + len(added)), []  # where the added folders sit in skill_bases
         for i, (base, source) in enumerate(skill_bases):
@@ -1574,6 +1724,9 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
         for skills in _nested(folders, search, added):
             hits = _in_skills(skills, leaf, "project", search)
             search.below, found = search.below or bool(hits), found + hits
+        _recorded(loads or [], [], leaf, search, found)
+        search.below = search.below or bool(search.gone)
+        search.untold = loads is None and not found
         return found, search.cut, search
     search.cut, listed = search.cut or len(listed) > LISTED_DIRS, listed[:LISTED_DIRS]
     if "/" not in prefix[0]:  # a plugin's own skill or command
@@ -1588,10 +1741,9 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
             # Without the mod, only a plugin Claude Code surely loaded holds the name over a skill elsewhere of that `name`.
             shadowed = shadowed or any(path not in search.guessed for path, _ in hits) and (
                 not limited or held or root == cfg.PLUGIN_ROOT or _answers(root, name[:len(name) - len(rest) - 1], project))
-            found, settles = found + hits, settles + hits
+            found += hits
     for bucket in _synced(search) if limited and prefix == [SYNCED] else ():
-        hits = _in_skills(bucket, leaf, "synced", search)
-        found, settles = found + hits, settles + hits
+        found += _in_skills(bucket, leaf, "synced", search)
     # Measured on 2.1.350 and 2.1.351: a skill of an added folder whose plain name another one has is called `folder:skill`, or
     # `parent/folder:skill` where two folders share a name.
     for folder in (*added, *listed):
@@ -1605,21 +1757,18 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
         found += _commands(base / "commands", prefix, leaf, source, search)
     if all(map(_safe, below)):
         for folder in folders:  # a skills folder below the folder, as `apps/web:deploy` names one
-            hits = _in_skills(folder.joinpath(*below) / ".claude" / "skills", leaf, "project", search)
-            found, settles = found + hits, settles + hits
+            found += _in_skills(folder.joinpath(*below) / ".claude" / "skills", leaf, "project", search)
     mark = len(search.looked)
     for base, source in skill_bases + beside:  # a skill whose folder or `name` has the colon in it
         found += _in_skills(base / "skills", leaf, source, search, whole=name)
-    # No nested skill can take a colon name over a plugin's own, so with every other folder read the plugin's settles it.
-    # Claude Code also runs the plugin's own over a project skill whose `name` gives the colon name, though not over a
-    # skill folder of exactly that name, which `_colon_gone` checks.
+    # Claude Code runs the plugin's own over a project skill whose `name` gives the colon name, though not over a skill
+    # folder of exactly that name, which `_colon_gone` checks. Measured on 2.1.351 and 2.1.352, it offers no nested skill
+    # whose folder or `name` holds a colon, so no nested folder is walked for one.
     shadowed = search.answered = shadowed and not search.cut
-    if not nested and any(path not in search.guessed for path, _ in settles):
-        search.broad = set(search.looked[mark:]) - set(search.looked[:mark])
-        return found, search.cut and not shadowed, search
-    for skills in _nested(folders, search, added):
-        found += _in_skills(skills, leaf, "project", search, whole=name)
     search.broad = set(search.looked[mark:]) - set(search.looked[:mark])
+    if all(map(_safe, below)):
+        _recorded(loads or [], below, leaf, search, found)
+    search.untold = loads is None and not found
     return found, search.cut and not shadowed, search
 
 
@@ -1731,7 +1880,7 @@ def _settled(name: str, project: Path, commands: bool) -> bool:
     if not _safe(name) or began is None:
         return False
     home = store.claude_home()
-    projects = [folder / ".claude" for folder in cfg.skill_folders(project)]
+    projects = [folder / ".claude" for folder in _outside(cfg.skill_folders(project), project)]
     managed = [Path(settings.MANAGED_SETTINGS[0]).parent / ".claude"] if settings.MANAGED_SETTINGS else []
     added = [folder / ".claude" for folder in (*added_folders(project), *_beside(project, True)[:LISTED_DIRS])]
     ranks = [[(base, False) for base in managed], [(home, True)], [(base, True) for base in projects],

@@ -1057,10 +1057,10 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
             (self.project / f"p{i:03}").mkdir()
         # Launch arguments it can't read, as on Windows, may load another plugin of the name.
         with mock.patch.object(skills, "SCAN_DIRS", 10), mock.patch.object(skills.launch, "argv", lambda pid: ["claude"]):
-            self.assertEqual(self.verdict("acme:tool"), "")
-            for name in ("acme:other", "tool"):
+            for name in ("acme:tool", "acme:other"):  # a colon name walks no nested folder, so the cut can't reach it
                 with self.subTest(name=name):
-                    self.assertIn("stopped before", self.asked(name))
+                    self.assertEqual(self.verdict(name), "")
+            self.assertIn("stopped before", self.asked("tool"))
         # Where the plugin isn't loaded a root project skill of that `name` runs, and it is read before the walk can stop.
         self.put("name: acme:tool\ncontext: fork\nmodel: opus\n", name="x")
         with mock.patch.object(skills, "SCAN_WORK", 50_000):
@@ -1255,15 +1255,20 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         with mock.patch.object(skills, "SCAN_FILES", 3):
             self.assertIn("stopped before", self.asked("acme:tool"))
 
-    def test_a_plugin_file_whose_name_cannot_be_read_does_not_settle_a_cut_colon_search(self):
+    def test_a_colon_name_walks_no_nested_folder_so_a_large_repository_cuts_no_search_for_it(self):
         self.repository()
         root = self.home / "plugins" / "cache" / "market" / "acme" / "1.0"
         self.put(b'---\nname: "a\ndescription: x\n---\nbody\n', root / "skills", name="other")
         self.installed(root)
+        if os.name != "nt":  # Windows allows no colon in a folder's name
+            self.put("context: fork\nmodel: haiku\n", name="tool:run")
         for i in range(80):
             (self.project / f"p{i:03}").mkdir()
         with mock.patch.object(skills, "SCAN_DIRS", 10):
-            self.assertIn("stopped before", self.asked("acme:tool"))
+            for name in ("acme:tool", "tool:run"):
+                with self.subTest(name=name):
+                    self.assertEqual(self.asked(name), "")
+            self.assertIn("stopped before", self.asked("tool"))
 
     @unittest.skipIf(os.name == "nt", "Windows reads `..` in a link's target its own way")
     def test_a_chain_of_links_is_told_in_one_call(self):
@@ -1445,7 +1450,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                 self.assertEqual(self.verdict(), "")
 
     def test_the_folders_below_a_listed_one_are_not_walked(self):
-        """Measured on Claude Code 2.1.349: a skill nested below a listed folder doesn't load."""
+        """Measured on Claude Code 2.1.351 and 2.1.352: a skill nested below a listed folder doesn't load."""
         (self.project / ".git").mkdir()
         extra = Path(self.tmp.name) / "extra"
         self.put("context: fork\nmodel: opus\n", extra / "pkg" / ".claude" / "skills")
@@ -2274,25 +2279,30 @@ class ASkillsEffortRunsTheRestOfItsTurn(SkillCase):
             self.prompt("s9")
             self.asked("eff")  # a Skill call, which a folder of that name in a base skills folder settles too
         walked.assert_not_called()
-        typed_names = (("unknown-command", None), ("plug", None), ("front:part", "low"), ("named", "high"),
-                       ("proj:eff", "high"))
-        for n, (typed, level) in enumerate(typed_names, 1):
+        bare = (("unknown-command", None), ("plug", None), ("named", "high"))
+        for n, (typed, level) in enumerate(bare, 1):
             with mock.patch.object(skills, "_nested", walked):
                 self.prompt(f"w{n}", typed=typed)
             self.assertEqual(walked.call_count, n, typed)
             self.assertEqual(session.turn_effort({"session_id": "s1", "prompt_id": f"w{n}"}), level, typed)
-        # Walked for real, a nested twin with another level leaves the turn's level unknown.
+        for n, (typed, level) in enumerate((("front:part", "low"), ("proj:eff", "high"))):
+            with mock.patch.object(skills, "_nested", walked):
+                self.prompt(f"c{n}", typed=typed)  # a colon name walks none
+            self.assertEqual(walked.call_count, len(bare), typed)
+            self.assertEqual(session.turn_effort({"session_id": "s1", "prompt_id": f"c{n}"}), level, typed)
+        # Walked for real, a nested twin with another level leaves the turn's level unknown; one of a colon name isn't
+        # offered, so it leaves the root's.
         self.put("effort: low\n", self.project / "sub" / ".claude" / "skills", name="named")
         nested = self.project / "sub" / ".claude" / "skills" / "y"
         nested.mkdir(parents=True)
         (nested / "SKILL.md").write_bytes(b"---\nname: proj:eff\neffort: low\n---\nBody\n")
-        for n, typed in enumerate(("named", "proj:eff")):
+        for n, (typed, level) in enumerate((("named", None), ("proj:eff", "high"))):
             self.prompt(f"t{n}", typed=typed)
-            self.assertIsNone(session.turn_effort({"session_id": "s1", "prompt_id": f"t{n}"}), typed)
+            self.assertEqual(session.turn_effort({"session_id": "s1", "prompt_id": f"t{n}"}), level, typed)
         self.options(max_tier="opus")
         with mock.patch.object(skills, "_nested", walked):
-            self.prompt("p8", typed="apps/web:deploy")
-        self.assertEqual(walked.call_count, len(typed_names) + 1)  # under a limit a typed command's fork is checked
+            self.prompt("p8", typed="deploy")
+        self.assertEqual(walked.call_count, len(bare) + 1)  # under a limit a typed command's fork is checked
 
     def test_a_cut_while_reading_the_base_folders_stands_with_a_folder_of_the_exact_name(self):
         self.put("effort: high\n", name="eff")
@@ -2303,13 +2313,16 @@ class ASkillsEffortRunsTheRestOfItsTurn(SkillCase):
         self.prompt("p2", typed="eff")
         self.assertEqual(session.turn_effort({"session_id": "s1", "prompt_id": "p2"}), "high")
 
-    def test_a_colon_name_only_a_nested_folder_holds_is_walked_with_no_limit(self):
+    def test_a_colon_name_only_a_nested_folder_holds_is_no_skill(self):
         (self.project / ".git").mkdir()
-        nested = self.project / "sub" / ".claude" / "skills" / "y"
-        nested.mkdir(parents=True)
-        (nested / "SKILL.md").write_bytes(b"---\nname: proj:eff\neffort: low\n---\nBody\n")
+        for folder, text in (("y", b"name: proj:eff\n"), ("proj:eff", b"")):
+            if ":" in folder and os.name == "nt":
+                continue  # Windows allows no colon in a folder's name
+            nested = self.project / "sub" / ".claude" / "skills" / folder
+            nested.mkdir(parents=True)
+            (nested / "SKILL.md").write_bytes(b"---\n" + text + b"effort: low\n---\nBody\n")
         self.prompt("p1", typed="proj:eff")
-        self.assertEqual(session.turn_effort({"session_id": "s1", "prompt_id": "p1"}), "low")
+        self.assertIsNone(session.turn_effort({"session_id": "s1", "prompt_id": "p1"}))
 
     def test_a_typed_lookup_cut_short_notes_no_effort_for_a_bare_or_a_colon_name(self):
         (self.project / ".git").mkdir()
@@ -2405,14 +2418,15 @@ class ATypedLookupSettlesOnlyWhereClaudeCodeWould(SkillCase):
         self.put("effort: low\n", self.project / "apps" / "web" / ".claude" / "skills", name="deploy")
         self.assertEqual(self.walks("apps/web:deploy"), (0, "low"))
 
-    def test_a_colon_name_is_walked_under_a_limit_whatever_holds_it(self):
+    def test_a_colon_name_walks_no_nested_folder_under_a_limit(self):
+        # Measured on 2.1.351 and 2.1.352: Claude Code offers no nested skill whose folder or `name` holds a colon.
         self.options(max_tier="opus")
         (self.project / ".git").mkdir()
         (self.project / ".claude" / "skills" / "x").mkdir(parents=True)
         (self.project / ".claude" / "skills" / "x" / "SKILL.md").write_bytes(b"---\nname: proj:eff\neffort: low\n---\nBody\n")
         self.put("effort: low\n", self.project / "apps" / "web" / ".claude" / "skills", name="deploy")
         for typed in ("proj:eff", "apps/web:deploy"):
-            self.assertEqual(self.walks(typed)[0], 1, typed)
+            self.assertEqual(self.walks(typed), (0, "low"), typed)
 
     def test_a_skill_or_command_below_the_launch_folder_settles_nothing_with_the_hooks_cwd_in_it(self):
         (self.project / ".git").mkdir()

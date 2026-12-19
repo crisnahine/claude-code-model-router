@@ -774,29 +774,25 @@ class ASkillGoneOrRenamedSinceClaudeCodeReadIt(SessionPluginCase):
             self.assertEqual(self.verdict("gamma"), "")
         self.assertEqual(self.verdict("gamma"), "")
 
-    def test_for_a_plugins_own_skill_a_nested_folder_counts_by_its_own_time_and_its_entry_of_the_name(self):
-        # Measured on 2.1.351 and 2.1.352: plugin q's own deploy ran over a nested folder q:deploy, so this only adds refusals.
+    def test_a_nested_folder_changed_after_the_start_counts_for_a_bare_name_and_not_a_colon_one(self):
+        # Measured on 2.1.351 and 2.1.352: Claude Code offers no nested skill whose folder or `name` holds a colon.
         (self.project / ".git").mkdir()
         nested = self.put(PLAIN.encode(), self.project / "apps" / "web" / ".claude" / "skills", name="z")
         root = self.plugin(self.other / "q", "q", "haiku")
         self.started(["claude", "--plugin-dir", str(root)])
         self.start()
-        with self.newer(nested, nested.parent):
-            self.assertEqual(self.verdict("q:deploy"), "")
-            for name in ("q:other", "gamma"):
+        with self.newer(nested, nested.parent, nested.parent.parent):
+            for name, verdict in (("q:deploy", ""), ("q:other", ""), ("gamma", "deny")):
                 with self.subTest(name=name):
-                    self.assertEqual(self.verdict(name), "deny")
-        with self.newer(nested.parent.parent):
-            self.assertEqual(self.verdict("q:deploy"), "deny")
+                    self.assertEqual(self.verdict(name), verdict)
         if os.name == "nt":
             return  # Windows allows no colon in a folder's name
-        entry = self.put(FORK.format("haiku").encode(), nested.parent.parent, name="q:deploy").parent
-        self.assertEqual(self.verdict("q:deploy"), "")
-        os.rename(entry, entry.with_name("old"))
-        shutil.copytree(entry.with_name("old"), entry)
-        for changed in (entry, entry / "SKILL.md"):
-            with self.subTest(swapped=changed.name), self.newer(changed):
-                self.assertEqual(self.verdict("q:deploy"), "deny")
+        entry = self.put(FORK.format("opus").encode(), nested.parent.parent, name="q:deploy").parent
+        named = self.put(NAMED.format("q:other", "opus").encode(), nested.parent.parent, name="y").parent
+        with self.newer(entry, entry / "SKILL.md", named):
+            for name in ("q:deploy", "q:other"):
+                with self.subTest(nested=name):
+                    self.assertEqual(self.verdict(name), "")
 
     def test_a_command_folder_a_colon_name_points_at_still_counts(self):
         # Measured on 2.1.351 and 2.1.352: a project or personal command of the colon name runs over the plugin's skill.
@@ -923,6 +919,196 @@ class ASkillGoneOrRenamedSinceClaudeCodeReadIt(SessionPluginCase):
             self.assertNotIn(str(self.project / ".claude"), skills.agents.recorded_skills()["held"])
             with self.newer(self.project / ".claude"):
                 self.assertEqual(self.verdict("deploy"), "deny")
+
+
+class AShellCdMovesNoFolderClaudeCodeLoaded(SessionPluginCase):
+    """A Bash `cd` moves the hook's cwd but not the folders Claude Code loads skills from, so a folder below the start
+    folder that changed after the start, as an Edit there changes it, is no project folder of the session."""
+
+    def call(self, cwd: Path, name: str) -> str:
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
+            out = hooks.pre_skill({"session_id": "s1", "cwd": str(cwd), "tool_name": "Skill", "tool_input": {"skill": name}})
+        spec = (out or {}).get("hookSpecificOutput") or {}
+        return spec.get("permissionDecisionReason", "") if spec.get("permissionDecision") == "deny" else ""
+
+    def started_at_root(self) -> None:
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
+            self.start()
+
+    def test_after_a_cd_and_an_edit_below_the_start_a_root_skill_still_runs(self):
+        # Measured on 2.1.351 and 2.1.352: after `cd apps/web` and an Edit there, both skills ran.
+        (self.project / ".git").mkdir()
+        self.put(FORK.format("haiku").encode(), name="rootok")
+        self.put(PLAIN.encode(), name="plain")
+        web = self.project / "apps" / "web"
+        web.mkdir(parents=True)
+        for record in (True, False):
+            if record:
+                self.started_at_root()
+            else:
+                os.environ["CLAUDE_PID"] = "4343"  # no record
+            with self.newer(web, web.parent):
+                for cwd in (self.project, web):
+                    for name in ("rootok", "plain"):
+                        with self.subTest(record=record, cwd=cwd.name, name=name):
+                            self.assertEqual(self.call(cwd, name), "")
+
+    def test_a_nested_skill_settles_a_bare_name_the_same_from_either_cwd(self):
+        (self.project / ".git").mkdir()
+        web = self.project / "apps" / "web"
+        self.put(FORK.format("haiku").encode(), web / ".claude" / "skills", name="deploy")
+        archive = self.other / "q.zip"  # a plugin the router can't read
+        archive.parent.mkdir(parents=True)
+        archive.write_bytes(b"PK\x03\x04")
+        self.started(["claude", "--plugin-dir", str(archive)])
+        self.started_at_root()
+        verdicts = {cwd.name: self.call(cwd, "deploy")[:60] for cwd in (self.project, web)}
+        self.assertTrue(verdicts["project"])
+        self.assertEqual(verdicts["web"], verdicts["project"])
+
+    def test_a_nested_skills_folder_missing_at_the_start_and_since_made_counts_by_its_own_time(self):
+        (self.project / ".git").mkdir()
+        web = self.project / "apps" / "web"
+        web.mkdir(parents=True)
+        self.started_at_root()
+        self.put(PLAIN.encode(), web / ".claude" / "skills", name="z")
+        with self.newer(web, web.parent):
+            self.assertEqual(self.call(web, "gamma"), "")
+        with self.newer(web / ".claude" / "skills"):
+            self.assertIn("changed after this session started", self.call(web, "gamma"))
+
+
+class ANestedSkillClaudeCodeLoaded(SessionPluginCase):
+    """Claude Code loads a nested skills folder after work in it and writes the load to the transcript. It keeps running
+    the copy it loaded after the folder is removed (measured on 2.1.351 and 2.1.352), so a load the transcript holds
+    whose folder no longer holds the name refuses without the mod."""
+
+    def setUp(self):
+        super().setUp()
+        (self.project / ".git").mkdir()
+        self.web = self.project / "apps" / "web"
+        self.transcript = Path(self.tmp.name) / "t" / "sess.jsonl"
+        self.transcript.parent.mkdir()
+        self.transcript.write_bytes(self.row("user", {"type": "user", "message": {"content": "dynamic_skill"}}))
+
+    def row(self, kind: str, body: dict, at: float | None = None) -> bytes:
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(self.when + 10 if at is None else at)) + ".000Z"
+        return json.dumps({"type": kind, **body, "timestamp": stamp}).encode() + b"\n"
+
+    def load(self, folder: Path, names: list[str], at: float | None = None, to: Path | None = None) -> None:
+        """A load of `names` from the skills folder `folder`, as Claude Code writes it."""
+        attachment = {"type": "dynamic_skill", "skillDir": str(folder), "skillNames": names,
+                      "displayPath": os.path.relpath(folder, self.project)}
+        with open(to or self.transcript, "ab") as fh:
+            fh.write(self.row("attachment", {"attachment": attachment}, at))
+
+    def asked_with(self, name: str, transcript: Path | None = None) -> str:
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
+            out = hooks.pre_skill({"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill",
+                                   "tool_input": {"skill": name}, "transcript_path": str(transcript or self.transcript)})
+        spec = (out or {}).get("hookSpecificOutput") or {}
+        return spec.get("permissionDecisionReason", "") if spec.get("permissionDecision") == "deny" else ""
+
+    def nested(self, model: str = "haiku") -> Path:
+        return self.put(FORK.format(model).encode(), self.web / ".claude" / "skills", name="deploy")
+
+    def test_a_loaded_nested_skill_whose_folder_is_gone_is_refused(self):
+        for gone in (self.web / ".claude" / "skills", self.web / ".claude", self.web, self.web / ".claude" / "skills" / "deploy"):
+            with self.subTest(gone=gone.name):
+                self.nested()
+                self.load(self.web / ".claude" / "skills", ["deploy"])
+                self.assertEqual(self.asked_with("deploy"), "")
+                shutil.rmtree(gone)
+                for name in ("deploy", "apps/web:deploy"):
+                    self.assertIn("no longer holds it", self.asked_with(name))
+                self.assertEqual(self.verdict("deploy"), "")  # no transcript named
+
+    def test_a_renamed_or_swapped_skill_folder_is_refused(self):
+        folder = self.nested().parent
+        self.load(folder.parent, ["deploy"])
+        folder.rename(folder.with_name("deploy2"))
+        self.assertIn("no longer holds it", self.asked_with("deploy"))
+        folder.with_name("deploy2").rename(folder)
+        self.assertEqual(self.asked_with("deploy"), "")
+        shutil.rmtree(folder)
+        self.nested("haiku")
+        with self.newer(folder, folder / "SKILL.md"):
+            self.assertIn("changed after this session started", self.asked_with("deploy"))
+
+    def test_a_missing_nested_folder_counts_by_the_transcript_not_by_the_time_of_the_folder_above_it(self):
+        self.web.mkdir(parents=True)
+        with self.newer(self.web, self.web.parent):
+            self.assertEqual(self.asked_with("apps/web:deploy"), "")
+            self.load(self.web / ".claude" / "skills", ["deploy"])
+            self.assertIn("no longer holds it", self.asked_with("apps/web:deploy"))
+
+    def test_a_load_from_a_subagents_transcript_counts(self):
+        self.nested()
+        subagent = self.transcript.parent / "sess" / "subagents" / "agent-a1.jsonl"
+        subagent.parent.mkdir(parents=True)
+        self.load(self.web / ".claude" / "skills", ["deploy"], to=subagent)
+        shutil.rmtree(self.web)
+        self.assertIn("no longer holds it", self.asked_with("deploy"))
+
+    def test_a_load_before_this_process_started_counts_for_nothing(self):
+        # A resumed or cleared session loads no nested skill again (measured on 2.1.351 and 2.1.352).
+        self.nested()
+        self.load(self.web / ".claude" / "skills", ["deploy"], at=self.when - 30)
+        shutil.rmtree(self.web)
+        self.assertEqual(self.asked_with("deploy"), "")
+
+    def test_a_load_of_another_name_or_a_row_that_only_names_one_counts_for_nothing(self):
+        self.nested()
+        self.load(self.web / ".claude" / "skills", ["other"])
+        with open(self.transcript, "ab") as fh:
+            fh.write(b'{"type":"attachment","attachment":{"type":"dynamic_skill","skillDir":"relative","skillNames":["deploy"]},'
+                     b'"timestamp":"2099-01-01T00:00:00.000Z"}\n{"type":"attachment","attachment":"dynamic_skill"}\nnot json\n')
+        shutil.rmtree(self.web)
+        self.assertEqual(self.asked_with("deploy"), "")
+
+    def test_each_call_reads_only_what_was_written_since_the_last(self):
+        self.nested()
+        self.assertEqual(self.asked_with("deploy"), "")
+        seen = store.load_entry(skills.LOADS, f"4242@{self.when}")["seen"]
+        self.assertEqual(seen[str(self.transcript)], self.transcript.stat().st_size)
+        self.load(self.web / ".claude" / "skills", ["deploy"])
+        with open(self.transcript, "ab") as fh:
+            fh.write(b'{"type":"user","partial":')  # a line still being written
+        reads = mock.Mock(side_effect=skills._load_rows)
+        with mock.patch.object(skills, "_load_rows", reads):
+            self.assertEqual(self.asked_with("deploy"), "")
+        self.assertEqual(reads.call_args[0][1], seen[str(self.transcript)])
+        shutil.rmtree(self.web)
+        self.assertIn("no longer holds it", self.asked_with("deploy"))
+        self.transcript.write_bytes(b"")  # written again from the start: the earlier load stays
+        self.assertIn("no longer holds it", self.asked_with("deploy"))
+
+    def test_a_line_longer_than_one_read_is_read_whole(self):
+        self.nested()
+        self.load(self.web / ".claude" / "skills", ["deploy"])
+        shutil.rmtree(self.web)
+        with mock.patch.object(skills, "LOAD_CHUNK", 7):
+            self.assertIn("no longer holds it", self.asked_with("deploy"))
+
+    def test_a_transcript_that_cant_be_read_refuses_only_a_name_no_file_holds(self):
+        self.put(PLAIN.encode(), name="plain")
+        missing = self.transcript.with_name("none.jsonl")  # as with --no-session-persistence
+        self.assertIn("transcript", self.asked_with("deploy", missing))
+        self.assertEqual(self.asked_with("plain", missing), "")
+        self.mod_ran()
+        self.assertEqual(self.asked_with("deploy", missing), "")
+
+    def test_with_the_mod_or_no_limit_the_transcript_is_not_read(self):
+        self.nested()
+        self.load(self.web / ".claude" / "skills", ["deploy"])
+        shutil.rmtree(self.web)
+        reads = mock.Mock(side_effect=skills.loaded_nested)
+        with mock.patch.object(skills, "loaded_nested", reads):
+            self.mod_ran()
+            self.assertEqual(self.asked_with("deploy"), "")
+            self.options()
+            self.assertEqual(self.asked_with("deploy"), "")
+        reads.assert_not_called()
 
 
 class AChangeCountsUntilClaudeCodeRestarts(SessionPluginCase):
@@ -1623,7 +1809,7 @@ class AColonNameAPluginOfThatNameAnswers(SessionPluginCase):
         (self.project / ".claude").mkdir()
         self.assertTrue(self.gone_after([self.project / ".claude"]))
 
-    def test_a_cut_search_keeps_the_plugins_own_skill_where_claude_code_wrote_in_the_config_folder(self):
+    def test_a_large_repository_cuts_no_colon_search_where_claude_code_wrote_in_the_config_folder(self):
         self.session({"name": "q"})
         (self.project / ".git").mkdir()
         for i in range(5):
@@ -1631,8 +1817,9 @@ class AColonNameAPluginOfThatNameAnswers(SessionPluginCase):
         os.utime(self.home, (self.when + 0.4, self.when + 0.4))
         self.start()
         with mock.patch.object(skills, "SCAN_DIRS", 2):
-            self.assertEqual(self.verdict("q:deploy"), "")
-            self.assertIn("stopped before", self.asked("q:other"))
+            for name in ("q:deploy", "q:other"):  # a colon name walks no nested folder, so the cut can't reach it
+                self.assertEqual(self.verdict(name), "")
+            self.assertIn("stopped before", self.asked("gamma"))
 
     def test_a_settings_write_that_keeps_every_switch_still_answers(self):
         self.switched("q@market", True)
@@ -1683,7 +1870,7 @@ class AColonNameAPluginOfThatNameAnswers(SessionPluginCase):
         with mock.patch.object(settings, "MANAGED_SETTINGS", (str(managed),)):
             self.assertEqual(self.deleted(), "deny")
 
-    def test_with_the_mod_a_cut_search_keeps_the_plugins_own_skill_whatever_the_switch(self):
+    def test_with_the_mod_a_large_repository_cuts_no_colon_search_whatever_the_switch(self):
         (self.project / ".git").mkdir()
         for i in range(30):
             (self.project / f"pkg{i:02d}" / "src").mkdir(parents=True)
@@ -1692,8 +1879,9 @@ class AColonNameAPluginOfThatNameAnswers(SessionPluginCase):
         self.mod_ran()
         self.switched("q@market", False)
         with mock.patch.object(skills, "SCAN_DIRS", 5):
-            self.assertEqual(self.verdict("q:deploy"), "")
-            self.assertIn("stopped before", self.asked("q:other"))
+            for name in ("q:deploy", "q:other"):
+                self.assertEqual(self.verdict(name), "")
+            self.assertIn("stopped before", self.asked("gamma"))
 
 
 class ASkillFolderNamedForAPluginsSkill(SessionPluginCase):

@@ -295,14 +295,15 @@ class FoldersTheLookupReads(tsf.SkillCase):
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
             self.assertTrue(self.reason(other))
 
-    def test_the_nearest_folders_skill_is_named_first(self):
+    def test_the_start_folders_skill_runs_over_a_nested_twin_with_the_hooks_cwd_beside_the_twin(self):
+        # A skill folder of exactly the name in the start folder runs over a nested one (skills.md), wherever a `cd` went.
         self.options(max_tier="sonnet")
         (self.project / ".git").mkdir()
         web = self.project / "apps" / "web"
-        self.put(self.FORK, web / ".claude" / "skills", name="deploy")
+        self.put("context: fork\nmodel: haiku\n", web / ".claude" / "skills", name="deploy")
         self.put(self.FORK, name="deploy")
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
-            self.assertIn("(.claude/skills/deploy/SKILL.md)".replace("/", os.sep), self.reason(web).replace("/", os.sep))  # shown from the cwd
+            self.assertIn("opus", self.reason(web))
 
     def test_a_launch_repository_another_user_owns_still_settles_a_root_skill(self):
         (self.project / ".git").mkdir()
