@@ -636,7 +636,9 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
             f"---\nname: reviewer\ndescription: d\nmodel: {model}\n---\nDo it.\n".encode("utf-8"))
 
     def denied(self, *argv: str, cwd: Path | None = None) -> bool:
-        with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", *argv]):
+        # The mod runs, so the skill file the test made after the start it sets doesn't refuse by its own times.
+        with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", *argv]), \
+                mock.patch("modelrouter.session.mod_runs", lambda *args: True, create=True):
             out = hooks.pre_skill({"session_id": "s1", "cwd": str(cwd or self.project), "tool_name": "Skill",
                                    "tool_input": {"skill": "deploy"}})
         return bool(out) and out["hookSpecificOutput"]["permissionDecision"] == "deny"
@@ -1162,7 +1164,7 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
                 mock.patch.object(skills.launch, "argv", lambda pid: ["claude"]):
             hooks.session_start({"session_id": "s1", "source": "startup", "cwd": str(self.project)})
         seen = agents._remembered(1000.0)
-        self.assertEqual(seen[str(self.project / ".claude" / "agents")], agents._identity(self.project / ".claude" / "agents"))
+        self.assertTrue(agents.same_folder(self.project / ".claude" / "agents", seen[str(self.project / ".claude" / "agents")]))
         with mock.patch.object(agents.launch, "started", return_value=None):
             agents.remember_folders([Path(self.tmp.name)])  # no start time read, as on Windows: nothing is kept
         self.assertEqual(agents._remembered(1000.0), seen)

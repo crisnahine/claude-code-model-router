@@ -57,12 +57,22 @@ def set_clock(clock: Callable[[], float] | None) -> None:
 
 
 def claude_home() -> Path:
-    # The scrub removes CLAUDE_CONFIG_DIR from hooks but keeps CLAUDE_PLUGIN_DATA, so read the folder from there.
+    # The scrub removes CLAUDE_CONFIG_DIR from hooks but keeps CLAUDE_PLUGIN_DATA, so read the folder from there. Where
+    # CLAUDE_CODE_PLUGIN_CACHE_DIR moved the data folder, that is only the config folder if it holds the .claude.json
+    # Claude Code writes in a CLAUDE_CONFIG_DIR, and the home folder holds the default config's. A relative one is read
+    # from the folder the session started in, which a repository can fill, so it names no config folder.
     config = os.environ.get("CLAUDE_CONFIG_DIR")
+    if config:
+        return Path(config)
     data = Path(os.environ.get("CLAUDE_PLUGIN_DATA") or ".")
-    if not config and data.is_absolute() and data.parent.name == "data" and data.parent.parent.name == "plugins":
-        return data.parent.parent.parent
-    return Path(config or Path.home() / ".claude")
+    home = Path.home()
+    moved = os.environ.get("CLAUDE_CODE_PLUGIN_CACHE_DIR", "").strip()
+    if data.is_absolute() and data.parent.name == "data" and data.parent.parent.name == "plugins":
+        found = data.parent.parent.parent
+        if not moved or found == home / ".claude" or os.path.isabs(os.path.expanduser(moved)) and found != home \
+                and os.path.isfile(found / ".claude.json"):
+            return found
+    return home / ".claude"
 
 
 _private: set[Path] = set()

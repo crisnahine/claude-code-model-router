@@ -16,7 +16,7 @@ ALLOWED = {
     "docs/BENCHMARKS.md": 54,
     "docs/FAQ.md": 19,
     "docs/GLOSSARY.md": 14,
-    "docs/GUIDE.md": 64,
+    "docs/GUIDE.md": 62,
     "docs/PERFORMANCE.md": 1,
     "docs/RELEASING.md": 2,
     "docs/ROADMAP.md": 2,

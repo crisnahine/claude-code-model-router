@@ -2,6 +2,7 @@
 to hold the user's cap or floor on an agent call, or under strict delegation."""
 from __future__ import annotations
 
+import dataclasses
 import os
 import re
 from typing import Any, Callable
@@ -159,7 +160,8 @@ def session_start(hook_input: dict) -> dict | None:
     session.record(hook_input.get("session_id"), hook_input.get("model"))
     store.sweep()
     agents.remember_folders([*cfg.agent_folders(snap.project), *skills.added_folders(snap.project)], cfg.skill_folders(snap.project),
-                            source=hook_input.get("source"), listed=skills.listed_folders(snap.project))
+                            source=hook_input.get("source"), listed=skills.listed_folders(snap.project),
+                            skills=lambda: skills.start_folders(snap.project))
     if hook_input.get("source") == "compact" and options.mode == "auto" and _delegating(options, hook_input):
         _void(hook_input.get("session_id"), compacted=True)
         _recompacted(hook_input.get("session_id"))
@@ -185,6 +187,7 @@ def session_start(hook_input: dict) -> dict | None:
                            "router sets only their effort, and refuses a stage whose model runs outside your limits.")
         notices.extend(_chain(snap))
         notices.extend(_advisor(snap))
+        notices.extend(_web_search(snap))
     out = _context("SessionStart", note) if note else {}
     if notices and hook_input.get("source") not in ("clear", "compact"):
         out["systemMessage"] = "Model Router: " + " ".join(notices)
@@ -198,7 +201,8 @@ def _chain(snap: settings.Snapshot) -> list[str]:
         return []
     reg, cap = snap.registry, snap.options.cap
     facts = router.Facts(agent="fallbackModel", tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
-    above = [e for e in snap.fallback[1] if (ran := router.runs_as(reg, facts, e)) and reg.stronger(ran, cap)]
+    above = [e for e in snap.fallback[1] if (ran := router.runs_as(reg, facts, e)) and reg.stronger(ran, cap)
+             and not _listed_out(snap, e, moves=True)]
     if not above:
         return []
     path = settings.fallback_file(snap.project, snap.fallback[0], snap.read)
@@ -223,11 +227,49 @@ def _advisor(snap: settings.Snapshot) -> list[str]:
     reg, cap, model = snap.registry, snap.options.cap, found[2]
     facts = router.Facts(agent="advisorModel", tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
     ran = router.runs_as(reg, facts, model)
-    if not ran or not reg.stronger(ran, cap):
+    if not ran or not reg.stronger(ran, cap) or _listed_out(snap, model):
         return []
     return [f"The advisorModel in this project's {settings.shown(found[1], snap.project)} is {cfg.plain(model, 'a model')}, above the "
             f"max_tier you set ({cap}): a subagent consults it, which the router can't hold. Remove it, or lower it to "
             f"{cap} or below, or raise max_tier."]
+
+
+def _web_search(snap: settings.Snapshot) -> list[str]:
+    """A notice when a project's settings `env` sets CLAUDE_CODE_WEB_SEARCH_MODEL above max_tier: every WebSearch, a
+    subagent's too, runs on that model, and neither the hooks nor the mod's step guard sees that request."""
+    found = snap.web_search
+    if not snap.options.cap or not found or found[0] not in ("project", "local"):
+        return []
+    reg, cap, model = snap.registry, snap.options.cap, found[2]
+    # Probed: outside plan mode `opusplan` searches on Sonnet, and `default` goes out as that name.
+    if model.strip().lower().split("[")[0] in ("opusplan", "default"):
+        return []
+    facts = router.Facts(agent="WebSearch", tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
+    ran = router.runs_as(reg, facts, model)
+    if not ran or not reg.stronger(ran, cap) or _listed_out(snap, model):
+        return []
+    return [f"The {settings.WEB_SEARCH_MODEL} in this project's {settings.shown(found[1], snap.project)} is "
+            f"{cfg.plain(model, 'a model')}, above the max_tier you set ({cap}): every WebSearch runs on it, a subagent's too, "
+            f"which the router can't hold. Remove it, or set it to inherit or to {cap} or below, or raise max_tier."]
+
+
+def _listed_out(snap: settings.Snapshot, model: str, moves: bool = False) -> bool:
+    """Whether availableModels or a managed deniedModels keeps Claude Code from running `model`, as the lists stand at
+    session start: they block its family, or the ID it runs as. With `moves`, as a fallbackModel chain does, Claude Code
+    runs a blocked alias on a version they permit, so only a full ID counts by its ID. Probed on 2.1.351 and 2.1.352."""
+    reg, lists = snap.registry, snap.listed
+    family = reg.family(model)
+    if not family:
+        return False
+    if family not in lists.permitted(reg, snap.sendable):
+        return True
+    model_id = snap.runs_as(model, sent=False)
+    if not model_id or moves and not cfg.version(model, family):
+        return False
+    # An alias variable can point the family at a name no allow entry places; only a deny entry can match that one.
+    if reg.family(model_id, twins=False) != family:
+        lists = dataclasses.replace(lists, allow=None)
+    return not lists.lists_permit(reg, family, model_id)
 
 
 def _told(hook_input: dict, options: settings.Settings) -> str | None:

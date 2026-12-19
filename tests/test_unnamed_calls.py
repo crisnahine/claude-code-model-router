@@ -58,7 +58,7 @@ class AgentTools(Sandbox):
         # The safe side: every tool for `tools`, so the agent can change files, and nothing removed for `disallowedTools`.
         for extra in ("tools:\n", "tools: []\n", "tools: ~\n", "tools: null\n", "tools: true\n", "tools: >\n  Read\n",
                       "tools: |\n  Read\n", "tools: *readers\n", "tools: !!str Read\n", "tools: {Read: true}\n",
-                      "tools: Read,\n  Grep\n", "tools: [Read, [Grep]]\n", "tools: [Read, Grep\n", "tools: \"Read, Grep\n",
+                      "tools: Read,\n  Grep\n", "tools: [Read, [Grep]]\n", "tools: [Read, Grep\n",
                       "tools:\n  - Read\n  - [Grep]\n", "tools:\n  - Read\n  Grep\n", "tools: Read Grep\n",
                       "tools: Bash(echo #x)\n"):
             with self.subTest(extra=extra):
@@ -68,6 +68,7 @@ class AgentTools(Sandbox):
         found = self.parsed("tools: Read, Grep\ndisallowedTools: >\n  Bash\n")
         self.assertEqual((found["tools"], found["disallowed"], agents.read_only(found)), (["Read", "Grep"], None, True))
         self.assertFalse(agents.read_only(self.parsed("disallowedTools: [Edit, Write, NotebookEdit,\n")))
+        self.assertIsNone(self.parsed('tools: "Read, Grep\n'))  # YAML reads none of it, so Claude Code skips the file
 
     def test_an_agent_whose_list_carries_a_comment_or_spans_lines_is_routed_by_the_tools_it_has(self):
         for extra in ("tools: Read, Bash  # runs the tests\n", "tools:\n  - Read\n  - Edit  # fixes the code\n",

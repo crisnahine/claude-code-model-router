@@ -97,6 +97,7 @@ def switch(session_id: str | None, mode: str) -> None:
 
 PINS = ("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL",
         "CLAUDE_CODE_SUBAGENT_EFFORT", "CLAUDE_CODE_EFFORT_LEVEL")
+WEB_SEARCH_MODEL = "CLAUDE_CODE_WEB_SEARCH_MODEL"
 ANY_CASE = os.name == "nt"  # Windows reads an environment variable's name without case
 # A /cd keeps each earlier folder's project env live, so a session's newest working folders stay project folders.
 FOLDERS_KEPT = 20
@@ -385,6 +386,26 @@ def fallback_layers(project: Path, sources: list, read: dict | None = None) -> d
         chains = [d["fallbackModel"] for _, d in _source(paths, source, read) if isinstance(d.get("fallbackModel"), list)]
         if chains:
             found[source] = {"fallbackModel": chains[0]}
+    return found
+
+
+def list_layers(project: Path, sources: list, read: dict | None = None) -> dict:
+    """The `availableModels` each of `sources` sets in its settings files, and the managed `deniedModels`, for a hook the
+    mod sent no layer for: every file of a source joined, and for policy the allow list of the highest-ranked managed
+    source that sets one (model-config.md, Merge behavior). A value that isn't a list counts as unset."""
+    paths = _paths(project)
+    found: dict = {}
+    for source in sources:
+        if source == "policy":
+            pairs = next((pairs for pairs in _managed_sources(read) if any("availableModels" in d for _, d in pairs)), [])
+        else:
+            pairs = _source(paths, source, read)
+        lists = [d["availableModels"] for _, d in pairs if isinstance(d.get("availableModels"), list)]
+        if lists:
+            found[source] = {"availableModels": [entry for entries in lists for entry in entries]}
+    denied = [d["deniedModels"] for d in _managed(read) if isinstance(d.get("deniedModels"), list)] if "policy" in sources else []
+    if denied:
+        found.setdefault("policy", {})["deniedModels"] = [entry for entries in denied for entry in entries]
     return found
 
 
@@ -842,6 +863,16 @@ class Snapshot:
         return next(((s, tuple(layer["fallbackModel"])) for s, layer in merged.efforts if "fallbackModel" in layer), None)
 
     @cached_property
+    def listed(self) -> allowlist.Allowlist:
+        """The lists as Claude Code applies them: each source as the mod read it, else `availableModels` and the managed
+        `deniedModels` as the settings files hold them, for a hook that runs before the mod sends its layers, such as SessionStart."""
+        missing = [s for s in ("policy", "user", "project", "local") if s not in self.allowed.sent]
+        if not missing:
+            return self.allowed
+        layers = {s: layer for s, layer in self.allowed.efforts if s in self.allowed.sent}
+        return allowlist.from_layers({**layers, **list_layers(self.project, missing, self.read)}, self.options.provider)
+
+    @cached_property
     def effort_lock(self) -> str | None:
         """The level managed settings lock every request to (model-config.md), as the mod read the policy source, else as
         the managed settings files hold it."""
@@ -858,6 +889,21 @@ class Snapshot:
             for path, data in _source(paths, source, self.read):
                 if isinstance(data.get("advisorModel"), str):
                     return source, path, data["advisorModel"]
+        return None
+
+    @cached_property
+    def web_search(self) -> tuple[str, Path, str] | None:
+        """The source, settings file and value of the WEB_SEARCH_MODEL the session runs with: the highest of the managed,
+        local, project and user settings whose `env` sets it, while this hook's environment holds that value. A `--settings`
+        file or a launch environment that outranks the file leaves None."""
+        paths, live = _paths(self.project), os.environ.get(WEB_SEARCH_MODEL)
+        for source in ("policy", "local", "project", "user"):
+            for path, data in _source(paths, source, self.read):
+                env = data.get("env")
+                value = next((v for v in reversed(_values(env, WEB_SEARCH_MODEL)) if isinstance(v, str)), None) \
+                    if isinstance(env, dict) else None
+                if value is not None:
+                    return (source, path, value) if value == live else None
         return None
 
     @cached_property

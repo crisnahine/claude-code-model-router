@@ -347,6 +347,19 @@ class AForkSkillModelIsPlacedLikeAnAgentCallsModel(SkillCase):
         self.put("context: fork\nmodel: claude-haiku-4-5\n")  # another ID the entry does not name
         self.assertEqual(self.verdict(), "")
 
+    def test_a_project_agent_whose_description_is_a_map_or_a_list_is_none_so_its_fork_runs_on_the_session(self):
+        """Measured on Claude Code 2.1.351 and 2.1.352: it skips the file, and a fork to a name no agent has runs
+        general-purpose on the session's model."""
+        self.options(max_tier="sonnet")
+        self.session_on("claude-opus-5-5")
+        (self.project / ".claude" / "agents").mkdir(parents=True)
+        for value, decision in (("{d: e}", "deny"), ("[d]", "deny"), ("\n  d: e", "deny"), ("\n  - d", "deny"), ("d", "")):
+            with self.subTest(value=value):
+                (self.project / ".claude" / "agents" / "probe2.md").write_bytes(
+                    f"---\nname: probe2\ndescription: {value}\nmodel: haiku\n---\nbody\n".encode())
+                self.put("context: fork\nagent: probe2\n")
+                self.assertEqual(self.verdict(), decision)
+
     def test_the_default_alias_counts_as_the_strongest_model(self):
         self.put("context: fork\nmodel: default\n")
         self.options(max_tier="sonnet")
@@ -567,14 +580,16 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                 self.assertNotIn("pwned", text)
 
     def test_a_refusal_never_echoes_control_characters_in_the_agent_a_skill_names(self):
-        self.put(b"---\nname: forky\ndescription: x\ncontext: fork\nagent: x\x1b[2J\x1b]0;pwned\x07y\n---\nbody\n")
-        out = hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "hook_event_name": "UserPromptExpansion",
-                                 "expansion_type": "slash_command", "command_name": "forky", "prompt": "/forky"})
-        for text in (self.asked(), (out or {}).get("reason", "")):
-            with self.subTest(text=text):
-                self.assertIn("its agent", text)
-                self.assertNotRegex(text, "[\x00-\x1f\x7f-\x9f]")
-                self.assertNotIn("pwned", text)
+        # With a bracket in it, the agent is a value the retry may take whole, so the file is the unread one.
+        for agent, said in ((b"x\x1b[2J\x1b]0;pwned\x07y", "can't be read"), (b"x\x1bP0;pwned\x07y", "its agent")):
+            self.put(b"---\nname: forky\ndescription: x\ncontext: fork\nagent: " + agent + b"\n---\nbody\n")
+            out = hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "hook_event_name": "UserPromptExpansion",
+                                     "expansion_type": "slash_command", "command_name": "forky", "prompt": "/forky"})
+            for text in (self.asked(), (out or {}).get("reason", "")):
+                with self.subTest(text=text):
+                    self.assertIn(said, text)
+                    self.assertNotRegex(text, "[\x00-\x1f\x7f-\x9f]")
+                    self.assertNotIn("pwned", text)
 
     def test_frontmatter_that_closes_mid_line_is_read_as_claude_code_reads_it(self):
         self.options(max_tier="sonnet")
@@ -584,6 +599,74 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.assertEqual(self.verdict("deploy"), "deny")
         self.put(b"---\nname: forky\ndescription: x---\ncontext: fork\nmodel: opus\n---\nbody\n")
         self.assertEqual(self.verdict("forky"), "")
+
+    def test_a_value_the_quoting_retry_takes_whole_is_unread_under_a_limit(self):
+        """Measured on Claude Code 2.1.351 and 2.1.352: where YAML can't read the frontmatter, a fork skill's `model: haiku
+        # c` runs on the model `haiku # c`, and `"haiku" # c` on haiku."""
+        self.options(max_tier="sonnet")
+        for front, want in (("description: [WIP] x\ncontext: fork\nmodel: haiku # c\n", "deny"),
+                            ("description: d\ncontext: fork\nmodel: haiku # c\nnotes: a: b\n", "deny"),
+                            ("description: [WIP] x\ncontext: fork\nagent: Explore # c\n", "deny"),
+                            ('description: [WIP] x\ncontext: fork\nmodel: "haiku" # c\n', ""),
+                            ("description: d\ncontext: fork\nmodel: haiku # c\n", ""),
+                            ("description: [WIP] x\ncontext: fork\nmodel: haiku\n", "")):
+            with self.subTest(front=front):
+                path = self.put(f"---\nname: forky\n{front}---\nbody\n".encode())
+                self.assertEqual(self.verdict(), want)
+        path.write_bytes(b"---\nname: forky # c\ndescription: [WIP] x\n---\nbody\n")
+        self.assertFalse(skills._read(path)["name_sure"])
+
+    def test_a_line_yaml_cant_read_lets_the_retry_take_the_agent_whole(self):
+        """Measured on 2.1.351 and 2.1.352: beside a line YAML can't read, `agent: probe2 # c` names the agent `probe2 #
+        c`, which no file defines, so the fork runs general-purpose on the session's opus. With no such line, or a
+        `name` the retry takes whole, the fork runs probe2 on haiku."""
+        self.session_on("claude-opus-5-5")
+        self.options(max_tier="sonnet")
+        self.agent("probe2", "haiku")
+        agent, name = "context: fork\nagent: probe2 # c\n", "name: forky # c\ncontext: fork\nmodel: haiku\n"
+        for lines, tails, want in (("x: 'a'#c\n", (agent, name), "deny"), ('x: "a"#c\n', (agent, name), "deny"),
+                                   ("x:\n    deep\n\tmore\n", (agent, name), "deny"), ("x:\n  |\n# c\n", (agent, name), ""),
+                                   ("", (agent, name), ""), ("tools: [[Read,\n]\n]\n", (agent,), ""),
+                                   ("description: {a: b}\ntools: [[Read,\n]\n]\n", (agent,), ""),
+                                   ("description: [d]\xa0\n", (agent,), "deny"), ('description: "d"\xa0\n', (agent,), "deny"),
+                                   ("description: d\n\xa0\n", (agent,), "deny"),
+                                   ("description: {a: b}\xa0\n", (agent,), "deny"),
+                                   ("description: [d]\xa0\n", ("context: fork\nmodel: haiku # c\n",), "deny")):
+            for tail in tails:
+                head = lines if lines.startswith("description:") else "description: d\n" + lines
+                with self.subTest(head=head, tail=tail):
+                    self.put(f"---\n{head}{tail}---\nbody\n".encode())
+                    self.assertEqual(self.verdict(), want if tail != name else "")
+
+    def test_a_frontmatter_this_reader_cant_split_into_keys_leaves_its_agent_unread(self):
+        self.options(max_tier="sonnet")
+        self.agent("probe2", "haiku")
+        self.put(b"---\n- x\ncontext: fork\nagent: probe2 # c\n---\nbody\n")
+        self.assertEqual(self.verdict(), "deny")
+
+    def test_a_project_agent_claude_code_reads_otherwise_is_held_to_the_limit(self):
+        """Measured on 2.1.351 and 2.1.352, a fork skill's agent probe2 in the project and the user's folder: for each
+        frontmatter, Claude Code ran the user's file where the reader had the project's, or the other way round."""
+        self.session_on("claude-sonnet-5-5")
+        self.options(max_tier="sonnet")
+        self.put("context: fork\nagent: probe2\n")
+        nbsp, ideo = "\xa0", "\u3000"
+        project_haiku = (f"name: probe2\ndescription: d\n{nbsp}\n", f"name: probe2{nbsp}\ndescription: d\n",
+                         f"name: {ideo}probe2\ndescription: d\n", f"name: probe2\ndescription: 'd'{nbsp}\n",
+                         'name: probe2\ndescription: d\nnotes: "a\\qb"\n', 'name: probe2\ndescription: "a\\u12b"\n',
+                         'name: "probe2 "\ndescription: d\n', "name: ' probe2'\ndescription: d\n",
+                         "description:\n  |\n# c\nname: probe2\n", "name: probe2\ndescription: d\n\x0b\n")
+        project_opus = (f"name: probe2\ndescription: [d]{nbsp}\n", "name: probe2\ndescription: {d: e}\nx: 'a'#c\n",
+                        'name: probe2\ndescription: {d: e}\nx: "a"#c\n', "name: probe2\ndescription: {d: e}\nx:\n    deep\n\tmore\n",
+                        f"name: probe2\ndescription: {{a: b}}{ideo}\n", "name: probe2\ndescription: [d]\u2009\n")
+        for twin, mine, fronts in (("opus", "haiku", project_haiku), ("haiku", "opus", project_opus)):
+            self.agent("probe2", twin, self.home / "agents")
+            path = self.project / ".claude" / "agents" / "probe2.md"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            for front in fronts:
+                with self.subTest(front=front, model=mine):
+                    path.write_bytes(f"---\n{front}model: {mine}\n---\nbody\n".encode())
+                    self.assertEqual(self.verdict(), "deny")
 
     def test_a_skill_file_whose_frontmatter_holds_no_keys_refuses_no_other_skill(self):
         self.put("context: fork\nmodel: sonnet\n")
@@ -1004,6 +1087,28 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                 self.asked("deep")
                 self.assertLess(time.monotonic() - start, 3 * SLOWDOWN)
 
+    def test_skill_files_the_retry_may_rewrite_end_the_search_in_time(self):
+        self.repository()
+        self.options(max_tier="sonnet")
+        shapes = {"blanks": b"description: a" + b" " * 23000 + b"b&\n",
+                  "keys": b"".join(b"k%d: a & b\n" % i for i in range(1900))}
+        for shape, body in shapes.items():
+            with self.subTest(shape=shape):
+                for i in range(300):
+                    self.put(b"---\nname: n%d\n" % i + body + b"model: haiku # c\n---\nbody\n", name=f"s{i:04}")
+                start = time.monotonic()
+                self.assertIn("stopped before", self.asked("deep"))
+                self.assertLess(time.monotonic() - start, 3 * SLOWDOWN)
+
+    def test_a_file_the_retry_may_rewrite_costs_the_search_more(self):
+        costs = []
+        for line in (b"model: haiku # c\n", b"model: haiku ...\n"):
+            path = self.put(b"---\nname: n\n" + b"k: v\n" * 2000 + line + b"---\nbody\n")
+            search = skills._Search()
+            skills._read(path, search)
+            costs.append(skills.SCAN_WORK - search.work)
+        self.assertGreater(costs[0], costs[1])
+
     def test_an_ignore_file_of_more_lines_than_the_reader_reads_hides_nothing(self):
         self.repository()
         self.fork_at("out", "odd")
@@ -1187,7 +1292,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
             if os.path.basename(path) == "skills":
                 raise OSError(1005, "the volume holds no file system it knows")
             return real(path, *args, **kwargs)
-        with mock.patch.object(skills, "NUMBERS_REPEAT", True), mock.patch.object(skills.os.path, "realpath", unreadable):
+        with mock.patch.object(skills.agents, "NUMBERS_REPEAT", True), mock.patch.object(skills.os.path, "realpath", unreadable):
             self.assertEqual(self.verdict("deep"), "deny")
 
     def test_where_file_numbers_repeat_each_folder_is_kept_by_its_final_path(self):
@@ -1199,7 +1304,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         def repeated(path, *args, **kwargs):
             info = real(path, *args, **kwargs)
             return os.stat_result((info.st_mode, 7) + tuple(info)[2:10])
-        with mock.patch.object(skills, "NUMBERS_REPEAT", True), mock.patch.object(skills.os, "stat", repeated):
+        with mock.patch.object(skills.agents, "NUMBERS_REPEAT", True), mock.patch.object(skills.os, "stat", repeated):
             self.assertIn("opus", self.asked("deep"))
 
     def test_a_junction_is_walked_as_a_link(self):
@@ -1363,11 +1468,11 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         for folder in extra:
             (folder / ".claude").mkdir(parents=True)
         self.put("context: fork\nmodel: opus\n", extra[-1] / ".claude" / "skills")
-        self.put("context: fork\nmodel: haiku\n", name="mine")
+        self.put(skill("context: fork\nmodel: haiku\n").replace(b"forky", b"mine"), name="mine")
         self.listing(*map(str, extra))
         self.assertIn("SKILL.md", self.asked())
         self.assertEqual((self.verdict("nosuch"), self.verdict("mine")), ("", ""))
-        with mock.patch.object(skills, "LISTED_DIRS", 10):
+        with mock.patch.object(skills, "LISTED_DIRS", 10), mock.patch.object(skills.launch, "started", lambda pid: time.time() + 60):
             asked = self.asked("nosuch")
             self.assertIn("stopped before", asked)
             self.assertIn("additionalDirectories", asked)
@@ -1383,17 +1488,42 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.listing(str(extra))
         self.assertEqual(self.verdict(), "deny")
         command = self.project / ".claude" / "commands" / "forky.md"
-        for own in (self.project / ".claude" / "skills", self.home / "skills"):
-            with self.subTest(own=own.parent.name):
-                path = self.put(low, own)
-                self.assertEqual(self.verdict(), "")
-                shutil.rmtree(path.parent)
-        command.parent.mkdir()
-        command.write_bytes(skill(low))
-        self.assertEqual(self.verdict(), "")
         os.environ["CLAUDE_PID"] = "4242"
-        with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--add-dir", str(extra)]):
-            self.assertEqual(self.verdict(), "deny")
+        with mock.patch.object(skills.launch, "started", lambda pid: time.time() + 60):
+            for own in (self.project / ".claude" / "skills", self.home / "skills"):
+                with self.subTest(own=own.parent.name):
+                    path = self.put(low, own)
+                    self.assertEqual(self.verdict(), "")
+                    shutil.rmtree(path.parent)
+            command.parent.mkdir()
+            command.write_bytes(skill(low))
+            self.assertEqual(self.verdict(), "")
+            with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--add-dir", str(extra)]):
+                self.assertEqual(self.verdict(), "deny")
+
+    def test_a_listed_folders_skill_is_held_beside_one_of_its_name_that_names_itself_otherwise_or_came_later(self):
+        """The project's or the user's own runs over it for sure only where that one gives its name and was there at the start."""
+        (self.project / ".git").mkdir()
+        extra, low = Path(self.tmp.name) / "extra", "context: fork\nmodel: haiku\n"
+        self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills")
+        self.listing(str(extra))
+        other = skill(low).replace(b"name: forky", b"name: other")
+        os.environ["CLAUDE_PID"] = "4242"
+        for label, body, start in (("named other", other, 60), ("made later", skill(low), -60),
+                                   ("start unknown", skill(low), None)):
+            began = None if start is None else time.time() + start
+            with mock.patch.object(skills.launch, "started", lambda pid: began):
+                for own in (self.project / ".claude" / "skills", self.home / "skills"):
+                    with self.subTest(label, own=own.parent.name):
+                        path = self.put(body, own)
+                        self.assertEqual(self.verdict(), "deny")
+                        shutil.rmtree(path.parent)
+                command = self.project / ".claude" / "commands" / "forky.md"
+                command.parent.mkdir(exist_ok=True)
+                command.write_bytes(body)
+                with self.subTest(label, own="command"):
+                    self.assertEqual(self.verdict(), "deny")
+                command.unlink()
 
     def test_a_listed_home_folder_leaves_the_users_own_skill_to_settle_the_name(self):
         (self.project / ".git").mkdir()
@@ -1422,6 +1552,46 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                 self.assertEqual([self.verdict(name) for name in names], ["deny"] * 4)
                 self.assertEqual([self.verdict(name) for name in ("cli:forky", "other/My Cli:forky")], [""] * 2)
                 self.assertEqual(self.verdict("db:move"), "deny")  # its plain name
+
+    def test_an_added_folders_skill_leaves_its_plain_name_to_a_project_or_user_skill_of_that_name(self):
+        """Measured on Claude Code 2.1.351: the added folder's is then `folder:skill`, and a project's command leaves it the name."""
+        (self.project / ".git").mkdir()
+        extra, low = Path(self.tmp.name) / "extra", "context: fork\nmodel: haiku\n"
+        for name in ("forky", "other"):
+            self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills", name=name)
+        os.environ["CLAUDE_PID"] = "4242"
+        with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--add-dir", str(extra)]), \
+                mock.patch.object(skills.launch, "started", lambda pid: time.time() + 60):
+            for own in (self.project / ".claude" / "skills", self.home / "skills"):
+                with self.subTest(own=own.parent.name):
+                    path = self.put(low, own)
+                    self.assertEqual([self.verdict(name) for name in ("forky", "extra:forky", "other")], ["", "deny", "deny"])
+                    shutil.rmtree(path.parent)
+            path = self.put(skill(low).replace(b"name: forky\n", b""))
+            self.assertEqual(self.verdict(), "")
+            shutil.rmtree(path.parent)
+            command = self.project / ".claude" / "commands" / "forky.md"
+            command.parent.mkdir()
+            command.write_bytes(skill(low))
+            self.assertEqual(self.verdict(), "deny")
+
+    def test_an_added_folders_skill_is_held_beside_a_skill_folder_of_its_name_that_names_itself_otherwise_or_came_later(self):
+        """Its plain name is left to the other only where that one's folder gives its name and was there at the start."""
+        (self.project / ".git").mkdir()
+        extra, low = Path(self.tmp.name) / "extra", "context: fork\nmodel: haiku\n"
+        self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills")
+        other = skill(low).replace(b"name: forky", b"name: other")
+        os.environ["CLAUDE_PID"] = "4242"
+        with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--add-dir", str(extra)]):
+            for label, body, start in (("named other", other, 60), ("made later", skill(low), -60),
+                                       ("start unknown", skill(low), None)):
+                began = None if start is None else time.time() + start
+                for own in (self.project / ".claude" / "skills", self.home / "skills"):
+                    with self.subTest(label, own=own.parent.name), \
+                            mock.patch.object(skills.launch, "started", lambda pid: began):
+                        path = self.put(body, own)
+                        self.assertEqual(self.verdict(), "deny")
+                        shutil.rmtree(path.parent)
 
     def test_a_skill_called_by_the_name_of_a_link_to_its_added_folder_is_held_to_the_limits(self):
         (self.project / ".git").mkdir()
@@ -1532,6 +1702,24 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.market_plugin({"commands": {"about": {"source": "./y.md", "model": "inherit"}}}, {"y.md": text.format("haiku")})
         self.assertEqual(self.verdict("mani:about"), "deny")
 
+    def test_a_blank_model_in_a_command_map_names_none_and_a_padded_one_is_trimmed(self):
+        """Measured on Claude Code 2.1.351: blanks take the place of the file's model and the fork runs on
+        CLAUDE_CODE_SUBAGENT_MODEL, else the session's model. The trim is JavaScript's, which takes a byte order mark and
+        leaves NEL."""
+        text = "---\ndescription: d\ncontext: fork\nmodel: {}\n---\nx\n"
+        self.options(max_tier="sonnet")
+        for model, file, session, variable, decision in (
+                ("  ", "opus", "claude-sonnet-5-5", None, ""), ("\t", "haiku", "claude-opus-5-5", None, "deny"),
+                ("  ", "haiku", "claude-sonnet-5-5", "opus", "deny"), (" haiku ", "opus", "claude-sonnet-5-5", None, ""),
+                (" inherit ", "haiku", "claude-opus-5-5", None, "deny"), (" inherit ", "opus", "claude-sonnet-5-5", None, ""),
+                ("\ufeffinherit", "opus", "claude-sonnet-5-5", None, ""), ("\ufeff", "opus", "claude-sonnet-5-5", None, ""),
+                ("inherit\x85", "haiku", "claude-sonnet-5-5", None, "deny")):
+            with self.subTest(model=model, file=file, session=session, variable=variable):
+                self.session_on(session)
+                with mock.patch.dict(os.environ, {"CLAUDE_CODE_SUBAGENT_MODEL": variable} if variable else {}):
+                    self.market_plugin({"commands": {"about": {"source": "./y.md", "model": model}}}, {"y.md": text.format(file)})
+                    self.assertEqual(self.verdict("mani:about"), decision)
+
     def test_a_skill_file_in_a_commands_folder_is_found_by_its_folders_name(self):
         """Measured on Claude Code 2.1.351: `commands/a/foo/SKILL.md` is `/a:foo`, and one in the folder itself is `/commands`."""
         fork = "---\ndescription: d\ncontext: fork\nmodel: opus\n---\nx\n"
@@ -1553,6 +1741,56 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.market_plugin({"name": "other"}, {"skills/n0/SKILL.md": fork, "commands/dep.md": fork})
         self.assertEqual([self.verdict(name) for name in ("other:n0", "other:dep", "another:n0")], ["deny", "deny", ""])
 
+    def test_an_install_the_settings_switch_off_is_still_held_to_the_limits(self):
+        """Of two installs whose manifests give one name, the switched-off one's fork still counts, as the hook can't tell
+        for sure which settings the session read."""
+        plugins, record = self.home / "plugins", {}
+        for key, model in (("foo@m1", "haiku"), ("bar@m2", "opus")):
+            root = plugins / "cache" / key.replace("@", "-")
+            (root / ".claude-plugin").mkdir(parents=True)
+            (root / ".claude-plugin" / "plugin.json").write_bytes(b'{"name": "foo"}')
+            # A bare name reaches a plugin's skill only by its `name`.
+            self.put(f"name: deploy\ncontext: fork\nmodel: {model}\n", root / "skills", name="deploy")
+            record[key] = [{"installPath": str(root)}]
+        (plugins / "installed_plugins.json").write_bytes(json.dumps({"version": 2, "plugins": record}).encode("utf-8"))
+        self.save_options(max_tier="sonnet")
+        user = self.home / "settings.json"
+        saved = json.loads(user.read_bytes())
+        off = {"enabledPlugins": {"foo@m1": True, "bar@m2": False}}
+        with mock.patch.dict(os.environ, {"CLAUDE_PID": "4242"}), \
+                mock.patch.object(skills.launch, "argv", lambda pid: ["claude"]), \
+                mock.patch.object(skills.launch, "started", lambda pid: time.time() + 60):
+            for where in ("user", "settings.json", "settings.local.json"):
+                with self.subTest(where=where):
+                    if where == "user":
+                        user.write_bytes(json.dumps({**saved, **off}).encode("utf-8"))
+                    else:
+                        user.write_bytes(json.dumps(saved).encode("utf-8"))
+                        self.settings_file(off, where)
+                    self.assertEqual((self.verdict("foo:deploy"), self.verdict("deploy")), ("deny", "deny"))
+                    for name in ("settings.json", "settings.local.json"):
+                        (self.project / ".claude" / name).unlink(missing_ok=True)
+
+    def test_a_fork_to_a_plugin_agent_goes_by_the_name_and_model_claude_code_reads_from_its_file(self):
+        """Measured on Claude Code 2.1.351: a frontmatter YAML can't read, or a name over 256 characters, leaves the agent
+        its file's stem, and a fork to a name that is no agent runs general-purpose on the session's model."""
+        root = self.home / "plugins" / "cache" / "market" / "acme" / "1.0"
+        self.installed(root)
+        (root / "agents").mkdir(parents=True)
+        (root / "agents" / "file.md").write_bytes(b'---\nname: bad\ndescription: "left open\nmodel: haiku\n---\nx\n')
+        (root / "agents" / "long.md").write_bytes(f"---\nname: {'x' * 300}\ndescription: d\nmodel: haiku\n---\nx\n".encode())
+        # Measured on 2.1.351 and 2.1.352: this one runs on the session's model, not opus.
+        (root / "agents" / "dash.md").write_bytes(b"---\nname: dash\ndescription: - reviews code\nmodel: opus\n---\nx\n")
+        self.options(max_tier="sonnet")
+        for agent, session, decision in (("acme:bad", "claude-opus-5-5", "deny"), ("acme:file", "claude-opus-5-5", "deny"),
+                                         ("acme:file", "claude-sonnet-5-5", ""), ("acme:" + "x" * 300, "claude-opus-5-5", "deny"),
+                                         ("acme:long", "claude-opus-5-5", ""), ("acme:dash", "claude-sonnet-5-5", ""),
+                                         ("acme:dash", "claude-opus-5-5", "deny")):
+            with self.subTest(agent=agent[:20], session=session):
+                self.session_on(session)
+                self.put(f"context: fork\nagent: {agent}\n")
+                self.assertEqual(self.verdict(), decision)
+
     def test_odd_plugin_records_do_not_stop_the_check(self):
         self.put("context: fork\nmodel: opus\n")
         self.market_plugin({"commands": ["./" + "c" * 5000]}, {"README.md": "x"})
@@ -1569,6 +1807,20 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.market_plugin({}, many, {"skills": [f"./skills/s{i}" for i in range(30)]})
         with mock.patch.object(skills, "SCAN_FILES", 40):
             self.assertEqual(self.verdict("mani:nosuch"), "")
+
+    def test_a_skills_folder_both_the_manifest_and_the_marketplace_entry_list_is_read_once(self):
+        many = {f"more/s{i}/SKILL.md": f"---\nname: s{i}\ndescription: d\n---\nx\n" for i in range(30)}
+        self.options(max_tier="sonnet")
+        for manifest, entry in (({"skills": ["./more"]}, {"skills": "./more/"}), ({"skills": ["./more", "more"]}, None),
+                                ({"skills": ["./skills"]}, {"skills": ["skills"]})):
+            with self.subTest(manifest=manifest, entry=entry):
+                files = {path.replace("more/", "skills/") if "skills" in manifest["skills"][0] else path: text
+                         for path, text in many.items()}
+                self.market_plugin(manifest, files, entry)
+                with mock.patch.object(skills, "SCAN_FILES", 40):
+                    self.assertEqual(self.verdict("mani:nosuch"), "")
+                with mock.patch.object(skills, "SCAN_FILES", 20):
+                    self.assertEqual(self.verdict("mani:nosuch"), "deny")
 
     def test_a_plugin_skill_whose_name_holds_a_colon_is_found_by_it(self):
         self.market_plugin({}, {"skills/n0/SKILL.md": "---\nname: a:b\ndescription: d\ncontext: fork\nmodel: opus\n---\nx\n"})
@@ -1611,7 +1863,8 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         (tree / ".claude" / "settings.local.json").write_text(json.dumps({"permissions": {"additionalDirectories": [str(extra)]}}))
         call = {"session_id": "s1", "cwd": str(tree), "tool_name": "Skill", "tool_input": {"skill": "forky"}}
         with mock.patch.object(cfg, "main_checkout", lambda folder, held=False: self.project if folder == tree else None), \
-                mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
+                mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}), \
+                mock.patch.object(skills.launch, "started", lambda pid: time.time() + 60):
             self.assertIsNone(hooks.pre_skill(call))
             # A worktree that had skills of its own at the start never loaded its main checkout's.
             had = [(self.project, tree, True, True)]
@@ -1669,9 +1922,11 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.put("context: fork\nmodel: opus\n", root / "skills", name="usual")
         (root / "one").mkdir()
         (root / "one" / "SKILL.md").write_bytes(skill("context: fork\nmodel: opus\n").replace(b"name: forky", b"name: single"))
-        for name in ("listed", "acme:listed", "usual", "single", "acme:single"):
+        # A bare name reaches a plugin's skill only by its `name` (measured on 2.1.351 and 2.1.352).
+        for name, verdict in (("listed", ""), ("acme:listed", "deny"), ("usual", ""), ("acme:usual", "deny"),
+                              ("single", "deny"), ("acme:single", "deny")):
             with self.subTest(name=name):
-                self.assertEqual(self.verdict(name), "deny")
+                self.assertEqual(self.verdict(name), verdict)
 
     def test_a_skill_at_a_plugins_root_is_found_when_the_plugin_has_no_skills_folder(self):
         root = self.home / "plugins" / "cache" / "market" / "solo" / "1.0"
@@ -2016,7 +2271,7 @@ class ASkillsEffortRunsTheRestOfItsTurn(SkillCase):
             self.prompt("s9")
             self.asked("eff")  # a Skill call, which a folder of that name in a base skills folder settles too
         walked.assert_not_called()
-        typed_names = (("unknown-command", None), ("plug", "high"), ("front:part", "low"), ("named", "high"),
+        typed_names = (("unknown-command", None), ("plug", None), ("front:part", "low"), ("named", "high"),
                        ("proj:eff", "high"))
         for n, (typed, level) in enumerate(typed_names, 1):
             with mock.patch.object(skills, "_nested", walked):
@@ -2133,9 +2388,9 @@ class ATypedLookupSettlesOnlyWhereClaudeCodeWould(SkillCase):
         with mock.patch.object(skills, "SCAN_FILES", 0):
             self.assertEqual(self.walks("acme:plug")[1], None)
 
-    def test_a_bare_plugin_command_still_walks(self):
+    def test_a_bare_name_walks_past_a_plugin_command_of_its_file_name(self):
         self.plugin()
-        self.assertEqual(self.walks("pcmd"), (1, "low"))
+        self.assertEqual(self.walks("pcmd"), (1, None))
 
     def test_a_colon_plugin_skill_or_command_settles_the_search_with_no_limit(self):
         self.plugin()
@@ -2295,7 +2550,7 @@ class TheFoldersClaudeCodeLoadsSkillsFrom(SkillCase):
                     os.environ["CLAUDE_PROJECT_DIR"] = value
                 self.assertEqual(self.walks("eff"), (1, "high"))
 
-    def test_a_skill_folder_of_the_name_in_a_home_added_or_managed_folder_settles_the_lookup(self):
+    def test_a_skill_folder_of_the_name_in_a_home_or_added_folder_settles_the_lookup_and_an_unprobed_managed_one_doesnt(self):
         (self.project / ".git").mkdir()
         extra, managed = Path(self.tmp.name) / "extra", Path(self.tmp.name) / "managed"
         self.put("effort: high\n", self.home / "skills", name="homeskill")
@@ -2304,9 +2559,9 @@ class TheFoldersClaudeCodeLoadsSkillsFrom(SkillCase):
         with mock.patch.dict(os.environ, {"CLAUDE_PID": "4242"}), \
                 mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--add-dir", str(extra)]), \
                 mock.patch.object(settings, "MANAGED_SETTINGS", (str(managed / "managed-settings.json"),)):
-            for name in ("homeskill", "addedskill", "mgskill"):
+            for name, walks in (("homeskill", 0), ("addedskill", 0), ("mgskill", 1)):
                 with self.subTest(name=name):
-                    self.assertEqual(self.walks(name), (0, "high"))
+                    self.assertEqual(self.walks(name), (walks, "high"))
 
     def test_a_launch_in_the_home_folder_settles_nothing_from_it(self):
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(Path.home())}):
