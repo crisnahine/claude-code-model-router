@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable
@@ -1076,9 +1077,8 @@ def _scan(folder: Path, name: str, budget: _Budget, after: float | None = None) 
     found, unread = _folder(folder, budget)
     if after is not None and not unread:
         seen = _remembered(after)
-        now = _identity(folder)
         since = read_at(folder, after)
-        unread = (seen is not None and seen.get(str(folder), now) != now) \
+        unread = (seen is not None and str(folder) in seen and not same_folder(folder, seen[str(folder)])) \
             or (folder.is_dir() and any(_changed(path, since) for path in budget.folders[str(folder)][2]))
     return [dict(d) for path, d in found if d["name"] == name], unread
 
@@ -1086,14 +1086,31 @@ def _scan(folder: Path, name: str, budget: _Budget, after: float | None = None) 
 FOLDERS = "agent-folders"  # what each project agents folder was when a Claude Code process's first session started
 
 
-def _identity(folder: Path) -> list | None:
-    """The device and inode of the folder an agents path leads to, or None: what a swap, a removal or a link pointed
-    elsewhere changes."""
+# Before 3.12 Windows gives a 64-bit file number, which ReFS may give two folders; a final path doesn't repeat.
+NUMBERS_REPEAT = os.name == "nt" and sys.version_info < (3, 12)
+
+
+def _identity(path: Path | str) -> tuple | str | None:
+    """The folder a path leads to, however many links lead there: by device and file number, with its final path where
+    numbers may repeat, else by path where the file system gives no number; None where it can't be read. A swap, a
+    removal or a link pointed elsewhere changes it."""
     try:
-        info = os.stat(folder)
-    except OSError:
+        info = os.stat(path)
+    except (OSError, ValueError):
         return None
-    return [info.st_dev, info.st_ino]
+    if not info.st_ino:
+        return str(path)
+    if NUMBERS_REPEAT:
+        try:
+            return info.st_dev, info.st_ino, os.path.realpath(path)
+        except (OSError, ValueError):
+            return info.st_dev, info.st_ino, str(path)
+    return info.st_dev, info.st_ino
+
+
+def same_folder(path: Path | str, was: object) -> bool:
+    """Whether `path` leads to the folder a record kept as `was`, which JSON keeps as a list."""
+    return _identity(path) == (tuple(was) if isinstance(was, list) else was)
 
 
 def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = (), source: str | None = "startup",
@@ -1134,6 +1151,8 @@ def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = (), sourc
         store.try_update(store.data_dir() / f"{FOLDERS}.json", keep, durable=False, patient=True)
     except OSError:
         pass
+    for key in (("agent folders", pid), ("recorded skills", pid)):
+        (cfg.memo or {}).pop(key, None)
 
 
 def _held_by(skills: Callable[[], dict] | None) -> dict | None:
@@ -1152,7 +1171,8 @@ def recorded_skills() -> dict:
 
 def _record(began: float | None) -> dict:
     """What the Claude Code process started at `began` kept when its first session started, or {}."""
-    entry = store.load_entry(FOLDERS, os.environ.get("CLAUDE_PID")) if began is not None else {}
+    pid = os.environ.get("CLAUDE_PID")
+    entry = cfg._kept(("agent folders", pid), lambda: store.load_entry(FOLDERS, pid)) if began is not None else {}
     return entry if began is not None and _same_start(entry, began) else {}
 
 
@@ -1205,7 +1225,7 @@ def read_at(folder: Path, began: float) -> float:
     the process made itself, by its first session start, when the record was kept."""
     entry = _record(began)
     at, made = entry.get("_at"), entry.get("made")
-    if not isinstance(at, (int, float)) or not isinstance(made, list):
+    if not isinstance(at, (int, float)) or not isinstance(made, list) or not made:
         return began
     where = Path(os.path.realpath(folder))
     trees = [Path(os.path.realpath(tree)) for tree in made if isinstance(tree, str)]

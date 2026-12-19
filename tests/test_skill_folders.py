@@ -1164,7 +1164,7 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
                 mock.patch.object(skills.launch, "argv", lambda pid: ["claude"]):
             hooks.session_start({"session_id": "s1", "source": "startup", "cwd": str(self.project)})
         seen = agents._remembered(1000.0)
-        self.assertEqual(seen[str(self.project / ".claude" / "agents")], agents._identity(self.project / ".claude" / "agents"))
+        self.assertTrue(agents.same_folder(self.project / ".claude" / "agents", seen[str(self.project / ".claude" / "agents")]))
         with mock.patch.object(agents.launch, "started", return_value=None):
             agents.remember_folders([Path(self.tmp.name)])  # no start time read, as on Windows: nothing is kept
         self.assertEqual(agents._remembered(1000.0), seen)

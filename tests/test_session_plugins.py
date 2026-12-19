@@ -180,6 +180,12 @@ class APluginDirFolderIsSearched(SessionPluginCase):
         self.assertEqual(self.verdict("devp:gamma"), "deny")
         self.assertEqual(self.verdict("devp:beta"), "deny")
 
+    def test_on_a_disk_that_ignores_case_a_name_of_another_case_finds_the_skill_by_path(self):
+        self.put(FORK.format("opus").encode(), name="gamma")
+        ignores = (self.project / ".claude" / "SKILLS").exists()
+        self.assertEqual(self.verdict("gamma"), "deny")
+        self.assertEqual(self.verdict("Gamma"), "deny" if ignores else "")
+
     def test_a_name_matches_in_its_own_case_only(self):
         root = self.plugin(self.other / "devp", "devp")
         (root / "skills" / "oscar").mkdir()
@@ -494,8 +500,8 @@ class AFileChangedSinceTheStartRefuses(SessionPluginCase):
         self.assertEqual(self.verdict("forky"), "deny")
 
     def swapped(self, folder: Path, link: bool = False) -> None:
-        """With a project skill and an added folder's skill of its name on opus, recorded at the start, `folder` is
-        replaced by a copy, or by a link to one."""
+        """With a project skill on haiku and an added folder's skill of its name on opus, recorded at the start, `folder`
+        is replaced by a copy, or by a link to one."""
         added = self.other / ".claude" / "skills" / "deploy"
         added.mkdir(parents=True)
         (added / "SKILL.md").write_bytes(FORK.format("opus").encode())
@@ -532,6 +538,27 @@ class AFileChangedSinceTheStartRefuses(SessionPluginCase):
             text = self.asked("forky")
         self.assertIn(".claude/skills changed", text)
         self.assertNotIn("SKILL.md", text)
+        self.assertIn("restart Claude Code", text)
+
+    def test_the_refusal_names_a_long_path_in_full(self):
+        path = self.put("context: fork\nmodel: haiku\n", self.home / "skills", name="s" * 60)
+        with self.newer(path):
+            self.assertIn(path.as_posix() + " changed", self.asked("s" * 60))
+
+    def test_a_plugin_swapped_in_before_the_start_was_recorded_counts_by_its_time(self):
+        self.began(time.time() - 3600)
+        dev = self.plugin(self.other / "devp", "devp", "haiku")
+        self.started(["claude", "--plugin-dir", str(dev)])
+        with self.at({dev: self.when + 0.5}, rest=self.when - 100):
+            self.start()
+            self.assertEqual(self.verdict("devp:deploy"), "deny")
+
+    def test_the_config_folder_claude_code_writes_in_as_it_starts_stays_recorded(self):
+        self.began(time.time() - 3600)
+        self.put(FORK.format("haiku").encode(), self.home / "skills", name="mine")
+        with self.at({self.home: self.when + 0.5}, rest=self.when - 100):
+            self.start()
+            self.assertEqual(self.verdict("mine"), "")
 
     def test_a_commands_folder_moved_in_after_the_start(self):
         listed = self.other / ".claude" / "skills" / "deploy"
@@ -552,7 +579,8 @@ class AFileChangedSinceTheStartRefuses(SessionPluginCase):
 
 class AWriteBesideTheSkillsChangesNothing(SessionPluginCase):
     """Claude Code writes files in the config folder, a project's `.claude` and the synced plugin folders while a session
-    runs. A folder the session start recorded counts as changed only where it is another folder now."""
+    runs. On the way to a skill found, a folder the session start recorded counts as changed only where it is another
+    folder now."""
 
     NAMES = ("mine", "forkme", "forky", "acme:deploy", "devs:deploy")
 
@@ -602,6 +630,13 @@ class AWriteBesideTheSkillsChangesNothing(SessionPluginCase):
             (self.home / name).mkdir()
         (self.home / ".last-cleanup").write_bytes(b"")
         self.runs(self.home)
+
+    def test_a_record_key_with_a_nul_refuses_and_does_not_fail(self):
+        path = store.data_dir() / "agent-folders.json"
+        data = json.loads(path.read_text())
+        data["4242"]["skills"]["groups"]["x"] = {"/tmp/a\u0000b": [1, 2]}
+        path.write_text(json.dumps(data))
+        self.assertEqual(self.verdict("gamma"), "deny")
 
     def test_a_plugin_gone_from_the_synced_folder_still_refuses(self):
         shutil.rmtree(self.bucket / "devs")
@@ -678,6 +713,55 @@ class ASkillGoneOrRenamedSinceClaudeCodeReadIt(SessionPluginCase):
         os.rename(path.parent, root / "skills" / "moved")
         self.only_the_mod_lets("devp:deploy", root / "skills", root / "skills" / "moved")
 
+    def test_a_fork_deleted_or_its_folder_renamed_after_the_start_was_recorded(self):
+        for folder in self.folders().values():
+            folder.mkdir(parents=True, exist_ok=True)
+        self.start()
+        for kind, folder in self.folders().items():
+            for change in ("deleted", "renamed"):
+                with self.subTest(kind=kind, change=change):
+                    path = self.put(FORK.format("opus").encode(), folder, name="evil")
+                    if change == "deleted":
+                        shutil.rmtree(path.parent)
+                    else:
+                        os.rename(path.parent, folder / "other")
+                    self.only_the_mod_lets("evil", folder)
+                    shutil.rmtree(folder / "other", ignore_errors=True)
+
+    def test_a_skills_or_commands_folder_missing_at_the_start_held_nothing(self):
+        (self.project / ".claude").mkdir(exist_ok=True)
+        self.start()
+        made = [self.home / "commands", self.project / ".claude" / "skills"]
+        for folder in made:
+            folder.mkdir()
+        (made[0] / "note.md").write_bytes(PLAIN.encode())
+        with self.newer(*made):
+            self.assertEqual(self.verdict("gamma"), "")
+        self.assertEqual(self.verdict("gamma"), "")
+
+    def test_for_a_plugins_own_skill_a_nested_change_leaves_the_name_alone(self):
+        (self.project / ".git").mkdir()
+        nested = self.put(PLAIN.encode(), self.project / "apps" / "web" / ".claude" / "skills", name="z")
+        root = self.plugin(self.other / "q", "q", "haiku")
+        self.started(["claude", "--plugin-dir", str(root)])
+        self.start()
+        with self.newer(nested, nested.parent, nested.parent.parent):
+            self.assertEqual(self.verdict("q:deploy"), "")
+            for name in ("q:other", "gamma"):
+                with self.subTest(name=name):
+                    self.assertEqual(self.verdict(name), "deny")
+
+    def test_a_command_folder_a_colon_name_points_at_still_counts(self):
+        root = self.plugin(self.other / "q", "q", "haiku")
+        command = self.home / "commands" / "q" / "deploy.md"
+        command.parent.mkdir(parents=True)
+        command.write_bytes(FORK.format("haiku").encode())
+        self.started(["claude", "--plugin-dir", str(root)])
+        self.start()
+        command.unlink()
+        with self.newer(command.parent):
+            self.assertEqual(self.verdict("q:deploy"), "deny")
+
     def test_a_skill_settled_at_the_start_is_left_alone(self):
         self.put(FORK.format("haiku").encode(), self.home / "skills", name="mine")
         self.put(PLAIN.encode(), self.home / "skills", name="gone")
@@ -687,18 +771,18 @@ class ASkillGoneOrRenamedSinceClaudeCodeReadIt(SessionPluginCase):
             self.assertEqual(self.verdict("mine"), "")
 
 
-class AChangeToAWatchedSkillCountsForAMinute(SessionPluginCase):
-    """Claude Code reads your own and the start folder's skills and commands, and an added folder's skills, again within
-    8 seconds of a change, so a change there counts for REREAD seconds; anywhere else it counts since the start."""
+class AChangeCountsUntilClaudeCodeRestarts(SessionPluginCase):
+    """Claude Code may read a changed skill again within seconds, but a ConfigChange hook can stop that, so a change
+    counts from Claude Code's start, however long ago it was."""
 
     def setUp(self):
         super().setUp()
         self.began(time.time() - 3600)
 
-    def ago(self, *paths: Path, seconds: float):
+    def ago(self, *paths: Path, seconds: float = 90):
         return self.at({path: time.time() - seconds for path in paths}, rest=self.when - 100)
 
-    def test_a_project_or_personal_skill_or_command_edited_a_while_ago_runs(self):
+    def test_a_project_personal_or_added_skill_or_command_edited_a_while_ago_refuses(self):
         self.started(["claude", "--add-dir", str(self.other)])
         paths = [self.put(FORK.format("haiku").encode(), self.project / ".claude" / "skills", name="p1"),
                  self.put(FORK.format("haiku").encode(), self.home / "skills", name="p2"),
@@ -709,16 +793,32 @@ class AChangeToAWatchedSkillCountsForAMinute(SessionPluginCase):
             paths.append(folder / f"{name}.md")
             paths[-1].write_bytes(FORK.format("haiku").encode())
         for path, name in zip(paths, ("p1", "p2", "p3", "p4", "p5")):
-            for seconds, want in ((10, "deny"), (skills.REREAD + 30, "")):
+            for seconds in (10, 90, 3000):
                 with self.subTest(name=name, seconds=seconds), self.ago(path, seconds=seconds):
-                    self.assertEqual(self.verdict(name), want)
+                    self.assertEqual(self.verdict(name), "deny")
 
-    def test_a_skill_deleted_a_while_ago_from_a_watched_folder_leaves_nothing_to_refuse(self):
+    def test_a_project_skill_edited_90_seconds_ago_refuses(self):
+        path = self.put(FORK.format("haiku").encode(), name="p1")
+        with self.ago(path):
+            self.assertEqual(self.verdict("p1"), "deny")
+
+    def test_a_plugin_in_your_skills_folder_edited_90_seconds_ago_refuses(self):
+        root = self.plugin(self.home / "skills" / "p", "p", "haiku")
+        with self.ago(root / "skills" / "deploy" / "SKILL.md"):
+            self.assertEqual(self.verdict("p:deploy"), "deny")
+
+    def test_a_synced_skill_edited_90_seconds_ago_refuses(self):
+        path = store.claude_home() / "skills" / "synced" / "org_acct" / "zulu" / "SKILL.md"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(FORK.format("haiku").encode())
+        with self.ago(path):
+            self.assertEqual(self.verdict("anthropic-skills:zulu"), "deny")
+
+    def test_a_skill_deleted_a_while_ago_from_your_folders_still_refuses(self):
         folder = self.project / ".claude" / "skills"
         self.put(PLAIN.encode(), folder, name="other")
-        for seconds, want in ((10, "deny"), (skills.REREAD + 30, "")):
-            with self.subTest(seconds=seconds), self.ago(folder, seconds=seconds):
-                self.assertEqual(self.verdict("evil"), want)
+        with self.ago(folder):
+            self.assertEqual(self.verdict("evil"), "deny")
 
     def test_a_plugin_skill_or_an_added_folders_command_edited_a_while_ago_still_refuses(self):
         root = self.plugin(self.other / "devp", "devp", "haiku")
@@ -727,7 +827,7 @@ class AChangeToAWatchedSkillCountsForAMinute(SessionPluginCase):
         command.write_bytes(FORK.format("haiku").encode())
         self.started(["claude", "--plugin-dir", str(root), "--add-dir", str(self.other)])
         for path, name in ((root / "skills" / "deploy" / "SKILL.md", "devp:deploy"), (command, "cmd")):
-            with self.subTest(name=name), self.ago(path, seconds=skills.REREAD + 30):
+            with self.subTest(name=name), self.ago(path):
                 self.assertEqual(self.verdict(name), "deny")
 
 

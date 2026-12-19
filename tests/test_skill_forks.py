@@ -1292,7 +1292,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
             if os.path.basename(path) == "skills":
                 raise OSError(1005, "the volume holds no file system it knows")
             return real(path, *args, **kwargs)
-        with mock.patch.object(skills, "NUMBERS_REPEAT", True), mock.patch.object(skills.os.path, "realpath", unreadable):
+        with mock.patch.object(skills.agents, "NUMBERS_REPEAT", True), mock.patch.object(skills.os.path, "realpath", unreadable):
             self.assertEqual(self.verdict("deep"), "deny")
 
     def test_where_file_numbers_repeat_each_folder_is_kept_by_its_final_path(self):
@@ -1304,7 +1304,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         def repeated(path, *args, **kwargs):
             info = real(path, *args, **kwargs)
             return os.stat_result((info.st_mode, 7) + tuple(info)[2:10])
-        with mock.patch.object(skills, "NUMBERS_REPEAT", True), mock.patch.object(skills.os, "stat", repeated):
+        with mock.patch.object(skills.agents, "NUMBERS_REPEAT", True), mock.patch.object(skills.os, "stat", repeated):
             self.assertIn("opus", self.asked("deep"))
 
     def test_a_junction_is_walked_as_a_link(self):
