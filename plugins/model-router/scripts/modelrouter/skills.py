@@ -996,12 +996,12 @@ def _moved_folders(loads: Loads, project: Path) -> list[Path] | None:
 def _recorded(loads: Loads, below: list[str], leaf: str, search: _Search, found: list[Found], project: Path,
               whole: str | None = None) -> None:
     """Adds each skill of the name in a nested folder Claude Code loaded skills from, or in a folder on the way to where
-    a /cd moved the session, at the path the name gives where it gives one. A path is matched by its end, so a start
-    folder reached through a link matches too."""
-    tail = (*below, ".claude", "skills")
+    a /cd moved the session, at the path the name gives where it gives one, where the search didn't list it already. A
+    path is matched by its end, so a start folder reached through a link matches too."""
+    tail, listed = (*below, ".claude", "skills"), set(search.looked)
     folders = [*map(Path, loads.entries), *(f / ".claude" / "skills" for f in _moved_folders(loads, project) or ())]
     for folder in dict.fromkeys(folders):
-        if below and folder.parts[-len(tail):] != tail:
+        if below and folder.parts[-len(tail):] != tail or folder in listed:
             continue
         found += [hit for hit in _in_skills(folder, leaf, "project", search, whole) if hit not in found]
 
