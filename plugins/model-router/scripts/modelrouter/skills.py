@@ -1547,7 +1547,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
         for base, source in command_bases:
             hits = _in_commands(base / "commands", [], leaf, source, search)
             wins = outranks(base / "commands", f"{leaf}.md", base / "commands" / f"{leaf}.md", hits, command_mains)
-            # No probe has loaded a nested skill, so under a limit a command of the name leaves the nested ones read.
+            # A nested skill against a command is unmeasured on 2.1.351 and 2.1.352, which load none, so a limit walks.
             shadowed = shadowed or wins[0] and not limited
             holds = bool(wins[1]) and (not (listed or limited) or
                                        _named_at_start(base / "commands" / f"{leaf}.md", base, FILE_BYTES))
