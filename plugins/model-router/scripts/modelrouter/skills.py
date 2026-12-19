@@ -940,9 +940,9 @@ def _load(raw: bytes, began: float) -> tuple[str, list[str], float] | None:
     return folder, sorted({name.rpartition(":")[2] for name in names if isinstance(name, str) and name}), at
 
 
-def _intact(entry: Path, at: float, project: Path) -> bool:
+def _intact(entry: Path, at: float, start: Path) -> bool:
     """Whether the skill folder `entry` still holds the copy Claude Code loaded at `at`: its SKILL.md unchanged since, and
-    no folder on the way to it from the project folder (from its package's parent outside it) moved into place since,
+    no folder on the way to it from the start folder (from its package's parent outside it) moved into place since,
     which shows as that folder's status change time and its parent's write time both after the load."""
     at += 0.002  # a transcript's times are in milliseconds
     try:
@@ -951,7 +951,7 @@ def _intact(entry: Path, at: float, project: Path) -> bool:
             return own.st_mtime <= at and all(os.stat(step).st_mtime <= at for step in (entry, entry.parent))
         if own.st_ctime > at:
             return False
-        stop = project if project in entry.parents else entry.parents[3]
+        stop = start if start in entry.parents else entry.parents[3]
         for step in (entry, *entry.parents):
             if step == stop or step == step.parent:
                 break
@@ -962,7 +962,7 @@ def _intact(entry: Path, at: float, project: Path) -> bool:
     return True
 
 
-def _chain_intact(folder: Path, at: float, names: tuple[str, ...], after: frozenset[str] | None, project: Path) -> bool:
+def _chain_intact(folder: Path, at: float, names: tuple[str, ...], after: frozenset[str] | None, start: Path) -> bool:
     """Whether a folder on the way to where a /cd at `at` moved the session still holds what Claude Code loaded from it
     then. A folder with no .claude that changed since counts where no full skill list came after the /cd, or one did and
     gave the name."""
@@ -973,7 +973,7 @@ def _chain_intact(folder: Path, at: float, names: tuple[str, ...], after: frozen
                 return False
             with os.scandir(skills) as entries:
                 kept = [Path(e.path) for e in itertools.islice(entries, SCAN_ENTRIES)]
-            return all(_intact(path, at, project) for path in kept if os.path.lexists(path / "SKILL.md"))
+            return all(_intact(path, at, start) for path in kept if os.path.lexists(path / "SKILL.md"))
         if os.path.lexists(folder / ".claude"):
             return os.stat(folder / ".claude").st_mtime <= slack
         return os.stat(folder).st_mtime <= slack or after is not None and not any(name in after for name in names)
@@ -981,15 +981,15 @@ def _chain_intact(folder: Path, at: float, names: tuple[str, ...], after: frozen
         return False
 
 
-def _moved_folders(loads: Loads, project: Path) -> list[Path] | None:
-    """The folders from below the project folder down to where a /cd moved the session, which Claude Code loads skills
-    from as a project's; None where it moved out of the project folder."""
+def _moved_folders(loads: Loads, start: Path) -> list[Path] | None:
+    """The folders from below the start folder down to where a /cd moved the session, which Claude Code loads skills
+    from as a project's; None where it moved out of the start folder."""
     if not loads.moved:
         return []
-    for place, top in ((loads.moved[0], project), (Path(os.path.realpath(loads.moved[0])), Path(os.path.realpath(project)))):
+    for place, top in ((loads.moved[0], start), (Path(os.path.realpath(loads.moved[0])), Path(os.path.realpath(start)))):
         if place == top or top in place.parents:
             steps = place.relative_to(top).parts
-            return [project.joinpath(*steps[:i]) for i in range(1, len(steps) + 1)]
+            return [start.joinpath(*steps[:i]) for i in range(1, len(steps) + 1)]
     return None
 
 
@@ -999,7 +999,7 @@ def _recorded(loads: Loads, below: list[str], leaf: str, search: _Search, found:
     a /cd moved the session, at the path the name gives where it gives one, where the search didn't list it already. A
     path is matched by its end, so a start folder reached through a link matches too."""
     tail, listed = (*below, ".claude", "skills"), set(search.looked)
-    folders = [*map(Path, loads.entries), *(f / ".claude" / "skills" for f in _moved_folders(loads, project) or ())]
+    folders = [*map(Path, loads.entries), *(f / ".claude" / "skills" for f in _moved_folders(loads, _start(project)) or ())]
     for folder in dict.fromkeys(folders):
         if below and folder.parts[-len(tail):] != tail or folder in listed:
             continue
@@ -1013,14 +1013,14 @@ def _rows(name: str, leaf: str, below: list[str], loads: Loads, search: _Search,
     if loads.why or loads.open or loads.over:
         search.untold = loads.why or ("open" if loads.open else "over")
         return
-    tail = (*below, ".claude", "skills")
+    tail, start = (*below, ".claude", "skills"), _start(project)  # a hook's cwd follows a cd or /cd
     for folder, entries in loads.entries.items():
         path = Path(folder)
         if below and path.parts[-len(tail):] != tail:
             continue
-        if not all(_intact(path / entry, at, project) for entry, at in entries.items()):
+        if not all(_intact(path / entry, at, start) for entry, at in entries.items()):
             search.gone.append(path)
-    moved = _moved_folders(loads, project)
+    moved = _moved_folders(loads, start)
     if moved is None:
         search.untold = "outside"
         return
@@ -1028,7 +1028,7 @@ def _rows(name: str, leaf: str, below: list[str], loads: Loads, search: _Search,
         skills = folder / ".claude" / "skills"
         if below and skills.parts[-len(tail):] != tail:
             continue
-        if not _chain_intact(folder, loads.moved[1], (name, leaf), loads.after, project):
+        if not _chain_intact(folder, loads.moved[1], (name, leaf), loads.after, start):
             search.gone.append(skills)
 
 

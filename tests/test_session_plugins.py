@@ -1032,9 +1032,9 @@ class ANestedSkillClaudeCodeLoaded(SessionPluginCase):
         time.sleep(0.03)
         return at
 
-    def asked_with(self, name: str, transcript: Path | None = None) -> str:
+    def asked_with(self, name: str, transcript: Path | None = None, cwd: Path | None = None) -> str:
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
-            out = hooks.pre_skill({"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill",
+            out = hooks.pre_skill({"session_id": "s1", "cwd": str(cwd or self.project), "tool_name": "Skill",
                                    "tool_input": {"skill": name}, "transcript_path": str(transcript or self.transcript)})
         spec = (out or {}).get("hookSpecificOutput") or {}
         return spec.get("permissionDecisionReason", "") if spec.get("permissionDecision") == "deny" else ""
@@ -1276,36 +1276,41 @@ class ANestedSkillClaudeCodeLoaded(SessionPluginCase):
         self.nested()
         self.began(self.now())
         self.moved(self.web, at=self.now())
-        self.assertEqual(self.asked_with("deploy"), "")
+        for cwd in (self.web, self.project):  # a hook's cwd follows the /cd
+            self.assertEqual(self.asked_with("deploy", cwd=cwd), "")
         shutil.rmtree(self.web / ".claude" / "skills")
-        self.assertIn("has changed since", self.asked_with("deploy"))
+        for cwd in (self.web, self.project):
+            self.assertIn("has changed since", self.asked_with("deploy", cwd=cwd))
         self.nested("opus")
-        self.assertIn("on opus", self.asked_with("deploy"))
+        for cwd in (self.web, self.project):
+            self.assertIn("on opus", self.asked_with("deploy", cwd=cwd))
 
     def test_after_a_cd_a_start_folder_twin_still_runs(self):
         # Measured on 2.1.351 and 2.1.352: the start folder's skill runs over the one in the folder a /cd moved to.
         self.put(FORK.format("haiku").encode(), name="deploy")
         self.nested("opus")
         self.moved(self.web)
-        self.assertEqual(self.asked_with("deploy"), "")
-        self.assertIn("on opus", self.asked_with("apps/web:deploy"))
+        for cwd in (self.web, self.project):
+            self.assertEqual(self.asked_with("deploy", cwd=cwd), "")
+            self.assertIn("on opus", self.asked_with("apps/web:deploy", cwd=cwd))
 
     def test_after_a_cd_a_folder_on_the_way_with_no_claude_folder_counts_by_the_full_list(self):
         self.web.mkdir(parents=True)
         self.began(self.now())
         self.moved(self.web, at=self.now())
-        self.assertEqual(self.asked_with("deploy"), "")
+        self.assertEqual(self.asked_with("deploy", cwd=self.web), "")
         (self.web / "new.txt").write_text("x")  # the folder changed after the /cd
-        self.assertIn("has changed since", self.asked_with("deploy"))
+        self.assertIn("has changed since", self.asked_with("deploy", cwd=self.web))
         self.listed(["dataviz", "other"], at=self.now())
-        self.assertEqual(self.asked_with("deploy"), "")
-        self.assertIn("has changed since", self.asked_with("other"))
+        self.assertEqual(self.asked_with("deploy", cwd=self.web), "")
+        self.assertIn("has changed since", self.asked_with("other", cwd=self.web))
 
     def test_a_cd_out_of_the_start_folder_refuses_every_name_a_nested_skill_may_take(self):
         self.put(FORK.format("haiku").encode(), name="rootok")
         self.moved(self.other)
-        self.assertIn("out of the folder it started in", self.asked_with("deploy"))
-        self.assertEqual(self.asked_with("rootok"), "")
+        for cwd in (self.other, self.project):
+            self.assertIn("out of the folder it started in", self.asked_with("deploy", cwd=cwd))
+            self.assertEqual(self.asked_with("rootok", cwd=cwd), "")
 
     def test_with_the_mod_or_no_limit_the_transcript_is_not_read(self):
         self.nested()
