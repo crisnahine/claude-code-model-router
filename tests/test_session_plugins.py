@@ -464,6 +464,14 @@ class TheModsRecord(SessionPluginCase):
         self.assertEqual(self.verdict("acme:deploy"), "deny")
         self.assertFalse((store.data_dir() / "mods.json").exists())
 
+    def test_a_record_written_by_hand_counts_as_the_mod(self):
+        # The data folder is the user's own, so the hook trusts what it finds there (SECURITY.md, "What it stores").
+        self.assertEqual(self.verdict("acme:deploy"), "deny")
+        store.data_dir().mkdir(parents=True, exist_ok=True)
+        (store.data_dir() / "mods.json").write_bytes(json.dumps(
+            {"s1": {"4242": {"began": self.when, "max": "sonnet", "min": None, "at": 0}, "_at": 0}}).encode())
+        self.assertEqual(self.verdict("acme:deploy"), "")
+
     def test_a_record_of_a_process_that_ended_goes(self):
         self.mod_ran()
         with mock.patch.object(skills.launch, "started", lambda pid: None if pid == "4242" else 5.0):
@@ -767,7 +775,7 @@ class ASkillGoneOrRenamedSinceClaudeCodeReadIt(SessionPluginCase):
         self.assertEqual(self.verdict("gamma"), "")
 
     def test_for_a_plugins_own_skill_a_nested_folder_counts_by_its_own_time_and_its_entry_of_the_name(self):
-        # Unmeasured: in -p a nested skill didn't load after a Read or a Write there (2.1.351 and 2.1.352).
+        # Measured on 2.1.351 and 2.1.352: plugin q's own deploy ran over a nested folder q:deploy, so this only adds refusals.
         (self.project / ".git").mkdir()
         nested = self.put(PLAIN.encode(), self.project / "apps" / "web" / ".claude" / "skills", name="z")
         root = self.plugin(self.other / "q", "q", "haiku")
@@ -1036,7 +1044,8 @@ class AFileClaudeCodeDropsForItsSize(SessionPluginCase):
 
 class AFileWrittenJustBeforeTheStart(SessionPluginCase):
     """A file written in the second before Claude Code started, as `git clone x && cd x && claude` or a script does,
-    was read as it is. Only a time in whole seconds or hundredths, as HFS+, FAT and exFAT give, can read early."""
+    was read as it is. A time in whole seconds or hundredths, as HFS+, FAT and exFAT give, can read early, and so can
+    any time on Linux or Windows, by the slack for how they read the start."""
 
     def newest(self) -> float:
         return max(max(info.st_mtime, info.st_ctime) for info in map(os.lstat, Path(self.tmp.name).rglob("*")))
@@ -1058,15 +1067,26 @@ class AFileWrittenJustBeforeTheStart(SessionPluginCase):
             with self.subTest(name=name):
                 self.assertEqual(self.verdict(name), "")
 
-    def test_a_time_in_whole_seconds_may_be_up_to_two_seconds_early(self):
+    def test_a_time_in_whole_seconds_counts_from_a_second_before_or_two_for_an_even_one(self):
         root = self.plugin(self.other / "q", "q", "haiku")
         self.started(["claude", "--plugin-dir", str(root)])
-        skill, second = root / "skills" / "deploy" / "SKILL.md", (int(time.time()) + 3) * 10**9
-        for ns in (second + 500_000, second):
-            with self.subTest(whole=ns == second):
+        skill, odd = root / "skills" / "deploy" / "SKILL.md", int(time.time()) // 2 * 2 + 11
+        for ns, after, refused in ((odd * 10**9, 0.5, True), (odd * 10**9, 1.5, False), ((odd + 1) * 10**9, 1.5, True),
+                                   ((odd + 1) * 10**9, 2.5, False), (odd * 10**9 + 500_000, 0.05, False)):
+            with self.subTest(ns=ns, after=after):
                 os.utime(skill, ns=(ns, ns))
-                self.began(self.newest() + 0.05)
-                self.assertEqual(self.verdict("q:deploy"), "deny" if ns == second else "")
+                self.began(ns / 1e9 + after)
+                self.assertEqual(self.verdict("q:deploy"), "deny" if refused else "")
+
+    def test_the_agent_checks_count_a_time_by_its_digits_too(self):
+        path = self.project / "fast.md"
+        path.write_bytes(b"x")
+        odd = int(time.time()) // 2 * 2 + 11
+        for second, after, changed in ((odd, 0.4, True), (odd, 1.5, False), (odd + 1, 1.5, True), (odd + 1, 2.5, False)):
+            with self.subTest(second=second, after=after):
+                os.utime(path, ns=(second * 10**9, second * 10**9))
+                self.assertEqual((skills.agents._changed(path, second + after), skills.agents._since(path, second + after)),
+                                 (changed, changed))
 
 
 class AWorktreeTheSessionMade(SessionPluginCase):
@@ -1563,6 +1583,57 @@ class AColonNameAPluginOfThatNameAnswers(SessionPluginCase):
         with self.newer(path.parent.parent):
             self.assertEqual(self.verdict("q:deploy"), "deny")
 
+    def gone_after(self, written: list[Path], cwd: Path | None = None, record: bool = True) -> bool:
+        """Whether `q:deploy` from a session plugin q is refused once a project skill that gave that name is deleted,
+        where each folder in `written` changed between Claude Code's start and the record, as Claude Code's own start
+        writes there."""
+        project = cwd or self.project
+        path = self.put(NAMED.format("q:deploy", "opus").encode(), project / ".claude" / "skills", name="x")
+        for folder in written:
+            os.utime(folder, (self.when + 0.4, self.when + 0.4))
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(project)}):
+            if record:
+                hooks.session_start({"session_id": "s1", "cwd": str(project), "source": "startup"})
+            shutil.rmtree(path.parent)
+            with self.newer(path.parent.parent):
+                return self.denied(project, "q:deploy")
+
+    def test_the_config_folder_claude_code_writes_in_as_it_starts_keeps_the_switches(self):
+        self.session({"name": "q"})
+        self.assertFalse((self.home / "settings.json").exists())
+        for record in (True, False):
+            with self.subTest(record=record):
+                self.assertFalse(self.gone_after([self.home], record=record))
+
+    def test_a_worktree_the_session_made_keeps_the_switches(self):
+        from test_skill_folders import linked_worktree
+        self.session({"name": "q"})
+        tree = linked_worktree(self.project, lambda gd, tree: b"gitdir: " + str(gd).encode() + b"\n")
+        self.started(["claude", "--plugin-dir", str(self.other / "q"), "--worktree", "w1"])
+        (tree / ".claude").mkdir()
+        (tree / ".claude" / "settings.json").write_bytes(b"{}")
+        (self.home / "settings.json").write_bytes(b"{}")
+        made = [tree / ".git", tree / ".claude" / "settings.json", self.project / ".claude" / "worktrees",
+                self.project / ".claude"]
+        self.assertFalse(self.gone_after(made + [tree / ".claude"], cwd=tree))
+
+    def test_a_missing_settings_files_folder_claude_code_does_not_write_in_still_counts(self):
+        self.session({"name": "q"})
+        (self.home / "settings.json").write_bytes(b"{}")
+        (self.project / ".claude").mkdir()
+        self.assertTrue(self.gone_after([self.project / ".claude"]))
+
+    def test_a_cut_search_keeps_the_plugins_own_skill_where_claude_code_wrote_in_the_config_folder(self):
+        self.session({"name": "q"})
+        (self.project / ".git").mkdir()
+        for i in range(5):
+            (self.project / f"pkg{i}" / "src").mkdir(parents=True)
+        os.utime(self.home, (self.when + 0.4, self.when + 0.4))
+        self.start()
+        with mock.patch.object(skills, "SCAN_DIRS", 2):
+            self.assertEqual(self.verdict("q:deploy"), "")
+            self.assertIn("stopped before", self.asked("q:other"))
+
     def test_a_settings_write_that_keeps_every_switch_still_answers(self):
         self.switched("q@market", True)
 
@@ -1688,16 +1759,17 @@ class ASkillFolderNamedForAPluginsSkill(SessionPluginCase):
             self.assertIn("restart Claude Code", self.asked("q:deploy"))
 
     @unittest.skipIf(os.name == "nt", "Windows allows no colon in a folder's name")
-    def test_one_made_after_the_start_counts_by_its_time(self):
-        (self.project / ".claude" / "skills").mkdir(parents=True)
+    def test_one_made_after_the_start_refuses_until_it_is_gone(self):
+        folder = self.project / ".claude" / "skills"
+        folder.mkdir(parents=True)
         self.start()
         skill = self.put(FORK.format("haiku").encode(), name="q:deploy")
-        self.assertEqual(self.verdict("q:deploy"), "")
-        skill.unlink()
-        with self.newer(skill.parent):
+        with self.newer(folder, skill.parent, skill):
             self.assertIn("restart Claude Code", self.asked("q:deploy"))
-        shutil.rmtree(skill.parent)
-        self.assertEqual(self.verdict("q:deploy"), "")
+            skill.unlink()
+            self.assertIn("restart Claude Code", self.asked("q:deploy"))
+            shutil.rmtree(skill.parent)
+            self.assertEqual(self.verdict("q:deploy"), "")
 
     @unittest.skipIf(os.name == "nt", "Windows allows no colon in a folder's name")
     def test_one_beside_an_installed_plugin_counts_too(self):
@@ -1778,22 +1850,76 @@ class ASkillRankedAboveAnotherOfTheName(SessionPluginCase):
         with self.newer(path):
             self.assertEqual(self.verdict("deploy"), "deny")
 
-    def test_under_a_limit_a_command_leaves_a_nested_skill_of_the_name_checked(self):
-        (self.project / ".git").mkdir()
-        self.command("haiku")
-        self.put(FORK.format("opus").encode(), self.project / "apps" / "web" / ".claude" / "skills", name="deploy")
-        self.assertEqual(self.verdict("deploy"), "deny")
+    def nested(self, model: str = "opus") -> Path:
+        (self.project / ".git").mkdir(exist_ok=True)
+        return self.put(FORK.format(model).encode(), self.project / "apps" / "web" / ".claude" / "skills", name="deploy")
 
-    def test_a_command_settles_nothing_where_a_nested_skill_has_the_name(self):
+    def walked(self, name: str = "deploy", cwd: Path | None = None) -> tuple[bool, int]:
+        """Whether the hook refuses `name`, and how many nested walks it started."""
+        walk = mock.Mock(side_effect=skills._nested)
+        with mock.patch.object(skills, "_nested", walk):
+            return self.denied(cwd or self.project, name), walk.call_count
+
+    def test_under_a_limit_a_command_of_the_start_folders_chain_or_a_personal_one_skips_the_nested_walk(self):
+        # Measured on 2.1.351 and 2.1.352: each runs over a nested skill of the name, which runs as apps/web:deploy.
         (self.project / ".git").mkdir()
+        sub = self.project / "sub"
+        for start in (self.project, sub):
+            self.put(FORK.format("opus").encode(), start / "apps" / "web" / ".claude" / "skills", name="deploy")
+        project, personal = self.project / ".claude" / "commands" / "deploy.md", self.home / "commands" / "deploy.md"
+        for where, path, start in (("start", project, self.project), ("root", project, sub), ("personal", personal, self.project)):
+            with self.subTest(where=where), mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(start)}):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(FORK.format("haiku").encode())
+                self.assertEqual(self.walked(cwd=start), (False, 0))
+                self.assertTrue(self.denied(start, "apps/web:deploy"))
+                path.unlink()
+                self.assertEqual(self.walked(cwd=start)[0], True)
+
+    def test_under_a_limit_an_added_folders_command_skips_the_nested_walk_where_the_folder_is_sure(self):
+        # Measured on 2.1.351 and 2.1.352: an --add-dir folder's command runs over a nested skill of the name.
+        self.nested()
+        extra = self.other / "cli"
+        (extra / ".claude" / "commands").mkdir(parents=True)
+        (extra / ".claude" / "commands" / "deploy.md").write_bytes(FORK.format("haiku").encode())
+        self.started(["claude", "--add-dir", str(extra)])
+        self.assertEqual(self.walked(), (False, 0))
+        self.started(["claude", "--add-dir", str(extra), "--add-dir"])
+        self.assertGreater(self.walked()[1], 0)
+
+    def test_under_a_limit_a_command_of_the_name_still_runs_where_the_nested_walk_would_stop_short(self):
         self.command("haiku")
-        nested = self.project / "apps" / "web" / ".claude" / "skills"
-        self.put(PLAIN.encode(), nested, name="other")
+        (self.project / ".git").mkdir()
+        for i in range(30):
+            (self.project / f"pkg{i:02d}" / "src").mkdir(parents=True)
+        with mock.patch.object(skills, "SCAN_DIRS", 5):
+            self.assertEqual(self.verdict("deploy"), "")
+            self.assertIn("stopped before", self.asked("other"))
+
+    def test_a_command_settles_its_name_where_a_nested_skill_has_it(self):
+        self.command("haiku")
+        nested = self.nested("haiku").parent.parent
         self.start()
+        self.assertTrue(skills._settled("deploy", self.project, True))
         with self.newer(nested):
             self.assertEqual(self.verdict("deploy"), "")
-            self.put(FORK.format("haiku").encode(), nested, name="deploy")
-            self.assertIn("restart Claude Code", self.asked("deploy"))
+            self.put(FORK.format("opus").encode(), nested, name="deploy")
+            self.assertEqual(self.verdict("deploy"), "")
+            self.assertEqual(self.verdict("apps/web:deploy"), "deny")
+
+    def test_a_root_or_personal_skill_against_a_nested_one_runs_as_measured(self):
+        # Measured on 2.1.351 and 2.1.352 after a Read and an Edit in apps/web: a project or personal skill folder of the
+        # name runs over the nested one, a project skill that only its `name` gives doesn't, and alone it runs by the name.
+        self.nested()
+        project, personal = self.project / ".claude" / "skills", self.home / "skills"
+        for where, folder, name, refused in (("alone", None, None, True), ("project", project, "deploy", False),
+                                             ("personal", personal, "deploy", False), ("named", project, "rootdir", True)):
+            with self.subTest(where=where):
+                path = folder and self.put((NAMED.format("deploy", "haiku") if name == "rootdir" else FORK.format("haiku"))
+                                           .encode(), folder, name=name)
+                self.assertEqual(self.walked()[0], refused)
+                if path:
+                    shutil.rmtree(path.parent)
 
     def test_an_added_folders_skill_gone_over_a_project_command_refuses(self):
         extra = self.other / "cli"

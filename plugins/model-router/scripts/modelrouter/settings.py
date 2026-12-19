@@ -489,12 +489,16 @@ def _flag_layers(read: dict | None) -> list[tuple[Path | None, dict]] | None:
     return None if parsed is None else [(path, d) for d in reversed(parsed) if isinstance(d, dict)]
 
 
-def _touched(path: Path, since: float) -> bool:
+def _touched(path: Path, since: float, written: frozenset[str] = frozenset(), made: tuple[Path, ...] = ()) -> bool:
     """Whether a settings file, or a drop-in folder and its files, changed at or after `since`; a missing one by the
-    folder it would be in, where that folder is there."""
+    folder it would be in, where that folder is there. Claude Code writes in each folder of `written` as it starts and
+    checks out each worktree in `made` after it starts, so neither a missing file's folder there nor a file in such a
+    worktree counts."""
     try:
+        if any(tree == path or tree in path.parents for tree in made):
+            return False
         if not os.path.lexists(path):
-            if not os.path.isdir(path.parent):
+            if not os.path.isdir(path.parent) or str(path.parent) in written:
                 return False
             paths = [path.parent]
         else:
@@ -510,20 +514,22 @@ def managed_plugins(read: dict | None = None) -> list[str]:
     return [key for d in _managed(read) if isinstance(d.get("enabledPlugins"), dict) for key in d["enabledPlugins"]]
 
 
-def plugin_switches(project: Path, added: list[Path], since: float | None = None,
-                    read: dict | None = None) -> dict[str, bool | None] | None:
+def plugin_switches(project: Path, added: list[Path], since: float | None = None, read: dict | None = None,
+                    written: frozenset[str] = frozenset(), made: tuple[Path, ...] = ()) -> dict[str, bool | None] | None:
     """Each plugin id `enabledPlugins` names, with the value that applies: the highest-ranked settings that name it
     decide, managed first, then the `--settings` flag, local, project, the user's own and last the files of the folders
     in `added`, the session's `--add-dir` ones (plugins/loading.md, "Find where a plugin is enabled"). None where a file
-    can't be read or, with `since`, changed since then. A value that isn't true or false is None, and so is a true that
-    only an added folder gives, since Claude Code skips that until the folder is trusted."""
+    can't be read or, with `since`, changed since then, by `_touched` with `written` and `made`. A value that isn't true
+    or false is None, and so is a true that only an added folder gives, since Claude Code skips that until the folder is
+    trusted."""
     paths = _paths(project)
     flag = _flag_layers(read)
     files = [*map(Path, MANAGED_SETTINGS), *(p for source in ("local", "project", "user") for p in paths[source]
                                              if p not in paths["foreign"])]
     extra = [folder / ".claude" / name for folder in added for name in ("settings.json", "settings.local.json")]
     if flag is None or any(_read(p, read) is None for p in (*files, *extra)) or since is not None and (
-            any(_touched(p, since) for p in (*files, *extra)) or any(p is not None and _touched(p, since) for p, _ in flag)):
+            any(_touched(p, since, written, made) for p in (*files, *extra))
+            or any(p is not None and _touched(p, since, written, made) for p, _ in flag)):
         return None
     found: dict[str, bool | None] = {}
     for _, data in [*_managed_files(read), *flag, *(pair for source in ("local", "project", "user")

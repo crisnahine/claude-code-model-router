@@ -1305,7 +1305,8 @@ def start_folders(project: Path, made: Iterable[str] = ()) -> dict:
     held = {str(step): identity for step in dict.fromkeys(tops) if (identity := known(step)) is not False}
     colon = {str(folder): entries for folder in dict.fromkeys(base / "skills" for base in (*bases, *managed, home))
              if isinstance(held.get(str(folder)), tuple) and (entries := _colon_entries(folder)) is not None}
-    switch = _switches(project, began)
+    # Claude Code writes in the config folder and around a worktree it made as it starts, with no settings file changed.
+    switch = _switches(project, began, frozenset({str(home), *around}), tuple(trees))
     return {"held": held, "groups": groups, "names": names, "colon": colon, "switch": switch}
 
 
@@ -1547,8 +1548,9 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
         for base, source in command_bases:
             hits = _in_commands(base / "commands", [], leaf, source, search)
             wins = outranks(base / "commands", f"{leaf}.md", base / "commands" / f"{leaf}.md", hits, command_mains)
-            # A nested skill against a command is unmeasured on 2.1.351 and 2.1.352, which load none, so a limit walks.
-            shadowed = shadowed or wins[0] and not limited
+            # Measured on 2.1.351 and 2.1.352: a command of the start folder's chain, an --add-dir folder or your own runs
+            # over a nested skill of the name.
+            shadowed = shadowed or wins[0]
             holds = bool(wins[1]) and (not (listed or limited) or
                                        _named_at_start(base / "commands" / f"{leaf}.md", base, FILE_BYTES))
             own, kept = own or holds and bool(listed), kept or holds and source == "project"
@@ -1670,10 +1672,11 @@ def _install_names(root: Path) -> set[str]:
     return {given} if isinstance(given, str) and given else {key.rpartition("@")[0] for key in agents.plugin_ids(root)}
 
 
-def _switches(project: Path, since: float | None = None) -> dict | None:
+def _switches(project: Path, since: float | None = None, written: frozenset[str] = frozenset(),
+              made: tuple[Path, ...] = ()) -> dict | None:
     """`settings.plugin_switches` for this session; None where its `--add-dir` folders aren't known for sure."""
     added, sure = _added(project)
-    return settings.plugin_switches(project, added, since) if sure else None
+    return settings.plugin_switches(project, added, since, written=written, made=made) if sure else None
 
 
 def _switch(project: Path, key: str) -> tuple[bool, bool | None]:
@@ -1681,7 +1684,13 @@ def _switch(project: Path, key: str) -> tuple[bool, bool | None]:
     recorded the same value, or with no record, no settings file changed since the start."""
     record = agents.recorded_skills()
     began = launch.started(os.environ.get("CLAUDE_PID"))
-    now = cfg._kept(("switches", project), lambda: _switches(project, None if record else began))
+
+    def switches() -> dict | None:
+        if record:
+            return _switches(project)
+        made = agents.made_trees()
+        return _switches(project, began, frozenset({str(store.claude_home()), *agents.made_around()}), made)
+    now = cfg._kept(("switches", project), switches)
     if now is None or key in now and now[key] is None:
         return False, None
     if record:

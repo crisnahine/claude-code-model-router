@@ -2248,9 +2248,9 @@ class ASkillsEffortRunsTheRestOfItsTurn(SkillCase):
         self.assertIsNone(self.runs_at(None))
 
     def test_a_typed_lookup_walks_the_nested_folders_unless_an_exact_folder_or_the_named_folder_settles_it(self):
-        # A root skill in a folder of its own name runs over a nested twin (skills.md), and with no limit a command file
-        # of that name settles the turn's effort note too. Measured on 2.1.345 and 2.1.346: a nested twin takes the name
-        # from a root skill that only its `name` gives once the session works in the nested folder.
+        # A root skill in a folder of its own name runs over a nested twin (skills.md), and so does a command file of that
+        # name. Measured on 2.1.351 and 2.1.352: a nested twin takes the name from a root skill that only its `name` gives
+        # once the session works in the nested folder.
         (self.project / ".git").mkdir()
         self.put("effort: high\n", name="eff")
         commands = self.project / ".claude" / "commands"

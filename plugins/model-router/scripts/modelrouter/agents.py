@@ -1232,6 +1232,12 @@ def made_around() -> frozenset[str]:
     return cfg._kept(("made around", pid), lambda: around(_record(launch.started(pid)).get("made")))
 
 
+def made_trees() -> tuple[Path, ...]:
+    """The worktrees this process made, as its first session start recorded them."""
+    made = _record(launch.started(os.environ.get("CLAUDE_PID"))).get("made")
+    return tuple(Path(tree) for tree in made if isinstance(tree, str)) if isinstance(made, list) else ()
+
+
 def around(trees: object) -> frozenset[str]:
     """The folder that holds each worktree in `trees` and the `.claude` folder above it, which Claude Code changes as it
     makes the worktree."""
@@ -1271,13 +1277,14 @@ def _there_at(tree: Path, kind: str, began: float, made: bool) -> bool:
 
 
 def _since(path: Path, began: float) -> bool:
-    """Whether `path` itself, not what a link leads to, was made, moved or changed at or after `began`, or can't be read.
-    Off Windows nothing sets the status change time back, so a link, a move or a reset time can't hide a change."""
+    """Whether `path` itself, not what a link leads to, was made, moved or changed at or after `began`, or can't be read,
+    by `launch.changed_by`. Off Windows nothing sets the status change time back, so a link, a move or a reset time can't
+    hide a change."""
     try:
         info = os.lstat(path)
     except (OSError, ValueError):
         return True
-    return max(info.st_mtime, info.st_ctime) >= began
+    return launch.changed_by(info) >= began
 
 
 def read_at(folder: Path, began: float) -> float:
@@ -1428,7 +1435,7 @@ def _changed(path: Path, after: float | None) -> bool:
     except OSError:
         return True
     # A rewrite can set the change time back, or a move bring an older file in; off Windows neither sets the status time back.
-    return max(stat.st_mtime, stat.st_ctime) > after
+    return launch.changed_by(stat) >= after
 
 
 def _in_listed(name: str, folders: list[Path], budget: _Budget, after: float | None) -> dict | None:
