@@ -1230,8 +1230,8 @@ def start_folders(project: Path, made: Iterable[str] = ()) -> dict:
         # Claude Code writes in the config folder and the synced ones as it starts or syncs, so their times can't tell.
         if began is None or _written(folder, home) or os.path.dirname(os.path.dirname(str(folder))) == str(synced):
             return True
-        if (when := _newest(folder)) is not None:
-            return when < since(folder)
+        if os.path.lexists(folder):
+            return not _moved(folder, since(folder))
         # Missing at the start only where the nearest folder above is as it was then.
         up = next((p for p in folder.parents if os.path.lexists(p)), None)
         return up is not None and (_written(up, home) or not _moved(up, since(up)))
