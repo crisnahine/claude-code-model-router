@@ -1280,8 +1280,7 @@ def start_folders(project: Path, made: Iterable[str] = ()) -> dict:
             return True
         if os.path.lexists(folder):
             return not _moved(folder, began - 1)
-        # Missing at the start where the nearest folder above is as it was then. Claude Code writes in the config folder
-        # as it starts, so a folder missing from it when the record is kept is taken as missing then.
+        # Missing then where the folder above is unchanged, or is the config folder, which Claude Code writes in as it starts.
         up = next((p for p in folder.parents if os.path.lexists(p)), None)
         return up is not None and (fresh(up) or _written(up, home) or not _moved(up, began - 1))
 
