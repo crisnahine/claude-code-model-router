@@ -2419,7 +2419,8 @@ class ATypedLookupSettlesOnlyWhereClaudeCodeWould(SkillCase):
         self.assertEqual(self.walks("apps/web:deploy"), (0, "low"))
 
     def test_a_colon_name_walks_no_nested_folder_under_a_limit(self):
-        # Measured on 2.1.351 and 2.1.352: Claude Code offers no nested skill whose folder or `name` holds a colon.
+        # Measured on 2.1.351 and 2.1.352: Claude Code offers no nested skill whose folder name holds a colon, or whose
+        # `name` has a letter or a colon right after one.
         self.options(max_tier="opus")
         (self.project / ".git").mkdir()
         (self.project / ".claude" / "skills" / "x").mkdir(parents=True)

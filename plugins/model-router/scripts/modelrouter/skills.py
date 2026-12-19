@@ -11,8 +11,9 @@ import re
 import stat
 import sys
 import time
+import zlib
 from collections import deque
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 from . import agents, launch, router, session, settings, spawn, store, transcript
@@ -33,10 +34,23 @@ SKILL_BYTES = 1_000_000
 FILE_BYTES = 1 << 20
 Found = tuple[Path, str]  # a skill file and where it comes from: "project", "user", "plugin" or "synced"
 SYNCED = "anthropic-skills"  # the prefix of a skill Claude Code synced from claude.ai
-LOADS = "nested-loads"  # per Claude Code process: how far each transcript was read, and the nested skill loads found
-LOADS_KEPT = 500
+LOADS = "nested-loads"  # per Claude Code process and session: how far each transcript was read, and what it says
+LOADS_KEPT = 2000  # nested folders kept per session; past it every name a nested skill may take is refused
 LOAD_MARK = b'"dynamic_skill"'
 LOAD_CHUNK = 1 << 23
+LINE_MAX = 1 << 26
+LISTING = b'"type":"skill_listing"'
+MOVED = b'<local-command-stdout>Moved to '
+REQUEST = b'{"type":"api-request"'  # Claude Code writes one before each model turn, after the last turn's loads
+# Measured on 2.1.351 and 2.1.352: Read, Edit and Write load a nested folder's skills; Glob, Grep and Bash don't.
+FILE_TOOLS = frozenset({"Read", "Edit", "Write", "NotebookEdit", "MultiEdit"})
+FILE_CALL = re.compile(rb'"name":"(?:Read|Edit|Write|NotebookEdit|MultiEdit)"')
+# The skills Claude Code 2.1.351 and 2.1.352 bundle, which run over a nested skill of the name.
+BUNDLED = frozenset({"dataviz", "update-config", "keybindings-help", "code-review", "simplify", "fewer-permission-prompts",
+                     "loop", "claude-api", "workflow-authoring", "run", "plugin-authoring", "init", "security-review"})
+# Measured on 2.1.351 and 2.1.352: Claude Code offers no nested skill whose `name` has a letter or a colon right after a
+# colon, and none whose folder name has a colon.
+NO_NESTED = re.compile(r":[A-Za-z:]")
 # Windows Python reads no status change time, so a rename in a folder shows only in that folder's own write time.
 WRITE_TIMES = os.name == "nt"
 
@@ -63,8 +77,8 @@ class _Search:
         self.broad: set[Path] = set()  # folders listed for a skill whose own folder or `name` holds a colon name
         self.answered = False  # a plugin Claude Code surely loaded has the colon name, which no skill in `broad` can take
         self.below = False  # a nested skills folder holds a skill of the bare name
-        self.gone: list[Path] = []  # nested skills folders Claude Code loaded the name from that no longer hold it
-        self.untold = False  # nothing holds the name and the transcript, which says what was loaded, can't be read
+        self.gone: list[Path] = []  # folders Claude Code loaded skills from after its start that changed since
+        self.untold = ""  # why the transcript can't tell what Claude Code loaded after its start, see `_rows`
 
     def listed(self, folder: Path, kind: str, name: str | None = None) -> None:
         """Keeps `folder` as listed, with its kind, and for a commands folder the name it was searched for."""
@@ -336,7 +350,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:
     reg, bound = snap.registry, None
     facts = router.Facts(agent=name, tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
     mod = limited and session.mod_runs(hook_input.get("session_id"), snap.options)
-    loaded = loaded_nested(hook_input) if limited and not mod else []
+    loaded = loaded_nested(hook_input) if limited and not mod else False
     try:
         files, cut, search = _files(name, snap.project, limited, None if limited else time.monotonic() + OPEN_SECONDS,
                                      limited, mod, loaded)
@@ -674,51 +688,230 @@ def _distinct(paths: list[Path], search: _Search) -> list[Path]:
     return kept
 
 
-def loaded_nested(hook_input: dict) -> list[tuple[Path, frozenset[str]]] | None:
-    """The nested skills folders this Claude Code process loaded skills from, with the names each gave, as it writes each
-    load to the session's transcript, or to a subagent's own where that subagent's work loaded it. Claude Code keeps
-    running a loaded copy after its folder is removed, and a resume or a /clear loads none again, so a load from before
-    this process started counts for nothing. None where the transcript is named but can't be read, as with
-    --no-session-persistence; [] where the hook names none. Each file is read from where the last look stopped."""
+class Loads:
+    """What a Claude Code process wrote to its session's transcripts after it started about skills it loaded past the
+    folders it read at the start: `entries`, each nested skills folder it loaded skills from, with when it first loaded
+    each skill folder in it; `moved`, the folder the last /cd moved the session to, and when; `after`, the names the first
+    full skill list after that /cd gave; `offered`, the names the last full skill list gave; `open`, a call that reads or
+    writes a file whose load, if any, may not be written yet; `over`, more nested folders loaded than are kept; `why`,
+    "transcript" or "start" where the transcript or the process's start time can't be read, so none of it is known."""
+    __slots__ = ("entries", "moved", "after", "offered", "open", "over", "why")
+
+    def __init__(self, entries: dict[str, dict[str, float]] | None = None, moved: tuple[Path, float] | None = None,
+                 after: frozenset[str] | None = None, offered: frozenset[str] | None = None, open: bool = False,
+                 over: bool = False, why: str = "") -> None:
+        self.entries, self.moved, self.after, self.offered = entries or {}, moved, after, offered
+        self.open, self.over, self.why = open, over, why
+
+
+def loaded_nested(hook_input: dict) -> Loads:
+    """What this Claude Code process loaded after its start, as it writes it to the session's transcript and its
+    subagents' own, with `why` set where that can't be told: a transcript that can't be read (as with
+    --no-session-persistence), or no start time. Claude Code names the transcript in every hook it runs, so input with
+    none is no session's. Claude Code keeps running a loaded copy after its folder changes or goes, and drops what it
+    loaded at a /clear, which starts a new session, so loads count per process and session. Each file is read from where
+    the last look stopped."""
     named = hook_input.get("transcript_path")
+    if named is None:
+        return Loads()
     if not isinstance(named, str) or not named or "\0" in named:
-        return []
+        return Loads(why="transcript")
     main = Path(os.path.expanduser(named))
     pid = os.environ.get("CLAUDE_PID")
-    began = launch.started(pid)
-    key = f"{pid}@{began}" if pid and began is not None else None
+    began, key = launch.started(pid), launch.start_key(pid)
+    if began is None or key is None:
+        return Loads(why="start")
 
-    def look() -> list | None:
-        out: list | None = []
+    def look() -> dict | None:
+        out: list = [None]
 
         def change(entry: dict) -> None:
-            nonlocal out
-            seen = entry.get("seen") if isinstance(entry.get("seen"), dict) else {}
-            loads = entry.get("loads") if isinstance(entry.get("loads"), list) else []
-            for path in _transcripts(main):
-                offset = seen.get(str(path))
-                done, rows = _load_rows(path, offset if isinstance(offset, int) else 0)
-                if rows is None:
-                    if path == main:
-                        out = None
-                        return
-                    continue
-                seen[str(path)] = done
-                loads += [load for row in rows if (load := _load(row, began)) is not None and load not in loads]
-            entry.update(seen=seen, loads=loads[-LOADS_KEPT:])
-            out = entry["loads"]
-        if key is None:
-            change({})
-        else:
-            store.mutate_entry(LOADS, key, change, max_age=7 * 86400)
-        return out
-    loads = cfg._kept(("nested loads", named), look)
-    if loads is None:
-        return None
-    merged: dict[str, set[str]] = {}
-    for folder, names in loads:
-        merged.setdefault(folder, set()).update(names)
-    return [(Path(folder), frozenset(names)) for folder, names in merged.items()]
+            if entry.get("scope") != main.stem:
+                entry.clear()
+                entry["scope"] = main.stem
+            out[0] = _scan_all(main, began, entry)
+        if store.mutate_entry(LOADS, key, change, max_age=7 * 86400) != "saved" and out[0] is None:
+            entry: dict = {"scope": main.stem}
+            out[0] = _scan_all(main, began, entry)
+        return out[0]
+    kept = cfg._kept(("nested loads", named), look)
+    if kept is None:
+        return Loads(why="transcript")
+    moved = kept.get("moved")
+    return Loads({folder: dict(names) for folder, names in kept["loads"].items()},
+                 (Path(moved[0]), moved[1]) if moved else None,
+                 frozenset(kept["after"]) if kept.get("after") is not None else None,
+                 frozenset(kept["offered"]) if kept.get("offered") is not None else None,
+                 any(kept["open"].values()), bool(kept.get("over")))
+
+
+def _scan_all(main: Path, began: float, entry: dict) -> dict | None:
+    """Reads what each of the session's transcripts added since the last look into `entry`; None where the session's own
+    can't be read."""
+    for name in ("seen", "open", "loads"):
+        entry[name] = entry.get(name) if isinstance(entry.get(name), dict) else {}
+    paths = _transcripts(main)
+    for path in paths:
+        own = "main" if path == main else f"sub/{path.name}"
+        if not _scan(path, own, own == "main", began, entry) and own == "main":
+            return None
+    keep = {"main", *(f"sub/{path.name}" for path in paths[1:])}
+    for name in ("seen", "open"):
+        entry[name] = {k: v for k, v in entry[name].items() if k in keep}
+    return entry
+
+
+def _scan(path: Path, own: str, main: bool, began: float, entry: dict) -> bool:
+    """Reads one transcript from where the last look stopped, or from its start where it was written again; False where
+    it can't be read."""
+    seen = entry["seen"].get(own)
+    offset, mark, stamp = (seen if isinstance(seen, list) and len(seen) == 3 and all(isinstance(v, int) for v in seen)
+                           else (0, 0, 0))
+    try:
+        held = os.stat(path)
+        if held.st_size == offset and held.st_mtime_ns == stamp:
+            return True
+        with open(path, "rb") as fh:
+            size = os.fstat(fh.fileno()).st_size
+            if size < offset or offset and _mark(fh, offset) != mark:
+                if main:
+                    scope = entry.get("scope")
+                    entry.clear()
+                    entry.update(scope=scope, seen={}, open={}, loads={})
+                offset = 0
+                entry["open"].pop(own, None)
+            if size == offset:
+                entry["seen"][own] = [offset, mark, held.st_mtime_ns]
+                return True
+            fh.seek(offset)
+            open_ids = set(entry["open"].get(own) or ())
+            done = offset
+            for block, done in _blocks(fh, offset):
+                _take(block, main, began, entry, open_ids)
+            entry["open"][own] = sorted(open_ids)
+            entry["seen"][own] = [done, _mark(fh, done), held.st_mtime_ns]
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def _mark(fh, offset: int) -> int:
+    """A check of the bytes just before `offset`, to tell a file written again to the same length."""
+    fh.seek(max(0, offset - 64))
+    return zlib.crc32(fh.read(min(offset, 64)))
+
+
+def _blocks(fh, offset: int) -> Iterator[tuple[bytes | None, int]]:
+    """Whole lines read from `fh` in blocks, each with where it ends; None in place of a line longer than LINE_MAX, which
+    is skipped. A line not yet ended is left for the next look."""
+    parts: list[bytes] = []
+    size, skip, at = 0, False, offset
+    while chunk := fh.read(LOAD_CHUNK):
+        start, at = at, at + len(chunk)
+        first = chunk.find(b"\n")
+        if first < 0:
+            size += len(chunk)
+            skip = skip or size > LINE_MAX
+            parts = [] if skip else [*parts, chunk]
+            continue
+        yield (None if skip else b"".join([*parts, chunk[:first + 1]])), start + first + 1
+        end = chunk.rfind(b"\n") + 1
+        if end > first + 1:
+            yield chunk[first + 1:end], start + end
+        parts, size, skip = ([chunk[end:]] if end < len(chunk) else []), len(chunk) - end, False
+
+
+def _line(block: bytes, at: int) -> tuple[bytes, int]:
+    start, stop = block.rfind(b"\n", 0, at) + 1, block.find(b"\n", at)
+    stop = len(block) if stop < 0 else stop
+    return block[start:stop], stop
+
+
+def _take(block: bytes | None, main: bool, began: float, entry: dict, open_ids: set[str]) -> None:
+    """Adds what one block of whole lines says: the nested skills folders loaded, the /cd moves and full skill lists of
+    the session's own transcript, and the calls that read or write a file since the last request to the model, whose
+    load is written only after the call."""
+    if block is None:
+        open_ids.add("?")  # a line too long to read may be such a call
+        return
+    loads = entry["loads"]
+    at = block.find(LOAD_MARK)
+    while at >= 0:
+        raw, stop = _line(block, at)
+        load = _load(raw, began)
+        if load is not None:
+            folder, names, when = load
+            if folder in loads or len(loads) < LOADS_KEPT:
+                kept = loads.setdefault(folder, {})
+                for name in names:
+                    kept[name] = min(kept.get(name, when), when)
+            else:
+                entry["over"] = True
+        at = block.find(LOAD_MARK, stop)
+    if main:
+        marks = sorted(found for mark in (LISTING, MOVED) for found in _all(block, mark))
+        stop = -1
+        for at in marks:
+            if at < stop:
+                continue
+            raw, stop = _line(block, at)
+            _listing_or_move(raw, began, entry)
+    at = block.rfind(b"\n" + REQUEST) + 1 or (0 if block.startswith(REQUEST) else -1)
+    if at >= 0:
+        open_ids.clear()
+    region = block[_line(block, at)[1]:] if at >= 0 else block
+    stop = -1
+    for match in FILE_CALL.finditer(region):
+        if match.start() < stop:
+            continue
+        raw, stop = _line(region, match.start())
+        open_ids.update(_file_calls(raw))
+    if not main:  # a subagent stopped mid-call has the call's result written, and no request after it
+        for call in [call for call in open_ids if call != "?"]:
+            if b'"tool_use_id":"%s"' % call.encode() in region:
+                open_ids.discard(call)
+
+
+def _all(block: bytes, mark: bytes) -> Iterator[int]:
+    at = block.find(mark)
+    while at >= 0:
+        yield at
+        at = block.find(mark, at + len(mark))
+
+
+def _file_calls(raw: bytes) -> list[str]:
+    """The ids of the calls in an assistant row that read or write a file."""
+    try:
+        row = store.loads(raw)
+        blocks = row["message"]["content"] if row.get("type") == "assistant" else []
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return ["?"]
+    return [str(b.get("id")) for b in blocks if isinstance(b, dict) and b.get("type") == "tool_use"
+            and b.get("name") in FILE_TOOLS] if isinstance(blocks, list) else []
+
+
+def _listing_or_move(raw: bytes, began: float, entry: dict) -> None:
+    """Keeps a /cd's folder and time, and the names a full skill list written after the start gives."""
+    try:
+        row = store.loads(raw)
+        at = transcript.time_of(str(row["timestamp"]))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return
+    if not isinstance(row, dict) or at < began - 0.05:
+        return
+    attachment = row.get("attachment")
+    if isinstance(attachment, dict) and attachment.get("type") == "skill_listing" and attachment.get("isInitial") is True:
+        names = sorted({n for n in attachment.get("names") or () if isinstance(n, str)}) \
+            if isinstance(attachment.get("names"), list) else []
+        entry["offered"] = names
+        if entry.get("moved") and entry.get("after") is None:
+            entry["after"] = names
+        return
+    content = row.get("content")
+    if row.get("type") == "system" and row.get("subtype") == "local_command" and isinstance(content, str):
+        found = re.match(r"<local-command-stdout>Moved to \x1b\[1m(.+?)\x1b\[22m", content)
+        if found and os.path.isabs(found.group(1)) and "\0" not in found.group(1):
+            entry.update(moved=[found.group(1), at], after=None)
 
 
 def _transcripts(main: Path) -> list[Path]:
@@ -730,35 +923,10 @@ def _transcripts(main: Path) -> list[Path]:
     return [main, *subs]
 
 
-def _load_rows(path: Path, offset: int) -> tuple[int, list[bytes] | None]:
-    """Where whole lines of `path` end, and its lines from `offset` that hold a load; None where it can't be read. A file
-    shorter than `offset` was written again, so it is read from the start."""
-    rows: list[bytes] = []
-    try:
-        if os.stat(path).st_size == offset:
-            return offset, rows
-        with open(path, "rb") as fh:
-            if os.fstat(fh.fileno()).st_size < offset:
-                offset = 0
-            fh.seek(offset)
-            carry, done = b"", offset
-            while chunk := fh.read(LOAD_CHUNK):
-                data = carry + chunk
-                end = data.rfind(b"\n") + 1
-                block, carry = data[:end], data[end:]
-                at = block.find(LOAD_MARK)
-                while at >= 0:
-                    start, stop = block.rfind(b"\n", 0, at) + 1, block.find(b"\n", at)
-                    rows.append(block[start:stop])
-                    at = block.find(LOAD_MARK, stop)
-                done += len(block)
-    except (OSError, ValueError):
-        return offset, None
-    return done, rows
-
-
-def _load(raw: bytes, began: float | None) -> list | None:
-    """[folder, names] for a load Claude Code wrote at or after `began`, else None."""
+def _load(raw: bytes, began: float) -> tuple[str, list[str], float] | None:
+    """The folder, its skill folders' names and the time of a load Claude Code wrote at or after `began`, else None.
+    Claude Code names a skill `dir:skill` where another skill has its name, so the folder's name is the part after the
+    last colon."""
     try:
         row = store.loads(raw)
         attachment = row["attachment"]
@@ -767,24 +935,101 @@ def _load(raw: bytes, began: float | None) -> list | None:
     except (ValueError, KeyError, TypeError, AttributeError):
         return None
     if attachment.get("type") != "dynamic_skill" or not isinstance(folder, str) or not os.path.isabs(folder) \
-            or "\0" in folder or not isinstance(names, list) or began is not None and at < began - 0.05:
+            or "\0" in folder or not isinstance(names, list) or at < began - 0.05:
         return None
-    return [folder, sorted({name for name in names if isinstance(name, str) and name})]
+    return folder, sorted({name.rpartition(":")[2] for name in names if isinstance(name, str) and name}), at
 
 
-def _recorded(loaded: list[tuple[Path, frozenset[str]]], below: list[str], leaf: str, search: _Search,
-              found: list[Found]) -> None:
-    """Adds each skill of the name in a nested folder Claude Code loaded it from, at the path the name gives where it
-    gives one, and keeps each such folder that no longer holds the name in `search.gone`. A path is matched by its end, so
-    a start folder reached through a link matches too."""
+def _intact(entry: Path, at: float, project: Path) -> bool:
+    """Whether the skill folder `entry` still holds the copy Claude Code loaded at `at`: its SKILL.md unchanged since, and
+    no folder on the way to it from the project folder (from its package's parent outside it) moved into place since,
+    which shows as that folder's status change time and its parent's write time both after the load."""
+    at += 0.002  # a transcript's times are in milliseconds
+    try:
+        own = os.stat(entry / "SKILL.md")
+        if WRITE_TIMES:
+            return own.st_mtime <= at and all(os.stat(step).st_mtime <= at for step in (entry, entry.parent))
+        if own.st_ctime > at:
+            return False
+        stop = project if project in entry.parents else entry.parents[3]
+        for step in (entry, *entry.parents):
+            if step == stop or step == step.parent:
+                break
+            if os.lstat(step).st_ctime > at and os.stat(step.parent).st_mtime > at:
+                return False
+    except (OSError, IndexError, ValueError):
+        return False
+    return True
+
+
+def _chain_intact(folder: Path, at: float, names: tuple[str, ...], after: frozenset[str] | None, project: Path) -> bool:
+    """Whether a folder on the way to where a /cd at `at` moved the session still holds what Claude Code loaded from it
+    then. A folder with no .claude that changed since counts where no full skill list came after the /cd, or one did and
+    gave the name."""
+    skills, slack = folder / ".claude" / "skills", at + 0.002
+    try:
+        if os.path.isdir(skills):
+            if os.stat(skills).st_mtime > slack:
+                return False
+            with os.scandir(skills) as entries:
+                kept = [Path(e.path) for e in itertools.islice(entries, SCAN_ENTRIES)]
+            return all(_intact(path, at, project) for path in kept if os.path.lexists(path / "SKILL.md"))
+        if os.path.lexists(folder / ".claude"):
+            return os.stat(folder / ".claude").st_mtime <= slack
+        return os.stat(folder).st_mtime <= slack or after is not None and not any(name in after for name in names)
+    except OSError:
+        return False
+
+
+def _moved_folders(loads: Loads, project: Path) -> list[Path] | None:
+    """The folders from below the project folder down to where a /cd moved the session, which Claude Code loads skills
+    from as a project's; None where it moved out of the project folder."""
+    if not loads.moved:
+        return []
+    for place, top in ((loads.moved[0], project), (Path(os.path.realpath(loads.moved[0])), Path(os.path.realpath(project)))):
+        if place == top or top in place.parents:
+            steps = place.relative_to(top).parts
+            return [project.joinpath(*steps[:i]) for i in range(1, len(steps) + 1)]
+    return None
+
+
+def _recorded(loads: Loads, below: list[str], leaf: str, search: _Search, found: list[Found], project: Path,
+              whole: str | None = None) -> None:
+    """Adds each skill of the name in a nested folder Claude Code loaded skills from, or in a folder on the way to where
+    a /cd moved the session, at the path the name gives where it gives one. A path is matched by its end, so a start
+    folder reached through a link matches too."""
     tail = (*below, ".claude", "skills")
-    for folder, names in loaded:
-        if leaf not in names or below and folder.parts[-len(tail):] != tail:
+    folders = [*map(Path, loads.entries), *(f / ".claude" / "skills" for f in _moved_folders(loads, project) or ())]
+    for folder in dict.fromkeys(folders):
+        if below and folder.parts[-len(tail):] != tail:
             continue
-        hits = _in_skills(folder, leaf, "project", search)
-        found += [hit for hit in hits if hit not in found]
-        if not hits:
-            search.gone.append(folder)
+        found += [hit for hit in _in_skills(folder, leaf, "project", search, whole) if hit not in found]
+
+
+def _rows(name: str, leaf: str, below: list[str], loads: Loads, search: _Search, project: Path) -> None:
+    """Keeps in `search` why the transcript can't vouch that every copy of the name Claude Code may run from what it
+    loaded after its start is one the search read: `untold` where it can't tell what was loaded, and `gone` for each
+    folder a loaded copy came from that changed since. A name that gives a path looks only at that path."""
+    if loads.why or loads.open or loads.over:
+        search.untold = loads.why or ("open" if loads.open else "over")
+        return
+    tail = (*below, ".claude", "skills")
+    for folder, entries in loads.entries.items():
+        path = Path(folder)
+        if below and path.parts[-len(tail):] != tail:
+            continue
+        if not all(_intact(path / entry, at, project) for entry, at in entries.items()):
+            search.gone.append(path)
+    moved = _moved_folders(loads, project)
+    if moved is None:
+        search.untold = "outside"
+        return
+    for folder in moved:
+        skills = folder / ".claude" / "skills"
+        if below and skills.parts[-len(tail):] != tail:
+            continue
+        if not _chain_intact(folder, loads.moved[1], (name, leaf), loads.after, project):
+            search.gone.append(skills)
 
 
 def _linked(entry: os.DirEntry) -> bool:
@@ -1339,14 +1584,31 @@ def _unseen(name: str, skill: str, it: str, files: list[Path], search: _Search, 
     if changed is not None:
         return (f"{_shown(changed, project)} changed after this session started, and Claude Code may still run the copy of "
                 f"{skill} it read before, which the router can't read, {MOD}, so {it} can't run. {RESTART}")
-    if search.gone:
-        return (f"Claude Code loaded {skill} from {_shown(search.gone[0], project)} in this session, which no longer holds "
-                f"it, and may still run the copy it loaded, which the router can't read, {MOD}, so {it} can't run. {RESTART}")
+    if search.untold == "open":
+        return (f"this message also reads or writes a file, which can load a nested skill called {skill} that Claude Code "
+                f"notes in the transcript only after the message, so the router can't tell which copy runs, {MOD}, so "
+                f"{it} can't run. Call it again in a message of its own, or ask the user to change max_tier or min_tier in "
+                "/config.")
+    if search.untold == "outside":
+        return (f"a /cd moved this session out of the folder it started in, and Claude Code may run {skill} from a skill "
+                f"it loaded there, which the router doesn't read, {MOD}, so {it} can't run. {RESTART}")
+    if search.untold == "over":
+        return (f"Claude Code loaded nested skills from more than {LOADS_KEPT} folders in this session, more than the "
+                f"router keeps track of, so it can't tell whether one it loaded is {skill} and has changed since, {MOD}, "
+                f"so {it} can't run. {RESTART}")
+    if search.untold == "start":
+        return (f"the start time of this Claude Code process can't be read, so the router can't tell which skills it "
+                f"loaded since, and whether it runs {skill} from a copy that has changed or gone since, {MOD}, so {it} "
+                "can't run. Ask the user to change max_tier or min_tier in /config.")
     if search.untold:
-        return (f"no file holds {skill}, and this session's transcript, which says which nested skills Claude Code loaded, "
-                f"can't be read, as with --no-session-persistence, so the router can't tell whether Claude Code still runs "
-                f"one loaded from a folder since removed, {MOD}, so {it} can't run. Ask the user to run it in a session "
+        return (f"this session's transcript, which says which nested skills Claude Code loaded, can't be read, as with "
+                f"--no-session-persistence, so the router can't tell whether Claude Code runs {skill} from a copy it "
+                f"loaded that has changed or gone since, {MOD}, so {it} can't run. Ask the user to run it in a session "
                 "that keeps its transcript, or to change max_tier or min_tier in /config.")
+    if search.gone:
+        return (f"Claude Code loaded skills from {_shown(search.gone[0], project)} in this session, and that folder has "
+                f"changed since, so it may still run a copy it loaded there as {skill}, which the router can't read, "
+                f"{MOD}, so {it} can't run. {RESTART}")
     if "unsure" in why:
         return (f"this session's launch arguments can't be read for sure, as in a `--bg` session, so the router can't "
                 f"tell which plugins they load or whether one replaces {skill}, {MOD}, so {it} can't run. Ask the user to "
@@ -1628,16 +1890,16 @@ def _plugin_commands(root: Path, prefix: list[str], leaf: str, search: _Search) 
 
 
 def _files(name: str, project: Path, unsure: bool = False, until: float | None = None, limited: bool = False,
-           held: bool = False, loads: list[tuple[Path, frozenset[str]]] | None = ()) -> tuple[list[Found], bool, _Search]:
+           held: bool = False, loads: Loads | bool = False) -> tuple[list[Found], bool, _Search]:
     """Every file a skill or command called `name` may be, wherever Claude Code loads one from, by folder name or the
     name its frontmatter gives (or, with `unsure`, a `name` this reader can't tell); whether the search stopped short of
     looking everywhere; and the search, with the files found only for a `name` it can't tell. A bare name walks the
     nested skills folders, the slow part in a large repository, unless a project, added or personal folder Claude Code
     loaded at start has a skill folder or a command file of exactly that name, which Claude Code runs over a nested one;
-    a nested twin can take the name from a skill that only its `name` gives. A colon name walks none, since Claude Code
-    offers no nested skill whose folder or `name` holds a colon. `limited` adds the folders the session's first start
-    looked in, and `held` says the mod holds every subagent to the limits. `loads` is `loaded_nested`: the nested
-    folders Claude Code loaded skills from, None where that can't be told."""
+    a nested twin can take the name from a skill that only its `name` gives. A colon name walks them only where a
+    nested skill's `name` can hold it (`NO_NESTED`). `limited` adds the folders the session's first start looked in, and
+    `held` says the mod holds every subagent to the limits. `loads` is `loaded_nested`, where the skills Claude Code
+    loaded after its start are checked; with none given, they aren't."""
     search, found = _Search(unsure, until), []
     *prefix, leaf = name.split(":")
     folders = _outside(cfg.project_folders(project), project)
@@ -1724,9 +1986,12 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
         for skills in _nested(folders, search, added):
             hits = _in_skills(skills, leaf, "project", search)
             search.below, found = search.below or bool(hits), found + hits
-        _recorded(loads or [], [], leaf, search, found)
+        if loads is not False:
+            _recorded(loads, [], leaf, search, found, project)
+            # Measured on 2.1.351 and 2.1.352: a bundled skill runs over a nested one of its name.
+            if not (leaf in BUNDLED and (loads.offered is None or leaf in loads.offered)):
+                _rows(name, leaf, [], loads, search, project)
         search.below = search.below or bool(search.gone)
-        search.untold = loads is None and not found
         return found, search.cut, search
     search.cut, listed = search.cut or len(listed) > LISTED_DIRS, listed[:LISTED_DIRS]
     if "/" not in prefix[0]:  # a plugin's own skill or command
@@ -1762,13 +2027,18 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     for base, source in skill_bases + beside:  # a skill whose folder or `name` has the colon in it
         found += _in_skills(base / "skills", leaf, source, search, whole=name)
     # Claude Code runs the plugin's own over a project skill whose `name` gives the colon name, though not over a skill
-    # folder of exactly that name, which `_colon_gone` checks. Measured on 2.1.351 and 2.1.352, it offers no nested skill
-    # whose folder or `name` holds a colon, so no nested folder is walked for one.
-    shadowed = search.answered = shadowed and not search.cut
+    # folder of exactly that name, which `_colon_gone` checks.
     search.broad = set(search.looked[mark:]) - set(search.looked[:mark])
-    if all(map(_safe, below)):
-        _recorded(loads or [], below, leaf, search, found)
-    search.untold = loads is None and not found
+    walks = not NO_NESTED.search(name)
+    for skills in _nested(folders, search, added) if walks else ():
+        hits = _in_skills(skills, leaf, "project", search, whole=name)
+        search.below, found = search.below or bool(hits), found + hits
+    shadowed = search.answered = shadowed and not search.cut
+    # Measured on 2.1.351 and 2.1.352: a plugin's own skill and a project command run over a nested `dir:skill`.
+    if loads is not False and not shadowed and (walks or all(map(_safe, below))):
+        path = [] if walks else below
+        _recorded(loads, path, leaf, search, found, project, whole=name if walks else None)
+        _rows(name, leaf, path, loads, search, project)
     return found, search.cut and not shadowed, search
 
 
