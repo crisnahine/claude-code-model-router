@@ -771,8 +771,8 @@ class ASkillGoneOrRenamedSinceClaudeCodeReadIt(SessionPluginCase):
         self.put(PLAIN.encode(), self.home / "skills", name="gone")
         self.start()
         shutil.rmtree(self.home / "skills" / "gone")
-        with self.newer(self.home / "skills"):
-            self.assertEqual(self.verdict("mine"), "")
+        with self.newer(self.home / "skills"):  # on Windows this reads as a rename that may have swapped `mine` in
+            self.assertEqual(self.verdict("mine"), "deny" if skills.WRITE_TIMES else "")
 
     def test_with_no_record_a_skills_folder_removed_or_a_claude_folder_swapped_refuses(self):
         claude = self.project / ".claude"
@@ -1469,4 +1469,5 @@ class ASkillRankedAboveAnotherOfTheName(SessionPluginCase):
         self.start()
         shutil.rmtree(project.parent.parent / "gone")
         with self.newer(project.parent.parent, self.project / ".claude" / "commands"):
-            self.assertEqual(self.verdict("deploy"), "")
+            # On Windows that reads as a rename that may have swapped the project's copy in, which the hook also reads.
+            self.assertEqual(self.verdict("deploy"), "deny" if skills.WRITE_TIMES else "")
