@@ -1052,6 +1052,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         root = self.home / "plugins" / "cache" / "market" / "acme" / "1.0"
         self.put("context: fork\nmodel: haiku\n", root / "skills", name="tool")
         self.installed(root)
+        (self.home / "settings.json").write_bytes(json.dumps({"enabledPlugins": {"acme@market": True}}).encode())
         for i in range(80):
             (self.project / f"p{i:03}").mkdir()
         with mock.patch.object(skills, "SCAN_DIRS", 10):
@@ -1475,7 +1476,8 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         with mock.patch.object(skills, "LISTED_DIRS", 10), mock.patch.object(skills.launch, "started", lambda pid: time.time() + 60):
             asked = self.asked("nosuch")
             self.assertIn("stopped before", asked)
-            self.assertIn("additionalDirectories", asked)
+            self.assertIn("when Claude Code started", asked)
+            self.assertIn("restart Claude Code", asked)  # Claude Code keeps the folders it listed at its start
             self.assertNotIn("--add-dir", asked)
             self.assertIn("additionalDirectories", self.asked("x:nosuch"))
             self.assertEqual(self.verdict("mine"), "")

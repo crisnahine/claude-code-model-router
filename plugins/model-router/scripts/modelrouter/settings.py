@@ -463,6 +463,75 @@ def _first(project: Path, key: str, read: dict | None = None) -> object:
                  if key in data), None)
 
 
+def _flag_layers(read: dict | None) -> list[tuple[Path | None, dict]] | None:
+    """The settings the session's `--settings` flag gives, each with its file (None for inline JSON), or None where they
+    can't be told: the arguments can't be read for sure, the file can't be read, a relative file may have moved, or
+    `--setting-sources` leaves out a source. Arguments that can't be read at all, as on Windows, give none."""
+    argv = launch.argv(os.environ.get("CLAUDE_PID"))
+    found, sure = launch.options(argv)
+    if argv and not sure or launch.last(found, "--setting-sources") is not None:
+        return None
+    value = launch.last(found, "--settings")
+    if value is None:
+        return []
+    if value.lstrip().startswith("{"):
+        try:
+            data = store.loads(value, parse_int=store.short_int)
+        except ValueError:
+            return None
+        return [(None, data)] if isinstance(data, dict) else None
+    path = Path(value)
+    if not path.is_absolute():
+        if launch.moved(found):
+            return None
+        path = Path(os.environ.get("CLAUDE_PROJECT_DIR") or ".") / path
+    parsed = _read(path, read)
+    return None if parsed is None else [(path, d) for d in reversed(parsed) if isinstance(d, dict)]
+
+
+def _touched(path: Path, since: float) -> bool:
+    """Whether a settings file, or a drop-in folder and its files, changed at or after `since`; a missing one by the
+    folder it would be in, where that folder is there."""
+    try:
+        if not os.path.lexists(path):
+            if not os.path.isdir(path.parent):
+                return False
+            paths = [path.parent]
+        else:
+            paths = [path, *path.iterdir()] if path.is_dir() else [path]
+        return any(max(info.st_mtime, info.st_ctime) >= since for info in map(os.lstat, paths))
+    except (OSError, ValueError):
+        return True
+
+
+def managed_plugins(read: dict | None = None) -> list[str]:
+    """The plugin ids the managed settings name in `enabledPlugins`, on or off: such a plugin loads ahead of any other of
+    its name (plugins/loading.md, "Name conflicts")."""
+    return [key for d in _managed(read) if isinstance(d.get("enabledPlugins"), dict) for key in d["enabledPlugins"]]
+
+
+def plugin_switch(project: Path, key: str, since: float | None, read: dict | None = None) -> tuple[bool, bool | None]:
+    """How `enabledPlugins` sets the plugin id `key`, and whether that is sure: the highest-ranked settings that name it
+    decide, managed first, then the `--settings` flag, local, project and the user's own. Sure only where every file
+    reads and, with `since`, none changed since then, so Claude Code started with the same answer. None where nothing
+    sets it."""
+    paths = _paths(project)
+    flag = _flag_layers(read)
+    files = [*map(Path, MANAGED_SETTINGS), *(p for source in ("local", "project", "user") for p in paths[source]
+                                             if p not in paths["foreign"])]
+    if flag is None or any(_read(p, read) is None for p in files) or since is not None and (
+            any(_touched(p, since) for p in files) or any(p is not None and _touched(p, since) for p, _ in flag)):
+        return False, None
+    layers = [*_managed_files(read), *flag, *(pair for source in ("local", "project", "user")
+                                              for pair in _source(paths, source, read))]
+    for _, data in layers:
+        switches = data.get("enabledPlugins")
+        if isinstance(switches, dict) and key in switches:
+            value = switches[key]
+            return (True, value) if isinstance(value, bool) else (False, None)
+    return True, None
+
+
 def listed_folders(project: Path) -> list[str]:
     """The folders `permissions.additionalDirectories` names in a settings.local.json, as written, the files of a folder a
     hook moved to included, since a `/cd` may apply them."""

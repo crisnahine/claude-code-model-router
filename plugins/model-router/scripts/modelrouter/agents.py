@@ -999,6 +999,11 @@ def manifests(root: Path, plugin: str | None = None) -> list[dict]:
                                for entry in _entries(market).get(name, ())]
 
 
+def plugin_ids(root: Path) -> list[str]:
+    """The `name@marketplace` ids the install record keeps the plugin at `root` under."""
+    return [f"{name}@{market}" for name, market in _installs().get(str(root), [])]
+
+
 def _installs() -> dict[str, list[tuple[str, str]]]:
     """The plugin and marketplace names each install folder is recorded under."""
     def read() -> dict:
@@ -1092,8 +1097,8 @@ NUMBERS_REPEAT = os.name == "nt" and sys.version_info < (3, 12)
 
 def _identity(path: Path | str) -> tuple | str | None:
     """The folder a path leads to, however many links lead there: by device and file number, with its final path where
-    numbers may repeat, else by path where the file system gives no number; None where it can't be read. A swap, a
-    removal or a link pointed elsewhere changes it."""
+    numbers may repeat; None where it can't be read. Where the file system gives no number it is the path itself, which
+    tells no swap. A removal, or else a swap or a link pointed elsewhere, changes it."""
     try:
         info = os.stat(path)
     except (OSError, ValueError):
@@ -1114,9 +1119,9 @@ def same_folder(path: Path | str, was: object) -> bool:
 
 
 def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = (), source: str | None = "startup",
-                     listed: Iterable[Path] = (), skills: Callable[[], dict] | None = None) -> None:
+                     listed: Iterable[Path] = (), skills: Callable[[list[str]], dict] | None = None) -> None:
     """Keeps what each project's agents folder is, the folders skills were looked for in (`roots`), the ones a local
-    settings file lists (`listed`) and what `skills()` gives, once per Claude Code process, which reads its agents and
+    settings file lists (`listed`) and what `skills(made)` gives, once per Claude Code process, which reads its agents and
     skills when it starts: a later session start in it, after a clear or a compaction, keeps the first. Only a session
     start as the process starts names worktrees it made: `source` startup, or a resume or fork its arguments asked for."""
     pid = os.environ.get("CLAUDE_PID")
@@ -1145,7 +1150,7 @@ def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = (), sourc
             del data[key]
         if not (isinstance(data.get(str(pid)), dict) and _same_start(data[str(pid)], began)):
             data[str(pid)] = {"started": began, "folders": seen, "roots": kept, "through": linked, "made": made,
-                              "listed": [str(folder) for folder in listed], "skills": _held_by(skills),
+                              "listed": [str(folder) for folder in listed], "skills": _held_by(skills, made),
                               "_at": store.now()}
     try:
         store.try_update(store.data_dir() / f"{FOLDERS}.json", keep, durable=False, patient=True)
@@ -1155,9 +1160,9 @@ def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = (), sourc
         (cfg.memo or {}).pop(key, None)
 
 
-def _held_by(skills: Callable[[], dict] | None) -> dict | None:
+def _held_by(skills: Callable[[list[str]], dict] | None, made: list[str]) -> dict | None:
     try:
-        return skills() if skills else None
+        return skills(made) if skills else None
     except (OSError, ValueError):
         return None
 
