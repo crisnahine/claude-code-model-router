@@ -48,7 +48,7 @@ FORKS = frozenset({"code-review"})
 GATED = frozenset({"workflow-authoring", "plugin-authoring", "schedule", "claude-in-chrome", "claude-approvals",
                    "eval-builder", "steward", "ship-local"})
 _FORK_INFO = {"fork": True, "model": None, "inherits": False, "agent": None, "name": None, "effort": None, "sure": True,
-              "name_sure": True, "conditional": False, "aliased": False}
+              "name_sure": True, "conditional": False, "aliased": False, "manual": False}
 # Measured on 2.1.351 and 2.1.352: Claude Code offers no nested skill by a `name` with a character other than a space
 # right after a colon (a tab and a non-ASCII letter included), and none whose folder name has a colon.
 NO_NESTED = re.compile(r":[^ ]")
@@ -80,6 +80,7 @@ class _Search:
         self.strict = ""  # why only the mod can hold the name: "nested", "named" or "qualified", see `_unseen`
         self.doubt: tuple[Path, str] | None = None  # a file that would hold the name, and the DOUBTS key of why it may not
         self.shadowed = False  # a start, personal or --add-dir copy Claude Code surely offers holds the bare name
+        self.bundled = False  # else a bundled skill that is on holds it
 
     def listed(self, folder: Path, kind: str, name: str | None = None) -> None:
         """Keeps `folder` as listed, with its kind, and for a commands folder the name it was searched for."""
@@ -367,9 +368,12 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
     read, agent_files = [], []
     entries = ((path, source, info) for path, source in files for info in _infos(path, search))
     # Without the mod, Claude Code's bundled fork is held as a skill that names no model or agent is. Only a start,
-    # personal or --add-dir skill or command runs over it, a plugin's or synced skill's `name` doesn't (measured on
-    # 2.1.351 and 2.1.352).
-    if limited and not mod and name in FORKS and (bundled or not search.shadowed and not _set("CLAUDE_CODE_DISABLE_BUNDLED_SKILLS")):
+    # personal or --add-dir skill or command runs over it, and on a Skill call not one that sets disable-model-invocation;
+    # a plugin's skill doesn't (measured on 2.1.351 and 2.1.352). A typed command says which copy Claude Code expanded.
+    expanded = hook_input.get("hook_event_name") == "UserPromptExpansion" and not bundled
+    passed = search.shadowed and not expanded and any(_read(path)["manual"] for path, _ in files)
+    if limited and not mod and name in FORKS and not expanded and (
+            bundled or (not search.shadowed or passed) and not _set("CLAUDE_CODE_DISABLE_BUNDLED_SKILLS")):
         entries = itertools.chain(entries, [(None, "bundled", _FORK_INFO)])
     for path, source, info in entries:
         if path is None:
@@ -441,8 +445,11 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                         f"change the session's model, or max_tier or min_tier in /config, or to {LET_MOD}" if parent else \
                         ("set CLAUDE_CODE_SUBAGENT_MODEL, or the model of a general-purpose agent file, to one inside max_tier "
                          f"and min_tier, or to {LET_MOD}, or to {NO_LIMIT}")
-                    return _deny(f"{owner} forks a subagent that runs on the session's model, {why}, so it can't run. Ask "
-                                 f"the user to {fix}.")
+                    if not path and search.doubt is not None and search.doubt[1] == "changed":
+                        # A restart offers the start copy again, which runs over the bundled skill.
+                        fix += f", or to restart Claude Code to run {_shown(search.doubt[0], snap.project)} instead"
+                    runs = "the session's model" if parent else "the model of the session or agent that called it"
+                    return _deny(f"{owner} forks a subagent that runs on {runs}, {why}, so it can't run. Ask the user to {fix}.")
                 continue
             if base not in reg.models:
                 if limited:
@@ -1231,9 +1238,10 @@ def _synced(search: _Search) -> list[Path]:
 def _unheld(name: str, skill: str, it: str, files: list[Path], search: _Search, project: Path) -> str:
     """Why the skill may run from a plugin or a copy the router can't read, which only the mod can hold to the limits: the
     refusal, or "" where none applies. A bare name reaches a plugin's skill or command by its `name`, unless a skill or
-    command Claude Code read at the start has exactly that name."""
+    command Claude Code read at the start, or a bundled skill that is on, has exactly that name (measured on 2.1.351 and
+    2.1.352)."""
     settled = _settled(name, project, True)
-    reach = _plugin_style(name) or ":" not in name and not settled
+    reach = _plugin_style(name) or ":" not in name and not settled and not search.bundled
     why = _unrecorded(project)[1] | ({"skills"} if _project_plugins(project)[1] else set()) if reach else set()
     unread = next((reason for reason in UNREAD_PLUGINS if reason in why), None)
     if unread:
@@ -1689,8 +1697,8 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
         for bucket in _synced(search) if limited and not kept else ():
             found += _in_skills(bucket, leaf, "synced", search)
         if limited and not held:
-            search.shadowed = shadowed
-            search.strict = "" if shadowed or _bundled(leaf, project, cache) else "nested"
+            search.shadowed, search.bundled = shadowed, not shadowed and _bundled(leaf, project, cache)
+            search.strict = "" if shadowed or search.bundled else "nested"
             return found, search.cut, search
         if shadowed:  # no nested skill runs over it, so the walk can't change what runs
             return found, search.cut, search
@@ -2145,6 +2153,8 @@ _RETRY_PRONE = re.compile(r"^(?:model|agent|name):[^\n]*?(?:[{}\[\]*&#!|>%@`]|: 
 # alias may start: Claude Code drops a frontmatter with too many (120 ran, 1000 didn't), and anchors alone are fine.
 _PATHS_KEY = re.compile(agents._MAYBE_KEY % "paths", re.M | re.I)
 _ALIAS = re.compile(r"\*[^\s,\[\]{}]")
+# A line whose key may be `disable-model-invocation`: a Skill call passes over such a copy to a bundled skill of its name.
+_MANUAL_KEY = re.compile(agents._MAYBE_KEY % "disable-model-invocation", re.M | re.I)
 
 
 def _conditional(text: str) -> bool:
@@ -2180,16 +2190,16 @@ def _read_file(path: Path, search: _Search | None = None, text: bytes | None = N
         front = raw.find(b"\n---", 3) % (len(raw) + 1)  # the frontmatter, or the whole head when it doesn't close
         search.work -= 1000 + 64 * front + 512 * raw.count(b"\n", 0, front)
     unsure = {"fork": False, "model": None, "inherits": False, "agent": None, "name": None, "effort": None, "sure": False,
-              "name_sure": False, "conditional": True, "aliased": True}
+              "name_sure": False, "conditional": True, "aliased": True, "manual": True}
     if raw is None:
         return unsure
     head = raw.decode("utf-8-sig", "replace")
     if not agents._OPEN.match(head):
-        return {**unsure, "sure": True, "name_sure": True, "conditional": False, "aliased": False}
+        return {**unsure, "sure": True, "name_sure": True, "conditional": False, "aliased": False, "manual": False}
     text = agents.frontmatter(head)
     if text is None:  # Claude Code reads a short file with no close as plain text
         sure = len(raw) < agents.HEAD_BYTES
-        return {**unsure, "sure": sure, "name_sure": sure, "conditional": not sure, "aliased": not sure}
+        return {**unsure, "sure": sure, "name_sure": sure, "conditional": not sure, "aliased": not sure, "manual": not sure}
     # Where YAML can't read the frontmatter, the retry may take a model, agent or name whole, as `haiku # c`. It quotes
     # only a value that holds a YAML indicator, so most files skip the full read.
     keys, retried = ("model", "agent", "name"), set()
@@ -2205,4 +2215,5 @@ def _read_file(path: Path, search: _Search | None = None, text: bytes | None = N
     level = (effort or "").lower() if e and plain else None
     return {"fork": context == "fork", "model": None if inherits else model, "inherits": inherits, "agent": agent,
             "name": name, "effort": level if level in cfg.EFFORTS else None, "sure": c and m and a and plain,
-            "name_sure": n and plain, "conditional": not plain or _conditional(text), "aliased": _aliased(text)}
+            "name_sure": n and plain, "conditional": not plain or _conditional(text), "aliased": _aliased(text),
+            "manual": not plain or bool(_MANUAL_KEY.search(text))}

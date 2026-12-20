@@ -354,11 +354,15 @@ class WithoutTheModUnseenPluginsRefuse(SessionPluginCase):
         self.started(STREAM)
         self.assertEqual(self.verdict("acme:deploy"), "deny")
 
-    def test_a_bare_name_a_start_copy_holds_and_the_routers_own_skills_still_run(self):
+    def test_a_bare_name_a_start_copy_or_a_bundled_skill_holds_and_the_routers_own_skills_still_run(self):
+        # Measured on 2.1.351 and 2.1.352: a plugin's skill named simplify or security-review didn't run over the bundled one.
         self.started(STREAM)
         self.assertEqual(self.verdict("forky"), "")
         self.assertEqual(self.verdict("model-router:route"), "")
-        self.assertEqual(self.verdict("simplify"), "deny")
+        self.assertEqual(self.verdict("simplify"), "")
+        self.assertEqual(self.verdict("deploy"), "deny")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"}):
+            self.assertEqual(self.verdict("simplify"), "deny")
 
     def test_once_the_mod_announced_the_session_they_run(self):
         self.started(STREAM)
@@ -1238,6 +1242,39 @@ class ANameANestedCopyMayTake(SessionPluginCase):
         (self.project / ".claude" / "commands" / "code-review.md").write_bytes(b"Review it.\n")
         self.assertEqual(self.at("code-review"), "")
 
+    def test_a_start_copy_that_sets_disable_model_invocation_leaves_the_bundled_fork_held(self):
+        # Measured on 2.1.351 and 2.1.352: a Skill call passed over such a personal or project skill, or project command,
+        # to the bundled fork on fable. Typed, Claude Code expanded the copy itself.
+        self.options(max_tier="opus")
+        self.session_on("claude-fable-5-2")
+        manual, plain = b"---\ndescription: d\ndisable-model-invocation: true\n---\nx\n", b"---\ndescription: d\n---\nx\n"
+        command = self.project / ".claude" / "commands" / "code-review.md"
+        command.parent.mkdir(parents=True, exist_ok=True)
+        for path in (self.home / "skills" / "code-review" / "SKILL.md",
+                     self.project / ".claude" / "skills" / "code-review" / "SKILL.md", command):
+            with self.subTest(path=path.parent.name):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(manual)
+                self.assertIn("bundled code-review forks", self.at("code-review"))
+                out = hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": "/code-review",
+                                         "hook_event_name": "UserPromptExpansion", "expansion_type": "slash_command",
+                                         "command_name": "code-review", "command_args": "", "command_source": "userSettings"})
+                self.assertIsNone(out)
+                path.write_bytes(plain)
+                self.assertEqual(self.at("code-review"), "")
+                path.unlink()
+
+    def test_a_start_folder_changed_since_the_start_says_a_restart_runs_its_copy_over_the_bundled_fork(self):
+        self.options(max_tier="opus")
+        self.session_on("claude-fable-5-2")
+        self.put(b"---\ndescription: d\n---\nx\n", self.home / "skills", name="code-review")
+        self.put(b"---\ndescription: d\n---\nx\n", self.home / "skills", name="other")
+        self.assertEqual(self.at("code-review"), "")
+        with self.newer(self.home / "skills"):
+            text = self.at("code-review")
+            self.assertIn("bundled code-review forks", text)
+            self.assertIn("restart Claude Code to run", text)
+
     def test_the_bundled_fork_called_in_a_subagent_says_what_clears_it(self):
         for cap in ("opus", "fable"):
             with self.subTest(cap=cap):
@@ -1247,8 +1284,12 @@ class ANameANestedCopyMayTake(SessionPluginCase):
                 self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL", text)
                 self.assertIn(skills.NO_LIMIT, text)
                 self.assertNotIn("change the session's model", text)
+                self.assertIn("agent that called it", text)
                 with mock.patch.dict(os.environ, {"CLAUDE_CODE_SUBAGENT_MODEL": "claude-haiku-5-5"}):
                     self.assertEqual(self.at("code-review", agent_id="a1", agent_type="general-purpose"), "")
+                self.agent(self.home, "general-purpose", "claude-haiku-5-5")
+                self.assertEqual(self.at("code-review", agent_id="a1", agent_type="general-purpose"), "")
+                (self.home / "agents" / "general-purpose.md").unlink()
 
     def test_a_sync_round_moving_an_old_copy_into_the_trash_folder_unsettles_no_start_copy(self):
         self.nested(model="fable")
