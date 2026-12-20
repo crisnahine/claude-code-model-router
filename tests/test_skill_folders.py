@@ -28,6 +28,7 @@ class SkillWalkEdges(tsf.SkillCase):
 
     def test_the_home_folder_is_left_out_of_a_project_chain(self):
         self.options(max_tier="sonnet")
+        self.held()
         base = Path(self.tmp.name)
         proj = base / "h" / "proj"
         proj.mkdir(parents=True)
@@ -90,6 +91,7 @@ class SkillWalkEdges(tsf.SkillCase):
 
     def test_a_session_in_the_home_folder_walks_no_folder_below_it(self):
         self.options(max_tier="sonnet")
+        self.held()
         self.put("context: fork\nmodel: opus\n", self.project / "apps" / "web" / ".claude" / "skills", name="deploy")
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
             self.assertTrue(self.denied(self.project))
@@ -727,6 +729,7 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
 
     def test_a_folder_listed_at_the_start_still_counts_after_the_list_is_gone(self):
         """Measured on Claude Code 2.1.349: it keeps the skills it loaded at the start."""
+        self.held()
         extra = Path(self.tmp.name) / "extra"
         (self.project / ".git").mkdir()
         self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills", name="far")
@@ -1311,6 +1314,7 @@ class IgnoreRulesNeedAGitFolderOrFile(tsf.SkillCase):
     def setUp(self):
         super().setUp()
         self.options(max_tier="sonnet")
+        self.held()
         self.put("context: fork\nmodel: opus\n", self.project / "node_modules" / "pkg" / ".claude" / "skills", name="forky")
         (self.project / ".gitignore").write_text("node_modules/\n", encoding="utf-8")
 

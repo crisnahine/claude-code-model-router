@@ -172,31 +172,6 @@ def started(pid: object) -> float | None:
     return None
 
 
-def start_key(pid: object) -> str | None:
-    """Text that names process `pid` and its start, the same on every read, or None where the start can't be read. On
-    Linux that is the start in clock ticks since boot and the boot's id, since `started` reads a little apart each time."""
-    found = _pid(pid)
-    if not found:
-        return None
-    if sys.platform.startswith("linux"):
-        try:
-            with open(f"/proc/{found}/stat", "rb") as fh:
-                ticks = int(fh.read(4096).rsplit(b")", 1)[1].split()[19])
-        except (OSError, ValueError, IndexError):
-            ticks = None
-        if ticks is None:
-            began = started(found)
-            return None if began is None else f"{found}@{began}"
-        try:
-            with open("/proc/sys/kernel/random/boot_id", "rb") as fh:
-                boot = fh.read(64).strip().decode("ascii", "replace")
-        except OSError:
-            boot = ""
-        return f"{found}@{ticks}t{boot}"
-    began = started(found)
-    return None if began is None else f"{found}@{began}"
-
-
 # How much earlier than `started` a change made after the start can look: Linux counts a start in ticks and reads it up
 # to 0.02 s late (measured), and a Windows file time can trail by a clock tick.
 _START_SLACK = 0.03 if sys.platform.startswith("linux") else 0.02 if sys.platform == "win32" else 0.0

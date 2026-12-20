@@ -545,6 +545,28 @@ def plugin_switches(project: Path, added: list[Path], since: float | None = None
     return {**low, **found}
 
 
+def bundled_on(project: Path, variables: tuple[str, ...], read: dict | None = None) -> bool:
+    """Whether no settings file turns bundled skills off: no `disableBundledSkills` but false, and no `env` that sets one
+    of `variables`, in managed settings, the `--settings` flag, or the local, project and user files (skills.md,
+    "Bundled skills"). False where a file or the flag can't be read. Claude Code applies a change to the setting at once
+    (measured on 2.1.351 and 2.1.352), so the files are read as they are now."""
+    paths = _paths(project)
+    flag = _flag_layers(read)
+    # The hook's folder's files count too: after a `/cd` Claude Code reads them.
+    files = [p for source in ("policy", "local", "project", "user") for p in paths[source]]
+    if flag is None or any(_read(p, read) is None for p in files):
+        return False
+    for data in [*(d for _, d in flag), *(d for p in files for d in _read(p, read) or [])]:
+        if not isinstance(data, dict):
+            continue
+        env = data.get("env")
+        if data.get("disableBundledSkills", False) is not False or isinstance(env, dict) and any(
+                str(value).strip().lower() not in ("", "0", "false", "no", "off")
+                for name in variables for value in _values(env, name)):
+            return False
+    return True
+
+
 def listed_folders(project: Path) -> list[str]:
     """The folders `permissions.additionalDirectories` names in a settings.local.json, as written, the files of a folder a
     hook moved to included, since a `/cd` may apply them."""

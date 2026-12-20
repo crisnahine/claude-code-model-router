@@ -9218,8 +9218,9 @@ class Launcher(Sandbox):
         self.assertEqual(held.returncode, 0, held.stderr)
         self.assertEqual(json.loads(held.stdout)["hookSpecificOutput"]["updatedInput"]["model"], "haiku")
         self.assertEqual(held.stdout.count("\n"), plain.stdout.count("\n"))
+        # A bundled skill, which no nested copy takes.
         silent = self.hook("pre-skill", self.limited(fake, max_tier="sonnet"), json.dumps(
-            {"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill", "tool_input": {"skill": "none-here"}}))
+            {"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill", "tool_input": {"skill": "simplify"}}))
         self.assertEqual((silent.returncode, silent.stdout), (0, ""))
 
     def test_a_real_command_error_keeps_its_exit_code(self):

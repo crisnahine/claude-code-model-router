@@ -25,7 +25,8 @@ class SkillCase(Sandbox):
     def setUp(self):
         super().setUp()
         # The walk up from the project stops at the home folder, so no skills folder above the temp folder is read.
-        patch = mock.patch.dict(os.environ, {"HOME": self.tmp.name, "USERPROFILE": self.tmp.name})
+        patch = mock.patch.dict(os.environ, {"HOME": self.tmp.name, "USERPROFILE": self.tmp.name,
+                                             "CLAUDE_PROJECT_DIR": str(self.project)})
         patch.start()
         self.home_patch = patch
         self.session_on("claude-sonnet-5-5")
@@ -33,6 +34,18 @@ class SkillCase(Sandbox):
     def tearDown(self):
         self.home_patch.stop()
         super().tearDown()
+
+    def held(self) -> None:
+        """The mod runs, so the lookup walks the nested folders under a limit as well."""
+        patch = mock.patch.object(skills.session, "mod_runs", lambda *args: True)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def lenient(self) -> None:
+        """No name is refused only because a nested copy may take it, so each other check shows on its own."""
+        patch = mock.patch.object(skills, "_strict", lambda *args: "")
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def put(self, front: str | bytes, folder: Path | None = None, name: str = "forky") -> Path:
         path = (folder or self.project / ".claude" / "skills") / name / "SKILL.md"
@@ -238,6 +251,7 @@ class ForkedSkills(SkillCase):
 
     def test_a_plugin_skill_is_found_by_its_plugin_and_name(self):
         self.options(max_tier="sonnet")
+        self.held()
         root = self.home / "plugins" / "cache" / "market" / "acme" / "1.0"
         self.put("context: fork\nmodel: opus\n", root / "skills")
         self.installed(root)
@@ -473,6 +487,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
     def setUp(self):
         super().setUp()
         self.options(max_tier="sonnet")
+        self.held()
 
     def named(self, folder: str, name: str, front: str = "") -> None:
         self.put(f"---\nname: {name}\ndescription: x\n{front}---\nbody\n".encode(), name=folder)
@@ -2032,6 +2047,7 @@ class ATypedSkillIsHeldToTheUsersLimits(SkillCase):
 
     def test_a_typed_built_in_command_is_not_held_after_a_cut_search(self):
         self.options(max_tier="sonnet")
+        self.held()
         with mock.patch.object(skills, "SCAN_DIRS", 0):
             self.assertIn("stopped before", self.typed("compact").get("reason", ""))
             for source in ("builtin", "bundled"):
@@ -2119,7 +2135,14 @@ class ATypedSkillIsHeldToTheUsersLimits(SkillCase):
         self.options(max_tier="sonnet")
         self.put("context: fork\nmodel: sonnet\n")
         self.put("model: opus\n", name="plain")
-        for name in ("forky", "plain", "not-a-skill", "", " ", "forky/", "FORKY"):
+        for name in ("forky", "plain", "", " "):
+            with self.subTest(name=name):
+                self.assertNotEqual(self.typed(name).get("decision"), "block")
+        for name in ("not-a-skill", "forky/", "FORKY"):  # without the mod, a nested skill may hold a name no root does
+            with self.subTest(name=name):
+                self.assertEqual(self.typed(name).get("decision"), "block")
+        self.held()
+        for name in ("not-a-skill", "forky/", "FORKY"):
             with self.subTest(name=name):
                 self.assertNotEqual(self.typed(name).get("decision"), "block")
 
@@ -2142,6 +2165,7 @@ class ATypedSkillIsHeldToTheUsersLimits(SkillCase):
 
     def test_a_plugin_skill_typed_with_its_plugin_name_is_found(self):
         self.options(max_tier="sonnet")
+        self.held()
         root = self.home / "plugins" / "cache" / "market" / "acme" / "1.0"
         self.put("context: fork\nmodel: opus\n", root / "skills", name="pfork")
         self.installed(root)
@@ -2302,7 +2326,11 @@ class ASkillsEffortRunsTheRestOfItsTurn(SkillCase):
         self.options(max_tier="opus")
         with mock.patch.object(skills, "_nested", walked):
             self.prompt("p8", typed="deploy")
-        self.assertEqual(walked.call_count, len(bare) + 1)  # under a limit a typed command's fork is checked
+        self.assertEqual(walked.call_count, len(bare))  # under a limit without the mod a name no root holds is refused
+        self.held()
+        with mock.patch.object(skills, "_nested", walked):
+            self.prompt("p9", typed="deploy")
+        self.assertEqual(walked.call_count, len(bare) + 1)  # with the mod, a typed command's fork is checked
 
     def test_a_cut_while_reading_the_base_folders_stands_with_a_folder_of_the_exact_name(self):
         self.put("effort: high\n", name="eff")
@@ -2427,6 +2455,9 @@ class ATypedLookupSettlesOnlyWhereClaudeCodeWould(SkillCase):
         (self.project / ".claude" / "skills" / "x" / "SKILL.md").write_bytes(b"---\nname: proj:eff\neffort: low\n---\nBody\n")
         self.put("effort: low\n", self.project / "apps" / "web" / ".claude" / "skills", name="deploy")
         for typed in ("proj:eff", "apps/web:deploy"):
+            self.assertEqual(self.walks(typed), (0, None), typed)  # without the mod a nested copy may take either
+        self.held()
+        for typed in ("proj:eff", "apps/web:deploy"):
             self.assertEqual(self.walks(typed), (0, "low"), typed)
 
     def test_a_skill_or_command_below_the_launch_folder_settles_nothing_with_the_hooks_cwd_in_it(self):
@@ -2470,6 +2501,7 @@ class TheFoldersClaudeCodeLoadsSkillsFrom(SkillCase):
     def test_a_repository_root_another_user_owns(self):
         (self.project / ".git").mkdir()
         self.options(max_tier="sonnet")
+        self.held()
         self.put("context: fork\nmodel: opus\n", name="deploy")
         web = self.project / "apps" / "web"
         web.mkdir(parents=True)
@@ -2490,6 +2522,7 @@ class TheFoldersClaudeCodeLoadsSkillsFrom(SkillCase):
 
     def test_a_linked_worktree_with_no_folder_of_its_own_reads_its_main_checkouts(self):
         self.options(max_tier="sonnet")
+        self.held()
         tree = self.worktree()
         self.put("context: fork\nmodel: opus\n", name="deploy")
         self.command(self.project / ".claude" / "commands", "ship")
