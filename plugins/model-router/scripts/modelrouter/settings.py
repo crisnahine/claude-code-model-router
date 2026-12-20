@@ -546,6 +546,7 @@ def plugin_switches(project: Path, added: list[Path], since: float | None = None
 
 
 REMOTE_SETTINGS = "remote-settings.json"  # where Claude Code keeps the server-managed settings it fetched
+REGISTRY = sys.platform == "win32"  # Windows can keep managed settings in the registry, which the hook doesn't read
 
 
 def _policy_files() -> list[Path]:
@@ -566,7 +567,7 @@ def _unread_policy(read: dict | None, words: tuple[bytes, ...]) -> bool:
     where a managed file can't be read or names a `policyHelper`, whose output counts as managed; or where the
     server-managed settings Claude Code keeps in the config folder can't be read or mention one of `words` or a policy
     helper. Any mention counts, since that file's shape isn't documented."""
-    if sys.platform == "win32":
+    if REGISTRY:
         return True
     for path in _policy_files():
         found = _read(path, read)

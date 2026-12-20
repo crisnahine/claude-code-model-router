@@ -33,6 +33,10 @@ class SkillCase(Sandbox):
         launch_patch = mock.patch.object(skills.launch, "argv", lambda pid: ["claude"])
         launch_patch.start()
         self.addCleanup(launch_patch.stop)
+        # Managed settings the hook can read, as off Windows; a test of the registry sets it.
+        registry_patch = mock.patch.object(settings, "REGISTRY", False)
+        registry_patch.start()
+        self.addCleanup(registry_patch.stop)
         self.session_on("claude-sonnet-5-5")
 
     def tearDown(self):

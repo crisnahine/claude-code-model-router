@@ -1278,9 +1278,11 @@ class AStartSourceClaudeCodeMayNotOffer(SessionPluginCase):
                 with self.subTest(value=value, where=path.parent.parent.parent.name):
                     other = start if path == personal else personal
                     other.rename(other.with_name("x.md"))
-                    self.started(["claude", "--setting-sources", value])
-                    self.assertEqual("deny" if self.at("deploy") else "", verdict)
-                    other.with_name("x.md").rename(other)
+                    try:
+                        self.started(["claude", "--setting-sources", value])
+                        self.assertEqual("deny" if self.at("deploy") else "", verdict)
+                    finally:
+                        other.with_name("x.md").rename(other)
         self.started(None)  # as on Windows
         self.assertIn("launch arguments can't be read for sure", self.at("deploy"))
 
@@ -1302,7 +1304,7 @@ class AStartSourceClaudeCodeMayNotOffer(SessionPluginCase):
                     remote.parent.mkdir(parents=True, exist_ok=True)
                     remote.write_bytes(text)
                     self.assertEqual(bool(self.at("deploy")), locked)
-            with mock.patch.object(settings.sys, "platform", "win32"):
+            with mock.patch.object(settings, "REGISTRY", True):
                 self.assertTrue(self.at("deploy"))
 
     def test_an_added_folders_source_settles_only_in_a_print_session_outside_connector_downloads(self):
