@@ -10,19 +10,19 @@ LONG = 40
 # The CHANGELOG is left out: its entries are written once and stay as they were.
 # Lower a number when you split a sentence. The count and this table must agree, so the table never lags behind.
 ALLOWED = {
-    "README.md": 11,
+    "README.md": 8,
     "CONTRIBUTING.md": 2,
-    "docs/ARCHITECTURE.md": 107,
+    "docs/ARCHITECTURE.md": 106,
     "docs/BENCHMARKS.md": 28,
-    "docs/CLAUDE_CODE_DOCS.md": 56,
-    "docs/FAQ.md": 19,
-    "docs/GLOSSARY.md": 14,
-    "docs/GUIDE.md": 62,
+    "docs/CLAUDE_CODE_DOCS.md": 44,
+    "docs/FAQ.md": 17,
+    "docs/GLOSSARY.md": 13,
+    "docs/GUIDE.md": 61,
     "docs/PERFORMANCE.md": 2,
     "docs/RELEASING.md": 2,
     "docs/ROADMAP.md": 2,
-    "docs/SECURITY.md": 62,
-    "docs/TESTING.md": 13,
+    "docs/SECURITY.md": 61,
+    "docs/TESTING.md": 12,
 }
 
 
