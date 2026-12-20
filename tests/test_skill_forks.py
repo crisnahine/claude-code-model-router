@@ -29,6 +29,10 @@ class SkillCase(Sandbox):
                                              "CLAUDE_PROJECT_DIR": str(self.project)})
         patch.start()
         self.home_patch = patch
+        # A session whose launch arguments read, as on macOS and Linux; a test that needs others patches them.
+        launch_patch = mock.patch.object(skills.launch, "argv", lambda pid: ["claude"])
+        launch_patch.start()
+        self.addCleanup(launch_patch.stop)
         self.session_on("claude-sonnet-5-5")
 
     def tearDown(self):
@@ -1042,7 +1046,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
             # Claude Code ranks a project skill above a nested one only by a folder named exactly that.
             extra = Path(self.tmp.name) / "extra"
             os.environ["CLAUDE_PID"] = "4242"
-            with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--add-dir", str(extra)]):
+            with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "-p", "--add-dir", str(extra)]):
                 for base in (self.project / ".claude" / "skills", self.home / "skills", extra / ".claude" / "skills"):
                     for folder in ("zzz", "Deep", "deep"):
                         with self.subTest(base=base.parent.name, folder=folder):
@@ -2448,7 +2452,7 @@ class ATypedLookupSettlesOnlyWhereClaudeCodeWould(SkillCase):
 
     def test_a_colon_name_walks_no_nested_folder_under_a_limit(self):
         # Measured on 2.1.351 and 2.1.352: Claude Code offers no nested skill whose folder name holds a colon, or whose
-        # `name` has a letter or a colon right after one.
+        # `name` has a character other than a space right after one.
         self.options(max_tier="opus")
         (self.project / ".git").mkdir()
         (self.project / ".claude" / "skills" / "x").mkdir(parents=True)

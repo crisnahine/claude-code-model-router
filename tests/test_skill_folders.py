@@ -857,7 +857,12 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         with mock.patch.object(skills.launch, "argv", lambda pid: None):  # nothing read at all, as on Windows
             out = hooks.pre_skill({"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill",
                                    "tool_input": {"skill": "deploy"}})
-        self.assertIsNone(out)
+        # Without the mod, no skill holds a name then: --setting-sources may leave the project's unloaded.
+        self.assertIn("launch arguments can't be read for sure", out["hookSpecificOutput"]["permissionDecisionReason"])
+        self.held()
+        with mock.patch.object(skills.launch, "argv", lambda pid: None):
+            self.assertIsNone(hooks.pre_skill({"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill",
+                                               "tool_input": {"skill": "deploy"}}))
         self.options(max_tier="none")
         self.assertFalse(self.denied("--bg-spare", "/tmp/claim.sock"))
         self.assertTrue(agents.blind(agents.above_project("reviewer", None, ["claude", "--bg-spare", "x"], self.project)))
@@ -1230,8 +1235,9 @@ class AFolderOnlyMaybeAddedOutranksNoNestedSkill(tsf.SkillCase):
             with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", *argv]):
                 return bool(self.asked("ship"))
         self.assertTrue(denied())
-        self.assertFalse(denied("--add-dir", str(extra)))
-        self.assertTrue(denied("--not-an-option", "--add-dir", str(extra)))
+        self.assertFalse(denied("-p", "--add-dir", str(extra)))
+        self.assertTrue(denied("--add-dir", str(extra)))
+        self.assertTrue(denied("-p", "--not-an-option", "--add-dir", str(extra)))
 
 
 class AGitLinkThatCanNotBeLookedAt(tsf.SkillCase):

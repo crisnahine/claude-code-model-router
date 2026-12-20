@@ -545,16 +545,70 @@ def plugin_switches(project: Path, added: list[Path], since: float | None = None
     return {**low, **found}
 
 
+REMOTE_SETTINGS = "remote-settings.json"  # where Claude Code keeps the server-managed settings it fetched
+
+
+def _policy_files() -> list[Path]:
+    """The managed settings files and folders, with the macOS per-user managed preferences file."""
+    files = list(map(Path, MANAGED_SETTINGS))
+    if sys.platform == "darwin":
+        try:
+            import pwd  # here, not at the top: Windows has none
+            files.append(Path("/Library/Managed Preferences") / pwd.getpwuid(os.getuid()).pw_name
+                         / "com.anthropic.claudecode.plist")
+        except (KeyError, OSError, ImportError):
+            files.append(Path("/Library/Managed Preferences"))  # a folder, which reads as unreadable
+    return files
+
+
+def _unread_policy(read: dict | None, words: tuple[bytes, ...]) -> bool:
+    """Whether managed settings the hook can't read may set one of `words`: on Windows, whose registry policy isn't read;
+    where a managed file can't be read or names a `policyHelper`, whose output counts as managed; or where the
+    server-managed settings Claude Code keeps in the config folder can't be read or mention one of `words` or a policy
+    helper. Any mention counts, since that file's shape isn't documented."""
+    if sys.platform == "win32":
+        return True
+    for path in _policy_files():
+        found = _read(path, read)
+        if found is None or any(isinstance(d, dict) and "policyHelper" in d for d in found):
+            return True
+    remote = store.claude_home() / REMOTE_SETTINGS
+    try:
+        if not os.path.lexists(remote):
+            return False
+        raw = store.read_head(remote, SETTINGS_MAX_BYTES + 1)
+    except (OSError, ValueError):
+        return True
+    return raw is None or any(word in raw for word in (*words, b"policyHelper"))
+
+
+def custom_skills_on(read: dict | None = None) -> bool:
+    """Whether no managed setting locks skills and commands to plugins: `strictPluginOnlyCustomization` true, or a list
+    holding "skills", turns off personal, project and `--add-dir` skills and commands; a value Claude Code can't read
+    counts as true. False where a managed source the hook can't read may set it."""
+    if _unread_policy(read, (b"strictPluginOnlyCustomization",)):
+        return False
+    for path in _policy_files():
+        for data in _read(path, read) or []:
+            value = data.get("strictPluginOnlyCustomization", False) if isinstance(data, dict) else False
+            if value is not False and not (isinstance(value, list) and all(isinstance(v, str) for v in value)
+                                           and "skills" not in value):
+                return False
+    return True
+
+
 def bundled_on(project: Path, variables: tuple[str, ...], read: dict | None = None) -> bool:
     """Whether no settings file turns bundled skills off: no `disableBundledSkills` but false, and no `env` that sets one
     of `variables`, in managed settings, the `--settings` flag, or the local, project and user files (skills.md,
-    "Bundled skills"). False where a file or the flag can't be read. Claude Code applies a change to the setting at once
-    (measured on 2.1.351 and 2.1.352), so the files are read as they are now."""
+    "Bundled skills"). False where a file, the flag or a managed source can't be read, and where the launch arguments
+    can't be read, as on Windows. Claude Code applies a change to the setting at once (measured on 2.1.351 and 2.1.352),
+    so the files are read as they are now."""
     paths = _paths(project)
     flag = _flag_layers(read)
     # The hook's folder's files count too: after a `/cd` Claude Code reads them.
-    files = [p for source in ("policy", "local", "project", "user") for p in paths[source]]
-    if flag is None or any(_read(p, read) is None for p in files):
+    files = [*_policy_files(), *(p for source in ("local", "project", "user") for p in paths[source])]
+    if flag is None or launch.argv(os.environ.get("CLAUDE_PID")) is None or any(_read(p, read) is None for p in files) \
+            or _unread_policy(read, (b"disableBundledSkills", *(name.encode() for name in variables))):
         return False
     for data in [*(d for _, d in flag), *(d for p in files for d in _read(p, read) or [])]:
         if not isinstance(data, dict):
