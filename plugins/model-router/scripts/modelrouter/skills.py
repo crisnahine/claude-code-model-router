@@ -54,6 +54,11 @@ _FORK_INFO = {"fork": True, "model": None, "inherits": False, "agent": None, "na
 NO_NESTED = re.compile(r":[^ ]")
 # Windows Python reads no status change time, so a rename in a folder shows only in that folder's own write time.
 WRITE_TIMES = os.name == "nt"
+# Off Windows, where junctions are unmeasured, a start skill or command reached through links counts where they lead,
+# in LINK_HOPS or fewer, to a regular file outside DEVICES. Macos follows 32 links in one path and Linux 40.
+LINKS_FOLLOWED = os.name != "nt"
+LINK_HOPS = 8
+DEVICES = ("/dev", "/proc", "/sys")
 
 
 class _Search:
@@ -834,6 +839,9 @@ def _session_roots(name: str, project: Path) -> list[Path]:
 
 
 SESSION_FLAGS = ("--plugin-dir", "--plugin-dir-no-mcp")
+# The flags whose plugin no plugin sent over a stream-json input replaces: measured on 2.1.351 and 2.1.352 for
+# --plugin-dir, sent before the prompt or mid-turn, by either request. One sent so replaced an installed plugin.
+STREAM_HELD = ("--plugin-dir",)
 # What the refusal says of a plugin the router can't read, and how the user can let the skill run.
 UNREAD_PLUGINS = {
     "url": ("it loads one from --plugin-url, which the router doesn't fetch", "start the session without --plugin-url"),
@@ -868,12 +876,28 @@ def _unrecorded(project: Path) -> tuple[list[tuple[Path, list[str]]], set[str]]:
     return _plugin_sources(project)[:2]
 
 
+def _unread(why: set[str], name: str, project: Path) -> set[str]:
+    """`_unrecorded`'s reasons `why`, but "stdin" only where a plugin sent over the input may hold `name`: not a
+    `plugin:skill` name of a plugin a STREAM_HELD flag loads."""
+    return why - {"stdin"} if "stdin" in why and _stream_held(name, project) else why
+
+
+def _stream_held(name: str, project: Path) -> bool:
+    """Whether `name` is `plugin:skill`, with one colon, of a plugin a STREAM_HELD flag loads, as its folder or one in
+    it."""
+    own, colon, rest = name.partition(":")
+    if not colon or ":" in rest:
+        return False
+    plugins, _, _, held = _plugin_sources(project)
+    return any(own in names for root, names in plugins if root in held or root.parent in held)
+
+
 def _session_folders(project: Path) -> list[Path]:
     """The folders this session loads plugins from with no install record: each it names, and the synced ones."""
     return _plugin_sources(project)[2]
 
 
-def _plugin_sources(project: Path) -> tuple[list[tuple[Path, list[str]]], set[str], list[Path]]:
+def _plugin_sources(project: Path) -> tuple[list[tuple[Path, list[str]]], set[str], list[Path], set[Path]]:
     key = ("unrecorded", project, *(os.environ.get(v) for v in ("CLAUDE_PID", "CLAUDE_PROJECT_DIR", "CLAUDE_CODE_PLUGIN_DIRS")),
            store.claude_home())
     return cfg._kept(key, lambda: _find_unrecorded(project))
@@ -888,25 +912,27 @@ def _was_there(path: Path, began: float | None) -> bool:
     return above is None or _since([above], began)
 
 
-def _find_unrecorded(project: Path) -> tuple[list[tuple[Path, list[str]]], set[str], list[Path]]:
+def _find_unrecorded(project: Path) -> tuple[list[tuple[Path, list[str]]], set[str], list[Path], set[Path]]:
     """Measured on Claude Code 2.1.351: `--plugin-dir` and `--plugin-dir-no-mcp` take one folder each, a relative one
     read from where the session started, and `CLAUDE_CODE_PLUGIN_DIRS` lists folders as the platform lists paths, absolute
     or starting with `~`, skipping the rest. A path is read as Node resolves it, `..` and all, and links keep their names.
     A folder that is no plugin loads each folder in it with a manifest, and a plugin goes by its manifest's name, else its
     folder's. A plugin with a manifest in the user's skills folder loads too. Unmeasured, since it needs a claude.ai
     account, the plugins synced into `plugins/synced/<account>/` are searched as well. A stream-json input can add more
-    with a `reload_plugins` or `initialize` request, which the router can't see."""
+    with a `reload_plugins` or `initialize` request, which the router can't see, though none replaced a plugin of its
+    name from a STREAM_HELD flag's folder, the last value returned."""
     argv, parsed, sure = _launch()
     why = {"unsure"} if argv and not sure else set()
     why |= {"stdin"} if _over_input()[0] else set()
     if any(option == "--plugin-url" for option, _ in parsed) or not sure and launch.mentions(argv, "--plugin-url"):
         why.add("url")
-    values = [value for option, value in parsed if option in SESSION_FLAGS] if sure else \
-        [value for flag in SESSION_FLAGS for value in launch.mentions(argv, flag)]
+    values = [(option, value) for option, value in parsed if option in SESSION_FLAGS] if sure else \
+        [(flag, value) for flag in SESSION_FLAGS for value in launch.mentions(argv, flag)]
     start = Path(os.environ.get("CLAUDE_PROJECT_DIR") or project)
     began = launch.started(os.environ.get("CLAUDE_PID"))
     named: list[Path] = []
-    for value in (value for value in values if value and "\0" not in value):
+    held: set[Path] = set()
+    for option, value in ((option, value) for option, value in values if value and "\0" not in value):
         path = Path(value)
         if not path.is_absolute() and launch.moved(parsed):
             why.add("moved")
@@ -915,6 +941,8 @@ def _find_unrecorded(project: Path) -> tuple[list[tuple[Path, list[str]]], set[s
         if sure and not os.path.exists(path) and _was_there(path, began):
             why.add("gone")
         named.append(path)
+        if sure and option in STREAM_HELD:
+            held.add(path)
     listed = os.environ.get("CLAUDE_CODE_PLUGIN_DIRS", "")
     for entry in listed.split(os.pathsep) if "\0" not in listed else ():
         entry = os.path.expanduser(entry.strip(cfg._JS_SPACE))
@@ -946,7 +974,7 @@ def _find_unrecorded(project: Path) -> tuple[list[tuple[Path, list[str]]], set[s
         roots += inside
         why |= {"synced"} if more else set()
     folders = [folder for folder in named[:PLUGIN_DIRS] if os.path.isdir(folder)] + [home / "plugins" / "synced", *buckets]
-    return _names(roots), why, folders
+    return _names(roots), why, folders, held
 
 
 def _names(roots: list[Path]) -> list[tuple[Path, list[str]]]:
@@ -1242,7 +1270,8 @@ def _unheld(name: str, skill: str, it: str, files: list[Path], search: _Search, 
     2.1.352)."""
     settled = _settled(name, project, True)
     reach = _plugin_style(name) or ":" not in name and not settled and not search.bundled
-    why = _unrecorded(project)[1] | ({"skills"} if _project_plugins(project)[1] else set()) if reach else set()
+    why = _unread(_unrecorded(project)[1], name, project) | ({"skills"} if _project_plugins(project)[1] else set()) \
+        if reach else set()
     unread = next((reason for reason in UNREAD_PLUGINS if reason in why), None)
     if unread:
         what, fix = UNREAD_PLUGINS[unread]
@@ -1718,7 +1747,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
             # Without the mod, only a plugin Claude Code surely loaded holds the name over a skill elsewhere of that `name`.
             firm = [path for path, _ in hits if path not in search.guessed]
             answers = bool(firm) and (not limited or held or root == cfg.PLUGIN_ROOT or _answers(
-                root, name[:len(name) - len(rest) - 1], project))
+                root, name[:len(name) - len(rest) - 1], project, name))
             if answers and limited and not held and root != cfg.PLUGIN_ROOT:
                 doubt = next((d for path in firm if (d := _plugin_sure(root, path, project))), "")
                 search.doubt = search.doubt or (doubt and (firm[0], doubt)) or None
@@ -1782,13 +1811,14 @@ def _inside_plugin(search: _Search, root: Path, hits: list[Found], marks: tuple[
         search.within.setdefault(folder, root)
 
 
-def _answers(root: Path, own: str, project: Path) -> bool:
-    """Whether Claude Code surely loaded the plugin at `root` as `own` when it started: the only enabled `--plugin-dir`
-    or CLAUDE_CODE_PLUGIN_DIRS plugin of that name, or the only install of it that `enabledPlugins` switched on, with no
-    such plugin and no managed id of the name ahead of it (plugins/loading.md, "Find where a plugin came from" and "Name
-    conflicts")."""
+def _answers(root: Path, own: str, project: Path, name: str) -> bool:
+    """Whether Claude Code surely loaded the plugin at `root` as `own` when it started, for `name`: the only enabled
+    `--plugin-dir` or CLAUDE_CODE_PLUGIN_DIRS plugin of that name, or the only install of it that `enabledPlugins`
+    switched on, with no such plugin and no managed id of the name ahead of it (plugins/loading.md, "Find where a plugin
+    came from" and "Name conflicts")."""
     argv, _, sure = _launch()
     plugins, unread = _unrecorded(project)
+    unread = _unread(unread, name, project)
     if not argv or not sure or unread:  # arguments it can't read, or a plugin it can't read, may give the name
         return False
     home = store.claude_home()
@@ -1889,7 +1919,8 @@ DOUBTS = {
     "added": "Claude Code may skip an --add-dir folder's skill or command where the folder isn't trusted, as outside a -p "
              "session, or lies in a connector-downloads folder",
     "file": "it isn't a regular file Claude Code surely reads",
-    "link": "it or its skill folder is a link, and Claude Code refuses some links for where they lead",
+    "link": f"it or its skill folder is a link the router doesn't follow: on Windows, or one that leads into /dev, "
+            f"/proc or /sys, or through more than {LINK_HOPS} links",
     "alias": "Claude Code drops a frontmatter with many YAML aliases or over 64 KB, and the router can't tell this one is "
              "inside both limits",
     "paths": "its `paths` key keeps it back until Claude Code works on a matching file",
@@ -1910,18 +1941,120 @@ def _linked_path(path: Path) -> bool:
 
 def _offered(path: Path, skill: bool) -> str:
     """Why Claude Code may not offer a start skill or command file by its own name though it is there, or "", as a key
-    of DOUBTS: it isn't a regular file, it or its skill folder is a link, its frontmatter may hold a YAML alias (one
-    with too many, or over 64 KB, is dropped; this reader doesn't read past 24 KB), or a skill's may hold `paths`. A
-    command's `paths`, or a command folder's SKILL.md's, keeps nothing back (measured on 2.1.351 and 2.1.352)."""
+    of DOUBTS: it isn't a regular file, it or its skill folder is a link `_followed` doesn't clear, its frontmatter may
+    hold a YAML alias (one with too many, or over 64 KB, is dropped; this reader doesn't read past 24 KB), or a skill's
+    may hold `paths`. A command's `paths`, or a command folder's SKILL.md's, keeps nothing back (measured on 2.1.351 and
+    2.1.352)."""
     try:
         if not stat.S_ISREG(os.stat(path).st_mode):
             return "file"
     except (OSError, ValueError):
         return "file"
     if _linked_path(path) or path.name == "SKILL.md" and _linked_path(path.parent):
-        return "link"
+        doubt = _followed(path) if LINKS_FOLLOWED else "link"
+        if doubt:
+            return doubt
     info = _read(path)
     return "alias" if info["aliased"] else "paths" if skill and info["conditional"] else ""
+
+
+def _followed(path: Path) -> str:
+    """"" where a start file reached through a link is the one Claude Code read at the start, else the DOUBTS key.
+    Each link on the way must lead on, in LINK_HOPS or fewer, to the regular file the system opens, outside DEVICES.
+    Since the start no such link may have moved and the file may not have changed. No folder above the file or a link
+    may have been renamed or made in place, up to the root or a folder the start recorded on the way. Measured on
+    2.1.351 and 2.1.352: Claude Code ran a copy reached through a skill folder, file, skills folder, relative or chained
+    link over a nested one, dropped a dangling link and one to /dev/null, and read an edit through a link as a plain
+    file's."""
+    walked = _walk_links(str(path) if path.is_absolute() else os.path.join(os.getcwd(), path))
+    if walked is None:
+        return "link"
+    real, links = walked
+    try:
+        mine, opened = os.lstat(real), os.stat(path)
+    except (OSError, ValueError):
+        return "link"
+    if any(real == top or real.startswith(top + "/") for top in DEVICES) or not stat.S_ISREG(mine.st_mode) \
+            or (mine.st_dev, mine.st_ino) != (opened.st_dev, opened.st_ino):
+        return "link"
+    began = launch.started(os.environ.get("CLAUDE_PID"))
+    if began is None:  # as elsewhere in the lookup, nothing counts as changed
+        return ""
+    since = _since_read(path.parent, began)
+    moved = next((link for link in links if agents._since(Path(link), since)), None)
+    moved = moved or (real if _moved(real, since) else None)
+    if moved is None:
+        anchors, seen = _anchors(path), set()
+        moved = next((folder for entry in (*links, real) if (folder := _swapped(entry, since, anchors, seen))), None)
+    return "" if moved is None else _Changed(Path(moved))
+
+
+def _walk_links(path: str) -> tuple[str, list[str]] | None:
+    """Where the absolute `path` leads, with no link left on it, and each link on the way at the path it sits at; None
+    where a link dangles or more than LINK_HOPS lie on the way, as in a loop."""
+    todo, real, links = deque(path.split("/")), "/", []
+    while todo:
+        part = todo.popleft()
+        if part in ("", "."):
+            continue
+        if part == "..":
+            real = os.path.dirname(real)
+            continue
+        step = os.path.join(real, part)
+        try:
+            if not stat.S_ISLNK(os.lstat(step).st_mode):
+                real = step
+                continue
+            target = os.readlink(step)
+        except (OSError, ValueError):
+            return None
+        if len(links) >= LINK_HOPS:
+            return None
+        links.append(step)
+        real = "/" if target.startswith("/") else real
+        todo.extendleft(reversed(target.split("/")))
+    return real, links
+
+
+def _anchors(path: Path) -> set:
+    """The folders the session start recorded on the way to `path` that are still the folders they were, by what each
+    is: nothing above one of them changes what is below it."""
+    text, found = str(path), set()
+    for key, was in _held().items():
+        if was is not None and text.startswith(key.rstrip("/") + "/") and agents.same_folder(key, was):
+            try:
+                info = os.stat(key)
+            except (OSError, ValueError):
+                continue
+            found.add((info.st_dev, info.st_ino))
+    return found
+
+
+def _swapped(entry: str, since: float, anchors: set, seen: set[str]) -> str | None:
+    """The first folder above `entry`, a path with no link on it, that may have been renamed or made in place since
+    `since`, up to the root or a folder in `anchors`, else None. A rename sets the moved entry's status change time
+    and its parent's write time, so either one older than `since` rules it out."""
+    folder = os.path.dirname(entry)
+    while folder not in seen:
+        seen.add(folder)
+        up = os.path.dirname(folder)
+        if up == folder:
+            return None
+        try:
+            own, above = os.lstat(folder), os.lstat(up)
+        except (OSError, ValueError):
+            return folder
+        if (own.st_dev, own.st_ino) in anchors:
+            return None
+        if _late(own.st_ctime_ns) >= since and _late(above.st_mtime_ns) >= since:
+            return folder
+        folder = up
+    return None
+
+
+def _late(ns: int) -> float:
+    """The latest a file time in nanoseconds can stand for, as `launch.changed_by` reads each time."""
+    return ns / 1e9 + launch._coarse(ns) + launch._START_SLACK
 
 
 def _entries(root: Path, kind: str) -> tuple[list[tuple[str, str, bool]], bool]:

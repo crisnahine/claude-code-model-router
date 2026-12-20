@@ -418,6 +418,65 @@ class WithoutTheModUnseenPluginsRefuse(SessionPluginCase):
         self.assertEqual(self.verdict("deploy"), "")
 
 
+class AStreamJsonSessionsPluginDirPlugin(SessionPluginCase):
+    """With stream-json input, a `plugin:skill` name of a plugin a `--plugin-dir` flag loads counts as that plugin's, as
+    it does without that input. Measured on 2.1.351 and 2.1.352: a plugin sent over the input, before the prompt or
+    mid-turn, never replaced such a plugin of its name, and did replace an installed one."""
+
+    def setUp(self):
+        super().setUp()
+        self.root = self.plugin(self.other / "devp", "devp", "haiku")
+
+    def test_its_skill_runs_and_is_judged_by_its_model(self):
+        self.started([*STREAM, "--plugin-dir", str(self.root)])
+        self.assertEqual(self.asked("devp:deploy"), "")
+        self.started([*STREAM, f"--plugin-dir={self.root}"])
+        self.assertEqual(self.asked("devp:deploy"), "")
+        self.plugin(self.root, "devp", "opus")
+        self.assertIn("opus", self.asked("devp:deploy"))
+
+    def test_a_typed_command_of_the_plugin_runs(self):
+        self.started([*STREAM, "--plugin-dir", str(self.root)])
+        out = hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "hook_event_name": "UserPromptExpansion",
+                                 "expansion_type": "slash_command", "command_name": "devp:deploy", "command_args": "",
+                                 "command_source": "plugin", "prompt": "/devp:deploy"})
+        self.assertIsNone(out)
+
+    def test_an_installed_plugin_of_the_name_is_still_refused(self):
+        shutil.rmtree(self.root)
+        installed = self.plugin(self.home / "plugins" / "cache" / "mk" / "devp" / "1.0", "devp", "haiku")
+        self.installed(installed, "devp@mk")
+        (self.home / "settings.json").write_bytes(json.dumps({"enabledPlugins": {"devp@mk": True}}).encode())
+        self.started(["claude", "-p"])
+        self.assertEqual(self.asked("devp:deploy"), "")
+        self.started(STREAM)
+        self.assertIn("stream-json", self.asked("devp:deploy"))
+
+    def test_plugin_dir_no_mcp_and_the_plugin_dirs_variable_are_still_refused(self):
+        self.started([*STREAM, "--plugin-dir-no-mcp", str(self.root)])
+        self.assertIn("stream-json", self.asked("devp:deploy"))
+        self.started(STREAM)
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_PLUGIN_DIRS": str(self.root)}):
+            self.assertIn("stream-json", self.asked("devp:deploy"))
+        self.started(["claude", "--plugin-dir-no-mcp", str(self.root)])
+        self.assertEqual(self.asked("devp:deploy"), "")
+
+    def test_without_stream_json_the_plugin_runs_as_before(self):
+        self.started(["claude", "--plugin-dir", str(self.root)])
+        self.assertEqual(self.asked("devp:deploy"), "")
+        self.plugin(self.root, "devp", "opus")
+        self.assertIn("opus", self.asked("devp:deploy"))
+
+    def test_a_bare_name_or_a_name_with_two_colons_keeps_the_stream_rule(self):
+        (self.root / "commands" / "q").mkdir(parents=True)
+        (self.root / "commands" / "q" / "ship.md").write_bytes(FORK.format("haiku").encode())
+        self.started(["claude", "--plugin-dir", str(self.root)])
+        self.assertEqual(self.asked("devp:q:ship"), "")
+        self.started([*STREAM, "--plugin-dir", str(self.root)])
+        self.assertIn("stream-json", self.asked("devp:q:ship"))
+        self.assertIn("stream-json", self.asked("deploy"))
+
+
 class TheModsRecord(SessionPluginCase):
     """The mod's start vouches for one Claude Code process, by its id and start time, holding the limits this hook holds."""
 
@@ -1465,7 +1524,7 @@ class AStartSourceClaudeCodeMayNotOffer(SessionPluginCase):
                     self.assertEqual(bool(self.at("deploy")), dropped)
                     path.unlink()
 
-    def test_a_link_or_another_entry_leading_to_the_same_file_settles_nothing(self):
+    def test_another_entry_leading_to_the_same_file_settles_nothing_and_a_lone_link_does(self):
         start = self.write(self.places()["start skill"], FORK.format("haiku"))
         self.assertEqual(self.at("deploy"), "")
         for at in (self.project / ".claude" / "skills" / "aaa", self.home / "skills" / "aaa"):
@@ -1476,7 +1535,7 @@ class AStartSourceClaudeCodeMayNotOffer(SessionPluginCase):
         moved = self.other / "shared" / "deploy"
         shutil.move(str(start.parent), str(moved))
         self.link(moved, start.parent)
-        self.assertIn("is a link", self.at("deploy"))
+        self.assertEqual(self.at("deploy"), "")
         start.parent.unlink()
         command = self.write(self.places()["start command"], FORK.format("haiku"))
         self.link(command, command.parent / "aaa.md")
@@ -1700,6 +1759,177 @@ class AStartSourceClaudeCodeMayNotOffer(SessionPluginCase):
                                  "hook_event_name": "UserPromptExpansion", "expansion_type": "mcp_prompt",
                                  "command_name": "mcp__srv__review", "command_args": "", "command_source": "mcp"})
         self.assertIsNone(out)
+
+
+@unittest.skipIf(os.name == "nt", "a symlink needs a privilege on Windows, and links there stay refused")
+class AStartCopyReachedThroughALink(SessionPluginCase):
+    """Off Windows, a start, personal or `--add-dir` skill or command reached through links holds its name where each
+    link leads on to a regular file outside /dev, /proc and /sys, and nothing on either way changed since the start.
+    Measured on 2.1.351 and 2.1.352: six link shapes ran the linked copy over a loaded nested one, and a dangling link
+    or one to /dev/null fell through to the nested copy."""
+
+    def setUp(self):
+        super().setUp()
+        (self.project / ".git").mkdir()
+        self.put(FORK.format("fable").encode(), self.project / "apps" / "web" / ".claude" / "skills", name="deploy")
+        self.dot = self.other / "dot"
+
+    def write(self, path: Path, model: str = "haiku") -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(FORK.format(model).encode())
+        return path
+
+    def link(self, target: Path | str, at: Path) -> Path:
+        at.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(target, at)
+        return at
+
+    def after_the_start(self) -> None:
+        """The session started now: what changes from here on changed after it."""
+        self.began(time.time() + 0.05)
+        time.sleep(0.1)
+
+    def test_a_skill_folder_link_in_your_folder_the_projects_or_an_added_one_runs_its_target(self):
+        extra = self.other / "cli"
+        self.started(["claude", "-p", "--add-dir", str(extra)])
+        for at in (self.home / "skills" / "deploy", self.project / ".claude" / "skills" / "deploy",
+                   extra / ".claude" / "skills" / "deploy"):
+            with self.subTest(at=at.parent.parent.parent.name):
+                target = self.write(self.dot / "deploy" / "SKILL.md").parent
+                self.link(target, at)
+                self.assertEqual(self.asked("deploy"), "")
+                self.write(target / "SKILL.md", "opus")
+                self.assertIn("opus", self.asked("deploy"))
+                at.unlink()
+                shutil.rmtree(target)
+
+    def test_a_skill_file_link_runs_its_target(self):
+        self.link(self.write(self.dot / "deploy.md"), self.home / "skills" / "deploy" / "SKILL.md")
+        self.assertEqual(self.asked("deploy"), "")
+
+    def test_a_link_for_the_whole_skills_folder_runs_its_target(self):
+        self.write(self.dot / "skills" / "deploy" / "SKILL.md")
+        self.link(self.dot / "skills", self.home / "skills")
+        self.assertEqual(self.asked("deploy"), "")
+
+    def test_a_relative_link_runs_its_target(self):
+        self.write(self.project / "tools" / "skills" / "deploy" / "SKILL.md")
+        self.link(os.path.join("..", "..", "tools", "skills", "deploy"), self.project / ".claude" / "skills" / "deploy")
+        self.assertEqual(self.asked("deploy"), "")
+
+    def test_a_chain_runs_its_target_and_one_longer_than_the_router_follows_holds_nothing(self):
+        hop = self.link(self.write(self.dot / "real" / "deploy" / "SKILL.md").parent, self.dot / "hop")
+        at = self.link(hop, self.home / "skills" / "deploy")
+        self.assertEqual(self.asked("deploy"), "")
+        at.unlink()
+        for n in range(skills.LINK_HOPS):
+            hop = self.link(hop, self.dot / f"hop{n}")
+        self.link(hop, at)
+        self.assertIn("more than", self.asked("deploy"))
+
+    def test_a_command_file_link_runs_its_target(self):
+        self.link(self.write(self.dot / "deploy.md"), self.home / "commands" / "deploy.md")
+        self.assertEqual(self.asked("deploy"), "")
+
+    def test_a_dangling_link_a_device_or_a_fifo_holds_nothing(self):
+        at = self.home / "skills" / "deploy" / "SKILL.md"
+        targets = {"dangling": self.dot / "missing.md", "device": Path(os.devnull)}
+        if hasattr(os, "mkfifo"):
+            self.dot.mkdir(parents=True)
+            os.mkfifo(self.dot / "fifo")
+            targets["fifo"] = self.dot / "fifo"
+        for kind, target in targets.items():
+            with self.subTest(kind=kind):
+                self.link(target, at)
+                self.assertEqual(self.verdict("deploy"), "deny")
+                at.unlink()
+        at.parent.rmdir()
+        self.link(self.dot / "gone", at.parent)
+        self.assertEqual(self.verdict("deploy"), "deny")
+
+    def test_a_loop_holds_nothing(self):
+        self.dot.mkdir(parents=True)
+        self.link(self.dot / "b", self.dot / "a")
+        self.link(self.dot / "a", self.dot / "b")
+        self.link(self.dot / "a", self.home / "skills" / "deploy")
+        self.assertEqual(self.verdict("deploy"), "deny")
+
+    @unittest.skipUnless(os.path.isfile("/proc/self/status"), "this system has no /proc")
+    def test_a_link_into_proc_holds_nothing(self):
+        self.link("/proc/self/status", self.home / "skills" / "deploy" / "SKILL.md")
+        self.assertIn("/proc", self.asked("deploy"))
+
+    def test_a_link_into_a_device_folder_holds_nothing(self):
+        self.link(self.write(self.dot / "deploy.md"), self.home / "skills" / "deploy" / "SKILL.md")
+        self.assertEqual(self.asked("deploy"), "")
+        with mock.patch.object(skills, "DEVICES", (os.path.realpath(self.dot),)):
+            self.assertIn("/proc", self.asked("deploy"))
+
+    def test_another_name_leading_to_the_same_file_holds_nothing(self):
+        target = self.write(self.dot / "deploy" / "SKILL.md").parent
+        self.link(target, self.home / "skills" / "deploy")
+        self.assertEqual(self.asked("deploy"), "")
+        self.link(target, self.home / "skills" / "ship")
+        self.assertIn("same file", self.asked("deploy"))
+
+    def test_an_edit_to_the_target_after_the_start_refuses(self):
+        target = self.write(self.dot / "deploy.md")
+        self.link(target, self.home / "skills" / "deploy" / "SKILL.md")
+        self.assertEqual(self.asked("deploy"), "")
+        with self.newer(Path(os.path.realpath(target))):
+            self.assertIn("changed since", self.asked("deploy"))
+        self.after_the_start()
+        self.assertEqual(self.asked("deploy"), "")
+        self.write(target)
+        self.assertEqual(self.verdict("deploy"), "deny")
+
+    def test_a_folder_swapped_in_on_the_targets_way_refuses_and_a_file_beside_it_does_not(self):
+        self.write(self.dot / "deploy" / "SKILL.md")
+        spare = self.write(self.other / "spare" / "deploy" / "SKILL.md").parent.parent
+        self.link(self.dot / "deploy", self.home / "skills" / "deploy")
+        self.assertEqual(self.asked("deploy"), "")
+        self.after_the_start()
+        (self.other / "note.txt").write_bytes(b"x")
+        self.assertEqual(self.asked("deploy"), "")
+        os.rename(self.dot, self.other / "old")
+        os.rename(spare, self.dot)
+        self.assertIn("changed since", self.asked("deploy"))
+
+    def test_a_link_on_the_way_pointed_elsewhere_after_the_start_refuses(self):
+        first = self.write(self.dot / "a" / "deploy" / "SKILL.md").parent
+        second = self.write(self.dot / "b" / "deploy" / "SKILL.md").parent
+        hop = self.link(first, self.dot / "hop")
+        self.link(hop, self.home / "skills" / "deploy")
+        self.assertEqual(self.asked("deploy"), "")
+        self.after_the_start()
+        hop.unlink()
+        self.link(second, hop)
+        self.assertIn("changed since", self.asked("deploy"))
+
+    def test_the_skill_folder_link_pointed_elsewhere_after_the_start_refuses(self):
+        at = self.link(self.write(self.dot / "a" / "deploy" / "SKILL.md").parent, self.home / "skills" / "deploy")
+        second = self.write(self.dot / "b" / "deploy" / "SKILL.md").parent
+        self.assertEqual(self.asked("deploy"), "")
+        self.after_the_start()
+        at.unlink()
+        self.link(second, at)
+        self.assertIn("deploy changed", self.asked("deploy"))
+
+    def test_with_the_start_record_a_link_still_runs_and_a_swap_still_refuses(self):
+        self.link(self.write(self.dot / "deploy" / "SKILL.md").parent, self.home / "skills" / "deploy")
+        spare = self.write(self.other / "spare" / "deploy" / "SKILL.md").parent.parent
+        self.start()
+        self.assertEqual(self.asked("deploy"), "")
+        self.after_the_start()
+        os.rename(self.dot, self.other / "old")
+        os.rename(spare, self.dot)
+        self.assertIn("changed since", self.asked("deploy"))
+
+    def test_on_windows_a_link_still_holds_nothing(self):
+        self.link(self.write(self.dot / "deploy" / "SKILL.md").parent, self.home / "skills" / "deploy")
+        with mock.patch.object(skills, "LINKS_FOLLOWED", False):
+            self.assertIn("Windows", self.asked("deploy"))
+        self.assertEqual(self.asked("deploy"), "")
 
 
 class AChangeCountsUntilClaudeCodeRestarts(SessionPluginCase):
