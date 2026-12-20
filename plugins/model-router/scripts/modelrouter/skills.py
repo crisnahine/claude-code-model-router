@@ -1283,7 +1283,8 @@ def _strict(why: str, skill: str, it: str, doubt: tuple[Path, str] | None = None
                  "qualified": f"Claude Code calls a skill in a nested folder `folder:skill`, and no plugin it surely loaded or "
                               f"project, personal or --add-dir command holds {it}, so Claude Code may run {skill} from one"}[why]
     return (f"{where}, or from a copy it loaded there that changed or went since, which the router can't check, {MOD}, so "
-            f"{it} can't run. Ask the user to {LET_MOD}, or to change max_tier or min_tier in /config.")
+            f"{it} can't run. Ask the user to {LET_MOD}, or to change max_tier or min_tier in /config"
+            f"{', or to restart Claude Code' if doubt is not None and doubt[1] == 'changed' else ''}.")
 
 
 def _bundled(name: str, project: Path, read: dict | None = None) -> bool:
@@ -1601,11 +1602,12 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
         if base not in loaded and base not in mains or not any(found == path for found, _ in hits) \
                 or not _exact(folder, entry):
             return False, False
-        doubt = _sure_source(base, path, leaf, skill, project) if limited else ""
+        strict = limited and not held
+        doubt = _sure_source(base, path, leaf, skill, project) if strict else ""
         if doubt:
             search.doubt = search.doubt or (path, doubt)
             return False, False
-        return base in loaded or limited, base.parent not in added
+        return base in loaded or strict, base.parent not in added
 
     # Every folder but the nested ones is read first, so only nested ones can be left unread when the search stops.
     shadowed, own, kept = False, False, False
@@ -1823,6 +1825,9 @@ def _sources() -> frozenset[str] | None:
     return frozenset(parts) if all(part in ("user", "project", "local") for part in parts) else None
 
 
+MANAGED_FLAGS = ("--managed-settings", "--managed-settings-in-initialize")
+
+
 def _loads_from() -> frozenset[str]:
     """Where Claude Code surely loads start skills and commands from: "user" for the personal folders, and "project" for
     the start folder's chain, a worktree's main checkout and the `--add-dir` folders (measured on 2.1.351 and 2.1.352:
@@ -1830,7 +1835,9 @@ def _loads_from() -> frozenset[str]:
     setting may lock skills to plugins."""
     def find() -> frozenset[str]:
         sources = _sources()
-        if sources is None or not settings.custom_skills_on():
+        # A host passes managed settings here, a lock to plugins included, which the router doesn't read.
+        hosted = any(option in MANAGED_FLAGS for option, _ in _launch()[1])
+        if sources is None or hosted or not settings.custom_skills_on():
             return frozenset()
         return sources & {"user", "project"}
     return cfg._kept(("loads from", os.environ.get("CLAUDE_PID")), find)
@@ -1838,7 +1845,8 @@ def _loads_from() -> frozenset[str]:
 
 DOUBTS = {
     "sources": "this session may not load it: its launch arguments can't be read for sure, as on Windows, "
-               "`--setting-sources` leaves its source out, or a managed setting may limit skills to plugins",
+               "`--setting-sources` leaves its source out, or a managed setting, a --managed-settings launch option included, "
+               "may limit skills to plugins",
     "added": "Claude Code may skip an --add-dir folder's skill or command where the folder isn't trusted, as outside a -p "
              "session, or lies in a connector-downloads folder",
     "file": "it isn't a regular file Claude Code surely reads",

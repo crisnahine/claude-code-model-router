@@ -1289,7 +1289,9 @@ class AStartSourceClaudeCodeMayNotOffer(SessionPluginCase):
         self.assertEqual(self.at("deploy"), "")
         for folder, said in ((personal, "changed after this session started"), (sub, "read at the start changed since")):
             with self.subTest(folder=folder.name), self.newer(folder):
-                self.assertIn(said, self.at("deploy"))
+                text = self.at("deploy")
+                self.assertIn(said, text)
+                self.assertIn("restart Claude Code", text)
 
     def test_a_skills_folder_that_is_a_link_still_settles(self):
         shared = self.other / "shared"
@@ -1336,6 +1338,24 @@ class AStartSourceClaudeCodeMayNotOffer(SessionPluginCase):
                     self.assertEqual(bool(self.at("deploy")), locked)
             with mock.patch.object(settings, "REGISTRY", True):
                 self.assertTrue(self.at("deploy"))
+
+    def test_managed_settings_a_host_passes_at_launch_settle_nothing(self):
+        # Measured on 2.1.351 and 2.1.352: a plugin lock passed this way drops personal and project skills.
+        self.write(self.places()["start skill"], FORK.format("haiku"))
+        self.started(["claude", "-p"])
+        self.assertEqual(self.at("deploy"), "")
+        for args in (["--managed-settings", "{}"], ["--managed-settings={}"],
+                     ["--managed-settings-in-initialize", "--await-initialize"]):
+            with self.subTest(args=args):
+                self.started(["claude", "-p", *args])
+                self.assertIn("--managed-settings launch option", self.at("deploy"))
+
+    def test_with_the_mod_a_start_copy_claude_code_may_hold_back_shadows_as_without_the_strict_rule(self):
+        with mock.patch.object(skills.session, "mod_runs", lambda *a: True):
+            for front in ('paths: "src/**"\n', "x: &a v\nk: *a\n"):
+                with self.subTest(front=front):
+                    self.write(self.places()["start skill"], FORK.format("haiku").replace("context:", front + "context:"))
+                    self.assertEqual(self.at("deploy"), "")
 
     def test_an_added_folders_source_settles_only_in_a_print_session_outside_connector_downloads(self):
         self.write(self.places()["added skill"], FORK.format("haiku"))
