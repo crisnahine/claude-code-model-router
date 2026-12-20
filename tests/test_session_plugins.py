@@ -1261,6 +1261,36 @@ class AStartSourceClaudeCodeMayNotOffer(SessionPluginCase):
         self.link(command, command.parent / "aaa.md")
         self.assertIn("leads to the same file", self.at("deploy"))
 
+    def test_only_an_entry_a_link_or_a_hard_link_may_lead_to_is_read_for_its_file(self):
+        root = Path(os.path.realpath(self.tmp.name)) / "real" / "skills"
+        for name in ("deploy", "plain", "hard"):
+            self.write(root / name / "SKILL.md", PLAIN)
+        commands = self.write(root.parent / "commands" / "q" / "x.md", PLAIN).parent.parent
+        self.link(root / "deploy", root / "aaa")
+        self.link(commands / "q", commands / "r")
+        self.assertEqual({name: via for name, _, via in skills._entries(root, "skills")[0]},
+                         {"deploy": False, "plain": False, "hard": False, "aaa": True})
+        self.assertEqual({name: via for name, _, via in skills._entries(commands, "commands")[0]},
+                         {"q:x": False, "r:x": True})
+        roots = [(root, "skills"), (commands, "commands")]
+        self.assertEqual(skills._alone(root / "deploy" / "SKILL.md", "deploy", roots, None), "twin")
+        self.assertEqual(skills._alone(commands / "q" / "x.md", "q:x", roots, None), "twin")
+        self.assertEqual(skills._alone(root / "plain" / "SKILL.md", "plain", roots, None), "")
+        try:
+            os.link(root / "hard" / "SKILL.md", root.parent / "elsewhere.md")
+        except (OSError, NotImplementedError):
+            self.skipTest("no hard links here")
+        self.assertEqual(skills._alone(root / "hard" / "SKILL.md", "hard", roots, None), "twin")
+
+    def test_a_start_folder_read_before_the_copy_changed_since_settles_nothing(self):
+        command = self.write(self.places()["start command"], FORK.format("haiku"))
+        personal = self.write(self.places()["personal command"].with_name("other.md"), PLAIN).parent
+        sub = self.write(command.parent / "q" / "x.md", PLAIN).parent
+        self.assertEqual(self.at("deploy"), "")
+        for folder, said in ((personal, "changed after this session started"), (sub, "read at the start changed since")):
+            with self.subTest(folder=folder.name), self.newer(folder):
+                self.assertIn(said, self.at("deploy"))
+
     def test_a_skills_folder_that_is_a_link_still_settles(self):
         shared = self.other / "shared"
         self.write(shared / "deploy" / "SKILL.md", FORK.format("haiku"))

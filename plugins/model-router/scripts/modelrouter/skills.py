@@ -1877,37 +1877,58 @@ def _offered(path: Path, skill: bool) -> str:
     return "alias" if info["aliased"] else "paths" if skill and info["conditional"] else ""
 
 
-def _entries(root: Path, kind: str) -> tuple[list[tuple[str, str]], bool]:
-    """Each skill or command file in a skills or commands folder with the name Claude Code gives it, and whether the
-    folder was listed whole. A commands folder is walked, as `q/deploy.md` is `q:deploy`."""
-    def find() -> tuple[list[tuple[str, str]], bool]:
-        found: list[tuple[str, str]] = []
+def _entries(root: Path, kind: str) -> tuple[list[tuple[str, str, bool]], bool]:
+    """Each skill or command file in a skills or commands folder with the name Claude Code gives it and whether a link
+    leads to it from `root`, and whether the folder was listed whole. A commands folder is walked, as `q/deploy.md` is
+    `q:deploy`."""
+    def linked(entry: os.DirEntry) -> bool:
+        try:
+            return entry.is_symlink() or bool(getattr(entry, "is_junction", bool)())
+        except OSError:
+            return True
+
+    def find() -> tuple[list[tuple[str, str, bool]], bool]:
+        found: list[tuple[str, str, bool]] = []
         if not os.path.lexists(root):
             return found, True
         try:
+            rooted = _through_link(root)
             if kind == "skills":
                 with os.scandir(root) as listing:
                     for entry in listing:
                         if len(found) >= SCAN_ENTRIES:
                             return found, False
                         if _isdir(entry):
-                            found.append((entry.name, os.path.join(entry.path, "SKILL.md")))
+                            found.append((entry.name, os.path.join(entry.path, "SKILL.md"), rooted or linked(entry)))
                 return found, True
-            depth = str(root).count(os.sep)
-            for top, dirs, files in os.walk(root, followlinks=True):
-                rel = os.path.relpath(top, root)
-                prefix = "" if rel == "." else rel.replace(os.sep, ":") + ":"
-                for name in files:
-                    if name.lower().endswith(".md"):
-                        found.append((prefix + name[:-3], os.path.join(top, name)))
-                    if name.lower() == "skill.md" and rel != ".":
-                        found.append((prefix[:-1], os.path.join(top, name)))
-                if len(found) > SCAN_ENTRIES or top.count(os.sep) - depth > 8:
-                    return found, False
+            todo = [(str(root), "", rooted, 0)]
+            while todo:
+                top, prefix, through, depth = todo.pop()
+                with os.scandir(top) as listing:
+                    for entry in listing:
+                        via = through or linked(entry)
+                        if _isdir(entry):
+                            if depth >= 8:
+                                return found, False
+                            todo.append((entry.path, f"{prefix}{entry.name}:", via, depth + 1))
+                        elif entry.name.lower().endswith(".md"):
+                            found.append((prefix + entry.name[:-3], entry.path, via))
+                            if entry.name.lower() == "skill.md" and prefix:
+                                found.append((prefix[:-1], entry.path, via))
+                        if len(found) > SCAN_ENTRIES:
+                            return found, False
         except (OSError, ValueError):
             return found, False
         return found, True
     return cfg._kept(("entries", root, kind), find)
+
+
+def _through_link(path: Path | str) -> bool:
+    """Whether a link lies anywhere on `path`, so another path may lead to the same file."""
+    try:
+        return os.path.realpath(path) != os.path.abspath(path)
+    except (OSError, ValueError):
+        return True
 
 
 def _start_roots(project: Path, rank: int) -> list[tuple[Path, str]]:
@@ -1934,18 +1955,22 @@ def _alone(path: Path, name: str, roots: list[tuple[Path, str]], began: float | 
         own = os.stat(path)
     except (OSError, ValueError):
         return "file"
+    if own.st_nlink > 1:  # a hard link elsewhere, which no listing below can rule out cheaply
+        return "twin"
+    every = _through_link(path)
     for root, kind in roots:
         entries, whole = _entries(root, kind)
         if not whole:
             return "twin"
         top = _top_of(root, None)
-        subs = {os.path.dirname(file) for _, file in entries} - {str(root)} if kind == "commands" else set()
-        if began is not None and any(
-                _stirred(folder, kind if folder == root and kind == "skills" else "plugin", (), top, began)[0] is not None
-                for folder in (root, *map(Path, subs))):
+        subs = {os.path.dirname(file) for _, file, _ in entries} - {str(root)} if kind == "commands" else set()
+        # A link made or taken away changes the times of the folder that holds it.
+        if began is not None and any(_stirred(folder, kind, (), top, began)[0] is not None
+                                     for folder in (root, *map(Path, subs))):
             return "changed"
-        for other, file in entries:
-            if other == name or file == str(path):
+        for other, file, via in entries:
+            # Only a link can lead elsewhere: a skill folder or command reached through one, or a SKILL.md that is one.
+            if other == name or file == str(path) or not (every or via or kind == "skills" and os.path.islink(file)):
                 continue
             try:
                 info = os.stat(file)
@@ -1959,6 +1984,10 @@ def _alone(path: Path, name: str, roots: list[tuple[Path, str]], began: float | 
 def _sure_source(base: Path, path: Path, name: str, skill: bool, project: Path) -> str:
     """"" where Claude Code surely offers the start skill or command file at `path`, in the `.claude` folder or config
     folder `base`, by `name`, else the DOUBTS key of why it may not."""
+    return cfg._kept(("sure source", base, path, name, skill, project), lambda: _sure(base, path, name, skill, project))
+
+
+def _sure(base: Path, path: Path, name: str, skill: bool, project: Path) -> str:
     home, (added, sure) = store.claude_home(), _added(project)
     if ("user" if base == home else "project") not in _loads_from():
         return "sources"
@@ -1986,17 +2015,20 @@ def _plugin_sure(root: Path, path: Path, project: Path) -> str:
         return "file"
     if _read(path)["aliased"]:
         return "alias"
+    every = own.st_nlink > 1 or _through_link(path)
     for other, _ in _every_plugin(True, project):
         for folder, kind in ((other / "skills", "skills"), (other / "commands", "commands")):
             entries, whole = _entries(folder, kind)
             if not whole:
                 return "twin"
-            for _, file in entries:
+            for _, file, via in entries:
+                if file == str(path) or not (every or via or kind == "skills" and os.path.islink(file)):
+                    continue
                 try:
                     info = os.stat(file)
                 except (OSError, ValueError):
                     continue
-                if file != str(path) and (info.st_dev, info.st_ino) == (own.st_dev, own.st_ino):
+                if (info.st_dev, info.st_ino) == (own.st_dev, own.st_ino):
                     return "twin"
     return ""
 
