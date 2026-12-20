@@ -713,7 +713,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
     def test_a_user_skill_file_whose_name_cannot_be_read_is_named_in_full_with_a_way_out(self):
         path = self.put(b"---\nname: >-\n  weirdname\ndescription: x\n---\nbody\n", self.home / "skills", name="weird")
         full = skills.cfg.plain(path.as_posix(), None) or "weird/SKILL.md"
-        way_out = f"fix the frontmatter of {full}, or to change max_tier or min_tier in /config."
+        way_out = f"fix the frontmatter of {full}, or to set max_tier and min_tier to none in /config."
         text = self.asked("review")
         self.assertIn(f"{full}, whose name", text)
         self.assertIn("can't read, may be the skill review", text)

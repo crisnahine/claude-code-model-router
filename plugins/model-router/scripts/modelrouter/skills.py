@@ -41,6 +41,14 @@ BUNDLED: dict[str, tuple[str, ...]] = {
     "dataviz": (), "update-config": (), "keybindings-help": (), "code-review": (), "simplify": (),
     "fewer-permission-prompts": (), "run": (), "init": (), "security-review": (), "loop": ("CLAUDE_CODE_DISABLE_CRON",),
     "claude-api": ("CLAUDE_CODE_DISABLE_CLAUDE_API_SKILL",)}
+# Of those, the ones that fork, as a skill with no model or agent does: on the session's model, or the one
+# CLAUDE_CODE_SUBAGENT_MODEL or a general-purpose agent file names (measured on 2.1.351 and 2.1.352).
+FORKS = frozenset({"code-review"})
+# Bundled skills Claude Code offers only where a setting, a feature or the account turns them on.
+GATED = frozenset({"workflow-authoring", "plugin-authoring", "schedule", "claude-in-chrome", "claude-approvals",
+                   "eval-builder", "steward", "ship-local"})
+_FORK_INFO = {"fork": True, "model": None, "inherits": False, "agent": None, "name": None, "effort": None, "sure": True,
+              "name_sure": True, "conditional": False, "aliased": False}
 # Measured on 2.1.351 and 2.1.352: Claude Code offers no nested skill by a `name` with a character other than a space
 # right after a colon (a tab and a non-ASCII letter included), and none whose folder name has a colon.
 NO_NESTED = re.compile(r":[^ ]")
@@ -301,9 +309,11 @@ def guard(hook_input: dict, snap: settings.Snapshot) -> dict | None:
 
 
 def typed_command(hook_input: dict) -> bool:
-    """Whether the prompt is a command the user typed that may be a skill: Claude Code's own commands are never held."""
+    """Whether the prompt is a command the user typed that may be a skill: of Claude Code's own commands, only a bundled
+    skill that forks is held."""
+    name, source = hook_input.get("command_name"), hook_input.get("command_source")
     return hook_input.get("hook_event_name") == "UserPromptExpansion" and hook_input.get("expansion_type") == "slash_command" \
-        and isinstance(hook_input.get("command_name"), str) and hook_input.get("command_source") not in ("builtin", "bundled")
+        and isinstance(name, str) and (source not in ("builtin", "bundled") or source == "bundled" and name.strip() in FORKS)
 
 
 def typed(hook_input: dict, snap: settings.Snapshot) -> dict | None:
@@ -314,7 +324,11 @@ def typed(hook_input: dict, snap: settings.Snapshot) -> dict | None:
     if not typed_command(hook_input):
         return None
     limited = bool(snap.options.cap or snap.options.floor)
-    out = _check(name.strip(), hook_input, snap)  # also notes an `effort` the skill sets for the turn
+    # A bundled fork is left to the mod's step guard, and runs as written with no limit.
+    if hook_input.get("command_source") == "bundled" and (
+            not limited or session.mod_runs(hook_input.get("session_id"), snap.options)):
+        return None
+    out = _check(name.strip(), hook_input, snap, hook_input.get("command_source") == "bundled")  # notes a skill's `effort` too
     if not limited:
         return None
     reason = ((out or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason")
@@ -328,15 +342,16 @@ def _you(text: str) -> str:
     return text.replace(", or to ", ", or ").replace("the user set", "you set")
 
 
-def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:
+def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool = False) -> dict | None:
+    """The refusal for a skill call or a typed skill, else None. `bundled` is a typed command Claude Code says is its
+    bundled skill, so no other copy can take the name."""
     options = snap.options
     if options.mode != "auto" or not name:
         return None
     limited = bool(options.cap or options.floor)
     if len(name) > 400:
-        return _deny("the skill's name is over 400 characters, too long for the router to look up which model its "
-                     "subagent runs on, so it can't run. Ask the user to change max_tier or min_tier in /config to run "
-                     "it.") if limited else None
+        return _deny(f"the skill's name is over 400 characters, too long for the router to look up which model its "
+                     f"subagent runs on, so it can't run. Ask the user to {NO_LIMIT} to run it.") if limited else None
     # The name as the refusal shows it: never a control character. A space after a colon is kept.
     label = cfg.plain(name, None) or (name if len(name) <= 100 and cfg.plain_path(PurePosixPath(name)) == name else None)
     skill, it = (f"the skill {label}", label) if label else ("the skill", "it")
@@ -344,15 +359,26 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:
     facts = router.Facts(agent=name, tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
     mod = limited and session.mod_runs(hook_input.get("session_id"), snap.options)
     try:
-        files, cut, search = _files(name, snap.project, limited, None if limited else time.monotonic() + OPEN_SECONDS,
-                                     limited, mod, snap.read)
+        files, cut, search = ([], False, _Search()) if bundled else \
+            _files(name, snap.project, limited, None if limited else time.monotonic() + OPEN_SECONDS, limited, mod, snap.read)
     except UnicodeError:
         files, cut, search = [], False, _Search()  # a name that no folder can hold
     read, agent_files = [], []
-    for path, source, info in ((path, source, info) for path, source in files for info in _infos(path, search)):
-        read.append(info)
-        shown = settings.shown(path, snap.project) if source == "project" else \
-            cfg.plain(f"{path.parent.name}/{path.name}", None) or "a skill file"
+    entries = ((path, source, info) for path, source in files for info in _infos(path, search))
+    # Without the mod, Claude Code's bundled fork is held as a skill that names no model or agent is. A skill or
+    # command of its name runs over it.
+    if limited and not mod and name in FORKS and (bundled or not files and not _set("CLAUDE_CODE_DISABLE_BUNDLED_SKILLS")):
+        entries = itertools.chain(entries, [(None, "bundled", _FORK_INFO)])
+    for path, source, info in entries:
+        if path is None:
+            owner, shown = f"Claude Code's bundled {it}", ""
+            names = "the model a general-purpose agent file or CLAUDE_CODE_SUBAGENT_MODEL names"
+        else:
+            read.append(info)
+            owner = skill
+            shown = settings.shown(path, snap.project) if source == "project" else \
+                cfg.plain(f"{path.parent.name}/{path.name}", None) or "a skill file"
+            names = f"the model the skill or its agent names ({shown})"
         if not info["sure"]:
             if limited:
                 full = (source != "project" and cfg.plain(path.as_posix(), None)) or shown
@@ -360,13 +386,12 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:
                        f"tell which model its subagent runs on, so {it} can't run" if path in search.guessed else
                        f"the skill file {full} can't be read here, so the router can't tell which model its subagent "
                        f"runs on, and {it} can't run")
-                return _deny(f"{why}. Ask the user to fix the frontmatter of {full}, or to change max_tier or min_tier in "
-                             "/config.")
+                return _deny(f"{why}. Ask the user to fix the frontmatter of {full}, or to {NO_LIMIT}.")
             continue
         if not info["fork"]:
             continue
         if snap.unread and (limited or source == "project"):
-            return _deny(router.unread_line(snap.unread, f"{skill} can't run", limited, snap.start))
+            return _deny(router.unread_line(snap.unread, f"{owner} can't run", limited, snap.start))
         agent = info["agent"] or "general-purpose"
         managed = Path(settings.MANAGED_SETTINGS[0]).parent if settings.MANAGED_SETTINGS else None
         added, sure = _added(snap.project)
@@ -383,15 +408,15 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:
                 agent_files.append(file)
             if agents.blind(definition):
                 if limited and definition.get("unsure_arguments"):
-                    return _deny(f"{skill} forks to an agent, and this session's launch arguments can't be read for sure, as "
+                    return _deny(f"{owner} forks to an agent, and this session's launch arguments can't be read for sure, as "
                                  f"in a `--bg` session, so the router can't tell which agents they give it, and {it} can't run. "
                                  "Ask the user to run it with no max_tier or min_tier set in /config, or in a session started "
                                  "without --bg.")
                 if limited:
                     who = f"the agent {cfg.plain(agent, None)}" if cfg.plain(agent, None) else "its agent"
-                    return _deny(f"{skill} forks to {who}, which can't be found or read here, so the router can't tell "
+                    return _deny(f"{owner} forks to {who}, which can't be found or read here, so the router can't tell "
                                  f"which model it runs on, and {it} can't run. Ask the user to add {who} or fix its file (and restart "
-                                 f"Claude Code if the file changed after this session started), or to change max_tier or min_tier in /config.")
+                                 f"Claude Code if the file changed after this session started), or to {NO_LIMIT}.")
                 continue
             # `model: inherit` on the skill is the session's model, ahead of the agent's own and the force variable.
             base = router.SESSION if info["inherits"] else router.claude_code_runs(
@@ -402,22 +427,24 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:
                 base = router.explore_under_fable(reg, facts, options, {"name": agent, **definition}, parent, base)
                 if base is None:
                     if limited:
-                        return _deny(f"{skill} forks to the built-in Explore, and the router can't tell which model it runs on "
+                        return _deny(f"{owner} forks to the built-in Explore, and the router can't tell which model it runs on "
                                      f"from a Fable session on this provider, so it can't hold it to the max_tier or min_tier the "
-                                     f"user set and {it} can't run. Ask the user to change max_tier or min_tier in /config.")
+                                     f"user set and {it} can't run. Ask the user to {NO_LIMIT}.")
                     continue
             if base == router.SESSION:
                 why = router.session_line(reg, facts, options, parent) if limited else ""
                 if why:
-                    return _deny(f"{skill} forks a subagent that runs on the session's model, {why}, so it can't run. Ask "
-                                 f"the user to name a model or an agent in the skill ({shown}), or to change the session's model, "
-                                 "or max_tier or min_tier in /config.")
+                    fix = (f"name a model or an agent in the skill ({shown}), or to change the session's model, or max_tier "
+                           "or min_tier in /config") if path else \
+                        f"change the session's model, or max_tier or min_tier in /config, or to {LET_MOD}"
+                    return _deny(f"{owner} forks a subagent that runs on the session's model, {why}, so it can't run. Ask "
+                                 f"the user to {fix}.")
                 continue
             if base not in reg.models:
                 if limited:
-                    return _deny(f"{skill} forks a subagent on {cfg.plain(base, 'a model')}, which the registry can't "
+                    return _deny(f"{owner} forks a subagent on {cfg.plain(base, 'a model')}, which the registry can't "
                                  f"place, so it can't be held to the max_tier or min_tier the user set and {it} can't run. "
-                                 f"Ask the user to change the model the skill or its agent names ({shown}), or max_tier or min_tier in /config.")
+                                 f"Ask the user to change {names}, or to {NO_LIMIT}.")
                 continue
             where = router._bounds(reg, options, base)
             if not where and not limited and source == "project":
@@ -430,10 +457,10 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:
                 then = (f", or to type {'/' + label if label else 'its command'} to run it as written, which skips this check"
                         if not limited else
                         " (a skill call has no model to raise)" if where.startswith("below") else "")
-                return _deny(f"{skill} forks a subagent on {cfg.plain(named, None) or base if moved else base}{moved}, "
-                             f"{where}, so it can't run. Ask the user to change the model the skill or its agent names "
-                             f"({shown}), or max_tier or min_tier in /config{then}.")
-    if limited and not mod:
+                return _deny(f"{owner} forks a subagent on {cfg.plain(named, None) or base if moved else base}{moved}, "
+                             f"{where}, so it can't run. Ask the user to change {names}, or max_tier or min_tier in "
+                             f"/config{then}.")
+    if limited and not mod and not bundled:
         seen = [*(path for path, _ in files), *agent_files]
         unheld = _beside_own(name, skill, it, seen, search, snap.project) \
             if _plugin_style(name) and name.partition(":")[0] == cfg.PLUGIN_NAME else \
@@ -441,7 +468,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:
         if unheld:
             return _deny(unheld)
     deep = [path for path, why in settings.unread_files(snap.project, ["local"], snap.read) if why == settings.DEEP] \
-        if limited and not read else []
+        if limited and not read and not bundled else []
     if deep:
         return _deny(f"no file of {skill} was found, and {settings.shown(deep[0], snap.project)} can't be read ({settings.DEEP}), so "
                      f"the router can't tell whether a folder it lists in additionalDirectories holds one, and {it} can't run. "
@@ -460,7 +487,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:
         return _deny(f"the search for {skill} stopped before it had looked in every folder{why}, so the router can't "
                      f"tell whether a skill of that name in a folder it didn't reach forks a subagent onto a model "
                      f"outside the max_tier or min_tier the user set, and {it} can't run. Ask the user to {fix}, or to "
-                     "change max_tier or min_tier in /config.")
+                     f"{NO_LIMIT}.")
     levels = {info["effort"] for info in read}
     if (read and not cut and len(levels) == 1 and None not in levels and all(i["sure"] and not i["fork"] for i in read)
             and not hook_input.get("agent_id")):
@@ -811,8 +838,10 @@ UNREAD_PLUGINS = {
     "synced": (f"the plugins synced from claude.ai are more than {SCAN_ENTRIES}", "turn off plugins on claude.ai"),
 }
 MOD = "and the router can't confirm that its mod, which holds every subagent to the limits, runs in this session"
+# Under any limit these refusals hold, so only none for both lets the call run.
+NO_LIMIT = "set max_tier and min_tier to none in /config"
 # These checks count from when the Claude Code process started, so a /clear doesn't end them.
-RESTART = "Ask the user to restart Claude Code, or to change max_tier or min_tier in /config."
+RESTART = f"Ask the user to restart Claude Code, or to {NO_LIMIT}."
 LET_MOD = "let Model Router's mod run (an organization's allowManagedModsOnly stops it)"
 
 
@@ -1108,8 +1137,8 @@ def _stir(folder: Path, kind: str, wanted: frozenset[str], top: Path, began: flo
                 for entry in itertools.islice(listing, SCAN_ENTRIES):
                     if entry.name.startswith(".") and written:
                         continue  # a sync round's own files
-                    if personal and entry.name == "synced":
-                        continue  # the synced skills have their own record
+                    if personal and entry.name in ("synced", ".trash"):
+                        continue  # the synced skills have their own record, and a sync round moves old copies to .trash
                     if _isdir(entry):
                         paths += [entry.path, os.path.join(entry.path, "SKILL.md")] if kind == "skills" else [entry.path]
                     elif kind == "plugin" and entry.name.lower().endswith(".md"):
@@ -1207,8 +1236,7 @@ def _unheld(name: str, skill: str, it: str, files: list[Path], search: _Search, 
         what, fix = UNREAD_PLUGINS[unread]
         return (f"the search for {skill} couldn't read every plugin this session loads ({what}), so the router can't tell "
                 f"whether a skill of that name in a plugin it can't read forks a subagent onto a model outside the max_tier "
-                f"or min_tier the user set, {MOD}, so {it} can't run. Ask the user to {fix}, or to change max_tier or "
-                "min_tier in /config.")
+                f"or min_tier the user set, {MOD}, so {it} can't run. Ask the user to {fix}, or to {NO_LIMIT}.")
     return _unseen(name, skill, it, files, search, project, why, reach, settled)
 
 
@@ -1244,12 +1272,11 @@ def _unseen(name: str, skill: str, it: str, files: list[Path], search: _Search, 
     if ":" not in name and _over_input()[1] and not _settled(name, project, False):
         return (f"this session can add folders over its input (--initialize-fields names additionalDirectories), which "
                 f"the router can't read, and no project or personal skill folder named {it} that Claude Code read at the "
-                f"start holds the name, {MOD}, so {it} can't run. Ask the user to {LET_MOD}, or to change max_tier or "
-                "min_tier in /config.")
+                f"start holds the name, {MOD}, so {it} can't run. Ask the user to {LET_MOD}, or to {NO_LIMIT}.")
     if "stdin" in why:
         return (f"this session reads its input as stream-json, as the Agent SDK and the IDE extensions do, and a plugin "
                 f"sent over that input may hold {skill}, which the router can't read, {MOD}, so {it} can't run. Ask the "
-                f"user to {LET_MOD}, or to change max_tier or min_tier in /config.")
+                f"user to {LET_MOD}, or to {NO_LIMIT}.")
     if "gone" in why:
         return (f"a folder this session loaded plugins from at its start, by --plugin-dir or CLAUDE_CODE_PLUGIN_DIRS, is "
                 f"gone, so the router can't read the plugin "
@@ -1266,15 +1293,21 @@ def _strict(why: str, skill: str, it: str, doubt: tuple[Path, str] | None = None
     or /cd-loaded copy after its folder changes or goes (measured on 2.1.351 and 2.1.352), and no file says what it
     loaded, so only a source that runs over every such copy lets the name run. `doubt` is a file that would, and why
     Claude Code may not offer it."""
-    holder = "a project, personal or --add-dir skill folder or command, or a bundled skill"
+    holder = "a project, personal or --add-dir skill folder or command, or a bundled skill every session offers"
     if doubt is not None and why != "named":
         shown = _shown(doubt[0], project) if project is not None else "a skill file"
-        where = (f"{shown} would hold {it} over a skill in a nested folder, but {DOUBTS[doubt[1]]}, so Claude Code may run "
+        reason = f"{_shown(doubt[1].folder, project) if project is not None else 'a skills or commands folder'}, which " \
+            "Claude Code read at the start, changed since" if isinstance(doubt[1], _Changed) else DOUBTS[doubt[1]]
+        where = (f"{shown} would hold {it} over a skill in a nested folder, but {reason}, so Claude Code may run "
                  f"{skill} from a skill in a nested folder or in a folder a /cd passed")
     elif why == "nested" and name in BUNDLED:
         where = (f"Claude Code's bundled {it} runs over a nested skill only while bundled skills are on, and a setting, "
                  f"launch argument or managed source the router can't read may turn them off, so Claude Code may run "
                  f"{skill} from a skill in a nested folder or in a folder a /cd passed")
+    elif why == "nested" and name in GATED:
+        where = (f"Claude Code offers its bundled {it} only where a setting, a feature or the account turns it on, which "
+                 f"the router can't tell, so Claude Code may run {skill} from a skill in a nested folder or in a folder a "
+                 "/cd passed")
     else:
         where = {"nested": f"no file that Claude Code surely runs for {it} over a nested skill was found ({holder}), so "
                            f"Claude Code may run {skill} from a skill in a nested folder or in a folder a /cd passed",
@@ -1283,7 +1316,7 @@ def _strict(why: str, skill: str, it: str, doubt: tuple[Path, str] | None = None
                  "qualified": f"Claude Code calls a skill in a nested folder `folder:skill`, and no plugin it surely loaded or "
                               f"project, personal or --add-dir command holds {it}, so Claude Code may run {skill} from one"}[why]
     return (f"{where}, or from a copy it loaded there that changed or went since, which the router can't check, {MOD}, so "
-            f"{it} can't run. Ask the user to {LET_MOD}, or to change max_tier or min_tier in /config"
+            f"{it} can't run. Ask the user to {LET_MOD}, or to {NO_LIMIT}"
             f"{', or to restart Claude Code' if doubt is not None and doubt[1] == 'changed' else ''}.")
 
 
@@ -1815,14 +1848,7 @@ def _sources() -> frozenset[str] | None:
     """The settings sources the session reads, by `--setting-sources`, which the Agent SDK passes from `settingSources`:
     all three without the flag, and None where the launch arguments can't be read for sure, as on Windows, or the flag
     holds a value Claude Code doesn't take."""
-    argv, parsed, sure = _launch()
-    if not argv or not sure:
-        return None
-    value = launch.last(parsed, "--setting-sources")
-    if value is None:
-        return frozenset(("user", "project", "local"))
-    parts = [part.strip() for part in value.split(",") if part.strip()]
-    return frozenset(parts) if all(part in ("user", "project", "local") for part in parts) else None
+    return settings.given_sources(*_launch())
 
 
 MANAGED_FLAGS = ("--managed-settings", "--managed-settings-in-initialize")
@@ -1845,8 +1871,8 @@ def _loads_from() -> frozenset[str]:
 
 DOUBTS = {
     "sources": "this session may not load it: its launch arguments can't be read for sure, as on Windows, "
-               "`--setting-sources` leaves its source out, or a managed setting, a --managed-settings launch option included, "
-               "may limit skills to plugins",
+               "`--setting-sources` leaves its source out, or a managed setting, one a --managed-settings or "
+               "--managed-settings-in-initialize launch option passes included, may limit skills to plugins",
     "added": "Claude Code may skip an --add-dir folder's skill or command where the folder isn't trusted, as outside a -p "
              "session, or lies in a connector-downloads folder",
     "file": "it isn't a regular file Claude Code surely reads",
@@ -1953,6 +1979,15 @@ def _start_roots(project: Path, rank: int) -> list[tuple[Path, str]]:
     return cfg._kept(("start roots", project, rank, os.environ.get("CLAUDE_PROJECT_DIR")), find)
 
 
+class _Changed(str):
+    """The "changed" key of DOUBTS, with what changed."""
+
+    def __new__(cls, folder: Path) -> _Changed:
+        made = super().__new__(cls, "changed")
+        made.folder = folder
+        return made
+
+
 def _alone(path: Path, name: str, roots: list[tuple[Path, str]], began: float | None) -> str:
     """"" where no entry of another name in `roots` leads to the same file as `path` and none of them changed since the
     start, else the DOUBTS key. Claude Code loads one file once, under the name it meets first, so a link from a folder it
@@ -1973,9 +2008,10 @@ def _alone(path: Path, name: str, roots: list[tuple[Path, str]], began: float | 
         top = _top_of(root, None)
         subs = {os.path.dirname(file) for _, file, _ in entries} - {str(root)} if kind == "commands" else set()
         # A link made or taken away changes the times of the folder that holds it.
-        if began is not None and any(_stirred(folder, kind, (), top, began)[0] is not None
-                                     for folder in (root, *map(Path, subs))):
-            return "changed"
+        step = next((step for folder in (root, *map(Path, subs))
+                     if (step := _stirred(folder, kind, (), top, began)[0]) is not None), None) if began is not None else None
+        if step is not None:
+            return _Changed(step)
         for other, file, via in entries:
             # Only a link can lead elsewhere: a skill folder or command reached through one, or a SKILL.md that is one.
             if other == name or file == str(path) or not (every or via or kind == "skills" and os.path.islink(file)):

@@ -2014,7 +2014,9 @@ class TheEntryPointsOwnReader(unittest.TestCase):
         case = ATypedSkillWhoseCheckRaises
         typed = json.loads(case.EXPANSION)
         given = [typed, json.loads(case.BUILTIN), json.loads(case.PROMPT), None, [], dict(typed, command_source="bundled"),
-                 dict(typed, command_name=7), dict(typed, expansion_type="mcp_prompt"), dict(typed, hook_event_name="UserPromptSubmit")]
+                 dict(typed, command_name=7), dict(typed, expansion_type="mcp_prompt"), dict(typed, hook_event_name="UserPromptSubmit"),
+                 *(dict(typed, command_source="bundled", command_name=name) for name in ("code-review", " code-review", "simplify"))]
+        self.assertEqual(set(entry["FORKS"]), skills.FORKS)
         for hook_input in given:
             with self.subTest(hook_input=hook_input):
                 want = skills.typed_command(hook_input) if isinstance(hook_input, dict) else False

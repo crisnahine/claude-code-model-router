@@ -645,6 +645,17 @@ class AWriteBesideTheSkillsChangesNothing(SessionPluginCase):
             self.replace(self.bucket / name, b"[]")
         self.runs(self.bucket)
 
+    def test_a_sync_round_moving_an_old_synced_skill_into_the_trash_folder(self):
+        # Claude Code 2.1.351 and 2.1.352 move a replaced synced skill to <config>/skills/.trash/<id>/<skill>.
+        trash = self.home / "skills" / ".trash"
+        moved = trash / "1797771297473-90763-0a73-k9bi48" / "manual-qa-test-angles"
+        moved.mkdir(parents=True)
+        (moved / "SKILL.md").write_bytes(PLAIN.encode())
+        with self.newer(trash, moved.parent, moved, moved / "SKILL.md"):
+            for name in (*self.NAMES, "simplify", "gamma"):
+                with self.subTest(name=name):
+                    self.assertEqual(self.verdict(name), "")
+
     def test_new_top_folders_in_a_fresh_config_folder(self):
         for name in ("projects", "sessions", "shell-snapshots"):
             (self.home / name).mkdir()
@@ -1113,6 +1124,131 @@ class ANameANestedCopyMayTake(SessionPluginCase):
             with self.subTest(name=name):
                 self.assertIn("in a nested folder", self.at(name))
 
+    def test_only_the_sources_setting_sources_names_turn_bundled_skills_off(self):
+        # Measured on 2.1.351 and 2.1.352: disableBundledSkills in a source `--setting-sources` left out, "" included,
+        # kept the bundled simplify over a nested one, and in `--settings` it still turned it off.
+        self.nested("simplify", "fable")
+        files = {"user": self.home / "settings.json", "project": self.project / ".claude" / "settings.json",
+                 "local": self.project / ".claude" / "settings.local.json"}
+        for source, path in files.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(json.dumps({"disableBundledSkills": True}).encode())
+            others = ",".join(name for name in files if name != source)
+            for given, runs in (("user,project,local", False), (source, False), (others, True), ("", True)):
+                with self.subTest(source=source, given=given):
+                    self.started(["claude", "-p", "--setting-sources", given])
+                    self.assertEqual(self.at("simplify") == "", runs)
+            path.unlink()
+        self.started(["claude", "-p", "--setting-sources", "", "--settings", '{"disableBundledSkills": true}'])
+        self.assertIn("in a nested folder", self.at("simplify"))
+        self.started(["claude", "-p", "--setting-sources", "user,nonsense"])
+        self.assertIn("in a nested folder", self.at("simplify"))
+
+    def test_a_bundled_skill_that_forks_is_held_as_a_fork_that_names_no_model(self):
+        # Measured on 2.1.351 and 2.1.352: the bundled code-review forked on the session's model, or on the one
+        # CLAUDE_CODE_SUBAGENT_MODEL or a personal general-purpose agent file named; simplify ran inline.
+        self.options(max_tier="opus")
+        self.session_on("claude-fable-5-2")
+        text = self.at("code-review")
+        self.assertIn("Claude Code's bundled code-review forks", text)
+        self.assertIn("on the session's model, fable", text)
+        self.assertIn(skills.LET_MOD, text)
+        self.assertEqual(self.at("simplify"), "")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SUBAGENT_MODEL": "claude-haiku-5-5"}):
+            self.assertEqual(self.at("code-review"), "")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SUBAGENT_MODEL": "claude-fable-5-2"}):
+            self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL names", self.at("code-review"))
+        self.agent(self.home, "general-purpose", "claude-haiku-5-5")
+        self.assertEqual(self.at("code-review"), "")
+        (self.home / "agents" / "general-purpose.md").unlink()
+        self.session_on("claude-opus-5-5")
+        self.assertEqual(self.at("code-review"), "")
+        self.options(max_tier="none", min_tier="sonnet")
+        self.session_on("claude-haiku-5-5")
+        self.assertIn("haiku, below the min_tier", self.at("code-review"))
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"}):
+            self.assertNotIn("bundled code-review forks", self.at("code-review"))
+        self.options(max_tier="opus", min_tier="none")
+        self.session_on("claude-fable-5-2")
+        # Measured on 2.1.351 and 2.1.352: a personal or project skill of a bundled skill's name ran over it.
+        self.put(FORK.format("haiku").encode(), self.home / "skills", name="code-review")
+        self.assertEqual(self.at("code-review"), "")
+        (self.home / "skills" / "code-review" / "SKILL.md").unlink()
+        self.mod_ran()
+        self.assertEqual(self.at("code-review"), "")
+
+    def test_a_typed_bundled_skill_that_forks_is_held_too(self):
+        self.options(max_tier="opus")
+        self.session_on("claude-fable-5-2")
+
+        def typed(name: str) -> dict | None:
+            return hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": f"/{name}",
+                                      "hook_event_name": "UserPromptExpansion", "expansion_type": "slash_command",
+                                      "command_name": name, "command_args": "", "command_source": "bundled"})
+        search = mock.Mock(side_effect=skills._files)
+        with mock.patch.object(skills, "_files", search):
+            out = typed("code-review") or {}
+            self.assertEqual(out.get("decision"), "block")
+            self.assertIn("Claude Code's bundled code-review forks", out["reason"])
+            self.assertIn("Change the session's model, or max_tier", out["reason"])
+            self.assertIn("or let Model Router's mod run", out["reason"])
+            self.assertIsNone(typed("simplify"))
+            # Claude Code says it runs its own copy, so no nested copy or unread launch argument counts.
+            self.nested("code-review", "fable")
+            self.started(None)
+            self.session_on("claude-opus-5-5")
+            self.assertIsNone(typed("code-review"))
+            self.session_on("claude-fable-5-2")
+            self.mod_ran()
+            self.assertIsNone(typed("code-review"))
+            (store.data_dir() / "mods.json").unlink()
+            self.options(max_tier="none")
+            self.assertIsNone(typed("code-review"))
+        self.assertEqual(search.call_count, 0)
+
+    def test_a_sync_round_moving_an_old_copy_into_the_trash_folder_unsettles_no_start_copy(self):
+        self.nested(model="fable")
+        self.put(FORK.format("haiku").encode(), self.home / "skills", name="deploy")
+        self.put(FORK.format("haiku").encode(), name="build")
+        trash = self.home / "skills" / ".trash"
+        moved = trash / "1797771297473-90763-0a73-k9bi48" / "manual-qa-test-angles"
+        moved.mkdir(parents=True)
+        self.start()
+        with self.newer(trash, moved.parent, moved):
+            for name in ("deploy", "build", "simplify"):
+                with self.subTest(name=name):
+                    self.assertEqual(self.at(name), "")
+
+    def test_a_bundled_skill_a_setting_a_feature_or_the_account_turns_on_says_so(self):
+        # Both binaries hold these; a signed-in session offered the last six, which a probe can't switch on offline.
+        names = ("workflow-authoring", "plugin-authoring", "schedule", "claude-in-chrome", "claude-approvals",
+                 "eval-builder", "steward", "ship-local")
+        for name in names:
+            with self.subTest(name=name):
+                text = self.at(name)
+                self.assertIn(f"offers its bundled {name} only where", text)
+                self.assertIn("a feature or the account turns it on", text)
+        self.assertEqual(skills.GATED, set(names))
+        self.assertIn("or a bundled skill every session offers", self.at("gamma"))
+
+    def test_a_refusal_only_no_limit_or_the_mod_ends_says_to_set_both_limits_to_none(self):
+        # Measured on 2.1.351 and 2.1.352: a nested haiku skill was refused under max_tier fable and ran under none.
+        self.nested()
+        self.options(max_tier="fable")
+        text = self.at("deploy")
+        self.assertTrue(text.endswith(f"Ask the user to {skills.LET_MOD}, or to {skills.NO_LIMIT}."), text)
+        self.assertEqual(skills.NO_LIMIT, "set max_tier and min_tier to none in /config")
+        self.assertNotIn("change max_tier", text)
+        self.assertTrue(skills.RESTART.endswith(f", or to {skills.NO_LIMIT}."))
+        out = hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": "/deploy",
+                                 "hook_event_name": "UserPromptExpansion", "expansion_type": "slash_command",
+                                 "command_name": "deploy", "command_args": "", "command_source": "projectSettings"}) or {}
+        self.assertTrue(out.get("reason", "").endswith(f", or {skills.NO_LIMIT}."), out)
+        # A fork outside the limits says a limit that lets its model in helps.
+        self.options(max_tier="sonnet")
+        self.put(FORK.format("opus").encode(), name="deploy")
+        self.assertIn("or max_tier or min_tier in /config.", self.at("deploy"))
+
     def test_a_bundled_name_a_project_skill_holds_is_judged_by_that_skill(self):
         # Measured on 2.1.351 and 2.1.352: a project or personal skill or command of a bundled skill's name ran over it.
         self.put(FORK.format("opus").encode(), name="simplify")
@@ -1287,7 +1423,9 @@ class AStartSourceClaudeCodeMayNotOffer(SessionPluginCase):
         personal = self.write(self.places()["personal command"].with_name("other.md"), PLAIN).parent
         sub = self.write(command.parent / "q" / "x.md", PLAIN).parent
         self.assertEqual(self.at("deploy"), "")
-        for folder, said in ((personal, "changed after this session started"), (sub, "read at the start changed since")):
+        shown = "/".join((".claude", "commands", "q"))  # refusals show paths with forward slashes
+        for folder, said in ((personal, "changed after this session started"),
+                             (sub, f"{shown}, which Claude Code read at the start, changed since")):
             with self.subTest(folder=folder.name), self.newer(folder):
                 text = self.at("deploy")
                 self.assertIn(said, text)
@@ -1348,7 +1486,7 @@ class AStartSourceClaudeCodeMayNotOffer(SessionPluginCase):
                      ["--managed-settings-in-initialize", "--await-initialize"]):
             with self.subTest(args=args):
                 self.started(["claude", "-p", *args])
-                self.assertIn("--managed-settings launch option", self.at("deploy"))
+                self.assertIn("or --managed-settings-in-initialize", self.at("deploy"))
 
     def test_with_the_mod_a_start_copy_claude_code_may_hold_back_shadows_as_without_the_strict_rule(self):
         with mock.patch.object(skills.session, "mod_runs", lambda *a: True):

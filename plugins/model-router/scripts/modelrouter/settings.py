@@ -463,13 +463,27 @@ def _first(project: Path, key: str, read: dict | None = None) -> object:
                  if key in data), None)
 
 
-def _flag_layers(read: dict | None) -> list[tuple[Path | None, dict]] | None:
+def given_sources(argv: list[str] | None, parsed: list[tuple[str, str | None]], sure: bool) -> frozenset[str] | None:
+    """The settings sources the session reads by `--setting-sources`, which the Agent SDK passes from `settingSources`:
+    all three without the flag, and None where the launch arguments can't be read for sure, as on Windows, or the flag
+    holds a value Claude Code doesn't take."""
+    if not argv or not sure:
+        return None
+    value = launch.last(parsed, "--setting-sources")
+    if value is None:
+        return frozenset(("user", "project", "local"))
+    parts = [part.strip() for part in value.split(",") if part.strip()]
+    return frozenset(parts) if all(part in ("user", "project", "local") for part in parts) else None
+
+
+def _flag_layers(read: dict | None, sourced: bool = False) -> list[tuple[Path | None, dict]] | None:
     """The settings the session's `--settings` flag gives, each with its file (None for inline JSON), or None where they
-    can't be told: the arguments can't be read for sure, the file can't be read, a relative file may have moved, or the
-    arguments give `--setting-sources` at all. Arguments that can't be read at all, as on Windows, give none."""
+    can't be told: the arguments can't be read for sure, the file can't be read, a relative file may have moved, or,
+    unless `sourced`, the arguments give `--setting-sources` at all. Arguments that can't be read at all, as on Windows,
+    give none."""
     argv = launch.argv(os.environ.get("CLAUDE_PID"))
     found, sure = launch.options(argv)
-    if argv and not sure or launch.last(found, "--setting-sources") is not None:
+    if argv and not sure or not sourced and launch.last(found, "--setting-sources") is not None:
         return None
     value = launch.last(found, "--settings")
     if value is None:
@@ -602,13 +616,16 @@ def bundled_on(project: Path, variables: tuple[str, ...], read: dict | None = No
     """Whether no settings file turns bundled skills off: no `disableBundledSkills` but false, and no `env` that sets one
     of `variables`, in managed settings, the `--settings` flag, or the local, project and user files (skills.md,
     "Bundled skills"). False where a file, the flag or a managed source can't be read, and where the launch arguments
-    can't be read, as on Windows. Claude Code applies a change to the setting at once (measured on 2.1.351 and 2.1.352),
-    so the files are read as they are now."""
+    can't be read, as on Windows. Claude Code applies a change to the setting at once, and reads it only from the
+    sources `--setting-sources` names, the flag and managed settings (measured on 2.1.351 and 2.1.352), so the files
+    are read as they are now."""
     paths = _paths(project)
-    flag = _flag_layers(read)
+    flag = _flag_layers(read, sourced=True)
+    argv = launch.argv(os.environ.get("CLAUDE_PID"))
+    sources = given_sources(argv, *launch.options(argv))
     # The hook's folder's files count too: after a `/cd` Claude Code reads them.
-    files = [*_policy_files(), *(p for source in ("local", "project", "user") for p in paths[source])]
-    if flag is None or launch.argv(os.environ.get("CLAUDE_PID")) is None or any(_read(p, read) is None for p in files) \
+    files = [*_policy_files(), *(p for source in ("local", "project", "user") if source in (sources or ()) for p in paths[source])]
+    if flag is None or sources is None or any(_read(p, read) is None for p in files) \
             or _unread_policy(read, (b"disableBundledSkills", *(name.encode() for name in variables))):
         return False
     for data in [*(d for _, d in flag), *(d for p in files for d in _read(p, read) or [])]:
