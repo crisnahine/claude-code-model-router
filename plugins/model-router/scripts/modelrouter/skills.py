@@ -79,6 +79,7 @@ class _Search:
         self.answered = False  # a plugin Claude Code surely loaded has the colon name, which no skill in `broad` can take
         self.strict = ""  # why only the mod can hold the name: "nested", "named" or "qualified", see `_unseen`
         self.doubt: tuple[Path, str] | None = None  # a file that would hold the name, and the DOUBTS key of why it may not
+        self.shadowed = False  # a start, personal or --add-dir copy Claude Code surely offers holds the bare name
 
     def listed(self, folder: Path, kind: str, name: str | None = None) -> None:
         """Keeps `folder` as listed, with its kind, and for a commands folder the name it was searched for."""
@@ -365,9 +366,10 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
         files, cut, search = [], False, _Search()  # a name that no folder can hold
     read, agent_files = [], []
     entries = ((path, source, info) for path, source in files for info in _infos(path, search))
-    # Without the mod, Claude Code's bundled fork is held as a skill that names no model or agent is. A skill or
-    # command of its name runs over it.
-    if limited and not mod and name in FORKS and (bundled or not files and not _set("CLAUDE_CODE_DISABLE_BUNDLED_SKILLS")):
+    # Without the mod, Claude Code's bundled fork is held as a skill that names no model or agent is. Only a start,
+    # personal or --add-dir skill or command runs over it, a plugin's or synced skill's `name` doesn't (measured on
+    # 2.1.351 and 2.1.352).
+    if limited and not mod and name in FORKS and (bundled or not search.shadowed and not _set("CLAUDE_CODE_DISABLE_BUNDLED_SKILLS")):
         entries = itertools.chain(entries, [(None, "bundled", _FORK_INFO)])
     for path, source, info in entries:
         if path is None:
@@ -436,7 +438,9 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                 if why:
                     fix = (f"name a model or an agent in the skill ({shown}), or to change the session's model, or max_tier "
                            "or min_tier in /config") if path else \
-                        f"change the session's model, or max_tier or min_tier in /config, or to {LET_MOD}"
+                        f"change the session's model, or max_tier or min_tier in /config, or to {LET_MOD}" if parent else \
+                        ("set CLAUDE_CODE_SUBAGENT_MODEL, or the model of a general-purpose agent file, to one inside max_tier "
+                         f"and min_tier, or to {LET_MOD}, or to {NO_LIMIT}")
                     return _deny(f"{owner} forks a subagent that runs on the session's model, {why}, so it can't run. Ask "
                                  f"the user to {fix}.")
                 continue
@@ -1685,6 +1689,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
         for bucket in _synced(search) if limited and not kept else ():
             found += _in_skills(bucket, leaf, "synced", search)
         if limited and not held:
+            search.shadowed = shadowed
             search.strict = "" if shadowed or _bundled(leaf, project, cache) else "nested"
             return found, search.cut, search
         if shadowed:  # no nested skill runs over it, so the walk can't change what runs

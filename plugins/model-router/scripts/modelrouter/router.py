@@ -211,7 +211,7 @@ def session_line(reg: Registry, facts: Facts, settings: Settings, model: str | N
     """Why a subagent that runs on the session's model, which no call can change, can't start under the cap or the floor:
     the model it runs on is outside them or not known; "" where it is inside both."""
     if model is None:
-        return "the router can't tell what it is here, so it can't hold it to the max_tier or min_tier the user set"
+        return "which the router can't tell here and can't hold to the max_tier or min_tier the user set"
     where = _bounds(reg, settings, runs_as(reg, facts, model) or model)
     return f"{model}{_moved_text(reg, facts, model)}, {where}" if where else ""
 
@@ -693,8 +693,8 @@ def unread_line(files: tuple, what: str, limited: bool = True, start: str | None
                 f"apply to Claude Code but not to this reader, which can't tell a /cd from a cd in a shell, or either from "
                 f"EnterWorktree, so {what}. Either cd back to the "
                 f"folder the session started in{f' ({start})' if start else ''} (the user can /cd back, or call ExitWorktree after "
-                f"a worktree), or ask the user to remove those keys from the file, or to "
-                "change max_tier or min_tier in /config.")
+                f"a worktree), or ask the user to remove those keys from the file, or to let Model Router's mod run (an "
+                "organization's allowManagedModsOnly stops it), or to set max_tier and min_tier to none in /config.")
         if not files:
             return line
         return unread_line(files, what, limited, start) + " Also, " + line

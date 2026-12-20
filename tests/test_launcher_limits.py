@@ -879,7 +879,7 @@ class LauncherLimits(Sandbox):
                 found, inner = self.refusal({key: self.FOREIGN_BODY.get(key, "x")})
                 self.assertEqual(found, (f"{(inner / '.claude' / 'settings.local.json').as_posix()} (sets {key})",))
         reason = router.unread_line(found, "an agent can't start")
-        for word in ("moved into another folder", "cd in a shell", "max_tier or min_tier in /config", "(sets"):
+        for word in ("moved into another folder", "cd in a shell", "mod run", "min_tier to none in /config", "(sets"):
             self.assertIn(word, reason)
 
     @unittest.skipIf(os.name == "nt", "Claude Code keeps the root's local file with settings.json on Windows")
@@ -947,7 +947,7 @@ class LauncherLimits(Sandbox):
             out = json.loads(run_hook("pre-agent", call))["hookSpecificOutput"]
             self.assertEqual(out["permissionDecision"], "deny")
             self.assertIn(f"{(inner / '.claude' / 'settings.local.json').as_posix()} (sets effortLevel)", out["permissionDecisionReason"])
-            self.assertIn("max_tier or min_tier in /config", out["permissionDecisionReason"])
+            self.assertIn("min_tier to none in /config", out["permissionDecisionReason"])
         with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "none"}):
             self.assertNotIn("sets effortLevel", run_hook("pre-agent", call))
 

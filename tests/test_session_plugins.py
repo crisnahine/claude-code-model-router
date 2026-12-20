@@ -354,10 +354,11 @@ class WithoutTheModUnseenPluginsRefuse(SessionPluginCase):
         self.started(STREAM)
         self.assertEqual(self.verdict("acme:deploy"), "deny")
 
-    def test_a_bare_name_and_the_routers_own_skills_still_run(self):
+    def test_a_bare_name_a_start_copy_holds_and_the_routers_own_skills_still_run(self):
         self.started(STREAM)
         self.assertEqual(self.verdict("forky"), "")
         self.assertEqual(self.verdict("model-router:route"), "")
+        self.assertEqual(self.verdict("simplify"), "deny")
 
     def test_once_the_mod_announced_the_session_they_run(self):
         self.started(STREAM)
@@ -1205,6 +1206,49 @@ class ANameANestedCopyMayTake(SessionPluginCase):
             self.options(max_tier="none")
             self.assertIsNone(typed("code-review"))
         self.assertEqual(search.call_count, 0)
+
+    def test_a_plugins_skill_of_the_bundled_forks_name_leaves_the_bundled_fork_held(self):
+        # Measured on 2.1.351 and 2.1.352: with a plugin's skill named code-review loaded, or installed and off, and with a
+        # personal one --setting-sources leaves out, Claude Code ran its bundled fork on fable; a project command ran over it.
+        self.options(max_tier="opus")
+        self.session_on("claude-fable-5-2")
+        for text in ("---\nname: code-review\ndescription: d\n---\nx\n",
+                     "---\nname: code-review\ndescription: d\ncontext: fork\nmodel: claude-haiku-5-5\n---\nx\n"):
+            with self.subTest(text=text):
+                root = self.other / "rabbit"
+                self.put(text.encode(), root / "skills", name="code-review")
+                (root / ".claude-plugin").mkdir(exist_ok=True)
+                (root / ".claude-plugin" / "plugin.json").write_bytes(json.dumps({"name": "rabbit"}).encode())
+                self.started(["claude", "-p", "--plugin-dir", str(root)])
+                self.assertIn("bundled code-review forks", self.at("code-review"))
+                shutil.rmtree(root)
+        cache = self.home / "plugins" / "cache" / "official" / "coderabbit" / "1.3.0"
+        self.put(b"---\nname: code-review\ndescription: d\n---\nx\n", cache / "skills", name="code-review")
+        self.installed(cache, "coderabbit@official")
+        (self.home / "settings.json").write_bytes(json.dumps({"enabledPlugins": {"coderabbit@official": False}}).encode())
+        self.started(["claude", "-p"])
+        self.assertIn("bundled code-review forks", self.at("code-review"))
+        self.put(b"---\ndescription: d\n---\nx\n", self.home / "skills", name="code-review")
+        self.started(["claude", "-p", "--setting-sources", "project,local"])
+        self.assertIn("bundled code-review forks", self.at("code-review"))
+        self.started(["claude", "-p"])
+        self.assertEqual(self.at("code-review"), "")
+        shutil.rmtree(self.home / "skills" / "code-review")
+        (self.project / ".claude" / "commands").mkdir(parents=True, exist_ok=True)
+        (self.project / ".claude" / "commands" / "code-review.md").write_bytes(b"Review it.\n")
+        self.assertEqual(self.at("code-review"), "")
+
+    def test_the_bundled_fork_called_in_a_subagent_says_what_clears_it(self):
+        for cap in ("opus", "fable"):
+            with self.subTest(cap=cap):
+                self.options(max_tier=cap)
+                self.session_on("claude-fable-5-2")
+                text = self.at("code-review", agent_id="a1", agent_type="general-purpose")
+                self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL", text)
+                self.assertIn(skills.NO_LIMIT, text)
+                self.assertNotIn("change the session's model", text)
+                with mock.patch.dict(os.environ, {"CLAUDE_CODE_SUBAGENT_MODEL": "claude-haiku-5-5"}):
+                    self.assertEqual(self.at("code-review", agent_id="a1", agent_type="general-purpose"), "")
 
     def test_a_sync_round_moving_an_old_copy_into_the_trash_folder_unsettles_no_start_copy(self):
         self.nested(model="fable")
