@@ -607,7 +607,7 @@ def _registry(path: Path) -> list | None:
             count = winreg.QueryInfoKey(key)[1]
             if count > REGISTRY_VALUES:
                 return None
-            found = [entry for entry in map(lambda i: winreg.EnumValue(key, i), range(count)) if entry[0].lower() == "settings"]
+            found = [entry for entry in (winreg.EnumValue(key, i) for i in range(count)) if entry[0].lower() == "settings"]
     except (OSError, ImportError, AttributeError, ValueError, TypeError):
         return None
     if not found:

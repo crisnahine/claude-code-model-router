@@ -20,6 +20,7 @@ from support import Sandbox
 from modelrouter import hooks, launch, settings
 
 PID = "4242"
+READ_ARGV = launch.argv
 WORD = ctypes.sizeof(ctypes.c_void_p)
 MISMATCH = -1073741820  # STATUS_INFO_LENGTH_MISMATCH as a signed NTSTATUS
 
@@ -227,7 +228,7 @@ class TheRegistryValueAsClaudeCodeReadsIt(unittest.TestCase):
             ([("Settings", '{"a": NaN}', sz)], None),
             ([("Settings", "[" * 100_000 + "]" * 100_000, sz)], None),
             ([("Settings", '{"a": "' + "x" * settings.SETTINGS_MAX_BYTES + '"}', sz)], None),
-            ([("V%d" % i, "", sz) for i in range(settings.REGISTRY_VALUES + 1)], None),
+            ([(f"V{i}", "", sz) for i in range(settings.REGISTRY_VALUES + 1)], None),
             (PermissionError("denied"), None),
         ]
         for values, read in table:
@@ -382,6 +383,14 @@ class TheStrictSkillRuleWithWindowsReaders(plugin_cases.SessionPluginCase):
                      policy({"policyHelper": {"path": "C:\\x.exe"}}), FakeRegistry({("HKLM", KEY): PermissionError("x")}), None):
             with self.subTest(fake=fake), registry(fake):
                 self.assertTrue(self.at())
+
+    def test_the_command_line_read_through_the_windows_reader_holds_and_args_from_env_refuses(self):
+        self.started(None)
+        for line, refused in (('"C:\\Program Files\\claude.exe" -p --add-dir "C:\\a b"', False),
+                              ("claude.exe --args-from-env", True)):
+            with self.subTest(line=line), mock.patch.object(launch, "argv", READ_ARGV), on_windows(FakeWindows(line)), \
+                    registry(policy()):
+                self.assertEqual(bool(self.at()), refused)
 
     def test_setting_sources_without_user_refuses_a_personal_copy(self):
         self.start_copy.unlink()
