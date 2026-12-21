@@ -162,6 +162,8 @@ def session_start(hook_input: dict) -> dict | None:
     agents.remember_folders([*cfg.agent_folders(snap.project), *skills.added_folders(snap.project)], cfg.skill_folders(snap.project),
                             source=hook_input.get("source"), listed=skills.listed_folders(snap.project),
                             skills=lambda made: skills.start_folders(snap.project, made))
+    if options.cap or options.floor:
+        skills.remember_start(snap.project)
     if hook_input.get("source") == "compact" and options.mode == "auto" and _delegating(options, hook_input):
         _void(hook_input.get("session_id"), compacted=True)
         _recompacted(hook_input.get("session_id"))
@@ -964,6 +966,9 @@ def post_edit(hook_input: dict) -> dict | None:
     from . import gates
     gates.note_edit(hook_input)
     snap = settings.Snapshot(hook_input)
+    tool_input = hook_input.get("tool_input")
+    if (snap.options.cap or snap.options.floor) and isinstance(tool_input, dict):
+        skills.remember_edit(snap.project, tool_input.get("file_path"))
     table = _unmodded(hook_input, snap, lambda model: _table_now(hook_input, snap, model) + "\n" + _BRIEF, edit=True)
     return _context("PostToolUse", table) if table else None
 

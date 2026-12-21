@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import datetime as _dt
 import functools
+import hashlib
+import mmap
 import os
 import re
 import stat
@@ -342,7 +344,6 @@ class Rows:
 NESTED_FROM = " (from {rel}/.claude/skills \u2014 applies when working on files under {rel}/)"
 NESTED_SCOPED = (' (scoped to {rel}/ \u2014 use this instead of the unscoped "{name}" skill when the files being changed are '
                  "under {rel}/)")
-WALK_LINES = 20000  # lines looked back through for a row's parent
 WALK_STEPS = 1000  # rows walked up from a skill's load row
 
 
@@ -360,29 +361,48 @@ def _suffix(template: str) -> re.Pattern:
 _NESTED = (("from", _suffix(NESTED_FROM)), ("scoped", _suffix(NESTED_SCOPED)))
 
 
-def listing_entries(attachment: object) -> dict[str, str] | None:
-    """A skill listing row's line for each name it lists, by name, or None where its shape isn't one read here: a line
-    starts `- name: ` in the order of `names`, and a description that holds a line break goes on in the lines after it."""
+def _opens(line: str, name: str) -> str | None:
+    """How `line` opens the entry of `name`: "plain" for `- name: text`, "other" for `- name` alone or with ` (alias)`
+    and maybe `: text` after it (measured on 2.1.351 and 2.1.352), else None."""
+    if not line.startswith(f"- {name}"):
+        return None
+    rest = line[len(name) + 2:]
+    if rest.startswith(": "):
+        return "plain"
+    if rest.startswith(" (") and ")" in rest:
+        rest = rest[rest.index(")") + 1:]
+    elif rest:
+        return None
+    return "other" if not rest or rest.startswith(": ") else None
+
+
+def listing_entries(attachment: object) -> dict[str, str | None] | None:
+    """A skill listing row's line for each name it lists, by name, or None where its shape isn't one read here. Each
+    entry opens with `- name` in the order of `names`, and a description that holds a line break goes on in the lines
+    after it. Only a `- name: text` entry gives its line; one with an alias, or a bare name past the listing budget,
+    gives None."""
     content = attachment.get("content") if isinstance(attachment, dict) else None
     names = attachment.get("names") if isinstance(attachment, dict) else None
     if not isinstance(content, str) or not isinstance(names, list) or not names \
             or not all(isinstance(name, str) and name for name in names) or len(set(names)) != len(names):
         return None
-    found: dict[str, str] = {}
+    found: dict[str, str | None] = {}
     lines: list[str] = []
+    plain = False
     at = 0  # the next name whose line is looked for
     for line in content.split("\n"):
-        if at < len(names) and line.startswith(f"- {names[at]}: "):
+        shape = _opens(line, names[at]) if at < len(names) else None
+        if shape is not None:
             if lines:
-                found[names[at - 1]] = "\n".join(lines)
-            lines, at = [line], at + 1
+                found[names[at - 1]] = "\n".join(lines) if plain else None
+            lines, plain, at = [line], shape == "plain", at + 1
         elif not lines:
             return None
         else:
             lines.append(line)
     if at != len(names):
         return None
-    found[names[-1]] = "\n".join(lines)
+    found[names[-1]] = "\n".join(lines) if plain else None
     return found
 
 
@@ -398,26 +418,112 @@ def nested(entry: str | None, name: str) -> tuple[str, str] | None:
     return None
 
 
-def since(path: str, began: float, most: int) -> tuple[list[str], int] | None:
-    """The lines of a transcript, from the start of the file or of the last `most` bytes, and the bytes read; None where
-    it can't be read, or where the part read may not hold every row written since `began`."""
-    try:
-        with open(os.path.expanduser(path), "rb") as fh:
-            if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+MARKS = {"listing": b'"skill_listing"', "load": b'"dynamic_skill"'}
+WALK_BYTES = 32 << 20  # bytes searched back for one row's parent
+
+
+class Marked:
+    """A transcript file from where the rows of a process may begin (`low`), with where each line that holds a marker of
+    MARKS starts, by kind. Rows are read from the file as they are asked for."""
+
+    def __init__(self, view: bytes | mmap.mmap, size: int, low: int, rows: dict[str, list[int]]) -> None:
+        self.view, self.size, self.low, self.rows = view, size, low, rows
+
+    def line(self, start: int) -> str:
+        end = self.view.find(b"\n", start, self.size)
+        return bytes(self.view[start:self.size if end == -1 else end]).decode("utf-8", "replace")
+
+    def turn_start(self, start: int) -> float | None:
+        """When the turn that wrote the row at `start` began, up its `parentUuid` chain in this file: the time of the row
+        above the assistant rows that made the call, or of the prompt where a prompt comes first, as an @-mention's
+        does. None where the chain breaks or runs out."""
+        row, seen = _row(self.line(start)), False
+        for _ in range(WALK_STEPS):
+            parent = row.get("parentUuid") if row is not None else None
+            if not isinstance(parent, str) or not parent:
                 return None
-            size = os.fstat(fh.fileno()).st_size
-            fh.seek(max(0, size - most))
-            raw = fh.read(most)
+            key, found, high = f'"{parent}"'.encode("utf-8", "replace"), None, start
+            floor = max(0, start - WALK_BYTES)
+            while found is None and (hit := self.view.rfind(key, floor, high)) != -1:
+                begin = self.view.rfind(b"\n", 0, hit) + 1
+                above = _row(self.line(begin))
+                if above is not None and above.get("uuid") == parent:
+                    found = begin, above
+                high = begin
+            if found is None:
+                return None
+            start, row = found
+            assistant = row.get("type") == "assistant"
+            if seen and not assistant or not seen and _typed(row):
+                return _written_at(row)
+            seen = seen or assistant
+        return None
+
+
+def marked(path: str, began: float, most: int, kept: dict) -> tuple[Marked, int] | None:
+    """The transcript at `path` with its marker lines, and the bytes searched for them; None where it can't be read, or
+    where the window searched, the last `most` bytes, may not hold every row written since `began`. `kept` is what an
+    earlier hook of the process found in the file, updated in place: only the bytes written since are searched."""
+    try:
+        fd = os.open(os.path.expanduser(path), os.O_RDONLY)
     except (OSError, ValueError):
         return None
-    lines = raw.decode("utf-8", "replace").split("\n")
-    if size > most:
-        lines = lines[1:]  # the line the cut fell in
-        first = next((at for line in lines if '"timestamp"' in line and (at := _written_at(_row(line))) is not None),
-                     None)
-        if first is None or first >= began:
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
             return None
-    return lines, len(raw)
+        size = info.st_size
+        view = mmap.mmap(fd, size, access=mmap.ACCESS_READ) if size else b""
+    except (OSError, ValueError):
+        return None
+    finally:
+        os.close(fd)
+    end, low, rows = kept.get("end"), kept.get("low"), kept.get("rows")
+    if not (kept.get("file") == [info.st_dev, info.st_ino] and isinstance(end, int) and isinstance(low, int)
+            and 0 <= low <= end <= size and end - low <= most and isinstance(rows, dict)
+            and all(isinstance(rows.get(kind), list) for kind in MARKS)
+            and _ends(view, low, end) == kept.get("tail") and size - end <= most):
+        low = max(0, size - most)
+        if low:
+            first = view.find(b"\n", low, size)
+            if first == -1:
+                return None
+            low = first + 1  # the line the cut fell in
+            at = None
+            while at is None and low < size:
+                stop = view.find(b"\n", low, size)
+                stop = size if stop == -1 else stop
+                text = bytes(view[low:stop])
+                at = _written_at(_row(text.decode("utf-8", "replace"))) if b'"timestamp"' in text else None
+                if at is None:
+                    low = stop + 1
+            if at is None or at >= began:
+                return None
+        end, rows = low, {kind: [] for kind in MARKS}
+    else:
+        rows = {kind: list(rows[kind]) for kind in MARKS}
+    stop = view.rfind(b"\n", end, size) + 1 if size else 0
+    searched = 0
+    if stop > end:
+        chunk = bytes(view[end:stop])  # a plain copy is searched faster than the mapped file
+        searched = len(chunk)
+        for kind, mark in MARKS.items():
+            found, hit = rows[kind], chunk.find(mark)
+            while hit != -1:
+                begin = end + chunk.rfind(b"\n", 0, hit) + 1
+                if not found or found[-1] != begin:
+                    found.append(begin)
+                hit = chunk.find(mark, hit + 1)
+        end = stop
+    kept.clear()
+    kept.update({"file": [info.st_dev, info.st_ino], "low": low, "end": end, "rows": rows,
+                 "tail": _ends(view, low, end)})
+    return Marked(view, size, low, rows), searched
+
+
+def _ends(view: mmap.mmap | bytes, low: int, end: int) -> str:
+    """A digest of the bytes before `end`, so a file written anew is told apart with none of its text kept."""
+    return hashlib.sha256(bytes(view[max(low, end - 64):end])).hexdigest()[:32]
 
 
 def _row(line: str) -> dict | None:
@@ -439,32 +545,6 @@ def _typed(row: dict) -> bool:
     """A prompt row: a user row that is no tool result and nothing Claude Code added."""
     return row.get("type") == "user" and not row.get("isMeta") and not row.get("isCompactSummary") \
         and "toolUseResult" not in row and not any(block.get("type") == "tool_result" for block in _blocks(row))
-
-
-def turn_start(lines: list[str], at: int) -> float | None:
-    """When the turn that wrote the row at `at` began, up its `parentUuid` chain in the same file: the time of the row
-    above the assistant rows that made the call, or of the prompt where a prompt comes first, as an @-mention's does.
-    None where the chain breaks or runs out."""
-    row, seen = _row(lines[at]), False
-    for _ in range(WALK_STEPS):
-        parent = row.get("parentUuid") if row is not None else None
-        if not isinstance(parent, str) or not parent:
-            return None
-        key, found = f'"{parent}"', None
-        for i in range(at - 1, max(-1, at - 1 - WALK_LINES), -1):
-            if key in lines[i]:
-                above = _row(lines[i])
-                if above is not None and above.get("uuid") == parent:
-                    found = i, above
-                    break
-        if found is None:
-            return None
-        at, row = found
-        assistant = row.get("type") == "assistant"
-        if seen and not assistant or not seen and _typed(row):
-            return _written_at(row)
-        seen = seen or assistant
-    return None
 
 
 _kept_tail_and_rows: tuple = (None, None)
