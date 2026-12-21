@@ -2,12 +2,12 @@
 endpoint that plays the model, and fails unless the hook on the Skill tool let each forked skill run whose copy and model
 it can tell and refused the rest. No model is called and nothing is spent.
 
-Each session calls skills that fork: a start copy on haiku and one on Fable, a copy in an `--add-dir` folder whose name
-has a space, a `--plugin-dir` plugin's skill by `plugin:skill`, a personal copy under `--setting-sources project`, and a
-bundled skill with and without `disableBundledSkills` in `--settings`. One session takes its arguments from
-`--args-from-env`. On Windows the first session also starts from cmd, PowerShell and Git Bash. A second plugin's hook
-records whether the launch environment the hook reads keeps a value a settings `env` replaced. Run from the repository
-root, with `claude` on PATH:
+The model reads a file that loads nested skills on Fable, then calls skills that fork: a start copy on Haiku and one on
+Fable, a copy in an `--add-dir` folder whose name has a space, a `--plugin-dir` plugin's skill by `plugin:skill`, a
+personal copy that holds its name over a nested one unless `--setting-sources project` leaves it out, and the bundled
+`simplify`, which holds its name over a nested one unless `disableBundledSkills` in `--settings` turns it off. One session
+takes its arguments from `--args-from-env`. On Windows the first session also starts from cmd, PowerShell and Git Bash. A
+second plugin's hook records what the router's launch readers gave. Run from the repository root, with `claude` on PATH:
 python3 tools/skill_probe.py
 """
 from __future__ import annotations
@@ -24,6 +24,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler
 
 from headless import run_limited, session_env, sigterm_exits
@@ -43,14 +44,17 @@ sys.path.insert(0, scripts)
 from modelrouter import launch
 pid = os.environ.get("CLAUDE_PID")
 got = launch.environ(pid, ["MR_SKILL_PROBE_LAUNCH", "MR_SKILL_PROBE_ADDED", "CLAUDE_CODE_ARGS_FROM_ENV"])
-row = {"argv": launch.argv(pid) is not None, "launch_kept": got.get("MR_SKILL_PROBE_LAUNCH") == "launch",
-       "added_left_out": "MR_SKILL_PROBE_ADDED" not in got, "args_from_env": "CLAUDE_CODE_ARGS_FROM_ENV" in got,
+row = {"argv": launch.argv(pid) is not None, "options_sure": launch.options(launch.argv(pid))[1],
+       "launch_kept": got.get("MR_SKILL_PROBE_LAUNCH") == "launch",
+       "settings_value": got.get("MR_SKILL_PROBE_LAUNCH") == "settings" or "MR_SKILL_PROBE_ADDED" in got,
+       "args_from_env": "CLAUDE_CODE_ARGS_FROM_ENV" in got, "hook_args_from_env": "CLAUDE_CODE_ARGS_FROM_ENV" in os.environ,
        "hook_got_settings_env": os.environ.get("MR_SKILL_PROBE_ADDED") == "settings"}
 if os.name == "nt" and pid:
     line = launch._windows_line(int(pid))
     row["splits_agree"] = line is not None and launch._windows_split(line) == launch.crt_split(line)
 open(out, "a", encoding="utf-8").write(json.dumps(row) + "\\n")
 """
+READ = "apps/web/index.txt"  # reading it loads the nested skills beside it
 seen: list = []
 steps: list = []
 
@@ -63,14 +67,17 @@ def answer(body: dict) -> tuple[str, dict, str]:
     """Who is asking, and the model's next message for it: the main conversation calls each of `steps` in turn."""
     messages = body.get("messages") or [{}]
     text = json.dumps(messages)
-    forked = re.findall(r"Say (PROBE-[A-Z]+-BODY)", text)
+    forked = re.findall(r"Say (PROBE-[A-Z-]+-BODY)", text)
     if forked:
         return "fork:" + forked[0], {"type": "text", "text": "Done."}, "end_turn"
     if not body.get("stream") or GO not in json.dumps(messages[0]):
         return "side", {"type": "text", "text": "ok"}, "end_turn"
     done = text.count('"tool_result"')
     if done < len(steps):
-        return "main", {"type": "tool_use", "name": "Skill", "input": {"skill": steps[done][0]}}, "tool_use"
+        name, outcome = steps[done]
+        call = ({"name": "Read", "input": {"file_path": name}} if outcome == "read"
+                else {"name": "Skill", "input": {"skill": name}})
+        return "main", {"type": "tool_use", **call}, "tool_use"
     return "main", {"type": "text", "text": "All done."}, "end_turn"
 
 
@@ -115,8 +122,9 @@ class Endpoint(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-def build(home: str) -> dict:
-    """The folders and files the sessions share; returns the paths their arguments name."""
+def build(home: str, count: int) -> dict:
+    """The folders and files the sessions share, and a config folder for each of `count` sessions with a personal skill;
+    returns the paths their arguments name."""
     work, far = os.path.join(home, "work"), os.path.join(home, "far dir")
     copy, extra = os.path.join(home, "router"), os.path.join(home, "probe extra")
     shutil.copytree(PLUGIN, copy)
@@ -127,7 +135,12 @@ def build(home: str) -> dict:
         os.path.join(copy, "hooks", "hooks.json"): json.dumps(manifest),
         os.path.join(work, ".claude", "skills", "light", "SKILL.md"): fork("PROBE-LIGHT-BODY", "haiku"),
         os.path.join(work, ".claude", "skills", "heavy", "SKILL.md"): fork("PROBE-HEAVY-BODY", "claude-fable-5-2"),
+        os.path.join(work, *READ.split("/")): "hello\n",
+        os.path.join(work, "apps", "web", ".claude", "skills", "dual", "SKILL.md"): fork("PROBE-DUAL-NESTED-BODY", "claude-fable-5-2"),
+        os.path.join(work, "apps", "web", ".claude", "skills", "simplify", "SKILL.md"):
+            fork("PROBE-SIMPLIFY-NESTED-BODY", "claude-fable-5-2"),
         os.path.join(far, ".claude", "skills", "far", "SKILL.md"): fork("PROBE-FAR-BODY", "haiku"),
+        **{os.path.join(home, f"config-{n}", "skills", "dual", "SKILL.md"): fork("PROBE-DUAL-BODY", "haiku") for n in range(count)},
         os.path.join(extra, "skills", "near", "SKILL.md"): fork("PROBE-NEAR-BODY", "haiku"),
         os.path.join(extra, ".claude-plugin", "plugin.json"): json.dumps({"name": "probe-extra"}),
         os.path.join(extra, "hooks", "hooks.json"): json.dumps({"hooks": {"PreToolUse": [{"matcher": "Skill", "hooks": [{
@@ -148,18 +161,20 @@ def build(home: str) -> dict:
 def sessions(paths: dict) -> list:
     """Each session as its label, its arguments after `claude`, the variables it adds, how it starts, and its skill calls
     with what each must do: run its fork on haiku, run with no refusal, or be refused."""
-    common = ["--output-format", "json", "--permission-mode", "dontAsk", "--model", "opus", "--allowedTools", "Skill",
+    common = ["--output-format", "json", "--permission-mode", "dontAsk", "--model", "opus", "--allowedTools", "Skill", "Read",
               "--strict-mcp-config", "--plugin-dir", paths["copy"], "--plugin-dir", paths["extra"]]
     flags = ["-p", GO, *common, "--add-dir", paths["far"]]
-    first = [("light", "haiku"), ("heavy", "refused"), ("far", "haiku"), ("probe-extra:near", "haiku"), ("simplify", "runs")]
+    read = (os.path.join(paths["work"], *READ.split("/")), "read")
+    first = [read, ("light", "haiku"), ("heavy", "refused"), ("far", "haiku"), ("probe-extra:near", "haiku"),
+             ("dual", "haiku"), ("simplify", "runs")]
     found = [
         ("Flags", [*flags, "--settings", json.dumps(LIMIT)], {}, "direct", first),
         ("Setting sources", ["-p", GO, *common, "--setting-sources", "project", "--settings", json.dumps(LIMIT)], {}, "direct",
-         [("light", "haiku"), ("mine", "refused")]),
+         [read, ("light", "haiku"), ("dual", "refused")]),
         ("Bundled skills off", ["-p", GO, *common, "--settings", json.dumps({**LIMIT, "disableBundledSkills": True})], {},
-         "direct", [("light", "haiku"), ("simplify", "refused")]),
+         "direct", [read, ("light", "haiku"), ("simplify", "refused")]),
         ("Args from env", ["--args-from-env"], {"CLAUDE_CODE_ARGS_FROM_ENV": json.dumps([*flags, "--settings", paths["flag"]])},
-         "direct", [("far", "haiku"), ("heavy", "refused"), ("probe-extra:near", "haiku")]),
+         "direct", [read, ("far", "haiku"), ("heavy", "refused"), ("dual", "haiku")]),
     ]
     if os.name == "nt":
         # A shell builds the command line itself, so each one's quoting of the folders with a space is read.
@@ -199,50 +214,52 @@ def checked(calls: list) -> dict:
     lines = {}
     for n, (skill, outcome) in enumerate(calls):
         result = back[n] if n < len(back) else None
-        mark = f"PROBE-{skill.split(':')[-1].upper()}-BODY"
+        prefix = f"PROBE-{skill.split(':')[-1].upper()}-"
+        ran = [model for mark, models in forks.items() if mark.startswith(prefix) for model in models]
         refused = result is not None and REFUSED in result
         if outcome == "haiku":
-            lines[f"{skill} ran its fork on haiku"] = not refused and bool(forks.get(mark)) and all(
-                "haiku" in model for model in forks[mark])
+            lines[f"{skill} ran its fork on haiku"] = not refused and bool(ran) and all("haiku" in model for model in ran)
         elif outcome == "refused":
-            lines[f"{skill} was refused by the router"] = refused and mark not in forks
-        else:
-            lines[f"{skill} ran with no refusal"] = result is not None and not refused
+            lines[f"{skill} was refused by the router"] = refused and not ran
+        elif outcome == "runs":
+            lines[f"{skill} ran with no refusal and no fork"] = result is not None and not refused and not ran
     return lines
 
 
-def launch_lines(record: str, label: str) -> dict:
-    """What the second plugin's hook recorded about the launch readers: the arguments were read, and the launch
-    environment kept a value a settings `env` replaced and left out one it added."""
+def launch_rows(record: str) -> list:
     try:
         with open(record, encoding="utf-8") as file:
-            rows = [json.loads(line) for line in file if line.strip()]
+            return [json.loads(line) for line in file if line.strip()]
     except (OSError, ValueError):
-        rows = []
+        return []
+
+
+def launch_lines(record: str) -> dict:
+    """What the second plugin's hook recorded about the launch readers: the arguments were read for sure, and the launch
+    environment gave no value the settings `env` set and, where the system keeps the launch values, kept the one it
+    replaced."""
+    rows = launch_rows(record)
+    every = lambda key: bool(rows) and all(row.get(key) for row in rows)  # noqa: E731
     lines = {
-        "the router read the launch arguments": bool(rows) and all(row["argv"] for row in rows),
-        "the launch environment kept the value a settings env replaced, and left out the one it added":
-            bool(rows) and all(row["launch_kept"] and row["added_left_out"] and row["hook_got_settings_env"] for row in rows),
+        "the router read the launch arguments for sure": every("argv") and every("options_sure"),
+        "the launch environment gave no value the settings env set, which the hook got":
+            every("hook_got_settings_env") and not any(row["settings_value"] for row in rows),
     }
-    if label == "Args from env":
-        lines["the launch environment holds CLAUDE_CODE_ARGS_FROM_ENV"] = bool(rows) and all(row["args_from_env"] for row in rows)
+    if os.name != "nt":
+        lines["the launch environment kept the value the settings env replaced"] = every("launch_kept")
     if os.name == "nt":
-        lines["CommandLineToArgvW and the C runtime split the line alike"] = bool(rows) and all(row.get("splits_agree") for row in rows)
+        lines["CommandLineToArgvW and the C runtime split the line alike"] = every("splits_agree")
     return lines
 
 
 def run_session(claude: str, port: int, home: str, work: str, number: int, label: str, args: list, added: dict, via: str,
                 calls: list) -> int:
-    """One session in its own config folder, which holds a personal copy of a skill; prints a line per check and returns
-    the exit code."""
+    """One session in its own config folder; prints a line per check and returns the exit code."""
     seen.clear()
     steps[:] = calls
     config, record = os.path.join(home, f"config-{number}"), os.path.join(home, "launch.jsonl")
     with contextlib.suppress(FileNotFoundError):
         os.remove(record)
-    os.makedirs(os.path.join(config, "skills", "mine"))
-    with open(os.path.join(config, "skills", "mine", "SKILL.md"), "w", encoding="utf-8") as file:
-        file.write(fork("PROBE-MINE-BODY", "haiku"))
     env = session_env(home, config, {
         "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port}", "ANTHROPIC_API_KEY": "a-local-endpoint-takes-any-key",
         **LAUNCHED, **added})
@@ -252,11 +269,14 @@ def run_session(claude: str, port: int, home: str, work: str, number: int, label
         return 0
     done, timed_out = run_limited(command, SESSION_TIMEOUT, cwd=work, env=env)
     version = run_limited([claude, "--version"], VERSION_TIMEOUT, env=env)[0].stdout.strip() or "unknown"
-    lines = {**checked(calls), **launch_lines(record, label)}
+    lines = {**checked(calls), **launch_lines(record)}
     print(f"{label}: {platform.system()} {platform.release()}, Python {platform.python_version()}, Claude Code {version}, "
           f"exit {'timed out' if timed_out else done.returncode}")
     for name, passed in lines.items():
         print("PASS" if passed else "FAIL", name)
+    rows = launch_rows(record)
+    print("launch readers, held in every Skill call:", ", ".join(sorted(key for key in rows[0] if all(row.get(key) for row in rows)))
+          if rows else "none recorded")
     failed = timed_out or done.returncode != 0 or not all(lines.values())
     if timed_out:
         print(f"FAIL claude did not finish within {SESSION_TIMEOUT} s")
@@ -282,7 +302,10 @@ def main(argv: list = ()) -> int:
     # A runner's temp folder has an 8.3 short name (RUNNER~1), and Claude Code denies a shell that writes under one.
     home = os.path.realpath(tempfile.mkdtemp())
     try:
-        paths = build(home)
+        count = len(sessions(dict.fromkeys(("work", "far", "copy", "extra", "flag"), "")))
+        paths = build(home, count)
+        # A file changed in the moments before a session started counts as changed after it, so the files settle first.
+        time.sleep(3)
         codes = [run_session(claude, server.server_address[1], home, paths["work"], number, *session)
                  for number, session in enumerate(sessions(paths))]
     finally:
