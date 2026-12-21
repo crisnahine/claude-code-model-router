@@ -1,6 +1,6 @@
 """Under a limit without the mod, a nested skill runs where the session's transcript records when Claude Code loaded its
-folder and its files are unchanged since then, and a start skill held back by `paths` runs once the listing shows it
-active. The row shapes were measured on Claude Code 2.1.351 and 2.1.352 against a local endpoint."""
+folder and its files are unchanged since then, a start skill held back by `paths` runs once the listing shows it
+active, and so does a gated bundled skill whose own line the listing gives. The row shapes were measured on Claude Code 2.1.351 and 2.1.352 against a local endpoint."""
 from __future__ import annotations
 
 import datetime
@@ -19,6 +19,19 @@ from modelrouter import hooks, skills, transcript
 NAMED = FORK.replace("---\n", "---\nname: {}\n", 1)
 PATHS = FORK.replace("context:", 'paths: "src/**"\ncontext:')
 OFF_WINDOWS = unittest.skipIf(os.name == "nt", "Windows sessions keep the strict rule")
+# The initial listing's lines for the gated bundled skills, as a signed-in session wrote them on 2.1.351 and 2.1.352.
+GATED = {
+    "workflow-authoring": "Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, "
+                          "worked examples). Load before authoring a script for a workflow the user already opted into; it "
+                          "does not itself authorize running one.",
+    "plugin-authoring": "Make a mod: a change to Claude's own interface or behaviour, such as a theme, a panel or pane that "
+                        "stays beside the chat and updates, a band, status line, toast, slash command, or hook on tool "
+                        "calls. Use to make, change or debug a mod or its hooks module.",
+    "schedule": 'Create, update, list, or run cloud scheduled tasks (formerly "routines"): each starts a cloud agent on a '
+                "cron schedule or once at a set time. - When the user wants to schedule a recurring cloud agent, set up "
+                "automated tasks, create a cron job for Claude Code, or manage their cloud scheduled tasks (people may "
+                'still call them "routines"). Also use when the user wants a one-time scheduled run ("run this once at '
+                '3pm", "remind me to check X tomorrow").'}
 
 
 def stamp(at: float) -> str:
@@ -450,6 +463,78 @@ class AnActivePathsStartCopy(NestedCase):
         except OSError:
             self.skipTest("no links here")
         self.assertIn("leads to the same file", self.at())
+
+
+class AGatedBundledSkillTheListingShows(NestedCase):
+    """A gated bundled skill holds its bare name over a nested copy once this process's listing gives its own line."""
+
+    TURNS_ON = "turns it on"
+
+    def listed(self, *entries: tuple[str, str], at: float | None = None) -> None:
+        self.log.prompt(self.t if at is None else at)
+        self.log.listing(self.t if at is None else at, ("deploy", nested()), *entries, initial=True)
+
+    def bare(self, name: str, **extra) -> str:
+        hook = {**self.hook(name), **extra}
+        del hook["transcript_path"]
+        out = hooks.pre_skill(hook)
+        spec = (out or {}).get("hookSpecificOutput") or {}
+        return spec.get("permissionDecisionReason", "") if spec.get("permissionDecision") == "deny" else ""
+
+    def test_each_runs_inline_once_listed(self):
+        for name, line in GATED.items():
+            with self.subTest(name=name):
+                self.assertIn(self.TURNS_ON, self.at(name))
+                self.listed((name, line))
+                self.assertEqual(self.at(name), "")
+                self.t += 5
+
+    def test_another_description_refuses(self):
+        self.listed(("schedule", GATED["schedule"][:-1]))
+        self.assertIn(self.TURNS_ON, self.at("schedule"))
+
+    def test_a_nested_line_that_may_hold_the_name_refuses(self):
+        cases = ((("schedule", GATED["schedule"]), ("schedule", nested())),
+                 (("schedule", GATED["schedule"]), ("apps/api:schedule", nested("apps/api"))),
+                 (("schedule", GATED["schedule"]), ("apps/web:schedule", scoped(name="schedule")[:-5] + "\u2026")))
+        for at, (first, later) in enumerate(cases):
+            with self.subTest(later=later[0]):
+                self.log = Log(Path(self.tmp.name) / "transcripts" / f"gated{at}.jsonl")
+                self.listed(first)
+                self.log.listing(self.t + 1, later)
+                self.assertIn(self.TURNS_ON, self.at("schedule"))
+
+    def test_a_later_scoped_nested_line_still_runs(self):
+        self.put(FORK.format("opus").encode(), self.web / ".claude" / "skills", name="plugin-authoring")
+        self.listed(("plugin-authoring", GATED["plugin-authoring"]))
+        self.loads(names=["apps/web:plugin-authoring"],
+                   listed=[("apps/web:plugin-authoring", scoped(name="plugin-authoring"))])
+        self.assertEqual(self.at("plugin-authoring"), "")
+
+    def test_rows_from_an_earlier_process_refuse(self):
+        self.listed(("schedule", GATED["schedule"]), at=self.when - 100)
+        self.assertIn(self.TURNS_ON, self.at("schedule"))
+
+    def test_a_start_copy_keeps_todays_verdict(self):
+        self.listed(("schedule", GATED["schedule"]))
+        for text in (FORK.format("haiku"), FORK.format("opus"), PATHS.format("haiku")):
+            with self.subTest(text=text[:60]):
+                copy = self.put(text.encode(), name="schedule")
+                self.assertEqual(self.at("schedule"), self.bare("schedule"))
+                shutil.rmtree(copy.parent)
+        self.assertEqual(self.at("schedule"), "")
+
+    def test_a_typed_command_is_unchanged(self):
+        self.put(FORK.format("haiku").encode(), self.web / ".claude" / "skills", name="schedule")
+        self.listed(("schedule", GATED["schedule"]))
+        hook = {**self.hook("schedule"), "hook_event_name": "UserPromptExpansion", "expansion_type": "slash_command",
+                "command_name": "schedule", "command_args": "", "command_source": "projectSettings"}
+        self.assertEqual(hooks.user_prompt(hook)["decision"], "block")
+
+    def test_another_gated_name_with_a_plain_line_refuses(self):
+        self.listed(("claude-in-chrome", "Automates your Chrome browser."))
+        self.assertIn(self.TURNS_ON, self.at("claude-in-chrome"))
+        self.assertEqual(self.at("schedule"), self.bare("schedule"))
 
 
 if __name__ == "__main__":

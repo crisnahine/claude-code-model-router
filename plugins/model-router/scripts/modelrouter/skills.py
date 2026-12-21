@@ -47,6 +47,19 @@ FORKS = frozenset({"code-review"})
 # Bundled skills Claude Code offers only where a setting, a feature or the account turns them on.
 GATED = frozenset({"workflow-authoring", "plugin-authoring", "schedule", "claude-in-chrome", "claude-approvals",
                    "eval-builder", "steward", "ship-local"})
+# The listing lines of the gated skills that run inline and outrank a nested copy, measured on 2.1.351 and 2.1.352.
+GATED_LINES = {
+    "workflow-authoring": "- workflow-authoring: Reference for writing a Workflow tool script (script API and gotchas, "
+                          "resume, quality patterns, worked examples). Load before authoring a script for a workflow the "
+                          "user already opted into; it does not itself authorize running one.",
+    "plugin-authoring": "- plugin-authoring: Make a mod: a change to Claude's own interface or behaviour, such as a theme, "
+                        "a panel or pane that stays beside the chat and updates, a band, status line, toast, slash command, "
+                        "or hook on tool calls. Use to make, change or debug a mod or its hooks module.",
+    "schedule": '- schedule: Create, update, list, or run cloud scheduled tasks (formerly "routines"): each starts a cloud '
+                "agent on a cron schedule or once at a set time. - When the user wants to schedule a recurring cloud agent, "
+                "set up automated tasks, create a cron job for Claude Code, or manage their cloud scheduled tasks (people "
+                'may still call them "routines"). Also use when the user wants a one-time scheduled run ("run this once at '
+                '3pm", "remind me to check X tomorrow").'}
 _FORK_INFO = {"fork": True, "model": None, "inherits": False, "agent": None, "name": None, "effort": None, "sure": True,
               "name_sure": True, "conditional": False, "aliased": False, "manual": False}
 # Measured on 2.1.351 and 2.1.352: Claude Code offers no nested skill by a `name` with a character other than a space
@@ -381,6 +394,9 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
         files, cut, search = [], False, _Search()  # a name that no folder can hold
     if limited and not mod and not bundled and search.strict in ("nested", "qualified"):
         files = _nested_copy(name, files, search, hook_input.get("transcript_path"), snap)
+    if limited and not mod and not bundled and search.strict == "nested" and name in GATED_LINES \
+            and hook_input.get("hook_event_name") != "UserPromptExpansion":
+        _gated_listed(name, files, search, hook_input.get("transcript_path"))
     read, agent_files = [], []
     entries = ((path, source, info) for path, source in files for info in _infos(path, search))
     # Without the mod, Claude Code's bundled fork is held as a skill that names no model or agent is. Only a start,
@@ -1650,6 +1666,16 @@ def _nested_copy(name: str, files: list[Found], search: _Search, log_path: objec
         return files
     search.strict, search.anchored = "", {path, folder}
     return files if any(found == path for found, _ in files) else [*files, (path, "project")]
+
+
+def _gated_listed(name: str, files: list[Found], search: _Search, log_path: object) -> None:
+    """Lifts the strict rule for a gated bundled skill this process's listing gives its own line, with no start copy of
+    the name: Claude Code then runs it inline over any nested copy, so no model needs holding."""
+    if search.doubt is not None or any(source != "plugin" for _, source in files):
+        return
+    log = _log(log_path, launch.started(os.environ.get("CLAUDE_PID")))
+    if log is not None and _bare_line(log, name) == GATED_LINES[name]:
+        search.strict = ""
 
 
 def _active_paths(leaf: str, search: _Search, project: Path, log_path: str | None, cache: dict | None) -> bool:
