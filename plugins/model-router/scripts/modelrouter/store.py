@@ -538,22 +538,31 @@ def update_part(name: str, part: str | None, change: Callable[[dict], Any], stal
         return "unkeyed"
     status = try_update(part_path(name, part), change, durable=False)[1]
     prefix = f"{name}-"
-    found = []
+    found, locks = [], []
     try:
         with os.scandir(data_dir()) as entries:
             for entry in entries:
-                if entry.name.startswith(prefix) and entry.name.endswith(".json") and entry.name != f"{prefix}{part}.json":
-                    with contextlib.suppress(OSError):
-                        found.append((entry.stat(follow_symlinks=False).st_mtime, entry.name[len(prefix):-5], entry.path))
+                if not entry.name.startswith(prefix) or entry.name.startswith(f"{prefix}{part}.json"):
+                    continue
+                with contextlib.suppress(OSError):
+                    row = (entry.stat(follow_symlinks=False).st_mtime, entry.name[len(prefix):].split(".json")[0], entry.path)
+                    if entry.name.endswith(".json"):
+                        found.append(row)
+                    elif entry.name.endswith(".json.flock"):
+                        locks.append(row)
     except OSError:
         return status
     for n, (written, other, path) in enumerate(sorted(found, reverse=True)):
-        gone = stale(other, written)
-        if gone or n >= KEEP_ENTRIES - 1:
-            for remove in (path, path + ".flock") if gone else (path,):
-                with contextlib.suppress(OSError):
-                    os.unlink(remove)
+        # A live part past the cap keeps its lock file, which its own process may hold.
+        if stale(other, written) or n >= KEEP_ENTRIES - 1:
+            with contextlib.suppress(OSError):
+                os.unlink(path)
+    for written, other, path in locks:
+        if stale(other, written):
+            with contextlib.suppress(OSError):
+                os.unlink(path)
     return status
+
 
 def keep(records: dict, key: str, record: dict, kept: int | None = None) -> None:
     """Store a record stamped with the time, and drop the oldest past `kept` (KEPT_RECORDS)."""

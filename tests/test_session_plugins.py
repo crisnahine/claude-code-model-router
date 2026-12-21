@@ -4057,7 +4057,7 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
             self.wrote(path)
         with self.at({path: self.now - 60}):
             alone = self.asked("deploy")
-            with mock.patch.object(skills.session, "mod_runs", lambda *args: True):
+            with mock.patch.object(session, "mod_runs", lambda *args: True):
                 modded = self.asked("deploy")
         for text in (alone, modded):
             self.assertIn("whose subagent runs on opus", text)

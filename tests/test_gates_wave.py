@@ -1949,7 +1949,7 @@ class ScanRules(Sandbox):
         root = self.project.resolve()
         folder, since = str(root / "src" / "sub"), time.time() + 1
         self.assertEqual(gates._Tracked(root, since, time.monotonic() + 60).missing(folder), [])
-        with mock.patch.object(gates.hashlib, "sha1", side_effect=AssertionError("hashed")):
+        with mock.patch.object(hashlib, "sha1", side_effect=AssertionError("hashed")):
             self.assertIsNone(gates._Tracked(root, since, time.monotonic() - 1).missing(folder))
         tracked = gates._Tracked(root, since, time.monotonic() + 60)
 
