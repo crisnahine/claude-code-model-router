@@ -1055,10 +1055,10 @@ NO_LIMIT = "set max_tier and min_tier to none in /config"
 NEW_SESSION = "start a new Claude Code session, not a resumed one"
 # These checks count from when the Claude Code process started, so a /clear doesn't end them.
 RESTART = f"Ask the user to {NEW_SESSION}, or to {NO_LIMIT}."
-RENEW = f" and then {NEW_SESSION}, since Claude Code keeps the copy it loaded"
+RENEW = f" and then {NEW_SESSION}, since Claude Code keeps any copy it loaded"
 # With no limit no rule reads the transcript's listing, so a resumed session in a new process runs what it loads.
 RESTART_ANY = "restart Claude Code, with a new session or this one resumed"
-RENEW_ANY = f" and then {RESTART_ANY}, since Claude Code keeps the copy it loaded"
+RENEW_ANY = f" and then {RESTART_ANY}, since Claude Code keeps any copy it loaded"
 LET_MOD = "let Model Router's mod run (an organization's allowManagedModsOnly stops it)"
 
 

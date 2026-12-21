@@ -336,9 +336,9 @@ class AResumedSession(NestedCase):
 @OFF_WINDOWS
 class ANestedCopyWithNoLimit(NestedCase):
     """With no cap and no floor, a project's nested copy above the session's model is refused, and the line says to
-    restart Claude Code. Claude Code keeps the copy it loaded, so once this process's hook refused a file that way, a
-    change, a removal or a rename after the refusal is refused until a restart, whatever the transcript shows. Any other
-    change is judged by its file, though Claude Code may run the copy it loaded."""
+    restart Claude Code. Claude Code keeps any copy it loaded, so once this process's hook refused a file that way, a
+    change, a removal or a rename after the refusal is refused until a restart, unless the transcript shows Claude Code
+    first loaded the file after the refusal and it is unchanged since. Any other change is judged by its file."""
 
     def setUp(self):
         super().setUp()
@@ -420,7 +420,7 @@ class ANestedCopyWithNoLimit(NestedCase):
         self.assertIn("another skill file took its name", self.at())
 
     def test_a_refused_copy_with_no_load_row_refuses_once_lowered_or_removed(self):
-        # Claude Code had the copy the call named loaded, whether or not a load row shows it.
+        # With no load row the hook can't tell whether Claude Code loaded the copy, so it refuses.
         self.assertIn("above the session's model", self.at())
         self.lower(self.t)
         self.assertIn("changed after that", self.at())
