@@ -9637,6 +9637,11 @@ class OverheadBench(unittest.TestCase):
             self.assertIn(name, files)
             self.assertIn("bytes_per_1000_calls", files[name])
             self.assertIs(files[name]["bounded"], True, name)
+        for name in ("folder-records.json", "transcript-marks.json", "refused-skills.json") if os.name != "nt" else ():
+            self.assertIn(name, files)
+            self.assertIs(files[name]["bounded"], True, name)
+            self.assertIs(files[name]["at_caps"], True, name)
+            self.assertGreater(files[name]["bytes_after"], 0, name)
         locks = {row["path"]: row for row in report["locks"]}
         self.assertEqual({path: row["spawns"] > 0 for path, row in locks.items()}, {"fallback": True, "mod": True})
         self.assertLessEqual(locks["mod"]["per_spawn"], 2.0)  # the ledger and the route
