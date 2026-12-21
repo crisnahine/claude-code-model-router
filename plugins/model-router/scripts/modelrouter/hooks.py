@@ -970,7 +970,9 @@ def post_edit(hook_input: dict) -> dict | None:
     if (snap.options.cap or snap.options.floor) and isinstance(tool_input, dict):
         skills.remember_edit(snap.project, tool_input.get("file_path"))
     elif snap.options.mode == "auto" and isinstance(tool_input, dict):
-        skills.note_written(tool_input.get("file_path"), snap.project, snap.read)
+        response = hook_input.get("tool_response")
+        skills.note_written(tool_input.get("file_path"), snap.project, snap.read,
+                            response.get("originalFile") if isinstance(response, dict) else None)
     table = _unmodded(hook_input, snap, lambda model: _table_now(hook_input, snap, model) + "\n" + _BRIEF, edit=True)
     return _context("PostToolUse", table) if table else None
 
