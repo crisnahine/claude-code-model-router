@@ -3496,17 +3496,225 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
         with self.at({path: self.now - 12}):
             self.assertEqual(self.asked("deploy"), "")
 
-    def test_a_start_fork_edited_just_now_waits_whatever_its_model(self):
-        for model in ("haiku", "sonnet"):
-            with self.subTest(model=model):
-                path = self.put(FORK.format(model).encode(), name="deploy")
+    def test_a_start_fork_edited_just_now_within_the_model_runs(self):
+        path = self.put(FORK.format("haiku").encode(), name="deploy")
+        self.recorded()
+        with self.at():
+            self.assertEqual(self.asked("deploy"), "")
+        path.write_bytes(FORK.format("sonnet").encode())
+        for ago in (1, 12):
+            with self.subTest(ago=ago), self.at({path: self.now - ago}):
+                self.assertEqual(self.asked("deploy"), "")
+
+    def test_a_start_fork_made_inline_or_removed_just_now_runs_its_old_model_first(self):
+        for how in ("inline", "broken", "removed"):
+            with self.subTest(how=how):
+                for record in ("agent-folders.json", f"{skills.SEEN_FILE}.json"):
+                    (store.data_dir() / record).unlink(missing_ok=True)
+                path = self.put(FORK.format("opus").encode(), name="deploy")
                 self.recorded()
-                with self.at():
+                if how == "removed":
+                    shutil.rmtree(path.parent)
+                else:
+                    path.write_bytes(PLAIN.encode() if how == "inline" else b"---\ncontext: [\n---\nx\n")
+                with self.at(self.made(path, ago=2)):
+                    text = self.asked("deploy")
+                self.assertIn("try again in a few seconds", text)
+                self.assertIn("opus", text)
+                self.assertNotIn("restart", text)
+                with self.at(self.made(path, ago=12)):
                     self.assertEqual(self.asked("deploy"), "")
-                with self.at({path: self.now - 1}):
-                    self.assertIn("try again in a few seconds", self.asked("deploy"))
-                with self.at({path: self.now - 12}):
-                    self.assertEqual(self.asked("deploy"), "")
+
+    def test_a_fork_above_the_start_folder_made_inline_or_removed_runs_its_old_model(self):
+        sub = self.project / "sub"
+        for how in ("inline", "removed", "renamed"):
+            with self.subTest(how=how), self.in_sub():
+                for record in ("agent-folders.json", f"{skills.SEEN_FILE}.json"):
+                    (store.data_dir() / record).unlink(missing_ok=True)
+                shutil.rmtree(self.project / ".claude", ignore_errors=True)
+                path = self.put(FORK.format("opus").encode(), name="deploy")
+                self.put(PLAIN.encode(), name="other")
+                self.recorded_in(sub)
+                if how == "inline":
+                    path.write_bytes(PLAIN.encode())
+                elif how == "removed":
+                    shutil.rmtree(path.parent)
+                else:
+                    path.parent.rename(path.parent.with_name("shipit"))
+                for ago in (2, 60, 500):
+                    with self.subTest(ago=ago), self.at(self.made(path, ago=ago)):
+                        text = self.asked_in(sub)
+                        self.assertIn("opus", text)
+                        self.assertIn("restart Claude Code", text)
+                        self.assertNotIn("try again in a few seconds", text)
+
+    def test_a_watched_fork_edited_twice_judges_each_copy_the_hook_saw(self):
+        path = self.put(PLAIN.encode(), name="deploy")
+        self.recorded()
+        path.write_bytes(FORK.format("opus").encode())
+        with self.at({path: self.now - 60}):
+            self.assertIn("above the session's model", self.asked("deploy"))
+        path.write_bytes(PLAIN.encode())
+        with self.at({path: self.now - 2}):
+            text = self.asked("deploy")
+        self.assertIn("try again in a few seconds", text)
+        self.assertIn("opus", text)
+        with self.at({path: self.now - 12}):
+            self.assertEqual(self.asked("deploy"), "")
+
+    def test_a_watched_fork_written_twice_by_claude_judges_both(self):
+        path = self.put(PLAIN.encode(), name="deploy")
+        self.recorded()
+        path.write_bytes(FORK.format("opus").encode())
+        hooks.post_edit({"session_id": "s1", "cwd": str(self.project), "tool_name": "Write",
+                         "tool_input": {"file_path": str(path)}})
+        path.write_bytes(PLAIN.encode())
+        with self.at({path: self.now - 2}):
+            self.assertIn("try again in a few seconds", self.asked("deploy"))
+        with self.at({path: self.now - 12}):
+            self.assertEqual(self.asked("deploy"), "")
+
+    def test_with_a_config_change_hook_each_copy_the_hook_saw_is_judged(self):
+        hook = [{"hooks": [{"type": "command", "command": "true"}]}]
+        (self.home / "settings.json").write_bytes(json.dumps({"hooks": {"ConfigChange": hook}}).encode())
+        path = self.put(PLAIN.encode(), name="deploy")
+        self.recorded()
+        path.write_bytes(FORK.format("opus").encode())
+        with self.at({path: self.now - 60}):
+            self.assertIn("above the session's model", self.asked("deploy"))
+        path.write_bytes(PLAIN.encode())
+        for ago in (2, 600):
+            with self.subTest(ago=ago), self.at({path: self.now - ago}):
+                text = self.asked("deploy")
+                self.assertIn("opus", text)
+                self.assertIn("restart Claude Code", text)
+
+    def test_a_refused_start_fork_says_to_wait_once(self):
+        path = self.put(FORK.format("haiku").encode(), name="deploy")
+        self.recorded()
+        path.write_bytes(FORK.format("opus").encode())
+        with self.at({path: self.now - 1}):
+            text = self.asked("deploy")
+        self.assertIn("above the session's model", text)
+        self.assertEqual(text.count("try again in a few seconds"), 1)
+
+    def test_a_fork_in_a_skills_folder_missing_at_start_gets_only_restart_advice(self):
+        self.settings_file({})
+        self.recorded()
+        path = self.put(FORK.format("opus").encode(), name="deploy")
+        with self.at(self.made(path, ago=1)):
+            text = self.asked("deploy")
+        self.assertIn("and then restart Claude Code", text)
+        self.assertNotIn("try again in a few seconds", text)
+
+    def test_with_no_start_record_an_edited_start_fork_keeps_the_safe_rule(self):
+        path = self.put(FORK.format("haiku").encode(), name="deploy")
+        path.write_bytes(FORK.format("sonnet").encode())
+        with self.at({path: self.now - 60}):
+            text = self.asked("deploy")
+        self.assertIn("restart Claude Code", text)
+
+    def test_under_a_cap_the_start_record_is_not_read(self):
+        self.options(max_tier="sonnet")
+        path = self.put(FORK.format("opus").encode(), name="deploy")
+        self.recorded()
+        with self.at(), mock.patch.object(skills, "_start_copies", side_effect=AssertionError), \
+                mock.patch.object(skills, "_observed", side_effect=AssertionError):
+            self.assertIn("above the max_tier", self.asked("deploy"))
+            path.write_bytes(FORK.format("haiku").encode())
+            hooks.post_edit({"session_id": "s1", "cwd": str(self.project), "tool_name": "Write",
+                             "tool_input": {"file_path": str(path)}})
+        with self.at({path: self.now - 2}), mock.patch.object(skills, "_start_copies", side_effect=AssertionError), \
+                mock.patch.object(skills, "_observed", side_effect=AssertionError):
+            self.assertIn("changed after this session started", self.asked("deploy"))
+
+    def test_a_file_added_beside_an_unchanged_fork_changes_nothing(self):
+        sub = self.project / "sub"
+        for where in ("start", "root"):
+            with self.subTest(where=where), self.in_sub() if where == "root" else mock.patch.dict(os.environ, {}):
+                for record in ("agent-folders.json", f"{skills.SEEN_FILE}.json"):
+                    (store.data_dir() / record).unlink(missing_ok=True)
+                shutil.rmtree(self.project / ".claude", ignore_errors=True)
+                cwd = sub if where == "root" else self.project
+                cwd.mkdir(exist_ok=True)
+                path = self.put(FORK.format("haiku").encode(), name="deploy")
+                self.recorded_in(cwd)
+                for extra in (".SKILL.md.swp", "__pycache__", ".DS_Store"):
+                    made = path.parent / extra
+                    made.mkdir() if extra == "__pycache__" else made.write_bytes(b"b0VIM")
+                    for ago in (1, 60):
+                        with self.subTest(extra=extra, ago=ago), self.at(self.made(made, ago=ago)):
+                            self.assertEqual(self.asked_in(cwd), "")
+
+    def test_on_windows_a_skill_added_beside_an_unchanged_root_fork_changes_nothing(self):
+        sub = self.project / "sub"
+        with self.in_sub(), mock.patch.object(skills, "WRITE_TIMES", True):
+            self.put(FORK.format("haiku").encode(), name="deploy")
+            self.recorded_in(sub)
+            other = self.put(PLAIN.encode(), name="other")
+            with self.at(self.made(other, ago=11)):
+                self.assertEqual(self.asked_in(sub), "")
+
+    def test_on_windows_a_fork_renamed_into_the_name_waits_by_its_folders_time(self):
+        path = self.put(FORK.format("opus").encode(), name="deploy")
+        spare = self.project / "spare.md"
+        spare.write_bytes(PLAIN.encode())
+        self.recorded()
+        os.replace(spare, path)
+        with mock.patch.object(skills, "WRITE_TIMES", True):
+            with self.at({path.parent.parent: self.now - 1}):
+                self.assertIn("try again in a few seconds", self.asked("deploy"))
+            with self.at({path.parent.parent: self.now - 60}):
+                self.assertEqual(self.asked("deploy"), "")
+
+    def worktree(self) -> Path:
+        """A linked worktree of the project with no .claude of its own, which the session starts in."""
+        main = self.project
+        (main / ".git" / "worktrees" / "w1").mkdir(parents=True, exist_ok=True)
+        (main / ".git" / "worktrees" / "w1" / "commondir").write_bytes(b"../..\n")
+        tree = self.other / "w1"
+        tree.mkdir(parents=True, exist_ok=True)
+        (tree / ".git").write_bytes(b"gitdir: " + str(main / ".git" / "worktrees" / "w1").encode("utf-8") + b"\n")
+        return tree
+
+    def test_a_main_checkout_skill_is_watched_and_its_command_is_not(self):
+        tree = self.worktree()
+        skill = self.put(FORK.format("opus").encode(), name="deploy")
+        command = self.project / ".claude" / "commands" / "ship.md"
+        command.parent.mkdir(parents=True)
+        command.write_bytes(FORK.format("opus").encode())
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
+            self.recorded_in(tree)
+            with self.at():
+                self.assertIn("and then try again in a few seconds", self.asked_in(tree))
+                self.assertIn("and then restart Claude Code", self.asked_in(tree, "ship"))
+            skill.write_bytes(FORK.format("haiku").encode())
+            command.write_bytes(FORK.format("haiku").encode())
+            with self.at({skill: self.now - 1}):
+                self.assertIn("try again in a few seconds", self.asked_in(tree))
+            with self.at({skill: self.now - 60, command: self.now - 60}):
+                self.assertEqual(self.asked_in(tree), "")
+                self.assertIn("restart Claude Code", self.asked_in(tree, "ship"))
+
+    def test_the_session_start_records_each_start_copy_it_can(self):
+        self.put(FORK.format("opus").encode(), name="deploy")
+        late = self.put(PLAIN.encode(), name="late")
+        (self.project / ".claude" / "commands").mkdir(parents=True)
+        (self.project / ".claude" / "commands" / "ship.md").write_bytes(FORK.format("haiku").encode())
+        with self.at({late: self.now - 1}):
+            self.start()
+        copies = skills.agents.recorded_skills()["copies"]
+        kept = copies[str(self.project / ".claude" / "skills")]
+        self.assertEqual(kept["deploy/SKILL.md"][-1]["model"], "opus")
+        self.assertIsNone(kept["late/SKILL.md"])
+        self.assertTrue(copies[str(self.project / ".claude" / "commands")]["ship.md"][-1]["fork"])
+
+    def test_a_start_folder_over_the_bound_is_left_to_the_safe_rule(self):
+        with mock.patch.object(skills, "START_COPIES", 3):
+            for i in range(4):
+                self.put(PLAIN.encode(), name=f"s{i}")
+            self.recorded()
+        self.assertNotIn(str(self.project / ".claude" / "skills"), skills.agents.recorded_skills()["copies"])
 
     def test_a_start_fork_refused_then_made_inline_or_removed_waits(self):
         for how in ("inline", "removed"):
@@ -3544,7 +3752,7 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
             with self.at(self.made(path, ago=60)):
                 self.assertIn("restart Claude Code", self.asked_in(sub))
 
-    def test_a_fork_above_the_start_folder_never_called_and_edited_needs_a_restart(self):
+    def test_a_fork_above_the_start_folder_edited_is_judged_as_loaded_and_as_it_is(self):
         sub = self.project / "sub"
         with self.in_sub():
             path = self.put(FORK.format("haiku").encode(), name="deploy")
@@ -3553,7 +3761,10 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
                 self.assertEqual(self.asked_in(sub), "")
             path.write_bytes(FORK.format("sonnet").encode())
             with self.at({path: self.now - 60}):
-                self.assertIn("restart Claude Code", self.asked_in(sub))
+                self.assertEqual(self.asked_in(sub), "")
+            path.write_bytes(FORK.format("opus").encode())
+            with self.at({path: self.now - 60}):
+                self.assertIn("above the session's model", self.asked_in(sub))
 
     def test_a_checkout_of_many_start_skills_runs_once_claude_code_has_read_them(self):
         self.put(PLAIN.encode(), name="other")
@@ -3566,11 +3777,14 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
         with self.at(self.made(*made, ago=12)):
             self.assertEqual(self.asked("deploy"), "")
 
-    def test_only_a_judged_start_fork_edited_just_now_waits(self):
+    def test_a_personal_added_or_inline_copy_edited_just_now_runs(self):
         self.put(FORK.format("opus").encode(), self.home / "skills", name="mine")
+        self.put(FORK.format("opus").encode(), self.other / ".claude" / "skills", name="added")
+        self.started(["claude", "--add-dir", str(self.other)])
         self.put(PLAIN.encode(), name="plain")
         self.recorded()
         for name, path in (("mine", self.home / "skills" / "mine" / "SKILL.md"),
+                           ("added", self.other / ".claude" / "skills" / "added" / "SKILL.md"),
                            ("plain", self.project / ".claude" / "skills" / "plain" / "SKILL.md")):
             with self.subTest(name=name), self.at({path: self.now - 1}):
                 self.assertEqual(self.asked(name), "")
