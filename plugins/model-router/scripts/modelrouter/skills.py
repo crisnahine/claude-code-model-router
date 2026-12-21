@@ -1513,8 +1513,8 @@ class _Log:
             got = transcript.marked(path, self.began, self.left, self.kept.setdefault(path, {}))
             if got is None:
                 return None
-            found.append(got[0])
-            self.left -= got[1]
+            found.append(got)
+            self.left -= got.size - got.low
         return found
 
 
@@ -1552,7 +1552,7 @@ def _log(path: object, began: float | None) -> _Log | None:
         got = transcript.marked(path, began, LOAD_BYTES, kept.setdefault(path, {}))
         if got is None:
             return None
-        log = _Log(path, began, got[0], LOAD_BYTES - got[1], kept, key, was)
+        log = _Log(path, began, got, LOAD_BYTES - (got.size - got.low), kept, key, was)
         _keep_marks(log)
         return log
     return cfg._kept(("load log", path, began), read)
@@ -1561,7 +1561,9 @@ def _log(path: object, began: float | None) -> _Log | None:
 def _listings(log: _Log, leaf: str) -> Iterable[tuple[int, float, dict | None, list[str]]]:
     """Each skill listing row of this process in the main transcript whose names hold `leaf` or end in `:leaf`, last
     first: where it starts, its time, its line for each name (None where its shape isn't read here), and its names."""
-    for at in reversed(log.main.rows["listing"]):
+    rows = log.main.rows("listing")
+    _keep_marks(log)
+    for at in reversed(rows):
         line = log.main.line(at)
         if '"skill_listing"' not in line or leaf not in line:
             continue
@@ -1639,8 +1641,10 @@ def _load_row(log: _Log, leaf: str, rel: str, folder: Path) -> tuple[transcript.
     if subagents is None:
         return None
     shown, first = f"{rel}/.claude/skills", None
-    for marked in (log.main, *subagents):
-        for at in marked.rows["load"]:
+    searched = [(marked, marked.rows("load")) for marked in (log.main, *subagents)]
+    _keep_marks(log)
+    for marked, rows in searched:
+        for at in rows:
             line = marked.line(at)
             found = transcript.stamped(line) if '"dynamic_skill"' in line else None
             load = found[0].get("attachment") if found else None

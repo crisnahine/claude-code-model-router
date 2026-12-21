@@ -423,11 +423,41 @@ WALK_BYTES = 32 << 20  # bytes searched back for one row's parent
 
 
 class Marked:
-    """A transcript file from where the rows of a process may begin (`low`), with where each line that holds a marker of
-    MARKS starts, by kind. Rows are read from the file as they are asked for."""
+    """A transcript file from where the rows of a process may begin (`low`). Where each line that holds a marker of
+    MARKS starts is searched for one kind when first asked, from where `kept`, an earlier hook's search of the same
+    file, left off. Rows are read from the file as they are asked for."""
 
-    def __init__(self, view: bytes | mmap.mmap, size: int, low: int, rows: dict[str, list[int]]) -> None:
-        self.view, self.size, self.low, self.rows = view, size, low, rows
+    def __init__(self, view: bytes | mmap.mmap, size: int, low: int, kept: dict) -> None:
+        self.view, self.size, self.low, self.kept = view, size, low, kept
+        self.searched = 0  # bytes this hook searched in the file
+        self._found: dict[str, list[int]] = {}
+
+    def rows(self, kind: str) -> list[int]:
+        found = self._found.get(kind)
+        if found is None:
+            found = self._found[kind] = self._search(kind)
+        return found
+
+    def _search(self, kind: str) -> list[int]:
+        state = self.kept["kinds"].setdefault(kind, {})
+        end, found = state.get("end"), state.get("rows")
+        if not (isinstance(end, int) and self.low <= end <= self.size and isinstance(found, list)
+                and all(isinstance(at, int) for at in found) and _ends(self.view, self.low, end) == state.get("tail")):
+            end, found = self.low, []
+        stop = self.view.rfind(b"\n", end, self.size) + 1 if self.size else 0
+        if stop > end:
+            chunk = bytes(self.view[end:stop])  # a plain copy is searched faster than the mapped file
+            self.searched += len(chunk)
+            mark, hit = MARKS[kind], chunk.find(MARKS[kind])
+            while hit != -1:
+                begin = end + chunk.rfind(b"\n", 0, hit) + 1
+                if not found or found[-1] != begin:
+                    found.append(begin)
+                hit = chunk.find(mark, hit + 1)
+            end = stop
+        state.clear()
+        state.update(end=end, rows=found, tail=_ends(self.view, self.low, end))
+        return list(found)
 
     def line(self, start: int) -> str:
         end = self.view.find(b"\n", start, self.size)
@@ -460,10 +490,10 @@ class Marked:
         return None
 
 
-def marked(path: str, began: float, most: int, kept: dict) -> tuple[Marked, int] | None:
-    """The transcript at `path` with its marker lines, and the bytes searched for them; None where it can't be read, or
-    where the window searched, the last `most` bytes, may not hold every row written since `began`. `kept` is what an
-    earlier hook of the process found in the file, updated in place: only the bytes written since are searched."""
+def marked(path: str, began: float, most: int, kept: dict) -> Marked | None:
+    """The transcript at `path`, to be searched for its marker lines; None where it can't be read, or where the window
+    searched, the last `most` bytes, may not hold every row written since `began`. `kept` is what an earlier hook of the
+    process found in the file, updated in place as each kind is searched."""
     try:
         fd = os.open(os.path.expanduser(path), os.O_RDONLY)
     except (OSError, ValueError):
@@ -478,11 +508,9 @@ def marked(path: str, began: float, most: int, kept: dict) -> tuple[Marked, int]
         return None
     finally:
         os.close(fd)
-    end, low, rows = kept.get("end"), kept.get("low"), kept.get("rows")
-    if not (kept.get("file") == [info.st_dev, info.st_ino] and isinstance(end, int) and isinstance(low, int)
-            and 0 <= low <= end <= size and end - low <= most and isinstance(rows, dict)
-            and all(isinstance(rows.get(kind), list) for kind in MARKS)
-            and _ends(view, low, end) == kept.get("tail") and size - end <= most):
+    low = kept.get("low")
+    if not (kept.get("file") == [info.st_dev, info.st_ino] and isinstance(low, int) and 0 <= low <= size
+            and size - low <= most and isinstance(kept.get("kinds"), dict) and _ends(view, 0, low) == kept.get("head")):
         low = max(0, size - most)
         if low:
             first = view.find(b"\n", low, size)
@@ -499,26 +527,9 @@ def marked(path: str, began: float, most: int, kept: dict) -> tuple[Marked, int]
                     low = stop + 1
             if at is None or at >= began:
                 return None
-        end, rows = low, {kind: [] for kind in MARKS}
-    else:
-        rows = {kind: list(rows[kind]) for kind in MARKS}
-    stop = view.rfind(b"\n", end, size) + 1 if size else 0
-    searched = 0
-    if stop > end:
-        chunk = bytes(view[end:stop])  # a plain copy is searched faster than the mapped file
-        searched = len(chunk)
-        for kind, mark in MARKS.items():
-            found, hit = rows[kind], chunk.find(mark)
-            while hit != -1:
-                begin = end + chunk.rfind(b"\n", 0, hit) + 1
-                if not found or found[-1] != begin:
-                    found.append(begin)
-                hit = chunk.find(mark, hit + 1)
-        end = stop
-    kept.clear()
-    kept.update({"file": [info.st_dev, info.st_ino], "low": low, "end": end, "rows": rows,
-                 "tail": _ends(view, low, end)})
-    return Marked(view, size, low, rows), searched
+        kept.clear()
+        kept.update({"file": [info.st_dev, info.st_ino], "low": low, "head": _ends(view, 0, low), "kinds": {}})
+    return Marked(view, size, low, kept)
 
 
 def _ends(view: mmap.mmap | bytes, low: int, end: int) -> str:

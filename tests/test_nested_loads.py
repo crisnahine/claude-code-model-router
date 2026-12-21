@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_session_plugins import FORK, SessionPluginCase
-from modelrouter import hooks, skills, transcript
+from modelrouter import hooks, skills, store, transcript
 
 NAMED = FORK.replace("---\n", "---\nname: {}\n", 1)
 PATHS = FORK.replace("context:", 'paths: "src/**"\ncontext:')
@@ -349,25 +349,32 @@ class ALoadedCopyUnderACap(NestedCase):
 
 
 class TheSearchIsKept(NestedCase):
-    def searched(self) -> list[int]:
-        found: list[int] = []
+    def searched(self, name: str = "deploy") -> list[int]:
+        found: list = []
 
         def counted(*args, **kwargs):
             got = real(*args, **kwargs)
-            found.append(-1 if got is None else got[1])
+            found.append(got)
             return got
         real = transcript.marked
         with mock.patch.object(transcript, "marked", counted):
-            self.assertEqual(self.at(), "")
-        return found
+            self.at(name)
+        return [-1 if got is None else got.searched for got in found]
 
     def test_a_later_call_searches_only_what_was_written_since(self):
         self.loads()
-        self.assertEqual(self.searched(), [self.log.path.stat().st_size])
-        self.assertEqual(self.searched(), [0])
+        self.assertEqual(self.at(), "")
+        os.unlink(store.data_dir() / "transcript-marks.json")
         size = self.log.path.stat().st_size
+        self.assertEqual(self.searched(), [2 * size])  # once for listing rows, once for load rows
+        self.assertEqual(self.searched(), [0])
         self.log.prompt(self.t, "x" * 300)
-        self.assertEqual(self.searched(), [self.log.path.stat().st_size - size])
+        self.assertEqual(self.searched(), [2 * (self.log.path.stat().st_size - size)])
+
+    def test_a_call_that_needs_only_the_listing_searches_for_no_load_row(self):
+        self.log.prompt(self.t)
+        self.log.listing(self.t, ("deploy", nested()), ("schedule", GATED["schedule"]), initial=True)
+        self.assertEqual(self.searched("schedule"), [self.log.path.stat().st_size])
 
     def test_a_transcript_written_anew_is_searched_again(self):
         self.loads()
