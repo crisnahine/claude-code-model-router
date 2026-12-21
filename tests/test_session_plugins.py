@@ -3884,7 +3884,7 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
         with self.at({path: self.now - 1}):
             self.assertEqual(self.asked("deploy"), "")
 
-    def test_claudes_own_write_to_a_start_skill_runs_at_once(self):
+    def test_claudes_own_write_to_a_start_skill_runs_once_claude_code_has_read_it(self):
         for tool, steps in (("Write", (PLAIN,)), ("Edit", (PLAIN,)), ("Write", (FORK.format("opus"), PLAIN))):
             with self.subTest(tool=tool, steps=len(steps)):
                 for record in ("agent-folders.json", f"{skills.SEEN_FILE}.json"):
@@ -3895,11 +3895,23 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
                     path.write_bytes(text.encode())
                     self.wrote(path, tool)
                 with self.at({path: self.now - 1}):
+                    self.assertIn("try again in a few seconds", self.asked("deploy"))
+                    with mock.patch.object(skills.store, "now", return_value=store.now() + 3):
+                        self.assertEqual(self.asked("deploy"), "")
                     self.assertEqual(self.asked("deploy"), "")
         path.write_bytes(FORK.format("opus").encode())
         self.wrote(path)
-        with self.at({path: self.now - 1}):
+        with self.at({path: self.now - 1}), mock.patch.object(skills.store, "now", return_value=store.now() + 3):
             self.assertIn("above the session's model", self.asked("deploy"))
+
+    def test_claudes_own_write_changed_again_unseen_is_not_taken_as_read(self):
+        path = self.put(FORK.format("opus").encode(), name="deploy")
+        self.recorded()
+        path.write_bytes(PLAIN.encode())
+        self.wrote(path)
+        self.replaced(path, FORK.format("opus"), PLAIN)
+        with self.at({path: self.now - 1}), mock.patch.object(skills.store, "now", return_value=store.now() + 3):
+            self.assertIn("try again in a few seconds", self.asked("deploy"))
 
     def test_a_start_skill_whose_name_line_changed_counts_as_gone(self):
         path = self.put(NAMED.format("deploy", "opus").encode(), name="tool")
