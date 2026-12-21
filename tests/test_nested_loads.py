@@ -93,15 +93,16 @@ class Log:
         return self.attach(at, {"type": "dynamic_skill", "skillDir": str(folder), "skillNames": names,
                                 "displayPath": f"{rel}/.claude/skills"}, agent, parent)
 
-    def read(self, at: float, folder: Path, rel: str, names: list[str], agent: str | None = None) -> float:
-        """A Read in a package that loads its skills folder: the turn's last row, the call, its result and the load row.
-        The time the turn began."""
+    def read(self, at: float, folder: Path, rel: str, names: list[str], agent: str | None = None,
+             gap: float = 0.1) -> float:
+        """A Read in a package that loads its skills folder: the turn's last row, the call, its result and the load row,
+        `gap` apart or more. The time the turn began."""
         self.attach(at, {"type": "prompt_snapshot"}, agent)
-        self.add(at + 0.2, {"type": "assistant", "message": {"role": "assistant", "content": [
+        self.add(at + 2 * gap, {"type": "assistant", "message": {"role": "assistant", "content": [
             {"type": "tool_use", "id": "toolu_1", "name": "Read", "input": {"file_path": str(folder)}}]}}, agent)
-        self.add(at + 0.3, {"type": "user", "toolUseResult": {}, "message": {"role": "user", "content": [
+        self.add(at + 3 * gap, {"type": "user", "toolUseResult": {}, "message": {"role": "user", "content": [
             {"type": "tool_result", "tool_use_id": "toolu_1", "content": "x"}]}}, agent)
-        self.loaded(at + 0.35, folder, rel, names, agent)
+        self.loaded(at + 3.5 * gap, folder, rel, names, agent)
         return at
 
     def wrote(self, at: float, folder: Path, rel: str, names: list[str], file: Path, tool: str = "Write") -> float:
@@ -129,6 +130,7 @@ class NestedCase(SessionPluginCase):
         self.copy = self.put(FORK.format("haiku").encode(), self.web / ".claude" / "skills", name="deploy")
         self.log = Log(Path(self.tmp.name) / "transcripts" / "s1.jsonl")
         self.t = self.when + 10  # rows start after the process start
+        self.gap = 0.1  # between the rows of a Read that loads a package
 
     def hook(self, name: str = "deploy", **extra) -> dict:
         return {"session_id": "s1", "cwd": str(self.project), "transcript_path": str(self.log.path), "tool_name": "Skill",
@@ -146,7 +148,7 @@ class NestedCase(SessionPluginCase):
               listed: list[tuple[str, str]] | None = None) -> float:
         """A Read that loads `rel`, then the listing row the main transcript gets for it: at once, or for a load in a
         subagent, at the main turn after it."""
-        began = self.log.read(self.t, self.folder(rel), rel, names or ["deploy"], agent)
+        began = self.log.read(self.t, self.folder(rel), rel, names or ["deploy"], agent, self.gap)
         if agent is not None:
             self.log.prompt(self.t - 1)
         self.log.listing(self.t + (0.35 if agent is None else 3), *(listed or [("deploy", nested(rel))]))
@@ -400,9 +402,10 @@ class ANestedCopyWithNoLimit(NestedCase):
 
 
 @OFF_WINDOWS
-class AWriteThatLoadsItsPackage(NestedCase):
-    """A Write that is the first touch of a package loads its skills folder after the file is written, so Claude Code
-    runs the copy just written (measured on 2.1.351 and 2.1.352). Its load dates from the load row."""
+class TheLoadDatesFromItsStep(NestedCase):
+    """Claude Code reads a package's skills folder after the step whose tool results its load row follows, so it loads a
+    copy the step itself wrote or edited, or one changed just before (measured on 2.1.351 and 2.1.352). A change counts
+    from that step's last result, or with file times in whole seconds, from 2 seconds before the turn."""
 
     def wrote(self, file: Path, tool: str = "Write") -> float:
         turn = self.t
@@ -412,27 +415,31 @@ class AWriteThatLoadsItsPackage(NestedCase):
         self.t += 5
         return turn
 
-    def test_the_skill_file_the_write_made_runs(self):
+    def test_a_copy_the_loading_step_wrote_runs(self):
         self.wrote(self.copy)
         self.assertEqual(self.at(), "")
 
-    def test_a_change_after_the_load_row_refuses(self):
-        turn = self.wrote(self.copy)
-        os.utime(self.copy, (turn + 0.5, turn + 0.5))
+    def test_a_copy_the_loading_step_edited_runs(self):
+        self.wrote(self.copy, "Edit")
+        self.assertEqual(self.at(), "")
+
+    def test_a_copy_changed_just_before_the_loading_read_runs(self):
+        began = self.loads()
+        os.utime(self.copy, (began - 1, began - 1))
+        self.assertEqual(self.at(), "")
+
+    def test_a_change_after_the_steps_result_refuses(self):
+        turn = self.wrote(self.copy, "Edit")
+        os.utime(self.copy, (turn + 0.32, turn + 0.32))
         self.assertIn("changed after that", self.at())
 
-    def test_a_write_of_another_file_dates_from_the_turn(self):
-        other = self.web / "index.txt"
-        other.write_text("x\n")
-        turn = self.wrote(other)
-        os.utime(self.copy, (turn + 0.25, turn + 0.25))
-        self.assertIn("changed after that", self.at())
-
-    def test_whole_second_file_times_date_from_the_turn(self):
+    def test_whole_second_file_times_count_from_before_the_turn(self):
         turn = self.wrote(self.copy)
-        whole = int(turn + 0.3) * 10 ** 9
+        whole = int(turn + 0.2) * 10 ** 9
         os.utime(self.copy, ns=(whole, whole))
         self.assertIn("changed after that", self.at())
+        os.utime(self.copy, ns=(whole - 3 * 10 ** 9, whole - 3 * 10 ** 9))
+        self.assertEqual(self.at(), "")
 
     def test_with_no_limit_a_refused_copy_lowered_by_the_write_that_loads_it_runs(self):
         os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
@@ -571,13 +578,13 @@ class TheLoadRecord(NestedCase):
 
 
 class TheCopyIsAsItWasLoaded(NestedCase):
-    def test_a_skill_file_changed_inside_the_margin_refuses(self):
+    def test_a_skill_file_changed_after_the_loading_steps_result_refuses(self):
         began = self.loads()
-        os.utime(self.copy, (began - 1, began - 1))
+        os.utime(self.copy, (began + 0.32, began + 0.32))
         text = self.at()
         self.assertIn("changed after that", text)
         self.assertIn("start a new Claude Code session", text)
-        os.utime(self.copy, (began - 3, began - 3))
+        os.utime(self.copy, (began + 0.28, began + 0.28))
         self.assertEqual(self.at(), "")
 
     def test_a_skill_file_gone_since_the_load_refuses(self):
@@ -628,7 +635,7 @@ class AChangeAfterTheLoad(NestedCase):
         time.sleep(0.1)
         self.began(time.time())
         time.sleep(0.1)
-        self.t = time.time()
+        self.t, self.gap = time.time(), 0.01
         self.loads()
         time.sleep(0.1)
 
@@ -669,7 +676,7 @@ class ChurnAfterTheLoad(NestedCase):
         self.began(time.time())
         self.start()
         time.sleep(0.1)
-        self.t = time.time()
+        self.t, self.gap = time.time(), 0.01
         self.loads()
         time.sleep(0.1)
 

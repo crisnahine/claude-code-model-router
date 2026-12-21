@@ -596,20 +596,18 @@ def _nested_load(path: Path, project: Path, log_path: object) -> tuple[str, floa
 
 
 def _load_start(load: tuple[transcript.Marked, int, float], path: Path) -> float | None:
-    """When a change to the skill file at `path` counts as made after the load row `load`: from its turn's start, less a
-    margin for file times kept in whole seconds. A Write of the file just before the row made the copy Claude Code
-    loaded (measured on 2.1.351 and 2.1.352), so there it counts from the row, where the file's time shows the disk
-    keeps parts of a second. None where the turn can't be found."""
-    marked, at, written = load
-    call = marked.tool_above(at)
-    given = call.get("input") if call is not None and call.get("name") == "Write" else None
-    target = given.get("file_path") if isinstance(given, dict) else None
-    if isinstance(target, str) and os.path.isabs(target) and "\0" not in target:
-        try:
-            if os.path.samefile(target, path) and os.lstat(path).st_mtime_ns % 1_000_000_000:
-                return written
-        except (OSError, ValueError):
-            pass
+    """When a change to the skill file at `path` counts as made after the load row `load`. Claude Code reads the folder
+    after the step whose tool results the row follows (measured on 2.1.351 and 2.1.352), so from that step's last
+    result, where the file's time shows the disk keeps parts of a second. Else from the turn's start, or the prompt's
+    for an @-mention, less a margin for file times kept in whole seconds. None where neither can be found."""
+    marked, at, _ = load
+    try:
+        fine = os.lstat(path).st_mtime_ns % 1_000_000_000 != 0
+    except (OSError, ValueError):
+        fine = False
+    after = marked.result_time(at) if fine else None
+    if after is not None:
+        return after
     turn = marked.turn_start(at)
     return None if turn is None else turn - LOAD_MARGIN
 

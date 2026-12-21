@@ -479,28 +479,18 @@ class Marked:
             seen = seen or assistant
         return None
 
-    def tool_above(self, start: int) -> dict | None:
-        """The tool_use block of the call whose result the row at `start` follows, past the rows Claude Code adds after a
-        result; None where another row comes first or the chain breaks."""
-        row, result = _row(self.line(start)), None
+    def result_time(self, start: int) -> float | None:
+        """The time of the tool result row the row at `start` follows, past the rows Claude Code adds after a result;
+        None where another row comes first or the chain breaks."""
+        row = _row(self.line(start))
         for _ in range(WALK_STEPS):
             found = self._parent(start, row)
             if found is None:
                 return None
             start, row = found
-            if result is None:
-                if row.get("type") == "attachment":
-                    continue
-                ids = [block.get("tool_use_id") for block in _blocks(row) if block.get("type") == "tool_result"]
-                if row.get("type") != "user" or len(ids) != 1 or not isinstance(ids[0], str):
-                    return None
-                result = ids[0]
-            elif row.get("type") != "assistant":
-                return None
-            else:
-                for block in _blocks(row):
-                    if block.get("type") == "tool_use" and block.get("id") == result:
-                        return block
+            if row.get("type") != "attachment":
+                results = row.get("type") == "user" and any(block.get("type") == "tool_result" for block in _blocks(row))
+                return _written_at(row) if results else None
         return None
 
     def _parent(self, start: int, row: dict | None) -> tuple[int, dict] | None:
