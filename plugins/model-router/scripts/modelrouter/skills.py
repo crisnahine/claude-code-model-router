@@ -2631,11 +2631,15 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
         for i, (base, source) in enumerate(skill_bases):
             hits = _in_skills(base / "skills", leaf, source, search)
             wins = outranks(base / "skills", leaf, base / "skills" / leaf / "SKILL.md", hits, skill_mains)
-            shadowed = shadowed or wins[0]
+            # Claude Code may not have a personal copy made since the start, so with no limit it holds nothing yet.
+            fresh = not limited and base == home and any(wins) and launch.started(os.environ.get("CLAUDE_PID")) \
+                is not None and not _named_at_start(base / "skills" / leaf / "SKILL.md", base, SKILL_BYTES)
+            shadowed = shadowed or wins[0] and not fresh
             holds = bool(wins[1]) and (not (added or listed or limited) or
                                        _named_at_start(base / "skills" / leaf / "SKILL.md", base, SKILL_BYTES))
             own, kept = own or holds and bool(added or listed), kept or holds
-            first = first or base == home and holds and _personal_holds(base / "skills" / leaf / "SKILL.md", limited)
+            first = first or base == home and holds and not fresh and _personal_holds(base / "skills" / leaf / "SKILL.md",
+                                                                                      limited)
             read.append((base, i in lent, hits))
         # A managed skill runs over a personal one, and no probe has loaded one.
         first = first and not any(hits for base, _, hits in read if base.parent in managed)

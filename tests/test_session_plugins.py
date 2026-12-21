@@ -3194,6 +3194,21 @@ class APersonalSkillOverAStartCopy(SessionPluginCase):
                 self.assertEqual(self.asked("deploy"), "")
                 remove(path)
 
+    def test_with_no_limit_a_personal_copy_new_since_the_start_leaves_the_start_copy_judged(self):
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
+        for kind, path, remove in self.copies():
+            for made in (self.personal, self.personal.parent, self.home / "skills"):
+                with self.subTest(kind=kind, made=made.name), self.newer(made):
+                    self.assertIn("above the session's model", self.asked("deploy"))
+            remove(path)
+
+    def test_with_no_limit_a_personal_copy_new_since_the_start_leaves_a_nested_fork_judged(self):
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
+        self.put(FORK.format("opus").encode(), self.project / "apps" / "web" / ".claude" / "skills", name="deploy")
+        self.assertEqual(self.asked("deploy"), "")
+        with self.newer(self.personal):
+            self.assertIn("above the session's model", self.asked("deploy"))
+
     def test_with_user_left_out_the_start_copy_is_judged(self):
         os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
         self.put(FORK.format("opus").encode(), name="deploy")
