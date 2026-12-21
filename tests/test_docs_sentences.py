@@ -14,7 +14,7 @@ ALLOWED = {
     "CONTRIBUTING.md": 2,
     "docs/ARCHITECTURE.md": 106,
     "docs/BENCHMARKS.md": 28,
-    "docs/CLAUDE_CODE_DOCS.md": 44,
+    "docs/CLAUDE_CODE_DOCS.md": 43,
     "docs/FAQ.md": 17,
     "docs/GLOSSARY.md": 13,
     "docs/GUIDE.md": 61,

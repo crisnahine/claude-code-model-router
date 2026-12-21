@@ -460,9 +460,9 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
             if agents.blind(definition):
                 if limited and definition.get("unsure_arguments"):
                     return _deny(f"{owner} forks to an agent, and this session's launch arguments can't be read for sure, as "
-                                 f"in a `--bg` session, so the router can't tell which agents they give it, and {it} can't run. "
-                                 "Ask the user to run it with no max_tier or min_tier set in /config, or in a session started "
-                                 "without --bg.")
+                                 f"in a `--bg` session or one started with `--args-from-env` on Windows, so the router can't "
+                                 f"tell which agents they give it, and {it} can't run. Ask the user to run it with no max_tier "
+                                 "or min_tier set in /config, or in a session started without --bg or --args-from-env.")
                 if limited:
                     who = f"the agent {cfg.plain(agent, None)}" if cfg.plain(agent, None) else "its agent"
                     return _deny(f"{owner} forks to {who}, which can't be found or read here, so the router can't tell "
@@ -1347,9 +1347,10 @@ def _unseen(name: str, skill: str, it: str, files: list[Path], search: _Search, 
         return (f"{_shown(changed, project)} changed after this session started, and Claude Code may still run the copy of "
                 f"{skill} it read before, which the router can't read, {MOD}, so {it} can't run. {RESTART}")
     if "unsure" in why:
-        return (f"this session's launch arguments can't be read for sure, as in a `--bg` session, so the router can't "
-                f"tell which plugins they load or whether one replaces {skill}, {MOD}, so {it} can't run. Ask the user to "
-                "run it in a session started without --bg, or with no max_tier or min_tier set in /config.")
+        return (f"this session's launch arguments can't be read for sure, as in a `--bg` session or one started with "
+                f"`--args-from-env` on Windows, so the router can't tell which plugins they load or whether one replaces "
+                f"{skill}, {MOD}, so {it} can't run. Ask the user to run it in a session started without --bg or "
+                "--args-from-env, or with no max_tier or min_tier set in /config.")
     left = None if settled or began is None else _left(search, began, name)
     if left is not None:
         return (f"{_shown(left, project)} changed after this session started, and Claude Code may still run a copy of "
@@ -2279,7 +2280,7 @@ def _named_at_start(path: Path, top: Path, most: int) -> bool:
 
 def _sources() -> frozenset[str] | None:
     """The settings sources the session reads, by `--setting-sources`, which the Agent SDK passes from `settingSources`:
-    all three without the flag, and None where the launch arguments can't be read for sure, as on Windows, or the flag
+    all three without the flag, and None where the launch arguments can't be read for sure, or the flag
     holds a value Claude Code doesn't take."""
     return settings.given_sources(*_launch())
 
@@ -2303,7 +2304,7 @@ def _loads_from() -> frozenset[str]:
 
 
 DOUBTS = {
-    "sources": "this session may not load it: its launch arguments can't be read for sure, as on Windows, "
+    "sources": "this session may not load it: its launch arguments can't be read for sure, "
                "`--setting-sources` leaves its source out, or a managed setting, one a --managed-settings or "
                "--managed-settings-in-initialize launch option passes included, may limit skills to plugins",
     "added": "Claude Code may skip an --add-dir folder's skill or command where the folder isn't trusted, as outside a -p "
