@@ -4,7 +4,7 @@
 
 # Changelog
 
-## 0.2.9 - 2026-12-21
+## 0.2.9 - 2026-12-22
 
 This release needs Claude Code 2.1.351 or later. A call that names a model, and this plugin's reviewer and architect, now run on the model they name. The benchmark now asks whether routed cheaper subagents solve tasks as well as all-Opus ones, for less. Without the mod, the limit checks now cover plugins loaded with no install record, skills changed since the start, nested skills and Windows.
 
