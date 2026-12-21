@@ -1780,6 +1780,16 @@ class AStartSourceClaudeCodeMayNotOffer(SessionPluginCase):
                     remote.write_bytes(text)
                     self.assertEqual(bool(self.at("simplify")), off)
 
+    def test_a_bundled_skill_under_a_managed_settings_launch_option_is_refused(self):
+        # The managed settings a host passes this way may turn bundled skills off, and the router doesn't read them.
+        self.put(FORK.format("opus").encode(), self.web / ".claude" / "skills", name="simplify")
+        for args in (["--managed-settings", "{}"], ["--managed-settings={}"],
+                     ["--managed-settings-in-initialize", "--await-initialize"]):
+            with self.subTest(args=args):
+                self.started(["claude", "-p", *args])
+                self.assertIn("only while bundled skills are on", self.at("simplify"))
+                self.assertFalse(settings.bundled_on(self.project, ("CLAUDE_CODE_DISABLE_BUNDLED_SKILLS",), {}))
+
     def test_the_bundled_check_reads_the_runs_settings_cache(self):
         self.put(FORK.format("opus").encode(), self.web / ".claude" / "skills", name="simplify")
         seen = []

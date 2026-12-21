@@ -470,6 +470,9 @@ def _first(project: Path, key: str, read: dict | None = None) -> object:
                  if key in data), None)
 
 
+MANAGED_FLAGS = ("--managed-settings", "--managed-settings-in-initialize")  # a host passes managed settings with these
+
+
 def given_sources(argv: list[str] | None, parsed: list[tuple[str, str | None]], sure: bool) -> frozenset[str] | None:
     """The settings sources the session reads by `--setting-sources`, which the Agent SDK passes from `settingSources`:
     all three without the flag, and None where the launch arguments can't be read for sure, or the flag
@@ -706,17 +709,20 @@ def custom_skills_on(read: dict | None = None) -> bool:
 def bundled_on(project: Path, variables: tuple[str, ...], read: dict | None = None) -> bool:
     """Whether no settings file turns bundled skills off: no `disableBundledSkills` but false, and no `env` that sets one
     of `variables`, in managed settings, the `--settings` flag, or the local, project and user files (skills.md,
-    "Bundled skills"). False where a file, the flag or a managed source can't be read, and where the launch arguments
-    can't be read for sure. Every managed source counts, HKCU too, whichever applies. Claude Code applies a change to the
-    setting at once, and reads it only from the sources `--setting-sources` names, the flag and managed settings
-    (measured on 2.1.351 and 2.1.352), so the files are read as they are now."""
+    "Bundled skills"). False where a file, the flag or a managed source can't be read, where the launch arguments
+    can't be read for sure, and where they pass managed settings from a host (MANAGED_FLAGS), which the router doesn't
+    read. Every managed source counts, HKCU too, whichever applies. Claude Code applies a change to the setting at once,
+    and reads it only from the sources `--setting-sources` names, the flag and managed settings (measured on 2.1.351 and
+    2.1.352), so the files are read as they are now."""
     paths = _paths(project)
     flag = _flag_layers(read, sourced=True)
     argv = launch.argv(os.environ.get("CLAUDE_PID"))
-    sources = given_sources(argv, *launch.options(argv))
+    parsed, sure = launch.options(argv)
+    sources = given_sources(argv, parsed, sure)
     # The hook's folder's files count too: after a `/cd` Claude Code reads them.
     files = [*_policy_files(), *(p for source in ("local", "project", "user") if source in (sources or ()) for p in paths[source])]
-    if flag is None or sources is None or any(_read(p, read) is None for p in files) \
+    if flag is None or sources is None or any(option in MANAGED_FLAGS for option, _ in parsed) \
+            or any(_read(p, read) is None for p in files) \
             or _unread_policy(read, (b"disableBundledSkills", *(name.encode() for name in variables))):
         return False
     for data in [*(d for _, d in flag), *(d for p in files for d in _read(p, read) or [])]:
