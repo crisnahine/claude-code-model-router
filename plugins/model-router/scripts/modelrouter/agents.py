@@ -1387,7 +1387,7 @@ def above_project(name: str, managed: Path | None, argv: list[str] | None, cwd: 
     given = launch.last(parsed, "--agents")
     blind = {**_stand_in(name), "source": "user"}
     if not sure:
-        # Where no argument can be read at all, as on Windows, nothing is known.
+        # Where no argument can be read for sure, nothing is known.
         return {**blind, "unsure_arguments": True} if argv and limited else None
     found = None if given is None else _given(name, given, None if launch.moved(parsed) else cwd, blind)
     return found if limited or found is not blind else None

@@ -1859,7 +1859,7 @@ def _named_at_start(path: Path, top: Path, most: int) -> bool:
 
 def _sources() -> frozenset[str] | None:
     """The settings sources the session reads, by `--setting-sources`, which the Agent SDK passes from `settingSources`:
-    all three without the flag, and None where the launch arguments can't be read for sure, as on Windows, or the flag
+    all three without the flag, and None where the launch arguments can't be read for sure, or the flag
     holds a value Claude Code doesn't take."""
     return settings.given_sources(*_launch())
 
@@ -1883,7 +1883,7 @@ def _loads_from() -> frozenset[str]:
 
 
 DOUBTS = {
-    "sources": "this session may not load it: its launch arguments can't be read for sure, as on Windows, "
+    "sources": "this session may not load it: its launch arguments can't be read for sure, "
                "`--setting-sources` leaves its source out, or a managed setting, one a --managed-settings or "
                "--managed-settings-in-initialize launch option passes included, may limit skills to plugins",
     "added": "Claude Code may skip an --add-dir folder's skill or command where the folder isn't trusted, as outside a -p "

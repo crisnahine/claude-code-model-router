@@ -472,7 +472,7 @@ def _first(project: Path, key: str, read: dict | None = None) -> object:
 
 def given_sources(argv: list[str] | None, parsed: list[tuple[str, str | None]], sure: bool) -> frozenset[str] | None:
     """The settings sources the session reads by `--setting-sources`, which the Agent SDK passes from `settingSources`:
-    all three without the flag, and None where the launch arguments can't be read for sure, as on Windows, or the flag
+    all three without the flag, and None where the launch arguments can't be read for sure, or the flag
     holds a value Claude Code doesn't take."""
     if not argv or not sure:
         return None
@@ -486,8 +486,7 @@ def given_sources(argv: list[str] | None, parsed: list[tuple[str, str | None]], 
 def _flag_layers(read: dict | None, sourced: bool = False) -> list[tuple[Path | None, dict]] | None:
     """The settings the session's `--settings` flag gives, each with its file (None for inline JSON), or None where they
     can't be told: the arguments can't be read for sure, the file can't be read, a relative file may have moved, or,
-    unless `sourced`, the arguments give `--setting-sources` at all. Arguments that can't be read at all, as on Windows,
-    give none."""
+    unless `sourced`, the arguments give `--setting-sources` at all. Arguments that can't be read at all give none."""
     argv = launch.argv(os.environ.get("CLAUDE_PID"))
     found, sure = launch.options(argv)
     if argv and not sure or not sourced and launch.last(found, "--setting-sources") is not None:
