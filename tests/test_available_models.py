@@ -218,3 +218,28 @@ class AnAliasRunsItsParentsVersion(Sandbox):
         self.assertEqual(spawn.facts(call, settings.Snapshot(call)).effort_caps.get("opus"), "medium")
         other = {**call, "parent_model": "claude-sonnet-5-5"}
         self.assertIsNone(spawn.facts(other, settings.Snapshot(other)).effort_caps.get("opus"))
+
+    def test_a_parent_named_in_a_providers_own_form_or_other_case_is_read_as_before(self):
+        with self.on("bedrock"):
+            allow = ["claude-opus-5-5", "sonnet", "haiku"]
+            self.assertIn(self.spawned("us.anthropic.claude-opus-5-5", availableModels=allow)[0],
+                          ("opus", "claude-opus-5-5"))
+        with self.on("vertex"):
+            allow = ["claude-opus-5-6", "sonnet", "haiku"]
+            self.assertIn(self.spawned("Claude-Opus-5-6", availableModels=allow)[0], ("opus", "claude-opus-5-6"))
+
+    def test_a_nested_call_with_no_parent_model_does_not_take_the_sessions(self):
+        call = {"session_id": "s1", "parent_agent_id": "a1", "tool_input": {"prompt": "x"}}
+        with mock.patch.object(settings.Snapshot, "session_model", "claude-opus-5-6"):
+            self.assertEqual(settings.Snapshot(call).parent_ids, {})
+            self.assertEqual(settings.Snapshot({**call, "parent_agent_id": None}).parent_ids, {"opus": "claude-opus-5-6"})
+
+    def test_the_first_call_table_reads_the_model_it_is_asked_about(self):
+        pol = {"policy": {"availableModels": ["claude-opus-5-6", "sonnet", "haiku"]}}
+        with self.on("vertex"):
+            call = {"session_id": "s1", "settings": pol, "parent_model": "claude-fable-5-2"}
+            snap = settings.Snapshot(call)
+            self.assertNotIn("opus", snap.usable)
+            self.assertEqual(spawn.first_top({"session_id": "s1", "settings": pol}, snap, "claude-opus-5-6")[2], "opus")
+            self.assertIn("opus", snap.with_parent("claude-opus-5-6").usable)
+            self.assertNotIn("opus", snap.usable)

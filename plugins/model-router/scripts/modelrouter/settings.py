@@ -3,6 +3,7 @@ options as CLAUDE_PLUGIN_OPTION_<KEY> variables (outside an installed plugin, an
 EVAL_MODEL_ROUTER_DELEGATION wins for delegation), skills pass them to cli.py as flags."""
 from __future__ import annotations
 
+import copy
 import json
 import os
 import re
@@ -1121,14 +1122,32 @@ class Snapshot:
         that family's alias runs on it (sub-agents.md, "Which version a model alias selects"). The parent is the mod's
         `parent_model`, else on the main thread the session's model; inside a subagent a hook can't see it."""
         hook_input = self.hook_input or {}
-        model = hook_input.get("parent_model") or (None if hook_input.get("agent_id") else self.session_model)
-        family = self.registry.family(model, twins=False) if isinstance(model, str) else None
+        inside = hook_input.get("agent_id") or hook_input.get("parent_agent_id")
+        model = hook_input.get("parent_model") or (None if inside else self.session_model)
+        model = model.strip().lower() if isinstance(model, str) else None
+        family = self.registry.family(model, twins=False) if model else None
         return {family: model} if family and cfg.version(model, family) else {}
+
+    @property
+    def list_parents(self) -> dict[str, str]:
+        """`parent_ids` as availableModels and deniedModels see it: only where a list is set, and only an ID in the Claude
+        API form their entries name, so a provider's own form of it is checked as the alias was before."""
+        if self.allowed.allow is None and not self.allowed.deny:
+            return {}
+        return {n: m for n, m in self.parent_ids.items() if m.startswith("claude-")}
+
+    def with_parent(self, model: object) -> Snapshot:
+        """This snapshot for a subagent of a conversation on `model`, sharing every value the parent doesn't change."""
+        twin = copy.copy(self)
+        twin.hook_input = {**(self.hook_input or {}), "parent_model": model}
+        for name in ("parent_ids", "permitted", "lagging", "usable"):
+            twin.__dict__.pop(name, None)
+        return twin
 
     @cached_property
     def permitted(self) -> set[str]:
         """The registry models availableModels and deniedModels leave open to a subagent here, see `Allowlist.permitted`."""
-        return self.allowed.permitted(self.registry, self.sendable, self.parent_ids)
+        return self.allowed.permitted(self.registry, self.sendable, self.list_parents)
 
     @cached_property
     def declared(self) -> dict[str, str]:
@@ -1325,4 +1344,4 @@ class Snapshot:
     @cached_property
     def usable(self) -> list[str]:
         return self.registry.available(self.options.cap, floor=self.options.floor, allowed=self.allowed, table=self.health,
-                                       sendable=self.sendable, runs=self.runs, parents=self.parent_ids)
+                                       sendable=self.sendable, runs=self.runs, parents=self.list_parents)

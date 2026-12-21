@@ -327,6 +327,7 @@ def first_top(hook_input: dict, snap: settings.Snapshot, model: object = None) -
     recorded = model if reg.family(model) else store.load_entry("sessions", hook_input.get("session_id")).get("model")
     if not reg.family(recorded):
         return None, False, None  # before `snap.usable`, so a session with no recorded model reads no allowlist or health
+    snap = snap.with_parent(recorded)
     trusted = [n for n in snap.usable if reg.models[n].trusted]
     if not trusted:
         return None, False, None
