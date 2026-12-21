@@ -38,7 +38,7 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     name = tool_input.get("name")
     has_name = isinstance(name, str) and bool(name.strip()) and not tool_input.get("isolation") and not hook_input.get("agent_id")
     teammate = hook_input.get("kind") == "teammate" or (has_name and snap.options.agent_teams)
-    caps = {n: c for n in reg.models for c in [snap.allowed.effort_cap(reg, n, snap.runs_as(n))] if c}
+    caps = {n: c for n in reg.models for c in [snap.allowed.effort_cap(reg, n, snap.runs_as(n, spawned=True))] if c}
     # The main conversation's level: the mod reads it from the main loop's requests, a hook gets it as `effort`.
     # A nested call runs at its parent's effort instead, so it gets none.
     effort = hook_input.get("effort")
@@ -96,7 +96,7 @@ def project_levels(snap: settings.Snapshot) -> dict:
         found = allowlist.from_layers(settings.effort_layers(snap.project, snap.read)).efforts
     both, own = (Allowlist(None, None, False, False, efforts=tuple(e for e in found if keep(e[0])))
                  for keep in (lambda s: True, lambda s: s not in ("local", "project")))
-    return {n: (w, o) for n in reg.models for i in [snap.runs_as(n)]
+    return {n: (w, o) for n in reg.models for i in [snap.runs_as(n, spawned=True)]
             for w, o in [(both.saved_effort(reg, n, i), own.saved_effort(reg, n, i))] if w != o}
 
 
@@ -112,8 +112,8 @@ def shared(hook_input: dict, snap: settings.Snapshot) -> tuple:
         # we can't see. Unknown means the pick is always written onto the call.
         parent = None
     else:
-        parent = _main(snap, session.model(session_id, hook_input.get("transcript_path"), snap))
-    main = _main(snap, session.model(session_id, hook_input.get("transcript_path"), snap)) if hook_input.get("agent_id") else parent
+        parent = _main(snap, snap.session_model)
+    main = _main(snap, snap.session_model) if hook_input.get("agent_id") else parent
     asked = reg.family(store.load_entry(settings.SWITCHES, session_id).get("named")) if isinstance(session_id, str) else None
     return (parent, _pin_sources(hook_input, snap), None if snap.options.cap else session_bound(snap, main, asked), main,
             asked)
@@ -222,7 +222,7 @@ def _usable(tool_input: dict, definition: dict | None, snap: settings.Snapshot, 
     named = (tool_input.get("model") or (rule.model if reg.family(rule.model) else None) or (definition or {}).get("model")
              or snap.options.subagent_model)
     family = reg.family(named)
-    closed = frozenset(reg.models) - snap.allowed.permitted(reg, snap.sendable)
+    closed = frozenset(reg.models) - snap.permitted
     if family in closed and named.lower() != family and snap.allowed.lists_permit(reg, family, named):
         closed -= {family}
         # A family that health, the cap or the floor closed stays closed: only the lists' own verdict on the ID can reopen it.

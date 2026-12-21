@@ -18,7 +18,7 @@ def _strongest(reg: registry.Registry, usable: list[str]) -> str | None:
 
 def _effort(snap: settings.Snapshot, pick: ladder.Pick) -> str | None:
     """The pick's effort as it runs, held to any maxEffortLevel cap or set by lockedEffortLevel, and saying so."""
-    effort, held = router.capped(pick.effort, snap.allowed.effort_cap(snap.registry, pick.model, snap.runs_as(pick.model)),
+    effort, held = router.capped(pick.effort, snap.allowed.effort_cap(snap.registry, pick.model, snap.runs_as(pick.model, spawned=True)),
                                  snap.effort_lock)
     return f"{effort} ({held.lstrip('; ')})" if held else effort
 
@@ -138,7 +138,7 @@ def models_data(snap: settings.Snapshot) -> dict:
     """Each registry model's state here, in the `model-router.models/3` shape."""
     reg, options, table, usable = snap.registry, snap.options, snap.health, snap.usable
     limit = options.cap
-    allowed = snap.allowed.permitted(reg, snap.sendable)
+    allowed = snap.permitted
     rows = []
     for name in reg.by_strength():
         if limit and reg.strength(name) > reg.strength(limit):
