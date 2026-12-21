@@ -3365,6 +3365,17 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
                 self.assertIn("restart Claude Code so it loads", text)
                 shutil.rmtree(where)
 
+    def test_an_added_folders_command_changed_since_the_start_holds_nothing(self):
+        commands = self.other / ".claude" / "commands"
+        commands.mkdir(parents=True)
+        (commands / "other.md").write_bytes(PLAIN.encode())
+        self.started(["claude", "--add-dir", str(self.other)])
+        self.nested()
+        self.recorded()
+        (commands / "deploy.md").write_bytes(PLAIN.encode())
+        with self.at({commands: self.now - 60, commands / "deploy.md": self.now - 60}):
+            self.assertIn("restart Claude Code so it loads", self.asked("deploy"))
+
     def test_a_refused_nested_copy_yields_once_the_personal_copy_is_read(self):
         self.nested()
         self.put(PLAIN.encode(), self.home / "skills", name="deploy")

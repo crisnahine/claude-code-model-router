@@ -2636,7 +2636,8 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
             wins = outranks(base / "skills", leaf, base / "skills" / leaf / "SKILL.md", hits, skill_mains)
             # With no limit, a copy Claude Code may not have read as it is now holds nothing.
             entry = base / "skills" / leaf / "SKILL.md"
-            why = _unloaded(entry, base, "skills", home, project, cache) if not limited and any(wins) else ""
+            why = _unloaded(entry, base, "skills", home, project, cache, base in loaded) \
+                if not limited and any(wins) else ""
             shadowed = shadowed or wins[0] and not why
             holds = bool(wins[1]) and (not (added or listed or limited) or _named_at_start(entry, base, SKILL_BYTES))
             mine = base == home and holds and _personal_holds(entry, limited)
@@ -2668,7 +2669,9 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
             if not any(wins):
                 file = next((path for path, _ in hits if path.parent == base / "commands" / leaf), file)
                 wins = outranks(base / "commands", leaf, file, hits, command_mains, False)
-            why = _unloaded(file, base, "commands", home, project, cache) if not limited and wins[0] else ""
+            # Measured on 2.1.351 and 2.1.352: an --add-dir folder's command kept the copy read at the start.
+            why = _unloaded(file, base, "commands", home, project, cache, base in loaded and base.parent not in added) \
+                if not limited and wins[0] else ""
             shadowed = shadowed or wins[0] and not why
             search.fresh = _sooner(search.fresh, why)
             holds = bool(wins[1]) and (not (listed or limited) or _named_at_start(file, base, FILE_BYTES))
@@ -2871,11 +2874,13 @@ def _sooner(was: str, why: str) -> str:
     return was if was == "restart" or why not in UNREAD_ADVICE else why
 
 
-def _unloaded(path: Path, base: Path, kind: str, home: Path, project: Path, read: dict | None) -> str:
+def _unloaded(path: Path, base: Path, kind: str, home: Path, project: Path, read: dict | None,
+              watched: bool = True) -> str:
     """With no limit, why Claude Code may not hold the start, personal or command copy `path` in `base / kind` as it is
     now: "restart" where that folder was missing at the start, is another folder or wasn't recorded, which Claude Code
-    never reads again, or a `ConfigChange` hook may block the reload; "wait" where it changed in the last few seconds;
-    "named" for a personal skill that names another; else "". "" too where the process start can't be read."""
+    never reads again, where it isn't `watched` for changes, or a `ConfigChange` hook may block the reload; "wait" where
+    it changed in the last few seconds; "named" for a personal skill that names another; else "". "" too where the
+    process start can't be read."""
     began = launch.started(os.environ.get("CLAUDE_PID"))
     if began is None:
         return ""
@@ -2883,7 +2888,8 @@ def _unloaded(path: Path, base: Path, kind: str, home: Path, project: Path, read
     if _changed(path, base, began) is not None:
         folder = base / kind
         was = _held().get(str(folder), ())
-        if was is None or was == () or not agents.same_folder(folder, was) or settings.change_hooked(project, read):
+        if was is None or was == () or not agents.same_folder(folder, was) or not watched \
+                or settings.change_hooked(project, read):
             return "restart"
         # Windows shows a rename into the name only on the folder above.
         steps = (path, path.parent, folder) if WRITE_TIMES else (path, path.parent)
