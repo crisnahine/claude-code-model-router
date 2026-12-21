@@ -110,6 +110,7 @@ class _Search:
         self.doubts: list[tuple[Path, Path, bool, str]] = []  # each such file: its .claude folder, path, skill, key
         self.shadowed = False  # a start, personal or --add-dir copy Claude Code surely offers holds the bare name
         self.active = False  # with no limit, a start skill the listing shows active past its `paths` holds the bare name
+        self.fresh = False  # with no limit, a personal copy of the name made since the start holds it only after a restart
         self.bundled = False  # else a bundled skill that is on holds it
         self.anchored: set[Path] = set()  # a nested skill file and folder the transcript dates, see `_nested_copy`
         self.unloaded: tuple | None = None  # why the transcript can't date a nested copy, for the refusal
@@ -532,7 +533,8 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                 named = _named(info, definition, options)
                 moved = router._moved_text(reg, facts, named)
                 then = (f", or to type {'/' + label if label else 'its command'} to run it as written, which skips this check"
-                        if not limited else
+                        + (", or to restart Claude Code so their own skill of that name, made since it started, holds it"
+                           if search.fresh else "") if not limited else
                         " (a skill call has no model to raise)" if where.startswith("below") else "")
                 held = (f" This session was resumed, and a resumed session lists no skill again that its earlier run "
                         f"listed, so the router can't tell whether {_shown(search.doubts[0][1], snap.project)}, which its "
@@ -2631,7 +2633,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
         for i, (base, source) in enumerate(skill_bases):
             hits = _in_skills(base / "skills", leaf, source, search)
             wins = outranks(base / "skills", leaf, base / "skills" / leaf / "SKILL.md", hits, skill_mains)
-            # Claude Code may not have a personal copy made since the start, so with no limit it holds nothing yet.
+            # Claude Code may not have a personal copy made since the start, so with no limit it holds nothing until a restart.
             fresh = not limited and base == home and any(wins) and launch.started(os.environ.get("CLAUDE_PID")) \
                 is not None and not _named_at_start(base / "skills" / leaf / "SKILL.md", base, SKILL_BYTES)
             shadowed = shadowed or wins[0] and not fresh
@@ -2640,6 +2642,8 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
             own, kept = own or holds and bool(added or listed), kept or holds
             first = first or base == home and holds and not fresh and _personal_holds(base / "skills" / leaf / "SKILL.md",
                                                                                       limited)
+            search.fresh = search.fresh or fresh and bool(wins[1]) and _personal_holds(base / "skills" / leaf / "SKILL.md",
+                                                                                       limited)
             read.append((base, i in lent, hits))
         # A managed skill runs over a personal one, and no probe has loaded one.
         first = first and not any(hits for base, _, hits in read if base.parent in managed)

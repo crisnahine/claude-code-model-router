@@ -3199,7 +3199,9 @@ class APersonalSkillOverAStartCopy(SessionPluginCase):
         for kind, path, remove in self.copies():
             for made in (self.personal, self.personal.parent, self.home / "skills"):
                 with self.subTest(kind=kind, made=made.name), self.newer(made):
-                    self.assertIn("above the session's model", self.asked("deploy"))
+                    text = self.asked("deploy")
+                    self.assertIn("above the session's model", text)
+                    self.assertIn("so their own skill of that name", text)
             remove(path)
 
     def test_with_no_limit_a_personal_copy_new_since_the_start_leaves_a_nested_fork_judged(self):
