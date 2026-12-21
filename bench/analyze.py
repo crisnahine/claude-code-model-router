@@ -722,15 +722,38 @@ def _seconds(row: dict, bare: bool = False) -> float:
     return (row["wall_ms"] - (_waited(row) if bare else 0)) / 1000
 
 
-def task_ratio(mine: list[dict], theirs: list[dict], bare: bool = False) -> float | None:
-    """The median over the tasks both ran of each task's median wall time in `mine` over its median in `theirs`, with
-    the wakeup waits taken out when `bare`."""
+def task_ratios(mine: list[dict], theirs: list[dict], bare: bool = False) -> list[float]:
+    """For each task both ran, the median wall time in `mine` over the median in `theirs`, with the wakeup waits taken
+    out when `bare`."""
     ratios = []
     for task in sorted({r["task"] for r in mine} & {r["task"] for r in theirs}):
         base = _median([_seconds(r, bare) for r in theirs if r["task"] == task])
         if base > 0:
             ratios.append(_median([_seconds(r, bare) for r in mine if r["task"] == task]) / base)
+    return ratios
+
+
+def task_ratio(mine: list[dict], theirs: list[dict], bare: bool = False) -> float | None:
+    """The median of `task_ratios`."""
+    ratios = task_ratios(mine, theirs, bare)
     return _median(ratios) if ratios else None
+
+
+def fisher_exact(a: int, n: int, b: int, m: int) -> float:
+    """The two-sided exact p of `a` of `n` against `b` of `m`: the chance, with the total fixed, of a split no likelier
+    than the one seen."""
+    total = a + b
+
+    def odds(x: int) -> int:
+        return math.comb(n, x) * math.comb(m, total - x)
+
+    seen = odds(a)
+    return min(1.0, sum(odds(x) for x in range(max(0, total - m), min(n, total) + 1) if odds(x) <= seen)
+               / math.comb(n + m, total))
+
+
+# Runs that set a wakeup at all, as (runs that did, of how many runs), read from the kept transcripts, which no row records.
+WAKEUPS_SET = {"plugin": (12, 96), "defaults": (8, 96)}
 
 
 def _wall_time(rows: list[dict], configs: list[str]) -> list[str]:
@@ -746,19 +769,19 @@ def _wall_time(rows: list[dict], configs: list[str]) -> list[str]:
 
     lines = [
         "### Wall time", "",
-        "Wall time is the runner's clock around each run's `claude` process (`wall_ms`). A headless session waits "
-        "for every `ScheduleWakeup` it set. So a run that set one while its agents worked, then answered, sat idle "
-        "until it fired. `wakeup_wait_ms` is that idle time. It runs from the last entry any of the run's "
-        "transcripts wrote before the wakeup's prompt to that prompt. It counts only when the session and every "
-        "subagent had ended their turn. A run stopped at its time limit before its wakeup fired counts no wait, and "
-        "a row with no `wakeup_wait_ms` counts in full.", "",
+        "Wall time is the runner's clock around each run's `claude` process (`wall_ms`). A headless session doesn't "
+        "exit while a `ScheduleWakeup` it set is still pending. So a run that set one while its agents worked, then "
+        "answered without cancelling it, sat idle until it fired. `wakeup_wait_ms` is that idle time. It runs from "
+        "the last entry any of the run's transcripts wrote to the wakeup's prompt, or to the end of a run the time "
+        "limit stopped with the wakeup still pending. It counts only when the session and every subagent had ended "
+        "their turn. A row with no `wakeup_wait_ms` counts in full.", "",
         f"Each configuration is set against `{SPLIT_STRONG}` over the tasks both ran. Times `{SPLIT_STRONG}` divides "
         "the summed wall times. The median task ratio divides each task's median run by its median run under "
         f"`{SPLIT_STRONG}`, then takes the median over the tasks.", "",
         f"| Configuration | Runs | Wall time | Times `{SPLIT_STRONG}` | Wakeup waits | Without them | Times "
         f"`{SPLIT_STRONG}` | Median task ratio | Without the waits |",
         "| :- | -: | -: | -: | :- | -: | -: | -: | -: |"]
-    waited = []
+    waited, held_runs = [], {}
     for config in configs:
         mine = [r for r in timed if r["config"] == config and r["task"] in {b["task"] for b in base}]
         theirs = [r for r in base if r["task"] in {m["task"] for m in mine}]
@@ -775,12 +798,38 @@ def _wall_time(rows: list[dict], configs: list[str]) -> list[str]:
                      f"| {ratio(bare, their_bare)} | "
                      + " | ".join("n/a" if r is None else f"{r:.2f}" for r in by_task) + " |")
         waited += [(config, r) for r in held]
+        held_runs[config] = (len(held), len(mine), mine, theirs)
+    lines += _wakeup_notes(held_runs)
     if waited:
         lines += ["", "Runs that waited on a wakeup, the longest wait first in each configuration:", "",
                   "| Configuration | Task | Batch | Wait | Wall time |", "| :- | :- | :- | -: | -: |",
                   *[f"| `{config}` | `{r['task']}` | {r.get('batch') or '?'} | {_waited(r) / 1000:,.0f} s | "
                     f"{_seconds(r):,.0f} s |" for config, r in waited]]
     return [*lines, ""]
+
+
+def _wakeup_notes(held_runs: dict) -> list[str]:
+    """Which arm sat on a wakeup, and how far one task moves the median task ratio, for the router against the baseline."""
+    if "plugin" not in held_runs:
+        return []
+    held, runs, mine, theirs = held_runs["plugin"]
+    base_held = sum(_waited(r) > 0 for r in theirs)
+    text = (f"The `plugin` arm had {held} of {runs} runs wait on a wakeup against {base_held} of {len(theirs)} under "
+            f"`{SPLIT_STRONG}` (Fisher exact p = {fisher_exact(held, runs, base_held, len(theirs)):.2f}).")
+    (kept, of), (their_kept, their_of) = WAKEUPS_SET["plugin"], WAKEUPS_SET[SPLIT_STRONG]
+    if (runs, len(theirs)) == (of, their_of):
+        text += (f" Counting runs that set a wakeup at all, it was {kept} of {of} `plugin` runs against {their_kept} of "
+                 f"{their_of} (p = {fisher_exact(kept, of, their_kept, their_of):.2f}).")
+    spans = []
+    for bare in (False, True):
+        ratios = task_ratios(mine, theirs, bare)
+        if len(ratios) > 1:
+            lone = [_median(ratios[:i] + ratios[i + 1:]) for i in range(len(ratios))]
+            spans.append((min(lone), max(lone)))
+    if len(spans) == 2:
+        text += (f" Leaving one task out moves the median task ratio of `plugin` to between {spans[0][0]:.2f} and "
+                 f"{spans[0][1]:.2f} ({spans[1][0]:.2f} and {spans[1][1]:.2f} without the waits).")
+    return ["", text]
 
 
 def _beyond(rows: list[dict]) -> list[str]:

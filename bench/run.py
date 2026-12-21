@@ -929,29 +929,40 @@ def _turn_ended(entries: list[tuple[float, dict]], before: float) -> bool:
     return last in (None, "assistant") and asked <= answered
 
 
-def wakeup_wait_ms(folder: Path) -> int | None:
-    """How long a run sat idle until a `ScheduleWakeup` it set fired, since a headless session waits for one: for each
-    prompt a wakeup delivered, the time since the last entry any of the run's transcripts wrote before it, counted when
-    the session and every subagent had ended their turn. None when `folder` holds no session transcript."""
+def wakeup_wait_ms(folder: Path, wall_ms: float | None = None) -> int | None:
+    """How long a run sat idle on a `ScheduleWakeup` it set, since a headless session doesn't exit while one is still
+    pending: for each prompt a wakeup delivered, the time since the last entry any of the run's transcripts wrote before
+    it. With `wall_ms`, a wakeup still pending when the run ended counts the time from that last entry to the run's end.
+    Counted only when the session and every subagent had ended their turn. None when `folder` holds no session
+    transcript."""
     mains = sorted(folder.glob("*.jsonl")) if folder.is_dir() else []
     if not mains:
         return None
     total = 0.0
     for main in mains:
-        entries, others, prompts = _stamped(main), None, set()
+        entries, prompts, pending = _stamped(main), set(), False
+        subs = [_stamped(p) for p in sorted(main.with_suffix("").rglob("*.jsonl"))]
+
+        def idle(until: float) -> float:
+            # A queued prompt is stamped when the wakeup fires, so it is no sign of work.
+            quiet = [w for w, e in entries if w < until and e.get("type") != "queue-operation"]
+            quiet += [w for other in subs for w, _ in other if w < until]
+            return until - max(quiet) if quiet and all(_turn_ended(t, until) for t in [entries, *subs]) else 0
+
         for when, entry in entries:
             if entry.get("type") == "assistant":
-                prompts |= {b["input"]["prompt"].strip() for b in _blocks(entry)
-                            if b.get("type") == "tool_use" and b.get("name") == "ScheduleWakeup"
-                            and isinstance(b.get("input"), dict) and isinstance(b["input"].get("prompt"), str)}
+                for b in _blocks(entry):
+                    given = b.get("input") if b.get("type") == "tool_use" and b.get("name") == "ScheduleWakeup" else None
+                    if isinstance(given, dict) and given.get("stop") is True:
+                        pending = False
+                    elif isinstance(given, dict) and isinstance(given.get("prompt"), str):
+                        prompts.add(given["prompt"].strip())
+                        pending = True
             elif entry.get("type") == "user" and _said(entry).strip() in prompts - {""}:
-                if others is None:
-                    others = [_stamped(p) for p in sorted(main.with_suffix("").rglob("*.jsonl"))]
-                # A queued prompt is stamped when the wakeup fires, so it is no sign of work.
-                quiet = [w for w, e in entries if w < when and e.get("type") != "queue-operation"]
-                quiet += [w for other in others for w, _ in other if w < when]
-                if quiet and all(_turn_ended(t, when) for t in [entries, *others]):
-                    total += when - max(quiet)
+                total += idle(when)
+                pending = False
+        if pending and wall_ms is not None and entries:
+            total += idle(entries[0][0] + wall_ms / 1000)
     return round(total * 1000)
 
 
@@ -1221,7 +1232,7 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
         ledger = ledger_rows(env) if config.get("plugin") else None
         types = agent_types(env)
         spent = transcript_spend(session_dir(env))
-        waited = wakeup_wait_ms(session_dir(env))
+        waited = wakeup_wait_ms(session_dir(env), round((timing.get("ended", time.monotonic()) - clock) * 1000))
         final = final_answer(task["dir"] / "repo", work, answer)
         # A run the harness cut short isn't solved, whatever it had written by then.
         graded = (Grade("fail", f"the harness stopped the run ({stopped_by}), so it isn't solved",

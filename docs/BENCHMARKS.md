@@ -75,17 +75,19 @@ Verdicts for `plugin-held`, by the same rule:
 
 ### Wall time
 
-Wall time is the runner's clock around each run's `claude` process (`wall_ms`). A headless session waits for every `ScheduleWakeup` it set. So a run that set one while its agents worked, then answered, sat idle until it fired. `wakeup_wait_ms` is that idle time. It runs from the last entry any of the run's transcripts wrote before the wakeup's prompt to that prompt. It counts only when the session and every subagent had ended their turn. A run stopped at its time limit before its wakeup fired counts no wait, and a row with no `wakeup_wait_ms` counts in full.
+Wall time is the runner's clock around each run's `claude` process (`wall_ms`). A headless session doesn't exit while a `ScheduleWakeup` it set is still pending. So a run that set one while its agents worked, then answered without cancelling it, sat idle until it fired. `wakeup_wait_ms` is that idle time. It runs from the last entry any of the run's transcripts wrote to the wakeup's prompt, or to the end of a run the time limit stopped with the wakeup still pending. It counts only when the session and every subagent had ended their turn. A row with no `wakeup_wait_ms` counts in full.
 
 Each configuration is set against `defaults` over the tasks both ran. Times `defaults` divides the summed wall times. The median task ratio divides each task's median run by its median run under `defaults`, then takes the median over the tasks.
 
 | Configuration | Runs | Wall time | Times `defaults` | Wakeup waits | Without them | Times `defaults` | Median task ratio | Without the waits |
 | :- | -: | -: | -: | :- | -: | -: | -: | -: |
-| `plugin` | 96 | 44,255 s | 1.24 | 14,775 s in 11 runs | 29,480 s | 0.95 | 1.09 | 1.22 |
-| `defaults` | 96 | 35,608 s | 1.00 | 4,607 s in 3 runs | 31,001 s | 1.00 | 1.00 | 1.00 |
-| `haiku-medium` | 96 | 48,857 s | 1.37 | 6,076 s in 5 runs, 1 run not recorded | 42,781 s | 1.38 | 1.41 | 1.41 |
-| `plugin-held` | 96 | 33,571 s | 0.94 | 8,038 s in 6 runs | 25,533 s | 0.82 | 1.00 | 1.01 |
-| `sonnet-medium` | 96 | 25,858 s | 0.73 | 6,220 s in 4 runs, 2 runs not recorded | 19,638 s | 0.63 | 0.78 | 0.78 |
+| `plugin` | 96 | 44,255 s | 1.24 | 15,202 s in 12 runs | 29,053 s | 0.97 | 1.09 | 1.22 |
+| `defaults` | 96 | 35,608 s | 1.00 | 5,523 s in 4 runs | 30,085 s | 1.00 | 1.00 | 1.00 |
+| `haiku-medium` | 96 | 48,857 s | 1.37 | 6,076 s in 5 runs, 1 run not recorded | 42,781 s | 1.42 | 1.41 | 1.41 |
+| `plugin-held` | 96 | 33,571 s | 0.94 | 8,038 s in 6 runs | 25,533 s | 0.85 | 1.00 | 1.01 |
+| `sonnet-medium` | 96 | 25,858 s | 0.73 | 6,220 s in 4 runs, 2 runs not recorded | 19,638 s | 0.65 | 0.78 | 0.78 |
+
+The `plugin` arm had 12 of 96 runs wait on a wakeup against 4 of 96 under `defaults` (Fisher exact p = 0.06). Counting runs that set a wakeup at all, it was 12 of 96 `plugin` runs against 8 of 96 (p = 0.48). Leaving one task out moves the median task ratio of `plugin` to between 1.03 and 1.15 (1.15 and 1.29 without the waits).
 
 Runs that waited on a wakeup, the longest wait first in each configuration:
 
@@ -102,9 +104,11 @@ Runs that waited on a wakeup, the longest wait first in each configuration:
 | `plugin` | `review-seeded-diff` | r3 | 1,060 s | 1,251 s |
 | `plugin` | `migrate-logging-six-packages` | r3 | 1,025 s | 1,320 s |
 | `plugin` | `security-tar-symlink-chain` | r3 | 493 s | 1,829 s |
+| `plugin` | `deadlock-three-modules` | r2 | 428 s | 2,400 s |
 | `defaults` | `review-billing-change` | r2 | 1,809 s | 1,885 s |
 | `defaults` | `rules-expense-claims` | r3 | 1,659 s | 1,861 s |
 | `defaults` | `migrate-logging-six-packages` | r2 | 1,139 s | 1,307 s |
+| `defaults` | `deadlock-three-modules` | r2 | 916 s | 2,400 s |
 | `haiku-medium` | `migrate-logging-six-packages` | r2 | 1,540 s | 1,881 s |
 | `haiku-medium` | `audit-retry-budgets` | r3 | 1,190 s | 2,095 s |
 | `haiku-medium` | `rules-expense-claims` | r3 | 1,189 s | 1,444 s |

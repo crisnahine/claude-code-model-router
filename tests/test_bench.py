@@ -207,6 +207,28 @@ class Analysis(unittest.TestCase):
                          ["`plugin`", "`lookup-0`", "b1", "200 s", "300 s"])
         self.assertNotIn("### Wall time", self.page_of(self.wall_rows("plugin", [1, 1, 1, 1], [0, 0, 0, 0])))
 
+    def test_the_wall_time_section_says_the_wakeup_waits_by_arm_and_how_far_one_task_moves_the_median(self):
+        plugin = self.wall_rows("plugin", [100, 300, 50, 50], [0, 200, 0, 0])
+        page = self.page_of(plugin + self.wall_rows("defaults", [100, 100, 100, 100], [0, 0, 0, 0]))
+        section = page.split("### Wall time", 1)[1].split("###", 1)[0]
+        for part in ("doesn't exit while a `ScheduleWakeup`", "had 1 of 4 runs wait on a wakeup",
+                     "against 0 of 4 under `defaults`", "(Fisher exact p = 1.00)", "between 0.50 and 2.00",
+                     "(0.50 and 1.00 without the waits)"):
+            self.assertIn(part, section)
+        self.assertNotIn("waits for every", section)
+        self.assertNotIn("set a wakeup at all", section)
+        with unittest.mock.patch.object(analyze, "WAKEUPS_SET", {"plugin": (3, 4), "defaults": (1, 4)}):
+            section = self.page_of(plugin + self.wall_rows("defaults", [100] * 4, [0] * 4)).split("### Wall time", 1)[1]
+        for part in ("set a wakeup at all", "3 of 4 `plugin` runs against 1 of 4", "(p = 0.49)"):
+            self.assertIn(part, section)
+
+    def test_the_exact_fisher_test_gives_the_two_sided_p_of_a_two_by_two_table(self):
+        self.assertAlmostEqual(analyze.fisher_exact(11, 96, 3, 96), 0.049, places=3)
+        self.assertAlmostEqual(analyze.fisher_exact(12, 96, 8, 96), 0.4793, places=3)
+        self.assertAlmostEqual(analyze.fisher_exact(0, 5, 0, 5), 1.0)
+        self.assertAlmostEqual(analyze.fisher_exact(5, 5, 0, 5), 2 / 252)
+        self.assertAlmostEqual(analyze.fisher_exact(1, 4, 3, 4), 0.4857, places=3)
+
     def test_the_all_tasks_verdict_of_a_pair_counts_only_the_tasks_both_arms_ran(self):
         data = (spread("plugin", "lookup", 6, 12, 0.10) + spread("defaults", "lookup", 6, 12, 0.50)
                 + rows("plugin", "bugfix", [0.1] * 12, [True] * 12, task="bugfix-x"))
@@ -3701,6 +3723,30 @@ class WakeupWait(unittest.TestCase):
         (self.folder / "s1" / "subagents" / "agent-a1.jsonl").unlink()
         self.assertEqual(run.wakeup_wait_ms(self.folder), 0)
 
+    def test_a_cancelled_wakeup_counts_nothing_even_at_the_end_of_the_run(self):
+        stop = {"type": "tool_use", "id": "w2", "name": "ScheduleWakeup", "input": {"stop": True}}
+        self.main((20, said("assistant", stop)), (20.1, said("user", {"type": "tool_result", "tool_use_id": "w2",
+                                                                      "content": "Loop stopped"})),
+                  (40, said("assistant", {"type": "text", "text": "Done."})))
+        self.assertEqual(run.wakeup_wait_ms(self.folder, 2400000), 0)
+
+    def test_a_run_stopped_with_its_wakeup_pending_counts_the_tail(self):
+        self.main((40, said("assistant", {"type": "text", "text": "Done."})))
+        self.assertEqual(run.wakeup_wait_ms(self.folder, 2400000), 2360000)
+        self.assertEqual(run.wakeup_wait_ms(self.folder), 0)
+
+    def test_a_pending_wakeup_counts_no_tail_while_an_agent_still_works(self):
+        call = {"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "sleep 2000"}}
+        self.main((40, said("assistant", {"type": "text", "text": "Done."})))
+        stamped(self.folder / "s1" / "subagents" / "agent-a1.jsonl", (6, said("user", text="brief")),
+                (30, said("assistant", call)))
+        self.assertEqual(run.wakeup_wait_ms(self.folder, 2400000), 0)
+
+    def test_a_wakeup_that_fired_leaves_no_tail(self):
+        self.main((40, said("assistant", {"type": "text", "text": "Done."})), (1840, FIRED),
+                  (1842, said("assistant", {"type": "text", "text": "Nothing left."})))
+        self.assertEqual(run.wakeup_wait_ms(self.folder, 2400000), 1800000)
+
     def test_each_fired_wakeup_counts_and_a_prompt_no_wakeup_set_does_not(self):
         self.main((40, said("assistant", {"type": "text", "text": "Done."})), (1840, FIRED),
                   (1841, said("assistant", WAKE)), (1841.5, said("user", ANSWERED)),
@@ -3751,7 +3797,7 @@ class WakeupWait(unittest.TestCase):
                     waited[row["config"]] = (runs + 1, ms + row["wakeup_wait_ms"])
         self.assertEqual(lacking, [])
         self.assertEqual({c: (n, round(ms / 1000)) for c, (n, ms) in waited.items()},
-                         {"defaults": (3, 4607), "haiku-medium": (5, 6076), "plugin": (11, 14775),
+                         {"defaults": (4, 5523), "haiku-medium": (5, 6076), "plugin": (12, 15202),
                           "plugin-held": (6, 8038), "sonnet-medium": (4, 6220)})
         self.assertEqual(sorted(unknown), [("r1", "sonnet-medium", "security-tar-symlink-chain"),
                                            ("r4", "haiku-medium", "security-tar-symlink-chain"),

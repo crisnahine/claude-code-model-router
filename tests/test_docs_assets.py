@@ -239,13 +239,19 @@ class DocsAssets(unittest.TestCase):
                 return statistics.median(seconds(r, bare) for r in rows if r["config"] == arm and r["task"] == task)
             return statistics.median(mid(config, t) / mid("defaults", t) for t in {r["task"] for r in rows})
 
-        names = ("README.md", "site/index.html", "site/llms.txt", "docs/FAQ.md")
+        names = ("README.md", "site/index.html", "site/llms.txt", "docs/FAQ.md", "bench/README.md", "CHANGELOG.md")
         texts = {name: (ROOT / name).read_text(encoding="utf-8") for name in names}
         wanted = {name: [f"{summed('plugin') / summed('defaults'):.2f} times"] for name in names}
         for name in ("README.md", "site/index.html"):
             wanted[name].append(f"{summed('plugin-held') / summed('defaults'):.2f} times")
-        for name in ("README.md", "site/index.html", "site/llms.txt"):
-            wanted[name] += [f"{by_task('plugin', bare):.2f} times" for bare in (False, True)]
+        for name in ("README.md", "site/index.html", "site/llms.txt", "bench/README.md"):
+            wanted[name] += [f"{by_task('plugin', bare):.2f}" for bare in (False, True)]
+        for name in ("README.md", "site/index.html"):
+            wanted[name] += [f"{by_task('plugin-held', bare):.2f}" for bare in (False, True)]
+        # The per-task figure in plain words beside every summed one.
+        self.assertEqual([round(by_task("plugin", bare), 1) for bare in (False, True)], [1.1, 1.2])
+        for name in names:
+            wanted[name].append("about 1.1 to 1.2 times as long")
         wanted["site/index.html"] += [f"{summed(c):,.0f} s" for c in ("plugin", "defaults")]
         for name, figures in wanted.items():
             for figure in figures:
