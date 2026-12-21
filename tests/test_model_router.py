@@ -8423,7 +8423,8 @@ class SubagentChecks(Sandbox):
                     f'cd /tmp\ncd "$D"\ncd docs\n{write}', f'cd docs\ncd "$D"\ncd sub\n{write}',
                     # A move that may not have happened, or not in this shell.
                     f'cd "$D" || cd /tmp\n{write}', f"cd /tmp | cat\n{write}", f"cd /tmp && sleep 1 &\n{write}",
-                    f"if [ -d x ]; then\n  cd /tmp\nfi\n{write}", f"timeout 5 bash <<A\ncd /tmp\nA\n{write}",
+                    f"if [ -d x ]; then\n  cd /tmp\nfi\n{write}", f'if [ -d x ]; then cd "$D"; fi\n{write}', f'for d in a; do cd "$D"; {write}\ndone',
+                    f"timeout 5 bash <<A\ncd /tmp\nA\n{write}",
                     # A move in a subshell, a substitution or backticks, on one line or over several.
                     f"(cd /tmp; ls)\n{write}", f"(\ncd /tmp\nmake\n)\n{write}", f"out=$(\ncd /tmp\nmake\n)\n{write}",
                     "ls\n(cd docs; cat > page.md <<EOF)\nline\nEOF", f"x=`cd /tmp && pwd`\n{write}", f"(cd /tmp && true) && {write}", f"echo `pwd` && cd /tmp && {write}",
@@ -8456,15 +8457,28 @@ class SubagentChecks(Sandbox):
         write, text = "cat > ci.yml <<EOF\nhi\nEOF", "@'\nA\n'@"
         inside = (f'cd "$REPO/.github/workflows" && {write}', f'W=.github/workflows; cd "$W" && {write}', f'R=.; W=$R/.github\ncd "$W"\n{write}',
                   f"(cd .github/workflows && {write}\n)", f"pushd .github/workflows\n{write}", f"cd .github\nN=$(date)\n{write}",
-                  f'cd "$D"\ncd .github\n{write}', f'cd "$(git rev-parse --show-toplevel)/.github"\n{write}')
+                  f'cd "$REPO/src/Vendor"; {write}', f'cd "$D"\ncd .github\n{write}', f'cd "$(git rev-parse --show-toplevel)/.github"\n{write}')
         outside = (f'cd "$HOME/.config" && {write}', f'W=~/.cache/x; cd "$W" && {write}', f'W=/tmp/.venv; cd "$W/a" && {write}',
                    f'(cd ~/.config && ls)\ncd "$D"\n{write}', f'cd "$D"; cat .github/a.yml\n{write}')
         powershell = (f'Set-Location "$root/.github"\n{text} | Set-Content ci.yml', f"{text} | Set-Content -Path (Join-Path $root '.github/ci.yml')",
                       f"{text} | Set-Content .github/ci.yml -Value ($c.Trim())")
-        for tool, commands, counts in (("Bash", inside, True), ("Bash", outside, False), ("PowerShell", powershell, True)):
+        hidden = (f"{text} | Set-Content -Path (New-TemporaryFile).FullName", f'{text} | Set-Content "$env:TEMP/a.md" -Value ($c -replace "a","b").Trim()')
+        for tool, commands, counts in (("Bash", inside, True), ("Bash", outside, False), ("PowerShell", powershell, True), ("PowerShell", hidden, False)):
             for command in commands:
                 with self.subTest(command=command):
                     self.assertEqual(self.asks(command, tool=tool), counts)
+
+    def test_a_project_under_a_dot_folder_is_no_folder_the_scan_skips(self):
+        write, outer = "cat > notes.md <<EOF\nhi\nEOF", self.project
+        for name in (".claude/worktrees/a1", "build/app"):
+            with mock.patch.object(self, "project", outer.parent / name):
+                here = shlex.quote(str(self.project))
+                with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
+                    self.project.mkdir(parents=True)
+                    for command, counts in ((f"cd {here} && git status | head\ncd /tmp && {write}", False), (f'cd {here}; cd "$D" && {write}', False),
+                                            (f'cd {here}/.github; cd "$D"\ncd {here}/.github | cat\n{write}', True)):
+                        with self.subTest(command=command, name=name):
+                            self.assertEqual(self.asks(command), counts)
 
     def test_a_write_in_an_unknown_folder_counts_when_the_check_beside_it_never_started(self):
         command = 'cd "$D"\ncat > notes.md <<EOF\nhi\nEOF\nruff check docs'

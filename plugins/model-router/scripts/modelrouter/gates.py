@@ -709,7 +709,7 @@ def _moved_to(line: str, base: str | None, pushed: list) -> str | None:
 _MOVE_OR_TEE = _Lazy(r"""c["'\\]*d|p["'\\]*(?:u["'\\]*s["'\\]*h|o["'\\]*p)["'\\]*d|t["'\\]*e["'\\]*e""")
 _SHELL_MOVES = frozenset({"cd", "pushd", "popd"})
 _MOVED_TO = _Lazy(r"""(?<![\w./=-])(?:cd|pushd)[ \t]+((?:"[^"]{0,1024}"|'[^']{0,1024}'|\$\([^)]{0,1024}\)|[^\s;&|()])+)""")
-_HINTS = _Lazy(r"""[^\s;&|()'"`,=]+""")
+_HINTS = _Lazy(r"""(?<!\))[^\s;&|()'"`,=]+""")  # `(...).Trim` is no folder
 _SHELL_MOVE = _Lazy(r"(?<![\w./=-])(?:cd|pushd|popd)(?![\w./=-])")
 # A pipe, `||` or a lone `&`: a move beside one may not happen in this shell. `cd x || exit` did, where a later line runs.
 _PIPED = _Lazy(r"\|\|(?![ \t]*(?:exit|return)\b)|(?<!\|)\|(?!\|)|(?<![&>])&(?![&>])")
@@ -721,18 +721,22 @@ _NAMED = _Lazy(r"\$\{?(\w+)\}?")
 def _hidden_move(lines: list[str], parts: dict) -> bool:
     """Whether a move in these lines can't be followed line by line: one in a group, a branch, a pipe, the background, a
     substitution or quotes that span lines, or one a shell reads from a heredoc."""
-    if not any(words[0] in _SHELL_MOVES for found in parts.values() for words in found):
+    followed = sum(words[0] in _SHELL_MOVES for found in parts.values() for words in found)
+    if not followed and not any(_SHELL_MOVE.search(lines[n]) for n in parts):
         return False
     bare = _bare("\n".join(lines))
+    named = len(_SHELL_MOVE.findall(bare))
+    if not followed and not named:
+        return False
     return bool(re.search(r"[()`]", bare) or _BRANCH.search(bare)) \
         or any(_PIPED.search(line) and _SHELL_MOVE.search(line) for line in bare.split("\n")) \
         or any(_base(word) in _SHELLS for found in parts.values() for words in found for word in words) \
-        or len(_SHELL_MOVE.findall(bare)) != sum(words[0] in _SHELL_MOVES for found in parts.values() for words in found)
+        or named != followed
 
 
 def _skips(path: str) -> bool:
     """Whether the disk scan leaves out this path for a folder's name in it."""
-    return any(name in _NOT_WORK or name.startswith(".") and name.strip(".") for name in re.split(r"[/\\]", path))
+    return any(name.lower() in _NOT_WORK or name.startswith(".") and name.strip(".") for name in re.split(r"[/\\]", path))
 
 
 def _filled(word: str, values: dict) -> str:
@@ -754,7 +758,7 @@ def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False)
     lines = command.splitlines() if powershell else (_without_heredocs(command) if command.count("<<") > 1 else command).split("\n")
     readable = _outside_here_strings(lines) if powershell else set()
     moves = powershell and _MOVE_NAME.search(command.translate(_UNQUOTE).lower())  # no move word, no move to track
-    base, pushed, spent, unsure, values = None, [], 0, False, None
+    base, pushed, spent, unsure, values, roots = None, [], 0, False, None, None
     way: list[str] = []  # the words that led to a folder the command doesn't tell
     if not readable:  # a Bash command, or one with no here-string that may hand a heredoc to a Bash
         lines = lines[:max((n + 1 for n, line in enumerate(lines) if _HEREDOC.search(line)), default=0)]
@@ -774,12 +778,23 @@ def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False)
 
     def skipped(word: str) -> bool:
         """Whether this word names a folder in the project that the disk scan leaves out, or may."""
-        nonlocal values
+        nonlocal values, roots
         if values is None and "$" in word:
             values = {name: value.strip("\"'") for name, value in _ASSIGNED.findall("\n".join(lines)) if len(value) <= _PATH_LIMIT}
             values.setdefault("HOME", "~")
-        word = _own_home(_filled(word, values or {}))
-        return len(word) > _PATH_LIMIT or _skips(word) and bool(re.search(r"\$|[)`][/\\]", word) or reaches(_native(word)))
+        word = _native(_own_home(_filled(word, values or {})))
+        if len(word) > _PATH_LIMIT:
+            return True
+        if not _skips(word):
+            return False
+        if re.search(r"\$|[)`][/\\]", word):
+            return True
+        if not reaches(word):
+            return False
+        # A project can itself stand under a dot folder, as an agent's worktree does, and the scan starts below that.
+        roots = _scan_roots(hook_input)[0] if roots is None else roots
+        found = _real(os.path.join(cfg.project_dir(hook_input), word))
+        return found is None or not any(Path(found).is_relative_to(root) and not _skips(str(Path(found).relative_to(root))) for root in roots)
 
     def writes(path: str) -> bool:
         """Whether this target is surely a project file. One in a folder the command doesn't tell is only when the disk scan
@@ -879,6 +894,21 @@ _INTEGER = _Lazy(r"([+-]?)(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)([kKmMgG]?)")
 _SCAN_LIMIT, _SCAN_SECONDS = 20000, 3.0
 
 
+def _scan_roots(hook_input: dict) -> tuple[list[Path], bool]:
+    """The folders the disk scan starts in, and whether the project is one: a home folder or a drive root never is."""
+    try:
+        home = Path.home()
+        project, cwd = (root if root != Path(root.anchor) and not os.path.samefile(root, home) else None for root in (
+            Path(os.environ.get("CLAUDE_PROJECT_DIR") or cfg.project_dir(hook_input)).resolve(), cfg.project_dir(hook_input).resolve()))
+    except (OSError, RuntimeError):
+        return [], False
+    # A cwd inside the project is scanned with it, unless a dot folder the scan skips holds it, as one does an
+    # agent's worktree. A cwd above the project would bring in the folders beside it.
+    apart = project and cwd and cwd != project and cwd not in project.parents and (
+        project not in cwd.parents or any(part.startswith(".") for part in cwd.relative_to(project).parts))
+    return [root for root in (project, cwd if apart or not project else None) if root], bool(project)
+
+
 def _changed_on_disk(hook_input: dict, since: float, cut: list | None = None) -> list[tuple[float, str, int]]:
     """The time, path and size of each project file changed after `since`, less what .gitignore leaves out; a project
     past the scan limit reads as what the scan reached, and a home folder or drive root is never scanned. `cut` gets
@@ -886,20 +916,9 @@ def _changed_on_disk(hook_input: dict, since: float, cut: list | None = None) ->
     cut = [] if cut is None else cut
     # A file dated in the future would read as changed at every stop.
     found, now = [], store.now()
-    try:
-        home = Path.home()
-        project, cwd = (root if root != Path(root.anchor) and not os.path.samefile(root, home) else None for root in (
-            Path(os.environ.get("CLAUDE_PROJECT_DIR") or cfg.project_dir(hook_input)).resolve(), cfg.project_dir(hook_input).resolve()))
-    except (OSError, RuntimeError):
-        cut.append(None)
-        return found
+    roots, project = _scan_roots(hook_input)
     if not project:
         cut.append(None)
-    # A cwd inside the project is scanned with it, unless a dot folder the scan skips holds it, as one does an
-    # agent's worktree. A cwd above the project would bring in the folders beside it.
-    apart = project and cwd and cwd != project and cwd not in project.parents and (
-        project not in cwd.parents or any(part.startswith(".") for part in cwd.relative_to(project).parts))
-    roots = [root for root in (project, cwd if apart or not project else None) if root]
     for root in roots:
         found += _scan(root, since, now, cut)
     return found

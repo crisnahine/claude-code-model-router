@@ -285,9 +285,9 @@ _UNREPORTED = "background (not reported)"
 
 
 def _efforts(by_agent: dict[str, dict], spawned: dict[str, list], rows: list[dict]) -> None:
-    """For an agent with a stop on record, its calls by the effort they ran at: one that stopped counts once, at the
-    effort its last request carried where the mod saw it, else the one Claude Code reported then, and the calls with no stop on record are its newest spawns, at the effort the
-    router set. An agent with no stop on record gets no key."""
+    """For an agent with a stop on record, its calls by the effort they ran at. One that stopped counts once, at the effort
+    its last request carried where the mod saw it, else the one Claude Code reported then. The calls with no stop on
+    record are its newest spawns, at the effort the router set. An agent with no stop on record gets no key."""
     stopped: dict[object, tuple[str, str]] = {}
     sent = {str(r.get("agent_id")): r["effort"] for r in rows if r.get("event") == "usage" and r.get("effort") in cfg.EFFORTS}
     for r in rows:
