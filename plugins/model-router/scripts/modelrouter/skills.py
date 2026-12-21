@@ -570,7 +570,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                         _note_refused(path, name, watch)
                 # The wait or restart advice for another copy that would hold the name, not for this one.
                 then = (f", or to type {'/' + label if label else 'its command'} to run it as written, which skips this check"
-                        + (_advice(search, snap.project) if search.fresh_at != path else "") if not limited else
+                        + (_advice(search, snap.project, skill) if search.fresh_at != path else "") if not limited else
                         " (a skill call has no model to raise)" if where.startswith("below") else "")
                 held = (f" This session was resumed, and a resumed session lists no skill again that its earlier run "
                         f"listed, so the router can't tell whether {_shown(search.doubts[0][1], snap.project)}, which its "
@@ -720,8 +720,8 @@ def _kept_copy(name: str, files: list[Found], project: Path, log_path: object, s
                 continue
             return (f"the router refused {skill} at {_shown(path, project)} earlier in this Claude Code process, as "
                     f"running above the session's model, and {what} just now, and Claude Code may still run the copy it "
-                    f"read before, which the router can't read, so {it} can't run yet. Ask the user to try again in a few "
-                    f"seconds, once Claude Code has read {_shown(path, project)}.")
+                    f"read before, which the router can't read, so {it} can't run yet. "
+                    f"{_again(skill, 'read ' + _shown(path, project))}")
         return (f"the router refused {skill} at {_shown(path, project)} earlier in this Claude Code process, as "
                 f"running above the session's model, and {what} after that, and Claude Code keeps any copy it loaded, "
                 f"which the router can't read, so {it} can't run. Ask the user to {RESTART_ANY}, which drops "
@@ -3072,9 +3072,18 @@ def _keeps_name(path: Path, most: int) -> bool:
 # Measured on 2.1.351 and 2.1.352: a skill or command written in a folder watched from the start first ran 4.1 to 4.5 s
 # later, 22 runs.
 RELOAD_SECONDS = 10.0
+# Claude Code has read a change in a watched folder once the window has passed, so Claude can call again itself.
+AGAIN = ("Wait about {seconds} seconds (for example, run `sleep {seconds}`), then call {skill} again: by then "
+         "Claude Code has {seen}, and the router judges that copy.")
 UNREAD_ADVICE = {
-    "wait": ", or to try again in a few seconds, once Claude Code has read {}, changed just now",
-    "restart": ", or to restart Claude Code so it loads {}, made or changed since it started"}
+    "wait": ". Or wait about {seconds} seconds (for example, run `sleep {seconds}`), then call {skill} again: by then "
+            "Claude Code has read {shown}, changed just now, and the router judges that copy",
+    "restart": ", or to restart Claude Code so it loads {shown}, made or changed since it started"}
+
+
+def _again(skill: str, seen: str) -> str:
+    """The wait line: Claude calls `skill` again once Claude Code has `seen` the change."""
+    return AGAIN.format(seconds=round(RELOAD_SECONDS), skill=skill, seen=seen)
 
 
 def _sooner(was: str, why: str) -> str:
@@ -3089,11 +3098,12 @@ def _freshen(search: _Search, why: str, path: Path) -> None:
         search.fresh, search.fresh_at = kept, path
 
 
-def _advice(search: _Search, project: Path) -> str:
+def _advice(search: _Search, project: Path, skill: str) -> str:
     """The wait or restart advice for the copy that would hold the name, for a refusal's end."""
     if search.fresh not in UNREAD_ADVICE or search.fresh_at is None:
         return ""
-    return UNREAD_ADVICE[search.fresh].format(_shown(search.fresh_at, project))
+    return UNREAD_ADVICE[search.fresh].format(seconds=round(RELOAD_SECONDS), skill=skill,
+                                              shown=_shown(search.fresh_at, project))
 
 
 def _unread_copy(why: str, path: Path, skill: str, it: str, project: Path, gone: bool = False) -> str:
@@ -3104,23 +3114,22 @@ def _unread_copy(why: str, path: Path, skill: str, it: str, project: Path, gone:
     if gone and os.path.isfile(path):
         if why == "wait":
             return (f"{shown} no longer gives {_name_of(skill, it)} since just now, and Claude Code may still run a copy "
-                    f"of {skill} it read before, which the router can't read, so {it} can't run yet. Ask the user to try "
-                    f"again in a few seconds, once Claude Code has read {shown}.")
+                    f"of {skill} it read before, which the router can't read, so {it} can't run yet. "
+                    f"{_again(skill, 'read ' + shown)}")
         return (f"{shown} no longer gives {_name_of(skill, it)} since this Claude Code process started, and Claude Code "
                 f"may still run a copy of {skill} it loaded, which the router can't read, so {it} can't run. Ask the user "
                 f"to {RESTART_ANY}, so it loads {shown} as it is now.")
     if gone and why == "wait":
         return (f"{shown} was removed or renamed just now, and Claude Code may still run a copy of {skill} it read "
-                f"before, which the router can't read, so {it} can't run yet. Ask the user to try again in a few seconds, "
-                f"once Claude Code has seen it go.")
+                f"before, which the router can't read, so {it} can't run yet. {_again(skill, 'seen it go')}")
     if gone:
         return (f"{shown} was removed or renamed after this Claude Code process started, and Claude Code may still run "
                 f"a copy of {skill} it loaded, which the router can't read, so {it} can't run. Ask the user to "
                 f"{RESTART_ANY}, so it drops the copy it loaded.")
     if why == "wait":
         return (f"{shown} was made or changed just now, and Claude Code may not have read it yet and may still run an "
-                f"older copy of {skill}, which the router can't read, so {it} can't run yet. Ask the user to try again "
-                f"in a few seconds, once Claude Code has read {shown}.")
+                f"older copy of {skill}, which the router can't read, so {it} can't run yet. "
+                f"{_again(skill, 'read ' + shown)}")
     return (f"{shown} was made or changed after this Claude Code process started, and Claude Code may not have read it "
             f"and may still run an older copy of {skill}, which the router can't read, so {it} can't run. Ask the user "
             f"to {RESTART_ANY}, so it loads {shown} as it is now.")
@@ -3142,8 +3151,8 @@ def _held_line(info: dict, path: Path, skill: str, it: str, model: str, where: s
     if info["held"] == "wait":
         seen = "seen it go" if gone else f"read {shown}"
         return (f"{shown} {what} just now, and Claude Code may still run the copy of {skill} it read before, whose "
-                f"subagent runs on {model}, {where}, so {it} can't run yet. Ask the user to try again in a few seconds, "
-                f"once Claude Code has {seen}{limit}.")
+                f"subagent runs on {model}, {where}, so {it} can't run yet. {_again(skill, seen)}"
+                + (" Or ask the user to change max_tier or min_tier in /config." if mod else ""))
     then = "drops the copy it loaded" if gone else f"loads {shown} as it is now"
     return (f"{shown} {what} since this Claude Code process loaded it, and Claude Code may still run the copy of {skill} "
             f"it loaded, whose subagent runs on {model}, {where}, so {it} can't run. Ask the user to {RESTART_ANY}, so "
@@ -3230,6 +3239,22 @@ def _renamed(folder: Path) -> float | None:
     return _newest(folder) if own.st_ctime_ns > own.st_mtime_ns else None
 
 
+def _relinked(path: Path, folder: Path) -> float | None:
+    """When a link on the way from `folder` down to `path` was last made, by its own time alone: a link pointed
+    elsewhere keeps the times of the files it leads to, and a write in the folder it leads to moves no link."""
+    times = []
+    for step in path.parents:
+        try:
+            own = os.lstat(step)
+            if stat.S_ISLNK(own.st_mode) or getattr(own, "st_reparse_tag", 0):
+                times.append(launch.changed_by(own))
+        except (OSError, ValueError):
+            pass
+        if step == folder:
+            return max(times, default=None)
+    return None
+
+
 def _unloaded(path: Path, base: Path, kind: str, project: Path, read: dict | None, watched: bool = True) -> str:
     """With no limit, why Claude Code may not hold the copy `path` in `base / kind` as it is now: "restart" where it
     changed since the start and that folder was missing then, is another folder or wasn't recorded, which Claude Code
@@ -3237,7 +3262,7 @@ def _unloaded(path: Path, base: Path, kind: str, project: Path, read: dict | Non
     changed in the last few seconds; else "". Where the session start recorded the file, a change is a file of another
     identity, so one made beside it is none, and off Windows, where a write or a rename into the name moves the file's
     own time, a file still there is timed by itself and a folder renamed into place. "" too where the process start
-    can't be read."""
+    can't be read. A file older than the start that isn't the start's copy was moved in, so its folders time it too."""
     began = launch.started(os.environ.get("CLAUDE_PID"))
     if began is None:
         return ""
@@ -3253,7 +3278,9 @@ def _unloaded(path: Path, base: Path, kind: str, project: Path, read: dict | Non
             or settings.change_hooked(project, read):
         return "restart"
     when = _newest(path) if start and not WRITE_TIMES else None
-    when = _change_time(path, folder) if when is None else max(when, _renamed(path.parent) or when)
+    when = _change_time(path, folder) if when is None or when < began else max(when, _renamed(path.parent) or when)
+    linked = _relinked(path, folder)
+    when = linked if when is None or linked is not None and linked > when else when
     return "wait" if when is not None and store.now() - when < RELOAD_SECONDS else ""
 
 
@@ -3302,7 +3329,8 @@ def _hold(search: _Search, path: Path, folder: Path, watched: bool, leaf: str) -
     was, was_id = (start[5], start[:5]) if start else (None, None)
     obs = _seen_of(str(path))
     own = obs.get("own")
-    rewrote = bool(own) and ident is not None and own[1] != ident and _rewrite(path, own, now)
+    last = own or obs.get("wrote")
+    rewrote = bool(last) and ident is not None and last[1] != ident and _rewrite(path, last, now)
     if why == "wait" and own and (own[1] == ident or rewrote) and store.now() - own[0] >= OWN_READ_SECONDS:
         obs = {"settled": now, "at": own[0], "id": ident, "seen": [], "missed": False}
     seen = obs["seen"]
@@ -3324,7 +3352,7 @@ def _hold(search: _Search, path: Path, folder: Path, watched: bool, leaf: str) -
     if why == "" and watched and (now != settled or ident != settled_id):
         search.observed[str(path)] = {"settled": now, "at": store.now(), "id": ident, "seen": []}
     elif why and (missed != obs["missed"] or all(c != now or i != ident for c, _, i in seen)):
-        kept = {k: obs[k] for k in ("settled", "at", "id", "own") if k in obs}
+        kept = {k: obs[k] for k in ("settled", "at", "id", "own", "wrote") if k in obs}
         add = [[now, store.now(), ident]] if all(c != now or i != ident for c, _, i in seen) else []
         search.observed[str(path)] = {**kept, "seen": [*seen, *add][-SEEN_COPIES:], "missed": missed}
     held: list[dict] = []
@@ -3354,6 +3382,10 @@ def _seen_of(key: str) -> dict:
     if isinstance(own, list) and len(own) in (2, 3) and isinstance(own[0], (int, float)) and _identified(own[1]) \
             and (len(own) == 2 or own[2] is None or isinstance(own[2], dict)):
         kept["own"] = own
+    wrote = obs.get("wrote")
+    if isinstance(wrote, list) and len(wrote) == 3 and isinstance(wrote[0], (int, float)) and _identified(wrote[1]) \
+            and (wrote[2] is None or isinstance(wrote[2], dict)):
+        kept["wrote"] = wrote
     if (obs.get("settled") is None or isinstance(obs.get("settled"), dict)) and "settled" in obs \
             and isinstance(obs.get("at"), (int, float)):
         ident = obs.get("id", False)
@@ -3368,8 +3400,8 @@ def _identified(value: object) -> bool:
 def _observed() -> dict:
     """What this Claude Code process's hooks saw of start and main checkout files, by path: the copy last seen settled
     (`settled`, None for a file gone), when and its identity (`id`), each copy seen since (`seen`), with when and its
-    identity, whether a change the hook didn't see came since (`missed`), and Claude's own last write there (`own`), with
-    when, its identity and its fields."""
+    identity, whether a change the hook didn't see came since (`missed`), and Claude's own last write (`wrote`), with
+    when, its identity and its fields, also kept as `own` where Claude Code reads it soon."""
     pid = os.environ.get("CLAUDE_PID")
 
     def read() -> dict:
@@ -3404,11 +3436,12 @@ def _keep_observed(changes: dict[str, dict]) -> None:
 
 def note_written(file: object, project: Path, read: dict | None = None, original: object = None) -> None:
     """After an Edit or Write with no limit set, for a start or main checkout skill or command file the session start
-    recorded the folder of: the copy joins the copies seen. Claude Code reads Claude's own write in the start folder's
-    skills folder about 0.3 s on, so there with no `ConfigChange` hook it is kept as `own`, settled `OWN_READ_SECONDS`
-    on where the file is still that copy. Where the file's text before the write (`original`) has fields other than
-    the last copy the hook knows, a change it didn't see came first: that copy joins the copies seen, and the file
-    counts as missed, with no `own`."""
+    recorded the folder of: the copy joins the copies seen, and is kept as `wrote`, so a formatter's rewrite of it that
+    keeps its model counts as that copy. Claude Code reads Claude's own write in the start folder's skills folder about
+    0.3 s on, so there with no `ConfigChange` hook it is kept as `own` too, settled `OWN_READ_SECONDS` on where the file
+    is still that copy. Where the file's text before the write (`original`) has fields other than the last copy the hook
+    knows, a change it didn't see came first: that copy joins the copies seen, and the file counts as missed, with
+    neither."""
     if not isinstance(file, str) or not os.path.isabs(file) or "\0" in file:
         return
     path = Path(file)
@@ -3417,6 +3450,7 @@ def note_written(file: object, project: Path, read: dict | None = None, original
         else None
     if entry is None or not os.path.isfile(path):
         return
+    at = store.now()  # before the file is read, so a formatter's rewrite after the read times after this
     now, ident = _fields(_read_file(path)), _identity(path)
     obs = _seen_of(str(path))
     seen, missed, unseen = obs["seen"], obs["missed"], False
@@ -3424,15 +3458,15 @@ def note_written(file: object, project: Path, read: dict | None = None, original
         was = _fields(_read_file(path, text=original[:agents.HEAD_BYTES].encode("utf-8", "replace")))
         last = seen[-1][0] if seen else obs["settled"] if "settled" in obs else entry[5] if entry else None
         if not _same_model(last, was):
-            seen, missed, unseen = [*seen, [was, store.now(), False]], True, True
+            seen, missed, unseen = [*seen, [was, at, False]], True, True
     start = cfg.launch_folders()[:1]
     read_soon = bool(start) and folder == start[0] / ".claude" / "skills" and not unseen \
         and not settings.change_hooked(project, read)
     new = all(copy != now or own != ident for copy, _, own in seen)
-    if read_soon or new or missed != obs["missed"]:
-        kept = {k: obs[k] for k in ("settled", "at", "id") if k in obs}
-        _keep_observed({str(path): {**kept, "seen": [*seen, *([[now, store.now(), ident]] if new else [])][
-            -SEEN_COPIES:], "missed": missed, **({"own": [store.now(), ident, now]} if read_soon else {})}})
+    mine = {} if unseen else {"wrote": [at, ident, now], **({"own": [at, ident, now]} if read_soon else {})}
+    kept = {k: obs[k] for k in ("settled", "at", "id") if k in obs}
+    _keep_observed({str(path): {**kept, "seen": [*seen, *([[now, at, ident]] if new else [])][-SEEN_COPIES:],
+                                "missed": missed, **mine}})
 
 
 def _personal_holds(path: Path, limited: bool) -> bool:
