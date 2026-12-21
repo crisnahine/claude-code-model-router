@@ -50,7 +50,7 @@ def _linux(pid: str, name: str) -> list[bytes]:
 
 
 def argv(pid: object) -> list[str] | None:
-    """The arguments of process `pid`, each one whole, or None where they can't be read, as on Windows."""
+    """The arguments of process `pid`, each one whole, or None where they can't be read for sure."""
     found = _pid(pid)
     if not found:
         return None
@@ -60,11 +60,186 @@ def argv(pid: object) -> list[str] | None:
         elif sys.platform == "darwin":
             read = _darwin(int(found))
             args = [arg.decode("utf-8", "replace") for arg in read[0]] if read else None
+        elif sys.platform == "win32":
+            args = _windows_args(int(found))
         else:
             return None
     except (OSError, ValueError, AttributeError, ImportError):
         return None
     return _from_env(found, args) if args and args[1:2] == ["--args-from-env"] else args
+
+
+def crt_split(line: str) -> list[str]:
+    """A Windows command line split as the Microsoft C runtime from 2008 on splits it. The first argument ends at a space
+    or tab outside quotes, and its quotes are dropped. In the rest, 2n backslashes and a quote give n backslashes and
+    open or close a quote, and 2n+1 give n and a plain quote. Inside quotes, two quotes give one and stay inside, and a
+    line that ends inside quotes ends the last argument."""
+    i, n, first, quoted = 0, len(line), [], False
+    while i < n and (quoted or line[i] not in " \t"):
+        if line[i] == '"':
+            quoted = not quoted
+        else:
+            first.append(line[i])
+        i += 1
+    args = ["".join(first)]
+    while True:
+        while i < n and line[i] in " \t":
+            i += 1
+        if i >= n:
+            return args
+        arg, quoted = [], False
+        while i < n:
+            slashes = 0
+            while i < n and line[i] == "\\":
+                slashes, i = slashes + 1, i + 1
+            if i < n and line[i] == '"':
+                arg.append("\\" * (slashes // 2))
+                if slashes % 2 or quoted and line[i + 1:i + 2] == '"':
+                    arg.append('"')
+                    i += 1 if slashes % 2 else 2
+                else:
+                    quoted, i = not quoted, i + 1
+                continue
+            arg.append("\\" * slashes)
+            if i >= n or not quoted and line[i] in " \t":
+                break
+            arg.append(line[i])
+            i += 1
+        args.append("".join(arg))
+
+
+def _ntdll():
+    import ctypes
+    return ctypes.WinDLL("ntdll")
+
+
+def _shell32():
+    import ctypes
+    return ctypes.WinDLL("shell32", use_last_error=True)
+
+
+def _declare(kernel32, ntdll) -> None:
+    import ctypes
+    void = ctypes.c_void_p
+    kernel32.OpenProcess.argtypes, kernel32.OpenProcess.restype = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32], void
+    kernel32.CloseHandle.argtypes = [void]
+    kernel32.GetCurrentProcess.argtypes, kernel32.GetCurrentProcess.restype = [], void
+    kernel32.ReadProcessMemory.argtypes = [void, void, void, ctypes.c_size_t, void]
+    ntdll.NtQueryInformationProcess.argtypes = [void, ctypes.c_int, void, ctypes.c_ulong, void]
+    ntdll.NtQueryInformationProcess.restype = ctypes.c_long
+
+
+_QUERY, _VM_READ = 0x1000, 0x0010  # PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ
+_BASIC, _WOW64, _COMMAND_LINE = 0, 26, 60  # NtQueryInformationProcess classes
+
+
+def _windows_line(pid: int) -> str | None:
+    """Process `pid`'s command line on Windows, from NtQueryInformationProcess, which gives a UNICODE_STRING and the
+    text after it in the buffer it fills."""
+    import ctypes
+
+    class Text(ctypes.Structure):
+        _fields_ = [("Length", ctypes.c_ushort), ("MaximumLength", ctypes.c_ushort), ("Buffer", ctypes.c_void_p)]
+
+    kernel32, ntdll = _kernel32(), _ntdll()
+    _declare(kernel32, ntdll)
+    handle = kernel32.OpenProcess(_QUERY, False, pid)
+    if not handle:
+        return None
+    head, size = ctypes.sizeof(Text), (ctypes.c_ulong * 1)()
+    try:
+        ntdll.NtQueryInformationProcess(handle, _COMMAND_LINE, None, 0, size)
+        if not head <= size[0] <= head + 0x10000:
+            return None
+        buf = ctypes.create_string_buffer(size[0])
+        if ntdll.NtQueryInformationProcess(handle, _COMMAND_LINE, buf, size[0], size) != 0:
+            return None
+    finally:
+        kernel32.CloseHandle(handle)
+    text = Text.from_buffer(buf)
+    at = (text.Buffer or 0) - ctypes.addressof(buf)
+    if text.Length % 2 or at < head or at + text.Length > len(buf):
+        return None
+    try:
+        return buf.raw[at:at + text.Length].decode("utf-16-le")
+    except UnicodeDecodeError:  # a lone surrogate, which no split here reads the same as Claude Code's runtime
+        return None
+
+
+def _windows_split(line: str) -> list[str] | None:
+    """shell32's CommandLineToArgvW on `line`."""
+    import ctypes
+    shell32, kernel32 = _shell32(), _kernel32()
+    shell32.CommandLineToArgvW.argtypes = [ctypes.c_wchar_p, ctypes.c_void_p]
+    shell32.CommandLineToArgvW.restype = ctypes.POINTER(ctypes.c_wchar_p)
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    count = (ctypes.c_int * 1)()
+    listed = shell32.CommandLineToArgvW(line, count)
+    if not listed:
+        return None
+    try:
+        return [listed[i] or "" for i in range(count[0])]
+    finally:
+        kernel32.LocalFree(listed)
+
+
+def _windows_args(pid: int) -> list[str] | None:
+    """Process `pid`'s arguments on Windows, where the two splits of its command line agree; else None, since Claude
+    Code's runtime may read a line they differ on either way."""
+    line = _windows_line(pid) if 0 < pid < 1 << 32 else None
+    if line is None:
+        return None
+    args = crt_split(line)
+    return args if _windows_split(line) == args else None
+
+
+def _windows_environment(pid: int) -> list[bytes]:
+    """The `NAME=value` entries of process `pid`'s environment block on Windows, from its PEB's process parameters, as
+    UTF-8; empty where the block can't be read whole, or where this process or that one runs under WOW64, whose PEB
+    has another layout."""
+    import ctypes
+    if not 0 < pid < 1 << 32:
+        return []
+    kernel32, ntdll = _kernel32(), _ntdll()
+    _declare(kernel32, ntdll)
+    handle = kernel32.OpenProcess(_QUERY | _VM_READ, False, pid)
+    if not handle:
+        return []
+    word = ctypes.sizeof(ctypes.c_void_p)
+
+    def wow64(process) -> bool | None:
+        found = (ctypes.c_void_p * 1)()
+        return None if ntdll.NtQueryInformationProcess(process, _WOW64, found, word, None) != 0 else bool(found[0])
+
+    def read(address: int, size: int) -> bytes:
+        buf, done = ctypes.create_string_buffer(size), (ctypes.c_size_t * 1)()
+        kernel32.ReadProcessMemory(handle, address, buf, size, done)  # a partial copy keeps what it copied
+        return buf.raw[:min(done[0], size)]
+
+    def pointer(address: int) -> int:
+        raw = read(address, word)
+        return int.from_bytes(raw, "little") if len(raw) == word else 0
+
+    try:
+        if wow64(handle) is not False or wow64(kernel32.GetCurrentProcess()) is not False:
+            return []
+        basic = (ctypes.c_void_p * 6)()  # PROCESS_BASIC_INFORMATION: six fields, each as wide as a pointer
+        if ntdll.NtQueryInformationProcess(handle, _BASIC, basic, ctypes.sizeof(basic), None) != 0 or not basic[1]:
+            return []
+        # Offsets of PEB.ProcessParameters, and of its Environment and EnvironmentSize.
+        params_at, env_at, size_at = (0x20, 0x80, 0x3F0) if word == 8 else (0x10, 0x48, 0x290)
+        params = pointer(basic[1] + params_at)
+        block, size = (pointer(params + env_at), pointer(params + size_at)) if params else (0, 0)
+        if not block or not 4 <= size <= _MAX_BLOCK:
+            return []
+        raw = read(block, size)
+    finally:
+        kernel32.CloseHandle(handle)
+    text = raw[:len(raw) // 2 * 2].decode("utf-16-le", "surrogatepass")
+    end = text.find("\0\0")
+    if end < 0:
+        return []
+    return [entry.encode("utf-8", "surrogatepass") for entry in text[:end].split("\0") if entry]
 
 
 def _from_env(pid: str, args: list[str]) -> list[str]:
@@ -87,6 +262,8 @@ def _environment(pid: str) -> list[bytes]:
         if sys.platform == "darwin":
             read = _darwin(int(pid))
             return read[1] if read else []
+        if sys.platform == "win32":
+            return _windows_environment(int(pid))
     except (OSError, ValueError, AttributeError, ImportError):
         pass
     return []
@@ -94,17 +271,23 @@ def _environment(pid: str) -> list[bytes]:
 
 def environ(pid: object, names: Iterable[str]) -> dict[str, str]:
     """The values `names` had in the environment process `pid` started with, for the names set there and no others. Empty
-    where it can't be read (Windows, another user's process)."""
+    where it can't be read, as for another user's process. On Windows a name matches without case, and one that two
+    entries match is left out."""
     wanted, found = set(names), _pid(pid)
     if not wanted or not found:
         return {}
-    values = {}
+    fold = sys.platform == "win32"
+    asked = {name.upper() if fold else name: name for name in wanted}
+    values: dict[str, str] = {}
+    twice: set[str] = set()
     for entry in _environment(found):
         name, sep, value = entry.partition(b"=")
-        key = name.decode("utf-8", "replace")
-        if sep and key in wanted:
+        key = asked.get(name.decode("utf-8", "replace").upper() if fold else name.decode("utf-8", "replace"))
+        if sep and key is not None:
+            if fold and key in values:
+                twice.add(key)
             values[key] = value.decode("utf-8", "replace")
-    return values
+    return {key: value for key, value in values.items() if key not in twice}
 
 
 def _kernel32():

@@ -1559,7 +1559,8 @@ class AStartSourceClaudeCodeMayNotOffer(SessionPluginCase):
                     remote.parent.mkdir(parents=True, exist_ok=True)
                     remote.write_bytes(text)
                     self.assertEqual(bool(self.at("deploy")), locked)
-            with mock.patch.object(settings, "REGISTRY", True):
+            # A registry the hook can't read may hold the lock.
+            with mock.patch.object(settings, "REGISTRY", True), mock.patch.dict(sys.modules, {"winreg": None}):
                 self.assertTrue(self.at("deploy"))
 
     def test_managed_settings_a_host_passes_at_launch_settle_nothing(self):
