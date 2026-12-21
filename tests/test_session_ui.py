@@ -429,6 +429,8 @@ class SessionCheck(Sandbox):
         self.assertEqual(efforts(), ["medium", "high", "medium", "high", "medium", None, "medium", "high"])
         self.options(CLAUDE_CODE_EFFORT_LEVEL="auto")
         self.assertEqual(efforts(), ["medium", "high", "high", "high", "medium", None, "high", "high"])
+        # Sonnet 5.6 is the first Sonnet the API runs at medium (build-with-claude/effort#default-effort-level).
+        self.assertEqual([session.effort_on(snapshot(), m) for m in ("claude-sonnet-5-6", "claude-opus-5-6")], ["medium", "medium"])
 
     def test_an_earlier_model_takes_its_own_default_or_none_outside_claude_codes_effort_table(self):
         # model-config.md#adjust-effort-level: Opus 4.7 defaults to xhigh, and a model missing from the table takes none.
@@ -449,6 +451,12 @@ class SessionCheck(Sandbox):
         self.assertEqual(store.load_entry(settings.SWITCHES, "s1")["estimate"],
                          {"model": "haiku", "effort": None, "recommended": False})
         self.assertTrue(session.older(cfg.load(), None, "claude-3-5-haiku-20241022"))
+
+    def test_a_sonnet_5_6_session_left_to_the_api_runs_at_medium_so_it_is_offered_the_setups(self):
+        self.options(CLAUDE_CODE_EFFORT_LEVEL="auto")
+        self.assertTrue(self.check("claude-sonnet-5-6"))
+        self.assertEqual(store.load_entry(settings.SWITCHES, "s1")["estimate"],
+                         {"model": "sonnet", "effort": "medium", "recommended": False})
 
     def test_an_effort_left_to_the_api_under_a_cap_is_estimated_at_the_cap(self):
         self.options(CLAUDE_CODE_EFFORT_LEVEL="auto")

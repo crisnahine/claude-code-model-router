@@ -835,7 +835,7 @@ def agent_failed(hook_input: dict) -> dict | None:
     asked = returned.asked
     # snap.health may predate the strike just written, so the list reads the table again.
     usable = reg.available(snap.options.cap, floor=snap.options.floor, allowed=snap.allowed,
-                           table=health.load(snap.options.provider), sendable=snap.sendable)
+                           table=health.load(snap.options.provider), sendable=snap.sendable, parents=snap.list_parents)
     # A model a project added is offered only where no other is usable. Weaker than the failed model first, then
     # stronger, the strongest of the weaker group first and the weakest of the stronger.
     pool = [n for n in usable if reg.models[n].trusted] or usable

@@ -482,7 +482,7 @@ def _shell(hook_input: dict, tail: str | None = None) -> _Shell:
         whole = os.path.getsize(os.path.expanduser(str(transcript_path or ""))) <= _TAIL
     except (OSError, ValueError):
         whole = False
-    heredoc, calls, read, background, commands = 0.0, {}, {}, set(), []
+    heredoc, unsure, calls, read, background, commands = 0.0, 0.0, {}, {}, set(), []
     for stamp, block in _stamped(tail, '"command"'):
         given = block.get("input") if isinstance(block.get("input"), dict) else {}
         command = given.get("command")
@@ -502,8 +502,10 @@ def _shell(hook_input: dict, tail: str | None = None) -> _Shell:
         if not read.get(call) and (given.get("run_in_background") is True or call in moved
                                    or _detaches(command, block.get("name") == "PowerShell")):
             background.add(call)
-        if _heredoc_writes(hook_input, command, block.get("name") == "PowerShell"):
-            heredoc = max(heredoc, stamp)
+        writes = _heredoc_writes(hook_input, command, block.get("name") == "PowerShell")
+        # A file that changed while a check ran is taken for that check's output, so the disk can't tell of this one.
+        heredoc = max(heredoc, stamp if writes or writes is None and read.get(call) else 0.0)
+        unsure = max(unsure, stamp if writes is None else 0.0)
     started, now, finished = _started(transcript_path), store.now(), transcript.rows(tail).notified(background)
     ran = {call: (start, finished.get(call) or (now if call in background else end))
            for call, (start, end) in zip(calls, _ran_until(tail, calls))}
@@ -513,8 +515,11 @@ def _shell(hook_input: dict, tail: str | None = None) -> _Shell:
     agent, latest = hook_input.get("agent_id"), round(max(calls.values(), default=0.0), 3)
     found = None if background else edit_record.load(hook_input.get("session_id")).scan_found(agent, latest)
     scan = bool(calls and started and found is None)
-    checks = [call for call in calls if read.get(call)]
-    return _Shell(tail, ran, checks, heredoc, _changed_on_disk(hook_input, started) if scan else [], whole, started,
+    checks, cut = [call for call in calls if read.get(call)], []
+    changed = _changed_on_disk(hook_input, started, cut) if scan else []
+    if unsure and (cut or not scan):  # a whole scan shows whether that file is in the project
+        heredoc = max(heredoc, unsure)
+    return _Shell(tail, ran, checks, heredoc, changed, whole, started,
                   0.0 if whole or not calls else min(calls.values()),
                   latest if scan and not background and isinstance(agent, str) else 0.0, found, read)
 
@@ -684,7 +689,7 @@ def _move_target(words: list[str]) -> str | None:
 
 def _moved_to(line: str, base: str | None, pushed: list) -> str | None:
     """Where a PowerShell line leaves the working directory, relative to the project, given where it was; `pushed` holds
-    the folder each push left, for a pop to go back to."""
+    the folder each push left, for a pop to go back to. A folder that can't be told is `$`."""
     for words in _parts(line):
         name = words[0].lower()
         if name in ("pop-location", "popd"):
@@ -694,27 +699,69 @@ def _moved_to(line: str, base: str | None, pushed: list) -> str | None:
                 pushed.append(base)
             target = _move_target(words)
             if re.search(r"[$`]", target or ""):  # a variable or a command's output may be the project
-                base = None
+                base = "$"
             elif target or name not in ("push-location", "pushd"):  # a push with no path stays where it is
                 base = os.path.join(base, target) if base and target else target
     return base
 
 
-# A word that is `cd` or `tee` once its quotes and escapes are gone.
-_CD_OR_TEE = _Lazy(r"""c["'\\]*d|t["'\\]*e["'\\]*e""")
+# A word that is `cd`, `pushd`, `popd` or `tee` once its quotes and escapes are gone.
+_MOVE_OR_TEE = _Lazy(r"""c["'\\]*d|p["'\\]*(?:u["'\\]*s["'\\]*h|o["'\\]*p)["'\\]*d|t["'\\]*e["'\\]*e""")
+_SHELL_MOVES = frozenset({"cd", "pushd", "popd"})
+_MOVED_TO = _Lazy(r"""(?<![\w./=-])(?:cd|pushd)[ \t]+((?:"[^"]{0,1024}"|'[^']{0,1024}'|\$\([^)]{0,1024}\)|[^\s;&|()])+)""")
+_HINTS = _Lazy(r"""[^\s;&|()'"`,=]+""")
+_SHELL_MOVE = _Lazy(r"(?<![\w./=-])(?:cd|pushd|popd)(?![\w./=-])")
+# A pipe, `||` or a lone `&`: a move beside one may not happen in this shell. `cd x || exit` did, where a later line runs.
+_PIPED = _Lazy(r"\|\|(?![ \t]*(?:exit|return)\b)|(?<!\|)\|(?!\|)|(?<![&>])&(?![&>])")
+_BRANCH = _Lazy(r"^[ \t]*(?:if|for|while|until|case)\b", re.MULTILINE)
+_ASSIGNED = _Lazy(r"""(?:^|[;&|({]|\bexport[ \t])[ \t]*(\w+)=("[^"]*"|'[^']*'|[^\s;&|]*)""", re.MULTILINE)
+_NAMED = _Lazy(r"\$\{?(\w+)\}?")
+
+
+def _hidden_move(lines: list[str], parts: dict) -> bool:
+    """Whether a move in these lines can't be followed line by line: one in a group, a branch, a pipe, the background, a
+    substitution or quotes that span lines, or one a shell reads from a heredoc."""
+    if not any(words[0] in _SHELL_MOVES for found in parts.values() for words in found):
+        return False
+    bare = _bare("\n".join(lines))
+    return bool(re.search(r"[()`]", bare) or _BRANCH.search(bare)) \
+        or any(_PIPED.search(line) and _SHELL_MOVE.search(line) for line in bare.split("\n")) \
+        or any(_base(word) in _SHELLS for found in parts.values() for words in found for word in words) \
+        or len(_SHELL_MOVE.findall(bare)) != sum(words[0] in _SHELL_MOVES for found in parts.values() for words in found)
+
+
+def _skips(path: str) -> bool:
+    """Whether the disk scan leaves out this path for a folder's name in it."""
+    return any(name in _NOT_WORK or name.startswith(".") and name.strip(".") for name in re.split(r"[/\\]", path))
+
+
+def _filled(word: str, values: dict) -> str:
+    """This word with the command's own plain assignments put in for its variables, down to 4 deep."""
+    for _ in range(4):
+        if "$" not in word or len(word) > _PATH_LIMIT:
+            break
+        word = _NAMED.sub(lambda name: values.get(name[1], name[0]), word)
+    return word
 
 
 @_or_else(True)
-def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False) -> bool:
+def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False) -> bool | None:
     """Does this shell command write a project file through a heredoc, as `cat > notes.md <<EOF` does, or, in
-    PowerShell, from a here-string?"""
+    PowerShell, from a here-string? None when it writes one in a folder the command doesn't tell."""
     if not isinstance(command, str) or not powershell and "<<" not in command:
         return False
     # A lone `<<` has no heredoc before it to hide its line.
     lines = command.splitlines() if powershell else (_without_heredocs(command) if command.count("<<") > 1 else command).split("\n")
     readable = _outside_here_strings(lines) if powershell else set()
     moves = powershell and _MOVE_NAME.search(command.translate(_UNQUOTE).lower())  # no move word, no move to track
-    base, pushed, spent = None, [], 0
+    base, pushed, spent, unsure, values = None, [], 0, False, None
+    way: list[str] = []  # the words that led to a folder the command doesn't tell
+    if not readable:  # a Bash command, or one with no here-string that may hand a heredoc to a Bash
+        lines = lines[:max((n + 1 for n, line in enumerate(lines) if _HEREDOC.search(line)), default=0)]
+    parts = {} if readable else {n: _parts(line) for n, line in enumerate(lines) if _HEREDOC.search(line) or _MOVE_OR_TEE.search(line)}
+    hidden = lost = not readable and _hidden_move(lines, parts)
+    if hidden:
+        way = [re.sub(r"""["']""", "", target) for n in parts for target in _MOVED_TO.findall(lines[n])]
 
     def reaches(path: str) -> bool:
         """`_in_project`, until the command has had more names resolved than the budget allows: then a write."""
@@ -725,37 +772,66 @@ def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False)
         spent += cost
         return spent > _RESOLVE_BUDGET or not _charge(cost) or _in_project(hook_input, path)
 
+    def skipped(word: str) -> bool:
+        """Whether this word names a folder in the project that the disk scan leaves out, or may."""
+        nonlocal values
+        if values is None and "$" in word:
+            values = {name: value.strip("\"'") for name, value in _ASSIGNED.findall("\n".join(lines)) if len(value) <= _PATH_LIMIT}
+            values.setdefault("HOME", "~")
+        word = _own_home(_filled(word, values or {}))
+        return len(word) > _PATH_LIMIT or _skips(word) and bool(re.search(r"\$|[)`][/\\]", word) or reaches(_native(word)))
+
+    def writes(path: str) -> bool:
+        """Whether this target is surely a project file. One in a folder the command doesn't tell is only when the disk scan
+        may leave it out."""
+        nonlocal unsure
+        if path.startswith("/dev/") or re.search(r"[$`]", path):  # a variable or a command's output could be anywhere
+            return False
+        path = path if path == "\0" else _own_home(path)
+        if path == "\0" or lost and not os.path.isabs(path):
+            unsure, named = True, [path, *way]
+            way.clear()  # each word is looked at once
+            return any(skipped(word) for word in named)
+        return reaches(os.path.join(base, path) if base else path)
+
     for n, line in enumerate(lines):
         if n in readable:
             if n and n - 1 not in readable:  # a closing `"@` would pair with a quote after it
                 line = line.lstrip()[2:]
-            targets = []
             for statement in filter(None, _STATEMENT.findall(line)):  # a move counts only for what comes after it
-                targets += [os.path.join(base, path) if base else path for path in _here_string_targets(statement)]
-                base = _moved_to(statement, base, pushed) if moves else base
-        elif _HEREDOC.search(line):
-            # A `cd` on this line moves a relative target, unless the line holds a subshell or a quoted `~`, or the folder is unknown.
-            here, quoted_tilde = "", "~" in line and re.search(r"""["'\\]~|~["'\\]""", line)
-            parts = _parts(line) if _CD_OR_TEE.search(line) else []
-            subshell = parts and (quoted_tilde or re.search(r"[()`]", line) and re.search(r"[()`]", _bare(line)))
-            for words in [] if subshell else parts:
-                if words[0] == "cd":
-                    target = words[1] if len(words) > 1 else "$"
-                    try:
-                        here = "" if re.search(r"[$`]|^-", target) else os.path.join(here, _native(_own_home(target)))
-                    except ValueError:  # a NUL or a lone surrogate in the home folder's path
-                        here = ""
+                lost, files = (base or "").startswith("$"), _here_string_targets(statement)
+                if "\0" in files or lost and files:
+                    way += _HINTS.findall(statement)
+                if any([writes(path) for path in files]):
+                    return True
+                came, base = base, _moved_to(statement, base, pushed) if moves else base
+                if base != came and (base or "").startswith("$"):
+                    way += _HINTS.findall(statement)
+        elif n in parts:
+            # The shell leaves a quoted or escaped `~` as it is, so a move on that line may go to a folder of that name.
+            quoted_tilde = "~" in line and re.search(r"""["'\\]~|~["'\\]""", line)
+            for words in parts[n]:
+                if words[0] not in _SHELL_MOVES:
+                    continue
+                target = words[1] if words[0] == "cd" and len(words) > 1 else "$"
+                try:
+                    known = not quoted_tilde and not re.search(r"[$`]|^-", target)
+                    target = _native(_own_home(target)) if known else target
+                    base = os.path.join(base or "", target) if known else base
+                except ValueError:  # a NUL or a lone surrogate in the home folder's path
+                    known = False
+                lost = hidden or not known or lost and not os.path.isabs(target)
+                if lost and not hidden:
+                    way += words[1:]
+            if not _HEREDOC.search(line):
+                continue
             files = [next(filter(None, found)) for found in _REDIRECT.findall(line)] if ">" in line else []
-            files += [word for words in parts if words[0] == "tee" for word in words[1:] if not word.startswith("-")]
+            files += [word for words in parts[n] if words[0] == "tee" for word in words[1:] if not word.startswith("-")]
             if quoted_tilde and any(path.startswith("~") for path in files):  # bash leaves that `~` alone, so it can't be read as the home
                 return True
-            targets = [os.path.join(here, _native(path)) for path in files]
-        else:
-            continue
-        # A target with a variable or a command in it could be anywhere.
-        if any(not path.startswith("/dev/") and not re.search(r"[$`]", path) and reaches(path) for path in targets):
-            return True
-    return False
+            if any([writes(_native(path)) for path in files]):
+                return True
+    return None if unsure else False
 
 
 def _ran_until(tail: str | None, started: dict) -> list[tuple[float, float]]:
@@ -803,9 +879,11 @@ _INTEGER = _Lazy(r"([+-]?)(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)([kKmMgG]?)")
 _SCAN_LIMIT, _SCAN_SECONDS = 20000, 3.0
 
 
-def _changed_on_disk(hook_input: dict, since: float) -> list[tuple[float, str, int]]:
+def _changed_on_disk(hook_input: dict, since: float, cut: list | None = None) -> list[tuple[float, str, int]]:
     """The time, path and size of each project file changed after `since`, less what .gitignore leaves out; a project
-    past the scan limit reads as what the scan reached, and a home folder or drive root is never scanned."""
+    past the scan limit reads as what the scan reached, and a home folder or drive root is never scanned. `cut` gets
+    each folder not read to its end."""
+    cut = [] if cut is None else cut
     # A file dated in the future would read as changed at every stop.
     found, now = [], store.now()
     try:
@@ -813,14 +891,17 @@ def _changed_on_disk(hook_input: dict, since: float) -> list[tuple[float, str, i
         project, cwd = (root if root != Path(root.anchor) and not os.path.samefile(root, home) else None for root in (
             Path(os.environ.get("CLAUDE_PROJECT_DIR") or cfg.project_dir(hook_input)).resolve(), cfg.project_dir(hook_input).resolve()))
     except (OSError, RuntimeError):
+        cut.append(None)
         return found
+    if not project:
+        cut.append(None)
     # A cwd inside the project is scanned with it, unless a dot folder the scan skips holds it, as one does an
     # agent's worktree. A cwd above the project would bring in the folders beside it.
     apart = project and cwd and cwd != project and cwd not in project.parents and (
         project not in cwd.parents or any(part.startswith(".") for part in cwd.relative_to(project).parts))
     roots = [root for root in (project, cwd if apart or not project else None) if root]
     for root in roots:
-        found += _scan(root, since, now)
+        found += _scan(root, since, now, cut)
     return found
 
 
@@ -888,7 +969,7 @@ def _changed_in(info: os.stat_result, since: float, now: float) -> float | None:
     return max((at for at in times if since < at <= now), default=None)
 
 
-def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
+def _scan(root: Path, since: float, now: float, cut: list | None = None) -> list[tuple[float, str, int]]:
     stop_at = time.monotonic() + _SCAN_SECONDS
     folds, posix = _folds(root), os.name != "nt"
     found, seen, stopped, real, pending = [], 0, False, set(), []
@@ -952,6 +1033,8 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
             continue
         if moved and not explained and not stopped:
             (pending if arrived else found).append((moved_at, folder, device if arrived else 0))
+    if stopped and cut is not None:
+        cut.append(root)
     tracked = _Tracked(root, since, stop_at, folds)
     for moved_at, folder, device in pending:
         # What explains the move is new entries only, so a delete shows only as a tracked name missing from the folder.

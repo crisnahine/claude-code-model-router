@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 
 from . import launch, settings, store
-from .config import API_MEDIUM, DEFAULT_EFFORT, EFFORT_FROM, EFFORTS, XHIGH_DEFAULT, base_config, current, load, project_dir, version
+from .config import API_MEDIUM, API_MEDIUM_FROM, DEFAULT_EFFORT, EFFORT_FROM, EFFORTS, XHIGH_DEFAULT, base_config, current, load, project_dir, version
 from .registry import ALIAS_ONLY, Registry
 
 HEADER = "Model Router"  # $.ui.ask's chip takes 12 characters at most
@@ -135,9 +135,10 @@ def _pinned(snap: settings.Snapshot, family: str | None, model_id: str | None) -
 def _default(family: str | None, model_id: str | None, api: bool = False) -> str | None:
     """The effort a model runs at when nothing sets one, Claude Code's or with `api` the API's, or None on a model that
     takes none."""
-    if current(model_id, family):
-        return "medium" if not api or family in API_MEDIUM else "high"
     found = version(model_id or "", family or "")
+    if current(model_id, family):
+        later = family in API_MEDIUM_FROM and found >= API_MEDIUM_FROM[family]
+        return "medium" if not api or family in API_MEDIUM or later else "high"
     if found < EFFORT_FROM.get(family or "", ()):
         return None
     return "xhigh" if not api and found == XHIGH_DEFAULT.get(family or "") else "high"

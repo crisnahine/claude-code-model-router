@@ -3,6 +3,7 @@ options as CLAUDE_PLUGIN_OPTION_<KEY> variables (outside an installed plugin, an
 EVAL_MODEL_ROUTER_DELEGATION wins for delegation), skills pass them to cli.py as flags."""
 from __future__ import annotations
 
+import copy
 import json
 import os
 import re
@@ -1101,7 +1102,52 @@ class Snapshot:
         if self.options.provider in ALIAS_ONLY:
             return frozenset()
         return frozenset(n for n in self.registry.older_aliases.get(self.options.provider or "", {})
-                         if n not in self.sendable and not os.environ.get(f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL"))
+                         if n not in self.sendable and not os.environ.get(f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL")
+                         and not self._parent_current(n))
+
+    def _parent_current(self, family: str) -> bool:
+        """Whether a subagent naming `family`'s alias runs the parent's model, at or past the family's newest."""
+        model, newest = self.parent_ids.get(family), self.registry.newest.get(family)
+        return bool(model and newest and cfg.version(model, family) >= cfg.version(newest, family))
+
+    @cached_property
+    def session_model(self) -> str | None:
+        """The main session's model, see `session.model`."""
+        from . import session
+        return session.model(self.session_id, (self.hook_input or {}).get("transcript_path"), self)
+
+    @cached_property
+    def parent_ids(self) -> dict[str, str]:
+        """The family of the parent conversation's model and that model, where it names a version: a subagent naming
+        that family's alias runs on it (sub-agents.md, "Which version a model alias selects"). The parent is the mod's
+        `parent_model`, else on the main thread the session's model; inside a subagent a hook can't see it."""
+        hook_input = self.hook_input or {}
+        inside = hook_input.get("agent_id") or hook_input.get("parent_agent_id")
+        model = hook_input.get("parent_model") or (None if inside else self.session_model)
+        model = model.strip().lower() if isinstance(model, str) else None
+        family = self.registry.family(model, twins=False) if model else None
+        return {family: model} if family and cfg.version(model, family) else {}
+
+    @property
+    def list_parents(self) -> dict[str, str]:
+        """`parent_ids` as availableModels and deniedModels see it: only where a list is set, and only an ID in the Claude
+        API form their entries name, so a provider's own form of it is checked as the alias was before."""
+        if self.allowed.allow is None and not self.allowed.deny:
+            return {}
+        return {n: m for n, m in self.parent_ids.items() if m.startswith("claude-")}
+
+    def with_parent(self, model: object) -> Snapshot:
+        """This snapshot for a subagent of a conversation on `model`, sharing every value the parent doesn't change."""
+        twin = copy.copy(self)
+        twin.hook_input = {**(self.hook_input or {}), "parent_model": model}
+        for name in ("parent_ids", "permitted", "lagging", "usable"):
+            twin.__dict__.pop(name, None)
+        return twin
+
+    @cached_property
+    def permitted(self) -> set[str]:
+        """The registry models availableModels and deniedModels leave open to a subagent here, see `Allowlist.permitted`."""
+        return self.allowed.permitted(self.registry, self.sendable, self.list_parents)
 
     @cached_property
     def declared(self) -> dict[str, str]:
@@ -1126,9 +1172,10 @@ class Snapshot:
         name = _plain_name(model) if isinstance(model, str) else ""
         return (self.declared.get(name) if name else None) or (self.options.session_family if session else None)
 
-    def runs_as(self, model: str | None, sent: bool = True) -> str | None:
+    def runs_as(self, model: str | None, sent: bool = True, spawned: bool = False) -> str | None:
         """The model ID `model` runs as on this path: an ID with a version as named, else the one its family's alias
-        runs here, or with `sent` the newest ID this path sends in its place; None where that isn't known."""
+        runs here, or with `sent` the newest ID this path sends in its place; None where that isn't known. With
+        `spawned`, for a subagent, an alias of the parent's family runs the parent's own model (`parent_ids`)."""
         reg, provider = self.registry, self.options.provider
         family = reg.family(model, twins=False)
         if not family or not isinstance(model, str) or provider == UNKNOWN:
@@ -1137,6 +1184,8 @@ class Snapshot:
             return model
         if sent and family in self.sendable:
             return reg.newest.get(family)
+        if spawned and family in self.parent_ids:
+            return self.parent_ids[family]
         return (os.environ.get(f"ANTHROPIC_DEFAULT_{family.upper()}_MODEL")
                 or (reg.older_aliases.get(provider or "") or {}).get(family) or reg.newest.get(family))
 
@@ -1295,4 +1344,4 @@ class Snapshot:
     @cached_property
     def usable(self) -> list[str]:
         return self.registry.available(self.options.cap, floor=self.options.floor, allowed=self.allowed, table=self.health,
-                                       sendable=self.sendable, runs=self.runs)
+                                       sendable=self.sendable, runs=self.runs, parents=self.list_parents)

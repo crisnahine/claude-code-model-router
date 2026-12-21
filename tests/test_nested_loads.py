@@ -1199,12 +1199,14 @@ class TheFolderRecords(NestedCase):
             skills._records()
         self.assertEqual([call.args[0].name for call in read.call_args_list], ["folder-records-4242.json"])
 
-    def test_past_its_byte_cap_a_process_file_drops_older_records_and_keeps_the_latest(self):
+    def test_past_its_byte_cap_a_process_file_drops_middle_records_and_keeps_the_latest(self):
         with mock.patch.object(skills, "RECORDS_BYTES", 600):
             for n in range(12):
                 self.remember({f"/s/t{n}-{i}": [1, 100 * n + i, 3, 4] for i in range(5)})
         self.assertLessEqual(store.part_path("folder-records", "4242").stat().st_size, 600)
         self.assertLess(len(skills._records()), 12)
+        self.assertEqual(skills._records()[0]["folders"].get("/s/t0-0"), [1, 0, 3, 4])
+        self.assertFalse(any(record["folders"].get("/s/t6-0") for record in skills._records()))
         self.assertEqual(skills._records()[-1]["folders"].get("/s/t11-0"), [1, 1100, 3, 4])
 
     def test_a_start_folder_off_a_local_disk_looks_for_no_skills_folder(self):

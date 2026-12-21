@@ -13,6 +13,7 @@ import os
 import plistlib
 import random
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -598,6 +599,35 @@ class Store(Sandbox):
         hooks.session_start({"session_id": "s1", "model": "claude-sonnet-5-5"})
         self.assertEqual(sorted(name for name in names if (self.data / name).exists()),
                          ["edits.json", "notes.tmp.txt", "state.json.9.9.tmp"])
+
+    def test_a_session_start_clears_the_shared_skill_files_and_keeps_each_processs(self):
+        self.data.mkdir(parents=True, exist_ok=True)
+        shared = [name + end for name in ("refused-skills", "skill-copies", "folder-records", "transcript-marks")
+                  for end in (".json", ".json.flock")]
+        own = [name.replace(".json", "-4242.json") for name in shared] + ["transcript-marks-4242-0a1b2c.json"]
+        for name in shared + own:
+            (self.data / name).write_text("{}")
+        hooks.session_start({"session_id": "s1", "model": "claude-sonnet-5-5"})
+        self.assertEqual([name for name in shared if (self.data / name).exists()], [])
+        self.assertEqual([name for name in own if not (self.data / name).exists()], [])
+
+    def test_sha256_looks_for_its_module_once(self):
+        import builtins
+        import hashlib
+        real, seen = builtins.__import__, []
+
+        def counted(name, *args, **kwargs):
+            if name in ("_sha2", "_sha256", "hashlib"):
+                seen.append(name)
+            return real(name, *args, **kwargs)
+        for absent in ((), ("_sha2",), ("_sha2", "_sha256")):
+            with self.subTest(absent=absent), mock.patch.object(store, "_digest", None, create=True), \
+                    mock.patch.dict(sys.modules, {name: None for name in absent}), \
+                    mock.patch.object(builtins, "__import__", counted):
+                self.assertEqual(store.sha256(b"abc"), hashlib.sha256(b"abc").hexdigest())
+                seen.clear()
+                self.assertEqual(store.sha256(b"abcd"), hashlib.sha256(b"abcd").hexdigest())
+                self.assertEqual(seen, [])
 
     @unittest.skipIf(os.name == "nt", "the launcher keeps its own bytecode on POSIX only")
     def test_a_session_start_drops_bytecode_kept_for_a_folder_that_is_gone(self):
@@ -4808,6 +4838,29 @@ class Mod(Sandbox):
         self.assertIn("| Levels | Effort | Ran on |", report.usage(1))
         self.assertIn("| standard x2 | medium x1, high x1 |", report.usage(1))
 
+    def test_usage_shows_the_effort_the_mod_saw_a_request_carry_over_the_one_the_stop_hook_names(self):
+        turn = {"model": "claude-opus-5-6", "input_tokens": 5}
+        for listed in ({"models": [turn], "cost": {"usd": 1}}, {"usage": turn}):  # an agent Claude Code lists, and a workflow's
+            with self.subTest(listed=list(listed)):
+                store.ledger_path().unlink(missing_ok=True)
+                self.spawn_rows("general-purpose", "high")
+                for effort in ("medium", "xhigh"):  # each turn's end; the newest stands
+                    hooks.HANDLERS["mod-usage"]({"session_id": "s1", "agent_id": "a1", "subagent_type": "general-purpose", **listed,
+                                                 "ran": {"model": "claude-opus-5-6", "effort": effort}})
+                self.assertIsNone(self.efforts())  # still running
+                self.stopped_at({"level": "medium"})
+                self.assertEqual(self.efforts(), {"xhigh": 1})
+
+    def test_a_stop_hooks_effort_stands_where_the_mod_saw_none(self):
+        turn = {"model": "claude-opus-5-6", "input_tokens": 5}
+        for ran in (None, {}, "high", {"model": "claude-opus-5-6", "effort": None}, {"effort": "ultra"}, {"effort": ["high"]}):
+            with self.subTest(ran=ran):
+                store.ledger_path().unlink(missing_ok=True)
+                self.spawn_rows("general-purpose", "high")
+                hooks.HANDLERS["mod-usage"]({"session_id": "s1", "agent_id": "a1", "usage": turn, "ran": ran})
+                self.stopped_at({"level": "medium"})
+                self.assertEqual(self.efforts(), {"medium": 1})
+
     def test_an_agent_that_stopped_twice_counts_once_at_its_newest_effort(self):
         self.spawn_rows("general-purpose", "low")
         self.ran("a1", "low")
@@ -8234,7 +8287,6 @@ class SubagentChecks(Sandbox):
         # Edit and Write never ran, so without this the agent's page would end the turn unseen.
         for command in ("mkdir -p docs && cat > docs/SETTINGS.md <<'EOF'\nA = 1 (no env)\nEOF",
                         "cat <<EOF >> \"notes for ops.md\"\nline\nEOF",
-                        "ls\n(cd docs; cat > page.md <<EOF)\nline\nEOF",
                         # A file descriptor or a clobber mark in front of the redirect is still a write to the file.
                         "cat 1> notes.md <<EOF\nhi\nEOF", "cat 1>> notes.md <<EOF\nhi\nEOF", "cat 1>notes.md <<EOF\nhi\nEOF",
                         "cat &> notes.md <<EOF\nhi\nEOF", "cat &>> notes.md <<EOF\nhi\nEOF", "cat &>notes.md <<EOF\nhi\nEOF",
@@ -8280,15 +8332,7 @@ class SubagentChecks(Sandbox):
                         "$c = @(\n'a'\n)\n@'\nA\n'@ | Set-Content notes.md",
                         # Only the writer's own statement can hide its path.
                         "@'\nA = 1\n'@ | Set-Content notes.md; if ($?) { echo ok }",
-                        # A statement with a group or a backtick can't be read, so its file may be one in the project.
-                        "@'\nA = 1\n'@ | Set-Content -Path notes.md -Encoding ([System.Text.Encoding]::UTF8)",
-                        "@'\nA = 1\n'@ | Set-Content -Path ./notes.md `\n -Encoding utf8", "@'\nA = 1\n'@ | Set-Content notes.md -Value (Get-Date)",
-                        "@'\nA = 1\n'@ | Set-Content notes.md # (x)", "@'\nA = 1\n'@ | Set-Content -Encoding utf8 -Path notes.md",
-                        "@'\nA = 1\n'@ | Out-File -FilePath notes.md -Width (1 + 2)", "@'\nA = 1\n'@ | Add-Content ($p) -Value x",
-                        "@'\nA = 1\n'@ | Tee-Object -FilePath notes.md -Variable (Get-Date)", "@'\nA = 1\n'@ | tee -FilePath notes.md `\n -Append",
-                        "$c = @'\nA = 1\n'@\n$c | Set-Content -Path (Join-Path $env:TEMP 'x.md')",
-                        "$c = @'\nA = 1\n'@\nSet-Content (Join-Path $d 'x') $c", "$c = @'\nA = 1\n'@\n$c | Set-Content -Path `\nnotes.md",
-                        "Set-Location /tmp\n@'\nA = 1\n'@ | Set-Content -Path notes.md -Encoding ([System.Text.Encoding]::UTF8)",
+                        "@'\nA = 1\n'@ | Set-Content -Encoding utf8 -Path notes.md",
                         # A parameter written with its value after a colon, and the switches that take no value.
                         "@'\nA = 1\n'@ | Set-Content -Path:notes.md", "@'\nA = 1\n'@ | Set-Content -LiteralPath:notes.md",
                         "@'\nA = 1\n'@ | Out-File -FilePath:'docs/a b.md'", "@'\nA = 1\n'@ | Set-Content -AsByteStream notes.md",
@@ -8343,49 +8387,112 @@ class SubagentChecks(Sandbox):
                 store.drop_entry("edits", "s1")
                 self.assertIsNone(hooks.stop(self.shell_agent_stops(command, tool=tool)))
 
-    def test_only_a_directory_change_on_the_heredocs_own_line_moves_where_it_writes(self):
-        write = "cat > notes.md <<EOF\nhi\nEOF"
+    def asks(self, command: str, files: dict | None = None, tool: str = "Bash", cut: bool = False) -> bool:
+        """`shell_writes` in a project that holds only `files`; with `cut`, the disk scan stops at its first entry."""
+        self.changed(files or {"old.md": "2098-01-01T00:00:00Z"})
+        self.clock = datetime.datetime(2099, 1, 1, 1, tzinfo=datetime.timezone.utc).timestamp()
+        with mock.patch.object(gates, "_SCAN_LIMIT", -1 if cut else gates._SCAN_LIMIT):
+            return self.shell_writes(command, tool)
 
-        # A `cd` on an earlier line is not followed, so a relative target counts as a write to the project.
+    def test_a_directory_change_before_a_heredoc_moves_where_it_writes(self):
+        write = "cat > notes.md <<EOF\nhi\nEOF"
+        # The scan is cut short, so only the command says where the file went.
         for command in (f"cd /tmp\n{write}", f"cd /tmp\nls\n{write}", f"cd ..\n{write}", f"ls && cd /tmp\n{write}",
-                        f'cd "/tmp"\n{write}', f"cd /tmp\ncd ~/proj\n{write}", f"cd docs\n{write}",
-                        # A move in a subshell, a substitution or backticks, on one line or over several.
-                        f"(cd /tmp; ls)\n{write}", f"(\ncd /tmp\nmake\n)\n{write}", f"out=$(\ncd /tmp\nmake\n)\n{write}",
-                        f"x=`cd /tmp && pwd`\n{write}",
-                        # A shell fed by a heredoc runs its lines in a child, and a `cd` in its body moves nothing.
-                        "bash <<EOF\ncd /tmp\ncat > notes.md <<IN\nhi\nIN\nEOF",
-                        "cd /tmp\nbash <<EOF\ncd /x\nEOF\ncat > notes.md <<EOF2\nhi\nEOF2",
-                        "bash <<EOF\ncd /tmp\nEOF\ncat > notes.md <<EOF2\nhi\nEOF2", "bash <<EOF\ncd /tmp\nEOF\ncat > a.md <<E2\nx\nE2",
-                        "bash <<A\nbash <<B\ncd /tmp\nB\ncat > n.md <<C\nx\nC\nA",
-                        "sh <<-EOF\n\tcd /tmp\n\tEOF\ncat > notes.md <<EOF2\nhi\nEOF2",
-                        # A `cd` in quoted text or a comment is no `cd`.
-                        f'echo "a; cd /tmp"\n{write}', f"echo 'a; cd /tmp'\n{write}", f'git commit -m "x; cd /tmp"\n{write}',
-                        f"echo a # cd /tmp\n{write}", f'git commit -m "Fix\ncd /tmp\nmore"\n{write}',
-                        f"echo 'a\ncd /tmp\nb'\n{write}",
-                        # A folder in a variable, a command's output or the previous folder could be the project.
-                        f'cd "$CLAUDE_PROJECT_DIR"\n{write}', f"cd /tmp\ncd -\n{write}", f"cd $HOME/proj\n{write}",
-                        f"cd `pwd`\n{write}", f'cd "$D"\n{write}', f'cd /tmp\ncd "$D"\n{write}'):
+                        f'cd "/tmp"\n{write}', f"cd /tmp\ncd docs\n{write}", f"cd docs\ncd /tmp\n{write}",
+                        f"cd /tmp && {write}", f"cd /tmp; {write}", f"cd /tmp && cd docs && {write}", f"cd /tmp || exit\n{write}",
+                        f'cd "$D" && cd /tmp && {write}', f'cd "$D"\ncd /tmp\n{write}', "cd /tmp && tee notes.md <<EOF\nhi\nEOF",
+                        f"echo '(' && cd /tmp && {write}", f'echo "\\`" && cd /tmp && {write}', "cat > /tmp/notes.md <<EOF\nhi\nEOF",
+                        # `~` is the home folder wherever the move went.
+                        "cd docs\ncat > ~/notes.md <<EOF\nhi\nEOF",
+                        # A second heredoc on a later line is written where the first one's line went.
+                        f"mkdir -p /tmp/a && cd /tmp/a && {write}\ncat > build.py <<EOF\nhi\nEOF"):
             with self.subTest(command=command):
-                self.assertTrue(self.shell_writes(command))
-        # On the heredoc's own line it moves the write, and two moves apply in order.
-        for command in (f"cd /tmp && {write}", f"cd /tmp; {write}", f"cd /tmp && cd docs && {write}", "cat > /tmp/notes.md <<EOF\nhi\nEOF",
-                        f'cd "$D" && cd /tmp && {write}', f"cd /tmp && tee notes.md <<EOF\nhi\nEOF",
-                        f"echo '(' && cd /tmp && {write}", f'echo "\\`" && cd /tmp && {write}'):
+                self.assertFalse(self.asks(command, cut=True))
+        for command in (f"cd docs\n{write}", f"cd docs && {write}", f"cd /tmp\ncd {shlex.quote(str(self.project))}\n{write}",
+                        f"cd {shlex.quote(str(self.project))}\ncat > .github/ci.yml <<EOF\nhi\nEOF", f"echo hi\n{write}\ncd /tmp",
+                        # A `cd` in quoted text or a comment is no `cd`, and the folder it names isn't followed.
+                        f"echo 'cd /tmp'\n{write}", f"echo a # cd /tmp\n{write}"):
             with self.subTest(command=command):
-                self.assertFalse(self.shell_writes(command))
-        # A move on that line that is a subshell's, is in quotes or leads to an unknown folder leaves the write in the project.
-        for command in (f"cd docs && {write}", f'cd "$D" && {write}', f"cd - && {write}", f'echo "cd /tmp" && {write}', f"cd && {write}",
-                        f"(cd /tmp && true) && {write}", f"echo `pwd` && cd /tmp && {write}", f"cd `pwd` && {write}",
-                        f'cd /tmp && cd "$D" && {write}',
-                        # The shell leaves a quoted or escaped `~` as a folder name, here one inside the project.
-                        f'cd "~/x" && {write}', f"cd '~/x' && {write}", f"cd \\~/x && {write}"):
-            with self.subTest(command=command):
-                self.assertTrue(self.shell_writes(command))
+                self.assertTrue(self.asks(command))
+
+    def test_a_heredoc_target_in_a_folder_the_command_does_not_tell_is_looked_up_on_disk(self):
+        write = "cat > notes.md <<EOF\nhi\nEOF"
+        commands = (f'cd "$D"\n{write}', f'cd "$D" && {write}', f"D=/tmp/x; cd $D; {write}", f"cd $HOME/proj\n{write}",
+                    f"cd `pwd`\n{write}", f"cd `pwd` && {write}", f"cd /tmp\ncd -\n{write}", f"cd - && {write}", f"cd && {write}",
+                    f"cd -P /tmp && {write}", f"pushd /tmp\n{write}", f'cd /tmp && cd "$D" && {write}', f'cd "$D"\ncd docs\n{write}',
+                    f'cd /tmp\ncd "$D"\ncd docs\n{write}', f'cd docs\ncd "$D"\ncd sub\n{write}',
+                    # A move that may not have happened, or not in this shell.
+                    f'cd "$D" || cd /tmp\n{write}', f"cd /tmp | cat\n{write}", f"cd /tmp && sleep 1 &\n{write}",
+                    f"if [ -d x ]; then\n  cd /tmp\nfi\n{write}", f"timeout 5 bash <<A\ncd /tmp\nA\n{write}",
+                    # A move in a subshell, a substitution or backticks, on one line or over several.
+                    f"(cd /tmp; ls)\n{write}", f"(\ncd /tmp\nmake\n)\n{write}", f"out=$(\ncd /tmp\nmake\n)\n{write}",
+                    "ls\n(cd docs; cat > page.md <<EOF)\nline\nEOF", f"x=`cd /tmp && pwd`\n{write}", f"(cd /tmp && true) && {write}", f"echo `pwd` && cd /tmp && {write}",
+                    # A move in quotes that span lines.
+                    f'git commit -m "Fix\ncd /tmp\nmore"\n{write}', f"echo 'a\ncd /tmp\nb'\n{write}",
+                    # A shell fed by a heredoc runs its lines in a child, and a `cd` in its body moves nothing.
+                    f"bash <<A\ncd /tmp\nA\n{write}", f"cd /tmp\nbash <<A\ncd /x\nA\n{write}", f"sh <<-A\n\tcd /tmp\n\tA\n{write}",
+                    "bash <<EOF\ncd /tmp\ncat > notes.md <<IN\nhi\nIN\nEOF",
+                    # The shell leaves a quoted or escaped `~` as a folder name.
+                    f'cd "~/x" && {write}', f"cd '~/x' && {write}", f"cd \\~/x && {write}",
+                    f'cd ~"/x" && {write}', f"cd ~'/x' && {write}", f"cd ~\\/x && {write}", f"cd ~\\\\x && {write}")
+        text = "@'\nA\n'@"
+        powershell = (f"Set-Location $d\n{text} | Set-Content notes.md", f"Push-Location $d; cd docs\n{text} | Set-Content notes.md",
+                      f"Set-Location $env:CLAUDE_PROJECT_DIR\n{text} | Set-Content notes.md",
+                      f"Set-Location /tmp\nSet-Location $d\n{text} | Set-Content notes.md",
+                      # A group or a backtick in the writer's statement hides its path.
+                      f"{text} | Set-Content -Path notes.md -Encoding ([System.Text.Encoding]::UTF8)", f"{text} | Set-Content notes.md # (x)",
+                      f"{text} | Set-Content -Path ./notes.md `\n -Encoding utf8", f"{text} | Set-Content notes.md -Value (Get-Date)",
+                      f"{text} | Out-File -FilePath notes.md -Width (1 + 2)", f"{text} | Add-Content ($p) -Value x",
+                      f"{text} | Tee-Object -FilePath notes.md -Variable (Get-Date)", f"{text} | tee -FilePath notes.md `\n -Append",
+                      f"$c = {text}\n$c | Set-Content -Path (Join-Path $env:TEMP 'x.md')", f"$c = {text}\nSet-Content (Join-Path $d 'x') $c",
+                      f"$c = {text}\n$c | Set-Content -Path `\nnotes.md")
+        for tool, command in [*(("Bash", c) for c in commands), *(("PowerShell", c) for c in powershell)]:
+            with self.subTest(command=command, tool=tool):
+                self.assertFalse(self.asks(command, tool=tool), "nothing changed")
+                self.assertTrue(self.asks(command, {"docs/notes.md": self.DURING}, tool), "a file changed")
+                self.assertTrue(self.asks(command, tool=tool, cut=True), "the scan was cut short")
+
+    def test_a_move_into_a_folder_the_disk_scan_skips_counts_as_a_target_there_does(self):
+        write, text = "cat > ci.yml <<EOF\nhi\nEOF", "@'\nA\n'@"
+        inside = (f'cd "$REPO/.github/workflows" && {write}', f'W=.github/workflows; cd "$W" && {write}', f'R=.; W=$R/.github\ncd "$W"\n{write}',
+                  f"(cd .github/workflows && {write}\n)", f"pushd .github/workflows\n{write}", f"cd .github\nN=$(date)\n{write}",
+                  f'cd "$D"\ncd .github\n{write}', f'cd "$(git rev-parse --show-toplevel)/.github"\n{write}')
+        outside = (f'cd "$HOME/.config" && {write}', f'W=~/.cache/x; cd "$W" && {write}', f'W=/tmp/.venv; cd "$W/a" && {write}',
+                   f'(cd ~/.config && ls)\ncd "$D"\n{write}', f'cd "$D"; cat .github/a.yml\n{write}')
+        powershell = (f'Set-Location "$root/.github"\n{text} | Set-Content ci.yml', f"{text} | Set-Content -Path (Join-Path $root '.github/ci.yml')",
+                      f"{text} | Set-Content .github/ci.yml -Value ($c.Trim())")
+        for tool, commands, counts in (("Bash", inside, True), ("Bash", outside, False), ("PowerShell", powershell, True)):
+            for command in commands:
+                with self.subTest(command=command):
+                    self.assertEqual(self.asks(command, tool=tool), counts)
+
+    def test_a_write_in_an_unknown_folder_counts_when_the_check_beside_it_never_started(self):
+        command = 'cd "$D"\ncat > notes.md <<EOF\nhi\nEOF\nruff check docs'
+        for output, asks in (("Exit code 127\n/bin/bash: line 5: ruff: command not found", True), ("Exit code 1\nE501 Line too long", False)):
+            with self.subTest(output=output):
+                store.drop_entry("edits", "s1")
+                self.changed({"docs/notes.md": "2099-01-01T00:00:01Z"})
+                path = Path(self.tmp.name) / "agent-a2.jsonl"
+                path.write_text("".join(json.dumps({"timestamp": f"2099-01-01T00:00:{second:02d}Z", "message": {"content": [block]}}) + "\n" for second, block in (
+                    (0, {"type": "tool_use", "id": "c1", "name": "Bash", "input": {"command": command}}),
+                    (2, {"type": "tool_result", "tool_use_id": "c1", "is_error": True, "content": output}))))
+                hooks.agent_stopped({"session_id": "s1", "agent_id": "a2", "agent_type": "model-router:implementer",
+                                     "agent_transcript_path": str(path), "last_assistant_message": "Wrote the page."})
+                said = json.dumps(hooks.stop({"session_id": "s1", "transcript_path": self.transcript("main.jsonl", "ls")}))
+                self.assertEqual("model-router:reviewer" in said, asks)
+
+    def test_a_target_the_disk_scan_skips_still_counts_in_an_unknown_folder(self):
+        for target, counts in ((".github/ci.yml", True), ("node_modules/a.js", True), ("../a.yml", False), ("./a.yml", False)):
+            with self.subTest(target=target):
+                self.assertEqual(self.asks(f'cd "$D" && cat > {target} <<EOF\nhi\nEOF'), counts)
+
+    def test_a_home_folder_in_a_directory_change_is_the_users(self):
+        write = "cat > notes.md <<EOF\nhi\nEOF"
         # `~` is the home folder, not a folder named `~`.
         for home, expected in ((self.project, True), (self.home, False)):
             with mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)}):
                 for command in (f"cd ~/docs && {write}", f"cd /tmp && cd ~/docs && {write}", f"cd docs && cd ~/docs && {write}",
-                                f"cd ~/docs && cd sub && {write}"):
+                                f"cd ~/docs && cd sub && {write}", f"cd ~/docs\n{write}"):
                     with self.subTest(command=command, home=str(home)):
                         self.assertEqual(self.shell_writes(command), expected)
         # A name with a NUL or a lone surrogate after the `~` can't be expanded, so it is an unknown folder.
@@ -8410,7 +8517,7 @@ class SubagentChecks(Sandbox):
                     self.assertFalse(self.shell_writes(command))
             # Bash leaves a quoted or escaped `~` alone, so on that line no `~` is read as the home.
             for command in ("cat > '~/notes.md' <<EOF\nhi\nEOF", 'cat > "~/notes.md" <<EOF\nhi\nEOF', "tee '~/notes.md' <<EOF\nhi\nEOF",
-                            "tee \\~/notes.md <<EOF\nhi\nEOF", f'cd ~"/x" && {write}', f"cd ~'/x' && {write}", f"cd ~\\/x && {write}"):
+                            "tee \\~/notes.md <<EOF\nhi\nEOF"):
                 with self.subTest(command=command):
                     self.assertTrue(self.shell_writes(command))
         # With no home to find, `~/notes.md` stays a relative path and the write counts.
@@ -8449,7 +8556,7 @@ class SubagentChecks(Sandbox):
         env = {"USERPROFILE": str(self.home), "HOMEDRIVE": "", "HOMEPATH": "", "USERNAME": "me"}
         with mock.patch.dict(os.environ, env), mock.patch("os.path.expanduser", ntpath.expanduser), \
                 mock.patch("pathlib.Path.expanduser", lambda path: Path(ntpath.expanduser(str(path)))):
-            for command in (f"cd ~other && {write}", "cat > ~other/notes.md <<EOF\nhi\nEOF", f"cd ~\\\\x && {write}"):
+            for command in (f"cd ~other && {write}", "cat > ~other/notes.md <<EOF\nhi\nEOF"):
                 with self.subTest(command=command):
                     self.assertTrue(self.shell_writes(command))
             with self.subTest(command="cd ~"):
@@ -8481,16 +8588,20 @@ class SubagentChecks(Sandbox):
             hooks.post_edit({"session_id": "s1", "cwd": str(self.project), "tool_input": {"file_path": "~other/x.md"}})
         self.assertEqual(len(store.load_entry("edits", "s1")["tool_wrote"]), 1)
 
-    def test_a_powershell_move_to_an_unknown_folder_leaves_a_here_string_write_in_the_project(self):
-        for command in ("Set-Location $d\n@'\nA\n'@ | Set-Content notes.md",
-                        "Set-Location $env:CLAUDE_PROJECT_DIR\n@'\nA\n'@ | Set-Content notes.md",
-                        "Set-Location /tmp\nSet-Location $d\n@'\nA\n'@ | Set-Content notes.md"):
+    def test_a_later_powershell_move_to_a_known_folder_ends_an_unknown_one(self):
+        write = "@'\nA\n'@ | Set-Content notes.md"
+        self.assertFalse(self.asks(f"Set-Location $d\nSet-Location /tmp\n{write}", tool="PowerShell", cut=True))
+
+    def test_a_heredoc_inside_a_here_string_moves_and_writes_nothing(self):
+        body = "@'\n  - run: |\n      cd /tmp && cat > a.txt <<EOF\n'@"
+        for target, counts in ((".github/ci.yml", True), ("docs/a.md", True), ("/tmp/a.md", False)):
+            with self.subTest(target=target):
+                self.assertEqual(self.asks(f"{body} | Set-Content {target}", tool="PowerShell"), counts)
+
+    def test_a_bash_heredoc_in_a_powershell_call_is_read(self):
+        for command, counts in (("bash -c 'cat > notes.md <<EOF\nhi\nEOF'", True), ("bash -c 'cat > /tmp/notes.md <<EOF\nhi\nEOF'", False)):
             with self.subTest(command=command):
-                self.assertTrue(self.shell_writes(command, "PowerShell"))
-        # A later move to a known folder outside the project still moves the file out of it.
-        store.drop_entry("edits", "s1")
-        self.assertIsNone(hooks.stop(self.shell_agent_stops("Set-Location $d\nSet-Location /tmp\n@'\nA\n'@ | Set-Content notes.md",
-                                                            tool="PowerShell")))
+                self.assertEqual(self.asks(command, tool="PowerShell"), counts)
 
     def test_the_lines_a_heredoc_feeds_a_program_are_not_scanned_for_redirects(self):
         for command in ("python3 - <<'EOF'\nx = 1 << n; ok = a > b\nEOF", "python3 - <<'EOF'\nprint(a > b)\nEOF",
@@ -10860,7 +10971,7 @@ class UnencodableInput(Sandbox):
 
 
 class Imported(unittest.TestCase):
-    def test_a_hook_loads_no_module_it_may_not_run(self):
+    def test_loading_the_hooks_module_loads_no_heavy_module(self):
         heavy = ("modelrouter.skills", "modelrouter.gates", "modelrouter.router", "modelrouter.spawn",
                  "modelrouter.report", "hashlib", "mmap")
         code = f"import sys; import modelrouter.cli; print([m for m in {heavy!r} if m in sys.modules])"

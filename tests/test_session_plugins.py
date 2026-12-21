@@ -4334,6 +4334,174 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
         with self.at({command: wrote + 0.4}), mock.patch.object(skills.store, "now", return_value=wrote + 3):
             self.assertFalse(waits(self.asked("deploy")))
 
+    def ahead(self, path: Path, text: str, seconds: float = 13 * 3600) -> None:
+        """`path` rewritten with `text` and a modified time `seconds` ahead of the clock, as an unzip of a package made in
+        a time zone ahead or `rsync -a` from a clock ahead leaves it. Its status time is now."""
+        path.write_bytes(text.encode())
+        later = time.time() + seconds
+        os.utime(path, (later, later))
+
+    def later(self, seconds: float):
+        real = store.now
+        return mock.patch.object(skills.store, "now", lambda: real() + seconds)
+
+    @unittest.skipIf(os.name == "nt", "Windows has no status change time")
+    def test_a_start_skill_with_a_time_ahead_waits_once_by_its_status_time(self):
+        for kind in ("recorded", "new", "command"):
+            with self.subTest(kind=kind):
+                self.forget()
+                (store.data_dir() / f"{skills.REFUSED_FILE}-{os.environ['CLAUDE_PID']}.json").unlink(missing_ok=True)
+                shutil.rmtree(self.project / ".claude", ignore_errors=True)
+                self.put(PLAIN.encode(), name="other")
+                command = self.project / ".claude" / "commands" / "deploy.md"
+                if kind == "command":
+                    command.parent.mkdir(parents=True)
+                    command.write_bytes(PLAIN.encode())
+                path = command if kind == "command" else self.project / ".claude" / "skills" / "deploy" / "SKILL.md"
+                if kind == "recorded":
+                    self.put(PLAIN.encode(), name="deploy")
+                self.recorded()
+                path.parent.mkdir(parents=True, exist_ok=True)
+                self.ahead(path, PLAIN.replace("x\n", "y\n"))
+                self.assertIn(AGAIN, self.asked("deploy"))
+                for seconds in (11, 3600):
+                    with self.later(seconds):
+                        self.assertEqual(self.asked("deploy"), "")
+
+    @unittest.skipIf(os.name == "nt", "Windows has no status change time")
+    def test_a_time_ahead_in_a_folder_claude_code_does_not_watch_needs_a_restart(self):
+        sub = self.project / "sub"
+        with self.in_sub():
+            path = self.put(FORK.format("haiku").encode(), name="deploy")
+            self.recorded_in(sub)
+            self.ahead(path, FORK.format("sonnet"))
+            for seconds in (0, 11, 3600):
+                with self.subTest(seconds=seconds), self.later(seconds):
+                    text = self.asked_in(sub)
+                    self.assertIn("restart Claude Code", text)
+                    self.assertFalse(waits(text))
+
+    @unittest.skipIf(os.name == "nt", "Windows has no status change time")
+    def test_a_status_time_ahead_too_needs_a_restart(self):
+        path = self.put(PLAIN.encode(), name="deploy")
+        self.recorded()
+        self.ahead(path, PLAIN.replace("x\n", "y\n"))
+        for seconds in (-3600, -3590):
+            with self.subTest(seconds=seconds), self.later(seconds):
+                text = self.asked("deploy")
+                self.assertIn("restart Claude Code", text)
+                self.assertFalse(waits(text))
+
+    def test_on_windows_a_time_ahead_needs_a_restart(self):
+        path = self.put(PLAIN.encode(), name="deploy")
+        self.recorded()
+        self.ahead(path, PLAIN.replace("x\n", "y\n"))
+        with mock.patch.object(skills, "WRITE_TIMES", True):
+            for seconds in (0, 11):
+                with self.subTest(seconds=seconds), self.later(seconds):
+                    text = self.asked("deploy")
+                    self.assertIn("restart Claude Code", text)
+                    self.assertFalse(waits(text))
+
+    @unittest.skipIf(os.name == "nt", "Windows has no status change time")
+    @mock.patch.object(skills, "_start_copies", return_value=None)
+    def test_a_refused_fork_with_no_start_record_rewritten_with_a_time_ahead_waits_once(self, _):
+        path = self.put(FORK.format("opus").encode(), name="deploy")
+        self.recorded()
+        with self.at():
+            self.assertIn("above the session's model", self.asked("deploy"))
+        self.ahead(path, FORK.format("haiku"))
+        text = self.asked("deploy")
+        self.assertIn("refused the skill deploy", text)
+        self.assertIn(AGAIN, text)
+        with self.later(11):
+            self.assertEqual(self.asked("deploy"), "")
+
+    def touched(self, path: Path, at: float, call: float) -> str:
+        """The answer to a call at `call` where `path` was last touched at `at`."""
+        with self.at({path: at}), mock.patch.object(skills.store, "now", return_value=call):
+            return self.asked("deploy")
+
+    def test_a_file_touched_every_three_seconds_waits_then_needs_a_restart(self):
+        path = self.put(PLAIN.encode(), name="deploy")
+        self.recorded()
+        os.utime(path, None)
+        t = store.now()
+        self.assertIn(AGAIN, self.touched(path, t, t + 0.5))
+        self.assertIn(AGAIN, self.touched(path, t + 9, t + 9.5))
+        for at, call in ((t + 9, t + 10.6), (t + 12, t + 12.5), (t + 15, t + 15.5)):
+            with self.subTest(call=call - t):
+                text = self.touched(path, at, call)
+                self.assertIn("restart Claude Code", text)
+                self.assertFalse(waits(text))
+
+    def test_a_file_that_never_settles_waits_twice_at_most_however_slow_the_retries(self):
+        for gap in (12, 31, 45, 120):
+            with self.subTest(gap=gap):
+                self.forget()
+                (store.data_dir() / f"{skills.REFUSED_FILE}-{os.environ['CLAUDE_PID']}.json").unlink(missing_ok=True)
+                path = self.put(PLAIN.encode(), name="deploy")
+                self.recorded()
+                os.utime(path, None)
+                t = store.now()
+                told = [waits(self.touched(path, t + n * gap, t + n * gap + 0.5)) for n in range(6)]
+                self.assertLessEqual(sum(map(bool, told)), 2)
+                self.assertFalse(told[-1])
+
+    def test_two_unrelated_changes_a_minute_apart_each_wait(self):
+        path = self.put(PLAIN.encode(), name="deploy")
+        self.recorded()
+        os.utime(path, None)
+        t = store.now()
+        for at in (t, t + 60):
+            self.assertIn(AGAIN, self.touched(path, at, at + 0.5))
+        self.assertEqual(self.touched(path, t + 60, t + 71), "")
+
+    def test_a_time_kept_in_whole_seconds_still_settles(self):
+        path = self.put(PLAIN.encode(), name="deploy")
+        self.recorded()
+        os.utime(path, None)
+        t = store.now()
+        self.assertIn(AGAIN, self.touched(path, t + 1.5, t + 0.5))
+        self.assertIn(AGAIN, self.touched(path, t + 1.5, t + 11))
+        self.assertEqual(self.touched(path, t + 1.5, t + 12), "")
+
+    def test_the_wait_record_clears_after_a_run_or_claudes_own_write(self):
+        for then in ("run", "write"):
+            with self.subTest(then=then):
+                self.forget()
+                (store.data_dir() / f"{skills.REFUSED_FILE}-{os.environ['CLAUDE_PID']}.json").unlink(missing_ok=True)
+                path = self.put(PLAIN.encode(), name="deploy")
+                self.recorded()
+                os.utime(path, None)
+                t = store.now()
+                self.assertIn(AGAIN, self.touched(path, t, t + 0.5))
+                if then == "run":
+                    self.assertIn("restart Claude Code", self.touched(path, t + 9, t + 10.6))
+                    self.assertEqual(self.touched(path, t + 9, t + 19.5), "")
+                    os.utime(path, (t - 5, t - 5))
+                    at = t + 20.5
+                else:
+                    path.write_bytes(PLAIN.replace("x\n", "z\n").encode())
+                    with mock.patch.object(skills.store, "now", return_value=t + 11):
+                        self.wrote(path, "Edit", original=PLAIN)
+                    at = t + 11
+                text = self.touched(path, at, at + 1)
+                self.assertIn(AGAIN, text)
+                self.assertNotIn("restart", text)
+
+    def test_under_a_cap_a_time_ahead_reads_nothing_new(self):
+        self.options(max_tier="sonnet")
+        path = self.put(FORK.format("opus").encode(), name="deploy")
+        self.recorded()
+        self.ahead(path, FORK.format("opus").replace("x\n", "y\n"))
+        with mock.patch.object(skills, "_unloaded", side_effect=AssertionError), \
+                mock.patch.object(skills, "_just_changed", side_effect=AssertionError):
+            for seconds in (0, 11):
+                with self.subTest(seconds=seconds), self.later(seconds):
+                    self.assertIn("above the max_tier", self.asked("deploy"))
+        self.assertNotIn("waits", store.load_part(skills.REFUSED_FILE, os.environ["CLAUDE_PID"]))
+
 
 class AConfigChangeHook(SessionPluginCase):
     """`settings.change_hooked` finds a `ConfigChange` hook in any settings source, and counts one it can't read."""

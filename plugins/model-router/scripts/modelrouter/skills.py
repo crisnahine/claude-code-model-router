@@ -6,6 +6,7 @@ from __future__ import annotations
 import functools
 import itertools
 import json
+import math
 import os
 import re
 import stat
@@ -117,6 +118,7 @@ class _Search:
         self.held: dict[Path, list[dict]] = {}  # each copy of such a file Claude Code may run that isn't the file now
         self.ghosts: set[Path] = set()  # such files gone or renamed since the start, judged only by `held`
         self.unknown: dict[Path, str] = {}  # such files whose copy Claude Code runs the hook can't know: the advice
+        self.stuck: set[Path] = set()  # such files whose wait could repeat, so the advice is a restart, see `_wait`
         self.observed: dict[str, dict] = {}  # what to keep of the copies seen, see `_observed`
         self.bundled = False  # else a bundled skill that is on holds it
         self.anchored: set[Path] = set()  # a nested skill file and folder the transcript dates, see `_nested_copy`
@@ -565,7 +567,8 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                     names += RENEW_ANY
                     _note_refused(path, name)
                 elif copy is not None:
-                    watch = copy[0] and copy[1] != "restart" and not settings.change_hooked(snap.project, snap.read)
+                    watch = copy[0] and _told(search, path, copy[1]) != "restart" \
+                        and not settings.change_hooked(snap.project, snap.read)
                     names += RENEW_WAIT if watch else RENEW_ANY
                     if path not in search.held:
                         _note_refused(path, name, watch)
@@ -581,7 +584,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                              f"{where}, so it can't run.{held} change {names}, or max_tier or min_tier in /config{then}.")
         # Without a start record, Claude Code may still run a copy from before the change, which the router can't read.
         if copy is not None and copy[1] and path not in search.held and not info.get("held"):
-            return _deny(_unread_copy(copy[1], path, skill, it, snap.project))
+            return _deny(_unread_copy(_told(search, path, copy[1]), path, skill, it, snap.project))
     if limited and not mod and not bundled:
         seen = [*(path for path, _ in files), *agent_files]
         unheld = _beside_own(name, skill, it, seen, search, snap.project) \
@@ -614,6 +617,8 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
     if (read and not cut and len(levels) == 1 and None not in levels and all(i["sure"] and not i["fork"] for i in read)
             and not hook_input.get("agent_id")):
         session.note_turn(hook_input, levels.pop())
+    if not limited:
+        _end_waits([*(path for path, _ in files), *search.copies])
     return None
 
 
@@ -716,15 +721,19 @@ def _kept_copy(name: str, files: list[Found], project: Path, log_path: object, s
             what = "another skill file took its name"
         else:
             continue
-        if watched:
-            if not _just_changed(path):
-                continue
+        why = _just_changed(path) if watched else "restart"
+        if not why:
+            continue
+        if why == "wait":
             return (f"the router refused {skill} at {_shown(path, project)} earlier in this Claude Code process, as "
                     f"running above the session's model, and {what} just now, and Claude Code may still run the copy it "
                     f"read before, which the router can't read, so {it} can't run yet. "
                     f"{_again(skill, 'read ' + _shown(path, project))}")
+        kept = "Claude Code keeps any copy it loaded" if not watched else (
+            "the file keeps changing or its time is ahead of the clock, so Claude Code may still run a copy it read "
+            "before")
         return (f"the router refused {skill} at {_shown(path, project)} earlier in this Claude Code process, as "
-                f"running above the session's model, and {what} after that, and Claude Code keeps any copy it loaded, "
+                f"running above the session's model, and {what} after that, and {kept}, "
                 f"which the router can't read, so {it} can't run. Ask the user to {RESTART_ANY}, which drops "
                 "the copies it loaded.")
     return None
@@ -2799,7 +2808,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
                     search.ghosts.add(path)
                 hits.append((path, source))
         for path, _ in hits:
-            search.copies[path] = (seen, _unloaded(path, base, kind, project, cache, seen))
+            search.copies[path] = (seen, _unloaded(path, base, kind, project, cache, seen, search.stuck))
             _hold(search, path, folder, seen, leaf)
 
     def outranks(folder: Path, entry: str, path: Path, hits: list[Found], mains: set[Path],
@@ -2844,7 +2853,8 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
             entry = base / "skills" / leaf / "SKILL.md"
             unread(hits, base, "skills", base in watched_skills, source)
             why = (search.copies[entry][1] if entry in search.copies else _unloaded(
-                entry, base, "skills", project, cache, base in watched_skills)) if not limited and any(wins) else ""
+                entry, base, "skills", project, cache, base in watched_skills, search.stuck)) \
+                if not limited and any(wins) else ""
             shadowed = shadowed or wins[0] and not why
             holds = bool(wins[1]) and (not (added or listed or limited) or _named_at_start(entry, base, SKILL_BYTES))
             mine = base == home and holds and _personal_holds(entry, limited)
@@ -2880,7 +2890,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
             seen = base in watched and base.parent not in added
             unread(hits, base, "commands", seen, source)
             why = (search.copies[file][1] if file in search.copies else _unloaded(
-                file, base, "commands", project, cache, seen)) if not limited and wins[0] else ""
+                file, base, "commands", project, cache, seen, search.stuck)) if not limited and wins[0] else ""
             shadowed = shadowed or wins[0] and not why
             _freshen(search, why, file)
             holds = bool(wins[1]) and (not (listed or limited) or _named_at_start(file, base, FILE_BYTES))
@@ -3093,9 +3103,14 @@ def _sooner(was: str, why: str) -> str:
     return was if was == "restart" or why not in UNREAD_ADVICE else why
 
 
+def _told(search: _Search, path: Path, why: str) -> str:
+    """The advice `why` for `path`, a restart where a wait could repeat."""
+    return "restart" if why == "wait" and path in search.stuck else why
+
+
 def _freshen(search: _Search, why: str, path: Path) -> None:
     """Keeps `why` and its copy `path` in `search` where it is the sooner advice."""
-    kept = _sooner(search.fresh, why)
+    kept = _sooner(search.fresh, _told(search, path, why))
     if kept != search.fresh:
         search.fresh, search.fresh_at = kept, path
 
@@ -3161,13 +3176,13 @@ def _held_line(info: dict, path: Path, skill: str, it: str, model: str, where: s
             f"it {then}{limit}.")
 
 
-def _just_changed(path: Path) -> bool:
-    """Whether `path`, or the nearest folder above it that is there, changed in the last `RELOAD_SECONDS`."""
+def _just_changed(path: Path) -> str:
+    """`_wait` for `path` by its own time, or that of the nearest folder above it that is there."""
     for step in (path, *list(path.parents)[:4]):
         when = _newest(step)
         if when is not None:
-            return store.now() - when < RELOAD_SECONDS
-    return False
+            return _wait(path, _on_clock(when, step))
+    return ""
 
 
 def _start_copies(folder: Path) -> dict | None:
@@ -3253,15 +3268,16 @@ def _renamed(folder: Path) -> float | None:
     return _newest(folder) if own.st_ctime_ns > own.st_mtime_ns else None
 
 
-def _unloaded(path: Path, base: Path, kind: str, project: Path, read: dict | None, watched: bool = True) -> str:
+def _unloaded(path: Path, base: Path, kind: str, project: Path, read: dict | None, watched: bool,
+              stuck: set[Path]) -> str:
     """With no limit, why Claude Code may not hold the copy `path` in `base / kind` as it is now: "restart" where it
     changed since the start and that folder was missing then, is another folder or wasn't recorded, which Claude Code
     never reads again, or isn't `watched` for changes, or a `ConfigChange` hook may block the reload; "wait" where it
     changed in the last few seconds; else "". Where the session start recorded the file, a change is a file of another
     identity, so one made beside it is none, and off Windows, where a write or a rename into the name moves the file's
     own time, a file still there, or one made since the start, is timed by itself and a folder renamed into place. A
-    file in a folder other than the one recorded, or older than the start, was moved in, so its folders time it too.
-    "" too where the process start can't be read."""
+    file in a folder other than the one recorded, or older than the start, was moved in, so its folder times it too.
+    "" too where the process start can't be read. A wait that could repeat also puts `path` in `stuck`, see `_wait`."""
     began = launch.started(os.environ.get("CLAUDE_PID"))
     if began is None:
         return ""
@@ -3280,7 +3296,108 @@ def _unloaded(path: Path, base: Path, kind: str, project: Path, read: dict | Non
     when = None if when is None or when < began or start and _moved_in(path.parent, start) else \
         max(when, _renamed(path.parent) or when)
     when = _change_time(path, folder) if when is None else when
-    return "wait" if when is not None and store.now() - when < RELOAD_SECONDS else ""
+    why = _wait(path, _on_clock(when, path))
+    if why == "stuck":
+        stuck.add(path)
+    return "wait" if why else ""
+
+
+# A change time this far ahead of the clock was set, not made: one read in whole seconds runs up to 2.03 s ahead.
+AHEAD_SECONDS = 3.0
+SECOND_WAIT_SECONDS = 30.0  # a change this long after a file's first wait may be an unrelated one, so it waits once more
+WAITS_KEPT_SECONDS = 600.0  # a file's waits older than this count for nothing
+
+
+def _on_clock(when: float | None, path: Path) -> float | None:
+    """`when`, or where it is ahead of the clock, as a modified time an unzip or `rsync -a` set, the status time of `path`
+    and its folder, which setting it moved; `math.inf` where that is ahead too, or on Windows, which keeps none."""
+    if when is None or when <= store.now() + AHEAD_SECONDS:
+        return when
+    status = None if WRITE_TIMES else _status_time(path)
+    return math.inf if status is None or status > store.now() + AHEAD_SECONDS else status
+
+
+def _status_time(path: Path) -> float | None:
+    """The latest status change time of `path` and its folder, and what a link at either leads to, or None."""
+    times = []
+    for step in (path, path.parent):
+        try:
+            own = os.lstat(step)
+        except (OSError, ValueError):
+            continue
+        times.append(_late(own.st_ctime_ns))
+        try:
+            times += [_late(os.stat(step).st_ctime_ns)] if stat.S_ISLNK(own.st_mode) else []
+        except (OSError, ValueError):
+            pass
+    return max(times) if times else None
+
+
+def _wait(path: Path, when: float | None) -> str:
+    """"wait" where `path` changed at `when`, from `_on_clock`, in the last `RELOAD_SECONDS`, else "". "stuck" where a
+    wait could repeat, so Claude is told to restart: at a time the clock can't place, or at a change made since a wait for
+    `path` that came at least `RELOAD_SECONDS` before, as a file rewritten more often does. One `SECOND_WAIT_SECONDS`
+    after the first wait gets a second, and none a third. A change time that stays put settles. The wait is kept until
+    the file settles, runs or Claude writes it, for `WAITS_KEPT_SECONDS`."""
+    now = store.now()
+    if when is None or now - when >= RELOAD_SECONDS:
+        _end_waits([path])
+        return ""
+    if when == math.inf:
+        return "stuck"
+    at, change, count = _waits().get(str(path)) or (now, when, 0)
+    if not 0 <= now - at < WAITS_KEPT_SECONDS:
+        count = 0
+    if not count or count == 1 and now - at >= SECOND_WAIT_SECONDS and when > change:
+        _note_waits({str(path): [now, when, count + 1]})
+        return "wait"
+    return "stuck" if now - at >= RELOAD_SECONDS and when > change else "wait"
+
+
+def _waits() -> dict[str, list]:
+    """The wait of each file that `_wait` goes by in this Claude Code process, by path: when, the change time it waited
+    on, and 1, or 2 for a second wait."""
+    pid = os.environ.get("CLAUDE_PID")
+
+    def read() -> dict[str, list]:
+        entry = store.load_part(REFUSED_FILE, pid)
+        waits = entry.get("waits") if agents._same_start(entry, launch.started(pid)) else None
+        return {key: first for key, first in waits.items() if isinstance(first, list) and len(first) == 3
+                and all(map(store.is_number, first))} if isinstance(waits, dict) else {}
+    return cfg._kept(("waits", pid), read)
+
+
+def _end_waits(paths: Iterable[Path]) -> None:
+    kept = _waits()
+    ended = {key: None for key in map(str, paths) if key in kept}
+    if ended:
+        _note_waits(ended)
+
+
+def _note_waits(changes: dict[str, list | None]) -> None:
+    """Keeps or, for None, drops the wait of each path in `changes`, see `_waits`."""
+    pid = os.environ.get("CLAUDE_PID")
+    began = launch.started(pid)
+    if began is None or not pid:
+        return
+
+    def change(entry: dict) -> None:
+        if not (agents._same_start(entry, began) and isinstance(entry.get("files"), dict)):
+            entry.clear()
+            entry.update(started=began, files={})
+        waits = entry.pop("waits", None)
+        waits = waits if isinstance(waits, dict) else {}
+        for key, first in changes.items():
+            waits.pop(key, None)
+            if first is not None:
+                waits[key] = first
+        if waits:
+            entry["waits"] = dict(list(waits.items())[-KEPT_REFUSED:])
+    try:
+        store.update_part(REFUSED_FILE, pid, change, _gone)
+    except OSError:
+        pass
+    (cfg.memo or {}).pop(("waits", pid), None)
 
 
 JUDGED = ("fork", "model", "inherits", "agent", "sure")
@@ -3359,9 +3476,9 @@ def _hold(search: _Search, path: Path, folder: Path, watched: bool, leaf: str) -
         if isinstance(copy, dict) and _goes_by(rel, copy, folder.name, leaf) and _differs(copy, now) \
                 and all(_differs(copy, other) for other in held):
             held.append(copy)
-    search.held[path] = [{**_UNREAD_INFO, **copy, "held": why} for copy in held]
+    search.held[path] = [{**_UNREAD_INFO, **copy, "held": _told(search, path, why)} for copy in held]
     if refuse:
-        search.unknown[path] = refuse
+        search.unknown[path] = _told(search, path, refuse)
 
 
 _UNREAD_INFO = {"fork": False, "model": None, "inherits": False, "agent": None, "name": None, "effort": None,
@@ -3449,6 +3566,7 @@ def note_written(file: object, project: Path, read: dict | None = None, original
         else None
     if entry is None or not os.path.isfile(path):
         return
+    _end_waits([path])
     at = store.now()  # before the file is read, so a formatter's rewrite after the read times after this
     now, ident = _fields(_read_file(path)), _identity(path)
     obs = _seen_of(str(path))

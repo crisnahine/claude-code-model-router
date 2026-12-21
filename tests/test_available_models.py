@@ -6,6 +6,7 @@ from unittest import mock
 
 from support import Sandbox, settings, spawn
 from modelrouter import allowlist
+from modelrouter import mod as modpath
 from modelrouter import config as cfg
 
 
@@ -138,3 +139,107 @@ class EffortForTheIdThatRuns(Sandbox):
                                                "modelSettings": {"claude-3-5-haiku-20241022": {"maxEffortLevel": "low"}}}})
         self.assertEqual(user.saved_effort(self.config, "haiku", "claude-3-5-haiku-20241022"), "high")
         self.assertIsNone(user.effort_cap(self.config, "haiku", "claude-haiku-5-5"))  # that entry is another model's
+
+
+class AnAliasRunsItsParentsVersion(Sandbox):
+    """A subagent naming a family alias runs on its parent's own model where the parent is of that family
+    (sub-agents.md, "Which version a model alias selects"). Probe r12 on 2.1.352: on Vertex, with availableModels naming
+    claude-opus-5-6 and not opus, an opus call from an Opus 5.6 session ran on claude-opus-5-6."""
+
+    PROVIDERS = {"vertex": "CLAUDE_CODE_USE_VERTEX", "foundry": "CLAUDE_CODE_USE_FOUNDRY",
+                 "bedrock": "CLAUDE_CODE_USE_BEDROCK", "anthropic_google_cloud": "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD"}
+
+    def spawned(self, parent: str, named: str = "opus", **policy) -> tuple[str, str]:
+        out = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": parent,
+                             "tool_input": {"prompt": "x", "description": "x", "model": named},
+                             "settings": {"policy": policy}}) or {}
+        return out.get("model", named), out.get("reason", "")
+
+    def on(self, provider: str):
+        return mock.patch.dict(os.environ, {self.PROVIDERS[provider]: "1"})
+
+    def test_a_list_naming_the_parents_full_id_keeps_its_family_open(self):
+        for provider in self.PROVIDERS:
+            with self.subTest(provider=provider), self.on(provider):
+                model, reason = self.spawned("claude-opus-5-6", availableModels=["claude-opus-5-6", "sonnet", "haiku"])
+                self.assertIn(model, ("opus", "claude-opus-5-6"))
+                self.assertNotIn("don't allow opus", reason)
+
+    def test_a_parent_of_another_family_still_runs_the_aliass_own_version(self):
+        with self.on("vertex"):
+            model, reason = self.spawned("claude-fable-5-2", availableModels=["claude-opus-5-6", "sonnet", "haiku"])
+        self.assertEqual(model, "sonnet")
+        self.assertIn("don't allow opus", reason)
+
+    def test_a_deny_entry_with_the_parents_full_id_closes_its_family(self):
+        for provider in self.PROVIDERS:
+            with self.subTest(provider=provider), self.on(provider):
+                model, reason = self.spawned("claude-opus-5-6", deniedModels=["claude-opus-5-6"])
+                self.assertNotIn(model, ("opus", "claude-opus-5-6"))
+                self.assertIn("don't allow opus", reason)
+
+    def test_an_alias_list_keeps_the_family_open(self):
+        with self.on("vertex"):
+            model, _ = self.spawned("claude-opus-5-6", availableModels=["opus", "sonnet", "haiku"])
+        self.assertIn(model, ("opus", "claude-opus-5-6"))
+
+    def test_a_list_naming_only_an_older_id_closes_the_family_for_a_newer_parent(self):
+        with self.on("vertex"):
+            model, reason = self.spawned("claude-opus-5-6", availableModels=["claude-opus-5-5", "sonnet", "haiku"])
+            self.assertEqual(model, "sonnet")
+            self.assertIn("don't allow opus", reason)
+            self.assertIn(self.spawned("claude-opus-5-5", availableModels=["claude-opus-5-5", "sonnet", "haiku"])[0],
+                          ("opus", "claude-opus-5-5"))
+
+    def test_the_cap_and_the_floor_still_hold(self):
+        allow = ["claude-opus-5-6", "sonnet", "haiku"]
+        with self.on("vertex"):
+            os.environ["CLAUDE_PLUGIN_OPTION_MAX_TIER"] = "sonnet"
+            self.assertEqual(self.spawned("claude-opus-5-6", availableModels=allow)[0], "sonnet")
+            del os.environ["CLAUDE_PLUGIN_OPTION_MAX_TIER"]
+            os.environ["CLAUDE_PLUGIN_OPTION_MIN_TIER"] = "opus"
+            self.assertIn(self.spawned("claude-opus-5-6", "haiku", availableModels=allow)[0], ("opus", "claude-opus-5-6"))
+            del os.environ["CLAUDE_PLUGIN_OPTION_MIN_TIER"]
+
+    def test_a_parent_on_a_full_id_takes_its_family_out_of_the_lagging_ones(self):
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_USE_BEDROCK": "1"}):
+            call = {"session_id": "s1", "tool_input": {"prompt": "x"}}
+            self.assertIn("sonnet", settings.Snapshot({**call, "parent_model": "claude-opus-5-5"}, sends_ids=False).lagging)
+            self.assertNotIn("sonnet", settings.Snapshot({**call, "parent_model": "us.anthropic.claude-sonnet-5-5"},
+                                                         sends_ids=False).lagging)
+            # A parent on an older version runs the older model too, so the family still lags.
+            self.assertIn("sonnet", settings.Snapshot({**call, "parent_model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0"},
+                                                      sends_ids=False).lagging)
+
+    def test_an_effort_cap_keyed_by_the_parents_id_holds_an_alias_call(self):
+        layers = {"user": {"modelSettings": {"claude-opus-5-6": {"maxEffortLevel": "medium"}}}}
+        call = {"session_id": "s1", "settings": layers, "parent_model": "claude-opus-5-6",
+                "tool_input": {"subagent_type": "general-purpose", "prompt": "x"}}
+        self.assertEqual(spawn.facts(call, settings.Snapshot(call)).effort_caps.get("opus"), "medium")
+        other = {**call, "parent_model": "claude-sonnet-5-5"}
+        self.assertIsNone(spawn.facts(other, settings.Snapshot(other)).effort_caps.get("opus"))
+
+    def test_a_parent_named_in_a_providers_own_form_or_other_case_is_read_as_before(self):
+        with self.on("bedrock"):
+            allow = ["claude-opus-5-5", "sonnet", "haiku"]
+            self.assertIn(self.spawned("us.anthropic.claude-opus-5-5", availableModels=allow)[0],
+                          ("opus", "claude-opus-5-5"))
+        with self.on("vertex"):
+            allow = ["claude-opus-5-6", "sonnet", "haiku"]
+            self.assertIn(self.spawned("Claude-Opus-5-6", availableModels=allow)[0], ("opus", "claude-opus-5-6"))
+
+    def test_a_nested_call_with_no_parent_model_does_not_take_the_sessions(self):
+        call = {"session_id": "s1", "parent_agent_id": "a1", "tool_input": {"prompt": "x"}}
+        with mock.patch.object(settings.Snapshot, "session_model", "claude-opus-5-6"):
+            self.assertEqual(settings.Snapshot(call).parent_ids, {})
+            self.assertEqual(settings.Snapshot({**call, "parent_agent_id": None}).parent_ids, {"opus": "claude-opus-5-6"})
+
+    def test_the_first_call_table_reads_the_model_it_is_asked_about(self):
+        pol = {"policy": {"availableModels": ["claude-opus-5-6", "sonnet", "haiku"]}}
+        with self.on("vertex"):
+            call = {"session_id": "s1", "settings": pol, "parent_model": "claude-fable-5-2"}
+            snap = settings.Snapshot(call)
+            self.assertNotIn("opus", snap.usable)
+            self.assertEqual(spawn.first_top({"session_id": "s1", "settings": pol}, snap, "claude-opus-5-6")[2], "opus")
+            self.assertIn("opus", snap.with_parent("claude-opus-5-6").usable)
+            self.assertNotIn("opus", snap.usable)
