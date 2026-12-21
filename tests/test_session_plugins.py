@@ -3831,7 +3831,7 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
         root = self.project / ".claude"
         for kind in ("skill", "command", "inline"):
             with self.subTest(kind=kind), self.in_sub():
-                for record in ("agent-folders.json", f"{skills.SEEN_FILE}.json"):
+                for record in ("agent-folders.json", f"{skills.SEEN_FILE}-{os.environ['CLAUDE_PID']}.json"):
                     (store.data_dir() / record).unlink(missing_ok=True)
                 shutil.rmtree(root, ignore_errors=True)
                 if kind == "command":
@@ -3991,7 +3991,7 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
     def test_claudes_own_write_to_a_start_skill_runs_once_claude_code_has_read_it(self):
         for tool, steps in (("Write", (PLAIN,)), ("Edit", (PLAIN,)), ("Write", (FORK.format("opus"), PLAIN))):
             with self.subTest(tool=tool, steps=len(steps)):
-                for record in ("agent-folders.json", f"{skills.SEEN_FILE}.json"):
+                for record in ("agent-folders.json", f"{skills.SEEN_FILE}-{os.environ['CLAUDE_PID']}.json"):
                     (store.data_dir() / record).unlink(missing_ok=True)
                 path = self.put(FORK.format("opus").encode(), name="deploy")
                 self.recorded()
