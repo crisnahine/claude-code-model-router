@@ -13,6 +13,7 @@ import os
 import plistlib
 import random
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -8372,49 +8373,67 @@ class SubagentChecks(Sandbox):
                 store.drop_entry("edits", "s1")
                 self.assertIsNone(hooks.stop(self.shell_agent_stops(command, tool=tool)))
 
-    def test_only_a_directory_change_on_the_heredocs_own_line_moves_where_it_writes(self):
-        write = "cat > notes.md <<EOF\nhi\nEOF"
+    def asks(self, command: str, files: dict | None = None, tool: str = "Bash", cut: bool = False) -> bool:
+        """`shell_writes` in a project that holds only `files`; with `cut`, the disk scan stops at its first entry."""
+        self.changed(files or {"old.md": "2098-01-01T00:00:00Z"})
+        self.clock = datetime.datetime(2099, 1, 1, 1, tzinfo=datetime.timezone.utc).timestamp()
+        with mock.patch.object(gates, "_SCAN_LIMIT", -1 if cut else gates._SCAN_LIMIT):
+            return self.shell_writes(command, tool)
 
-        # A `cd` on an earlier line is not followed, so a relative target counts as a write to the project.
+    def test_a_directory_change_before_a_heredoc_moves_where_it_writes(self):
+        write = "cat > notes.md <<EOF\nhi\nEOF"
+        # The scan is cut short, so only the command says where the file went.
         for command in (f"cd /tmp\n{write}", f"cd /tmp\nls\n{write}", f"cd ..\n{write}", f"ls && cd /tmp\n{write}",
-                        f'cd "/tmp"\n{write}', f"cd /tmp\ncd ~/proj\n{write}", f"cd docs\n{write}",
-                        # A move in a subshell, a substitution or backticks, on one line or over several.
-                        f"(cd /tmp; ls)\n{write}", f"(\ncd /tmp\nmake\n)\n{write}", f"out=$(\ncd /tmp\nmake\n)\n{write}",
-                        f"x=`cd /tmp && pwd`\n{write}",
-                        # A shell fed by a heredoc runs its lines in a child, and a `cd` in its body moves nothing.
-                        "bash <<EOF\ncd /tmp\ncat > notes.md <<IN\nhi\nIN\nEOF",
-                        "cd /tmp\nbash <<EOF\ncd /x\nEOF\ncat > notes.md <<EOF2\nhi\nEOF2",
-                        "bash <<EOF\ncd /tmp\nEOF\ncat > notes.md <<EOF2\nhi\nEOF2", "bash <<EOF\ncd /tmp\nEOF\ncat > a.md <<E2\nx\nE2",
-                        "bash <<A\nbash <<B\ncd /tmp\nB\ncat > n.md <<C\nx\nC\nA",
-                        "sh <<-EOF\n\tcd /tmp\n\tEOF\ncat > notes.md <<EOF2\nhi\nEOF2",
-                        # A `cd` in quoted text or a comment is no `cd`.
-                        f'echo "a; cd /tmp"\n{write}', f"echo 'a; cd /tmp'\n{write}", f'git commit -m "x; cd /tmp"\n{write}',
-                        f"echo a # cd /tmp\n{write}", f'git commit -m "Fix\ncd /tmp\nmore"\n{write}',
-                        f"echo 'a\ncd /tmp\nb'\n{write}",
-                        # A folder in a variable, a command's output or the previous folder could be the project.
-                        f'cd "$CLAUDE_PROJECT_DIR"\n{write}', f"cd /tmp\ncd -\n{write}", f"cd $HOME/proj\n{write}",
-                        f"cd `pwd`\n{write}", f'cd "$D"\n{write}', f'cd /tmp\ncd "$D"\n{write}'):
+                        f'cd "/tmp"\n{write}', f"cd /tmp\ncd docs\n{write}", f"cd docs\ncd /tmp\n{write}",
+                        f"cd /tmp && {write}", f"cd /tmp; {write}", f"cd /tmp && cd docs && {write}", f"cd /tmp || exit\n{write}",
+                        f'cd "$D" && cd /tmp && {write}', f'cd "$D"\ncd /tmp\n{write}', "cd /tmp && tee notes.md <<EOF\nhi\nEOF",
+                        f"echo '(' && cd /tmp && {write}", f'echo "\\`" && cd /tmp && {write}', "cat > /tmp/notes.md <<EOF\nhi\nEOF",
+                        # A second heredoc on a later line is written where the first one's line went.
+                        f"mkdir -p /tmp/a && cd /tmp/a && {write}\ncat > build.py <<EOF\nhi\nEOF"):
             with self.subTest(command=command):
-                self.assertTrue(self.shell_writes(command))
-        # On the heredoc's own line it moves the write, and two moves apply in order.
-        for command in (f"cd /tmp && {write}", f"cd /tmp; {write}", f"cd /tmp && cd docs && {write}", "cat > /tmp/notes.md <<EOF\nhi\nEOF",
-                        f'cd "$D" && cd /tmp && {write}', f"cd /tmp && tee notes.md <<EOF\nhi\nEOF",
-                        f"echo '(' && cd /tmp && {write}", f'echo "\\`" && cd /tmp && {write}'):
+                self.assertFalse(self.asks(command, cut=True))
+        for command in (f"cd docs\n{write}", f"cd docs && {write}", f"cd /tmp\ncd {shlex.quote(str(self.project))}\n{write}",
+                        f"cd {shlex.quote(str(self.project))}\ncat > .github/ci.yml <<EOF\nhi\nEOF", f"echo hi\n{write}\ncd /tmp",
+                        # A `cd` in quoted text or a comment is no `cd`, and the folder it names isn't followed.
+                        f"echo 'cd /tmp'\n{write}", f"echo a # cd /tmp\n{write}"):
             with self.subTest(command=command):
-                self.assertFalse(self.shell_writes(command))
-        # A move on that line that is a subshell's, is in quotes or leads to an unknown folder leaves the write in the project.
-        for command in (f"cd docs && {write}", f'cd "$D" && {write}', f"cd - && {write}", f'echo "cd /tmp" && {write}', f"cd && {write}",
-                        f"(cd /tmp && true) && {write}", f"echo `pwd` && cd /tmp && {write}", f"cd `pwd` && {write}",
-                        f'cd /tmp && cd "$D" && {write}',
-                        # The shell leaves a quoted or escaped `~` as a folder name, here one inside the project.
-                        f'cd "~/x" && {write}', f"cd '~/x' && {write}", f"cd \\~/x && {write}"):
-            with self.subTest(command=command):
-                self.assertTrue(self.shell_writes(command))
+                self.assertTrue(self.asks(command))
+
+    def test_a_heredoc_target_in_a_folder_the_command_does_not_tell_is_looked_up_on_disk(self):
+        write = "cat > notes.md <<EOF\nhi\nEOF"
+        commands = (f'cd "$D"\n{write}', f'cd "$D" && {write}', f"D=/tmp/x; cd $D; {write}", f"cd $HOME/proj\n{write}",
+                    f"cd `pwd`\n{write}", f"cd `pwd` && {write}", f"cd /tmp\ncd -\n{write}", f"cd - && {write}", f"cd && {write}",
+                    f"cd -P /tmp && {write}", f"pushd /tmp\n{write}", f'cd /tmp && cd "$D" && {write}', f'cd "$D"\ncd docs\n{write}',
+                    # A move in a subshell, a substitution or backticks, on one line or over several.
+                    f"(cd /tmp; ls)\n{write}", f"(\ncd /tmp\nmake\n)\n{write}", f"out=$(\ncd /tmp\nmake\n)\n{write}",
+                    f"x=`cd /tmp && pwd`\n{write}", f"(cd /tmp && true) && {write}", f"echo `pwd` && cd /tmp && {write}",
+                    # A move in quotes that span lines.
+                    f'git commit -m "Fix\ncd /tmp\nmore"\n{write}', f"echo 'a\ncd /tmp\nb'\n{write}",
+                    # A shell fed by a heredoc runs its lines in a child, and a `cd` in its body moves nothing.
+                    f"bash <<A\ncd /tmp\nA\n{write}", f"cd /tmp\nbash <<A\ncd /x\nA\n{write}", f"sh <<-A\n\tcd /tmp\n\tA\n{write}",
+                    "bash <<EOF\ncd /tmp\ncat > notes.md <<IN\nhi\nIN\nEOF",
+                    # The shell leaves a quoted or escaped `~` as a folder name.
+                    f'cd "~/x" && {write}', f"cd '~/x' && {write}", f"cd \\~/x && {write}")
+        powershell = ("Set-Location $d\n@'\nA\n'@ | Set-Content notes.md", "Push-Location $d; cd docs\n@'\nA\n'@ | Set-Content notes.md",
+                      "$c = @'\nA\n'@\n$c | Set-Content -Path (Join-Path $env:TEMP 'x.md')")
+        for tool, command in [*(("Bash", c) for c in commands), *(("PowerShell", c) for c in powershell)]:
+            with self.subTest(command=command, tool=tool):
+                self.assertFalse(self.asks(command, tool=tool), "nothing changed")
+                self.assertTrue(self.asks(command, {"docs/notes.md": self.DURING}, tool), "a file changed")
+                self.assertTrue(self.asks(command, tool=tool, cut=True), "the scan was cut short")
+
+    def test_a_target_the_disk_scan_skips_still_counts_in_an_unknown_folder(self):
+        for target, counts in ((".github/ci.yml", True), ("node_modules/a.js", True), ("../a.yml", False), ("./a.yml", False)):
+            with self.subTest(target=target):
+                self.assertEqual(self.asks(f'cd "$D" && cat > {target} <<EOF\nhi\nEOF'), counts)
+
+    def test_a_home_folder_in_a_directory_change_is_the_users(self):
+        write = "cat > notes.md <<EOF\nhi\nEOF"
         # `~` is the home folder, not a folder named `~`.
         for home, expected in ((self.project, True), (self.home, False)):
             with mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)}):
                 for command in (f"cd ~/docs && {write}", f"cd /tmp && cd ~/docs && {write}", f"cd docs && cd ~/docs && {write}",
-                                f"cd ~/docs && cd sub && {write}"):
+                                f"cd ~/docs && cd sub && {write}", f"cd ~/docs\n{write}"):
                     with self.subTest(command=command, home=str(home)):
                         self.assertEqual(self.shell_writes(command), expected)
         # A name with a NUL or a lone surrogate after the `~` can't be expanded, so it is an unknown folder.

@@ -17,7 +17,7 @@ ALLOWED = {
     "docs/CLAUDE_CODE_DOCS.md": 43,
     "docs/FAQ.md": 17,
     "docs/GLOSSARY.md": 13,
-    "docs/GUIDE.md": 61,
+    "docs/GUIDE.md": 60,
     "docs/PERFORMANCE.md": 2,
     "docs/RELEASING.md": 2,
     "docs/ROADMAP.md": 2,
