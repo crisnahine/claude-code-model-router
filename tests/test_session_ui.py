@@ -450,7 +450,7 @@ class SessionCheck(Sandbox):
         self.assertTrue(session.check(snapshot(), "claude-3-5-haiku-20241022"))
         self.assertEqual(store.load_entry(settings.SWITCHES, "s1")["estimate"],
                          {"model": "haiku", "effort": None, "recommended": False})
-        self.assertTrue(session.older(cfg.load(), None, "claude-3-5-haiku-20241022"))
+        self.assertTrue(session.older(snapshot(), "claude-3-5-haiku-20241022"))
 
     def test_a_sonnet_5_6_session_left_to_the_api_runs_at_medium_so_it_is_offered_the_setups(self):
         self.options(CLAUDE_CODE_EFFORT_LEVEL="auto")

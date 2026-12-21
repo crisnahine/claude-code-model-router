@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from typing import Iterable
 
@@ -13,6 +14,37 @@ _MAX_BLOCK = 1 << 20  # a process's environment block is read to here at most
 
 def _pid(pid: object) -> str | None:
     return pid if isinstance(pid, str) and pid.isdecimal() and pid.isascii() else None
+
+
+# AI_AGENT on 2.1.351 to 2.1.354, such as claude-code_2-1-354_harness, and the executable of a native install.
+_AI_AGENT = re.compile(r"claude-code_(\d+)-(\d+)-(\d+)(?!\d)")
+_NATIVE = re.compile(r"/claude/versions/(?:bundles/)?(\d+)\.(\d+)\.(\d+)(?=[@/ ]|$)")
+
+
+def claude_code(path: bool = False) -> tuple[int, ...]:
+    """The version of the Claude Code this hook runs in, or () where nothing names it: the AI_AGENT it gives each process
+    it starts, else, with `path`, that of its executable, for where another tool set that first. On macOS the path costs
+    an import of ctypes."""
+    found = _AI_AGENT.match(os.environ.get("AI_AGENT", ""))
+    if not found and path:
+        found = _NATIVE.search(_executable(os.environ.get("CLAUDE_PID")))
+    return tuple(map(int, found.groups())) if found else ()
+
+
+def _executable(pid: object) -> str:
+    """The path of the file process `pid` runs, or "" where it can't be read, as on Windows."""
+    found = _pid(pid)
+    try:
+        if found and sys.platform.startswith("linux"):
+            return os.readlink(f"/proc/{found}/exe")
+        if found and sys.platform == "darwin":
+            import ctypes
+            buf = ctypes.create_string_buffer(4096)  # PROC_PIDPATHINFO_MAXSIZE
+            ctypes.CDLL(None).proc_pidpath(int(found), buf, 4096)
+            return buf.value.decode("utf-8", "replace")
+    except (OSError, ValueError, AttributeError, ImportError):
+        pass
+    return ""
 
 
 def _kern_procargs(pid: int) -> bytes | None:

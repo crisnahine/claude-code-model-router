@@ -613,6 +613,7 @@ def build(base: dict, user: dict | None = None, project: dict | None = None) -> 
     levels, trusted = _levels(_merge(shipped_levels, project_levels), problems), _levels(shipped_levels, [])
     unnamed = _unnamed(user_file.get("unnamed") if isinstance(user_file, dict) else None, base, mine, models,
                        trusted[Level.standard], levels[Level.standard], project_levels, problems)
+    later = base.get("later_aliases") or {}
     built = Registry(
         models=models,
         levels=levels,
@@ -621,6 +622,8 @@ def build(base: dict, user: dict | None = None, project: dict | None = None) -> 
         newest={k: v for k, v in (base.get("newest") or {}).items() if not k.startswith("$") and isinstance(v, str)},
         older_aliases={k: dict(v) for k, v in (base.get("older_aliases") or {}).items()
                        if not k.startswith("$") and isinstance(v, dict)},
+        later_aliases={k: v for k, v in later.items() if k in models and isinstance(v, str)},
+        later_from=tuple(int(n) for n in str(later.get("from") or "").split(".") if n.isdecimal()),
         session={k: v for k, v in (base.get("session") or {}).items() if k in models and v in EFFORTS},
         rules=_rules(base.get("agents") or {}, mine.get("agents") or {}, theirs.get("agents") or {}, held),
         problems=tuple(problems),

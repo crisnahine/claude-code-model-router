@@ -64,6 +64,8 @@ class Registry:
     aliases: Mapping[str, str] = field(default_factory=dict)
     newest: Mapping[str, str] = field(default_factory=dict)
     older_aliases: Mapping[str, Mapping[str, str]] = field(default_factory=dict)  # provider: family: the ID its alias runs
+    later_aliases: Mapping[str, str] = field(default_factory=dict)  # family: the ID its alias runs from later_from on
+    later_from: tuple[int, ...] = ()  # the first Claude Code version later_aliases holds for
     session: Mapping[str, str] = field(default_factory=dict)  # family: its lowest effort for a recommended main session
     rules: Mapping[str, Rule] = field(default_factory=dict)
     problems: tuple[str, ...] = ()  # keys an override file had wrong and the registry dropped
@@ -110,11 +112,11 @@ class Registry:
 
     def available(self, cap: str | None = None, *, floor: str | None = None, allowed: allowlist.Allowlist | None = None,
                   table: health.Health | None = None, sendable: frozenset = frozenset(),
-                  runs: Mapping[str, str] | None = None, parents: Mapping[str, str] | None = None) -> list[str]:
+                  runs: Mapping[str, str] | None = None, ids: Mapping[str, str] | None = None) -> list[str]:
         """Usable models, weakest first: inside the cap, permitted by `allowed`, healthy and no weaker than the floor;
         the health filter drops before leaving nothing, the strongest stands in below the floor, and the allowlist's
         never drops. `runs` names the family an alias runs as where the environment points it at another, and
-        `parents` the parent's own model for its family, see `Allowlist.permitted`."""
+        `ids` the version one runs where the tables don't say, see `Allowlist.permitted`."""
         runs = runs or {}
         names = self.by_strength()
         if cap or floor:
@@ -125,7 +127,7 @@ class Registry:
         if cap:
             names = [n for n in names if self.strength(runs.get(n, n)) <= self.strength(cap)]
         if allowed is not None:
-            permitted = allowed.permitted(self, sendable, parents)
+            permitted = allowed.permitted(self, sendable, ids)
             names = [n for n in names if n in permitted]
         table = table or health.load()
         names = [n for n in names if table.healthy(n)] or names

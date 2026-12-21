@@ -131,10 +131,10 @@ class Allowlist:
     sent: tuple[str, ...] = ()  # the sources the mod sent a layer for
 
     def permitted(self, reg: Registry, sendable: frozenset = frozenset(),
-                  parents: Mapping[str, str] | None = None) -> set[str]:
+                  ids: Mapping[str, str] | None = None) -> set[str]:
         """Registry models the lists leave open; an allow entry matches its family (claude-opus-4-6 permits opus). Where
-        the alias doesn't move, the version it runs must be open too: the parent's own model for its family in
-        `parents`, which a subagent naming that alias runs on, else the version the provider's alias runs."""
+        the alias doesn't move, the version it runs must be open too: the one in `ids` (`Snapshot.list_ids`), else the
+        version the provider's alias runs."""
         names = set(reg.models)
         if self.allow is not None:
             found = {reg.family(e, twins=False) for e in _effective(reg, self.allow)}
@@ -146,7 +146,7 @@ class Allowlist:
         if self.provider in SUBSTITUTING:
             return names
         # Where the alias doesn't move, the version it runs must be permitted too, unless the newest ID is sent instead.
-        runs = {**(reg.older_aliases.get(self.provider or "") or {}), **(parents or {})}
+        runs = {**(reg.older_aliases.get(self.provider or "") or {}), **(ids or {})}
         return {n for n in names if n not in reg.newest or n in sendable
                 or self.lists_permit(reg, n, runs.get(n, reg.newest[n]))}
 

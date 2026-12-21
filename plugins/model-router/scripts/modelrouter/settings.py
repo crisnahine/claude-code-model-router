@@ -26,6 +26,7 @@ SWITCHES = "switches"
 SWITCH_KEPT = 86400
 # Claude Code ignores a user, project or local settings file over this many bytes (2,097,152 applied, 2,097,153 ignored).
 SETTINGS_MAX_BYTES = 2 * 1024 * 1024
+REGIONAL = ("eu", "apac", "jp", "au")  # the Bedrock prefixes under which an alias can keep an older model
 UNKNOWN = "unknown"  # a provider whose aliases aren't documented: only aliases are sent, and none counts as moving
 # Claude Code's managed settings files and drop-in folders on this system (https://code.claude.com/docs/en/managed-settings.md).
 MANAGED_SETTINGS = {
@@ -1089,11 +1090,57 @@ class Snapshot:
         return allowlist.read(self.session_id, (self.hook_input or {}).get("settings"), self.options.provider)
 
     @cached_property
+    def later(self) -> dict[str, str]:
+        """Each family whose alias runs a later model than its `newest` here, and that model's ID; none where the Claude
+        Code version isn't known or is before them, or where the user's pin or a list keeps the alias off that model."""
+        reg, provider = self.registry, self.options.provider
+        if provider in (UNKNOWN, *ALIAS_ONLY) or self.claude_code < reg.later_from:
+            return {}
+        if provider == "bedrock" and self._keeps_older():
+            return {}
+        return {n: i for n, i in reg.later_aliases.items()
+                if not os.environ.get(f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL") and self.allowed.lists_permit(reg, n, i)}
+
+    @cached_property
+    def claude_code(self) -> tuple[int, ...]:
+        """The running Claude Code's version, or (). The slower read is only for a provider where it changes the model
+        that is sent."""
+        reg = self.registry
+        return launch.claude_code(path=not reg.later_aliases.keys().isdisjoint(reg.older_aliases.get(self.options.provider or "", ())))
+
+    def _keeps_older(self) -> bool:
+        """Whether Bedrock's EU or Asia Pacific prefix, or a region this hook can't read, may keep an alias on its older
+        model (amazon-bedrock.md, When a default model would run outside your region)."""
+        prefix = os.environ.get("ANTHROPIC_BEDROCK_REGION_PREFIX", "")
+        if prefix in (*REGIONAL, "us", "global"):
+            return prefix in REGIONAL
+        for name in ("AWS_REGION", "AWS_DEFAULT_REGION"):
+            region = os.environ.get(name, "")
+            if re.fullmatch(r"[a-z]+(-[a-z]+)+-\d+", region):
+                return region.startswith(("eu-", "ap-"))
+        # The region is in an AWS profile, which the prefix of the conversation's own model shows; `global.` can stand in for any.
+        hook_input = self.hook_input or {}
+        model = hook_input.get("parent_model") or hook_input.get("model")
+        return not (isinstance(model, str) and model.startswith(("us.", "us-gov.")))
+
+    @cached_property
+    def older(self) -> dict[str, str]:
+        """Each family whose alias runs an older model than its `newest` here, and that model's ID."""
+        table = self.registry.older_aliases.get(self.options.provider or "") or {}
+        return {n: i for n, i in table.items() if n not in self.later}
+
+    def newest_id(self, name: str | None) -> str | None:
+        """The newest ID to send in place of `name`'s alias, or None to send the alias, as where the parent conversation
+        already runs a later version of the family, which the alias keeps."""
+        if name not in self.older or self._parent_later(name):
+            return None
+        return self.registry.newest_id(name, self.options.provider, self.allowed, self.health)
+
+    @cached_property
     def sendable(self) -> frozenset[str]:
         """Families whose alias runs an older model here and whose newest ID this path sends in its place."""
         reg, provider = self.registry, self.options.provider
-        return frozenset(n for n in reg.older_aliases.get(provider or "", {})
-                         if self.sends_ids and reg.newest_id(n, provider, self.allowed, self.health))
+        return frozenset(n for n in self.older if self.sends_ids and reg.newest_id(n, provider, self.allowed, self.health))
 
     @cached_property
     def lagging(self) -> frozenset[str]:
@@ -1101,7 +1148,7 @@ class Snapshot:
         family's model; the router's own pick moves one family up from them, and an alias-only provider has none."""
         if self.options.provider in ALIAS_ONLY:
             return frozenset()
-        return frozenset(n for n in self.registry.older_aliases.get(self.options.provider or "", {})
+        return frozenset(n for n in self.older
                          if n not in self.sendable and not os.environ.get(f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL")
                          and not self._parent_current(n))
 
@@ -1109,6 +1156,11 @@ class Snapshot:
         """Whether a subagent naming `family`'s alias runs the parent's model, at or past the family's newest."""
         model, newest = self.parent_ids.get(family), self.registry.newest.get(family)
         return bool(model and newest and cfg.version(model, family) >= cfg.version(newest, family))
+
+    def _parent_later(self, family: str) -> bool:
+        """Whether a subagent naming `family`'s alias runs the parent's model, past the family's newest."""
+        model, newest = self.parent_ids.get(family), self.registry.newest.get(family)
+        return bool(model and newest and cfg.version(model, family) > cfg.version(newest, family))
 
     @cached_property
     def session_model(self) -> str | None:
@@ -1120,21 +1172,29 @@ class Snapshot:
     def parent_ids(self) -> dict[str, str]:
         """The family of the parent conversation's model and that model, where it names a version: a subagent naming
         that family's alias runs on it (sub-agents.md, "Which version a model alias selects"). The parent is the mod's
-        `parent_model`, else on the main thread the session's model; inside a subagent a hook can't see it."""
+        `parent_model`, else the `model` of a tool hook, which names the conversation the call comes from, a subagent's
+        too (hooks.md, Common input fields), else on the main thread the session's model."""
         hook_input = self.hook_input or {}
         inside = hook_input.get("agent_id") or hook_input.get("parent_agent_id")
-        model = hook_input.get("parent_model") or (None if inside else self.session_model)
+        # The mod's own payloads carry a `model` too, with no hook_event_name.
+        tool_hook = str(hook_input.get("hook_event_name")).startswith(("PreToolUse", "PostToolUse"))
+        return (self._versioned(hook_input.get("parent_model") or (hook_input.get("model") if tool_hook else None))
+                or ({} if hook_input.get("parent_model") or inside else self._versioned(self.session_model)))
+
+    def _versioned(self, model: object) -> dict[str, str]:
+        """The family of a model ID that names a version, and the ID; empty for anything else."""
         model = model.strip().lower() if isinstance(model, str) else None
         family = self.registry.family(model, twins=False) if model else None
         return {family: model} if family and cfg.version(model, family) else {}
 
     @property
-    def list_parents(self) -> dict[str, str]:
-        """`parent_ids` as availableModels and deniedModels see it: only where a list is set, and only an ID in the Claude
-        API form their entries name, so a provider's own form of it is checked as the alias was before."""
+    def list_ids(self) -> dict[str, str]:
+        """The version a family's alias runs where the tables for `newest` don't say, as availableModels and deniedModels
+        see it, only where a list is set: `later`, then `parent_ids`, only in the Claude API form the entries name, so a
+        provider's own form of it is checked as the alias."""
         if self.allowed.allow is None and not self.allowed.deny:
             return {}
-        return {n: m for n, m in self.parent_ids.items() if m.startswith("claude-")}
+        return {**self.later, **{n: m for n, m in self.parent_ids.items() if m.startswith("claude-")}}
 
     def with_parent(self, model: object) -> Snapshot:
         """This snapshot for a subagent of a conversation on `model`, sharing every value the parent doesn't change."""
@@ -1147,7 +1207,7 @@ class Snapshot:
     @cached_property
     def permitted(self) -> set[str]:
         """The registry models availableModels and deniedModels leave open to a subagent here, see `Allowlist.permitted`."""
-        return self.allowed.permitted(self.registry, self.sendable, self.list_parents)
+        return self.allowed.permitted(self.registry, self.sendable, self.list_ids)
 
     @cached_property
     def declared(self) -> dict[str, str]:
@@ -1182,12 +1242,14 @@ class Snapshot:
             return None
         if cfg.version(model, family):
             return model
+        if spawned and self._parent_later(family):
+            return self.parent_ids[family]
         if sent and family in self.sendable:
             return reg.newest.get(family)
         if spawned and family in self.parent_ids:
             return self.parent_ids[family]
         return (os.environ.get(f"ANTHROPIC_DEFAULT_{family.upper()}_MODEL")
-                or (reg.older_aliases.get(provider or "") or {}).get(family) or reg.newest.get(family))
+                or self.later.get(family) or self.older.get(family) or reg.newest.get(family))
 
     def pick(self, level: Level) -> ladder.Pick:
         """The ladder's pick for `level` among this setup's usable models."""
@@ -1329,8 +1391,7 @@ class Snapshot:
         for name in reg.models:
             variable = f"ANTHROPIC_DEFAULT_{name.upper()}_MODEL"
             pinned = (shell or {}).get(variable) if variable in unset else os.environ.get(variable)
-            ids = [pinned] if pinned else [i for i in ((reg.older_aliases.get(self.options.provider or "") or {}).get(name),
-                                                       reg.newest.get(name)) if i]
+            ids = [pinned] if pinned else [i for i in (self.older.get(name), self.later.get(name), reg.newest.get(name)) if i]
             top = max((moved(i) or name for i in ids), key=reg.strength, default=name)
             if top != name:
                 # The variable alone, or modelOverrides on the ID it or the alias resolves to.
@@ -1344,4 +1405,4 @@ class Snapshot:
     @cached_property
     def usable(self) -> list[str]:
         return self.registry.available(self.options.cap, floor=self.options.floor, allowed=self.allowed, table=self.health,
-                                       sendable=self.sendable, runs=self.runs, parents=self.list_parents)
+                                       sendable=self.sendable, runs=self.runs, ids=self.list_ids)
