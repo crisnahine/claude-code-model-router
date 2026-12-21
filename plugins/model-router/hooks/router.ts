@@ -977,6 +977,8 @@ export const register: Register = (on, options) => {
   const seen: Seen = { first: new Map(), count: new Map() }
   // The type of each workflow agent this mod started, so its usage can name it: the engine doesn't list it.
   const agentType = new Map<string, string>()
+  // The effort each subagent's latest request carried, for one the engine doesn't list.
+  const stepped = new Map<string, string | null>()
   // The Agent call each routed subagent came from, so what it ran at reaches that call's route.
   const agentCall = new Map<string, string>()
   // The main conversation's level, from its latest request: an agent on its model runs at it unless told otherwise.
@@ -1405,6 +1407,7 @@ export const register: Register = (on, options) => {
     const want = e.agentId !== undefined ? agentEffort.get(e.agentId) : undefined
     const rewrite = want !== undefined && current !== undefined
       && (want.raiseOnly ? raises(want.effort, current) : want.effort !== current)
+    if (e.agentId !== undefined) remember(stepped, e.agentId, (rewrite ? want.effort : current) ?? null)
     return yield* next(rewrite ? { ...sent, effort: want.effort } : sent)
   }).catch(async function* ($, e, next) {
     const held = e.agentId === undefined || next.called || !(live.routingOn ?? routing(opts)) ? undefined
@@ -1444,7 +1447,8 @@ export const register: Register = (on, options) => {
     noted(desk, e.agentId, listed, e.reason === 'answer')
     const figures = listed?.figures ?? (e.usage ? { ...(type ? { subagent_type: type } : {}), usage: e.usage } : undefined)
     const call = agentCall.get(e.agentId)
-    const ran = call && listed?.ran ? { tool_use_id: call, ran: listed.ran } : undefined
+    const at = listed ? listed.ran : stepped.has(e.agentId) && e.usage?.model ? { model: e.usage.model, effort: stepped.get(e.agentId) } : undefined
+    const ran = at ? { ...(call ? { tool_use_id: call } : {}), ran: at } : undefined
     if (figures || ran) heard(await ask($, opts, 'mod-usage', { agent_id: e.agentId, ...figures, ...ran }))
     return done
   }).catch(($, e, next) => next(e))

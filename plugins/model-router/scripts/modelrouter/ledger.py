@@ -40,7 +40,7 @@ def result(session_id: str | None, agent: str, asked: str | None, resolved_model
 
 def ran_at(session_id: str | None, agent_id: object, agent: object, effort: object) -> None:
     """The effort an agent's last turn ran at, as Claude Code reports it when the agent stops: a variable or a skill's
-    level can set it apart from the one the spawn row names."""
+    level can set it apart from the one the spawn row names. An effort the mod set on the requests isn't in it."""
     level = effort.get("level") if isinstance(effort, dict) else None
     if level not in EFFORTS or not isinstance(agent_id, str) or not agent_id or len(agent_id) > 128:
         return
@@ -69,9 +69,9 @@ def _usage(value: object) -> bool:
 
 
 def usage(session_id: str | None, agent_id: object, agent: str | None, models: object = None, cost: object = None,
-          subscription: bool = False, turn: object = None) -> None:
+          subscription: bool = False, turn: object = None, effort: object = None) -> None:
     """One subagent turn's row; `models` and `cost` are Claude Code's running figures, so the newest row stands for all
-    turns."""
+    turns. `effort` is what the turn's last request carried."""
     if not isinstance(agent_id, str) or not agent_id or len(agent_id) > 128:
         return
     listed = [_tokens(m) for m in models if _usage(m)] if isinstance(models, list) else []
@@ -89,7 +89,7 @@ def usage(session_id: str | None, agent_id: object, agent: str | None, models: o
     else:
         return
     store.append_ledger({"event": "usage", "session": session_id, "agent_id": agent_id,
-                         **({"agent": plain(agent, HIDDEN)} if agent else {}), **row})
+                         **({"agent": plain(agent, HIDDEN)} if agent else {}), **row, **({"effort": effort} if effort in EFFORTS else {})})
 
 
 def read(days: int | None = None, path: Path | None = None, session: str | None = None,

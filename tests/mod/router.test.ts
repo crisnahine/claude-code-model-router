@@ -1066,6 +1066,22 @@ test("a routed subagent's turn end says what its last request carried, for the A
   assert.deepEqual(await sent(undefined), [plain])
 })
 
+test("a turn's end says what a subagent ran at with no Agent call on record, from its own requests where it isn't listed", async () => {
+  const mod = load({ 'mod-spawn': PICK })
+  const ended = async (id: string) => {
+    mod.calls.length = 0
+    await mod.complete(completeEvent({ agentId: id, usage: TURN }))
+    return mod.calls.map(c => (c.stdin as any).ran)
+  }
+  mod.engine.agents = [{ id: 'a7', type: 'general-purpose', lastRequest: { at: 1, model: 'claude-opus-5-5', effort: 'high' } }]
+  assert.deepEqual(await ended('a7'), [{ model: 'claude-opus-5-5', effort: 'high' }])
+  // A workflow's agent, raised by the mod, isn't in the engine's list.
+  await mod.spawn(spawnEvent({ tool_use_id: 'tu8', workflow: { runId: 'w1' } }), (x: object) => ({ ...x, agentId: 'w1' }))
+  const step = await mod.step(stepEvent({ agentId: 'w1', effort: 'low' }))
+  assert.deepEqual(await ended('w1'), [{ model: TURN.model, effort: step.effort }])
+  assert.deepEqual(await ended('w2'), [undefined]) // no request seen
+})
+
 test("a subagent's figures and the setup it ran at still reach the runtime when the plan windows can't be read", async () => {
   const mod = load({ 'mod-spawn': PICK })
   await mod.spawn(spawnEvent({ tool_use_id: 'tu7' }), (x: object) => ({ ...x, agentId: 'a7' }))

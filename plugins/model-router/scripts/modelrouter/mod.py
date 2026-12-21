@@ -147,10 +147,11 @@ def end(hook_input: dict) -> dict:
 def usage(hook_input: dict) -> dict:
     """One ledger row per subagent turn, with the figures Claude Code keeps for that agent."""
     from . import ledger
-    agent = hook_input.get("subagent_type")
+    agent, ran = hook_input.get("subagent_type"), hook_input.get("ran")
     ledger.usage(hook_input.get("session_id"), hook_input.get("agent_id"), agent if isinstance(agent, str) and agent else None,
                  models=hook_input.get("models"), cost=hook_input.get("cost"),
-                 subscription=hook_input.get("subscription") is True, turn=hook_input.get("usage"))
+                 subscription=hook_input.get("subscription") is True, turn=hook_input.get("usage"),
+                 effort=ran.get("effort") if isinstance(ran, dict) else None)
     _ran(hook_input)
     return OK
 

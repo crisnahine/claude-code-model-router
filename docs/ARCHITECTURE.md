@@ -261,7 +261,7 @@ The data folder is `${CLAUDE_PLUGIN_DATA}`, else `plugins/data/model-router-loca
 | `launcher-limits` | One word, `limited` or `open`, and a line feed, written by each hook command from the user's own options (`settings.remember_limits`), read by the sh launcher beside the variables: their agreement decides whether a call is refused where no Python runs and whether a check gets the deadline, and where they disagree it refuses |
 | `locks.json` | Per file: lock waits, waits on another session, skipped writes |
 | `<file>.flock`, `mod-calls/` | OS lock files; the mod's marks |
-| `ledger.jsonl` | One row per spawn, result, model error, Stop ask, early line about unchecked agent edits, line about files an agent's shell changed, delegation note, refusal or end of refusals, subagent turn and subagent stop (`ledger.ran_at`, the effort Claude Code reports it ran at, which `report.usage_data` shows in place of the spawn row's for an agent that stopped) |
+| `ledger.jsonl` | One row per spawn, result, model error, Stop ask, early line about unchecked agent edits, line about files an agent's shell changed, delegation note, refusal or end of refusals, subagent turn (with the effort its last request carried) and subagent stop (`ledger.ran_at`, the effort Claude Code reports, which leaves out one the mod set). For an agent that stopped, `report.usage_data` shows the turn's effort, else the stop's, in place of the spawn row's |
 
 A hook reads only its own process's file of the four Skill hook kinds, `transcript-marks`, `folder-records`, `refused-skills` and `skill-copies`. Each write of one removes the files and lock files of that kind whose process has ended, and keeps the 200 newest (`store.update_part`).
 

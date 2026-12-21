@@ -4838,6 +4838,29 @@ class Mod(Sandbox):
         self.assertIn("| Levels | Effort | Ran on |", report.usage(1))
         self.assertIn("| standard x2 | medium x1, high x1 |", report.usage(1))
 
+    def test_usage_shows_the_effort_the_mod_saw_a_request_carry_over_the_one_the_stop_hook_names(self):
+        turn = {"model": "claude-opus-5-6", "input_tokens": 5}
+        for listed in ({"models": [turn], "cost": {"usd": 1}}, {"usage": turn}):  # an agent Claude Code lists, and a workflow's
+            with self.subTest(listed=list(listed)):
+                store.ledger_path().unlink(missing_ok=True)
+                self.spawn_rows("general-purpose", "high")
+                for effort in ("medium", "xhigh"):  # each turn's end; the newest stands
+                    hooks.HANDLERS["mod-usage"]({"session_id": "s1", "agent_id": "a1", "subagent_type": "general-purpose", **listed,
+                                                 "ran": {"model": "claude-opus-5-6", "effort": effort}})
+                self.assertIsNone(self.efforts())  # still running
+                self.stopped_at({"level": "medium"})
+                self.assertEqual(self.efforts(), {"xhigh": 1})
+
+    def test_a_stop_hooks_effort_stands_where_the_mod_saw_none(self):
+        turn = {"model": "claude-opus-5-6", "input_tokens": 5}
+        for ran in (None, {}, "high", {"model": "claude-opus-5-6", "effort": None}, {"effort": "ultra"}, {"effort": ["high"]}):
+            with self.subTest(ran=ran):
+                store.ledger_path().unlink(missing_ok=True)
+                self.spawn_rows("general-purpose", "high")
+                hooks.HANDLERS["mod-usage"]({"session_id": "s1", "agent_id": "a1", "usage": turn, "ran": ran})
+                self.stopped_at({"level": "medium"})
+                self.assertEqual(self.efforts(), {"medium": 1})
+
     def test_an_agent_that_stopped_twice_counts_once_at_its_newest_effort(self):
         self.spawn_rows("general-purpose", "low")
         self.ran("a1", "low")
