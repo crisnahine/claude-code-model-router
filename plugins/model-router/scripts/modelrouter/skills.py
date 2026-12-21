@@ -426,7 +426,8 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
     entries = ((path, source, info) for path, source in files for info in judged(path))
     # Claude Code keeps running a nested copy it loaded though its file changes or goes. It reads a start copy again
     # only at a reload, about 4 seconds after a change in a folder it watches, or 0.3 seconds after Claude's own write in
-    # a skills folder (measured on 2.1.351 and 2.1.352). With no limit the hook holds a nested copy once it refused the file, and a start copy without a session start record too.
+    # a skills folder (measured on 2.1.351 and 2.1.352). With no limit the hook holds a nested copy once it refused the
+    # file, and a start copy without a session start record too.
     # A start copy the listing shows active past its `paths`, or one Claude Code has read that settles the name, runs over
     # every such copy.
     kept = _kept_copy(name, files, snap.project, hook_input.get("transcript_path"), skill, it) \
@@ -2549,17 +2550,18 @@ def _copies(folders: list[Path], began: float | None, fresh: Callable[[Path], bo
 
 
 def _copy_of(path: Path, began: float, fresh: bool) -> list | None:
-    """A file's device, number, size and times, and the fields that decide its model, or None where it changed since
-    `began` or has no number."""
+    """A file's device, number, size and times, the fields that decide its model and its folder's device and number,
+    or None where it changed since `began` or has no number."""
     try:
-        own = os.stat(path)
+        own, held = os.stat(path), os.stat(path.parent)
     except (OSError, ValueError):
         return None
     when = _newest(path)
     if not own.st_ino or when is None or when >= began and not fresh:
         return None
     info = _read_file(path)
-    return [own.st_dev, own.st_ino, own.st_size, own.st_mtime_ns, own.st_ctime_ns, {k: info[k] for k in FIELDS}]
+    return [own.st_dev, own.st_ino, own.st_size, own.st_mtime_ns, own.st_ctime_ns, {k: info[k] for k in FIELDS},
+            [held.st_dev, held.st_ino]]
 
 
 def _colon_entries(folder: Path) -> dict | None:
@@ -3113,11 +3115,11 @@ def _unread_copy(why: str, path: Path, skill: str, it: str, project: Path, gone:
     shown = _shown(path, project)
     if gone and os.path.isfile(path):
         if why == "wait":
-            return (f"{shown} no longer gives {_name_of(skill, it)} since just now, and Claude Code may still run a copy "
-                    f"of {skill} it read before, which the router can't read, so {it} can't run yet. "
+            return (f"{shown} changed just now and no longer gives {_name_of(skill, it)}, and Claude Code may still run "
+                    f"a copy of {skill} it read before, which the router can't read, so {it} can't run yet. "
                     f"{_again(skill, 'read ' + shown)}")
-        return (f"{shown} no longer gives {_name_of(skill, it)} since this Claude Code process started, and Claude Code "
-                f"may still run a copy of {skill} it loaded, which the router can't read, so {it} can't run. Ask the user "
+        return (f"{shown} changed since this Claude Code process started and no longer gives {_name_of(skill, it)}, and "
+                f"Claude Code may still run a copy of {skill} it loaded, which the router can't read, so {it} can't run. Ask the user "
                 f"to {RESTART_ANY}, so it loads {shown} as it is now.")
     if gone and why == "wait":
         return (f"{shown} was removed or renamed just now, and Claude Code may still run a copy of {skill} it read "
@@ -3142,8 +3144,8 @@ def _name_of(skill: str, it: str) -> str:
 def _held_line(info: dict, path: Path, skill: str, it: str, model: str, where: str, project: Path, gone: bool,
                mod: bool) -> str:
     """The refusal of a copy Claude Code may still run that isn't the file as it is now. `gone` is a file removed or
-    renamed; one still there whose `name` gives another name reads as changed. Only where the mod runs does a limit hold that copy, as without it a limit refuses a file changed since the
-    start."""
+    renamed; one still there whose `name` gives another name reads as changed. Only where the mod runs does a limit
+    hold that copy, as without it a limit refuses a file changed since the start."""
     shown = _shown(path, project)
     gone = gone and not os.path.isfile(path)
     what = "was removed or renamed" if gone else "changed"
@@ -3184,8 +3186,9 @@ def _start_copy(path: Path, folder: Path) -> list | None:
     entry = kept.get(path.relative_to(folder).as_posix(), [])
     if entry == []:
         return entry
-    ok = isinstance(entry, list) and len(entry) == 6 and all(isinstance(n, int) for n in entry[:5]) \
-        and isinstance(entry[5], dict)
+    ok = isinstance(entry, list) and len(entry) in (6, 7) and all(isinstance(n, int) for n in entry[:5]) \
+        and isinstance(entry[5], dict) and (len(entry) == 6 or isinstance(entry[6], list) and len(entry[6]) == 2
+                                            and all(isinstance(n, int) for n in entry[6]))
     return entry if ok else None
 
 
@@ -3201,6 +3204,17 @@ def _identity(path: Path) -> list | None:
 def _same_file(path: Path, entry: list) -> bool:
     own = _identity(path)
     return own is not None and own == entry[:5]
+
+
+def _moved_in(folder: Path, entry: list) -> bool:
+    """Whether the folder holding a recorded file isn't the one the start recorded, as one renamed or linked in."""
+    if len(entry) < 7:
+        return False
+    try:
+        own = os.stat(folder)
+    except (OSError, ValueError):
+        return True
+    return [own.st_dev, own.st_ino] != entry[6]
 
 
 def _was_called(rel: str, entry: list, kind: str, leaf: str) -> bool:
@@ -3239,30 +3253,15 @@ def _renamed(folder: Path) -> float | None:
     return _newest(folder) if own.st_ctime_ns > own.st_mtime_ns else None
 
 
-def _relinked(path: Path, folder: Path) -> float | None:
-    """When a link on the way from `folder` down to `path` was last made, by its own time alone: a link pointed
-    elsewhere keeps the times of the files it leads to, and a write in the folder it leads to moves no link."""
-    times = []
-    for step in path.parents:
-        try:
-            own = os.lstat(step)
-            if stat.S_ISLNK(own.st_mode) or getattr(own, "st_reparse_tag", 0):
-                times.append(launch.changed_by(own))
-        except (OSError, ValueError):
-            pass
-        if step == folder:
-            return max(times, default=None)
-    return None
-
-
 def _unloaded(path: Path, base: Path, kind: str, project: Path, read: dict | None, watched: bool = True) -> str:
     """With no limit, why Claude Code may not hold the copy `path` in `base / kind` as it is now: "restart" where it
     changed since the start and that folder was missing then, is another folder or wasn't recorded, which Claude Code
     never reads again, or isn't `watched` for changes, or a `ConfigChange` hook may block the reload; "wait" where it
     changed in the last few seconds; else "". Where the session start recorded the file, a change is a file of another
     identity, so one made beside it is none, and off Windows, where a write or a rename into the name moves the file's
-    own time, a file still there is timed by itself and a folder renamed into place. "" too where the process start
-    can't be read. A file older than the start that isn't the start's copy was moved in, so its folders time it too."""
+    own time, a file still there, or one made since the start, is timed by itself and a folder renamed into place. A
+    file in a folder other than the one recorded, or older than the start, was moved in, so its folders time it too.
+    "" too where the process start can't be read."""
     began = launch.started(os.environ.get("CLAUDE_PID"))
     if began is None:
         return ""
@@ -3277,10 +3276,10 @@ def _unloaded(path: Path, base: Path, kind: str, project: Path, read: dict | Non
     if was is None or was == () or not agents.same_folder(folder, was) or not watched \
             or settings.change_hooked(project, read):
         return "restart"
-    when = _newest(path) if start and not WRITE_TIMES else None
-    when = _change_time(path, folder) if when is None or when < began else max(when, _renamed(path.parent) or when)
-    linked = _relinked(path, folder)
-    when = linked if when is None or linked is not None and linked > when else when
+    when = _newest(path) if start is not None and not WRITE_TIMES else None
+    when = None if when is None or when < began or start and _moved_in(path.parent, start) else \
+        max(when, _renamed(path.parent) or when)
+    when = _change_time(path, folder) if when is None else when
     return "wait" if when is not None and store.now() - when < RELOAD_SECONDS else ""
 
 

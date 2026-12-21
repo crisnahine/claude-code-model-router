@@ -3729,9 +3729,11 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
             self.start()
         copies = skills.agents.recorded_skills()["copies"]
         kept = copies[str(self.project / ".claude" / "skills")]
-        self.assertEqual(kept["deploy/SKILL.md"][-1]["model"], "opus")
+        self.assertEqual(kept["deploy/SKILL.md"][5]["model"], "opus")
+        folder = os.stat(self.project / ".claude" / "skills" / "deploy")
+        self.assertEqual(kept["deploy/SKILL.md"][6], [folder.st_dev, folder.st_ino])
         self.assertIsNone(kept["late/SKILL.md"])
-        self.assertTrue(copies[str(self.project / ".claude" / "commands")]["ship.md"][-1]["fork"])
+        self.assertTrue(copies[str(self.project / ".claude" / "commands")]["ship.md"][5]["fork"])
 
     def test_a_start_folder_over_the_bound_is_left_to_the_safe_rule(self):
         with mock.patch.object(skills, "START_COPIES", 3):
@@ -3918,7 +3920,7 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
                     else:
                         self.assertIn(AGAIN, text)
 
-    def test_a_file_written_beside_an_older_unseen_change_runs(self):
+    def test_a_file_written_beside_an_older_unseen_change_runs_off_windows(self):
         path = self.put(FORK.format("haiku").encode(), name="deploy")
         self.recorded()
         self.replaced(path, FORK.format("haiku").replace("x\n", "y\n"))
@@ -4133,7 +4135,7 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
 
 
     def forget(self) -> None:
-        for record in ("agent-folders.json", f"{skills.SEEN_FILE}.json"):
+        for record in ("agent-folders.json", f"{skills.SEEN_FILE}-{os.environ['CLAUDE_PID']}.json"):
             (store.data_dir() / record).unlink(missing_ok=True)
 
     def relinked(self, link: Path, target: Path) -> None:
@@ -4152,10 +4154,10 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
         self.relinked(link, old.parent)
         self.recorded()
         self.relinked(link, new.parent)
-        with self.at():
+        with self.at({link: self.now - 1}):
             text = self.asked("deploy")
         self.assertIn(AGAIN, text)
-        with self.at(), mock.patch.object(skills.store, "now", return_value=store.now() + 12):
+        with self.at({link: self.now - 12}):
             self.assertEqual(self.asked("deploy"), "")
 
     @unittest.skipIf(os.name == "nt", "a symlink needs a privilege on Windows")
@@ -4249,6 +4251,31 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
         with self.at({path.parent: self.now - 12}):
             self.assertEqual(self.asked("deploy"), "")
 
+    @mock.patch.object(skills, "WRITE_TIMES", False)
+    def test_a_skill_folder_made_since_the_start_renamed_into_place_then_written_in_waits(self):
+        path = self.put(FORK.format("opus").encode(), name="deploy")
+        self.recorded()
+        spare = self.put(PLAIN.encode(), self.other, name="deploy")
+        shutil.rmtree(path.parent)
+        os.rename(spare.parent, path.parent)
+        (path.parent / "notes.md").write_bytes(b"x\n")
+        with self.at({path: self.now - 60, path.parent: self.now - 1}):
+            self.assertIn(AGAIN, self.asked("deploy"))
+        with self.at({path: self.now - 60, path.parent: self.now - 12}):
+            self.assertEqual(self.asked("deploy"), "")
+
+    @mock.patch.object(skills, "WRITE_TIMES", False)
+    def test_a_file_written_beside_a_skill_made_since_the_start_runs_off_windows(self):
+        self.put(PLAIN.encode(), name="other")
+        self.recorded()
+        made = self.put(FORK.format("haiku").encode(), name="deploy")
+        (made.parent / ".SKILL.md.swp").write_bytes(b"b0VIM\n")
+        with self.at({made: self.now - 1, made.parent: self.now - 0.5}):
+            self.assertIn(AGAIN, self.asked("deploy"))
+        (store.data_dir() / f"{skills.SEEN_FILE}-{os.environ['CLAUDE_PID']}.json").unlink()
+        with self.at({made: self.now - 60, made.parent: self.now - 0.5}):
+            self.assertEqual(self.asked("deploy"), "")
+
     def test_the_wait_line_has_claude_call_again_itself(self):
         path = self.put(FORK.format("opus").encode(), name="deploy")
         self.recorded()
@@ -4281,7 +4308,7 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
         for start, after, refused in cases:
             with self.subTest(after=after):
                 self.forget()
-                (store.data_dir() / f"{skills.REFUSED_FILE}.json").unlink(missing_ok=True)
+                (store.data_dir() / f"{skills.REFUSED_FILE}-{os.environ['CLAUDE_PID']}.json").unlink(missing_ok=True)
                 path = self.put(start.encode(), name="deploy")
                 self.recorded()
                 self.replaced(path, after)
