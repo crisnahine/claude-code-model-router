@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_session_plugins import FORK, SessionPluginCase
-from modelrouter import hooks, skills, transcript
+from modelrouter import hooks, skills, store, transcript
 
 NAMED = FORK.replace("---\n", "---\nname: {}\n", 1)
 PATHS = FORK.replace("context:", 'paths: "src/**"\ncontext:')
@@ -54,7 +54,11 @@ class Log:
         self.last: dict[Path, str] = {}
 
     def file(self, agent: str | None = None) -> Path:
-        return self.path if agent is None else self.path.with_suffix("") / "subagents" / f"agent-{agent}.jsonl"
+        """The main transcript, a subagent's, or with `wf_run/a1` a Workflow agent's."""
+        if agent is None:
+            return self.path
+        run, _, own = agent.rpartition("/")
+        return self.path.with_suffix("") / "subagents" / (f"workflows/{run}" if run else "") / f"agent-{own}.jsonl"
 
     def add(self, at: float, row: dict, agent: str | None = None, parent: object = "last") -> str:
         path = self.file(agent)
@@ -79,6 +83,10 @@ class Log:
         return self.attach(at, {"type": "skill_listing", "content": content, "skillCount": len(entries),
                                 "isInitial": initial, "names": [name for name, _ in entries],
                                 "digests": ["0" * 16] * len(entries)}, agent)
+
+    def raw_listing(self, at: float, names: list[str], content: str, initial: bool = False) -> str:
+        return self.attach(at, {"type": "skill_listing", "content": content, "skillCount": len(names), "isInitial": initial,
+                                "names": names, "digests": ["0" * 16] * len(names)})
 
     def loaded(self, at: float, folder: Path, rel: str, names: list[str], agent: str | None = None,
                parent: object = "last") -> str:
@@ -153,12 +161,18 @@ class ANestedSkillWithALoadRecord(NestedCase):
         self.loads(agent="a1")
         self.assertEqual(self.at(), "")
 
+    def test_a_load_by_a_workflow_agent_counts(self):
+        self.loads(agent="wf_1/a1")
+        self.assertEqual(self.at(), "")
+
     def test_a_load_by_an_at_mention_dates_from_the_prompt(self):
         self.log.prompt(self.t, "look at @apps/web/index.txt")
-        self.log.attach(self.t, {"type": "file"})
-        self.log.loaded(self.t, self.folder(), "apps/web", ["deploy"])
-        self.log.listing(self.t, ("deploy", nested()))
+        self.log.attach(self.t + 5, {"type": "file"})
+        self.log.loaded(self.t + 5, self.folder(), "apps/web", ["deploy"])
+        self.log.listing(self.t + 5, ("deploy", nested()))
         self.assertEqual(self.at(), "")
+        os.utime(self.copy, (self.t + 1, self.t + 1))  # after the prompt, before the load row
+        self.assertIn("changed after that", self.at())
 
     def test_rows_before_a_compaction_still_count(self):
         self.loads()
@@ -175,7 +189,7 @@ class ANestedSkillWithALoadRecord(NestedCase):
     def test_a_listing_line_cut_short_or_another_shape_refuses(self):
         self.log.read(self.t, self.folder(), "apps/web", ["deploy"])
         for entry, said in ((nested()[:-12] + "\u2026", "in a nested folder"), ("d", "in a nested folder"),
-                            (nested() + " x", "in a nested folder"), (nested("apps/api"), "no record of when")):
+                            (nested() + " x", "in a nested folder"), (nested("apps/api"), "no load record")):
             with self.subTest(entry=entry):
                 self.log.listing(self.t + 1, ("deploy", entry))
                 self.assertIn(said, self.at())
@@ -184,6 +198,27 @@ class ANestedSkillWithALoadRecord(NestedCase):
         self.assertIn("in a nested folder", self.at())
         self.log.listing(self.t + 3, ("deploy", nested()))
         self.assertEqual(self.at(), "")
+
+    def test_a_listing_with_an_alias_or_a_name_with_no_description_is_read(self):
+        # Shapes Claude Code writes: a command name beside the skill's own, and past the listing budget a bare name.
+        self.log.read(self.t, self.folder(), "apps/web", ["deploy"])
+        self.log.raw_listing(self.t + 1, ["ship-local", "big:s001", "deploy", "big:s002"],
+                             "- ship-local (ship): Commit and open a pull request\n- big:s001\n"
+                             f"- deploy: {nested()}\n- big:s002")
+        self.assertEqual(self.at(), "")
+
+    def test_a_bare_name_or_alias_line_for_the_skill_itself_refuses(self):
+        self.log.read(self.t, self.folder(), "apps/web", ["deploy"])
+        for at, content in enumerate(("- deploy", f"- deploy (ship): {nested()}", "- deploy (ship)")):
+            with self.subTest(content=content[:20]):
+                self.log.raw_listing(self.t + 1 + at, ["deploy"], content)
+                self.assertIn("in a nested folder", self.at())
+
+    def test_a_listing_line_that_only_starts_with_the_name_is_not_its_line(self):
+        self.assertIsNone(transcript.listing_entries({"names": ["deploy"], "content": "- deployx: d"}))
+        self.assertIsNone(transcript.listing_entries({"names": ["deploy"], "content": "- deploy (x"}))
+        self.assertEqual(transcript.listing_entries({"names": ["a", "b"], "content": "- a: one\n- b"}),
+                         {"a": "- a: one", "b": None})
 
     def test_a_listing_with_a_description_over_more_than_one_line_is_read(self):
         self.log.read(self.t, self.folder(), "apps/web", ["deploy"])
@@ -228,9 +263,127 @@ class ANestedSkillWithALoadRecord(NestedCase):
     def test_a_call_that_runs_today_reads_no_transcript(self):
         self.loads()
         self.put(FORK.format("haiku").encode(), name="deploy")
-        with mock.patch.object(transcript, "since", wraps=transcript.since) as read:
+        with mock.patch.object(transcript, "marked", wraps=transcript.marked) as read:
             self.assertEqual(self.at(), "")
             self.assertEqual(read.call_count, 0)
+
+
+class AResumedSession(NestedCase):
+    """Claude Code writes no new listing row for names an earlier process in the transcript listed, so a resumed session
+    can't show what it offers (measured on 2.1.351 and 2.1.352)."""
+
+    def earlier(self) -> None:
+        self.t = self.when - 100
+        self.loads()
+        self.t = self.when + 10
+
+    def test_a_nested_copy_the_earlier_process_listed_says_to_start_a_new_session(self):
+        self.earlier()
+        self.log.read(self.t, self.folder(), "apps/web", ["deploy"], None)
+        text = self.at()
+        self.assertIn("This session was resumed", text)
+        self.assertIn("not a resumed one", text)
+
+    def test_a_gated_skill_the_earlier_process_listed_says_so_too(self):
+        self.log.prompt(self.when - 100)
+        self.log.listing(self.when - 100, ("deploy", nested()), ("schedule", GATED["schedule"]), initial=True)
+        self.assertIn("This session was resumed", self.at("schedule"))
+
+    def test_a_session_with_no_earlier_listing_keeps_the_plain_text(self):
+        self.log.read(self.t, self.folder(), "apps/web", ["deploy"], None)
+        self.assertNotIn("resumed", self.at())
+
+
+@OFF_WINDOWS
+class ANestedCopyWithNoLimit(NestedCase):
+    """With no cap and no floor, a project's nested copy above the session's model is refused. Claude Code keeps the copy
+    it loaded, so a copy changed since its load is refused until a new session, mod or no mod."""
+
+    def setUp(self):
+        super().setUp()
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
+        self.put(FORK.format("fable").encode(), self.web / ".claude" / "skills", name="deploy")
+
+    def test_a_loaded_copy_above_the_session_asks_for_a_new_session_too(self):
+        self.loads()
+        text = self.at()
+        self.assertIn("above the session's model", text)
+        self.assertIn("start a new Claude Code session", text)
+
+    def test_a_copy_not_loaded_keeps_the_plain_advice(self):
+        text = self.at()
+        self.assertIn("above the session's model", text)
+        self.assertNotIn("new Claude Code session", text)
+
+    def test_a_copy_lowered_after_its_load_refuses_until_a_new_session(self):
+        for mod in (False, True):
+            with self.subTest(mod=mod), mock.patch.object(skills.session, "mod_runs", lambda *args: mod):
+                began = self.loads()
+                self.put(FORK.format("haiku").encode(), self.web / ".claude" / "skills", name="deploy")
+                os.utime(self.copy, (began + 1, began + 1))
+                text = self.at()
+                self.assertIn("changed after that", text)
+                self.assertIn("start a new Claude Code session", text)
+                self.assertIsNone(hooks.user_prompt({**self.hook(), "hook_event_name": "UserPromptExpansion",
+                                                     "expansion_type": "slash_command", "command_name": "deploy",
+                                                     "command_args": "", "command_source": "projectSettings"}))
+                self.put(FORK.format("fable").encode(), self.web / ".claude" / "skills", name="deploy")
+                os.utime(self.copy, (self.when - 100, self.when - 100))
+
+    def test_a_new_session_runs_the_lowered_copy(self):
+        began = self.loads()
+        self.put(FORK.format("haiku").encode(), self.web / ".claude" / "skills", name="deploy")
+        os.utime(self.copy, (began + 1, began + 1))
+        self.began(self.t + 100)
+        self.assertEqual(self.at(), "")
+
+
+class ALoadedCopyUnderACap(NestedCase):
+    def test_a_copy_above_the_cap_asks_for_a_new_session_after_the_change(self):
+        self.put(FORK.format("opus").encode(), self.web / ".claude" / "skills", name="deploy")
+        os.utime(self.copy, (self.when - 100, self.when - 100))
+        self.loads()
+        text = self.at()
+        self.assertIn("forks a subagent on opus", text)
+        self.assertIn("start a new Claude Code session", text)
+
+
+class TheSearchIsKept(NestedCase):
+    def searched(self, name: str = "deploy") -> list[int]:
+        found: list = []
+
+        def counted(*args, **kwargs):
+            got = real(*args, **kwargs)
+            found.append(got)
+            return got
+        real = transcript.marked
+        with mock.patch.object(transcript, "marked", counted):
+            self.at(name)
+        return [-1 if got is None else got.searched for got in found]
+
+    def test_a_later_call_searches_only_what_was_written_since(self):
+        self.loads()
+        self.assertEqual(self.at(), "")
+        os.unlink(store.data_dir() / "transcript-marks.json")
+        size = self.log.path.stat().st_size
+        self.assertEqual(self.searched(), [2 * size])  # once for listing rows, once for load rows
+        self.assertEqual(self.searched(), [0])
+        self.log.prompt(self.t, "x" * 300)
+        self.assertEqual(self.searched(), [2 * (self.log.path.stat().st_size - size)])
+
+    def test_a_call_that_needs_only_the_listing_searches_for_no_load_row(self):
+        self.log.prompt(self.t)
+        self.log.listing(self.t, ("deploy", nested()), ("schedule", GATED["schedule"]), initial=True)
+        self.assertEqual(self.searched("schedule"), [self.log.path.stat().st_size])
+
+    def test_a_transcript_written_anew_is_searched_again(self):
+        self.loads()
+        self.assertEqual(self.at(), "")
+        rows = self.log.path.read_text().splitlines(keepends=True)
+        fresh = self.log.path.with_name("fresh.jsonl")
+        fresh.write_text("".join(row for row in rows if '"dynamic_skill"' not in row))
+        os.replace(fresh, self.log.path)
+        self.assertIn("no load record", self.at())
 
 
 class TheTranscriptMustBeReadable(NestedCase):
@@ -261,7 +414,7 @@ class TheTranscriptMustBeReadable(NestedCase):
         self.assertIn("in a nested folder", self.at())
         self.t = self.when + 10
         self.log.listing(self.t, ("deploy", nested()), initial=True)
-        self.assertIn("no record of when", self.at())
+        self.assertIn("no load record", self.at())
 
     def test_more_subagent_transcripts_than_are_read_refuse(self):
         self.loads(agent="a1")
@@ -274,7 +427,7 @@ class TheLoadRecord(NestedCase):
         self.log.prompt(self.t)
         self.log.listing(self.t, ("deploy", nested()), initial=True)
         text = self.at()
-        self.assertIn("no record of when", text)
+        self.assertIn("no load record", text)
         self.assertIn("start Claude Code in apps/web", text)
 
     def test_a_listing_before_the_load_row_refuses(self):
@@ -282,7 +435,7 @@ class TheLoadRecord(NestedCase):
         self.log.listing(self.t, ("deploy", nested()), initial=True)
         self.t += 5
         self.loads()
-        self.assertIn("no record of when", self.at())
+        self.assertIn("no load record", self.at())
 
     def test_a_load_row_for_another_folder_or_of_another_shape_refuses(self):
         for folder in (self.folder("apps/api"), Path("apps/web/.claude/skills"), self.project / "apps" / "web"):
@@ -318,7 +471,7 @@ class TheCopyIsAsItWasLoaded(NestedCase):
         os.utime(self.copy, (began - 1, began - 1))
         text = self.at()
         self.assertIn("changed after that", text)
-        self.assertIn("restart Claude Code", text)
+        self.assertIn("start a new Claude Code session", text)
         os.utime(self.copy, (began - 3, began - 3))
         self.assertEqual(self.at(), "")
 
@@ -394,6 +547,79 @@ class AChangeAfterTheLoad(NestedCase):
 
 
 @OFF_WINDOWS
+class ChurnAfterTheLoad(NestedCase):
+    """With real file times and no margin: ordinary changes in and around the package after a load, the skill file
+    untouched. A folder counts as moved only where no record shows it is the folder it was."""
+
+    def setUp(self):
+        super().setUp()
+        (self.project / "package.json").write_text("{}")
+        (self.web / "index.txt").write_text("x")
+        self.spare = self.put(FORK.format("haiku").encode(), self.project / "apps" / "next" / ".claude" / "skills",
+                              name="deploy")
+        patch = mock.patch.object(skills, "LOAD_MARGIN", 0.0)
+        patch.start()
+        self.addCleanup(patch.stop)
+        time.sleep(0.1)
+        self.began(time.time())
+        self.start()
+        time.sleep(0.1)
+        self.t = time.time()
+        self.loads()
+        time.sleep(0.1)
+
+    def edited(self, path: Path) -> None:
+        """An Edit by Claude Code, which writes a new file in place of the old one, and the hook after it."""
+        fresh = path.with_name(path.name + ".tmp")
+        fresh.write_text("y")
+        os.replace(fresh, path)
+        hooks.post_edit({"session_id": "s1", "cwd": str(self.project), "tool_name": "Edit",
+                         "tool_input": {"file_path": str(path)}})
+
+    def test_a_new_package_then_a_root_file_saved_by_a_rename_runs(self):
+        (self.project / "apps" / "admin").mkdir()
+        self.assertEqual(self.at(), "")
+        self.edited(self.project / "package.json")
+        self.assertEqual(self.at(), "")
+
+    def test_an_edit_in_the_package_then_a_new_package_runs(self):
+        self.edited(self.web / "index.txt")
+        (self.project / "apps" / "admin").mkdir()
+        self.assertEqual(self.at(), "")
+
+    def test_a_new_file_in_the_package_a_call_then_a_note_beside_it_runs(self):
+        (self.web / "README.md").write_text("x")
+        self.assertEqual(self.at(), "")
+        (self.project / "apps" / ".DS_Store").write_text("x")
+        self.assertEqual(self.at(), "")
+
+    def test_a_file_at_the_top_and_one_beside_the_repository_runs(self):
+        (self.project / "notes.md").write_text("x")
+        (self.project.parent / "clone").mkdir()
+        self.assertEqual(self.at(), "")
+
+    def test_a_package_or_skill_folder_swapped_in_still_refuses(self):
+        self.edited(self.web / "index.txt")
+        self.assertEqual(self.at(), "")
+        os.rename(self.web, self.project / "apps" / "old")
+        os.rename(self.spare.parents[3], self.web)
+        self.assertIn("changed after that", self.at())
+
+    def test_a_skill_folder_swapped_in_after_a_recorded_call_still_refuses(self):
+        self.assertEqual(self.at(), "")
+        os.rename(self.copy.parent, self.copy.parent.with_name("was"))
+        os.rename(self.spare.parent, self.copy.parent)
+        self.assertIn("changed after that", self.at())
+
+    def test_without_a_record_an_edit_then_a_new_package_refuses(self):
+        fresh = self.web / "index.tmp"
+        fresh.write_text("y")
+        os.replace(fresh, self.web / "index.txt")
+        (self.project / "apps" / "admin").mkdir()
+        self.assertIn("changed after that", self.at())
+
+
+@OFF_WINDOWS
 class AnActivePathsStartCopy(NestedCase):
     """A start skill with `paths` holds its name once the listing shows its plain line; before that a nested copy may."""
 
@@ -452,8 +678,39 @@ class AnActivePathsStartCopy(NestedCase):
         self.log.listing(self.t, ("deploy", "something else"))
         self.assertIn("`paths`", self.at())
         self.start_copy.write_bytes(PATHS.format("haiku").replace("description: d\n", "").encode())
-        self.log.listing(self.t + 1, ("deploy", "x"))
+        self.log.listing(self.t + 1, ("deploy", "y"))
         self.assertIn("`paths`", self.at())
+
+    def test_the_line_is_built_as_claude_code_lists_it(self):
+        # The listing gives `when_to_use` after the description, the body's first line where no description is set,
+        # a folded description joined into one line, and < and > as entities (measured on 2.1.351 and 2.1.352).
+        shapes = (("description: forked skill\nwhen_to_use: When the user asks to ship\n",
+                   "forked skill - When the user asks to ship"),
+                  ("", "Say PATHS-BODY."),
+                  ("description: >\n  Deploy the\n  app now\n", "Deploy the app now"),
+                  ("description: >-\n  Deploy the\n  app now\n", "Deploy the app now"),
+                  ('description: "Deploy: the app"\n', "Deploy: the app"),
+                  ("description: ship to <env>\n", "ship to &lt;env&gt;"))
+        for at, (front, line) in enumerate(shapes):
+            with self.subTest(line=line):
+                self.start_copy.write_text(f"---\n{front}paths: \"src/**\"\ncontext: fork\nmodel: haiku\n---\n\nSay PATHS-BODY.\n")
+                self.log = Log(Path(self.tmp.name) / "transcripts" / f"shape{at}.jsonl")
+                self.log.prompt(self.t)
+                self.log.listing(self.t, ("deploy", line))
+                self.assertEqual(self.at(), "")
+
+    def test_its_own_line_cut_short_says_so(self):
+        self.log.prompt(self.t)
+        self.log.listing(self.t, ("deploy", "\u2026"))
+        self.assertIn("can't match", self.at())
+
+    def test_a_plain_line_the_router_cant_match_says_so(self):
+        self.start_copy.write_text("---\ndescription: |\n  Deploy\npaths: \"src/**\"\ncontext: fork\nmodel: haiku\n---\nx\n")
+        self.log.prompt(self.t)
+        self.log.listing(self.t, ("deploy", "Deploy"))
+        text = self.at()
+        self.assertIn("can't match", text)
+        self.assertNotIn("until Claude Code works on", text)
 
     def test_every_other_start_copy_check_still_runs(self):
         self.log.prompt(self.t)
@@ -488,6 +745,13 @@ class AGatedBundledSkillTheListingShows(NestedCase):
                 self.listed((name, line))
                 self.assertEqual(self.at(name), "")
                 self.t += 5
+
+    def test_a_first_row_with_aliases_and_bare_names_still_shows_the_line(self):
+        self.log.prompt(self.t)
+        self.log.raw_listing(self.t, ["ship-local", "big:s001", "schedule", "deploy"],
+                             f"- ship-local (ship): Commit\n- big:s001\n- schedule: {GATED['schedule']}\n- deploy: {nested()}",
+                             initial=True)
+        self.assertEqual(self.at("schedule"), "")
 
     def test_another_description_refuses(self):
         self.listed(("schedule", GATED["schedule"][:-1]))

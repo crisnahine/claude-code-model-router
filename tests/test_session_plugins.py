@@ -504,6 +504,20 @@ class AStreamJsonSessionsPluginDirPlugin(SessionPluginCase):
         self.put("context: fork\nmodel: haiku\n")
         self.assertEqual(self.asked("forky"), "")
 
+    def test_a_fork_that_names_its_own_model_runs_whatever_agent_it_names(self):
+        self.lenient()
+        self.agent(self.root, "fast", "opus")
+        self.started([*STREAM, "--plugin-dir", str(self.root)])
+        for model in ("haiku", "inherit"):
+            with self.subTest(model=model):
+                self.put(f"context: fork\nagent: devp:fast\nmodel: {model}\n")
+                self.assertEqual(self.asked("forky"), "")
+        self.put("context: fork\nagent: devp:fast\nmodel: haiku\n")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SUBAGENT_MODEL": "haiku"}):
+            self.assertEqual(self.asked("forky"), "")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SUBAGENT_MODEL": "haiku", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}):
+            self.assertIn("stream-json", self.asked("forky"))
+
     def test_a_bare_name_or_a_name_with_two_colons_keeps_the_stream_rule(self):
         (self.root / "commands" / "q").mkdir(parents=True)
         (self.root / "commands" / "q" / "ship.md").write_bytes(FORK.format("haiku").encode())
@@ -659,7 +673,7 @@ class AFileChangedSinceTheStartRefuses(SessionPluginCase):
             text = self.asked("forky")
         self.assertIn(".claude/skills changed", text)
         self.assertNotIn("SKILL.md", text)
-        self.assertIn("restart Claude Code", text)
+        self.assertIn("start a new Claude Code session", text)
 
     def test_the_refusal_names_a_long_path_in_full(self):
         path = self.put("context: fork\nmodel: haiku\n", self.home / "skills", name="s" * 60)
@@ -815,15 +829,15 @@ class ASkillGoneOrRenamedSinceClaudeCodeReadIt(SessionPluginCase):
         shutil.rmtree(self.home / "skills")
         self.assertEqual(self.verdict("evil"), "")
         with self.newer(self.home):
-            self.assertIn("restart Claude Code", self.asked("evil"))
+            self.assertIn("start a new Claude Code session", self.asked("evil"))
 
-    def test_where_folders_come_over_the_input_a_change_says_to_restart(self):
+    def test_where_folders_come_over_the_input_a_change_says_to_start_anew(self):
         self.put(FORK.format("haiku").encode(), name="deploy")
         self.put(PLAIN.encode(), self.home / "skills", name="other")
         self.started([*STREAM, "--initialize-fields", "additionalDirectories"])
         self.start()
         with self.newer(self.home / "skills"):
-            self.assertIn("restart Claude Code", self.asked("deploy"))
+            self.assertIn("start a new Claude Code session", self.asked("deploy"))
 
     def test_a_nul_in_an_added_folder_breaks_no_lookup(self):
         self.started(["claude", "--add-dir", "x\0y"])
@@ -1021,7 +1035,7 @@ class ASkillGoneOrRenamedSinceClaudeCodeReadIt(SessionPluginCase):
         self.assertIn("was made after this session started", text)
         self.assertIn(skills.RESTART, text)
 
-    def test_each_refusal_for_a_change_says_to_restart_claude_code(self):
+    def test_each_refusal_for_a_change_says_to_start_a_new_session(self):
         folder = self.project / ".claude" / "skills"
         self.put(PLAIN.encode(), folder, name="other")
         self.start()
@@ -1360,7 +1374,7 @@ class ANameANestedCopyMayTake(SessionPluginCase):
                 self.assertEqual(self.at("code-review"), "")
                 path.unlink()
 
-    def test_a_start_folder_changed_since_the_start_says_a_restart_runs_its_copy_over_the_bundled_fork(self):
+    def test_a_start_folder_changed_since_the_start_says_a_new_session_runs_its_copy_over_the_bundled_fork(self):
         self.options(max_tier="opus")
         self.session_on("claude-fable-5-2")
         self.put(b"---\ndescription: d\n---\nx\n", self.home / "skills", name="code-review")
@@ -1369,7 +1383,7 @@ class ANameANestedCopyMayTake(SessionPluginCase):
         with self.newer(self.home / "skills"):
             text = self.at("code-review")
             self.assertIn("bundled code-review forks", text)
-            self.assertIn("restart Claude Code to run", text)
+            self.assertIn("not a resumed one to run", text)
 
     def test_the_bundled_fork_called_in_a_subagent_says_what_clears_it(self):
         for cap in ("opus", "fable"):
@@ -1610,7 +1624,7 @@ class AStartSourceClaudeCodeMayNotOffer(SessionPluginCase):
             with self.subTest(folder=folder.name), self.newer(folder):
                 text = self.at("deploy")
                 self.assertIn(said, text)
-                self.assertIn("restart Claude Code", text)
+                self.assertIn("start a new Claude Code session", text)
 
     def test_a_skills_folder_that_is_a_link_still_settles(self):
         shared = self.other / "shared"
@@ -1875,6 +1889,28 @@ class AStartCopyReachedThroughALink(SessionPluginCase):
         self.link(hop, at)
         self.assertIn("more than", self.asked("deploy"))
 
+    def test_the_refusal_names_only_the_reason_that_applied(self):
+        real = self.write(self.dot / "real" / "deploy" / "SKILL.md").parent
+        at = self.link(real, self.home / "skills" / "deploy")
+        with mock.patch.object(skills, "DEVICES", (os.path.realpath(self.dot),)):
+            text = self.asked("deploy")
+        self.assertIn("leads into", text)
+        self.assertNotIn("Windows", text)
+        self.assertNotIn("more than", text)
+        with mock.patch.object(skills, "LINKS_FOLLOWED", False):
+            text = self.asked("deploy")
+        self.assertIn("on Windows", text)
+        self.assertNotIn("leads into", text)
+        at.unlink()
+        hop = real
+        for n in range(skills.LINK_HOPS + 1):
+            hop = self.link(hop, self.dot / f"hop{n}")
+        self.link(hop, at)
+        text = self.asked("deploy")
+        self.assertIn("more than", text)
+        self.assertNotIn("Windows", text)
+        self.assertNotIn("leads into", text)
+
     def test_a_command_file_link_runs_its_target(self):
         self.link(self.write(self.dot / "deploy.md"), self.home / "commands" / "deploy.md")
         self.assertEqual(self.asked("deploy"), "")
@@ -1978,6 +2014,86 @@ class AStartCopyReachedThroughALink(SessionPluginCase):
         with mock.patch.object(skills, "LINKS_FOLLOWED", False):
             self.assertIn("Windows", self.asked("deploy"))
         self.assertEqual(self.asked("deploy"), "")
+
+
+class ChurnAboveALinkTarget(SessionPluginCase):
+    """Ordinary changes in the folders above a linked skill's target, after a session start that recorded them, leave
+    it running; a folder swapped in still refuses."""
+
+    def setUp(self):
+        super().setUp()
+        self.options(max_tier="opus")
+        self.session_on("claude-fable-5-2")
+        (self.project / ".git").mkdir()
+
+    def layout(self, target: Path) -> Path:
+        """A haiku fork at target/deploy/SKILL.md, reached by a link from your skills folder, and a session start."""
+        (target / "deploy").mkdir(parents=True)
+        (target / "deploy" / "SKILL.md").write_bytes(FORK.format("haiku").encode())
+        (self.home / "skills").mkdir(parents=True, exist_ok=True)
+        os.symlink(target / "deploy", self.home / "skills" / "deploy")
+        time.sleep(0.05)
+        self.began(time.time())
+        self.start()
+        time.sleep(0.05)
+        self.assertEqual(self.asked("deploy"), "")
+        return target
+
+    def test_a_swap_file_beside_the_dotfiles_and_a_new_entry_in_the_home_folder_run(self):
+        dot = self.layout(self.other / "dotfiles" / "claude" / "skills").parent.parent
+        (dot / ".zshrc.swp").write_text("x")
+        (self.other / ".zsh_history.new").write_text("x")
+        self.assertEqual(self.asked("deploy"), "")
+
+    def test_a_new_clone_beside_a_skills_repository_runs(self):
+        code = self.layout(self.other / "code" / "skills-repo").parent
+        (code / "newrepo").mkdir()
+        (self.other / ".zsh_history.new").write_text("x")
+        self.assertEqual(self.asked("deploy"), "")
+
+    def test_writes_in_the_repository_a_skill_links_into_run(self):
+        repo = self.layout(self.other / "code" / "app" / ".claude" / "skills").parent.parent
+        (repo / ".claude" / "settings.local.json").write_text("{}")
+        (repo / "notes.md").write_text("x")
+        self.assertEqual(self.asked("deploy"), "")
+
+    def test_a_project_link_with_new_files_in_tools_and_at_the_top_runs(self):
+        (self.project / "tools" / "skills" / "deploy").mkdir(parents=True)
+        (self.project / "tools" / "skills" / "deploy" / "SKILL.md").write_bytes(FORK.format("haiku").encode())
+        (self.project / ".claude" / "skills").mkdir(parents=True)
+        os.symlink(os.path.join("..", "..", "tools", "skills", "deploy"), self.project / ".claude" / "skills" / "deploy")
+        time.sleep(0.05)
+        self.began(time.time())
+        self.start()
+        time.sleep(0.05)
+        (self.project / "tools" / "lint.sh").write_text("x")
+        (self.project / "TODO.md").write_text("x")
+        (self.project.parent / "other-repo").mkdir()
+        self.assertEqual(self.asked("deploy"), "")
+
+    def test_a_target_in_a_config_folder_claude_code_writes_as_it_starts_runs(self):
+        (self.home / "my-skills" / "deploy").mkdir(parents=True)
+        (self.home / "my-skills" / "deploy" / "SKILL.md").write_bytes(FORK.format("haiku").encode())
+        (self.home / "skills").mkdir(parents=True, exist_ok=True)
+        os.symlink(self.home / "my-skills" / "deploy", self.home / "skills" / "deploy")
+        time.sleep(0.05)
+        self.began(time.time())
+        time.sleep(0.05)
+        (self.home / ".claude.json").write_text("{}")
+        (self.home.parent / ".zsh_history.new").write_text("x")
+        self.start()
+        time.sleep(0.05)
+        (self.home / "my-skills" / "new-skill").mkdir()
+        self.assertEqual(self.asked("deploy"), "")
+
+    def test_a_folder_swapped_in_above_the_target_still_refuses(self):
+        dot = self.layout(self.other / "dotfiles" / "claude" / "skills").parent.parent
+        spare = self.other / "spare"
+        (spare / "claude" / "skills" / "deploy").mkdir(parents=True)
+        (spare / "claude" / "skills" / "deploy" / "SKILL.md").write_bytes(FORK.format("haiku").encode())
+        os.rename(dot, self.other / "old")
+        os.rename(spare, dot)
+        self.assertIn("changed", self.asked("deploy"))
 
 
 class AChangeCountsUntilClaudeCodeRestarts(SessionPluginCase):
@@ -2793,7 +2909,7 @@ class ASkillFolderNamedForAPluginsSkill(SessionPluginCase):
                 self.start()
                 self.assertEqual(self.verdict("q:deploy"), "deny")
                 shutil.rmtree(gone)
-                self.assertIn("restart Claude Code", self.asked("q:deploy"))
+                self.assertIn("start a new Claude Code session", self.asked("q:deploy"))
 
     @unittest.skipIf(os.name == "nt", "Windows allows no colon in a folder's name")
     def test_its_skill_md_removed_renamed_or_edited_since_the_start_refuses(self):
@@ -2812,7 +2928,7 @@ class ASkillFolderNamedForAPluginsSkill(SessionPluginCase):
                     else:
                         skill.write_bytes(FORK.format("sonnet").encode())
                     with self.newer(skill if how == "edited" else skill.parent):
-                        self.assertIn("restart Claude Code", self.asked(name))
+                        self.assertIn("start a new Claude Code session", self.asked(name))
                     shutil.rmtree(skill.parent)
 
     @unittest.skipIf(os.name == "nt", "Windows allows no colon in a folder's name")
@@ -2825,7 +2941,7 @@ class ASkillFolderNamedForAPluginsSkill(SessionPluginCase):
         self.assertEqual(self.verdict("q:deploy"), "")
         target.unlink()
         os.utime(target.parent, (self.when + 5, self.when + 5))
-        self.assertIn("restart Claude Code", self.asked("q:deploy"))
+        self.assertIn("start a new Claude Code session", self.asked("q:deploy"))
 
     @unittest.skipIf(os.name == "nt", "Windows allows no colon in a folder's name")
     def test_one_made_anew_under_a_file_number_that_came_back_refuses(self):
@@ -2834,7 +2950,7 @@ class ASkillFolderNamedForAPluginsSkill(SessionPluginCase):
         shutil.rmtree(entry)
         entry.mkdir()
         with mock.patch.object(skills.agents, "same_folder", lambda path, was: True), self.newer(entry):
-            self.assertIn("restart Claude Code", self.asked("q:deploy"))
+            self.assertIn("start a new Claude Code session", self.asked("q:deploy"))
 
     @unittest.skipIf(os.name == "nt", "Windows allows no colon in a folder's name")
     def test_one_made_after_the_start_refuses_until_it_is_gone(self):
@@ -2843,9 +2959,9 @@ class ASkillFolderNamedForAPluginsSkill(SessionPluginCase):
         self.start()
         skill = self.put(FORK.format("haiku").encode(), name="q:deploy")
         with self.newer(folder, skill.parent, skill):
-            self.assertIn("restart Claude Code", self.asked("q:deploy"))
+            self.assertIn("start a new Claude Code session", self.asked("q:deploy"))
             skill.unlink()
-            self.assertIn("restart Claude Code", self.asked("q:deploy"))
+            self.assertIn("start a new Claude Code session", self.asked("q:deploy"))
             shutil.rmtree(skill.parent)
             self.assertEqual(self.verdict("q:deploy"), "")
 
@@ -3017,7 +3133,7 @@ class ASkillRankedAboveAnotherOfTheName(SessionPluginCase):
                 self.assertFalse(skills._settled("deploy", self.project, True))  # an added folder's skill never settles
                 shutil.rmtree(gone) if how == "deleted" else os.rename(gone, gone.parent / "deploy-old")
                 with self.newer(gone.parent, gone.parent / "deploy-old"):
-                    self.assertIn("restart Claude Code", self.asked("deploy"))
+                    self.assertIn("start a new Claude Code session", self.asked("deploy"))
 
     def test_another_project_folder_of_the_holders_rank_that_changed_unsettles_it(self):
         (self.project / ".git").mkdir()
