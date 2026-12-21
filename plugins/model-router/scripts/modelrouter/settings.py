@@ -742,6 +742,24 @@ def bundled_on(project: Path, variables: tuple[str, ...], read: dict | None = No
     return True
 
 
+def change_hooked(project: Path, read: dict | None = None) -> bool:
+    """Whether a `ConfigChange` hook may run, which can stop Claude Code from reading a changed skill again: one in
+    managed settings, the `--settings` flag, or a local, project or user file, whatever `--setting-sources` says. True
+    where any of those can't be read, or a host passes managed settings."""
+    paths = _paths(project)
+    flag = _flag_layers(read, sourced=True)
+    parsed = launch.options(launch.argv(os.environ.get("CLAUDE_PID")))[0]
+    if flag is None or any(option in MANAGED_FLAGS for option, _ in parsed) \
+            or _unread_policy(read, (b"ConfigChange",)):
+        return True
+    files = [*_policy_files(), *(p for source in ("local", "project", "user") for p in paths[source])]
+    layers = [_read(p, read) for p in files]
+    if None in layers:
+        return True
+    return any(isinstance(data, dict) and isinstance(data.get("hooks"), dict) and data["hooks"].get("ConfigChange")
+               for data in [*(d for _, d in flag), *(d for layer in layers for d in layer)])
+
+
 def listed_folders(project: Path) -> list[str]:
     """The folders `permissions.additionalDirectories` names in a settings.local.json, as written, the files of a folder a
     hook moved to included, since a `/cd` may apply them."""

@@ -1201,9 +1201,8 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
     def test_with_no_limit_a_changed_agent_file_is_read_as_it_is(self):
         self.options(max_tier="none")
         self.agent(self.project, "sonnet")
-        with mock.patch.object(skills.launch, "started", return_value=time.time() + 60) as started:
+        with mock.patch.object(skills.launch, "started", return_value=time.time() - 60):
             self.assertFalse(self.denied())
-        started.assert_not_called()
 
     def test_a_plugin_agents_name_given_with_agents_outranks_the_plugins(self):
         self.put("context: fork\nagent: model-router:scout\n", name="deploy")
