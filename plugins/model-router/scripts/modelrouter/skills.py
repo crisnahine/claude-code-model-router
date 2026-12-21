@@ -109,6 +109,7 @@ class _Search:
         self.doubt: tuple[Path, str] | None = None  # a file that would hold the name, and the DOUBTS key of why it may not
         self.doubts: list[tuple[Path, Path, bool, str]] = []  # each such file: its .claude folder, path, skill, key
         self.shadowed = False  # a start, personal or --add-dir copy Claude Code surely offers holds the bare name
+        self.active = False  # with no limit, a start skill the listing shows active past its `paths` holds the bare name
         self.bundled = False  # else a bundled skill that is on holds it
         self.anchored: set[Path] = set()  # a nested skill file and folder the transcript dates, see `_nested_copy`
         self.unloaded: tuple | None = None  # why the transcript can't date a nested copy, for the refusal
@@ -411,8 +412,9 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
     expanded = hook_input.get("hook_event_name") == "UserPromptExpansion" and not bundled
     # Claude Code keeps running a nested copy it loaded, though its file changes or goes (measured on 2.1.351 and
     # 2.1.352). With no limit the hook holds that copy only once it refused the file, as it can't read the copy before.
-    kept = _kept_copy(name, files, snap.project, hook_input.get("transcript_path"), skill, it) \
-        if not limited and not expanded else None
+    # A start copy the listing shows active past its `paths` runs over every such copy.
+    kept =_kept_copy(name, files, snap.project, hook_input.get("transcript_path"), skill, it) \
+        if not limited and not expanded and not search.active else None
     if kept:
         return _deny(kept)
     passed = search.shadowed and not expanded and any(_read(path)["manual"] for path, _ in files)
@@ -626,7 +628,7 @@ def _refused(name: str, found: set[str], project: Path) -> list[tuple[Path, floa
     for key, value in kept.items():
         if not isinstance(value, dict) or not isinstance(value.get("at"), (int, float)):
             continue
-        # A copy refused as `folder:name` didn't hold the bare name, which a start, personal or command copy then holds.
+        # A copy refused as `folder:name` didn't hold the bare name, so for that it counts only where the lookup finds it.
         named = len(prefix) < 2 and value.get("name") == leaf and (
             _nested_rel(Path(key), project, False) == prefix[0] if prefix else not value.get("qualified"))
         if key in found or named:
@@ -636,7 +638,7 @@ def _refused(name: str, found: set[str], project: Path) -> list[tuple[Path, floa
 
 def _kept_copy(name: str, files: list[Found], project: Path, log_path: object, skill: str, it: str) -> str | None:
     """Why the call can't run where this process's hook refused a nested skill file for it and the file changed, went or
-    lost the name after that: Claude Code may still run the copy it loaded. Else None, as where the transcript shows
+    lost the name after that: Claude Code keeps any copy it loaded. Else None, as where the transcript shows
     Claude Code first loaded the file after the refusal and it is unchanged since then."""
     found = {str(path) for path, _ in files}
     for path, at in _refused(name, found, project):
@@ -660,8 +662,8 @@ def _kept_copy(name: str, files: list[Found], project: Path, log_path: object, s
         else:
             continue
         return (f"the router refused {skill} at {settings.shown(path, project)} earlier in this Claude Code process, as "
-                f"running above the session's model, and {what} after that, so Claude Code may still run the copy it "
-                f"loaded, which the router can't read, and {it} can't run. Ask the user to {RESTART_ANY}, which drops "
+                f"running above the session's model, and {what} after that, and Claude Code keeps any copy it loaded, "
+                f"which the router can't read, so {it} can't run. Ask the user to {RESTART_ANY}, which drops "
                 "the copies it loaded.")
     return None
 
@@ -2129,7 +2131,8 @@ def _active_paths(leaf: str, search: _Search, project: Path, log_path: str | Non
     """Whether the one start skill held back only by its `paths` key holds the bare name all the same: this process's last
     listing row in the main transcript that names it gives its plain line and its `description`. Measured on 2.1.351
     and 2.1.352, an active `paths` skill ran over a nested copy, which the listing then named `folder:name`. Every other
-    check on the file still runs. Read only where the nested copy it may leave the name to refuses it today."""
+    check on the file still runs. Under a limit it is read only where the nested copy it may leave the name to refuses it
+    today, and with no limit for each bare call of the name, before the nested walk."""
     if len(search.doubts) != 1 or search.doubts[0][3] != "paths" or not log_path \
             or leaf in BUNDLED and _bundled(leaf, project, cache):
         return False
@@ -2529,6 +2532,9 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
         if base not in loaded and base not in mains or not any(found == path for found, _ in hits) \
                 or not _exact(folder, entry):
             return False, False
+        if not limited and skill and _read(path)["paths"]:
+            search.doubts.append((base, path, skill, "paths"))
+            return False, False
         strict = limited and not held
         doubt = _sure_source(base, path, leaf, skill, project) if strict else ""
         if doubt:
@@ -2549,6 +2555,13 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
                                        _named_at_start(base / "skills" / leaf / "SKILL.md", base, SKILL_BYTES))
             own, kept = own or holds and bool(added or listed), kept or holds
             read.append((i in lent, hits))
+        # Measured on 2.1.351 and 2.1.352: until its `paths` match, Claude Code gives the bare name to a nested copy.
+        if not limited and not shadowed and len(search.doubts) == 1:
+            base, path = search.doubts[0][:2]
+            if _active_paths(leaf, search, project, log, cache):
+                search.active = shadowed = True
+                holds = base.parent not in added and (not (added or listed) or _named_at_start(path, base, SKILL_BYTES))
+                own, kept = own or holds and bool(added or listed), kept or holds
         # Measured on 2.1.351: an added folder's skill is `folder:skill` where a project or personal skill folder
         # has the name, while a project's command leaves it the plain name.
         found += [hit for added_here, hits in read if not (added_here and own) for hit in hits]
@@ -3191,7 +3204,7 @@ def _read_file(path: Path, search: _Search | None = None, text: bytes | None = N
         front = raw.find(b"\n---", 3) % (len(raw) + 1)  # the frontmatter, or the whole head when it doesn't close
         search.work -= 1000 + 64 * front + 512 * raw.count(b"\n", 0, front)
     unsure = {"fork": False, "model": None, "inherits": False, "agent": None, "name": None, "effort": None, "sure": False,
-              "name_sure": False, "conditional": True, "aliased": True, "manual": True}
+              "name_sure": False, "conditional": True, "aliased": True, "manual": True, "paths": False}
     if raw is None:
         return unsure
     head = raw.decode("utf-8-sig", "replace")
@@ -3217,4 +3230,4 @@ def _read_file(path: Path, search: _Search | None = None, text: bytes | None = N
     return {"fork": context == "fork", "model": None if inherits else model, "inherits": inherits, "agent": agent,
             "name": name, "effort": level if level in cfg.EFFORTS else None, "sure": c and m and a and plain,
             "name_sure": n and plain, "conditional": not plain or _conditional(text), "aliased": _aliased(text),
-            "manual": not plain or bool(_MANUAL_KEY.search(text))}
+            "manual": not plain or bool(_MANUAL_KEY.search(text)), "paths": _conditional(text)}

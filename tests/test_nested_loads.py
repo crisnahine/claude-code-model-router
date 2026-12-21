@@ -524,27 +524,45 @@ class ARootSkillOfTheNameWithNoLimit(NestedCase):
         with mock.patch.object(store, "_clock", lambda: self.t + 100):
             return self.at(name)
 
-    def owner(self, root: Path, text: str) -> None:
-        start = self.put(text.encode(), root, name="deploy")
+    def owner(self, root: Path, text: str) -> Path:
+        start = self.put(text.encode(), root, name="deploy") if root.name == "skills" else root / "deploy.md"
+        if root.name == "commands":
+            start.parent.mkdir(parents=True, exist_ok=True)
+            start.write_text(text)
         for path in (start, self.copy):
             os.utime(path, (self.when - 100, self.when - 100))
         self.loads(listed=[("deploy", "d"), ("apps/web:deploy", "d")])
+        return start
 
     def test_the_bare_name_runs_after_its_nested_copy_is_refused(self):
-        for where, text in (("start", PLAIN), ("start fork", FORK.format("haiku")), ("personal", PLAIN)):
+        commands = self.project / ".claude" / "commands"
+        for where, root, text in (("start", self.project / ".claude" / "skills", PLAIN),
+                                  ("start fork", self.project / ".claude" / "skills", FORK.format("haiku")),
+                                  ("personal", store.claude_home() / "skills", PLAIN), ("command", commands, PLAIN)):
             with self.subTest(where=where):
-                root = store.claude_home() / "skills" if where == "personal" else self.project / ".claude" / "skills"
-                self.owner(root, text)
+                start = self.owner(root, text)
                 self.assertIn("above the session's model", self.refuse("apps/web:deploy"))
                 self.assertEqual(self.at("deploy"), "")
                 (store.data_dir() / "refused-skills.json").unlink()
-                shutil.rmtree(root / "deploy")
+                if start.name == "SKILL.md":
+                    shutil.rmtree(start.parent)
+                else:
+                    start.unlink()
 
     def test_the_bare_name_runs_once_the_refused_folder_is_gone(self):
         self.owner(self.project / ".claude" / "skills", PLAIN)
         self.assertIn("above the session's model", self.refuse("apps/web:deploy"))
         shutil.rmtree(self.copy.parent)
         self.assertEqual(self.at("deploy"), "")
+        self.assertIn("removed or renamed after that", self.at("apps/web:deploy"))
+
+    def test_a_qualified_record_holds_the_bare_name_the_lookup_finds(self):
+        # With no start copy the bare name reaches the nested file, so its record counts though it named a folder.
+        with mock.patch.object(store, "_clock", lambda: self.t):
+            self.assertIn("above the session's model", self.at("apps/web:deploy"))
+        self.put(FORK.format("haiku").encode(), self.web / ".claude" / "skills", name="deploy")
+        os.utime(self.copy, (self.t + 1, self.t + 1))
+        self.assertIn("changed after that", self.at("deploy"))
 
     def test_the_qualified_name_stays_refused_once_lowered(self):
         self.owner(self.project / ".claude" / "skills", PLAIN)
@@ -553,6 +571,69 @@ class ARootSkillOfTheNameWithNoLimit(NestedCase):
         self.put(FORK.format("haiku").encode(), self.web / ".claude" / "skills", name="deploy")
         os.utime(self.copy, (self.t + 1, self.t + 1))
         self.assertIn("changed after that", self.at("apps/web:deploy"))
+
+
+@OFF_WINDOWS
+class APathsStartCopyWithNoLimit(NestedCase):
+    """With no limit, a start skill held back by `paths` holds the bare name only where the listing shows its plain line.
+    Until then Claude Code gives the name to a nested copy, which is judged as any other (measured on 2.1.351 and
+    2.1.352). With no transcript to read, the nested copy is judged, so only one above the session's model is refused."""
+
+    def setUp(self):
+        super().setUp()
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
+        self.put(FORK.format("fable").encode(), self.web / ".claude" / "skills", name="deploy")
+        self.start_copy = self.put(PLAIN.replace("---\n", '---\npaths: "src/**"\n', 1).encode(), name="deploy")
+
+    def test_held_back_a_nested_fork_above_the_session_is_refused(self):
+        self.loads()
+        self.assertIn("above the session's model", self.at())
+
+    def test_active_the_bare_name_runs_the_start_copy(self):
+        self.loads(listed=[("deploy", "d"), ("apps/web:deploy", scoped())])
+        self.assertEqual(self.at(), "")
+
+    def test_refused_while_held_back_then_runs_once_active(self):
+        self.loads()
+        with mock.patch.object(store, "_clock", lambda: self.t):
+            self.assertIn("above the session's model", self.at())
+        self.log.listing(self.t + 1, ("deploy", "d"), ("apps/web:deploy", scoped()))
+        self.assertEqual(self.at(), "")
+
+    def test_with_no_nested_copy_it_runs(self):
+        shutil.rmtree(self.copy.parent)
+        self.log.prompt(self.t)
+        self.assertEqual(self.at(), "")
+
+    def test_a_line_the_router_cant_match_leaves_the_nested_copy_judged(self):
+        self.loads(listed=[("deploy", "something else"), ("apps/web:deploy", scoped())])
+        self.assertIn("above the session's model", self.at())
+
+    def test_with_no_transcript_only_a_nested_fork_above_the_session_is_refused(self):
+        missing = str(Path(self.tmp.name) / "missing.jsonl")
+        shutil.rmtree(self.copy.parent)
+        for path in ("", missing):
+            with self.subTest(path=path):
+                self.assertEqual(self.at(transcript_path=path), "")
+        for model, refused in (("haiku", False), ("fable", True)):
+            self.put(FORK.format(model).encode(), self.web / ".claude" / "skills", name="deploy")
+            for path in ("", missing):
+                with self.subTest(model=model, path=path):
+                    self.assertEqual("above the session's model" in self.at(transcript_path=path), refused)
+
+    def test_a_start_copy_with_no_paths_reads_no_transcript(self):
+        self.start_copy.write_bytes(PLAIN.encode())
+        self.loads(listed=[("deploy", "d"), ("apps/web:deploy", "d")])
+        with mock.patch.object(transcript, "marked", wraps=transcript.marked) as read:
+            self.assertEqual(self.at(), "")
+            self.assertEqual(read.call_count, 0)
+
+    def test_under_a_cap_the_paths_rule_is_unchanged(self):
+        self.options(max_tier="sonnet")
+        self.loads()
+        self.assertIn("`paths`", self.at())
+        self.log.listing(self.t + 1, ("deploy", "d"), ("apps/web:deploy", scoped()))
+        self.assertEqual(self.at(), "")
 
 
 @OFF_WINDOWS
