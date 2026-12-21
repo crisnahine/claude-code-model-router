@@ -45,7 +45,7 @@ class SkillCase(Sandbox):
 
     def held(self) -> None:
         """The mod runs, so the lookup walks the nested folders under a limit as well."""
-        patch = mock.patch.object(skills.session, "mod_runs", lambda *args: True)
+        patch = mock.patch.object(session, "mod_runs", lambda *args: True)
         patch.start()
         self.addCleanup(patch.stop)
 

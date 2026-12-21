@@ -105,6 +105,19 @@ def loads(raw: str | bytes, **options: Any) -> Any:
         raise TooDeep("nested too deeply") from exc
 
 
+
+def sha256(data: bytes) -> str:
+    """The hex SHA-256 of `data`, from Python's own module where it has one: hashlib loads OpenSSL first, which costs a hook
+    up to 3 ms."""
+    try:
+        from _sha2 import sha256 as digest  # 3.12 and later
+    except ImportError:
+        try:
+            from _sha256 import sha256 as digest  # type: ignore[no-redef]
+        except ImportError:
+            from hashlib import sha256 as digest  # type: ignore[no-redef]
+    return digest(data).hexdigest()
+
 def junction(entry: Any) -> bool:
     """A Windows junction, which `is_dir(follow_symlinks=False)` reads as a plain folder and which can point at a parent."""
     if hasattr(entry, "is_junction"):  # Python 3.12
@@ -503,6 +516,44 @@ def drop_entry(name: str, key: str | None) -> None:
     if key:
         try_update(_keyed(name), lambda data: data.pop(key, None), durable=False)
 
+
+
+def part_path(name: str, part: str) -> Path:
+    """The file of one part of a state kept a file per part, such as per Claude Code process, so a hook reads only its own."""
+    return data_dir() / f"{name}-{part}.json"
+
+
+def _plain_part(part: object) -> bool:
+    return isinstance(part, str) and part.isascii() and part.replace("-", "").isalnum()
+
+
+def load_part(name: str, part: str | None) -> dict:
+    return load_state_file(part_path(name, part), durable=False) if _plain_part(part) else {}
+
+
+def update_part(name: str, part: str | None, change: Callable[[dict], Any], stale: Callable[[str, float], bool]) -> str:
+    """Edit one part's file in place under its lock, then remove each other part `stale` names, given its part and write
+    time, and all but the KEEP_ENTRIES newest; returns "saved" or why not (see try_update; "unkeyed" with no plain part)."""
+    if not _plain_part(part):
+        return "unkeyed"
+    status = try_update(part_path(name, part), change, durable=False)[1]
+    prefix = f"{name}-"
+    found = []
+    try:
+        with os.scandir(data_dir()) as entries:
+            for entry in entries:
+                if entry.name.startswith(prefix) and entry.name.endswith(".json") and entry.name != f"{prefix}{part}.json":
+                    with contextlib.suppress(OSError):
+                        found.append((entry.stat(follow_symlinks=False).st_mtime, entry.name[len(prefix):-5], entry.path))
+    except OSError:
+        return status
+    for n, (written, other, path) in enumerate(sorted(found, reverse=True)):
+        gone = stale(other, written)
+        if gone or n >= KEEP_ENTRIES - 1:
+            for remove in (path, path + ".flock") if gone else (path,):
+                with contextlib.suppress(OSError):
+                    os.unlink(remove)
+    return status
 
 def keep(records: dict, key: str, record: dict, kept: int | None = None) -> None:
     """Store a record stamped with the time, and drop the oldest past `kept` (KEPT_RECORDS)."""

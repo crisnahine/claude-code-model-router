@@ -6,7 +6,6 @@ import bisect
 import errno
 import fnmatch
 import functools
-import hashlib
 import heapq
 import itertools
 import os
@@ -1099,6 +1098,7 @@ def _index_paths(raw: bytes, stop_at: float) -> list[bytes] | None:
     this doesn't read: a failed checksum, a bad entry, a sparse directory or any extension git requires, such as a split index."""
     if len(raw) < 32 or raw[:4] != b"DIRC" or int.from_bytes(raw[4:8], "big") not in (2, 3, 4):
         return None
+    import hashlib
     version, count = int.from_bytes(raw[4:8], "big"), int.from_bytes(raw[8:12], "big")
     size = next((n for n, make in ((20, hashlib.sha1), (32, hashlib.sha256)) if make(raw[:-n]).digest() == raw[-n:]), 0)
     if not size:

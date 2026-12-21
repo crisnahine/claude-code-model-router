@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_skill_forks import SkillCase
-from modelrouter import hooks, settings, skills, store
+from modelrouter import hooks, session, settings, skills, store
 from modelrouter import mod as modpath
 
 FORK = "---\ndescription: d\ncontext: fork\nmodel: {}\n---\nx\n"
@@ -1685,7 +1685,7 @@ class AStartSourceClaudeCodeMayNotOffer(SessionPluginCase):
                 self.assertIn("or --managed-settings-in-initialize", self.at("deploy"))
 
     def test_with_the_mod_a_start_copy_claude_code_may_hold_back_shadows_as_without_the_strict_rule(self):
-        with mock.patch.object(skills.session, "mod_runs", lambda *a: True):
+        with mock.patch.object(session, "mod_runs", lambda *a: True):
             for front in ('paths: "src/**"\n', "x: &a v\nk: *a\n"):
                 with self.subTest(front=front):
                     self.write(self.places()["start skill"], FORK.format("haiku").replace("context:", front + "context:"))
@@ -3292,7 +3292,7 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
                     shutil.rmtree(self.project / ".claude", ignore_errors=True)
                     shutil.rmtree(self.project / "apps", ignore_errors=True)
                     shutil.rmtree(self.home / "skills", ignore_errors=True)
-                    for record in ("agent-folders.json", f"{skills.REFUSED_FILE}.json"):
+                    for record in ("agent-folders.json", f"{skills.REFUSED_FILE}-{os.environ['CLAUDE_PID']}.json"):
                         (store.data_dir() / record).unlink(missing_ok=True)
                     make()
                     self.put(PLAIN.encode(), self.home / "skills", name="deploy")
@@ -3353,7 +3353,7 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
         for where in (self.home / "commands", self.project / ".claude" / "commands"):
             with self.subTest(where=where.parent.name):
                 shutil.rmtree(self.project / "apps", ignore_errors=True)
-                for record in ("agent-folders.json", f"{skills.REFUSED_FILE}.json"):
+                for record in ("agent-folders.json", f"{skills.REFUSED_FILE}-{os.environ['CLAUDE_PID']}.json"):
                     (store.data_dir() / record).unlink(missing_ok=True)
                 self.nested()
                 self.recorded()
@@ -3461,7 +3461,7 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
             with self.subTest(kind=kind), self.in_sub():
                 shutil.rmtree(root, ignore_errors=True)
                 shutil.rmtree(sub / "apps", ignore_errors=True)
-                for record in ("agent-folders.json", f"{skills.REFUSED_FILE}.json"):
+                for record in ("agent-folders.json", f"{skills.REFUSED_FILE}-{os.environ['CLAUDE_PID']}.json"):
                     (store.data_dir() / record).unlink(missing_ok=True)
                 self.put(FORK.format("opus").encode(), sub / "apps" / "web" / ".claude" / "skills", name="deploy")
                 if kind == "skill":
@@ -3514,7 +3514,7 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
     def test_a_start_fork_made_inline_or_removed_just_now_waits(self):
         for how in ("inline", "broken", "removed"):
             with self.subTest(how=how):
-                for record in ("agent-folders.json", f"{skills.SEEN_FILE}.json"):
+                for record in ("agent-folders.json", f"{skills.SEEN_FILE}-{os.environ['CLAUDE_PID']}.json"):
                     (store.data_dir() / record).unlink(missing_ok=True)
                 path = self.put(FORK.format("opus").encode(), name="deploy")
                 self.recorded()
@@ -3533,7 +3533,7 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
         sub = self.project / "sub"
         for how in ("inline", "removed", "renamed"):
             with self.subTest(how=how), self.in_sub():
-                for record in ("agent-folders.json", f"{skills.SEEN_FILE}.json"):
+                for record in ("agent-folders.json", f"{skills.SEEN_FILE}-{os.environ['CLAUDE_PID']}.json"):
                     (store.data_dir() / record).unlink(missing_ok=True)
                 shutil.rmtree(self.project / ".claude", ignore_errors=True)
                 path = self.put(FORK.format("opus").encode(), name="deploy")
@@ -3648,7 +3648,7 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
         sub = self.project / "sub"
         for where in ("start", "root"):
             with self.subTest(where=where), self.in_sub() if where == "root" else mock.patch.dict(os.environ, {}):
-                for record in ("agent-folders.json", f"{skills.SEEN_FILE}.json"):
+                for record in ("agent-folders.json", f"{skills.SEEN_FILE}-{os.environ['CLAUDE_PID']}.json"):
                     (store.data_dir() / record).unlink(missing_ok=True)
                 shutil.rmtree(self.project / ".claude", ignore_errors=True)
                 cwd = sub if where == "root" else self.project
@@ -3739,7 +3739,7 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
     def test_a_start_fork_refused_then_made_inline_or_removed_waits(self):
         for how in ("inline", "removed"):
             with self.subTest(how=how):
-                (store.data_dir() / f"{skills.REFUSED_FILE}.json").unlink(missing_ok=True)
+                (store.data_dir() / f"{skills.REFUSED_FILE}-{os.environ['CLAUDE_PID']}.json").unlink(missing_ok=True)
                 path = self.put(FORK.format("opus").encode(), name="deploy")
                 self.recorded()
                 with self.at():

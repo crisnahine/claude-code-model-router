@@ -96,15 +96,33 @@ def _field(block: str, name: str) -> str | None:
     return value or None
 
 
+class _Lazy:
+    """A pattern compiled on first use, which then takes the place of its module name: a hook that reads no agent or
+    skill file never pays to compile the reader's patterns."""
+    __slots__ = ("pattern", "flags", "name", "real")
+
+    def __init__(self, pattern: str, flags: int = 0):
+        self.pattern, self.flags, self.name, self.real = pattern, flags, None, None
+
+    def __getattr__(self, attr: str):
+        if attr in _Lazy.__slots__:  # an instance built without __init__, as copy.copy makes one
+            raise AttributeError(attr)
+        if self.real is None:
+            self.real = re.compile(self.pattern, self.flags)
+            if self.name and globals().get(self.name) is self:
+                globals()[self.name] = self.real
+        return getattr(self.real, attr)
+
+
 # A tool entry as sub-agents.md writes them: Read, Bash(git status), mcp__github__*, Agent(worker, researcher).
-_TOOL = re.compile(r"[A-Za-z_*][\w*.-]*(?:\(.*\))?")
-_DASH = re.compile(r"-(?:\s|$)")
-_NOT_TEXT = re.compile(r"(?i)null|~|true|false|yes|no|on|off|[-+.\d]+")  # scalars YAML reads as no string
+_TOOL = _Lazy(r"[A-Za-z_*][\w*.-]*(?:\(.*\))?")
+_DASH = _Lazy(r"-(?:\s|$)")
+_NOT_TEXT = _Lazy(r"(?i)null|~|true|false|yes|no|on|off|[-+.\d]+")  # scalars YAML reads as no string
 # A plain value Claude Code's YAML reads as no string: null, a boolean or a number, in the spellings 2.1.351 and 2.1.352
 # were measured to take; `nUll`, `yes`, `0X1F` and `1_000` are text.
-_NO_STRING = re.compile(r"|null|Null|NULL|~|true|True|TRUE|false|False|FALSE|[-+]?(?:[0-9]+|0o[0-7]+)|0x[0-9a-fA-F]+"
-                        r"|[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN)")
-_SIGNED = re.compile(r"[-+](?:0x[0-9a-fA-F]+|\.(?:nan|NaN|NAN))")  # number spellings not measured
+_NO_STRING = _Lazy(r"|null|Null|NULL|~|true|True|TRUE|false|False|FALSE|[-+]?(?:[0-9]+|0o[0-7]+)|0x[0-9a-fA-F]+"
+                   r"|[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN)")
+_SIGNED = _Lazy(r"[-+](?:0x[0-9a-fA-F]+|\.(?:nan|NaN|NAN))")  # number spellings not measured
 
 
 def _uncomment(text: str) -> str:
@@ -202,7 +220,7 @@ def read_only(definition: dict) -> bool:
 
 
 # JavaScript's \s, which Claude Code reads the opener with, takes U+FEFF and Python's does not.
-_OPEN = re.compile(r"---(?:[^\S\n]|\ufeff)*(?:\n|$)")
+_OPEN = _Lazy(r"---(?:[^\S\n]|\ufeff)*(?:\n|$)")
 
 
 def frontmatter(head: str) -> str | None:
@@ -215,10 +233,10 @@ def frontmatter(head: str) -> str | None:
 
 # Line breaks a YAML reader may split on that this reader doesn't (a CR alone, NEL, the Unicode line and paragraph
 # separators), and spaces and controls that JavaScript's trim or YAML treat otherwise than Python's strip.
-_ODD = re.compile("[\x85\u2028\u2029\x0b\x0c\x1c-\x1f\xa0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff]")
-_LONE_CR = re.compile("\r(?!\n|\\Z)")
-_KEYLINE = re.compile(r"[A-Za-z_][\w-]*:(?:[ \t]|$)")
-_QUOTED = re.compile(r"\"[^\"]*\"|'[^']*'")
+_ODD = _Lazy("[\x85\u2028\u2029\x0b\x0c\x1c-\x1f\xa0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff]")
+_LONE_CR = _Lazy("\r(?!\n|\\Z)")
+_KEYLINE = _Lazy(r"[A-Za-z_][\w-]*:(?:[ \t]|$)")
+_QUOTED = _Lazy(r"\"[^\"]*\"|'[^']*'")
 
 
 def _odd(text: str) -> bool:
@@ -254,7 +272,7 @@ def _odd_shape(text: str) -> bool:
     return first[:1] in (" ", "\t") or depth > 0  # a flow value left open is a YAML error Claude Code may read around
 
 
-_DOUBLE_STOP = re.compile(r'["\\]')
+_DOUBLE_STOP = _Lazy(r'["\\]')
 _ESCAPE = -2
 
 
@@ -282,25 +300,25 @@ def _quote_end(text: str, start: int) -> int:
         i += 2
 
 
-_ITEM = re.compile(r"-(?:[ \t]|$)")
+_ITEM = _Lazy(r"-(?:[ \t]|$)")
 # How YAML's first read takes an entry of the frontmatter: as it is, an error the retry below mends, or one it doesn't.
 _OK, _FAIL, _BROKEN = "ok", "fail", "broken"
 # When YAML can't read a frontmatter, Claude Code tries once more with each top-level `key: value` line quoted whose
 # value holds one of these, unless it is quoted already or a `[` list that closes on its line. It leaves indented lines.
-_SPECIAL = re.compile(r"[{}\[\]*&#!|>%@`]|: ")
-_BLOCK_HEADER = re.compile(r"[|>](?:[+-]?[1-9]?|[1-9][+-])")
-_PROPERTY = re.compile(r"(&[^\s\[\]{},]+|!!str|!!seq)[ \t]+")
-_MAP_KEY = re.compile(r"""(?:[^\s:#'"\[\]{}&*!|>%@`?,-][^:#]*?|"[^"\\\n]*"|'[^'\n]*'):(?:[ \t]|$)""")
-_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
-_HASH = re.compile(r"[ \t]#")  # where a comment may start: a # after a blank
-_CLOSER = re.compile(r"[\]}][ \t]*(?:#.*)?")  # a line at column 0 that closes a flow value
-_COMMENT = re.compile(r"[ \t]+#")
-_ESCAPED = re.compile(r"\\.")
-_HEADER = re.compile(r"[|>]\S*")
-_ALIAS = re.compile(r"\*([^\s\[\]{},]+)")
-_ANCHOR = re.compile(r"[ \t]+&([^\s\[\]{},]+)[ \t]")
-_RETRY_KEY = re.compile(r"[A-Za-z_-]+")
-_DIGIT = re.compile(r"[1-9]")
+_SPECIAL = _Lazy(r"[{}\[\]*&#!|>%@`]|: ")
+_BLOCK_HEADER = _Lazy(r"[|>](?:[+-]?[1-9]?|[1-9][+-])")
+_PROPERTY = _Lazy(r"(&[^\s\[\]{},]+|!!str|!!seq)[ \t]+")
+_MAP_KEY = _Lazy(r"""(?:[^\s:#'"\[\]{}&*!|>%@`?,-][^:#]*?|"[^"\\\n]*"|'[^'\n]*'):(?:[ \t]|$)""")
+_CONTROL = _Lazy(r"[\x00-\x08\x0b-\x1f\x7f]")
+_HASH = _Lazy(r"[ \t]#")  # where a comment may start: a # after a blank
+_CLOSER = _Lazy(r"[\]}][ \t]*(?:#.*)?")  # a line at column 0 that closes a flow value
+_COMMENT = _Lazy(r"[ \t]+#")
+_ESCAPED = _Lazy(r"\\.")
+_HEADER = _Lazy(r"[|>]\S*")
+_ALIAS = _Lazy(r"\*([^\s\[\]{},]+)")
+_ANCHOR = _Lazy(r"[ \t]+&([^\s\[\]{},]+)[ \t]")
+_RETRY_KEY = _Lazy(r"[A-Za-z_-]+")
+_DIGIT = _Lazy(r"[1-9]")
 
 
 def _comment(text: str) -> bool:
@@ -757,8 +775,8 @@ def rewritten(state: str | None, entries: dict[str, _Entry] | None, keys: Iterab
 # before the colon. YAML keys are case-sensitive, and Claude Code reads `model` alone, so `Model` is another key.
 _MAYBE_KEY = r"""^(?:[?{\[,-][ \t]*|[&!]\S*[ \t]+)*["']?%s["']?[ \t]*(?::|\r*$)"""
 # A one-line plain scalar YAML reads as text: no indicator, digit, sign or dot first, no `: ` or ` #` inside, no tab.
-_PLAIN = re.compile(r"(?![-?:,\[\]{}#&*!|>'\"%@`.+\d\s])(?:(?!: | #)[^\t])*(?<![:\s])")
-_NO_MODEL = re.compile(r"|null|Null|NULL|~|''|\"\"")  # YAML values that set no value
+_PLAIN = _Lazy(r"(?![-?:,\[\]{}#&*!|>'\"%@`.+\d\s])(?:(?!: | #)[^\t])*(?<![:\s])")
+_NO_MODEL = _Lazy(r"|null|Null|NULL|~|''|\"\"")  # YAML values that set no value
 
 
 def _scalar(text: str, key: str) -> tuple[str | None, bool]:
@@ -787,7 +805,7 @@ def _scalar(text: str, key: str) -> tuple[str | None, bool]:
     return (value, True) if _PLAIN.fullmatch(value) and not _NOT_TEXT.fullmatch(value) else (None, False)
 
 
-_TOP_KEY = re.compile(r"\n([A-Za-z_][\w-]*):")  # searched in the text after a line break, which is faster than ^
+_TOP_KEY = _Lazy(r"\n([A-Za-z_][\w-]*):")  # searched in the text after a line break, which is faster than ^
 
 
 def read(path: Path, source: str) -> tuple[dict | None, bool]:
@@ -1510,3 +1528,9 @@ def find(agent_type: str, project: Path, every: bool = False, added: Iterable[Pa
     if agent_type in BUILTIN:
         return {"source": "builtin", "name": agent_type, "model": None, "effort": None}
     return None
+
+
+for _key, _lazy in list(globals().items()):
+    if type(_lazy) is _Lazy:
+        _lazy.name = _key
+del _key, _lazy

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 
-from . import launch, router, settings, store, transcript
+from . import launch, settings, store
 from .config import API_MEDIUM, DEFAULT_EFFORT, EFFORT_FROM, EFFORTS, XHIGH_DEFAULT, base_config, current, load, project_dir, version
 from .registry import ALIAS_ONLY, Registry
 
@@ -118,6 +118,7 @@ def older(reg: Registry, provider: str | None, model: object) -> bool:
 
 def _pinned(snap: settings.Snapshot, family: str | None, model_id: str | None) -> str | None:
     """The effort CLAUDE_CODE_EFFORT_LEVEL fixes on `family` running as `model_id`, or None when it leaves the choice open."""
+    from . import router
     env = str(snap.options.effort_level or "").lower()
     if env in EFFORTS:
         return env
@@ -147,6 +148,7 @@ def effort_on(snap: settings.Snapshot, model: str, launched: object = None, sent
     `launched` (a --effort flag), then the settings files, then Claude Code's default, held to maxEffortLevel; None on a
     model that takes no effort; an organization's default isn't visible here. Without `sent`, a lagging alias runs the
     older model it names here, as the session's own model does, since the mod rewrites only Agent calls."""
+    from . import router
     reg = snap.registry
     family, model_id = reg.family(model), snap.runs_as(model, sent)
     default = _default(family, model_id)
@@ -166,6 +168,7 @@ def _named(family: str, effort: str | None) -> str:
 def _efforts(snap: settings.Snapshot, family: str) -> list[str]:
     """The efforts a session on `family` may pick: from its lowest recommended one up, held to maxEffortLevel, or only
     the pinned one since lockedEffortLevel and CLAUDE_CODE_EFFORT_LEVEL outrank /effort."""
+    from . import router
     reg, model_id = snap.registry, snap.runs_as(family)
     floor, cap = reg.session[family], snap.allowed.effort_cap(reg, family, model_id) or "max"
     levels = [e for e in EFFORTS[EFFORTS.index(floor):] if EFFORTS.index(e) <= EFFORTS.index(cap)]
@@ -346,6 +349,7 @@ def transcript_tail(transcript_path: object, size: int) -> str | None:
 
 def handed_back(tail: str | None) -> bool:
     """Did the agent deliver a report through SubagentHandback? `tail` is the end of its transcript."""
+    from . import transcript
     for _, block in transcript.rows(tail).tool_uses('"SubagentHandback"'):
         message = (block.get("input") or {}).get("message") if isinstance(block.get("input"), dict) else None
         if block.get("name") == "SubagentHandback" and isinstance(message, str) and message.strip():
@@ -377,6 +381,7 @@ def _row_model(row: object) -> str | None:
 def from_transcript(transcript_path: object) -> tuple[str | None, float | None]:
     """The model the newest main-thread row names (a reply, the `model` attachment or an API request), read from the
     file's tail, and when it was written (None when its timestamp doesn't parse)."""
+    from . import transcript
     tail = transcript_tail(transcript_path, 512 * 1024)
     if tail is None:
         return None, None

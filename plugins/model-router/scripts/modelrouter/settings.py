@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path, PurePath
 
-from . import allowlist, health, ladder, launch, store
+from . import health, ladder, launch, store
 from . import config as cfg
 from .config import Level, parse_mode
 from .registry import ALIAS_ONLY, Registry
@@ -301,6 +301,7 @@ def _find_paths(project: Path, session_dir: str | None) -> dict[str, list[Path]]
 def effort_layers(project: Path, read: dict | None = None) -> dict:
     """The settings sources' effort keys, the nearest project folder's first for a project source and the repository root's
     for the local source, for a hook the mod sent no sources to; managed ones merged as drop-in files merge, the rest resolved."""
+    from . import allowlist
     paths = _paths(project)
     found = {source: _effort_keys([d for _, d in _source(paths, source, read)]) for source in ("user", "project", "local")}
     # Each managed key comes from the winning object that sets it; a block merges key by key as drop-in files do, a later
@@ -316,6 +317,7 @@ def effort_layers(project: Path, read: dict | None = None) -> dict:
 
 def _valid_levels(block: dict) -> dict:
     """A `modelSettings` block less each model's `effortLevel` or `maxEffortLevel` that isn't a valid level."""
+    from . import allowlist
     fields = allowlist.KEY_EFFORTS
     return {name: {k: v for k, v in entry.items() if k not in fields or v in fields[k]} if isinstance(entry, dict) else entry
             for name, entry in block.items()}
@@ -325,6 +327,7 @@ def _effort_keys(objects: list) -> dict:
     """One source's effort keys from its files, the winning one first, as Claude Code resolves each model: the first file
     with a valid top-level `effortLevel` sets it and outranks a model's level in any file below it; a model's lowest cap
     counts. An invalid value counts as unset."""
+    from . import allowlist
     levels, caps = allowlist.KEY_EFFORTS["effortLevel"], allowlist.KEY_EFFORTS["maxEffortLevel"]
     top = next((i for i, d in enumerate(objects) if d.get("effortLevel") in levels), len(objects))
     models: dict = {}
@@ -934,6 +937,7 @@ SETS = " (sets "
 
 def _router_value(key: str, value: object) -> object:
     """`value` as the router reads `key`, or None where it ignores it and the key counts as unset."""
+    from . import allowlist
     efforts = allowlist.KEY_EFFORTS
     if key in ("effortLevel", "maxEffortLevel"):
         return value if isinstance(value, str) and value in efforts[key] else None
@@ -1080,6 +1084,7 @@ class Snapshot:
 
     @cached_property
     def allowed(self) -> allowlist.Allowlist:
+        from . import allowlist
         return allowlist.read(self.session_id, (self.hook_input or {}).get("settings"), self.options.provider)
 
     @cached_property
@@ -1154,6 +1159,7 @@ class Snapshot:
         return self._override_maps()
 
     def _override_maps(self, skip: tuple[str, ...] = ()) -> dict[str, str]:
+        from . import allowlist
         missing = [s for s in ("policy", "user", "project", "local") if s not in self.allowed.sent and s not in skip]
         if not missing and not skip:
             return dict(self.allowed.ids)
@@ -1182,6 +1188,7 @@ class Snapshot:
     def fallback(self) -> tuple[str, tuple[str, ...]] | None:
         """The source that sets the `fallbackModel` chain Claude Code uses and its entries: the highest source that sets
         one, taken whole (settings.md, merge rules); a source the mod sent no layer for is read from its files."""
+        from . import allowlist
         missing = [s for s in ("policy", "user", "project", "local") if s not in self.allowed.sent]
         layers = {s: layer for s, layer in self.allowed.efforts if s in self.allowed.sent}
         merged = allowlist.from_layers({**layers, **fallback_layers(self.project, missing, self.read)})
@@ -1191,6 +1198,7 @@ class Snapshot:
     def listed(self) -> allowlist.Allowlist:
         """The lists as Claude Code applies them: each source as the mod read it, else `availableModels` and the managed
         `deniedModels` as the settings files hold them, for a hook that runs before the mod sends its layers, such as SessionStart."""
+        from . import allowlist
         missing = [s for s in ("policy", "user", "project", "local") if s not in self.allowed.sent]
         if not missing:
             return self.allowed
@@ -1201,6 +1209,7 @@ class Snapshot:
     def effort_lock(self) -> str | None:
         """The level managed settings lock every request to (model-config.md), as the mod read the policy source, else as
         the managed settings files hold it."""
+        from . import allowlist
         if "policy" in self.allowed.sent:
             return self.allowed.locked_effort()
         return allowlist.from_layers(locked_layer(self.read)).locked_effort()

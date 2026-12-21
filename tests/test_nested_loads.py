@@ -356,7 +356,7 @@ class ANestedCopyWithNoLimit(NestedCase):
                                   "command_name": "deploy", "command_args": "", "command_source": "projectSettings"})
 
     def refused_at(self) -> float:
-        (kept,) = json.loads((store.data_dir() / "refused-skills.json").read_text())["4242"]["files"].values()
+        (kept,) = json.loads(store.part_path("refused-skills", "4242").read_text())["files"].values()
         return kept["at"]
 
     def refuse(self, at: float | None = None) -> str:
@@ -488,15 +488,18 @@ class ANestedCopyWithNoLimit(NestedCase):
         self.assertEqual(self.at(), "")
 
     def test_the_record_keeps_a_path_a_time_and_a_name_and_drops_a_gone_process(self):
-        path = store.data_dir() / "refused-skills.json"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"999": {"started": 5.0, "files": {"/x/SKILL.md": 6.0}}}))
-        with mock.patch.object(skills.launch, "started", lambda pid: self.when if pid == "4242" else None):
+        gone, other = store.part_path("refused-skills", "999"), store.part_path("refused-skills", "4343")
+        gone.parent.mkdir(parents=True, exist_ok=True)
+        for path in (gone, gone.with_name(gone.name + ".flock"), other):
+            path.write_text(json.dumps({"started": 5.0, "files": {"/x/SKILL.md": 6.0}}))
+        os.utime(other, (self.when + 1, self.when + 1))  # written while its process runs
+        with mock.patch.object(skills.launch, "started", lambda pid: None if pid == "999" else self.when):
             self.at("apps/web:deploy")
-        data = json.loads(path.read_text())
-        self.assertEqual(set(data), {"4242"})
-        self.assertEqual(set(data["4242"]), {"started", "files"})
-        (file, kept), = data["4242"]["files"].items()
+        self.assertEqual(sorted(p.name for p in gone.parent.glob("refused-skills-*")),
+                         ["refused-skills-4242.json", "refused-skills-4242.json.flock", "refused-skills-4343.json"])
+        data = json.loads(store.part_path("refused-skills", "4242").read_text())
+        self.assertEqual(set(data), {"started", "files"})
+        (file, kept), = data["files"].items()
         self.assertTrue(file.endswith("apps/web/.claude/skills/deploy/SKILL.md"))
         self.assertEqual(set(kept), {"at", "name", "qualified"})
         self.assertIsInstance(kept["at"], float)
@@ -545,7 +548,7 @@ class ARootSkillOfTheNameWithNoLimit(NestedCase):
                 start = self.owner(root, text)
                 self.assertIn("above the session's model", self.refuse("apps/web:deploy"))
                 self.assertEqual(self.at("deploy"), "")
-                (store.data_dir() / "refused-skills.json").unlink()
+                store.part_path("refused-skills", os.environ["CLAUDE_PID"]).unlink()
                 if start.name == "SKILL.md":
                     shutil.rmtree(start.parent)
                 else:
@@ -741,7 +744,7 @@ class ASourceLeftOutWithNoLimit(NestedCase):
                 self.loads()
                 self.assertIn("above the session's model", self.at())
                 shutil.rmtree(held.parent) if kind == "skill" else held.unlink()
-                (store.data_dir() / "refused-skills.json").unlink()
+                store.part_path("refused-skills", os.environ["CLAUDE_PID"]).unlink()
 
     def test_with_user_in_the_personal_copy_runs(self):
         for kind in ("skill", "command"):
@@ -855,7 +858,8 @@ class TheSearchIsKept(NestedCase):
     def test_a_later_call_searches_only_what_was_written_since(self):
         self.loads()
         self.assertEqual(self.at(), "")
-        os.unlink(store.data_dir() / "transcript-marks.json")
+        for marks in store.data_dir().glob("transcript-marks-*.json"):
+            marks.unlink()
         size = self.log.path.stat().st_size
         self.assertEqual(self.searched(), [2 * size])  # once for listing rows, once for load rows
         self.assertEqual(self.searched(), [0])
@@ -1114,7 +1118,7 @@ class ChurnAfterTheLoad(NestedCase):
         self.assertEqual(self.at(), "")
 
     def test_without_a_record_an_edit_then_a_new_package_refuses(self):
-        (store.data_dir() / "folder-records.json").unlink()
+        store.part_path("folder-records", os.environ["CLAUDE_PID"]).unlink()
         self.checkout()
         self.assertIn("changed after that", self.at())
 
@@ -1134,8 +1138,8 @@ class ChurnAfterTheLoadWithLinuxStartTimes(LinuxStartTimes, ChurnAfterTheLoad):
     def test_one_process_keeps_one_record_entry(self):
         for _ in range(3):
             self.edited(self.web / "index.txt")
-        data = json.loads((store.data_dir() / "folder-records.json").read_text())
-        self.assertEqual(list(data), ["4242"])
+        self.assertEqual([path.name for path in store.data_dir().glob("folder-records-*.json")],
+                         ["folder-records-4242.json"])
 
 
 class TheSearchIsKeptWithLinuxStartTimes(LinuxStartTimes, TheSearchIsKept):
@@ -1147,12 +1151,13 @@ class TheFolderRecords(NestedCase):
     """What a session start keeps of the start folder stays small, and a record goes once its process ends."""
 
     def records(self) -> dict:
-        return json.loads((store.data_dir() / "folder-records.json").read_text())
+        return {path.stem.rsplit("-", 1)[1]: json.loads(path.read_text())
+                for path in store.data_dir().glob("folder-records-*.json")}
 
     def test_a_gone_process_record_goes_at_the_next_write(self):
-        path = store.data_dir() / "folder-records.json"
+        path = store.part_path("folder-records", "999")
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"999": {"started": 5.0, "records": [{"at": 6.0, "folders": {}}], "_at": 6.0}}))
+        path.write_text(json.dumps({"started": 5.0, "rows": [], "records": [{"at": 6.0, "ids": []}]}))
         with mock.patch.object(skills.launch, "started", lambda pid: self.when if pid == "4242" else None):
             self.start()
         self.assertEqual(list(self.records()), ["4242"])
@@ -1166,11 +1171,41 @@ class TheFolderRecords(NestedCase):
         with mock.patch.object(skills, "START_FOLDERS", 2):
             self.start()
         (entry,) = self.records().values()
-        kept = {Path(folder) for record in entry["records"] for folder in record["folders"]}
+        kept = {Path(entry["rows"][n][0]) for record in entry["records"] for n in record["ids"]}
         self.assertLessEqual(len([f for f in kept if f.parent == self.project]), 3)
         self.assertIn(self.web, kept)
         self.assertIn(self.folder(), kept)
         self.assertNotIn(deep.parents[3], kept)
+
+    def remember(self, taken: dict) -> None:
+        with mock.patch.object(skills, "_snapshot", lambda chains: taken):
+            skills.remember_chains([(self.project, None)])
+
+    def test_each_record_reads_back_as_it_was_taken(self):
+        # A folder swapped each time, and in the last record one folder whose parent was written apart from its siblings'.
+        steps = [{"/s": [1, 2, 3, 40], "/s/a": [1, 5, 6, 7], "/s/b": [1, 8, 9, 7]},
+                 {"/s": [1, 2, 3, 41], "/s/a": [1, 5, 6, 8], "/s/c": [1, 10, 11, 8]},
+                 {"/s": [1, 2, 4, 41], "/s/a": [1, 5, 6, 9], "/s/b": [1, 8, 9, 8], "/s/c": [1, 12, 13, 8]}]
+        for taken in steps:
+            self.remember(taken)
+        paths = ("/s", "/s/a", "/s/b", "/s/c")
+        self.assertEqual([{path: record["folders"].get(path) for path in paths} for record in skills._records()],
+                         [{path: taken.get(path) for path in paths} for taken in steps])
+
+    def test_a_hook_reads_only_its_own_process_record(self):
+        self.start()
+        store.part_path("folder-records", "999").write_text(json.dumps({"started": self.when, "rows": [], "records": []}))
+        with mock.patch.object(store, "load_state_file", wraps=store.load_state_file) as read:
+            skills._records()
+        self.assertEqual([call.args[0].name for call in read.call_args_list], ["folder-records-4242.json"])
+
+    def test_past_its_byte_cap_a_process_file_drops_older_records_and_keeps_the_latest(self):
+        with mock.patch.object(skills, "RECORDS_BYTES", 600):
+            for n in range(12):
+                self.remember({f"/s/t{n}-{i}": [1, 100 * n + i, 3, 4] for i in range(5)})
+        self.assertLessEqual(store.part_path("folder-records", "4242").stat().st_size, 600)
+        self.assertLess(len(skills._records()), 12)
+        self.assertEqual(skills._records()[-1]["folders"].get("/s/t11-0"), [1, 1100, 3, 4])
 
     def test_a_start_folder_off_a_local_disk_looks_for_no_skills_folder(self):
         with mock.patch.object(skills, "_disk", lambda path: "smbfs"), \
@@ -1178,7 +1213,7 @@ class TheFolderRecords(NestedCase):
             self.start()
         self.assertEqual(walk.call_count, 0)
         (entry,) = self.records().values()
-        kept = {Path(folder) for record in entry["records"] for folder in record["folders"]}
+        kept = {Path(entry["rows"][n][0]) for record in entry["records"] for n in record["ids"]}
         self.assertIn(self.project, kept)
 
 

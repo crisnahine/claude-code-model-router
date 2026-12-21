@@ -3,19 +3,19 @@
 refuse the call: a Skill call has no model to rewrite."""
 from __future__ import annotations
 
-import copy
 import functools
 import itertools
+import json
 import os
 import re
 import stat
 import sys
 import time
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Callable, Iterable
 from pathlib import Path, PurePosixPath
 
-from . import agents, launch, router, session, settings, spawn, store, transcript
+from . import agents, launch, router, settings, store, transcript
 from . import config as cfg
 
 SCAN_DIRS = 20000  # folders walked below the repository for nested .claude/skills folders
@@ -64,7 +64,7 @@ _FORK_INFO = {"fork": True, "model": None, "inherits": False, "agent": None, "na
               "name_sure": True, "conditional": False, "aliased": False, "manual": False}
 # Measured on 2.1.351 and 2.1.352: Claude Code offers no nested skill by a `name` with a character other than a space
 # right after a colon (a tab and a non-ASCII letter included), and none whose folder name has a colon.
-NO_NESTED = re.compile(r":[^ ]")
+NO_NESTED = agents._Lazy(r":[^ ]")
 # Windows Python reads no status change time, so a rename in a folder shows only in that folder's own write time.
 WRITE_TIMES = os.name == "nt"
 # Off Windows, where junctions are unmeasured, a start skill or command reached through links counts where they lead,
@@ -329,7 +329,7 @@ IGNORE_BYTES, IGNORE_LINES = 1 << 20, 100_000
 WILD_RULES, LITERAL, SEGMENTS, DEPTH = 32, 64, 8, 32
 # Printable ASCII with no bracket or backslash: `*`, `?` and plain characters read here as git's wildmatch reads them, and
 # brackets, escapes, control characters and Unicode forms may not.
-_PLAIN_RULE = re.compile(r"[ -Z^-~]+")
+_PLAIN_RULE = agents._Lazy(r"[ -Z^-~]+")
 
 
 def _lines(path: Path, in_tree: bool = False) -> tuple[list[str], bool]:
@@ -363,6 +363,7 @@ def typed(hook_input: dict, snap: settings.Snapshot) -> dict | None:
     """The UserPromptExpansion answer for a command the user typed: a skill typed that way runs with no tool call, so no
     Skill hook sees it. It is blocked only where its fork runs outside the limits the user set; typing it is a choice the
     session's own model doesn't limit. The reason is shown to the user, so it speaks to them."""
+    from . import session
     name = hook_input.get("command_name")
     if not typed_command(hook_input):
         return None
@@ -388,6 +389,7 @@ def _you(text: str) -> str:
 def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool = False) -> dict | None:
     """The refusal for a skill call or a typed skill, else None. `bundled` is a typed command Claude Code says is its
     bundled skill, so no other copy can take the name."""
+    from . import session
     options = snap.options
     if options.mode != "auto" or not name:
         return None
@@ -511,6 +513,8 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
             base = router.SESSION if info["inherits"] else router.claude_code_runs(
                 reg, info["model"], {"name": agent, **definition}, options.subagent_model, options.force, frozenset(), None,
                 frozenset(), facts)
+            if base == router.SESSION:
+                from . import spawn
             parent = spawn.shared(hook_input, snap)[0] if base == router.SESSION else None
             if base == router.SESSION and not info["inherits"]:
                 base = router.explore_under_fable(reg, facts, options, {"name": agent, **definition}, parent, base)
@@ -542,6 +546,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                 continue
             where = router._bounds(reg, options, base)
             if not where and not limited and source == "project":
+                from . import spawn
                 bound = spawn.shared(hook_input, snap)[2] if bound is None else bound
                 where = f"above the session's model ({bound}), the most a project's skill runs on with no max_tier set" \
                     if bound and reg.stronger(base, bound) else ""
@@ -656,12 +661,18 @@ REFUSED_FILE = "refused-skills"
 KEPT_REFUSED = 64  # skill files one Claude Code process keeps, the latest
 
 
+def _gone(part: str, written: float) -> bool:
+    """Whether the Claude Code process a part of a per-process file is named for ended, or its pid now names a later one."""
+    began = launch.started(part.split("-", 1)[0])
+    return began is None or written < began - 1
+
+
 def _refused(name: str, found: set[str], project: Path) -> list[tuple[Path, float, bool]]:
     """The skill files this Claude Code process's Skill hook refused as running above the session's model, with no limit
     set, that the lookup found (`found`) or that were called `name` or `folder:name`, each with when it refused them and
     whether Claude Code watches its folder."""
     pid = os.environ.get("CLAUDE_PID")
-    entry = store.load_entry(REFUSED_FILE, pid)
+    entry = store.load_part(REFUSED_FILE, pid)
     kept = entry.get("files")
     if not isinstance(kept, dict):
         return []
@@ -727,22 +738,18 @@ def _note_refused(path: Path, name: str, watched: bool = False) -> None:
     if began is None or not pid:
         return
 
-    def change(data: dict) -> None:
-        for key in [k for k, v in data.items() if k != pid and not (isinstance(v, dict) and agents._same_start(
-                v, launch.started(k)))]:
-            del data[key]
-        entry = data.get(pid)
-        if not (isinstance(entry, dict) and agents._same_start(entry, began) and isinstance(entry.get("files"), dict)):
-            entry = {"started": began, "files": {}}
+    def change(entry: dict) -> None:
+        if not (agents._same_start(entry, began) and isinstance(entry.get("files"), dict)):
+            entry.clear()
+            entry.update(started=began, files={})
         files = entry["files"]
         files.pop(str(path), None)
         files[str(path)] = {"at": store.now(), "name": name.rsplit(":", 1)[-1], **({"qualified": True} if ":" in name else {}),
                             **({"watched": True} if watched else {})}
         for old in list(files)[:-KEPT_REFUSED]:
             del files[old]
-        data[pid] = entry
     try:
-        store.try_update(store.data_dir() / f"{REFUSED_FILE}.json", change, durable=False)
+        store.update_part(REFUSED_FILE, pid, change, _gone)
     except OSError:
         pass
 
@@ -1506,6 +1513,7 @@ def _beside_own(name: str, skill: str, it: str, files: list[Path], search: _Sear
     of one that changed since the start, can run in place of its own, whose files the check leaves alone."""
     def ours(path: Path) -> bool:
         return path == cfg.PLUGIN_ROOT or cfg.PLUGIN_ROOT in path.parents
+    import copy
     others = copy.copy(search)
     others.looked = [folder for folder in search.looked if not ours(folder)]
     others.read = [path for path in search.read if not ours(path)]
@@ -1704,8 +1712,9 @@ MARKS_FILE = "transcript-marks"
 def _keep_marks(log: _Log) -> None:
     """Keeps what the search found in each file for the process's next hook, unless no file changed."""
     if log.kept != log.was:
-        store.mutate_entry(MARKS_FILE, log.key, lambda entry: (entry.clear(), entry.update(files=log.kept,
-                                                                                            started=log.began)))
+        store.update_part(MARKS_FILE, log.key, lambda entry: (entry.clear(), entry.update(
+            path=log.path, files=log.kept, started=log.began)), _gone)
+        import copy
         log.was = copy.deepcopy(log.kept)
 
 
@@ -1716,11 +1725,13 @@ def _log(path: object, began: float | None) -> _Log | None:
         return None
 
     def read() -> _Log | None:
-        key = f"{os.environ.get('CLAUDE_PID')}:{path}"
-        entry = store.load_entry(MARKS_FILE, key)
-        files = entry.get("files") if agents._same_start(entry, began) else None
+        # A part per process and transcript, named by a digest of its path, which the part keeps to tell two apart.
+        key = f"{os.environ.get('CLAUDE_PID')}-{store.sha256(path.encode('utf-8', 'surrogatepass'))[:32]}"
+        entry = store.load_part(MARKS_FILE, key)
+        files = entry.get("files") if agents._same_start(entry, began) and entry.get("path") == path else None
         kept = {name: dict(entry) for name, entry in files.items() if isinstance(entry, dict)} \
             if isinstance(files, dict) else {}
+        import copy
         was = copy.deepcopy(kept)
         got = transcript.marked(path, began, LOAD_BYTES, kept.setdefault(path, {}))
         if got is None:
@@ -1907,6 +1918,7 @@ def _written_since(folder: Path, before: float) -> bool:
 
 RECORDS_FILE = "folder-records"
 KEPT_RECORDS = 64  # records of folders one Claude Code process keeps: the first quarter and the latest
+RECORDS_BYTES = 1 << 20  # past this a process's file drops records too, from the middle as KEPT_RECORDS does
 START_FOLDERS = 500  # folders directly in the start folder a session start records
 HOLDER_LOOKS = 2000  # folders a session start looks in for a skills folder one or two levels below the start folder
 
@@ -1917,11 +1929,64 @@ def _records() -> list[dict]:
     pid = os.environ.get("CLAUDE_PID")
 
     def read() -> list[dict]:
-        entry = store.load_entry(RECORDS_FILE, pid) if pid else {}
-        kept = entry.get("records") if agents._same_start(entry, launch.started(pid)) else None
-        return [r for r in kept if isinstance(r, dict) and isinstance(r.get("folders"), dict)] \
-            if isinstance(kept, list) else []
+        entry = store.load_part(RECORDS_FILE, pid)
+        return _decoded(entry) if agents._same_start(entry, launch.started(pid)) else []
     return cfg._kept(("folder records", pid), read)
+
+
+class _Folders:
+    """One record's folders, as a mapping from each path to its [device, file number, status change time, parent's write
+    time], looked up in the rows the file's records share."""
+    __slots__ = ("rows", "ids", "above", "own")
+
+    def __init__(self, rows: dict[str, list[list]], ids: set[int], above: dict[str, int], own: dict[int, int]):
+        self.rows, self.ids, self.above, self.own = rows, ids, above, own
+
+    def get(self, path: str, default: object = None) -> object:
+        for at, dev, ino, ctime in self.rows.get(path, ()):
+            if at in self.ids:
+                return [dev, ino, ctime, self.own.get(at, self.above.get(os.path.dirname(path)))]
+        return default
+
+    def __getitem__(self, path: str) -> list:
+        found = self.get(path)
+        if found is None:
+            raise KeyError(path)
+        return found
+
+
+def _row(row: object) -> bool:
+    return isinstance(row, list) and len(row) == 4 and isinstance(row[0], str) and all(type(n) is int for n in row[1:])
+
+
+def _pairs(value: object, first: type) -> list:
+    return [pair for pair in value if isinstance(pair, list) and len(pair) == 2 and isinstance(pair[0], first)
+            and type(pair[1]) is int] if isinstance(value, list) else []
+
+
+def _decoded(entry: dict) -> list[dict]:
+    """The records a process's file keeps: a row per distinct [path, device, file number, status change time], and per
+    record the rows it holds (`ids`), each parent's write time (`above`) and a row's own where it differs (`own`)."""
+    rows: dict[str, list[list]] = {}
+    raw = entry.get("rows")
+    for at, row in enumerate(raw if isinstance(raw, list) else ()):
+        if _row(row):
+            rows.setdefault(row[0], []).append([at, *row[1:]])
+    kept = entry.get("records")
+    return [{"at": record.get("at"), "folders": _Folders(rows, {n for n in ids if type(n) is int},
+                                                          dict(_pairs(record.get("above"), str)),
+                                                          dict(_pairs(record.get("own"), int)))}
+            for record in (kept if isinstance(kept, list) else ())
+            if isinstance(record, dict) and isinstance(ids := record.get("ids"), list)]
+
+
+def _encoded(rows: list[list], records: list[dict]) -> dict:
+    """`rows` and `records` as `_decoded` reads them, with the rows no record holds dropped and the rest renumbered."""
+    used = sorted({n for record in records for n in record["ids"]})
+    number = {old: new for new, old in enumerate(used)}
+    return {"rows": [rows[n] for n in used],
+            "records": [{**record, "ids": [number[n] for n in record["ids"]],
+                         "own": [[number[n], time] for n, time in record["own"] if n in number]} for record in records]}
 
 
 def _snapshot(chains: Iterable[tuple[Path, Path | None]]) -> dict[str, list]:
@@ -1961,22 +2026,38 @@ def remember_chains(chains: Iterable[tuple[Path, Path | None]]) -> None:
                         for path, entry in taken.items()):
         return
 
-    def change(data: dict) -> None:
-        # Keyed by pid with the start inside, as Linux reads a process's start a few hundredths apart each time.
-        for other in [k for k, v in data.items() if k != pid and not (isinstance(v, dict) and agents._same_start(
-                v, launch.started(k)))]:
-            del data[other]
-        entry = data.get(pid)
-        kept = entry.get("records") if isinstance(entry, dict) and agents._same_start(entry, began) else None
-        kept = [r for r in kept if isinstance(r, dict)] if isinstance(kept, list) else []
-        kept.append({"at": store.now(), "folders": taken})
+    def change(entry: dict) -> None:
+        # The start is kept inside, as Linux reads a process's start a few hundredths apart each time.
+        same = agents._same_start(entry, began)
+        rows, kept = (entry.get("rows"), entry.get("records")) if same else ([], [])
+        rows = list(rows) if isinstance(rows, list) else []
+        kept = [{"at": r.get("at"), "ids": [n for n in r["ids"] if type(n) is int and 0 <= n < len(rows)],
+                 "above": _pairs(r.get("above"), str), "own": _pairs(r.get("own"), int)}
+                for r in (kept if isinstance(kept, list) else ()) if isinstance(r, dict) and isinstance(r.get("ids"), list)]
+        number = {tuple(row): n for n, row in enumerate(rows) if _row(row)}
+        shared: dict[str, Counter] = {}
+        for path, info in taken.items():
+            shared.setdefault(os.path.dirname(path), Counter())[info[3]] += 1
+        above = {parent: counts.most_common(1)[0][0] for parent, counts in shared.items()}
+        ids, own = [], []
+        for path, (dev, ino, ctime, written) in taken.items():
+            at = number.setdefault((path, dev, ino, ctime), len(rows))
+            if at == len(rows):
+                rows.append([path, dev, ino, ctime])
+            ids.append(at)
+            if written != above[os.path.dirname(path)]:
+                own.append([at, written])
+        kept.append({"at": store.now(), "ids": ids, "above": [[parent, time] for parent, time in above.items()], "own": own})
         if len(kept) > KEPT_RECORDS:
             del kept[KEPT_RECORDS // 4:len(kept) - KEPT_RECORDS * 3 // 4]
-        data[pid] = {"started": began, "records": kept, "_at": store.now()}
-        for old in sorted(data, key=lambda k: store.stamp(data[k].get("_at")))[:-store.KEEP_ENTRIES]:
-            del data[old]
+        packed = _encoded(rows, kept)
+        while len(packed["records"]) > 1 and len(json.dumps(packed, separators=(",", ":"))) > RECORDS_BYTES:
+            del kept[min(KEPT_RECORDS // 4, len(kept) - 2)]
+            packed = _encoded(rows, kept)
+        entry.clear()
+        entry.update(started=began, **packed)
     try:
-        store.try_update(store.data_dir() / f"{RECORDS_FILE}.json", change, durable=False)
+        store.update_part(RECORDS_FILE, pid, change, _gone)
     except OSError:
         pass
     (cfg.memo or {}).pop(("folder records", pid), None)
@@ -2080,7 +2161,7 @@ def remember_edit(project: Path, file: object) -> None:
     remember_chains(chains)
 
 
-_ESCAPED = re.compile(r"\\([0-7]{3})")
+_ESCAPED = agents._Lazy(r"\\([0-7]{3})")
 
 
 def _mount_type(table: str, path: str) -> str | None:
@@ -3292,7 +3373,7 @@ def _observed() -> dict:
     pid = os.environ.get("CLAUDE_PID")
 
     def read() -> dict:
-        entry = store.load_entry(SEEN_FILE, pid) if pid else {}
+        entry = store.load_part(SEEN_FILE, pid)
         files = entry.get("files") if agents._same_start(entry, launch.started(pid)) else None
         return files if isinstance(files, dict) else {}
     return cfg._kept(("seen copies", pid), read)
@@ -3304,22 +3385,18 @@ def _keep_observed(changes: dict[str, dict]) -> None:
     if began is None or not pid or not changes:
         return
 
-    def change(data: dict) -> None:
-        for key in [k for k, v in data.items() if k != pid and not (isinstance(v, dict) and agents._same_start(
-                v, launch.started(k)))]:
-            del data[key]
-        entry = data.get(pid)
-        if not (isinstance(entry, dict) and agents._same_start(entry, began) and isinstance(entry.get("files"), dict)):
-            entry = {"started": began, "files": {}}
+    def change(entry: dict) -> None:
+        if not (agents._same_start(entry, began) and isinstance(entry.get("files"), dict)):
+            entry.clear()
+            entry.update(started=began, files={})
         files = entry["files"]
         for key, value in changes.items():
             files.pop(key, None)
             files[key] = value
         for old in list(files)[:-KEPT_SEEN]:
             del files[old]
-        data[pid] = entry
     try:
-        store.try_update(store.data_dir() / f"{SEEN_FILE}.json", change, durable=False)
+        store.update_part(SEEN_FILE, pid, change, _gone)
     except OSError:
         pass
     (cfg.memo or {}).pop(("seen copies", pid), None)
@@ -3780,14 +3857,14 @@ def _infos(path: Path, search: _Search) -> list[dict]:
     return found
 
 
-_RETRY_PRONE = re.compile(r"^(?:model|agent|name):[^\n]*?(?:[{}\[\]*&#!|>%@`]|: )", re.M)
+_RETRY_PRONE = agents._Lazy(r"^(?:model|agent|name):[^\n]*?(?:[{}\[\]*&#!|>%@`]|: )", re.M)
 # A line whose key may be `paths`, in any case: a skill with one waits for a matching file. And a `*` where a YAML
 # alias may start: Claude Code drops a frontmatter with too many (120 ran, 1000 didn't), and anchors alone are fine.
-_PATHS_KEY = re.compile(agents._MAYBE_KEY % "paths", re.M | re.I)
-_ALIAS = re.compile(r"\*[^\s,\[\]{}]")
+_PATHS_KEY = agents._Lazy(agents._MAYBE_KEY % "paths", re.M | re.I)
+_ALIAS = agents._Lazy(r"\*[^\s,\[\]{}]")
 # A line whose key may be `disable-model-invocation`: a Skill call passes over such a copy to a bundled skill of its name.
-_MANUAL_KEY = re.compile(agents._MAYBE_KEY % "disable-model-invocation", re.M | re.I)
-_HIDDEN_KEY = re.compile(agents._MAYBE_KEY % "user-invocable", re.M | re.I)
+_MANUAL_KEY = agents._Lazy(agents._MAYBE_KEY % "disable-model-invocation", re.M | re.I)
+_HIDDEN_KEY = agents._Lazy(agents._MAYBE_KEY % "user-invocable", re.M | re.I)
 
 
 def _conditional(text: str) -> bool:

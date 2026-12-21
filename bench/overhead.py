@@ -225,7 +225,9 @@ def lock_rows(spawn_locks: dict) -> list[dict]:
                      "files": {name: round(count / len(spawns), 2) for name, count in sorted(files.items())}})
     return rows
 
-SKILL_FILES = ("folder-records.json", "transcript-marks.json", "refused-skills.json")
+# Kept a file per Claude Code process, and per transcript for the marks, so the rows name the pattern.
+SKILL_FILES = {"folder-records": "folder-records-<pid>.json", "transcript-marks": "transcript-marks-<pid>-<digest>.json",
+               "refused-skills": "refused-skills-<pid>.json"}
 SKILL = "---\nname: {0}\ndescription: d\ncontext: fork\nmodel: {1}\n---\nbody\n"
 
 
@@ -246,9 +248,9 @@ def stand_ins(count: int):
 def skill_files(base: Path, name: str, steps: int, offset: int, pids: list[str], tops: int, agents: int,
                 logs: int | None, watch: dict | None = None) -> None:
     """Skill calls through the real hooks, one nested skill for each step, above the session's model. The Skill hook
-    refuses it with no limit set (`refused-skills.json`) and judges it again after the file changed, reading the transcript
-    and the transcripts of `agents` subagents (`transcript-marks.json`). A session start under a limit then records the
-    start folder, where a top folder was swapped for a new one (`folder-records.json`). Steps go to the processes in turn,
+    refuses it with no limit set (`refused-skills`) and judges it again after the file changed, reading the transcript
+    and the transcripts of `agents` subagents (`transcript-marks`). A session start under a limit then records the
+    start folder, where a top folder was swapped for a new one (`folder-records`). Steps go to the processes in turn,
     over `logs` transcripts, or a new one each with None."""
     from modelrouter import hooks, store
     project = base / name / "project"
@@ -280,7 +282,12 @@ def skill_files(base: Path, name: str, steps: int, offset: int, pids: list[str],
         os.environ["CLAUDE_PLUGIN_OPTION_MAX_TIER"] = "opus"
         hooks.session_start({**session, "source": "startup", "model": SESSION_MODEL})
         if watch is not None:
-            for file, size in {p.name: p.stat().st_size for p in store.data_dir().iterdir() if p.suffix == ".json"}.items():
+            sizes: dict[str, int] = {}
+            for p in store.data_dir().iterdir():
+                if p.suffix == ".json":
+                    family = next((f for f in SKILL_FILES if p.name.startswith(f"{f}-")), p.name)
+                    sizes[family] = sizes.get(family, 0) + p.stat().st_size
+            for file, size in sizes.items():
                 watch[file] = max(watch.get(file, 0), size)
     os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
 
@@ -296,17 +303,17 @@ def skill_rows(base: Path, calls: int) -> tuple[list[dict], dict[str, bool]]:
         steps = max(skills.KEPT_REFUSED, skills.KEPT_RECORDS) + 6
         skill_files(base, "skills-caps", steps, 0, pids, skills.START_FOLDERS, skills.LOAD_FILES, 1)
         data = base / "skills-caps" / "data"
-        kept = {name: json.loads((data / name).read_text(encoding="utf-8")) for name in SKILL_FILES}
-        marks = max(kept["transcript-marks.json"].values(), key=lambda v: len(v.get("files", {})), default={})
-        (records,), (refused,) = list(kept["folder-records.json"].values()), list(kept["refused-skills.json"].values())
-        reached = {"folder-records.json": len(records["records"]) == skills.KEPT_RECORDS,
-                   "transcript-marks.json": len(marks.get("files", {})) == skills.LOAD_FILES + 1,
-                   "refused-skills.json": len(refused["files"]) == skills.KEPT_REFUSED}
-    rows = [{"file": name, "bytes_after": (data / name).stat().st_size, "at_caps": reached[name]} for name in SKILL_FILES]
+        largest = {family: max(data.glob(f"{family}-*.json"), key=lambda p: p.stat().st_size) for family in SKILL_FILES}
+        kept = {family: json.loads(path.read_text(encoding="utf-8")) for family, path in largest.items()}
+        reached = {"folder-records": len(kept["folder-records"]["records"]) == skills.KEPT_RECORDS,
+                   "transcript-marks": len(kept["transcript-marks"]["files"]) == skills.LOAD_FILES + 1,
+                   "refused-skills": len(kept["refused-skills"]["files"]) == skills.KEPT_REFUSED}
+    rows = [{"file": SKILL_FILES[family], "bytes_after": path.stat().st_size, "at_caps": reached[family]}
+            for family, path in largest.items()]
     caps = {(skills, "KEPT_REFUSED"): 4, (skills, "KEPT_RECORDS"): 4, (skills, "START_FOLDERS"): 3,
             (skills, "LOAD_FILES"): 3, (store, "KEEP_ENTRIES"): 5}
     saved = {key: getattr(*key) for key in caps}
-    verdict = {name: True for name in SKILL_FILES}
+    verdict = {}
     rounds = max(40, calls // 5)
     for module, name in caps:
         setattr(module, name, caps[module, name])
@@ -319,8 +326,8 @@ def skill_rows(base: Path, calls: int) -> tuple[list[dict], dict[str, bool]]:
     finally:
         for (module, name), value in saved.items():
             setattr(module, name, value)
-    for name in SKILL_FILES:
-        verdict[name] = name in first and second.get(name, 0) <= first[name] * 1.25 + 256
+    for family, shown in SKILL_FILES.items():
+        verdict[shown] = family in first and second.get(family, 0) <= first[family] * 1.25 + 256
     return rows, verdict
 
 

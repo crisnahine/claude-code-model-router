@@ -9637,7 +9637,8 @@ class OverheadBench(unittest.TestCase):
             self.assertIn(name, files)
             self.assertIn("bytes_per_1000_calls", files[name])
             self.assertIs(files[name]["bounded"], True, name)
-        for name in ("folder-records.json", "transcript-marks.json", "refused-skills.json") if os.name != "nt" else ():
+        for name in ("folder-records-<pid>.json", "transcript-marks-<pid>-<digest>.json",
+                     "refused-skills-<pid>.json") if os.name != "nt" else ():
             self.assertIn(name, files)
             self.assertIs(files[name]["bounded"], True, name)
             self.assertIs(files[name]["at_caps"], True, name)
@@ -10838,7 +10839,7 @@ class FailedAgentOffer(Sandbox):
         self.session_on("claude-opus-5-5")
         self.assertIn('model: "', self.failed("haiku") or "")
         denied = {"action": "deny", "model": None, "was": None}
-        with mock.patch.object(hooks.spawn, "decide", return_value=mock.Mock(decision=denied)):
+        with mock.patch.object(spawn, "decide", return_value=mock.Mock(decision=denied)):
             self.assertIsNone(self.failed("haiku"))
 
 
@@ -10855,6 +10856,17 @@ class UnencodableInput(Sandbox):
             code, out = run_cli("pre-agent", {"session_id": "s1", "cwd": cwd, "tool_input": call})
             self.assertEqual(code, 0, repr(cwd))
             self.assertEqual((code, out), run_cli("pre-agent", {"session_id": "s1", "tool_input": call}), repr(cwd))
+
+
+
+class Imported(unittest.TestCase):
+    def test_a_hook_loads_no_module_it_may_not_run(self):
+        heavy = ("modelrouter.skills", "modelrouter.gates", "modelrouter.router", "modelrouter.spawn",
+                 "modelrouter.report", "hashlib", "mmap")
+        code = f"import sys; import modelrouter.cli; print([m for m in {heavy!r} if m in sys.modules])"
+        done = subprocess.run([sys.executable, "-B", "-c", code], cwd=str(PLUGIN / "scripts"), capture_output=True,
+                              text=True, timeout=60)
+        self.assertEqual(done.stdout.strip(), "[]", done.stderr[-300:])
 
 
 if __name__ == "__main__":

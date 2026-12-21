@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import datetime as _dt
 import functools
-import hashlib
-import mmap
 import os
 import re
 import stat
@@ -529,6 +527,7 @@ def marked(path: str, began: float, most: int, kept: dict) -> Marked | None:
         if not stat.S_ISREG(info.st_mode):
             return None
         size = info.st_size
+        import mmap
         view = mmap.mmap(fd, size, access=mmap.ACCESS_READ) if size else b""
     except (OSError, ValueError):
         return None
@@ -560,7 +559,7 @@ def marked(path: str, began: float, most: int, kept: dict) -> Marked | None:
 
 def _ends(view: mmap.mmap | bytes, low: int, end: int) -> str:
     """A digest of the bytes before `end`, so a file written anew is told apart with none of its text kept."""
-    return hashlib.sha256(bytes(view[max(low, end - 64):end])).hexdigest()[:32]
+    return store.sha256(bytes(view[max(low, end - 64):end]))[:32]
 
 
 def _row(line: str) -> dict | None:

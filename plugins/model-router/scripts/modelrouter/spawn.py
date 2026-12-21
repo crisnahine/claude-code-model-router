@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, replace
 
-from . import agents, allowlist, calls, intake, ledger, request, router, session, settings, store
+from . import agents, allowlist, calls, router, session, settings, store
 from . import config as cfg
 from .allowlist import Allowlist
 from .config import EFFORTS, Level
@@ -171,6 +171,7 @@ def session_bound(snap: settings.Snapshot, top: str | None, asked: str | None) -
 def named(snap: settings.Snapshot, prompt: object) -> None:
     """Keep the strongest model the person's prompts asked for this session, which a call may then run on with no cap set,
     and the newest folders the session's prompts came from (`settings.folders`)."""
+    from . import intake, request
     wanted = request.asked_model(snap.registry, prompt) if intake.is_user_prompt(prompt) else None
     folder = str(snap.project)
     if not wanted and settings.folders(snap.session_id)[-1:] == [folder]:
@@ -343,6 +344,7 @@ def first_top(hook_input: dict, snap: settings.Snapshot, model: object = None) -
 def record(spawned: Spawn, via: str, newest: str | None = None) -> None:
     """Write the spawn's ledger row and, unless it is denied or a workflow stage, its route; `via` is "mod" or "fallback"
     and `newest` the full ID the mod sends in place of the alias."""
+    from . import ledger
     hook_input, decision = spawned.hook_input, spawned.decision
     session_id = hook_input.get("session_id")
     spawned.snap.settle()
