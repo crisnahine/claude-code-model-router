@@ -637,6 +637,56 @@ class APathsStartCopyWithNoLimit(NestedCase):
         self.log.listing(self.t + 1, ("deploy", "d"), ("apps/web:deploy", scoped()))
         self.assertEqual(self.at(), "")
 
+    def test_a_resumed_session_asks_for_a_new_one(self):
+        # An earlier process listed the start copy active, and a resumed one lists no skill again, held or not.
+        earlier = self.when - 100
+        self.log.prompt(earlier)
+        self.log.listing(earlier + 0.1, ("deploy", "d"))
+        self.log.prompt(self.t)
+        for listed in (False, True):
+            with self.subTest(listed=listed):
+                if listed:
+                    self.loads(listed=[("deploy", nested())])
+                else:
+                    self.log.loaded(self.t + 1, self.folder(), "apps/web", ["apps/web:deploy"])
+                text = self.at()
+                self.assertIn("above the session's model", text)
+                self.assertIn("This session was resumed", text)
+                self.assertIn("SKILL.md, which its `paths` key", text)
+                self.assertIn("not a resumed one", text)
+                self.assertNotIn("this one resumed", text)
+
+    def test_a_new_session_refusal_says_restart_either_way(self):
+        self.loads()
+        text = self.at()
+        self.assertNotIn("This session was resumed", text)
+        self.assertIn("this one resumed", text)
+
+    def test_a_literal_or_plain_description_over_lines_is_matched(self):
+        for cap, (front, line) in itertools.product(("none", "sonnet"), (
+                ("description: |\n  d\n  more\n", "d more"), ("description: |-\n  d\n\n  more\n", "d more"),
+                ("description: d\n  more\n  words\n", "d more words"))):
+            with self.subTest(cap=cap, front=front):
+                self.options(max_tier=cap)
+                self.start_copy.write_bytes(f'---\n{front}paths: "src/**"\n---\nx\n'.encode())
+                os.utime(self.start_copy, (self.when - 100, self.when - 100))
+                self.loads(listed=[("deploy", line), ("apps/web:deploy", scoped())])
+                self.assertEqual(self.at(), "")
+
+    def test_a_shape_not_measured_stays_unmatched(self):
+        self.start_copy.write_bytes(b'---\ndescription: |2\n   d\n   more\npaths: "src/**"\n---\nx\n')
+        self.loads(listed=[("deploy", "d more"), ("apps/web:deploy", scoped())])
+        self.assertIn("above the session's model", self.at())
+
+    def test_a_start_folder_changed_after_the_listing_leaves_it_active(self):
+        self.loads(listed=[("deploy", "d"), ("apps/web:deploy", scoped())])
+        other = self.put(PLAIN.encode(), name="other")
+        for path in (other, other.parent, other.parent.parent, self.start_copy):
+            os.utime(path, (self.t, self.t))
+        self.assertEqual(self.at(), "")
+        self.options(max_tier="sonnet")
+        self.assertIn("changed after this session started", self.at())
+
 
 @OFF_WINDOWS
 class ASourceLeftOutWithNoLimit(NestedCase):
@@ -1240,7 +1290,7 @@ class AnActivePathsStartCopy(NestedCase):
         self.assertIn("can't match", self.at())
 
     def test_a_plain_line_the_router_cant_match_says_so(self):
-        self.start_copy.write_text("---\ndescription: |\n  Deploy\npaths: \"src/**\"\ncontext: fork\nmodel: haiku\n---\nx\n")
+        self.start_copy.write_text("---\ndescription: |2\n  Deploy\npaths: \"src/**\"\ncontext: fork\nmodel: haiku\n---\nx\n")
         self.log.prompt(self.t)
         self.log.listing(self.t, ("deploy", "Deploy"))
         text = self.at()

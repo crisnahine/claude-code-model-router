@@ -524,17 +524,22 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                 where = f"above the session's model ({bound}), the most a project's skill runs on with no max_tier set" \
                     if bound and reg.stronger(base, bound) else ""
             if where:
+                # With no limit, a resumed session lists no `paths` start copy again, so only a new one can show it.
+                again = not limited and search.resumed and bool(search.doubts)
                 if nested:
-                    names += RENEW_ANY
+                    names += RENEW if again else RENEW_ANY
                     _note_refused(path, name)
                 named = _named(info, definition, options)
                 moved = router._moved_text(reg, facts, named)
                 then = (f", or to type {'/' + label if label else 'its command'} to run it as written, which skips this check"
                         if not limited else
                         " (a skill call has no model to raise)" if where.startswith("below") else "")
+                held = (f" This session was resumed, and a resumed session lists no skill again that its earlier run "
+                        f"listed, so the router can't tell whether {_shown(search.doubts[0][1], snap.project)}, which its "
+                        f"`paths` key holds back until a matching file is worked on, holds {it} now. Ask the user to "
+                        f"{NEW_SESSION}, or to" if again and nested else " Ask the user to")
                 return _deny(f"{owner} forks a subagent on {cfg.plain(named, None) or base if moved else base}{moved}, "
-                             f"{where}, so it can't run. Ask the user to change {names}, or max_tier or min_tier in "
-                             f"/config{then}.")
+                             f"{where}, so it can't run.{held} change {names}, or max_tier or min_tier in /config{then}.")
     if limited and not mod and not bundled:
         seen = [*(path for path, _ in files), *agent_files]
         unheld = _beside_own(name, skill, it, seen, search, snap.project) \
@@ -2127,19 +2132,22 @@ def _gated_listed(name: str, files: list[Found], search: _Search, log_path: obje
     search.resumed = log is not None and log.resumed and _bare_line(log, name, True) == GATED_LINES[name]
 
 
-def _active_paths(leaf: str, search: _Search, project: Path, log_path: str | None, cache: dict | None) -> bool:
+def _active_paths(leaf: str, search: _Search, project: Path, log_path: str | None, cache: dict | None,
+                  limited: bool = True) -> bool:
     """Whether the one start skill held back only by its `paths` key holds the bare name all the same: this process's last
     listing row in the main transcript that names it gives its plain line and its `description`. Measured on 2.1.351
-    and 2.1.352, an active `paths` skill ran over a nested copy, which the listing then named `folder:name`. Every other
-    check on the file still runs. Under a limit it is read only where the nested copy it may leave the name to refuses it
-    today, and with no limit for each bare call of the name, before the nested walk."""
+    and 2.1.352, an active `paths` skill ran over a nested copy, which the listing then named `folder:name`. Under a limit
+    every other check on the file still runs, and it is read only where the nested copy it may leave the name to refuses
+    it today. With no limit it is read for each bare call of the name, before the nested walk, and the listing row is the
+    evidence: only the file's own checks run, so a start folder that changed since the start doesn't count."""
     if len(search.doubts) != 1 or search.doubts[0][3] != "paths" or not log_path \
             or leaf in BUNDLED and _bundled(leaf, project, cache):
         return False
     base, path, skill, _ = search.doubts[0]
     log = _log(log_path, launch.started(os.environ.get("CLAUDE_PID")))
     line = _bare_line(log, leaf) if log is not None else None
-    search.resumed = log is not None and log.resumed and _bare_line(log, leaf, True) in (_listed_as(path, leaf) or (),)
+    search.resumed = log is not None and (log.resumed or not limited) and _bare_line(log, leaf, True) in (
+        _listed_as(path, leaf) or (),)
     if line is None:
         return False
     if line != _listed_as(path, leaf):
@@ -2147,7 +2155,7 @@ def _active_paths(leaf: str, search: _Search, project: Path, log_path: str | Non
         if transcript.nested(line, leaf) is None and line != GATED_LINES.get(leaf):
             search.doubt, search.doubts = (path, "listing"), [(base, path, skill, "listing")]
         return False
-    doubt = _sure_source(base, path, leaf, skill, project, True)
+    doubt = _sure_source(base, path, leaf, skill, project, True) if limited else _offered(path, skill, True)
     search.doubt, search.doubts = ((path, doubt), search.doubts) if doubt else (None, [])
     return not doubt
 
@@ -2191,16 +2199,18 @@ def _has_key(text: str, key: str) -> bool:
 
 
 def _text_key(text: str, key: str) -> str | None:
-    """A frontmatter key's text where this reader is sure of it: one plain or quoted value on its line, or a folded
-    block of lines at one indent. Claude Code lists a folded block's lines and paragraphs joined by one space each, and
-    `>` ends it with a line break (measured on 2.1.351 and 2.1.352)."""
+    """A frontmatter key's text where this reader is sure of it: one plain or quoted value on its line, or a block in a
+    shape measured on 2.1.351 and 2.1.352. Claude Code lists a folded block's lines and paragraphs joined by one space
+    each, and `>` ends it with a line break. It lists a `description` that is a literal block (`|`, `|-`, `|+`) or a
+    plain value over several lines with each run of line breaks as one space, a deeper line keeping its extra spaces,
+    and a `when_to_use` literal block with each line break as a space."""
     value, sure = agents._scalar(text, key)
     if sure:
         return value
     lines = text.split("\n")
     keyed = [i for i, line in enumerate(lines) if key in line and agents._keyed(agents._MAYBE_KEY, key).match(line)]
     style = agents._uncomment(lines[keyed[0]][len(key) + 1:]) if len(keyed) == 1 else None
-    if style not in (">", ">-") or not lines[keyed[0]].startswith(f"{key}:"):
+    if style is None or not lines[keyed[0]].startswith(f"{key}:"):
         return None
     block = []
     for line in lines[keyed[0] + 1:]:
@@ -2209,11 +2219,42 @@ def _text_key(text: str, key: str) -> str | None:
         block.append(line)
     while block and not block[-1].strip():
         block.pop()
+    if style in ("|", "|-", "|+"):
+        return _literal(block, key, style)
+    if style not in (">", ">-"):
+        whole = lines[keyed[0]][len(key) + 1:].strip()
+        return _plain_lines(style, block) if key == "description" and style == whole else None
     indents = {len(line) - len(line.lstrip(" ")) for line in block if line.strip()}
     if not block or not block[0].strip() and key != "description" or "\t" in "".join(block) or len(indents) != 1 \
             or any(not line.strip() and len(line) > min(indents) for line in block):
         return None
     return " ".join(line.strip() for line in block if line.strip()) + ("\n" if style == ">" else "")
+
+
+def _literal(block: list[str], key: str, style: str) -> str | None:
+    """A literal block's listed text, its line break kept at the end for `|` and `|+`, where the shape was measured: the
+    first line sets the indent, a blank line holds no more than that, and in a `when_to_use` every line sits at it."""
+    if not block or not block[0].strip() or "\t" in "".join(block):
+        return None
+    indent = len(block[0]) - len(block[0].lstrip(" "))
+    if any(line.strip() and len(line) - len(line.lstrip(" ")) < indent or not line.strip() and len(line) > indent
+           for line in block):
+        return None
+    body = "\n".join(line[indent:] if line.strip() else "" for line in block)
+    if key != "description":
+        if style != "|" or "\n\n" in body or any(line[indent] == " " for line in block):
+            return None
+        return body.replace("\n", " ") + "\n"
+    return re.sub(r"\n+", " ", body) + ("" if style == "|-" else "\n")
+
+
+def _plain_lines(first: str, block: list[str]) -> str | None:
+    """A plain `description` over several lines, as Claude Code lists it: the words of each line joined by one space."""
+    rest = [line.strip() for line in block if line.strip()]
+    if not first or not rest or "\t" in "".join(block) or not agents._PLAIN.fullmatch(first) or agents._NOT_TEXT.fullmatch(first) \
+            or any(not agents._PLAIN.fullmatch(line) or line.endswith(":") for line in rest):
+        return None
+    return " ".join([first, *rest])
 
 
 def _bundled(name: str, project: Path, read: dict | None = None) -> bool:
@@ -2561,7 +2602,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
         # Measured on 2.1.351 and 2.1.352: until its `paths` match, Claude Code gives the bare name to a nested copy.
         if not limited and not shadowed and len(search.doubts) == 1:
             base, path = search.doubts[0][:2]
-            if _active_paths(leaf, search, project, log, cache):
+            if _active_paths(leaf, search, project, log, cache, False):
                 search.active = shadowed = True
                 holds = base.parent not in added and (not (added or listed) or _named_at_start(path, base, SKILL_BYTES))
                 own, kept = own or holds and bool(added or listed), kept or holds
