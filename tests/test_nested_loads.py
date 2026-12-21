@@ -744,12 +744,51 @@ class ChurnAfterTheLoad(NestedCase):
         os.rename(self.spare.parent, self.copy.parent)
         self.assertIn("changed after that", self.at())
 
-    def test_without_a_record_an_edit_then_a_new_package_refuses(self):
+    def checkout(self) -> None:
+        """A `git checkout` after the load: a file in the package written anew and a package added beside it."""
         fresh = self.web / "index.tmp"
         fresh.write_text("y")
         os.replace(fresh, self.web / "index.txt")
         (self.project / "apps" / "admin").mkdir()
+
+    def test_a_checkout_in_a_package_the_session_start_recorded_runs(self):
+        self.checkout()
+        self.assertEqual(self.at(), "")
+
+    def test_without_a_record_an_edit_then_a_new_package_refuses(self):
+        (store.data_dir() / "folder-records.json").unlink()
+        self.checkout()
         self.assertIn("changed after that", self.at())
+
+
+@OFF_WINDOWS
+class TheFolderRecords(NestedCase):
+    """What a session start keeps of the start folder stays small, and a record goes once its process ends."""
+
+    def records(self) -> dict:
+        return json.loads((store.data_dir() / "folder-records.json").read_text())
+
+    def test_a_gone_process_record_goes_at_the_next_write(self):
+        path = store.data_dir() / "folder-records.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"999:5.0": {"records": [{"at": 6.0, "folders": {}}], "_at": 6.0}}))
+        with mock.patch.object(skills.launch, "started", lambda pid: self.when if pid == "4242" else None):
+            self.start()
+        self.assertEqual(list(self.records()), [f"4242:{self.when}"])
+
+    def test_the_start_keeps_a_few_top_folders_and_the_way_to_each_shallow_package(self):
+        for name in ("a", "b", "c", "d"):
+            (self.project / name).mkdir()
+        deep = self.put(FORK.format("haiku").encode(), self.project / "x" / "y" / "z" / ".claude" / "skills",
+                        name="deploy")
+        with mock.patch.object(skills, "START_FOLDERS", 2):
+            self.start()
+        (entry,) = self.records().values()
+        kept = {Path(folder) for record in entry["records"] for folder in record["folders"]}
+        self.assertLessEqual(len([f for f in kept if f.parent == self.project]), 3)
+        self.assertIn(self.web, kept)
+        self.assertIn(self.folder(), kept)
+        self.assertNotIn(deep.parents[3], kept)
 
 
 @OFF_WINDOWS

@@ -415,7 +415,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
         entries = itertools.chain(entries, [(None, "bundled", _FORK_INFO)])
     for path, source, info in entries:
         if path is None:
-            owner, shown = f"Claude Code's bundled {it}", ""
+            owner, shown, nested = f"Claude Code's bundled {it}", "", False
             names = "the model a general-purpose agent file or CLAUDE_CODE_SUBAGENT_MODEL names"
         else:
             read.append(info)
@@ -1806,6 +1806,8 @@ def _written_since(folder: Path, before: float) -> bool:
 
 RECORDS_FILE = "folder-records"
 KEPT_RECORDS = 64  # records of folders one Claude Code process keeps: the first quarter and the latest
+START_FOLDERS = 500  # folders directly in the start folder a session start records
+HOLDER_LOOKS = 2000  # folders a session start looks in for a skills folder one or two levels below the start folder
 
 
 def _process_key() -> str | None:
@@ -1862,15 +1864,32 @@ def remember_chains(chains: Iterable[tuple[Path, Path | None]]) -> None:
                         for path, entry in taken.items()):
         return
 
-    def change(entry: dict) -> None:
-        kept = entry.get("records")
+    def change(data: dict) -> None:
+        for other in [k for k in data if k != key and not _lives(k)]:
+            del data[other]
+        entry = data.get(key)
+        kept = entry.get("records") if isinstance(entry, dict) else None
         kept = [r for r in kept if isinstance(r, dict)] if isinstance(kept, list) else []
         kept.append({"at": store.now(), "folders": taken})
         if len(kept) > KEPT_RECORDS:
             del kept[KEPT_RECORDS // 4:len(kept) - KEPT_RECORDS * 3 // 4]
-        entry["records"] = kept
-    store.mutate_entry(RECORDS_FILE, key, change)
+        data[key] = {"records": kept, "_at": store.now()}
+    try:
+        store.try_update(store.data_dir() / f"{RECORDS_FILE}.json", change, durable=False)
+    except OSError:
+        pass
     (cfg.memo or {}).pop(("folder records", key), None)
+
+
+def _lives(key: str) -> bool:
+    """Whether the Claude Code process a `pid:start` key names still runs."""
+    pid, _, began = key.partition(":")
+    try:
+        was = float(began)
+    except ValueError:
+        return False
+    now = launch.started(pid)
+    return now is not None and abs(now - was) < 1
 
 
 def _proven(folder: Path, own: os.stat_result, top: Path | None, late: Callable[[int], bool],
@@ -1912,16 +1931,18 @@ def _entry(value: object) -> bool:
 
 
 def remember_start(project: Path) -> None:
-    """At a session start: what the start folder and each folder in it are, and the folders on the way to each start
-    skill or command reached through a link, so ordinary writes in them later aren't read as a folder swapped in."""
+    """At a session start: what the start folder and up to START_FOLDERS folders in it are, the folders on the way to
+    each skills folder one or two levels below it, and those on the way to each start skill or command reached through a
+    link, so ordinary writes in them later aren't read as a folder swapped in."""
     start = _start(project)
     chains: list[tuple[Path, Path | None]] = [(start, start)]
     try:
         with os.scandir(start) as listing:
-            chains += [(Path(entry.path), start) for entry in itertools.islice(listing, SCAN_ENTRIES)
-                       if entry.is_dir(follow_symlinks=False)]
+            tops = [Path(entry.path) for entry in itertools.islice(listing, SCAN_ENTRIES) if entry.is_dir(follow_symlinks=False)]
     except (OSError, ValueError):
-        pass
+        tops = []
+    chains += [(top, start) for top in tops[:START_FOLDERS]]
+    chains += [(folder, start) for folder in _shallow_skills(tops)]
     if LINKS_FOLLOWED:
         for root, kind in _start_roots(project, 3):
             for _, file, via in _entries(root, kind)[0]:
@@ -1929,6 +1950,29 @@ def remember_start(project: Path) -> None:
                 if walked is not None:
                     chains += [(Path(os.path.dirname(entry)), None) for entry in (*walked[1], walked[0])]
     remember_chains(dict.fromkeys(chains))
+
+
+def _shallow_skills(tops: list[Path]) -> list[Path]:
+    """The .claude/skills folders in each of `tops` and in each folder directly in one, looking in HOLDER_LOOKS folders
+    at most. Hidden folders and node_modules are passed over."""
+    found, left = [], HOLDER_LOOKS
+    for top in tops:
+        if top.name.startswith(".") or top.name == "node_modules":
+            continue
+        try:
+            with os.scandir(top) as listing:
+                below = [Path(entry.path) for entry in itertools.islice(listing, max(left, 0))
+                         if not entry.name.startswith(".") and entry.name != "node_modules"
+                         and entry.is_dir(follow_symlinks=False)]
+        except (OSError, ValueError):
+            below = []
+        for folder in (top, *below):
+            left -= 1
+            if left < 0:
+                return found
+            if os.path.isdir(folder / ".claude" / "skills"):
+                found.append(folder / ".claude" / "skills")
+    return found
 
 
 def remember_edit(project: Path, file: object) -> None:
