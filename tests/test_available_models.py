@@ -207,6 +207,9 @@ class AnAliasRunsItsParentsVersion(Sandbox):
             self.assertIn("sonnet", settings.Snapshot({**call, "parent_model": "claude-opus-5-5"}, sends_ids=False).lagging)
             self.assertNotIn("sonnet", settings.Snapshot({**call, "parent_model": "us.anthropic.claude-sonnet-5-5"},
                                                          sends_ids=False).lagging)
+            # A parent on an older version runs the older model too, so the family still lags.
+            self.assertIn("sonnet", settings.Snapshot({**call, "parent_model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0"},
+                                                      sends_ids=False).lagging)
 
     def test_an_effort_cap_keyed_by_the_parents_id_holds_an_alias_call(self):
         layers = {"user": {"modelSettings": {"claude-opus-5-6": {"maxEffortLevel": "medium"}}}}

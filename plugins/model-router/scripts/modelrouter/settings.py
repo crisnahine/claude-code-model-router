@@ -1102,7 +1102,12 @@ class Snapshot:
             return frozenset()
         return frozenset(n for n in self.registry.older_aliases.get(self.options.provider or "", {})
                          if n not in self.sendable and not os.environ.get(f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL")
-                         and n not in self.parent_ids)
+                         and not self._parent_current(n))
+
+    def _parent_current(self, family: str) -> bool:
+        """Whether a subagent naming `family`'s alias runs the parent's model, at or past the family's newest."""
+        model, newest = self.parent_ids.get(family), self.registry.newest.get(family)
+        return bool(model and newest and cfg.version(model, family) >= cfg.version(newest, family))
 
     @cached_property
     def session_model(self) -> str | None:
