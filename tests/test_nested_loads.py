@@ -4,6 +4,7 @@ active, and so does a gated bundled skill whose own line the listing gives. The 
 from __future__ import annotations
 
 import datetime
+import itertools
 import json
 import os
 import shutil
@@ -847,6 +848,29 @@ class ChurnAfterTheLoad(NestedCase):
         self.assertIn("changed after that", self.at())
 
 
+class LinuxStartTimes:
+    """Each read of the process start is up to 0.03 seconds late and differs from the last, as Linux reads it."""
+
+    def began(self, when: float | None) -> None:
+        self.when, step = when, itertools.count()
+        patch = mock.patch.object(skills.launch, "started",
+                                  lambda pid: None if when is None else when + next(step) % 300 / 10000)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+
+class ChurnAfterTheLoadWithLinuxStartTimes(LinuxStartTimes, ChurnAfterTheLoad):
+    def test_one_process_keeps_one_record_entry(self):
+        for _ in range(3):
+            self.edited(self.web / "index.txt")
+        data = json.loads((store.data_dir() / "folder-records.json").read_text())
+        self.assertEqual(list(data), ["4242"])
+
+
+class TheSearchIsKeptWithLinuxStartTimes(LinuxStartTimes, TheSearchIsKept):
+    pass
+
+
 @OFF_WINDOWS
 class TheFolderRecords(NestedCase):
     """What a session start keeps of the start folder stays small, and a record goes once its process ends."""
@@ -857,10 +881,11 @@ class TheFolderRecords(NestedCase):
     def test_a_gone_process_record_goes_at_the_next_write(self):
         path = store.data_dir() / "folder-records.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"999:5.0": {"records": [{"at": 6.0, "folders": {}}], "_at": 6.0}}))
+        path.write_text(json.dumps({"999": {"started": 5.0, "records": [{"at": 6.0, "folders": {}}], "_at": 6.0}}))
         with mock.patch.object(skills.launch, "started", lambda pid: self.when if pid == "4242" else None):
             self.start()
-        self.assertEqual(list(self.records()), [f"4242:{self.when}"])
+        self.assertEqual(list(self.records()), ["4242"])
+        self.assertEqual(self.records()["4242"]["started"], self.when)
 
     def test_the_start_keeps_a_few_top_folders_and_the_way_to_each_shallow_package(self):
         for name in ("a", "b", "c", "d"):

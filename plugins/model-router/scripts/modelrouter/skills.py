@@ -1648,7 +1648,8 @@ MARKS_FILE = "transcript-marks"
 def _keep_marks(log: _Log) -> None:
     """Keeps what the search found in each file for the process's next hook, unless no file changed."""
     if log.kept != log.was:
-        store.mutate_entry(MARKS_FILE, log.key, lambda entry: (entry.clear(), entry.update(files=log.kept)))
+        store.mutate_entry(MARKS_FILE, log.key, lambda entry: (entry.clear(), entry.update(files=log.kept,
+                                                                                            started=log.began)))
         log.was = copy.deepcopy(log.kept)
 
 
@@ -1659,8 +1660,9 @@ def _log(path: object, began: float | None) -> _Log | None:
         return None
 
     def read() -> _Log | None:
-        key = f"{os.environ.get('CLAUDE_PID')}:{began}:{path}"
-        files = store.load_entry(MARKS_FILE, key).get("files")
+        key = f"{os.environ.get('CLAUDE_PID')}:{path}"
+        entry = store.load_entry(MARKS_FILE, key)
+        files = entry.get("files") if agents._same_start(entry, began) else None
         kept = {name: dict(entry) for name, entry in files.items() if isinstance(entry, dict)} \
             if isinstance(files, dict) else {}
         was = copy.deepcopy(kept)
@@ -1853,22 +1855,17 @@ START_FOLDERS = 500  # folders directly in the start folder a session start reco
 HOLDER_LOOKS = 2000  # folders a session start looks in for a skills folder one or two levels below the start folder
 
 
-def _process_key() -> str | None:
-    pid = os.environ.get("CLAUDE_PID")
-    began = launch.started(pid)
-    return None if began is None or not pid else f"{pid}:{began}"
-
-
 def _records() -> list[dict]:
     """This process's records of what folders were, oldest first: each maps a folder to its device, file number,
     status change time and its parent's write time when the record was taken."""
-    key = _process_key()
+    pid = os.environ.get("CLAUDE_PID")
 
     def read() -> list[dict]:
-        kept = store.load_entry(RECORDS_FILE, key).get("records") if key else None
+        entry = store.load_entry(RECORDS_FILE, pid) if pid else {}
+        kept = entry.get("records") if agents._same_start(entry, launch.started(pid)) else None
         return [r for r in kept if isinstance(r, dict) and isinstance(r.get("folders"), dict)] \
             if isinstance(kept, list) else []
-    return cfg._kept(("folder records", key), read)
+    return cfg._kept(("folder records", pid), read)
 
 
 def _snapshot(chains: Iterable[tuple[Path, Path | None]]) -> dict[str, list]:
@@ -1900,39 +1897,33 @@ def _snapshot(chains: Iterable[tuple[Path, Path | None]]) -> dict[str, list]:
 def remember_chains(chains: Iterable[tuple[Path, Path | None]]) -> None:
     """Keeps for this process what each folder on each chain is now, where a record doesn't hold it yet: a later check
     can then tell a folder that was only written in from one renamed into its place."""
-    key = _process_key() if LOAD_RECORDS else None
-    taken = _snapshot(chains) if key else {}
+    pid = os.environ.get("CLAUDE_PID") if LOAD_RECORDS else None
+    began = launch.started(pid) if pid else None
+    taken = _snapshot(chains) if began is not None else {}
     known = _records() if taken else []
     if not taken or all(any(record["folders"].get(path, [None, None])[:2] == entry[:2] for record in known)
                         for path, entry in taken.items()):
         return
 
     def change(data: dict) -> None:
-        for other in [k for k in data if k != key and not _lives(k)]:
+        # Keyed by pid with the start inside, as Linux reads a process's start a few hundredths apart each time.
+        for other in [k for k, v in data.items() if k != pid and not (isinstance(v, dict) and agents._same_start(
+                v, launch.started(k)))]:
             del data[other]
-        entry = data.get(key)
-        kept = entry.get("records") if isinstance(entry, dict) else None
+        entry = data.get(pid)
+        kept = entry.get("records") if isinstance(entry, dict) and agents._same_start(entry, began) else None
         kept = [r for r in kept if isinstance(r, dict)] if isinstance(kept, list) else []
         kept.append({"at": store.now(), "folders": taken})
         if len(kept) > KEPT_RECORDS:
             del kept[KEPT_RECORDS // 4:len(kept) - KEPT_RECORDS * 3 // 4]
-        data[key] = {"records": kept, "_at": store.now()}
+        data[pid] = {"started": began, "records": kept, "_at": store.now()}
+        for old in sorted(data, key=lambda k: store.stamp(data[k].get("_at")))[:-store.KEEP_ENTRIES]:
+            del data[old]
     try:
         store.try_update(store.data_dir() / f"{RECORDS_FILE}.json", change, durable=False)
     except OSError:
         pass
-    (cfg.memo or {}).pop(("folder records", key), None)
-
-
-def _lives(key: str) -> bool:
-    """Whether the Claude Code process a `pid:start` key names still runs."""
-    pid, _, began = key.partition(":")
-    try:
-        was = float(began)
-    except ValueError:
-        return False
-    now = launch.started(pid)
-    return now is not None and abs(now - was) < 1
+    (cfg.memo or {}).pop(("folder records", pid), None)
 
 
 def _proven(folder: Path, own: os.stat_result, top: Path | None, late: Callable[[int], bool],
