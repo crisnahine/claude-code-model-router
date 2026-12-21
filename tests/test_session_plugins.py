@@ -3496,17 +3496,22 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
         with self.at({path: self.now - 12}):
             self.assertEqual(self.asked("deploy"), "")
 
-    def test_a_start_fork_edited_just_now_within_the_model_runs(self):
+    def test_a_start_fork_edited_within_the_model_runs_once_claude_code_has_read_it(self):
         path = self.put(FORK.format("haiku").encode(), name="deploy")
         self.recorded()
         with self.at():
             self.assertEqual(self.asked("deploy"), "")
         path.write_bytes(FORK.format("sonnet").encode())
-        for ago in (1, 12):
-            with self.subTest(ago=ago), self.at({path: self.now - ago}):
-                self.assertEqual(self.asked("deploy"), "")
+        with self.at({path: self.now - 1}):
+            self.assertIn("try again in a few seconds", self.asked("deploy"))
+        with self.at({path: self.now - 12}):
+            self.assertEqual(self.asked("deploy"), "")
+        path.write_bytes(FORK.format("haiku").encode())
+        self.wrote(path, "Edit")
+        with self.at({path: self.now - 1}):
+            self.assertEqual(self.asked("deploy"), "")
 
-    def test_a_start_fork_made_inline_or_removed_just_now_runs_its_old_model_first(self):
+    def test_a_start_fork_made_inline_or_removed_just_now_waits(self):
         for how in ("inline", "broken", "removed"):
             with self.subTest(how=how):
                 for record in ("agent-folders.json", f"{skills.SEEN_FILE}.json"):
@@ -3520,12 +3525,11 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
                 with self.at(self.made(path, ago=2)):
                     text = self.asked("deploy")
                 self.assertIn("try again in a few seconds", text)
-                self.assertIn("opus", text)
                 self.assertNotIn("restart", text)
                 with self.at(self.made(path, ago=12)):
                     self.assertEqual(self.asked("deploy"), "")
 
-    def test_a_fork_above_the_start_folder_made_inline_or_removed_runs_its_old_model(self):
+    def test_a_fork_above_the_start_folder_made_inline_or_removed_needs_a_restart(self):
         sub = self.project / "sub"
         for how in ("inline", "removed", "renamed"):
             with self.subTest(how=how), self.in_sub():
@@ -3544,11 +3548,10 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
                 for ago in (2, 60, 500):
                     with self.subTest(ago=ago), self.at(self.made(path, ago=ago)):
                         text = self.asked_in(sub)
-                        self.assertIn("opus", text)
                         self.assertIn("restart Claude Code", text)
                         self.assertNotIn("try again in a few seconds", text)
 
-    def test_a_watched_fork_edited_twice_judges_each_copy_the_hook_saw(self):
+    def test_a_watched_fork_the_hook_saw_then_changed_unseen_waits(self):
         path = self.put(PLAIN.encode(), name="deploy")
         self.recorded()
         path.write_bytes(FORK.format("opus").encode())
@@ -3558,41 +3561,54 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
         with self.at({path: self.now - 2}):
             text = self.asked("deploy")
         self.assertIn("try again in a few seconds", text)
-        self.assertIn("opus", text)
+        self.assertNotIn("restart", text)
         with self.at({path: self.now - 12}):
             self.assertEqual(self.asked("deploy"), "")
 
-    def test_a_watched_fork_written_twice_by_claude_judges_both(self):
-        path = self.put(PLAIN.encode(), name="deploy")
+    def test_claudes_own_write_in_a_start_command_or_main_checkout_skill_waits(self):
+        command = self.project / ".claude" / "commands" / "deploy.md"
+        command.parent.mkdir(parents=True)
+        command.write_bytes(FORK.format("opus").encode())
         self.recorded()
-        path.write_bytes(FORK.format("opus").encode())
-        hooks.post_edit({"session_id": "s1", "cwd": str(self.project), "tool_name": "Write",
-                         "tool_input": {"file_path": str(path)}})
-        path.write_bytes(PLAIN.encode())
-        with self.at({path: self.now - 2}):
-            self.assertIn("try again in a few seconds", self.asked("deploy"))
-        with self.at({path: self.now - 12}):
+        command.write_bytes(PLAIN.encode())
+        self.wrote(command)
+        with self.at({command: self.now - 1}):
+            text = self.asked("deploy")
+        self.assertIn("whose subagent runs on opus", text)
+        self.assertIn("try again in a few seconds", text)
+        with self.at({command: self.now - 12}):
             self.assertEqual(self.asked("deploy"), "")
+        tree = self.worktree()
+        skill = self.put(FORK.format("opus").encode(), name="mainsk")
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
+            (store.data_dir() / "agent-folders.json").unlink(missing_ok=True)
+            self.recorded_in(tree)
+            skill.write_bytes(PLAIN.encode())
+            self.wrote(skill, cwd=tree)
+            with self.at({skill: self.now - 1}):
+                text = self.asked_in(tree, "mainsk")
+            self.assertIn("whose subagent runs on opus", text)
+            with self.at({skill: self.now - 12}):
+                self.assertEqual(self.asked_in(tree, "mainsk"), "")
 
-    def test_with_a_config_change_hook_each_copy_the_hook_saw_is_judged(self):
+    def test_with_a_config_change_hook_a_change_the_hook_didnt_see_needs_a_restart(self):
         hook = [{"hooks": [{"type": "command", "command": "true"}]}]
         (self.home / "settings.json").write_bytes(json.dumps({"hooks": {"ConfigChange": hook}}).encode())
         path = self.put(PLAIN.encode(), name="deploy")
         self.recorded()
-        path.write_bytes(FORK.format("opus").encode())
-        with self.at({path: self.now - 60}):
-            self.assertIn("above the session's model", self.asked("deploy"))
-        path.write_bytes(PLAIN.encode())
-        for ago in (2, 600):
-            with self.subTest(ago=ago), self.at({path: self.now - ago}):
-                text = self.asked("deploy")
-                self.assertIn("opus", text)
-                self.assertIn("restart Claude Code", text)
+        for text in (FORK.format("opus"), FORK.format("haiku")):
+            path.write_bytes(text.encode())
+            for ago in (2, 600):
+                with self.subTest(text=text, ago=ago), self.at({path: self.now - ago}):
+                    said = self.asked("deploy")
+                    self.assertIn("restart Claude Code", said)
+                    self.assertNotIn("try again in a few seconds", said)
 
     def test_a_refused_start_fork_says_to_wait_once(self):
         path = self.put(FORK.format("haiku").encode(), name="deploy")
         self.recorded()
         path.write_bytes(FORK.format("opus").encode())
+        self.wrote(path)
         with self.at({path: self.now - 1}):
             text = self.asked("deploy")
         self.assertIn("above the session's model", text)
@@ -3711,10 +3727,14 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
 
     def test_a_start_folder_over_the_bound_is_left_to_the_safe_rule(self):
         with mock.patch.object(skills, "START_COPIES", 3):
-            for i in range(4):
+            for i in range(3):
                 self.put(PLAIN.encode(), name=f"s{i}")
+            path = self.put(FORK.format("haiku").encode(), name="deploy")
             self.recorded()
         self.assertNotIn(str(self.project / ".claude" / "skills"), skills.agents.recorded_skills()["copies"])
+        path.write_bytes(FORK.format("sonnet").encode())
+        with self.at({path: self.now - 1}):
+            self.assertIn("may not have read it yet", self.asked("deploy"))
 
     def test_a_start_fork_refused_then_made_inline_or_removed_waits(self):
         for how in ("inline", "removed"):
@@ -3752,20 +3772,6 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
             with self.at(self.made(path, ago=60)):
                 self.assertIn("restart Claude Code", self.asked_in(sub))
 
-    def test_a_fork_above_the_start_folder_edited_is_judged_as_loaded_and_as_it_is(self):
-        sub = self.project / "sub"
-        with self.in_sub():
-            path = self.put(FORK.format("haiku").encode(), name="deploy")
-            self.recorded_in(sub)
-            with self.at():
-                self.assertEqual(self.asked_in(sub), "")
-            path.write_bytes(FORK.format("sonnet").encode())
-            with self.at({path: self.now - 60}):
-                self.assertEqual(self.asked_in(sub), "")
-            path.write_bytes(FORK.format("opus").encode())
-            with self.at({path: self.now - 60}):
-                self.assertIn("above the session's model", self.asked_in(sub))
-
     def test_a_checkout_of_many_start_skills_runs_once_claude_code_has_read_them(self):
         self.put(PLAIN.encode(), name="other")
         self.nested()
@@ -3795,6 +3801,184 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
         self.recorded()
         with self.at():
             self.assertEqual(self.asked("deploy"), "")
+
+    def wrote(self, path: Path, tool: str = "Write", cwd: Path | None = None) -> None:
+        """Claude's Edit or Write of `path`, as the PostToolUse hook sees it."""
+        hooks.post_edit({"session_id": "s1", "cwd": str(cwd or self.project), "tool_name": tool,
+                         "tool_input": {"file_path": str(path)}})
+
+    def replaced(self, path: Path, *texts: str) -> None:
+        """`path` written anew with each of `texts` in turn, as a checkout does, with no hook told."""
+        for text in texts:
+            path.unlink(missing_ok=True)
+            path.write_bytes(text.encode())
+
+    def test_an_unwatched_fork_edited_and_reverted_needs_a_restart(self):
+        sub = self.project / "sub"
+        with self.in_sub():
+            path = self.put(FORK.format("haiku").encode(), name="deploy")
+            self.recorded_in(sub)
+            self.replaced(path, FORK.format("opus"), FORK.format("haiku"))
+            for ago in (12, 600):
+                with self.subTest(ago=ago), self.at({path: self.now - ago}):
+                    text = self.asked_in(sub)
+                    self.assertIn("restart Claude Code", text)
+                    self.assertNotIn("try again in a few seconds", text)
+
+    def test_an_unwatched_fork_changed_within_the_model_needs_a_restart(self):
+        sub = self.project / "sub"
+        root = self.project / ".claude"
+        for kind in ("skill", "command", "inline"):
+            with self.subTest(kind=kind), self.in_sub():
+                for record in ("agent-folders.json", f"{skills.SEEN_FILE}.json"):
+                    (store.data_dir() / record).unlink(missing_ok=True)
+                shutil.rmtree(root, ignore_errors=True)
+                if kind == "command":
+                    path = root / "commands" / "deploy.md"
+                    path.parent.mkdir(parents=True)
+                    path.write_bytes(FORK.format("haiku").encode())
+                else:
+                    path = self.put((PLAIN if kind == "inline" else FORK.format("haiku")).encode(), name="deploy")
+                self.recorded_in(sub)
+                with self.at():
+                    self.assertEqual(self.asked_in(sub), "")
+                self.replaced(path, PLAIN.replace("x\n", "y\n") if kind == "inline" else FORK.format("sonnet"))
+                with self.at({path: self.now - 60}):
+                    text = self.asked_in(sub)
+                if kind == "inline":
+                    self.assertEqual(text, "")
+                else:
+                    self.assertIn("restart Claude Code", text)
+
+    def test_a_main_checkout_command_changed_within_the_model_needs_a_restart(self):
+        tree = self.worktree()
+        command = self.project / ".claude" / "commands" / "deploy.md"
+        command.parent.mkdir(parents=True)
+        command.write_bytes(FORK.format("haiku").encode())
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
+            self.recorded_in(tree)
+            with self.at():
+                self.assertEqual(self.asked_in(tree), "")
+            command.write_bytes(FORK.format("sonnet").encode())
+            with self.at({command: self.now - 60}):
+                self.assertIn("restart Claude Code", self.asked_in(tree))
+
+    def test_a_start_fork_changed_twice_unseen_waits_whatever_its_model(self):
+        path = self.put(FORK.format("haiku").encode(), name="deploy")
+        self.recorded()
+        with self.at():
+            self.assertEqual(self.asked("deploy"), "")
+        self.replaced(path, FORK.format("opus"), FORK.format("haiku"))
+        with self.at({path: self.now - 1}):
+            said = [self.asked("deploy"), self.asked("deploy")]
+        for text in said:
+            self.assertIn("try again in a few seconds", text)
+            self.assertNotIn("restart", text)
+        with self.at({path: self.now - 12}):
+            self.assertEqual(self.asked("deploy"), "")
+
+    def test_an_inline_start_skill_changed_unseen_runs_in_the_window(self):
+        path = self.put(PLAIN.encode(), name="deploy")
+        self.recorded()
+        self.replaced(path, FORK.format("opus"), PLAIN.replace("x\n", "y\n"))
+        with self.at({path: self.now - 1}):
+            self.assertEqual(self.asked("deploy"), "")
+
+    def test_claudes_own_write_to_a_start_skill_runs_at_once(self):
+        for tool, steps in (("Write", (PLAIN,)), ("Edit", (PLAIN,)), ("Write", (FORK.format("opus"), PLAIN))):
+            with self.subTest(tool=tool, steps=len(steps)):
+                for record in ("agent-folders.json", f"{skills.SEEN_FILE}.json"):
+                    (store.data_dir() / record).unlink(missing_ok=True)
+                path = self.put(FORK.format("opus").encode(), name="deploy")
+                self.recorded()
+                for text in steps:
+                    path.write_bytes(text.encode())
+                    self.wrote(path, tool)
+                with self.at({path: self.now - 1}):
+                    self.assertEqual(self.asked("deploy"), "")
+        path.write_bytes(FORK.format("opus").encode())
+        self.wrote(path)
+        with self.at({path: self.now - 1}):
+            self.assertIn("above the session's model", self.asked("deploy"))
+
+    def test_a_start_skill_whose_name_line_changed_counts_as_gone(self):
+        path = self.put(NAMED.format("deploy", "opus").encode(), name="tool")
+        self.recorded()
+        path.write_bytes(NAMED.format("deploy2", "opus").encode())
+        with self.at({path: self.now - 2}):
+            text = self.asked("deploy")
+        self.assertIn("removed or renamed just now", text)
+        self.assertIn("try again in a few seconds", text)
+        with self.at({path: self.now - 12}):
+            self.assertEqual(self.asked("deploy"), "")
+
+    def test_a_malformed_start_record_entry_raises_nothing(self):
+        for entry in ([1, 2, 3], [1, 2, 3, 4, 5, "x"], [1, 2, 3, 4, 5, None]):
+            with self.subTest(entry=entry):
+                self.assertFalse(skills._was_called("tool/SKILL.md", entry, "skills", "deploy"))
+                self.assertTrue(skills._was_called("deploy/SKILL.md", entry, "skills", "deploy"))
+        folder = self.project / ".claude" / "skills"
+        self.put(PLAIN.encode(), name="other")
+        record = {"copies": {str(folder): {"tool/SKILL.md": [1, 2, 3]}}}
+        with mock.patch.object(skills.agents, "recorded_skills", return_value=record), self.at():
+            self.assertEqual(self.asked("deploy"), "")
+
+    def test_the_held_line_names_a_limit_only_where_the_mod_runs(self):
+        hook = [{"hooks": [{"type": "command", "command": "true"}]}]
+        (self.home / "settings.json").write_bytes(json.dumps({"hooks": {"ConfigChange": hook}}).encode())
+        path = self.put(PLAIN.encode(), name="deploy")
+        self.recorded()
+        for text in (FORK.format("opus"), PLAIN.replace("x\n", "y\n")):
+            path.write_bytes(text.encode())
+            self.wrote(path)
+        with self.at({path: self.now - 60}):
+            alone = self.asked("deploy")
+            with mock.patch.object(skills.session, "mod_runs", lambda *args: True):
+                modded = self.asked("deploy")
+        for text in (alone, modded):
+            self.assertIn("whose subagent runs on opus", text)
+            self.assertIn("restart Claude Code", text)
+        self.assertNotIn("change max_tier", alone)
+        self.assertIn("or to change max_tier or min_tier", modded)
+
+    def test_a_removed_file_is_told_as_gone(self):
+        path = self.project / ".claude" / "skills" / "deploy" / "SKILL.md"
+        args = ("the skill deploy", "deploy", "opus", "above the session's model (sonnet)", self.project, True, False)
+        wait = skills._held_line({"held": "wait"}, path, *args)
+        restart = skills._held_line({"held": "restart"}, path, *args)
+        self.assertIn("once Claude Code has seen it go", wait)
+        self.assertIn("so it drops the copy it loaded", restart)
+        for why, end in (("wait", "seen it go"), ("restart", "drops the copy it loaded")):
+            with self.subTest(why=why):
+                text = skills._unread_copy(why, path, "the skill deploy", "deploy", self.project, True)
+                self.assertIn("was removed or renamed", text)
+                self.assertIn(end, text)
+
+    def test_the_restart_line_of_a_refused_file_shows_its_full_path(self):
+        sub = self.project / "sub"
+        with self.in_sub():
+            path = self.put(FORK.format("opus").encode(), name="deploy")
+            with self.at():
+                self.assertIn("above the session's model", self.asked_in(sub))
+            path.write_bytes(FORK.format("haiku").encode())
+            with self.at({path: self.now - 60}):
+                text = self.asked_in(sub)
+        self.assertIn("refused the skill deploy at " + path.as_posix(), text)
+
+    def test_under_a_cap_the_new_checks_read_nothing(self):
+        self.options(max_tier="sonnet")
+        path = self.put(FORK.format("haiku").encode(), name="deploy")
+        self.recorded()
+        blocked = [mock.patch.object(skills, name, side_effect=AssertionError)
+                   for name in ("_hold", "note_written", "_observed", "_start_copies")]
+        for patch in blocked:
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.replaced(path, FORK.format("opus"), FORK.format("haiku"))
+        self.wrote(path)
+        for ago in (1, 60):
+            with self.subTest(ago=ago), self.at({path: self.now - ago}):
+                self.assertIn("changed after this session started", self.asked("deploy"))
 
     def test_under_a_cap_an_edited_start_fork_keeps_the_strict_rule(self):
         self.options(max_tier="sonnet")

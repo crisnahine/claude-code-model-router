@@ -75,7 +75,7 @@ Verdicts for `plugin-held`, by the same rule:
 
 ### Wall time
 
-Wall time is the runner's clock around each run's `claude` process (`wall_ms`). A headless session doesn't exit while a `ScheduleWakeup` it set is still pending. So a run that set one while its agents worked, then answered without cancelling it, sat idle until it fired. `wakeup_wait_ms` is that idle time. It runs from the last entry any of the run's transcripts wrote to the wakeup's prompt, or to the end of a run the time limit stopped with the wakeup still pending. It counts only when the session and every subagent had ended their turn. A row with no `wakeup_wait_ms` counts in full.
+Wall time is the runner's clock around each run's `claude` process (`wall_ms`). A wakeup is Claude Code's `ScheduleWakeup` tool, which resumes the session later. A headless session doesn't exit while a `ScheduleWakeup` it set is still pending. So a run that set one while its agents worked, then answered without cancelling it, sat idle until it fired. `wakeup_wait_ms` is that idle time. It runs from the last entry any of the run's transcripts wrote to the wakeup's prompt, or to the end of a run the time limit stopped with the wakeup still pending. It counts only when the session and every subagent had ended their turn. A row with no `wakeup_wait_ms` counts in full.
 
 Each configuration is set against `defaults` over the tasks both ran. Times `defaults` divides the summed wall times. The median task ratio divides each task's median run by its median run under `defaults`, then takes the median over the tasks.
 
@@ -86,6 +86,15 @@ Each configuration is set against `defaults` over the tasks both ran. Times `def
 | `haiku-medium` | 96 | 48,857 s | 1.37 | 6,076 s in 5 runs, 1 run not recorded | 42,781 s | 1.42 | 1.41 | 1.41 |
 | `plugin-held` | 96 | 33,571 s | 0.94 | 8,038 s in 6 runs | 25,533 s | 0.85 | 1.00 | 1.01 |
 | `sonnet-medium` | 96 | 25,858 s | 0.73 | 6,220 s in 4 runs, 2 runs not recorded | 19,638 s | 0.65 | 0.78 | 0.78 |
+
+Each interval below takes the tasks with replacement, then each drawn task's runs, 2,000 times, as the verdict rule does. The sign test counts the tasks whose median run was slower than under `defaults`, ties left out. A ratio whose interval holds 1 is within noise.
+
+| Configuration | Times `defaults`, 95% interval | Without the waits | Tasks slower | Without the waits |
+| :- | :- | :- | :- | :- |
+| `plugin` | 0.86 to 1.84 | 0.72 to 1.25 | 13 of 24, p = 0.84 | 14 of 24, p = 0.54 |
+| `haiku-medium` | 1.04 to 1.86 | 1.15 to 1.75 | 21 of 24, p < 0.01 | 22 of 24, p < 0.01 |
+| `plugin-held` | 0.61 to 1.55 | 0.65 to 1.16 | 12 of 24, p = 1.00 | 12 of 24, p = 1.00 |
+| `sonnet-medium` | 0.48 to 1.16 | 0.48 to 0.88 | 2 of 24, p < 0.01 | 3 of 24, p < 0.01 |
 
 The `plugin` arm had 12 of 96 runs wait on a wakeup against 4 of 96 under `defaults` (Fisher exact p = 0.06). Counting runs that set a wakeup at all, it was 12 of 96 `plugin` runs against 8 of 96 (p = 0.48). Of the runs that set one, `plugin` cancelled 0 of 12 before it fired and `defaults` 4 of 8 (p = 0.01). `plugin-held`, the same plugin with one routing patch, cancelled 5 of 11. That test was picked after seeing the data, so it is only a hint. Leaving one task out moves the median task ratio of `plugin` to between 1.03 and 1.15 (1.15 and 1.29 without the waits).
 

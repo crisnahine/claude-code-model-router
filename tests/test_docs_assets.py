@@ -260,25 +260,32 @@ class DocsAssets(unittest.TestCase):
         def verb(name):
             return "cancel" if name == "site/llms.txt" else "cancelled"
 
+        def held(name):
+            return "<code>plugin-held</code>" if name == "site/index.html" else "`plugin-held`"
+
         # The pages say the plugin's runs cancelled none of the wakeups they set.
         self.assertEqual(count("plugin", "wakeups_cancelled"), 0)
         self.assertGreater(count("plugin", "wakeups_set"), 0)
         slower = [sum(x > 1 for x in ratios("plugin", bare)) for bare in (False, True)]
+        whole = sum(r["wall_ms"] for r in rows if r["config"] == "plugin") / sum(
+            r["wall_ms"] for r in rows if r["config"] == "defaults")
         wanted = {name: [f"{summed('plugin') / summed('defaults'):.2f} times",
-                         "about even in total once those waits are set aside",
+                         f"Neither the {whole:.2f} nor the {summed('plugin') / summed('defaults'):.2f} total is beyond noise",
+                         "which resumes the session later",
                          f"slower on {slower[0]} of the {len(tasks)} tasks ({slower[1]} without the waits)",
                          f"{by_task('plugin', False):.2f} ({by_task('plugin', True):.2f} without)",
                          f"had {waited[0]} runs sit on a wakeup against {waited[1]} for",
-                         "so it is only a hint", f"`plugin-held` runs {verb(name)} {held_stopped} of {held_set}"]
+                         "so it is only a hint", f"{held(name)} runs {verb(name)} {held_stopped} of {held_set}"]
                   for name in names}
         for name in names:
             if name == "site/llms.txt":
-                wanted[name][4] = f"has {waited[0]} runs that sit on a wakeup against {waited[1]} for"
+                wanted[name][5] = f"has {waited[0]} runs that sit on a wakeup against {waited[1]} for"
                 wanted[name].append("cancel none of the wakeups they set")
             else:
                 wanted[name].append("cancelled none of the wakeups they set")
         for name in ("README.md", "site/index.html"):
-            wanted[name].append(f"{summed('plugin-held') / summed('defaults'):.2f} times")
+            wanted[name].append(f"{summed('plugin-held') / summed('defaults'):.2f} times without the wakeup waits, both "
+                                "within noise")
             wanted[name] += [f"{by_task('plugin-held', bare):.2f}" for bare in (False, True)]
         for name in ("README.md", "site/index.html", "site/llms.txt", "bench/README.md"):
             wanted[name] += [spread(False), spread(True)]

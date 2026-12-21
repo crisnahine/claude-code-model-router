@@ -116,6 +116,7 @@ class _Search:
         self.copies: dict[Path, tuple[bool, str]] = {}
         self.held: dict[Path, list[dict]] = {}  # each copy of such a file Claude Code may run that isn't the file now
         self.ghosts: set[Path] = set()  # such files gone or renamed since the start, judged only by `held`
+        self.unknown: dict[Path, str] = {}  # such files whose copy Claude Code runs the hook can't know: the advice
         self.observed: dict[str, dict] = {}  # what to keep of the copies seen, see `_observed`
         self.bundled = False  # else a bundled skill that is on holds it
         self.anchored: set[Path] = set()  # a nested skill file and folder the transcript dates, see `_nested_copy`
@@ -421,15 +422,19 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
         now = [] if path in search.ghosts else _infos(path, search)
         return now if expanded else [*now, *search.held.get(path, ())]
     entries = ((path, source, info) for path, source in files for info in judged(path))
-    # Claude Code keeps running a nested copy it loaded, or a start copy in a folder it doesn't watch, though its file
-    # changes or goes, and one in a watched folder for about 4 seconds (measured on 2.1.351 and 2.1.352). With no limit
-    # the hook holds a nested copy once it refused the file, and a start copy without a session start record too.
+    # Claude Code keeps running a nested copy it loaded though its file changes or goes. It reads a start copy again
+    # only at a reload, about 4 seconds after a change in a folder it watches (measured on 2.1.351 and 2.1.352). With no
+    # limit the hook holds a nested copy once it refused the file, and a start copy without a session start record too.
     # A start copy the listing shows active past its `paths`, or one Claude Code has read that settles the name, runs over
     # every such copy.
     kept = _kept_copy(name, files, snap.project, hook_input.get("transcript_path"), skill, it) \
         if not limited and not expanded and not search.active and not search.shadowed else None
     if kept:
         return _deny(kept)
+    unknown = next((path for path, _ in files if path in search.unknown), None) if not expanded else None
+    if unknown is not None:
+        return _deny(_unread_copy(search.unknown[unknown], unknown, skill, it, snap.project,
+                                  unknown in search.ghosts or not os.path.lexists(unknown)))
     passed = search.shadowed and not expanded and any(_read(path)["manual"] for path, _ in files)
     # Without the mod, Claude Code's bundled fork is held as a skill that names no model or agent is. Only a start,
     # personal or --add-dir skill or command runs over it, and on a Skill call not one that sets disable-model-invocation;
@@ -545,7 +550,9 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                 moved = router._moved_text(reg, facts, named)
                 if info.get("held"):
                     return _deny(_held_line(info, path, skill, it, f"{cfg.plain(named, None) or base if moved else base}"
-                                            f"{moved}", where, snap.project))
+                                            f"{moved}", where, snap.project,
+                                            path in search.ghosts or not os.path.lexists(path),
+                                            session.mod_runs(hook_input.get("session_id"), options)))
                 # With no limit, a resumed session lists no `paths` copy again: only a load row or a new session shows it.
                 again = not limited and search.resumed and bool(search.doubts)
                 if nested:
@@ -704,7 +711,7 @@ def _kept_copy(name: str, files: list[Found], project: Path, log_path: object, s
                     f"running above the session's model, and {what} just now, and Claude Code may still run the copy it "
                     f"read before, which the router can't read, so {it} can't run yet. Ask the user to try again in a few "
                     f"seconds, once Claude Code has read {_shown(path, project)}.")
-        return (f"the router refused {skill} at {settings.shown(path, project)} earlier in this Claude Code process, as "
+        return (f"the router refused {skill} at {_shown(path, project)} earlier in this Claude Code process, as "
                 f"running above the session's model, and {what} after that, and Claude Code keeps any copy it loaded, "
                 f"which the router can't read, so {it} can't run. Ask the user to {RESTART_ANY}, which drops "
                 "the copies it loaded.")
@@ -2369,7 +2376,8 @@ def start_folders(project: Path, made: Iterable[str] = ()) -> dict:
     """What the session start keeps for the skill lookup: which folder each top folder on the way to a skill, and each
     synced skill, is (`held`), which plugins each folder the session loads plugins from holds (`groups`), the name each
     plugin with no install record goes by (`names`), the entries of each skills folder whose names hold a colon
-    (`colon`), and how `enabledPlugins` sets each plugin id (`switch`). A folder changed since Claude Code read it at its
+    (`colon`), how `enabledPlugins` sets each plugin id (`switch`), and what sets each start or main checkout skill and
+    command file's model (`copies`). A folder changed since Claude Code read it at its
     start may not be the one it read, and one with no file number can't be told by it, so both are left to the time
     check, and a settings file changed since then leaves no switch kept. A worktree in `made`, which this process made
     under a second ago, is kept as it is."""
@@ -2432,7 +2440,7 @@ def _copies(folders: list[Path], began: float | None, fresh: Callable[[Path], bo
     """For each start or main checkout skills or commands folder, what decides the model of each skill or command file
     in it, with the file's identity, by its path in the folder: a skill folder's SKILL.md, a command file, and a commands
     folder's skill folder. A file changed since Claude Code read it is None. A folder that holds more than START_COPIES
-    files with the ones before it is left out."""
+    files with the ones before it is left out, and so is every folder after it."""
     found: dict[str, dict] = {}
     left = START_COPIES
     for folder in folders if began is not None else ():
@@ -2709,7 +2717,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
                 hits.append((path, source))
         for path, _ in hits:
             search.copies[path] = (seen, _unloaded(path, base, kind, project, cache, seen))
-            _hold(search, path, folder, seen)
+            _hold(search, path, folder, seen, leaf)
 
     def outranks(folder: Path, entry: str, path: Path, hits: list[Found], mains: set[Path],
                  skill: bool = True) -> tuple[bool, bool]:
@@ -3007,10 +3015,18 @@ def _advice(search: _Search, project: Path) -> str:
     return UNREAD_ADVICE[search.fresh].format(_shown(search.fresh_at, project))
 
 
-def _unread_copy(why: str, path: Path, skill: str, it: str, project: Path) -> str:
-    """The refusal of a start or main checkout fork whose file Claude Code may not have read as it is now, where the
-    session start recorded no copy of it."""
+def _unread_copy(why: str, path: Path, skill: str, it: str, project: Path, gone: bool = False) -> str:
+    """The refusal of a start or main checkout file whose copy Claude Code runs the hook can't know: one the session start
+    recorded no copy of, or one changed in a way the hook didn't see, see `_hold`. `gone` is a file removed or renamed."""
     shown = _shown(path, project)
+    if gone and why == "wait":
+        return (f"{shown} was removed or renamed just now, and Claude Code may still run a copy of {skill} it read "
+                f"before, which the router can't read, so {it} can't run yet. Ask the user to try again in a few seconds, "
+                f"once Claude Code has seen it go.")
+    if gone:
+        return (f"{shown} was removed or renamed after this Claude Code process started, and Claude Code may still run "
+                f"a copy of {skill} it loaded, which the router can't read, so {it} can't run. Ask the user to "
+                f"{RESTART_ANY}, so it drops the copy it loaded.")
     if why == "wait":
         return (f"{shown} was made or changed just now, and Claude Code may not have read it yet and may still run an "
                 f"older copy of {skill}, which the router can't read, so {it} can't run yet. Ask the user to try again "
@@ -3020,17 +3036,23 @@ def _unread_copy(why: str, path: Path, skill: str, it: str, project: Path) -> st
             f"to {RESTART_ANY}, so it loads {shown} as it is now.")
 
 
-def _held_line(info: dict, path: Path, skill: str, it: str, model: str, where: str, project: Path) -> str:
-    """The refusal of a copy Claude Code may still run that isn't the file as it is now."""
+def _held_line(info: dict, path: Path, skill: str, it: str, model: str, where: str, project: Path, gone: bool,
+               mod: bool) -> str:
+    """The refusal of a copy Claude Code may still run that isn't the file as it is now. `gone` is a file removed or
+    renamed. Only where the mod runs does a limit hold that copy, as without it a limit refuses a file changed since the
+    start."""
     shown = _shown(path, project)
-    what = "changed" if os.path.lexists(path) else "was removed or renamed"
+    what = "was removed or renamed" if gone else "changed"
+    limit = ", or to change max_tier or min_tier in /config" if mod else ""
     if info["held"] == "wait":
+        seen = "seen it go" if gone else f"read {shown}"
         return (f"{shown} {what} just now, and Claude Code may still run the copy of {skill} it read before, whose "
                 f"subagent runs on {model}, {where}, so {it} can't run yet. Ask the user to try again in a few seconds, "
-                f"once Claude Code has read {shown}, or to change max_tier or min_tier in /config.")
+                f"once Claude Code has {seen}{limit}.")
+    then = "drops the copy it loaded" if gone else f"loads {shown} as it is now"
     return (f"{shown} {what} since this Claude Code process loaded it, and Claude Code may still run the copy of {skill} "
             f"it loaded, whose subagent runs on {model}, {where}, so {it} can't run. Ask the user to {RESTART_ANY}, so "
-            f"it loads {shown} as it is now, or to change max_tier or min_tier in /config.")
+            f"it {then}{limit}.")
 
 
 def _just_changed(path: Path) -> bool:
@@ -3063,20 +3085,32 @@ def _start_copy(path: Path, folder: Path) -> list | None:
     return entry if ok else None
 
 
-def _same_file(path: Path, entry: list) -> bool:
+def _identity(path: Path) -> list | None:
+    """A file's device, number, size and times, as `_copy_of` keeps them, or None where it isn't there."""
     try:
         own = os.stat(path)
     except (OSError, ValueError):
-        return False
-    return [own.st_dev, own.st_ino, own.st_size, own.st_mtime_ns, own.st_ctime_ns] == entry[:5]
+        return None
+    return [own.st_dev, own.st_ino, own.st_size, own.st_mtime_ns, own.st_ctime_ns]
+
+
+def _same_file(path: Path, entry: list) -> bool:
+    own = _identity(path)
+    return own is not None and own == entry[:5]
 
 
 def _was_called(rel: str, entry: list, kind: str, leaf: str) -> bool:
     """Whether the file the session start recorded at `rel` in a skills or commands folder went by the bare name `leaf`."""
+    fields = entry[5] if isinstance(entry, list) and len(entry) > 5 and isinstance(entry[5], dict) else {}
+    return _goes_by(rel, fields, kind, leaf)
+
+
+def _goes_by(rel: str, fields: dict, kind: str, leaf: str) -> bool:
+    """Whether a copy with `fields` (`FIELDS`) at `rel` in a skills or commands folder goes by the bare name `leaf`."""
     first, _, rest = rel.partition("/")
     if kind == "commands" and not rest:
         return first[-3:].lower() == ".md" and _same(first[:-3], leaf)
-    named = entry[5].get("name") if entry[5].get("name_sure") and kind == "skills" else None
+    named = fields.get("name") if fields.get("name_sure") and kind == "skills" else None
     return _same(first, leaf) or isinstance(named, str) and _same(_tail(named), leaf)
 
 
@@ -3130,37 +3164,51 @@ def _differs(was: dict, now: dict | None) -> bool:
     return now is None or any(was.get(key) != now.get(key) for key in JUDGED)
 
 
-def _hold(search: _Search, path: Path, folder: Path, watched: bool) -> None:
-    """With no limit, for a start or main checkout file the session start recorded its folder of: each copy that isn't
-    the file as it is now and that Claude Code may still run, in `search.held`. Where Claude Code doesn't watch the folder
-    that is the copy it loaded at the start. Where it does, within `RELOAD_SECONDS` of a change, it is the copy the hook
-    last saw settled, else the start's, and each copy the hook saw since. With a `ConfigChange` hook, or a folder swapped
-    in, it is the start's and each copy the hook saw. What the hook sees goes in `search.observed`."""
+def _hold(search: _Search, path: Path, folder: Path, watched: bool, leaf: str) -> None:
+    """With no limit, for a start or main checkout file called `leaf` whose folder the session start recorded: each copy
+    of `leaf` Claude Code may still run that isn't the file now goes in `search.held`, and the advice where the hook can't
+    know that copy in `search.unknown`. Unwatched, a changed file that any known copy forks needs a restart, since a
+    reload of a watched folder reads it again. Watched, within `RELOAD_SECONDS`, the copies are the last settled and each
+    seen since, and a file of no known identity waits where it or the settled copy forks. With a `ConfigChange` hook or a
+    swapped folder they are the start's too, and that miss needs a restart."""
     start = _start_copy(path, folder)
     if start is None:
         return
     why = search.copies[path][1]
-    now = _fields(_read(path, search)) if os.path.lexists(path) else None
-    was = start[5] if start else None
+    ident = _identity(path)
+    now = None if path in search.ghosts or not os.path.lexists(path) else _fields(_read(path, search))
+    was, was_id = (start[5], start[:5]) if start else (None, None)
     obs = _seen_of(str(path))
     seen = obs["seen"]
-    settled, at = (obs["settled"], obs["at"]) if "settled" in obs else (was, 0)
-    uncertain = watched and why == "restart"
-    if why == "wait":
-        older = [settled, *(copy for copy, when in seen if when >= at)]
+    settled, at, settled_id = (obs["settled"], obs["at"], obs["id"]) if "settled" in obs else (was, 0, was_id)
+    rel = path.relative_to(folder).as_posix()
+
+    def fork(copy: dict | None) -> bool:
+        return isinstance(copy, dict) and bool(copy.get("fork")) and _goes_by(rel, copy, folder.name, leaf)
+    missed = obs["missed"] or ident not in (was_id, settled_id, *(i for _, _, i in seen))
+    refuse, older = "", []
+    if why == "restart" and not watched:
+        refuse = "restart" if any(map(fork, (was, settled, now, *(c for c, _, _ in seen)))) else ""
     elif why == "restart":
-        older = [was, *(copy for copy, _ in seen)] if uncertain else [was]
-    else:
-        older = []
-    if why == "" and watched and now != settled:
-        search.observed[str(path)] = {"settled": now, "at": store.now(), "seen": []}
-    elif (why == "wait" or uncertain) and now is not None and all(copy != now for copy, _ in seen):
-        search.observed[str(path)] = {**obs, "seen": [*seen, [now, store.now()]][-SEEN_COPIES:]}
+        older = [was, settled, *(c for c, _, _ in seen)]
+        refuse = "restart" if missed and any(map(fork, (now, *older))) else ""
+    elif why == "wait":
+        older = [settled, *(copy for copy, when, _ in seen if when >= at)]
+        refuse = "wait" if missed and (fork(now) or fork(settled)) else ""
+    if why == "" and watched and (now != settled or ident != settled_id):
+        search.observed[str(path)] = {"settled": now, "at": store.now(), "id": ident, "seen": []}
+    elif why and (missed != obs["missed"] or all(c != now or i != ident for c, _, i in seen)):
+        kept = {k: obs[k] for k in ("settled", "at", "id") if k in obs}
+        add = [[now, store.now(), ident]] if all(c != now or i != ident for c, _, i in seen) else []
+        search.observed[str(path)] = {**kept, "seen": [*seen, *add][-SEEN_COPIES:], "missed": missed}
     held: list[dict] = []
     for copy in older:
-        if isinstance(copy, dict) and _differs(copy, now) and all(_differs(copy, other) for other in held):
+        if isinstance(copy, dict) and _goes_by(rel, copy, folder.name, leaf) and _differs(copy, now) \
+                and all(_differs(copy, other) for other in held):
             held.append(copy)
     search.held[path] = [{**_UNREAD_INFO, **copy, "held": why} for copy in held]
+    if refuse:
+        search.unknown[path] = refuse
 
 
 _UNREAD_INFO = {"fork": False, "model": None, "inherits": False, "agent": None, "name": None, "effort": None,
@@ -3168,21 +3216,29 @@ _UNREAD_INFO = {"fork": False, "model": None, "inherits": False, "agent": None, 
 
 
 def _seen_of(key: str) -> dict:
-    """`_observed` for one file, with what isn't of its shape left out."""
+    """`_observed` for one file, with what isn't of its shape left out. An identity that can't be read matches none."""
     obs = _observed().get(key)
     obs = obs if isinstance(obs, dict) else {}
     raw = obs.get("seen")
-    kept = {"seen": [item for item in raw if isinstance(item, list) and len(item) == 2 and isinstance(item[0], dict)
-                     and isinstance(item[1], (int, float))] if isinstance(raw, list) else []}
+    seen = [[item[0], item[1], item[2] if len(item) == 3 and _identified(item[2]) else False]
+            for item in (raw if isinstance(raw, list) else ()) if isinstance(item, list) and len(item) in (2, 3)
+            and isinstance(item[0], dict) and isinstance(item[1], (int, float))]
+    kept = {"seen": seen, "missed": obs.get("missed") is True}
     if (obs.get("settled") is None or isinstance(obs.get("settled"), dict)) and "settled" in obs \
             and isinstance(obs.get("at"), (int, float)):
-        kept.update(settled=obs["settled"], at=obs["at"])
+        own = obs.get("id", False)
+        kept.update(settled=obs["settled"], at=obs["at"], id=own if own is None or _identified(own) else False)
     return kept
+
+
+def _identified(value: object) -> bool:
+    return isinstance(value, list) and len(value) == 5 and all(isinstance(n, int) for n in value)
 
 
 def _observed() -> dict:
     """What this Claude Code process's hooks saw of start and main checkout files, by path: the copy last seen settled
-    (`settled`, None for a file gone) and when, and each copy seen since (`seen`), with when."""
+    (`settled`, None for a file gone), when and its identity (`id`), each copy seen since (`seen`), with when and its
+    identity, and whether a change the hook didn't see came since (`missed`)."""
     pid = os.environ.get("CLAUDE_PID")
 
     def read() -> dict:
@@ -3219,9 +3275,10 @@ def _keep_observed(changes: dict[str, dict]) -> None:
     (cfg.memo or {}).pop(("seen copies", pid), None)
 
 
-def note_written(file: object) -> None:
-    """After an Edit or Write with no limit set: a start or main checkout skill or command file the session start
-    recorded the folder of joins what the hook saw of it, as Claude Code may read it before the next Skill call."""
+def note_written(file: object, project: Path, read: dict | None = None) -> None:
+    """After an Edit or Write with no limit set, for a start or main checkout skill or command file the session start
+    recorded the folder of. Claude Code reads Claude's own write in the start folder's skills folder at once (measured
+    on 2.1.351 and 2.1.352), so with no `ConfigChange` hook that copy is settled. Elsewhere it joins the copies seen."""
     if not isinstance(file, str) or not os.path.isabs(file) or "\0" in file:
         return
     path = Path(file)
@@ -3230,10 +3287,15 @@ def note_written(file: object) -> None:
         return
     if not os.path.isfile(path):
         return
-    now = _fields(_read_file(path))
+    now, ident = _fields(_read_file(path)), _identity(path)
     obs = _seen_of(str(path))
-    if all(copy != now for copy, _ in obs["seen"]):
-        _keep_observed({str(path): {**obs, "seen": [*obs["seen"], [now, store.now()]][-SEEN_COPIES:]}})
+    start = cfg.launch_folders()[:1]
+    if start and folder == start[0] / ".claude" / "skills" and not settings.change_hooked(project, read):
+        _keep_observed({str(path): {"settled": now, "at": store.now(), "id": ident, "seen": []}})
+    elif all(copy != now or own != ident for copy, _, own in obs["seen"]):
+        kept = {k: obs[k] for k in ("settled", "at", "id") if k in obs}
+        _keep_observed({str(path): {**kept, "seen": [*obs["seen"], [now, store.now(), ident]][-SEEN_COPIES:],
+                                    "missed": obs["missed"]}})
 
 
 def _personal_holds(path: Path, limited: bool) -> bool:

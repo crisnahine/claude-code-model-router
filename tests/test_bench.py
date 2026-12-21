@@ -228,6 +228,26 @@ class Analysis(unittest.TestCase):
                      "it is only a hint"):
             self.assertIn(part, section)
 
+    def test_the_wall_time_section_gives_each_ratio_an_interval_and_a_sign_test(self):
+        page = self.page_of(self.wall_rows("plugin", [100, 300, 50, 50], [0, 200, 0, 0])
+                            + self.wall_rows("defaults", [100, 100, 100, 100], [0, 0, 0, 0]))
+        section = page.split("### Wall time", 1)[1].split("###", 1)[0]
+        self.assertIn("tool, which resumes the session later", section)
+        self.assertIn("as the verdict rule does", section)
+        noise = [line for line in section.splitlines() if line.startswith("| `plugin` |")][1]
+        cells = [cell.strip() for cell in noise.strip().strip("|").split("|")]
+        self.assertEqual(cells[3:], ["1 of 2, p = 1.00", "0 of 1, p = 1.00"])
+        for cell in cells[1:3]:
+            low, high = map(float, cell.split(" to "))
+            self.assertTrue(0.25 <= low <= high <= 4, cell)
+        self.assertEqual(len([line for line in section.splitlines() if line.startswith("| `defaults` |")]), 1)
+
+    def test_the_sign_test_gives_the_two_sided_exact_p(self):
+        self.assertAlmostEqual(analyze.sign_test(13, 24), 0.839, places=3)
+        self.assertAlmostEqual(analyze.sign_test(14, 24), 0.541, places=3)
+        self.assertEqual(analyze.sign_test(0, 0), 1.0)
+        self.assertLess(analyze.sign_test(21, 24), 0.001)
+
     def test_the_exact_fisher_test_gives_the_two_sided_p_of_a_two_by_two_table(self):
         self.assertAlmostEqual(analyze.fisher_exact(11, 96, 3, 96), 0.049, places=3)
         self.assertAlmostEqual(analyze.fisher_exact(12, 96, 8, 96), 0.4793, places=3)

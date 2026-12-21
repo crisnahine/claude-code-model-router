@@ -752,6 +752,57 @@ def fisher_exact(a: int, n: int, b: int, m: int) -> float:
                / math.comb(n + m, total))
 
 
+def sign_test(slower: int, n: int) -> float:
+    """The two-sided exact p of `slower` of `n` tasks slower, where each is as likely as not."""
+    tail = sum(math.comb(n, k) for k in range(max(slower, n - slower), n + 1)) / 2 ** n
+    return min(1.0, 2 * tail) if n else 1.0
+
+
+def wall_interval(mine: list[dict], theirs: list[dict], bare: bool, rng: random.Random,
+                  draws: int = DRAWS) -> tuple[float, float] | None:
+    """The 95% interval of the summed wall time in `mine` over `theirs`: each draw takes the tasks with replacement,
+    then each drawn task's runs in both, as the verdict rule's resample does."""
+    tasks = sorted({r["task"] for r in mine} & {r["task"] for r in theirs})
+    if not tasks:
+        return None
+    ours = {t: [_seconds(r, bare) for r in mine if r["task"] == t] for t in tasks}
+    base = {t: [_seconds(r, bare) for r in theirs if r["task"] == t] for t in tasks}
+    rand, ratios = rng.random, []
+    for _ in range(draws):
+        a = b = 0.0
+        for _ in tasks:
+            task = tasks[int(rand() * len(tasks))]
+            a += sum(ours[task][int(rand() * len(ours[task]))] for _ in ours[task])
+            b += sum(base[task][int(rand() * len(base[task]))] for _ in base[task])
+        if b > 0:
+            ratios.append(a / b)
+    return _interval(ratios) if ratios else None
+
+
+def _wall_noise(pairs: list[tuple[str, list[dict], list[dict]]]) -> list[str]:
+    """How far each configuration's wall time against the baseline's is from noise: the summed ratio's interval and a
+    sign test on the tasks slower, with and without the wakeup waits."""
+    rows = []
+    for config, mine, theirs in pairs:
+        cells = []
+        for bare in (False, True):
+            span = wall_interval(mine, theirs, bare, random.Random(f"wall/{config}/{bare}"))
+            cells.append("n/a" if span is None else f"{span[0]:.2f} to {span[1]:.2f}")
+        for bare in (False, True):
+            ratios = [r for r in task_ratios(mine, theirs, bare) if r != 1]
+            slower = sum(r > 1 for r in ratios)
+            p = sign_test(slower, len(ratios))
+            cells.append(f"{slower} of {len(ratios)}, " + (f"p = {p:.2f}" if p >= 0.005 else "p < 0.01"))
+        rows.append(f"| `{config}` | " + " | ".join(cells) + " |")
+    if not rows:
+        return []
+    return ["", "Each interval below takes the tasks with replacement, then each drawn task's runs, "
+            f"{DRAWS:,} times, as the verdict rule does. The sign test counts the tasks whose median run was slower than "
+            f"under `{SPLIT_STRONG}`, ties left out. A ratio whose interval holds 1 is within noise.", "",
+            f"| Configuration | Times `{SPLIT_STRONG}`, 95% interval | Without the waits | Tasks slower | Without the waits |",
+            "| :- | :- | :- | :- | :- |", *rows]
+
+
 def _wall_time(rows: list[dict], configs: list[str]) -> list[str]:
     """Each configuration's wall time against the baseline's, with and without the time its runs sat waiting on a
     wakeup they had set, then the runs that waited."""
@@ -765,7 +816,8 @@ def _wall_time(rows: list[dict], configs: list[str]) -> list[str]:
 
     lines = [
         "### Wall time", "",
-        "Wall time is the runner's clock around each run's `claude` process (`wall_ms`). A headless session doesn't "
+        "Wall time is the runner's clock around each run's `claude` process (`wall_ms`). A wakeup is Claude Code's "
+        "`ScheduleWakeup` tool, which resumes the session later. A headless session doesn't "
         "exit while a `ScheduleWakeup` it set is still pending. So a run that set one while its agents worked, then "
         "answered without cancelling it, sat idle until it fired. `wakeup_wait_ms` is that idle time. It runs from "
         "the last entry any of the run's transcripts wrote to the wakeup's prompt, or to the end of a run the time "
@@ -777,7 +829,7 @@ def _wall_time(rows: list[dict], configs: list[str]) -> list[str]:
         f"| Configuration | Runs | Wall time | Times `{SPLIT_STRONG}` | Wakeup waits | Without them | Times "
         f"`{SPLIT_STRONG}` | Median task ratio | Without the waits |",
         "| :- | -: | -: | -: | :- | -: | -: | -: | -: |"]
-    waited, held_runs = [], {}
+    waited, held_runs, pairs = [], {}, []
     for config in configs:
         mine = [r for r in timed if r["config"] == config and r["task"] in {b["task"] for b in base}]
         theirs = [r for r in base if r["task"] in {m["task"] for m in mine}]
@@ -795,6 +847,9 @@ def _wall_time(rows: list[dict], configs: list[str]) -> list[str]:
                      + " | ".join("n/a" if r is None else f"{r:.2f}" for r in by_task) + " |")
         waited += [(config, r) for r in held]
         held_runs[config] = (len(held), len(mine), mine, theirs)
+        if config != SPLIT_STRONG:
+            pairs.append((config, mine, theirs))
+    lines += _wall_noise(pairs)
     lines += _wakeup_notes(held_runs)
     if waited:
         lines += ["", "Runs that waited on a wakeup, the longest wait first in each configuration:", "",
