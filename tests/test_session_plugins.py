@@ -3892,7 +3892,7 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
     def test_a_format_hook_rewrite_of_claudes_write_keeps_the_own_rule(self):
         for later, model, runs in ((0.4, "haiku", True), (0.4, "sonnet", False), (8, "haiku", False)):
             with self.subTest(later=later, model=model):
-                for record in ("agent-folders.json", f"{skills.SEEN_FILE}.json"):
+                for record in ("agent-folders.json", f"{skills.SEEN_FILE}-{os.environ['CLAUDE_PID']}.json"):
                     (store.data_dir() / record).unlink(missing_ok=True)
                 path = self.put(FORK.format("haiku").encode(), name="deploy")
                 self.recorded()
@@ -3940,7 +3940,7 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
     def test_claudes_edit_after_an_unseen_change_waits(self):
         for tool in ("Edit", "Write"):
             with self.subTest(tool=tool):
-                for record in ("agent-folders.json", f"{skills.SEEN_FILE}.json"):
+                for record in ("agent-folders.json", f"{skills.SEEN_FILE}-{os.environ['CLAUDE_PID']}.json"):
                     (store.data_dir() / record).unlink(missing_ok=True)
                 path = self.put(FORK.format("haiku").encode(), name="deploy")
                 self.recorded()
@@ -3960,7 +3960,7 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
     def test_claudes_own_edit_with_its_original_settles_two_seconds_on(self):
         for start, unseen in (("opus", ()), ("haiku", (FORK.format("opus"),))):
             with self.subTest(start=start):
-                for record in ("agent-folders.json", f"{skills.SEEN_FILE}.json"):
+                for record in ("agent-folders.json", f"{skills.SEEN_FILE}-{os.environ['CLAUDE_PID']}.json"):
                     (store.data_dir() / record).unlink(missing_ok=True)
                 path = self.put(FORK.format(start).encode(), name="deploy")
                 self.recorded()
