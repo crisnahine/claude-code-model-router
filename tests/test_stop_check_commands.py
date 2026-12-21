@@ -2220,6 +2220,7 @@ class StopCheck(StopTranscripts):
             (self.project / name).parent.mkdir(exist_ok=True)
             (self.project / name).write_text("x = 1\n", encoding="utf-8")
             os.utime(self.project / name, (self.clock - 86400, self.clock - 86400))
+        time.sleep(0.05)  # a coarse clock, as on Windows before Python 3.13, can read the files' creation tick as the start
         self.clock = time.time()
         time.sleep(0.05)
         rows = [self.at({"type": "user", "message": {"role": "user", "content": "brief"}}, 0), self.at(self.bash(command), 0.1),
