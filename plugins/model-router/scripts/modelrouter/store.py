@@ -167,8 +167,9 @@ def load_dict(path: Path, limit: int | None = None) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-# Files earlier releases wrote and nothing reads now.
-_RETIRED = frozenset({"upstream.json", "learned.json", "prompts.json", "mod.json"})
+# Files earlier versions wrote and nothing reads now.
+_RETIRED = frozenset({"upstream.json", "learned.json", "prompts.json", "mod.json", "refused-skills.json", "skill-copies.json",
+                      "folder-records.json", "transcript-marks.json"})
 # A write's temp file lives for milliseconds, so one this old belongs to a hook that was killed.
 _TMP_KEPT = 3600
 

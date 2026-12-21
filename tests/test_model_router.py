@@ -599,6 +599,17 @@ class Store(Sandbox):
         self.assertEqual(sorted(name for name in names if (self.data / name).exists()),
                          ["edits.json", "notes.tmp.txt", "state.json.9.9.tmp"])
 
+    def test_a_session_start_clears_the_shared_skill_files_and_keeps_each_processs(self):
+        self.data.mkdir(parents=True, exist_ok=True)
+        shared = [name + end for name in ("refused-skills", "skill-copies", "folder-records", "transcript-marks")
+                  for end in (".json", ".json.flock")]
+        own = [name.replace(".json", "-4242.json") for name in shared] + ["transcript-marks-4242-0a1b2c.json"]
+        for name in shared + own:
+            (self.data / name).write_text("{}")
+        hooks.session_start({"session_id": "s1", "model": "claude-sonnet-5-5"})
+        self.assertEqual([name for name in shared if (self.data / name).exists()], [])
+        self.assertEqual([name for name in own if not (self.data / name).exists()], [])
+
     def test_sha256_looks_for_its_module_once(self):
         import builtins
         import hashlib
