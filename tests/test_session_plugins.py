@@ -467,6 +467,40 @@ class AStreamJsonSessionsPluginDirPlugin(SessionPluginCase):
         self.plugin(self.root, "devp", "opus")
         self.assertIn("opus", self.asked("devp:deploy"))
 
+    def test_a_fork_to_an_installed_plugins_agent_is_refused(self):
+        self.lenient()
+        installed = self.plugin(self.home / "plugins" / "cache" / "mk" / "acme" / "1.0", "acme", "haiku", PLAIN)
+        self.agent(installed, "fast", "haiku")
+        self.installed(installed, "acme@mk")
+        self.put("context: fork\nagent: acme:fast\n")
+        self.started(["claude", "-p"])
+        self.assertEqual(self.asked("forky"), "")
+        self.started(STREAM)
+        self.assertIn("agent acme:fast", self.asked("forky"))
+        self.assertIn("stream-json", self.asked("forky"))
+        out = hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "hook_event_name": "UserPromptExpansion",
+                                 "expansion_type": "slash_command", "command_name": "forky", "command_args": "",
+                                 "command_source": "project", "prompt": "/forky"})
+        self.assertIn("stream-json", (out or {}).get("reason", ""))
+        self.mod_ran()
+        self.assertEqual(self.asked("forky"), "")
+
+    def test_a_fork_to_its_agent_or_model_routers_own_is_judged_as_before(self):
+        self.lenient()
+        self.put("context: fork\nagent: devp:fast\n")
+        for start in (["claude"], STREAM):
+            with self.subTest(argv=start):
+                self.started([*start, "--plugin-dir", str(self.root)])
+                self.agent(self.root, "fast", "haiku")
+                self.assertEqual(self.asked("forky"), "")
+                self.agent(self.root, "fast", "opus")
+                self.assertIn("opus", self.asked("forky"))
+        self.started([*STREAM, "--plugin-dir-no-mcp", str(self.root)])
+        self.agent(self.root, "fast", "haiku")
+        self.assertIn("agent devp:fast", self.asked("forky"))
+        self.put("context: fork\nagent: model-router:scout\n")
+        self.assertEqual(self.asked("forky"), "")
+
     def test_a_bare_name_or_a_name_with_two_colons_keeps_the_stream_rule(self):
         (self.root / "commands" / "q").mkdir(parents=True)
         (self.root / "commands" / "q" / "ship.md").write_bytes(FORK.format("haiku").encode())

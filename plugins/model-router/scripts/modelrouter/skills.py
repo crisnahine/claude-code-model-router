@@ -409,6 +409,14 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
         # An agent file changed since the session started may not be what Claude Code runs; that matters under a limit.
         # A plugin agent's name may reach more than one file, and the router can't tell which Claude Code took.
         above = agents.above_project(agent, managed, _launch()[0], snap.project, limited)
+        # A plugin sent over a stream-json input replaces an installed plugin of its name, agents too, though not an
+        # agent a managed source or --agents gives.
+        if limited and not mod and not above and _plugin_style(agent) and agent.partition(":")[0] != cfg.PLUGIN_NAME \
+                and "stdin" in _unread(_unrecorded(snap.project)[1], agent, snap.project):
+            who = f"the agent {cfg.plain(agent, None)}" if cfg.plain(agent, None) else "its agent"
+            return _deny(f"this session reads its input as stream-json, as the Agent SDK and the IDE extensions do, "
+                         f"and a plugin sent over that input may hold {who} that {owner} forks to, which the router "
+                         f"can't read, {MOD}, so {it} can't run. Ask the user to {LET_MOD}, or to {NO_LIMIT}.")
         each = [(above, None, None)] if above else agents.find_each(
             agent, snap.project, every=True, added=added[:ADD_DIRS], listed=_beside(snap.project, limited)[:LISTED_DIRS],
             after=launch.started(os.environ.get("CLAUDE_PID")) if limited else None,
@@ -839,8 +847,9 @@ def _session_roots(name: str, project: Path) -> list[Path]:
 
 
 SESSION_FLAGS = ("--plugin-dir", "--plugin-dir-no-mcp")
-# The flags whose plugin no plugin sent over a stream-json input replaces: measured on 2.1.351 and 2.1.352 for
-# --plugin-dir, sent before the prompt or mid-turn, by either request. One sent so replaced an installed plugin.
+# The flags whose plugin no plugin sent over a stream-json input replaces, before the prompt or mid-turn, by either
+# request (measured on 2.1.351 and 2.1.352). One sent so replaced an installed plugin and a --plugin-dir-no-mcp one.
+# CLAUDE_CODE_PLUGIN_DIRS is unmeasured.
 STREAM_HELD = ("--plugin-dir",)
 # What the refusal says of a plugin the router can't read, and how the user can let the skill run.
 UNREAD_PLUGINS = {
