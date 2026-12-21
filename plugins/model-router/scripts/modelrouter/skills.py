@@ -3276,7 +3276,7 @@ def _unloaded(path: Path, base: Path, kind: str, project: Path, read: dict | Non
     changed in the last few seconds; else "". Where the session start recorded the file, a change is a file of another
     identity, so one made beside it is none, and off Windows, where a write or a rename into the name moves the file's
     own time, a file still there, or one made since the start, is timed by itself and a folder renamed into place. A
-    file in a folder other than the one recorded, or older than the start, was moved in, so its folders time it too.
+    file in a folder other than the one recorded, or older than the start, was moved in, so its folder times it too.
     "" too where the process start can't be read. A wait that could repeat also puts `path` in `stuck`, see `_wait`."""
     began = launch.started(os.environ.get("CLAUDE_PID"))
     if began is None:

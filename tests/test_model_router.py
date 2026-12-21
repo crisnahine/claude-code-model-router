@@ -10889,7 +10889,7 @@ class UnencodableInput(Sandbox):
 
 
 class Imported(unittest.TestCase):
-    def test_a_hook_loads_no_module_it_may_not_run(self):
+    def test_loading_the_hooks_module_loads_no_heavy_module(self):
         heavy = ("modelrouter.skills", "modelrouter.gates", "modelrouter.router", "modelrouter.spawn",
                  "modelrouter.report", "hashlib", "mmap")
         code = f"import sys; import modelrouter.cli; print([m for m in {heavy!r} if m in sys.modules])"
