@@ -264,6 +264,11 @@ def _windows_started(pid: int) -> float | None:
 def started(pid: object) -> float | None:
     """When process `pid` started, in seconds since the epoch, or None where that can't be read. On Linux it can read a
     few hundredths of a second late, never early."""
+    from . import config
+    return config._kept(("started", pid), lambda: _started(pid)) if isinstance(pid, str) else _started(pid)
+
+
+def _started(pid: object) -> float | None:
     found = _pid(pid)
     if not found:
         return None
