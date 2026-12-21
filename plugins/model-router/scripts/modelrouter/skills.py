@@ -409,6 +409,12 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
     # personal or --add-dir skill or command runs over it, and on a Skill call not one that sets disable-model-invocation;
     # a plugin's skill doesn't (measured on 2.1.351 and 2.1.352). A typed command says which copy Claude Code expanded.
     expanded = hook_input.get("hook_event_name") == "UserPromptExpansion" and not bundled
+    # Claude Code keeps running a nested copy it loaded, though its file changes or goes (measured on 2.1.351 and
+    # 2.1.352). With no limit the hook holds that copy only once it refused the file, as it can't read the copy before.
+    kept = _kept_copy(name, files, snap.project, hook_input.get("transcript_path"), skill, it) \
+        if not limited and not expanded else None
+    if kept:
+        return _deny(kept)
     passed = search.shadowed and not expanded and any(_read(path)["manual"] for path, _ in files)
     if limited and not mod and name in FORKS and not expanded and (
             bundled or (not search.shadowed or passed) and not _set("CLAUDE_CODE_DISABLE_BUNDLED_SKILLS")):
@@ -423,17 +429,9 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
             shown = settings.shown(path, snap.project) if source == "project" else \
                 cfg.plain(f"{path.parent.name}/{path.name}", None) or "a skill file"
             names, renew = f"the model the skill or its agent names ({shown})", ""
-            nested = not limited and not expanded and source == "project" and _nested_rel(path, snap.project) is not None
-            loaded = True if path in search.anchored else None
-            # Claude Code keeps running a nested copy it loaded, though its file changes (measured on 2.1.351 and 2.1.352),
-            # which matters with no limit only where the copy it loaded may run above the session's model.
-            if nested and _refused_before(path):
-                loaded = _nested_load(path, snap.project, hook_input.get("transcript_path")) or False
-                if isinstance(loaded, tuple) and _changed_since(path, loaded[1]):
-                    return _deny(f"Claude Code loaded {skill} from {loaded[0]}/.claude/skills, and {shown} changed after "
-                                 f"that, so Claude Code may still run the copy it loaded, which the router can't read, so "
-                                 f"{it} can't run. Ask the user to {NEW_SESSION}, which drops the copies it loaded.")
-            if loaded:
+            nested = not limited and not expanded and source == "project" \
+                and _nested_rel(path, snap.project, False) is not None
+            if path in search.anchored:
                 renew = RENEW
                 names += renew
         if not info["sure"]:
@@ -525,9 +523,8 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                     if bound and reg.stronger(base, bound) else ""
             if where:
                 if nested:
-                    if loaded is None and _nested_load(path, snap.project, hook_input.get("transcript_path")):
-                        names += RENEW
-                    _note_refused(path)
+                    names += RENEW_ANY
+                    _note_refused(path, name)
                 named = _named(info, definition, options)
                 moved = router._moved_text(reg, facts, named)
                 then = (f", or to type {'/' + label if label else 'its command'} to run it as written, which skips this check"
@@ -571,11 +568,11 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
     return None
 
 
-def _nested_rel(path: Path, project: Path) -> str | None:
+def _nested_rel(path: Path, project: Path, dated: bool = True) -> str | None:
     """For a skill file in a nested folder below the start folder, that folder, relative to the start folder; None for
-    any other file, and on Windows, where no load is read."""
+    any other file, and with `dated` on Windows, where no load is read."""
     start, holder = _start(project), path.parent.parent.parent.parent
-    if not LOAD_RECORDS or path.name != "SKILL.md" or path.parent.parent.name != "skills" \
+    if dated and not LOAD_RECORDS or path.name != "SKILL.md" or path.parent.parent.name != "skills" \
             or path.parent.parent.parent.name != ".claude" or start not in holder.parents:
         return None
     rel = cfg.plain_path(PurePosixPath(holder.relative_to(start).as_posix()))
@@ -616,18 +613,61 @@ REFUSED_FILE = "refused-skills"
 KEPT_REFUSED = 64  # skill files one Claude Code process keeps, the latest
 
 
-def _refused_before(path: Path) -> bool:
-    """Whether this Claude Code process's Skill hook refused the skill file at `path` as running above the session's
-    model, with no limit set."""
+def _refused(name: str, found: set[str], project: Path) -> list[tuple[Path, float]]:
+    """The skill files this Claude Code process's Skill hook refused as running above the session's model, with no limit
+    set, that the lookup found (`found`) or that were called `name` or `folder:name`, each with when it refused them."""
     pid = os.environ.get("CLAUDE_PID")
     entry = store.load_entry(REFUSED_FILE, pid)
-    files = entry.get("files")
-    return isinstance(files, dict) and str(path) in files and agents._same_start(entry, launch.started(pid))
+    kept = entry.get("files")
+    if not isinstance(kept, dict):
+        return []
+    *prefix, leaf = name.split(":")
+    hits = []
+    for key, value in kept.items():
+        if not isinstance(value, dict) or not isinstance(value.get("at"), (int, float)):
+            continue
+        named = len(prefix) < 2 and value.get("name") == leaf and (
+            not prefix or _nested_rel(Path(key), project, False) == prefix[0])
+        if key in found or named:
+            hits.append((Path(key), float(value["at"])))
+    return hits if hits and agents._same_start(entry, launch.started(pid)) else []
 
 
-def _note_refused(path: Path) -> None:
-    """Keeps the path of a skill file refused as running above the session's model, and when, for this Claude Code
-    process; a record whose process ended goes."""
+def _kept_copy(name: str, files: list[Found], project: Path, log_path: object, skill: str, it: str) -> str | None:
+    """Why the call can't run where this process's hook refused a nested skill file for it and the file changed, went or
+    lost the name after that: Claude Code may still run the copy it loaded. Else None, as where the transcript shows
+    Claude Code first loaded the file after the refusal and it is unchanged since then."""
+    found = {str(path) for path, _ in files}
+    for path, at in _refused(name, found, project):
+        try:
+            own = os.lstat(path)
+        except (OSError, ValueError):
+            own = None
+        # A file time kept in whole seconds may read as before the refusal it came after.
+        changed = own is not None and _changed_since(path, at if own.st_mtime_ns % 1_000_000_000 else at - LOAD_MARGIN)
+        if own is None:
+            what = "the file was removed or renamed"
+        elif changed and str(path) in found:
+            loaded = _nested_load(path, project, log_path)
+            if isinstance(loaded, tuple) and loaded[1] > at and not _changed_since(path, loaded[1]):
+                continue
+            what = "the file changed"
+        elif changed:
+            what = "the file changed"
+        elif files and str(path) not in found:
+            what = "another skill file took its name"
+        else:
+            continue
+        return (f"the router refused {skill} at {settings.shown(path, project)} earlier in this Claude Code process, as "
+                f"running above the session's model, and {what} after that, so Claude Code may still run the copy it "
+                f"loaded, which the router can't read, and {it} can't run. Ask the user to {RESTART_ANY}, which drops "
+                "the copies it loaded.")
+    return None
+
+
+def _note_refused(path: Path, name: str) -> None:
+    """Keeps the path of a skill file refused as running above the session's model, when, and the name it was called by
+    without its folder, for this Claude Code process; a record whose process ended goes."""
     pid = os.environ.get("CLAUDE_PID")
     began = launch.started(pid)
     if began is None or not pid:
@@ -642,7 +682,7 @@ def _note_refused(path: Path) -> None:
             entry = {"started": began, "files": {}}
         files = entry["files"]
         files.pop(str(path), None)
-        files[str(path)] = store.now()
+        files[str(path)] = {"at": store.now(), "name": name.rsplit(":", 1)[-1]}
         for old in list(files)[:-KEPT_REFUSED]:
             del files[old]
         data[pid] = entry
@@ -1014,6 +1054,9 @@ NEW_SESSION = "start a new Claude Code session, not a resumed one"
 # These checks count from when the Claude Code process started, so a /clear doesn't end them.
 RESTART = f"Ask the user to {NEW_SESSION}, or to {NO_LIMIT}."
 RENEW = f" and then {NEW_SESSION}, since Claude Code keeps the copy it loaded"
+# With no limit no rule reads the transcript's listing, so a resumed session in a new process runs what it loads.
+RESTART_ANY = "restart Claude Code, with a new session or this one resumed"
+RENEW_ANY = f" and then {RESTART_ANY}, since Claude Code keeps the copy it loaded"
 LET_MOD = "let Model Router's mod run (an organization's allowManagedModsOnly stops it)"
 
 

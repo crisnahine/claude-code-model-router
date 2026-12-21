@@ -186,6 +186,8 @@ class ANestedSkillWithALoadRecord(NestedCase):
         self.log.loaded(self.t + 5, self.folder(), "apps/web", ["deploy"])
         self.log.listing(self.t + 5, ("deploy", nested()))
         self.assertEqual(self.at(), "")
+        os.utime(self.copy, (self.t - 1, self.t - 1))  # within 2 seconds before the prompt
+        self.assertIn("changed after that", self.at())
         os.utime(self.copy, (self.t + 1, self.t + 1))  # after the prompt, before the load row
         self.assertIn("changed after that", self.at())
 
@@ -332,9 +334,10 @@ class AResumedSession(NestedCase):
 
 @OFF_WINDOWS
 class ANestedCopyWithNoLimit(NestedCase):
-    """With no cap and no floor, a project's nested copy above the session's model is refused. Claude Code keeps the copy
-    it loaded, so once this process's hook refused a copy that way, a change since its load is refused until a new
-    session. Any other change runs, as Claude Code's own copy needs no holding then."""
+    """With no cap and no floor, a project's nested copy above the session's model is refused, and the line says to
+    restart Claude Code. Claude Code keeps the copy it loaded, so once this process's hook refused a file that way, a
+    change, a removal or a rename after the refusal is refused until a restart, whatever the transcript shows. Any other
+    change is judged by its file, though Claude Code may run the copy it loaded."""
 
     def setUp(self):
         super().setUp()
@@ -349,24 +352,32 @@ class ANestedCopyWithNoLimit(NestedCase):
         return hooks.user_prompt({**self.hook(), "hook_event_name": "UserPromptExpansion", "expansion_type": "slash_command",
                                   "command_name": "deploy", "command_args": "", "command_source": "projectSettings"})
 
-    def test_a_loaded_copy_above_the_session_asks_for_a_new_session_too(self):
-        self.loads()
-        text = self.at()
-        self.assertIn("above the session's model", text)
-        self.assertIn("start a new Claude Code session", text)
+    def refused_at(self) -> float:
+        (kept,) = json.loads((store.data_dir() / "refused-skills.json").read_text())["4242"]["files"].values()
+        return kept["at"]
 
-    def test_a_copy_not_loaded_keeps_the_plain_advice(self):
-        text = self.at()
-        self.assertIn("above the session's model", text)
-        self.assertNotIn("new Claude Code session", text)
+    def refuse(self, at: float | None = None) -> str:
+        """The call, refused at `at`, by default at this step: after the rows so far, as in a session."""
+        with mock.patch.object(store, "_clock", lambda: self.t if at is None else at):
+            return self.at()
 
-    def test_a_refused_copy_lowered_after_its_load_refuses_until_a_new_session(self):
+    def test_a_first_refusal_asks_for_a_restart_with_or_without_a_load_row(self):
+        for load in (False, True):
+            with self.subTest(load=load):
+                if load:
+                    self.loads()
+                text = self.at()
+                self.assertIn("above the session's model", text)
+                self.assertIn("a new session or this one resumed", text)
+
+    def test_a_refused_copy_lowered_after_its_load_refuses_until_a_restart(self):
         began = self.loads()
         self.assertIn("above the session's model", self.at())
         self.lower(began)
         text = self.at()
         self.assertIn("changed after that", text)
-        self.assertIn("start a new Claude Code session", text)
+        self.assertIn("restart Claude Code", text)
+        self.assertNotIn("not a resumed one", text)
         self.assertIsNone(self.typed())
 
     def test_a_new_session_runs_the_lowered_copy(self):
@@ -375,6 +386,79 @@ class ANestedCopyWithNoLimit(NestedCase):
         self.lower(began)
         self.began(self.t + 100)
         self.assertEqual(self.at(), "")
+
+    def test_a_refused_copy_removed_after_its_load_refuses_until_a_restart(self):
+        self.loads()
+        self.assertIn("above the session's model", self.at())
+        shutil.rmtree(self.copy.parent)
+        for name in ("deploy", "apps/web:deploy"):
+            with self.subTest(name=name):
+                text = self.at(name)
+                self.assertIn("removed or renamed after that", text)
+                self.assertIn("restart Claude Code", text)
+        for name in ("other", "apps/api:deploy"):
+            with self.subTest(name=name):
+                self.assertEqual(self.at(name), "")
+        self.assertIsNone(self.typed())
+        self.began(self.t + 100)
+        self.assertEqual(self.at(), "")
+
+    def test_a_refused_copy_whose_folder_is_renamed_refuses_too(self):
+        self.loads()
+        self.at()
+        self.copy.parent.rename(self.copy.parent.with_name("deploy-old"))
+        self.assertIn("removed or renamed after that", self.at())
+
+    def test_another_file_that_took_the_name_refuses(self):
+        # The refused file, unchanged since its refusal, no longer has the name, and another file does.
+        shutil.rmtree(self.copy.parent)
+        held = self.put(NAMED.format("deploy", "fable").encode(), self.web / ".claude" / "skills", name="ship")
+        self.assertIn("above the session's model", self.refuse(self.t + 100))
+        held.write_bytes(NAMED.format("other", "fable").encode())
+        self.put(FORK.format("haiku").encode(), self.project / "apps" / "api" / ".claude" / "skills", name="deploy")
+        self.assertIn("another skill file took its name", self.at())
+
+    def test_a_refused_copy_with_no_load_row_refuses_once_lowered_or_removed(self):
+        # Claude Code had the copy the call named loaded, whether or not a load row shows it.
+        self.assertIn("above the session's model", self.at())
+        self.lower(self.t)
+        self.assertIn("changed after that", self.at())
+        shutil.rmtree(self.copy.parent)
+        self.assertIn("removed or renamed after that", self.at())
+
+    def test_where_no_load_is_read_as_on_windows_a_lowered_copy_refuses(self):
+        with mock.patch.object(skills, "LOAD_RECORDS", False):
+            began = self.loads()
+            self.assertIn("restart Claude Code", self.at())
+            self.lower(began)
+            self.assertIn("changed after that", self.at())
+
+    def test_a_transcript_too_large_or_with_too_many_subagents_still_refuses(self):
+        for limit, agent in (("LOAD_BYTES", None), ("LOAD_FILES", "a1")):
+            with self.subTest(limit=limit):
+                began = self.loads(agent=agent)
+                self.assertIn("above the session's model", self.at())
+                self.lower(began)
+                with mock.patch.object(skills, limit, 0):
+                    self.assertIn("changed after that", self.at())
+                self.put(FORK.format("fable").encode(), self.web / ".claude" / "skills", name="deploy")
+                self.began(self.t + 100)
+
+    def test_a_whole_second_file_time_counts_from_before_the_refusal(self):
+        self.loads()
+        self.refuse()
+        whole = int(self.refused_at()) * 10 ** 9
+        os.utime(self.copy, ns=(whole, whole))
+        self.assertIn("changed after that", self.at())
+
+    def test_a_file_unchanged_since_the_refusal_is_judged_by_its_file(self):
+        self.loads()
+        self.refuse()
+        before = int((self.refused_at() - 0.5) * 10 ** 9) | 1
+        os.utime(self.copy, ns=(before, before))
+        text = self.at()
+        self.assertIn("above the session's model", text)
+        self.assertNotIn("after that", text)
 
     def test_a_copy_never_refused_runs_after_a_change(self):
         for text in (PLAIN, FORK.format("haiku")):
@@ -400,18 +484,20 @@ class ANestedCopyWithNoLimit(NestedCase):
         os.environ["CLAUDE_PID"] = "4343"
         self.assertEqual(self.at(), "")
 
-    def test_the_record_keeps_a_path_and_a_time_and_drops_a_gone_process(self):
+    def test_the_record_keeps_a_path_a_time_and_a_name_and_drops_a_gone_process(self):
         path = store.data_dir() / "refused-skills.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"999": {"started": 5.0, "files": {"/x/SKILL.md": 6.0}}}))
         with mock.patch.object(skills.launch, "started", lambda pid: self.when if pid == "4242" else None):
-            self.at()
+            self.at("apps/web:deploy")
         data = json.loads(path.read_text())
         self.assertEqual(set(data), {"4242"})
         self.assertEqual(set(data["4242"]), {"started", "files"})
-        (file, at), = data["4242"]["files"].items()
+        (file, kept), = data["4242"]["files"].items()
         self.assertTrue(file.endswith("apps/web/.claude/skills/deploy/SKILL.md"))
-        self.assertIsInstance(at, float)
+        self.assertEqual(set(kept), {"at", "name"})
+        self.assertIsInstance(kept["at"], float)
+        self.assertEqual(kept["name"], "deploy")
 
     def test_a_call_that_runs_reads_no_transcript(self):
         self.put(FORK.format("haiku").encode(), self.web / ".claude" / "skills", name="deploy")
