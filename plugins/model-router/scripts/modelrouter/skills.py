@@ -3304,7 +3304,8 @@ def _unloaded(path: Path, base: Path, kind: str, project: Path, read: dict | Non
 
 # A change time this far ahead of the clock was set, not made: one read in whole seconds runs up to 2.03 s ahead.
 AHEAD_SECONDS = 3.0
-WAITS_KEPT_SECONDS = 30.0  # a run of waits for one file older than this starts again
+SECOND_WAIT_SECONDS = 30.0  # a change this long after a file's first wait may be an unrelated one, so it waits once more
+WAITS_KEPT_SECONDS = 600.0  # a file's waits older than this count for nothing
 
 
 def _on_clock(when: float | None, path: Path) -> float | None:
@@ -3334,31 +3335,34 @@ def _status_time(path: Path) -> float | None:
 
 def _wait(path: Path, when: float | None) -> str:
     """"wait" where `path` changed at `when`, from `_on_clock`, in the last `RELOAD_SECONDS`, else "". "stuck" where a
-    wait could repeat, so Claude is told to restart: at a time the clock can't place, or at a change made since the first
-    wait of this run for `path` that came at least `RELOAD_SECONDS` before, as a file rewritten more often does. A change
-    time that stays put settles. The first wait is kept until the file settles, runs or Claude writes it."""
+    wait could repeat, so Claude is told to restart: at a time the clock can't place, or at a change made since a wait for
+    `path` that came at least `RELOAD_SECONDS` before, as a file rewritten more often does. One `SECOND_WAIT_SECONDS`
+    after the first wait gets a second, and none a third. A change time that stays put settles. The wait is kept until
+    the file settles, runs or Claude writes it, for `WAITS_KEPT_SECONDS`."""
     now = store.now()
     if when is None or now - when >= RELOAD_SECONDS:
         _end_waits([path])
         return ""
     if when == math.inf:
         return "stuck"
-    first = _waits().get(str(path))
-    if first is None or not 0 <= now - first[0] < WAITS_KEPT_SECONDS:
-        _note_waits({str(path): [now, when]})
+    at, change, count = _waits().get(str(path)) or (now, when, 0)
+    if not 0 <= now - at < WAITS_KEPT_SECONDS:
+        count = 0
+    if not count or count == 1 and now - at >= SECOND_WAIT_SECONDS and when > change:
+        _note_waits({str(path): [now, when, count + 1]})
         return "wait"
-    return "stuck" if now - first[0] >= RELOAD_SECONDS and when > first[1] else "wait"
+    return "stuck" if now - at >= RELOAD_SECONDS and when > change else "wait"
 
 
 def _waits() -> dict[str, list]:
-    """The first wait of each file's current run of waits in this Claude Code process, by path: when, and the change
-    time it waited on."""
+    """The wait of each file that `_wait` goes by in this Claude Code process, by path: when, the change time it waited
+    on, and 1, or 2 for a second wait."""
     pid = os.environ.get("CLAUDE_PID")
 
     def read() -> dict[str, list]:
         entry = store.load_part(REFUSED_FILE, pid)
         waits = entry.get("waits") if agents._same_start(entry, launch.started(pid)) else None
-        return {key: first for key, first in waits.items() if isinstance(first, list) and len(first) == 2
+        return {key: first for key, first in waits.items() if isinstance(first, list) and len(first) == 3
                 and all(map(store.is_number, first))} if isinstance(waits, dict) else {}
     return cfg._kept(("waits", pid), read)
 
@@ -3371,7 +3375,7 @@ def _end_waits(paths: Iterable[Path]) -> None:
 
 
 def _note_waits(changes: dict[str, list | None]) -> None:
-    """Keeps or, for None, drops the first wait of each path in `changes`, see `_waits`."""
+    """Keeps or, for None, drops the wait of each path in `changes`, see `_waits`."""
     pid = os.environ.get("CLAUDE_PID")
     began = launch.started(pid)
     if began is None or not pid:

@@ -4435,6 +4435,28 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
                 self.assertIn("restart Claude Code", text)
                 self.assertFalse(waits(text))
 
+    def test_a_file_that_never_settles_waits_twice_at_most_however_slow_the_retries(self):
+        for gap in (12, 31, 45, 120):
+            with self.subTest(gap=gap):
+                self.forget()
+                (store.data_dir() / f"{skills.REFUSED_FILE}-{os.environ['CLAUDE_PID']}.json").unlink(missing_ok=True)
+                path = self.put(PLAIN.encode(), name="deploy")
+                self.recorded()
+                os.utime(path, None)
+                t = store.now()
+                told = [waits(self.touched(path, t + n * gap, t + n * gap + 0.5)) for n in range(6)]
+                self.assertLessEqual(sum(map(bool, told)), 2)
+                self.assertFalse(told[-1])
+
+    def test_two_unrelated_changes_a_minute_apart_each_wait(self):
+        path = self.put(PLAIN.encode(), name="deploy")
+        self.recorded()
+        os.utime(path, None)
+        t = store.now()
+        for at in (t, t + 60):
+            self.assertIn(AGAIN, self.touched(path, at, at + 0.5))
+        self.assertEqual(self.touched(path, t + 60, t + 71), "")
+
     def test_a_time_kept_in_whole_seconds_still_settles(self):
         path = self.put(PLAIN.encode(), name="deploy")
         self.recorded()
