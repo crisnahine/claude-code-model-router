@@ -1448,6 +1448,25 @@ def _latest_listing(log: _Log, leaf: str) -> dict | None:
     return None
 
 
+def _bare_line(log: _Log, leaf: str) -> str | None:
+    """The bare name's line in this process's last listing row in the main transcript that has one, where no later row
+    lists a `folder:leaf` that may hold the name: a nested copy's `from` line, or a line cut short. A `scoped to` line
+    names the bare name as held, so it passes, as a plugin's line does."""
+    for _, _, entries, _ in _listings(log, leaf):
+        if entries is None:
+            return None
+        if leaf in entries:
+            return entries[leaf]
+        if any(key.endswith(f":{leaf}") and _may_hold(text, leaf) for key, text in entries.items()):
+            return None
+    return None
+
+
+def _may_hold(text: str, leaf: str) -> bool:
+    own = transcript.nested(text, leaf)
+    return text.endswith("\u2026") or own is not None and own[1] == "from"
+
+
 def _holder(entries: dict, leaf: str, rel: str | None) -> str | None:
     """The folder whose nested copy a listing row's lines give the name: for a bare name, the one its line names, with
     no nested `folder:leaf` beside it; for `rel:leaf`, `rel` where its own line or the bare name's names it."""
@@ -1644,8 +1663,7 @@ def _active_paths(leaf: str, search: _Search, project: Path, log_path: str | Non
     base, path, skill, _ = search.doubts[0]
     described = _description(path)
     log = _log(log_path, launch.started(os.environ.get("CLAUDE_PID"))) if described is not None else None
-    entries = _latest_listing(log, leaf) if log is not None else None
-    if entries is None or entries.get(leaf) != f"- {leaf}: {described}":
+    if log is None or _bare_line(log, leaf) != f"- {leaf}: {described}":
         return False
     doubt = _sure_source(base, path, leaf, skill, project, True)
     search.doubt, search.doubts = ((path, doubt), search.doubts) if doubt else (None, [])

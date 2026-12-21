@@ -401,8 +401,27 @@ class AnActivePathsStartCopy(NestedCase):
     def test_active_then_a_nested_load_runs(self):
         self.log.prompt(self.t)
         self.log.listing(self.t, ("deploy", "d"))
+        self.loads(names=["apps/web:deploy"], listed=[("apps/web:deploy", scoped())])
+        self.assertEqual(self.at(), "")
+
+    def test_a_nested_load_then_active_runs(self):
+        self.loads()
+        self.log.listing(self.t, ("deploy", "d"), ("apps/web:deploy", scoped()))
+        self.assertEqual(self.at(), "")
+
+    def test_active_with_a_nested_load_in_one_row_runs(self):
+        self.log.prompt(self.t)
         self.loads(names=["apps/web:deploy"], listed=[("deploy", "d"), ("apps/web:deploy", scoped())])
         self.assertEqual(self.at(), "")
+
+    def test_a_later_nested_line_that_may_hold_the_name_refuses(self):
+        for at, line in enumerate((nested("apps/api"), scoped()[:-5] + "\u2026")):
+            with self.subTest(line=line[-20:]):
+                self.log = Log(Path(self.tmp.name) / "transcripts" / f"later{at}.jsonl")
+                self.log.prompt(self.t)
+                self.log.listing(self.t, ("deploy", "d"))
+                self.log.listing(self.t + 1, ("apps/api:deploy", line))
+                self.assertIn("`paths`", self.at())
 
     def test_a_nested_copy_listed_last_refuses(self):
         self.log.prompt(self.t)
