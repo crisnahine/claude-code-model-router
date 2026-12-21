@@ -626,8 +626,9 @@ def _refused(name: str, found: set[str], project: Path) -> list[tuple[Path, floa
     for key, value in kept.items():
         if not isinstance(value, dict) or not isinstance(value.get("at"), (int, float)):
             continue
+        # A copy refused as `folder:name` didn't hold the bare name, which a start, personal or command copy then holds.
         named = len(prefix) < 2 and value.get("name") == leaf and (
-            not prefix or _nested_rel(Path(key), project, False) == prefix[0])
+            _nested_rel(Path(key), project, False) == prefix[0] if prefix else not value.get("qualified"))
         if key in found or named:
             hits.append((Path(key), float(value["at"])))
     return hits if hits and agents._same_start(entry, launch.started(pid)) else []
@@ -666,8 +667,9 @@ def _kept_copy(name: str, files: list[Found], project: Path, log_path: object, s
 
 
 def _note_refused(path: Path, name: str) -> None:
-    """Keeps the path of a skill file refused as running above the session's model, when, and the name it was called by
-    without its folder, for this Claude Code process; a record whose process ended goes."""
+    """Keeps the path of a skill file refused as running above the session's model, when, the name it was called by
+    without its folder, and whether the call named a folder, for this Claude Code process; a record whose process ended
+    goes."""
     pid = os.environ.get("CLAUDE_PID")
     began = launch.started(pid)
     if began is None or not pid:
@@ -682,7 +684,7 @@ def _note_refused(path: Path, name: str) -> None:
             entry = {"started": began, "files": {}}
         files = entry["files"]
         files.pop(str(path), None)
-        files[str(path)] = {"at": store.now(), "name": name.rsplit(":", 1)[-1]}
+        files[str(path)] = {"at": store.now(), "name": name.rsplit(":", 1)[-1], **({"qualified": True} if ":" in name else {})}
         for old in list(files)[:-KEPT_REFUSED]:
             del files[old]
         data[pid] = entry

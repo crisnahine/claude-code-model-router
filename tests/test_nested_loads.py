@@ -496,9 +496,10 @@ class ANestedCopyWithNoLimit(NestedCase):
         self.assertEqual(set(data["4242"]), {"started", "files"})
         (file, kept), = data["4242"]["files"].items()
         self.assertTrue(file.endswith("apps/web/.claude/skills/deploy/SKILL.md"))
-        self.assertEqual(set(kept), {"at", "name"})
+        self.assertEqual(set(kept), {"at", "name", "qualified"})
         self.assertIsInstance(kept["at"], float)
         self.assertEqual(kept["name"], "deploy")
+        self.assertIs(kept["qualified"], True)
 
     def test_a_call_that_runs_reads_no_transcript(self):
         self.put(FORK.format("haiku").encode(), self.web / ".claude" / "skills", name="deploy")
@@ -507,6 +508,51 @@ class ANestedCopyWithNoLimit(NestedCase):
         with mock.patch.object(transcript, "marked", wraps=transcript.marked) as read:
             self.assertEqual(self.at(), "")
             self.assertEqual(read.call_count, 0)
+
+
+@OFF_WINDOWS
+class ARootSkillOfTheNameWithNoLimit(NestedCase):
+    """With no limit, a start, personal or command copy holds the bare name over a nested one, which Claude Code offers as
+    `folder:name`. A refusal of `folder:name` holds nothing back from the bare name."""
+
+    def setUp(self):
+        super().setUp()
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
+        self.put(FORK.format("fable").encode(), self.web / ".claude" / "skills", name="deploy")
+
+    def refuse(self, name: str) -> str:
+        with mock.patch.object(store, "_clock", lambda: self.t + 100):
+            return self.at(name)
+
+    def owner(self, root: Path, text: str) -> None:
+        start = self.put(text.encode(), root, name="deploy")
+        for path in (start, self.copy):
+            os.utime(path, (self.when - 100, self.when - 100))
+        self.loads(listed=[("deploy", "d"), ("apps/web:deploy", "d")])
+
+    def test_the_bare_name_runs_after_its_nested_copy_is_refused(self):
+        for where, text in (("start", PLAIN), ("start fork", FORK.format("haiku")), ("personal", PLAIN)):
+            with self.subTest(where=where):
+                root = store.claude_home() / "skills" if where == "personal" else self.project / ".claude" / "skills"
+                self.owner(root, text)
+                self.assertIn("above the session's model", self.refuse("apps/web:deploy"))
+                self.assertEqual(self.at("deploy"), "")
+                (store.data_dir() / "refused-skills.json").unlink()
+                shutil.rmtree(root / "deploy")
+
+    def test_the_bare_name_runs_once_the_refused_folder_is_gone(self):
+        self.owner(self.project / ".claude" / "skills", PLAIN)
+        self.assertIn("above the session's model", self.refuse("apps/web:deploy"))
+        shutil.rmtree(self.copy.parent)
+        self.assertEqual(self.at("deploy"), "")
+
+    def test_the_qualified_name_stays_refused_once_lowered(self):
+        self.owner(self.project / ".claude" / "skills", PLAIN)
+        with mock.patch.object(store, "_clock", lambda: self.t):
+            self.assertIn("above the session's model", self.at("apps/web:deploy"))
+        self.put(FORK.format("haiku").encode(), self.web / ".claude" / "skills", name="deploy")
+        os.utime(self.copy, (self.t + 1, self.t + 1))
+        self.assertIn("changed after that", self.at("apps/web:deploy"))
 
 
 @OFF_WINDOWS
