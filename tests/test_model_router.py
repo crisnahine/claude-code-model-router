@@ -9992,7 +9992,7 @@ class SpawnPaths(Sandbox):
         with mock.patch.object(settings, "_read", wraps=settings._read) as read:
             settings.resolve(cfg.load())
         # Only the files that say whether the session signs in through a gateway, never a project's.
-        own = {store.claude_home() / "settings.json", *map(Path, settings.MANAGED_SETTINGS)}
+        own = {store.claude_home() / "settings.json", *map(Path, settings.MANAGED_SETTINGS), *settings._registry_paths()}
         self.assertLessEqual({p for p in (call.args[0] for call in read.call_args_list) if p.parent not in own}, own)
         # A call the mod sent no layers for reads each settings file once, for its modelOverrides alone.
         with mock.patch.object(settings, "_parse", wraps=settings._parse) as parse:

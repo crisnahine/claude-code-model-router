@@ -1110,6 +1110,7 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
                                             ("4848", ["--worktree", "--resume", "x"], "resume", False),
                                             ("4949", ["--worktree", "-c"], "resume", False)):
             os.environ.update(CLAUDE_PID=pid, CLAUDE_PROJECT_DIR=str(tree))
+            time.sleep(0.1)  # past the slack `launch.changed_by` gives the last edit
             with self.subTest(flags=flags, source=source), mock.patch.object(agents.launch, "started", return_value=began), \
                     mock.patch.object(agents.launch, "argv", lambda pid: ["claude", *flags]):
                 with mock.patch.object(agents.store, "now", time.time):  # the record keeps the real time it was made
