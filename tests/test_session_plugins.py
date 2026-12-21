@@ -1572,7 +1572,7 @@ class AStartSourceClaudeCodeMayNotOffer(SessionPluginCase):
         moved = self.other / "shared" / "deploy"
         shutil.move(str(start.parent), str(moved))
         self.link(moved, start.parent)
-        self.assertEqual(self.at("deploy"), "")
+        self.assertEqual(self.at("deploy") == "", skills.LINKS_FOLLOWED)
         start.parent.unlink()
         command = self.write(self.places()["start command"], FORK.format("haiku"))
         self.link(command, command.parent / "aaa.md")
