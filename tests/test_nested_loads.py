@@ -901,6 +901,15 @@ class TheFolderRecords(NestedCase):
         self.assertIn(self.folder(), kept)
         self.assertNotIn(deep.parents[3], kept)
 
+    def test_a_start_folder_off_a_local_disk_looks_for_no_skills_folder(self):
+        with mock.patch.object(skills, "_disk", lambda path: "smbfs"), \
+                mock.patch.object(skills, "_shallow_skills", side_effect=AssertionError) as walk:
+            self.start()
+        self.assertEqual(walk.call_count, 0)
+        (entry,) = self.records().values()
+        kept = {Path(folder) for record in entry["records"] for folder in record["folders"]}
+        self.assertIn(self.project, kept)
+
 
 @OFF_WINDOWS
 class AnActivePathsStartCopy(NestedCase):

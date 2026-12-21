@@ -1976,7 +1976,8 @@ def remember_start(project: Path) -> None:
     except (OSError, ValueError):
         tops = []
     chains += [(top, start) for top in tops[:START_FOLDERS]]
-    chains += [(folder, start) for folder in _shallow_skills(tops)]
+    # A nested copy off a local disk is never lifted, so its folders need no record.
+    chains += [(folder, start) for folder in _shallow_skills(tops)] if _disk(str(start)) in LOCAL_DISKS else []
     if LINKS_FOLLOWED:
         for root, kind in _start_roots(project, 3):
             for _, file, via in _entries(root, kind)[0]:
