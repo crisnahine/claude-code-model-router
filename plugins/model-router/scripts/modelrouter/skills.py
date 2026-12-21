@@ -423,8 +423,8 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
         return now if expanded else [*now, *search.held.get(path, ())]
     entries = ((path, source, info) for path, source in files for info in judged(path))
     # Claude Code keeps running a nested copy it loaded though its file changes or goes. It reads a start copy again
-    # only at a reload, about 4 seconds after a change in a folder it watches (measured on 2.1.351 and 2.1.352). With no
-    # limit the hook holds a nested copy once it refused the file, and a start copy without a session start record too.
+    # only at a reload, about 4 seconds after a change in a folder it watches, or 0.3 seconds after Claude's own write in
+    # a skills folder (measured on 2.1.351 and 2.1.352). With no limit the hook holds a nested copy once it refused the file, and a start copy without a session start record too.
     # A start copy the listing shows active past its `paths`, or one Claude Code has read that settles the name, runs over
     # every such copy.
     kept = _kept_copy(name, files, snap.project, hook_input.get("transcript_path"), skill, it) \
@@ -3017,8 +3017,17 @@ def _advice(search: _Search, project: Path) -> str:
 
 def _unread_copy(why: str, path: Path, skill: str, it: str, project: Path, gone: bool = False) -> str:
     """The refusal of a start or main checkout file whose copy Claude Code runs the hook can't know: one the session start
-    recorded no copy of, or one changed in a way the hook didn't see, see `_hold`. `gone` is a file removed or renamed."""
+    recorded no copy of, or one changed in a way the hook didn't see, see `_hold`. `gone` is a file removed or renamed, or
+    one whose `name` no longer gives the name."""
     shown = _shown(path, project)
+    if gone and os.path.isfile(path):
+        if why == "wait":
+            return (f"{shown} no longer gives {_name_of(skill, it)} since just now, and Claude Code may still run a copy "
+                    f"of {skill} it read before, which the router can't read, so {it} can't run yet. Ask the user to try "
+                    f"again in a few seconds, once Claude Code has read {shown}.")
+        return (f"{shown} no longer gives {_name_of(skill, it)} since this Claude Code process started, and Claude Code "
+                f"may still run a copy of {skill} it loaded, which the router can't read, so {it} can't run. Ask the user "
+                f"to {RESTART_ANY}, so it loads {shown} as it is now.")
     if gone and why == "wait":
         return (f"{shown} was removed or renamed just now, and Claude Code may still run a copy of {skill} it read "
                 f"before, which the router can't read, so {it} can't run yet. Ask the user to try again in a few seconds, "
@@ -3036,12 +3045,17 @@ def _unread_copy(why: str, path: Path, skill: str, it: str, project: Path, gone:
             f"to {RESTART_ANY}, so it loads {shown} as it is now.")
 
 
+def _name_of(skill: str, it: str) -> str:
+    return "that name" if skill == "the skill" else f"the name {it}"
+
+
 def _held_line(info: dict, path: Path, skill: str, it: str, model: str, where: str, project: Path, gone: bool,
                mod: bool) -> str:
     """The refusal of a copy Claude Code may still run that isn't the file as it is now. `gone` is a file removed or
-    renamed. Only where the mod runs does a limit hold that copy, as without it a limit refuses a file changed since the
+    renamed; one still there whose `name` gives another name reads as changed. Only where the mod runs does a limit hold that copy, as without it a limit refuses a file changed since the
     start."""
     shown = _shown(path, project)
+    gone = gone and not os.path.isfile(path)
     what = "was removed or renamed" if gone else "changed"
     limit = ", or to change max_tier or min_tier in /config" if mod else ""
     if info["held"] == "wait":

@@ -4023,8 +4023,16 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
         path.write_bytes(NAMED.format("deploy2", "opus").encode())
         with self.at({path: self.now - 2}):
             text = self.asked("deploy")
-        self.assertIn("removed or renamed just now", text)
+        self.assertIn("no longer gives the name deploy", text)
+        self.assertNotIn("removed or renamed", text)
+        self.assertIn("once Claude Code has read", text)
         self.assertIn("try again in a few seconds", text)
+        later = skills._unread_copy("restart", path, "the skill deploy", "deploy", self.project, True)
+        self.assertIn("no longer gives the name deploy", later)
+        self.assertIn("so it loads", later)
+        held = skills._held_line({"held": "wait"}, path, "the skill deploy", "deploy", "opus", "x", self.project,
+                                 True, False)
+        self.assertIn("changed just now", held)
         with self.at({path: self.now - 12}):
             self.assertEqual(self.asked("deploy"), "")
 
