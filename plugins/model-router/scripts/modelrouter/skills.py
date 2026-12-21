@@ -441,10 +441,10 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
         # An agent file changed since the session started may not be what Claude Code runs; that matters under a limit.
         # A plugin agent's name may reach more than one file, and the router can't tell which Claude Code took.
         above = agents.above_project(agent, managed, _launch()[0], snap.project, limited)
-        # A plugin sent over a stream-json input replaces an installed plugin of its name, agents too, though not an
-        # agent a managed source or --agents gives.
+        # A plugin sent over a stream-json input replaces the agents of an installed or --plugin-dir plugin of its name,
+        # though not one a managed source or --agents gives (measured on 2.1.351 and 2.1.352).
         if limited and not mod and not above and _plugin_style(agent) and agent.partition(":")[0] != cfg.PLUGIN_NAME \
-                and "stdin" in _unread(_unrecorded(snap.project)[1], agent, snap.project):
+                and "stdin" in _unrecorded(snap.project)[1]:
             who = f"the agent {cfg.plain(agent, None)}" if cfg.plain(agent, None) else "its agent"
             return _deny(f"this session reads its input as stream-json, as the Agent SDK and the IDE extensions do, "
                          f"and a plugin sent over that input may hold {who} that {owner} forks to, which the router "

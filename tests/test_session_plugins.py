@@ -485,20 +485,23 @@ class AStreamJsonSessionsPluginDirPlugin(SessionPluginCase):
         self.mod_ran()
         self.assertEqual(self.asked("forky"), "")
 
-    def test_a_fork_to_its_agent_or_model_routers_own_is_judged_as_before(self):
+    def test_a_fork_to_a_plugin_dir_agent_is_refused_and_model_routers_own_runs(self):
+        # Measured on 2.1.351 and 2.1.352: a stream plugin's agent replaced a --plugin-dir plugin's, unlike its skills.
         self.lenient()
         self.put("context: fork\nagent: devp:fast\n")
-        for start in (["claude"], STREAM):
-            with self.subTest(argv=start):
-                self.started([*start, "--plugin-dir", str(self.root)])
-                self.agent(self.root, "fast", "haiku")
-                self.assertEqual(self.asked("forky"), "")
-                self.agent(self.root, "fast", "opus")
-                self.assertIn("opus", self.asked("forky"))
-        self.started([*STREAM, "--plugin-dir-no-mcp", str(self.root)])
+        self.started(["claude", "--plugin-dir", str(self.root)])
         self.agent(self.root, "fast", "haiku")
-        self.assertIn("agent devp:fast", self.asked("forky"))
+        self.assertEqual(self.asked("forky"), "")
+        self.agent(self.root, "fast", "opus")
+        self.assertIn("opus", self.asked("forky"))
+        self.agent(self.root, "fast", "haiku")
+        for flag in ("--plugin-dir", "--plugin-dir-no-mcp"):
+            with self.subTest(flag=flag):
+                self.started([*STREAM, flag, str(self.root)])
+                self.assertIn("agent devp:fast", self.asked("forky"))
         self.put("context: fork\nagent: model-router:scout\n")
+        self.assertEqual(self.asked("forky"), "")
+        self.put("context: fork\nmodel: haiku\n")
         self.assertEqual(self.asked("forky"), "")
 
     def test_a_bare_name_or_a_name_with_two_colons_keeps_the_stream_rule(self):
