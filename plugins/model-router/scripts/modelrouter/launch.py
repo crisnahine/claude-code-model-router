@@ -4,6 +4,7 @@ environment is never kept, printed or logged."""
 from __future__ import annotations
 
 import json
+import os
 import sys
 from typing import Iterable
 
@@ -49,7 +50,7 @@ def _linux(pid: str, name: str) -> list[bytes]:
 
 
 def argv(pid: object) -> list[str] | None:
-    """The arguments of process `pid`, each one whole, or None where they can't be read, as on Windows."""
+    """The arguments of process `pid`, each one whole, or None where they can't be read for sure."""
     found = _pid(pid)
     if not found:
         return None
@@ -59,11 +60,134 @@ def argv(pid: object) -> list[str] | None:
         elif sys.platform == "darwin":
             read = _darwin(int(found))
             args = [arg.decode("utf-8", "replace") for arg in read[0]] if read else None
+        elif sys.platform == "win32":
+            args = _windows_args(int(found))
         else:
             return None
     except (OSError, ValueError, AttributeError, ImportError):
         return None
     return _from_env(found, args) if args and args[1:2] == ["--args-from-env"] else args
+
+
+def crt_split(line: str) -> list[str]:
+    """A Windows command line split as the Microsoft C runtime from 2008 on splits it. The first argument ends at a space
+    or tab outside quotes, and its quotes are dropped. In the rest, 2n backslashes and a quote give n backslashes and
+    open or close a quote, and 2n+1 give n and a plain quote. Inside quotes, two quotes give one and stay inside, and a
+    line that ends inside quotes ends the last argument."""
+    i, n, first, quoted = 0, len(line), [], False
+    while i < n and (quoted or line[i] not in " \t"):
+        if line[i] == '"':
+            quoted = not quoted
+        else:
+            first.append(line[i])
+        i += 1
+    args = ["".join(first)]
+    while True:
+        while i < n and line[i] in " \t":
+            i += 1
+        if i >= n:
+            return args
+        arg, quoted = [], False
+        while i < n:
+            slashes = 0
+            while i < n and line[i] == "\\":
+                slashes, i = slashes + 1, i + 1
+            if i < n and line[i] == '"':
+                arg.append("\\" * (slashes // 2))
+                if slashes % 2 or quoted and line[i + 1:i + 2] == '"':
+                    arg.append('"')
+                    i += 1 if slashes % 2 else 2
+                else:
+                    quoted, i = not quoted, i + 1
+                continue
+            arg.append("\\" * slashes)
+            if i >= n or not quoted and line[i] in " \t":
+                break
+            arg.append(line[i])
+            i += 1
+        args.append("".join(arg))
+
+
+def _ntdll():
+    import ctypes
+    return ctypes.WinDLL("ntdll")
+
+
+def _shell32():
+    import ctypes
+    return ctypes.WinDLL("shell32", use_last_error=True)
+
+
+def _declare(kernel32, ntdll) -> None:
+    import ctypes
+    void = ctypes.c_void_p
+    kernel32.OpenProcess.argtypes, kernel32.OpenProcess.restype = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32], void
+    kernel32.CloseHandle.argtypes = [void]
+    ntdll.NtQueryInformationProcess.argtypes = [void, ctypes.c_int, void, ctypes.c_ulong, void]
+    ntdll.NtQueryInformationProcess.restype = ctypes.c_long
+
+
+_QUERY, _COMMAND_LINE = 0x1000, 60  # PROCESS_QUERY_LIMITED_INFORMATION, and the NtQueryInformationProcess class
+
+
+def _windows_line(pid: int) -> str | None:
+    """Process `pid`'s command line on Windows, from NtQueryInformationProcess, which gives a UNICODE_STRING and the
+    text after it in the buffer it fills."""
+    import ctypes
+
+    class Text(ctypes.Structure):
+        _fields_ = [("Length", ctypes.c_ushort), ("MaximumLength", ctypes.c_ushort), ("Buffer", ctypes.c_void_p)]
+
+    kernel32, ntdll = _kernel32(), _ntdll()
+    _declare(kernel32, ntdll)
+    handle = kernel32.OpenProcess(_QUERY, False, pid)
+    if not handle:
+        return None
+    head, size = ctypes.sizeof(Text), (ctypes.c_ulong * 1)()
+    try:
+        ntdll.NtQueryInformationProcess(handle, _COMMAND_LINE, None, 0, size)
+        if not head <= size[0] <= head + 0x10000:
+            return None
+        buf = ctypes.create_string_buffer(size[0])
+        if ntdll.NtQueryInformationProcess(handle, _COMMAND_LINE, buf, size[0], size) != 0:
+            return None
+    finally:
+        kernel32.CloseHandle(handle)
+    text = Text.from_buffer(buf)
+    at = (text.Buffer or 0) - ctypes.addressof(buf)
+    if text.Length % 2 or at < head or at + text.Length > len(buf):
+        return None
+    try:
+        return buf.raw[at:at + text.Length].decode("utf-16-le")
+    except UnicodeDecodeError:  # a lone surrogate, which no split here reads the same as Claude Code's runtime
+        return None
+
+
+def _windows_split(line: str) -> list[str] | None:
+    """shell32's CommandLineToArgvW on `line`."""
+    import ctypes
+    shell32, kernel32 = _shell32(), _kernel32()
+    shell32.CommandLineToArgvW.argtypes = [ctypes.c_wchar_p, ctypes.c_void_p]
+    shell32.CommandLineToArgvW.restype = ctypes.POINTER(ctypes.c_wchar_p)
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    count = (ctypes.c_int * 1)()
+    listed = shell32.CommandLineToArgvW(line, count)
+    if not listed:
+        return None
+    try:
+        return [listed[i] or "" for i in range(count[0])]
+    finally:
+        kernel32.LocalFree(listed)
+
+
+def _windows_args(pid: int) -> list[str] | None:
+    """Process `pid`'s arguments on Windows, where the two splits of its command line agree; else None, since Claude
+    Code's runtime may read a line they differ on either way."""
+    line = _windows_line(pid) if 0 < pid < 1 << 32 else None
+    if line is None:
+        return None
+    args = crt_split(line)
+    return args if _windows_split(line) == args else None
 
 
 def _from_env(pid: str, args: list[str]) -> list[str]:
@@ -93,7 +217,8 @@ def _environment(pid: str) -> list[bytes]:
 
 def environ(pid: object, names: Iterable[str]) -> dict[str, str]:
     """The values `names` had in the environment process `pid` started with, for the names set there and no others. Empty
-    where it can't be read (Windows, another user's process)."""
+    where it can't be read: on Windows, whose environment block Claude Code rewrites with the settings' `env` (measured
+    on 2.1.351 and 2.1.352), and for another user's process."""
     wanted, found = set(names), _pid(pid)
     if not wanted or not found:
         return {}
@@ -169,6 +294,22 @@ def started(pid: object) -> float | None:
     except (OSError, ValueError, IndexError, AttributeError, ImportError):
         pass
     return None
+
+
+# How much earlier than `started` a change made after the start can look: Linux counts a start in ticks and reads it up
+# to 0.02 s late (measured), and a Windows file time can trail by a clock tick.
+_START_SLACK = 0.03 if sys.platform.startswith("linux") else 0.02 if sys.platform == "win32" else 0.0
+
+
+def changed_by(info: os.stat_result) -> float:
+    """The latest time the last change to a file could have been, by its status, on the clock `started` reads: a time in
+    whole seconds can be up to a second early, or two where it is even, as on FAT, and one in hundredths a hundredth."""
+    written, changed = info.st_mtime_ns, info.st_ctime_ns
+    return max(written / 1e9 + _coarse(written), changed / 1e9 + _coarse(changed)) + _START_SLACK
+
+
+def _coarse(ns: int) -> float:
+    return 2.0 if ns % 2_000_000_000 == 0 else 1.0 if ns % 1_000_000_000 == 0 else 0.01 if ns % 10_000_000 == 0 else 0.0
 
 
 # Claude Code's options on 2.1.350 and 2.1.351, hidden ones included, by what each takes, as measured: a command line

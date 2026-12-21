@@ -129,8 +129,8 @@ def pin_sources(starts: list, read: dict | None = None) -> tuple[frozenset, froz
     if not live:
         return frozenset(), frozenset(), False
     managed, unread = set(), False
-    for path in MANAGED_SETTINGS:
-        envs = _sections(Path(path), "env", read)
+    for path in (*map(Path, MANAGED_SETTINGS), *_registry_paths()):
+        envs = _sections(path, "env", read)
         unread = unread or envs is None
         managed.update(n for n, v in live.items() for env in envs or () if v in _values(env, n))
     return frozenset(managed), frozenset(_set_by_project(starts, live, read) - managed), unread
@@ -167,7 +167,8 @@ def project_options(starts: list, read: dict | None = None) -> frozenset[str]:
         return frozenset()
     saved = {(f"CLAUDE_PLUGIN_OPTION_{key.upper()}", str(value).lower() if isinstance(value, bool) else value)
              for configs in [*_flag_configs(read),
-                             *(c for path in (store.claude_home() / "settings.json", *map(Path, MANAGED_SETTINGS))
+                             *(c for path in (store.claude_home() / "settings.json", *map(Path, MANAGED_SETTINGS),
+                                              *_registry_paths())
                                for c in _sections(path, "pluginConfigs", read) or ())]
              for plugin, config in configs.items() if plugin.split("@")[0] == cfg.PLUGIN_NAME and isinstance(config, dict)
              for options in [config.get("options")] if isinstance(options, dict)
@@ -425,16 +426,22 @@ CONTROL_KEYS = frozenset({"managedSourcesBehavior", "wslInheritsWindowsSettings"
 
 def _managed_sources(read: dict | None = None, login: bool = False) -> list[list[tuple[Path, dict]]]:
     """The managed sources Claude Code applies on this machine, highest-ranked first, each as its settings objects and
-    their files with the winning one first: the highest-ranked source that holds a policy key (the macOS plist, then the
-    managed files merged), or every such source under a `merge` `managedSourcesBehavior` that the highest-ranked source
-    holding it or a policy key sets. `login` keys come from the first source alone either way. Server-managed settings,
-    the Windows registry and a policy helper aren't read."""
+    their files with the winning one first: the highest-ranked source that holds a policy key (the macOS plist or the
+    Windows HKLM registry, then the managed files merged), or every such source under a `merge` `managedSourcesBehavior`
+    that the highest-ranked source holding it or a policy key sets. `login` keys come from the first source alone either
+    way. The Windows HKCU registry applies alone, and only where no source above it holds a policy key or can't be read,
+    never under a merge and never for login keys (managed-settings.md). Server-managed settings and a policy helper aren't
+    read."""
     paths = [Path(p) for p in MANAGED_SETTINGS]
+    groups = [[p for p in paths if p.suffix == ".plist"], [HKLM] if REGISTRY else [], [p for p in paths if p.suffix != ".plist"]]
     ranked = [[(p, d) for p in group for d in _read(p, read) or [] if isinstance(d, dict)][::-1]  # a later file wins
-              for group in ([p for p in paths if p.suffix == ".plist"], [p for p in paths if p.suffix != ".plist"])]
+              for group in groups]
     decides = next((pairs for pairs in ranked if any(set(d) - CONTROL_KEYS or "managedSourcesBehavior" in d for _, d in pairs)), [])
     merge = not login and next((d["managedSourcesBehavior"] for _, d in decides if "managedSourcesBehavior" in d), None) == "merge"
     sources = [pairs for pairs in ranked if any(set(d) - CONTROL_KEYS for _, d in pairs)]
+    if REGISTRY and not login and not sources and all(_read(p, read) is not None for group in groups for p in group):
+        user = [(HKCU, d) for d in _read(HKCU, read) or [] if isinstance(d, dict)]
+        sources = [user] if any(set(d) - CONTROL_KEYS for _, d in user) else []
     return sources if merge else sources[:1]
 
 
@@ -461,6 +468,253 @@ def _first(project: Path, key: str, read: dict | None = None) -> object:
     paths = _paths(project)
     return next((data[key] for source in ("policy", "local", "project", "user") for _, data in _source(paths, source, read)
                  if key in data), None)
+
+
+def given_sources(argv: list[str] | None, parsed: list[tuple[str, str | None]], sure: bool) -> frozenset[str] | None:
+    """The settings sources the session reads by `--setting-sources`, which the Agent SDK passes from `settingSources`:
+    all three without the flag, and None where the launch arguments can't be read for sure, or the flag
+    holds a value Claude Code doesn't take."""
+    if not argv or not sure:
+        return None
+    value = launch.last(parsed, "--setting-sources")
+    if value is None:
+        return frozenset(("user", "project", "local"))
+    parts = [part.strip() for part in value.split(",") if part.strip()]
+    return frozenset(parts) if all(part in ("user", "project", "local") for part in parts) else None
+
+
+def _flag_layers(read: dict | None, sourced: bool = False) -> list[tuple[Path | None, dict]] | None:
+    """The settings the session's `--settings` flag gives, each with its file (None for inline JSON), or None where they
+    can't be told: the arguments can't be read for sure, the file can't be read, a relative file may have moved, or,
+    unless `sourced`, the arguments give `--setting-sources` at all. Arguments that can't be read at all give none."""
+    argv = launch.argv(os.environ.get("CLAUDE_PID"))
+    found, sure = launch.options(argv)
+    if argv and not sure or not sourced and launch.last(found, "--setting-sources") is not None:
+        return None
+    value = launch.last(found, "--settings")
+    if value is None:
+        return []
+    if value.lstrip().startswith("{"):
+        try:
+            data = store.loads(value, parse_int=store.short_int)
+        except ValueError:
+            return None
+        return [(None, data)] if isinstance(data, dict) else None
+    path = Path(value)
+    if not path.is_absolute():
+        if launch.moved(found):
+            return None
+        path = Path(os.environ.get("CLAUDE_PROJECT_DIR") or ".") / path
+    parsed = _read(path, read)
+    return None if parsed is None else [(path, d) for d in reversed(parsed) if isinstance(d, dict)]
+
+
+def _touched(path: Path, since: float, written: frozenset[str] = frozenset(), made: tuple[Path, ...] = ()) -> bool:
+    """Whether a settings file, or a drop-in folder and its files, changed at or after `since`; a missing one by the
+    folder it would be in, where that folder is there. Claude Code writes in each folder of `written` as it starts and
+    checks out each worktree in `made` after it starts, so neither a missing file's folder there nor a file in such a
+    worktree counts."""
+    if path in _registry_paths():
+        written = _registry_written(path)
+        return written is None or written + 0.02 >= since
+    try:
+        if any(tree == path or tree in path.parents for tree in made):
+            return False
+        if not os.path.lexists(path):
+            if not os.path.isdir(path.parent) or str(path.parent) in written:
+                return False
+            paths = [path.parent]
+        else:
+            paths = [path, *path.iterdir()] if path.is_dir() else [path]
+        return any(launch.changed_by(info) >= since for info in map(os.lstat, paths))
+    except (OSError, ValueError):
+        return True
+
+
+def managed_plugins(read: dict | None = None) -> list[str]:
+    """The plugin ids the managed settings name in `enabledPlugins`, on or off: such a plugin loads ahead of any other of
+    its name (plugins/loading.md, "Name conflicts"). HKCU's count too, though Claude Code honors few of them."""
+    user = [d for d in _read(HKCU, read) or [] if isinstance(d, dict)] if REGISTRY else []
+    return list(dict.fromkeys(key for d in [*_managed(read), *user] if isinstance(d.get("enabledPlugins"), dict)
+                              for key in d["enabledPlugins"]))
+
+
+def plugin_switches(project: Path, added: list[Path], since: float | None = None, read: dict | None = None,
+                    written: frozenset[str] = frozenset(), made: tuple[Path, ...] = ()) -> dict[str, bool | None] | None:
+    """Each plugin id `enabledPlugins` names, with the value that applies: the highest-ranked settings that name it
+    decide, managed first, then the `--settings` flag, local, project, the user's own and last the files of the folders
+    in `added`, the session's `--add-dir` ones (plugins/loading.md, "Find where a plugin is enabled"). None where a file
+    can't be read or, with `since`, changed since then, by `_touched` with `written` and `made`. A value that isn't true
+    or false is None, and so is a true that only an added folder gives, since Claude Code skips that until the folder is
+    trusted. An id HKCU names is None as well: Claude Code ignores an HKCU entry that turns a plugin on."""
+    paths = _paths(project)
+    flag = _flag_layers(read)
+    files = [*map(Path, MANAGED_SETTINGS), *_registry_paths(), *(p for source in ("local", "project", "user") for p in paths[source]
+                                                                 if p not in paths["foreign"])]
+    extra = [folder / ".claude" / name for folder in added for name in ("settings.json", "settings.local.json")]
+    if flag is None or any(_read(p, read) is None for p in (*files, *extra)) or since is not None and (
+            any(_touched(p, since, written, made) for p in (*files, *extra))
+            or any(p is not None and _touched(p, since, written, made) for p, _ in flag)):
+        return None
+    found: dict[str, bool | None] = {}
+    for _, data in [*_managed_files(read), *flag, *(pair for source in ("local", "project", "user")
+                                                     for pair in _source(paths, source, read))]:
+        switches = data.get("enabledPlugins")
+        for key, value in switches.items() if isinstance(switches, dict) else ():
+            found.setdefault(key, value if isinstance(value, bool) else None)
+    low: dict[str, bool | None] = {}
+    for data in (d for path in extra for d in _read(path, read) or [] if isinstance(d, dict)):
+        switches = data.get("enabledPlugins")
+        for key, value in switches.items() if isinstance(switches, dict) else ():
+            low[key] = False if value is False and low.get(key, False) is False else None
+    for data in (d for d in _read(HKCU, read) or [] if isinstance(d, dict)) if REGISTRY else ():
+        switches = data.get("enabledPlugins")
+        found.update(dict.fromkeys(switches if isinstance(switches, dict) else ()))
+    return {**low, **found}
+
+
+REMOTE_SETTINGS = "remote-settings.json"  # where Claude Code keeps the server-managed settings it fetched
+REGISTRY = sys.platform == "win32"  # Windows keeps managed settings in the registry as well
+REGISTRY_KEY = "SOFTWARE\\Policies\\ClaudeCode"
+# The two registry sources, as `_read` takes them: HKLM ranks with the macOS plist, HKCU below the managed files.
+HKLM, HKCU = Path("HKLM\\" + REGISTRY_KEY), Path("HKCU\\" + REGISTRY_KEY)
+REGISTRY_VALUES = 1000  # values in the key past which it isn't read
+
+
+def _registry_paths() -> tuple[Path, ...]:
+    return (HKLM, HKCU) if REGISTRY else ()
+
+
+def _registry_key(path: Path, key: str):
+    """`key` in the hive of the registry source `path`, opened in the 64-bit view, as Claude Code's reg.exe reads it."""
+    import winreg  # here, not at the top: only Windows has it
+    hive = winreg.HKEY_LOCAL_MACHINE if path == HKLM else winreg.HKEY_CURRENT_USER
+    return winreg.OpenKey(hive, key, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY)
+
+
+def _registry(path: Path) -> list | None:
+    """What a registry source holds, as `_read` gives a file's: its `Settings` value's settings object, [] where the key or
+    the value isn't there, None where it can't be read for sure. Claude Code 2.1.352 reads the value with reg.exe and takes
+    it under that exact name, as REG_SZ or REG_EXPAND_SZ text, unexpanded. A value of another type or name case, or one
+    that isn't a JSON object, stops a start from HKLM and is skipped from HKCU, and reads as unsure here."""
+    try:
+        import winreg
+        try:
+            key = _registry_key(path, REGISTRY_KEY)
+        except FileNotFoundError:
+            return []
+        with key:
+            count = winreg.QueryInfoKey(key)[1]
+            if count > REGISTRY_VALUES:
+                return None
+            found = [entry for entry in (winreg.EnumValue(key, i) for i in range(count)) if entry[0].lower() == "settings"]
+    except (OSError, ImportError, AttributeError, ValueError, TypeError):
+        return None
+    if not found:
+        return []
+    name, value, kind = found[0]
+    if name != "Settings" or kind not in (winreg.REG_SZ, winreg.REG_EXPAND_SZ) or not isinstance(value, str) \
+            or len(value) > SETTINGS_MAX_BYTES:
+        return None
+    try:
+        data = store.loads(value, parse_int=store.short_int, parse_constant=_not_json)
+    except ValueError:
+        return None
+    return [data] if isinstance(data, dict) else None
+
+
+def _registry_written(path: Path) -> float | None:
+    """When the registry source's key, or the nearest key above it that is there, was last written, in seconds since the
+    epoch; None where that can't be read."""
+    try:
+        import winreg
+        parts = REGISTRY_KEY.split("\\")
+        for depth in range(len(parts), 0, -1):
+            try:
+                with _registry_key(path, "\\".join(parts[:depth])) as key:
+                    # A FILETIME counts 100 ns from 1601.
+                    return (winreg.QueryInfoKey(key)[2] - 116_444_736_000_000_000) / 1e7
+            except FileNotFoundError:
+                continue
+    except (OSError, ImportError, AttributeError, TypeError):
+        pass
+    return None
+
+
+def _policy_files() -> list[Path]:
+    """The managed settings files and folders, with the macOS per-user managed preferences file and the Windows registry
+    sources."""
+    files = [*map(Path, MANAGED_SETTINGS), *_registry_paths()]
+    if sys.platform == "darwin":
+        try:
+            import pwd  # here, not at the top: Windows has none
+            files.append(Path("/Library/Managed Preferences") / pwd.getpwuid(os.getuid()).pw_name
+                         / "com.anthropic.claudecode.plist")
+        except (KeyError, OSError, ImportError):
+            files.append(Path("/Library/Managed Preferences"))  # a folder, which reads as unreadable
+    return files
+
+
+def _unread_policy(read: dict | None, words: tuple[bytes, ...]) -> bool:
+    """Whether managed settings the hook can't read may set one of `words`: where a managed file or registry source can't
+    be read or names a `policyHelper`, whose output counts as managed; or where the server-managed settings Claude Code
+    keeps in the config folder can't be read or mention one of `words` or a policy helper. Any mention counts, since that
+    file's shape isn't documented."""
+    for path in _policy_files():
+        found = _read(path, read)
+        if found is None or any(isinstance(d, dict) and "policyHelper" in d for d in found):
+            return True
+    remote = store.claude_home() / REMOTE_SETTINGS
+    try:
+        if not os.path.lexists(remote):
+            return False
+        raw = store.read_head(remote, SETTINGS_MAX_BYTES + 1)
+    except (OSError, ValueError):
+        return True
+    return raw is None or any(word in raw for word in (*words, b"policyHelper"))
+
+
+def custom_skills_on(read: dict | None = None) -> bool:
+    """Whether no managed setting locks skills and commands to plugins: `strictPluginOnlyCustomization` true, or a list
+    holding "skills", turns off personal, project and `--add-dir` skills and commands; a value Claude Code can't read
+    counts as true. Every managed source counts, HKCU too, whichever applies. False where a managed source the hook can't
+    read may set it."""
+    if _unread_policy(read, (b"strictPluginOnlyCustomization",)):
+        return False
+    for path in _policy_files():
+        for data in _read(path, read) or []:
+            value = data.get("strictPluginOnlyCustomization", False) if isinstance(data, dict) else False
+            if value is not False and not (isinstance(value, list) and all(isinstance(v, str) for v in value)
+                                           and "skills" not in value):
+                return False
+    return True
+
+
+def bundled_on(project: Path, variables: tuple[str, ...], read: dict | None = None) -> bool:
+    """Whether no settings file turns bundled skills off: no `disableBundledSkills` but false, and no `env` that sets one
+    of `variables`, in managed settings, the `--settings` flag, or the local, project and user files (skills.md,
+    "Bundled skills"). False where a file, the flag or a managed source can't be read, and where the launch arguments
+    can't be read for sure. Every managed source counts, HKCU too, whichever applies. Claude Code applies a change to the
+    setting at once, and reads it only from the sources `--setting-sources` names, the flag and managed settings
+    (measured on 2.1.351 and 2.1.352), so the files are read as they are now."""
+    paths = _paths(project)
+    flag = _flag_layers(read, sourced=True)
+    argv = launch.argv(os.environ.get("CLAUDE_PID"))
+    sources = given_sources(argv, *launch.options(argv))
+    # The hook's folder's files count too: after a `/cd` Claude Code reads them.
+    files = [*_policy_files(), *(p for source in ("local", "project", "user") if source in (sources or ()) for p in paths[source])]
+    if flag is None or sources is None or any(_read(p, read) is None for p in files) \
+            or _unread_policy(read, (b"disableBundledSkills", *(name.encode() for name in variables))):
+        return False
+    for data in [*(d for _, d in flag), *(d for p in files for d in _read(p, read) or [])]:
+        if not isinstance(data, dict):
+            continue
+        env = data.get("env")
+        if data.get("disableBundledSkills", False) is not False or isinstance(env, dict) and any(
+                str(value).strip().lower() not in ("", "0", "false", "no", "off")
+                for name in variables for value in _values(env, name)):
+            return False
+    return True
 
 
 def listed_folders(project: Path) -> list[str]:
@@ -531,6 +785,11 @@ def _read(path: Path, read: dict | None) -> list | None:
     ignores it for its size, None when one can't be read. Kept in `read`, so one hook run reads a file once."""
     if read is not None and path in read:
         return read[path]
+    if path in _registry_paths():
+        found = _registry(path)
+        if read is not None:
+            read[path] = found
+        return found
     try:
         if not os.path.lexists(path):
             return []

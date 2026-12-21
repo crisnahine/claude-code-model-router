@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import datetime as _dt
 import functools
+import os
 import re
+import stat
 from typing import Callable, Iterator
 
 from . import store
@@ -333,6 +335,136 @@ class Rows:
             if at is not None:
                 told.append(at)
         return told
+
+
+# What Claude Code puts after a nested skill's description in a skill listing row (measured on 2.1.351 and 2.1.352): the
+# `from` form, and the `scoped to` form a `folder:name` line takes beside a start skill of the bare name.
+NESTED_FROM = " (from {rel}/.claude/skills \u2014 applies when working on files under {rel}/)"
+NESTED_SCOPED = (' (scoped to {rel}/ \u2014 use this instead of the unscoped "{name}" skill when the files being changed are '
+                 "under {rel}/)")
+WALK_LINES = 20000  # lines looked back through for a row's parent
+WALK_STEPS = 1000  # rows walked up from a skill's load row
+
+
+def _suffix(template: str) -> re.Pattern:
+    pattern, rel = "", False
+    for piece in re.split(r"(\{rel\}|\{name\})", template):
+        if piece == "{rel}":
+            pattern += "(?P=rel)" if rel else "(?P<rel>[^\n]+?)"
+            rel = True
+        else:
+            pattern += '(?P<name>[^\n"]*)' if piece == "{name}" else re.escape(piece)
+    return re.compile(pattern + r"\Z")
+
+
+_NESTED = (("from", _suffix(NESTED_FROM)), ("scoped", _suffix(NESTED_SCOPED)))
+
+
+def listing_entries(attachment: object) -> dict[str, str] | None:
+    """A skill listing row's line for each name it lists, by name, or None where its shape isn't one read here: a line
+    starts `- name: ` in the order of `names`, and a description that holds a line break goes on in the lines after it."""
+    content = attachment.get("content") if isinstance(attachment, dict) else None
+    names = attachment.get("names") if isinstance(attachment, dict) else None
+    if not isinstance(content, str) or not isinstance(names, list) or not names \
+            or not all(isinstance(name, str) and name for name in names) or len(set(names)) != len(names):
+        return None
+    found: dict[str, str] = {}
+    lines: list[str] = []
+    at = 0  # the next name whose line is looked for
+    for line in content.split("\n"):
+        if at < len(names) and line.startswith(f"- {names[at]}: "):
+            if lines:
+                found[names[at - 1]] = "\n".join(lines)
+            lines, at = [line], at + 1
+        elif not lines:
+            return None
+        else:
+            lines.append(line)
+    if at != len(names):
+        return None
+    found[names[-1]] = "\n".join(lines)
+    return found
+
+
+def nested(entry: str | None, name: str) -> tuple[str, str] | None:
+    """The folder, relative to the start folder, of a nested skill a listing line names, and the form of its suffix:
+    "from" or "scoped". None where the line has no such suffix, or Claude Code cut it."""
+    if not entry or entry.endswith("\u2026"):
+        return None
+    for form, pattern in _NESTED:
+        found = pattern.search(entry)
+        if found and (form == "from" or found.group("name") == name):
+            return found.group("rel"), form
+    return None
+
+
+def since(path: str, began: float, most: int) -> tuple[list[str], int] | None:
+    """The lines of a transcript, from the start of the file or of the last `most` bytes, and the bytes read; None where
+    it can't be read, or where the part read may not hold every row written since `began`."""
+    try:
+        with open(os.path.expanduser(path), "rb") as fh:
+            if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                return None
+            size = os.fstat(fh.fileno()).st_size
+            fh.seek(max(0, size - most))
+            raw = fh.read(most)
+    except (OSError, ValueError):
+        return None
+    lines = raw.decode("utf-8", "replace").split("\n")
+    if size > most:
+        lines = lines[1:]  # the line the cut fell in
+        first = next((at for line in lines if '"timestamp"' in line and (at := _written_at(_row(line))) is not None),
+                     None)
+        if first is None or first >= began:
+            return None
+    return lines, len(raw)
+
+
+def _row(line: str) -> dict | None:
+    try:
+        row = store.loads(line)
+    except ValueError:
+        return None
+    return row if isinstance(row, dict) else None
+
+
+def stamped(line: str) -> tuple[dict, float] | None:
+    """The row on the line and its time, where it has both."""
+    row = _row(line)
+    at = None if row is None else _written_at(row)
+    return None if at is None else (row, at)
+
+
+def _typed(row: dict) -> bool:
+    """A prompt row: a user row that is no tool result and nothing Claude Code added."""
+    return row.get("type") == "user" and not row.get("isMeta") and not row.get("isCompactSummary") \
+        and "toolUseResult" not in row and not any(block.get("type") == "tool_result" for block in _blocks(row))
+
+
+def turn_start(lines: list[str], at: int) -> float | None:
+    """When the turn that wrote the row at `at` began, up its `parentUuid` chain in the same file: the time of the row
+    above the assistant rows that made the call, or of the prompt where a prompt comes first, as an @-mention's does.
+    None where the chain breaks or runs out."""
+    row, seen = _row(lines[at]), False
+    for _ in range(WALK_STEPS):
+        parent = row.get("parentUuid") if row is not None else None
+        if not isinstance(parent, str) or not parent:
+            return None
+        key, found = f'"{parent}"', None
+        for i in range(at - 1, max(-1, at - 1 - WALK_LINES), -1):
+            if key in lines[i]:
+                above = _row(lines[i])
+                if above is not None and above.get("uuid") == parent:
+                    found = i, above
+                    break
+        if found is None:
+            return None
+        at, row = found
+        assistant = row.get("type") == "assistant"
+        if seen and not assistant or not seen and _typed(row):
+            return _written_at(row)
+        seen = seen or assistant
+    return None
 
 
 _kept_tail_and_rows: tuple = (None, None)

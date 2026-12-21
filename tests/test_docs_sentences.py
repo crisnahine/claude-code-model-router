@@ -10,24 +10,40 @@ LONG = 40
 # The CHANGELOG is left out: its entries are written once and stay as they were.
 # Lower a number when you split a sentence. The count and this table must agree, so the table never lags behind.
 ALLOWED = {
-    "README.md": 11,
+    "README.md": 8,
     "CONTRIBUTING.md": 2,
-    "docs/ARCHITECTURE.md": 76,
-    "docs/BENCHMARKS.md": 54,
-    "docs/FAQ.md": 19,
-    "docs/GLOSSARY.md": 14,
-    "docs/GUIDE.md": 62,
-    "docs/PERFORMANCE.md": 1,
+    "docs/ARCHITECTURE.md": 106,
+    "docs/BENCHMARKS.md": 64,
+    "docs/CLAUDE_CODE_DOCS.md": 43,
+    "docs/FAQ.md": 17,
+    "docs/GLOSSARY.md": 13,
+    "docs/GUIDE.md": 61,
+    "docs/PERFORMANCE.md": 2,
     "docs/RELEASING.md": 2,
     "docs/ROADMAP.md": 2,
-    "docs/SECURITY.md": 62,
-    "docs/TESTING.md": 5,
+    "docs/SECURITY.md": 61,
+    "docs/TESTING.md": 12,
 }
 
 
+def cells(row: str) -> list[str]:
+    """A table row's cells, split on each `|` outside inline code; a separator row has none."""
+    found, current, code = [], "", False
+    for char in row.strip().strip("|"):
+        if char == "`":
+            code = not code
+        if char == "|" and not code:
+            found.append(current)
+            current = ""
+        else:
+            current += char
+    found.append(current)
+    return [] if all(re.fullmatch(r"\s*:?-+:?\s*", cell) for cell in found) else [cell.strip() for cell in found]
+
+
 def sentences(text: str) -> list[str]:
-    """The prose sentences of a page: no code fence, comment, tag, table row or heading, a link as its text, and each list
-    item and each wrapped paragraph read as its own run of words."""
+    """The prose sentences of a page: no code fence, comment, tag or heading, a link as its text, and each list item,
+    each wrapped paragraph and each table cell read as its own run of words."""
     text = re.sub(r"```.*?```", " ", text, flags=re.S)
     text = re.sub(r"<!--.*?-->", " ", text, flags=re.S)
     text = re.sub(r"`[^`\n]*`", lambda code: code[0].replace("<", "{").replace(">", "}"), text)  # `<<EOF` is no tag
@@ -50,10 +66,11 @@ def sentences(text: str) -> list[str]:
         blocks.append(" ".join(current))
     found: list[str] = []
     for block in blocks:
-        if block.startswith(("|", "#")):
+        if block.startswith("#"):
             continue
         block = re.sub(r"^([-*]|\d+\.) |^> ", "", block)
-        found.extend(re.split(r"(?<=[.!?])\s+(?=[A-Z`\[(\"'])", block))
+        for run in cells(block) if block.startswith("|") else [block]:
+            found.extend(re.split(r"(?<=[.!?])\s+(?=[A-Z`\[(\"'])", run))
     return found
 
 
@@ -83,10 +100,15 @@ class Counter(unittest.TestCase):
         self.assertEqual(long_sentences(items), [])
         self.assertEqual(len(long_sentences(f"- {' '.join(['word'] * 41)}.\n- short.\n")), 1)
 
-    def test_a_table_row_a_fence_a_heading_and_a_comment_are_skipped(self):
+    def test_a_fence_a_heading_a_comment_and_a_table_separator_are_skipped(self):
         words = " ".join(["word"] * 50)
-        text = f"| {words} | x |\n\n```\n{words}.\n```\n\n# {words}\n\n<!-- {words} -->\n"
+        text = f"| a | b |\n|---|:---:|\n\n```\n{words}.\n```\n\n# {words}\n\n<!-- {words} -->\n"
         self.assertEqual(long_sentences(text), [])
+
+    def test_each_table_cell_counts_alone(self):
+        words = " ".join(["word"] * 30)
+        self.assertEqual(long_sentences(f"| {words} | {words} |\n"), [])
+        self.assertEqual(len(long_sentences(f"| {words} `a|b` {words}. | x |\n")), 1)
 
     def test_an_angle_bracket_in_inline_code_is_no_tag(self):
         text = "Run `a <<EOF` and then " + " ".join(["word"] * 30) + " and `b > c` and " + " ".join(["more"] * 10) + "."

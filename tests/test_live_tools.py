@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT / "plugins" / "model-router" / "scripts"))
 import headless  # noqa: E402
 import live_check  # noqa: E402
 import live_probe  # noqa: E402
+import skill_probe  # noqa: E402
 from modelrouter import hooks  # noqa: E402
 from support import SLOWDOWN, FakeProc, Sandbox  # noqa: E402
 
@@ -108,6 +109,87 @@ class ScriptedModel(unittest.TestCase):
         self.assertEqual(live_probe.returned(body), json.dumps("x" * 900)[:400])
         self.assertIsNone(live_probe.returned({"messages": [{"content": "plain text"}]}))
         self.assertIsNone(live_probe.returned({}))
+
+
+class SkillProbe(unittest.TestCase):
+    def body(self, first: str, results: int = 0, stream: bool = True) -> dict:
+        messages = [{"role": "user", "content": first}]
+        messages += [{"role": "user", "content": [{"type": "tool_result", "content": f"r{n}"}]} for n in range(results)]
+        return {"stream": stream, "tools": [{"name": "Skill"}], "messages": messages}
+
+    def test_the_main_conversation_reads_then_calls_each_skill_in_turn_and_a_fork_says_done(self):
+        skill_probe.steps[:] = [("/w/a.txt", "read"), ("light", "haiku"), ("heavy", "refused")]
+        self.addCleanup(skill_probe.steps.clear)
+        calls = [skill_probe.answer(self.body(skill_probe.GO, n)) for n in range(4)]
+        self.assertEqual([(who, block.get("name"), block.get("input"), stop) for who, block, stop in calls],
+                         [("main", "Read", {"file_path": "/w/a.txt"}, "tool_use"),
+                          ("main", "Skill", {"skill": "light"}, "tool_use"), ("main", "Skill", {"skill": "heavy"}, "tool_use"),
+                          ("main", None, None, "end_turn")])
+        self.assertEqual(skill_probe.answer(self.body("Say PROBE-DUAL-NESTED-BODY."))[0], "fork:PROBE-DUAL-NESTED-BODY")
+        self.assertEqual(skill_probe.answer(self.body(skill_probe.GO, stream=False))[0], "side")
+        self.assertEqual(skill_probe.results(self.body("x", 2)), ["r0", "r1"])
+
+    def test_each_call_passes_only_on_what_it_must_do(self):
+        calls = [("/w/a.txt", "read"), ("light", "haiku"), ("heavy", "refused"), ("simplify", "runs"),
+                 ("probe-extra:near", "haiku"), ("dual", "haiku")]
+        refusal = skill_probe.REFUSED + "no."
+        rows = [{"who": "main", "results": ["hello", "Done.", refusal, "Launching skill: simplify", "Done.", "Done."]},
+                {"who": "fork:PROBE-LIGHT-BODY", "model": "claude-haiku-4-5"},
+                {"who": "fork:PROBE-NEAR-BODY", "model": "claude-haiku-4-5"},
+                {"who": "fork:PROBE-DUAL-BODY", "model": "claude-haiku-4-5"}]
+        with unittest.mock.patch.object(skill_probe, "seen", rows):
+            verdicts = skill_probe.checked(calls)
+        self.assertEqual(len(verdicts), 5)
+        self.assertTrue(all(verdicts.values()))
+        bad = [{"who": "main", "results": ["hello", refusal, "Done.", "Launching skill: simplify", refusal, "Done."]},
+               {"who": "fork:PROBE-LIGHT-BODY", "model": "claude-opus-4-7"},
+               {"who": "fork:PROBE-HEAVY-BODY", "model": "claude-opus-4-7"},
+               {"who": "fork:PROBE-SIMPLIFY-NESTED-BODY", "model": "claude-fable-5-2"},
+               {"who": "fork:PROBE-DUAL-NESTED-BODY", "model": "claude-fable-5-2"}]
+        with unittest.mock.patch.object(skill_probe, "seen", bad):
+            self.assertEqual(list(skill_probe.checked(calls).values()), [False] * 5)
+
+    def test_the_router_copy_loads_no_mod_and_keeps_every_hook(self):
+        with tempfile.TemporaryDirectory() as home:
+            paths = skill_probe.build(os.path.realpath(home), 2)
+            copied = json.loads(Path(paths["copy"], "hooks", "hooks.json").read_text(encoding="utf-8"))
+            shipped = json.loads((ROOT / "plugins" / "model-router" / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+            self.assertNotIn("modules", copied)
+            self.assertEqual(copied["hooks"], shipped["hooks"])
+            self.assertIn(" ", paths["far"])
+            self.assertTrue(Path(paths["far"], ".claude", "skills", "far", "SKILL.md").is_file())
+            self.assertTrue(Path(home, "config-1", "skills", "dual", "SKILL.md").is_file())
+            labels = [session[0] for session in skill_probe.sessions(paths)]
+        self.assertEqual(labels[:4], ["Flags", "Setting sources", "Bundled skills off", "Args from env"])
+
+    def test_each_shell_gets_the_arguments_quoted_its_own_way(self):
+        args = ["-p", "go", "--add-dir", "C:\\far dir", "it's"]
+        self.assertEqual(skill_probe.started("claude", args, "direct"), ["claude", *args])
+        self.assertEqual(skill_probe.started("claude", args, "cmd"),
+                         'cmd.exe /d /s /c "claude -p go --add-dir "C:\\far dir" it\'s"')
+        with unittest.mock.patch.object(skill_probe.shutil, "which", lambda name: "pwsh" if name == "pwsh" else None):
+            self.assertEqual(skill_probe.started("claude", args, "powershell")[-1],
+                             "& claude '-p' 'go' '--add-dir' 'C:\\far dir' 'it''s'; exit $LASTEXITCODE")
+        with unittest.mock.patch.object(skill_probe, "git_bash", lambda: "bash.exe"):
+            self.assertEqual(skill_probe.started("claude", args, "bash"),
+                             ["bash.exe", "-c", "claude -p go --add-dir 'C:\\far dir' 'it'\"'\"'s'"])
+
+    def test_the_recording_hook_writes_only_whether_each_launch_reader_held(self):
+        launched = {name: value for name, value in os.environ.items() if name != "MR_SKILL_PROBE_ADDED"}
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], env={**launched, **skill_probe.LAUNCHED})
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        with tempfile.TemporaryDirectory() as home:
+            out = os.path.join(home, "launch.jsonl")
+            env = {**os.environ, "CLAUDE_PID": str(child.pid), "MR_SKILL_PROBE_ADDED": "settings"}
+            subprocess.run([sys.executable, "-c", skill_probe.RECORD, out, str(ROOT / "plugins" / "model-router" / "scripts")],
+                           env=env, check=True, timeout=60 * SLOWDOWN)
+            with open(out, encoding="utf-8") as file:
+                row = json.loads(file.read())
+        self.assertTrue(all(isinstance(value, bool) for value in row.values()))
+        held = {name for name, value in row.items() if value} - {"splits_agree", "launch_kept"}
+        self.assertEqual(held, {"argv", "options_sure", "hook_got_settings_env"})
+        self.assertEqual(row.get("splits_agree", False), os.name == "nt")
 
 
 class RefusalVerdicts(unittest.TestCase):

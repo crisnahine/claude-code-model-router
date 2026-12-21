@@ -1315,7 +1315,7 @@ class AnchoredRules(unittest.TestCase):
             (link / "work").mkdir()
             cmd, _ = run.command("x", {"id": "d"}, options, {}, "workflow")
             tools = cmd[cmd.index("--allowedTools") + 1:]
-            spelled, real = str(work.absolute()).lstrip("/"), str(work.resolve()).lstrip("/")
+            spelled, real = (run._rule_path(str(p)).lstrip("/") for p in (work.absolute(), work.resolve()))
             self.assertNotEqual(spelled, real)
             temp = [f"Read(//{str(p).lstrip('/')}/**)" for p in (link / f"claude-{os.getuid()}",
                                                                  Path(tmp).resolve() / "real" / f"claude-{os.getuid()}")
@@ -5851,7 +5851,7 @@ class Harness(unittest.TestCase):
         _, _, cmd = self.settings_for(scratch=str(work.parent))
         tools = cmd[cmd.index("--allowedTools") + 1:]
         # The rule is `//` and the path with its leading slash dropped, once as spelled and once resolved.
-        spelled = [f"Edit(//{str(p).lstrip('/')}/**)" for p in dict.fromkeys([work.absolute(), work.resolve()])]
+        spelled = [f"Edit(//{run._rule_path(str(p)).lstrip('/')}/**)" for p in dict.fromkeys([work.absolute(), work.resolve()])]
         temp = work.parent / f"claude-{getattr(os, 'getuid', lambda: 0)()}"  # the run's own temp folder, read back
         read = ([f"Read(//{str(p).lstrip('/')}/**)" for p in dict.fromkeys([temp.absolute(), temp.resolve()])]
                 if hasattr(os, "getuid") else [])

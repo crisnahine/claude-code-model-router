@@ -7,19 +7,22 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sys
 import time
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from test_skill_forks import SkillCase
-from modelrouter import hooks, skills, store
+from modelrouter import hooks, settings, skills, store
 from modelrouter import mod as modpath
 
 FORK = "---\ndescription: d\ncontext: fork\nmodel: {}\n---\nx\n"
 PLAIN = "---\ndescription: d\n---\nx\n"
 STREAM = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
 UNSURE = ["claude bg-spare", "--bg-spare", "/tmp/x.sock"]
+NAMED = FORK.replace("---\n", "---\nname: {}\n", 1)
 
 
 class SessionPluginCase(SkillCase):
@@ -78,6 +81,10 @@ class SessionPluginCase(SkillCase):
 
 
 class APluginDirFolderIsSearched(SessionPluginCase):
+    def setUp(self):
+        super().setUp()
+        self.lenient()
+
     def test_a_fork_above_the_cap_is_refused_by_each_flag_form(self):
         root = self.plugin(self.other / "devp", "devp")
         for argv in (["claude", "--plugin-dir", str(root)], ["claude", f"--plugin-dir={root}"],
@@ -180,10 +187,10 @@ class APluginDirFolderIsSearched(SessionPluginCase):
         self.assertEqual(self.verdict("devp:gamma"), "deny")
         self.assertEqual(self.verdict("devp:beta"), "deny")
 
-    def test_on_a_disk_that_ignores_case_a_name_of_another_case_finds_the_skill_by_path(self):
+    def test_a_name_of_another_case_finds_the_skill_by_path_only_on_a_disk_that_ignores_case(self):
         self.put(FORK.format("opus").encode(), name="gamma")
-        ignores = (self.project / ".claude" / "SKILLS").exists()
         self.assertEqual(self.verdict("gamma"), "deny")
+        ignores = (self.project / ".claude" / "SKILLS").exists()
         self.assertEqual(self.verdict("Gamma"), "deny" if ignores else "")
 
     def test_a_name_matches_in_its_own_case_only(self):
@@ -221,6 +228,10 @@ class APluginDirFolderIsSearched(SessionPluginCase):
 
 
 class ThePluginDirsVariableIsSearched(SessionPluginCase):
+    def setUp(self):
+        super().setUp()
+        self.lenient()
+
     def test_each_folder_it_lists_is_searched(self):
         first = self.plugin(self.other / "devp", "devp", "haiku")
         second = self.plugin(self.other / "devq", "devq")
@@ -270,6 +281,7 @@ class ThePluginDirsVariableIsSearched(SessionPluginCase):
 class APluginTheRouterCantReadRefuses(SessionPluginCase):
     def setUp(self):
         super().setUp()
+        self.lenient()
         self.installed(self.plugin(self.home / "plugins" / "cache" / "mk" / "acme" / "1.0", "acme", "haiku"), "acme@mk")
         self.put("context: fork\nmodel: haiku\n")
 
@@ -342,10 +354,15 @@ class WithoutTheModUnseenPluginsRefuse(SessionPluginCase):
         self.started(STREAM)
         self.assertEqual(self.verdict("acme:deploy"), "deny")
 
-    def test_a_bare_name_and_the_routers_own_skills_still_run(self):
+    def test_a_bare_name_a_start_copy_or_a_bundled_skill_holds_and_the_routers_own_skills_still_run(self):
+        # Measured on 2.1.351 and 2.1.352: a plugin's skill named simplify or security-review didn't run over the bundled one.
         self.started(STREAM)
         self.assertEqual(self.verdict("forky"), "")
         self.assertEqual(self.verdict("model-router:route"), "")
+        self.assertEqual(self.verdict("simplify"), "")
+        self.assertEqual(self.verdict("deploy"), "deny")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"}):
+            self.assertEqual(self.verdict("simplify"), "deny")
 
     def test_once_the_mod_announced_the_session_they_run(self):
         self.started(STREAM)
@@ -399,6 +416,102 @@ class WithoutTheModUnseenPluginsRefuse(SessionPluginCase):
         (self.home / "skills" / "deploy" / "SKILL.md").unlink()
         self.mod_ran()
         self.assertEqual(self.verdict("deploy"), "")
+
+
+class AStreamJsonSessionsPluginDirPlugin(SessionPluginCase):
+    """With stream-json input, a `plugin:skill` name of a plugin a `--plugin-dir` flag loads counts as that plugin's, as
+    it does without that input. Measured on 2.1.351 and 2.1.352: a plugin sent over the input, before the prompt or
+    mid-turn, never replaced such a plugin of its name, and did replace an installed one."""
+
+    def setUp(self):
+        super().setUp()
+        self.root = self.plugin(self.other / "devp", "devp", "haiku")
+
+    def test_its_skill_runs_and_is_judged_by_its_model(self):
+        self.started([*STREAM, "--plugin-dir", str(self.root)])
+        self.assertEqual(self.asked("devp:deploy"), "")
+        self.started([*STREAM, f"--plugin-dir={self.root}"])
+        self.assertEqual(self.asked("devp:deploy"), "")
+        self.plugin(self.root, "devp", "opus")
+        self.assertIn("opus", self.asked("devp:deploy"))
+
+    def test_a_typed_command_of_the_plugin_runs(self):
+        self.started([*STREAM, "--plugin-dir", str(self.root)])
+        out = hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "hook_event_name": "UserPromptExpansion",
+                                 "expansion_type": "slash_command", "command_name": "devp:deploy", "command_args": "",
+                                 "command_source": "plugin", "prompt": "/devp:deploy"})
+        self.assertIsNone(out)
+
+    def test_an_installed_plugin_of_the_name_is_still_refused(self):
+        shutil.rmtree(self.root)
+        installed = self.plugin(self.home / "plugins" / "cache" / "mk" / "devp" / "1.0", "devp", "haiku")
+        self.installed(installed, "devp@mk")
+        (self.home / "settings.json").write_bytes(json.dumps({"enabledPlugins": {"devp@mk": True}}).encode())
+        self.started(["claude", "-p"])
+        self.assertEqual(self.asked("devp:deploy"), "")
+        self.started(STREAM)
+        self.assertIn("stream-json", self.asked("devp:deploy"))
+
+    def test_plugin_dir_no_mcp_and_the_plugin_dirs_variable_are_still_refused(self):
+        self.started([*STREAM, "--plugin-dir-no-mcp", str(self.root)])
+        self.assertIn("stream-json", self.asked("devp:deploy"))
+        self.started(STREAM)
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_PLUGIN_DIRS": str(self.root)}):
+            self.assertIn("stream-json", self.asked("devp:deploy"))
+        self.started(["claude", "--plugin-dir-no-mcp", str(self.root)])
+        self.assertEqual(self.asked("devp:deploy"), "")
+
+    def test_without_stream_json_the_plugin_runs_as_before(self):
+        self.started(["claude", "--plugin-dir", str(self.root)])
+        self.assertEqual(self.asked("devp:deploy"), "")
+        self.plugin(self.root, "devp", "opus")
+        self.assertIn("opus", self.asked("devp:deploy"))
+
+    def test_a_fork_to_an_installed_plugins_agent_is_refused(self):
+        self.lenient()
+        installed = self.plugin(self.home / "plugins" / "cache" / "mk" / "acme" / "1.0", "acme", "haiku", PLAIN)
+        self.agent(installed, "fast", "haiku")
+        self.installed(installed, "acme@mk")
+        self.put("context: fork\nagent: acme:fast\n")
+        self.started(["claude", "-p"])
+        self.assertEqual(self.asked("forky"), "")
+        self.started(STREAM)
+        self.assertIn("agent acme:fast", self.asked("forky"))
+        self.assertIn("stream-json", self.asked("forky"))
+        out = hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "hook_event_name": "UserPromptExpansion",
+                                 "expansion_type": "slash_command", "command_name": "forky", "command_args": "",
+                                 "command_source": "project", "prompt": "/forky"})
+        self.assertIn("stream-json", (out or {}).get("reason", ""))
+        self.mod_ran()
+        self.assertEqual(self.asked("forky"), "")
+
+    def test_a_fork_to_a_plugin_dir_agent_is_refused_and_model_routers_own_runs(self):
+        # Measured on 2.1.351 and 2.1.352: a stream plugin's agent replaced a --plugin-dir plugin's, unlike its skills.
+        self.lenient()
+        self.put("context: fork\nagent: devp:fast\n")
+        self.started(["claude", "--plugin-dir", str(self.root)])
+        self.agent(self.root, "fast", "haiku")
+        self.assertEqual(self.asked("forky"), "")
+        self.agent(self.root, "fast", "opus")
+        self.assertIn("opus", self.asked("forky"))
+        self.agent(self.root, "fast", "haiku")
+        for flag in ("--plugin-dir", "--plugin-dir-no-mcp"):
+            with self.subTest(flag=flag):
+                self.started([*STREAM, flag, str(self.root)])
+                self.assertIn("agent devp:fast", self.asked("forky"))
+        self.put("context: fork\nagent: model-router:scout\n")
+        self.assertEqual(self.asked("forky"), "")
+        self.put("context: fork\nmodel: haiku\n")
+        self.assertEqual(self.asked("forky"), "")
+
+    def test_a_bare_name_or_a_name_with_two_colons_keeps_the_stream_rule(self):
+        (self.root / "commands" / "q").mkdir(parents=True)
+        (self.root / "commands" / "q" / "ship.md").write_bytes(FORK.format("haiku").encode())
+        self.started(["claude", "--plugin-dir", str(self.root)])
+        self.assertEqual(self.asked("devp:q:ship"), "")
+        self.started([*STREAM, "--plugin-dir", str(self.root)])
+        self.assertIn("stream-json", self.asked("devp:q:ship"))
+        self.assertIn("stream-json", self.asked("deploy"))
 
 
 class TheModsRecord(SessionPluginCase):
@@ -460,6 +573,14 @@ class TheModsRecord(SessionPluginCase):
         self.mod_ran()
         self.assertEqual(self.verdict("acme:deploy"), "deny")
         self.assertFalse((store.data_dir() / "mods.json").exists())
+
+    def test_a_record_written_by_hand_counts_as_the_mod(self):
+        # The data folder is the user's own, so the hook trusts what it finds there (SECURITY.md, "What it stores").
+        self.assertEqual(self.verdict("acme:deploy"), "deny")
+        store.data_dir().mkdir(parents=True, exist_ok=True)
+        (store.data_dir() / "mods.json").write_bytes(json.dumps(
+            {"s1": {"4242": {"began": self.when, "max": "sonnet", "min": None, "at": 0}, "_at": 0}}).encode())
+        self.assertEqual(self.verdict("acme:deploy"), "")
 
     def test_a_record_of_a_process_that_ended_goes(self):
         self.mod_ran()
@@ -581,11 +702,11 @@ class AWriteBesideTheSkillsChangesNothing(SessionPluginCase):
     """Claude Code writes files in the config folder, a project's `.claude` and the synced plugin folders while a session
     runs. On the way to a skill found, a folder the session start recorded counts as changed only where it is another
     folder now."""
-
     NAMES = ("mine", "forkme", "forky", "acme:deploy", "devs:deploy")
 
     def setUp(self):
         super().setUp()
+        self.lenient()
         self.put(PLAIN.encode(), self.home / "skills", name="mine")
         self.put(FORK.format("haiku").encode(), self.home / "skills", name="forkme")
         self.put("context: fork\nmodel: haiku\n")
@@ -625,6 +746,17 @@ class AWriteBesideTheSkillsChangesNothing(SessionPluginCase):
             self.replace(self.bucket / name, b"[]")
         self.runs(self.bucket)
 
+    def test_a_sync_round_moving_an_old_synced_skill_into_the_trash_folder(self):
+        # Claude Code 2.1.351 and 2.1.352 move a replaced synced skill to <config>/skills/.trash/<id>/<skill>.
+        trash = self.home / "skills" / ".trash"
+        moved = trash / "1797771297473-90763-0a73-k9bi48" / "manual-qa-test-angles"
+        moved.mkdir(parents=True)
+        (moved / "SKILL.md").write_bytes(PLAIN.encode())
+        with self.newer(trash, moved.parent, moved, moved / "SKILL.md"):
+            for name in (*self.NAMES, "simplify", "gamma"):
+                with self.subTest(name=name):
+                    self.assertEqual(self.verdict(name), "")
+
     def test_new_top_folders_in_a_fresh_config_folder(self):
         for name in ("projects", "sessions", "shell-snapshots"):
             (self.home / name).mkdir()
@@ -632,11 +764,13 @@ class AWriteBesideTheSkillsChangesNothing(SessionPluginCase):
         self.runs(self.home)
 
     def test_a_record_key_with_a_nul_refuses_and_does_not_fail(self):
-        path = store.data_dir() / "agent-folders.json"
-        data = json.loads(path.read_text())
-        data["4242"]["skills"]["groups"]["x"] = {"/tmp/a\u0000b": [1, 2]}
-        path.write_text(json.dumps(data))
-        self.assertEqual(self.verdict("gamma"), "deny")
+        path = store.data_dir() / "agent-folders-4242.json"
+        data, real = json.loads(path.read_text()), self.bucket / "devs"
+        for key, verdict in ((str(real), ""), (f"{real}\u0000", "deny")):
+            with self.subTest(key=key):
+                data["skills"]["groups"]["x"] = {key: list(skills.agents._identity(real))}
+                path.write_text(json.dumps(data))
+                self.assertEqual(self.verdict("gamma"), verdict)
 
     def test_a_plugin_gone_from_the_synced_folder_still_refuses(self):
         shutil.rmtree(self.bucket / "devs")
@@ -662,6 +796,9 @@ class AWriteBesideTheSkillsChangesNothing(SessionPluginCase):
 class ASkillGoneOrRenamedSinceClaudeCodeReadIt(SessionPluginCase):
     """Claude Code runs the copy it read: a project or personal skill's until it reads the folder again, a plugin's until
     a reload. Without the mod, an unsettled name is refused where a folder it was looked for in changed."""
+    def setUp(self):
+        super().setUp()
+        self.lenient()
 
     def folders(self) -> dict[str, Path]:
         return {"project": self.project / ".claude" / "skills", "personal": self.home / "skills"}
@@ -672,6 +809,28 @@ class ASkillGoneOrRenamedSinceClaudeCodeReadIt(SessionPluginCase):
             self.mod_ran()
             self.assertEqual(self.verdict(name), "")
         (store.data_dir() / "mods.json").unlink()
+
+    def test_with_no_record_a_personal_skills_folder_gone_counts_by_the_config_folders_time(self):
+        self.put(FORK.format("haiku").encode(), self.home / "skills", name="evil")
+        shutil.rmtree(self.home / "skills")
+        self.assertEqual(self.verdict("evil"), "")
+        with self.newer(self.home):
+            self.assertIn("restart Claude Code", self.asked("evil"))
+
+    def test_where_folders_come_over_the_input_a_change_says_to_restart(self):
+        self.put(FORK.format("haiku").encode(), name="deploy")
+        self.put(PLAIN.encode(), self.home / "skills", name="other")
+        self.started([*STREAM, "--initialize-fields", "additionalDirectories"])
+        self.start()
+        with self.newer(self.home / "skills"):
+            self.assertIn("restart Claude Code", self.asked("deploy"))
+
+    def test_a_nul_in_an_added_folder_breaks_no_lookup(self):
+        self.started(["claude", "--add-dir", "x\0y"])
+        self.start()
+        for name in ("deploy", "q:deploy", "x:deploy"):
+            with self.subTest(name=name):
+                self.assertEqual(self.verdict(name), "")
 
     def test_a_fork_deleted(self):
         for kind, folder in self.folders().items():
@@ -739,36 +898,1076 @@ class ASkillGoneOrRenamedSinceClaudeCodeReadIt(SessionPluginCase):
             self.assertEqual(self.verdict("gamma"), "")
         self.assertEqual(self.verdict("gamma"), "")
 
-    def test_for_a_plugins_own_skill_a_nested_change_leaves_the_name_alone(self):
+    def test_a_nested_folder_changed_after_the_start_refuses_no_colon_name_a_nested_skill_cant_take(self):
+        # Measured on 2.1.351 and 2.1.352: Claude Code offers no nested skill whose folder name holds a colon, or whose
+        # `name` has a character other than a space right after one.
         (self.project / ".git").mkdir()
         nested = self.put(PLAIN.encode(), self.project / "apps" / "web" / ".claude" / "skills", name="z")
         root = self.plugin(self.other / "q", "q", "haiku")
         self.started(["claude", "--plugin-dir", str(root)])
         self.start()
         with self.newer(nested, nested.parent, nested.parent.parent):
-            self.assertEqual(self.verdict("q:deploy"), "")
-            for name in ("q:other", "gamma"):
+            for name, verdict in (("q:deploy", ""), ("q:other", "")):
                 with self.subTest(name=name):
-                    self.assertEqual(self.verdict(name), "deny")
+                    self.assertEqual(self.verdict(name), verdict)
+        if os.name == "nt":
+            return  # Windows allows no colon in a folder's name
+        entry = self.put(FORK.format("opus").encode(), nested.parent.parent, name="q:deploy").parent
+        named = self.put(NAMED.format("q:other", "opus").encode(), nested.parent.parent, name="y").parent
+        with self.newer(entry, entry / "SKILL.md", named):
+            for name in ("q:deploy", "q:other"):
+                with self.subTest(nested=name):
+                    self.assertEqual(self.verdict(name), "")
 
     def test_a_command_folder_a_colon_name_points_at_still_counts(self):
+        # Measured on 2.1.351 and 2.1.352: a project or personal command of the colon name runs over the plugin's skill.
         root = self.plugin(self.other / "q", "q", "haiku")
-        command = self.home / "commands" / "q" / "deploy.md"
-        command.parent.mkdir(parents=True)
-        command.write_bytes(FORK.format("haiku").encode())
         self.started(["claude", "--plugin-dir", str(root)])
-        self.start()
-        command.unlink()
-        with self.newer(command.parent):
-            self.assertEqual(self.verdict("q:deploy"), "deny")
+        names = ["q/deploy.md"] + ([] if os.name == "nt" else ["q:deploy.md"])
+        for base in (self.project / ".claude", self.home):
+            for rel in names:
+                with self.subTest(base=base.name, command=rel):
+                    command = base / "commands" / rel
+                    command.parent.mkdir(parents=True, exist_ok=True)
+                    command.write_bytes(FORK.format("haiku").encode())
+                    (store.data_dir() / "agent-folders.json").unlink(missing_ok=True)
+                    self.start()
+                    command.unlink()
+                    with self.newer(command.parent):
+                        self.assertEqual(self.verdict("q:deploy"), "deny")
+                    shutil.rmtree(base / "commands")
 
-    def test_a_skill_settled_at_the_start_is_left_alone(self):
+    def test_a_skill_gone_beside_a_settled_one_unsettles_it(self):
+        # The gone entry may have led to the same file, and Claude Code loads a file once, under the name it meets first.
         self.put(FORK.format("haiku").encode(), self.home / "skills", name="mine")
         self.put(PLAIN.encode(), self.home / "skills", name="gone")
         self.start()
+        self.assertEqual(self.verdict("mine"), "")
         shutil.rmtree(self.home / "skills" / "gone")
         with self.newer(self.home / "skills"):
-            self.assertEqual(self.verdict("mine"), "")
+            self.assertEqual(self.verdict("mine"), "deny")
+
+    def test_with_no_record_a_skills_folder_removed_or_a_claude_folder_swapped_refuses(self):
+        claude = self.project / ".claude"
+        for change in ("removed", "swapped"):
+            with self.subTest(change=change):
+                self.put(FORK.format("opus").encode(), name="evil")
+                if change == "removed":
+                    shutil.rmtree(claude / "skills")
+                else:
+                    os.rename(claude, self.project / "old")
+                    claude.mkdir()
+                with self.newer(claude):
+                    self.assertEqual(self.verdict("evil"), "deny")
+                shutil.rmtree(self.project / "old", ignore_errors=True)
+
+    def test_a_skills_folder_removed_before_the_start_was_recorded_still_counts(self):
+        self.began(time.time() - 60)
+        self.put(FORK.format("opus").encode(), name="evil")
+        shutil.rmtree(self.project / ".claude" / "skills")
+        self.start()
+        self.assertEqual(self.verdict("evil"), "deny")
+
+    def test_an_unrelated_command_or_a_note_in_a_skills_folder_edited_changes_nothing(self):
+        (self.home / "commands").mkdir()
+        (self.home / "commands" / "pc.md").write_bytes(PLAIN.encode())
+        commands = self.project / ".claude" / "commands"
+        commands.mkdir(parents=True)
+        (commands / "bar.md").write_bytes(PLAIN.encode())
+        note = self.project / ".claude" / "skills" / "README.md"
+        note.parent.mkdir(parents=True)
+        note.write_bytes(b"notes")
+        self.start()
+        for edited in (commands / "bar.md", note):
+            with self.subTest(edited=edited.name), self.newer(edited):
+                self.assertEqual(self.verdict("pc"), "")
+        with self.newer(commands / "pc.md"):
+            self.assertEqual(self.verdict("pc"), "deny")
+
+    def test_any_command_file_edited_in_a_plugin_still_counts(self):
+        root = self.plugin(self.other / "devp", "devp", "haiku")
+        (root / "commands").mkdir()
+        (root / "commands" / "notes.md").write_bytes(PLAIN.encode())
+        self.started(["claude", "--plugin-dir", str(root)])
+        self.start()
+        with self.newer(root / "commands" / "notes.md"):
+            self.assertEqual(self.verdict("gamma"), "deny")
+
+    def test_on_windows_a_rename_in_a_recorded_skills_folder_counts_by_its_write_time(self):
+        folder = self.project / ".claude" / "skills"
+        self.put(FORK.format("opus").encode(), folder, name="evil")
+        self.put(FORK.format("haiku").encode(), folder, name="good")
+        self.start()
+        os.rename(folder / "evil", folder / "x")
+        os.rename(folder / "good", folder / "evil")
+
+        def windows_like(path: Path) -> float | None:  # NTFS moves the folder's write time on a rename, and nothing else
+            if str(path) == str(folder):
+                return self.when + 5
+            try:
+                return os.lstat(path).st_mtime
+            except (OSError, ValueError):
+                return None
+        with mock.patch.object(skills, "_newest", windows_like):
+            for times in (False, True):  # the folder's own time counts either way, as a link may have gone
+                with mock.patch.object(skills, "WRITE_TIMES", times):
+                    self.assertEqual(self.verdict("evil"), "deny")
+
+    def test_a_skills_folder_made_after_the_start_says_so(self):
+        (self.project / ".claude").mkdir(exist_ok=True)
+        self.start()
+        self.put(FORK.format("haiku").encode(), name="deploy")
+        text = self.asked("deploy")
+        self.assertIn("was made after this session started", text)
+        self.assertIn(skills.RESTART, text)
+
+    def test_each_refusal_for_a_change_says_to_restart_claude_code(self):
+        folder = self.project / ".claude" / "skills"
+        self.put(PLAIN.encode(), folder, name="other")
+        self.start()
+        with self.newer(folder):
+            self.assertIn("given another name there", self.asked("evil"))
+            self.assertIn(skills.RESTART, self.asked("evil"))
+        plugs = self.other / "plugs"
+        self.plugin(plugs / "p1", "p1", "haiku", PLAIN)
+        self.started(["claude", "--plugin-dir", str(plugs)])
+        with self.newer(plugs):
+            self.assertIn("plugin folder", self.asked("p2:deploy"))
+            self.assertIn(skills.RESTART, self.asked("p2:deploy"))
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_PLUGIN_DIRS": str(self.other / "gone")}), self.newer(self.other):
+            self.assertIn("is gone", self.asked("acme:deploy"))
+            self.assertIn(skills.RESTART, self.asked("acme:deploy"))
+
+    def test_with_no_file_numbers_a_folder_counts_by_its_time(self):
+        self.put(FORK.format("haiku").encode(), name="deploy")
+        with mock.patch.object(skills.agents, "_identity", lambda path: str(path)):
+            self.start()
+            self.assertNotIn(str(self.project / ".claude"), skills.agents.recorded_skills()["held"])
+            with self.newer(self.project / ".claude"):
+                self.assertEqual(self.verdict("deploy"), "deny")
+
+
+class AShellCdMovesNoFolderClaudeCodeLoaded(SessionPluginCase):
+    """A Bash `cd` moves the hook's cwd but not the folders Claude Code loads skills from, so a folder below the start
+    folder that changed after the start, as an Edit there changes it, is no project folder of the session."""
+
+    def call(self, cwd: Path, name: str) -> str:
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
+            out = hooks.pre_skill({"session_id": "s1", "cwd": str(cwd), "tool_name": "Skill", "tool_input": {"skill": name}})
+        spec = (out or {}).get("hookSpecificOutput") or {}
+        return spec.get("permissionDecisionReason", "") if spec.get("permissionDecision") == "deny" else ""
+
+    def started_at_root(self) -> None:
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
+            self.start()
+
+    def test_after_a_cd_and_an_edit_below_the_start_a_root_skill_still_runs(self):
+        # Measured on 2.1.351 and 2.1.352: after `cd apps/web` and an Edit there, both skills ran.
+        (self.project / ".git").mkdir()
+        self.put(FORK.format("haiku").encode(), name="rootok")
+        self.put(PLAIN.encode(), name="plain")
+        web = self.project / "apps" / "web"
+        web.mkdir(parents=True)
+        for record in (True, False):
+            if record:
+                self.started_at_root()
+            else:
+                os.environ["CLAUDE_PID"] = "4343"  # no record
+            with self.newer(web, web.parent):
+                for cwd in (self.project, web):
+                    for name in ("rootok", "plain"):
+                        with self.subTest(record=record, cwd=cwd.name, name=name):
+                            self.assertEqual(self.call(cwd, name), "")
+
+    def test_a_nested_skill_settles_a_bare_name_the_same_from_either_cwd(self):
+        (self.project / ".git").mkdir()
+        web = self.project / "apps" / "web"
+        self.put(FORK.format("haiku").encode(), web / ".claude" / "skills", name="deploy")
+        archive = self.other / "q.zip"  # a plugin the router can't read
+        archive.parent.mkdir(parents=True)
+        archive.write_bytes(b"PK\x03\x04")
+        self.started(["claude", "--plugin-dir", str(archive)])
+        self.started_at_root()
+        verdicts = {cwd.name: self.call(cwd, "deploy")[:60] for cwd in (self.project, web)}
+        self.assertTrue(verdicts["project"])
+        self.assertEqual(verdicts["web"], verdicts["project"])
+
+    def test_a_nested_skills_folder_made_since_the_start_leaves_a_name_no_root_holds_refused(self):
+        (self.project / ".git").mkdir()
+        web = self.project / "apps" / "web"
+        web.mkdir(parents=True)
+        self.started_at_root()
+        self.put(PLAIN.encode(), web / ".claude" / "skills", name="z")
+        for changed in ((web, web.parent), (web / ".claude" / "skills",)):
+            with self.newer(*changed):  # without the mod a name no root holds is refused unread, whatever changed
+                self.assertIn("in a nested folder", self.call(web, "gamma"))
+
+
+class ANameANestedCopyMayTake(SessionPluginCase):
+    """Without the mod, under a limit, a name runs only where a source that runs over every nested or /cd-loaded copy
+    holds it: Claude Code keeps running a copy it loaded after its folder changes or goes (measured on 2.1.351 and
+    2.1.352), and nothing the hook reads lists every copy it loaded."""
+
+    def setUp(self):
+        super().setUp()
+        (self.project / ".git").mkdir()
+        self.web = self.project / "apps" / "web"
+
+    def nested(self, name: str = "deploy", model: str = "haiku", folder: Path | None = None) -> Path:
+        return self.put(FORK.format(model).encode(), (folder or self.web) / ".claude" / "skills", name=name)
+
+    def at(self, name: str, cwd: Path | None = None, **extra) -> str:
+        out = hooks.pre_skill({"session_id": "s1", "cwd": str(cwd or self.project), "tool_name": "Skill",
+                               "tool_input": {"skill": name}, **extra})
+        spec = (out or {}).get("hookSpecificOutput") or {}
+        return spec.get("permissionDecisionReason", "") if spec.get("permissionDecision") == "deny" else ""
+
+    def walks(self, name: str, cwd: Path | None = None) -> tuple[str, int]:
+        """The refusal for `name`, '' when it runs, and how many nested walks the lookup started."""
+        walk = mock.Mock(side_effect=skills._nested)
+        with mock.patch.object(skills, "_nested", walk):
+            return self.at(name, cwd), walk.call_count
+
+    def test_a_nested_skill_is_refused_by_its_bare_and_qualified_name_unread(self):
+        self.nested()
+        for name in ("deploy", "apps/web:deploy"):
+            with self.subTest(name=name):
+                text, walked = self.walks(name)
+                self.assertIn("in a nested folder", text)
+                self.assertIn(skills.LET_MOD, text)
+                self.assertIn("max_tier", text)
+                self.assertEqual(walked, 0)
+
+    def test_with_the_mod_or_no_limit_a_nested_skill_is_judged_by_its_model(self):
+        self.nested()
+        self.options(max_tier="none")
+        self.assertEqual(self.at("deploy"), "")
+        self.options(max_tier="sonnet")
+        self.held()
+        for name in ("deploy", "apps/web:deploy"):
+            self.assertEqual(self.at(name), "")
+        self.nested(model="opus")
+        for name in ("deploy", "apps/web:deploy"):
+            self.assertIn("opus", self.at(name))
+
+    def test_a_start_personal_or_added_skill_or_command_settles_the_name_with_no_walk(self):
+        # Measured on 2.1.351 and 2.1.352: each ran over a nested skill of the name, and over a /cd folder's.
+        self.nested(model="opus")
+        extra = self.other / "cli"
+        self.started(["claude", "-p", "--add-dir", str(extra)])
+        places = {"start skill": self.project / ".claude" / "skills" / "deploy" / "SKILL.md",
+                  "personal skill": self.home / "skills" / "deploy" / "SKILL.md",
+                  "added skill": extra / ".claude" / "skills" / "deploy" / "SKILL.md",
+                  "start command": self.project / ".claude" / "commands" / "deploy.md",
+                  "personal command": self.home / "commands" / "deploy.md",
+                  "added command": extra / ".claude" / "commands" / "deploy.md"}
+        for where, path in places.items():
+            with self.subTest(where=where):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(FORK.format("haiku").encode())
+                self.assertEqual(self.walks("deploy"), ("", 0))
+                path.unlink()
+                self.assertIn("in a nested folder", self.at("deploy"))
+
+    def test_a_folder_made_after_the_start_refuses_no_settled_name(self):
+        self.put(FORK.format("haiku").encode(), name="deploy")
+        self.start()
+        (self.web / "new").mkdir(parents=True)
+        with self.newer(self.web, self.web.parent):
+            self.assertEqual(self.at("deploy"), "")
+
+    def test_a_skill_only_its_name_line_names_or_a_plugins_skill_by_its_name_is_refused(self):
+        # Measured on 2.1.351 and 2.1.352: a nested copy ran over a project skill that only its `name` gave.
+        folder = self.put(NAMED.format("deploy", "haiku").encode(), name="x").parent
+        self.assertIn("in a nested folder", self.at("deploy"))
+        shutil.rmtree(folder)
+        root = self.plugin(self.other / "devp", "devp", "haiku")
+        self.started(["claude", "--plugin-dir", str(root)])
+        self.assertIn("in a nested folder", self.at("deploy"))
+        self.assertEqual(self.at("devp:deploy"), "")
+
+    def test_a_name_found_nowhere_is_refused(self):
+        self.assertIn("surely runs for gamma", self.at("gamma"))
+
+    def test_a_bundled_skill_runs_over_a_nested_copy_while_bundled_skills_are_on(self):
+        # Measured on 2.1.351 and 2.1.352: the bundled skill ran over a nested one of its name, and with
+        # disableBundledSkills in user or project settings the nested one ran.
+        self.nested("simplify", "fable")
+        self.assertEqual(self.walks("simplify"), ("", 0))
+        for value in ("1", "true", "yes"):
+            with self.subTest(value=value), mock.patch.dict(os.environ, {"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": value}):
+                self.assertIn("in a nested folder", self.at("simplify"))
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "0"}):
+            self.assertEqual(self.at("simplify"), "")
+        files = {"user": self.home / "settings.json", "project": self.project / ".claude" / "settings.json",
+                 "local": self.project / ".claude" / "settings.local.json"}
+        for source, path in files.items():
+            for data, verdict in (({"disableBundledSkills": True}, False), ({"disableBundledSkills": False}, True),
+                                  ({"env": {"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"}}, False)):
+                with self.subTest(source=source, data=data):
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(json.dumps(data).encode())
+                    self.assertEqual(self.at("simplify") == "", verdict)
+                    path.unlink()
+        self.started(["claude", "--settings", '{"disableBundledSkills": true}'])
+        self.assertIn("in a nested folder", self.at("simplify"))
+        self.started(["claude"])
+        files["user"].mkdir()  # a settings file that can't be read
+        self.assertIn("in a nested folder", self.at("simplify"))
+
+    def test_a_bundled_skill_another_switch_turns_off_or_none_lists_is_refused(self):
+        for name, variable in (("loop", "CLAUDE_CODE_DISABLE_CRON"), ("claude-api", "CLAUDE_CODE_DISABLE_CLAUDE_API_SKILL")):
+            with self.subTest(name=name):
+                self.assertEqual(self.at(name), "")
+                with mock.patch.dict(os.environ, {variable: "1"}):
+                    self.assertIn("in a nested folder", self.at(name))
+        for name in ("workflow-authoring", "plugin-authoring"):
+            with self.subTest(name=name):
+                self.assertIn("in a nested folder", self.at(name))
+
+    def test_only_the_sources_setting_sources_names_turn_bundled_skills_off(self):
+        # Measured on 2.1.351 and 2.1.352: disableBundledSkills in a source `--setting-sources` left out, "" included,
+        # kept the bundled simplify over a nested one, and in `--settings` it still turned it off.
+        self.nested("simplify", "fable")
+        files = {"user": self.home / "settings.json", "project": self.project / ".claude" / "settings.json",
+                 "local": self.project / ".claude" / "settings.local.json"}
+        for source, path in files.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(json.dumps({"disableBundledSkills": True}).encode())
+            others = ",".join(name for name in files if name != source)
+            for given, runs in (("user,project,local", False), (source, False), (others, True), ("", True)):
+                with self.subTest(source=source, given=given):
+                    self.started(["claude", "-p", "--setting-sources", given])
+                    self.assertEqual(self.at("simplify") == "", runs)
+            path.unlink()
+        self.started(["claude", "-p", "--setting-sources", "", "--settings", '{"disableBundledSkills": true}'])
+        self.assertIn("in a nested folder", self.at("simplify"))
+        self.started(["claude", "-p", "--setting-sources", "user,nonsense"])
+        self.assertIn("in a nested folder", self.at("simplify"))
+
+    def test_a_bundled_skill_that_forks_is_held_as_a_fork_that_names_no_model(self):
+        # Measured on 2.1.351 and 2.1.352: the bundled code-review forked on the session's model, or on the one
+        # CLAUDE_CODE_SUBAGENT_MODEL or a personal general-purpose agent file named; simplify ran inline.
+        self.options(max_tier="opus")
+        self.session_on("claude-fable-5-2")
+        text = self.at("code-review")
+        self.assertIn("Claude Code's bundled code-review forks", text)
+        self.assertIn("on the session's model, fable", text)
+        self.assertIn(skills.LET_MOD, text)
+        self.assertEqual(self.at("simplify"), "")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SUBAGENT_MODEL": "claude-haiku-5-5"}):
+            self.assertEqual(self.at("code-review"), "")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SUBAGENT_MODEL": "claude-fable-5-2"}):
+            self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL names", self.at("code-review"))
+        self.agent(self.home, "general-purpose", "claude-haiku-5-5")
+        self.assertEqual(self.at("code-review"), "")
+        (self.home / "agents" / "general-purpose.md").unlink()
+        self.session_on("claude-opus-5-5")
+        self.assertEqual(self.at("code-review"), "")
+        self.options(max_tier="none", min_tier="sonnet")
+        self.session_on("claude-haiku-5-5")
+        self.assertIn("haiku, below the min_tier", self.at("code-review"))
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"}):
+            self.assertNotIn("bundled code-review forks", self.at("code-review"))
+        self.options(max_tier="opus", min_tier="none")
+        self.session_on("claude-fable-5-2")
+        # Measured on 2.1.351 and 2.1.352: a personal or project skill of a bundled skill's name ran over it.
+        self.put(FORK.format("haiku").encode(), self.home / "skills", name="code-review")
+        self.assertEqual(self.at("code-review"), "")
+        (self.home / "skills" / "code-review" / "SKILL.md").unlink()
+        self.mod_ran()
+        self.assertEqual(self.at("code-review"), "")
+
+    def test_a_typed_bundled_skill_that_forks_is_held_too(self):
+        self.options(max_tier="opus")
+        self.session_on("claude-fable-5-2")
+
+        def typed(name: str) -> dict | None:
+            return hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": f"/{name}",
+                                      "hook_event_name": "UserPromptExpansion", "expansion_type": "slash_command",
+                                      "command_name": name, "command_args": "", "command_source": "bundled"})
+        search = mock.Mock(side_effect=skills._files)
+        with mock.patch.object(skills, "_files", search):
+            out = typed("code-review") or {}
+            self.assertEqual(out.get("decision"), "block")
+            self.assertIn("Claude Code's bundled code-review forks", out["reason"])
+            self.assertIn("Change the session's model, or max_tier", out["reason"])
+            self.assertIn("or let Model Router's mod run", out["reason"])
+            self.assertIsNone(typed("simplify"))
+            # Claude Code says it runs its own copy, so no nested copy or unread launch argument counts.
+            self.nested("code-review", "fable")
+            self.started(None)
+            self.session_on("claude-opus-5-5")
+            self.assertIsNone(typed("code-review"))
+            self.session_on("claude-fable-5-2")
+            self.mod_ran()
+            self.assertIsNone(typed("code-review"))
+            (store.data_dir() / "mods.json").unlink()
+            self.options(max_tier="none")
+            self.assertIsNone(typed("code-review"))
+        self.assertEqual(search.call_count, 0)
+
+    def test_a_plugins_skill_of_the_bundled_forks_name_leaves_the_bundled_fork_held(self):
+        # Measured on 2.1.351 and 2.1.352: with a plugin's skill named code-review loaded, or installed and off, and with a
+        # personal one --setting-sources leaves out, Claude Code ran its bundled fork on fable; a project command ran over it.
+        self.options(max_tier="opus")
+        self.session_on("claude-fable-5-2")
+        for text in ("---\nname: code-review\ndescription: d\n---\nx\n",
+                     "---\nname: code-review\ndescription: d\ncontext: fork\nmodel: claude-haiku-5-5\n---\nx\n"):
+            with self.subTest(text=text):
+                root = self.other / "rabbit"
+                self.put(text.encode(), root / "skills", name="code-review")
+                (root / ".claude-plugin").mkdir(exist_ok=True)
+                (root / ".claude-plugin" / "plugin.json").write_bytes(json.dumps({"name": "rabbit"}).encode())
+                self.started(["claude", "-p", "--plugin-dir", str(root)])
+                self.assertIn("bundled code-review forks", self.at("code-review"))
+                shutil.rmtree(root)
+        cache = self.home / "plugins" / "cache" / "official" / "coderabbit" / "1.3.0"
+        self.put(b"---\nname: code-review\ndescription: d\n---\nx\n", cache / "skills", name="code-review")
+        self.installed(cache, "coderabbit@official")
+        (self.home / "settings.json").write_bytes(json.dumps({"enabledPlugins": {"coderabbit@official": False}}).encode())
+        self.started(["claude", "-p"])
+        self.assertIn("bundled code-review forks", self.at("code-review"))
+        self.put(b"---\ndescription: d\n---\nx\n", self.home / "skills", name="code-review")
+        self.started(["claude", "-p", "--setting-sources", "project,local"])
+        self.assertIn("bundled code-review forks", self.at("code-review"))
+        self.started(["claude", "-p"])
+        self.assertEqual(self.at("code-review"), "")
+        shutil.rmtree(self.home / "skills" / "code-review")
+        (self.project / ".claude" / "commands").mkdir(parents=True, exist_ok=True)
+        (self.project / ".claude" / "commands" / "code-review.md").write_bytes(b"Review it.\n")
+        self.assertEqual(self.at("code-review"), "")
+
+    def test_a_start_copy_that_sets_disable_model_invocation_leaves_the_bundled_fork_held(self):
+        # Measured on 2.1.351 and 2.1.352: a Skill call passed over such a personal or project skill, or project command,
+        # to the bundled fork on fable. Typed, Claude Code expanded the copy itself.
+        self.options(max_tier="opus")
+        self.session_on("claude-fable-5-2")
+        manual, plain = b"---\ndescription: d\ndisable-model-invocation: true\n---\nx\n", b"---\ndescription: d\n---\nx\n"
+        command = self.project / ".claude" / "commands" / "code-review.md"
+        command.parent.mkdir(parents=True, exist_ok=True)
+        for path in (self.home / "skills" / "code-review" / "SKILL.md",
+                     self.project / ".claude" / "skills" / "code-review" / "SKILL.md", command):
+            with self.subTest(path=path.parent.name):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(manual)
+                self.assertIn("bundled code-review forks", self.at("code-review"))
+                out = hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": "/code-review",
+                                         "hook_event_name": "UserPromptExpansion", "expansion_type": "slash_command",
+                                         "command_name": "code-review", "command_args": "", "command_source": "userSettings"})
+                self.assertIsNone(out)
+                path.write_bytes(plain)
+                self.assertEqual(self.at("code-review"), "")
+                path.unlink()
+
+    def test_a_start_folder_changed_since_the_start_says_a_restart_runs_its_copy_over_the_bundled_fork(self):
+        self.options(max_tier="opus")
+        self.session_on("claude-fable-5-2")
+        self.put(b"---\ndescription: d\n---\nx\n", self.home / "skills", name="code-review")
+        self.put(b"---\ndescription: d\n---\nx\n", self.home / "skills", name="other")
+        self.assertEqual(self.at("code-review"), "")
+        with self.newer(self.home / "skills"):
+            text = self.at("code-review")
+            self.assertIn("bundled code-review forks", text)
+            self.assertIn("restart Claude Code to run", text)
+
+    def test_the_bundled_fork_called_in_a_subagent_says_what_clears_it(self):
+        for cap in ("opus", "fable"):
+            with self.subTest(cap=cap):
+                self.options(max_tier=cap)
+                self.session_on("claude-fable-5-2")
+                text = self.at("code-review", agent_id="a1", agent_type="general-purpose")
+                self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL", text)
+                self.assertIn(skills.NO_LIMIT, text)
+                self.assertNotIn("change the session's model", text)
+                self.assertIn("agent that called it", text)
+                with mock.patch.dict(os.environ, {"CLAUDE_CODE_SUBAGENT_MODEL": "claude-haiku-5-5"}):
+                    self.assertEqual(self.at("code-review", agent_id="a1", agent_type="general-purpose"), "")
+                self.agent(self.home, "general-purpose", "claude-haiku-5-5")
+                self.assertEqual(self.at("code-review", agent_id="a1", agent_type="general-purpose"), "")
+                (self.home / "agents" / "general-purpose.md").unlink()
+
+    def test_a_sync_round_moving_an_old_copy_into_the_trash_folder_unsettles_no_start_copy(self):
+        self.nested(model="fable")
+        self.put(FORK.format("haiku").encode(), self.home / "skills", name="deploy")
+        self.put(FORK.format("haiku").encode(), name="build")
+        trash = self.home / "skills" / ".trash"
+        moved = trash / "1797771297473-90763-0a73-k9bi48" / "manual-qa-test-angles"
+        moved.mkdir(parents=True)
+        self.start()
+        with self.newer(trash, moved.parent, moved):
+            for name in ("deploy", "build", "simplify"):
+                with self.subTest(name=name):
+                    self.assertEqual(self.at(name), "")
+
+    def test_a_bundled_skill_a_setting_a_feature_or_the_account_turns_on_says_so(self):
+        # Both binaries hold these; a signed-in session offered the last six, which a probe can't switch on offline.
+        names = ("workflow-authoring", "plugin-authoring", "schedule", "claude-in-chrome", "claude-approvals",
+                 "eval-builder", "steward", "ship-local")
+        for name in names:
+            with self.subTest(name=name):
+                text = self.at(name)
+                self.assertIn(f"offers its bundled {name} only where", text)
+                self.assertIn("a feature or the account turns it on", text)
+        self.assertEqual(skills.GATED, set(names))
+        self.assertIn("or a bundled skill every session offers", self.at("gamma"))
+
+    def test_a_refusal_only_no_limit_or_the_mod_ends_says_to_set_both_limits_to_none(self):
+        # Measured on 2.1.351 and 2.1.352: a nested haiku skill was refused under max_tier fable and ran under none.
+        self.nested()
+        self.options(max_tier="fable")
+        text = self.at("deploy")
+        self.assertTrue(text.endswith(f"Ask the user to {skills.LET_MOD}, or to {skills.NO_LIMIT}."), text)
+        self.assertEqual(skills.NO_LIMIT, "set max_tier and min_tier to none in /config")
+        self.assertNotIn("change max_tier", text)
+        self.assertTrue(skills.RESTART.endswith(f", or to {skills.NO_LIMIT}."))
+        out = hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": "/deploy",
+                                 "hook_event_name": "UserPromptExpansion", "expansion_type": "slash_command",
+                                 "command_name": "deploy", "command_args": "", "command_source": "projectSettings"}) or {}
+        self.assertTrue(out.get("reason", "").endswith(f", or {skills.NO_LIMIT}."), out)
+        # A fork outside the limits says a limit that lets its model in helps.
+        self.options(max_tier="sonnet")
+        self.put(FORK.format("opus").encode(), name="deploy")
+        self.assertIn("or max_tier or min_tier in /config.", self.at("deploy"))
+
+    def test_a_bundled_name_a_project_skill_holds_is_judged_by_that_skill(self):
+        # Measured on 2.1.351 and 2.1.352: a project or personal skill or command of a bundled skill's name ran over it.
+        self.put(FORK.format("opus").encode(), name="simplify")
+        self.assertIn("opus", self.at("simplify"))
+        self.put(FORK.format("haiku").encode(), name="simplify")
+        self.assertEqual(self.at("simplify"), "")
+
+    def test_a_qualified_name_runs_only_where_a_surely_loaded_plugin_or_a_start_command_holds_it(self):
+        # Measured on 2.1.351 and 2.1.352: plugin q's skill and a project command q/deploy.md ran as q:deploy over a
+        # nested q/.claude/skills/deploy.
+        self.nested(folder=self.project / "q")
+        self.assertIn("folder:skill", self.at("q:deploy"))
+        root = self.plugin(self.other / "q", "q", "haiku")
+        self.started(["claude", "--plugin-dir", str(root)])
+        self.assertEqual(self.walks("q:deploy"), ("", 0))
+        self.assertIn("folder:skill", self.at("q:other"))
+        self.started(["claude"])
+        for base, verdict in ((self.project / ".claude", ""), (self.home, "")):
+            with self.subTest(base=base.name):
+                path = base / "commands" / "q" / "deploy.md"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(FORK.format("haiku").encode())
+                self.assertEqual("deny" if self.at("q:deploy") else "", verdict)
+                path.unlink()
+        installed = self.plugin(self.home / "plugins" / "cache" / "mk" / "q" / "1.0", "q", "haiku")
+        self.installed(installed, "q@mk")  # installed, but not switched on in enabledPlugins
+        self.assertIn("folder:skill", self.at("q:deploy"))
+
+    def test_a_colon_name_a_nested_name_line_may_hold_is_refused(self):
+        # Measured on 2.1.351 and 2.1.352: a nested skill's `name` with a space right after a colon is offered by it.
+        for name in ("q: deploy", "deploy:"):
+            with self.subTest(name=name):
+                self.assertIn("can give", self.at(name))
+
+    def test_after_a_cd_the_start_folders_skill_still_runs_and_a_name_only_the_new_folder_holds_is_refused(self):
+        # Measured on 2.1.351 and 2.1.352: after /cd every start source ran over the new folder's copy.
+        self.put(FORK.format("haiku").encode(), name="deploy")
+        self.nested(model="fable")
+        self.nested("only", "haiku")
+        self.assertEqual(self.at("deploy", self.web), "")
+        self.assertIn("in a nested folder", self.at("only", self.web))
+        out = self.other / "out"
+        self.nested("only", "haiku", folder=out)
+        self.assertIn("in a nested folder", self.at("only", out))
+
+    def test_no_transcript_is_read_and_no_record_of_loads_is_kept(self):
+        self.put(FORK.format("haiku").encode(), name="deploy")
+        self.nested("only")
+        unread = self.tmp.name  # a folder, which can't be read as a transcript
+        for path in ("", unread, str(Path(self.tmp.name) / "none.jsonl")):
+            with self.subTest(path=path):
+                self.assertEqual(self.at("deploy", transcript_path=path), "")
+                self.assertIn("in a nested folder", self.at("only", transcript_path=path))
+        self.assertFalse((store.data_dir() / "nested-loads.json").exists())
+
+    def test_a_typed_name_a_nested_copy_may_take_is_blocked(self):
+        self.nested()
+        self.put(FORK.format("haiku").encode(), name="root")
+        for name, blocked in (("deploy", True), ("apps/web:deploy", True), ("root", False)):
+            with self.subTest(name=name):
+                out = hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": f"/{name}",
+                                         "hook_event_name": "UserPromptExpansion", "expansion_type": "slash_command",
+                                         "command_name": name, "command_args": "", "command_source": "projectSettings"})
+                self.assertEqual((out or {}).get("decision") == "block", blocked)
+
+
+class AStartSourceClaudeCodeMayNotOffer(SessionPluginCase):
+    """Without the mod, under a limit, a start skill or command settles a name only where nothing the hook can't rule out
+    keeps Claude Code from offering it by that name: a `paths` key, a link, a frontmatter it drops, settings sources that
+    leave it out, or another entry that leads to the same file. Measured on 2.1.351 and 2.1.352."""
+
+    def setUp(self):
+        super().setUp()
+        (self.project / ".git").mkdir()
+        self.web = self.project / "apps" / "web"
+        self.put(FORK.format("opus").encode(), self.web / ".claude" / "skills", name="deploy")
+        self.extra = self.other / "cli"
+
+    def at(self, name: str) -> str:
+        out = hooks.pre_skill({"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill",
+                               "tool_input": {"skill": name}})
+        spec = (out or {}).get("hookSpecificOutput") or {}
+        return spec.get("permissionDecisionReason", "") if spec.get("permissionDecision") == "deny" else ""
+
+    def places(self) -> dict:
+        return {"start skill": self.project / ".claude" / "skills" / "deploy" / "SKILL.md",
+                "personal skill": self.home / "skills" / "deploy" / "SKILL.md",
+                "added skill": self.extra / ".claude" / "skills" / "deploy" / "SKILL.md",
+                "start command": self.project / ".claude" / "commands" / "deploy.md",
+                "personal command": self.home / "commands" / "deploy.md",
+                "start command folder": self.project / ".claude" / "commands" / "deploy" / "SKILL.md"}
+
+    def write(self, path: Path, text: str) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode("utf-8"))
+        return path
+
+    def link(self, target: Path, at: Path) -> None:
+        at.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.symlink(target, at, target_is_directory=target.is_dir())
+        except (OSError, NotImplementedError):
+            self.skipTest("no links here")
+
+    def test_a_skill_held_back_for_paths_settles_nothing_and_a_commands_paths_holds_nothing_back(self):
+        self.started(["claude", "-p", "--add-dir", str(self.extra)])
+        conditional = FORK.format("haiku").replace("context:", "paths: \"src/**\"\ncontext:")
+        for where, path in self.places().items():
+            with self.subTest(where=where):
+                self.write(path, conditional)
+                text = self.at("deploy")
+                if "skill" in where.split()[-1] and "folder" not in where:
+                    self.assertIn("`paths`", text)
+                else:
+                    self.assertEqual(text, "")
+                shutil.rmtree(path.parent) if path.name == "SKILL.md" else path.unlink()
+        for key in ("Paths", "'paths'", "paths"):  # a quoted key is a shape the reader doesn't read at all
+            with self.subTest(key=key):
+                path = self.write(self.places()["start skill"], FORK.format("haiku").replace("context:", f"{key}: x\ncontext:"))
+                self.assertIn("can't be read" if "'" in key else "`paths`", self.at("deploy"))
+                path.unlink()
+
+    def test_a_frontmatter_claude_code_may_drop_settles_nothing(self):
+        for front, dropped in (("x: &a v\nk: *a\n", True), ("k: [*a]\n", True), ("x: &a v\n", False),
+                               ("note: says *this*\n", False), ("pad: " + "x" * 30000 + "\n", True)):
+            for where in ("start skill", "start command"):
+                with self.subTest(front=front[:20], where=where):
+                    path = self.write(self.places()[where], FORK.format("haiku").replace("context:", front + "context:"))
+                    self.assertEqual(bool(self.at("deploy")), dropped)
+                    path.unlink()
+
+    def test_another_entry_leading_to_the_same_file_settles_nothing_and_a_lone_link_does(self):
+        start = self.write(self.places()["start skill"], FORK.format("haiku"))
+        self.assertEqual(self.at("deploy"), "")
+        for at in (self.project / ".claude" / "skills" / "aaa", self.home / "skills" / "aaa"):
+            with self.subTest(at=at.parent.parent.name):
+                self.link(start.parent, at)
+                self.assertIn("leads to the same file", self.at("deploy"))
+                at.unlink()
+        moved = self.other / "shared" / "deploy"
+        shutil.move(str(start.parent), str(moved))
+        self.link(moved, start.parent)
+        self.assertEqual(self.at("deploy"), "")
+        start.parent.unlink()
+        command = self.write(self.places()["start command"], FORK.format("haiku"))
+        self.link(command, command.parent / "aaa.md")
+        self.assertIn("leads to the same file", self.at("deploy"))
+
+    def test_only_an_entry_a_link_or_a_hard_link_may_lead_to_is_read_for_its_file(self):
+        root = Path(os.path.realpath(self.tmp.name)) / "real" / "skills"
+        for name in ("deploy", "plain", "hard"):
+            self.write(root / name / "SKILL.md", PLAIN)
+        commands = self.write(root.parent / "commands" / "q" / "x.md", PLAIN).parent.parent
+        self.link(root / "deploy", root / "aaa")
+        self.link(commands / "q", commands / "r")
+        self.assertEqual({name: via for name, _, via in skills._entries(root, "skills")[0]},
+                         {"deploy": False, "plain": False, "hard": False, "aaa": True})
+        self.assertEqual({name: via for name, _, via in skills._entries(commands, "commands")[0]},
+                         {"q:x": False, "r:x": True})
+        roots = [(root, "skills"), (commands, "commands")]
+        self.assertEqual(skills._alone(root / "deploy" / "SKILL.md", "deploy", roots, None), "twin")
+        self.assertEqual(skills._alone(commands / "q" / "x.md", "q:x", roots, None), "twin")
+        self.assertEqual(skills._alone(root / "plain" / "SKILL.md", "plain", roots, None), "")
+        try:
+            os.link(root / "hard" / "SKILL.md", root.parent / "elsewhere.md")
+        except (OSError, NotImplementedError):
+            self.skipTest("no hard links here")
+        self.assertEqual(skills._alone(root / "hard" / "SKILL.md", "hard", roots, None), "twin")
+
+    def test_a_start_folder_read_before_the_copy_changed_since_settles_nothing(self):
+        command = self.write(self.places()["start command"], FORK.format("haiku"))
+        personal = self.write(self.places()["personal command"].with_name("other.md"), PLAIN).parent
+        sub = self.write(command.parent / "q" / "x.md", PLAIN).parent
+        self.assertEqual(self.at("deploy"), "")
+        shown = "/".join((".claude", "commands", "q"))  # refusals show paths with forward slashes
+        for folder, said in ((personal, "changed after this session started"),
+                             (sub, f"{shown}, which Claude Code read at the start, changed since")):
+            with self.subTest(folder=folder.name), self.newer(folder):
+                text = self.at("deploy")
+                self.assertIn(said, text)
+                self.assertIn("restart Claude Code", text)
+
+    def test_a_skills_folder_that_is_a_link_still_settles(self):
+        shared = self.other / "shared"
+        self.write(shared / "deploy" / "SKILL.md", FORK.format("haiku"))
+        self.link(shared, self.project / ".claude" / "skills")
+        self.assertEqual(self.at("deploy"), "")
+
+    def test_setting_sources_decide_which_start_folders_settle(self):
+        personal = self.write(self.places()["personal skill"], FORK.format("haiku"))
+        start = self.write(self.places()["start skill"], FORK.format("haiku"))
+        cases = (("user,project,local", "", ""), ("project", "deny", ""), ("project,local", "deny", ""),
+                 ("user", "", "deny"), ("user,local", "", "deny"), ("", "deny", "deny"), ("local", "deny", "deny"),
+                 ("user,nonsense", "deny", "deny"))
+        for value, personal_verdict, start_verdict in cases:
+            for path, verdict in ((personal, personal_verdict), (start, start_verdict)):
+                with self.subTest(value=value, where=path.parent.parent.parent.name):
+                    other = start if path == personal else personal
+                    other.rename(other.with_name("x.md"))
+                    try:
+                        self.started(["claude", "--setting-sources", value])
+                        self.assertEqual("deny" if self.at("deploy") else "", verdict)
+                    finally:
+                        other.with_name("x.md").rename(other)
+        self.started(None)  # as on Windows
+        self.assertIn("launch arguments can't be read for sure", self.at("deploy"))
+
+    def test_a_managed_lock_to_plugins_settles_nothing(self):
+        managed = Path(self.tmp.name) / "managed-settings.json"
+        self.write(self.places()["start skill"], FORK.format("haiku"))
+        with mock.patch.object(settings, "MANAGED_SETTINGS", (str(managed),)):
+            for value, locked in ((True, True), (["skills"], True), (["hooks"], False), (False, False), ("x", True),
+                                  ([1], True)):
+                with self.subTest(value=value):
+                    managed.write_bytes(json.dumps({"strictPluginOnlyCustomization": value}).encode())
+                    self.assertEqual(bool(self.at("deploy")), locked)
+            managed.write_bytes(json.dumps({"policyHelper": {"path": "/x"}}).encode())
+            self.assertIn("managed setting", self.at("deploy"))
+            managed.unlink()
+            remote = store.claude_home() / "remote-settings.json"
+            for text, locked in ((b"{}", False), (b'{"strictPluginOnlyCustomization": ["skills"]}', True), (b"{", False)):
+                with self.subTest(remote=text):
+                    remote.parent.mkdir(parents=True, exist_ok=True)
+                    remote.write_bytes(text)
+                    self.assertEqual(bool(self.at("deploy")), locked)
+            # A registry the hook can't read may hold the lock.
+            with mock.patch.object(settings, "REGISTRY", True), mock.patch.dict(sys.modules, {"winreg": None}):
+                self.assertTrue(self.at("deploy"))
+
+    def test_managed_settings_a_host_passes_at_launch_settle_nothing(self):
+        # Measured on 2.1.351 and 2.1.352: a plugin lock passed this way drops personal and project skills.
+        self.write(self.places()["start skill"], FORK.format("haiku"))
+        self.started(["claude", "-p"])
+        self.assertEqual(self.at("deploy"), "")
+        for args in (["--managed-settings", "{}"], ["--managed-settings={}"],
+                     ["--managed-settings-in-initialize", "--await-initialize"]):
+            with self.subTest(args=args):
+                self.started(["claude", "-p", *args])
+                self.assertIn("or --managed-settings-in-initialize", self.at("deploy"))
+
+    def test_with_the_mod_a_start_copy_claude_code_may_hold_back_shadows_as_without_the_strict_rule(self):
+        with mock.patch.object(skills.session, "mod_runs", lambda *a: True):
+            for front in ('paths: "src/**"\n', "x: &a v\nk: *a\n"):
+                with self.subTest(front=front):
+                    self.write(self.places()["start skill"], FORK.format("haiku").replace("context:", front + "context:"))
+                    self.assertEqual(self.at("deploy"), "")
+
+    def test_an_added_folders_source_settles_only_in_a_print_session_outside_connector_downloads(self):
+        self.write(self.places()["added skill"], FORK.format("haiku"))
+        self.started(["claude", "-p", "--add-dir", str(self.extra)])
+        self.assertEqual(self.at("deploy"), "")
+        self.started(["claude", "--add-dir", str(self.extra)])
+        self.assertIn("--add-dir folder", self.at("deploy"))
+        downloads = self.other / "connector-downloads" / "cli"
+        shutil.move(str(self.extra), str(downloads))
+        self.started(["claude", "-p", "--add-dir", str(downloads)])
+        self.assertIn("connector-downloads", self.at("deploy"))
+
+    def test_a_worktrees_main_checkout_and_a_command_folders_skill_settle_a_bare_name(self):
+        main = self.project
+        (main / ".git" / "worktrees" / "w1").mkdir(parents=True)
+        (main / ".git" / "worktrees" / "w1" / "commondir").write_bytes(b"../..\n")
+        tree = self.other / "w1"
+        tree.mkdir(parents=True)
+        (tree / ".git").write_bytes(b"gitdir: " + str(main / ".git" / "worktrees" / "w1").encode("utf-8") + b"\n")
+        self.put(FORK.format("opus").encode(), tree / "apps" / ".claude" / "skills", name="wt")
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
+            for path in (main / ".claude" / "skills" / "wt" / "SKILL.md", main / ".claude" / "commands" / "wt.md"):
+                with self.subTest(path=path.parent.name):
+                    self.write(path, FORK.format("haiku"))
+                    out = hooks.pre_skill({"session_id": "s1", "cwd": str(tree), "tool_name": "Skill",
+                                           "tool_input": {"skill": "wt"}})
+                    self.assertIsNone(out)
+                    shutil.rmtree(path.parent) if path.name == "SKILL.md" else path.unlink()
+        self.write(self.places()["start command folder"], FORK.format("haiku"))
+        self.assertEqual(self.at("deploy"), "")
+
+    def test_a_personal_or_added_command_below_its_folder_settles_a_colon_name(self):
+        nested = self.put(FORK.format("haiku").encode(), self.project / "q" / ".claude" / "skills", name="deploy")
+        self.put(FORK.format("opus").encode(), self.project / "r" / ".claude" / "skills", name="ship")
+        self.started(["claude", "-p", "--add-dir", str(self.extra)])
+        self.assertIn("folder:skill", self.at("q:deploy"))
+        nested.write_bytes(FORK.format("opus").encode())  # the command runs over it, so it refuses nothing
+        self.write(self.home / "commands" / "q" / "deploy.md", FORK.format("haiku"))
+        self.write(self.extra / ".claude" / "commands" / "r" / "ship.md", FORK.format("haiku"))
+        self.assertEqual(self.at("q:deploy"), "")
+        self.assertEqual(self.at("r:ship"), "")
+        self.write(self.extra / ".claude" / "skills" / "ship" / "SKILL.md", FORK.format("haiku"))
+        self.assertIn("folder:skill", self.at("cli:ship"))  # a nested `cli:ship` ran over it
+
+    def test_a_plugin_skill_claude_code_may_drop_holds_no_colon_name(self):
+        self.put(FORK.format("opus").encode(), self.project / "q" / ".claude" / "skills", name="deploy")
+        first = self.plugin(self.other / "r", "r", "haiku")
+        second = self.other / "q"
+        (second / ".claude-plugin").mkdir(parents=True)
+        (second / ".claude-plugin" / "plugin.json").write_bytes(b'{"name": "q"}')
+        self.write(second / "skills" / "deploy" / "SKILL.md", FORK.format("haiku"))
+        self.started(["claude", "--plugin-dir", str(first), "--plugin-dir", str(second)])
+        self.assertEqual(self.at("q:deploy"), "")
+        path = second / "skills" / "deploy" / "SKILL.md"
+        # Then the nested copy, which ran live, is the one judged.
+        path.write_bytes(FORK.format("haiku").replace("context:", "x: &a v\nk: *a\ncontext:").encode())
+        self.assertIn("q/.claude/skills/deploy", self.at("q:deploy"))
+        shutil.rmtree(second / "skills" / "deploy")
+        self.link(first / "skills" / "deploy", second / "skills" / "deploy")
+        self.assertIn("q/.claude/skills/deploy", self.at("q:deploy"))
+        shutil.rmtree(self.project / "q")
+        self.assertIn("leads to the same file", self.at("q:deploy"))
+
+    def test_a_colon_name_only_a_space_or_nothing_follows_is_refused_and_any_other_is_not_walked(self):
+        for name in ("q: deploy", "deploy:"):
+            with self.subTest(name=name):
+                self.assertIn("can give", self.at(name))
+        self.assertIn("the skill q: deploy", self.at("q: deploy"))
+        for name in ("q:\u00e9x", "q:\tx", "q:\u00a0x"):
+            with self.subTest(name=name):
+                self.assertNotIn("can give", self.at(name))
+
+    def test_a_bundled_skill_settles_only_where_every_switch_reads(self):
+        self.put(FORK.format("opus").encode(), self.web / ".claude" / "skills", name="simplify")
+        self.assertEqual(self.at("simplify"), "")
+        self.started(None)  # as on Windows, where --settings and the registry can't be read
+        self.assertIn("only while bundled skills are on", self.at("simplify"))
+        self.started(["claude"])
+        folder = Path(self.tmp.name) / "managed"
+        folder.mkdir()
+        drop = folder / "managed-settings.d"
+        drop.mkdir()
+        plist = folder / "com.anthropic.claudecode.plist"
+        files = (str(folder / "managed-settings.json"), str(drop), str(plist))
+        import plistlib
+        with mock.patch.object(settings, "MANAGED_SETTINGS", files):
+            self.assertEqual(self.at("simplify"), "")
+            for path, data in ((folder / "managed-settings.json", {"disableBundledSkills": True}),
+                               (drop / "10-x.json", {"env": {"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"}}),
+                               (folder / "managed-settings.json", {"policyHelper": {"path": "/bin/x"}})):
+                with self.subTest(path=path.name, data=data):
+                    path.write_bytes(json.dumps(data).encode())
+                    self.assertTrue(self.at("simplify"))
+                    path.unlink()
+            plist.write_bytes(plistlib.dumps({"disableBundledSkills": True}))
+            self.assertTrue(self.at("simplify"))
+            plist.unlink()
+            remote = store.claude_home() / "remote-settings.json"
+            remote.parent.mkdir(parents=True, exist_ok=True)
+            for text, off in ((b"{}", False), (b'{"settings": {"disableBundledSkills": true}}', True)):
+                with self.subTest(remote=text):
+                    remote.write_bytes(text)
+                    self.assertEqual(bool(self.at("simplify")), off)
+
+    def test_the_bundled_check_reads_the_runs_settings_cache(self):
+        self.put(FORK.format("opus").encode(), self.web / ".claude" / "skills", name="simplify")
+        seen = []
+        real = settings.bundled_on
+
+        def spy(project, variables, read=None):
+            seen.append(read)
+            return real(project, variables, read)
+        with mock.patch.object(settings, "bundled_on", spy):
+            self.at("simplify")
+        self.assertTrue(seen and all(isinstance(read, dict) for read in seen))
+
+    def test_a_typed_mcp_prompt_is_not_held(self):
+        out = hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": "/mcp__srv__review",
+                                 "hook_event_name": "UserPromptExpansion", "expansion_type": "mcp_prompt",
+                                 "command_name": "mcp__srv__review", "command_args": "", "command_source": "mcp"})
+        self.assertIsNone(out)
+
+
+@unittest.skipIf(os.name == "nt", "a symlink needs a privilege on Windows, and links there stay refused")
+class AStartCopyReachedThroughALink(SessionPluginCase):
+    """Off Windows, a start, personal or `--add-dir` skill or command reached through links holds its name where each
+    link leads on to a regular file outside /dev, /proc and /sys, and nothing on either way changed since the start.
+    Measured on 2.1.351 and 2.1.352: six link shapes ran the linked copy over a loaded nested one, and a dangling link
+    or one to /dev/null fell through to the nested copy."""
+
+    def setUp(self):
+        super().setUp()
+        (self.project / ".git").mkdir()
+        self.put(FORK.format("fable").encode(), self.project / "apps" / "web" / ".claude" / "skills", name="deploy")
+        self.dot = self.other / "dot"
+
+    def write(self, path: Path, model: str = "haiku") -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(FORK.format(model).encode())
+        return path
+
+    def link(self, target: Path | str, at: Path) -> Path:
+        at.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(target, at)
+        return at
+
+    def after_the_start(self) -> None:
+        """The session started now: what changes from here on changed after it."""
+        self.began(time.time() + 0.05)
+        time.sleep(0.1)
+
+    def test_a_skill_folder_link_in_your_folder_the_projects_or_an_added_one_runs_its_target(self):
+        extra = self.other / "cli"
+        self.started(["claude", "-p", "--add-dir", str(extra)])
+        for at in (self.home / "skills" / "deploy", self.project / ".claude" / "skills" / "deploy",
+                   extra / ".claude" / "skills" / "deploy"):
+            with self.subTest(at=at.parent.parent.parent.name):
+                target = self.write(self.dot / "deploy" / "SKILL.md").parent
+                self.link(target, at)
+                self.assertEqual(self.asked("deploy"), "")
+                self.write(target / "SKILL.md", "opus")
+                self.assertIn("opus", self.asked("deploy"))
+                at.unlink()
+                shutil.rmtree(target)
+
+    def test_a_skill_file_link_runs_its_target(self):
+        self.link(self.write(self.dot / "deploy.md"), self.home / "skills" / "deploy" / "SKILL.md")
+        self.assertEqual(self.asked("deploy"), "")
+
+    def test_a_link_for_the_whole_skills_folder_runs_its_target(self):
+        self.write(self.dot / "skills" / "deploy" / "SKILL.md")
+        self.link(self.dot / "skills", self.home / "skills")
+        self.assertEqual(self.asked("deploy"), "")
+
+    def test_a_relative_link_runs_its_target(self):
+        self.write(self.project / "tools" / "skills" / "deploy" / "SKILL.md")
+        self.link(os.path.join("..", "..", "tools", "skills", "deploy"), self.project / ".claude" / "skills" / "deploy")
+        self.assertEqual(self.asked("deploy"), "")
+
+    def test_a_chain_runs_its_target_and_one_longer_than_the_router_follows_holds_nothing(self):
+        hop = self.link(self.write(self.dot / "real" / "deploy" / "SKILL.md").parent, self.dot / "hop")
+        at = self.link(hop, self.home / "skills" / "deploy")
+        self.assertEqual(self.asked("deploy"), "")
+        at.unlink()
+        for n in range(skills.LINK_HOPS):
+            hop = self.link(hop, self.dot / f"hop{n}")
+        self.link(hop, at)
+        self.assertIn("more than", self.asked("deploy"))
+
+    def test_a_command_file_link_runs_its_target(self):
+        self.link(self.write(self.dot / "deploy.md"), self.home / "commands" / "deploy.md")
+        self.assertEqual(self.asked("deploy"), "")
+
+    def test_a_dangling_link_a_device_or_a_fifo_holds_nothing(self):
+        at = self.home / "skills" / "deploy" / "SKILL.md"
+        targets = {"dangling": self.dot / "missing.md", "device": Path(os.devnull)}
+        if hasattr(os, "mkfifo"):
+            self.dot.mkdir(parents=True)
+            os.mkfifo(self.dot / "fifo")
+            targets["fifo"] = self.dot / "fifo"
+        for kind, target in targets.items():
+            with self.subTest(kind=kind):
+                self.link(target, at)
+                self.assertEqual(self.verdict("deploy"), "deny")
+                at.unlink()
+        at.parent.rmdir()
+        self.link(self.dot / "gone", at.parent)
+        self.assertEqual(self.verdict("deploy"), "deny")
+
+    def test_a_loop_holds_nothing(self):
+        self.dot.mkdir(parents=True)
+        self.link(self.dot / "b", self.dot / "a")
+        self.link(self.dot / "a", self.dot / "b")
+        self.link(self.dot / "a", self.home / "skills" / "deploy")
+        self.assertEqual(self.verdict("deploy"), "deny")
+
+    @unittest.skipUnless(os.path.isfile("/proc/self/status"), "this system has no /proc")
+    def test_a_link_into_proc_holds_nothing(self):
+        self.link("/proc/self/status", self.home / "skills" / "deploy" / "SKILL.md")
+        self.assertIn("/proc", self.asked("deploy"))
+
+    def test_a_link_into_a_device_folder_holds_nothing(self):
+        self.link(self.write(self.dot / "deploy.md"), self.home / "skills" / "deploy" / "SKILL.md")
+        self.assertEqual(self.asked("deploy"), "")
+        with mock.patch.object(skills, "DEVICES", (os.path.realpath(self.dot),)):
+            self.assertIn("/proc", self.asked("deploy"))
+
+    def test_another_name_leading_to_the_same_file_holds_nothing(self):
+        target = self.write(self.dot / "deploy" / "SKILL.md").parent
+        self.link(target, self.home / "skills" / "deploy")
+        self.assertEqual(self.asked("deploy"), "")
+        self.link(target, self.home / "skills" / "ship")
+        self.assertIn("same file", self.asked("deploy"))
+
+    def test_an_edit_to_the_target_after_the_start_refuses(self):
+        target = self.write(self.dot / "deploy.md")
+        self.link(target, self.home / "skills" / "deploy" / "SKILL.md")
+        self.assertEqual(self.asked("deploy"), "")
+        with self.newer(Path(os.path.realpath(target))):
+            self.assertIn("changed since", self.asked("deploy"))
+        self.after_the_start()
+        self.assertEqual(self.asked("deploy"), "")
+        self.write(target)
+        self.assertEqual(self.verdict("deploy"), "deny")
+
+    def test_a_folder_swapped_in_on_the_targets_way_refuses_and_a_file_beside_it_does_not(self):
+        self.write(self.dot / "deploy" / "SKILL.md")
+        spare = self.write(self.other / "spare" / "deploy" / "SKILL.md").parent.parent
+        self.link(self.dot / "deploy", self.home / "skills" / "deploy")
+        self.assertEqual(self.asked("deploy"), "")
+        self.after_the_start()
+        (self.other / "note.txt").write_bytes(b"x")
+        self.assertEqual(self.asked("deploy"), "")
+        os.rename(self.dot, self.other / "old")
+        os.rename(spare, self.dot)
+        self.assertIn("changed since", self.asked("deploy"))
+
+    def test_a_link_on_the_way_pointed_elsewhere_after_the_start_refuses(self):
+        first = self.write(self.dot / "a" / "deploy" / "SKILL.md").parent
+        second = self.write(self.dot / "b" / "deploy" / "SKILL.md").parent
+        hop = self.link(first, self.dot / "hop")
+        self.link(hop, self.home / "skills" / "deploy")
+        self.assertEqual(self.asked("deploy"), "")
+        self.after_the_start()
+        hop.unlink()
+        self.link(second, hop)
+        self.assertIn("changed since", self.asked("deploy"))
+
+    def test_the_skill_folder_link_pointed_elsewhere_after_the_start_refuses(self):
+        at = self.link(self.write(self.dot / "a" / "deploy" / "SKILL.md").parent, self.home / "skills" / "deploy")
+        second = self.write(self.dot / "b" / "deploy" / "SKILL.md").parent
+        self.assertEqual(self.asked("deploy"), "")
+        self.after_the_start()
+        at.unlink()
+        self.link(second, at)
+        self.assertIn("deploy changed", self.asked("deploy"))
+
+    def test_with_the_start_record_a_link_still_runs_and_a_swap_still_refuses(self):
+        self.link(self.write(self.dot / "deploy" / "SKILL.md").parent, self.home / "skills" / "deploy")
+        spare = self.write(self.other / "spare" / "deploy" / "SKILL.md").parent.parent
+        self.start()
+        self.assertEqual(self.asked("deploy"), "")
+        self.after_the_start()
+        os.rename(self.dot, self.other / "old")
+        os.rename(spare, self.dot)
+        self.assertIn("changed since", self.asked("deploy"))
+
+    def test_on_windows_a_link_still_holds_nothing(self):
+        self.link(self.write(self.dot / "deploy" / "SKILL.md").parent, self.home / "skills" / "deploy")
+        with mock.patch.object(skills, "LINKS_FOLLOWED", False):
+            self.assertIn("Windows", self.asked("deploy"))
+        self.assertEqual(self.asked("deploy"), "")
 
 
 class AChangeCountsUntilClaudeCodeRestarts(SessionPluginCase):
@@ -796,11 +1995,6 @@ class AChangeCountsUntilClaudeCodeRestarts(SessionPluginCase):
             for seconds in (10, 90, 3000):
                 with self.subTest(name=name, seconds=seconds), self.ago(path, seconds=seconds):
                     self.assertEqual(self.verdict(name), "deny")
-
-    def test_a_project_skill_edited_90_seconds_ago_refuses(self):
-        path = self.put(FORK.format("haiku").encode(), name="p1")
-        with self.ago(path):
-            self.assertEqual(self.verdict("p1"), "deny")
 
     def test_a_plugin_in_your_skills_folder_edited_90_seconds_ago_refuses(self):
         root = self.plugin(self.home / "skills" / "p", "p", "haiku")
@@ -834,6 +2028,9 @@ class AChangeCountsUntilClaudeCodeRestarts(SessionPluginCase):
 class AFileClaudeCodeDropsForItsSize(SessionPluginCase):
     """Measured on 2.1.351 and 2.1.352: a skills folder's SKILL.md over 1,000,000 bytes, and a command file or a plugin's
     skill or command over 1 MiB, is no skill at all."""
+    def setUp(self):
+        super().setUp()
+        self.lenient()
 
     def sized(self, path: Path, model: str, size: int) -> Path:
         text = FORK.format(model).encode()
@@ -880,27 +2077,147 @@ class AFileClaudeCodeDropsForItsSize(SessionPluginCase):
         self.assertEqual(self.verdict("deploy"), "deny")
         self.assertTrue(added.exists())
 
+    def test_another_plugin_command_over_the_size_ties_no_name_to_the_config_folder(self):
+        root = self.plugin(self.home / "plugins" / "cache" / "mk" / "acme" / "1.0", "acme", "haiku", PLAIN)
+        self.sized(root / "commands" / "big.md", "opus", (1 << 20) + 1)
+        self.installed(root, "acme@mk")
+        self.put(PLAIN.encode(), self.home / "skills", name="mine")
+        self.start()
+        (self.home / "plugins" / "known_marketplaces.json").write_bytes(b"{}")
+        with self.newer(self.home / "plugins"):
+            for name in ("acme:deploy", "gamma"):
+                with self.subTest(name=name):
+                    self.assertEqual(self.verdict(name), "")
+
+
+class AFileWrittenJustBeforeTheStart(SessionPluginCase):
+    """A file written in the second before Claude Code started, as `git clone x && cd x && claude` or a script does,
+    was read as it is. A time in whole seconds or hundredths, as HFS+, FAT and exFAT give, can read early, and so can
+    any time on Linux or Windows, by the slack for how they read the start."""
+
+    def newest(self) -> float:
+        return max(max(info.st_mtime, info.st_ctime) for info in map(os.lstat, Path(self.tmp.name).rglob("*")))
+
+    def test_how_early_a_time_can_read_follows_its_digits_and_the_platform(self):
+        slack, second = skills.launch._START_SLACK, 1_797_000_001 * 10**9
+        self.assertEqual(slack, 0.03 if sys.platform.startswith("linux") else 0.02 if os.name == "nt" else 0.0)
+        for ns, early in ((second + 123_456_789, 0), (second, 1), (second + 10**9, 2), (second + 120_000_000, 0.01)):
+            with self.subTest(ns=ns):
+                info = types.SimpleNamespace(st_mtime_ns=ns, st_ctime_ns=second - 10**9 + 1)
+                self.assertAlmostEqual(skills.launch.changed_by(info), ns / 1e9 + early + slack, places=6)
+
+    def test_a_plugin_folder_or_a_project_skill_written_just_before_the_start_runs(self):
+        root = self.plugin(self.other / "q", "q", "haiku")
+        self.put(FORK.format("haiku").encode(), name="deploy")
+        self.started(["claude", "--plugin-dir", str(root)])
+        self.began(self.newest() + 0.05)
+        for name in ("q:deploy", "deploy"):
+            with self.subTest(name=name):
+                self.assertEqual(self.verdict(name), "")
+
+    def test_a_time_in_whole_seconds_counts_from_a_second_before_or_two_for_an_even_one(self):
+        root = self.plugin(self.other / "q", "q", "haiku")
+        self.started(["claude", "--plugin-dir", str(root)])
+        skill, odd = root / "skills" / "deploy" / "SKILL.md", int(time.time()) // 2 * 2 + 11
+        for ns, after, refused in ((odd * 10**9, 0.5, True), (odd * 10**9, 1.5, False), ((odd + 1) * 10**9, 1.5, True),
+                                   ((odd + 1) * 10**9, 2.5, False), (odd * 10**9 + 500_000, 0.05, False)):
+            with self.subTest(ns=ns, after=after):
+                os.utime(skill, ns=(ns, ns))
+                self.began(ns / 1e9 + after)
+                self.assertEqual(self.verdict("q:deploy"), "deny" if refused else "")
+
+    def test_the_agent_checks_count_a_time_by_its_digits_too(self):
+        path = self.project / "fast.md"
+        path.write_bytes(b"x")
+        odd = int(time.time()) // 2 * 2 + 11
+        for second, after, changed in ((odd, 0.4, True), (odd, 1.5, False), (odd + 1, 1.5, True), (odd + 1, 2.5, False)):
+            with self.subTest(second=second, after=after):
+                os.utime(path, ns=(second * 10**9, second * 10**9))
+                self.assertEqual((skills.agents._changed(path, second + after), skills.agents._since(path, second + after)),
+                                 (changed, changed))
+
 
 class AWorktreeTheSessionMade(SessionPluginCase):
-    def test_its_skills_count_from_when_the_session_read_them(self):
+    """Claude Code makes a `--worktree` session's worktree, and the main checkout's .claude/worktrees with it, under a
+    second before the session start (2.1.352), so what that start finds there counts as read, and a change counts after
+    the record is kept."""
+    def setUp(self):
+        super().setUp()
+        self.lenient()
+
+    def made(self, own: bool = True) -> tuple[Path, Path, float]:
+        """A worktree this process made 0.4 s before the record, with a skills folder of its own or else none, so it
+        loads the main checkout's, and when the record was kept."""
         from test_skill_folders import linked_worktree
         tree = linked_worktree(self.project, lambda gd, tree: b"gitdir: " + str(gd).encode() + b"\n")
-        path = tree / ".claude" / "skills" / "forky" / "SKILL.md"
-        path.parent.mkdir(parents=True)
-        path.write_bytes(FORK.format("haiku").encode())
+        holder = tree if own else self.project
+        path = self.put(FORK.format("haiku").encode(), holder / ".claude" / "skills", name="forky")
         self.began(time.time() - 60)
         self.started(["claude", "--worktree", "w1"])
-        self.advance(5)
+        self.advance(0.4)
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
-            skills.agents.remember_folders([tree], [tree], "startup")
-            self.assertFalse(self.denied(tree, "forky"))
-            os.utime(path, (time.time() + 30, time.time() + 30))
+            hooks.session_start({"session_id": "s1", "cwd": str(tree), "source": "startup"})
+        at = json.loads((store.data_dir() / "agent-folders.json").read_text())["4242"]["_at"]
+        return tree, path, at
+
+    def denied(self, cwd: Path, name: str = "forky") -> bool:
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(cwd)}):
+            return super().denied(cwd, name)
+
+    def times(self, tree: Path, when: float) -> dict[Path, float]:
+        claude = self.project / ".claude"
+        return {p: when for p in (claude, claude / "worktrees", tree, tree / ".git", tree / ".claude",
+                                  tree / ".claude" / "skills", tree / ".claude" / "skills" / "forky",
+                                  tree / ".claude" / "skills" / "forky" / "SKILL.md")}
+
+    def test_its_skills_count_from_when_the_session_read_them(self):
+        tree, path, at = self.made()
+        with self.at(self.times(tree, at - 0.4), rest=self.when - 100):
+            for name in ("forky", "gamma"):
+                with self.subTest(name=name):
+                    self.assertFalse(self.denied(tree, name))
+        with self.at({**self.times(tree, at - 0.4), path: at + 30}, rest=self.when - 100):
             self.assertTrue(self.denied(tree, "forky"))
+        with self.at({**self.times(tree, at - 0.4), path.parent.parent: at + 30}, rest=self.when - 100):
+            self.assertTrue(self.denied(tree, "gamma"))
+
+    def test_a_write_in_its_claude_folder_after_the_record_changes_nothing(self):
+        tree, path, at = self.made()
+        entry = json.loads((store.data_dir() / "agent-folders-4242.json").read_text())
+        for folder in (tree / ".claude", self.project / ".claude"):
+            self.assertIn(str(folder), entry["skills"]["held"])
+        claude = self.project / ".claude"
+        for written in ([tree / ".claude", claude], [claude / "worktrees"]):
+            with self.at({**self.times(tree, at - 0.4), **dict.fromkeys(written, at + 30)}, rest=self.when - 100):
+                for name in ("forky", "gamma"):
+                    with self.subTest(written=[p.name for p in written], name=name):
+                        self.assertFalse(self.denied(tree, name))
+        os.rename(claude, self.project / "old")
+        claude.mkdir()
+        os.rename(self.project / "old" / "worktrees", claude / "worktrees")
+        with self.at({**self.times(tree, at - 0.4), claude: at + 30}, rest=self.when - 100):
+            for name in ("forky", "gamma"):
+                with self.subTest(swapped="main .claude", name=name):
+                    self.assertFalse(self.denied(tree, name))
+
+    def test_with_no_skills_of_its_own_a_write_in_the_main_claude_folder_changes_nothing_and_a_swap_refuses(self):
+        tree, path, at = self.made(own=False)
+        claude = self.project / ".claude"
+        base = {p: at - 0.4 for p in (claude, claude / "worktrees", tree, tree / ".git")}
+        for swapped in (False, True):
+            if swapped:
+                os.rename(claude, self.project / "old")
+                shutil.copytree(self.project / "old", claude, symlinks=True)
+            with self.at({**base, claude: at + 30}, rest=self.when - 100):
+                for name in ("forky", "gamma"):
+                    with self.subTest(swapped=swapped, name=name):
+                        self.assertEqual(self.denied(tree, name), swapped)
 
 
 class APluginAgentOrFolderChangedSinceTheStart(SessionPluginCase):
     def setUp(self):
         super().setUp()
+        self.lenient()
         self.root = self.plugin(self.other / "devp", "devp", "haiku", PLAIN)
         self.started(["claude", "--plugin-dir", str(self.root)])
 
@@ -939,6 +2256,19 @@ class APluginAgentOrFolderChangedSinceTheStart(SessionPluginCase):
         self.started(["claude", "--plugin-dir", str(self.other / "never")])
         self.assertEqual(self.verdict("acme:deploy"), "")
 
+    def test_a_manifest_name_edited_in_place_keeps_the_name_claude_code_loaded(self):
+        root = self.plugin(self.other / "p", "p2", "opus")
+        manifest = root / ".claude-plugin" / "plugin.json"
+        self.started(["claude", "--plugin-dir", str(root)])
+        self.start()
+        self.assertEqual(self.verdict("p2:deploy"), "deny")
+        manifest.write_bytes(json.dumps({"name": "p1"}).encode())
+        self.assertEqual(self.verdict("p2:deploy"), "deny")
+        (store.data_dir() / "agent-folders.json").unlink()
+        self.assertEqual(self.verdict("p2:deploy"), "")
+        with self.newer(manifest):
+            self.assertEqual(self.verdict("p2:deploy"), "deny")
+
 
 class EveryAgentANameReaches(SessionPluginCase):
     def test_a_project_folder_named_for_a_plugin_hides_none(self):
@@ -974,7 +2304,8 @@ class ABareNameWherePluginsCantBeRead(SessionPluginCase):
             with self.subTest(argv=argv[1]):
                 self.started(argv)
                 self.assertEqual(self.verdict("gamma"), "deny")
-                self.assertEqual(self.verdict("forky"), "")
+                # Arguments read unsure may hold --setting-sources, which can leave the project's skills unloaded.
+                self.assertEqual(self.verdict("forky"), "deny" if argv is UNSURE else "")
                 self.assertEqual(self.verdict("Forky"), "deny")
 
     def test_a_project_skill_made_after_the_start_settles_nothing(self):
@@ -995,6 +2326,15 @@ class ABareNameWherePluginsCantBeRead(SessionPluginCase):
         self.started(STREAM)
         self.assertEqual(self.verdict("gamma"), "")
 
+    def test_a_managed_command_of_the_name_unsettles_a_project_one(self):
+        managed = Path(self.tmp.name) / "managed"
+        for base in (self.project, managed):
+            (base / ".claude" / "commands").mkdir(parents=True)
+            (base / ".claude" / "commands" / "gamma.md").write_bytes(PLAIN.encode())
+        self.started(STREAM)
+        with mock.patch.object(skills.settings, "MANAGED_SETTINGS", (str(managed / "managed-settings.json"),)):
+            self.assertEqual(self.verdict("gamma"), "deny")
+
     def test_the_mod_holding_the_limits_lets_them_run(self):
         for argv in (["claude", "--plugin-url", "https://x.test/a.zip"], STREAM):
             with self.subTest(argv=argv[1]):
@@ -1005,6 +2345,10 @@ class ABareNameWherePluginsCantBeRead(SessionPluginCase):
 
 
 class ACommandsMapOrSubfolderName(SessionPluginCase):
+    def setUp(self):
+        super().setUp()
+        self.lenient()
+
     def test_a_mapped_commands_own_name_reaches_it(self):
         root = self.other / "zeta"
         (root / ".claude-plugin").mkdir(parents=True)
@@ -1049,6 +2393,10 @@ class AForkToASessionPluginsAgent(SessionPluginCase):
 
 
 class ThePluginCacheVariable(SessionPluginCase):
+    def setUp(self):
+        super().setUp()
+        self.lenient()
+
     def test_it_moves_the_install_record(self):
         moved = Path(self.tmp.name) / "altplug"
         root = self.plugin(moved / "cache" / "mk" / "acme" / "1.0", "acme")
@@ -1132,6 +2480,9 @@ class PluginsInASkillsFolderOrSynced(SessionPluginCase):
 class ASkillSyncedFromClaudeAi(SessionPluginCase):
     """Claude Code keeps the skills it syncs from claude.ai in a folder per account under `skills/synced` and runs one as
     `anthropic-skills:<name>`, or by its bare name where nothing else has it."""
+    def setUp(self):
+        super().setUp()
+        self.lenient()
 
     def synced(self, model: str, bucket: str = "org_acct", name: str = "zulu") -> Path:
         path = store.claude_home() / "skills" / "synced" / bucket / name / "SKILL.md"
@@ -1145,6 +2496,22 @@ class ASkillSyncedFromClaudeAi(SessionPluginCase):
             with self.subTest(name=name):
                 self.assertEqual(self.verdict(name), "deny")
 
+    def test_a_synced_skill_deleted_since_the_start_refuses_by_either_name(self):
+        path = self.synced("opus")
+        self.synced("haiku", name="yankee")
+        self.start()
+        shutil.rmtree(path.parent)
+        for name in ("anthropic-skills:zulu", "zulu"):
+            with self.subTest(name=name):
+                self.assertEqual(self.verdict(name), "deny")
+
+    def test_the_synced_folders_own_time_changes_no_bare_name(self):
+        self.put(PLAIN.encode(), self.home / "skills", name="mine")
+        self.synced("haiku")
+        self.start()
+        with self.newer(self.home / "skills" / "synced"):
+            self.assertEqual(self.verdict("gamma"), "")
+
     def test_every_accounts_folder_is_searched(self):
         self.synced("haiku")
         self.synced("opus", "org2_acct2")
@@ -1156,10 +2523,11 @@ class ASkillSyncedFromClaudeAi(SessionPluginCase):
             with self.subTest(name=name):
                 self.assertEqual(self.verdict(name), "")
 
-    def test_a_personal_skill_of_the_name_takes_the_bare_name(self):
+    def test_a_personal_skill_of_the_name_settles_nothing(self):
+        # Claude Code may skip a skill of a name the account syncs, so the synced copy is judged.
         self.synced("opus")
         self.put(FORK.format("haiku").encode(), store.claude_home() / "skills", name="zulu")
-        self.assertEqual(self.verdict("zulu"), "")
+        self.assertIn("opus", self.asked("zulu"))
         self.assertEqual(self.verdict("anthropic-skills:zulu"), "deny")
 
     def test_a_typed_name_is_held_too(self):
@@ -1193,7 +2561,7 @@ class ASkillSyncedFromClaudeAi(SessionPluginCase):
         self.installed(self.plugin(self.home / "plugins" / "cache" / "mk" / "acme" / "1.0", "acme", "haiku"), "acme@mk")
         bucket = self.home / "plugins" / "synced" / "org_acct"
         self.plugin(bucket / "devs", "devs", "haiku")
-        with self.newer(bucket):
+        with self.newer(bucket, bucket / "devs" / ".claude-plugin" / "plugin.json"):
             for name in ("acme:deploy", "devs:deploy"):
                 with self.subTest(name=name):
                     self.assertEqual(self.verdict(name), "")
@@ -1206,3 +2574,459 @@ class ASkillSyncedFromClaudeAi(SessionPluginCase):
         with mock.patch.object(skills, "_synced", side_effect=AssertionError):
             self.assertEqual(self.verdict("zulu"), "")
             self.assertEqual(self.verdict("anthropic-skills:zulu"), "")
+
+
+class AColonNameAPluginOfThatNameAnswers(SessionPluginCase):
+    """Claude Code runs a plugin's own `q:deploy` over a skill elsewhere whose `name` is `q:deploy`, but only from a plugin
+    it loaded: an install `enabledPlugins` switched on with no session plugin of the name replacing it, or a session
+    plugin (plugins/loading.md, "Name conflicts"). Elsewhere a change where only such a skill could be still counts."""
+    def setUp(self):
+        super().setUp()
+        self.lenient()
+        self.installed(self.plugin(self.home / "plugins" / "cache" / "market" / "q" / "1.0", "q", "haiku"), "q@market")
+
+    def switched(self, key: str, value: bool) -> None:
+        (self.home / "settings.json").write_bytes(json.dumps({"enabledPlugins": {key: value}}).encode())
+
+    def deleted(self, then=None) -> str:
+        """The verdict on `q:deploy` once a project skill that gave that name is deleted after the start, and `then` ran."""
+        record = store.data_dir() / "agent-folders.json"
+        if record.exists():
+            record.unlink()
+        path = self.put(NAMED.format("q:deploy", "opus").encode(), name="x")
+        self.start()
+        if then is not None:
+            then()
+        shutil.rmtree(path.parent)
+        with self.newer(path.parent.parent):
+            return self.verdict("q:deploy")
+
+    def session(self, manifest: dict, skill: str = "deploy") -> None:
+        root = self.other / "q"
+        shutil.rmtree(root, ignore_errors=True)
+        self.put(FORK.format("haiku").encode(), root / "skills", name=skill)
+        (root / ".claude-plugin").mkdir()
+        (root / ".claude-plugin" / "plugin.json").write_bytes(json.dumps(manifest).encode())
+        self.started(["claude", "--plugin-dir", str(root)])
+
+    def test_an_install_switched_on_answers_where_every_settings_source_applies(self):
+        self.switched("q@market", True)
+        self.assertEqual(self.deleted(), "")
+        self.started(["claude", "--setting-sources", "user"])
+        self.assertEqual(self.deleted(), "deny")
+
+    def test_an_install_switched_off_or_never_switched_on_does_not(self):
+        self.assertEqual(self.deleted(), "deny")
+        self.switched("q@market", False)
+        self.assertEqual(self.deleted(), "deny")
+
+    def test_an_install_a_session_plugin_of_the_name_replaces_does_not(self):
+        self.switched("q@market", True)
+        self.session({"name": "q"}, skill="other")
+        self.assertEqual(self.deleted(), "deny")
+
+    def test_a_session_plugin_answers_unless_switched_off(self):
+        self.session({"name": "q"})
+        self.assertEqual(self.deleted(), "")
+        self.session({"name": "q", "defaultEnabled": False})
+        self.assertEqual(self.deleted(), "deny")
+        self.session({"name": "q"})
+        self.switched("q@inline", False)
+        self.assertEqual(self.deleted(), "deny")
+
+    def test_a_switch_changed_since_the_start_leaves_it_unsure(self):
+        self.switched("q@market", False)
+        self.assertEqual(self.deleted(lambda: self.switched("q@market", True)), "deny")
+
+    def test_a_switch_flipped_after_the_start_and_before_the_record_leaves_it_unsure(self):
+        self.switched("q@market", False)
+        path = self.put(NAMED.format("q:deploy", "opus").encode(), name="x")
+        self.switched("q@market", True)
+        os.utime(self.home / "settings.json", (self.when + 1, self.when + 1))
+        self.start()
+        shutil.rmtree(path.parent)
+        with self.newer(path.parent.parent):
+            self.assertEqual(self.verdict("q:deploy"), "deny")
+
+    def gone_after(self, written: list[Path], cwd: Path | None = None, record: bool = True) -> bool:
+        """Whether `q:deploy` from a session plugin q is refused once a project skill that gave that name is deleted,
+        where each folder in `written` changed between Claude Code's start and the record, as Claude Code's own start
+        writes there."""
+        project = cwd or self.project
+        path = self.put(NAMED.format("q:deploy", "opus").encode(), project / ".claude" / "skills", name="x")
+        for folder in written:
+            os.utime(folder, (self.when + 0.4, self.when + 0.4))
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(project)}):
+            if record:
+                hooks.session_start({"session_id": "s1", "cwd": str(project), "source": "startup"})
+            shutil.rmtree(path.parent)
+            with self.newer(path.parent.parent):
+                return self.denied(project, "q:deploy")
+
+    def test_the_config_folder_claude_code_writes_in_as_it_starts_keeps_the_switches(self):
+        self.session({"name": "q"})
+        self.assertFalse((self.home / "settings.json").exists())
+        for record in (True, False):
+            with self.subTest(record=record):
+                self.assertFalse(self.gone_after([self.home], record=record))
+
+    def test_a_worktree_the_session_made_keeps_the_switches(self):
+        from test_skill_folders import linked_worktree
+        self.session({"name": "q"})
+        tree = linked_worktree(self.project, lambda gd, tree: b"gitdir: " + str(gd).encode() + b"\n")
+        self.started(["claude", "--plugin-dir", str(self.other / "q"), "--worktree", "w1"])
+        (tree / ".claude").mkdir()
+        (tree / ".claude" / "settings.json").write_bytes(b"{}")
+        (self.home / "settings.json").write_bytes(b"{}")
+        made = [tree / ".git", tree / ".claude" / "settings.json", self.project / ".claude" / "worktrees",
+                self.project / ".claude"]
+        self.assertFalse(self.gone_after(made + [tree / ".claude"], cwd=tree))
+
+    def test_a_missing_settings_files_folder_claude_code_does_not_write_in_still_counts(self):
+        self.session({"name": "q"})
+        (self.home / "settings.json").write_bytes(b"{}")
+        (self.project / ".claude").mkdir()
+        self.assertTrue(self.gone_after([self.project / ".claude"]))
+
+    def test_a_large_repository_cuts_no_colon_search_where_claude_code_wrote_in_the_config_folder(self):
+        self.held()
+        self.session({"name": "q"})
+        (self.project / ".git").mkdir()
+        for i in range(5):
+            (self.project / f"pkg{i}" / "src").mkdir(parents=True)
+        os.utime(self.home, (self.when + 0.4, self.when + 0.4))
+        self.start()
+        with mock.patch.object(skills, "SCAN_DIRS", 2):
+            for name in ("q:deploy", "q:other"):  # a colon name walks no nested folder, so the cut can't reach it
+                self.assertEqual(self.verdict(name), "")
+            self.assertIn("stopped before", self.asked("gamma"))
+
+    def test_a_settings_write_that_keeps_every_switch_still_answers(self):
+        self.switched("q@market", True)
+
+        def approved() -> None:
+            local = self.settings_file({"permissions": {"allow": ["Bash(npm test)"]}}, "settings.local.json")
+            os.utime(local, (self.when + 30, self.when + 30))
+            os.utime(local.parent, (self.when + 30, self.when + 30))
+        self.assertEqual(self.deleted(approved), "")
+
+    def test_an_added_folders_settings_count_below_the_rest(self):
+        extra = self.other / "cli"
+        (extra / ".claude").mkdir(parents=True)
+        self.session({"name": "q"})
+        self.started(["claude", "--plugin-dir", str(self.other / "q"), "--add-dir", str(extra)])
+        (extra / ".claude" / "settings.local.json").write_bytes(json.dumps({"enabledPlugins": {"q@inline": False}}).encode())
+        self.assertEqual(self.deleted(), "deny")
+        self.switched("q@inline", True)
+        self.assertEqual(self.deleted(), "")
+        # Until the folder is trusted, Claude Code skips a true there.
+        self.started(["claude", "--add-dir", str(extra)])
+        (extra / ".claude" / "settings.local.json").write_bytes(json.dumps({"enabledPlugins": {"q@market": True}}).encode())
+        self.assertEqual(self.deleted(), "deny")
+
+    def test_launch_arguments_it_cant_read_leave_it_unsure(self):
+        self.switched("q@market", True)
+        self.started(None)
+        self.assertEqual(self.deleted(), "deny")
+
+    def test_another_install_of_the_name_does_not_by_its_manifest_or_its_id(self):
+        self.switched("q@market", True)
+        other = self.home / "plugins" / "cache" / "else" / "q" / "1.0"
+        self.put(FORK.format("haiku").encode(), other / "skills", name="deploy")
+        installs = self.home / "plugins" / "installed_plugins.json"
+        data = json.loads(installs.read_text())
+        data["plugins"]["q@else"] = [{"installPath": str(other)}]
+        installs.write_text(json.dumps(data))
+        self.assertEqual(self.deleted(), "deny")
+        (other / ".claude-plugin").mkdir()
+        (other / ".claude-plugin" / "plugin.json").write_bytes(json.dumps({"name": "q"}).encode())
+        self.assertEqual(self.deleted(), "deny")
+
+    def test_a_managed_id_of_the_name_for_another_plugin_does_not(self):
+        self.switched("q@market", True)
+        managed = self.other / "managed-settings.json"
+        managed.parent.mkdir(parents=True, exist_ok=True)
+        managed.write_bytes(json.dumps({"enabledPlugins": {"q@corp": True}}).encode())
+        with mock.patch.object(settings, "MANAGED_SETTINGS", (str(managed),)):
+            self.assertEqual(self.deleted(), "deny")
+
+    def test_with_the_mod_a_large_repository_cuts_no_colon_search_whatever_the_switch(self):
+        (self.project / ".git").mkdir()
+        for i in range(30):
+            (self.project / f"pkg{i:02d}" / "src").mkdir(parents=True)
+        self.switched("q@market", True)
+        self.start()
+        self.mod_ran()
+        self.switched("q@market", False)
+        with mock.patch.object(skills, "SCAN_DIRS", 5):
+            for name in ("q:deploy", "q:other"):
+                self.assertEqual(self.verdict(name), "")
+            self.assertIn("stopped before", self.asked("gamma"))
+
+
+class ASkillFolderNamedForAPluginsSkill(SessionPluginCase):
+    """A project or personal skill folder named `q:deploy` runs over plugin q's own `deploy`, from `--plugin-dir` or an
+    install (measured on 2.1.351 and 2.1.352), so one there at the start and gone since may still run as Claude Code read
+    it, where a ConfigChange hook stops the reload."""
+
+    def setUp(self):
+        super().setUp()
+        self.root = self.plugin(self.other / "q", "q", "haiku")
+        self.started(["claude", "--plugin-dir", str(self.root)])
+
+    @unittest.skipIf(os.name == "nt", "Windows allows no colon in a folder's name")
+    def test_a_project_or_personal_folder_of_the_name_gone_since_the_start_refuses(self):
+        for where in (self.project / ".claude" / "skills", self.home / "skills"):
+            with self.subTest(where=where.parent.name):
+                (store.data_dir() / "agent-folders.json").unlink(missing_ok=True)
+                gone = self.put(FORK.format("opus").encode(), where, name="q:deploy").parent
+                self.start()
+                self.assertEqual(self.verdict("q:deploy"), "deny")
+                shutil.rmtree(gone)
+                self.assertIn("restart Claude Code", self.asked("q:deploy"))
+
+    @unittest.skipIf(os.name == "nt", "Windows allows no colon in a folder's name")
+    def test_its_skill_md_removed_renamed_or_edited_since_the_start_refuses(self):
+        for where, name in ((self.project / ".claude" / "skills", "q:deploy"), (self.home / "skills", "q:deploy"),
+                            (self.project / ".claude" / "skills", "model-router:route")):
+            for how in ("removed", "renamed", "edited"):
+                with self.subTest(where=where.parent.name, name=name, how=how):
+                    (store.data_dir() / "agent-folders.json").unlink(missing_ok=True)
+                    skill = self.put(FORK.format("haiku").encode(), where, name=name)
+                    self.start()
+                    self.assertEqual(self.verdict(name), "")
+                    if how == "removed":
+                        skill.unlink()
+                    elif how == "renamed":
+                        skill.rename(skill.with_name("SKILL.md.old"))
+                    else:
+                        skill.write_bytes(FORK.format("sonnet").encode())
+                    with self.newer(skill if how == "edited" else skill.parent):
+                        self.assertIn("restart Claude Code", self.asked(name))
+                    shutil.rmtree(skill.parent)
+
+    @unittest.skipIf(os.name == "nt", "Windows allows no colon in a folder's name")
+    def test_a_link_of_the_name_whose_folder_loses_its_skill_md_refuses(self):
+        target = self.put(FORK.format("haiku").encode(), self.other / "kept", name="deploy")
+        link = self.project / ".claude" / "skills" / "q:deploy"
+        link.parent.mkdir(parents=True)
+        os.symlink(target.parent, link)
+        self.start()
+        self.assertEqual(self.verdict("q:deploy"), "")
+        target.unlink()
+        os.utime(target.parent, (self.when + 5, self.when + 5))
+        self.assertIn("restart Claude Code", self.asked("q:deploy"))
+
+    @unittest.skipIf(os.name == "nt", "Windows allows no colon in a folder's name")
+    def test_one_made_anew_under_a_file_number_that_came_back_refuses(self):
+        entry = self.put(FORK.format("haiku").encode(), name="q:deploy").parent
+        self.start()
+        shutil.rmtree(entry)
+        entry.mkdir()
+        with mock.patch.object(skills.agents, "same_folder", lambda path, was: True), self.newer(entry):
+            self.assertIn("restart Claude Code", self.asked("q:deploy"))
+
+    @unittest.skipIf(os.name == "nt", "Windows allows no colon in a folder's name")
+    def test_one_made_after_the_start_refuses_until_it_is_gone(self):
+        folder = self.project / ".claude" / "skills"
+        folder.mkdir(parents=True)
+        self.start()
+        skill = self.put(FORK.format("haiku").encode(), name="q:deploy")
+        with self.newer(folder, skill.parent, skill):
+            self.assertIn("restart Claude Code", self.asked("q:deploy"))
+            skill.unlink()
+            self.assertIn("restart Claude Code", self.asked("q:deploy"))
+            shutil.rmtree(skill.parent)
+            self.assertEqual(self.verdict("q:deploy"), "")
+
+    @unittest.skipIf(os.name == "nt", "Windows allows no colon in a folder's name")
+    def test_one_beside_an_installed_plugin_counts_too(self):
+        root = self.plugin(self.home / "plugins" / "cache" / "mk" / "p" / "1.0", "p", "haiku")
+        self.installed(root, "p@mk")
+        (self.home / "settings.json").write_bytes(json.dumps({"enabledPlugins": {"p@mk": True}}).encode())
+        self.started(["claude"])
+        gone = self.put(FORK.format("haiku").encode(), name="p:deploy").parent
+        self.start()
+        self.assertEqual(self.verdict("p:deploy"), "")
+        shutil.rmtree(gone)
+        self.assertEqual(self.verdict("p:deploy"), "deny")
+
+    @unittest.skipIf(os.name == "nt", "Windows allows no colon in a folder's name")
+    def test_with_no_record_the_skills_folders_own_time_counts(self):
+        gone = self.put(FORK.format("haiku").encode(), name="q:deploy").parent
+        shutil.rmtree(gone)
+        self.assertEqual(self.verdict("q:deploy"), "")
+        with self.newer(gone.parent):
+            self.assertEqual(self.verdict("q:deploy"), "deny")
+
+    @unittest.skipIf(os.name == "nt", "Windows allows no colon in a folder's name")
+    def test_another_skill_added_or_edited_beside_it_changes_nothing(self):
+        self.put(FORK.format("haiku").encode(), name="q:deploy")
+        other = self.put(PLAIN.encode(), name="notes")
+        self.start()
+        with self.newer(other, other.parent, other.parent.parent):
+            self.assertEqual(self.verdict("q:deploy"), "")
+
+    @unittest.skipIf(os.name == "nt", "Windows allows no colon in a folder's name")
+    def test_one_named_for_this_plugins_own_skill_counts_too(self):
+        gone = self.put(FORK.format("opus").encode(), name="model-router:route").parent
+        self.start()
+        self.assertEqual(self.verdict("model-router:route"), "deny")
+        shutil.rmtree(gone)
+        self.assertEqual(self.verdict("model-router:route"), "deny")
+        self.assertEqual(self.verdict("model-router:usage"), "")
+
+    def test_this_plugins_own_files_changed_since_the_start_change_nothing(self):
+        own = skills.cfg.PLUGIN_ROOT / "skills" / "route"
+        self.start()
+        with self.newer(own / "SKILL.md", own, own.parent, skills.cfg.PLUGIN_ROOT):
+            self.assertEqual(self.verdict("model-router:route"), "")
+
+
+class ASkillRankedAboveAnotherOfTheName(SessionPluginCase):
+    """Claude Code runs a personal skill folder over a project's of the same name, any skill over a command, and an
+    `--add-dir` folder's skill over a project's command (skills.md, "Resolve skills that share a name"). A name settles
+    only by the skill that runs, and only where nothing changed since the start in a folder ranked above it or beside it."""
+
+    def command(self, model: str) -> Path:
+        path = self.project / ".claude" / "commands" / "deploy.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(FORK.format(model).encode())
+        return path
+
+    def test_a_personal_skill_deleted_over_a_project_one_refuses(self):
+        personal = self.put(FORK.format("opus").encode(), self.home / "skills", name="deploy")
+        self.put(FORK.format("haiku").encode(), name="deploy")
+        self.start()
+        shutil.rmtree(personal.parent)
+        with self.newer(personal.parent.parent):
+            self.assertEqual(self.verdict("deploy"), "deny")
+
+    def test_a_skill_deleted_over_a_command_refuses(self):
+        path = self.put(FORK.format("opus").encode(), name="deploy")
+        self.command("haiku")
+        self.start()
+        shutil.rmtree(path.parent)
+        with self.newer(path.parent.parent):
+            self.assertEqual(self.verdict("deploy"), "deny")
+
+    def test_a_name_edited_in_a_higher_ranked_folder_unsettles_it(self):
+        path = self.put(NAMED.format("deploy", "opus").encode(), self.home / "skills", name="x")
+        self.put(FORK.format("haiku").encode(), name="deploy")
+        self.start()
+        path.write_bytes(NAMED.format("other", "opus").encode())
+        with self.newer(path):
+            self.assertEqual(self.verdict("deploy"), "deny")
+
+    def nested(self, model: str = "opus") -> Path:
+        (self.project / ".git").mkdir(exist_ok=True)
+        return self.put(FORK.format(model).encode(), self.project / "apps" / "web" / ".claude" / "skills", name="deploy")
+
+    def walked(self, name: str = "deploy", cwd: Path | None = None) -> tuple[bool, int]:
+        """Whether the hook refuses `name`, and how many nested walks it started."""
+        walk = mock.Mock(side_effect=skills._nested)
+        with mock.patch.object(skills, "_nested", walk):
+            return self.denied(cwd or self.project, name), walk.call_count
+
+    def test_under_a_limit_a_command_of_the_start_folders_chain_or_a_personal_one_skips_the_nested_walk(self):
+        # Measured on 2.1.351 and 2.1.352: each runs over a nested skill of the name, which runs as apps/web:deploy.
+        (self.project / ".git").mkdir()
+        sub = self.project / "sub"
+        for start in (self.project, sub):
+            self.put(FORK.format("opus").encode(), start / "apps" / "web" / ".claude" / "skills", name="deploy")
+        project, personal = self.project / ".claude" / "commands" / "deploy.md", self.home / "commands" / "deploy.md"
+        for where, path, start in (("start", project, self.project), ("root", project, sub), ("personal", personal, self.project)):
+            with self.subTest(where=where), mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(start)}):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(FORK.format("haiku").encode())
+                self.assertEqual(self.walked(cwd=start), (False, 0))
+                self.assertTrue(self.denied(start, "apps/web:deploy"))
+                path.unlink()
+                self.assertEqual(self.walked(cwd=start)[0], True)
+
+    def test_under_a_limit_an_added_folders_command_skips_the_nested_walk_where_the_folder_is_sure(self):
+        # Measured on 2.1.351 and 2.1.352: an --add-dir folder's command runs over a nested skill of the name.
+        self.nested()
+        extra = self.other / "cli"
+        (extra / ".claude" / "commands").mkdir(parents=True)
+        (extra / ".claude" / "commands" / "deploy.md").write_bytes(FORK.format("haiku").encode())
+        self.started(["claude", "-p", "--add-dir", str(extra)])
+        self.assertEqual(self.walked(), (False, 0))
+        self.started(["claude", "--add-dir", str(extra)])  # outside -p an untrusted folder's command may be left out
+        self.assertEqual(self.walked(), (True, 0))
+        self.started(["claude", "-p", "--add-dir", str(extra), "--add-dir"])
+        self.assertEqual(self.walked(), (True, 0))  # without the mod, refused unread
+
+    def test_under_a_limit_a_command_of_the_name_still_runs_where_the_nested_walk_would_stop_short(self):
+        self.command("haiku")
+        (self.project / ".git").mkdir()
+        for i in range(30):
+            (self.project / f"pkg{i:02d}" / "src").mkdir(parents=True)
+        with mock.patch.object(skills, "SCAN_DIRS", 5):
+            self.assertEqual(self.verdict("deploy"), "")
+            text = self.asked("other")  # without the mod no nested folder is walked, so none cuts the search short
+            self.assertIn("a skill in a nested folder", text)
+            self.assertNotIn("stopped before", text)
+
+    def test_a_command_settles_its_name_where_a_nested_skill_has_it(self):
+        self.command("haiku")
+        nested = self.nested("haiku").parent.parent
+        self.start()
+        self.assertTrue(skills._settled("deploy", self.project, True))
+        with self.newer(nested):
+            self.assertEqual(self.verdict("deploy"), "")
+            self.put(FORK.format("opus").encode(), nested, name="deploy")
+            self.assertEqual(self.verdict("deploy"), "")
+            self.assertEqual(self.verdict("apps/web:deploy"), "deny")
+
+    def test_a_root_or_personal_skill_against_a_nested_one_runs_as_measured(self):
+        # Measured on 2.1.351 and 2.1.352 after a Read and an Edit in apps/web: a project or personal skill folder of the
+        # name runs over the nested one, a project skill that only its `name` gives doesn't, and alone it runs by the name.
+        self.nested()
+        project, personal = self.project / ".claude" / "skills", self.home / "skills"
+        for where, folder, name, refused in (("alone", None, None, True), ("project", project, "deploy", False),
+                                             ("personal", personal, "deploy", False), ("named", project, "rootdir", True)):
+            with self.subTest(where=where):
+                path = folder and self.put((NAMED.format("deploy", "haiku") if name == "rootdir" else FORK.format("haiku"))
+                                           .encode(), folder, name=name)
+                self.assertEqual(self.walked()[0], refused)
+                if path:
+                    shutil.rmtree(path.parent)
+
+    def test_an_added_folders_skill_gone_over_a_project_command_refuses(self):
+        extra = self.other / "cli"
+        for how in ("deleted", "renamed"):
+            with self.subTest(how=how):
+                shutil.rmtree(extra, ignore_errors=True)
+                (store.data_dir() / "agent-folders.json").unlink(missing_ok=True)
+                gone = self.put(FORK.format("opus").encode(), extra / ".claude" / "skills", name="deploy").parent
+                self.command("haiku")
+                self.started(["claude", "--add-dir", str(extra)])
+                self.start()
+                self.assertEqual(self.verdict("deploy"), "deny")
+                self.assertFalse(skills._settled("deploy", self.project, True))  # an added folder's skill never settles
+                shutil.rmtree(gone) if how == "deleted" else os.rename(gone, gone.parent / "deploy-old")
+                with self.newer(gone.parent, gone.parent / "deploy-old"):
+                    self.assertIn("restart Claude Code", self.asked("deploy"))
+
+    def test_another_project_folder_of_the_holders_rank_that_changed_unsettles_it(self):
+        (self.project / ".git").mkdir()
+        below = self.project / "app"
+        self.put(FORK.format("haiku").encode(), below / ".claude" / "skills", name="deploy")
+        beside = self.put(PLAIN.encode(), name="other").parent.parent
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(below)}):
+            hooks.session_start({"session_id": "s1", "cwd": str(below), "source": "startup"})
+            self.assertFalse(self.denied(below))
+            with self.newer(beside):
+                self.assertTrue(self.denied(below))
+
+    def test_the_top_ranked_holder_settles_where_nothing_above_it_changed(self):
+        self.put(FORK.format("haiku").encode(), self.home / "skills", name="deploy")
+        project = self.put(FORK.format("haiku").encode(), name="deploy")
+        self.put(PLAIN.encode(), name="gone")
+        self.command("haiku")
+        self.start()
+        shutil.rmtree(project.parent.parent / "gone")
+        with self.newer(project.parent.parent, self.project / ".claude" / "commands"):
+            # On Windows that reads as a rename that may have swapped the project's copy in, which the hook also reads.
+            self.assertEqual(self.verdict("deploy"), "deny" if skills.WRITE_TIMES else "")

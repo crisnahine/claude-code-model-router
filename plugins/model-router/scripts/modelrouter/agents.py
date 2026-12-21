@@ -2,6 +2,7 @@
 agents, this plugin, another installed plugin, or Claude Code's built-ins."""
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -999,6 +1000,11 @@ def manifests(root: Path, plugin: str | None = None) -> list[dict]:
                                for entry in _entries(market).get(name, ())]
 
 
+def plugin_ids(root: Path) -> list[str]:
+    """The `name@marketplace` ids the install record keeps the plugin at `root` under."""
+    return [f"{name}@{market}" for name, market in _installs().get(str(root), [])]
+
+
 def _installs() -> dict[str, list[tuple[str, str]]]:
     """The plugin and marketplace names each install folder is recorded under."""
     def read() -> dict:
@@ -1092,8 +1098,8 @@ NUMBERS_REPEAT = os.name == "nt" and sys.version_info < (3, 12)
 
 def _identity(path: Path | str) -> tuple | str | None:
     """The folder a path leads to, however many links lead there: by device and file number, with its final path where
-    numbers may repeat, else by path where the file system gives no number; None where it can't be read. A swap, a
-    removal or a link pointed elsewhere changes it."""
+    numbers may repeat; None where it can't be read. Where the file system gives no number it is the path itself, which
+    tells no swap. A removal, or else a swap or a link pointed elsewhere, changes it."""
     try:
         info = os.stat(path)
     except (OSError, ValueError):
@@ -1114,9 +1120,9 @@ def same_folder(path: Path | str, was: object) -> bool:
 
 
 def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = (), source: str | None = "startup",
-                     listed: Iterable[Path] = (), skills: Callable[[], dict] | None = None) -> None:
+                     listed: Iterable[Path] = (), skills: Callable[[list[str]], dict] | None = None) -> None:
     """Keeps what each project's agents folder is, the folders skills were looked for in (`roots`), the ones a local
-    settings file lists (`listed`) and what `skills()` gives, once per Claude Code process, which reads its agents and
+    settings file lists (`listed`) and what `skills(made)` gives, once per Claude Code process, which reads its agents and
     skills when it starts: a later session start in it, after a clear or a compaction, keeps the first. Only a session
     start as the process starts names worktrees it made: `source` startup, or a resume or fork its arguments asked for."""
     pid = os.environ.get("CLAUDE_PID")
@@ -1144,20 +1150,48 @@ def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = (), sourc
         for key in [k for k, v in data.items() if k != str(pid) and not (isinstance(v, dict) and _same_start(v, launch.started(k)))]:
             del data[key]
         if not (isinstance(data.get(str(pid)), dict) and _same_start(data[str(pid)], began)):
+            held = _held_by(skills, made)
             data[str(pid)] = {"started": began, "folders": seen, "roots": kept, "through": linked, "made": made,
-                              "listed": [str(folder) for folder in listed], "skills": _held_by(skills),
-                              "_at": store.now()}
+                              "listed": [str(folder) for folder in listed], "skills": held is not None and
+                              _keep_skills(pid, began, held), "_at": store.now()}
+        _sweep_skills(data)
     try:
         store.try_update(store.data_dir() / f"{FOLDERS}.json", keep, durable=False, patient=True)
     except OSError:
         pass
-    for key in (("agent folders", pid), ("recorded skills", pid)):
+    for key in (("agent folders", pid), ("recorded skills", pid), ("made around", pid)):
         (cfg.memo or {}).pop(key, None)
 
 
-def _held_by(skills: Callable[[], dict] | None) -> dict | None:
+def _skills_path(pid: object) -> Path | None:
+    """The file of what a process's first session start kept for the skill lookup, apart from the shared record, so a
+    hook reads only its own process's."""
+    return store.data_dir() / f"{FOLDERS}-{pid}.json" if isinstance(pid, str) and pid.isdigit() else None
+
+
+def _keep_skills(pid: object, began: float, held: dict) -> bool:
+    path = _skills_path(pid)
     try:
-        return skills() if skills else None
+        store.write_atomic(path, json.dumps({"started": began, "skills": held}, separators=(",", ":"))) if path else None
+    except (OSError, TypeError, ValueError):
+        return False
+    return path is not None
+
+
+def _sweep_skills(data: dict) -> None:
+    """Removes the skill files of processes the shared record no longer holds, but not one a session start may be
+    writing a record for now."""
+    try:
+        for path in store.data_dir().glob(f"{FOLDERS}-*.json"):
+            if path.stem[len(FOLDERS) + 1:] not in data and path.stat().st_mtime < time.time() - 60:
+                path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _held_by(skills: Callable[[list[str]], dict] | None, made: list[str]) -> dict | None:
+    try:
+        return skills(made) if skills else None
     except (OSError, ValueError):
         return None
 
@@ -1165,7 +1199,17 @@ def _held_by(skills: Callable[[], dict] | None) -> dict | None:
 def recorded_skills() -> dict:
     """What this process's first session start kept for the skill lookup (`skills.start_folders`), or {}."""
     pid = os.environ.get("CLAUDE_PID")
-    kept = cfg._kept(("recorded skills", pid), lambda: _record(launch.started(pid)).get("skills"))
+
+    def read() -> object:
+        began, path = launch.started(pid), _skills_path(pid)
+        if path is None or _record(began).get("skills") is not True:
+            return None
+        try:
+            data = store.loads(path.read_bytes())
+        except (OSError, ValueError):
+            return None
+        return data.get("skills") if isinstance(data, dict) and _same_start(data, began) else None
+    kept = cfg._kept(("recorded skills", pid), read)
     return kept if isinstance(kept, dict) else {}
 
 
@@ -1180,6 +1224,28 @@ def _remembered(began: float) -> dict | None:
     """The agents folders the Claude Code process started at `began` had when its first session started, or None."""
     folders = _record(began).get("folders")
     return folders if isinstance(folders, dict) else None
+
+
+def made_around() -> frozenset[str]:
+    """`around` for the worktrees this process made, as its first session start recorded them."""
+    pid = os.environ.get("CLAUDE_PID")
+    return cfg._kept(("made around", pid), lambda: around(_record(launch.started(pid)).get("made")))
+
+
+def made_trees() -> tuple[Path, ...]:
+    """The worktrees this process made, as its first session start recorded them."""
+    made = _record(launch.started(os.environ.get("CLAUDE_PID"))).get("made")
+    return tuple(Path(tree) for tree in made if isinstance(tree, str)) if isinstance(made, list) else ()
+
+
+def around(trees: object) -> frozenset[str]:
+    """The folder that holds each worktree in `trees` and the `.claude` folder above it, which Claude Code changes as it
+    makes the worktree."""
+    found: set[str] = set()
+    for tree in (Path(t) for t in trees if isinstance(t, (str, Path))) if isinstance(trees, (list, tuple)) else ():
+        claude = next((folder for folder in tree.parents if folder.name.lower() == ".claude"), None)
+        found |= {str(tree.parent), str(claude)} if claude is not None else set()
+    return frozenset(found)
 
 
 def recorded(project: Path, roots: bool = False) -> list[Path]:
@@ -1211,13 +1277,14 @@ def _there_at(tree: Path, kind: str, began: float, made: bool) -> bool:
 
 
 def _since(path: Path, began: float) -> bool:
-    """Whether `path` itself, not what a link leads to, was made, moved or changed at or after `began`, or can't be read.
-    Off Windows nothing sets the status change time back, so a link, a move or a reset time can't hide a change."""
+    """Whether `path` itself, not what a link leads to, was made, moved or changed at or after `began`, or can't be read,
+    by `launch.changed_by`. Off Windows nothing sets the status change time back, so a link, a move or a reset time can't
+    hide a change."""
     try:
         info = os.lstat(path)
     except (OSError, ValueError):
         return True
-    return max(info.st_mtime, info.st_ctime) >= began
+    return launch.changed_by(info) >= began
 
 
 def read_at(folder: Path, began: float) -> float:
@@ -1320,7 +1387,7 @@ def above_project(name: str, managed: Path | None, argv: list[str] | None, cwd: 
     given = launch.last(parsed, "--agents")
     blind = {**_stand_in(name), "source": "user"}
     if not sure:
-        # Where no argument can be read at all, as on Windows, nothing is known.
+        # Where no argument can be read for sure, nothing is known.
         return {**blind, "unsure_arguments": True} if argv and limited else None
     found = None if given is None else _given(name, given, None if launch.moved(parsed) else cwd, blind)
     return found if limited or found is not blind else None
@@ -1368,7 +1435,7 @@ def _changed(path: Path, after: float | None) -> bool:
     except OSError:
         return True
     # A rewrite can set the change time back, or a move bring an older file in; off Windows neither sets the status time back.
-    return max(stat.st_mtime, stat.st_ctime) > after
+    return launch.changed_by(stat) >= after
 
 
 def _in_listed(name: str, folders: list[Path], budget: _Budget, after: float | None) -> dict | None:
