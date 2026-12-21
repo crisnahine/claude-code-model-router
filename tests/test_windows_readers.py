@@ -204,6 +204,13 @@ def registry(fake: FakeRegistry | None):
         yield
 
 
+@contextlib.contextmanager
+def wsl():
+    """Inside the block the hook runs as on Linux under WSL."""
+    with mock.patch.object(settings, "REGISTRY", False), mock.patch.object(settings, "WSL", True):
+        yield
+
+
 class TheRegistryValueAsClaudeCodeReadsIt(unittest.TestCase):
     def shape(self, values) -> list | None:
         with registry(FakeRegistry({("HKLM", KEY): values})):
@@ -351,6 +358,62 @@ class RegistryPolicyRanks(Sandbox):
         with registry(FakeRegistry({("HKLM", KEY): OSError("x")})):
             self.assertTrue(settings.pin_sources([], {})[2])
 
+    def test_a_source_whose_policy_keys_are_all_null_is_passed_over(self):
+        # A null removes the key, so such a document isn't present and HKCU still applies beneath it.
+        user = {"model": "haiku", "forceLoginMethod": "gateway", "enforceAvailableModels": True}
+        self.assertEqual(self.model(policy(None, user), {"model": None}), ("haiku", set(), True))
+        self.assertEqual(self.model(policy({"model": None, "wslInheritsWindowsSettings": True}, user)),
+                         ("haiku", set(), True))
+        self.assertEqual(self.model(policy({"model": None}), {"model": "opus"}), ("opus", set(), False))
+        self.assertEqual(self.model(policy(None, user), {"model": None, "fallbackModel": ["x"]}), (None, set(), False))
+
+
+class WslLeavesTheWindowsPolicyUnsure(Sandbox):
+    """On WSL Claude Code may read the Windows policy (HKLM, the C:\\Program Files\\ClaudeCode files and HKCU) through
+    /mnt/c and reg.exe, ranked around /etc/claude-code by `wslInheritsWindowsSettings`. The hook runs neither, so both
+    hives read as unsure, and each reader that can answer unsure does."""
+
+    def setUp(self):
+        super().setUp()
+        self.file = self.home.parent / "managed-settings.json"
+        patch = mock.patch.object(settings, "MANAGED_SETTINGS", (str(self.file),))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_wsl_is_told_by_proc_version_naming_microsoft_or_wsl(self):
+        version = self.home.parent / "version"
+        for text, found in (("Linux version 5.15.153.1-microsoft-standard-WSL2 (root@x) #1 SMP", True),
+                            ("Linux version 4.4.0-19041-Microsoft (Microsoft@Microsoft.com) #1", True),
+                            ("Linux version 6.6.36.3-custom-WSL2 (me@box) #1 SMP", True),
+                            ("Linux version 6.8.0-1017-azure (buildd@lcy02-amd64-033) #20-Ubuntu SMP", False)):
+            with self.subTest(text=text):
+                version.write_bytes(text.encode())
+                self.assertEqual(settings._on_wsl(str(version)), found)
+        self.assertFalse(settings._on_wsl(str(self.home.parent / "missing")))
+
+    def test_both_hives_read_as_unsure_though_winreg_loads(self):
+        with wsl(), mock.patch.dict(sys.modules, {"winreg": policy({"model": "opus"}, {"model": "haiku"})}):
+            self.assertEqual(settings._registry_paths(), (settings.HKLM, settings.HKCU))
+            self.assertIsNone(settings._read(settings.HKLM, {}))
+            self.assertIsNone(settings._read(settings.HKCU, {}))
+
+    def test_each_reader_that_can_answer_unsure_does(self):
+        os.environ["CLAUDE_CODE_SUBAGENT_MODEL"] = "haiku"
+        argv = mock.patch.object(settings.launch, "argv", lambda pid: ["claude", "-p"])
+        for on_wsl in (False, True):
+            with self.subTest(on_wsl=on_wsl), argv, mock.patch.object(settings, "REGISTRY", False), \
+                    mock.patch.object(settings, "WSL", on_wsl):
+                self.assertEqual(settings._unread_policy({}, (b"disableBundledSkills",)), on_wsl)
+                self.assertEqual(settings.custom_skills_on({}), not on_wsl)
+                self.assertEqual(settings.bundled_on(self.project, ("CLAUDE_CODE_DISABLE_BUNDLED_SKILLS",), {}), not on_wsl)
+                self.assertEqual(settings.plugin_switches(self.project, [], read={}) is None, on_wsl)
+                self.assertEqual(settings.pin_sources([], {})[2], on_wsl)
+
+    def test_the_linux_file_still_ranks_alone(self):
+        self.file.write_bytes(b'{"model": "opus"}')
+        with wsl():
+            self.assertEqual(settings.saved_model(self.project, {}), "opus")
+
 
 class TheStrictSkillRuleWithWindowsReaders(plugin_cases.SessionPluginCase):
     """Without the mod, under a limit, a session whose command line and registry policy read holds a skill as on macOS
@@ -391,6 +454,12 @@ class TheStrictSkillRuleWithWindowsReaders(plugin_cases.SessionPluginCase):
             with self.subTest(line=line), mock.patch.object(launch, "argv", READ_ARGV), on_windows(FakeWindows(line)), \
                     registry(policy()):
                 self.assertEqual(bool(self.at()), refused)
+
+    def test_on_wsl_a_start_copy_that_fits_is_refused_since_the_windows_policy_is_unread(self):
+        with mock.patch.object(settings, "REGISTRY", False):
+            self.assertEqual(self.at(), "")
+            with mock.patch.object(settings, "WSL", True):
+                self.assertTrue(self.at())
 
     def test_setting_sources_without_user_refuses_a_personal_copy(self):
         self.start_copy.unlink()

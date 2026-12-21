@@ -424,24 +424,30 @@ def locked_layer(read: dict | None = None) -> dict:
 CONTROL_KEYS = frozenset({"managedSourcesBehavior", "wslInheritsWindowsSettings"})  # a source holding only these is skipped
 
 
+def _sets_policy(data: dict) -> bool:
+    """Whether a managed settings object sets a policy key: any key but the control keys, to a value other than null,
+    since a null removes the key (managed-settings.md, "When an admin document counts as present")."""
+    return any(key not in CONTROL_KEYS and value is not None for key, value in data.items())
+
+
 def _managed_sources(read: dict | None = None, login: bool = False) -> list[list[tuple[Path, dict]]]:
     """The managed sources Claude Code applies on this machine, highest-ranked first, each as its settings objects and
-    their files with the winning one first: the highest-ranked source that holds a policy key (the macOS plist or the
+    their files with the winning one first: the highest-ranked source that sets a policy key (the macOS plist or the
     Windows HKLM registry, then the managed files merged), or every such source under a `merge` `managedSourcesBehavior`
     that the highest-ranked source holding it or a policy key sets. `login` keys come from the first source alone either
-    way. The Windows HKCU registry applies alone, and only where no source above it holds a policy key or can't be read,
-    never under a merge and never for login keys (managed-settings.md). Server-managed settings and a policy helper aren't
-    read."""
+    way. The Windows HKCU registry applies alone, and only where no source above it sets a policy key or can't be read,
+    never under a merge and never for login keys (managed-settings.md). Server-managed settings, a policy helper and the
+    Windows sources under WSL aren't read."""
     paths = [Path(p) for p in MANAGED_SETTINGS]
     groups = [[p for p in paths if p.suffix == ".plist"], [HKLM] if REGISTRY else [], [p for p in paths if p.suffix != ".plist"]]
     ranked = [[(p, d) for p in group for d in _read(p, read) or [] if isinstance(d, dict)][::-1]  # a later file wins
               for group in groups]
-    decides = next((pairs for pairs in ranked if any(set(d) - CONTROL_KEYS or "managedSourcesBehavior" in d for _, d in pairs)), [])
+    decides = next((pairs for pairs in ranked if any(_sets_policy(d) or "managedSourcesBehavior" in d for _, d in pairs)), [])
     merge = not login and next((d["managedSourcesBehavior"] for _, d in decides if "managedSourcesBehavior" in d), None) == "merge"
-    sources = [pairs for pairs in ranked if any(set(d) - CONTROL_KEYS for _, d in pairs)]
+    sources = [pairs for pairs in ranked if any(_sets_policy(d) for _, d in pairs)]
     if REGISTRY and not login and not sources and all(_read(p, read) is not None for group in groups for p in group):
         user = [(HKCU, d) for d in _read(HKCU, read) or [] if isinstance(d, dict)]
-        sources = [user] if any(set(d) - CONTROL_KEYS for _, d in user) else []
+        sources = [user] if any(_sets_policy(d) for _, d in user) else []
     return sources if merge else sources[:1]
 
 
@@ -468,6 +474,9 @@ def _first(project: Path, key: str, read: dict | None = None) -> object:
     paths = _paths(project)
     return next((data[key] for source in ("policy", "local", "project", "user") for _, data in _source(paths, source, read)
                  if key in data), None)
+
+
+MANAGED_FLAGS = ("--managed-settings", "--managed-settings-in-initialize")  # a host passes managed settings with these
 
 
 def given_sources(argv: list[str] | None, parsed: list[tuple[str, str | None]], sure: bool) -> frozenset[str] | None:
@@ -581,8 +590,18 @@ HKLM, HKCU = Path("HKLM\\" + REGISTRY_KEY), Path("HKCU\\" + REGISTRY_KEY)
 REGISTRY_VALUES = 1000  # values in the key past which it isn't read
 
 
+def _on_wsl(version: str = "/proc/version") -> bool:
+    """Whether this Linux runs under WSL, told as Claude Code tells it: by /proc/version, which there names Microsoft or WSL."""
+    text = (store.read_head(version, 4096) or b"").lower()
+    return b"microsoft" in text or b"wsl" in text
+
+
+# Under WSL Claude Code may read the Windows policy too, by `wslInheritsWindowsSettings` (settings-reference.md).
+WSL = sys.platform.startswith("linux") and _on_wsl()
+
+
 def _registry_paths() -> tuple[Path, ...]:
-    return (HKLM, HKCU) if REGISTRY else ()
+    return (HKLM, HKCU) if REGISTRY or WSL else ()
 
 
 def _registry_key(path: Path, key: str):
@@ -596,7 +615,10 @@ def _registry(path: Path) -> list | None:
     """What a registry source holds, as `_read` gives a file's: its `Settings` value's settings object, [] where the key or
     the value isn't there, None where it can't be read for sure. Claude Code 2.1.352 reads the value with reg.exe and takes
     it under that exact name, as REG_SZ or REG_EXPAND_SZ text, unexpanded. A value of another type or name case, or one
-    that isn't a JSON object, stops a start from HKLM and is skipped from HKCU, and reads as unsure here."""
+    that isn't a JSON object, stops a start from HKLM and is skipped from HKCU, and reads as unsure here. Under WSL,
+    where Claude Code runs /mnt/c/Windows/System32/reg.exe and the hook runs no Windows program, both read as unsure."""
+    if not REGISTRY:
+        return None
     try:
         import winreg
         try:
@@ -693,17 +715,20 @@ def custom_skills_on(read: dict | None = None) -> bool:
 def bundled_on(project: Path, variables: tuple[str, ...], read: dict | None = None) -> bool:
     """Whether no settings file turns bundled skills off: no `disableBundledSkills` but false, and no `env` that sets one
     of `variables`, in managed settings, the `--settings` flag, or the local, project and user files (skills.md,
-    "Bundled skills"). False where a file, the flag or a managed source can't be read, and where the launch arguments
-    can't be read for sure. Every managed source counts, HKCU too, whichever applies. Claude Code applies a change to the
-    setting at once, and reads it only from the sources `--setting-sources` names, the flag and managed settings
-    (measured on 2.1.351 and 2.1.352), so the files are read as they are now."""
+    "Bundled skills"). False where a file, the flag or a managed source can't be read, where the launch arguments
+    can't be read for sure, and where they pass managed settings from a host (MANAGED_FLAGS), which the router doesn't
+    read. Every managed source counts, HKCU too, whichever applies. Claude Code applies a change to the setting at once,
+    and reads it only from the sources `--setting-sources` names, the flag and managed settings (measured on 2.1.351 and
+    2.1.352), so the files are read as they are now."""
     paths = _paths(project)
     flag = _flag_layers(read, sourced=True)
     argv = launch.argv(os.environ.get("CLAUDE_PID"))
-    sources = given_sources(argv, *launch.options(argv))
+    parsed, sure = launch.options(argv)
+    sources = given_sources(argv, parsed, sure)
     # The hook's folder's files count too: after a `/cd` Claude Code reads them.
     files = [*_policy_files(), *(p for source in ("local", "project", "user") if source in (sources or ()) for p in paths[source])]
-    if flag is None or sources is None or any(_read(p, read) is None for p in files) \
+    if flag is None or sources is None or any(option in MANAGED_FLAGS for option, _ in parsed) \
+            or any(_read(p, read) is None for p in files) \
             or _unread_policy(read, (b"disableBundledSkills", *(name.encode() for name in variables))):
         return False
     for data in [*(d for _, d in flag), *(d for p in files for d in _read(p, read) or [])]:
