@@ -3234,7 +3234,8 @@ class APersonalSkillOverAStartCopy(SessionPluginCase):
         for why, text in (("paths", PLAIN.replace("---\n", '---\npaths: "src/**"\n', 1)),
                           ("manual", PLAIN.replace("---\n", "---\ndisable-model-invocation: true\n", 1)),
                           ("named", PLAIN.replace("---\n", "---\nname: other\n", 1)),
-                          ("hidden", PLAIN.replace("---\n", "---\nuser-invocable: false\n", 1))):
+                          ("hidden", PLAIN.replace("---\n", "---\nuser-invocable: false\n", 1)),
+                          ("alias", PLAIN.replace("description: d", "description: &d d\nwhen_to_use: *d", 1))):
             with self.subTest(why=why):
                 self.personal.write_bytes(text.encode())
                 self.assertIn("above the session's model", self.asked("deploy"))

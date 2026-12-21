@@ -524,7 +524,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                 where = f"above the session's model ({bound}), the most a project's skill runs on with no max_tier set" \
                     if bound and reg.stronger(base, bound) else ""
             if where:
-                # With no limit, a resumed session lists no `paths` start copy again, so only a new one can show it.
+                # With no limit, a resumed session lists no `paths` copy again: only a load row or a new session shows it.
                 again = not limited and search.resumed and bool(search.doubts)
                 if nested:
                     names += RENEW_ANY
@@ -537,7 +537,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                 held = (f" This session was resumed, and a resumed session lists no skill again that its earlier run "
                         f"listed, so the router can't tell whether {_shown(search.doubts[0][1], snap.project)}, which its "
                         f"`paths` key holds back until a matching file is worked on, holds {it} now. Ask the user to "
-                        f"{NEW_SESSION} and work on a matching file first, or to" if again and nested else " Ask the user to")
+                        f"{NEW_SESSION}, and work on a matching file first, or to" if again and nested else " Ask the user to")
                 return _deny(f"{owner} forks a subagent on {cfg.plain(named, None) or base if moved else base}{moved}, "
                              f"{where}, so it can't run.{held} change {names}, or max_tier or min_tier in /config{then}.")
     if limited and not mod and not bundled:
@@ -2563,8 +2563,8 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     `held` says the mod holds every subagent to the limits. Under a limit without the mod no nested folder is walked:
     `strict` in the search says why the name is refused where a nested copy may take it, see `_strict`. `log` is the
     session's transcript, which may show a start skill's `paths` active, see `_active_paths`. A personal skill folder of
-    the bare name that holds it leaves out the start, worktree and --add-dir copies and their commands, and no copy from
-    a source `--setting-sources` leaves out is kept."""
+    the bare name that holds it leaves out the start, worktree and --add-dir copies and their commands, and no start,
+    worktree, --add-dir or personal copy from a source `--setting-sources` leaves out is kept."""
     search, found = _Search(unsure, until), []
     *prefix, leaf = name.split(":")
     folders = _outside(cfg.project_folders(project), project)
