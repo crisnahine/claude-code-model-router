@@ -358,6 +358,15 @@ class RegistryPolicyRanks(Sandbox):
         with registry(FakeRegistry({("HKLM", KEY): OSError("x")})):
             self.assertTrue(settings.pin_sources([], {})[2])
 
+    def test_a_source_whose_policy_keys_are_all_null_is_passed_over(self):
+        # A null removes the key, so such a document isn't present and HKCU still applies beneath it.
+        user = {"model": "haiku", "forceLoginMethod": "gateway", "enforceAvailableModels": True}
+        self.assertEqual(self.model(policy(None, user), {"model": None}), ("haiku", set(), True))
+        self.assertEqual(self.model(policy({"model": None, "wslInheritsWindowsSettings": True}, user)),
+                         ("haiku", set(), True))
+        self.assertEqual(self.model(policy({"model": None}), {"model": "opus"}), ("opus", set(), False))
+        self.assertEqual(self.model(policy(None, user), {"model": None, "fallbackModel": ["x"]}), (None, set(), False))
+
 
 class WslLeavesTheWindowsPolicyUnsure(Sandbox):
     """On WSL Claude Code may read the Windows policy (HKLM, the C:\\Program Files\\ClaudeCode files and HKCU) through

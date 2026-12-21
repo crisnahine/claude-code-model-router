@@ -424,24 +424,30 @@ def locked_layer(read: dict | None = None) -> dict:
 CONTROL_KEYS = frozenset({"managedSourcesBehavior", "wslInheritsWindowsSettings"})  # a source holding only these is skipped
 
 
+def _sets_policy(data: dict) -> bool:
+    """Whether a managed settings object sets a policy key: any key but the control keys, to a value other than null,
+    since a null removes the key (managed-settings.md, "When an admin document counts as present")."""
+    return any(key not in CONTROL_KEYS and value is not None for key, value in data.items())
+
+
 def _managed_sources(read: dict | None = None, login: bool = False) -> list[list[tuple[Path, dict]]]:
     """The managed sources Claude Code applies on this machine, highest-ranked first, each as its settings objects and
-    their files with the winning one first: the highest-ranked source that holds a policy key (the macOS plist or the
+    their files with the winning one first: the highest-ranked source that sets a policy key (the macOS plist or the
     Windows HKLM registry, then the managed files merged), or every such source under a `merge` `managedSourcesBehavior`
     that the highest-ranked source holding it or a policy key sets. `login` keys come from the first source alone either
-    way. The Windows HKCU registry applies alone, and only where no source above it holds a policy key or can't be read,
+    way. The Windows HKCU registry applies alone, and only where no source above it sets a policy key or can't be read,
     never under a merge and never for login keys (managed-settings.md). Server-managed settings, a policy helper and the
     Windows sources under WSL aren't read."""
     paths = [Path(p) for p in MANAGED_SETTINGS]
     groups = [[p for p in paths if p.suffix == ".plist"], [HKLM] if REGISTRY else [], [p for p in paths if p.suffix != ".plist"]]
     ranked = [[(p, d) for p in group for d in _read(p, read) or [] if isinstance(d, dict)][::-1]  # a later file wins
               for group in groups]
-    decides = next((pairs for pairs in ranked if any(set(d) - CONTROL_KEYS or "managedSourcesBehavior" in d for _, d in pairs)), [])
+    decides = next((pairs for pairs in ranked if any(_sets_policy(d) or "managedSourcesBehavior" in d for _, d in pairs)), [])
     merge = not login and next((d["managedSourcesBehavior"] for _, d in decides if "managedSourcesBehavior" in d), None) == "merge"
-    sources = [pairs for pairs in ranked if any(set(d) - CONTROL_KEYS for _, d in pairs)]
+    sources = [pairs for pairs in ranked if any(_sets_policy(d) for _, d in pairs)]
     if REGISTRY and not login and not sources and all(_read(p, read) is not None for group in groups for p in group):
         user = [(HKCU, d) for d in _read(HKCU, read) or [] if isinstance(d, dict)]
-        sources = [user] if any(set(d) - CONTROL_KEYS for _, d in user) else []
+        sources = [user] if any(_sets_policy(d) for _, d in user) else []
     return sources if merge else sources[:1]
 
 
