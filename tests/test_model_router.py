@@ -5214,7 +5214,11 @@ class NewestOnProviders(Sandbox):
         self.assertEqual((snap.sendable, snap.lagging), (frozenset(), frozenset()))
         self.assertEqual([snap.pick(level).model for level in (Level.lookup, Level.standard)], ["haiku", "sonnet"])
         self.assertIsNone(snap.registry.newest_id("sonnet", "mantle", snap.allowed, snap.health))
-        self.assertEqual([session.older(snap.registry, p, "sonnet") for p in ("mantle", "bedrock", None)], [False, True, False])
+        self.assertFalse(session.older(snap, "sonnet"))
+        del os.environ["CLAUDE_CODE_USE_MANTLE"]
+        self.assertFalse(session.older(settings.Snapshot({"session_id": "s1"}), "sonnet"))
+        os.environ["CLAUDE_CODE_USE_BEDROCK"] = "1"
+        self.assertTrue(session.older(settings.Snapshot({"session_id": "s1"}), "sonnet"))
 
     def test_a_claude_apps_gateway_runs_fable_5_on_its_alias_and_sends_no_newer_id(self):
         def provider(user: dict, managed: dict | None = None):

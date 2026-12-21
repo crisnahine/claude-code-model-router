@@ -34,7 +34,7 @@
     "sonnet": "high"
   },
   "newest": {
-    "$comment": "The newest full model ID of each family, which an older ID or a lagging alias is measured against. Every provider in older_aliases takes this Claude API form: Bedrock and Agent Platform map it to their own ID, Foundry sends it as the deployment name, and Claude Platform on AWS and Claude Models on Google Cloud use it as is (https://platform.claude.com/docs/en/about-claude/models/overview.md).",
+    "$comment": "The newest full model ID of each family, which an older ID or a lagging alias is measured against, on every supported Claude Code version. Every provider in older_aliases takes this Claude API form: Bedrock and Agent Platform map it to their own ID, Foundry sends it as the deployment name, and Claude Platform on AWS and Claude Models on Google Cloud use it as is (https://platform.claude.com/docs/en/about-claude/models/overview.md).",
     "opus": "claude-opus-5-5",
     "sonnet": "claude-sonnet-5-5",
     "haiku": "claude-haiku-5-5"
@@ -48,6 +48,12 @@
     "vertex": {"haiku": "claude-haiku-4-5"},
     "foundry": {"haiku": "claude-haiku-4-5"},
     "gateway": {"fable": "claude-fable-5"}
+  },
+  "later_aliases": {
+    "$comment": "The families whose alias runs a later model than newest names from the Claude Code version in `from` on (version history in https://code.claude.com/docs/en/model-config.md). There the alias goes through, and these IDs are only what it is judged by: none is ever sent. They don't apply on mantle or a gateway, on Bedrock with an EU or Asia Pacific region prefix, which can keep the older_aliases row, or where the Claude Code version or the Bedrock region isn't known.",
+    "from": "2.1.354",
+    "opus": "claude-opus-5-6",
+    "sonnet": "claude-sonnet-5-6"
   },
   "levels": {
     "lookup": {

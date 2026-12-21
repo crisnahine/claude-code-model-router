@@ -108,8 +108,8 @@ def shared(hook_input: dict, snap: settings.Snapshot) -> tuple:
         # A mod's spawn event names the parent's effective model exactly, nested or not.
         parent = reg.family(hook_input["parent_model"]) or snap.placed(hook_input["parent_model"], not hook_input.get("agent_id"))
     elif hook_input.get("agent_id"):
-        # Inside a subagent, an agent without a model runs on that subagent's model, which
-        # we can't see. Unknown means the pick is always written onto the call.
+        # Inside a subagent, an agent without a model runs on that subagent's model. Left unknown, so the pick is
+        # always written onto the call; `Snapshot.parent_ids` reads the version its aliases run.
         parent = None
     else:
         parent = _main(snap, snap.session_model)

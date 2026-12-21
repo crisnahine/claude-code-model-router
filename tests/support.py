@@ -94,7 +94,7 @@ class Sandbox(unittest.TestCase):
         self.patch = mock.patch.dict(os.environ, self.env)
         self.patch.start()
         for name in list(os.environ):
-            if name.startswith(("CLAUDE_", "ANTHROPIC_", "EVAL_MODEL_ROUTER_", "DISABLE_PROMPT_CACHING")) and name not in self.env:
+            if name.startswith(("CLAUDE_", "ANTHROPIC_", "EVAL_MODEL_ROUTER_", "DISABLE_PROMPT_CACHING", "AI_AGENT")) and name not in self.env:
                 del os.environ[name]
         if sys.platform != "win32":
             # The launcher can keep bytecode in the real home, under a copy of this folder's path.

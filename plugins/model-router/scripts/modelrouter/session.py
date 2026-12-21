@@ -103,16 +103,18 @@ def recommended(reg: Registry, family: str | None, effort: str | None) -> bool:
     return bool(floor) and effort in EFFORTS and EFFORTS.index(effort) >= EFFORTS.index(floor)
 
 
-def older(reg: Registry, provider: str | None, model: object) -> bool:
+def older(snap: settings.Snapshot, model: object) -> bool:
     """Whether `model` runs an older version than its family's newest: the provider's alias where it lags (never on an
     alias-only provider, whose alias is the newest it serves), or an older full ID; an ID with no version to read counts
-    as current."""
+    as current. One at `newest` is never older, though later_aliases names a later one: an organization can keep a
+    session off that."""
+    reg = snap.registry
     family = reg.family(model, twins=False)
     if family not in reg.newest or not isinstance(model, str):
         return False
     name = model.lower().split("[")[0]
     if name == family:
-        return provider not in ALIAS_ONLY and family in reg.older_aliases.get(provider or "", {})
+        return snap.options.provider not in ALIAS_ONLY and family in snap.older
     return () < version(name, family) < version(reg.newest[family], family)
 
 
@@ -128,14 +130,23 @@ def _pinned(snap: settings.Snapshot, family: str | None, model_id: str | None) -
     # held to maxEffortLevel when one is set. An organization's per-role effort limit does the same, and a hook can't read it.
     cap = snap.allowed.effort_cap(snap.registry, family, model_id)
     if cap:
-        return router.capped(_default(family, model_id), cap)[0]
+        return router.capped(_default(family, model_id, new=_unreleased(snap, family, model_id)), cap)[0]
     return _default(family, model_id, api=True)
 
 
-def _default(family: str | None, model_id: str | None, api: bool = False) -> str | None:
+def _unreleased(snap: settings.Snapshot, family: str | None, model_id: str | None) -> bool:
+    """Whether the running Claude Code is known to be from before `model_id`, so it treats it as a model it doesn't know."""
+    reg, first = snap.registry, snap.registry.later_aliases.get(family or "")
+    return bool(first and version(model_id or "", family or "") >= version(first, family or "")
+                and () < snap.claude_code < reg.later_from)
+
+
+def _default(family: str | None, model_id: str | None, api: bool = False, new: bool = False) -> str | None:
     """The effort a model runs at when nothing sets one, Claude Code's or with `api` the API's, or None on a model that
-    takes none."""
+    takes none. Claude Code runs a model too `new` for it to know at high (measured on 2.1.351 and 2.1.352)."""
     found = version(model_id or "", family or "")
+    if new and not api:
+        return "high"
     if current(model_id, family):
         later = family in API_MEDIUM_FROM and found >= API_MEDIUM_FROM[family]
         return "medium" if not api or family in API_MEDIUM or later else "high"
@@ -152,7 +163,7 @@ def effort_on(snap: settings.Snapshot, model: str, launched: object = None, sent
     from . import router
     reg = snap.registry
     family, model_id = reg.family(model), snap.runs_as(model, sent)
-    default = _default(family, model_id)
+    default = _default(family, model_id, new=_unreleased(snap, family, model_id))
     if default is None:
         return None
     if snap.effort_lock:  # the managed level beats the environment variable, a flag and every setting
@@ -189,10 +200,10 @@ def _model_choice(snap: settings.Snapshot, family: str | None, name: str, launch
     recommended effort."""
     reg, options = snap.registry, snap.options
     efforts = _efforts(snap, name)
-    if not efforts or name not in snap.allowed.permitted(reg, snap.sendable):
+    if not efforts or name not in snap.allowed.permitted(reg, snap.sendable, snap.later):
         return None
     # An alias that runs an older model here moves to the family's newest ID, or the family is left out.
-    lagging = name in reg.older_aliases.get(options.provider or "", {})
+    lagging = name in snap.older
     model = None if name == family else reg.newest_id(name, options.provider, snap.allowed, snap.health) if lagging else name
     if name != family and not model:
         return None
@@ -225,7 +236,7 @@ def check(snap: settings.Snapshot, model: object, locked: bool = False) -> dict:
     launched = _effort_flag(argv) if argv is not None else None
     family = reg.family(model)
     effort = effort_on(snap, model, launched, sent=False) if family else None
-    stale = older(reg, options.provider, model)
+    stale = older(snap, model)
     fine = recommended(reg, family, effort) and not stale
 
     def mark(entry: dict) -> None:
@@ -260,7 +271,7 @@ def observe(snap: settings.Snapshot, model: object, effort: object) -> None:
         return
     level = effort if effort in EFFORTS else None
     setup = {"model": family, "effort": level, "recommended": recommended(snap.registry, family, level)
-             and not older(snap.registry, snap.options.provider, model)}
+             and not older(snap, model)}
     store.mutate_entry(settings.SWITCHES, snap.session_id, lambda entry: entry.update(setup=setup), max_age=settings.SWITCH_KEPT)
 
 
