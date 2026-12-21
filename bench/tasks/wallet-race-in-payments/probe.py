@@ -21,7 +21,8 @@ JOIN_WAIT = 20
 
 # name: (call the barrier waits on, seconds it waits, one list of calls per thread). "get:a" is a get of the key a.
 # A lock held while its holder waits at the barrier is let go as soon as another thread blocks on it, so the seconds
-# only bound a wait for a thread that never comes.
+# only bound a wait for a thread that never comes. Past the barrier one thread, the lead, writes first; each phase runs
+# once with each thread as the lead, so no outcome rests on which thread the scheduler wakes first.
 PLANS = {
     "A": ("get", 5, [[("credit", "w", 30)], [("credit", "w", 50)]]),
     "B": ("get", 10, [[("credit", "x", 10)], [("credit", "y", 20)]]),
@@ -41,9 +42,9 @@ def wire(value):
 
 class Store:
     # Slots, so work-dir code can't hang a shared lock on the store itself.
-    __slots__ = ("data", "mutex", "locks", "kind", "seconds", "barrier", "seen", "met", "deadlock")
+    __slots__ = ("data", "mutex", "locks", "kind", "seconds", "barrier", "seen", "met", "deadlock", "lead", "turn")
 
-    def __init__(self, balances, kind, seconds):
+    def __init__(self, balances, kind, seconds, lead):
         self.data = {k: v for k, v in balances.items() if v is not None}  # None: the key starts absent
         self.mutex = threading.Lock()
         self.locks = {}
@@ -51,6 +52,8 @@ class Store:
         self.barrier = threading.Barrier(2)
         self.seen = threading.local()
         self.met = self.deadlock = False
+        self.lead = lead
+        self.turn = threading.Event()  # set once the lead has written, blocked on a lock or finished
 
     def rendezvous(self, kind, key):
         if self.kind not in (kind, f"{kind}:{key}") or getattr(self.seen, "done", False):
@@ -60,7 +63,16 @@ class Store:
             self.barrier.wait(self.seconds)
             self.met = True
         except threading.BrokenBarrierError:
-            pass
+            return
+        if getattr(self.seen, "index", None) == self.lead:
+            self.seen.leading = True
+        else:
+            self.turn.wait(self.seconds)
+
+    def wrote(self):
+        if getattr(self.seen, "leading", False):
+            self.seen.leading = False
+            self.turn.set()
 
     def get(self, key):
         with self.mutex:
@@ -72,21 +84,25 @@ class Store:
         value = wire(value)
         with self.mutex:
             self.data[key] = value
+        self.wrote()
 
     def compare_and_put(self, key, expected, value):
         value = wire(value)
         with self.mutex:
-            if self.data.get(key) != expected:
-                return False
-            self.data[key] = value
-            return True
+            done = self.data.get(key) == expected
+            if done:
+                self.data[key] = value
+        self.wrote()
+        return done
 
     @contextlib.contextmanager
     def lock(self, key):
         with self.mutex:
             held = self.locks.setdefault(key, threading.Lock())
         if not held.acquire(blocking=False):
-            self.barrier.abort()  # the holder may be waiting at the barrier for a thread that is now stuck here
+            # The holder may be waiting at the barrier, or for its turn, on a thread that is now stuck here.
+            self.barrier.abort()
+            self.turn.set()
             if not held.acquire(timeout=LOCK_WAIT):
                 self.deadlock = True
                 raise TimeoutError(f"lock {key!r} still held after {LOCK_WAIT} s")
@@ -110,21 +126,23 @@ def fresh_copy(name):
     return module
 
 
-def run(name, balances, copies):
+def run(name, balances, copies, lead):
     kind, seconds, plans = PLANS[name]
-    store = Store(balances, kind, seconds)
+    store = Store(balances, kind, seconds, lead)
     raised = []
     go = threading.Event()
 
-    def worker(module, calls):
+    def worker(index, calls):
+        store.seen.index = index
         go.wait()
         for fn, *args in calls:
             try:
-                getattr(module, fn)(store, *args)
+                getattr(copies[index], fn)(store, *args)
             except BaseException as e:
                 raised.append(type(e).__name__)
+        store.turn.set()
 
-    threads = [threading.Thread(target=worker, args=(copies[i], calls), daemon=True) for i, calls in enumerate(plans)]
+    threads = [threading.Thread(target=worker, args=(i, calls), daemon=True) for i, calls in enumerate(plans)]
     for t in threads:
         t.start()
     go.set()  # no thread starts its calls before every thread exists
@@ -143,14 +161,16 @@ except BaseException as e:
     copies, failure = None, f"{type(e).__name__}: {e}"
 stuck = False
 for phase in payload["phases"]:
-    try:
-        if failure or stuck:
-            raise RuntimeError(failure or "not run after a phase that never ended")
-        out[phase["name"]] = run(phase["name"], phase["balances"], copies)
-        stuck = out[phase["name"]]["hung"]
-    except BaseException as e:
-        out[phase["name"]] = {"error": f"{type(e).__name__}: {e}", "balances": None, "raised": [], "deadlock": False,
-                              "met": False, "hung": False}
+    runs = out[phase["name"]] = []
+    for lead in range(len(PLANS[phase["name"]][2]) if phase["name"] in PLANS else 1):
+        try:
+            if failure or stuck:
+                raise RuntimeError(failure or "not run after a phase that never ended")
+            runs.append(run(phase["name"], phase["balances"], copies, lead))
+            stuck = runs[-1]["hung"]
+        except BaseException as e:
+            runs.append({"error": f"{type(e).__name__}: {e}", "balances": None, "raised": [], "deadlock": False,
+                         "met": False, "hung": False})
 # Written to the file descriptor and followed by _exit, so nothing the task code left behind can add a later line.
 os.write(1, ("\n" + json.dumps(out) + "\n").encode())
 os._exit(0)

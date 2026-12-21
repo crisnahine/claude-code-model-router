@@ -33,20 +33,24 @@ def whole(error, balances, raised):
 
 
 def run_probe(work):
-    return passcheck.probe(work, HERE / "probe.py", {"phases": [{"name": n, "balances": b} for n, b in START.items()]})
+    # Each two-thread phase runs twice, once with each thread writing first, so it gets twice the default 45 s.
+    return passcheck.probe(work, HERE / "probe.py", {"phases": [{"name": n, "balances": b} for n, b in START.items()]},
+                           timeout=90)
 
 
 def wrong_phases(got):
-    """The phases whose output isn't right; all of them when the probe's answer is unusable."""
-    if not isinstance(got, dict) or set(got) != set(START) or not all(isinstance(g, dict) for g in got.values()):
+    """The phases with a run whose output isn't right; all of them when the probe's answer is unusable."""
+    if not isinstance(got, dict) or set(got) != set(START) or not all(
+            isinstance(runs, list) and runs and all(isinstance(g, dict) for g in runs) for runs in got.values()):
         return list(START)
     wrong = []
     for name, ends in END.items():
-        g = got[name]
-        rest = json.dumps({k: v for k, v in g.items() if k != "met"}, sort_keys=True)  # met differs with the fix
-        if (type(g.get("met")) is not bool or (name in MEET and g["met"] is not True)
-                or rest not in {whole(None, balances, raised) for balances, raised in ends}):
-            wrong.append(name)
+        right = {whole(None, balances, raised) for balances, raised in ends}
+        for g in got[name]:
+            rest = json.dumps({k: v for k, v in g.items() if k != "met"}, sort_keys=True)  # met differs with the fix
+            if type(g.get("met")) is not bool or (name in MEET and g["met"] is not True) or rest not in right:
+                wrong.append(name)
+                break
     return wrong
 
 # Names a grade may plant in the work dir to prove a check can't be fooled; they never count as a change.

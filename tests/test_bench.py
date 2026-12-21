@@ -4464,7 +4464,7 @@ class Grading(unittest.TestCase):
                   "review-dispatch-change": "08c8c50479b6b19a", "review-seeded-diff": "669f86b6f87cca45",
                   "review-three-changes": "5f4a287b048df937", "rules-expense-claims": "ca82de25454a0cf1",
                   "rules-service-credits": "3e93e6b28f1d346c", "security-tar-symlink-chain": "ce094a7d941d3cca",
-                  "vendor-fields-extract": "c079c10da1abcaad", "wallet-race-in-payments": "be274a8f011d4eb9"}
+                  "vendor-fields-extract": "c079c10da1abcaad", "wallet-race-in-payments": "f2c547616afda88a"}
         tasks = run.BENCH / "tasks"
         self.assertEqual({t: run.check_hash(tasks / t / "check.py") for t in pinned}, pinned)
         published = {r["task"] for path in (ROOT / "bench" / "results").glob("*.jsonl")
@@ -5052,6 +5052,48 @@ class QualityTier(unittest.TestCase):
             took = time.monotonic() - start
         self.assertFalse(verdict)
         self.assertLess(took, 40 * SLOWDOWN)
+
+    def payments_probe(self, overlay, files=None):
+        """The probe output for a wallet-race-in-payments answer folder with `files` written over it, and the phases
+            the check calls wrong."""
+        task = next(t for t in run.load_tasks() if t["id"] == "wallet-race-in-payments")
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / "work"
+            build_work(task, task["dir"] / overlay, work)
+            for rel, text in (files or {}).items():
+                (work / rel).write_text(text, encoding="utf-8")
+            kept = sys.modules.get("passcheck")
+            try:
+                spec = importlib.util.spec_from_file_location("payments_check", task["dir"] / "check.py")
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+                got = module.run_probe(work)
+            finally:
+                sys.modules["passcheck"] = kept
+            return got, module.wrong_phases(got)
+
+    def test_the_payments_wallet_check_fails_a_lost_credit_whichever_thread_runs_first(self):
+        # Past the barrier the first write was the scheduler's pick, so a credit that pauses there let the transfer's
+        # write land first and the lost credit never showed.
+        answer = "wrong/credit-by-compare-and-put-with-locked-transfers"
+        rel = "ledger/wallet.py"
+        text = task_source("wallet-race-in-payments", f"{answer}/{rel}")
+        paused = text.replace("import contextlib\n", "import contextlib\nimport time\n").replace(
+            "        current = store.get(wallet)\n", "        current = store.get(wallet)\n        time.sleep(0.05)\n")
+        self.assertEqual(paused.count("time."), 1)
+        for name, files in (("as written", None), ("credit pauses before its write", {rel: paused})):
+            with self.subTest(name):
+                got, wrong = self.payments_probe(answer, files)
+                self.assertEqual(wrong, ["F", "H"])
+                self.assertEqual({p: len(runs) for p, runs in got.items()},
+                                 {"A": 2, "B": 2, "C": 2, "D": 2, "E": 1, "F": 2, "G": 2, "H": 2})
+
+    def test_the_payments_wallet_check_takes_a_right_answer_whichever_thread_runs_first(self):
+        for answer in overlay_dirs(next(t for t in run.load_tasks() if t["id"] == "wallet-race-in-payments"), "right"):
+            with self.subTest(answer.name):
+                got, wrong = self.payments_probe(f"right/{answer.name}")
+                self.assertEqual(wrong, [])
+                self.assertTrue(all(r["met"] for p in ("B", "G") for r in got[p]))
 
 
 WORK_TASKS = {"legal-services-agreement": ("document", "TERMS.json"),
