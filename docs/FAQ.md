@@ -32,7 +32,7 @@ The [benchmark](BENCHMARKS.md) asks this from an Opus session, on 24 tasks run 4
 
 ## Does it cost anything?
 
-The plugin is free and makes no model call of its own; the models it runs bill to your plan or API account as usual. The check before a turn ends costs one more turn when it asks. Each hook starts Python, 58 to 66 ms on Python 3.13 and 78 to 85 ms on Apple's Python 3.9.6 at the median ([PERFORMANCE.md](PERFORMANCE.md)), and [BENCHMARKS.md](BENCHMARKS.md) holds the cost and quality results.
+The plugin is free and makes no model call of its own; the models it runs bill to your plan or API account as usual. The check before a turn ends costs one more turn when it asks. Each hook starts Python, 48 to 65 ms on Python 3.13 and 66 to 82 ms on Apple's Python 3.9.6 at the median ([PERFORMANCE.md](PERFORMANCE.md)), and [BENCHMARKS.md](BENCHMARKS.md) holds the cost and quality results.
 
 ## What does it add to the context?
 
