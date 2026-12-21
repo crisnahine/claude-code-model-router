@@ -2061,6 +2061,21 @@ class ChurnAboveALinkTarget(SessionPluginCase):
         (self.project.parent / "other-repo").mkdir()
         self.assertEqual(self.asked("deploy"), "")
 
+    def test_a_target_in_a_config_folder_claude_code_writes_as_it_starts_runs(self):
+        (self.home / "my-skills" / "deploy").mkdir(parents=True)
+        (self.home / "my-skills" / "deploy" / "SKILL.md").write_bytes(FORK.format("haiku").encode())
+        (self.home / "skills").mkdir(parents=True, exist_ok=True)
+        os.symlink(self.home / "my-skills" / "deploy", self.home / "skills" / "deploy")
+        time.sleep(0.05)
+        self.began(time.time())
+        time.sleep(0.05)
+        (self.home / ".claude.json").write_text("{}")
+        (self.home.parent / ".zsh_history.new").write_text("x")
+        self.start()
+        time.sleep(0.05)
+        (self.home / "my-skills" / "new-skill").mkdir()
+        self.assertEqual(self.asked("deploy"), "")
+
     def test_a_folder_swapped_in_above_the_target_still_refuses(self):
         dot = self.layout(self.other / "dotfiles" / "claude" / "skills").parent.parent
         spare = self.other / "spare"

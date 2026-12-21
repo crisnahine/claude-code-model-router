@@ -1797,10 +1797,11 @@ def remember_chains(chains: Iterable[tuple[Path, Path | None]]) -> None:
     (cfg.memo or {}).pop(("folder records", key), None)
 
 
-def _proven(folder: Path, own: os.stat_result, top: Path | None, late: Callable[[int], bool]) -> bool:
+def _proven(folder: Path, own: os.stat_result, top: Path | None, late: Callable[[int], bool],
+            anchors: set | frozenset = frozenset()) -> bool:
     """Whether a record shows `folder`, which is `own` now, to be the folder it was when `late` starts to count: one
-    taken where no folder from it up to `top` (the root where None) shows a rename since then, or where the first that
-    does is shown so in turn."""
+    taken where no folder from it up to `top` (the root where None), or to a folder of `anchors`, shows a rename since
+    then, or where the first that does is shown so in turn."""
     memo: dict[tuple, bool] = {}
     end = None if top is None else str(top)
 
@@ -1813,6 +1814,9 @@ def _proven(folder: Path, own: os.stat_result, top: Path | None, late: Callable[
             if not _entry(folders.get(path)) or folders[path][:2] != identity:
                 continue
             while _entry(folders.get(step)):
+                if step != path and tuple(folders[step][:2]) in anchors:
+                    memo[(path, *identity)] = True
+                    return True
                 ctime, written = folders[step][2:4]
                 if late(ctime) and late(written):
                     if step != path and proven(step, folders[step][:2]):
@@ -2737,7 +2741,7 @@ def _swapped(entry: str, since: float, anchors: set, seen: set[str]) -> str | No
             return None
         walked.append((Path(folder), own))
         if late(own.st_ctime_ns) and late(above.st_mtime_ns):
-            if any(_proven(step, seen_as, None, late) for step, seen_as in walked):
+            if any(_proven(step, seen_as, None, late, anchors) for step, seen_as in walked):
                 return None
             return folder
         folder = up
