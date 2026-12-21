@@ -599,6 +599,24 @@ class Store(Sandbox):
         self.assertEqual(sorted(name for name in names if (self.data / name).exists()),
                          ["edits.json", "notes.tmp.txt", "state.json.9.9.tmp"])
 
+    def test_sha256_looks_for_its_module_once(self):
+        import builtins
+        import hashlib
+        real, seen = builtins.__import__, []
+
+        def counted(name, *args, **kwargs):
+            if name in ("_sha2", "_sha256", "hashlib"):
+                seen.append(name)
+            return real(name, *args, **kwargs)
+        for absent in ((), ("_sha2",), ("_sha2", "_sha256")):
+            with self.subTest(absent=absent), mock.patch.object(store, "_digest", None, create=True), \
+                    mock.patch.dict(sys.modules, {name: None for name in absent}), \
+                    mock.patch.object(builtins, "__import__", counted):
+                self.assertEqual(store.sha256(b"abc"), hashlib.sha256(b"abc").hexdigest())
+                seen.clear()
+                self.assertEqual(store.sha256(b"abcd"), hashlib.sha256(b"abcd").hexdigest())
+                self.assertEqual(seen, [])
+
     @unittest.skipIf(os.name == "nt", "the launcher keeps its own bytecode on POSIX only")
     def test_a_session_start_drops_bytecode_kept_for_a_folder_that_is_gone(self):
         cache = Path(self.tmp.name).resolve() / ".cache" / "model-router" / "pycache"

@@ -105,18 +105,24 @@ def loads(raw: str | bytes, **options: Any) -> Any:
         raise TooDeep("nested too deeply") from exc
 
 
+_digest: Callable[[bytes], Any] | None = None
+
 
 def sha256(data: bytes) -> str:
     """The hex SHA-256 of `data`, from Python's own module where it has one: hashlib loads OpenSSL first, which costs a hook
     up to 3 ms."""
-    try:
-        from _sha2 import sha256 as digest  # 3.12 and later
-    except ImportError:
+    global _digest
+    if _digest is None:
+        # Kept, since Python walks its whole path again for each import that fails.
         try:
-            from _sha256 import sha256 as digest  # type: ignore[no-redef]
+            from _sha2 import sha256 as _digest  # 3.12 and later
         except ImportError:
-            from hashlib import sha256 as digest  # type: ignore[no-redef]
-    return digest(data).hexdigest()
+            try:
+                from _sha256 import sha256 as _digest  # type: ignore[no-redef]
+            except ImportError:
+                from hashlib import sha256 as _digest  # type: ignore[no-redef]
+    return _digest(data).hexdigest()
+
 
 def junction(entry: Any) -> bool:
     """A Windows junction, which `is_dir(follow_symlinks=False)` reads as a plain folder and which can point at a parent."""
