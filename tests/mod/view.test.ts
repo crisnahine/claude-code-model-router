@@ -164,11 +164,12 @@ test('no saving is shown once Claude Code prices an agent below its tokens at li
 
 test('no estimate is made for a session model with no list price', () => {
   const agents = [agent('a', { usd: 3, tokens: [SONNET] })]
-  for (const model of [undefined, 'opus', 'claude-opus-5-6', 'claude-haiku-5-5', 'my-gateway-model']) {
+  for (const model of [undefined, 'opus', 'claude-opus-5-7', 'claude-haiku-5-5', 'my-gateway-model']) {
     assert.equal(saved(agents, model), undefined, String(model))
   }
   assert.equal(saved([], 'claude-opus-5-5'), undefined)
   assert.equal(saved(agents, 'claude-opus-4-7')?.would, 5 + 2.5) // a family key prices the versions with none of their own
+  assert.deepEqual(saved(agents, 'claude-opus-5-6'), saved(agents, 'claude-opus-5-5')) // Opus 5.6 lists at Opus 5.5's prices
   assert.ok(!TIERED.some(model => model in PRICES))
 })
 
@@ -231,7 +232,7 @@ test('a pane with no data says so and makes no number up', () => {
     'This session is not asked to hand work to agents.', '', 'SAVED  estimate against list price', 'No estimate: no agent has run yet.', '',
     '/model-router view closes this'])
   assert.ok(!lines.some(line => line.includes('$')))
-  const unpriced = flat(paneLines(VIEW, { ...BOARD_NOW, model: 'claude-opus-5-6' }, 80, 'bars'))
+  const unpriced = flat(paneLines(VIEW, { ...BOARD_NOW, model: 'claude-opus-5-7' }, 80, 'bars'))
   assert.ok(unpriced.includes("No estimate: the session's model has no list price here."))
 })
 

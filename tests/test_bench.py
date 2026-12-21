@@ -2624,7 +2624,9 @@ class Prices(unittest.TestCase):
         self.assertEqual(run.price("claude-haiku-4-5-20251001")["input"], 1)
         self.assertEqual(run.price("claude-sonnet-4-20250514"), run.price("claude-sonnet-4-5"))  # the first of its family
         self.assertEqual(run.price("claude-opus-5-5[1m]")["input"], 4)
-        self.assertIsNone(run.price("claude-opus-5-6"))  # a new version is never priced as its neighbour
+        self.assertIsNone(run.price("claude-opus-5-7"))  # a new version is never priced as its neighbour
+        self.assertEqual(run.price("claude-opus-5-6"), run.price("claude-opus-5-5"))
+        self.assertEqual(run.price("claude-sonnet-5-6"), run.price("claude-sonnet-5-5"))
 
     def test_mythos_is_priced_like_its_fable_twin(self):
         for version, rates in (("5-2", (8, 40, 0.2, 10, 16)), ("5-1", (10, 50, 0.25, 12.5, 20)),
