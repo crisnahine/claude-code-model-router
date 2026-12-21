@@ -8402,6 +8402,8 @@ class SubagentChecks(Sandbox):
                         f"cd /tmp && {write}", f"cd /tmp; {write}", f"cd /tmp && cd docs && {write}", f"cd /tmp || exit\n{write}",
                         f'cd "$D" && cd /tmp && {write}', f'cd "$D"\ncd /tmp\n{write}', "cd /tmp && tee notes.md <<EOF\nhi\nEOF",
                         f"echo '(' && cd /tmp && {write}", f'echo "\\`" && cd /tmp && {write}', "cat > /tmp/notes.md <<EOF\nhi\nEOF",
+                        # `~` is the home folder wherever the move went.
+                        "cd docs\ncat > ~/notes.md <<EOF\nhi\nEOF",
                         # A second heredoc on a later line is written where the first one's line went.
                         f"mkdir -p /tmp/a && cd /tmp/a && {write}\ncat > build.py <<EOF\nhi\nEOF"):
             with self.subTest(command=command):
@@ -8418,6 +8420,10 @@ class SubagentChecks(Sandbox):
         commands = (f'cd "$D"\n{write}', f'cd "$D" && {write}', f"D=/tmp/x; cd $D; {write}", f"cd $HOME/proj\n{write}",
                     f"cd `pwd`\n{write}", f"cd `pwd` && {write}", f"cd /tmp\ncd -\n{write}", f"cd - && {write}", f"cd && {write}",
                     f"cd -P /tmp && {write}", f"pushd /tmp\n{write}", f'cd /tmp && cd "$D" && {write}', f'cd "$D"\ncd docs\n{write}',
+                    f'cd /tmp\ncd "$D"\ncd docs\n{write}', f'cd docs\ncd "$D"\ncd sub\n{write}',
+                    # A move that may not have happened, or not in this shell.
+                    f'cd "$D" || cd /tmp\n{write}', f"cd /tmp | cat\n{write}", f"cd /tmp && sleep 1 &\n{write}",
+                    f"if [ -d x ]; then\n  cd /tmp\nfi\n{write}", f"timeout 5 bash <<A\ncd /tmp\nA\n{write}",
                     # A move in a subshell, a substitution or backticks, on one line or over several.
                     f"(cd /tmp; ls)\n{write}", f"(\ncd /tmp\nmake\n)\n{write}", f"out=$(\ncd /tmp\nmake\n)\n{write}",
                     "ls\n(cd docs; cat > page.md <<EOF)\nline\nEOF", f"x=`cd /tmp && pwd`\n{write}", f"(cd /tmp && true) && {write}", f"echo `pwd` && cd /tmp && {write}",
@@ -8445,6 +8451,35 @@ class SubagentChecks(Sandbox):
                 self.assertFalse(self.asks(command, tool=tool), "nothing changed")
                 self.assertTrue(self.asks(command, {"docs/notes.md": self.DURING}, tool), "a file changed")
                 self.assertTrue(self.asks(command, tool=tool, cut=True), "the scan was cut short")
+
+    def test_a_move_into_a_folder_the_disk_scan_skips_counts_as_a_target_there_does(self):
+        write, text = "cat > ci.yml <<EOF\nhi\nEOF", "@'\nA\n'@"
+        inside = (f'cd "$REPO/.github/workflows" && {write}', f'W=.github/workflows; cd "$W" && {write}', f'R=.; W=$R/.github\ncd "$W"\n{write}',
+                  f"(cd .github/workflows && {write}\n)", f"pushd .github/workflows\n{write}", f"cd .github\nN=$(date)\n{write}",
+                  f'cd "$D"\ncd .github\n{write}', f'cd "$(git rev-parse --show-toplevel)/.github"\n{write}')
+        outside = (f'cd "$HOME/.config" && {write}', f'W=~/.cache/x; cd "$W" && {write}', f'W=/tmp/.venv; cd "$W/a" && {write}',
+                   f'(cd ~/.config && ls)\ncd "$D"\n{write}', f'cd "$D"; cat .github/a.yml\n{write}')
+        powershell = (f'Set-Location "$root/.github"\n{text} | Set-Content ci.yml', f"{text} | Set-Content -Path (Join-Path $root '.github/ci.yml')",
+                      f"{text} | Set-Content .github/ci.yml -Value ($c.Trim())")
+        for tool, commands, counts in (("Bash", inside, True), ("Bash", outside, False), ("PowerShell", powershell, True)):
+            for command in commands:
+                with self.subTest(command=command):
+                    self.assertEqual(self.asks(command, tool=tool), counts)
+
+    def test_a_write_in_an_unknown_folder_counts_when_the_check_beside_it_never_started(self):
+        command = 'cd "$D"\ncat > notes.md <<EOF\nhi\nEOF\nruff check docs'
+        for output, asks in (("Exit code 127\n/bin/bash: line 5: ruff: command not found", True), ("Exit code 1\nE501 Line too long", False)):
+            with self.subTest(output=output):
+                store.drop_entry("edits", "s1")
+                self.changed({"docs/notes.md": "2099-01-01T00:00:01Z"})
+                path = Path(self.tmp.name) / "agent-a2.jsonl"
+                path.write_text("".join(json.dumps({"timestamp": f"2099-01-01T00:00:{second:02d}Z", "message": {"content": [block]}}) + "\n" for second, block in (
+                    (0, {"type": "tool_use", "id": "c1", "name": "Bash", "input": {"command": command}}),
+                    (2, {"type": "tool_result", "tool_use_id": "c1", "is_error": True, "content": output}))))
+                hooks.agent_stopped({"session_id": "s1", "agent_id": "a2", "agent_type": "model-router:implementer",
+                                     "agent_transcript_path": str(path), "last_assistant_message": "Wrote the page."})
+                said = json.dumps(hooks.stop({"session_id": "s1", "transcript_path": self.transcript("main.jsonl", "ls")}))
+                self.assertEqual("model-router:reviewer" in said, asks)
 
     def test_a_target_the_disk_scan_skips_still_counts_in_an_unknown_folder(self):
         for target, counts in ((".github/ci.yml", True), ("node_modules/a.js", True), ("../a.yml", False), ("./a.yml", False)):
@@ -8556,6 +8591,12 @@ class SubagentChecks(Sandbox):
     def test_a_later_powershell_move_to_a_known_folder_ends_an_unknown_one(self):
         write = "@'\nA\n'@ | Set-Content notes.md"
         self.assertFalse(self.asks(f"Set-Location $d\nSet-Location /tmp\n{write}", tool="PowerShell", cut=True))
+
+    def test_a_heredoc_inside_a_here_string_moves_and_writes_nothing(self):
+        body = "@'\n  - run: |\n      cd /tmp && cat > a.txt <<EOF\n'@"
+        for target, counts in ((".github/ci.yml", True), ("docs/a.md", True), ("/tmp/a.md", False)):
+            with self.subTest(target=target):
+                self.assertEqual(self.asks(f"{body} | Set-Content {target}", tool="PowerShell"), counts)
 
     def test_a_bash_heredoc_in_a_powershell_call_is_read(self):
         for command, counts in (("bash -c 'cat > notes.md <<EOF\nhi\nEOF'", True), ("bash -c 'cat > /tmp/notes.md <<EOF\nhi\nEOF'", False)):

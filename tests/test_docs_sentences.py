@@ -12,7 +12,7 @@ LONG = 40
 ALLOWED = {
     "README.md": 8,
     "CONTRIBUTING.md": 2,
-    "docs/ARCHITECTURE.md": 106,
+    "docs/ARCHITECTURE.md": 105,
     "docs/BENCHMARKS.md": 64,
     "docs/CLAUDE_CODE_DOCS.md": 43,
     "docs/FAQ.md": 17,

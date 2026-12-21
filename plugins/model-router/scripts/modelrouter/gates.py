@@ -503,7 +503,9 @@ def _shell(hook_input: dict, tail: str | None = None) -> _Shell:
                                    or _detaches(command, block.get("name") == "PowerShell")):
             background.add(call)
         writes = _heredoc_writes(hook_input, command, block.get("name") == "PowerShell")
-        heredoc, unsure = max(heredoc, stamp if writes else 0.0), max(unsure, stamp if writes is None else 0.0)
+        # A file that changed while a check ran is taken for that check's output, so the disk can't tell of this one.
+        heredoc = max(heredoc, stamp if writes or writes is None and read.get(call) else 0.0)
+        unsure = max(unsure, stamp if writes is None else 0.0)
     started, now, finished = _started(transcript_path), store.now(), transcript.rows(tail).notified(background)
     ran = {call: (start, finished.get(call) or (now if call in background else end))
            for call, (start, end) in zip(calls, _ran_until(tail, calls))}
@@ -706,17 +708,40 @@ def _moved_to(line: str, base: str | None, pushed: list) -> str | None:
 # A word that is `cd`, `pushd`, `popd` or `tee` once its quotes and escapes are gone.
 _MOVE_OR_TEE = _Lazy(r"""c["'\\]*d|p["'\\]*(?:u["'\\]*s["'\\]*h|o["'\\]*p)["'\\]*d|t["'\\]*e["'\\]*e""")
 _SHELL_MOVES = frozenset({"cd", "pushd", "popd"})
+_MOVED_TO = _Lazy(r"""(?<![\w./=-])(?:cd|pushd)[ \t]+((?:"[^"]{0,1024}"|'[^']{0,1024}'|\$\([^)]{0,1024}\)|[^\s;&|()])+)""")
+_HINTS = _Lazy(r"""[^\s;&|()'"`,=]+""")
 _SHELL_MOVE = _Lazy(r"(?<![\w./=-])(?:cd|pushd|popd)(?![\w./=-])")
+# A pipe, `||` or a lone `&`: a move beside one may not happen in this shell. `cd x || exit` did, where a later line runs.
+_PIPED = _Lazy(r"\|\|(?![ \t]*(?:exit|return)\b)|(?<!\|)\|(?!\|)|(?<![&>])&(?![&>])")
+_BRANCH = _Lazy(r"^[ \t]*(?:if|for|while|until|case)\b", re.MULTILINE)
+_ASSIGNED = _Lazy(r"""(?:^|[;&|({]|\bexport[ \t])[ \t]*(\w+)=("[^"]*"|'[^']*'|[^\s;&|]*)""", re.MULTILINE)
+_NAMED = _Lazy(r"\$\{?(\w+)\}?")
 
 
 def _hidden_move(lines: list[str], parts: dict) -> bool:
-    """Whether a move in these lines can't be followed line by line: one in a group, a substitution or quotes that span
-    lines, or one a shell reads from a heredoc."""
+    """Whether a move in these lines can't be followed line by line: one in a group, a branch, a pipe, the background, a
+    substitution or quotes that span lines, or one a shell reads from a heredoc."""
     if not any(words[0] in _SHELL_MOVES for found in parts.values() for words in found):
         return False
     bare = _bare("\n".join(lines))
-    return bool(re.search(r"[()`]", bare)) or any(_base(words[0]) in _SHELLS for found in parts.values() for words in found) \
+    return bool(re.search(r"[()`]", bare) or _BRANCH.search(bare)) \
+        or any(_PIPED.search(line) and _SHELL_MOVE.search(line) for line in bare.split("\n")) \
+        or any(_base(word) in _SHELLS for found in parts.values() for words in found for word in words) \
         or len(_SHELL_MOVE.findall(bare)) != sum(words[0] in _SHELL_MOVES for found in parts.values() for words in found)
+
+
+def _skips(path: str) -> bool:
+    """Whether the disk scan leaves out this path for a folder's name in it."""
+    return any(name in _NOT_WORK or name.startswith(".") and name.strip(".") for name in re.split(r"[/\\]", path))
+
+
+def _filled(word: str, values: dict) -> str:
+    """This word with the command's own plain assignments put in for its variables, down to 4 deep."""
+    for _ in range(4):
+        if "$" not in word or len(word) > _PATH_LIMIT:
+            break
+        word = _NAMED.sub(lambda name: values.get(name[1], name[0]), word)
+    return word
 
 
 @_or_else(True)
@@ -729,12 +754,14 @@ def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False)
     lines = command.splitlines() if powershell else (_without_heredocs(command) if command.count("<<") > 1 else command).split("\n")
     readable = _outside_here_strings(lines) if powershell else set()
     moves = powershell and _MOVE_NAME.search(command.translate(_UNQUOTE).lower())  # no move word, no move to track
-    base, pushed, spent, unsure = None, [], 0, False
+    base, pushed, spent, unsure, values = None, [], 0, False, None
+    way: list[str] = []  # the words that led to a folder the command doesn't tell
     if not readable:  # a Bash command, or one with no here-string that may hand a heredoc to a Bash
         lines = lines[:max((n + 1 for n, line in enumerate(lines) if _HEREDOC.search(line)), default=0)]
-    parts = {n: _parts(line) for n, line in enumerate(lines)
-             if n not in readable and (_HEREDOC.search(line) or not readable and _MOVE_OR_TEE.search(line))}
+    parts = {} if readable else {n: _parts(line) for n, line in enumerate(lines) if _HEREDOC.search(line) or _MOVE_OR_TEE.search(line)}
     hidden = lost = not readable and _hidden_move(lines, parts)
+    if hidden:
+        way = [re.sub(r"""["']""", "", target) for n in parts for target in _MOVED_TO.findall(lines[n])]
 
     def reaches(path: str) -> bool:
         """`_in_project`, until the command has had more names resolved than the budget allows: then a write."""
@@ -745,16 +772,26 @@ def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False)
         spent += cost
         return spent > _RESOLVE_BUDGET or not _charge(cost) or _in_project(hook_input, path)
 
+    def skipped(word: str) -> bool:
+        """Whether this word names a folder in the project that the disk scan leaves out, or may."""
+        nonlocal values
+        if values is None and "$" in word:
+            values = {name: value.strip("\"'") for name, value in _ASSIGNED.findall("\n".join(lines)) if len(value) <= _PATH_LIMIT}
+            values.setdefault("HOME", "~")
+        word = _own_home(_filled(word, values or {}))
+        return len(word) > _PATH_LIMIT or _skips(word) and bool(re.search(r"\$|[)`][/\\]", word) or reaches(_native(word)))
+
     def writes(path: str) -> bool:
-        """Whether this target is surely a project file. One under an unknown folder is only when the disk scan skips it."""
+        """Whether this target is surely a project file. One in a folder the command doesn't tell is only when the disk scan
+        may leave it out."""
         nonlocal unsure
         if path.startswith("/dev/") or re.search(r"[$`]", path):  # a variable or a command's output could be anywhere
             return False
-        if path == "\0" or lost and not os.path.isabs(_own_home(path)):
-            if not any(name in _NOT_WORK or name.startswith(".") and name.strip(".") for name in re.split(r"[/\\]", path)):
-                unsure = True
-                return False
-            return reaches(path)
+        path = path if path == "\0" else _own_home(path)
+        if path == "\0" or lost and not os.path.isabs(path):
+            unsure, named = True, [path, *way]
+            way.clear()  # each word is looked at once
+            return any(skipped(word) for word in named)
         return reaches(os.path.join(base, path) if base else path)
 
     for n, line in enumerate(lines):
@@ -762,10 +799,14 @@ def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False)
             if n and n - 1 not in readable:  # a closing `"@` would pair with a quote after it
                 line = line.lstrip()[2:]
             for statement in filter(None, _STATEMENT.findall(line)):  # a move counts only for what comes after it
-                lost = (base or "").startswith("$")
-                if any([writes(path) for path in _here_string_targets(statement)]):
+                lost, files = (base or "").startswith("$"), _here_string_targets(statement)
+                if "\0" in files or lost and files:
+                    way += _HINTS.findall(statement)
+                if any([writes(path) for path in files]):
                     return True
-                base = _moved_to(statement, base, pushed) if moves else base
+                came, base = base, _moved_to(statement, base, pushed) if moves else base
+                if base != came and (base or "").startswith("$"):
+                    way += _HINTS.findall(statement)
         elif n in parts:
             # The shell leaves a quoted or escaped `~` as it is, so a move on that line may go to a folder of that name.
             quoted_tilde = "~" in line and re.search(r"""["'\\]~|~["'\\]""", line)
@@ -775,10 +816,13 @@ def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False)
                 target = words[1] if words[0] == "cd" and len(words) > 1 else "$"
                 try:
                     known = not quoted_tilde and not re.search(r"[$`]|^-", target)
-                    base = os.path.join(base or "", _native(_own_home(target))) if known else base
+                    target = _native(_own_home(target)) if known else target
+                    base = os.path.join(base or "", target) if known else base
                 except ValueError:  # a NUL or a lone surrogate in the home folder's path
                     known = False
-                lost = hidden or not known or lost and not os.path.isabs(base or "")
+                lost = hidden or not known or lost and not os.path.isabs(target)
+                if lost and not hidden:
+                    way += words[1:]
             if not _HEREDOC.search(line):
                 continue
             files = [next(filter(None, found)) for found in _REDIRECT.findall(line)] if ">" in line else []
