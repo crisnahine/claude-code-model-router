@@ -13,7 +13,7 @@ import uuid
 from pathlib import Path
 from unittest import mock
 
-from test_session_plugins import FORK, SessionPluginCase
+from test_session_plugins import FORK, PLAIN, SessionPluginCase
 from modelrouter import hooks, skills, store, transcript
 
 NAMED = FORK.replace("---\n", "---\nname: {}\n", 1)
@@ -102,6 +102,19 @@ class Log:
         self.add(at + 0.3, {"type": "user", "toolUseResult": {}, "message": {"role": "user", "content": [
             {"type": "tool_result", "tool_use_id": "toolu_1", "content": "x"}]}}, agent)
         self.loaded(at + 0.35, folder, rel, names, agent)
+        return at
+
+    def wrote(self, at: float, folder: Path, rel: str, names: list[str], file: Path, tool: str = "Write") -> float:
+        """A Write (or `tool`) of `file` that loads a package's skills folder: the call, its result, the hook rows after
+        it and the load row. The time the turn began."""
+        self.attach(at, {"type": "prompt_snapshot"})
+        self.add(at + 0.2, {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "toolu_w", "name": tool, "input": {"file_path": str(file), "content": "x"}}]}})
+        self.add(at + 0.3, {"type": "user", "toolUseResult": {"type": "create", "filePath": str(file)}, "message": {
+            "role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_w", "content": "File created"}]}})
+        self.attach(at + 0.3, {"type": "hook_success"})
+        self.attach(at + 0.31, {"type": "prompt_snapshot"})
+        self.loaded(at + 0.35, folder, rel, names)
         return at
 
 
@@ -297,12 +310,21 @@ class AResumedSession(NestedCase):
 @OFF_WINDOWS
 class ANestedCopyWithNoLimit(NestedCase):
     """With no cap and no floor, a project's nested copy above the session's model is refused. Claude Code keeps the copy
-    it loaded, so a copy changed since its load is refused until a new session, mod or no mod."""
+    it loaded, so once this process's hook refused a copy that way, a change since its load is refused until a new
+    session. Any other change runs, as Claude Code's own copy needs no holding then."""
 
     def setUp(self):
         super().setUp()
         os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
         self.put(FORK.format("fable").encode(), self.web / ".claude" / "skills", name="deploy")
+
+    def lower(self, began: float) -> None:
+        self.put(FORK.format("haiku").encode(), self.web / ".claude" / "skills", name="deploy")
+        os.utime(self.copy, (began + 1, began + 1))
+
+    def typed(self) -> dict | None:
+        return hooks.user_prompt({**self.hook(), "hook_event_name": "UserPromptExpansion", "expansion_type": "slash_command",
+                                  "command_name": "deploy", "command_args": "", "command_source": "projectSettings"})
 
     def test_a_loaded_copy_above_the_session_asks_for_a_new_session_too(self):
         self.loads()
@@ -315,26 +337,109 @@ class ANestedCopyWithNoLimit(NestedCase):
         self.assertIn("above the session's model", text)
         self.assertNotIn("new Claude Code session", text)
 
-    def test_a_copy_lowered_after_its_load_refuses_until_a_new_session(self):
-        for mod in (False, True):
-            with self.subTest(mod=mod), mock.patch.object(skills.session, "mod_runs", lambda *args: mod):
-                began = self.loads()
-                self.put(FORK.format("haiku").encode(), self.web / ".claude" / "skills", name="deploy")
-                os.utime(self.copy, (began + 1, began + 1))
-                text = self.at()
-                self.assertIn("changed after that", text)
-                self.assertIn("start a new Claude Code session", text)
-                self.assertIsNone(hooks.user_prompt({**self.hook(), "hook_event_name": "UserPromptExpansion",
-                                                     "expansion_type": "slash_command", "command_name": "deploy",
-                                                     "command_args": "", "command_source": "projectSettings"}))
-                self.put(FORK.format("fable").encode(), self.web / ".claude" / "skills", name="deploy")
-                os.utime(self.copy, (self.when - 100, self.when - 100))
+    def test_a_refused_copy_lowered_after_its_load_refuses_until_a_new_session(self):
+        began = self.loads()
+        self.assertIn("above the session's model", self.at())
+        self.lower(began)
+        text = self.at()
+        self.assertIn("changed after that", text)
+        self.assertIn("start a new Claude Code session", text)
+        self.assertIsNone(self.typed())
 
     def test_a_new_session_runs_the_lowered_copy(self):
         began = self.loads()
-        self.put(FORK.format("haiku").encode(), self.web / ".claude" / "skills", name="deploy")
-        os.utime(self.copy, (began + 1, began + 1))
+        self.at()
+        self.lower(began)
         self.began(self.t + 100)
+        self.assertEqual(self.at(), "")
+
+    def test_a_copy_never_refused_runs_after_a_change(self):
+        for text in (PLAIN, FORK.format("haiku")):
+            with self.subTest(text=text):
+                self.put(text.encode(), self.web / ".claude" / "skills", name="deploy")
+                os.utime(self.copy, (self.when - 100, self.when - 100))
+                began = self.loads()
+                self.assertEqual(self.at(), "")
+                self.copy.write_bytes(self.copy.read_bytes() + b"more\n")
+                os.utime(self.copy, (began + 1, began + 1))
+                self.assertEqual(self.at(), "")
+
+    def test_a_typed_command_leaves_no_record(self):
+        began = self.loads()
+        self.assertIsNone(self.typed())
+        self.lower(began)
+        self.assertEqual(self.at(), "")
+
+    def test_a_record_of_another_process_counts_for_nothing(self):
+        began = self.loads()
+        self.at()
+        self.lower(began)
+        os.environ["CLAUDE_PID"] = "4343"
+        self.assertEqual(self.at(), "")
+
+    def test_the_record_keeps_a_path_and_a_time_and_drops_a_gone_process(self):
+        path = store.data_dir() / "refused-skills.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"999": {"started": 5.0, "files": {"/x/SKILL.md": 6.0}}}))
+        with mock.patch.object(skills.launch, "started", lambda pid: self.when if pid == "4242" else None):
+            self.at()
+        data = json.loads(path.read_text())
+        self.assertEqual(set(data), {"4242"})
+        self.assertEqual(set(data["4242"]), {"started", "files"})
+        (file, at), = data["4242"]["files"].items()
+        self.assertTrue(file.endswith("apps/web/.claude/skills/deploy/SKILL.md"))
+        self.assertIsInstance(at, float)
+
+    def test_a_call_that_runs_reads_no_transcript(self):
+        self.put(FORK.format("haiku").encode(), self.web / ".claude" / "skills", name="deploy")
+        os.utime(self.copy, (self.when - 100, self.when - 100))
+        self.loads()
+        with mock.patch.object(transcript, "marked", wraps=transcript.marked) as read:
+            self.assertEqual(self.at(), "")
+            self.assertEqual(read.call_count, 0)
+
+
+@OFF_WINDOWS
+class AWriteThatLoadsItsPackage(NestedCase):
+    """A Write that is the first touch of a package loads its skills folder after the file is written, so Claude Code
+    runs the copy just written (measured on 2.1.351 and 2.1.352). Its load dates from the load row."""
+
+    def wrote(self, file: Path, tool: str = "Write") -> float:
+        turn = self.t
+        os.utime(file, (turn + 0.25, turn + 0.25))
+        self.log.wrote(turn, self.folder(), "apps/web", ["deploy"], file, tool)
+        self.log.listing(turn + 0.35, ("deploy", nested()))
+        self.t += 5
+        return turn
+
+    def test_the_skill_file_the_write_made_runs(self):
+        self.wrote(self.copy)
+        self.assertEqual(self.at(), "")
+
+    def test_a_change_after_the_load_row_refuses(self):
+        turn = self.wrote(self.copy)
+        os.utime(self.copy, (turn + 0.5, turn + 0.5))
+        self.assertIn("changed after that", self.at())
+
+    def test_a_write_of_another_file_dates_from_the_turn(self):
+        other = self.web / "index.txt"
+        other.write_text("x\n")
+        turn = self.wrote(other)
+        os.utime(self.copy, (turn + 0.25, turn + 0.25))
+        self.assertIn("changed after that", self.at())
+
+    def test_whole_second_file_times_date_from_the_turn(self):
+        turn = self.wrote(self.copy)
+        whole = int(turn + 0.3) * 10 ** 9
+        os.utime(self.copy, ns=(whole, whole))
+        self.assertIn("changed after that", self.at())
+
+    def test_with_no_limit_a_refused_copy_lowered_by_the_write_that_loads_it_runs(self):
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
+        self.put(FORK.format("fable").encode(), self.web / ".claude" / "skills", name="deploy")
+        self.assertIn("above the session's model", self.at())
+        self.put(FORK.format("haiku").encode(), self.web / ".claude" / "skills", name="deploy")
+        self.wrote(self.copy)
         self.assertEqual(self.at(), "")
 
 

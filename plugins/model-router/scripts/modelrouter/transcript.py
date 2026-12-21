@@ -469,17 +469,7 @@ class Marked:
         does. None where the chain breaks or runs out."""
         row, seen = _row(self.line(start)), False
         for _ in range(WALK_STEPS):
-            parent = row.get("parentUuid") if row is not None else None
-            if not isinstance(parent, str) or not parent:
-                return None
-            key, found, high = f'"{parent}"'.encode("utf-8", "replace"), None, start
-            floor = max(0, start - WALK_BYTES)
-            while found is None and (hit := self.view.rfind(key, floor, high)) != -1:
-                begin = self.view.rfind(b"\n", 0, hit) + 1
-                above = _row(self.line(begin))
-                if above is not None and above.get("uuid") == parent:
-                    found = begin, above
-                high = begin
+            found = self._parent(start, row)
             if found is None:
                 return None
             start, row = found
@@ -487,6 +477,45 @@ class Marked:
             if seen and not assistant or not seen and _typed(row):
                 return _written_at(row)
             seen = seen or assistant
+        return None
+
+    def tool_above(self, start: int) -> dict | None:
+        """The tool_use block of the call whose result the row at `start` follows, past the rows Claude Code adds after a
+        result; None where another row comes first or the chain breaks."""
+        row, result = _row(self.line(start)), None
+        for _ in range(WALK_STEPS):
+            found = self._parent(start, row)
+            if found is None:
+                return None
+            start, row = found
+            if result is None:
+                if row.get("type") == "attachment":
+                    continue
+                ids = [block.get("tool_use_id") for block in _blocks(row) if block.get("type") == "tool_result"]
+                if row.get("type") != "user" or len(ids) != 1 or not isinstance(ids[0], str):
+                    return None
+                result = ids[0]
+            elif row.get("type") != "assistant":
+                return None
+            else:
+                for block in _blocks(row):
+                    if block.get("type") == "tool_use" and block.get("id") == result:
+                        return block
+        return None
+
+    def _parent(self, start: int, row: dict | None) -> tuple[int, dict] | None:
+        """The row `row`, which starts at `start`, names as its parent, searched for back from it, and where it starts."""
+        parent = row.get("parentUuid") if row is not None else None
+        if not isinstance(parent, str) or not parent:
+            return None
+        key, high = f'"{parent}"'.encode("utf-8", "replace"), start
+        floor = max(0, start - WALK_BYTES)
+        while (hit := self.view.rfind(key, floor, high)) != -1:
+            begin = self.view.rfind(b"\n", 0, hit) + 1
+            above = _row(self.line(begin))
+            if above is not None and above.get("uuid") == parent:
+                return begin, above
+            high = begin
         return None
 
 

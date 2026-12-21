@@ -423,15 +423,18 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
             shown = settings.shown(path, snap.project) if source == "project" else \
                 cfg.plain(f"{path.parent.name}/{path.name}", None) or "a skill file"
             names, renew = f"the model the skill or its agent names ({shown})", ""
-            # Claude Code keeps running a nested copy it loaded, though its file changes (measured on 2.1.351 and 2.1.352).
-            loaded = True if path in search.anchored else _nested_load(path, snap.project, hook_input.get(
-                "transcript_path")) if not limited and not expanded and source == "project" else None
-            if isinstance(loaded, tuple) and _changed_since(path, loaded[1]):
-                return _deny(f"Claude Code loaded {skill} from {loaded[0]}/.claude/skills, and {shown} changed after "
-                             f"that, so Claude Code may still run the copy it loaded, which the router can't read, so {it} "
-                             f"can't run. Ask the user to {NEW_SESSION}, which drops the copies it loaded.")
+            nested = not limited and not expanded and source == "project" and _nested_rel(path, snap.project) is not None
+            loaded = True if path in search.anchored else None
+            # Claude Code keeps running a nested copy it loaded, though its file changes (measured on 2.1.351 and 2.1.352),
+            # which matters with no limit only where the copy it loaded may run above the session's model.
+            if nested and _refused_before(path):
+                loaded = _nested_load(path, snap.project, hook_input.get("transcript_path")) or False
+                if isinstance(loaded, tuple) and _changed_since(path, loaded[1]):
+                    return _deny(f"Claude Code loaded {skill} from {loaded[0]}/.claude/skills, and {shown} changed after "
+                                 f"that, so Claude Code may still run the copy it loaded, which the router can't read, so "
+                                 f"{it} can't run. Ask the user to {NEW_SESSION}, which drops the copies it loaded.")
             if loaded:
-                renew = f" and then {NEW_SESSION}, since Claude Code keeps the copy it loaded"
+                renew = RENEW
                 names += renew
         if not info["sure"]:
             if limited:
@@ -521,6 +524,10 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                 where = f"above the session's model ({bound}), the most a project's skill runs on with no max_tier set" \
                     if bound and reg.stronger(base, bound) else ""
             if where:
+                if nested:
+                    if loaded is None and _nested_load(path, snap.project, hook_input.get("transcript_path")):
+                        names += RENEW
+                    _note_refused(path)
                 named = _named(info, definition, options)
                 moved = router._moved_text(reg, facts, named)
                 then = (f", or to type {'/' + label if label else 'its command'} to run it as written, which skips this check"
@@ -564,21 +571,87 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
     return None
 
 
-def _nested_load(path: Path, project: Path, log_path: object) -> tuple[str, float] | None:
-    """For a skill file in a nested folder that this process's transcript shows Claude Code loaded: the folder, relative
-    to the start folder, and the time from which a change counts, the load row's own where its turn can't be found.
-    None for any other file."""
+def _nested_rel(path: Path, project: Path) -> str | None:
+    """For a skill file in a nested folder below the start folder, that folder, relative to the start folder; None for
+    any other file, and on Windows, where no load is read."""
     start, holder = _start(project), path.parent.parent.parent.parent
     if not LOAD_RECORDS or path.name != "SKILL.md" or path.parent.parent.name != "skills" \
             or path.parent.parent.parent.name != ".claude" or start not in holder.parents:
         return None
     rel = cfg.plain_path(PurePosixPath(holder.relative_to(start).as_posix()))
-    log = _log(log_path, launch.started(os.environ.get("CLAUDE_PID"))) if rel and _relative(rel) else None
+    return rel if rel and _relative(rel) else None
+
+
+def _nested_load(path: Path, project: Path, log_path: object) -> tuple[str, float] | None:
+    """For a skill file in a nested folder that this process's transcript shows Claude Code loaded: the folder, relative
+    to the start folder, and the time from which a change counts, the load row's own less the margin where its turn
+    can't be found. None for any other file."""
+    rel = _nested_rel(path, project)
+    log = _log(log_path, launch.started(os.environ.get("CLAUDE_PID"))) if rel else None
     load = _load_row(log, path.parent.name, rel, path.parent.parent) if log is not None else None
     if not isinstance(load, tuple):
         return None
-    turn = load[0].turn_start(load[1])
-    return rel, (load[2] if turn is None else turn) - LOAD_MARGIN
+    before = _load_start(load, path)
+    return rel, load[2] - LOAD_MARGIN if before is None else before
+
+
+def _load_start(load: tuple[transcript.Marked, int, float], path: Path) -> float | None:
+    """When a change to the skill file at `path` counts as made after the load row `load`: from its turn's start, less a
+    margin for file times kept in whole seconds. A Write of the file just before the row made the copy Claude Code
+    loaded (measured on 2.1.351 and 2.1.352), so there it counts from the row, where the file's time shows the disk
+    keeps parts of a second. None where the turn can't be found."""
+    marked, at, written = load
+    call = marked.tool_above(at)
+    given = call.get("input") if call is not None and call.get("name") == "Write" else None
+    target = given.get("file_path") if isinstance(given, dict) else None
+    if isinstance(target, str) and os.path.isabs(target) and "\0" not in target:
+        try:
+            if os.path.samefile(target, path) and os.lstat(path).st_mtime_ns % 1_000_000_000:
+                return written
+        except (OSError, ValueError):
+            pass
+    turn = marked.turn_start(at)
+    return None if turn is None else turn - LOAD_MARGIN
+
+
+REFUSED_FILE = "refused-skills"
+KEPT_REFUSED = 64  # skill files one Claude Code process keeps, the latest
+
+
+def _refused_before(path: Path) -> bool:
+    """Whether this Claude Code process's Skill hook refused the skill file at `path` as running above the session's
+    model, with no limit set."""
+    pid = os.environ.get("CLAUDE_PID")
+    entry = store.load_entry(REFUSED_FILE, pid)
+    files = entry.get("files")
+    return isinstance(files, dict) and str(path) in files and agents._same_start(entry, launch.started(pid))
+
+
+def _note_refused(path: Path) -> None:
+    """Keeps the path of a skill file refused as running above the session's model, and when, for this Claude Code
+    process; a record whose process ended goes."""
+    pid = os.environ.get("CLAUDE_PID")
+    began = launch.started(pid)
+    if began is None or not pid:
+        return
+
+    def change(data: dict) -> None:
+        for key in [k for k, v in data.items() if k != pid and not (isinstance(v, dict) and agents._same_start(
+                v, launch.started(k)))]:
+            del data[key]
+        entry = data.get(pid)
+        if not (isinstance(entry, dict) and agents._same_start(entry, began) and isinstance(entry.get("files"), dict)):
+            entry = {"started": began, "files": {}}
+        files = entry["files"]
+        files.pop(str(path), None)
+        files[str(path)] = store.now()
+        for old in list(files)[:-KEPT_REFUSED]:
+            del files[old]
+        data[pid] = entry
+    try:
+        store.try_update(store.data_dir() / f"{REFUSED_FILE}.json", change, durable=False)
+    except OSError:
+        pass
 
 
 def _changed_since(path: Path, before: float) -> bool:
@@ -942,6 +1015,7 @@ NO_LIMIT = "set max_tier and min_tier to none in /config"
 NEW_SESSION = "start a new Claude Code session, not a resumed one"
 # These checks count from when the Claude Code process started, so a /clear doesn't end them.
 RESTART = f"Ask the user to {NEW_SESSION}, or to {NO_LIMIT}."
+RENEW = f" and then {NEW_SESSION}, since Claude Code keeps the copy it loaded"
 LET_MOD = "let Model Router's mod run (an organization's allowManagedModsOnly stops it)"
 
 
@@ -1939,9 +2013,9 @@ def _nested_copy(name: str, files: list[Found], search: _Search, log_path: objec
     if load == "" or _listed_before(log, leaf, held, load):
         search.unloaded = ("cd", held)
         return files
-    turn = load[0].turn_start(load[1])
     path = folder / leaf / "SKILL.md"
-    why = _unmoved(path, start, turn - LOAD_MARGIN) if turn is not None else ("odd", path)
+    before = _load_start(load, path)
+    why = _unmoved(path, start, before) if before is not None else ("odd", path)
     if why is not None:
         search.unloaded = ("changed", why[1], held) if why[0] == "changed" else None
         return files
