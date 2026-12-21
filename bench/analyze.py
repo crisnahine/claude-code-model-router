@@ -713,6 +713,76 @@ def _median(values: list[float]) -> float:
     return ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
 
 
+def _waited(row: dict) -> float:
+    wait = row.get("wakeup_wait_ms")
+    return wait if isinstance(wait, (int, float)) and not isinstance(wait, bool) else 0
+
+
+def _seconds(row: dict, bare: bool = False) -> float:
+    return (row["wall_ms"] - (_waited(row) if bare else 0)) / 1000
+
+
+def task_ratio(mine: list[dict], theirs: list[dict], bare: bool = False) -> float | None:
+    """The median over the tasks both ran of each task's median wall time in `mine` over its median in `theirs`, with
+    the wakeup waits taken out when `bare`."""
+    ratios = []
+    for task in sorted({r["task"] for r in mine} & {r["task"] for r in theirs}):
+        base = _median([_seconds(r, bare) for r in theirs if r["task"] == task])
+        if base > 0:
+            ratios.append(_median([_seconds(r, bare) for r in mine if r["task"] == task]) / base)
+    return _median(ratios) if ratios else None
+
+
+def _wall_time(rows: list[dict], configs: list[str]) -> list[str]:
+    """Each configuration's wall time against the baseline's, with and without the time its runs sat waiting on a
+    wakeup they had set, then the runs that waited."""
+    timed = [r for r in rows if isinstance(r.get("wall_ms"), (int, float))]
+    base = [r for r in timed if r["config"] == SPLIT_STRONG]
+    if not base:
+        return []
+
+    def ratio(a: float, b: float) -> str:
+        return f"{a / b:.2f}" if b > 0 else "n/a"
+
+    lines = [
+        "### Wall time", "",
+        "Wall time is the runner's clock around each run's `claude` process (`wall_ms`). A headless session waits "
+        "for every `ScheduleWakeup` it set. So a run that set one while its agents worked, then answered, sat idle "
+        "until it fired. `wakeup_wait_ms` is that idle time. It runs from the last entry any of the run's "
+        "transcripts wrote before the wakeup's prompt to that prompt. It counts only when the session and every "
+        "subagent had ended their turn. A run stopped at its time limit before its wakeup fired counts no wait, and "
+        "a row with no `wakeup_wait_ms` counts in full.", "",
+        f"Each configuration is set against `{SPLIT_STRONG}` over the tasks both ran. Times `{SPLIT_STRONG}` divides "
+        "the summed wall times. The median task ratio divides each task's median run by its median run under "
+        f"`{SPLIT_STRONG}`, then takes the median over the tasks.", "",
+        f"| Configuration | Runs | Wall time | Times `{SPLIT_STRONG}` | Wakeup waits | Without them | Times "
+        f"`{SPLIT_STRONG}` | Median task ratio | Without the waits |",
+        "| :- | -: | -: | -: | :- | -: | -: | -: | -: |"]
+    waited = []
+    for config in configs:
+        mine = [r for r in timed if r["config"] == config and r["task"] in {b["task"] for b in base}]
+        theirs = [r for r in base if r["task"] in {m["task"] for m in mine}]
+        if not mine:
+            continue
+        total, bare = sum(map(_seconds, mine)), sum(_seconds(r, True) for r in mine)
+        their_total, their_bare = sum(map(_seconds, theirs)), sum(_seconds(r, True) for r in theirs)
+        held = sorted((r for r in mine if _waited(r) > 0), key=lambda r: -_waited(r))
+        unknown = sum(not isinstance(r.get("wakeup_wait_ms"), (int, float)) for r in mine)
+        cell = f"{sum(map(_waited, held)) / 1000:,.0f} s in {len(held)} run{'s' * (len(held) != 1)}" if held else "none"
+        cell += f", {unknown} run{'s' * (unknown != 1)} not recorded" if unknown else ""
+        by_task = [task_ratio(mine, theirs, without) for without in (False, True)]
+        lines.append(f"| `{config}` | {len(mine)} | {total:,.0f} s | {ratio(total, their_total)} | {cell} | {bare:,.0f} s "
+                     f"| {ratio(bare, their_bare)} | "
+                     + " | ".join("n/a" if r is None else f"{r:.2f}" for r in by_task) + " |")
+        waited += [(config, r) for r in held]
+    if waited:
+        lines += ["", "Runs that waited on a wakeup, the longest wait first in each configuration:", "",
+                  "| Configuration | Task | Batch | Wait | Wall time |", "| :- | :- | :- | -: | -: |",
+                  *[f"| `{config}` | `{r['task']}` | {r.get('batch') or '?'} | {_waited(r) / 1000:,.0f} s | "
+                    f"{_seconds(r):,.0f} s |" for config, r in waited]]
+    return [*lines, ""]
+
+
 def _beyond(rows: list[dict]) -> list[str]:
     """Per configuration, what the rows record beyond pass or fail: shipped tests the answer broke, the size of its
     change, and how its failures looked (silent: the tests the brief names pass; visible: they fail). A field a row
@@ -777,7 +847,8 @@ def render_sessions(parts: list[tuple], meta: dict, routers: frozenset[str]) -> 
             body += [f"Verdicts for `{name}`, by the same rule:", "",
                      *[f"- {row['class']}: {row['reason']}." for row in more + ([more_every] if more_every else [])], ""]
         extra_lines = _beyond(rows)
-        body += [*_quality_lines(rows_here), "", *_metrics(summary, rows, routers), "",
+        order = list(dict.fromkeys(c for row in summary for c in row["configs"]))
+        body += [*_quality_lines(rows_here), "", *_metrics(summary, rows, routers), "", *_wall_time(rows, order),
                  *([*extra_lines, ""] if extra_lines else [])]
     return "\n".join([meta.get("header", "# Benchmarks"), "", *body, meta.get("body", "")]).rstrip() + "\n"
 

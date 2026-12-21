@@ -7,6 +7,7 @@ import html
 import io
 import json
 import re
+import statistics
 import sys
 import tempfile
 import unittest
@@ -223,6 +224,32 @@ class DocsAssets(unittest.TestCase):
             for name in ("README.md", "site/index.html"):
                 for ratio in (cost / base_cost, wall / base_wall):
                     self.assertTrue(f"{ratio:.2f} times" in texts[name], f"{name} lacks {ratio:.2f} times ({router} against {baseline})")
+
+    def test_the_pages_give_the_wall_time_without_wakeup_waits_and_the_median_task_ratio(self):
+        rows = analyze.load(sorted((ROOT / "bench" / "results").glob("*.jsonl"))).rows
+
+        def seconds(row, bare):
+            return (row["wall_ms"] - ((row["wakeup_wait_ms"] or 0) if bare else 0)) / 1000
+
+        def summed(config):
+            return sum(seconds(r, True) for r in rows if r["config"] == config)
+
+        def by_task(config, bare):
+            def mid(arm, task):
+                return statistics.median(seconds(r, bare) for r in rows if r["config"] == arm and r["task"] == task)
+            return statistics.median(mid(config, t) / mid("defaults", t) for t in {r["task"] for r in rows})
+
+        names = ("README.md", "site/index.html", "site/llms.txt", "docs/FAQ.md")
+        texts = {name: (ROOT / name).read_text(encoding="utf-8") for name in names}
+        wanted = {name: [f"{summed('plugin') / summed('defaults'):.2f} times"] for name in names}
+        for name in ("README.md", "site/index.html"):
+            wanted[name].append(f"{summed('plugin-held') / summed('defaults'):.2f} times")
+        for name in ("README.md", "site/index.html", "site/llms.txt"):
+            wanted[name] += [f"{by_task('plugin', bare):.2f} times" for bare in (False, True)]
+        wanted["site/index.html"] += [f"{summed(c):,.0f} s" for c in ("plugin", "defaults")]
+        for name, figures in wanted.items():
+            for figure in figures:
+                self.assertTrue(figure in texts[name], f"{name}: {figure}")
 
     def test_every_structured_data_reference_names_a_node(self):
         graph = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>',

@@ -180,6 +180,33 @@ class Analysis(unittest.TestCase):
         self.assertIn("`plugin` 9 s, `defaults` 9 s", lookup)
         self.assertIn("`plugin` is not slower", lookup)
 
+    def wall_rows(self, config, walls, waits):
+        """Rows of `config` on lookup-0 and lookup-1, two runs each, with wall times and waits in seconds."""
+        made = []
+        for n, (wall, wait) in enumerate(zip(walls, waits)):
+            row = dict(rows(config, "lookup", [0.1], [True], task=f"lookup-{n // 2}")[0], run=n % 2, batch=f"b{n % 2}",
+                       wall_ms=wall * 1000)
+            made.append(row if wait == "absent" else dict(row, wakeup_wait_ms=wait * 1000))
+        return made
+
+    def wall_table(self, page, first):
+        section = page.split("### Wall time", 1)[1]
+        line = next(line for line in section.splitlines() if line.startswith(first))
+        return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+    def test_the_wall_time_section_sets_the_wakeup_waits_apart_and_gives_the_median_task_ratio(self):
+        page = self.page_of(self.wall_rows("plugin", [100, 300, 50, 50], [0, 200, 0, 0])
+                            + self.wall_rows("defaults", [100, 100, 100, 100], [0, 0, 0, 0])
+                            + self.wall_rows("haiku-medium", [100, 100, 100, 100], ["absent", 0, 0, 0]))
+        self.assertEqual(self.wall_table(page, "| `plugin` |"),
+                         ["`plugin`", "4", "500 s", "1.25", "200 s in 1 run", "300 s", "0.75", "1.25", "0.75"])
+        self.assertEqual(self.wall_table(page, "| `defaults` |"),
+                         ["`defaults`", "4", "400 s", "1.00", "none", "400 s", "1.00", "1.00", "1.00"])
+        self.assertEqual(self.wall_table(page, "| `haiku-medium` |")[4], "none, 1 run not recorded")
+        self.assertEqual(self.wall_table(page, "| `plugin` | `lookup-0` |"),
+                         ["`plugin`", "`lookup-0`", "b1", "200 s", "300 s"])
+        self.assertNotIn("### Wall time", self.page_of(self.wall_rows("plugin", [1, 1, 1, 1], [0, 0, 0, 0])))
+
     def test_the_all_tasks_verdict_of_a_pair_counts_only_the_tasks_both_arms_ran(self):
         data = (spread("plugin", "lookup", 6, 12, 0.10) + spread("defaults", "lookup", 6, 12, 0.50)
                 + rows("plugin", "bugfix", [0.1] * 12, [True] * 12, task="bugfix-x"))
@@ -3617,6 +3644,118 @@ class TranscriptSpend(unittest.TestCase):
         row = Recorder().row({"total_cost_usd": 0.4}, **facts)
         self.assertEqual(row["agent_costs"], {"general-purpose": 0.3, "main": 0.1})
         self.assertIsNone(Recorder().row({"total_cost_usd": 0.4})["agent_costs"])
+
+
+def stamped(path: Path, *entries: tuple) -> None:
+    """A transcript of (seconds, entry) pairs, each entry stamped that many seconds after a fixed start."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    start = 1797508800  # 2026-12-17T12:00:00Z
+    lines = [json.dumps({**entry, "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(start + int(at)))
+                         + f".{round((at % 1) * 1000):03d}Z"}) for at, entry in entries]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def said(role: str, *blocks: dict, text: str | None = None) -> dict:
+    """A transcript message: `text` as its whole content, or content blocks."""
+    return {"type": role, "message": {"role": role, "content": text if text is not None else list(blocks)}}
+
+
+WAKE = {"type": "tool_use", "id": "w1", "name": "ScheduleWakeup",
+        "input": {"delaySeconds": 1800, "prompt": "check on the agents", "reason": "fallback"}}
+ANSWERED = {"type": "tool_result", "tool_use_id": "w1", "content": "Next wakeup scheduled"}
+FIRED = said("user", text="check on the agents")
+
+
+class WakeupWait(unittest.TestCase):
+    """The time a run sat idle until a ScheduleWakeup it set fired, read from its transcripts."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name) / "projects" / "run"
+
+    def main(self, *entries):
+        stamped(self.folder / "s1.jsonl", (0, said("user", text="do the task")), (5, said("assistant", WAKE)),
+                (5.1, said("user", ANSWERED)), *entries)
+
+    def test_the_wait_runs_from_the_last_entry_to_the_wakeups_prompt(self):
+        self.main((40, said("assistant", {"type": "text", "text": "Done."})),
+                  (40.5, {"type": "system", "subtype": "stop_hook_summary"}),
+                  (1840, {"type": "queue-operation", "operation": "enqueue"}), (1840.2, FIRED),
+                  (1842, said("assistant", {"type": "text", "text": "Nothing left to wait for."})))
+        self.assertEqual(run.wakeup_wait_ms(self.folder), 1799700)
+
+    def test_a_subagent_that_wrote_later_shortens_the_wait(self):
+        self.main((40, said("assistant", {"type": "text", "text": "Done."})), (1840, FIRED))
+        stamped(self.folder / "s1" / "subagents" / "agent-a1.jsonl", (6, said("user", text="brief")),
+                (100, said("assistant", {"type": "text", "text": "report"})))
+        self.assertEqual(run.wakeup_wait_ms(self.folder), 1740000)
+
+    def test_a_wakeup_that_fires_while_an_agent_or_a_tool_runs_counts_nothing(self):
+        call = {"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "sleep 2000"}}
+        self.main((40, said("assistant", {"type": "text", "text": "Waiting."})), (1840, FIRED))
+        stamped(self.folder / "s1" / "subagents" / "agent-a1.jsonl", (6, said("user", text="brief")),
+                (30, said("assistant", call)))
+        self.assertEqual(run.wakeup_wait_ms(self.folder), 0)
+        self.main((40, said("assistant", call)), (1840, FIRED))
+        (self.folder / "s1" / "subagents" / "agent-a1.jsonl").unlink()
+        self.assertEqual(run.wakeup_wait_ms(self.folder), 0)
+
+    def test_each_fired_wakeup_counts_and_a_prompt_no_wakeup_set_does_not(self):
+        self.main((40, said("assistant", {"type": "text", "text": "Done."})), (1840, FIRED),
+                  (1841, said("assistant", WAKE)), (1841.5, said("user", ANSWERED)),
+                  (1842, said("assistant", {"type": "text", "text": "Again."})), (2042, FIRED),
+                  (2043, said("assistant", {"type": "text", "text": "Done."})),
+                  (2100, said("user", text="something else")))
+        self.assertEqual(run.wakeup_wait_ms(self.folder), 1800000 + 200000)
+
+    def test_no_transcript_is_unknown_and_one_with_no_wakeup_is_zero(self):
+        self.assertIsNone(run.wakeup_wait_ms(self.folder))
+        stamped(self.folder / "s1.jsonl", (0, said("user", text="do the task")),
+                (9, said("assistant", {"type": "text", "text": "Done."})))
+        (self.folder / "s1.jsonl").write_text("not json\n[1]\n" + (self.folder / "s1.jsonl").read_text())
+        self.assertEqual(run.wakeup_wait_ms(self.folder), 0)
+
+    def test_a_row_records_the_wait_and_a_run_with_no_transcripts_records_none(self):
+        self.assertEqual(Recorder().row({}, wakeup_wait_ms=1500)["wakeup_wait_ms"], 1500)
+        self.assertIsNone(Recorder().row({})["wakeup_wait_ms"])
+
+    def test_a_run_records_the_wait_its_transcripts_show(self):
+        main = [(0, said("user", text="do the task")), (5, said("assistant", WAKE)), (5.1, said("user", ANSWERED)),
+                (40, said("assistant", {"type": "text", "text": "Done."})), (100, FIRED)]
+        source = SESSION_STUB.replace('(folder / "s1.jsonl").write_text("{}")',
+                                      f'(folder / "s1.jsonl").write_text({self.lines(main)!r})')
+        with tempfile.TemporaryDirectory() as tmp:
+            task = next(t for t in run.load_tasks() if t["id"] == "lookup-retry-limit")
+            with unittest.mock.patch.dict("os.environ", {"CLAUDE_CONFIG_DIR": str(Path(tmp) / "config")}):
+                row = run.run_one(task, next(c for c in run.load_configs() if c["id"] == "defaults"),
+                                  run_options(stub(tmp, source)))
+        self.assertEqual(row["wakeup_wait_ms"], 60000)
+
+    def lines(self, entries):
+        stamped(self.folder / "x.jsonl", *entries)
+        text = (self.folder / "x.jsonl").read_text(encoding="utf-8")
+        (self.folder / "x.jsonl").unlink()
+        return text
+
+    def test_the_published_rows_carry_the_wait_their_kept_transcripts_give(self):
+        waited, unknown, lacking = {}, [], []
+        for path in sorted((ROOT / "bench" / "results").glob("*.jsonl")):
+            for row in map(json.loads, path.read_text(encoding="utf-8").splitlines()):
+                if "wakeup_wait_ms" not in row:
+                    lacking.append((path.name, row["config"], row["task"]))
+                elif row["wakeup_wait_ms"] is None:
+                    unknown.append((row["batch"], row["config"], row["task"]))
+                elif row["wakeup_wait_ms"]:
+                    runs, ms = waited.get(row["config"], (0, 0))
+                    waited[row["config"]] = (runs + 1, ms + row["wakeup_wait_ms"])
+        self.assertEqual(lacking, [])
+        self.assertEqual({c: (n, round(ms / 1000)) for c, (n, ms) in waited.items()},
+                         {"defaults": (3, 4607), "haiku-medium": (5, 6076), "plugin": (11, 14775),
+                          "plugin-held": (6, 8038), "sonnet-medium": (4, 6220)})
+        self.assertEqual(sorted(unknown), [("r1", "sonnet-medium", "security-tar-symlink-chain"),
+                                           ("r4", "haiku-medium", "security-tar-symlink-chain"),
+                                           ("r4", "sonnet-medium", "security-tar-symlink-chain")])
 
 
 class BeyondPassOrFail(unittest.TestCase):

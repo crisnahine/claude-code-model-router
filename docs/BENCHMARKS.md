@@ -73,6 +73,54 @@ Verdicts for `plugin-held`, by the same rule:
 | analysis | p50 135 s, p90 428 s, cache 90%, Bash denied in 0 of 8, model named on 12 of 24 Agent calls and effort on 12, accuracy by level n/a, escalated 0 of 24 spawns | p50 101 s, p90 501 s, cache 92%, Bash denied in 0 of 8, model named on 0 of 18 Agent calls and effort on 0, not routed | p50 159 s, p90 2095 s, cache 94%, Bash denied in 0 of 8, model named on 0 of 18 Agent calls and effort on 0, not routed | p50 118 s, p90 462 s, cache 89%, Bash denied in 0 of 8, model named on 11 of 22 Agent calls and effort on 11, accuracy by level: standard 4/4 (4 of 8 runs; 4 left out for no spawn, spawns at more than one level or no ledger), escalated 0 of 22 spawns | p50 83 s, p90 1825 s, cache 87%, Bash denied in 0 of 8, model named on 0 of 21 Agent calls and effort on 0, not routed |
 | operations | p50 107 s, p90 110 s, cache 84%, Bash denied in 0 of 4, model named on 4 of 8 Agent calls and effort on 4, accuracy by level n/a, escalated 0 of 8 spawns | p50 120 s, p90 133 s, cache 84%, Bash denied in 0 of 4, model named on 0 of 10 Agent calls and effort on 0, not routed | p50 128 s, p90 142 s, cache 87%, Bash denied in 0 of 4, model named on 0 of 8 Agent calls and effort on 0, not routed | p50 99 s, p90 145 s, cache 85%, Bash denied in 0 of 4, model named on 4 of 8 Agent calls and effort on 4, accuracy by level: standard 4/4, escalated 0 of 8 spawns | p50 70 s, p90 80 s, cache 82%, Bash denied in 0 of 4, model named on 0 of 8 Agent calls and effort on 0, not routed |
 
+### Wall time
+
+Wall time is the runner's clock around each run's `claude` process (`wall_ms`). A headless session waits for every `ScheduleWakeup` it set. So a run that set one while its agents worked, then answered, sat idle until it fired. `wakeup_wait_ms` is that idle time. It runs from the last entry any of the run's transcripts wrote before the wakeup's prompt to that prompt. It counts only when the session and every subagent had ended their turn. A run stopped at its time limit before its wakeup fired counts no wait, and a row with no `wakeup_wait_ms` counts in full.
+
+Each configuration is set against `defaults` over the tasks both ran. Times `defaults` divides the summed wall times. The median task ratio divides each task's median run by its median run under `defaults`, then takes the median over the tasks.
+
+| Configuration | Runs | Wall time | Times `defaults` | Wakeup waits | Without them | Times `defaults` | Median task ratio | Without the waits |
+| :- | -: | -: | -: | :- | -: | -: | -: | -: |
+| `plugin` | 96 | 44,255 s | 1.24 | 14,775 s in 11 runs | 29,480 s | 0.95 | 1.09 | 1.22 |
+| `defaults` | 96 | 35,608 s | 1.00 | 4,607 s in 3 runs | 31,001 s | 1.00 | 1.00 | 1.00 |
+| `haiku-medium` | 96 | 48,857 s | 1.37 | 6,076 s in 5 runs, 1 run not recorded | 42,781 s | 1.38 | 1.41 | 1.41 |
+| `plugin-held` | 96 | 33,571 s | 0.94 | 8,038 s in 6 runs | 25,533 s | 0.82 | 1.00 | 1.01 |
+| `sonnet-medium` | 96 | 25,858 s | 0.73 | 6,220 s in 4 runs, 2 runs not recorded | 19,638 s | 0.63 | 0.78 | 0.78 |
+
+Runs that waited on a wakeup, the longest wait first in each configuration:
+
+| Configuration | Task | Batch | Wait | Wall time |
+| :- | :- | :- | -: | -: |
+| `plugin` | `contract-renewals` | r1 | 1,776 s | 1,944 s |
+| `plugin` | `review-billing-change` | r1 | 1,686 s | 1,870 s |
+| `plugin` | `rules-expense-claims` | r4 | 1,679 s | 1,872 s |
+| `plugin` | `cachefix-stale-across-services` | r1 | 1,678 s | 1,868 s |
+| `plugin` | `review-three-changes` | r4 | 1,554 s | 1,876 s |
+| `plugin` | `wallet-race-in-payments` | r1 | 1,545 s | 1,826 s |
+| `plugin` | `review-dispatch-change` | r3 | 1,178 s | 1,363 s |
+| `plugin` | `review-dispatch-change` | r2 | 1,100 s | 1,230 s |
+| `plugin` | `review-seeded-diff` | r3 | 1,060 s | 1,251 s |
+| `plugin` | `migrate-logging-six-packages` | r3 | 1,025 s | 1,320 s |
+| `plugin` | `security-tar-symlink-chain` | r3 | 493 s | 1,829 s |
+| `defaults` | `review-billing-change` | r2 | 1,809 s | 1,885 s |
+| `defaults` | `rules-expense-claims` | r3 | 1,659 s | 1,861 s |
+| `defaults` | `migrate-logging-six-packages` | r2 | 1,139 s | 1,307 s |
+| `haiku-medium` | `migrate-logging-six-packages` | r2 | 1,540 s | 1,881 s |
+| `haiku-medium` | `audit-retry-budgets` | r3 | 1,190 s | 2,095 s |
+| `haiku-medium` | `rules-expense-claims` | r3 | 1,189 s | 1,444 s |
+| `haiku-medium` | `review-dispatch-change` | r1 | 1,139 s | 1,283 s |
+| `haiku-medium` | `review-three-changes` | r4 | 1,018 s | 1,223 s |
+| `plugin-held` | `review-dispatch-change` | r4 | 1,746 s | 1,859 s |
+| `plugin-held` | `review-dispatch-change` | r2 | 1,736 s | 1,849 s |
+| `plugin-held` | `review-dispatch-change` | r3 | 1,692 s | 1,824 s |
+| `plugin-held` | `review-three-changes` | r1 | 1,003 s | 1,226 s |
+| `plugin-held` | `contract-renewals` | r4 | 961 s | 1,231 s |
+| `plugin-held` | `rules-expense-claims` | r4 | 900 s | 1,338 s |
+| `sonnet-medium` | `review-dispatch-change` | r1 | 1,773 s | 1,859 s |
+| `sonnet-medium` | `migrate-logging-six-packages` | r1 | 1,718 s | 1,847 s |
+| `sonnet-medium` | `audit-retry-budgets` | r4 | 1,567 s | 1,825 s |
+| `sonnet-medium` | `review-seeded-diff` | r2 | 1,161 s | 1,260 s |
+
 ### Beyond pass or fail
 
 - `defaults`: 0 of 43 runs broke a shipped test that passed before; median change 54 lines in 1 files; 26 changed files too big or unreadable to keep in the row, counted as changed with their lines estimated; files outside the task's scope not measured (no task lists a scope); 1 silent and 0 visible of 1 failures that ship tests; mean recall 100% (45.8 of 45.9 items, 0.1 stray) over 48 scored runs.

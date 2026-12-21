@@ -891,6 +891,70 @@ def transcript_spend(folder: Path) -> dict | None:
     return {"main": main, "agents": {k: round(v, 6) for k, v in agents.items()}, "overlap": round(overlap, 6)}
 
 
+def _stamped(path: Path) -> list[tuple[float, dict]]:
+    """A transcript's entries that carry a timestamp, in file order, as (seconds since the epoch, entry)."""
+    out = []
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        try:
+            entry = json.loads(line)
+            out.append((datetime.datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00")).timestamp(), entry))
+        except (ValueError, TypeError, KeyError, AttributeError):
+            continue
+    return out
+
+
+def _blocks(entry: dict) -> list[dict]:
+    content = entry.get("message", {}).get("content") if isinstance(entry.get("message"), dict) else None
+    return [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
+
+
+def _said(entry: dict) -> str:
+    content = entry.get("message", {}).get("content") if isinstance(entry.get("message"), dict) else None
+    return content if isinstance(content, str) else " ".join(
+        str(b.get("text", "")) for b in _blocks(entry) if b.get("type") == "text")
+
+
+def _turn_ended(entries: list[tuple[float, dict]], before: float) -> bool:
+    """Whether the last message before `before` is the model's, with every tool call before then answered."""
+    last, asked, answered = None, set(), set()
+    for when, entry in entries:
+        if when < before and entry.get("type") in ("user", "assistant"):
+            last = entry["type"]
+            asked |= {b.get("id") for b in _blocks(entry) if b.get("type") == "tool_use"}
+            answered |= {b.get("tool_use_id") for b in _blocks(entry) if b.get("type") == "tool_result"}
+    return last in (None, "assistant") and asked <= answered
+
+
+def wakeup_wait_ms(folder: Path) -> int | None:
+    """How long a run sat idle until a `ScheduleWakeup` it set fired, since a headless session waits for one: for each
+    prompt a wakeup delivered, the time since the last entry any of the run's transcripts wrote before it, counted when
+    the session and every subagent had ended their turn. None when `folder` holds no session transcript."""
+    mains = sorted(folder.glob("*.jsonl")) if folder.is_dir() else []
+    if not mains:
+        return None
+    total = 0.0
+    for main in mains:
+        entries, others, prompts = _stamped(main), None, set()
+        for when, entry in entries:
+            if entry.get("type") == "assistant":
+                prompts |= {b["input"]["prompt"].strip() for b in _blocks(entry)
+                            if b.get("type") == "tool_use" and b.get("name") == "ScheduleWakeup"
+                            and isinstance(b.get("input"), dict) and isinstance(b["input"].get("prompt"), str)}
+            elif entry.get("type") == "user" and _said(entry).strip() in prompts - {""}:
+                if others is None:
+                    others = [_stamped(p) for p in sorted(main.with_suffix("").rglob("*.jsonl"))]
+                # A queued prompt is stamped when the wakeup fires, so it is no sign of work.
+                quiet = [w for w, e in entries if w < when and e.get("type") != "queue-operation"]
+                quiet += [w for other in others for w, _ in other if w < when]
+                if quiet and all(_turn_ended(t, when) for t in [entries, *others]):
+                    total += when - max(quiet)
+    return round(total * 1000)
+
+
 def ledger_rows(env: dict) -> list[dict] | None:
     """The router's ledger rows for a run, in order, skipping lines that aren't objects; None when it kept no ledger or
         the file can't be read."""
@@ -1137,7 +1201,7 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
     stdout, stderr, code, wall_ms, result, init, started_agents, calls = "", "interrupted", None, None, {}, {}, {}, []
     workflows: list[dict] = []
     ledger, types, final, graded, kept, stopped, priced, transcripts = None, {}, None, None, None, None, None, None
-    spent, extras = None, {}
+    spent, extras, waited = None, {}, None
     stopped_by = None
     # Once claude starts the run costs money, so whatever stops it (a timeout, an interrupt or SIGTERM), the row is still built
     # and the scratch removed; with no result it is priced from its transcripts, or charged the whole budget.
@@ -1157,6 +1221,7 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
         ledger = ledger_rows(env) if config.get("plugin") else None
         types = agent_types(env)
         spent = transcript_spend(session_dir(env))
+        waited = wakeup_wait_ms(session_dir(env))
         final = final_answer(task["dir"] / "repo", work, answer)
         # A run the harness cut short isn't solved, whatever it had written by then.
         graded = (Grade("fail", f"the harness stopped the run ({stopped_by}), so it isn't solved",
@@ -1187,7 +1252,8 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
                   "kept": kept and str(kept), "init": init, "agents_started": started_agents,
                   "agent_calls": calls, "workflow_calls": workflows,
                   "agent_overrides": sum(bool(c["named_model"] or c["named_effort"]) for c in calls),
-                  "transcript_cost": priced, "transcripts": transcripts and str(transcripts)})
+                  "transcript_cost": priced, "transcripts": transcripts and str(transcripts),
+                  "wakeup_wait_ms": waited})
     if stopped is not None:
         stopped.row = row  # main writes it before the bench stops
         raise stopped
@@ -1351,7 +1417,8 @@ def record(task: dict, config: dict, options: dict, result: dict, facts: dict) -
         "total_cost_usd": cost if known else priced if priced is not None else options["budget"],
         "cost_known": known, "cost_source": source,
         "duration_ms": result.get("duration_ms"), "duration_api_ms": result.get("duration_api_ms"),
-        "wall_ms": facts["wall_ms"], "num_turns": result.get("num_turns"),
+        "wall_ms": facts["wall_ms"], "wakeup_wait_ms": facts.get("wakeup_wait_ms"),
+        "num_turns": result.get("num_turns"),
         "models": models, "prices": {name: price(name) for name in models}, **cache,
         "agents_started": started, "agent_calls": facts.get("agent_calls") or [], "agent_overrides": overrides,
         "workflow_calls": facts.get("workflow_calls") or [],
