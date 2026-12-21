@@ -897,7 +897,8 @@ class AnActivePathsStartCopy(NestedCase):
                   ("", "####### Seven", "Seven"),
                   ("", "#   Wide gap", "Wide gap"),
                   ("", "# Closed heading #", "Closed heading #"),
-                  ("", "#NoSpace here", "#NoSpace here"))
+                  ("", "#NoSpace here", "#NoSpace here"),
+                  ("", "Say PATHS-BODY.", "Say PATHS-BODY."))
         for at, (front, body, line) in enumerate(shapes):
             with self.subTest(line=line):
                 self.start_copy.write_text(f"---\n{front}paths: \"src/**\"\ncontext: fork\nmodel: haiku\n---\n{body}\n")
@@ -905,6 +906,15 @@ class AnActivePathsStartCopy(NestedCase):
                 self.log.prompt(self.t)
                 self.log.listing(self.t, ("deploy", line))
                 self.assertEqual(self.at(), "")
+
+    def test_a_heading_shape_not_measured_says_it_cant_match(self):
+        for at, body in enumerate(("#\tTab heading", "  # Indented", "###")):
+            with self.subTest(body=body):
+                self.start_copy.write_text(f"---\npaths: \"src/**\"\ncontext: fork\nmodel: haiku\n---\n{body}\n")
+                self.log = Log(Path(self.tmp.name) / "transcripts" / f"odd{at}.jsonl")
+                self.log.prompt(self.t)
+                self.log.listing(self.t, ("deploy", body.strip().lstrip("#").strip() or "x"))
+                self.assertIn("can't match", self.at())
 
     def test_its_own_line_cut_short_says_so(self):
         self.log.prompt(self.t)

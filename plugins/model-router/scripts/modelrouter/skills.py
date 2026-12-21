@@ -2134,12 +2134,11 @@ def _listed_as(path: Path, leaf: str) -> str | None:
     if described is None and not _has_key(text, "description"):
         body = head[opener.end() + len(text):].split("\n", 1)[1:]
         first = next((line for line in "".join(body).split("\n") if line.strip()), "")
-        # An indented heading, or hashes alone, isn't read here.
-        heading = re.match(r"#+[ \t]+(?=\S)", first)
-        described = first[heading.end():].strip() if heading else first.strip() or None
-        if heading is None and described is not None and described.startswith("#") \
-                and (not first.startswith("#") or not described.strip("#")):
-            described = None
+        heading = re.match(r"#+ +(?=\S)", first)
+        # Only the measured shapes: `# text` loses its hashes, `#text` stays whole, and any other `#` line isn't read.
+        described = first[heading.end():].strip() if heading else \
+            first.strip() if re.match(r"#+[^#\s]", first) or not first.lstrip().startswith("#") else None
+        described = described or None
     if not described or when is None and _has_key(text, "when_to_use"):
         return None
     shown = (f"{described} - {when}" if when else described).replace("<", "&lt;").replace(">", "&gt;")
