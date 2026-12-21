@@ -220,10 +220,12 @@ class Analysis(unittest.TestCase):
         def counted(rows, made, stopped):
             return [dict(r, wakeups_set=m, wakeups_cancelled=c) for r, m, c in zip(rows, made, stopped)]
         base = counted(self.wall_rows("defaults", [100] * 4, [0] * 4), [1, 0, 0, 0], [1, 0, 0, 0])
-        section = self.page_of(counted(plugin, [1, 2, 1, 0], [0] * 4) + base).split("### Wall time", 1)[1]
+        held = counted(self.wall_rows("plugin-held", [100] * 4, [0] * 4), [1, 1, 0, 0], [1, 0, 0, 0])
+        section = self.page_of(counted(plugin, [1, 2, 1, 0], [0] * 4) + base + held).split("### Wall time", 1)[1]
         for part in ("set a wakeup at all", "3 of 4 `plugin` runs against 1 of 4", "(p = 0.49)",
                      "`plugin` cancelled 0 of 3 before it fired and `defaults` 1 of 1 (p = 0.25)",
-                     "a strong hint and not proof"):
+                     "`plugin-held`, the same plugin with one routing patch, cancelled 1 of 2.",
+                     "it is only a hint"):
             self.assertIn(part, section)
 
     def test_the_exact_fisher_test_gives_the_two_sided_p_of_a_two_by_two_table(self):

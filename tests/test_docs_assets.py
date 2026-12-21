@@ -254,6 +254,12 @@ class DocsAssets(unittest.TestCase):
         names = ("README.md", "site/index.html", "site/llms.txt", "docs/FAQ.md", "bench/README.md", "CHANGELOG.md")
         texts = {name: (ROOT / name).read_text(encoding="utf-8") for name in names}
         waited = count("plugin", "wakeup_wait_ms"), count("defaults", "wakeup_wait_ms")
+        held_set = count("plugin-held", "wakeups_set")
+        held_stopped = count("plugin-held", "wakeups_cancelled")
+
+        def verb(name):
+            return "cancel" if name == "site/llms.txt" else "cancelled"
+
         # The pages say the plugin's runs cancelled none of the wakeups they set.
         self.assertEqual(count("plugin", "wakeups_cancelled"), 0)
         self.assertGreater(count("plugin", "wakeups_set"), 0)
@@ -263,7 +269,14 @@ class DocsAssets(unittest.TestCase):
                          f"slower on {slower[0]} of the {len(tasks)} tasks ({slower[1]} without the waits)",
                          f"{by_task('plugin', False):.2f} ({by_task('plugin', True):.2f} without)",
                          f"had {waited[0]} runs sit on a wakeup against {waited[1]} for",
-                         "cancelled none of the wakeups they set", "a strong hint and not proof"] for name in names}
+                         "so it is only a hint", f"`plugin-held` runs {verb(name)} {held_stopped} of {held_set}"]
+                  for name in names}
+        for name in names:
+            if name == "site/llms.txt":
+                wanted[name][4] = f"has {waited[0]} runs that sit on a wakeup against {waited[1]} for"
+                wanted[name].append("cancel none of the wakeups they set")
+            else:
+                wanted[name].append("cancelled none of the wakeups they set")
         for name in ("README.md", "site/index.html"):
             wanted[name].append(f"{summed('plugin-held') / summed('defaults'):.2f} times")
             wanted[name] += [f"{by_task('plugin-held', bare):.2f}" for bare in (False, True)]

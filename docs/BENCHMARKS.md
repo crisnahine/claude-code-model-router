@@ -87,7 +87,7 @@ Each configuration is set against `defaults` over the tasks both ran. Times `def
 | `plugin-held` | 96 | 33,571 s | 0.94 | 8,038 s in 6 runs | 25,533 s | 0.85 | 1.00 | 1.01 |
 | `sonnet-medium` | 96 | 25,858 s | 0.73 | 6,220 s in 4 runs, 2 runs not recorded | 19,638 s | 0.65 | 0.78 | 0.78 |
 
-The `plugin` arm had 12 of 96 runs wait on a wakeup against 4 of 96 under `defaults` (Fisher exact p = 0.06). Counting runs that set a wakeup at all, it was 12 of 96 `plugin` runs against 8 of 96 (p = 0.48). Of the runs that set one, `plugin` cancelled 0 of 12 before it fired and `defaults` 4 of 8 (p = 0.01). That test was picked after seeing the data, so it is a strong hint and not proof. Leaving one task out moves the median task ratio of `plugin` to between 1.03 and 1.15 (1.15 and 1.29 without the waits).
+The `plugin` arm had 12 of 96 runs wait on a wakeup against 4 of 96 under `defaults` (Fisher exact p = 0.06). Counting runs that set a wakeup at all, it was 12 of 96 `plugin` runs against 8 of 96 (p = 0.48). Of the runs that set one, `plugin` cancelled 0 of 12 before it fired and `defaults` 4 of 8 (p = 0.01). `plugin-held`, the same plugin with one routing patch, cancelled 5 of 11. That test was picked after seeing the data, so it is only a hint. Leaving one task out moves the median task ratio of `plugin` to between 1.03 and 1.15 (1.15 and 1.29 without the waits).
 
 Runs that waited on a wakeup, the longest wait first in each configuration:
 

@@ -825,8 +825,11 @@ def _wakeup_notes(held_runs: dict) -> list[str]:
                  f"{their_of} (p = {fisher_exact(kept, of, their_kept, their_of):.2f}).")
     if kept and their_kept:
         text += (f" Of the runs that set one, `plugin` cancelled {stopped} of {kept} before it fired and `{SPLIT_STRONG}` "
-                 f"{their_stopped} of {their_kept} (p = {fisher_exact(stopped, kept, their_stopped, their_kept):.2f}). "
-                 "That test was picked after seeing the data, so it is a strong hint and not proof.")
+                 f"{their_stopped} of {their_kept} (p = {fisher_exact(stopped, kept, their_stopped, their_kept):.2f}).")
+        _, held_kept, held_stopped = _wakeups_set(held_runs["plugin-held"][2]) if "plugin-held" in held_runs else (0, 0, 0)
+        if held_kept:
+            text += (f" `plugin-held`, the same plugin with one routing patch, cancelled {held_stopped} of {held_kept}.")
+        text += " That test was picked after seeing the data, so it is only a hint."
     spans = []
     for bare in (False, True):
         ratios = task_ratios(mine, theirs, bare)
