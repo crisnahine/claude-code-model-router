@@ -27,6 +27,8 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 DEFAULT_EFFORT = "medium"
 # The families whose current model the API runs at medium when no effort is sent; others run at high (build-with-claude/effort).
 API_MEDIUM = ("opus", "haiku")
+# A version from which a family not in API_MEDIUM runs at medium too.
+API_MEDIUM_FROM = {"sonnet": (5, 6)}
 # The first version of each family that defaults to DEFAULT_EFFORT and ignores a user file's top-level effortLevel.
 CURRENT_FROM = {"opus": (5, 5), "sonnet": (5, 5), "haiku": (5, 5), "fable": (5, 2)}
 # Before CURRENT_FROM, the first version of each family that takes effort in Claude Code (model-config.md#adjust-effort-level).

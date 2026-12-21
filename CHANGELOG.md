@@ -27,6 +27,7 @@ This release needs Claude Code 2.1.351 or later. A call that names a model, and 
 - The Stop check reads a Bash result whose earlier output Claude Code omitted, or one that says a full disk or a used-up disk quota may have cut it short, as cut. The launcher keeps its refusal at the deadline when the hook's end stops its timer just after the timer's kill.
 - The docs say what a subagent's WebSearch, the model access switch and the fallback for a flagged request do under a limit. On 2.1.352 a refused model moves one version back in its family, probed against a local endpoint.
 - The routing pane and the bench know the list prices of Claude Opus 5.6 and Claude Sonnet 5.6, the same as Opus 5.5 and Sonnet 5.5. Without them a session on either model showed no saving, and a bench run on one went unpriced.
+- With `CLAUDE_CODE_EFFORT_LEVEL` at `auto` or `unset`, the session check reads a Claude Sonnet 5.6 session as running at `medium`, the API's default for that model, and offers the recommended setups. It read `high` before.
 - The plugin's `engines` floor moves from Claude Code 2.1.350 to 2.1.351, so Claude Code 2.1.323 to 2.1.350 refuse to load it from its GitHub marketplace, and older ones don't check the version. Model Router supports the newest Claude Code release and the one before it, today 2.1.352 and 2.1.351. Checked against Claude Code 2.1.352: the behaviors probed on 2.1.351 hold on it, and the 25 docs pages that changed were read against the plugin.
 
 ## 0.2.8.5 - 2026-12-17
