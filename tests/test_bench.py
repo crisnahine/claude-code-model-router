@@ -6516,7 +6516,8 @@ class WarmUp(unittest.TestCase):
             code, _, err, calls = self.main("--configs", "defaults-plain", "--max-total", "3",
                                             env={"STUB_WARM_CREDIT": "1"})
         self.assertEqual((code, len(calls)), (2, 1))
-        sleep.assert_not_called()
+        # subprocess's own wait loop sleeps a millisecond at a time while the stub runs.
+        self.assertNotIn(run.LIMIT_PAUSE, [c.args[0] for c in sleep.call_args_list])
         self.assertIn("Credit balance", err)
         self.assertFalse(self.out.exists())
 
