@@ -929,19 +929,22 @@ def _turn_ended(entries: list[tuple[float, dict]], before: float) -> bool:
     return last in (None, "assistant") and asked <= answered
 
 
-def wakeup_wait_ms(folder: Path, wall_ms: float | None = None) -> int | None:
-    """How long a run sat idle on a `ScheduleWakeup` it set, since a headless session doesn't exit while one is still
-    pending: for each prompt a wakeup delivered, the time since the last entry any of the run's transcripts wrote before
-    it. With `wall_ms`, a wakeup still pending when the run ended counts the time from that last entry to the run's end.
-    Counted only when the session and every subagent had ended their turn. None when `folder` holds no session
-    transcript."""
+def wakeups(folder: Path, ended: float | None = None) -> dict:
+    """A run's `ScheduleWakeup` facts from its transcripts, each None when `folder` holds no session transcript.
+    `wakeups_set` counts the calls that set one and `wakeups_cancelled` the ones it stopped before they fired.
+    `wakeup_wait_ms` is how long it sat idle on one, since a headless session doesn't exit while one is pending: for
+    each wakeup that fired, the time since the last entry any transcript wrote before it. With `ended`, the run's end
+    in seconds since the epoch, a wakeup still pending then counts the time from that last entry to the end. Counted
+    only when the session and every subagent had ended their turn."""
     mains = sorted(folder.glob("*.jsonl")) if folder.is_dir() else []
     if not mains:
-        return None
-    total = 0.0
+        return {"wakeup_wait_ms": None, "wakeups_set": None, "wakeups_cancelled": None}
+    total, made, cancelled = 0.0, 0, 0
     for main in mains:
         entries, prompts, pending = _stamped(main), set(), False
         subs = [_stamped(p) for p in sorted(main.with_suffix("").rglob("*.jsonl"))]
+        # Claude Code marks the prompt a wakeup delivers; an older transcript is matched by the prompt's text.
+        marked = any("wakeupSource" in e for _, e in entries)
 
         def idle(until: float) -> float:
             # A queued prompt is stamped when the wakeup fires, so it is no sign of work.
@@ -954,16 +957,19 @@ def wakeup_wait_ms(folder: Path, wall_ms: float | None = None) -> int | None:
                 for b in _blocks(entry):
                     given = b.get("input") if b.get("type") == "tool_use" and b.get("name") == "ScheduleWakeup" else None
                     if isinstance(given, dict) and given.get("stop") is True:
+                        cancelled += 1 if pending else 0
                         pending = False
                     elif isinstance(given, dict) and isinstance(given.get("prompt"), str):
                         prompts.add(given["prompt"].strip())
+                        made += 1
                         pending = True
-            elif entry.get("type") == "user" and _said(entry).strip() in prompts - {""}:
+            elif entry.get("type") == "user" and (bool(entry.get("wakeupSource")) if marked
+                                                  else _said(entry).strip() in prompts - {""}):
                 total += idle(when)
                 pending = False
-        if pending and wall_ms is not None and entries:
-            total += idle(entries[0][0] + wall_ms / 1000)
-    return round(total * 1000)
+        if pending and ended is not None:
+            total += idle(ended)
+    return {"wakeup_wait_ms": round(total * 1000), "wakeups_set": made, "wakeups_cancelled": cancelled}
 
 
 def ledger_rows(env: dict) -> list[dict] | None:
@@ -1208,11 +1214,11 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
         shutil.rmtree(scratch, ignore_errors=True)
         raise
     started = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
-    clock, timing = time.monotonic(), {}
+    clock, began, timing = time.monotonic(), time.time(), {}
     stdout, stderr, code, wall_ms, result, init, started_agents, calls = "", "interrupted", None, None, {}, {}, {}, []
     workflows: list[dict] = []
     ledger, types, final, graded, kept, stopped, priced, transcripts = None, {}, None, None, None, None, None, None
-    spent, extras, waited = None, {}, None
+    spent, extras, woken = None, {}, {}
     stopped_by = None
     # Once claude starts the run costs money, so whatever stops it (a timeout, an interrupt or SIGTERM), the row is still built
     # and the scratch removed; with no result it is priced from its transcripts, or charged the whole budget.
@@ -1232,7 +1238,7 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
         ledger = ledger_rows(env) if config.get("plugin") else None
         types = agent_types(env)
         spent = transcript_spend(session_dir(env))
-        waited = wakeup_wait_ms(session_dir(env), round((timing.get("ended", time.monotonic()) - clock) * 1000))
+        woken = wakeups(session_dir(env), began + timing.get("ended", time.monotonic()) - clock)
         final = final_answer(task["dir"] / "repo", work, answer)
         # A run the harness cut short isn't solved, whatever it had written by then.
         graded = (Grade("fail", f"the harness stopped the run ({stopped_by}), so it isn't solved",
@@ -1264,7 +1270,7 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
                   "agent_calls": calls, "workflow_calls": workflows,
                   "agent_overrides": sum(bool(c["named_model"] or c["named_effort"]) for c in calls),
                   "transcript_cost": priced, "transcripts": transcripts and str(transcripts),
-                  "wakeup_wait_ms": waited})
+                  **woken})
     if stopped is not None:
         stopped.row = row  # main writes it before the bench stops
         raise stopped
@@ -1429,6 +1435,7 @@ def record(task: dict, config: dict, options: dict, result: dict, facts: dict) -
         "cost_known": known, "cost_source": source,
         "duration_ms": result.get("duration_ms"), "duration_api_ms": result.get("duration_api_ms"),
         "wall_ms": facts["wall_ms"], "wakeup_wait_ms": facts.get("wakeup_wait_ms"),
+        "wakeups_set": facts.get("wakeups_set"), "wakeups_cancelled": facts.get("wakeups_cancelled"),
         "num_turns": result.get("num_turns"),
         "models": models, "prices": {name: price(name) for name in models}, **cache,
         "agents_started": started, "agent_calls": facts.get("agent_calls") or [], "agent_overrides": overrides,

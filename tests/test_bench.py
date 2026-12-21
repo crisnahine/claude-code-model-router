@@ -217,9 +217,13 @@ class Analysis(unittest.TestCase):
             self.assertIn(part, section)
         self.assertNotIn("waits for every", section)
         self.assertNotIn("set a wakeup at all", section)
-        with unittest.mock.patch.object(analyze, "WAKEUPS_SET", {"plugin": (3, 4), "defaults": (1, 4)}):
-            section = self.page_of(plugin + self.wall_rows("defaults", [100] * 4, [0] * 4)).split("### Wall time", 1)[1]
-        for part in ("set a wakeup at all", "3 of 4 `plugin` runs against 1 of 4", "(p = 0.49)"):
+        def counted(rows, made, stopped):
+            return [dict(r, wakeups_set=m, wakeups_cancelled=c) for r, m, c in zip(rows, made, stopped)]
+        base = counted(self.wall_rows("defaults", [100] * 4, [0] * 4), [1, 0, 0, 0], [1, 0, 0, 0])
+        section = self.page_of(counted(plugin, [1, 2, 1, 0], [0] * 4) + base).split("### Wall time", 1)[1]
+        for part in ("set a wakeup at all", "3 of 4 `plugin` runs against 1 of 4", "(p = 0.49)",
+                     "`plugin` cancelled 0 of 3 before it fired and `defaults` 1 of 1 (p = 0.25)",
+                     "a strong hint and not proof"):
             self.assertIn(part, section)
 
     def test_the_exact_fisher_test_gives_the_two_sided_p_of_a_two_by_two_table(self):
@@ -3668,11 +3672,13 @@ class TranscriptSpend(unittest.TestCase):
         self.assertIsNone(Recorder().row({"total_cost_usd": 0.4})["agent_costs"])
 
 
+STAMP = 1797508800  # 2026-12-17T12:00:00Z
+
+
 def stamped(path: Path, *entries: tuple) -> None:
     """A transcript of (seconds, entry) pairs, each entry stamped that many seconds after a fixed start."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    start = 1797508800  # 2026-12-17T12:00:00Z
-    lines = [json.dumps({**entry, "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(start + int(at)))
+    lines = [json.dumps({**entry, "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(STAMP + int(at)))
                          + f".{round((at % 1) * 1000):03d}Z"}) for at, entry in entries]
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -3689,12 +3695,15 @@ FIRED = said("user", text="check on the agents")
 
 
 class WakeupWait(unittest.TestCase):
-    """The time a run sat idle until a ScheduleWakeup it set fired, read from its transcripts."""
+    """The wakeups a run set and cancelled, and the time it sat idle until one fired, read from its transcripts."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.folder = Path(tmp.name) / "projects" / "run"
+
+    def wait(self, end: float | None = None):
+        return run.wakeups(self.folder, None if end is None else STAMP + end)["wakeup_wait_ms"]
 
     def main(self, *entries):
         stamped(self.folder / "s1.jsonl", (0, said("user", text="do the task")), (5, said("assistant", WAKE)),
@@ -3705,47 +3714,47 @@ class WakeupWait(unittest.TestCase):
                   (40.5, {"type": "system", "subtype": "stop_hook_summary"}),
                   (1840, {"type": "queue-operation", "operation": "enqueue"}), (1840.2, FIRED),
                   (1842, said("assistant", {"type": "text", "text": "Nothing left to wait for."})))
-        self.assertEqual(run.wakeup_wait_ms(self.folder), 1799700)
+        self.assertEqual(self.wait(), 1799700)
 
     def test_a_subagent_that_wrote_later_shortens_the_wait(self):
         self.main((40, said("assistant", {"type": "text", "text": "Done."})), (1840, FIRED))
         stamped(self.folder / "s1" / "subagents" / "agent-a1.jsonl", (6, said("user", text="brief")),
                 (100, said("assistant", {"type": "text", "text": "report"})))
-        self.assertEqual(run.wakeup_wait_ms(self.folder), 1740000)
+        self.assertEqual(self.wait(), 1740000)
 
     def test_a_wakeup_that_fires_while_an_agent_or_a_tool_runs_counts_nothing(self):
         call = {"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "sleep 2000"}}
         self.main((40, said("assistant", {"type": "text", "text": "Waiting."})), (1840, FIRED))
         stamped(self.folder / "s1" / "subagents" / "agent-a1.jsonl", (6, said("user", text="brief")),
                 (30, said("assistant", call)))
-        self.assertEqual(run.wakeup_wait_ms(self.folder), 0)
+        self.assertEqual(self.wait(), 0)
         self.main((40, said("assistant", call)), (1840, FIRED))
         (self.folder / "s1" / "subagents" / "agent-a1.jsonl").unlink()
-        self.assertEqual(run.wakeup_wait_ms(self.folder), 0)
+        self.assertEqual(self.wait(), 0)
 
     def test_a_cancelled_wakeup_counts_nothing_even_at_the_end_of_the_run(self):
         stop = {"type": "tool_use", "id": "w2", "name": "ScheduleWakeup", "input": {"stop": True}}
         self.main((20, said("assistant", stop)), (20.1, said("user", {"type": "tool_result", "tool_use_id": "w2",
                                                                       "content": "Loop stopped"})),
                   (40, said("assistant", {"type": "text", "text": "Done."})))
-        self.assertEqual(run.wakeup_wait_ms(self.folder, 2400000), 0)
+        self.assertEqual(self.wait(2400), 0)
 
     def test_a_run_stopped_with_its_wakeup_pending_counts_the_tail(self):
         self.main((40, said("assistant", {"type": "text", "text": "Done."})))
-        self.assertEqual(run.wakeup_wait_ms(self.folder, 2400000), 2360000)
-        self.assertEqual(run.wakeup_wait_ms(self.folder), 0)
+        self.assertEqual(self.wait(2400), 2360000)
+        self.assertEqual(self.wait(), 0)
 
     def test_a_pending_wakeup_counts_no_tail_while_an_agent_still_works(self):
         call = {"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "sleep 2000"}}
         self.main((40, said("assistant", {"type": "text", "text": "Done."})))
         stamped(self.folder / "s1" / "subagents" / "agent-a1.jsonl", (6, said("user", text="brief")),
                 (30, said("assistant", call)))
-        self.assertEqual(run.wakeup_wait_ms(self.folder, 2400000), 0)
+        self.assertEqual(self.wait(2400), 0)
 
     def test_a_wakeup_that_fired_leaves_no_tail(self):
         self.main((40, said("assistant", {"type": "text", "text": "Done."})), (1840, FIRED),
                   (1842, said("assistant", {"type": "text", "text": "Nothing left."})))
-        self.assertEqual(run.wakeup_wait_ms(self.folder, 2400000), 1800000)
+        self.assertEqual(self.wait(2400), 1800000)
 
     def test_each_fired_wakeup_counts_and_a_prompt_no_wakeup_set_does_not(self):
         self.main((40, said("assistant", {"type": "text", "text": "Done."})), (1840, FIRED),
@@ -3753,18 +3762,33 @@ class WakeupWait(unittest.TestCase):
                   (1842, said("assistant", {"type": "text", "text": "Again."})), (2042, FIRED),
                   (2043, said("assistant", {"type": "text", "text": "Done."})),
                   (2100, said("user", text="something else")))
-        self.assertEqual(run.wakeup_wait_ms(self.folder), 1800000 + 200000)
+        self.assertEqual(self.wait(), 1800000 + 200000)
 
     def test_no_transcript_is_unknown_and_one_with_no_wakeup_is_zero(self):
-        self.assertIsNone(run.wakeup_wait_ms(self.folder))
+        self.assertEqual(run.wakeups(self.folder), dict.fromkeys(("wakeup_wait_ms", "wakeups_set", "wakeups_cancelled")))
         stamped(self.folder / "s1.jsonl", (0, said("user", text="do the task")),
                 (9, said("assistant", {"type": "text", "text": "Done."})))
         (self.folder / "s1.jsonl").write_text("not json\n[1]\n" + (self.folder / "s1.jsonl").read_text())
-        self.assertEqual(run.wakeup_wait_ms(self.folder), 0)
+        self.assertEqual(run.wakeups(self.folder), {"wakeup_wait_ms": 0, "wakeups_set": 0, "wakeups_cancelled": 0})
+
+    def test_the_counts_name_each_wakeup_set_and_each_one_stopped_before_it_fired(self):
+        stop = {"type": "tool_use", "id": "w2", "name": "ScheduleWakeup", "input": {"stop": True}}
+        self.main((20, said("assistant", stop)), (30, said("assistant", WAKE)), (40, said("assistant", stop)),
+                  (50, said("assistant", WAKE)), (1850, FIRED), (1860, said("assistant", stop)))
+        facts = run.wakeups(self.folder)
+        self.assertEqual((facts["wakeups_set"], facts["wakeups_cancelled"]), (3, 2))
+
+    def test_a_marked_transcript_finds_a_fired_wakeup_by_its_marker_alone(self):
+        marked = dict(said("user", text="a reworded prompt"), wakeupSource="loop_wakeup")
+        self.main((40, said("assistant", {"type": "text", "text": "Done."})), (1840, marked),
+                  (1842, said("assistant", {"type": "text", "text": "Nothing left."})),
+                  (1900, said("user", text="check on the agents")))
+        self.assertEqual(self.wait(), 1800000)
 
     def test_a_row_records_the_wait_and_a_run_with_no_transcripts_records_none(self):
-        self.assertEqual(Recorder().row({}, wakeup_wait_ms=1500)["wakeup_wait_ms"], 1500)
-        self.assertIsNone(Recorder().row({})["wakeup_wait_ms"])
+        facts = {"wakeup_wait_ms": 1500, "wakeups_set": 2, "wakeups_cancelled": 1}
+        self.assertEqual({k: Recorder().row({}, **facts)[k] for k in facts}, facts)
+        self.assertEqual({k: Recorder().row({})[k] for k in facts}, dict.fromkeys(facts))
 
     def test_a_run_records_the_wait_its_transcripts_show(self):
         main = [(0, said("user", text="do the task")), (5, said("assistant", WAKE)), (5.1, said("user", ANSWERED)),
@@ -3776,7 +3800,7 @@ class WakeupWait(unittest.TestCase):
             with unittest.mock.patch.dict("os.environ", {"CLAUDE_CONFIG_DIR": str(Path(tmp) / "config")}):
                 row = run.run_one(task, next(c for c in run.load_configs() if c["id"] == "defaults"),
                                   run_options(stub(tmp, source)))
-        self.assertEqual(row["wakeup_wait_ms"], 60000)
+        self.assertEqual((row["wakeup_wait_ms"], row["wakeups_set"], row["wakeups_cancelled"]), (60000, 1, 0))
 
     def lines(self, entries):
         stamped(self.folder / "x.jsonl", *entries)
@@ -3784,11 +3808,14 @@ class WakeupWait(unittest.TestCase):
         (self.folder / "x.jsonl").unlink()
         return text
 
-    def test_the_published_rows_carry_the_wait_their_kept_transcripts_give(self):
-        waited, unknown, lacking = {}, [], []
+    def test_the_published_rows_carry_the_wakeups_their_kept_transcripts_give(self):
+        waited, unknown, lacking, kept = {}, [], [], {}
         for path in sorted((ROOT / "bench" / "results").glob("*.jsonl")):
             for row in map(json.loads, path.read_text(encoding="utf-8").splitlines()):
-                if "wakeup_wait_ms" not in row:
+                set_one = bool(row.get("wakeups_set"))
+                made, stopped = kept.get(row["config"], (0, 0))
+                kept[row["config"]] = (made + set_one, stopped + (set_one and bool(row.get("wakeups_cancelled"))))
+                if {"wakeup_wait_ms", "wakeups_set", "wakeups_cancelled"} - row.keys():
                     lacking.append((path.name, row["config"], row["task"]))
                 elif row["wakeup_wait_ms"] is None:
                     unknown.append((row["batch"], row["config"], row["task"]))
@@ -3797,8 +3824,10 @@ class WakeupWait(unittest.TestCase):
                     waited[row["config"]] = (runs + 1, ms + row["wakeup_wait_ms"])
         self.assertEqual(lacking, [])
         self.assertEqual({c: (n, round(ms / 1000)) for c, (n, ms) in waited.items()},
-                         {"defaults": (4, 5523), "haiku-medium": (5, 6076), "plugin": (12, 15202),
+                         {"defaults": (4, 5521), "haiku-medium": (5, 6076), "plugin": (12, 15201),
                           "plugin-held": (6, 8038), "sonnet-medium": (4, 6220)})
+        self.assertEqual(kept, {"plugin": (12, 0), "defaults": (8, 4), "plugin-held": (11, 5), "sonnet-medium": (8, 4),
+                                "haiku-medium": (7, 1)})
         self.assertEqual(sorted(unknown), [("r1", "sonnet-medium", "security-tar-symlink-chain"),
                                            ("r4", "haiku-medium", "security-tar-symlink-chain"),
                                            ("r4", "sonnet-medium", "security-tar-symlink-chain")])

@@ -752,10 +752,6 @@ def fisher_exact(a: int, n: int, b: int, m: int) -> float:
                / math.comb(n + m, total))
 
 
-# Runs that set a wakeup at all, as (runs that did, of how many runs), read from the kept transcripts, which no row records.
-WAKEUPS_SET = {"plugin": (12, 96), "defaults": (8, 96)}
-
-
 def _wall_time(rows: list[dict], configs: list[str]) -> list[str]:
     """Each configuration's wall time against the baseline's, with and without the time its runs sat waiting on a
     wakeup they had set, then the runs that waited."""
@@ -808,6 +804,13 @@ def _wall_time(rows: list[dict], configs: list[str]) -> list[str]:
     return [*lines, ""]
 
 
+def _wakeups_set(rows: list[dict]) -> tuple[int, int, int]:
+    """Of the rows that record it: how many, how many set a wakeup, and how many of those cancelled one before it fired."""
+    known = [r for r in rows if isinstance(r.get("wakeups_set"), int) and not isinstance(r["wakeups_set"], bool)]
+    made = [r for r in known if r["wakeups_set"] > 0]
+    return len(known), len(made), sum(bool(r.get("wakeups_cancelled")) for r in made)
+
+
 def _wakeup_notes(held_runs: dict) -> list[str]:
     """Which arm sat on a wakeup, and how far one task moves the median task ratio, for the router against the baseline."""
     if "plugin" not in held_runs:
@@ -816,10 +819,14 @@ def _wakeup_notes(held_runs: dict) -> list[str]:
     base_held = sum(_waited(r) > 0 for r in theirs)
     text = (f"The `plugin` arm had {held} of {runs} runs wait on a wakeup against {base_held} of {len(theirs)} under "
             f"`{SPLIT_STRONG}` (Fisher exact p = {fisher_exact(held, runs, base_held, len(theirs)):.2f}).")
-    (kept, of), (their_kept, their_of) = WAKEUPS_SET["plugin"], WAKEUPS_SET[SPLIT_STRONG]
-    if (runs, len(theirs)) == (of, their_of):
+    (of, kept, stopped), (their_of, their_kept, their_stopped) = _wakeups_set(mine), _wakeups_set(theirs)
+    if of and their_of:
         text += (f" Counting runs that set a wakeup at all, it was {kept} of {of} `plugin` runs against {their_kept} of "
                  f"{their_of} (p = {fisher_exact(kept, of, their_kept, their_of):.2f}).")
+    if kept and their_kept:
+        text += (f" Of the runs that set one, `plugin` cancelled {stopped} of {kept} before it fired and `{SPLIT_STRONG}` "
+                 f"{their_stopped} of {their_kept} (p = {fisher_exact(stopped, kept, their_stopped, their_kept):.2f}). "
+                 "That test was picked after seeing the data, so it is a strong hint and not proof.")
     spans = []
     for bare in (False, True):
         ratios = task_ratios(mine, theirs, bare)

@@ -81,13 +81,13 @@ Each configuration is set against `defaults` over the tasks both ran. Times `def
 
 | Configuration | Runs | Wall time | Times `defaults` | Wakeup waits | Without them | Times `defaults` | Median task ratio | Without the waits |
 | :- | -: | -: | -: | :- | -: | -: | -: | -: |
-| `plugin` | 96 | 44,255 s | 1.24 | 15,202 s in 12 runs | 29,053 s | 0.97 | 1.09 | 1.22 |
-| `defaults` | 96 | 35,608 s | 1.00 | 5,523 s in 4 runs | 30,085 s | 1.00 | 1.00 | 1.00 |
+| `plugin` | 96 | 44,255 s | 1.24 | 15,201 s in 12 runs | 29,054 s | 0.97 | 1.09 | 1.22 |
+| `defaults` | 96 | 35,608 s | 1.00 | 5,521 s in 4 runs | 30,087 s | 1.00 | 1.00 | 1.00 |
 | `haiku-medium` | 96 | 48,857 s | 1.37 | 6,076 s in 5 runs, 1 run not recorded | 42,781 s | 1.42 | 1.41 | 1.41 |
 | `plugin-held` | 96 | 33,571 s | 0.94 | 8,038 s in 6 runs | 25,533 s | 0.85 | 1.00 | 1.01 |
 | `sonnet-medium` | 96 | 25,858 s | 0.73 | 6,220 s in 4 runs, 2 runs not recorded | 19,638 s | 0.65 | 0.78 | 0.78 |
 
-The `plugin` arm had 12 of 96 runs wait on a wakeup against 4 of 96 under `defaults` (Fisher exact p = 0.06). Counting runs that set a wakeup at all, it was 12 of 96 `plugin` runs against 8 of 96 (p = 0.48). Leaving one task out moves the median task ratio of `plugin` to between 1.03 and 1.15 (1.15 and 1.29 without the waits).
+The `plugin` arm had 12 of 96 runs wait on a wakeup against 4 of 96 under `defaults` (Fisher exact p = 0.06). Counting runs that set a wakeup at all, it was 12 of 96 `plugin` runs against 8 of 96 (p = 0.48). Of the runs that set one, `plugin` cancelled 0 of 12 before it fired and `defaults` 4 of 8 (p = 0.01). That test was picked after seeing the data, so it is a strong hint and not proof. Leaving one task out moves the median task ratio of `plugin` to between 1.03 and 1.15 (1.15 and 1.29 without the waits).
 
 Runs that waited on a wakeup, the longest wait first in each configuration:
 
@@ -104,11 +104,11 @@ Runs that waited on a wakeup, the longest wait first in each configuration:
 | `plugin` | `review-seeded-diff` | r3 | 1,060 s | 1,251 s |
 | `plugin` | `migrate-logging-six-packages` | r3 | 1,025 s | 1,320 s |
 | `plugin` | `security-tar-symlink-chain` | r3 | 493 s | 1,829 s |
-| `plugin` | `deadlock-three-modules` | r2 | 428 s | 2,400 s |
+| `plugin` | `deadlock-three-modules` | r2 | 427 s | 2,400 s |
 | `defaults` | `review-billing-change` | r2 | 1,809 s | 1,885 s |
 | `defaults` | `rules-expense-claims` | r3 | 1,659 s | 1,861 s |
 | `defaults` | `migrate-logging-six-packages` | r2 | 1,139 s | 1,307 s |
-| `defaults` | `deadlock-three-modules` | r2 | 916 s | 2,400 s |
+| `defaults` | `deadlock-three-modules` | r2 | 914 s | 2,400 s |
 | `haiku-medium` | `migrate-logging-six-packages` | r2 | 1,540 s | 1,881 s |
 | `haiku-medium` | `audit-retry-budgets` | r3 | 1,190 s | 2,095 s |
 | `haiku-medium` | `rules-expense-claims` | r3 | 1,189 s | 1,444 s |
