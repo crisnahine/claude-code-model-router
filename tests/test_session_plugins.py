@@ -3157,3 +3157,84 @@ class ASkillRankedAboveAnotherOfTheName(SessionPluginCase):
         with self.newer(project.parent.parent, self.project / ".claude" / "commands"):
             # On Windows that reads as a rename that may have swapped the project's copy in, which the hook also reads.
             self.assertEqual(self.verdict("deploy"), "deny" if skills.WRITE_TIMES else "")
+
+
+class APersonalSkillOverAStartCopy(SessionPluginCase):
+    """Claude Code runs a personal skill over a start, worktree or `--add-dir` skill of its name and over a project
+    command (skills.md, "Resolve skills that share a name"; measured on 2.1.351 and 2.1.352), and loads no copy from a
+    source `--setting-sources` leaves out. Such a copy is never judged. A personal copy that may not hold the name leaves
+    the rest judged as before."""
+
+    def setUp(self):
+        super().setUp()
+        self.personal = self.put(PLAIN.encode(), self.home / "skills", name="deploy")
+
+    def command(self, model: str) -> Path:
+        path = self.project / ".claude" / "commands" / "deploy.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(FORK.format(model).encode())
+        return path
+
+    def copies(self):
+        """Each start copy forking above the session's model and the cap, and how to remove it."""
+        yield "skill", self.put(FORK.format("opus").encode(), name="deploy").parent, shutil.rmtree
+        yield "command", self.command("opus"), Path.unlink
+
+    def test_with_no_limit_the_personal_copy_runs(self):
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
+        for kind, path, remove in self.copies():
+            with self.subTest(kind=kind):
+                self.assertEqual(self.asked("deploy"), "")
+                remove(path)
+
+    def test_under_a_cap_the_personal_copy_runs(self):
+        self.start()
+        for kind, path, remove in self.copies():
+            with self.subTest(kind=kind):
+                self.assertEqual(self.asked("deploy"), "")
+                remove(path)
+
+    def test_with_user_left_out_the_start_copy_is_judged(self):
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
+        self.put(FORK.format("opus").encode(), name="deploy")
+        self.started(["claude", "-p", "--setting-sources", "project"])
+        self.assertIn("above the session's model", self.asked("deploy"))
+
+    def test_with_project_left_out_no_start_copy_is_judged(self):
+        shutil.rmtree(self.personal.parent)
+        self.put(FORK.format("opus").encode(), name="deploy")
+        self.command("opus")
+        self.started(["claude", "-p", "--setting-sources", "user"])
+        self.options(max_tier="none")
+        self.assertEqual(self.asked("deploy"), "")
+        # Under a cap the name stays refused unread, as a nested copy may take it.
+        self.options(max_tier="sonnet")
+        text = self.asked("deploy")
+        self.assertIn("in a nested folder", text)
+        self.assertNotIn("above the max_tier", text)
+
+    def test_a_personal_copy_above_the_cap_is_still_refused(self):
+        self.personal.write_bytes(FORK.format("opus").encode())
+        self.put(PLAIN.encode(), name="deploy")
+        self.start()
+        self.assertIn("above", self.asked("deploy"))
+
+    def test_without_a_personal_copy_the_start_copy_is_judged(self):
+        shutil.rmtree(self.personal.parent)
+        for cap in ("none", "sonnet"):
+            for kind, path, remove in self.copies():
+                with self.subTest(cap=cap, kind=kind):
+                    self.options(max_tier=cap)
+                    self.assertIn("above", self.asked("deploy"))
+                    remove(path)
+
+    def test_a_personal_copy_that_may_not_hold_the_name_leaves_it_judged(self):
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
+        self.put(FORK.format("opus").encode(), name="deploy")
+        for why, text in (("paths", PLAIN.replace("---\n", '---\npaths: "src/**"\n', 1)),
+                          ("manual", PLAIN.replace("---\n", "---\ndisable-model-invocation: true\n", 1)),
+                          ("named", PLAIN.replace("---\n", "---\nname: other\n", 1)),
+                          ("hidden", PLAIN.replace("---\n", "---\nuser-invocable: false\n", 1))):
+            with self.subTest(why=why):
+                self.personal.write_bytes(text.encode())
+                self.assertIn("above the session's model", self.asked("deploy"))

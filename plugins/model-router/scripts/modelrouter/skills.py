@@ -527,7 +527,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                 # With no limit, a resumed session lists no `paths` start copy again, so only a new one can show it.
                 again = not limited and search.resumed and bool(search.doubts)
                 if nested:
-                    names += RENEW if again else RENEW_ANY
+                    names += RENEW_ANY
                     _note_refused(path, name)
                 named = _named(info, definition, options)
                 moved = router._moved_text(reg, facts, named)
@@ -537,7 +537,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                 held = (f" This session was resumed, and a resumed session lists no skill again that its earlier run "
                         f"listed, so the router can't tell whether {_shown(search.doubts[0][1], snap.project)}, which its "
                         f"`paths` key holds back until a matching file is worked on, holds {it} now. Ask the user to "
-                        f"{NEW_SESSION}, or to" if again and nested else " Ask the user to")
+                        f"{NEW_SESSION} and work on a matching file first, or to" if again and nested else " Ask the user to")
                 return _deny(f"{owner} forks a subagent on {cfg.plain(named, None) or base if moved else base}{moved}, "
                              f"{where}, so it can't run.{held} change {names}, or max_tier or min_tier in /config{then}.")
     if limited and not mod and not bundled:
@@ -1063,7 +1063,7 @@ NEW_SESSION = "start a new Claude Code session, not a resumed one"
 # These checks count from when the Claude Code process started, so a /clear doesn't end them.
 RESTART = f"Ask the user to {NEW_SESSION}, or to {NO_LIMIT}."
 RENEW = f" and then {NEW_SESSION}, since Claude Code keeps any copy it loaded"
-# With no limit no rule reads the transcript's listing, so a resumed session in a new process runs what it loads.
+# With no limit only the `paths` rule reads the listing, so otherwise a resumed session in a new process runs what it loads.
 RESTART_ANY = "restart Claude Code, with a new session or this one resumed"
 RENEW_ANY = f" and then {RESTART_ANY}, since Claude Code keeps any copy it loaded"
 LET_MOD = "let Model Router's mod run (an organization's allowManagedModsOnly stops it)"
@@ -2139,7 +2139,9 @@ def _active_paths(leaf: str, search: _Search, project: Path, log_path: str | Non
     and 2.1.352, an active `paths` skill ran over a nested copy, which the listing then named `folder:name`. Under a limit
     every other check on the file still runs, and it is read only where the nested copy it may leave the name to refuses
     it today. With no limit it is read for each bare call of the name, before the nested walk, and the listing row is the
-    evidence: only the file's own checks run, so a start folder that changed since the start doesn't count."""
+    evidence: only the file's own checks run, so a start folder that changed since the start doesn't count. In a resumed
+    session whose earlier run listed that line, a load row of this process that names a nested copy `folder:name` is the
+    evidence instead."""
     if len(search.doubts) != 1 or search.doubts[0][3] != "paths" or not log_path \
             or leaf in BUNDLED and _bundled(leaf, project, cache):
         return False
@@ -2148,9 +2150,10 @@ def _active_paths(leaf: str, search: _Search, project: Path, log_path: str | Non
     line = _bare_line(log, leaf) if log is not None else None
     search.resumed = log is not None and (log.resumed or not limited) and _bare_line(log, leaf, True) in (
         _listed_as(path, leaf) or (),)
-    if line is None:
+    # A resumed process lists the copy no more, but names a nested copy loaded after the match `folder:name`.
+    if line is None and (limited or not search.resumed or not _loaded_by_folder(log, leaf, _start(project))):
         return False
-    if line != _listed_as(path, leaf):
+    if line is not None and line != _listed_as(path, leaf):
         # Any line but a nested copy's or Claude Code's own may be this copy's in a shape the router doesn't build.
         if transcript.nested(line, leaf) is None and line != GATED_LINES.get(leaf):
             search.doubt, search.doubts = (path, "listing"), [(base, path, skill, "listing")]
@@ -2158,6 +2161,32 @@ def _active_paths(leaf: str, search: _Search, project: Path, log_path: str | Non
     doubt = _sure_source(base, path, leaf, skill, project, True) if limited else _offered(path, skill, True)
     search.doubt, search.doubts = ((path, doubt), search.doubts) if doubt else (None, [])
     return not doubt
+
+
+def _loaded_by_folder(log: _Log, leaf: str, start: Path) -> bool:
+    """Whether this process's load rows name a nested copy of `leaf` only as `folder:leaf`, and at least one does: Claude
+    Code names it so where another copy holds the bare name as it loads (measured on 2.1.351 and 2.1.352)."""
+    subagents = log.subagents()
+    if subagents is None:
+        return False
+    searched, seen = [(marked, marked.rows("load")) for marked in (log.main, *subagents)], False
+    _keep_marks(log)
+    for marked, rows in searched:
+        for at in rows:
+            line = marked.line(at)
+            found = transcript.stamped(line) if '"dynamic_skill"' in line else None
+            load = found[0].get("attachment") if found else None
+            if not isinstance(load, dict) or load.get("type") != "dynamic_skill" or found[1] < log.began:
+                continue
+            names, given, shown = load.get("skillNames"), load.get("skillDir"), load.get("displayPath")
+            if not isinstance(names, list) or not isinstance(given, str) or not isinstance(shown, str) or leaf in names:
+                return False
+            rel = shown[:-len("/.claude/skills")] if shown.endswith("/.claude/skills") else ""
+            if f"{rel}:{leaf}" in names:
+                if not _relative(rel) or not os.path.isabs(given) or Path(given) != start / rel / ".claude" / "skills":
+                    return False
+                seen = True
+    return seen
 
 
 LISTED_CHARS = 1536  # the most of a skill's description and `when_to_use` a listing line shows
@@ -2533,7 +2562,9 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     nested skill's `name` can hold it (`NO_NESTED`). `limited` adds the folders the session's first start looked in, and
     `held` says the mod holds every subagent to the limits. Under a limit without the mod no nested folder is walked:
     `strict` in the search says why the name is refused where a nested copy may take it, see `_strict`. `log` is the
-    session's transcript, which may show a start skill's `paths` active, see `_active_paths`."""
+    session's transcript, which may show a start skill's `paths` active, see `_active_paths`. A personal skill folder of
+    the bare name that holds it leaves out the start, worktree and --add-dir copies and their commands, and no copy from
+    a source `--setting-sources` leaves out is kept."""
     search, found = _Search(unsure, until), []
     *prefix, leaf = name.split(":")
     folders = _outside(cfg.project_folders(project), project)
@@ -2574,7 +2605,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
                 or not _exact(folder, entry):
             return False, False
         # Claude Code loads nothing from a source `--setting-sources` leaves out. Unread arguments let the copy hold.
-        if not limited and (given := _sources()) is not None and _source(base) not in given:
+        if not limited and left_out(base):
             return False, False
         if not limited and skill and _read(path)["paths"]:
             search.doubts.append((base, path, skill, "paths"))
@@ -2587,8 +2618,14 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
             return False, False
         return base in loaded or strict, base.parent not in added
 
+    home, given = store.claude_home(), _sources()
+
+    def left_out(base: Path) -> bool:
+        """Whether `--setting-sources` leaves out the source of the start or personal folder `base`."""
+        return given is not None and base.parent not in managed and _source(base) not in given
+
     # Every folder but the nested ones is read first, so only nested ones can be left unread when the search stops.
-    shadowed, own, kept = False, False, False
+    shadowed, own, kept, first = False, False, False, False
     if not prefix:
         lent, read = range(len(roots), len(roots) + len(added)), []  # where the added folders sit in skill_bases
         for i, (base, source) in enumerate(skill_bases):
@@ -2598,7 +2635,10 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
             holds = bool(wins[1]) and (not (added or listed or limited) or
                                        _named_at_start(base / "skills" / leaf / "SKILL.md", base, SKILL_BYTES))
             own, kept = own or holds and bool(added or listed), kept or holds
-            read.append((i in lent, hits))
+            first = first or base == home and holds and _personal_holds(base / "skills" / leaf / "SKILL.md", limited)
+            read.append((base, i in lent, hits))
+        # A managed skill runs over a personal one, and no probe has loaded one.
+        first = first and not any(hits for base, _, hits in read if base.parent in managed)
         # Measured on 2.1.351 and 2.1.352: until its `paths` match, Claude Code gives the bare name to a nested copy.
         if not limited and not shadowed and len(search.doubts) == 1:
             base, path = search.doubts[0][:2]
@@ -2608,7 +2648,10 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
                 own, kept = own or holds and bool(added or listed), kept or holds
         # Measured on 2.1.351: an added folder's skill is `folder:skill` where a project or personal skill folder
         # has the name, while a project's command leaves it the plain name.
-        found += [hit for added_here, hits in read if not (added_here and own) for hit in hits]
+        # Claude Code runs a personal skill over a start, worktree or --add-dir skill and over a command of the name.
+        found += [hit for base, added_here, hits in read if not (added_here and own or left_out(base)
+                                                                  or first and base != home and base.parent not in managed)
+                  for hit in hits]
         for base, source in command_bases:
             hits = _in_commands(base / "commands", [], leaf, source, search)
             # Measured on 2.1.351 and 2.1.352: a command of the start folder's chain, an --add-dir folder or your own,
@@ -2621,7 +2664,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
             shadowed = shadowed or wins[0]
             holds = bool(wins[1]) and (not (listed or limited) or _named_at_start(file, base, FILE_BYTES))
             own, kept = own or holds and bool(listed), kept or holds and source == "project"
-            found += hits
+            found += [] if left_out(base) or first and base != home and base.parent not in managed else hits
         # Measured on 2.1.350 and 2.1.351: a project's or the user's own skill or command of exactly the name runs over a listed folder's.
         search.cut = search.cut or not own and len(listed) > LISTED_DIRS
         for folder in listed[:LISTED_DIRS] if not own else ():
@@ -2643,7 +2686,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
             return found, search.cut, search
         if shadowed:  # no nested skill runs over it, so the walk can't change what runs
             return found, search.cut, search
-        if not limited and (given := _sources()) is not None and "project" not in given:
+        if not limited and given is not None and "project" not in given:
             return found, search.cut, search  # Claude Code loads no nested skill then
         for skills in _nested(folders, search, added):
             found += _in_skills(skills, leaf, "project", search)
@@ -2799,6 +2842,16 @@ def _named_at_start(path: Path, top: Path, most: int) -> bool:
         return False
     info = _read(path)
     return info["name_sure"] and info["name"] in (None, path.parent.name if path.name == "SKILL.md" else path.stem)
+
+
+def _personal_holds(path: Path, limited: bool) -> bool:
+    """Whether a personal skill folder of the name that holds it is the copy a call runs: it names itself, keeps nothing
+    back, has no frontmatter Claude Code may drop, lets a Skill call and a typed command run it, and under a limit its
+    source surely loads."""
+    info, raw = _read(path), store.read_head(path, agents.HEAD_BYTES)
+    return info["name_sure"] and info["name"] in (None, path.parent.name) and not (
+        info["conditional"] or info["aliased"] or info["manual"]) and raw is not None \
+        and not _HIDDEN_KEY.search(raw.decode("utf-8", "replace")) and (not limited or "user" in _loads_from())
 
 
 def _sources() -> frozenset[str] | None:
@@ -3220,6 +3273,7 @@ _PATHS_KEY = re.compile(agents._MAYBE_KEY % "paths", re.M | re.I)
 _ALIAS = re.compile(r"\*[^\s,\[\]{}]")
 # A line whose key may be `disable-model-invocation`: a Skill call passes over such a copy to a bundled skill of its name.
 _MANUAL_KEY = re.compile(agents._MAYBE_KEY % "disable-model-invocation", re.M | re.I)
+_HIDDEN_KEY = re.compile(agents._MAYBE_KEY % "user-invocable", re.M | re.I)
 
 
 def _conditional(text: str) -> bool:

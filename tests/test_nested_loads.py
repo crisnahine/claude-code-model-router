@@ -637,24 +637,50 @@ class APathsStartCopyWithNoLimit(NestedCase):
         self.log.listing(self.t + 1, ("deploy", "d"), ("apps/web:deploy", scoped()))
         self.assertEqual(self.at(), "")
 
-    def test_a_resumed_session_asks_for_a_new_one(self):
-        # An earlier process listed the start copy active, and a resumed one lists no skill again, held or not.
+    def resumed(self) -> None:
+        """An earlier process listed the start copy active, and a resumed one lists no skill again that it listed."""
         earlier = self.when - 100
         self.log.prompt(earlier)
         self.log.listing(earlier + 0.1, ("deploy", "d"))
         self.log.prompt(self.t)
+
+    def test_a_resumed_session_asks_for_a_new_one(self):
+        self.resumed()
         for listed in (False, True):
             with self.subTest(listed=listed):
                 if listed:
                     self.loads(listed=[("deploy", nested())])
                 else:
-                    self.log.loaded(self.t + 1, self.folder(), "apps/web", ["apps/web:deploy"])
+                    self.log.loaded(self.t + 1, self.folder(), "apps/web", ["deploy"])
                 text = self.at()
                 self.assertIn("above the session's model", text)
                 self.assertIn("This session was resumed", text)
                 self.assertIn("SKILL.md, which its `paths` key", text)
-                self.assertIn("not a resumed one", text)
-                self.assertNotIn("this one resumed", text)
+                self.assertIn("work on a matching file first", text)
+                self.assertEqual(text.count("not a resumed one"), 1)
+                self.assertIn("this one resumed", text)
+
+    def test_a_resumed_session_runs_the_start_copy_once_a_load_names_the_nested_one_by_its_folder(self):
+        # Measured on 2.1.352: after a matching file, the load row named the nested copy `apps/web:deploy`.
+        self.resumed()
+        self.log.loaded(self.t + 1, self.folder(), "apps/web", ["apps/web:deploy"])
+        self.assertEqual(self.at(), "")
+
+    def test_a_resumed_session_with_a_bare_load_or_another_folder_still_refuses(self):
+        other = self.project / "apps" / "api" / ".claude" / "skills"
+        for rows in ([(self.folder(), "apps/web", ["deploy"]), (self.folder(), "apps/web", ["apps/web:deploy"])],
+                     [(other, "apps/web", ["apps/web:deploy"])]):
+            with self.subTest(rows=len(rows)):
+                self.log.path.unlink(missing_ok=True)
+                self.resumed()
+                for i, (folder, rel, names) in enumerate(rows):
+                    self.log.loaded(self.t + 1 + i, folder, rel, names)
+                self.assertIn("above the session's model", self.at())
+
+    def test_a_new_session_with_a_load_named_by_its_folder_still_refuses(self):
+        self.log.prompt(self.t)
+        self.log.loaded(self.t + 1, self.folder(), "apps/web", ["apps/web:deploy"])
+        self.assertIn("above the session's model", self.at())
 
     def test_a_new_session_refusal_says_restart_either_way(self):
         self.loads()
