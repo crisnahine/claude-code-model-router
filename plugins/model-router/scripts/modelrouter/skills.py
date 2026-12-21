@@ -413,7 +413,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
     # Claude Code keeps running a nested copy it loaded, though its file changes or goes (measured on 2.1.351 and
     # 2.1.352). With no limit the hook holds that copy only once it refused the file, as it can't read the copy before.
     # A start copy the listing shows active past its `paths` runs over every such copy.
-    kept =_kept_copy(name, files, snap.project, hook_input.get("transcript_path"), skill, it) \
+    kept = _kept_copy(name, files, snap.project, hook_input.get("transcript_path"), skill, it) \
         if not limited and not expanded and not search.active else None
     if kept:
         return _deny(kept)
@@ -2532,6 +2532,9 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
         if base not in loaded and base not in mains or not any(found == path for found, _ in hits) \
                 or not _exact(folder, entry):
             return False, False
+        # Claude Code loads nothing from a source `--setting-sources` leaves out. Unread arguments let the copy hold.
+        if not limited and (given := _sources()) is not None and _source(base) not in given:
+            return False, False
         if not limited and skill and _read(path)["paths"]:
             search.doubts.append((base, path, skill, "paths"))
             return False, False
@@ -2599,6 +2602,8 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
             return found, search.cut, search
         if shadowed:  # no nested skill runs over it, so the walk can't change what runs
             return found, search.cut, search
+        if not limited and (given := _sources()) is not None and "project" not in given:
+            return found, search.cut, search  # Claude Code loads no nested skill then
         for skills in _nested(folders, search, added):
             found += _in_skills(skills, leaf, "project", search)
         return found, search.cut, search
@@ -2760,6 +2765,11 @@ def _sources() -> frozenset[str] | None:
     all three without the flag, and None where the launch arguments can't be read for sure, or the flag
     holds a value Claude Code doesn't take."""
     return settings.given_sources(*_launch())
+
+
+def _source(base: Path) -> str:
+    """The settings source that loads the start skills and commands in the `.claude` folder or config folder `base`."""
+    return "user" if base == store.claude_home() else "project"
 
 
 MANAGED_FLAGS = ("--managed-settings", "--managed-settings-in-initialize")
@@ -3060,7 +3070,7 @@ def _sure_source(base: Path, path: Path, name: str, skill: bool, project: Path, 
 
 def _sure(base: Path, path: Path, name: str, skill: bool, project: Path, active: bool = False) -> str:
     home, (added, sure) = store.claude_home(), _added(project)
-    if ("user" if base == home else "project") not in _loads_from():
+    if _source(base) not in _loads_from():
         return "sources"
     rank = 1 if base == home else 3 if base.parent in added or base.parent in _beside(project, True) else 2
     if base.parent in added:

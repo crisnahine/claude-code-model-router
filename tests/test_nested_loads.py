@@ -1,6 +1,8 @@
 """Under a limit without the mod, a nested skill runs where the session's transcript records when Claude Code loaded its
 folder and its files are unchanged since then, a start skill held back by `paths` runs once the listing shows it
-active, and so does a gated bundled skill whose own line the listing gives. The row shapes were measured on Claude Code 2.1.351 and 2.1.352 against a local endpoint."""
+active, and so does a gated bundled skill whose own line the listing gives. With no limit, a nested fork above the
+session's model is refused, and a start or personal copy holds the bare name only where Claude Code offers it. The row
+shapes were measured on Claude Code 2.1.351 and 2.1.352 against a local endpoint."""
 from __future__ import annotations
 
 import datetime
@@ -549,7 +551,7 @@ class ARootSkillOfTheNameWithNoLimit(NestedCase):
                 else:
                     start.unlink()
 
-    def test_the_bare_name_runs_once_the_refused_folder_is_gone(self):
+    def test_the_bare_name_runs_once_the_refused_folder_is_gone_and_the_qualified_name_stays_refused(self):
         self.owner(self.project / ".claude" / "skills", PLAIN)
         self.assertIn("above the session's model", self.refuse("apps/web:deploy"))
         shutil.rmtree(self.copy.parent)
@@ -634,6 +636,72 @@ class APathsStartCopyWithNoLimit(NestedCase):
         self.assertIn("`paths`", self.at())
         self.log.listing(self.t + 1, ("deploy", "d"), ("apps/web:deploy", scoped()))
         self.assertEqual(self.at(), "")
+
+
+@OFF_WINDOWS
+class ASourceLeftOutWithNoLimit(NestedCase):
+    """With no limit, a start or personal copy holds the bare name only where `--setting-sources` loads its source, as
+    under a cap. Claude Code loads no personal skill or command without "user", and no project or nested one without
+    "project" (measured on 2.1.351 and 2.1.352). Where the arguments can't be read, the copy holds the name."""
+
+    def setUp(self):
+        super().setUp()
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
+        self.put(FORK.format("fable").encode(), self.web / ".claude" / "skills", name="deploy")
+
+    def personal(self, kind: str) -> Path:
+        if kind == "skill":
+            return self.put(PLAIN.encode(), store.claude_home() / "skills", name="deploy")
+        path = store.claude_home() / "commands" / "deploy.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(PLAIN.encode())
+        return path
+
+    def test_a_personal_copy_with_user_left_out_leaves_the_nested_fork_refused(self):
+        for kind in ("skill", "command"):
+            with self.subTest(kind=kind):
+                held = self.personal(kind)
+                self.started(["claude", "-p", "--setting-sources", "project"])
+                self.loads()
+                self.assertIn("above the session's model", self.at())
+                shutil.rmtree(held.parent) if kind == "skill" else held.unlink()
+                (store.data_dir() / "refused-skills.json").unlink()
+
+    def test_with_user_in_the_personal_copy_runs(self):
+        for kind in ("skill", "command"):
+            for argv in (["claude", "-p", "--setting-sources", "user,project"], ["claude", "-p"]):
+                with self.subTest(kind=kind, argv=argv):
+                    held = self.personal(kind)
+                    self.started(argv)
+                    self.loads(listed=[("deploy", "d"), ("apps/web:deploy", "d")])
+                    self.assertEqual(self.at(), "")
+                    shutil.rmtree(held.parent) if kind == "skill" else held.unlink()
+
+    def test_with_no_arguments_read_the_personal_copy_runs(self):
+        self.personal("skill")
+        self.started(None)
+        self.loads(listed=[("deploy", "d"), ("apps/web:deploy", "d")])
+        self.assertEqual(self.at(), "")
+
+    def test_with_project_left_out_no_nested_copy_is_judged(self):
+        # Claude Code loads neither the start copy nor the nested one, so no project copy holds the name.
+        start = self.put(PLAIN.encode(), name="deploy")
+        for argv in (["claude", "-p", "--setting-sources", "user"], ["claude", "-p", "--setting-sources", "local"]):
+            with self.subTest(argv=argv):
+                self.started(argv)
+                self.loads()
+                self.assertEqual(self.at(), "")
+                shutil.rmtree(start.parent, ignore_errors=True)
+                self.assertEqual(self.at(), "")
+        self.started(["claude", "-p"])
+        self.assertIn("above the session's model", self.at())
+
+    def test_under_a_cap_a_source_left_out_is_unchanged(self):
+        self.options(max_tier="sonnet")
+        self.personal("skill")
+        self.started(["claude", "-p", "--setting-sources", "project"])
+        self.loads()
+        self.assertIn("--setting-sources", self.at())
 
 
 @OFF_WINDOWS
