@@ -430,8 +430,8 @@ def _managed_sources(read: dict | None = None, login: bool = False) -> list[list
     Windows HKLM registry, then the managed files merged), or every such source under a `merge` `managedSourcesBehavior`
     that the highest-ranked source holding it or a policy key sets. `login` keys come from the first source alone either
     way. The Windows HKCU registry applies alone, and only where no source above it holds a policy key or can't be read,
-    never under a merge and never for login keys (managed-settings.md). Server-managed settings and a policy helper aren't
-    read."""
+    never under a merge and never for login keys (managed-settings.md). Server-managed settings, a policy helper and the
+    Windows sources under WSL aren't read."""
     paths = [Path(p) for p in MANAGED_SETTINGS]
     groups = [[p for p in paths if p.suffix == ".plist"], [HKLM] if REGISTRY else [], [p for p in paths if p.suffix != ".plist"]]
     ranked = [[(p, d) for p in group for d in _read(p, read) or [] if isinstance(d, dict)][::-1]  # a later file wins
@@ -581,8 +581,18 @@ HKLM, HKCU = Path("HKLM\\" + REGISTRY_KEY), Path("HKCU\\" + REGISTRY_KEY)
 REGISTRY_VALUES = 1000  # values in the key past which it isn't read
 
 
+def _on_wsl(version: str = "/proc/version") -> bool:
+    """Whether this Linux runs under WSL, told as Claude Code tells it: by /proc/version, which there names Microsoft or WSL."""
+    text = (store.read_head(version, 4096) or b"").lower()
+    return b"microsoft" in text or b"wsl" in text
+
+
+# Under WSL Claude Code may read the Windows policy too, by `wslInheritsWindowsSettings` (settings-reference.md).
+WSL = sys.platform.startswith("linux") and _on_wsl()
+
+
 def _registry_paths() -> tuple[Path, ...]:
-    return (HKLM, HKCU) if REGISTRY else ()
+    return (HKLM, HKCU) if REGISTRY or WSL else ()
 
 
 def _registry_key(path: Path, key: str):
@@ -596,7 +606,10 @@ def _registry(path: Path) -> list | None:
     """What a registry source holds, as `_read` gives a file's: its `Settings` value's settings object, [] where the key or
     the value isn't there, None where it can't be read for sure. Claude Code 2.1.352 reads the value with reg.exe and takes
     it under that exact name, as REG_SZ or REG_EXPAND_SZ text, unexpanded. A value of another type or name case, or one
-    that isn't a JSON object, stops a start from HKLM and is skipped from HKCU, and reads as unsure here."""
+    that isn't a JSON object, stops a start from HKLM and is skipped from HKCU, and reads as unsure here. Under WSL,
+    where Claude Code runs /mnt/c/Windows/System32/reg.exe and the hook runs no Windows program, both read as unsure."""
+    if not REGISTRY:
+        return None
     try:
         import winreg
         try:
