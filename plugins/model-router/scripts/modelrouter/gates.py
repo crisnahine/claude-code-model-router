@@ -730,11 +730,11 @@ def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False)
     readable = _outside_here_strings(lines) if powershell else set()
     moves = powershell and _MOVE_NAME.search(command.translate(_UNQUOTE).lower())  # no move word, no move to track
     base, pushed, spent, unsure = None, [], 0, False
-    if not powershell:
+    if not readable:  # a Bash command, or one with no here-string that may hand a heredoc to a Bash
         lines = lines[:max((n + 1 for n, line in enumerate(lines) if _HEREDOC.search(line)), default=0)]
-    parts = {} if powershell else {n: _parts(line) for n, line in enumerate(lines)
-                                   if _MOVE_OR_TEE.search(line) or "<<" in line}
-    hidden = lost = not powershell and _hidden_move(lines, parts)
+    parts = {n: _parts(line) for n, line in enumerate(lines)
+             if n not in readable and (_HEREDOC.search(line) or not readable and _MOVE_OR_TEE.search(line))}
+    hidden = lost = not readable and _hidden_move(lines, parts)
 
     def reaches(path: str) -> bool:
         """`_in_project`, until the command has had more names resolved than the budget allows: then a write."""

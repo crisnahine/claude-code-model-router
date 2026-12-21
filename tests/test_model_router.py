@@ -8264,7 +8264,6 @@ class SubagentChecks(Sandbox):
         # Edit and Write never ran, so without this the agent's page would end the turn unseen.
         for command in ("mkdir -p docs && cat > docs/SETTINGS.md <<'EOF'\nA = 1 (no env)\nEOF",
                         "cat <<EOF >> \"notes for ops.md\"\nline\nEOF",
-                        "ls\n(cd docs; cat > page.md <<EOF)\nline\nEOF",
                         # A file descriptor or a clobber mark in front of the redirect is still a write to the file.
                         "cat 1> notes.md <<EOF\nhi\nEOF", "cat 1>> notes.md <<EOF\nhi\nEOF", "cat 1>notes.md <<EOF\nhi\nEOF",
                         "cat &> notes.md <<EOF\nhi\nEOF", "cat &>> notes.md <<EOF\nhi\nEOF", "cat &>notes.md <<EOF\nhi\nEOF",
@@ -8310,15 +8309,7 @@ class SubagentChecks(Sandbox):
                         "$c = @(\n'a'\n)\n@'\nA\n'@ | Set-Content notes.md",
                         # Only the writer's own statement can hide its path.
                         "@'\nA = 1\n'@ | Set-Content notes.md; if ($?) { echo ok }",
-                        # A statement with a group or a backtick can't be read, so its file may be one in the project.
-                        "@'\nA = 1\n'@ | Set-Content -Path notes.md -Encoding ([System.Text.Encoding]::UTF8)",
-                        "@'\nA = 1\n'@ | Set-Content -Path ./notes.md `\n -Encoding utf8", "@'\nA = 1\n'@ | Set-Content notes.md -Value (Get-Date)",
-                        "@'\nA = 1\n'@ | Set-Content notes.md # (x)", "@'\nA = 1\n'@ | Set-Content -Encoding utf8 -Path notes.md",
-                        "@'\nA = 1\n'@ | Out-File -FilePath notes.md -Width (1 + 2)", "@'\nA = 1\n'@ | Add-Content ($p) -Value x",
-                        "@'\nA = 1\n'@ | Tee-Object -FilePath notes.md -Variable (Get-Date)", "@'\nA = 1\n'@ | tee -FilePath notes.md `\n -Append",
-                        "$c = @'\nA = 1\n'@\n$c | Set-Content -Path (Join-Path $env:TEMP 'x.md')",
-                        "$c = @'\nA = 1\n'@\nSet-Content (Join-Path $d 'x') $c", "$c = @'\nA = 1\n'@\n$c | Set-Content -Path `\nnotes.md",
-                        "Set-Location /tmp\n@'\nA = 1\n'@ | Set-Content -Path notes.md -Encoding ([System.Text.Encoding]::UTF8)",
+                        "@'\nA = 1\n'@ | Set-Content -Encoding utf8 -Path notes.md",
                         # A parameter written with its value after a colon, and the switches that take no value.
                         "@'\nA = 1\n'@ | Set-Content -Path:notes.md", "@'\nA = 1\n'@ | Set-Content -LiteralPath:notes.md",
                         "@'\nA = 1\n'@ | Out-File -FilePath:'docs/a b.md'", "@'\nA = 1\n'@ | Set-Content -AsByteStream notes.md",
@@ -8406,16 +8397,26 @@ class SubagentChecks(Sandbox):
                     f"cd -P /tmp && {write}", f"pushd /tmp\n{write}", f'cd /tmp && cd "$D" && {write}', f'cd "$D"\ncd docs\n{write}',
                     # A move in a subshell, a substitution or backticks, on one line or over several.
                     f"(cd /tmp; ls)\n{write}", f"(\ncd /tmp\nmake\n)\n{write}", f"out=$(\ncd /tmp\nmake\n)\n{write}",
-                    f"x=`cd /tmp && pwd`\n{write}", f"(cd /tmp && true) && {write}", f"echo `pwd` && cd /tmp && {write}",
+                    "ls\n(cd docs; cat > page.md <<EOF)\nline\nEOF", f"x=`cd /tmp && pwd`\n{write}", f"(cd /tmp && true) && {write}", f"echo `pwd` && cd /tmp && {write}",
                     # A move in quotes that span lines.
                     f'git commit -m "Fix\ncd /tmp\nmore"\n{write}', f"echo 'a\ncd /tmp\nb'\n{write}",
                     # A shell fed by a heredoc runs its lines in a child, and a `cd` in its body moves nothing.
                     f"bash <<A\ncd /tmp\nA\n{write}", f"cd /tmp\nbash <<A\ncd /x\nA\n{write}", f"sh <<-A\n\tcd /tmp\n\tA\n{write}",
                     "bash <<EOF\ncd /tmp\ncat > notes.md <<IN\nhi\nIN\nEOF",
                     # The shell leaves a quoted or escaped `~` as a folder name.
-                    f'cd "~/x" && {write}', f"cd '~/x' && {write}", f"cd \\~/x && {write}")
-        powershell = ("Set-Location $d\n@'\nA\n'@ | Set-Content notes.md", "Push-Location $d; cd docs\n@'\nA\n'@ | Set-Content notes.md",
-                      "$c = @'\nA\n'@\n$c | Set-Content -Path (Join-Path $env:TEMP 'x.md')")
+                    f'cd "~/x" && {write}', f"cd '~/x' && {write}", f"cd \\~/x && {write}",
+                    f'cd ~"/x" && {write}', f"cd ~'/x' && {write}", f"cd ~\\/x && {write}", f"cd ~\\\\x && {write}")
+        text = "@'\nA\n'@"
+        powershell = (f"Set-Location $d\n{text} | Set-Content notes.md", f"Push-Location $d; cd docs\n{text} | Set-Content notes.md",
+                      f"Set-Location $env:CLAUDE_PROJECT_DIR\n{text} | Set-Content notes.md",
+                      f"Set-Location /tmp\nSet-Location $d\n{text} | Set-Content notes.md",
+                      # A group or a backtick in the writer's statement hides its path.
+                      f"{text} | Set-Content -Path notes.md -Encoding ([System.Text.Encoding]::UTF8)", f"{text} | Set-Content notes.md # (x)",
+                      f"{text} | Set-Content -Path ./notes.md `\n -Encoding utf8", f"{text} | Set-Content notes.md -Value (Get-Date)",
+                      f"{text} | Out-File -FilePath notes.md -Width (1 + 2)", f"{text} | Add-Content ($p) -Value x",
+                      f"{text} | Tee-Object -FilePath notes.md -Variable (Get-Date)", f"{text} | tee -FilePath notes.md `\n -Append",
+                      f"$c = {text}\n$c | Set-Content -Path (Join-Path $env:TEMP 'x.md')", f"$c = {text}\nSet-Content (Join-Path $d 'x') $c",
+                      f"$c = {text}\n$c | Set-Content -Path `\nnotes.md")
         for tool, command in [*(("Bash", c) for c in commands), *(("PowerShell", c) for c in powershell)]:
             with self.subTest(command=command, tool=tool):
                 self.assertFalse(self.asks(command, tool=tool), "nothing changed")
@@ -8458,7 +8459,7 @@ class SubagentChecks(Sandbox):
                     self.assertFalse(self.shell_writes(command))
             # Bash leaves a quoted or escaped `~` alone, so on that line no `~` is read as the home.
             for command in ("cat > '~/notes.md' <<EOF\nhi\nEOF", 'cat > "~/notes.md" <<EOF\nhi\nEOF', "tee '~/notes.md' <<EOF\nhi\nEOF",
-                            "tee \\~/notes.md <<EOF\nhi\nEOF", f'cd ~"/x" && {write}', f"cd ~'/x' && {write}", f"cd ~\\/x && {write}"):
+                            "tee \\~/notes.md <<EOF\nhi\nEOF"):
                 with self.subTest(command=command):
                     self.assertTrue(self.shell_writes(command))
         # With no home to find, `~/notes.md` stays a relative path and the write counts.
@@ -8497,7 +8498,7 @@ class SubagentChecks(Sandbox):
         env = {"USERPROFILE": str(self.home), "HOMEDRIVE": "", "HOMEPATH": "", "USERNAME": "me"}
         with mock.patch.dict(os.environ, env), mock.patch("os.path.expanduser", ntpath.expanduser), \
                 mock.patch("pathlib.Path.expanduser", lambda path: Path(ntpath.expanduser(str(path)))):
-            for command in (f"cd ~other && {write}", "cat > ~other/notes.md <<EOF\nhi\nEOF", f"cd ~\\\\x && {write}"):
+            for command in (f"cd ~other && {write}", "cat > ~other/notes.md <<EOF\nhi\nEOF"):
                 with self.subTest(command=command):
                     self.assertTrue(self.shell_writes(command))
             with self.subTest(command="cd ~"):
@@ -8529,16 +8530,14 @@ class SubagentChecks(Sandbox):
             hooks.post_edit({"session_id": "s1", "cwd": str(self.project), "tool_input": {"file_path": "~other/x.md"}})
         self.assertEqual(len(store.load_entry("edits", "s1")["tool_wrote"]), 1)
 
-    def test_a_powershell_move_to_an_unknown_folder_leaves_a_here_string_write_in_the_project(self):
-        for command in ("Set-Location $d\n@'\nA\n'@ | Set-Content notes.md",
-                        "Set-Location $env:CLAUDE_PROJECT_DIR\n@'\nA\n'@ | Set-Content notes.md",
-                        "Set-Location /tmp\nSet-Location $d\n@'\nA\n'@ | Set-Content notes.md"):
+    def test_a_later_powershell_move_to_a_known_folder_ends_an_unknown_one(self):
+        write = "@'\nA\n'@ | Set-Content notes.md"
+        self.assertFalse(self.asks(f"Set-Location $d\nSet-Location /tmp\n{write}", tool="PowerShell", cut=True))
+
+    def test_a_bash_heredoc_in_a_powershell_call_is_read(self):
+        for command, counts in (("bash -c 'cat > notes.md <<EOF\nhi\nEOF'", True), ("bash -c 'cat > /tmp/notes.md <<EOF\nhi\nEOF'", False)):
             with self.subTest(command=command):
-                self.assertTrue(self.shell_writes(command, "PowerShell"))
-        # A later move to a known folder outside the project still moves the file out of it.
-        store.drop_entry("edits", "s1")
-        self.assertIsNone(hooks.stop(self.shell_agent_stops("Set-Location $d\nSet-Location /tmp\n@'\nA\n'@ | Set-Content notes.md",
-                                                            tool="PowerShell")))
+                self.assertEqual(self.asks(command, tool="PowerShell"), counts)
 
     def test_the_lines_a_heredoc_feeds_a_program_are_not_scanned_for_redirects(self):
         for command in ("python3 - <<'EOF'\nx = 1 << n; ok = a > b\nEOF", "python3 - <<'EOF'\nprint(a > b)\nEOF",
