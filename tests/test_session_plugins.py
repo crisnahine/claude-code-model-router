@@ -3918,9 +3918,11 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
         with mock.patch.object(skills, "WRITE_TIMES", True), \
                 self.at({path: self.now - 11, path.parent: self.now - 0.5}):
             self.assertIn("try again in a few seconds", self.asked("deploy"))
-        with self.at({path: self.now - 11, path.parent: self.now - 0.5}):
+        with mock.patch.object(skills, "WRITE_TIMES", False), \
+                self.at({path: self.now - 11, path.parent: self.now - 0.5}):
             self.assertEqual(self.asked("deploy"), "")
 
+    @mock.patch.object(skills, "WRITE_TIMES", False)
     def test_a_skill_folder_renamed_into_place_waits_by_its_folder(self):
         path = self.put(FORK.format("opus").encode(), name="deploy")
         spare = self.put(FORK.format("haiku").encode(), self.other, name="deploy")
