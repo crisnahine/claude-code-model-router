@@ -3193,7 +3193,7 @@ class APersonalSkillOverAStartCopy(SessionPluginCase):
                 self.assertEqual(self.asked("deploy"), "")
                 remove(path)
 
-    def test_with_no_limit_a_personal_copy_new_since_the_start_leaves_the_start_copy_judged(self):
+    def test_with_no_limit_and_no_start_record_a_personal_copy_new_since_the_start_leaves_the_start_copy_judged(self):
         os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
         for kind, path, remove in self.copies():
             for made in (self.personal, self.personal.parent, self.home / "skills"):
@@ -3203,7 +3203,7 @@ class APersonalSkillOverAStartCopy(SessionPluginCase):
                     self.assertIn("restart Claude Code so it loads", text)
             remove(path)
 
-    def test_with_no_limit_a_personal_copy_new_since_the_start_leaves_a_nested_fork_judged(self):
+    def test_with_no_limit_and_no_start_record_a_personal_copy_new_since_the_start_leaves_a_nested_fork_judged(self):
         os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
         self.put(FORK.format("opus").encode(), self.project / "apps" / "web" / ".claude" / "skills", name="deploy")
         self.assertEqual(self.asked("deploy"), "")
@@ -3315,7 +3315,7 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
                 with self.at({self.personal: self.now - 1}):
                     text = self.asked("deploy")
                 self.assertIn("above the session's model", text)
-                self.assertIn("try again in a few seconds", text)
+                self.assertIn("SKILL.md, changed just now", text)
                 self.assertNotIn("restart Claude Code so it loads", text)
 
     def test_a_personal_skills_folder_missing_at_start_holds_nothing(self):
@@ -3374,7 +3374,8 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
         self.recorded()
         (commands / "deploy.md").write_bytes(PLAIN.encode())
         with self.at({commands: self.now - 60, commands / "deploy.md": self.now - 60}):
-            self.assertIn("restart Claude Code so it loads", self.asked("deploy"))
+            text = self.asked("deploy")
+        self.assertIn("deploy.md, made or changed", text)
 
     def test_a_refused_nested_copy_yields_once_the_personal_copy_is_read(self):
         self.nested()
@@ -3433,6 +3434,173 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
             with self.at({self.home / "skills": self.now - 1}):
                 self.assertIn("try again in a few seconds", self.asked("deploy"))
 
+    def asked_in(self, cwd: Path, name: str = "deploy") -> str:
+        out = hooks.pre_skill({"session_id": "s1", "cwd": str(cwd), "tool_name": "Skill", "tool_input": {"skill": name}})
+        spec = (out or {}).get("hookSpecificOutput") or {}
+        return spec.get("permissionDecisionReason", "") if spec.get("permissionDecision") == "deny" else ""
+
+    def in_sub(self):
+        """A session started in a subfolder of the repository, as in a monorepo's package folder."""
+        (self.project / ".git").mkdir(exist_ok=True)
+        (self.project / "sub").mkdir(exist_ok=True)
+        return mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project / "sub")})
+
+    def recorded_in(self, cwd: Path) -> None:
+        with self.at():
+            hooks.session_start({"session_id": "s1", "cwd": str(cwd), "source": "startup"})
+
+    def made(self, *paths: Path, ago: float) -> dict:
+        """Each of `paths` and the folders above it up to its .claude folder, changed `ago` seconds back."""
+        steps = {step for path in paths for step in (path, *list(path.parents)[:3])}
+        return {step: self.now - ago for step in steps if step.name != ".claude"}
+
+    def test_a_copy_made_above_the_start_folder_leaves_the_nested_fork_judged(self):
+        sub = self.project / "sub"
+        root = self.project / ".claude"
+        for kind in ("skill", "command"):
+            with self.subTest(kind=kind), self.in_sub():
+                shutil.rmtree(root, ignore_errors=True)
+                shutil.rmtree(sub / "apps", ignore_errors=True)
+                for record in ("agent-folders.json", f"{skills.REFUSED_FILE}.json"):
+                    (store.data_dir() / record).unlink(missing_ok=True)
+                self.put(FORK.format("opus").encode(), sub / "apps" / "web" / ".claude" / "skills", name="deploy")
+                if kind == "skill":
+                    self.put(PLAIN.encode(), name="other")
+                else:
+                    (root / "commands").mkdir(parents=True)
+                    (root / "commands" / "other.md").write_bytes(PLAIN.encode())
+                self.recorded_in(sub)
+                if kind == "skill":
+                    copy = self.put(PLAIN.encode(), name="deploy")
+                else:
+                    copy = root / "commands" / "deploy.md"
+                    copy.write_bytes(PLAIN.encode())
+                with self.at(self.made(copy, ago=60)):
+                    text = self.asked_in(sub)
+                self.assertIn("above the session's model", text)
+                self.assertIn("restart Claude Code so it loads", text)
+
+    def test_a_start_fork_refused_then_edited_waits_until_claude_code_reads_it(self):
+        path = self.put(FORK.format("opus").encode(), name="deploy")
+        self.recorded()
+        with self.at():
+            first = self.asked("deploy")
+        self.assertIn("above the session's model", first)
+        self.assertIn("and then try again in a few seconds", first)
+        path.write_bytes(FORK.format("haiku").encode())
+        with self.at({path: self.now - 2}):
+            text = self.asked("deploy")
+        self.assertIn("try again in a few seconds", text)
+        self.assertIn(".claude/skills/deploy/SKILL.md", text)
+        self.assertNotIn("forks a subagent", text)
+        with self.at({path: self.now - 12}):
+            self.assertEqual(self.asked("deploy"), "")
+
+    def test_a_start_fork_edited_just_now_waits_whatever_its_model(self):
+        for model in ("haiku", "sonnet"):
+            with self.subTest(model=model):
+                path = self.put(FORK.format(model).encode(), name="deploy")
+                self.recorded()
+                with self.at():
+                    self.assertEqual(self.asked("deploy"), "")
+                with self.at({path: self.now - 1}):
+                    self.assertIn("try again in a few seconds", self.asked("deploy"))
+                with self.at({path: self.now - 12}):
+                    self.assertEqual(self.asked("deploy"), "")
+
+    def test_a_start_fork_refused_then_made_inline_or_removed_waits(self):
+        for how in ("inline", "removed"):
+            with self.subTest(how=how):
+                (store.data_dir() / f"{skills.REFUSED_FILE}.json").unlink(missing_ok=True)
+                path = self.put(FORK.format("opus").encode(), name="deploy")
+                self.recorded()
+                with self.at():
+                    self.assertIn("above the session's model", self.asked("deploy"))
+                if how == "inline":
+                    path.write_bytes(PLAIN.encode())
+                else:
+                    shutil.rmtree(path.parent)
+                with self.at(self.made(path, ago=2)):
+                    self.assertIn("try again in a few seconds", self.asked("deploy"))
+                with self.at(self.made(path, ago=12)):
+                    self.assertEqual(self.asked("deploy"), "")
+
+    def test_a_fork_above_the_start_folder_edited_since_the_start_needs_a_restart(self):
+        sub = self.project / "sub"
+        with self.in_sub():
+            path = self.put(FORK.format("opus").encode(), name="deploy")
+            self.recorded_in(sub)
+            with self.at():
+                first = self.asked_in(sub)
+            self.assertIn("above the session's model", first)
+            self.assertIn("and then restart Claude Code", first)
+            path.write_bytes(FORK.format("haiku").encode())
+            for ago in (2, 60, 500):
+                with self.subTest(ago=ago), self.at({path: self.now - ago}):
+                    text = self.asked_in(sub)
+                    self.assertIn("restart Claude Code", text)
+                    self.assertNotIn("try again in a few seconds", text)
+            shutil.rmtree(path.parent)
+            with self.at(self.made(path, ago=60)):
+                self.assertIn("restart Claude Code", self.asked_in(sub))
+
+    def test_a_fork_above_the_start_folder_never_called_and_edited_needs_a_restart(self):
+        sub = self.project / "sub"
+        with self.in_sub():
+            path = self.put(FORK.format("haiku").encode(), name="deploy")
+            self.recorded_in(sub)
+            with self.at():
+                self.assertEqual(self.asked_in(sub), "")
+            path.write_bytes(FORK.format("sonnet").encode())
+            with self.at({path: self.now - 60}):
+                self.assertIn("restart Claude Code", self.asked_in(sub))
+
+    def test_a_checkout_of_many_start_skills_runs_once_claude_code_has_read_them(self):
+        self.put(PLAIN.encode(), name="other")
+        self.nested()
+        self.recorded()
+        made = [self.put(PLAIN.encode(), name=f"s{i:03d}") for i in range(100)]
+        made.append(self.put(FORK.format("haiku").encode(), name="deploy"))
+        with self.at(self.made(*made, ago=2)):
+            self.assertIn("try again in a few seconds", self.asked("deploy"))
+        with self.at(self.made(*made, ago=12)):
+            self.assertEqual(self.asked("deploy"), "")
+
+    def test_only_a_judged_start_fork_edited_just_now_waits(self):
+        self.put(FORK.format("opus").encode(), self.home / "skills", name="mine")
+        self.put(PLAIN.encode(), name="plain")
+        self.recorded()
+        for name, path in (("mine", self.home / "skills" / "mine" / "SKILL.md"),
+                           ("plain", self.project / ".claude" / "skills" / "plain" / "SKILL.md")):
+            with self.subTest(name=name), self.at({path: self.now - 1}):
+                self.assertEqual(self.asked(name), "")
+
+    def test_a_personal_folder_whose_name_line_names_another_holds_the_bare_name(self):
+        self.nested()
+        self.put(PLAIN.replace("---\n", "---\nname: other\n", 1).encode(), self.home / "skills", name="deploy")
+        self.recorded()
+        with self.at():
+            self.assertEqual(self.asked("deploy"), "")
+
+    def test_under_a_cap_an_edited_start_fork_keeps_the_strict_rule(self):
+        self.options(max_tier="sonnet")
+        path = self.put(FORK.format("opus").encode(), name="deploy")
+        self.recorded()
+        with self.at():
+            first = self.asked("deploy")
+        self.assertIn("above the max_tier", first)
+        self.assertNotIn("try again in a few seconds", first)
+        path.write_bytes(FORK.format("haiku").encode())
+        for ago in (2, 60):
+            with self.subTest(ago=ago), self.at({path: self.now - ago}), \
+                    mock.patch.object(skills, "_unloaded", side_effect=AssertionError):
+                text = self.asked("deploy")
+                self.assertIn("changed after this session started", text)
+                self.assertNotIn("try again in a few seconds", text)
+        self.held()
+        with self.at({path: self.now - 2}):
+            self.assertEqual(self.asked("deploy"), "")
+
 
 class AConfigChangeHook(SessionPluginCase):
     """`settings.change_hooked` finds a `ConfigChange` hook in any settings source, and counts one it can't read."""
@@ -3455,3 +3623,16 @@ class AConfigChangeHook(SessionPluginCase):
         (self.home / "settings.json").write_bytes(b"\xff")
         with mock.patch.object(settings, "_read", lambda path, read: None):
             self.assertTrue(settings.change_hooked(self.project, {}))
+
+    def test_only_a_matcher_that_can_match_skills_counts(self):
+        path = self.home / "settings.json"
+        for matcher, counts in ((None, True), ("", True), ("*", True), ("skills", True), ("user_settings|skills", True),
+                                ("project_settings, skills", True), ("^sk", True), (".*", True), ("[", True), (7, True),
+                                ("user_settings", False), ("user_settings|policy_settings", False), ("^user", False),
+                                ("skill", False), ("Skills", False)):
+            with self.subTest(matcher=matcher):
+                group = {"hooks": [{"type": "command", "command": "true"}]}
+                if matcher is not None:
+                    group["matcher"] = matcher
+                path.write_bytes(json.dumps({"hooks": {"ConfigChange": [group]}}).encode())
+                self.assertEqual(settings.change_hooked(self.project, {}), counts)

@@ -111,6 +111,9 @@ class _Search:
         self.shadowed = False  # a start, personal or --add-dir copy Claude Code surely offers holds the bare name
         self.active = False  # with no limit, a start skill the listing shows active past its `paths` holds the bare name
         self.fresh = ""  # with no limit, "wait" or "restart" where a copy that would hold the name isn't read yet
+        self.fresh_at: Path | None = None  # that copy
+        # With no limit, each start or main checkout copy found: whether Claude Code watches its folder, and `_unloaded`.
+        self.copies: dict[Path, tuple[bool, str]] = {}
         self.bundled = False  # else a bundled skill that is on holds it
         self.anchored: set[Path] = set()  # a nested skill file and folder the transcript dates, see `_nested_copy`
         self.unloaded: tuple | None = None  # why the transcript can't date a nested copy, for the refusal
@@ -411,8 +414,9 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
     # personal or --add-dir skill or command runs over it, and on a Skill call not one that sets disable-model-invocation;
     # a plugin's skill doesn't (measured on 2.1.351 and 2.1.352). A typed command says which copy Claude Code expanded.
     expanded = hook_input.get("hook_event_name") == "UserPromptExpansion" and not bundled
-    # Claude Code keeps running a nested copy it loaded, though its file changes or goes (measured on 2.1.351 and
-    # 2.1.352). With no limit the hook holds that copy only once it refused the file, as it can't read the copy before.
+    # Claude Code keeps running a nested copy it loaded, or a start copy in a folder it doesn't watch, though its file
+    # changes or goes, and one in a watched folder for about 4 seconds (measured on 2.1.351 and 2.1.352). With no limit
+    # the hook holds that copy only once it refused the file, as it can't read the copy before.
     # A start copy the listing shows active past its `paths`, or one Claude Code has read that settles the name, runs over
     # every such copy.
     kept = _kept_copy(name, files, snap.project, hook_input.get("transcript_path"), skill, it) \
@@ -425,7 +429,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
         entries = itertools.chain(entries, [(None, "bundled", _FORK_INFO)])
     for path, source, info in entries:
         if path is None:
-            owner, shown, nested = f"Claude Code's bundled {it}", "", False
+            owner, shown, nested, copy = f"Claude Code's bundled {it}", "", False, None
             names = "the model a general-purpose agent file or CLAUDE_CODE_SUBAGENT_MODEL names"
         else:
             read.append(info)
@@ -435,6 +439,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
             names, renew = f"the model the skill or its agent names ({shown})", ""
             nested = not limited and not expanded and source == "project" \
                 and _nested_rel(path, snap.project, False) is not None
+            copy = search.copies.get(path) if not limited and not expanded else None
             if path in search.anchored:
                 renew = RENEW
                 names += renew
@@ -531,10 +536,14 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                 if nested:
                     names += RENEW_ANY
                     _note_refused(path, name)
+                elif copy is not None:
+                    watch = copy[0] and not settings.change_hooked(snap.project, snap.read)
+                    names += RENEW_WAIT if watch else RENEW_ANY
+                    _note_refused(path, name, watch)
                 named = _named(info, definition, options)
                 moved = router._moved_text(reg, facts, named)
                 then = (f", or to type {'/' + label if label else 'its command'} to run it as written, which skips this check"
-                        + UNREAD_ADVICE.get(search.fresh, "") if not limited else
+                        + _advice(search, snap.project) if not limited else
                         " (a skill call has no model to raise)" if where.startswith("below") else "")
                 held = (f" This session was resumed, and a resumed session lists no skill again that its earlier run "
                         f"listed, so the router can't tell whether {_shown(search.doubts[0][1], snap.project)}, which its "
@@ -542,6 +551,9 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                         f"{NEW_SESSION}, and work on a matching file first, or to" if again and nested else " Ask the user to")
                 return _deny(f"{owner} forks a subagent on {cfg.plain(named, None) or base if moved else base}{moved}, "
                              f"{where}, so it can't run.{held} change {names}, or max_tier or min_tier in /config{then}.")
+        # Claude Code may still run the copy it read before the change, whose model the router can't read.
+        if copy is not None and copy[1]:
+            return _deny(_unread_copy(copy[1], path, skill, it, snap.project))
     if limited and not mod and not bundled:
         seen = [*(path for path, _ in files), *agent_files]
         unheld = _beside_own(name, skill, it, seen, search, snap.project) \
@@ -622,9 +634,10 @@ REFUSED_FILE = "refused-skills"
 KEPT_REFUSED = 64  # skill files one Claude Code process keeps, the latest
 
 
-def _refused(name: str, found: set[str], project: Path) -> list[tuple[Path, float]]:
+def _refused(name: str, found: set[str], project: Path) -> list[tuple[Path, float, bool]]:
     """The skill files this Claude Code process's Skill hook refused as running above the session's model, with no limit
-    set, that the lookup found (`found`) or that were called `name` or `folder:name`, each with when it refused them."""
+    set, that the lookup found (`found`) or that were called `name` or `folder:name`, each with when it refused them and
+    whether Claude Code watches its folder."""
     pid = os.environ.get("CLAUDE_PID")
     entry = store.load_entry(REFUSED_FILE, pid)
     kept = entry.get("files")
@@ -639,16 +652,17 @@ def _refused(name: str, found: set[str], project: Path) -> list[tuple[Path, floa
         named = len(prefix) < 2 and value.get("name") == leaf and (
             _nested_rel(Path(key), project, False) == prefix[0] if prefix else not value.get("qualified"))
         if key in found or named:
-            hits.append((Path(key), float(value["at"])))
+            hits.append((Path(key), float(value["at"]), value.get("watched") is True))
     return hits if hits and agents._same_start(entry, launch.started(pid)) else []
 
 
 def _kept_copy(name: str, files: list[Found], project: Path, log_path: object, skill: str, it: str) -> str | None:
-    """Why the call can't run where this process's hook refused a nested skill file for it and the file changed, went or
-    lost the name after that: Claude Code keeps any copy it loaded. Else None, as where the transcript shows
-    Claude Code first loaded the file after the refusal and it is unchanged since then."""
+    """Why the call can't run where this process's hook refused a nested or start skill file for it and the file changed,
+    went or lost the name after that: Claude Code keeps any copy it loaded, and a copy in a folder it watches until it
+    reads the change. Else None, as where the transcript shows Claude Code first loaded the file after the refusal and
+    it is unchanged since then."""
     found = {str(path) for path, _ in files}
-    for path, at in _refused(name, found, project):
+    for path, at, watched in _refused(name, found, project):
         try:
             own = os.lstat(path)
         except (OSError, ValueError):
@@ -668,6 +682,13 @@ def _kept_copy(name: str, files: list[Found], project: Path, log_path: object, s
             what = "another skill file took its name"
         else:
             continue
+        if watched:
+            if not _just_changed(path):
+                continue
+            return (f"the router refused {skill} at {_shown(path, project)} earlier in this Claude Code process, as "
+                    f"running above the session's model, and {what} just now, and Claude Code may still run the copy it "
+                    f"read before, which the router can't read, so {it} can't run yet. Ask the user to try again in a few "
+                    f"seconds, once Claude Code has read {_shown(path, project)}.")
         return (f"the router refused {skill} at {settings.shown(path, project)} earlier in this Claude Code process, as "
                 f"running above the session's model, and {what} after that, and Claude Code keeps any copy it loaded, "
                 f"which the router can't read, so {it} can't run. Ask the user to {RESTART_ANY}, which drops "
@@ -675,10 +696,10 @@ def _kept_copy(name: str, files: list[Found], project: Path, log_path: object, s
     return None
 
 
-def _note_refused(path: Path, name: str) -> None:
+def _note_refused(path: Path, name: str, watched: bool = False) -> None:
     """Keeps the path of a skill file refused as running above the session's model, when, the name it was called by
-    without its folder, and whether the call named a folder, for this Claude Code process; a record whose process ended
-    goes."""
+    without its folder, whether the call named a folder, and whether Claude Code watches the file's folder, for this
+    Claude Code process; a record whose process ended goes."""
     pid = os.environ.get("CLAUDE_PID")
     began = launch.started(pid)
     if began is None or not pid:
@@ -693,7 +714,8 @@ def _note_refused(path: Path, name: str) -> None:
             entry = {"started": began, "files": {}}
         files = entry["files"]
         files.pop(str(path), None)
-        files[str(path)] = {"at": store.now(), "name": name.rsplit(":", 1)[-1], **({"qualified": True} if ":" in name else {})}
+        files[str(path)] = {"at": store.now(), "name": name.rsplit(":", 1)[-1], **({"qualified": True} if ":" in name else {}),
+                            **({"watched": True} if watched else {})}
         for old in list(files)[:-KEPT_REFUSED]:
             del files[old]
         data[pid] = entry
@@ -1068,6 +1090,7 @@ RENEW = f" and then {NEW_SESSION}, since Claude Code keeps any copy it loaded"
 # With no limit only the `paths` rule reads the listing, so otherwise a resumed session in a new process runs what it loads.
 RESTART_ANY = "restart Claude Code, with a new session or this one resumed"
 RENEW_ANY = f" and then {RESTART_ANY}, since Claude Code keeps any copy it loaded"
+RENEW_WAIT = " and then try again in a few seconds, once Claude Code has read the change"
 LET_MOD = "let Model Router's mod run (an organization's allowManagedModsOnly stops it)"
 
 
@@ -2593,8 +2616,18 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     skill_mains, command_mains = {main for main, had, _ in began if not had}, {main for main, _, had in began if not had}
 
     # A folder only maybe added is searched, but can't outrank a nested skill, and no probe has loaded a managed skill.
-    loaded = {f / ".claude" for f in cfg.launch_folders()} | {base for base, source in bases if source == "user" and (
-        sure or base.parent not in added) and base.parent not in managed}
+    chain = {f / ".claude" for f in cfg.launch_folders()}
+    loaded = chain | {base for base, source in bases if source == "user" and (sure or base.parent not in added)
+                    and base.parent not in managed}
+    # Measured on 2.1.351 and 2.1.352: Claude Code watches the start folder's own skills and commands folders, the
+    # personal ones and an --add-dir folder's skills folder, not a folder above the start folder.
+    watched = {f / ".claude" for f in cfg.launch_folders()[:1]} | (loaded - chain)
+
+    def unread(hits: list[Found], base: Path, kind: str, seen: bool) -> None:
+        """With no limit, whether Claude Code holds each start or main checkout copy in `hits` as it is now."""
+        for path, source in hits if not limited else ():
+            if source == "project":
+                search.copies[path] = (seen, _unloaded(path, base, kind, project, cache, seen))
 
     def outranks(folder: Path, entry: str, path: Path, hits: list[Found], mains: set[Path],
                  skill: bool = True) -> tuple[bool, bool]:
@@ -2636,14 +2669,15 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
             wins = outranks(base / "skills", leaf, base / "skills" / leaf / "SKILL.md", hits, skill_mains)
             # With no limit, a copy Claude Code may not have read as it is now holds nothing.
             entry = base / "skills" / leaf / "SKILL.md"
-            why = _unloaded(entry, base, "skills", home, project, cache, base in loaded) \
-                if not limited and any(wins) else ""
+            unread(hits, base, "skills", base in watched)
+            why = (search.copies[entry][1] if entry in search.copies else _unloaded(
+                entry, base, "skills", project, cache, base in watched)) if not limited and any(wins) else ""
             shadowed = shadowed or wins[0] and not why
             holds = bool(wins[1]) and (not (added or listed or limited) or _named_at_start(entry, base, SKILL_BYTES))
             mine = base == home and holds and _personal_holds(entry, limited)
             own, kept = own or holds and bool(added or listed), kept or holds and not why
             first = first or mine and not why
-            search.fresh = _sooner(search.fresh, why if wins[0] and base != home or mine else "")
+            _freshen(search, why if wins[0] and base != home or mine else "", entry)
             read.append((base, i in lent, hits))
         # A managed skill runs over a personal one, and no probe has loaded one.
         first = first and not any(hits for base, _, hits in read if base.parent in managed)
@@ -2670,10 +2704,12 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
                 file = next((path for path, _ in hits if path.parent == base / "commands" / leaf), file)
                 wins = outranks(base / "commands", leaf, file, hits, command_mains, False)
             # Measured on 2.1.351 and 2.1.352: an --add-dir folder's command kept the copy read at the start.
-            why = _unloaded(file, base, "commands", home, project, cache, base in loaded and base.parent not in added) \
-                if not limited and wins[0] else ""
+            seen = base in watched and base.parent not in added
+            unread(hits, base, "commands", seen)
+            why = (search.copies[file][1] if file in search.copies else _unloaded(
+                file, base, "commands", project, cache, seen)) if not limited and wins[0] else ""
             shadowed = shadowed or wins[0] and not why
-            search.fresh = _sooner(search.fresh, why)
+            _freshen(search, why, file)
             holds = bool(wins[1]) and (not (listed or limited) or _named_at_start(file, base, FILE_BYTES))
             own, kept = own or holds and bool(listed), kept or holds and not why and source == "project"
             found += [] if left_out(base) or first and base != home and base.parent not in managed else hits
@@ -2862,11 +2898,12 @@ def _keeps_name(path: Path, most: int) -> bool:
     return info["name_sure"] and info["name"] in (None, path.parent.name if path.name == "SKILL.md" else path.stem)
 
 
-# Measured on 2.1.351 and 2.1.352: a skill written in a folder watched from the start first ran 4.1 to 4.4 s later, 16 runs.
+# Measured on 2.1.351 and 2.1.352: a skill or command written in a folder watched from the start first ran 4.1 to 4.5 s
+# later, 22 runs.
 RELOAD_SECONDS = 10.0
 UNREAD_ADVICE = {
-    "wait": ", or to try again in a few seconds, once Claude Code has read the copy of that name changed just now",
-    "restart": ", or to restart Claude Code so it loads the copy of that name made since it started"}
+    "wait": ", or to try again in a few seconds, once Claude Code has read {}, changed just now",
+    "restart": ", or to restart Claude Code so it loads {}, made or changed since it started"}
 
 
 def _sooner(was: str, why: str) -> str:
@@ -2874,29 +2911,58 @@ def _sooner(was: str, why: str) -> str:
     return was if was == "restart" or why not in UNREAD_ADVICE else why
 
 
-def _unloaded(path: Path, base: Path, kind: str, home: Path, project: Path, read: dict | None,
-              watched: bool = True) -> str:
-    """With no limit, why Claude Code may not hold the start, personal or command copy `path` in `base / kind` as it is
-    now: "restart" where that folder was missing at the start, is another folder or wasn't recorded, which Claude Code
-    never reads again, where it isn't `watched` for changes, or a `ConfigChange` hook may block the reload; "wait" where
-    it changed in the last few seconds; "named" for a personal skill that names another; else "". "" too where the
-    process start can't be read."""
-    began = launch.started(os.environ.get("CLAUDE_PID"))
-    if began is None:
+def _freshen(search: _Search, why: str, path: Path) -> None:
+    """Keeps `why` and its copy `path` in `search` where it is the sooner advice."""
+    kept = _sooner(search.fresh, why)
+    if kept != search.fresh:
+        search.fresh, search.fresh_at = kept, path
+
+
+def _advice(search: _Search, project: Path) -> str:
+    """The wait or restart advice for the copy that would hold the name, for a refusal's end."""
+    if search.fresh not in UNREAD_ADVICE or search.fresh_at is None:
         return ""
-    mine = base == home and kind == "skills"
-    if _changed(path, base, began) is not None:
-        folder = base / kind
-        was = _held().get(str(folder), ())
-        if was is None or was == () or not agents.same_folder(folder, was) or not watched \
-                or settings.change_hooked(project, read):
-            return "restart"
-        # Windows shows a rename into the name only on the folder above.
-        steps = (path, path.parent, folder) if WRITE_TIMES else (path, path.parent)
-        times = [when for step in steps if (when := _newest(step)) is not None]
-        if not times or store.now() - max(times) < RELOAD_SECONDS:
-            return "wait"
-    return "named" if mine and not _keeps_name(path, SKILL_BYTES) else ""
+    return UNREAD_ADVICE[search.fresh].format(_shown(search.fresh_at, project))
+
+
+def _unread_copy(why: str, path: Path, skill: str, it: str, project: Path) -> str:
+    """The refusal of a start or main checkout fork whose file Claude Code may not have read as it is now."""
+    shown = _shown(path, project)
+    if why == "wait":
+        return (f"{shown} changed just now, and Claude Code may still run the copy of {skill} it read before, which the "
+                f"router can't read, so {it} can't run yet. Ask the user to try again in a few seconds, once Claude Code "
+                f"has read {shown}.")
+    return (f"{shown} was made or changed after this Claude Code process started, and Claude Code may still run the copy "
+            f"of {skill} it read before, which the router can't read, so {it} can't run. Ask the user to {RESTART_ANY}, "
+            f"so it loads {shown} as it is now.")
+
+
+def _just_changed(path: Path) -> bool:
+    """Whether `path`, or the nearest folder above it that is there, changed in the last `RELOAD_SECONDS`."""
+    for step in (path, *list(path.parents)[:3]):
+        when = _newest(step)
+        if when is not None:
+            return store.now() - when < RELOAD_SECONDS
+    return True
+
+
+def _unloaded(path: Path, base: Path, kind: str, project: Path, read: dict | None, watched: bool = True) -> str:
+    """With no limit, why Claude Code may not hold the copy `path` in `base / kind` as it is now: "restart" where it
+    changed since the start and that folder was missing then, is another folder or wasn't recorded, which Claude Code
+    never reads again, or isn't `watched` for changes, or a `ConfigChange` hook may block the reload; "wait" where it
+    changed in the last few seconds; else "". "" too where the process start can't be read."""
+    began = launch.started(os.environ.get("CLAUDE_PID"))
+    if began is None or _changed(path, base, began) is None:
+        return ""
+    folder = base / kind
+    was = _held().get(str(folder), ())
+    if was is None or was == () or not agents.same_folder(folder, was) or not watched \
+            or settings.change_hooked(project, read):
+        return "restart"
+    # Windows shows a rename into the name only on the folder above.
+    steps = (path, path.parent, folder) if WRITE_TIMES else (path, path.parent)
+    times = [when for step in steps if (when := _newest(step)) is not None]
+    return "wait" if not times or store.now() - max(times) < RELOAD_SECONDS else ""
 
 
 def _personal_holds(path: Path, limited: bool) -> bool:

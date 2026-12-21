@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from dataclasses import dataclass
 from functools import cached_property
@@ -756,8 +757,30 @@ def change_hooked(project: Path, read: dict | None = None) -> bool:
     layers = [_read(p, read) for p in files]
     if None in layers:
         return True
-    return any(isinstance(data, dict) and isinstance(data.get("hooks"), dict) and data["hooks"].get("ConfigChange")
-               for data in [*(d for _, d in flag), *(d for layer in layers for d in layer)])
+    every = [*(d for _, d in flag), *(d for layer in layers for d in layer)]
+    return any(_skills_hooked(data["hooks"].get("ConfigChange")) for data in every
+               if isinstance(data, dict) and isinstance(data.get("hooks"), dict))
+
+
+def _skills_hooked(groups: object) -> bool:
+    """Whether `ConfigChange` hook groups hold one whose matcher can match the `skills` source; a shape this can't read
+    counts."""
+    if not isinstance(groups, list):
+        return bool(groups)
+    return any(not isinstance(group, dict) or _matches_skills(group.get("matcher")) for group in groups)
+
+
+def _matches_skills(matcher: object) -> bool:
+    """Whether a hook matcher matches `skills`, as Claude Code reads one: all for none, "" or "*", a list of exact names
+    where it holds only letters, digits, `_`, `-`, spaces, `,` and `|`, else a regular expression found anywhere in it."""
+    if not isinstance(matcher, str) or matcher in ("", "*"):
+        return True
+    if re.fullmatch(r"[A-Za-z0-9_\- ,|]+", matcher):
+        return "skills" in (part.strip() for part in re.split(r"[|,]", matcher))
+    try:
+        return re.search(matcher, "skills") is not None
+    except (re.error, RecursionError):
+        return True
 
 
 def listed_folders(project: Path) -> list[str]:
