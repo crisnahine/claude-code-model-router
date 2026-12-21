@@ -123,14 +123,11 @@ def _declare(kernel32, ntdll) -> None:
     void = ctypes.c_void_p
     kernel32.OpenProcess.argtypes, kernel32.OpenProcess.restype = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32], void
     kernel32.CloseHandle.argtypes = [void]
-    kernel32.GetCurrentProcess.argtypes, kernel32.GetCurrentProcess.restype = [], void
-    kernel32.ReadProcessMemory.argtypes = [void, void, void, ctypes.c_size_t, void]
     ntdll.NtQueryInformationProcess.argtypes = [void, ctypes.c_int, void, ctypes.c_ulong, void]
     ntdll.NtQueryInformationProcess.restype = ctypes.c_long
 
 
-_QUERY, _VM_READ = 0x1000, 0x0010  # PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ
-_BASIC, _WOW64, _COMMAND_LINE = 0, 26, 60  # NtQueryInformationProcess classes
+_QUERY, _COMMAND_LINE = 0x1000, 60  # PROCESS_QUERY_LIMITED_INFORMATION, and the NtQueryInformationProcess class
 
 
 def _windows_line(pid: int) -> str | None:
@@ -193,55 +190,6 @@ def _windows_args(pid: int) -> list[str] | None:
     return args if _windows_split(line) == args else None
 
 
-def _windows_environment(pid: int) -> list[bytes]:
-    """The `NAME=value` entries of process `pid`'s environment block on Windows, from its PEB's process parameters, as
-    UTF-8; empty where the block can't be read whole, or where this process or that one runs under WOW64, whose PEB
-    has another layout."""
-    import ctypes
-    if not 0 < pid < 1 << 32:
-        return []
-    kernel32, ntdll = _kernel32(), _ntdll()
-    _declare(kernel32, ntdll)
-    handle = kernel32.OpenProcess(_QUERY | _VM_READ, False, pid)
-    if not handle:
-        return []
-    word = ctypes.sizeof(ctypes.c_void_p)
-
-    def wow64(process) -> bool | None:
-        found = (ctypes.c_void_p * 1)()
-        return None if ntdll.NtQueryInformationProcess(process, _WOW64, found, word, None) != 0 else bool(found[0])
-
-    def read(address: int, size: int) -> bytes:
-        buf, done = ctypes.create_string_buffer(size), (ctypes.c_size_t * 1)()
-        kernel32.ReadProcessMemory(handle, address, buf, size, done)  # a partial copy keeps what it copied
-        return buf.raw[:min(done[0], size)]
-
-    def pointer(address: int) -> int:
-        raw = read(address, word)
-        return int.from_bytes(raw, "little") if len(raw) == word else 0
-
-    try:
-        if wow64(handle) is not False or wow64(kernel32.GetCurrentProcess()) is not False:
-            return []
-        basic = (ctypes.c_void_p * 6)()  # PROCESS_BASIC_INFORMATION: six fields, each as wide as a pointer
-        if ntdll.NtQueryInformationProcess(handle, _BASIC, basic, ctypes.sizeof(basic), None) != 0 or not basic[1]:
-            return []
-        # Offsets of PEB.ProcessParameters, and of its Environment and EnvironmentSize.
-        params_at, env_at, size_at = (0x20, 0x80, 0x3F0) if word == 8 else (0x10, 0x48, 0x290)
-        params = pointer(basic[1] + params_at)
-        block, size = (pointer(params + env_at), pointer(params + size_at)) if params else (0, 0)
-        if not block or not 4 <= size <= _MAX_BLOCK:
-            return []
-        raw = read(block, size)
-    finally:
-        kernel32.CloseHandle(handle)
-    text = raw[:len(raw) // 2 * 2].decode("utf-16-le", "surrogatepass")
-    end = text.find("\0\0")
-    if end < 0:
-        return []
-    return [entry.encode("utf-8", "surrogatepass") for entry in text[:end].split("\0") if entry]
-
-
 def _from_env(pid: str, args: list[str]) -> list[str]:
     """Claude Code puts the JSON list in CLAUDE_CODE_ARGS_FROM_ENV in place of a first argument `--args-from-env`; left as
     it is where that can't be read, which reads as unsure."""
@@ -262,8 +210,6 @@ def _environment(pid: str) -> list[bytes]:
         if sys.platform == "darwin":
             read = _darwin(int(pid))
             return read[1] if read else []
-        if sys.platform == "win32":
-            return _windows_environment(int(pid))
     except (OSError, ValueError, AttributeError, ImportError):
         pass
     return []
@@ -271,23 +217,18 @@ def _environment(pid: str) -> list[bytes]:
 
 def environ(pid: object, names: Iterable[str]) -> dict[str, str]:
     """The values `names` had in the environment process `pid` started with, for the names set there and no others. Empty
-    where it can't be read, as for another user's process. On Windows a name matches without case, and one that two
-    entries match is left out."""
+    where it can't be read: on Windows, whose environment block Claude Code rewrites with the settings' `env` (measured
+    on 2.1.351 and 2.1.352), and for another user's process."""
     wanted, found = set(names), _pid(pid)
     if not wanted or not found:
         return {}
-    fold = sys.platform == "win32"
-    asked = {name.upper() if fold else name: name for name in wanted}
-    values: dict[str, str] = {}
-    twice: set[str] = set()
+    values = {}
     for entry in _environment(found):
         name, sep, value = entry.partition(b"=")
-        key = asked.get(name.decode("utf-8", "replace").upper() if fold else name.decode("utf-8", "replace"))
-        if sep and key is not None:
-            if fold and key in values:
-                twice.add(key)
+        key = name.decode("utf-8", "replace")
+        if sep and key in wanted:
             values[key] = value.decode("utf-8", "replace")
-    return {key: value for key, value in values.items() if key not in twice}
+    return values
 
 
 def _kernel32():

@@ -1,11 +1,10 @@
-"""What the hook reads on Windows that it reads another way on macOS and Linux: the Claude Code process's command line,
-its environment block, and the managed settings Windows keeps in the registry. Windows' own calls are faked here, so these
-run on any system; the tests that call the real ones run on Windows only."""
+"""What the hook reads on Windows that it reads another way on macOS and Linux: the Claude Code process's command line and
+the managed settings Windows keeps in the registry. Windows' own calls are faked here, so these run on any system; the
+tests that call the real ones run on Windows only."""
 from __future__ import annotations
 
 import contextlib
 import ctypes
-import io
 import json
 import os
 import struct
@@ -14,7 +13,6 @@ import sys
 import time
 import types
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
 import test_session_plugins as plugin_cases
@@ -22,7 +20,6 @@ from support import Sandbox
 from modelrouter import hooks, launch, settings
 
 PID = "4242"
-CANARY = "canary-secret-7f3a91"
 WORD = ctypes.sizeof(ctypes.c_void_p)
 MISMATCH = -1073741820  # STATUS_INFO_LENGTH_MISMATCH as a signed NTSTATUS
 
@@ -57,38 +54,19 @@ EDGES = {"", 'C:\\a\\"b c" d', '"a"b c', 'claude a"b"" c d', 'claude """"', 'cla
 
 
 class FakeWindows:
-    """kernel32, ntdll and shell32 as the Windows readers call them: a process with a command line and, at made-up
-    addresses, its PEB, process parameters and environment block. `split` stands in for CommandLineToArgvW."""
+    """kernel32, ntdll and shell32 as the command-line reader calls them, for a process with command line `line`. `split`
+    stands in for CommandLineToArgvW."""
 
-    PEB, PARAMS, ENV = 0x10_0000, 0x20_0000, 0x30_0000
-
-    def __init__(self, line: str = "claude -p", block: list[str] | None = None, opens: bool = True,
-                 wow64: bool = False, self_wow64: bool = False, split=None, size: int | None = None,
-                 status: int = 0, moved: bool = False, cut: int | None = None) -> None:
+    def __init__(self, line: str = "claude -p", opens: bool = True, split=None, status: int = 0, moved: bool = False) -> None:
         self.opened, self.closed, self.freed, self.opens = [], [], [], opens
-        raw = "".join(entry + "\0" for entry in block or ["PATH=C:\\bin"]).encode("utf-16-le") + b"\0\0"
-        params_at, env_at, size_at = (0x20, 0x80, 0x3F0) if WORD == 8 else (0x10, 0x48, 0x290)
-        pack = (lambda n: struct.pack("<Q", n)) if WORD == 8 else (lambda n: struct.pack("<I", n))
-        params = bytearray(size_at + WORD)
-        params[env_at:env_at + WORD] = pack(self.ENV)
-        params[size_at:size_at + WORD] = pack(len(raw) if size is None else size)
-        peb = bytearray(params_at + WORD)
-        peb[params_at:params_at + WORD] = pack(self.PARAMS)
-        self.memory = {self.PEB: bytes(peb), self.PARAMS: bytes(params), self.ENV: raw[:cut] if cut else raw}
 
         def open_process(access, inherit, pid):
             self.opened.append((access, pid))
             return 77 if opens else 0
 
         def query(handle, kind, buffer, length, returned):
-            if status:
-                return status
-            if kind == 26:
-                buffer[0] = 1 if (self_wow64 if handle == -1 else wow64) else 0
-                return 0
-            if kind == 0:
-                buffer[1] = self.PEB
-                return 0
+            if status or kind != 60:
+                return status or -1
             text = line.encode("utf-16-le", "surrogatepass")
             head = 2 * WORD
             returned[0] = head + len(text)
@@ -100,16 +78,6 @@ class FakeWindows:
             ctypes.memmove(at + head, text, len(text))
             return 0
 
-        def read(handle, address, buffer, size, done):
-            for start, data in self.memory.items():
-                if start <= address < start + len(data):
-                    got = data[address - start:address - start + size]
-                    ctypes.memmove(buffer, got, len(got))
-                    done[0] = len(got)
-                    return int(len(got) == size)
-            done[0] = 0
-            return 0
-
         def argv_w(text, count):
             found = split(text) if split else launch.crt_split(text)
             if found is None:
@@ -117,9 +85,8 @@ class FakeWindows:
             count[0] = len(found)
             return found
 
-        self.OpenProcess, self.GetCurrentProcess = open_process, lambda: -1
+        self.OpenProcess, self.NtQueryInformationProcess, self.CommandLineToArgvW = open_process, query, argv_w
         self.CloseHandle, self.LocalFree = lambda handle: self.closed.append(handle), lambda memory: self.freed.append(memory)
-        self.ReadProcessMemory, self.NtQueryInformationProcess, self.CommandLineToArgvW = read, query, argv_w
 
 
 @contextlib.contextmanager
@@ -169,57 +136,12 @@ class WindowsCommandLine(unittest.TestCase):
             for pid in ("0", "99999999999", None, "-1"):
                 self.assertIsNone(launch.argv(pid), pid)
 
-    def test_args_from_env_takes_its_list_from_the_environment_block(self):
-        listed = json.dumps(["-p", "go", "--add-dir", "C:\\a b"])
-        fake = FakeWindows("claude.exe --args-from-env --model x", [f"CLAUDE_CODE_ARGS_FROM_ENV={listed}"])
-        with on_windows(fake):
-            self.assertEqual(launch.argv(PID), ["claude.exe", "-p", "go", "--add-dir", "C:\\a b", "--model", "x"])
-        fake = FakeWindows("claude.exe --args-from-env go", ["PATH=x"])
-        with on_windows(fake):
+    def test_args_from_env_reads_as_unsure_since_no_launch_environment_is_read(self):
+        with on_windows(FakeWindows("claude.exe --args-from-env go")):
             args = launch.argv(PID)
+            self.assertEqual(launch.environ(PID, ["CLAUDE_CODE_ARGS_FROM_ENV"]), {})
         self.assertEqual(args, ["claude.exe", "--args-from-env", "go"])
         self.assertFalse(launch.options(args)[1])
-
-
-class WindowsEnvironmentBlock(unittest.TestCase):
-    def test_only_the_names_asked_for_come_back_whatever_their_case(self):
-        block = ["Path=C:\\bin", "Anthropic_Model=opus", f"SECRET_TOKEN={CANARY}", "=C:=C:\\work", "CLAUDE_CODE_SUBAGENT_EFFORT=low"]
-        fake = FakeWindows(block=block)
-        out, err = io.StringIO(), io.StringIO()
-        with on_windows(fake), redirect_stdout(out), redirect_stderr(err):
-            found = launch.environ(PID, ["ANTHROPIC_MODEL", "claude_code_subagent_effort", "ANTHROPIC_DEFAULT_OPUS_MODEL"])
-        self.assertEqual(found, {"ANTHROPIC_MODEL": "opus", "claude_code_subagent_effort": "low"})
-        self.assertNotIn(CANARY, repr(found) + out.getvalue() + err.getvalue())
-        self.assertEqual(fake.opened, [(0x1010, 4242)])
-        self.assertEqual(fake.closed, [77])
-
-    def test_off_windows_a_name_still_matches_only_with_its_case(self):
-        with mock.patch.object(launch.sys, "platform", "linux"), \
-                mock.patch.object(launch, "_environment", return_value=[b"Anthropic_Model=opus"]):
-            self.assertEqual(launch.environ(PID, ["ANTHROPIC_MODEL"]), {})
-
-    def test_a_name_two_entries_match_is_left_out(self):
-        with on_windows(FakeWindows(block=["ANTHROPIC_MODEL=opus", "anthropic_model=haiku", "X=1"])):
-            self.assertEqual(launch.environ(PID, ["ANTHROPIC_MODEL", "X"]), {"X": "1"})
-
-    def test_a_wow64_process_on_either_side_gives_nothing(self):
-        for fake in (FakeWindows(block=["X=1"], wow64=True), FakeWindows(block=["X=1"], self_wow64=True)):
-            with self.subTest(fake=fake), on_windows(fake):
-                self.assertEqual(launch.environ(PID, ["X"]), {})
-                self.assertEqual(fake.closed, [77])
-
-    def test_a_block_that_cant_be_read_whole_gives_nothing(self):
-        for fake in (FakeWindows(block=["X=1"], opens=False), FakeWindows(block=["X=1"], status=-1073741790),
-                     FakeWindows(block=["X=1"], size=0), FakeWindows(block=["X=1"], size=(1 << 20) + 2),
-                     FakeWindows(block=["X=1", "Y=2"], cut=8), FakeWindows(block=["X=1"], size=6)):
-            with self.subTest(fake=fake), on_windows(fake):
-                self.assertEqual(launch.environ(PID, ["X"]), {})
-        with mock.patch.object(launch.sys, "platform", "win32"), mock.patch.object(launch, "_kernel32", side_effect=OSError):
-            self.assertEqual(launch.environ(PID, ["X"]), {})
-
-    def test_a_size_past_the_readable_memory_still_reads_up_to_the_end_mark(self):
-        with on_windows(FakeWindows(block=["X=1"], size=4096)):
-            self.assertEqual(launch.environ(PID, ["X"]), {"X": "1"})
 
 
 FILETIME_EPOCH = 116_444_736_000_000_000  # 1970 as a FILETIME, which counts 100 ns from 1601
@@ -487,14 +409,10 @@ class RealWindowsProcess(unittest.TestCase):
             time.sleep(0.05)
         self.assertEqual(found, [sys.executable, "-c", "import time; time.sleep(30)", *args])
 
-    def test_a_child_gives_the_values_it_started_with_for_the_names_asked_for_only(self):
-        proc = self.child([], {**os.environ, "MR_LAUNCH_CANARY_A": "first", "MR_LAUNCH_CANARY_SECRET": CANARY})
-        deadline, found = time.monotonic() + 10, {}
-        while time.monotonic() < deadline and not found:
-            found = launch.environ(str(proc.pid), ["mr_launch_canary_a", "MR_LAUNCH_ABSENT"])
-            time.sleep(0.05)
-        self.assertEqual(found, {"mr_launch_canary_a": "first"})
-        self.assertEqual(launch.environ(str(proc.pid), ["MR_LAUNCH_CANARY_SECRET"]), {"MR_LAUNCH_CANARY_SECRET": CANARY})
+    def test_a_child_gives_no_launch_environment(self):
+        # Windows keeps a process's current environment, which Claude Code rewrites with the settings' env.
+        proc = self.child([], {**os.environ, "MR_LAUNCH_PROBE_A": "first"})
+        self.assertEqual(launch.environ(str(proc.pid), ["MR_LAUNCH_PROBE_A"]), {})
 
     def test_a_process_that_isnt_there_gives_nothing(self):
         self.assertIsNone(launch.argv("4294967294"))

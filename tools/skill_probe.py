@@ -6,8 +6,9 @@ The model reads a file that loads nested skills on Fable, then calls skills that
 Fable, a copy in an `--add-dir` folder whose name has a space, a `--plugin-dir` plugin's skill by `plugin:skill`, a
 personal copy that holds its name over a nested one unless `--setting-sources project` leaves it out, and the bundled
 `simplify`, which holds its name over a nested one unless `disableBundledSkills` in `--settings` turns it off. One session
-takes its arguments from `--args-from-env`. On Windows the first session also starts from cmd, PowerShell and Git Bash. A
-second plugin's hook records what the router's launch readers gave. Run from the repository root, with `claude` on PATH:
+takes its arguments from `--args-from-env`, which reads as unsure on Windows, where every fork it calls is refused. On
+Windows the first session also starts from cmd, PowerShell and Git Bash. A second plugin's hook records what the router's
+launch readers gave. Run from the repository root, with `claude` on PATH:
 python3 tools/skill_probe.py
 """
 from __future__ import annotations
@@ -159,27 +160,31 @@ def build(home: str, count: int) -> dict:
 
 
 def sessions(paths: dict) -> list:
-    """Each session as its label, its arguments after `claude`, the variables it adds, how it starts, and its skill calls
-    with what each must do: run its fork on haiku, run with no refusal, or be refused."""
+    """Each session as its label, its arguments after `claude`, the variables it adds, how it starts, its skill calls with
+    what each must do (run its fork on haiku, run with no refusal and no fork, or be refused), and whether the router reads
+    its arguments for sure."""
     common = ["--output-format", "json", "--permission-mode", "dontAsk", "--model", "opus", "--allowedTools", "Skill", "Read",
               "--strict-mcp-config", "--plugin-dir", paths["copy"], "--plugin-dir", paths["extra"]]
     flags = ["-p", GO, *common, "--add-dir", paths["far"]]
     read = (os.path.join(paths["work"], *READ.split("/")), "read")
     first = [read, ("light", "haiku"), ("heavy", "refused"), ("far", "haiku"), ("probe-extra:near", "haiku"),
              ("dual", "haiku"), ("simplify", "runs")]
+    # Windows keeps no launch environment to read the list from, so there every call is refused.
+    windows = os.name == "nt"
     found = [
-        ("Flags", [*flags, "--settings", json.dumps(LIMIT)], {}, "direct", first),
+        ("Flags", [*flags, "--settings", json.dumps(LIMIT)], {}, "direct", first, True),
         ("Setting sources", ["-p", GO, *common, "--setting-sources", "project", "--settings", json.dumps(LIMIT)], {}, "direct",
-         [read, ("light", "haiku"), ("dual", "refused")]),
+         [read, ("light", "haiku"), ("dual", "refused")], True),
         ("Bundled skills off", ["-p", GO, *common, "--settings", json.dumps({**LIMIT, "disableBundledSkills": True})], {},
-         "direct", [read, ("light", "haiku"), ("simplify", "refused")]),
+         "direct", [read, ("light", "haiku"), ("simplify", "refused")], True),
         ("Args from env", ["--args-from-env"], {"CLAUDE_CODE_ARGS_FROM_ENV": json.dumps([*flags, "--settings", paths["flag"]])},
-         "direct", [read, ("far", "haiku"), ("heavy", "refused"), ("dual", "haiku")]),
+         "direct", [read, ("far", "refused" if windows else "haiku"), ("heavy", "refused"),
+                    ("dual", "refused" if windows else "haiku")], not windows),
     ]
-    if os.name == "nt":
+    if windows:
         # A shell builds the command line itself, so each one's quoting of the folders with a space is read.
         for shell in ("cmd", "powershell", "bash"):
-            found.append((f"Flags from {shell}", [*flags, "--settings", paths["flag"]], {}, shell, first))
+            found.append((f"Flags from {shell}", [*flags, "--settings", paths["flag"]], {}, shell, first, True))
     return found
 
 
@@ -234,14 +239,14 @@ def launch_rows(record: str) -> list:
         return []
 
 
-def launch_lines(record: str) -> dict:
-    """What the second plugin's hook recorded about the launch readers: the arguments were read for sure, and the launch
-    environment gave no value the settings `env` set and, where the system keeps the launch values, kept the one it
-    replaced."""
+def launch_lines(record: str, sure: bool) -> dict:
+    """What the second plugin's hook recorded about the launch readers: the arguments were read, for sure where `sure`,
+    and the launch environment gave no value the settings `env` set and, off Windows, kept the one it replaced."""
     rows = launch_rows(record)
     every = lambda key: bool(rows) and all(row.get(key) for row in rows)  # noqa: E731
     lines = {
-        "the router read the launch arguments for sure": every("argv") and every("options_sure"),
+        "the router read the launch arguments " + ("for sure" if sure else "and found them unsure"):
+            every("argv") and (every("options_sure") if sure else not any(row["options_sure"] for row in rows)),
         "the launch environment gave no value the settings env set, which the hook got":
             every("hook_got_settings_env") and not any(row["settings_value"] for row in rows),
     }
@@ -253,7 +258,7 @@ def launch_lines(record: str) -> dict:
 
 
 def run_session(claude: str, port: int, home: str, work: str, number: int, label: str, args: list, added: dict, via: str,
-                calls: list) -> int:
+                calls: list, sure: bool) -> int:
     """One session in its own config folder; prints a line per check and returns the exit code."""
     seen.clear()
     steps[:] = calls
@@ -269,7 +274,7 @@ def run_session(claude: str, port: int, home: str, work: str, number: int, label
         return 0
     done, timed_out = run_limited(command, SESSION_TIMEOUT, cwd=work, env=env)
     version = run_limited([claude, "--version"], VERSION_TIMEOUT, env=env)[0].stdout.strip() or "unknown"
-    lines = {**checked(calls), **launch_lines(record)}
+    lines = {**checked(calls), **launch_lines(record, sure)}
     print(f"{label}: {platform.system()} {platform.release()}, Python {platform.python_version()}, Claude Code {version}, "
           f"exit {'timed out' if timed_out else done.returncode}")
     for name, passed in lines.items():

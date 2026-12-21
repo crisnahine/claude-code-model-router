@@ -70,9 +70,8 @@ class LaunchEnvironment(Sandbox):
             self.assertEqual(launch.environ(PID, ["ANTHROPIC_MODEL"]), {})
             self.assertEqual(launch.argv(PID), ["claude", "ANTHROPIC_MODEL=haiku"])
 
-    def test_an_unreadable_process_or_a_bad_id_gives_nothing(self):
-        with mock.patch.object(launch.sys, "platform", "win32"), mock.patch("builtins.open") as opened, \
-                mock.patch.object(launch, "_kernel32", side_effect=OSError):
+    def test_an_unreadable_process_or_a_bad_id_or_windows_gives_nothing(self):
+        with mock.patch.object(launch.sys, "platform", "win32"), mock.patch("builtins.open") as opened:
             self.assertEqual(launch.environ(PID, ["ANTHROPIC_MODEL"]), {})
         opened.assert_not_called()
         with mock.patch.object(launch.sys, "platform", "linux"), mock.patch("builtins.open", side_effect=PermissionError):
