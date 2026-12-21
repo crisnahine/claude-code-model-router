@@ -2016,6 +2016,7 @@ class AStartCopyReachedThroughALink(SessionPluginCase):
         self.assertEqual(self.asked("deploy"), "")
 
 
+@unittest.skipIf(os.name == "nt", "a symlink needs a privilege on Windows, and links there stay refused")
 class ChurnAboveALinkTarget(SessionPluginCase):
     """Ordinary changes in the folders above a linked skill's target, after a session start that recorded them, leave
     it running; a folder swapped in still refuses."""
