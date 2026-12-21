@@ -1630,9 +1630,10 @@ def _log(path: object, began: float | None) -> _Log | None:
     return cfg._kept(("load log", path, began), read)
 
 
-def _listings(log: _Log, leaf: str) -> Iterable[tuple[int, float, dict | None, list[str]]]:
+def _listings(log: _Log, leaf: str, earlier: bool = False) -> Iterable[tuple[int, float, dict | None, list[str]]]:
     """Each skill listing row of this process in the main transcript whose names hold `leaf` or end in `:leaf`, last
-    first: where it starts, its time, its line for each name (None where its shape isn't read here), and its names."""
+    first: where it starts, its time, its line for each name (None where its shape isn't read here), and its names.
+    With `earlier`, the rows of the processes before it instead."""
     rows = log.main.rows("listing")
     _keep_marks(log)
     for at in reversed(rows):
@@ -1650,14 +1651,17 @@ def _listings(log: _Log, leaf: str) -> Iterable[tuple[int, float, dict | None, l
             continue
         if found[1] < log.began:
             log.resumed = True
+            if not earlier:
+                continue
+        elif earlier:
             continue
         yield at, found[1], transcript.listing_entries(listing), names
 
 
-def _latest_listing(log: _Log, leaf: str) -> dict | None:
+def _latest_listing(log: _Log, leaf: str, earlier: bool = False) -> dict | None:
     """The lines of this process's last listing row that names `leaf`, or a nested `folder:leaf`; None where there is
-    none, or where its lines can't be read."""
-    for _, _, entries, names in _listings(log, leaf):
+    none, or where its lines can't be read. With `earlier`, of the processes before it."""
+    for _, _, entries, names in _listings(log, leaf, earlier):
         if entries is None:
             return None
         if leaf in entries or any(_unknown_or_nested(text, leaf) for key, text in entries.items() if key.endswith(f":{leaf}")):
@@ -1665,11 +1669,11 @@ def _latest_listing(log: _Log, leaf: str) -> dict | None:
     return None
 
 
-def _bare_line(log: _Log, leaf: str) -> str | None:
+def _bare_line(log: _Log, leaf: str, earlier: bool = False) -> str | None:
     """The bare name's line in this process's last listing row in the main transcript that has one, where no later row
     lists a `folder:leaf` that may hold the name: a nested copy's `from` line, or a line cut short. A `scoped to` line
-    names the bare name as held, so it passes, as a plugin's line does."""
-    for _, _, entries, _ in _listings(log, leaf):
+    names the bare name as held, so it passes, as a plugin's line does. With `earlier`, of the processes before it."""
+    for _, _, entries, _ in _listings(log, leaf, earlier):
         if entries is None:
             return None
         if leaf in entries:
@@ -1996,7 +2000,9 @@ def _nested_copy(name: str, files: list[Found], search: _Search, log_path: objec
         return files  # a start copy the lookup found
     log = _log(log_path, launch.started(os.environ.get("CLAUDE_PID")))
     entries = _latest_listing(log, leaf) if log is not None else None
-    search.resumed = log is not None and log.resumed
+    # A new session helps only where the earlier run's own listing let the name through.
+    before = _latest_listing(log, leaf, True) if log is not None and log.resumed else None
+    search.resumed = before is not None and _holder(before, leaf, rel) is not None
     held = _holder(entries, leaf, rel) if entries is not None else None
     if held is None:
         return files
@@ -2035,7 +2041,7 @@ def _gated_listed(name: str, files: list[Found], search: _Search, log_path: obje
     log = _log(log_path, launch.started(os.environ.get("CLAUDE_PID")))
     if log is not None and _bare_line(log, name) == GATED_LINES[name]:
         search.strict = ""
-    search.resumed = log is not None and log.resumed
+    search.resumed = log is not None and log.resumed and _bare_line(log, name, True) == GATED_LINES[name]
 
 
 def _active_paths(leaf: str, search: _Search, project: Path, log_path: str | None, cache: dict | None) -> bool:
@@ -2049,7 +2055,7 @@ def _active_paths(leaf: str, search: _Search, project: Path, log_path: str | Non
     base, path, skill, _ = search.doubts[0]
     log = _log(log_path, launch.started(os.environ.get("CLAUDE_PID")))
     line = _bare_line(log, leaf) if log is not None else None
-    search.resumed = log is not None and log.resumed
+    search.resumed = log is not None and log.resumed and _bare_line(log, leaf, True) in (_listed_as(path, leaf) or (),)
     if line is None:
         return False
     if line != _listed_as(path, leaf):
@@ -2067,8 +2073,8 @@ LISTED_CHARS = 1536  # the most of a skill's description and `when_to_use` a lis
 
 def _listed_as(path: Path, leaf: str) -> str | None:
     """A skill file's line in a skill listing, as Claude Code writes it, where this reader is sure of it: its
-    `description`, or with none the body's first line that isn't empty, then " - " and its `when_to_use` where it has
-    one, with < and > as entities (measured on 2.1.351 and 2.1.352)."""
+    `description`, or with none the body's first line that isn't empty, less a heading's opening hashes, then " - " and
+    its `when_to_use` where it has one, with < and > as entities (measured on 2.1.351 and 2.1.352)."""
     raw = store.read_head(path, agents.HEAD_BYTES)
     head = raw.decode("utf-8-sig", "replace") if raw is not None else ""
     opener = agents._OPEN.match(head)
@@ -2079,10 +2085,17 @@ def _listed_as(path: Path, leaf: str) -> str | None:
     if state not in ("calm", "retry") or agents.rewritten(state, entries, ("description", "when_to_use")):
         return None
     described, when = _text_key(text, "description"), _text_key(text, "when_to_use")
+    described = described.rstrip("\n") if described is not None else None
+    when = when.replace("\n", " ") if when is not None else None
     if described is None and not _has_key(text, "description"):
         body = head[opener.end() + len(text):].split("\n", 1)[1:]
-        described = next((line.strip() for line in "".join(body).split("\n") if line.strip()), None)
-        described = None if described is None or described.startswith("#") else described
+        first = next((line for line in "".join(body).split("\n") if line.strip()), "")
+        # An indented heading, or hashes alone, isn't read here.
+        heading = re.match(r"#+[ \t]+(?=\S)", first)
+        described = first[heading.end():].strip() if heading else first.strip() or None
+        if heading is None and described is not None and described.startswith("#") \
+                and (not first.startswith("#") or not described.strip("#")):
+            described = None
     if not described or when is None and _has_key(text, "when_to_use"):
         return None
     shown = (f"{described} - {when}" if when else described).replace("<", "&lt;").replace(">", "&gt;")
@@ -2095,24 +2108,28 @@ def _has_key(text: str, key: str) -> bool:
 
 def _text_key(text: str, key: str) -> str | None:
     """A frontmatter key's text where this reader is sure of it: one plain or quoted value on its line, or a folded
-    block of lines at one indent, which YAML joins with spaces."""
+    block of lines at one indent. Claude Code lists a folded block's lines and paragraphs joined by one space each, and
+    `>` ends it with a line break (measured on 2.1.351 and 2.1.352)."""
     value, sure = agents._scalar(text, key)
     if sure:
         return value
     lines = text.split("\n")
     keyed = [i for i, line in enumerate(lines) if key in line and agents._keyed(agents._MAYBE_KEY, key).match(line)]
-    if len(keyed) != 1 or agents._uncomment(lines[keyed[0]][len(key) + 1:]) not in (">", ">-") \
-            or not lines[keyed[0]].startswith(f"{key}:"):
+    style = agents._uncomment(lines[keyed[0]][len(key) + 1:]) if len(keyed) == 1 else None
+    if style not in (">", ">-") or not lines[keyed[0]].startswith(f"{key}:"):
         return None
     block = []
     for line in lines[keyed[0] + 1:]:
-        if not line.startswith(" "):
+        if line.strip() and not line.startswith(" "):
             break
         block.append(line)
-    if not block or "\t" in "".join(block) or len({len(line) - len(line.lstrip(" ")) for line in block}) != 1 \
-            or any(not line.strip() for line in block):
+    while block and not block[-1].strip():
+        block.pop()
+    indents = {len(line) - len(line.lstrip(" ")) for line in block if line.strip()}
+    if not block or not block[0].strip() or "\t" in "".join(block) or len(indents) != 1 \
+            or any(not line.strip() and len(line) > min(indents) for line in block):
         return None
-    return " ".join(line.strip() for line in block)
+    return " ".join(line.strip() for line in block if line.strip()) + ("\n" if style == ">" else "")
 
 
 def _bundled(name: str, project: Path, read: dict | None = None) -> bool:

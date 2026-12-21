@@ -376,11 +376,15 @@ def _opens(line: str, name: str) -> str | None:
     return "other" if not rest or rest.startswith(": ") else None
 
 
+# The lines a row of skills MCP servers serve opens and ends with.
+MCP_OPENS, MCP_ENDS = "The skills below are served by MCP servers.", "End of the skills that MCP servers serve."
+
+
 def listing_entries(attachment: object) -> dict[str, str | None] | None:
     """A skill listing row's line for each name it lists, by name, or None where its shape isn't one read here. Each
     entry opens with `- name` in the order of `names`, and a description that holds a line break goes on in the lines
     after it. Only a `- name: text` entry gives its line; one with an alias, or a bare name past the listing budget,
-    gives None."""
+    gives None. A row of skills MCP servers serve is read past the lines it opens and ends with."""
     content = attachment.get("content") if isinstance(attachment, dict) else None
     names = attachment.get("names") if isinstance(attachment, dict) else None
     if not isinstance(content, str) or not isinstance(names, list) or not names \
@@ -390,7 +394,10 @@ def listing_entries(attachment: object) -> dict[str, str | None] | None:
     lines: list[str] = []
     plain = False
     at = 0  # the next name whose line is looked for
-    for line in content.split("\n"):
+    rows = content.split("\n")
+    if rows[0].startswith(MCP_OPENS):
+        rows = rows[1:-1] if rows[-1].startswith(MCP_ENDS) else rows[1:]
+    for line in rows:
         shape = _opens(line, names[at]) if at < len(names) else None
         if shape is not None:
             if lines:

@@ -235,6 +235,14 @@ class ANestedSkillWithALoadRecord(NestedCase):
         self.assertEqual(transcript.listing_entries({"names": ["a", "b"], "content": "- a: one\n- b"}),
                          {"a": "- a: one", "b": None})
 
+    def test_a_later_row_of_skills_mcp_servers_serve_is_read(self):
+        self.loads()
+        self.log.raw_listing(self.t, ["srv:deploy"], "The skills below are served by MCP servers. Use them as any other "
+                             "skill.\n- srv:deploy: \"Deploys\"\nEnd of the skills that MCP servers serve.")
+        self.assertEqual(self.at(), "")
+        self.log.raw_listing(self.t + 1, ["srv:deploy"], "A preface the router doesn't know.\n- srv:deploy: \"Deploys\"")
+        self.assertIn("in a nested folder", self.at())
+
     def test_a_listing_with_a_description_over_more_than_one_line_is_read(self):
         self.log.read(self.t, self.folder(), "apps/web", ["deploy"])
         self.log.listing(self.t + 1, ("claude-api", "Reference\nTRIGGER: read first\nSKIP: other providers"),
@@ -303,6 +311,19 @@ class AResumedSession(NestedCase):
         self.log.prompt(self.when - 100)
         self.log.listing(self.when - 100, ("deploy", nested()), ("schedule", GATED["schedule"]), initial=True)
         self.assertIn("This session was resumed", self.at("schedule"))
+
+    def test_two_packages_the_earlier_process_listed_keep_the_plain_text(self):
+        self.log.prompt(self.when - 100)
+        self.log.listing(self.when - 100, ("apps/web:deploy", nested()), ("apps/api:deploy", nested("apps/api")))
+        self.log.read(self.t, self.folder(), "apps/web", ["deploy"], None)
+        text = self.at()
+        self.assertIn("in a nested folder", text)
+        self.assertNotIn("resumed", text)
+
+    def test_a_gated_skill_the_earlier_process_listed_with_another_line_keeps_the_plain_text(self):
+        self.log.prompt(self.when - 100)
+        self.log.listing(self.when - 100, ("deploy", nested()), ("schedule", "Another line"), initial=True)
+        self.assertNotIn("resumed", self.at("schedule"))
 
     def test_a_session_with_no_earlier_listing_keeps_the_plain_text(self):
         self.log.read(self.t, self.folder(), "apps/web", ["deploy"], None)
@@ -783,7 +804,16 @@ class AnActivePathsStartCopy(NestedCase):
     def test_rows_from_an_earlier_process_refuse(self):
         self.log.prompt(self.when - 100)
         self.log.listing(self.when - 100, ("deploy", "d"))
-        self.assertIn("`paths`", self.at())
+        text = self.at()
+        self.assertIn("`paths`", text)
+        self.assertIn("This session was resumed", text)
+
+    def test_an_earlier_row_with_another_line_gives_no_new_session_advice(self):
+        self.log.prompt(self.when - 100)
+        self.log.listing(self.when - 100, ("deploy", "another"))
+        text = self.at()
+        self.assertIn("`paths`", text)
+        self.assertNotIn("resumed", text)
 
     def test_another_description_refuses(self):
         self.log.prompt(self.t)
@@ -807,6 +837,32 @@ class AnActivePathsStartCopy(NestedCase):
             with self.subTest(line=line):
                 self.start_copy.write_text(f"---\n{front}paths: \"src/**\"\ncontext: fork\nmodel: haiku\n---\n\nSay PATHS-BODY.\n")
                 self.log = Log(Path(self.tmp.name) / "transcripts" / f"shape{at}.jsonl")
+                self.log.prompt(self.t)
+                self.log.listing(self.t, ("deploy", line))
+                self.assertEqual(self.at(), "")
+
+    def test_folded_blocks_and_a_heading_are_built_as_claude_code_lists_them(self):
+        # Blank lines in a folded block give one space, `when_to_use: >` keeps a trailing space and a body heading's
+        # opening hashes go (measured on 2.1.351 and 2.1.352).
+        shapes = (("description: >\n  First para\n  line two\n\n  Second para\n", "x", "First para line two Second para"),
+                  ("description: >\n  First para\n\n\n  Second para\n", "x", "First para Second para"),
+                  ("description: >-\n  First para\n\n  Second para\n", "x", "First para Second para"),
+                  ("description: >\n  One para\n\n", "x", "One para"),
+                  ("description: Deploy it\nwhen_to_use: >\n  When the user\n  asks to ship\n", "x",
+                   "Deploy it - When the user asks to ship "),
+                  ("description: Deploy it\nwhen_to_use: >-\n  When the user\n  asks to ship\n", "x",
+                   "Deploy it - When the user asks to ship"),
+                  ("description: Deploy it\nwhen_to_use: >\n  When asked\n\n  or told\n", "x", "Deploy it - When asked or told "),
+                  ("", "# Deploy helper\n\nBody.", "Deploy helper"),
+                  ("", "## Two hashes", "Two hashes"),
+                  ("", "####### Seven", "Seven"),
+                  ("", "#   Wide gap", "Wide gap"),
+                  ("", "# Closed heading #", "Closed heading #"),
+                  ("", "#NoSpace here", "#NoSpace here"))
+        for at, (front, body, line) in enumerate(shapes):
+            with self.subTest(line=line):
+                self.start_copy.write_text(f"---\n{front}paths: \"src/**\"\ncontext: fork\nmodel: haiku\n---\n{body}\n")
+                self.log = Log(Path(self.tmp.name) / "transcripts" / f"fold{at}.jsonl")
                 self.log.prompt(self.t)
                 self.log.listing(self.t, ("deploy", line))
                 self.assertEqual(self.at(), "")
