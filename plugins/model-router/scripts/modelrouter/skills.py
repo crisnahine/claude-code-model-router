@@ -2169,8 +2169,9 @@ def _listed_as(path: Path, leaf: str) -> str | None:
     if described is None and not _has_key(text, "description"):
         body = head[opener.end() + len(text):].split("\n", 1)[1:]
         first = next((line for line in "".join(body).split("\n") if line.strip()), "")
-        heading = re.match(r"#+ +(?=\S)", first)
-        # Only the measured shapes: `# text` loses its hashes, `#text` stays whole, and any other `#` line isn't read.
+        heading = re.match(r" *#+[ \t]+(?=\S)", first)
+        # Only the measured shapes: `# text`, `  # text` and `#<tab>text` lose their hashes, `#text` stays whole, and
+        # any other `#` line isn't read.
         described = first[heading.end():].strip() if heading else \
             first.strip() if re.match(r"#+[^#\s]", first) or not first.lstrip().startswith("#") else None
         described = described or None
@@ -2204,7 +2205,7 @@ def _text_key(text: str, key: str) -> str | None:
     while block and not block[-1].strip():
         block.pop()
     indents = {len(line) - len(line.lstrip(" ")) for line in block if line.strip()}
-    if not block or not block[0].strip() or "\t" in "".join(block) or len(indents) != 1 \
+    if not block or not block[0].strip() and key != "description" or "\t" in "".join(block) or len(indents) != 1 \
             or any(not line.strip() and len(line) > min(indents) for line in block):
         return None
     return " ".join(line.strip() for line in block if line.strip()) + ("\n" if style == ">" else "")

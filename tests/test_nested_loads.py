@@ -1001,8 +1001,8 @@ class AnActivePathsStartCopy(NestedCase):
                 self.assertEqual(self.at(), "")
 
     def test_folded_blocks_and_a_heading_are_built_as_claude_code_lists_them(self):
-        # Blank lines in a folded block give one space, `when_to_use: >` keeps a trailing space and a body heading's
-        # opening hashes go (measured on 2.1.351 and 2.1.352).
+        # Blank lines in a folded block give one space, a leading one none, `when_to_use: >` keeps a trailing space and a
+        # body heading's opening hashes go (measured on 2.1.351 and 2.1.352).
         shapes = (("description: >\n  First para\n  line two\n\n  Second para\n", "x", "First para line two Second para"),
                   ("description: >\n  First para\n\n\n  Second para\n", "x", "First para Second para"),
                   ("description: >-\n  First para\n\n  Second para\n", "x", "First para Second para"),
@@ -1018,6 +1018,9 @@ class AnActivePathsStartCopy(NestedCase):
                   ("", "#   Wide gap", "Wide gap"),
                   ("", "# Closed heading #", "Closed heading #"),
                   ("", "#NoSpace here", "#NoSpace here"),
+                  ("", "  # Indented heading", "Indented heading"),
+                  ("", "#\tTab gap", "Tab gap"),
+                  ("description: >\n\n  Leading blank\n", "x", "Leading blank"),
                   ("", "Say PATHS-BODY.", "Say PATHS-BODY."))
         for at, (front, body, line) in enumerate(shapes):
             with self.subTest(line=line):
@@ -1028,7 +1031,7 @@ class AnActivePathsStartCopy(NestedCase):
                 self.assertEqual(self.at(), "")
 
     def test_a_heading_shape_not_measured_says_it_cant_match(self):
-        for at, body in enumerate(("#\tTab heading", "  # Indented", "###")):
+        for at, body in enumerate(("\t# Tab indent", "  #Indented", "###")):
             with self.subTest(body=body):
                 self.start_copy.write_text(f"---\npaths: \"src/**\"\ncontext: fork\nmodel: haiku\n---\n{body}\n")
                 self.log = Log(Path(self.tmp.name) / "transcripts" / f"odd{at}.jsonl")
