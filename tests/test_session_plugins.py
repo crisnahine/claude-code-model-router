@@ -3428,6 +3428,16 @@ class AMarketplaceInALocalFolder(SessionPluginCase):
         self.start()
         self.assertEqual(self.verdicts(), [True, False])
 
+    def test_a_git_one_with_no_date_in_its_record_runs(self):
+        # Claude Code dates each record it writes, so nothing wrote this one since the start.
+        for updated in (None, "", "soon"):
+            with self.subTest(updated=updated):
+                self.place("haiku", "haiku", kind="github")
+                self.known("github", updated)
+                for _ in range(2):
+                    self.start()
+                    self.assertEqual(self.verdicts(), [False, False])
+
     def test_one_that_moved_to_a_git_source_is_refused_without_the_mod_for_that_session(self):
         # A clone made anew says nothing: an update of a git marketplace makes one too.
         iso = lambda at: time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(at))

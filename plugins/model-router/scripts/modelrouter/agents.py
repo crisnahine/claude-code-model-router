@@ -1072,16 +1072,22 @@ def market_moved(market: str) -> bool:
         top / ".claude-plugin" / "marketplace.json", began)) or held.get(market) != str(top) and _written_since(market, began)
 
 
-def _written_since(market: str, began: float) -> bool:
+def _written_since(market: str, began: float | None) -> bool:
     """Whether Claude Code wrote its record of a marketplace at or after `began`, or it can't be read."""
-    def read() -> bool:
+    at = _written(market)
+    return at is None or began is None or at >= began
+
+
+def _written(market: str) -> float | None:
+    """When Claude Code last wrote its record of a marketplace, None where that can't be read."""
+    def read() -> float | None:
         from datetime import datetime  # here, not at the top: only a local marketplace needs it
         known = _load(plugins_folder() / "known_marketplaces.json").get(market)
         try:
-            return datetime.fromisoformat(known["lastUpdated"].replace("Z", "+00:00")).timestamp() >= began
+            return datetime.fromisoformat(known["lastUpdated"].replace("Z", "+00:00")).timestamp()
         except (AttributeError, KeyError, OverflowError, TypeError, ValueError):
-            return True
-    return cfg._kept(("market written", market, began), read)
+            return None
+    return cfg._kept(("market written", market), read)
 
 
 def _load(path: Path) -> dict:
@@ -1268,8 +1274,11 @@ def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = (), sourc
                               "listed": [str(folder) for folder in listed], "skills": held is not None and
                               _keep_skills(pid, began, held), "_at": store.now()}
             # One this process moved before this hook ran was still local when the last one started.
-            before = last[LOCAL] if isinstance(last.get(LOCAL), dict) else _load(plugins_folder() / "known_marketplaces.json")
-            local, new = local_markets(), {m for m in {*before, *local_markets()} if _written_since(m, began)}
+            before = last[LOCAL] if isinstance(last.get(LOCAL), dict) else dict.fromkeys(
+                _load(plugins_folder() / "known_marketplaces.json"))
+            local = local_markets()
+            # Claude Code dates each record it writes, so one with no date moved nowhere unless it was local.
+            new = {m for m in {*before, *local} if _written_since(m, began) and (m in local or before.get(m) or _written(m))}
             data[str(pid)][LOCAL] = {**{m: str(top) for m, top in local.items()}, **dict.fromkeys(new)}
         _sweep_skills(data)
     try:
