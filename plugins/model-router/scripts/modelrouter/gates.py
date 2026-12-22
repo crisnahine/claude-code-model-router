@@ -45,7 +45,12 @@ class _Lazy:
 # A script named for a check: test_api.py, run_checks.sh, run_checks.ps1, lint.sh, verify.sh. `checkout.sh`, `verify-token.js` and
 # `lint_fix.py` are not.
 _SCRIPT = _Lazy(r"(?:\S*/)?(?:(?:tests?|checks?|spec|lint(?![_.-]fix\b)|type-?check)(?:[_.-][\w.-]*)?"
-                     r"|[\w.-]*[_.-](?:tests?|checks?|specs?|lint|type-?check)|verify|validate)\.(?:py|[cm]?js|ts|rb|sh|ps1|cmd|bat)")
+                     r"|[\w.-]*[_.-](?:tests?|checks?|specs?|lint|type-?check)|verify|validate|runtests)\.(?:py|[cm]?js|ts|rb|sh|ps1|cmd|bat)")
+# A script with no extension, which only its exact name and a path tell from an argument: `bin/test`, `./run_tests`. The system's own
+# `/bin/test` is the shell's `[`.
+_BARE_SCRIPT = _Lazy(r"(?!-|\w*=|/(?:usr/(?:local/)?)?bin/test$)\S*/(?:tests?|lint|check|run[_-]?tests)")
+# A tool's own file, as in `node node_modules/jest/bin/jest.js`.
+_MODULE_FILE = _Lazy(r"(?:\S*/)?node_modules/([\w.-]+)/bin/\1\.js")
 # A task named for setting up, cleaning, fixing or watching checks nothing: `lint:fix`, `test-setup`, `test:watch`.
 # `format` alone is one of those, but a task that starts with `check` and names it, `check-format`, runs `prettier --check`.
 _TASK = _Lazy(r"(?![\w:.-]*[:_-](?:fix|data|setup|clean|seed|env|db|reset|fixtures|install|server|watch|updates|gen"
@@ -53,6 +58,8 @@ _TASK = _Lazy(r"(?![\w:.-]*[:_-](?:fix|data|setup|clean|seed|env|db|reset|fixtur
                    r"(?!(?!check[:_-])[\w:.-]*[:_-]format(?![^\W_]))"
                    r"(?:tests?|lint|type-?check|check|vet|verify|validate|spec|clippy|nextest|analyze|credo|dialyzer"
                    r"|detekt)(?:[:_-][\w:.-]*)?")
+# A test suite's task, by its exact name, in the tools whose tasks a project names itself.
+_SUITE = _Lazy(r"(?:unit|e2e)(?:[_:-]tests?)?|integration[_:-]tests?")
 # Gradle's task names that run a check: `testDebugUnitTest`, `lintDebug`, `integrationTest`, `allTests`, `ktlintCheck`. The Android and
 # Java plugins name the tasks that only build, install or clean a test after it as well.
 _GRADLE_CHECK = _Lazy(r"(?!(?:clean|compile|process|assemble|bundle|install|uninstall|package|pre|prepare|generate|validateSigning|publish"
@@ -147,7 +154,7 @@ _ONLY_PRINTS = {"--version", "--help", "-h", "--collect-only", "--co", "--list",
 _WRAPPERS = {**dict.fromkeys(("sudo", "env", "time", "nice", "nohup", "stdbuf", "xargs", "npx", "pnpx", "bunx",
                               "uvx", "nyc", "c8", "if", "then", "else", "elif", "do", "while", "until", "!", "{",
                               "command", "exec", "eval", "watch", "xvfb-run", "cross-env", "caffeinate", "unbuffer",
-                              "chronic", "ionice", "arch", "elixir -S", "devbox run",
+                              "chronic", "ionice", "arch", "elixir -S", "devbox run", "mise run", "poe", "deno task",
                               "uv run", "uv tool run", "pipx run", "poetry run", "pipenv run", "pdm run", "hatch run",
                               "rye run", "conda run", "mamba run", "pixi run", "bundle exec", "rbenv exec",
                               "asdf exec"), 0),
@@ -157,6 +164,8 @@ _WRAPPERS = {**dict.fromkeys(("sudo", "env", "time", "nice", "nohup", "stdbuf", 
                               "podman exec", "podman run", "kubectl exec", "direnv exec", "nix develop", "nix shell",
                               "flock", "script"), 1),
              **dict.fromkeys(("command -v", "command -V"), None)}  # these only say where a command is
+_TASK_RUNNERS = {"hatch run", "pdm run", "mise run", "devbox run", "poe", "deno task"}  # wrappers that run a task the project names too
+_NX_TARGETS = {"-t", "--target", "--targets"}
 # A container tool's own flags before its subcommand: those that take a value, then the switches. Any other, such as compose's
 # `--dry-run` or docker's `--version`, may run nothing.
 _COMPOSE_FLAGS = ({"-f", "--file", "-p", "--project-name", "--profile", "--env-file", "--project-directory", "--parallel",
@@ -3196,6 +3205,8 @@ def is_check(command: str, rewrite=None, depth: int = 0, posix: bool = True) -> 
         return False
     tags, closes = ([], {}) if posix else (None, None)  # a rewrite keeps one list of words per simple command
     parts = _parts(kept, True, tags=tags, closes=closes)
+    if "esac" in kept or re.search(r"[)`]/", kept):  # a pattern of a `case`, or the rest of a path such as `$(pwd)/src/test`, stands where a command does
+        parts = [["true" if _BARE_SCRIPT.fullmatch(word) else word for word in words] for words in parts]
     skip_to, later = 0, []  # read nothing before `skip_to`, and from each `later` start on, nothing before its end
     for n, words in enumerate(rewrite(parts) if rewrite else parts):
         if n % 1024 == 1023 and not _charge(0):  # a long command read past the hook run's budget: the rest is no check
@@ -3654,8 +3665,13 @@ def _unwrap(words: list[str], i: int, crossed: list | None = None) -> int:
 
 def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
     """Does the command at `words[i]` run a check?"""
-    while (i := _unwrap(words, i)) < len(words):
+    while (i := _unwrap(words, i, (crossed := []))) < len(words):
+        runner = crossed[-1] if crossed and crossed[-1] in _TASK_RUNNERS else None
+        if runner == "hatch run" and ":" in words[i]:  # `test:pytest` runs `pytest` in the environment `test`
+            words = [*words[:i], words[i].rpartition(":")[2], *words[i + 1:]]
         word = words[i]
+        if runner and (_TASK.fullmatch(word) or _SUITE.fullmatch(word)):
+            return not _prints(words[i + 1:])
         name = _base(word)
         pair = " ".join([name, *words[i + 1:i + 2]])
         python = bool(_PYTHON.fullmatch(name) or _VARIABLE.fullmatch(word)) or pair == "coverage run"
@@ -3663,8 +3679,10 @@ def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
             k = next((k for k in range(i + 1, len(words)) if words[k] in _LINE_FLAGS[name]), len(words))
             return k + 1 < len(words) and is_check(words[k + 1], rewrite, depth + 1)
         if name in _WINDOWS_SHELLS:
-            k = (1 + next((n for n in range(i + 1, len(words)) if words[n].lower() in ("/c", "/k", "/r")), len(words))
-                 if name == "cmd" else _powershell_line(words, i + 1))
+            k, script = ((1 + next((n for n in range(i + 1, len(words)) if words[n].lower() in ("/c", "/k", "/r")), len(words)), False)
+                         if name == "cmd" else _powershell_line(words, i + 1))
+            if script:
+                return k < len(words) and _powershell_script_runs_check(words, k, rewrite)
             # The first word is the command, or a whole command line; a later word that holds a space or an `&` was quoted.
             return k < len(words) and is_check(" ".join([words[k], *map(shlex.quote, words[k + 1:])]), rewrite, depth + 1,
                                                posix=False)
@@ -3684,6 +3702,8 @@ def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
             return False
         if python or name in _INLINE:
             k = i + (2 if pair == "coverage run" else 1)
+            if name == "node":
+                words = [*words[:k], *(m[1] if (m := _MODULE_FILE.fullmatch(w)) and m[1] in _RUNNERS else w for w in words[k:])]
             letters, longs = _INLINE["python" if python else name]
             while k < len(words) and words[k].startswith("-") and len(words[k]) > 1:
                 flag, k = words[k], k + 1
@@ -3707,7 +3727,7 @@ def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
             i = _package_task(words, i, name)
             if i is None or i >= len(words):
                 return False
-            if _TASK.fullmatch(words[i]) or words[i] == "t":
+            if _TASK.fullmatch(words[i]) or _SUITE.fullmatch(words[i]) or words[i] == "t":
                 return not _prints(words[i + 1:])
             continue
         rest = words[i + 1:]
@@ -3724,18 +3744,25 @@ def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
             return _composer_runs_check(words, i)
         if name in _TASK_FIRST:
             k = _find(words, i + 1, 0, _TASK.fullmatch, _VALUE_FLAGS.get(name))
-            return k < len(words) and bool(_TASK.fullmatch(words[k]))
+            return k < len(words) and bool(_TASK.fullmatch(words[k]) or name == "task" and _SUITE.fullmatch(words[k]))
         if name in _TASK_ANY:
             # make's dry run, question, touch and version modes, alone or in a cluster before a flag that takes a value
             if name.endswith("make") and any(re.match(r"-[^-CfIoOEWjlnqt]*[nqtv]", w) or w in ("--question", "--touch")
                                              for w in rest):
                 return False
             values = _VALUE_FLAGS.get(name, ())
+            if name == "nx":
+                if any(w.startswith("--graph") for w in rest):  # it draws the tasks and runs none
+                    return False
+                rest = [t for n, w in enumerate(rest) for t in (
+                    w.partition("=")[2].split(",") if w.partition("=")[0] in _NX_TARGETS else w.split(",") if n and rest[n - 1] in _NX_TARGETS else [w])]
+            # `just deploy unit` gives the recipe `deploy` an argument; `make` takes any number of goals.
+            suite = len(rest) if name.endswith("make") else 1 + _find(rest, 0, 0, _SUITE.fullmatch, values) if name == "just" else 0
             # A task may carry its project, as in `gradle :app:test` or `nx run web:lint`. Gradle's build task runs
             # its check task; any other bare build only compiles.
             return any(_TASK.fullmatch(w) or _TASK.fullmatch(task := w.rsplit(":", 1)[-1])
                        or name.startswith("gradle") and (task == "build" or _GRADLE_CHECK.fullmatch(task))
-                       or name == "sbt" and _SBT_CHECK.fullmatch(w)
+                       or name == "sbt" and _SBT_CHECK.fullmatch(w) or n < suite and _SUITE.fullmatch(w)
                        for n, w in enumerate(rest) if not (n and rest[n - 1] in values))
         return _script_runs_check(words, i)
     return False
@@ -3757,9 +3784,17 @@ def _script_runs_check(words: list[str], i: int) -> bool:
     """A script named for a check, or a shell script given a test file to run, as in `bash run.sh tests/test_a.py`."""
     script, args = words[i], words[i + 1:]
     # A test file may carry a test's line or id: spec/a_spec.rb:12, tests/test_a.py::test_b.
-    named = _SCRIPT.fullmatch(script) or (script.endswith(".sh") and any(
+    named = _SCRIPT.fullmatch(script) or _BARE_SCRIPT.fullmatch(script) or (script.endswith(".sh") and any(
         _SCRIPT.fullmatch(re.split(r"[:\[]", w, maxsplit=1)[0]) for w in args))
     return bool(named) and not _prints(args)
+
+
+def _powershell_script_runs_check(words: list[str], k: int, rewrite) -> bool:
+    """Is the script `-File` names at `words[k]` a PowerShell script named for a check?"""
+    script = words[k].replace("\\", "/")
+    if rewrite and script != words[k]:  # `rewrite` knows a path only by its slashes
+        script = rewrite([[script]])[0][0]
+    return script.lower().endswith(".ps1") and bool(_SCRIPT.fullmatch(script)) and not _prints(words[k + 1:])
 
 
 _HELPERS = frozenset({"mock", "util", "signals"})
@@ -4505,16 +4540,19 @@ def _reads_code(words: list[str]) -> bool:
     return True
 
 
-def _powershell_line(words: list[str], k: int) -> int:
-    """The index where the command text of `pwsh` or `powershell` starts, or the end when it runs a file or nothing."""
+def _powershell_line(words: list[str], k: int) -> tuple[int, bool]:
+    """The index where the command text of `pwsh` or `powershell` starts and False, that of the script `-File` names and True,
+    or the end when it runs neither."""
     while k < len(words) and words[k].startswith("-"):
         flag = words[k][1:].lower()
         if flag and "command".startswith(flag):
-            return k + 1
-        if flag in _POWERSHELL_STOPS or flag and ("file".startswith(flag) or "encodedcommand".startswith(flag)):
-            return len(words)
+            return k + 1, False
+        if flag and "file".startswith(flag):
+            return k + 1, True
+        if flag in _POWERSHELL_STOPS or flag and "encodedcommand".startswith(flag):
+            return len(words), False
         k += 1 + (flag in _POWERSHELL_VALUES)
-    return len(words)
+    return len(words), False
 
 
 def _after_flags(words: list[str], k: int, name: str) -> int:
@@ -4901,7 +4939,7 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
         for words in parts:
             elsewhere = any(_base(word) in _ELSEWHERE for word in words)
             kept.append(words if elsewhere else [
-                word if not _SCRIPT.fullmatch(word) or (at := real(word, base)) is None
+                word if not (_SCRIPT.fullmatch(word) or _BARE_SCRIPT.fullmatch(word)) or (at := real(word, base)) is None
                 or any(os.path.normcase(at + os.sep).startswith(os.path.normcase(root)) for root in roots)
                 else "true" for word in words])
             moves = _POWERSHELL_MOVES if powershell else _MOVES

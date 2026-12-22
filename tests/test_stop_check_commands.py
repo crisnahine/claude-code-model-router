@@ -223,6 +223,81 @@ class CheckCommands(Sandbox):
                 "assemble -x integrationTest", "installDebug --tests FooTest", "-p test assemble", "-PtestDebug assemble",
                 "help --task testDebug")] + ["sbt compile", "sbt Test/compile", 'sbt "runMain a.Test"', "sbt api/compile", 'sbt "show testOnly"'])
 
+    def test_a_script_with_no_extension_named_exactly_for_a_check_counts_when_a_path_names_it(self):
+        self.reads([
+            "bin/test", "./bin/test", "script/test", "scripts/tests -v", "./scripts/lint", "bin/check", "./run_tests", "./run-tests", "./runtests",
+            "./runtests.sh", "bash runtests.sh", "python3 tests/runtests.py", "bash scripts/test", "sh bin/test unit", "CI=1 bin/test",
+            "timeout 60 bin/test", "cd web && bin/test", "bin/setup && bin/test", "bundle exec bin/test", "bin/test 2>&1 | tail -5",
+            "docker compose exec web bin/test", "bash -c 'cd web && bin/test'"],
+            ["cat bin/test", "echo bin/test", "ls script/test", "ls -la bin/test", "chmod +x bin/test", "git add bin/test", "git add -- bin/test",
+             "git add -A bin/test", "vim bin/test", "rm -rf src/test", "mkdir -p src/test", "mkdir test", "mkdir ./test", "cp -r test bin/test",
+             "mv bin/test bin/lint", "touch bin/test", "[ -x bin/test ] && echo yes", "if [ -f bin/test ]; then echo yes; fi", "cd src/test && ls",
+             "cat a > bin/test", "> bin/test", "find src/test -name x", "for d in bin/test src/test; do ls $d; done",
+             "dirs=(src/test src/lint); echo $dirs", "case $x in src/test) echo a;; esac", "case $x in src/test|src/lint) echo a;; esac",
+             "./deploy.sh bin/test", "bash deploy.sh src/test", "source bin/test", ". bin/test", "bash -n bin/test", "which bin/test",
+             "bin/test-setup", "bin/test --help", "bin/tested", "bin/testing", "bin/test/", "bin/test-data", "bin/linter", "bin/latest",
+             "/usr/bin/test -f x", "/bin/test -f x", "docker exec app /usr/bin/test -f x", "test -f x", "docker run -w /app/test img make build",
+             "docker run -v /src/test:/src/test img ls", "npm --prefix packages/test run build", "make -C src/test build", "go build ./cmd/test",
+             "ls $(pwd)/src/test", "rm -rf `pwd`/src/test", "# bin/test", "git commit -m 'bin/test'", "command -v bin/test", "sudo cat bin/test", "xargs bin/test"])
+        for command in ("/tmp/zz/bin/test", "bash /tmp/zz/run_tests", "cd /tmp/zz && bin/test", "(cd web; bin/test)", "bash /tmp/zz/runtests.sh"):
+            with self.subTest(command=command, shown="outside the project, or a folder the reader can't follow"):
+                self.assertFalse(gates._project_check({"cwd": str(self.project)}, command))
+
+    def test_node_given_a_check_tools_own_file_under_node_modules_runs_that_tool(self):
+        self.reads([
+            "node node_modules/jest/bin/jest.js", "node --experimental-vm-modules node_modules/jest/bin/jest.js src",
+            "node --max-old-space-size=4096 ./node_modules/jest/bin/jest.js", "node ../../node_modules/eslint/bin/eslint.js .",
+            "node node_modules/mocha/bin/mocha.js"],
+            ["node node_modules/jest/package.json", "node node_modules/foo/bin/foo.js", "node node_modules/jest/bin/other.js",
+             "node node_modules/jest/bin/jest.js --version", "node node_modules/jest/bin/jest.js --listTests",
+             "node --check node_modules/jest/bin/jest.js", "node -e 'x' node_modules/jest/bin/jest.js", "node build.js node_modules/jest/bin/jest.js",
+             "cat node_modules/jest/bin/jest.js", "python3 node_modules/jest/bin/jest.js"])
+
+    def test_a_task_named_for_a_test_suite_counts_in_make_just_task_and_a_package_manager(self):
+        names = ("unit", "e2e", "unit-test", "unit-tests", "integration-test", "integration_tests", "integration:test", "e2e-tests", "e2e_test", "unit:test")
+        self.reads([f"{tool} {name}" for name in names for tool in ("make", "npm run", "yarn", "pnpm", "just", "task")] + [
+            "make -C api e2e-tests", "pnpm --filter web e2e", "yarn run e2e", "npm run e2e -- --project=chromium"],
+            ["make unit-clean", "make unit-setup", "make -n unit", "make --dry-run e2e", "make e2e-install", "make e2e-data", "make unity",
+             "make -C e2e build", "make -f unit build", "make integration", "npm run test:watch", "npm run unit:watch", "npm run e2e:open",
+             "npm run e2e:install", "npm run unit-clean", "npm run -w e2e build", "npm install e2e", "npm unit", "yarn add unit",
+             "yarn workspace e2e build", "pnpm --filter e2e build", "pnpm -C e2e build", "just deploy e2e", "just -n unit", "just --show unit",
+             "task deploy", "task --summary unit", "npm run e2e -- --list"])
+
+    def test_a_check_task_run_by_hatch_pdm_mise_devbox_poe_or_deno_counts(self):
+        self.reads([
+            "hatch run test", "hatch run lint", "hatch run test:pytest", "hatch run dev:test", "hatch run +py=3.12 test:test", "hatch run types:check",
+            "pdm run test", "pdm run lint", "mise run test", "mise run test:unit", "mise run e2e", "devbox run test", "poe test", "poe lint",
+            "poetry run poe test", "uv run poe test", "deno task test", "deno task lint", "deno task test:unit", "time mise run test"],
+            ["hatch run build", "hatch run test:pip install x", "hatch run test:python -m build", "hatch run test:cov-report", "hatch run test-setup",
+             "hatch run lint:fmt", "hatch env create test", "pdm run build", "pdm run test-setup", "pdm add test", "mise run build",
+             "mise run test:watch", "mise run --dry-run test", "mise run test --help", "mise run -C test build", "mise install test", "mise use test",
+             "mise run deploy test", "devbox run build", "devbox run start test", "devbox add test", "poe build", "poe format", "poe test --help",
+             "poe deploy test", "deno task build", "deno task", "deno task dev test", "mise run test-setup", "mise run echo test"])
+
+    def test_nx_takes_its_targets_after_an_equals_sign_or_in_a_list(self):
+        self.reads([
+            "npx nx run-many --target=test", "nx run-many --target=lint,test", "nx run-many --targets=test,build", "nx run-many -t=test",
+            "nx run-many -t lint,build", "nx affected --target=test", "nx run-many --target test"],
+            ["nx run-many --target=build", "nx run-many --target=build,serve", "nx run-many -t build", "nx run-many -t=build",
+             "nx affected --target=build", "nx run-many --target=test --graph", "nx run-many --target=test-setup", "nx graph"])
+
+    def test_a_powershell_script_named_for_a_check_counts_after_the_file_flag(self):
+        self.reads([
+            "powershell -ExecutionPolicy Bypass -File ./scripts/test.ps1", "powershell -File run_tests.ps1", "pwsh -NoProfile -File scripts/lint.ps1 -Verbose",
+            "pwsh -f run_tests.ps1", "powershell.exe -File '.\\scripts\\test.ps1'", "pwsh -File run_tests.ps1 -c x"],
+            ["powershell -File ./scripts/deploy.ps1", "pwsh -File test-setup.sh", "pwsh -File deploy.ps1 run_tests.ps1", "pwsh -File ./scripts/test.txt",
+             "pwsh -File lint_fix.ps1", "powershell -Command \"Get-Content run_tests.ps1\"", "powershell -File", "pwsh -File run_tests.ps1 --help",
+             "powershell -File .\\scripts\\test.ps1"])
+        for command, counts in ((".\\bin\\test.cmd", True), ("powershell -File .\\scripts\\test.ps1", True), ("pwsh -File /tmp/zz/run_tests.ps1", False),
+                                ("pwsh -File .\\build.ps1", False), ("node .\\node_modules\\jest\\bin\\jest.js", True), (".\\bin\\test", True),
+                                ("Get-Content .\\bin\\test", False), (".\\gradlew.bat testDebugUnitTest", True)):
+            with self.subTest(command=command):
+                block = gates._slashed({"name": "PowerShell", "input": {"command": command}})
+                self.assertEqual(gates._project_check({"cwd": str(self.project)}, block["input"]["command"], True), counts)
+        for command in ("pwsh -File '\\tmp\\zz\\run_tests.ps1'", "pwsh -File /tmp/zz/run_tests.ps1"):
+            with self.subTest(command=command, shown="outside the project"):
+                self.assertFalse(gates._project_check({"cwd": str(self.project)}, command))
+
     def test_a_command_nested_past_the_stack_is_no_check(self):
         for shell in ("cmd /c ", "cmd.exe /c ", "pwsh -c ", "powershell -Command ", "bash -c "):
             command = shell * 400 + "pytest"
@@ -1693,7 +1768,8 @@ class StopCheck(StopTranscripts):
         for command in ("bash scripts/build.sh && pytest -q", "git status && pytest -q", "env ruff check .", "xargs ruff check < files",
                         "true && : && pytest -q", "cd api && pytest -q",
                         "nohup pytest -q", "timeout 60 pytest -q", "poetry run pytest -q", "docker compose run web pytest", "bundle exec rspec",
-                        "docker compose -f x run web pytest", "docker --context x exec app pytest", "kubectl -n dev exec pod -- pytest"):
+                        "docker compose -f x run web pytest", "docker --context x exec app pytest", "kubectl -n dev exec pod -- pytest",
+                        "mise run test", "hatch run test", "pdm run test", "poe test", "deno task test"):
             with self.subTest(command=command):
                 self.assertTrue(self.asked_after(command, odd))
         for command in ("pytest -q", "sh run_checks.sh", "pytest -q && git status", ".venv/bin/pytest -q", "./gradlew test", "bash scripts/test.sh"):
