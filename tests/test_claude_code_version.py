@@ -200,22 +200,22 @@ class TheNameAHeldRequestGoesOutOn(Versions):
     def test_where_the_region_may_keep_an_older_model_the_name_given_to_the_newest_one_settles_it(self):
         big, mid = (f"arn:aws:bedrock:eu-west-1:111122223333:application-inference-profile/{n}" for n in ("aaa", "bbb"))
         for env in (EU, AP):
-            for given, want in (("claude-sonnet-5-6", "sonnet"), ("claude-sonnet-5-5", None)):
+            for given, want in (("claude-sonnet-5-6", "sonnet"), ("claude-sonnet-5-5", mid)):
                 values = {"modelOverrides": {"claude-opus-5-6": big, given: mid}, "availableModels": [big, mid]}
                 with self.subTest(region=env["AWS_REGION"], given=given), self.on("2.1.354", env):
                     self.assertEqual(self.held(("sonnet",), model=big, layers={"user": values}), want)
         with self.on(None, EU):  # no version known: the alias may ask for the older one
             values = {"modelOverrides": {"claude-opus-5-6": big, "claude-sonnet-5-6": mid}, "availableModels": [big, mid]}
-            self.assertIsNone(self.held(("sonnet",), model=big, layers={"user": values}))
+            self.assertEqual(self.held(("sonnet",), model=big, layers={"user": values}), mid)
 
     def test_on_mantle_the_alias_asks_for_the_newest_one_too(self):
         maps = lambda *ids: {"modelOverrides": {"claude-opus-5-6": "corp-big", **dict(ids)}}
         new, old, vals = ("claude-sonnet-5-6", "corp-mid"), ("claude-sonnet-5", "corp-low"), ["corp-big", "corp-mid"]
         for user, denied, want in (
                 ({**maps(new), "availableModels": vals}, None, "sonnet"), ({**maps(new, old), "availableModels": vals}, None, "sonnet"),
-                ({**maps(old), "availableModels": ["corp-big", "corp-low"]}, None, None),
-                ({**maps(new, old), "availableModels": ["corp-big", "corp-low"]}, None, None),
-                ({**maps(("claude-sonnet-5-5", "corp-mid")), "availableModels": vals}, None, None),
+                ({**maps(old), "availableModels": ["corp-big", "corp-low"]}, None, "corp-low"),
+                ({**maps(new, old), "availableModels": ["corp-big", "corp-low"]}, None, "corp-low"),
+                ({**maps(("claude-sonnet-5-5", "corp-mid")), "availableModels": vals}, None, "corp-mid"),
                 ({}, "claude-sonnet-4-6", "sonnet"), ({}, "claude-sonnet-5-5", "sonnet"), ({}, "claude-sonnet-5", None),
                 ({}, "claude-sonnet-5-6", None), ({}, "anthropic.claude-sonnet-5-6", None),
                 ({"availableModels": ["opus", "sonnet"]}, None, "sonnet"),
@@ -1549,7 +1549,7 @@ class OverridesAndTheNewestId(Versions):
 
     def test_an_override_of_another_family_or_of_the_id_itself_lets_it_go_out(self):
         for overrides in ({OPUS: self.ARN.format("opus")}, {SONNET: self.ARN.format("sonnet")},
-                          {"claude-sonnet-4-5": self.ARN.format("old"), SONNET: self.ARN.format("sonnet")}):
+                          {"claude-sonnet-4-5-20250929": self.ARN.format("old"), SONNET: self.ARN.format("sonnet")}):
             for cap in ("", "sonnet"):
                 with self.subTest(overrides=overrides, cap=cap), self.on("2.1.352", {**US, "CLAUDE_PLUGIN_OPTION_MAX_TIER": cap}):
                     self.assertEqual(self.sent(None, parent=OPUS, layers={"user": {"modelOverrides": overrides}}), SONNET)
@@ -1566,7 +1566,7 @@ class OverridesAndTheNewestId(Versions):
             self.assertEqual(self.sent("sonnet", parent=OPUS, layers={"user": {"modelOverrides": True}}), "sonnet")
 
     def test_an_override_of_only_what_the_alias_runs_keeps_the_users_model(self):
-        for overrides in ({"claude-sonnet-4-5": self.ARN.format("old")}, {SONNET: "us.anthropic.claude-sonnet-4-5-20250929-v1:0"}):
+        for overrides in ({"claude-sonnet-4-5-20250929": self.ARN.format("old")}, {SONNET: "us.anthropic.claude-sonnet-4-5-20250929-v1:0"}):
             layers = {"user": {"modelOverrides": overrides}}
             with self.subTest(overrides=overrides), self.on("2.1.352", US):
                 self.assertEqual(self.sent("sonnet", parent=OPUS, layers=layers), "sonnet")

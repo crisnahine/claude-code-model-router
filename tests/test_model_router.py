@@ -5324,7 +5324,7 @@ class NewestOnProviders(Sandbox):
                               ({"deniedModels": ["claude-haiku-5-5"]}, "haiku")):
             modpath.start({"session_id": "s1", "settings": {"policy": managed}})
             self.assertEqual(self.model(LOOKUP), want, managed)
-        modpath.start({"session_id": "s1", "settings": {"policy": {}, "user": {"modelOverrides": {"claude-haiku-4-5": "arn:aws:x"}}}})
+        modpath.start({"session_id": "s1", "settings": {"policy": {}, "user": {"modelOverrides": {"claude-haiku-4-5-20251001": "arn:aws:x"}}}})
         self.assertEqual(self.model(LOOKUP), "haiku")
 
     def test_a_version_the_caller_or_the_agent_names_is_left_alone(self):
@@ -5380,7 +5380,7 @@ class NewestOnProviders(Sandbox):
     def test_a_lagging_pick_moves_one_family_up_at_most(self):
         os.environ["CLAUDE_CODE_USE_BEDROCK"] = "1"
         modpath.start({"session_id": "s1", "settings": {"user": {"modelOverrides": {
-            "claude-sonnet-4-5": "arn:aws:x", "claude-haiku-4-5": "arn:aws:y"}}}})
+            "claude-sonnet-4-5-20250929": "arn:aws:x", "claude-haiku-4-5-20251001": "arn:aws:y"}}}})
         snap = settings.Snapshot({"session_id": "s1", "cwd": str(self.project)})
         self.assertEqual(snap.lagging, frozenset({"sonnet", "haiku"}))  # no newest ID is sent
         self.assertEqual([snap.pick(level).model for level in (Level.lookup, Level.standard, Level.complex, Level.hardest)],
