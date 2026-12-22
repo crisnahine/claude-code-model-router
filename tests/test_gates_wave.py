@@ -1680,6 +1680,7 @@ class ScanRules(Sandbox):
         old = time.time() - 3 * 86400
         for path in (project or self.project).rglob("*"):
             os.utime(path, (old, old))
+        time.sleep(0.05)  # Python 3.9's clock on Windows can read 16 ms behind the times those files were given.
         since = time.time()
         time.sleep(0.05)
         change()
