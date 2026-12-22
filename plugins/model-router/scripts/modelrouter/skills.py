@@ -1609,7 +1609,7 @@ def _unseen(name: str, skill: str, it: str, files: list[Path], search: _Search, 
         return (f"this session can add folders over its input (--initialize-fields names additionalDirectories), which "
                 f"the router can't read, and no project or personal skill folder named {it} that Claude Code read at the "
                 f"start holds the name, {MOD}, so {it} can't run. Ask the user to {LET_MOD}, or to {NO_LIMIT}.")
-    if "stdin" in why:
+    if "stdin" in why and not _settled(name, project, False, added=True):
         return (f"this session reads its input as stream-json, as the Agent SDK and the IDE extensions do, and a plugin "
                 f"sent over that input may hold {skill}, which the router can't read, {MOD}, so {it} can't run. Ask the "
                 f"user to {LET_MOD}, or to {NO_LIMIT}.")
@@ -3916,7 +3916,7 @@ def _sure(base: Path, path: Path, name: str, skill: bool, project: Path, active:
         return "sources"
     rank = 1 if base == home else 3 if base.parent in added or base.parent in _beside(project, True) else 2
     if base.parent in added:
-        printed = any(option == "--print" for option, _ in _launch()[1])
+        printed = _over_input()[0] or any(option == "--print" for option, _ in _launch()[1])
         if not sure or not printed or any(part.lower() == "connector-downloads" for part in base.parent.parts):
             return "added"
     leaf = name.rpartition(":")[2]
@@ -3964,14 +3964,16 @@ def _exact(folder: Path, entry: str) -> bool:
         return False
 
 
-def _settled(name: str, project: Path, commands: bool) -> bool:
-    """Whether what Claude Code runs for the name is a project or personal skill folder, or with `commands` a project
-    command file, of exactly the name, read at the start, with nothing changed since in its folder or in one ranked
-    above it: then no added folder's or plugin's skill of that `name` runs. Claude Code runs a managed skill over a
+def _settled(name: str, project: Path, commands: bool, added: bool = False) -> bool:
+    """Whether what Claude Code runs for the name is a project or personal skill folder, with `commands` a project
+    command file, or with `added` an `--add-dir` folder's skill folder, of exactly the name, read at the start, with
+    nothing changed since in its folder or in one ranked above it: then no plugin's skill of that `name` runs, and
+    without `added` no added folder's. Claude Code runs a managed skill over a
     personal one, a personal one over a project's, any of them over an added folder's, and any skill over a command
     (skills.md, "Resolve skills that share a name"). Measured on 2.1.351 and 2.1.352, an `--add-dir` folder's skill also
-    runs over a project's command; a listed folder's wasn't probed. A managed skill or command is unprobed, an added or
-    listed folder's skill never settles, and no doc ranks a personal command, so none of them settles."""
+    runs over a project's command; a listed folder's wasn't probed. A plugin's skill or command
+    never ran over an `--add-dir` folder's skill (measured on 2.1.351, 2.1.352 and 2.1.354). A managed skill or command
+    and a listed folder's skill are unprobed, and no doc ranks a personal command, so none of them settles."""
     began = launch.started(os.environ.get("CLAUDE_PID"))
     if not _safe(name) or began is None:
         return False
@@ -3979,9 +3981,10 @@ def _settled(name: str, project: Path, commands: bool) -> bool:
     # The start folder's chain: a folder a `cd` or `/cd` reached ranks below it (measured on 2.1.351 and 2.1.352).
     projects = [folder / ".claude" for folder in cfg.launch_folders()]
     managed = [Path(settings.MANAGED_SETTINGS[0]).parent / ".claude"] if settings.MANAGED_SETTINGS else []
-    added = [folder / ".claude" for folder in (*added_folders(project), *_beside(project, True)[:LISTED_DIRS])]
+    beside = _beside(project, True)[:LISTED_DIRS]
     ranks = [[(base, False) for base in managed], [(home, True)], [(base, True) for base in projects],
-             [(base, False) for base in added]]
+             [(folder / ".claude", settles) for folders, settles in ((added_folders(project), added), (beside, False))
+              for folder in folders]]
     kinds = ["skills"] * 4
     if commands:
         ranks = ranks + [[(base, False) for base in managed], [(home, False)], [(base, True) for base in projects]]

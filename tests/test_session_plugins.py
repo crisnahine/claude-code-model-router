@@ -378,6 +378,31 @@ class WithoutTheModUnseenPluginsRefuse(SessionPluginCase):
         with mock.patch.dict(os.environ, {"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"}):
             self.assertEqual(self.verdict("simplify"), "deny")
 
+    def test_an_add_dir_folders_skill_holds_its_name_against_a_plugin_sent_over_the_input(self):
+        # Measured on 2.1.351, 2.1.352 and 2.1.354, with and without -p and in an untrusted folder: it ran every time over a
+        # stream plugin's skill or command of the name, by folder or by `name`.
+        extra = self.home.parent / "extra"
+        skill, command = extra / ".claude" / "skills" / "ship" / "SKILL.md", extra / ".claude" / "commands" / "ship.md"
+        skill.parent.mkdir(parents=True)
+        sdk = [arg for arg in STREAM if arg != "-p"]
+        for argv in (STREAM, sdk):
+            self.started([*argv, "--add-dir", str(extra)])
+            for text, want in ((PLAIN, ""), (FORK.format("haiku"), ""), (FORK.format("opus"), "deny")):
+                with self.subTest(argv=argv, text=text):
+                    skill.write_text(text, encoding="utf-8")
+                    self.assertEqual(self.verdict("ship"), want)
+            self.assertEqual(self.verdict("shipp"), "deny")
+        skill.write_text(PLAIN, encoding="utf-8")
+        with self.newer(skill):
+            self.assertEqual(self.verdict("ship"), "deny")
+        self.started([*STREAM, "--initialize-fields", "additionalDirectories", "--add-dir", str(extra)])
+        self.assertEqual(self.verdict("ship"), "deny")
+        skill.unlink()
+        command.parent.mkdir()
+        command.write_text(PLAIN, encoding="utf-8")  # any skill runs over a command, a plugin's by its `name` too
+        self.started([*STREAM, "--add-dir", str(extra)])
+        self.assertEqual(self.verdict("ship"), "deny")
+
     def test_once_the_mod_announced_the_session_they_run(self):
         self.started(STREAM)
         self.mod_ran()
