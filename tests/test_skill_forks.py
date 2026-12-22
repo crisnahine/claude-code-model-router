@@ -745,6 +745,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
             self.assertEqual(self.verdict("simplify"), "")
 
     def test_the_search_stops_on_counts_and_not_on_the_clock(self):
+        self.unguarded()
         self.put("context: fork\nmodel: opus\n", self.project / "apps" / "web" / ".claude" / "skills")
         late = iter(range(0, 10 ** 9, 10 ** 4))
         with mock.patch("time.monotonic", lambda: next(late)), mock.patch("time.time", lambda: next(late)):
@@ -778,6 +779,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                     self.assertGreater(took, 2)
 
     def test_files_do_not_count_toward_the_folder_limit(self):
+        self.unguarded()
         for i in range(skills.SCAN_ENTRIES + 200):
             (self.project / f"file{i:05d}.txt").write_bytes(b"")
         self.assertEqual(self.verdict("simplify"), "")
@@ -1036,6 +1038,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                 self.assertEqual(self.verdict("odd") == "deny", searched)
 
     def test_one_long_rule_neither_slows_the_search_nor_hides_a_folder(self):
+        self.unguarded()
         self.repository()
         far = "o" + "u" * skills.LITERAL
         self.fork_at("out", "odd")
@@ -1051,6 +1054,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                 self.assertLess(time.monotonic() - start, 3 * SLOWDOWN)
 
     def test_a_large_ignore_file_of_names_paths_and_ends_is_read_fast(self):
+        self.unguarded()
         self.repository()
         rules = [b"*.ext%d" % i for i in range(3000)] + [b"build%d/" % i for i in range(3000)] + \
             [b"/tmp%d" % i for i in range(3000)] + [b"**/gen%d/**" % i for i in range(3000)] + [b"out"]
@@ -1179,6 +1183,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.assertEqual(self.verdict("odd"), "deny")
 
     def test_a_linked_folder_is_walked_once(self):
+        self.unguarded()
         self.repository()
         outside = self.project.parent / "elsewhere"
         path = outside / "pkg" / ".claude" / "skills" / "odd" / "SKILL.md"
@@ -1511,6 +1516,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
 
     def test_the_folders_below_a_listed_one_are_not_walked(self):
         """Measured on Claude Code 2.1.351 and 2.1.352: a skill nested below a listed folder doesn't load."""
+        self.unguarded()
         (self.project / ".git").mkdir()
         extra = Path(self.tmp.name) / "extra"
         self.put("context: fork\nmodel: opus\n", extra / "pkg" / ".claude" / "skills")
@@ -1595,6 +1601,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                 command.unlink()
 
     def test_a_listed_home_folder_leaves_the_users_own_skill_to_settle_the_name(self):
+        self.unguarded()
         (self.project / ".git").mkdir()
         with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(Path(self.tmp.name) / ".claude")}):
             self.put("context: fork\nmodel: haiku\n", Path(self.tmp.name) / ".claude" / "skills")
@@ -1872,6 +1879,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.assertEqual((self.verdict(), self.verdict("bad:x")), ("deny", ""))
 
     def test_a_skill_a_marketplace_entry_lists_from_the_skills_folder_is_read_once(self):
+        self.unguarded()
         many = {f"skills/s{i}/SKILL.md": f"---\nname: s{i}\ndescription: d\n---\nx\n" for i in range(30)}
         self.market_plugin({}, many, {"skills": [f"./skills/s{i}" for i in range(30)]})
         with mock.patch.object(skills, "SCAN_FILES", 40):
@@ -2013,6 +2021,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.assertEqual(self.verdict("acme:fancy"), "deny")
 
     def test_a_normal_project_is_searched_in_a_fraction_of_a_second(self):
+        self.unguarded()
         for i in range(300):
             (self.project / f"pkg{i:03d}" / "src" / "lib").mkdir(parents=True)
         began = time.monotonic()
