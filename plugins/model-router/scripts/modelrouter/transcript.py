@@ -65,6 +65,12 @@ _RUNNER_NEVER = (r"^(?:[\w@/.:-]+: )?npm (?:error|ERR!) [Mm]issing script: |^[ \
 # A tool's own line for finding no project, no such script or no such program: a text the line holds, the words of the
 # command it speaks for (none where the line names the word itself), and the line.
 _NO_MODULE = r"^(?:pattern |level=error )[^\n]*directory prefix \S+ does not contain main module"
+# Node's line for its own file, which has no list of the files that asked for it.
+_NO_NODE_FILE = r"^node:internal/modules/[^\n]*\n(?:[^\n]*\n){0,4}?Error: Cannot find module '([^'\n]+)'\n(?!Require stack:)"
+# Docker's line for no daemon, container or service, as all the text there is: `docker rm` prints one too, before a check that runs.
+_DOCKER = ("docker", "docker-compose")
+_NO_CONTAINER = (r"\A\s*(?:Exit code \d+\n)?(?:(?:time=|WARN\[)[^\n]*\n)*(?:Cannot connect to the Docker daemon|Error response from daemon: "
+                 r"(?:No such container: |[Cc]ontainer \S+ is not running)|(?:no such service: |service \"[^\"\n]+\" is not running))[^\n]*(?:\n\s*)?\Z")
 _TOOL_LINES = (("Failed to spawn", (), r"^[ \t]*error: Failed to spawn: `([^`\n]+)`"),
                ("Command not found", (), r"^Command not found: ([^\s:]+)[ \t\r]*$"),  # poetry
                ("bundler: command not found", (), r"^bundler: command not found: ([^\s:]+)[ \t\r]*$"),
@@ -76,7 +82,19 @@ _TOOL_LINES = (("Failed to spawn", (), r"^[ \t]*error: Failed to spawn: `([^`\n]
                ("No Rakefile found", ("rake",), r"^No Rakefile found \(looking for: "),
                ("main module", ("go", "golangci-lint", "gotestsum", "staticcheck", "govulncheck"), _NO_MODULE),
                ("Package.swift", ("swift",), r"^error: Could not find Package\.swift in this directory"),
-               ("No justfile", ("just",), r"^error: No justfile found"))
+               ("No justfile", ("just",), r"^error: No justfile found"),
+               # `just`, `task` and Gradle look every task up before they run one, so the tool itself is what did not start.
+               ("Justfile does not contain", ("just",), r"^error: Justfile does not contain recipe"),
+               ("task: ", ("task",), r"^task: (?:Task \"[^\"\n]+\" does not exist|No Taskfile found)"),
+               ("not found in ", ("gradle", "gradlew"),
+                r"^(?:Task(?: with path)? '[^'\n]+'|Cannot locate tasks that match '[^'\n]+' as task '[^'\n]+') not found in (?:root )?project"),
+               ("there is no POM", ("mvn", "mvnw"), r"^\[ERROR\] The goal you specified requires a project to execute but there is no POM"),
+               ("Don't know how to build task", (), r"^Don't know how to build task '([^'\n]+)'"),  # rake
+               ("Task not found", (), r"^Task not found: (\S+)"),  # deno
+               ("(Mix) The task", (), r"^\*\* \(Mix\) The task \"([^\"\n]+)\" could not be found"),
+               ("no such command", (), r"^error: no such command: `([^`\n]+)`"),  # cargo
+               ("Could not find '", ("node",), r"\A\s*(?:Exit code \d+\n)?Could not find '[^'\n]+'[ \t\r]*(?:\n\s*)?\Z"),
+               ("Cannot find module", (), _NO_NODE_FILE), (" daemon", _DOCKER, _NO_CONTAINER), ("service", _DOCKER, _NO_CONTAINER))
 # `make` with nothing to do for a goal, as when a folder has the goal's name.
 _MAKE_IDLE = r"^g?make: (?:Nothing to be done for )?[`']([^'\n]+)'(?: is up to date)?\.[ \t\r]*$"
 _COLOR = r"\x1b\[[0-9;]*m"

@@ -111,7 +111,8 @@ _VALUE_FLAGS = {
                                         "--assume-new"}),
     **dict.fromkeys(("gradle", "gradlew"), {"-x", "--exclude-task", "--tests", "--task", "-p", "--project-dir", "-b", "--build-file",
                                             "-c", "--settings-file", "-g", "--gradle-user-home", "-I", "--init-script",
-                                            "--include-build", "--console", "--max-workers", "--warning-mode", "--project-cache-dir"}),
+                                            "--include-build", "--console", "--max-workers", "--warning-mode", "--project-cache-dir",
+                                            "--configuration", "--dependency"}),
     "just": {"-f", "--justfile", "-d", "--working-directory"},
     "cargo": {"-C", "--config", "-Z", "--color", "--manifest-path"},
     "go": {"-C"},
@@ -5239,7 +5240,7 @@ def _first_statement_is_check(hook_input: dict, command: str, powershell: bool) 
     return _project_check(hook_input, first, powershell)
 
 
-_MAKE_STATEMENT = _Lazy(r"(?<![\w.-])g?make(?![\w.=-])[^;&|\n()]*")
+_MAKE_STATEMENT = _Lazy(r"(?<![\w.-])g?make(?![\w.=-])(?:\$\([^()\n]*\)|[^;&|\n()])*")
 
 
 def _without_goals(command: str, goals: list[str]) -> str:
