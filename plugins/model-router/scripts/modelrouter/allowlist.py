@@ -7,7 +7,7 @@ import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 
-from . import store
+from . import config as cfg, store
 from .config import EFFORTS, current, project_dir, version
 from .registry import Registry
 
@@ -178,7 +178,7 @@ class Allowlist:
     def _pinned(self, reg: Registry) -> set[str]:
         """The families whose ANTHROPIC_DEFAULT_<FAMILY>_MODEL is an allow entry, or a name modelOverrides runs one of their
         models as."""
-        mapped = {reg.family(i, twins=False) for i, own in self.ids if self._lists(own)} - {None}
+        mapped = {reg.family(i, twins=False) for i, own in self.ids if self._lists(own) and i == cfg.full_id(i)} - {None}
         return mapped | {n for n in reg.models if self._lists(_pin(n))}
 
     def _lists(self, name: str | None) -> bool:
@@ -227,6 +227,8 @@ class Allowlist:
                 matches = _bare(entry).startswith("anthropic.")
             elif self.provider == "vertex":
                 matches = own or not (len(found) == 2 and found < (4, 6))
+            elif self.provider == "foundry":  # the alias asks for an undated ID, which no dated entry matches
+                matches = not own and not re.search(r"-20\d{6}$", _bare(entry))
             else:
                 matches = not own
             if matches:
@@ -263,7 +265,7 @@ class Allowlist:
     def alias_permits(self, reg: Registry, name: str, model_id: str, near: str) -> bool:
         """Whether the lists let family `name`'s alias run `model_id` in a conversation on `near`: a modelOverrides target that
         is an allow entry opens its model too, and so does an entry in the Claude API form for a model with an override."""
-        given = dict(self.ids).get(model_id, "")
+        given = dict(self.ids).get(cfg.full_id(model_id), "")
         if self._lists(given):
             return self._undenied(reg, name, model_id, given)
         if (self.allow is None or given) and self.lists_permit(reg, name, model_id):
@@ -279,17 +281,18 @@ class Allowlist:
     def step_permits(self, reg: Registry, name: str, model_id: str, near: str, given: str | None) -> bool:
         """Whether a `turn.step` hook can name family `name`'s alias where it asks for `model_id`. Claude Code moves no alias
         there. It checks the name the user's own pin or modelOverrides gives (`given`) whole, a modelOverrides one by the bare
-        family too, unless the list is a managed one and `given` holds no Claude ID, and a deny of `model_id` or of `given`
-        closes it (measured on 2.1.354 and 2.1.355)."""
+        family too, and a deny of `model_id` or of `given` closes it. Beside a managed list a modelOverrides name counts only
+        where a listed family's name stands alone in it (measured on 2.1.354 and 2.1.355)."""
         if self.allow is None or self._lists(given):
             return self._undenied(reg, name, model_id, given or model_id)
         if given is None:
             return replace(self, ids=()).alias_permits(reg, name, model_id, near)
         if given.lower() == model_id:  # a pin, which no override moves here and no entry in another form matches
             return self.lists_permit(reg, name, model_id)
-        if "claude-" not in given.lower() and "availableModels" in (dict(self.efforts).get("policy") or {}):
+        families = set(map(_bare, _effective(reg, self.allow)))
+        if "availableModels" in (dict(self.efforts).get("policy") or {}) and families.isdisjoint(re.split(r"[^a-z0-9]+", given.lower())):
             return False
-        return name in map(_bare, _effective(reg, self.allow)) and self._undenied(reg, name, model_id, given or model_id)
+        return name in families and self._undenied(reg, name, model_id, given or model_id)
 
     def lists_permit(self, reg: Registry, name: str, model_id: str) -> bool:
         """Whether availableModels and deniedModels let the full ID `model_id` of family `name` run."""
@@ -316,10 +319,10 @@ class Allowlist:
         runs it on an older version: the user chose what that family runs. True too where the maps weren't sent."""
         if self.overrides and not self.ids:
             return True
-        ids = dict(self.ids)
-        if model_id not in ids:
+        ids, asked = dict(self.ids), cfg.full_id(model_id)
+        if asked not in ids:
             return any(reg.family(key, twins=False) == name for key in ids)
-        return () < version(ids[model_id], name) < version(model_id, name)
+        return () < version(ids[asked], name) < version(model_id, name)
 
     def effort_cap(self, reg: Registry, name: str | None, model_id: str | None = None) -> str | None:
         """The highest effort `name`'s family may run at as `model_id`, or None: the lowest cap of any source, where its

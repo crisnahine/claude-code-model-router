@@ -28,6 +28,8 @@ DEFAULT_EFFORT = "medium"
 API_MEDIUM = ("opus", "haiku")
 # A version from which a family not in API_MEDIUM runs at medium too.
 API_MEDIUM_FROM = {"sonnet": (5, 6)}
+# Claude Code knows these by their dated ID alone: undated, a modelOverrides key maps nothing and a request goes out as named.
+DATED = {"claude-haiku-4-5": "20251001", "claude-sonnet-4-5": "20250929", "claude-opus-4-5": "20251101", "claude-opus-4-1": "20250805"}
 # The first version of each family that defaults to DEFAULT_EFFORT and ignores a user file's top-level effortLevel.
 CURRENT_FROM = {"opus": (5, 5), "sonnet": (5, 5), "haiku": (5, 5), "fable": (5, 2)}
 # Before CURRENT_FROM, the first version of each family that takes effort in Claude Code (model-config.md#adjust-effort-level).
@@ -117,6 +119,11 @@ class Level(str, Enum):
 
 
 LEVELS = tuple(Level)
+
+
+def full_id(model_id: str) -> str:
+    """The ID Claude Code knows `model_id` by."""
+    return f"{model_id}-{DATED[model_id]}" if model_id in DATED else model_id
 
 
 def version(model_id: str, family: str) -> tuple[int, ...]:

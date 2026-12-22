@@ -1266,7 +1266,7 @@ class Snapshot:
                 and self.health.alias_behind(name, self._listed_at)):
             return True  # only a run shows what a gateway serves, or what a list that wasn't sent here leaves the alias on
         ran = self.alias_runs(name) or ""
-        return () < cfg.version(self.overrides.get(ran.lower(), ran), name) < cfg.version(newest, name)
+        return () < cfg.version(self.overrides.get(cfg.full_id(ran.lower()), ran), name) < cfg.version(newest, name)
 
     def alias_runs(self, name: str) -> str | None:
         """The model ID family `name`'s alias runs here once the user's pin and the lists count, "" where Claude Code runs the
@@ -1292,19 +1292,22 @@ class Snapshot:
         doubt = not found or provider == "bedrock" and self._regional()
         # In a region that may keep the older model, an override of the later one settles which the alias asks for.
         asks = {pin} if pin else {later, base} if doubt and not (found and later in self.overrides) else {later or base}
-        given = () if pin else [reg.family(self.overrides[i]) or name for i in asks if i in self.overrides]
+        maps = {} if pin else {i: self.overrides[cfg.full_id(i)] for i in asks if i and cfg.full_id(i) in self.overrides}
+        given = [reg.family(to) or name for to in maps.values()]
         listed = [e for e in lists.allow or () if reg.family(e, twins=False) == name and cfg.version(e, name)]
         whole = not listed and not any(reg.family(e, twins=False) == name for e in lists.deny or ())
         if all(map(inside, (self.runs.get(name, name), *given))) and all(
-                lists.step_permits(reg, name, i, self._near, pin or self.overrides.get(i)) if i
+                lists.step_permits(reg, name, i, self._near, pin or maps.get(i)) if i
                 else whole and name in self.allowed.permitted(reg) for i in asks):
             return name
         # A version some provider or region may not serve is named only where a list or an override names it.
         known = [] if provider in (UNKNOWN, *ALIAS_ONLY) else [
             None if provider == "bedrock" and doubt else later, reg.newest.get(name), *reg.blocked_aliases.get(name, ())]
-        known += [] if pin else [i for i in asks if i in self.overrides]
+        known += maps
         ids = [e for e in listed if lists.lists_permit(reg, name, e.lower())]
         ids += [i for i in known if i and lists.permits_id(reg, name, i)]
+        if provider in ("bedrock", "mantle", "vertex"):  # their own IDs come from the dated one
+            ids = [cfg.full_id(i) for i in ids]
         ids = [i for i in ids if inside(self.runs.get(i.lower(), name))]
         return max(ids, key=lambda i: cfg.version(i, name), default=None)
 
@@ -1564,7 +1567,7 @@ class Snapshot:
         reg, found = self.registry, {}
 
         def moved(model_id: str) -> str | None:
-            return reg.family(maps.get(model_id.strip().lower(), model_id)) or reg.family(model_id)
+            return reg.family(maps.get(cfg.full_id(model_id.strip().lower()), model_id)) or reg.family(model_id)
         for name in reg.models:
             variable = f"ANTHROPIC_DEFAULT_{name.upper()}_MODEL"
             pinned = (shell or {}).get(variable) if variable in unset else os.environ.get(variable)

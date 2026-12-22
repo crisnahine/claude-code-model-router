@@ -3428,6 +3428,16 @@ class AMarketplaceInALocalFolder(SessionPluginCase):
         self.start()
         self.assertEqual(self.verdicts(), [True, False])
 
+    def test_a_local_one_with_no_date_in_its_record_runs_until_it_moves(self):
+        self.place("haiku", "haiku")
+        self.known(updated=None)
+        for _ in range(2):
+            self.start()
+            self.assertEqual(self.verdicts(), [False, False])
+        self.known("github", updated=None)
+        self.start()
+        self.assertEqual(self.verdicts(), [True, False])
+
     def test_a_git_one_with_no_date_in_its_record_runs(self):
         # Claude Code dates each record it writes, so nothing wrote this one since the start.
         for updated in (None, "", "soon"):

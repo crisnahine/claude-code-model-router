@@ -153,6 +153,50 @@ class TheNameAHeldRequestGoesOutOn(Versions):
             with self.subTest(env=env, floor=True), self.on("2.1.354", env):
                 self.assertEqual(self.held(("opus",), None, "claude-sonnet-5-6", given("corp-mid"), min="opus"), "claude-opus-5-6")
 
+    def test_beside_a_managed_list_a_target_counts_by_a_family_name_that_stands_alone_in_it(self):
+        layers = lambda name: {"policy": {"availableModels": ["haiku", "sonnet", "opus"]}, "user": {"modelOverrides": {"claude-sonnet-5-6": name}}}
+        for env in ({}, US, VERTEX, FOUNDRY, MANTLE):
+            for want, names in (("sonnet", ("my-gateway-sonnet", "corp_sonnet", "Corp-SONNET", "claude-sonnet-prod", "corp/sonnet")),
+                                ("claude-sonnet-5-6", ("claude-prod", "claude-mid", "corp-sonnet5", "sonnetprod"))):
+                for name in names:
+                    with self.subTest(env=env, name=name), self.on("2.1.354", env):
+                        self.assertEqual(self.held(("sonnet",), layers=layers(name)), want)
+
+    def test_haiku_4_5_is_known_by_its_dated_id_alone(self):
+        dated, families = "claude-haiku-4-5-20251001", {"availableModels": ["haiku", "sonnet", "opus"]}
+        for env in (US, EU, AP, VERTEX, FOUNDRY, MANTLE):
+            own = "claude-haiku-4-5" if env is FOUNDRY else dated
+            for key, managed, want in ((dated, families, own), (dated, {"deniedModels": ["corp-small"]}, own), (dated, {}, "haiku"),
+                                       ("claude-haiku-4-5", families, "haiku"), ("claude-haiku-4-5", {}, "haiku")):
+                with self.subTest(env=env, key=key, managed=managed), self.on("2.1.354", env):
+                    layers = {"policy": managed, "user": {"modelOverrides": {key: "corp-small"}}}
+                    self.assertEqual(self.held(("haiku",), "haiku", layers=layers), want)
+            for listed in ("claude-haiku-4-5", dated):
+                with self.subTest(env=env, listed=listed), self.on("2.1.354", env):
+                    layers = {"user": {"availableModels": [listed, "claude-opus-5-6"]}}
+                    self.assertEqual(self.held(("haiku",), "haiku", layers=layers), "haiku" if (env, listed) == (FOUNDRY, "claude-haiku-4-5") else dated)
+
+    def test_a_call_counts_the_map_of_haiku_4_5_by_its_dated_id(self):
+        def spawned(maps, **lists):
+            out = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": OPUS, "tool_input": {"prompt": "x", "description": "x", "model": "haiku"},
+                                 "settings": {"policy": {}, "user": {"modelOverrides": maps, **lists}}})
+            return "refused" if out.get("deny") else out["model"]
+        dated, listed = "claude-haiku-4-5-20251001", {"availableModels": ["corp-small", "claude-opus-5-6", "opus"]}
+        for env in (US, EU, VERTEX, FOUNDRY, MANTLE):
+            for maps, lists, want in (({dated: "corp-small"}, listed, "haiku"), ({"claude-haiku-4-5": "corp-small"}, listed, "refused"),
+                                      ({dated: "claude-sonnet-5-6"}, {}, "refused")):
+                with self.subTest(env=env, maps=maps), self.on("2.1.354", {**env, "CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}):
+                    self.assertEqual(spawned(maps, **lists), want)
+                    held = self.held(("haiku",), "haiku", layers={"policy": {}, "user": {"modelOverrides": maps, **lists}})
+                    own = "claude-haiku-4-5" if env is FOUNDRY and not lists else None  # no key maps the undated ID
+                    self.assertEqual(held, "haiku" if want == "haiku" else own)
+
+    def test_sonnet_4_5_is_known_by_its_dated_id_alone(self):
+        for env in (EU, AP):
+            with self.subTest(env=env), self.on("2.1.354", env):
+                layers = {"policy": {"availableModels": ["haiku", "sonnet", "opus"]}, "user": {"modelOverrides": {"claude-sonnet-4-5-20250929": "corp-mid"}}}
+                self.assertEqual(self.held(("sonnet",), layers=layers), "claude-sonnet-4-5-20250929")
+
     def test_where_the_region_may_keep_an_older_model_the_name_given_to_the_newest_one_settles_it(self):
         big, mid = (f"arn:aws:bedrock:eu-west-1:111122223333:application-inference-profile/{n}" for n in ("aaa", "bbb"))
         for env in (EU, AP):

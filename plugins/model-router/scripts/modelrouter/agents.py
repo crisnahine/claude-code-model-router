@@ -1277,8 +1277,9 @@ def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = (), sourc
             before = last[LOCAL] if isinstance(last.get(LOCAL), dict) else dict.fromkeys(
                 _load(plugins_folder() / "known_marketplaces.json"))
             local = local_markets()
-            # Claude Code dates each record it writes, so one with no date moved nowhere unless it was local.
-            new = {m for m in {*before, *local} if _written_since(m, began) and (m in local or before.get(m) or _written(m))}
+            # Claude Code dates each record it writes, so one with no date moved only where it left the folder it was last in.
+            new = {m for m in {*before, *local} if _written_since(m, began) and (
+                _written(m) or before.get(m) not in (None, str(local.get(m))))}
             data[str(pid)][LOCAL] = {**{m: str(top) for m, top in local.items()}, **dict.fromkeys(new)}
         _sweep_skills(data)
     try:
