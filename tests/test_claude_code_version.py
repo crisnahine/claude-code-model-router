@@ -568,6 +568,54 @@ class WhatABlockedAliasRuns(Versions):
                 self.assertEqual([self.sent(n, parent=SONNET, layers=allow) for n in ("opus", "sonnet")], ["sonnet", "sonnet"])
                 self.assertIn(self.sent(None, parent=SONNET, layers=allow), (None, "sonnet"))
 
+    def test_a_dated_entry_of_a_major_version_names_that_version_only(self):
+        for env, form in (({}, "{}-20250514"), (US, "us.anthropic.{}-20250514-v1:0"), (VERTEX, "{}@20250514")):
+            layers = {"user": {"availableModels": ["opus", form.format("claude-sonnet-4"), "haiku"]}}
+            parent = form.split("{")[0] + OPUS
+            for version in ("2.1.352", "2.1.354"):
+                with self.subTest(env=env, version=version), self.on(version, env):
+                    self.assertEqual(self.sent("sonnet", parent=parent, layers=layers), "sonnet")  # it runs the parent's Opus
+                    with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}):
+                        for named in ("opus", "sonnet", None):
+                            self.assertIn(self.sent(named, parent=parent, layers=layers), ("haiku", HAIKU))
+
+    def test_a_major_version_in_bedrocks_own_form_lets_the_newest_id_under_it_go_out(self):
+        entry = "us.anthropic.claude-sonnet-5"
+        layers = {"user": {"availableModels": ["us.anthropic.claude-opus-5", entry, "us.anthropic.claude-haiku-4-5-20251001-v1:0"]}}
+        for cap in ("", "sonnet"):
+            with self.subTest(cap=cap), self.on("2.1.352", {**US, "CLAUDE_PLUGIN_OPTION_MAX_TIER": cap}):
+                self.assertEqual(self.sent(None, parent=f"us.anthropic.{OPUS}", layers=layers), f"{entry}-5")
+        exact = {"policy": {**layers["user"], "availableModelsMatch": "exact"}}
+        with self.on("2.1.352", US):
+            self.assertNotEqual(self.sent(None, parent=f"us.anthropic.{OPUS}", layers=exact), f"{entry}-5")
+
+    def test_with_the_version_unknown_a_list_of_only_5_6_ids_refuses_nothing(self):
+        layers = {"user": {"availableModels": ["claude-opus-5-6", "claude-sonnet-5-6"]}}
+        native = "/Users/x/.local/share/claude/versions/2.1.354"
+        for env in ({}, VERTEX, FOUNDRY):
+            for path in (native, ""):  # an npm install names no version
+                for named in ("opus", "sonnet", None):
+                    with self.subTest(env=env, path=path, named=named), mock.patch.object(launch, "_executable", return_value=path), \
+                            self.on(None, {**env, "AI_AGENT": "other-tool", "CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}):
+                        self.assertEqual(self.sent(named, parent="claude-opus-5-6", layers=layers), "sonnet")
+                        self.assertFalse(settings.Snapshot({"session_id": "s1", "settings": layers}).held_out)
+
+    def test_a_european_list_that_blocks_the_older_sonnet_settles_what_the_alias_runs(self):
+        own, parent = "eu.anthropic.claude-{}".format, "eu.anthropic.claude-opus-5-6"
+        old, new = [own("sonnet-4-5-20250929-v1:0")], [own("opus-5-6"), own("sonnet-5-6"), own("haiku-4-5-20251001-v1:0")]
+        call = {"parent": parent, "agent": "model-router:implementer"}
+        both = [own("sonnet-5-5"), *new]
+        for allow, want in ((new, (None, "sonnet")), (both, (None, "sonnet")), ([*old, *both], (own("sonnet-5-5"),))):
+            with self.subTest(allow=allow), self.on("2.1.354", EU):
+                self.assertIn(self.sent(None, layers={"user": {"availableModels": allow}}, **call), want)
+
+    def test_a_snapshot_for_another_parent_judges_the_lists_by_that_parent(self):
+        layers = {"user": {"availableModels": ["us.anthropic.claude-opus-5-5", "us.anthropic.claude-sonnet-5-6"]}}
+        with self.on("2.1.354", US):
+            snap = settings.Snapshot({"session_id": "s1", "settings": layers, "parent_model": f"us.anthropic.{OPUS}"})
+            self.assertIn("sonnet", snap.maybe_later)
+            self.assertEqual(snap.with_parent(f"eu.anthropic.{OPUS}").maybe_later, {})
+
 
 class TheRoutersOwnPick(Versions):
     """No call the router picks a model for runs an older model than the call would with no plugin."""

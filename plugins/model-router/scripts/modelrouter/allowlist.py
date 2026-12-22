@@ -203,15 +203,20 @@ class Allowlist:
             else:
                 matches = not own
             if matches:
-                entry = _bare(entry).rpartition("/")[2].rpartition("anthropic.")[2]
-                kept.append(re.sub(r"[-@]20\d{6}(-v\d+(:\d+)?)?$|-v\d+(:\d+)?$", "", entry))
+                entry = re.sub(r"-v\d+(:\d+)?$", "", _bare(entry).rpartition("/")[2].rpartition("anthropic.")[2])
+                # Sonnet 4's own ID is claude-sonnet-4 and a date: without the date it would stand for 4.5 and 4.6 too.
+                kept.append(entry if len(found) == 1 else re.sub(r"[-@]20\d{6}$", "", entry))
         return tuple(kept)
 
     def own_id(self, reg: Registry, name: str, model_id: str, near: str) -> str | None:
         """The allow entry that names `model_id` in the provider's own form under the prefix of `near`, the conversation's
-        model; where that shows none, the only such entry."""
-        found = [e.strip() for e in self.allow or () if self._own_form(e) and reg.family(e, twins=False) == name
-                 and version(e, name) == version(model_id, name)]
+        model; where that shows none, the only such entry. One that names its major version alone gets the minor one."""
+        asked, found = version(model_id, name), []
+        for entry in map(str.strip, self.allow or ()):
+            if self._own_form(entry) and reg.family(entry, twins=False) == name:
+                major = not self.exact and len(asked) == 2 and entry.lower().endswith(f"claude-{name}-{asked[0]}")
+                if major or version(entry, name) == asked:
+                    found.append(f"{entry}-{asked[1]}" if major else entry)
         prefix = _prefix(near)
         found = [e for e in found if _prefix(e) == prefix] if prefix else found if len(found) == 1 else []
         denied = replace(self, allow=None)

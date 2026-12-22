@@ -1104,8 +1104,14 @@ class Snapshot:
     def later(self) -> dict[str, str]:
         """Those of `maybe_later` whose alias runs that later model: as its last run here showed (`learn`), else on a
         Claude Code and in a region known to run it."""
-        return {n: i for n, i in self.maybe_later.items()
-                for older in [self._ran_older(n)] if older is False or older is None and not self._in_doubt}
+        return {n: i for n, i in self.maybe_later.items() for older in [self._ran_older(n)]
+                if older is False or older is None and (not self._in_doubt or self._listed_later(n, i))}
+
+    def _listed_later(self, name: str, model_id: str) -> bool:
+        """Whether a known Claude Code runs `model_id` for the alias of `name` because a list blocks the older model."""
+        reg = self.registry
+        runs = (reg.older_aliases.get(self.options.provider or "") or {}).get(name)
+        return bool(self.claude_code and runs and self.allowed.alias_runs(reg, name, runs, True, self._near) == model_id)
 
     @cached_property
     def _in_doubt(self) -> bool:
@@ -1156,10 +1162,10 @@ class Snapshot:
 
     @cached_property
     def claude_code(self) -> tuple[int, ...]:
-        """The running Claude Code's version, or (). The slower read is only for a provider where it changes the model
-        that is sent."""
-        reg = self.registry
-        return launch.claude_code(path=not reg.later_aliases.keys().isdisjoint(reg.older_aliases.get(self.options.provider or "", ())))
+        """The running Claude Code's version, or (). The slower read is only for where it changes the model that is sent: a
+        list, or a provider whose alias ran an older one."""
+        reg, older = self.registry, self.registry.older_aliases.get(self.options.provider or "", ())
+        return launch.claude_code(path=self.allowed.allow is not None or not reg.later_aliases.keys().isdisjoint(older))
 
     def _regional(self) -> bool:
         """Whether Bedrock may run a prefix under which an alias can keep an older model (amazon-bedrock.md, When a default
@@ -1200,9 +1206,12 @@ class Snapshot:
     def newest_id(self, name: str | None, own: bool = False) -> str | None:
         """The newest ID to send in place of `name`'s alias, or None to send the alias, as where the parent conversation
         already runs a later version of the family, which the alias keeps. A call that would run on the family anyway
-        (`own`) keeps an alias that may run a later model, unless a parent on an older one holds it there."""
+        (`own`) keeps an alias that may run a later model, unless a parent on an older one holds it there or it would run past
+        the cap."""
         parent = self.parent_ids.get(name or "")
-        if name not in self.older or self._parent_later(name) or own and name in self.unsure and not parent:
+        if name not in self.older or self._parent_later(name):
+            return None
+        if own and name in self.unsure and not parent and name not in self._past_cap:
             return None
         return self.registry.newest_id(name, self.options.provider, self.allowed, self.health, self._near)
 
@@ -1285,7 +1294,7 @@ class Snapshot:
         """This snapshot for a subagent of a conversation on `model`, sharing every value the parent doesn't change."""
         twin = copy.copy(self)
         twin.hook_input = {**(self.hook_input or {}), "parent_model": model}
-        for name in ("parent_ids", "_in_doubt", "later", "unsure", "older", "sendable", "held_out", "permitted", "lagging",
+        for name in ("parent_ids", "_in_doubt", "maybe_later", "later", "unsure", "older", "sendable", "_past_cap", "permitted", "lagging",
                      "usable"):
             twin.__dict__.pop(name, None)
         return twin
@@ -1295,10 +1304,16 @@ class Snapshot:
         """The registry models availableModels and deniedModels leave open to a subagent here, see `Allowlist.permitted`."""
         return self.allowed.permitted(self.registry, self.sendable, self.list_ids) - self.held_out
 
-    @cached_property
+    @property
     def held_out(self) -> frozenset[str]:
-        """The families the lists open and whose call Claude Code would still run on the conversation's model (`alias_runs`),
-        where that is past the user's cap or not known."""
+        """The families whose alias would take the call past the cap (`_past_cap`) and that no newest ID stands in for."""
+        return self._past_cap - self.sendable
+
+    @cached_property
+    def _past_cap(self) -> frozenset[str]:
+        """The families the lists open and whose alias Claude Code would still run on the conversation's model (`alias_runs`),
+        where that is past the user's cap or not known. On an unknown Claude Code, one the lists open to a later model isn't
+        counted: only a run can settle it."""
         reg, cap = self.registry, self.options.cap
         if not cap or self.allowed.allow is None and not self.allowed.deny:
             return frozenset()
@@ -1306,7 +1321,7 @@ class Snapshot:
         if not any(reg.stronger(n, cap) for n in ([parent] if parent else reg.models)):
             return frozenset()
         return frozenset(n for n in self.allowed.permitted(reg, self.sendable, self.list_ids)
-                         if n not in self.sendable and self.alias_runs(n) == "")
+                         if self.alias_runs(n) == "" and (self.claude_code or n not in self.maybe_later))
 
     @cached_property
     def declared(self) -> dict[str, str]:
