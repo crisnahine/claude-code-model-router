@@ -1079,7 +1079,7 @@ def _plugin_roots(only: str, project: Path, limited: bool = False) -> list[Path]
     if limited:
         roots += [root for root in agents.installed_roots() if agents.manifest(root).get("name") == only]
     roots = list(dict.fromkeys(roots))
-    return len(roots) > 1 and [root for root in roots if root not in _unloaded_installs(project)] or roots
+    return limited and len(roots) > 1 and [root for root in roots if root not in _unloaded_installs(project)] or roots
 
 
 def _unloaded_installs(project: Path) -> set[Path]:
@@ -2744,7 +2744,7 @@ def _every_plugin(limited: bool, project: Path, starting: bool = False) -> list[
     """Each plugin's folder, with where it comes from: this one, the installed ones less those `_unloaded_installs` gives,
     the project's skills folder's, and under a limit those with no install record. With `starting`, each installed one."""
     installed = agents.installed_roots()
-    unloaded = set() if starting or not installed else _unloaded_installs(project)
+    unloaded = set() if starting or not limited or not installed else _unloaded_installs(project)
     found = [(cfg.PLUGIN_ROOT, "plugin"), *((root, "plugin") for root in installed if root not in unloaded)]
     found += [(root, "project") for root, _ in _project_plugins(project)[0]]
     found += [(root, "plugin") for root, _ in _unrecorded(project)[0]] if limited else []
@@ -3006,7 +3006,9 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
             holders += [(len(tiers) + ranks[base], base, file, False)] if wins[0] and not why else []
         copies = [(ranks.get(base, -1), base, hits) for base, added_here, hits in read if not (added_here and own)] \
             + [(len(tiers) + ranks[base] if base in ranks else -1, base, hits) for base, hits in commands]
-        lowest = max((rank for rank, _, hits in copies if hits), default=-1)
+        # Only a fork, or a file that can't be read, may be refused, and with no limit only a project's.
+        lowest = max((rank for rank, _, hits in copies for path, source in hits if limited or source == "project"
+                      if (info := _read(path, search))["fork"] or not info["sure"]), default=-1) if holders else -1
         # The mod holds whichever copy forks. A copy in a folder with no rank, as a /cd reached or a managed one, stays.
         top = next((rank for rank, base, path, skill in sorted(holders) if rank < lowest and _holds_name(path, base, limited)
                     and (not limited or _named_at_start(path, base, SKILL_BYTES if skill else FILE_BYTES))
@@ -4126,9 +4128,9 @@ def _conditional(text: str) -> bool:
     return "paths" in text.lower() and bool(_PATHS_KEY.search(text))
 
 
-_ONE_LINE = re.compile(r"""[\w-]+:(?: +(?:"[^"\\]*"|'[^']*'|[\w./~(][^:#]*))? *""")
-_BLOCK_KEY = re.compile(r"[\w-]+: +[|>][+-]? *")
-_ODD_BREAK = re.compile("\r(?!\n)|[\t\v\f\x85\u2028\u2029]")
+_ONE_LINE = agents._Lazy(r"""[\w-]+:(?: +(?:"[^"\\]*"|'[^']*'|[\w./~(][^:#]*))? *""")
+_BLOCK_KEY = agents._Lazy(r"[\w-]+: +[|>][+-]? *")
+_ODD_BREAK = agents._Lazy("\r(?!\n)|[\t\v\f\x85\u2028\u2029]")
 
 
 def _outside_blocks(text: str) -> str:
