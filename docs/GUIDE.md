@@ -8,7 +8,7 @@ How to install, use and configure Model Router 0.2.9.
 
 ## Install, update and uninstall
 
-It needs Claude Code 2.1.351 or later, `sh` and Python 3.9 or later as `python3` or `python`, all on your `PATH`. On Windows `sh` comes with Git for Windows. Model Router supports Claude Code 2.1.352 and 2.1.351, the two newest releases when this version's checks began. This version's automated checks also pass on 2.1.354, which brought Opus 5.6 and Sonnet 5.6. Check yours with `claude --version`. The native installer's default channel serves the newest release. npm's `latest` tag and the `stable` channel can lag behind it, so with npm install `@anthropic-ai/claude-code@next`.
+It needs Claude Code 2.1.354 or later, `sh` and Python 3.9 or later as `python3` or `python`, all on your `PATH`. On Windows `sh` comes with Git for Windows. Model Router supports Claude Code 2.1.355 and 2.1.354, the two newest releases when this version's checks began. This version's automated checks also pass on 2.1.354, which brought Opus 5.6 and Sonnet 5.6. Check yours with `claude --version`. The native installer's default channel serves the newest release. npm's `latest` tag and the `stable` channel can lag behind it, so with npm install `@anthropic-ai/claude-code@next`.
 
 - Install: `/plugin install model-router --marketplace crisnahine/claude-code-model-router`, typed at the prompt, installs at user scope with no confirmation step. From a shell, `claude plugin install` takes the same arguments, and `--scope project` or `--scope local` for another scope.
 - Update: `claude plugin update model-router@claude-code-model-router`, or **Update now** on the plugin in `/plugin`. Auto-update is off by default; turn it on for the marketplace in the **Marketplaces** tab.

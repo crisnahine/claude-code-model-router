@@ -873,8 +873,8 @@ def agent_stopped(hook_input: dict) -> dict | None:
     limited = options.mode == "auto" and bool(options.cap or options.floor)
     gate, blank = options.mode == "auto" and options.verify_gate, isinstance(message, str) and not message.strip()
     tail = session.transcript_tail(hook_input.get("agent_transcript_path"), gates._TAIL) if gate or blank or limited else None
-    # A SubagentHandback report isn't in last_assistant_message, only the closing text is
-    # (https://code.claude.com/docs/en/hooks.md#subagentstop).
+    # The docs keep a SubagentHandback report out of last_assistant_message
+    # (https://code.claude.com/docs/en/hooks.md#subagentstop), and 2.1.354 puts it there.
     answered = not blank
     if blank:
         try:

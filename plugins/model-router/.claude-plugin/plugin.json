@@ -17,7 +17,7 @@
     "subagents"
   ],
   "engines": {
-    "claude-code": ">=2.1.351"
+    "claude-code": ">=2.1.354"
   },
   "types": "./types/index.d.ts",
   "userConfig": {
