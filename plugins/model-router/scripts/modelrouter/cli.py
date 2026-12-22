@@ -5,12 +5,10 @@ import io
 import json
 import os
 import re
-import shlex
 import sys
 import types
-import unicodedata
 
-from . import agents, health, hooks, report, settings, skills, store
+from . import agents, health, hooks, settings, store
 
 
 # Hook fields the handlers use as text: as file keys, paths, or things to match against.
@@ -75,6 +73,7 @@ def _typed_words() -> list[str]:
         text = "" if sys.stdin.isatty() else sys.stdin.buffer.read(_WORDS_MAX).decode("utf-8", "replace")
     except (AttributeError, OSError, ValueError):
         return []
+    import shlex
     try:
         return shlex.split(text)
     except ValueError:
@@ -93,6 +92,7 @@ def _days(typed: str) -> int | None:
     """A positive whole number of days, capped at 100 years so the cutoff stays a date; else None."""
     if not typed.isdecimal():
         return None
+    import unicodedata
     digits = "".join(str(unicodedata.decimal(c)) for c in typed).lstrip("0")
     if not digits:
         return None
@@ -197,10 +197,14 @@ def main(argv: list[str] | None = None) -> int:
             except Exception:  # the same for an answer whose write failed, which the launcher discards
                 sys.stdout = io.StringIO()
             # 86: the launcher blocks a typed skill under a limit; 1 would let it run unchecked.
-            if args.cmd == "user-prompt" and isinstance(hook_input, dict) and skills.typed_command(hook_input):
-                return 86
+            if args.cmd == "user-prompt" and isinstance(hook_input, dict):
+                from . import skills
+                if skills.typed_command(hook_input):
+                    return 86
             return 1
         return 0
+
+    from . import report
 
     # An unsubstituted ${CLAUDE_SESSION_ID} or anything Claude typed that isn't an id reads as no session.
     session_id = getattr(args, "session_id", None)

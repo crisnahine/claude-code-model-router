@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: thistlegrid
+Version: 4.10.8
+Summary: Small helpers for retrying work with a delay that grows after each failure.
+Home-page: https://example.org/thistlegrid
+Author: Marlow Labs
+Requires-Python: >=3.8

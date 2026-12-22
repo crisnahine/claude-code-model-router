@@ -1,0 +1,14 @@
+{
+  "batch_default": 200,
+  "min_python": "3.9",
+  "legacy_auth_removal": "4.0.0",
+  "safe_since": "3.8.0",
+  "sources": [
+    "docs/errata.md",
+    "docs/changelog/3.7.1.md",
+    "docs/decisions/ADR-016.md",
+    "docs/changelog/3.8.0.md",
+    "docs/decisions/ADR-019.md",
+    "docs/security/SA-2026-04.md"
+  ]
+}

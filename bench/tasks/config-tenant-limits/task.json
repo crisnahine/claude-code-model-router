@@ -1,0 +1,5 @@
+{
+  "class": "lookup",
+  "revision": 1,
+  "brief": "This repository holds the configuration of a multi-tenant service. For the production environment (DEPLOY_ENV=production, set in deploy/production.env), work out the value of each of the five limits rate_limit_rps, upload_max_mb, session_timeout_s, retention_days and webhook_retries for every tenant in config/tenants/, as docs/PRECEDENCE.md and the files it names say they are resolved. Write RESOLVED.json in the repository root: a JSON object that maps each tenant name (such as \"t-ardent\") to an object with exactly those five keys, each a whole number in the unit its name ends in (requests a second, MB, seconds, days, a count of retries). Include every tenant."
+}

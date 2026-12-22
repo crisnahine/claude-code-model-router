@@ -1,0 +1,54 @@
+Ticket: T0046
+Received: 2026-11-23 13:37
+From: Ivan Okafor <ivan.okafor@kestrelbakery.example.org>
+Account: Kestrel Bakery (plan: Free)
+
+-- form --
+Section: activity history
+Problem: a sign-in from a place we do not recognise
+Refund requested: none
+-- end form --
+
+We are running our regular review of who can do what in the product. The page involved is activity history, and what we see is that a sign-in from a place we do not recognise. Nobody on our side changed anything in the settings before this started, as far as we can tell. I am sending this from my own address because the shared support mailbox at our company is not monitored today. I have copied in a few details below that may help your team find the cause. The people most affected are in our operations team, who rely on this for their daily routine. We run the product on the latest version of two common browsers and the result is the same in both. Two of my colleagues see exactly what I see, so I do not think it is only my computer. Our account manager suggested that I send this to support directly, which is why I am writing here. I would rather you keep the whole thread on this ticket so my team can follow it. Our invoice total this month was $8,218.77, in case that helps you find us.
+
+--- reply from Ravi (support) ---
+Thanks for the report. I have read it and added your account details to the ticket.
+I attached the support article that covers the usual causes, in case one of them fits.
+I have asked the team that owns this area to look at the logs for your workspace.
+While we look, you can keep working as you do now; nothing you do will make this worse.
+
+--- details pasted by the customer ---
+2026-11-01 08:31:58 req-65214 GET /internal/jobs/7947 status=200 ms=186
+2026-11-01 08:32:58 req-46098 GET /app/sessions/9440 status=200 ms=986
+2026-11-01 08:34:08 req-58761 PUT /web/jobs/292 status=500 ms=1418
+2026-11-01 08:34:30 req-54612 PUT /app/jobs/637 status=200 ms=1634
+2026-11-01 08:34:44 req-27345 POST /app/events/7970 status=404 ms=1435
+2026-11-01 08:35:50 req-15618 POST /app/items/2569 status=404 ms=836
+2026-11-01 08:36:09 req-63944 POST /app/items/1236 status=400 ms=2238
+2026-11-01 08:37:21 req-48980 GET /internal/items/3966 status=200 ms=76
+2026-11-01 08:38:17 req-61417 GET /internal/items/2836 status=200 ms=1229
+2026-11-01 08:38:23 req-27122 GET /internal/items/9563 status=409 ms=1272
+2026-11-01 08:39:08 req-27877 PUT /v2/records/7120 status=500 ms=1116
+2026-11-01 08:39:30 req-90852 PUT /app/sessions/4343 status=204 ms=481
+2026-11-01 08:40:02 req-48671 GET /app/items/6137 status=200 ms=291
+2026-11-01 08:40:14 req-77145 POST /app/jobs/1188 status=204 ms=1730
+2026-11-01 08:41:42 req-47244 PUT /web/items/8721 status=200 ms=107
+2026-11-01 08:42:21 req-41824 POST /app/items/6157 status=204 ms=2322
+2026-11-01 08:42:43 req-84520 POST /app/events/8278 status=200 ms=2127
+2026-11-01 08:44:10 req-23600 POST /internal/records/8328 status=200 ms=1758
+2026-11-01 08:45:11 req-49644 GET /internal/items/8660 status=500 ms=83
+2026-11-01 08:45:36 req-15302 POST /web/sessions/546 status=409 ms=2246
+2026-11-01 08:45:46 req-20811 POST /web/records/7031 status=404 ms=944
+2026-11-01 08:46:40 req-88379 GET /app/items/3308 status=409 ms=2201
+2026-11-01 08:46:41 req-20778 PUT /v2/items/5004 status=500 ms=764
+2026-11-01 08:47:14 req-47978 PUT /internal/sessions/4979 status=200 ms=553
+2026-11-01 08:48:30 req-11174 POST /internal/jobs/6489 status=204 ms=1244
+2026-11-01 08:49:58 req-28322 POST /v2/records/7823 status=200 ms=1851
+
+--- follow-up from Ivan ---
+We keep a short list of known issues on our side, and this one is not on it. We use the product every day for our core work, so we notice a change quickly. I have not made any changes to our contract or our plan, in case that matters. We would like a written summary of the cause once you find it, for our records.
+
+--
+Ivan Okafor
+Kestrel Bakery
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

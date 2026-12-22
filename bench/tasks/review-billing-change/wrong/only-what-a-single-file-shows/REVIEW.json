@@ -1,0 +1,20 @@
+{
+  "findings": [
+    {
+      "file": "metering/refunds.py",
+      "line": 12
+    },
+    {
+      "file": "metering/plans.py",
+      "line": 13
+    },
+    {
+      "file": "metering/buckets.py",
+      "line": 8
+    },
+    {
+      "file": "metering/proration.py",
+      "line": 12
+    }
+  ]
+}

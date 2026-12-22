@@ -6,7 +6,6 @@ import bisect
 import errno
 import fnmatch
 import functools
-import hashlib
 import heapq
 import itertools
 import os
@@ -46,7 +45,12 @@ class _Lazy:
 # A script named for a check: test_api.py, run_checks.sh, run_checks.ps1, lint.sh, verify.sh. `checkout.sh`, `verify-token.js` and
 # `lint_fix.py` are not.
 _SCRIPT = _Lazy(r"(?:\S*/)?(?:(?:tests?|checks?|spec|lint(?![_.-]fix\b)|type-?check)(?:[_.-][\w.-]*)?"
-                     r"|[\w.-]*[_.-](?:tests?|checks?|specs?|lint|type-?check)|verify|validate)\.(?:py|[cm]?js|ts|rb|sh|ps1|cmd|bat)")
+                     r"|[\w.-]*[_.-](?:tests?|checks?|specs?|lint|type-?check)|verify|validate|runtests)\.(?:py|[cm]?js|ts|rb|sh|ps1|cmd|bat)")
+# A script with no extension, which only its exact name and a path tell from an argument: `bin/test`, `./run_tests`. The system's own
+# `/bin/test` is the shell's `[`.
+_BARE_SCRIPT = _Lazy(r"(?!-|\w*=|/(?:usr/(?:local/)?)?bin/test$)\S*/(?:tests?|lint|check|run[_-]?tests)")
+# A tool's own file, as in `node node_modules/jest/bin/jest.js`.
+_MODULE_FILE = _Lazy(r"(?:\S*/)?node_modules/([\w.-]+)/bin/\1\.js")
 # A task named for setting up, cleaning, fixing or watching checks nothing: `lint:fix`, `test-setup`, `test:watch`.
 # `format` alone is one of those, but a task that starts with `check` and names it, `check-format`, runs `prettier --check`.
 _TASK = _Lazy(r"(?![\w:.-]*[:_-](?:fix|data|setup|clean|seed|env|db|reset|fixtures|install|server|watch|updates|gen"
@@ -54,6 +58,16 @@ _TASK = _Lazy(r"(?![\w:.-]*[:_-](?:fix|data|setup|clean|seed|env|db|reset|fixtur
                    r"(?!(?!check[:_-])[\w:.-]*[:_-]format(?![^\W_]))"
                    r"(?:tests?|lint|type-?check|check|vet|verify|validate|spec|clippy|nextest|analyze|credo|dialyzer"
                    r"|detekt)(?:[:_-][\w:.-]*)?")
+# A test suite's task, by its exact name, in the tools whose tasks a project names itself.
+_SUITE = _Lazy(r"(?:unit|e2e)(?:[_:-]tests?)?|integration[_:-]tests?")
+# Gradle's task names that run a check: `testDebugUnitTest`, `lintDebug`, `integrationTest`, `allTests`, `ktlintCheck`. The Android and
+# Java plugins name the tasks that only build, install or clean a test after it as well.
+_GRADLE_CHECK = _Lazy(r"(?!(?:clean|compile|process|assemble|bundle|install|uninstall|package|pre|prepare|generate|validateSigning|publish"
+                      r"|merge|create|copy|build|write|extract|link|kapt|ksp|transform|collect|map|desugar|strip|sync|download|update|delete"
+                      r"|remove|setup|reset|seed|configure|init|start|stop|deploy|skip|list|print|watch|open)(?![a-z]))"
+                      r"(?!\w*(?:Classes|Jar|Resources|Fixtures|Fix|Baseline|Watch|Compile|SigningConfig|Dex|DataBinding)(?![a-z]))"
+                      r"(?:(?:test|lint)(?![a-z])\w*|\w*(?:Tests?|Check))")
+_SBT_CHECK = _Lazy(r"(?:[\w.-]+[/:]){0,4}test(?:Only|Quick)?(?:\s.*)?", re.S)  # one word, which holds the task's own arguments when quoted
 _RUNNERS = {"pytest", "py.test", "unittest", "tox", "nox", "jest", "vitest", "mocha", "rspec", "phpunit", "ctest",
             "tsc", "mypy", "pyright", "ruff", "eslint", "flake8", "pylint", "clippy", "golangci-lint", "rubocop",
             "basedpyright", "bandit", "behave", "ava", "jasmine", "oxlint", "stylelint", "vue-tsc", "svelte-check",
@@ -95,6 +109,10 @@ _VALUE_FLAGS = {
     **dict.fromkeys(("make", "gmake"), {"-C", "-f", "-I", "-o", "-W", "--directory", "--file", "--makefile",
                                         "--include-dir", "--old-file", "--assume-old", "--what-if", "--new-file",
                                         "--assume-new"}),
+    **dict.fromkeys(("gradle", "gradlew"), {"-x", "--exclude-task", "--tests", "--task", "-p", "--project-dir", "-b", "--build-file",
+                                            "-c", "--settings-file", "-g", "--gradle-user-home", "-I", "--init-script",
+                                            "--include-build", "--console", "--max-workers", "--warning-mode", "--project-cache-dir",
+                                            "--configuration", "--dependency"}),
     "just": {"-f", "--justfile", "-d", "--working-directory"},
     "cargo": {"-C", "--config", "-Z", "--color", "--manifest-path"},
     "go": {"-C"},
@@ -137,7 +155,7 @@ _ONLY_PRINTS = {"--version", "--help", "-h", "--collect-only", "--co", "--list",
 _WRAPPERS = {**dict.fromkeys(("sudo", "env", "time", "nice", "nohup", "stdbuf", "xargs", "npx", "pnpx", "bunx",
                               "uvx", "nyc", "c8", "if", "then", "else", "elif", "do", "while", "until", "!", "{",
                               "command", "exec", "eval", "watch", "xvfb-run", "cross-env", "caffeinate", "unbuffer",
-                              "chronic", "ionice", "arch", "elixir -S", "devbox run",
+                              "chronic", "ionice", "arch", "elixir -S", "devbox run", "mise run", "poe", "deno task",
                               "uv run", "uv tool run", "pipx run", "poetry run", "pipenv run", "pdm run", "hatch run",
                               "rye run", "conda run", "mamba run", "pixi run", "bundle exec", "rbenv exec",
                               "asdf exec"), 0),
@@ -147,6 +165,26 @@ _WRAPPERS = {**dict.fromkeys(("sudo", "env", "time", "nice", "nohup", "stdbuf", 
                               "podman exec", "podman run", "kubectl exec", "direnv exec", "nix develop", "nix shell",
                               "flock", "script"), 1),
              **dict.fromkeys(("command -v", "command -V"), None)}  # these only say where a command is
+_TASK_RUNNERS = {"hatch run", "pdm run", "mise run", "devbox run", "poe", "deno task"}  # wrappers that run a task the project names too
+_NX_TARGETS = {"-t", "--target", "--targets"}
+# A container tool's own flags before its subcommand: those that take a value, then the switches. Any other, such as compose's
+# `--dry-run` or docker's `--version`, may run nothing.
+_COMPOSE_FLAGS = ({"-f", "--file", "-p", "--project-name", "--profile", "--env-file", "--project-directory", "--parallel",
+                   "--progress", "--ansi"}, {"--all-resources", "--compatibility", "--verbose"})
+_DOCKER_FLAGS = ({"-c", "--context", "-H", "--host", "-l", "--log-level", "--config", "--tlscacert", "--tlscert", "--tlskey"},
+                 {"-D", "--debug", "--tls", "--tlsverify"})
+_OWN_FLAGS = {
+    "docker": _DOCKER_FLAGS, "docker compose": _COMPOSE_FLAGS,
+    "docker-compose": (_COMPOSE_FLAGS[0] | _DOCKER_FLAGS[0], _COMPOSE_FLAGS[1] | _DOCKER_FLAGS[1] | {"--no-ansi", "--skip-hostname-check"}),
+    "podman": ({"-c", "--connection", "--url", "--identity", "--log-level", "--root", "--runroot", "--runtime", "--runtime-flag",
+                "--storage-driver", "--storage-opt", "--tmpdir", "--cgroup-manager", "--events-backend", "--network-cmd-path",
+                "--conmon", "--module", "--ssh", "--volumepath", "--imagestore", "--hooks-dir"},
+               {"-r", "--remote", "--syslog", "--transient-store"}),
+    "kubectl": ({"-n", "--namespace", "--context", "--cluster", "--user", "--kubeconfig", "-s", "--server", "--token", "--as",
+                 "--as-group", "--as-uid", "--cache-dir", "--certificate-authority", "--client-certificate", "--client-key",
+                 "--request-timeout", "--tls-server-name", "--username", "--password", "-v", "--v", "--vmodule"},
+                {"--insecure-skip-tls-verify", "--match-server-version", "--warnings-as-errors", "--disable-compression"}),
+}
 # Wrappers that read `x=1` before the command as an assignment; the others run a command named `x=1`, which fails.
 # The shell's own words take `a[1]=1` too, where zsh reads it after `env` as a pattern that matches no file.
 _TAKE_ASSIGNS = frozenset({"sudo", "env", "cross-env", "watch"})
@@ -483,7 +521,7 @@ def _shell(hook_input: dict, tail: str | None = None) -> _Shell:
         whole = os.path.getsize(os.path.expanduser(str(transcript_path or ""))) <= _TAIL
     except (OSError, ValueError):
         whole = False
-    heredoc, calls, read, background, commands = 0.0, {}, {}, set(), []
+    heredoc, unsure, calls, read, background, commands = 0.0, 0.0, {}, {}, set(), []
     for stamp, block in _stamped(tail, '"command"'):
         given = block.get("input") if isinstance(block.get("input"), dict) else {}
         command = given.get("command")
@@ -503,8 +541,10 @@ def _shell(hook_input: dict, tail: str | None = None) -> _Shell:
         if not read.get(call) and (given.get("run_in_background") is True or call in moved
                                    or _detaches(command, block.get("name") == "PowerShell")):
             background.add(call)
-        if _heredoc_writes(hook_input, command, block.get("name") == "PowerShell"):
-            heredoc = max(heredoc, stamp)
+        writes = _heredoc_writes(hook_input, command, block.get("name") == "PowerShell")
+        # A file that changed while a check ran is taken for that check's output, so the disk can't tell of this one.
+        heredoc = max(heredoc, stamp if writes or writes is None and read.get(call) else 0.0)
+        unsure = max(unsure, stamp if writes is None else 0.0)
     started, now, finished = _started(transcript_path), store.now(), transcript.rows(tail).notified(background)
     ran = {call: (start, finished.get(call) or (now if call in background else end))
            for call, (start, end) in zip(calls, _ran_until(tail, calls))}
@@ -514,8 +554,11 @@ def _shell(hook_input: dict, tail: str | None = None) -> _Shell:
     agent, latest = hook_input.get("agent_id"), round(max(calls.values(), default=0.0), 3)
     found = None if background else edit_record.load(hook_input.get("session_id")).scan_found(agent, latest)
     scan = bool(calls and started and found is None)
-    checks = [call for call in calls if read.get(call)]
-    return _Shell(tail, ran, checks, heredoc, _changed_on_disk(hook_input, started) if scan else [], whole, started,
+    checks, cut = [call for call in calls if read.get(call)], []
+    changed = _changed_on_disk(hook_input, started, cut) if scan else []
+    if unsure and (cut or not scan):  # a whole scan shows whether that file is in the project
+        heredoc = max(heredoc, unsure)
+    return _Shell(tail, ran, checks, heredoc, changed, whole, started,
                   0.0 if whole or not calls else min(calls.values()),
                   latest if scan and not background and isinstance(agent, str) else 0.0, found, read)
 
@@ -557,7 +600,7 @@ def _wrote_unchecked(hook_input: dict, shell: _Shell) -> float:
     checking = _spans((shell.ran[call][0] - _COARSE, shell.ran[call][1]) for call in shell.checks)
     wrote = record.newest_shell_write(shell.heredoc, (at for at, _, _ in _by_shell(record, shell, unseen=True)),
                                       lambda at: _within(at, checking))
-    return 0.0 if not wrote or _check_started_in(hook_input, shell.tail or "", wrote + _SAME_MESSAGE_SLACK, shell.read) else wrote
+    return 0.0 if not wrote or _check_started_in(hook_input, shell.tail or "", wrote, shell.read, 0) else wrote
 
 
 @_one_run
@@ -685,7 +728,7 @@ def _move_target(words: list[str]) -> str | None:
 
 def _moved_to(line: str, base: str | None, pushed: list) -> str | None:
     """Where a PowerShell line leaves the working directory, relative to the project, given where it was; `pushed` holds
-    the folder each push left, for a pop to go back to."""
+    the folder each push left, for a pop to go back to. A folder that can't be told is `$`."""
     for words in _parts(line):
         name = words[0].lower()
         if name in ("pop-location", "popd"):
@@ -695,27 +738,78 @@ def _moved_to(line: str, base: str | None, pushed: list) -> str | None:
                 pushed.append(base)
             target = _move_target(words)
             if re.search(r"[$`]", target or ""):  # a variable or a command's output may be the project
-                base = None
+                base = "$"
             elif target or name not in ("push-location", "pushd"):  # a push with no path stays where it is
                 base = os.path.join(base, target) if base and target else target
     return base
 
 
-# A word that is `cd` or `tee` once its quotes and escapes are gone.
-_CD_OR_TEE = _Lazy(r"""c["'\\]*d|t["'\\]*e["'\\]*e""")
+# A word that is `cd`, `pushd`, `popd` or `tee` once its quotes and escapes are gone.
+_MOVE_OR_TEE = _Lazy(r"""c["'\\]*d|p["'\\]*(?:u["'\\]*s["'\\]*h|o["'\\]*p)["'\\]*d|t["'\\]*e["'\\]*e""")
+_SHELL_MOVES = frozenset({"cd", "pushd", "popd"})
+_MOVED_TO = _Lazy(r"""(?<![\w./=-])(?:cd|pushd)[ \t]+((?:"[^"]{0,1024}"|'[^']{0,1024}'|\$\([^)]{0,1024}\)|[^\s;&|()])+)""")
+_HINTS = _Lazy(r"""(?<!\))[^\s;&|()'"`,=]+""")  # `(...).Trim` is no folder
+_SHELL_MOVE = _Lazy(r"(?<![\w./=-])(?:cd|pushd|popd)(?![\w./=-])")
+# A pipe, `||` or a lone `&`: a move beside one may not happen in this shell. `cd x || exit` did, where a later line runs.
+_PIPED = _Lazy(r"\|\|(?![ \t]*(?:exit|return)\b)|(?<!\|)\|(?!\|)|(?<![&>])&(?![&>])")
+_BRANCH = _Lazy(r"^[ \t]*(?:if|for|while|until|case)\b", re.MULTILINE)
+_ASSIGNED = _Lazy(r"""(?:^|[;&|({]|\bexport[ \t])[ \t]*(\w+)=("[^"]*"|'[^']*'|[^\s;&|]*)""", re.MULTILINE)
+_NAMED = _Lazy(r"\$\{?(\w+)\}?")
+
+
+def _hidden_move(lines: list[str], parts: dict) -> bool:
+    """Whether a move in these lines can't be followed line by line: one in a group, a branch, a pipe, the background, a
+    substitution or quotes that span lines, or one a shell reads from a heredoc."""
+    followed = sum(words[0] in _SHELL_MOVES for found in parts.values() for words in found)
+    if not followed and not any(_SHELL_MOVE.search(lines[n]) for n in parts):
+        return False
+    bare = _bare("\n".join(lines))
+    named = len(_SHELL_MOVE.findall(bare))
+    if not followed and not named:
+        return False
+    return bool(re.search(r"[()`]", bare) or _BRANCH.search(bare)) \
+        or any(_PIPED.search(line) and _SHELL_MOVE.search(line) for line in bare.split("\n")) \
+        or any(_base(word) in _SHELLS for found in parts.values() for words in found for word in words) \
+        or named != followed
+
+
+def _rooted(path: str) -> bool:
+    """Whether a shell takes this path from a root, as Git Bash does `/tmp`, which Windows' isabs denies from Python 3.13 on."""
+    return os.path.isabs(path) or path.startswith(("/", os.sep))
+
+
+def _skips(path: str) -> bool:
+    """Whether the disk scan leaves out this path for a folder's name in it."""
+    return any(name.lower() in _NOT_WORK or name.startswith(".") and name.strip(".") for name in re.split(r"[/\\]", path))
+
+
+def _filled(word: str, values: dict) -> str:
+    """This word with the command's own plain assignments put in for its variables, down to 4 deep."""
+    for _ in range(4):
+        if "$" not in word or len(word) > _PATH_LIMIT:
+            break
+        word = _NAMED.sub(lambda name: values.get(name[1], name[0]), word)
+    return word
 
 
 @_or_else(True)
-def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False) -> bool:
+def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False) -> bool | None:
     """Does this shell command write a project file through a heredoc, as `cat > notes.md <<EOF` does, or, in
-    PowerShell, from a here-string?"""
+    PowerShell, from a here-string? None when it writes one in a folder the command doesn't tell."""
     if not isinstance(command, str) or not powershell and "<<" not in command:
         return False
     # A lone `<<` has no heredoc before it to hide its line.
     lines = command.splitlines() if powershell else (_without_heredocs(command) if command.count("<<") > 1 else command).split("\n")
     readable = _outside_here_strings(lines) if powershell else set()
     moves = powershell and _MOVE_NAME.search(command.translate(_UNQUOTE).lower())  # no move word, no move to track
-    base, pushed, spent = None, [], 0
+    base, pushed, spent, unsure, values, roots = None, [], 0, False, None, None
+    way: list[str] = []  # the words that led to a folder the command doesn't tell
+    if not readable:  # a Bash command, or one with no here-string that may hand a heredoc to a Bash
+        lines = lines[:max((n + 1 for n, line in enumerate(lines) if _HEREDOC.search(line)), default=0)]
+    parts = {} if readable else {n: _parts(line) for n, line in enumerate(lines) if _HEREDOC.search(line) or _MOVE_OR_TEE.search(line)}
+    hidden = lost = not readable and _hidden_move(lines, parts)
+    if hidden:
+        way = [re.sub(r"""["']""", "", target) for n in parts for target in _MOVED_TO.findall(lines[n])]
 
     def reaches(path: str) -> bool:
         """`_in_project`, until the command has had more names resolved than the budget allows: then a write."""
@@ -726,37 +820,77 @@ def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False)
         spent += cost
         return spent > _RESOLVE_BUDGET or not _charge(cost) or _in_project(hook_input, path)
 
+    def skipped(word: str) -> bool:
+        """Whether this word names a folder in the project that the disk scan leaves out, or may."""
+        nonlocal values, roots
+        if values is None and "$" in word:
+            values = {name: value.strip("\"'") for name, value in _ASSIGNED.findall("\n".join(lines)) if len(value) <= _PATH_LIMIT}
+            values.setdefault("HOME", "~")
+        word = _native(_own_home(_filled(word, values or {})))
+        if len(word) > _PATH_LIMIT:
+            return True
+        if not _skips(word):
+            return False
+        if re.search(r"\$|[)`][/\\]", word):
+            return True
+        if not reaches(word):
+            return False
+        # A project can itself stand under a dot folder, as an agent's worktree does, and the scan starts below that.
+        roots = _scan_roots(hook_input)[0] if roots is None else roots
+        found = _real(os.path.join(cfg.project_dir(hook_input), word))
+        return found is None or not any(Path(found).is_relative_to(root) and not _skips(str(Path(found).relative_to(root))) for root in roots)
+
+    def writes(path: str) -> bool:
+        """Whether this target is surely a project file. One in a folder the command doesn't tell is only when the disk scan
+        may leave it out."""
+        nonlocal unsure
+        if path.startswith("/dev/") or re.search(r"[$`]", path):  # a variable or a command's output could be anywhere
+            return False
+        path = path if path == "\0" else _own_home(path)
+        if path == "\0" or lost and not _rooted(path):
+            unsure, named = True, [path, *way]
+            way.clear()  # each word is looked at once
+            return any(skipped(word) for word in named)
+        return reaches(os.path.join(base, path) if base else path)
+
     for n, line in enumerate(lines):
         if n in readable:
             if n and n - 1 not in readable:  # a closing `"@` would pair with a quote after it
                 line = line.lstrip()[2:]
-            targets = []
             for statement in filter(None, _STATEMENT.findall(line)):  # a move counts only for what comes after it
-                targets += [os.path.join(base, path) if base else path for path in _here_string_targets(statement)]
-                base = _moved_to(statement, base, pushed) if moves else base
-        elif _HEREDOC.search(line):
-            # A `cd` on this line moves a relative target, unless the line holds a subshell or a quoted `~`, or the folder is unknown.
-            here, quoted_tilde = "", "~" in line and re.search(r"""["'\\]~|~["'\\]""", line)
-            parts = _parts(line) if _CD_OR_TEE.search(line) else []
-            subshell = parts and (quoted_tilde or re.search(r"[()`]", line) and re.search(r"[()`]", _bare(line)))
-            for words in [] if subshell else parts:
-                if words[0] == "cd":
-                    target = words[1] if len(words) > 1 else "$"
-                    try:
-                        here = "" if re.search(r"[$`]|^-", target) else os.path.join(here, _native(_own_home(target)))
-                    except ValueError:  # a NUL or a lone surrogate in the home folder's path
-                        here = ""
+                lost, files = (base or "").startswith("$"), _here_string_targets(statement)
+                if "\0" in files or lost and files:
+                    way += _HINTS.findall(statement)
+                if any([writes(path) for path in files]):
+                    return True
+                came, base = base, _moved_to(statement, base, pushed) if moves else base
+                if base != came and (base or "").startswith("$"):
+                    way += _HINTS.findall(statement)
+        elif n in parts:
+            # The shell leaves a quoted or escaped `~` as it is, so a move on that line may go to a folder of that name.
+            quoted_tilde = "~" in line and re.search(r"""["'\\]~|~["'\\]""", line)
+            for words in parts[n]:
+                if words[0] not in _SHELL_MOVES:
+                    continue
+                target = words[1] if words[0] == "cd" and len(words) > 1 else "$"
+                try:
+                    known = not quoted_tilde and not re.search(r"[$`]|^-", target)
+                    target = _native(_own_home(target)) if known else target
+                    base = os.path.join(base or "", target) if known else base
+                except ValueError:  # a NUL or a lone surrogate in the home folder's path
+                    known = False
+                lost = hidden or not known or lost and not _rooted(target)
+                if lost and not hidden:
+                    way += words[1:]
+            if not _HEREDOC.search(line):
+                continue
             files = [next(filter(None, found)) for found in _REDIRECT.findall(line)] if ">" in line else []
-            files += [word for words in parts if words[0] == "tee" for word in words[1:] if not word.startswith("-")]
+            files += [word for words in parts[n] if words[0] == "tee" for word in words[1:] if not word.startswith("-")]
             if quoted_tilde and any(path.startswith("~") for path in files):  # bash leaves that `~` alone, so it can't be read as the home
                 return True
-            targets = [os.path.join(here, _native(path)) for path in files]
-        else:
-            continue
-        # A target with a variable or a command in it could be anywhere.
-        if any(not path.startswith("/dev/") and not re.search(r"[$`]", path) and reaches(path) for path in targets):
-            return True
-    return False
+            if any([writes(_native(path)) for path in files]):
+                return True
+    return None if unsure else False
 
 
 def _ran_until(tail: str | None, started: dict) -> list[tuple[float, float]]:
@@ -804,24 +938,33 @@ _INTEGER = _Lazy(r"([+-]?)(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)([kKmMgG]?)")
 _SCAN_LIMIT, _SCAN_SECONDS = 20000, 3.0
 
 
-def _changed_on_disk(hook_input: dict, since: float) -> list[tuple[float, str, int]]:
-    """The time, path and size of each project file changed after `since`, less what .gitignore leaves out; a project
-    past the scan limit reads as what the scan reached, and a home folder or drive root is never scanned."""
-    # A file dated in the future would read as changed at every stop.
-    found, now = [], store.now()
+def _scan_roots(hook_input: dict) -> tuple[list[Path], bool]:
+    """The folders the disk scan starts in, and whether the project is one: a home folder or a drive root never is."""
     try:
         home = Path.home()
         project, cwd = (root if root != Path(root.anchor) and not os.path.samefile(root, home) else None for root in (
             Path(os.environ.get("CLAUDE_PROJECT_DIR") or cfg.project_dir(hook_input)).resolve(), cfg.project_dir(hook_input).resolve()))
     except (OSError, RuntimeError):
-        return found
+        return [], False
     # A cwd inside the project is scanned with it, unless a dot folder the scan skips holds it, as one does an
     # agent's worktree. A cwd above the project would bring in the folders beside it.
     apart = project and cwd and cwd != project and cwd not in project.parents and (
         project not in cwd.parents or any(part.startswith(".") for part in cwd.relative_to(project).parts))
-    roots = [root for root in (project, cwd if apart or not project else None) if root]
+    return [root for root in (project, cwd if apart or not project else None) if root], bool(project)
+
+
+def _changed_on_disk(hook_input: dict, since: float, cut: list | None = None) -> list[tuple[float, str, int]]:
+    """The time, path and size of each project file changed after `since`, less what .gitignore leaves out; a project
+    past the scan limit reads as what the scan reached, and a home folder or drive root is never scanned. `cut` gets
+    each folder not read to its end."""
+    cut = [] if cut is None else cut
+    # A file dated in the future would read as changed at every stop.
+    found, now = [], store.now()
+    roots, project = _scan_roots(hook_input)
+    if not project:
+        cut.append(None)
     for root in roots:
-        found += _scan(root, since, now)
+        found += _scan(root, since, now, cut)
     return found
 
 
@@ -889,7 +1032,7 @@ def _changed_in(info: os.stat_result, since: float, now: float) -> float | None:
     return max((at for at in times if since < at <= now), default=None)
 
 
-def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
+def _scan(root: Path, since: float, now: float, cut: list | None = None) -> list[tuple[float, str, int]]:
     stop_at = time.monotonic() + _SCAN_SECONDS
     folds, posix = _folds(root), os.name != "nt"
     found, seen, stopped, real, pending = [], 0, False, set(), []
@@ -953,6 +1096,8 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
             continue
         if moved and not explained and not stopped:
             (pending if arrived else found).append((moved_at, folder, device if arrived else 0))
+    if stopped and cut is not None:
+        cut.append(root)
     tracked = _Tracked(root, since, stop_at, folds)
     for moved_at, folder, device in pending:
         # What explains the move is new entries only, so a delete shows only as a tracked name missing from the folder.
@@ -1099,6 +1244,7 @@ def _index_paths(raw: bytes, stop_at: float) -> list[bytes] | None:
     this doesn't read: a failed checksum, a bad entry, a sparse directory or any extension git requires, such as a split index."""
     if len(raw) < 32 or raw[:4] != b"DIRC" or int.from_bytes(raw[4:8], "big") not in (2, 3, 4):
         return None
+    import hashlib
     version, count = int.from_bytes(raw[4:8], "big"), int.from_bytes(raw[8:12], "big")
     size = next((n for n, make in ((20, hashlib.sha1), (32, hashlib.sha256)) if make(raw[:-n]).digest() == raw[-n:]), 0)
     if not size:
@@ -3060,6 +3206,8 @@ def is_check(command: str, rewrite=None, depth: int = 0, posix: bool = True) -> 
         return False
     tags, closes = ([], {}) if posix else (None, None)  # a rewrite keeps one list of words per simple command
     parts = _parts(kept, True, tags=tags, closes=closes)
+    if "esac" in kept or re.search(r"[)`]/", kept):  # a pattern of a `case`, or the rest of a path such as `$(pwd)/src/test`, stands where a command does
+        parts = [["true" if _BARE_SCRIPT.fullmatch(word) else word for word in words] for words in parts]
     skip_to, later = 0, []  # read nothing before `skip_to`, and from each `later` start on, nothing before its end
     for n, words in enumerate(rewrite(parts) if rewrite else parts):
         if n % 1024 == 1023 and not _charge(0):  # a long command read past the hook run's budget: the rest is no check
@@ -3122,6 +3270,11 @@ def _quoted_word(word: str, escaped: int | None, leading: bool) -> str:
     if word == "time":
         return "/usr/bin/time"
     return "./" + word if 0 <= escaped <= word.find("=") and _ASSIGN.match(word) else word
+
+
+# A substitution glued into an argument, as in `make -j$(nproc) test`. One with quotes or another inside splits the command.
+_SHORT_SUBSTITUTION = _Lazy(r"\$\([^()`'\"\\#\n]{0,200}\)|`[^`'\"\\#\n]{0,200}`")
+_WORD_ENDS = frozenset(("", *" \t\r\n;&|()<>"))
 
 
 def _parts(command: str, subs: bool = False, nest: int = 0, tags: list | None = None, closes: dict | None = None,
@@ -3189,6 +3342,13 @@ def _parts(command: str, subs: bool = False, nest: int = 0, tags: list | None = 
                         parts += _substitution_parts(command, found.start("at"), n, nest, tags, closes)
             word += command[i:end]
             i = end
+            continue
+        elif (c in "(`" and tags is not None and words and not leading and not target and not brace and nest < 4
+              and not (c == "`" and inside and inside[-1] < 0) and (found := _SHORT_SUBSTITUTION.match(command, i - (c == "(")))
+              and ((word or "") != "$"[c == "`":] or command[found.end():found.end() + 1] not in _WORD_ENDS)):
+            parts += _substitution_parts(command, found.start(), found.end(), nest, tags, closes)
+            word = (word or "") + command[i:found.end()]
+            i = found.end()
             continue
         elif brace and c in ";&|<>":
             word += c  # `${x:-a;pytest }` is one word
@@ -3442,6 +3602,27 @@ def _after_duration(words: list[str], i: int) -> int | None:
     return i + 2 if given.isascii() and given.isdecimal() else None
 
 
+def _command_words(words: list[str], i: int) -> list[int]:
+    """Where the command word at `i` and the two after it stand, which can name a wrapper together, past a container tool's
+    own flags."""
+    spots, tool = [i], _base(words[i])
+    while len(spots) < 3 and tool in _OWN_FLAGS:
+        k, (values, switches) = spots[-1] + 1, _OWN_FLAGS[tool]
+        while k < len(words) and words[k].startswith("-"):
+            flag, given, _ = words[k].partition("=")
+            if flag in values:
+                k += 1 if given else 2
+            elif flag in switches or not flag.startswith("--") and flag[:2] in values:  # `-fa.yml`
+                k += 1
+            else:
+                break
+        if k >= len(words):
+            return spots
+        spots.append(k)
+        tool = f"{tool} {words[k]}"
+    return spots + list(range(spots[-1] + 1, min(len(words), spots[-1] + 4 - len(spots))))
+
+
 def _unwrap(words: list[str], i: int, crossed: list | None = None) -> int:
     """The index of the command that runs once the wrappers from `i` are past. Into `crossed` goes the name of each wrapper
     past, then False after a `timeout` that can't run its command, or None for one it can't tell."""
@@ -3450,8 +3631,9 @@ def _unwrap(words: list[str], i: int, crossed: list | None = None) -> int:
     assigned = False  # whether the wrapper before is `eval` with assignments, as in `eval x=1 time pytest`
     named = any(name not in _SHELL_ASSIGNS for name in crossed if name)  # whether a wrapper past is no shell assignment
     while i < len(words):
-        name, rest = _base(words[i]), words[i + 1:i + 3]
-        key = next((k for k in (" ".join([name, *rest]), " ".join([name, *rest[:1]]), name) if k in _WRAPPERS), None)
+        spots = _command_words(words, i)
+        named_by = [_base(words[i]), *(words[k] for k in spots[1:])]
+        key = next((k for k in (" ".join(named_by[:n]) for n in (3, 2, 1)) if k in _WRAPPERS), None)
         if key is None:
             # `op run -- pytest`: a command this module doesn't know runs the one named after its `--`.
             try:
@@ -3474,7 +3656,7 @@ def _unwrap(words: list[str], i: int, crossed: list | None = None) -> int:
             return len(words)  # macOS `xargs` runs nothing on empty input, and the reader can't see the input
         own = key in _SHELL_ASSIGNS and "/" not in words[i] and (shell or key != "time")
         assigns = (_EVAL_ASSIGN if key == "eval" else _ASSIGN) if own else _PLAIN_ASSIGN if key in _TAKE_ASSIGNS else None  # `env time FOO=1` runs `FOO=1`
-        command = _find(words, i + key.count(" ") + 1, _WRAPPERS[key], _known, _VALUE_FLAGS.get(key), assigns)
+        command = _find(words, spots[key.count(" ")] + 1, _WRAPPERS[key], _known, _VALUE_FLAGS.get(key), assigns)
         shell = own and not any(_ASSIGN.match(word) for word in words[i + 1:command])  # `eval x=1 time`
         assigned = key == "eval" and own and not shell
         if key == "env" and "-i" in words[i + 1:command] and not any(w.startswith("PATH=") for w in words[i + 1:command]) and (
@@ -3496,8 +3678,13 @@ def _unwrap(words: list[str], i: int, crossed: list | None = None) -> int:
 
 def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
     """Does the command at `words[i]` run a check?"""
-    while (i := _unwrap(words, i)) < len(words):
+    while (i := _unwrap(words, i, (crossed := []))) < len(words):
+        runner = crossed[-1] if crossed and crossed[-1] in _TASK_RUNNERS else None
+        if runner == "hatch run" and ":" in words[i]:  # `test:pytest` runs `pytest` in the environment `test`
+            words = [*words[:i], words[i].rpartition(":")[2], *words[i + 1:]]
         word = words[i]
+        if runner and (_TASK.fullmatch(word) or _SUITE.fullmatch(word)):
+            return not _prints(words[i + 1:])
         name = _base(word)
         pair = " ".join([name, *words[i + 1:i + 2]])
         python = bool(_PYTHON.fullmatch(name) or _VARIABLE.fullmatch(word)) or pair == "coverage run"
@@ -3505,8 +3692,10 @@ def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
             k = next((k for k in range(i + 1, len(words)) if words[k] in _LINE_FLAGS[name]), len(words))
             return k + 1 < len(words) and is_check(words[k + 1], rewrite, depth + 1)
         if name in _WINDOWS_SHELLS:
-            k = (1 + next((n for n in range(i + 1, len(words)) if words[n].lower() in ("/c", "/k", "/r")), len(words))
-                 if name == "cmd" else _powershell_line(words, i + 1))
+            k, script = ((1 + next((n for n in range(i + 1, len(words)) if words[n].lower() in ("/c", "/k", "/r")), len(words)), False)
+                         if name == "cmd" else _powershell_line(words, i + 1))
+            if script:
+                return k < len(words) and _powershell_script_runs_check(words, k, rewrite)
             # The first word is the command, or a whole command line; a later word that holds a space or an `&` was quoted.
             return k < len(words) and is_check(" ".join([words[k], *map(shlex.quote, words[k + 1:])]), rewrite, depth + 1,
                                                posix=False)
@@ -3526,6 +3715,8 @@ def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
             return False
         if python or name in _INLINE:
             k = i + (2 if pair == "coverage run" else 1)
+            if name == "node":
+                words = [*words[:k], *(m[1] if (m := _MODULE_FILE.fullmatch(w)) and m[1] in _RUNNERS else w for w in words[k:])]
             letters, longs = _INLINE["python" if python else name]
             while k < len(words) and words[k].startswith("-") and len(words[k]) > 1:
                 flag, k = words[k], k + 1
@@ -3549,7 +3740,7 @@ def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
             i = _package_task(words, i, name)
             if i is None or i >= len(words):
                 return False
-            if _TASK.fullmatch(words[i]) or words[i] == "t":
+            if _TASK.fullmatch(words[i]) or _SUITE.fullmatch(words[i]) or words[i] == "t":
                 return not _prints(words[i + 1:])
             continue
         rest = words[i + 1:]
@@ -3566,17 +3757,25 @@ def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
             return _composer_runs_check(words, i)
         if name in _TASK_FIRST:
             k = _find(words, i + 1, 0, _TASK.fullmatch, _VALUE_FLAGS.get(name))
-            return k < len(words) and bool(_TASK.fullmatch(words[k]))
+            return k < len(words) and bool(_TASK.fullmatch(words[k]) or name == "task" and _SUITE.fullmatch(words[k]))
         if name in _TASK_ANY:
             # make's dry run, question, touch and version modes, alone or in a cluster before a flag that takes a value
             if name.endswith("make") and any(re.match(r"-[^-CfIoOEWjlnqt]*[nqtv]", w) or w in ("--question", "--touch")
                                              for w in rest):
                 return False
             values = _VALUE_FLAGS.get(name, ())
+            if name == "nx":
+                if any(w.startswith("--graph") for w in rest):  # it draws the tasks and runs none
+                    return False
+                rest = [t for n, w in enumerate(rest) for t in (
+                    w.partition("=")[2].split(",") if w.partition("=")[0] in _NX_TARGETS else w.split(",") if n and rest[n - 1] in _NX_TARGETS else [w])]
+            # `just deploy unit` gives the recipe `deploy` an argument; `make` takes any number of goals.
+            suite = len(rest) if name.endswith("make") else 1 + _find(rest, 0, 0, _SUITE.fullmatch, values) if name == "just" else 0
             # A task may carry its project, as in `gradle :app:test` or `nx run web:lint`. Gradle's build task runs
             # its check task; any other bare build only compiles.
             return any(_TASK.fullmatch(w) or _TASK.fullmatch(task := w.rsplit(":", 1)[-1])
-                       or (task == "build" and name.startswith("gradle"))
+                       or name.startswith("gradle") and (task == "build" or _GRADLE_CHECK.fullmatch(task))
+                       or name == "sbt" and _SBT_CHECK.fullmatch(w) or n < suite and _SUITE.fullmatch(w)
                        for n, w in enumerate(rest) if not (n and rest[n - 1] in values))
         return _script_runs_check(words, i)
     return False
@@ -3598,9 +3797,17 @@ def _script_runs_check(words: list[str], i: int) -> bool:
     """A script named for a check, or a shell script given a test file to run, as in `bash run.sh tests/test_a.py`."""
     script, args = words[i], words[i + 1:]
     # A test file may carry a test's line or id: spec/a_spec.rb:12, tests/test_a.py::test_b.
-    named = _SCRIPT.fullmatch(script) or (script.endswith(".sh") and any(
+    named = _SCRIPT.fullmatch(script) or _BARE_SCRIPT.fullmatch(script) or (script.endswith(".sh") and any(
         _SCRIPT.fullmatch(re.split(r"[:\[]", w, maxsplit=1)[0]) for w in args))
     return bool(named) and not _prints(args)
+
+
+def _powershell_script_runs_check(words: list[str], k: int, rewrite) -> bool:
+    """Is the script `-File` names at `words[k]` a PowerShell script named for a check?"""
+    script = words[k].replace("\\", "/")
+    if rewrite and script != words[k]:  # `rewrite` knows a path only by its slashes
+        script = rewrite([[script]])[0][0]
+    return script.lower().endswith(".ps1") and bool(_SCRIPT.fullmatch(script)) and not _prints(words[k + 1:])
 
 
 _HELPERS = frozenset({"mock", "util", "signals"})
@@ -4346,16 +4553,19 @@ def _reads_code(words: list[str]) -> bool:
     return True
 
 
-def _powershell_line(words: list[str], k: int) -> int:
-    """The index where the command text of `pwsh` or `powershell` starts, or the end when it runs a file or nothing."""
+def _powershell_line(words: list[str], k: int) -> tuple[int, bool]:
+    """The index where the command text of `pwsh` or `powershell` starts and False, that of the script `-File` names and True,
+    or the end when it runs neither."""
     while k < len(words) and words[k].startswith("-"):
         flag = words[k][1:].lower()
         if flag and "command".startswith(flag):
-            return k + 1
-        if flag in _POWERSHELL_STOPS or flag and ("file".startswith(flag) or "encodedcommand".startswith(flag)):
-            return len(words)
+            return k + 1, False
+        if flag and "file".startswith(flag):
+            return k + 1, True
+        if flag in _POWERSHELL_STOPS or flag and "encodedcommand".startswith(flag):
+            return len(words), False
         k += 1 + (flag in _POWERSHELL_VALUES)
-    return len(words)
+    return len(words), False
 
 
 def _after_flags(words: list[str], k: int, name: str) -> int:
@@ -4729,7 +4939,7 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
             return None
         if len(path) > _PATH_LIMIT or re.search(r"[$\0]", path):
             return None
-        if not (base or os.path.isabs(path)):
+        if not (base or _rooted(path)):
             return None if base is None else ""  # "": a move was left unfollowed, so a relative path is somewhere else
         joined = os.path.join(base or "", path)
         cost = _names(joined)
@@ -4742,7 +4952,7 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
         for words in parts:
             elsewhere = any(_base(word) in _ELSEWHERE for word in words)
             kept.append(words if elsewhere else [
-                word if not _SCRIPT.fullmatch(word) or (at := real(word, base)) is None
+                word if not (_SCRIPT.fullmatch(word) or _BARE_SCRIPT.fullmatch(word)) or (at := real(word, base)) is None
                 or any(os.path.normcase(at + os.sep).startswith(os.path.normcase(root)) for root in roots)
                 else "true" for word in words])
             moves = _POWERSHELL_MOVES if powershell else _MOVES
@@ -5025,14 +5235,24 @@ def _first_statement_is_check(hook_input: dict, command: str, powershell: bool) 
         return False
     words = [word for word in _WORDS.findall(first) if not _ASSIGNMENT.fullmatch(word)]
     if (not words or not _RUNNERS_AND_TASKS.isdisjoint(_base(word) for word in words)
-            or any(" ".join(words[:n]) in _WRAPPERS for n in (1, 2, 3))):
+            or _base(words[0]) in _OWN_FLAGS or any(" ".join(words[:n]) in _WRAPPERS for n in (1, 2, 3))):
         return False
     return _project_check(hook_input, first, powershell)
 
 
-def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | None = None) -> float:
-    """When the last check command that ran after `since` started, in a transcript's tail. 0 for none. `read` holds what
-    this hook run already read, by call."""
+_MAKE_STATEMENT = _Lazy(r"(?<![\w.-])g?make(?![\w.=-])(?:\$\([^()\n]*\)|[^;&|\n()])*")
+
+
+def _without_goals(command: str, goals: list[str]) -> str:
+    """The command with these goals taken out of its `make` statements."""
+    goal = re.compile(r"(?<![^\s'\"])(?:" + "|".join(map(re.escape, set(goals))) + r")(?![^\s'\"])")
+    return _MAKE_STATEMENT.sub(lambda found: goal.sub("", found[0]), command)
+
+
+def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | None = None, slack: float = _SAME_MESSAGE_SLACK) -> float:
+    """When the last check command that ran after `since` started, in a transcript's tail. 0 for none. One that started up to
+    `slack` seconds before counts too, unless its result came before the edit made at `since`. `read` holds what this hook
+    run already read, by call."""
     # Newest first: once the hook run's budget is spent, the commands left unread are the oldest, and count as no check.
     rows = []
     for stamp, block in _stamped(tail, '"command"'):
@@ -5040,7 +5260,10 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
         if isinstance(command, str) and command.strip():
             rows.append((stamp, block, command, block["id"] if isinstance(block.get("id"), str) else None))
     last = {call: i for i, (*_, call) in enumerate(rows)}  # a repeated id is read from its newest row only, whatever its stamp
-    found = [row for i, row in enumerate(rows) if row[0] >= since - _SAME_MESSAGE_SLACK and (row[3] is None or last[row[3]] == i)]
+    found = [row for i, row in enumerate(rows) if row[0] >= since - slack and (row[3] is None or last[row[3]] == i)]
+    early = {call for stamp, *_, call in found if call and stamp < since}
+    if early and (over := transcript.rows(tail).before_edit(early, since, slack)):
+        found = [row for row in found if row[3] not in over]
     commands = {call: (command, block.get("name") == "PowerShell") for _, block, command, call in found if call}
 
     def ran(call: str, names: list[str], text: str = "") -> bool:
@@ -5050,7 +5273,11 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
         if call not in commands or not _charge(0):
             return False
         command, powershell = commands[call]
+        idle, never = transcript.idle_goals(text), transcript.own_line(text)
+        given = command = _without_goals(command, idle) if idle else command
         ended = transcript.runner_ended(text)
+        if not ended and transcript.only_headers(text):  # a pipe hides the 127
+            names = [*names, *sorted(_PACKAGE_MANAGERS)]
         if ended and (not names or transcript.cut(text)):
             return False  # no name read, or one that may be hidden: the check itself may be the command that did not start
         moved = transcript.CD in names
@@ -5067,7 +5294,9 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
         skip = _unfailed_moves(command, text) if moved and not powershell else None
         found = _missing_word(command, names, fold=powershell, skip=skip)
         if found is None:
-            return not ended or _first_statement_is_check(hook_input, command, powershell)
+            if ended or never:
+                return _first_statement_is_check(hook_input, command, powershell)
+            return not idle or _project_check(hook_input, given, powershell)
         parts, at = [], 0
         while found and len(parts) <= _MISSING_STATEMENTS and _charge(0):
             parts.append(command[at:found[0]].rstrip(" \t\n;&|"))

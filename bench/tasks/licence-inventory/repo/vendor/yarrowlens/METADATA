@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: yarrowlens
+Version: 2.17.6
+Summary: A thin layer over the platform's file watcher that hides its differences between systems.
+Home-page: https://example.org/yarrowlens
+Author: Redmere Software Collective
+Requires-Python: >=3.8

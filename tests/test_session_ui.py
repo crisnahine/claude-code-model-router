@@ -195,7 +195,7 @@ class StatusView(Sandbox):
         routes = self.view()["routes"]
         self.assertEqual(sorted(routes), ["toolu_01", "toolu_02"])
         moved, kept = routes["toolu_01"], routes["toolu_02"]
-        self.assertEqual((moved["was"], moved["model"]), ("fable", "sonnet"))
+        self.assertEqual((moved["was"], moved["model"]), ("fable", "opus"))  # the Opus session bound
         self.assertIn(moved["level"], [level.value for level in cfg.Level])
         self.assertEqual((kept["model"], kept["effort"]), ("haiku", "medium"))
         self.assertEqual(set(moved), {"model", "was", "effort", "level"})
@@ -276,10 +276,10 @@ class SessionCheck(Sandbox):
             self.assertEqual(session._effort_flag(argv), want, argv)
 
     def test_the_session_check_reads_the_claude_code_processs_arguments(self):
-        self.options(CLAUDE_PID="4242")
+        self.options(CLAUDE_PID="499994242")
         with mock.patch.object(session, "_argv", return_value=["claude", "-p", "fix the --effort low bug"]) as argv:
             self.assertEqual(session.check(snapshot("prompt"), OPUS), {})  # Opus at medium asks nothing
-        argv.assert_called_with("4242")
+        argv.assert_called_with("499994242")
         with mock.patch.object(session, "_argv", return_value=["claude", "--effort", "low"]):
             self.assertIn("This session is on Opus at low.", session.check(snapshot("flag"), OPUS)["question"])
         with mock.patch.object(session, "_argv", return_value=None):  # unreadable, as on Windows: no flag counts
@@ -291,18 +291,18 @@ class SessionCheck(Sandbox):
             self.assertEqual(hooks.HANDLERS["mod-check"]({"session_id": "s1", "model": OPUS, "launch_effort": "low"}),
                              {"ok": True})
 
-    def test_the_arguments_are_read_on_linux_and_macos_only(self):
+    def test_linux_arguments_come_from_proc_and_a_process_that_isnt_there_has_none(self):
         with mock.patch.object(launch.sys, "platform", "linux"), \
                 mock.patch("builtins.open", mock.mock_open(read_data=b"claude\0--effort\0high\0")) as opened:
-            self.assertEqual(session._argv("4242"), ["claude", "--effort", "high"])
-        self.assertEqual(opened.call_args[0][0], "/proc/4242/cmdline")
+            self.assertEqual(session._argv("499994242"), ["claude", "--effort", "high"])
+        self.assertEqual(opened.call_args[0][0], "/proc/499994242/cmdline")
         with mock.patch.object(launch.sys, "platform", "win32"), mock.patch("builtins.open") as opened:
-            self.assertIsNone(session._argv("4242"))
+            self.assertIsNone(session._argv("499994242"))
         opened.assert_not_called()
         for pid in (None, "", "42 43", "../1", "-1"):
             self.assertIsNone(session._argv(pid), pid)
         with mock.patch.object(launch.sys, "platform", "darwin"), mock.patch.dict(sys.modules, {"ctypes": None}):
-            self.assertIsNone(session._argv("4242"))  # a Python built without ctypes
+            self.assertIsNone(session._argv("499994242"))  # a Python built without ctypes
 
     @unittest.skipUnless(sys.platform == "darwin" or sys.platform.startswith("linux"), "reads macOS or Linux arguments")
     def test_this_processs_own_arguments_read_whole(self):
@@ -429,6 +429,8 @@ class SessionCheck(Sandbox):
         self.assertEqual(efforts(), ["medium", "high", "medium", "high", "medium", None, "medium", "high"])
         self.options(CLAUDE_CODE_EFFORT_LEVEL="auto")
         self.assertEqual(efforts(), ["medium", "high", "high", "high", "medium", None, "high", "high"])
+        # Sonnet 5.6 is the first Sonnet the API runs at medium (build-with-claude/effort#default-effort-level).
+        self.assertEqual([session.effort_on(snapshot(), m) for m in ("claude-sonnet-5-6", "claude-opus-5-6")], ["medium", "medium"])
 
     def test_an_earlier_model_takes_its_own_default_or_none_outside_claude_codes_effort_table(self):
         # model-config.md#adjust-effort-level: Opus 4.7 defaults to xhigh, and a model missing from the table takes none.
@@ -448,7 +450,13 @@ class SessionCheck(Sandbox):
         self.assertTrue(session.check(snapshot(), "claude-3-5-haiku-20241022"))
         self.assertEqual(store.load_entry(settings.SWITCHES, "s1")["estimate"],
                          {"model": "haiku", "effort": None, "recommended": False})
-        self.assertTrue(session.older(cfg.load(), None, "claude-3-5-haiku-20241022"))
+        self.assertTrue(session.older(snapshot(), "claude-3-5-haiku-20241022"))
+
+    def test_a_sonnet_5_6_session_left_to_the_api_runs_at_medium_so_it_is_offered_the_setups(self):
+        self.options(CLAUDE_CODE_EFFORT_LEVEL="auto")
+        self.assertTrue(self.check("claude-sonnet-5-6"))
+        self.assertEqual(store.load_entry(settings.SWITCHES, "s1")["estimate"],
+                         {"model": "sonnet", "effort": "medium", "recommended": False})
 
     def test_an_effort_left_to_the_api_under_a_cap_is_estimated_at_the_cap(self):
         self.options(CLAUDE_CODE_EFFORT_LEVEL="auto")
@@ -461,6 +469,7 @@ class SessionCheck(Sandbox):
         self.assertEqual([o.get("effort") for o in self.choice(answer, "Opus")["then"]["options"]], ["medium", None, "xhigh", "max"])
 
     def test_a_lagging_alias_sends_the_newest_id_or_is_left_out(self):
+        os.environ["AI_AGENT"] = "claude-code_2-1-351_harness"
         self.options(CLAUDE_CODE_USE_BEDROCK="1")
         low = {"user": {"modelSettings": {OPUS: {"effortLevel": "low"}}}}
         answer = self.check(OPUS, **low)
@@ -471,6 +480,7 @@ class SessionCheck(Sandbox):
         self.assertEqual(self.labels(answer), ["Opus (Recommended)", "Fable (the strongest model)", "Stay on Opus at low"])
 
     def test_a_session_on_an_older_model_of_its_family_is_below_the_setups_and_is_offered_the_newest(self):
+        os.environ["AI_AGENT"] = "claude-code_2-1-351_harness"
         self.options(CLAUDE_CODE_USE_BEDROCK="1")  # where the sonnet alias runs Sonnet 4.5
         for session_id, model in (("alias", "sonnet"), ("id", "us.anthropic.claude-sonnet-4-5-20250929-v1:0")):
             answer = launched_at("xhigh", session_id, model)

@@ -879,7 +879,7 @@ class LauncherLimits(Sandbox):
                 found, inner = self.refusal({key: self.FOREIGN_BODY.get(key, "x")})
                 self.assertEqual(found, (f"{(inner / '.claude' / 'settings.local.json').as_posix()} (sets {key})",))
         reason = router.unread_line(found, "an agent can't start")
-        for word in ("moved into another folder", "cd in a shell", "max_tier or min_tier in /config", "(sets"):
+        for word in ("moved into another folder", "cd in a shell", "mod run", "min_tier to none in /config", "(sets"):
             self.assertIn(word, reason)
 
     @unittest.skipIf(os.name == "nt", "Claude Code keeps the root's local file with settings.json on Windows")
@@ -947,7 +947,7 @@ class LauncherLimits(Sandbox):
             out = json.loads(run_hook("pre-agent", call))["hookSpecificOutput"]
             self.assertEqual(out["permissionDecision"], "deny")
             self.assertIn(f"{(inner / '.claude' / 'settings.local.json').as_posix()} (sets effortLevel)", out["permissionDecisionReason"])
-            self.assertIn("max_tier or min_tier in /config", out["permissionDecisionReason"])
+            self.assertIn("min_tier to none in /config", out["permissionDecisionReason"])
         with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "none"}):
             self.assertNotIn("sets effortLevel", run_hook("pre-agent", call))
 
@@ -1753,7 +1753,7 @@ LAUNCHER_TEXT = (SCRIPTS / "model-router.sh").read_text(encoding="utf-8")
 # docs/SECURITY.md names these as all the launcher needs besides sh.
 LAUNCHER_TOOLS = ("tr", "sed", "grep", "awk", "dirname", "cat", "wc", "rm", "rmdir", "mktemp", "sleep", "kill")
 SHELL_WORDS = {"if", "then", "else", "elif", "fi", "case", "esac", "for", "while", "until", "do", "done", "in", "return", "exit",
-               "printf", "echo", "read", "cd", "pwd", "command", "exec", "wait", "set", "umask", "break", "continue", "test"}
+               "printf", "echo", "read", "cd", "pwd", "command", "exec", "wait", "set", "umask", "trap", "break", "continue", "test"}
 
 
 def programs(script: str) -> set:
@@ -2014,7 +2014,9 @@ class TheEntryPointsOwnReader(unittest.TestCase):
         case = ATypedSkillWhoseCheckRaises
         typed = json.loads(case.EXPANSION)
         given = [typed, json.loads(case.BUILTIN), json.loads(case.PROMPT), None, [], dict(typed, command_source="bundled"),
-                 dict(typed, command_name=7), dict(typed, expansion_type="mcp_prompt"), dict(typed, hook_event_name="UserPromptSubmit")]
+                 dict(typed, command_name=7), dict(typed, expansion_type="mcp_prompt"), dict(typed, hook_event_name="UserPromptSubmit"),
+                 *(dict(typed, command_source="bundled", command_name=name) for name in ("code-review", " code-review", "simplify"))]
+        self.assertEqual(set(entry["FORKS"]), skills.FORKS)
         for hook_input in given:
             with self.subTest(hook_input=hook_input):
                 want = skills.typed_command(hook_input) if isinstance(hook_input, dict) else False

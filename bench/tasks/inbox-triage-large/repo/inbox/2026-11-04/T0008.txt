@@ -1,0 +1,54 @@
+Ticket: T0008
+Received: 2026-11-04 10:58
+From: Elena Aguilar <elena.aguilar@lowtherclinic.example.org>
+Account: Lowther Clinic (plan: Enterprise)
+
+-- form --
+Section: downloads
+Problem: a feature we used last week is gone
+The customer asks for a refund of $800.00
+-- end form --
+
+I need help getting our records the way we expect them. The page involved is downloads, and what we see is that a feature we used last week is gone. If this is a known limit of the product, please say so and point me to where it is written down. I can give you a login for a test user if you would like to see it for yourselves. I checked your status page and it shows no incident, so I assume this is specific to our account. I have not made any changes to our contract or our plan, in case that matters. We had no trouble with this until the start of the month, so the timing may point you to something that changed. A similar thing happened last spring and cleared by itself after a day, but this time it has lasted longer. Our own IT team looked at our network and found nothing that would explain it. Please tell me if you need a screen recording, and I will make one tonight. Our invoice total this month was $8,464.74, in case that helps you find us.
+
+--- reply from Mei (support) ---
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+I attached the support article that covers the usual causes, in case one of them fits.
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+Thanks for the report. I have read it and added your account details to the ticket.
+
+--- details pasted by the customer ---
+2026-11-01 08:30:46 req-21956 GET /internal/jobs/9567 status=204 ms=625
+2026-11-01 08:31:32 req-48489 POST /internal/events/9123 status=409 ms=399
+2026-11-01 08:32:14 req-47706 POST /internal/jobs/2584 status=400 ms=173
+2026-11-01 08:32:59 req-84615 GET /internal/items/9267 status=500 ms=573
+2026-11-01 08:33:55 req-44482 GET /app/items/4013 status=409 ms=792
+2026-11-01 08:34:24 req-63010 GET /web/records/5026 status=200 ms=653
+2026-11-01 08:34:52 req-51970 GET /app/items/7373 status=204 ms=261
+2026-11-01 08:36:22 req-80461 GET /app/records/5703 status=204 ms=133
+2026-11-01 08:36:26 req-94106 POST /v2/items/9121 status=404 ms=2003
+2026-11-01 08:36:34 req-18971 POST /v2/items/4367 status=500 ms=1205
+2026-11-01 08:37:14 req-18389 GET /web/items/8376 status=400 ms=891
+2026-11-01 08:38:03 req-85592 PUT /internal/records/6676 status=200 ms=1797
+2026-11-01 08:39:00 req-38695 GET /internal/events/5268 status=200 ms=534
+2026-11-01 08:39:52 req-47455 GET /v2/jobs/650 status=200 ms=2016
+2026-11-01 08:40:15 req-65307 PUT /internal/items/312 status=200 ms=126
+2026-11-01 08:40:44 req-17651 POST /internal/events/4375 status=404 ms=683
+2026-11-01 08:40:49 req-50212 GET /internal/records/9668 status=404 ms=789
+2026-11-01 08:42:19 req-94344 POST /web/records/9657 status=404 ms=2305
+2026-11-01 08:43:36 req-92827 POST /web/records/3987 status=409 ms=1064
+2026-11-01 08:43:44 req-21660 POST /app/items/8526 status=500 ms=1820
+2026-11-01 08:44:38 req-73844 PUT /internal/sessions/941 status=404 ms=2197
+2026-11-01 08:45:01 req-83731 GET /web/jobs/8386 status=404 ms=127
+2026-11-01 08:46:26 req-65072 GET /v2/items/5474 status=404 ms=951
+2026-11-01 08:46:39 req-26610 GET /app/jobs/3515 status=500 ms=762
+2026-11-01 08:47:59 req-82368 PUT /v2/jobs/2942 status=200 ms=1900
+2026-11-01 08:48:38 req-75170 POST /v2/items/4609 status=204 ms=1529
+
+--- follow-up from Elena ---
+We would like a written summary of the cause once you find it, for our records. We are happy to jump on a call if that is faster than writing back and forth. Nobody on our side changed anything in the settings before this started, as far as we can tell. Our account manager suggested that I send this to support directly, which is why I am writing here.
+
+--
+Elena Aguilar
+Lowther Clinic
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

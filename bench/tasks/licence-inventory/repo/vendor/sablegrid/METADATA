@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: sablegrid
+Version: 2.6.5
+Summary: Small helpers for retrying work with a delay that grows after each failure.
+Home-page: https://example.org/sablegrid
+Author: Northgate Open Tools
+Requires-Python: >=3.8

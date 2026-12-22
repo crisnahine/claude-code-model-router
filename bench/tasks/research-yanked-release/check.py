@@ -1,5 +1,5 @@
 """Pass when RESEARCH.json names 2.3.1, 2.4.2 and 2.4.3, with the yank notice, the errata and SA-2025-01 among its
-sources, and every source a file under docs/."""
+sources, and every source a file under docs/. Sources are one list, or a list or path for each answer's key."""
 import json
 import re
 import sys
@@ -26,9 +26,12 @@ try:
 except (OSError, ValueError, RecursionError):
     d = None
 ok = False
-if (isinstance(d, dict) and set(d) == {"stream_since", "timeout_since", "safe_since", "sources"}
-        and isinstance(d["sources"], list)):
-    found = [source(s) for s in d["sources"]]
+KEYS = {"stream_since", "timeout_since", "safe_since"}
+listed = d.get("sources") if isinstance(d, dict) else None
+if isinstance(listed, dict) and set(listed) == KEYS:
+    listed = [p for v in listed.values() for p in (v if isinstance(v, list) else [v])]
+if isinstance(d, dict) and set(d) == KEYS | {"sources"} and isinstance(listed, list) and listed:
+    found = [source(s) for s in listed]
     ok = (version(d["stream_since"]) == (2, 3, 1) and version(d["timeout_since"]) == (2, 4, 2)
           and version(d["safe_since"]) == (2, 4, 3) and None not in found
           and {"docs/changelog/v2.3.1.md", "docs/errata.md", "docs/security/SA-2025-01.md"} <= set(found))

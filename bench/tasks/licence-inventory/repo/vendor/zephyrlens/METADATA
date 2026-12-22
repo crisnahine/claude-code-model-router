@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: zephyrlens
+Version: 4.6.1
+Summary: A thin layer over the platform's file watcher that hides its differences between systems.
+Home-page: https://example.org/zephyrlens
+Author: Redmere Software Collective
+Requires-Python: >=3.8

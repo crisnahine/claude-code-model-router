@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: sablelens
+Version: 4.17.8
+Summary: Splits long text into pieces that respect sentence and paragraph breaks.
+Home-page: https://example.org/sablelens
+Author: J. Okafor
+Requires-Python: >=3.8

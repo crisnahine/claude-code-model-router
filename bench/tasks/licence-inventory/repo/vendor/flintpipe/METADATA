@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: flintpipe
+Version: 1.7.1
+Summary: Splits long text into pieces that respect sentence and paragraph breaks.
+Home-page: https://example.org/flintpipe
+Author: the Ostrava developers
+Requires-Python: >=3.8

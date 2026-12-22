@@ -1,0 +1,5 @@
+{
+  "class": "document",
+  "revision": 1,
+  "brief": "contracts/ holds our vendor agreements, one folder per vendor. For each folder, read three facts as its agreement states them: the governing law, the payment term in days and the initial term in months. Write FIELDS.json in the repository root: a JSON list with one object per contract folder, each exactly {\"contract\": the folder name, \"governing_law\": the jurisdiction named in the governing-law clause, such as \"Delaware\" or \"England and Wales\" (leave out words like State of), \"payment_days\": the number of days from invoice to payment, as a whole number, \"initial_term_months\": the initial term in months, as a whole number (a term given in years is converted to months)}. Use no other keys."
+}

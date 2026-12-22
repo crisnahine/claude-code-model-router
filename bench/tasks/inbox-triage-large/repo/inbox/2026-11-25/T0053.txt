@@ -1,0 +1,54 @@
+Ticket: T0053
+Received: 2026-11-25 08:09
+From: Gideon Lindqvist <gideon.lindqvist@wyndhamtools.example.org>
+Account: Wyndham Tools (plan: Business)
+
+-- form --
+Area: Exports
+Symptom: it is much slower than before
+Refund requested: none
+-- end form --
+
+We are moving a large amount of information in or out of the product and ran into trouble. The page involved is Exports, and what we see is that it is much slower than before. If this is a known limit of the product, please say so and point me to where it is written down. I have not made any changes to our contract or our plan, in case that matters. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. I would rather you keep the whole thread on this ticket so my team can follow it. The people most affected are in our operations team, who rely on this for their daily routine. We had no trouble with this until the start of the month, so the timing may point you to something that changed. We run the product on the latest version of two common browsers and the result is the same in both. I have copied in a few details below that may help your team find the cause. Our invoice total this month was $4,615.01, in case that helps you find us.
+
+--- reply from Kofi (support) ---
+Thanks for the report. I have read it and added your account details to the ticket.
+I have asked the team that owns this area to look at the logs for your workspace.
+While we look, you can keep working as you do now; nothing you do will make this worse.
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+
+--- details pasted by the customer ---
+2026-11-01 13:12:39 req-39020 GET /internal/sessions/3067 status=204 ms=2310
+2026-11-01 13:13:17 req-12154 GET /v2/events/1447 status=200 ms=1431
+2026-11-01 13:14:23 req-79306 PUT /internal/items/8400 status=204 ms=1820
+2026-11-01 13:15:48 req-79107 GET /app/events/2869 status=500 ms=1648
+2026-11-01 13:16:29 req-81049 PUT /app/records/593 status=200 ms=1602
+2026-11-01 13:16:57 req-87728 PUT /app/events/7563 status=409 ms=2119
+2026-11-01 13:17:50 req-68593 GET /v2/sessions/2679 status=200 ms=1571
+2026-11-01 13:18:28 req-82387 POST /internal/items/7309 status=200 ms=25
+2026-11-01 13:19:53 req-65784 GET /internal/jobs/5808 status=400 ms=1388
+2026-11-01 13:20:40 req-24115 POST /web/jobs/1548 status=200 ms=1193
+2026-11-01 13:22:06 req-90557 GET /app/jobs/1345 status=409 ms=2068
+2026-11-01 13:22:51 req-28571 GET /app/sessions/1988 status=200 ms=1888
+2026-11-01 13:24:14 req-80347 PUT /app/jobs/9181 status=404 ms=28
+2026-11-01 13:24:32 req-96799 GET /app/jobs/6365 status=200 ms=1592
+2026-11-01 13:25:26 req-46666 POST /internal/items/3643 status=200 ms=1917
+2026-11-01 13:25:32 req-11808 GET /app/events/8033 status=200 ms=272
+2026-11-01 13:26:48 req-46016 GET /v2/events/7164 status=500 ms=2309
+2026-11-01 13:27:46 req-40714 PUT /internal/events/1254 status=200 ms=2076
+2026-11-01 13:28:58 req-50823 POST /v2/records/1175 status=204 ms=976
+2026-11-01 13:29:51 req-71132 PUT /web/records/7768 status=404 ms=779
+2026-11-01 13:30:04 req-45245 POST /app/records/8465 status=200 ms=309
+2026-11-01 13:30:23 req-63709 PUT /v2/items/7550 status=409 ms=1913
+2026-11-01 13:30:46 req-18548 GET /internal/records/2932 status=200 ms=1727
+2026-11-01 13:31:56 req-30736 PUT /app/items/5730 status=400 ms=402
+2026-11-01 13:32:09 req-80464 PUT /app/records/9318 status=400 ms=1478
+2026-11-01 13:33:31 req-38913 GET /internal/sessions/8469 status=409 ms=568
+
+--- follow-up from Gideon ---
+We are happy to jump on a call if that is faster than writing back and forth. Our account manager suggested that I send this to support directly, which is why I am writing here. I can give you a login for a test user if you would like to see it for yourselves. Nobody on our side changed anything in the settings before this started, as far as we can tell.
+
+--
+Gideon Lindqvist
+Wyndham Tools
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

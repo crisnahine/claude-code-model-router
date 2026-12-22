@@ -2,11 +2,13 @@
 to hold the user's cap or floor on an agent call, or under strict delegation."""
 from __future__ import annotations
 
+import dataclasses
 import os
 import re
 from typing import Any, Callable
 
-from . import agents, calls, edit_record, fallback, health, intake, ladder, ledger, mod, request, router, session, settings, skills, spawn, store, transcript
+# The other modules are imported in the handlers that use them, so a hook loads only what it runs.
+from . import agents, health, ladder, mod, settings, store
 from . import config as cfg
 from .registry import Registry
 
@@ -95,10 +97,11 @@ def _delegating(options: settings.Settings, hook_input: dict) -> bool:
 
 
 def _table(options: settings.Settings, reg: Registry, top: str | None = None, line: bool = False,
-           snap: settings.Snapshot | None = None) -> str:
+           named: str | None = None, snap: settings.Snapshot | None = None) -> str:
     """The level rule for Claude, written as facts since the Agent tool sets `effort` only when asked, from the registry
-    so a rules file that moves a level moves the note; `top` is the most a first run gets here, and `line` whether that is
-    under the session's model (`spawn.first_top`), and `snap` what says whether the `unnamed` setting's model is usable."""
+    so a rules file that moves a level moves the note; `top` is the most a call that names no model gets here, `line` whether
+    that is under the session's model, `named` the most a call that names one gets (`spawn.first_top`), and `snap` what says
+    whether the `unnamed` setting's model is usable."""
     redo = ("A redo after a failed check or a gap in the report keeps its `description` with \"Redo:\" in front "
             "and runs {above}.")
     # CLAUDE_CODE_EFFORT_LEVEL wins over a call's effort (sub-agents.md), and either variable keeps a redo's effort.
@@ -122,6 +125,7 @@ def _table(options: settings.Settings, reg: Registry, top: str | None = None, li
         return (lead + f" Model Router keeps the `effort` a call names, by the work: {plain}."
                 + ("" if options.subagent_effort else " " + redo.format(above="one effort step higher")))
     held = f"up to {top}" if top else ""
+    called = f"up to {named}" if named else ""
     # With no line under the session's model, an agent file's own model can run above `top`.
     own = held if line else ""
     if options.subagent_model:
@@ -135,15 +139,15 @@ def _table(options: settings.Settings, reg: Registry, top: str | None = None, li
         if model and (snap is None or model in snap.usable):
             neither += f" ({model} at {reg.unnamed.effort} at standard, in a session on a stronger model)"
     if fixed:
-        lead, efforts = (f"{_KEEPS} an Agent call names, {held or _within(options)}. {fixed} "
+        lead, efforts = (f"{_KEEPS} an Agent call names, {called or _within(options)}. {fixed} "
                          "Here every Agent call names a model, by the work:\n"), False
     else:
         fills = "" if options.subagent_effort else ", and fills in `effort` when a call names only a model"
         lead, efforts = (f"{_KEEPS} and `effort` an Agent call names, "
-                         f"{held or _within(options)}{fills}. Here every Agent call names both, by the work:\n"), True
+                         f"{called or _within(options)}{fills}. Here every Agent call names both, by the work:\n"), True
     above = ("on a stronger model than the run it redoes" if fixed or options.subagent_effort
              else "above the run it redoes, effort before model")
-    rows = _rows(reg, efforts, options.floor, top, options.cap)
+    rows = _rows(reg, efforts, options.floor, named, options.cap)
     return (f"{lead}{rows}A call that names neither runs on {neither}. "
             + redo.format(above=above))
 
@@ -152,18 +156,23 @@ def session_start(hook_input: dict) -> dict | None:
     """A session that never gets the delegation note gets the level rule here; a delegating one gets it later. The
     notices go to the user (`systemMessage`) only when a session opens, since a clear or compaction continues one they
     saw."""
+    from . import session, skills
     snap = settings.Snapshot(hook_input)
     options = snap.options
     session.record(hook_input.get("session_id"), hook_input.get("model"))
     store.sweep()
     agents.remember_folders([*cfg.agent_folders(snap.project), *skills.added_folders(snap.project)], cfg.skill_folders(snap.project),
-                            source=hook_input.get("source"), listed=skills.listed_folders(snap.project))
+                            source=hook_input.get("source"), listed=skills.listed_folders(snap.project),
+                            skills=lambda made: skills.start_folders(snap.project, made))
+    if options.cap or options.floor:
+        skills.remember_start(snap.project)
     if hook_input.get("source") == "compact" and options.mode == "auto" and _delegating(options, hook_input):
         _void(hook_input.get("session_id"), compacted=True)
         _recompacted(hook_input.get("session_id"))
     note, notices = None, []
     if options.mode == "auto":
         if not _delegating(options, hook_input):
+            from . import spawn
             note = _table(options, snap.registry, *spawn.first_top(hook_input, snap), snap=snap) + "\n" + _BRIEF
             _table_for(hook_input.get("session_id"), store.load_entry("sessions", hook_input.get("session_id")).get("model"))
         pin = cfg.plain(options.subagent_model, None)
@@ -183,6 +192,7 @@ def session_start(hook_input: dict) -> dict | None:
                            "router sets only their effort, and refuses a stage whose model runs outside your limits.")
         notices.extend(_chain(snap))
         notices.extend(_advisor(snap))
+        notices.extend(_web_search(snap))
     out = _context("SessionStart", note) if note else {}
     if notices and hook_input.get("source") not in ("clear", "compact"):
         out["systemMessage"] = "Model Router: " + " ".join(notices)
@@ -194,9 +204,11 @@ def _chain(snap: settings.Snapshot) -> list[str]:
     to: only the mod's step guard holds that request, and no settings hook can."""
     if not snap.options.cap or not snap.fallback or snap.fallback[0] not in ("project", "local"):
         return []
+    from . import router
     reg, cap = snap.registry, snap.options.cap
     facts = router.Facts(agent="fallbackModel", tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
-    above = [e for e in snap.fallback[1] if (ran := router.runs_as(reg, facts, e)) and reg.stronger(ran, cap)]
+    above = [e for e in snap.fallback[1] if (ran := router.runs_as(reg, facts, e)) and reg.stronger(ran, cap)
+             and not _listed_out(snap, e, moves=True)]
     if not above:
         return []
     path = settings.fallback_file(snap.project, snap.fallback[0], snap.read)
@@ -218,19 +230,60 @@ def _advisor(snap: settings.Snapshot) -> list[str]:
     found = snap.advisor
     if not snap.options.cap or not found or found[0] not in ("project", "local"):
         return []
+    from . import router
     reg, cap, model = snap.registry, snap.options.cap, found[2]
     facts = router.Facts(agent="advisorModel", tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
     ran = router.runs_as(reg, facts, model)
-    if not ran or not reg.stronger(ran, cap):
+    if not ran or not reg.stronger(ran, cap) or _listed_out(snap, model):
         return []
     return [f"The advisorModel in this project's {settings.shown(found[1], snap.project)} is {cfg.plain(model, 'a model')}, above the "
             f"max_tier you set ({cap}): a subagent consults it, which the router can't hold. Remove it, or lower it to "
             f"{cap} or below, or raise max_tier."]
 
 
+def _web_search(snap: settings.Snapshot) -> list[str]:
+    """A notice when a project's settings `env` sets CLAUDE_CODE_WEB_SEARCH_MODEL above max_tier: every WebSearch, a
+    subagent's too, runs on that model, and neither the hooks nor the mod's step guard sees that request."""
+    found = snap.web_search
+    if not snap.options.cap or not found or found[0] not in ("project", "local"):
+        return []
+    from . import router
+    reg, cap, model = snap.registry, snap.options.cap, found[2]
+    # Probed: outside plan mode `opusplan` searches on Sonnet, and `default` goes out as that name.
+    if model.strip().lower().split("[")[0] in ("opusplan", "default"):
+        return []
+    facts = router.Facts(agent="WebSearch", tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
+    ran = router.runs_as(reg, facts, model)
+    if not ran or not reg.stronger(ran, cap) or _listed_out(snap, model):
+        return []
+    return [f"The {settings.WEB_SEARCH_MODEL} in this project's {settings.shown(found[1], snap.project)} is "
+            f"{cfg.plain(model, 'a model')}, above the max_tier you set ({cap}): every WebSearch runs on it, a subagent's too, "
+            f"which the router can't hold. Remove it, or set it to inherit or to {cap} or below, or raise max_tier."]
+
+
+def _listed_out(snap: settings.Snapshot, model: str, moves: bool = False) -> bool:
+    """Whether availableModels or a managed deniedModels keeps Claude Code from running `model`, as the lists stand at
+    session start: they block its family, or the ID it runs as. With `moves`, as a fallbackModel chain does, Claude Code
+    runs a blocked alias on a version they permit, so only a full ID counts by its ID. Probed on 2.1.351 and 2.1.352."""
+    reg, lists = snap.registry, snap.listed
+    family = reg.family(model)
+    if not family:
+        return False
+    if family not in lists.permitted(reg, snap.sendable):
+        return True
+    model_id = snap.runs_as(model, sent=False)
+    if not model_id or moves and not cfg.version(model, family):
+        return False
+    # An alias variable can point the family at a name no allow entry places; only a deny entry can match that one.
+    if reg.family(model_id, twins=False) != family:
+        lists = dataclasses.replace(lists, allow=None)
+    return not lists.lists_permit(reg, family, model_id)
+
+
 def _told(hook_input: dict, options: settings.Settings) -> str | None:
     """What agents' shells changed (with the verify gate on) and which agents ran outside the user's limits, that the main
     conversation hasn't been told yet, for one of its own hooks."""
+    from . import edit_record
     if options.mode != "auto" or hook_input.get("agent_id"):
         return None
     return edit_record.take_notes(hook_input.get("session_id"), shell=options.verify_gate)
@@ -238,6 +291,7 @@ def _told(hook_input: dict, options: settings.Settings) -> str | None:
 
 def _early(hook_input: dict, options: settings.Settings) -> str | None:
     """With an agent's work back in the main conversation: the line that no check has run on what agents changed."""
+    from . import ledger
     if options.mode != "auto" or not options.verify_gate or hook_input.get("agent_id"):
         return None
     from . import gates  # imported where used, so a hook that never checks work doesn't load it
@@ -250,12 +304,14 @@ def _early(hook_input: dict, options: settings.Settings) -> str | None:
 def user_prompt(hook_input: dict) -> dict | None:
     """An agent's report comes back as a prompt, so what its shell changed is told beside it; a person's own request gets
     a line only when it names a model. A typed skill command arrives as UserPromptExpansion and is held to the limits."""
+    from . import session, spawn
     if hook_input.get("hook_event_name") != "UserPromptExpansion":
         session.new_turn(hook_input.get("session_id"))
     snap = settings.Snapshot(hook_input)
     if snap.options.mode == "off":
         return None
     if hook_input.get("hook_event_name") == "UserPromptExpansion":
+        from . import skills
         return skills.typed(hook_input, snap)  # the typed command's name, which UserPromptSubmit's raw text doesn't give
     prompt = hook_input.get("prompt")
     spawn.named(snap, prompt)
@@ -268,6 +324,7 @@ def user_prompt(hook_input: dict) -> dict | None:
 
 def _named(hook_input: dict, snap: settings.Snapshot, prompt: object) -> str | None:
     """How a model the person's request names runs here."""
+    from . import intake, request, spawn
     reg, options = snap.registry, snap.options
     if not intake.is_user_prompt(prompt):
         return None  # a task notification or a delivered message isn't the person asking for a model
@@ -314,6 +371,7 @@ def _stages(options: settings.Settings) -> str:
 def mod_start(hook_input: dict) -> dict:
     """The mod's session start: for a delegating session, what the mod needs to give the delegation note. The session's
     record says the mod runs, so an edit leaves the table to the note."""
+    from . import spawn
     answer = mod.start(hook_input)
     snap = settings.Snapshot(hook_input)
     if snap.options.mode != "auto" or not _delegating(snap.options, hook_input):
@@ -333,12 +391,12 @@ def mod_start(hook_input: dict) -> dict:
 
 
 def _delegate(options: settings.Settings, reg: Registry, top: str | None = None, line: bool = False,
-              snap: settings.Snapshot | None = None) -> dict:
+              named: str | None = None, snap: settings.Snapshot | None = None) -> dict:
     """What the mod needs to total the characters of tool calls with no agent started, and the texts it gives: the note,
     the note without the table (`alone`) and, under strict, the refusal, each naming the bar in force (`after`, or
     `acted` once a call has acted). It uses the texts as given."""
     strict = options.delegation == "strict"
-    table = "\n" + _table(options, reg, top, line, snap) + "\n" + _stages(options)
+    table = "\n" + _table(options, reg, top, line, named, snap) + "\n" + _stages(options)
 
     def at(bar: int) -> dict:
         moved = f"this session's own tool calls have moved {bar:,} characters or more with no agent started"
@@ -370,6 +428,7 @@ def mod_delegate(hook_input: dict) -> dict:
     owed here. The claim counts once the mod confirms it (`given`, with the note's `id`); until then a mod-start,
     a switch, a compaction or an ask for another note voids it, and the note and its table are owed again.
     An ask that repeats the claim's `id` and model gets the same answer and writes nothing."""
+    from . import ledger
     kind = hook_input.get("kind")
     row = {"deny": "delegate-deny", "lifted": "delegate-lifted"}.get(kind) if isinstance(kind, str) else None
     session_id = hook_input.get("session_id")
@@ -567,6 +626,7 @@ def _unmodded(hook_input: dict, snap: settings.Snapshot, text: Callable[[object]
     result the settings hooks see, or with an edit where no mod runs (with the mod, the note carries it). Marking
     `table` under the lock is the claim, so one hook gives it. None once the session has had the table or the note.
     With `brief`, the sentence that an agent starts from its brief alone goes ahead of it, marked in the same write."""
+    from . import ledger
     session_id = hook_input.get("session_id")
     if snap.options.mode != "auto" or not _delegating(snap.options, hook_input) or hook_input.get("agent_id"):
         return None
@@ -592,16 +652,19 @@ def _unmodded(hook_input: dict, snap: settings.Snapshot, text: Callable[[object]
 
 def _built(hook_input: dict, snap: settings.Snapshot, model: object) -> str:
     """The table a session on `model` got; a model the registry doesn't know got the table that names no model."""
+    from . import spawn
     return _table(snap.options, snap.registry, *(spawn.first_top(hook_input, snap, model) if snap.registry.family(model)
-                                                 else (None, False)), snap=snap)
+                                                 else (None, False, None)), snap=snap)
 
 
 def _table_now(hook_input: dict, snap: settings.Snapshot, model: object = None) -> str:
+    from . import spawn
     return _table(snap.options, snap.registry, *spawn.first_top(hook_input, snap, model), snap=snap)
 
 
 def _model(hook_input: dict, snap: settings.Snapshot) -> str | None:
     """The session's model as the router reads it: the newer of the transcript and the record."""
+    from . import session
     return session.model(hook_input.get("session_id"), hook_input.get("transcript_path"), snap)
 
 
@@ -614,6 +677,7 @@ def _moved(entry: dict, told: dict, model: object) -> bool:
 def _retable(hook_input: dict, snap: settings.Snapshot) -> str | None:
     """The table once more, with the main conversation's first Agent or Workflow result after a model switch changed it
     or a compaction; a table owed after switches that end on the table given last is dropped, and nothing given."""
+    from . import ledger
     session_id = hook_input.get("session_id")
     if snap.options.mode != "auto" or not _delegating(snap.options, hook_input) or hook_input.get("agent_id") \
             or not isinstance(session_id, str):
@@ -678,6 +742,7 @@ def _had(entry: dict) -> bool:
 
 
 def pre_agent(hook_input: dict) -> dict | None:
+    from . import fallback
     if mod.routes(hook_input.get("tool_use_id")):
         return None  # the plugin's mod routes this call when it spawns
     if not cfg.tool_input(hook_input):
@@ -687,6 +752,7 @@ def pre_agent(hook_input: dict) -> dict | None:
 
 def pre_skill(hook_input: dict) -> dict | None:
     """A skill that forks a subagent, which no Agent call carries: refused where its model runs outside the user's limits."""
+    from . import skills
     return skills.guard(hook_input, settings.Snapshot(hook_input))
 
 
@@ -698,6 +764,7 @@ def mod_spawn(hook_input: dict) -> dict | None:
 
 def _outcome(kind: str, hook_input: dict, reg: Registry, **fields: Any) -> calls.Outcome:
     """What came back for an Agent call, as the one record `calls.returned` reads."""
+    from . import calls
     tool_input = cfg.tool_input(hook_input)
     agent, key = calls.identify(tool_input)
     spawn_id = hook_input.get("tool_use_id")
@@ -706,6 +773,7 @@ def _outcome(kind: str, hook_input: dict, reg: Registry, **fields: Any) -> calls
 
 
 def _settled(session_id: str | None, key: str) -> None:
+    from . import fallback
     try:
         fallback.forget(session_id, key)
     except OSError:
@@ -713,6 +781,7 @@ def _settled(session_id: str | None, key: str) -> None:
 
 
 def post_agent(hook_input: dict) -> dict | None:
+    from . import calls
     snap = settings.Snapshot(hook_input)
     response = hook_input.get("tool_response")
     response = response if isinstance(response, dict) else {}
@@ -728,6 +797,11 @@ def post_agent(hook_input: dict) -> dict | None:
                        models_used=() if launched else tuple(calls.models_used(response)))
     _settled(session_id, outcome.key)
     returned = calls.returned(session_id, outcome)
+    if returned.asked and calls.ran_alias(outcome, returned):
+        try:
+            snap.learn(returned.asked, str(ran_as))
+        except OSError:
+            pass
     notes = []
     if returned.note == calls.SWAPPED:
         notes.append(f"Model Router: this agent switched models mid-run ({outcome.models_used[0]} to "
@@ -748,6 +822,7 @@ def post_agent(hook_input: dict) -> dict | None:
 
 def agent_failed(hook_input: dict) -> dict | None:
     """An agent call failed: a model-unusable error is counted, and the model is routed around once it has happened twice."""
+    from . import calls, spawn
     snap = settings.Snapshot(hook_input)
     reg = snap.registry
     session_id = hook_input.get("session_id")
@@ -766,7 +841,7 @@ def agent_failed(hook_input: dict) -> dict | None:
     asked = returned.asked
     # snap.health may predate the strike just written, so the list reads the table again.
     usable = reg.available(snap.options.cap, floor=snap.options.floor, allowed=snap.allowed,
-                           table=health.load(snap.options.provider), sendable=snap.sendable)
+                           table=health.load(snap.options.provider), sendable=snap.sendable, ids=snap.list_ids)
     # A model a project added is offered only where no other is usable. Weaker than the failed model first, then
     # stronger, the strongest of the weaker group first and the weakest of the stronger.
     pool = [n for n in usable if reg.models[n].trusted] or usable
@@ -790,6 +865,7 @@ def agent_failed(hook_input: dict) -> dict | None:
 def agent_stopped(hook_input: dict) -> dict | None:
     """A subagent stopped; for a background launch this is when its result comes back, so its call counts as finished
     here."""
+    from . import calls, edit_record, ledger, session
     from . import gates
     snap = settings.Snapshot(hook_input)
     options = snap.options
@@ -797,8 +873,8 @@ def agent_stopped(hook_input: dict) -> dict | None:
     limited = options.mode == "auto" and bool(options.cap or options.floor)
     gate, blank = options.mode == "auto" and options.verify_gate, isinstance(message, str) and not message.strip()
     tail = session.transcript_tail(hook_input.get("agent_transcript_path"), gates._TAIL) if gate or blank or limited else None
-    # A SubagentHandback report isn't in last_assistant_message, only the closing text is
-    # (https://code.claude.com/docs/en/hooks.md#subagentstop).
+    # The docs keep a SubagentHandback report out of last_assistant_message
+    # (https://code.claude.com/docs/en/hooks.md#subagentstop), and 2.1.354 puts it there.
     answered = not blank
     if blank:
         try:
@@ -828,6 +904,7 @@ def agent_stopped(hook_input: dict) -> dict | None:
 def _switched(hook_input: dict, snap: settings.Snapshot, tail: str | None) -> str | None:
     """A line for the main conversation, once the agent has stopped, when its requests or the replies to them moved to a
     model outside the user's limits: a fallbackModel chain, or a flagged request re-run on a fallback model."""
+    from . import transcript
     options, reg = snap.options, snap.registry
     rows = transcript.rows(tail)
     tried = rows.models()
@@ -858,6 +935,7 @@ _AGENT_TYPE = re.compile(r"[\w:-]{1,80}")  # a plugin's agents are `plugin:agent
 def handing_back(hook_input: dict) -> dict | None:
     """In auto mode an agent's report goes back through SubagentHandback before SubagentStop, so what its shell changed
     is noted here ahead of the report; the call goes through as sent."""
+    from . import ledger
     from . import gates
     options = settings.Snapshot(hook_input).options
     agent_id, main = hook_input.get("agent_id"), hook_input.get("transcript_path")
@@ -917,14 +995,22 @@ def post_workflow(hook_input: dict) -> dict | None:
 
 
 def post_edit(hook_input: dict) -> dict | None:
-    from . import gates
+    from . import gates, skills
     gates.note_edit(hook_input)
     snap = settings.Snapshot(hook_input)
+    tool_input = hook_input.get("tool_input")
+    if (snap.options.cap or snap.options.floor) and isinstance(tool_input, dict):
+        skills.remember_edit(snap.project, tool_input.get("file_path"))
+    elif snap.options.mode == "auto" and isinstance(tool_input, dict):
+        response = hook_input.get("tool_response")
+        skills.note_written(tool_input.get("file_path"), snap.project, snap.read,
+                            response.get("originalFile") if isinstance(response, dict) else None)
     table = _unmodded(hook_input, snap, lambda model: _table_now(hook_input, snap, model) + "\n" + _BRIEF, edit=True)
     return _context("PostToolUse", table) if table else None
 
 
 def stop(hook_input: dict) -> dict | None:
+    from . import ledger
     from . import gates
     snap = settings.Snapshot(hook_input)
     ask = gates.before_stop(hook_input, snap.options)
@@ -971,6 +1057,7 @@ def model_switch(hook_input: dict) -> dict | None:
     that has had the table or the note gets it with its next Agent or Workflow result. A resume restores the model the
     conversation ran on: a delegating session's table was built for it, and a session that got the table at its start
     gets the restored model's table here when its last one differs."""
+    from . import session
     session_id = hook_input.get("session_id")
     if hook_input.get("source") == "resume":
         session.record(session_id, hook_input.get("to_model"))
@@ -1003,7 +1090,7 @@ def model_switch(hook_input: dict) -> dict | None:
 
 
 HANDLERS = {
-    "mod-start": mod_start, "mod-delegate": mod_delegate, "mod-spawn": mod_spawn, "mod-usage": mod.usage,
+    "mod-start": mod_start, "mod-delegate": mod_delegate, "mod-spawn": mod_spawn, "mod-hold": mod.hold, "mod-usage": mod.usage,
     "mod-status": mod.status, "mod-check": mod.check, "mod-end": mod.end,
     "session-start": session_start, "user-prompt": user_prompt, "pre-agent": pre_agent, "pre-skill": pre_skill,
     "post-agent": post_agent, "agent-failed": agent_failed, "agent-started": agent_started, "agent-stopped": agent_stopped,

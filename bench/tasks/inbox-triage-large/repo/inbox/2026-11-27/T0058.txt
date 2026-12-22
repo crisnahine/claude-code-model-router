@@ -1,0 +1,54 @@
+Ticket: T0058
+Received: 2026-11-27 07:12
+From: Oskar Tanaka <oskar.tanaka@redmerecycles.example.org>
+Account: Redmere Cycles (plan: Business)
+
+-- form --
+Area: Plan changes
+Symptom: it is much slower than before
+Credit requested: $600.00 (no refund asked for)
+-- end form --
+
+Our finance team flagged a problem with the amount we were billed this month. The page involved is Plan changes, and what we see is that it is much slower than before. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. The people most affected are in our operations team, who rely on this for their daily routine. We would like a written summary of the cause once you find it, for our records. We are happy to jump on a call if that is faster than writing back and forth. I can give you a login for a test user if you would like to see it for yourselves. Please tell me if you need a screen recording, and I will make one tonight. I would rather you keep the whole thread on this ticket so my team can follow it. I am sending this from my own address because the shared support mailbox at our company is not monitored today. Our invoice total this month was $3,587.93, in case that helps you find us.
+
+--- reply from Ravi (support) ---
+Thanks for the report. I have read it and added your account details to the ticket.
+I have asked the team that owns this area to look at the logs for your workspace.
+While we look, you can keep working as you do now; nothing you do will make this worse.
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+
+--- details pasted by the customer ---
+2026-11-01 12:08:00 req-61107 POST /app/items/9162 status=200 ms=2007
+2026-11-01 12:08:24 req-39304 PUT /internal/items/374 status=200 ms=1431
+2026-11-01 12:09:52 req-39169 POST /v2/events/2147 status=200 ms=986
+2026-11-01 12:11:20 req-61066 POST /v2/records/5021 status=409 ms=2239
+2026-11-01 12:11:27 req-90947 POST /web/events/7363 status=409 ms=152
+2026-11-01 12:12:41 req-43082 POST /web/items/7338 status=409 ms=1671
+2026-11-01 12:13:07 req-83665 PUT /v2/jobs/9370 status=200 ms=42
+2026-11-01 12:13:47 req-39213 PUT /v2/records/3755 status=200 ms=1435
+2026-11-01 12:14:33 req-27743 GET /v2/events/7608 status=400 ms=1124
+2026-11-01 12:15:10 req-66346 GET /v2/records/6513 status=200 ms=961
+2026-11-01 12:15:21 req-20705 POST /v2/events/3315 status=409 ms=1840
+2026-11-01 12:16:01 req-22724 PUT /app/items/4078 status=200 ms=1445
+2026-11-01 12:17:01 req-76122 POST /web/jobs/9204 status=200 ms=1304
+2026-11-01 12:17:55 req-48834 POST /web/items/6006 status=400 ms=1816
+2026-11-01 12:19:21 req-24333 PUT /v2/items/5439 status=409 ms=1217
+2026-11-01 12:19:46 req-95869 PUT /internal/items/1582 status=200 ms=1946
+2026-11-01 12:20:16 req-63668 GET /v2/records/1187 status=400 ms=2349
+2026-11-01 12:20:19 req-62791 PUT /app/sessions/7903 status=404 ms=481
+2026-11-01 12:20:23 req-67726 PUT /web/sessions/3299 status=500 ms=956
+2026-11-01 12:21:23 req-48742 PUT /app/events/4242 status=400 ms=1296
+2026-11-01 12:22:47 req-27843 GET /internal/events/8240 status=204 ms=656
+2026-11-01 12:22:51 req-81476 PUT /web/jobs/819 status=404 ms=759
+2026-11-01 12:23:09 req-84185 GET /internal/jobs/1711 status=204 ms=509
+2026-11-01 12:24:38 req-46158 GET /v2/jobs/9000 status=404 ms=2258
+2026-11-01 12:25:43 req-15382 GET /v2/sessions/9302 status=200 ms=2148
+2026-11-01 12:26:03 req-88433 POST /web/events/1010 status=400 ms=1935
+
+--- follow-up from Oskar ---
+I checked your status page and it shows no incident, so I assume this is specific to our account. My manager asked me to get this resolved before our next planning meeting, which is on Thursday. Our account manager suggested that I send this to support directly, which is why I am writing here. I have not made any changes to our contract or our plan, in case that matters.
+
+--
+Oskar Tanaka
+Redmere Cycles
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

@@ -64,6 +64,9 @@ class Registry:
     aliases: Mapping[str, str] = field(default_factory=dict)
     newest: Mapping[str, str] = field(default_factory=dict)
     older_aliases: Mapping[str, Mapping[str, str]] = field(default_factory=dict)  # provider: family: the ID its alias runs
+    later_aliases: Mapping[str, str] = field(default_factory=dict)  # family: the ID its alias runs from later_from on
+    blocked_aliases: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # family: the IDs a blocked alias moves to
+    later_from: tuple[int, ...] = ()  # the first Claude Code version later_aliases holds for
     session: Mapping[str, str] = field(default_factory=dict)  # family: its lowest effort for a recommended main session
     rules: Mapping[str, Rule] = field(default_factory=dict)
     problems: tuple[str, ...] = ()  # keys an override file had wrong and the registry dropped
@@ -98,22 +101,26 @@ class Registry:
         return next((name for text, name in sorted(names, key=lambda pair: len(pair[0]), reverse=True) if text in m), None)
 
     def newest_id(self, name: str | None, provider: str | None, allowed: allowlist.Allowlist,
-                  table: health.Health) -> str | None:
+                  table: health.Health, near: str | None = None) -> str | None:
         """The newest full ID of `name`'s family where `provider`'s alias runs an older model, or None to send the alias;
-        never past the user's own pins, overrides or lists, and an ID that failed here is routed around."""
+        never past the user's own pins, overrides or lists, and an ID that failed here is routed around. With `near`, the
+        conversation's model, a list that names that version in the provider's own form gives its entry."""
         model_id = self.newest.get(name or "")
         if (provider in ALIAS_ONLY or not isinstance(model_id, str)
                 or name not in (self.older_aliases.get(provider or "") or ())
                 or os.environ.get(f"ANTHROPIC_DEFAULT_{str(name).upper()}_MODEL")):
             return None
-        return model_id if allowed.permits_id(self, name, model_id) and table.healthy(model_id) else None
+        if not allowed.permits_id(self, name, model_id):
+            model_id = None if near is None or allowed.maps_other(self, name, model_id) else allowed.own_id(self, name, model_id, near)
+        return model_id if model_id and table.healthy(model_id) else None
 
     def available(self, cap: str | None = None, *, floor: str | None = None, allowed: allowlist.Allowlist | None = None,
                   table: health.Health | None = None, sendable: frozenset = frozenset(),
-                  runs: Mapping[str, str] | None = None) -> list[str]:
+                  runs: Mapping[str, str] | None = None, ids: Mapping[str, str] | None = None) -> list[str]:
         """Usable models, weakest first: inside the cap, permitted by `allowed`, healthy and no weaker than the floor;
         the health filter drops before leaving nothing, the strongest stands in below the floor, and the allowlist's
-        never drops. `runs` names the family an alias runs as where the environment points it at another."""
+        never drops. `runs` names the family an alias runs as where the environment points it at another, and
+        `ids` the version one runs where the tables don't say, see `Allowlist.permitted`."""
         runs = runs or {}
         names = self.by_strength()
         if cap or floor:
@@ -124,7 +131,7 @@ class Registry:
         if cap:
             names = [n for n in names if self.strength(runs.get(n, n)) <= self.strength(cap)]
         if allowed is not None:
-            permitted = allowed.permitted(self, sendable)
+            permitted = allowed.permitted(self, sendable, ids)
             names = [n for n in names if n in permitted]
         table = table or health.load()
         names = [n for n in names if table.healthy(n)] or names

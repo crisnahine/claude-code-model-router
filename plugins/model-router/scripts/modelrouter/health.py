@@ -10,12 +10,12 @@ from . import store
 # Claude Code remembers a model the account can't invoke for up to a day (https://code.claude.com/docs/en/amazon-bedrock.md).
 OUTAGE = 86400
 # The hooks page calls the error text display text, so only the API's error type identifiers count, never its wording.
-MODEL_ERROR = re.compile(r"\b(?:not_found_error|model_not_found|claude_code_version_too_old)\b")
+MODEL_ERROR = r"\b(?:not_found_error|model_not_found|claude_code_version_too_old)\b"
 # A provider refusing a model ID the account hasn't enabled. An expired AWS token or a rejected Foundry credential shows
 # the same "authentication failed", so AWS counts only with Bedrock's model access answer and Foundry not at all
 # (https://code.claude.com/docs/en/errors.md). It strikes only a full ID the router chose, never an alias.
-REFUSED = re.compile(r"\b(?:Google Cloud authentication failed\b"
-                     r"|AWS authentication failed\b(?=.*?(?:enable th(?:is|e) model|specified model ID)))", re.S)
+REFUSED = (r"(?s)\b(?:Google Cloud authentication failed\b"
+           r"|AWS authentication failed\b(?=.*?(?:enable th(?:is|e) model|specified model ID)))")
 # Claude Code's unknown-agent-type error echoes the type and every agent's name, and comes before any model request.
 UNKNOWN_AGENT = "not found. Available agents:"
 
@@ -50,6 +50,23 @@ class Health:
             _clamp(name, latest, self._provider)
             del self._clamps[name]
 
+    def has_alias(self, name: str) -> bool:
+        return isinstance(self._info(name).get("alias"), dict)
+
+    def alias_older(self, name: str, where: str) -> bool | None:
+        """Whether `name`'s alias last ran an older model than it can at `where` (`Snapshot._where`), or None with no run
+        there; a yes holds for a day, since the account can get the later one."""
+        seen = self._info(name).get("alias")
+        if not isinstance(seen, dict) or seen.get("where") != where or not isinstance(seen.get("older"), bool):
+            return None
+        if seen["older"] and not 0 <= store.now() - store.stamp(seen.get("at")) <= OUTAGE:
+            return None
+        return seen["older"]
+
+    def alias_behind(self, name: str, where: str) -> bool:
+        """Whether a run on `name`'s alias at `where`, a day ago at most, was on a version older than the registry's newest."""
+        return where in _held(self._info(name))
+
     def last_ran_as(self, name: str) -> str | None:
         last = self._info(name).get("last_model")
         return last if isinstance(last, str) and last else None
@@ -67,13 +84,13 @@ def load(provider: str | None = None) -> Health:
 
 def is_model_error(error: object) -> bool:
     text = str(error or "")
-    return UNKNOWN_AGENT not in text and bool(MODEL_ERROR.search(text))
+    return UNKNOWN_AGENT not in text and bool(re.search(MODEL_ERROR, text))
 
 
 def is_refusal(error: object) -> bool:
     """A model error, or the provider refusing the request, as a sent full ID can be refused."""
     text = str(error or "")
-    return is_model_error(text) or UNKNOWN_AGENT not in text and bool(REFUSED.search(text))
+    return is_model_error(text) or UNKNOWN_AGENT not in text and bool(re.search(REFUSED, text))
 
 
 def _edit(name: str, change: Callable[[dict], Any], provider: str | None = None) -> dict:
@@ -112,7 +129,7 @@ def _route_around(info: dict, why: str) -> None:
 def _cause(error: str) -> str:
     """The error type identifier or provider refusal in an error's text; the rest is display text, which can quote a
     model ID a repository's settings chose."""
-    found = MODEL_ERROR.search(error) or REFUSED.search(error)
+    found = re.search(MODEL_ERROR, error) or re.search(REFUSED, error)
     return found.group(0) if found else "a model error"
 
 
@@ -149,6 +166,26 @@ def ran(name: str | None, ran_as: object, ran_family: str | None, forced: bool, 
         info["substituted_by"] = ran_as
         if info["substituted"] >= 2:
             _route_around(info, f"ran as {ran_as} instead")
+    _edit(name, change, provider)
+
+
+def saw_alias(name: str, older: bool, where: str, provider: str | None = None) -> None:
+    """A run on `name`'s alias showed whether it is `older` than the alias can run at `where`."""
+    _edit(name, lambda info: info.update(alias={"older": older, "where": where, "at": store.now()}), provider)
+
+
+def _held(info: dict) -> dict[str, float]:
+    """Where a run of the last day showed the alias on an older version, each with its time."""
+    seen, now = info.get("behind"), store.now()
+    return {where: at for where, at in seen.items() if 0 <= now - store.stamp(at) <= OUTAGE} if isinstance(seen, dict) else {}
+
+
+def saw_behind(name: str, behind: bool, where: str, provider: str | None = None) -> None:
+    """A run on `name`'s alias showed whether it is on a version older than the registry's newest at `where`."""
+    def change(info: dict) -> None:
+        info["behind"] = {**_held(info), where: store.now()}
+        if not behind:
+            del info["behind"][where]
     _edit(name, change, provider)
 
 

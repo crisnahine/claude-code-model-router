@@ -57,12 +57,22 @@ def set_clock(clock: Callable[[], float] | None) -> None:
 
 
 def claude_home() -> Path:
-    # The scrub removes CLAUDE_CONFIG_DIR from hooks but keeps CLAUDE_PLUGIN_DATA, so read the folder from there.
+    # The scrub removes CLAUDE_CONFIG_DIR from hooks but keeps CLAUDE_PLUGIN_DATA, so read the folder from there. Where
+    # CLAUDE_CODE_PLUGIN_CACHE_DIR moved the data folder, that is only the config folder if it holds the .claude.json
+    # Claude Code writes in a CLAUDE_CONFIG_DIR, and the home folder holds the default config's. A relative one is read
+    # from the folder the session started in, which a repository can fill, so it names no config folder.
     config = os.environ.get("CLAUDE_CONFIG_DIR")
+    if config:
+        return Path(config)
     data = Path(os.environ.get("CLAUDE_PLUGIN_DATA") or ".")
-    if not config and data.is_absolute() and data.parent.name == "data" and data.parent.parent.name == "plugins":
-        return data.parent.parent.parent
-    return Path(config or Path.home() / ".claude")
+    home = Path.home()
+    moved = os.environ.get("CLAUDE_CODE_PLUGIN_CACHE_DIR", "").strip()
+    if data.is_absolute() and data.parent.name == "data" and data.parent.parent.name == "plugins":
+        found = data.parent.parent.parent
+        if not moved or found == home / ".claude" or os.path.isabs(os.path.expanduser(moved)) and found != home \
+                and os.path.isfile(found / ".claude.json"):
+            return found
+    return home / ".claude"
 
 
 _private: set[Path] = set()
@@ -83,6 +93,23 @@ def data_dir() -> Path:
     return path
 
 
+def spare_dir(make: bool = False) -> Path | None:
+    """The user's own folder in the system's temp folder, for a record the data folder can't take, or None where there
+    is none or another user could write there."""
+    temp = next((os.environ[name] for name in ("TMPDIR", "TEMP", "TMP") if os.environ.get(name)), "/tmp")
+    user = os.getuid() if hasattr(os, "getuid") else None
+    path = Path(temp) / ("model-router" if user is None else f"model-router-{user}")
+    try:
+        if make:
+            with contextlib.suppress(FileExistsError):
+                os.mkdir(path, 0o700)
+        info = os.lstat(path)
+    except (OSError, ValueError):
+        return None
+    private = user is None or info.st_uid == user and not info.st_mode & 0o077
+    return path if stat.S_ISDIR(info.st_mode) and private else None
+
+
 class TooDeep(ValueError):
     """JSON nested past Python's recursion limit."""
 
@@ -93,6 +120,25 @@ def loads(raw: str | bytes, **options: Any) -> Any:
         return json.loads(raw, **options)
     except RecursionError as exc:
         raise TooDeep("nested too deeply") from exc
+
+
+_digest: Callable[[bytes], Any] | None = None
+
+
+def sha256(data: bytes) -> str:
+    """The hex SHA-256 of `data`, from Python's own module where it has one: hashlib loads OpenSSL first, which costs a hook
+    up to 6 ms."""
+    global _digest
+    if _digest is None:
+        # Kept, since Python walks its whole path again for each import that fails.
+        try:
+            from _sha2 import sha256 as _digest  # 3.12 and later
+        except ImportError:
+            try:
+                from _sha256 import sha256 as _digest  # type: ignore[no-redef]
+            except ImportError:
+                from hashlib import sha256 as _digest  # type: ignore[no-redef]
+    return _digest(data).hexdigest()
 
 
 def junction(entry: Any) -> bool:
@@ -492,6 +538,53 @@ def save_entry(name: str, key: str | None, entry: dict) -> None:
 def drop_entry(name: str, key: str | None) -> None:
     if key:
         try_update(_keyed(name), lambda data: data.pop(key, None), durable=False)
+
+
+
+def part_path(name: str, part: str) -> Path:
+    """The file of one part of a state kept a file per part, such as per Claude Code process, so a hook reads only its own."""
+    return data_dir() / f"{name}-{part}.json"
+
+
+def _plain_part(part: object) -> bool:
+    return isinstance(part, str) and part.isascii() and part.replace("-", "").isalnum()
+
+
+def load_part(name: str, part: str | None) -> dict:
+    return load_state_file(part_path(name, part), durable=False) if _plain_part(part) else {}
+
+
+def update_part(name: str, part: str | None, change: Callable[[dict], Any], stale: Callable[[str, float], bool]) -> str:
+    """Edit one part's file in place under its lock, then remove each other part `stale` names, given its part and write
+    time, and all but the KEEP_ENTRIES newest; returns "saved" or why not (see try_update; "unkeyed" with no plain part)."""
+    if not _plain_part(part):
+        return "unkeyed"
+    status = try_update(part_path(name, part), change, durable=False)[1]
+    prefix = f"{name}-"
+    found, locks = [], []
+    try:
+        with os.scandir(data_dir()) as entries:
+            for entry in entries:
+                if not entry.name.startswith(prefix) or entry.name.startswith(f"{prefix}{part}.json"):
+                    continue
+                with contextlib.suppress(OSError):
+                    row = (entry.stat(follow_symlinks=False).st_mtime, entry.name[len(prefix):].split(".json")[0], entry.path)
+                    if entry.name.endswith(".json"):
+                        found.append(row)
+                    elif entry.name.endswith(".json.flock"):
+                        locks.append(row)
+    except OSError:
+        return status
+    for n, (written, other, path) in enumerate(sorted(found, reverse=True)):
+        # A live part past the cap keeps its lock file, which its own process may hold.
+        if stale(other, written) or n >= KEEP_ENTRIES - 1:
+            with contextlib.suppress(OSError):
+                os.unlink(path)
+    for written, other, path in locks:
+        if stale(other, written):
+            with contextlib.suppress(OSError):
+                os.unlink(path)
+    return status
 
 
 def keep(records: dict, key: str, record: dict, kept: int | None = None) -> None:

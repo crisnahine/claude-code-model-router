@@ -178,6 +178,143 @@ class CheckCommands(Sandbox):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command))
 
+    def reads(self, checks: list, mentions: list) -> None:
+        for command, counts in (*((c, True) for c in checks), *((c, False) for c in mentions)):
+            with self.subTest(command=command, counts=counts):
+                self.assertEqual(gates.is_check(command), counts)
+                self.assertEqual(gates._project_check({"cwd": str(self.project)}, command), counts)
+
+    def test_a_container_tools_own_flags_before_its_subcommand_are_skipped_with_their_values(self):
+        self.reads([
+            "docker compose -f docker-compose.test.yml run --rm api pytest", "docker compose --file=a.yml run --rm api pytest",
+            "docker compose --file a.yml -p foo exec api pytest", "docker compose -fa.yml exec api pytest",
+            "docker compose --profile test run --rm api pytest", "docker compose --env-file .env.test run api npm test",
+            "docker compose --project-directory web exec -T web npm test", "docker compose -f a.yml -f b.yml run api sh -c 'npm test'",
+            "docker compose --compatibility run api pytest", "docker-compose -f a.yml exec api pytest", "docker-compose --project-name x run api pytest",
+            "docker --context x exec api pytest", "docker -H tcp://h:1 run img pytest", "docker -D exec api pytest",
+            "docker --context x compose -f a.yml run api pytest", "podman --log-level error exec api pytest", "podman --remote run img pytest",
+            "kubectl -n dev exec pod -- pytest", "kubectl --namespace=dev exec pod -- pytest", "kubectl --context prod -n dev exec -it pod -- pytest -q",
+            "kubectl -ndev --kubeconfig k exec pod -c app -- npm test", "sudo docker compose -f a.yml run api pytest"],
+            ["docker compose -f x up", "docker compose -f x up test", "docker compose -f x build", "docker compose -f x build test",
+             "docker compose -f x config", "docker compose -f x ps", "docker compose -f x run web bash", "docker compose -f x run web",
+             "docker compose -f test up", "docker compose -f x logs pytest", "docker compose -f pytest ps", "docker compose --profile test up -d",
+             "docker compose -f x exec api pip install pytest", "docker compose --dry-run run api pytest", "docker compose --unknown run api pytest",
+             "docker compose -f", "docker compose -f run", "docker --version run img pytest", "docker --context x ps", "docker --context test build .",
+             "docker -H x build -t test .", "docker-compose -f x down", "podman --log-level error build -t test .", "kubectl -n dev get pods",
+             "kubectl -n test apply -f test.yaml", "kubectl -n dev logs pytest", "kubectl -n dev exec pod -- ls"])
+
+    def test_a_gradle_or_sbt_task_is_a_check_by_its_camel_case_name(self):
+        self.reads([
+            "./gradlew testDebugUnitTest", "./gradlew :app:testDebugUnitTest --tests com.a.BTest", "./gradlew connectedAndroidTest",
+            "./gradlew connectedCheck", "gradle integrationTest", "./gradlew jvmTest", "./gradlew allTests", "./gradlew ktlintCheck",
+            "./gradlew spotlessCheck", "./gradlew :app:lintDebug", "./gradlew testDebug", "gradle clean testRelease",
+            "./gradlew.bat testDebugUnitTest", "./gradlew assembleDebug testDebugUnitTest -x lint", "./gradlew integrationTest -x test",
+            "./gradlew test -x lint", "./gradlew -p app testDebug", "./gradlew runIntegrationTest", "./gradlew test2",
+            'sbt "testOnly a.B"', 'sbt "testOnly a.B -- -z x"', "sbt api/test", 'sbt "api/testOnly a.B"', "sbt testQuick", "sbt Test/test",
+            "sbt clean api/test"],
+            ["./gradlew " + task for task in (
+                "testClasses", ":app:testClasses", "cleanTest", "cleanTestDebugUnitTest", "compileTestJava", "compileDebugUnitTest",
+                "processTestResources", "processDebugAndroidTest", "assembleDebug", "assembleAndroidTest", "bundleDebugAndroidTest",
+                "installDebugAndroidTest", "uninstallDebugAndroidTest", "packageDebugAndroidTest", "preDebugAndroidTest",
+                "generateDebugAndroidTest", "validateSigningDebugAndroidTest", "lintFix", "lintFixDebug", "lintDebugFix", "updateLintBaseline",
+                "testFixturesJar", "testJar", "testSourcesJar", "testResources", "publishTest", "setupIntegrationTest", "ktlintFormat",
+                "latest", "testing", "linter", "contest", "tasks", "testDebugUnitTest --dry-run", "testDebugUnitTest -m",
+                "assembleDebug -x testDebugUnitTest", "assembleDebug -x lintDebug", "assemble -x lint", "assemble --exclude-task testDebug",
+                "assemble -x integrationTest", "installDebug --tests FooTest", "-p test assemble", "-PtestDebug assemble",
+                "help --task testDebug", "app:dependencies --configuration testRuntimeClasspath", ":app:dependencies --configuration testDebug",
+                "dependencyInsight --dependency lintCheck --configuration compileClasspath")] + ["sbt compile", "sbt Test/compile", 'sbt "runMain a.Test"', "sbt api/compile", 'sbt "show testOnly"'])
+
+    def test_a_script_with_no_extension_named_exactly_for_a_check_counts_when_a_path_names_it(self):
+        self.reads([
+            "bin/test", "./bin/test", "script/test", "scripts/tests -v", "./scripts/lint", "bin/check", "./run_tests", "./run-tests", "./runtests",
+            "./runtests.sh", "bash runtests.sh", "python3 tests/runtests.py", "bash scripts/test", "sh bin/test unit", "CI=1 bin/test",
+            "timeout 60 bin/test", "cd web && bin/test", "bin/setup && bin/test", "bundle exec bin/test", "bin/test 2>&1 | tail -5",
+            "docker compose exec web bin/test", "bash -c 'cd web && bin/test'"],
+            ["cat bin/test", "echo bin/test", "ls script/test", "ls -la bin/test", "chmod +x bin/test", "git add bin/test", "git add -- bin/test",
+             "git add -A bin/test", "vim bin/test", "rm -rf src/test", "mkdir -p src/test", "mkdir test", "mkdir ./test", "cp -r test bin/test",
+             "mv bin/test bin/lint", "touch bin/test", "[ -x bin/test ] && echo yes", "if [ -f bin/test ]; then echo yes; fi", "cd src/test && ls",
+             "cat a > bin/test", "> bin/test", "find src/test -name x", "for d in bin/test src/test; do ls $d; done",
+             "dirs=(src/test src/lint); echo $dirs", "case $x in src/test) echo a;; esac", "case $x in src/test|src/lint) echo a;; esac",
+             "./deploy.sh bin/test", "bash deploy.sh src/test", "source bin/test", ". bin/test", "bash -n bin/test", "which bin/test",
+             "bin/test-setup", "bin/test --help", "bin/tested", "bin/testing", "bin/test/", "bin/test-data", "bin/linter", "bin/latest",
+             "/usr/bin/test -f x", "/bin/test -f x", "docker exec app /usr/bin/test -f x", "test -f x", "docker run -w /app/test img make build",
+             "docker run -v /src/test:/src/test img ls", "npm --prefix packages/test run build", "make -C src/test build", "go build ./cmd/test",
+             "ls $(pwd)/src/test", "rm -rf `pwd`/src/test", "# bin/test", "git commit -m 'bin/test'", "command -v bin/test", "sudo cat bin/test", "xargs bin/test"])
+        for command in ("/tmp/zz/bin/test", "bash /tmp/zz/run_tests", "cd /tmp/zz && bin/test", "(cd web; bin/test)", "bash /tmp/zz/runtests.sh"):
+            with self.subTest(command=command, shown="outside the project, or a folder the reader can't follow"):
+                self.assertFalse(gates._project_check({"cwd": str(self.project)}, command))
+
+    def test_node_given_a_check_tools_own_file_under_node_modules_runs_that_tool(self):
+        self.reads([
+            "node node_modules/jest/bin/jest.js", "node --experimental-vm-modules node_modules/jest/bin/jest.js src",
+            "node --max-old-space-size=4096 ./node_modules/jest/bin/jest.js", "node ../../node_modules/eslint/bin/eslint.js .",
+            "node node_modules/mocha/bin/mocha.js"],
+            ["node node_modules/jest/package.json", "node node_modules/foo/bin/foo.js", "node node_modules/jest/bin/other.js",
+             "node node_modules/jest/bin/jest.js --version", "node node_modules/jest/bin/jest.js --listTests",
+             "node --check node_modules/jest/bin/jest.js", "node -e 'x' node_modules/jest/bin/jest.js", "node build.js node_modules/jest/bin/jest.js",
+             "cat node_modules/jest/bin/jest.js", "python3 node_modules/jest/bin/jest.js"])
+
+    def test_a_task_named_for_a_test_suite_counts_in_make_just_task_and_a_package_manager(self):
+        names = ("unit", "e2e", "unit-test", "unit-tests", "integration-test", "integration_tests", "integration:test", "e2e-tests", "e2e_test", "unit:test")
+        self.reads([f"{tool} {name}" for name in names for tool in ("make", "npm run", "yarn", "pnpm", "just", "task")] + [
+            "make -C api e2e-tests", "pnpm --filter web e2e", "yarn run e2e", "npm run e2e -- --project=chromium"],
+            ["make unit-clean", "make unit-setup", "make -n unit", "make --dry-run e2e", "make e2e-install", "make e2e-data", "make unity",
+             "make -C e2e build", "make -f unit build", "make integration", "npm run test:watch", "npm run unit:watch", "npm run e2e:open",
+             "npm run e2e:install", "npm run unit-clean", "npm run -w e2e build", "npm install e2e", "npm unit", "yarn add unit",
+             "yarn workspace e2e build", "pnpm --filter e2e build", "pnpm -C e2e build", "just deploy e2e", "just -n unit", "just --show unit",
+             "task deploy", "task --summary unit", "npm run e2e -- --list"])
+
+    def test_a_check_task_run_by_hatch_pdm_mise_devbox_poe_or_deno_counts(self):
+        self.reads([
+            "hatch run test", "hatch run lint", "hatch run test:pytest", "hatch run dev:test", "hatch run +py=3.12 test:test", "hatch run types:check",
+            "pdm run test", "pdm run lint", "mise run test", "mise run test:unit", "mise run e2e", "devbox run test", "poe test", "poe lint",
+            "poetry run poe test", "uv run poe test", "deno task test", "deno task lint", "deno task test:unit", "time mise run test"],
+            ["hatch run build", "hatch run test:pip install x", "hatch run test:python -m build", "hatch run test:cov-report", "hatch run test-setup",
+             "hatch run lint:fmt", "hatch env create test", "pdm run build", "pdm run test-setup", "pdm add test", "mise run build",
+             "mise run test:watch", "mise run --dry-run test", "mise run test --help", "mise run -C test build", "mise install test", "mise use test",
+             "mise run deploy test", "devbox run build", "devbox run start test", "devbox add test", "poe build", "poe format", "poe test --help",
+             "poe deploy test", "deno task build", "deno task", "deno task dev test", "mise run test-setup", "mise run echo test"])
+
+    def test_nx_takes_its_targets_after_an_equals_sign_or_in_a_list(self):
+        self.reads([
+            "npx nx run-many --target=test", "nx run-many --target=lint,test", "nx run-many --targets=test,build", "nx run-many -t=test",
+            "nx run-many -t lint,build", "nx affected --target=test", "nx run-many --target test"],
+            ["nx run-many --target=build", "nx run-many --target=build,serve", "nx run-many -t build", "nx run-many -t=build",
+             "nx affected --target=build", "nx run-many --target=test --graph", "nx run-many --target=test-setup", "nx graph"])
+
+    def test_a_powershell_script_named_for_a_check_counts_after_the_file_flag(self):
+        self.reads([
+            "powershell -ExecutionPolicy Bypass -File ./scripts/test.ps1", "powershell -File run_tests.ps1", "pwsh -NoProfile -File scripts/lint.ps1 -Verbose",
+            "pwsh -f run_tests.ps1", "powershell.exe -File '.\\scripts\\test.ps1'", "pwsh -File run_tests.ps1 -c x"],
+            ["powershell -File ./scripts/deploy.ps1", "pwsh -File test-setup.sh", "pwsh -File deploy.ps1 run_tests.ps1", "pwsh -File ./scripts/test.txt",
+             "pwsh -File lint_fix.ps1", "powershell -Command \"Get-Content run_tests.ps1\"", "powershell -File", "pwsh -File run_tests.ps1 --help",
+             "powershell -File .\\scripts\\test.ps1"])
+        for command, counts in ((".\\bin\\test.cmd", True), ("powershell -File .\\scripts\\test.ps1", True), ("pwsh -File /tmp/zz/run_tests.ps1", False),
+                                ("pwsh -File .\\build.ps1", False), ("node .\\node_modules\\jest\\bin\\jest.js", True), (".\\bin\\test", True),
+                                ("Get-Content .\\bin\\test", False), (".\\gradlew.bat testDebugUnitTest", True)):
+            with self.subTest(command=command):
+                block = gates._slashed({"name": "PowerShell", "input": {"command": command}})
+                self.assertEqual(gates._project_check({"cwd": str(self.project)}, block["input"]["command"], True), counts)
+        for command in ("pwsh -File '\\tmp\\zz\\run_tests.ps1'", "pwsh -File /tmp/zz/run_tests.ps1"):
+            with self.subTest(command=command, shown="outside the project"):
+                self.assertFalse(gates._project_check({"cwd": str(self.project)}, command))
+
+    def test_a_short_substitution_glued_into_an_argument_leaves_the_command_whole(self):
+        self.reads([
+            "make -j$(nproc) test", "make -j`nproc` test", "make -j$(sysctl -n hw.ncpu) check", "make DIR=$(pwd)/x test",
+            "docker run -v $(pwd):/app img npm test", "docker run -v `pwd`:/app img npm test", "docker run --user $(id -u):$(id -g) img pytest",
+            "docker run --rm -v $(pwd):/app -w /app node:20 npm test", "nohup $(pwd)/run_tests.sh", "echo a$(pytest)", "echo a`pytest`b"],
+            ["echo a$(true) pytest", "echo a`true` pytest", "echo $(date)-$(id -u) pytest", "make -j$(nproc) build", "make -j$(nproc) -n test",
+             "grep -n x $(cat a.txt)/spec/n_plus_one_scan_spec.rb", "docker run -v $(pwd):/app img npm run build", "cat $(pwd)/run_tests.sh",
+             "echo a$(echo pytest)", "ls $(pwd)/bin/test", "echo x$(nproc"])
+
+    def test_a_long_run_of_substitutions_is_read_in_a_few_seconds(self):
+        for text in ("make a$(" * 30_000, "make a$(b) " * 20_000, "a $(" * 25_000 + ")" * 25_000, "make a`" * 30_000):
+            with self.subTest(text=text[:12]):
+                started = time.process_time()
+                gates.is_check(text)
+                self.assertLess(time.process_time() - started, 4 * SLOWDOWN)
+
     def test_a_command_nested_past_the_stack_is_no_check(self):
         for shell in ("cmd /c ", "cmd.exe /c ", "pwsh -c ", "powershell -Command ", "bash -c "):
             command = shell * 400 + "pytest"
@@ -1232,6 +1369,145 @@ class StopCheck(StopTranscripts):
         ("cd $API_DIR && pytest -q || true", "bash: line 1: cd: /home/u/api: No such file or directory"),
     ]
 
+    # A tool's own line for having no project, no such script or no such program, as each tool prints it.
+    NO_PACKAGE = ("npm error code ENOENT\nnpm error syscall open\nnpm error path /x/package.json\nnpm error errno -2\nnpm error enoent "
+                  "Could not read package.json: Error: ENOENT: no such file or directory, open '/x/package.json'\nnpm error enoent This is "
+                  "related to npm not being able to find a file.\nnpm error enoent")
+    TOOLS_OWN_LINES = [
+        ("uv run pytest", "error: Failed to spawn: `pytest`\n  Caused by: No such file or directory (os error 2)"),
+        ("cd api && uv run mypy .", "error: Failed to spawn: `mypy`\n  Caused by: No such file or directory (os error 2)"),
+        ("npm test", NO_PACKAGE),
+        ("npm run lint", NO_PACKAGE.replace("npm error", "npm ERR!").replace("Could not read package.json: Error: ", "")),
+        ("npm test", "npm ERR! missing script: test\n\nnpm ERR! A complete log of this run can be found in:"),
+        ("npm test", "npm ERR! Missing script: \"test\""),
+        ("pnpm test", "Error: ERR_PNPM_NO_SCRIPT\n\n  \u00d7 Missing script: test\n  help: Command \"test\" not found."),
+        ("pnpm test", "\u2009ERR_PNPM_NO_SCRIPT\u2009 Missing script: test"),
+        ("bundle exec rspec", "Could not locate Gemfile or .bundle/ directory"), ("bundle exec rubocop", "Could not locate Gemfile"),
+        ("bundle exec rspec", "bundler: command not found: rspec\nInstall missing gem executables with `bundle install`"),
+        ("rake test", "rake aborted!\nNo Rakefile found (looking for: rakefile, Rakefile, rakefile.rb, Rakefile.rb)"),
+        ("go test ./...", "# ./...\npattern ./...: directory prefix . does not contain main module or its selected dependencies\nFAIL\t./... [setup failed]"),
+        ("go vet ./...", "pattern ./...: directory prefix . does not contain main module or its selected dependencies"),
+        ("golangci-lint run", "level=error msg=\"[linters_context] typechecking error: pattern ./...: directory prefix . does not contain main module or its selected dependencies\""),
+        ("go test", "go: go.mod file not found in current directory or any parent directory; see 'go help modules'"),
+        ("swift test", "error: Could not find Package.swift in this directory or any of its parent directories."),
+        ("just test", "error: No justfile found"), ("just test", "error: Justfile does not contain recipe `test`"),
+        ("just test lnt", "error: Justfile does not contain recipe `lnt`"), ("task test", "task: Task \"test\" does not exist"),
+        ("task test lnt", "task: Task \"lnt\" does not exist. Did you mean \"lint\"?"), ("task test", "task: No Taskfile found at \"/x\""),
+        ("mix lint", "** (Mix) The task \"lint\" could not be found"), ("cargo nextest run", "error: no such command: `nextest`\n\nhelp: view all installed commands"),
+        ("./gradlew test lintDebug", "\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nTask 'lintDebug' not found in root project 'x'."),
+        ("./gradlew lint", "* What went wrong:\nCannot locate tasks that match 'lint' as task 'lint' not found in root project 'x'."),
+        ("mvn -q test", "[ERROR] The goal you specified requires a project to execute but there is no POM in this directory (/x). Please verify"),
+        ("rake test", "rake aborted!\nDon't know how to build task 'test' (See the list of available tasks with `rake --tasks`)\n\n(See full trace by running task with --trace)"),
+        ("deno task test", "Task not found: test\nAvailable tasks:\n- a\n    echo"), ("deno task test", "Task not found: test"),
+        ("node test.js", "node:internal/modules/cjs/loader:1459\n  throw err;\n  ^\n\nError: Cannot find module '/x/test.js'\n    at Module._resolveFilename (node:internal/modules/cjs/loader:1456:15)"),
+        ("node --test a.test.js", "Could not find 'a.test.js'"),
+        ("docker exec web pytest -q", "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"),
+        ("docker exec web pytest -q", "Error response from daemon: No such container: web"),
+        ("node node_modules/jest/bin/jest.js", "node:internal/modules/cjs/loader:1459\n  throw err;\n  ^\n\nError: Cannot find module '/x/node_modules/jest/bin/jest.js'\n    at x"),
+        ("docker run --rm img pytest", "docker: Cannot connect to the Docker daemon at unix:///x.sock. Is the docker daemon running?\n\nRun 'docker run --help' for more information"),
+        ("docker --context x run img pytest", "failed to connect to the docker API at unix:///x.sock; check if the path is correct and if the daemon is running"),
+        ("docker run img pytest", "Unable to find image 'img:latest' locally\ndocker: Error response from daemon: pull access denied for img\n\nRun 'docker run --help' for more information"),
+        ("docker compose run web pytest", "unable to get image 'x': Cannot connect to the Docker daemon at unix:///x. Is the docker daemon running?"),
+        ("docker compose run web pytest", "no configuration file provided: not found"),
+        ("docker exec web pytest -q", "Error response from daemon: container 4f2a is not running"),
+        ("docker compose exec web pytest -q", "service \"web\" is not running"),
+        ("docker compose run --rm web pytest -q", "no such service: web"),
+        ("docker compose exec web pytest -q", "WARN[0000] /x/compose.yml: the attribute `version` is obsolete \nservice \"web\" is not running"),
+        ("make test", "make: Nothing to be done for `test'."), ("make test", "make: Nothing to be done for 'test'."),
+        ("make -j$(nproc) test", "make: Nothing to be done for 'test'."), ("make -C $(pwd) -s test", "make: 'test' is up to date."),
+        ("make test", "make: `test' is up to date."), ("make -s lint test", "make: 'lint' is up to date.\nmake: 'test' is up to date."),
+        ("poetry run pytest", "Command not found: pytest"),
+        ("yarn test", "Usage Error: Couldn't find a script named \"test\".\n\n$ yarn run [--inspect]"),
+        ("yarn vitest run", "Usage Error: Couldn't find a script named \"vitest\"."),
+        ("bun run test", "error: Script not found \"test\""),
+        ("npx vitest run", "npm error could not determine executable to run"),
+        ("npm exec vitest", "npm ERR! could not determine executable to run"),
+        # the same line from a tool that the command's own script started
+        ("make test", "uv run pytest\nerror: Failed to spawn: `pytest`\nmake: *** [test] Error 2"),
+        ("npm test", "> x@1.0.0 test\n> bundle exec rspec\n\nCould not locate Gemfile"),
+        ("npm test", "> x@1.0.0 test\n> deno task nope\n\nTask not found: nope\nAvailable tasks:\n- a\n    echo 1"),
+        ("make test", "poetry run pytest\nCommand not found: pytest\nmake: *** [test] Error 1"),
+        ("poetry run pytest; echo done", "Command not found: pytest\ndone"),
+        ("pnpm test", "> x@1.0.0 test\n> poetry run pytest\n\nCommand not found: pytest\n\u2009ELIFECYCLE\u2009 Test failed. See above for more details."),
+        ("npm test", "> x@1.0.0 test\n> poetry run pytest\n\nCommand not found: pytest\n\nnpm error Lifecycle script `test` failed with error:"),
+    ]
+    # The same lines beside a check that ran, or words of them inside a passing run's output.
+    TOOLS_OWN_LINES_BESIDE_A_CHECK = [
+        ("uv run mypy .; uv run pytest", "error: Failed to spawn: `mypy`\n  Caused by: No such file or directory (os error 2)\n3 passed"),
+        ("uv run pytest && uv run ruff check .", "3 passed\nerror: Failed to spawn: `ruff`"),
+        ("bundle exec rubocop\nnpm test", "Could not locate Gemfile\n3 passed"),
+        ("yarn lint; yarn test", "Usage Error: Couldn't find a script named \"lint\".\n3 passed"),
+        ("cd web; npm test; cd ../api && pytest -q", NO_PACKAGE + "\n3 passed"),
+        ("just lnt; pytest -q", "error: Justfile does not contain recipe `lnt`\n3 passed"),
+        ("docker rm -f web; docker run --name web img pytest -q", "Error response from daemon: No such container: web\n3 passed"),
+        ("make test", "docker rm -f web\nError response from daemon: No such container: web\npytest -q\n3 passed"),
+        ("rake lint; rake test", "rake aborted!\nDon't know how to build task 'lint' (See the list of available tasks with `rake --tasks`)\n3 runs, 0 failures"),
+        ("docker exec web pytest -q || pytest -q", "Error response from daemon: No such container: web\n3 passed"),
+        ("docker run img pytest -q", "Unable to find image 'img:latest' locally\n3 passed"),
+        ("docker run img pytest -q", "docker: a line of the test's own\n3 passed\n\nRun 'docker run --help' for more"),
+        ("node test.js", "node:internal/modules/cjs/loader:1459\nError: Cannot find module './helper'\nRequire stack:\n- /x/test.js"),
+        ("npm test", "> node test.js\n\nCould not find 'x'\n# pass 3"),
+        ("make -j$(nproc) lint test", "make: Nothing to be done for 'lint'.\npytest -q\n3 passed"),
+        ("make && make test", "make: Nothing to be done for 'all'.\npytest -q\n3 passed"),
+        ("make build && pytest -q", "make: Nothing to be done for 'build'.\n3 passed"),
+        ("make build && pytest -q", "make: 'build' is up to date.\n3 passed"),
+        ("make build test", "make: 'build' is up to date.\npytest -q\n3 passed"),
+        ("make check; npm test", "make: Nothing to be done for 'check'.\n3 passed"),
+        ("make check", "make[1]: Nothing to be done for 'check-am'.\nmake[1]: Nothing to be done for 'check'.\nPASS: t1"),
+        ("make test", "make[1]: 'test' is up to date.\n./run\n3 passed"),
+        ("npm test", "> app@1 test\n> node test.js\n\nok 1 - reports Missing script: foo\nok 2 - npm error Missing script: \"x\"\n# pass 2"),
+        ("cargo test", "test says could not find `Cargo.toml` in a folder ... ok\ntest result: ok. 5 passed"),
+        ("go test ./...", "    main_test.go:9: want go.mod file not found in current directory\nok  \tx/cmd\t0.1s"),
+        ("pytest -q", "test_a.py::test_bun[error: Script not found \"x\"] PASSED\n1 passed"),
+        ("rake test", "says No Rakefile found (looking for: x)\n5 runs, 0 failures"),
+        ("npm test", "  ok reports Could not locate Gemfile\n  ok error: No justfile found\n2 passing"),
+        ("swift test", "Test Case 'says error: Could not find Package.swift in this directory' passed"),
+        # lines the program under test prints itself
+        ("npm test", "> app@1 test\n> node --test\n\nTask not found: 42\nok 1 - unknown task\n# pass 1"),
+        ("go test -v ./...", "=== RUN   TestGet\nTask not found: 42\n--- PASS: TestGet (0.00s)\nPASS\nok  \ttasks\t0.2s"),
+        ("npm test", "> bot@1 test\n> node --test\n\nCommand not found: foo\nok 1 - unknown command\n# pass 1"),
+    ]
+
+    def test_a_tools_own_line_for_nothing_to_run_is_a_check_that_never_started(self):
+        for command, text in self.TOOLS_OWN_LINES:
+            for shown, given, error in (("exit 1", "Exit code 1\n" + text, True), ("piped", text, False),
+                                        ("colored", "Exit code 1\n\x1b[31m" + text + "\x1b[0m", True)):
+                with self.subTest(command=command, text=text[:60], shown=shown):
+                    self.assertTrue(self.asked_after(command, given, error=error))
+
+    def test_a_tools_own_line_leaves_a_check_beside_it_counted_and_its_words_inside_other_text_say_nothing(self):
+        for command, text in self.TOOLS_OWN_LINES_BESIDE_A_CHECK:
+            with self.subTest(command=command, text=text[:60]):
+                self.assertFalse(self.asked_after(command, text, error=False))
+
+    # A package manager's header, then the shell's line that the script's tool is missing, with the exit code hidden by a pipe.
+    ONLY_HEADERS = [
+        ("npm test 2>&1 | tail -5", "\n> app@1.0.0 test\n> jest\n\nsh: jest: command not found"),
+        ("npm test 2>&1 | tail -5", "> app@1.0.0 test\n> jest\n\nsh: 1: jest: not found"),
+        ("cd web && npm run lint 2>&1 | tail -3", "> eslint . --max-warnings 0\n\nsh: eslint: command not found"),
+        ("npm test 2>&1 | tail -20", "> app@1.0.0 pretest\n> husky || true\n\nsh: husky: command not found\n\n> app@1.0.0 test\n> jest\n\nsh: jest: command not found"),
+        ("npm run lint 2>&1 | tail -20; echo ---; npm test 2>&1 | tail", "> app@1.0.0 lint\n> eslint .\n\nsh: eslint: command not found\n---\n> app@1.0.0 test\n> jest\n\nsh: jest: command not found"),
+        ("npm test 2>&1 | tail -5; echo \"exit: ${PIPESTATUS[0]}\"", "> app@1.0.0 test\n> jest\n\nsh: jest: command not found\nexit: 127"),
+        ("npm test --workspaces 2>&1 | tail -9", "> app@1.0.0 test\n> jest\n\nsh: jest: command not found\nnpm error Lifecycle script `test` failed with error:\nnpm error code 127\nnpm error workspace app@1.0.0"),
+        ("pnpm test 2>&1 | tail -5", "$ jest\nsh: jest: command not found\n[ELIFECYCLE] Test failed. See above for more details."),
+    ]
+    HEADERS_AND_A_RUN = [
+        ("npm test 2>&1 | tail", "> app@1.0.0 pretest\n> husky\nsh: husky: command not found\n> app@1.0.0 test\n> jest\nTests: 3 passed"),
+        ("npm test 2>&1 | tail", "> app@1.0.0 test\n> jest; codecov\n\nTests: 3 passed\nsh: codecov: command not found"),
+        ("npm test 2>&1 | tail", "> app@1.0.0 test\n> tsc; jest\n\nsh: tsc: command not found\nPASS a.test.js"),
+        ("npm test 2>&1 | tail", "> app@1.0.0 test\n> lint; jest -s\n\nsh: lint: command not found\n."),
+        ("pytest -q > out.txt; npm run lint 2>&1 | tail -5", "> app@1.0.0 lint\n> eslint .\n\nsh: eslint: command not found"),
+        ("bash run_checks.sh | tail", "sh: codecov: command not found"),
+    ]
+
+    def test_a_script_whose_tool_is_missing_never_ran_though_a_pipe_hides_the_exit_code(self):
+        for command, text in self.ONLY_HEADERS:
+            with self.subTest(command=command, text=text[-60:]):
+                self.assertTrue(self.asked_after(command, text, error=False))
+        for command, text in self.HEADERS_AND_A_RUN:
+            with self.subTest(command=command, text=text[-60:]):
+                self.assertFalse(self.asked_after(command, text, error=False))
+
     def test_a_check_whose_tool_never_started_never_ran(self):
         for command, text in self.NEVER_STARTED:
             with self.subTest(command=command):
@@ -1508,7 +1784,8 @@ class StopCheck(StopTranscripts):
         for command in ("bash scripts/build.sh && pytest -q", "sh scripts/build.sh; pytest -q", "python3 build.py && pytest -q",
                         "git status && pytest -q", "./build && pytest -q", "make-all.sh\npytest -q", "poetry run build && pytest -q",
                         "docker compose run web build && pytest -q", "bundle exec rake build && pytest -q", "env FOO=1 build && pytest -q",
-                        "cd api && pytest -q", "cd api; echo x; export A=1; pytest -q", "true && : && pytest -q", "cd api && python3 -m pytest -q"):
+                        "cd api && pytest -q", "cd api; echo x; export A=1; pytest -q", "true && : && pytest -q", "cd api && python3 -m pytest -q",
+                        "docker compose -f x run web pytest"):
             with self.subTest(command=command):
                 self.assertTrue(self.asked_after(command, gone))
         for command, text in (("pytest -q && bash scripts/build.sh", gone),
@@ -1549,7 +1826,9 @@ class StopCheck(StopTranscripts):
         odd = "Exit code 127\nsomething the reader has no line for"
         for command in ("bash scripts/build.sh && pytest -q", "git status && pytest -q", "env ruff check .", "xargs ruff check < files",
                         "true && : && pytest -q", "cd api && pytest -q",
-                        "nohup pytest -q", "timeout 60 pytest -q", "poetry run pytest -q", "docker compose run web pytest", "bundle exec rspec"):
+                        "nohup pytest -q", "timeout 60 pytest -q", "poetry run pytest -q", "docker compose run web pytest", "bundle exec rspec",
+                        "docker compose -f x run web pytest", "docker --context x exec app pytest", "kubectl -n dev exec pod -- pytest",
+                        "mise run test", "hatch run test", "pdm run test", "poe test", "deno task test"):
             with self.subTest(command=command):
                 self.assertTrue(self.asked_after(command, odd))
         for command in ("pytest -q", "sh run_checks.sh", "pytest -q && git status", ".venv/bin/pytest -q", "./gradlew test", "bash scripts/test.sh"):
@@ -1580,6 +1859,31 @@ class StopCheck(StopTranscripts):
         transcript.cut(text)
         self.assertLess(time.process_time() - start, 1.5 * SLOWDOWN)
 
+    def test_a_result_moved_to_the_background_with_its_earlier_output_omitted_is_cut(self):
+        omitted = "[\u2026 earlier output omitted; full output: /tmp/s1/tasks/b1.output]\n"
+        moved = "\nCommand did not complete within its 120s timeout and was moved to the background (ID: b1)."
+        line = "bash: line 1: cd: b: No such file or directory"
+        self.assertTrue(transcript.cut(omitted + line + moved))
+        self.assertIsNone(transcript.move_targets(omitted + line + moved))
+        self.assertTrue(self.asked_after("cd a && pytest; cd b", omitted + line + moved, error=False))
+        self.assertFalse(self.asked_after("cd a && pytest; cd b", line + moved, error=False))
+        failed = "bash: line 1: tsc: command not found\nerror Command failed with exit code 127."
+        self.assertTrue(self.asked_after("bash build.sh && pytest -q; tsc", omitted + failed + moved, error=False))
+        self.assertFalse(self.asked_after("bash build.sh && pytest -q; tsc", failed + moved, error=False))
+        self.assertFalse(transcript.cut("saw " + omitted + line + moved))
+
+    def test_a_result_whose_output_a_full_disk_may_have_cut_short_is_cut(self):
+        full = ("Exit code 1\nDisk full: this computer's volume holding /tmp/claude-501 (Claude Code's temporary directory) has 0 MB "
+                "free, so this command's output may be cut short and its own writes may have failed with \"No space left on device\".\n")
+        line = "bash: line 1: cd: b: No such file or directory"
+        self.assertTrue(transcript.cut(full + line))
+        self.assertIsNone(transcript.move_targets(full + line))
+        self.assertTrue(self.asked_after("cd b; cd a && pytest", full + line))
+        self.assertFalse(self.asked_after("cd b; cd a && pytest", "Exit code 1\n" + line))
+        self.assertFalse(transcript.cut("Exit code 1\nsaw Disk full: x, so this command's output may be cut short\n" + line))
+        quota = ("Exit code 1\nDisk quota used up: a test write beside this command's output file, on the volume holding "
+                 "/tmp/claude-501, failed with EDQUOT, so this command's output may be cut short.\n")
+        self.assertTrue(transcript.cut(quota + line))
 
     def test_a_statement_that_holds_a_runner_in_any_shape_cuts_what_follows_it(self):
         sh127 = "Exit code 127\nsh: eslint: command not found"
@@ -2195,6 +2499,7 @@ class StopCheck(StopTranscripts):
             (self.project / name).parent.mkdir(exist_ok=True)
             (self.project / name).write_text("x = 1\n", encoding="utf-8")
             os.utime(self.project / name, (self.clock - 86400, self.clock - 86400))
+        time.sleep(0.05)  # a coarse clock, as on Windows before Python 3.13, can read the files' creation tick as the start
         self.clock = time.time()
         time.sleep(0.05)
         rows = [self.at({"type": "user", "message": {"role": "user", "content": "brief"}}, 0), self.at(self.bash(command), 0.1),

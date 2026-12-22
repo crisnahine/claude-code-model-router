@@ -1,0 +1,54 @@
+Ticket: T0017
+Received: 2026-11-09 10:26
+From: Jordan Okafor <jordan.okafor@hollinmills.example.org>
+Account: Hollin Mills (plan: Business)
+
+-- form --
+Section: password reset
+Problem: the page will not load
+Refund requested: none
+-- end form --
+
+A colleague asked me to report a problem with a profile on our account. The page involved is password reset, and what we see is that the page will not load. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. I have copied in a few details below that may help your team find the cause. We keep a short list of known issues on our side, and this one is not on it. We would like a written summary of the cause once you find it, for our records. The people most affected are in our operations team, who rely on this for their daily routine. We are happy to jump on a call if that is faster than writing back and forth. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. I would rather you keep the whole thread on this ticket so my team can follow it. Our invoice total this month was $4,904.32, in case that helps you find us.
+
+--- reply from Ravi (support) ---
+I checked the account and can see the activity you describe on the dates you gave.
+I attached the support article that covers the usual causes, in case one of them fits.
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+Thanks for the report. I have read it and added your account details to the ticket.
+
+--- details pasted by the customer ---
+2026-11-01 08:01:53 req-46677 PUT /internal/items/3367 status=400 ms=1971
+2026-11-01 08:03:08 req-82402 GET /app/events/9007 status=400 ms=2149
+2026-11-01 08:03:44 req-77605 PUT /app/items/2329 status=400 ms=62
+2026-11-01 08:04:04 req-67148 PUT /internal/records/8234 status=404 ms=2199
+2026-11-01 08:05:14 req-78507 POST /web/events/8869 status=400 ms=122
+2026-11-01 08:05:27 req-12939 GET /app/items/3476 status=400 ms=1924
+2026-11-01 08:06:18 req-48541 PUT /internal/items/4162 status=200 ms=2265
+2026-11-01 08:06:32 req-72126 GET /v2/events/6638 status=404 ms=45
+2026-11-01 08:06:52 req-94734 POST /internal/jobs/9092 status=400 ms=968
+2026-11-01 08:08:01 req-32180 GET /v2/jobs/5565 status=404 ms=2305
+2026-11-01 08:09:07 req-85131 PUT /app/sessions/5510 status=204 ms=605
+2026-11-01 08:09:30 req-75181 GET /web/items/8250 status=204 ms=1115
+2026-11-01 08:10:37 req-53625 PUT /app/items/1502 status=200 ms=2217
+2026-11-01 08:11:49 req-26352 GET /web/sessions/9284 status=200 ms=2098
+2026-11-01 08:12:16 req-68740 GET /v2/records/1255 status=404 ms=1555
+2026-11-01 08:13:26 req-61457 GET /internal/items/7575 status=200 ms=1696
+2026-11-01 08:13:30 req-45508 PUT /web/items/2150 status=200 ms=986
+2026-11-01 08:14:06 req-70473 GET /v2/items/4207 status=500 ms=817
+2026-11-01 08:14:12 req-91335 POST /web/events/4397 status=200 ms=304
+2026-11-01 08:14:14 req-10338 GET /web/items/1290 status=500 ms=2279
+2026-11-01 08:14:21 req-73252 POST /internal/records/1985 status=500 ms=1764
+2026-11-01 08:14:58 req-23126 POST /v2/jobs/5656 status=200 ms=990
+2026-11-01 08:15:58 req-40687 POST /internal/sessions/8403 status=200 ms=2010
+2026-11-01 08:16:58 req-55931 PUT /app/sessions/4311 status=500 ms=816
+2026-11-01 08:17:58 req-99898 PUT /internal/sessions/4438 status=400 ms=35
+2026-11-01 08:18:54 req-12150 POST /web/events/4009 status=200 ms=2170
+
+--- follow-up from Jordan ---
+Please tell me if you need a screen recording, and I will make one tonight. My manager asked me to get this resolved before our next planning meeting, which is on Thursday. I have not made any changes to our contract or our plan, in case that matters. I can give you a login for a test user if you would like to see it for yourselves.
+
+--
+Jordan Okafor
+Hollin Mills
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

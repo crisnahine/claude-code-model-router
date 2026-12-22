@@ -10,6 +10,7 @@ const TICK_MS = 2000
 // Set while the person has closed the pane, so a new session leaves it closed.
 const CLOSED = 'view-closed'
 const KEPT_AGENTS = 30
+const KEPT_OLD = 100
 // A pane narrower than this stacks each agent on two lines.
 const WIDE = 84
 
@@ -33,6 +34,7 @@ export type Desk = {
   sent: Record<string, string>
   plain?: boolean
   cleared?: boolean // the conversation was cleared, so the last board is another conversation's
+  old?: Set<string> // the agents of cleared conversations, which Claude Code lists for a while after they end
   agentless?: boolean // the main session can't start an agent, so no refusal can come
   open?: boolean
   tick?: { cancel: () => void }
@@ -64,12 +66,14 @@ export const PRICES: Readonly<Record<string, readonly number[]>> = {
   'claude-mythos-5-2': [8, 40, 0.2, 10, 16],
   'claude-mythos-5-1': [10, 50, 0.25, 12.5, 20],
   'claude-mythos-5': [10, 50, 1, 12.5, 20],
+  'claude-opus-5-6': [4, 20, 0.2, 5, 8],
   'claude-opus-5-5': [4, 20, 0.2, 5, 8],
   'claude-opus-5': [5, 25, 0.5, 6.25, 10],
   'claude-opus-4-1': [15, 75, 1.5, 18.75, 30],
   'claude-opus-4-0': [15, 75, 1.5, 18.75, 30],
   'claude-opus-4': [15, 75, 1.5, 18.75, 30],
   'claude-opus-4-*': [5, 25, 0.5, 6.25, 10],
+  'claude-sonnet-5-6': [2, 10, 0.1, 2.5, 4],
   'claude-sonnet-5-5': [2, 10, 0.1, 2.5, 4],
   'claude-sonnet-5': [2, 10, 0.2, 2.5, 4],
   'claude-sonnet-4-*': [3, 15, 0.3, 3.75, 6],
@@ -78,6 +82,8 @@ export const PRICES: Readonly<Record<string, readonly number[]>> = {
 }
 // Priced by the size of each request, which an agent's totals can't tell, so no session on one gets an estimate.
 export const TIERED: readonly string[] = ['claude-haiku-5-5']
+// Each TIERED model's rates on its shortest prompts, the least any of its requests lists at.
+export const LEAST: Readonly<Record<string, readonly number[]>> = { 'claude-haiku-5-5': [0.1, 0.5, 0.01, 0.125, 0.2] }
 
 // A model's name can come from a repository's settings, so only a short plain one is drawn, as the status text does.
 const PLAIN_NAME = /^[A-Za-z0-9._:/@[\]-]{1,100}$/
@@ -177,11 +183,27 @@ function listed(tokens: readonly Tokens[], rate: readonly number[]): number {
 
 type Left = { running: number; unpriced: number; none: number }
 
+// A web search or a surcharge only adds to Claude Code's figure for an agent's tokens at list price, so one below that
+// figure, past rounding, is at other rates, such as a managed modelPricing table's.
+function belowList(agent: Agent): boolean {
+  if (agent.unpriced || typeof agent.usd !== 'number' || !agent.tokens?.length) return false
+  let least = 0
+  for (const one of agent.tokens) {
+    const rate = rates(one.model) ?? LEAST[bare(one.model)]
+    if (!rate) return false
+    least += listed([one], rate)
+  }
+  return agent.usd < least * 0.995 - 1e-9
+}
+
+export const pricedBelowList = (agents: readonly Agent[]): boolean => agents.some(belowList)
+
 // What the agents cost, as Claude Code estimates it, against their tokens at the session model's list price. An agent
-// with an unknown price, or with no cost or tokens yet, is left out, and with no list price for the session's model there is no answer.
+// with an unknown price, or with no cost or tokens yet, is left out. With no list price for the session's model, or an
+// agent Claude Code prices below list price, there is no answer, since the two sides would be at different rates.
 export function saved(agents: readonly Agent[], session: string | undefined): { agents: number; cost: number; would: number; left: Left } | undefined {
   const rate = rates(session)
-  if (!rate || !session) return undefined
+  if (!rate || !session || pricedBelowList(agents)) return undefined
   let cost = 0
   let would = 0
   let priced = 0
@@ -274,9 +296,10 @@ function shortLines(board: Board, gauge: Gauge | undefined, width: number, look:
     const meter = [...bar(gauge.moved, gauge.bar, cells, near(gauge), look), { text: tail }]
     out.push(...(beside ? [[...head, { text: '  ' }, ...meter]] : [head, meter]))
   }
-  const label: Part = { text: 'estimate at list price', dim: true }
+  const label: Part = { text: 'estimate against list price', dim: true }
   const sum = saved(board.agents, board.model)
-  const why = board.model && !rates(board.model) ? "no estimate: no list price for the session's model" : 'no estimate yet'
+  const why = board.model && !rates(board.model) ? "no estimate: no list price for the session's model"
+    : pricedBelowList(board.agents) ? 'no estimate: costs are below list price' : 'no estimate yet'
   if (!sum || !board.model) return [...out, [{ text: 'SAVED', bold: true }, { text: `  ${why}`, dim: true }]]
   const gain = sum.would - sum.cost
   const line: Part[] = [{ text: 'SAVED', bold: true }, { text: '  ' },
@@ -286,11 +309,12 @@ function shortLines(board: Board, gauge: Gauge | undefined, width: number, look:
 }
 
 function savedLines(board: Board, look: Look): Part[][] {
-  const head: Part[] = [{ text: 'SAVED', bold: true }, { text: '  estimate at list price', dim: true }]
+  const head: Part[] = [{ text: 'SAVED', bold: true }, { text: '  estimate against list price', dim: true }]
   const sum = saved(board.agents, board.model)
   if (!sum || !board.model) {
     const why = board.model && !rates(board.model) ? "the session's model has no list price here" : !board.agents.length ? 'no agent has run yet'
-      : !board.model ? "the session's model is not known yet" : 'no agent has a cost yet'
+      : !board.model ? "the session's model is not known yet"
+        : pricedBelowList(board.agents) ? 'Claude Code prices an agent below list price, as a managed modelPricing table does' : 'no agent has a cost yet'
     return [head, [{ text: `No estimate: ${why}.`, dim: true }]]
   }
   const gain = sum.would - sum.cost
@@ -314,9 +338,12 @@ export function paneLines(view: Routes | undefined, board: Board | undefined, wi
   if (view?.cap) top.push([{ text: 'cap ', dim: true }, chip(view.cap, look)])
   if (view?.floor) top.push([{ text: 'floor ', dim: true }, chip(view.floor, look)])
   const session = desk.model ?? view?.session?.model
+  // The effort is the last request's, so it says nothing of a model switched to since.
+  const [now, then] = [familyOf(session), familyOf(view?.session?.model)]
+  const switched = !!now && !!then && now !== then
   if (session) {
     top.push([{ text: 'session ', dim: true }, chip(session, look),
-      ...(view?.session?.effort ? [{ text: ` at ${view.session.effort}` }] : [])])
+      ...(view?.session?.effort && !switched ? [{ text: ` at ${view.session.effort}` }] : [])])
   }
   const lines: Line[] = []
   let line: Part[] = []
@@ -355,16 +382,16 @@ export function paneLines(view: Routes | undefined, board: Board | undefined, wi
   if (rows !== undefined && rows < 22) {
     lines.pop()
     lines.push(...shortLines(desk, gauge, width, look))
-    const note = 'costs are estimates at list price'
+    const note = "costs are Claude Code's estimates"
     const noted = costed && size(header) + 3 + note.length <= width
     lines.push(noted ? [...header, dot(look), { text: note, dim: true }] : header)
     const footer = costed && !noted ? 1 : 0
     lines.push(...listed(fitting(rows - lines.length - footer)))
-    if (footer) lines.push([{ text: 'Each cost is an estimate at list price.', dim: true }])
+    if (footer) lines.push([{ text: "Each cost is Claude Code's estimate.", dim: true }])
     return lines
   }
   lines.push(header, ...listed(Math.max(3, Math.floor(((rows ?? 36) - 13) / each))))
-  if (costed) lines.push([{ text: 'Each cost is an estimate at list price.', dim: true }])
+  if (costed) lines.push([{ text: "Each cost is Claude Code's estimate.", dim: true }])
   lines.push([], ...delegationLines(gauge, width, look), [], ...savedLines(desk, look), [],
     [{ text: '/model-router view closes this', dim: true }])
   return lines
@@ -430,6 +457,7 @@ export function noted(desk: Desk, id: string, listed: { figures?: object; ran?: 
 }
 
 export function forget(desk: Desk): void {
+  desk.old = new Set([...(desk.old ?? []), ...desk.seen.keys()].slice(-KEPT_OLD))
   desk.seen.clear()
   desk.sent = {}
   desk.cleared = true
@@ -437,9 +465,9 @@ export function forget(desk: Desk): void {
 
 // The session's agents as the pane draws them, oldest first: the ones Claude Code lists now over the ones this mod saw
 // start, and over `prior`, the last board, which outlives a reload of the mod.
-export function boardOf(agents: readonly Listed[], desk: Pick<Desk, 'calls' | 'gauge' | 'routing' | 'seen' | 'agentless'>, model: string | undefined,
+export function boardOf(agents: readonly Listed[], desk: Pick<Desk, 'calls' | 'gauge' | 'routing' | 'seen' | 'agentless' | 'old'>, model: string | undefined,
   prior: Board | undefined): Board {
-  const earlier = (prior?.agents ?? []).filter(row => !desk.seen.has(row.id))
+  const earlier = (prior?.agents ?? []).filter(row => !desk.seen.has(row.id) && !desk.old?.has(row.id))
   if (earlier.length) {
     // The last board's rows go before any agent seen to start since the reload.
     const since = [...desk.seen.values()]
@@ -449,6 +477,7 @@ export function boardOf(agents: readonly Listed[], desk: Pick<Desk, 'calls' | 'g
   const live = new Set(agents.map(agent => agent.id))
   for (const agent of [...agents].sort((a, b) => a.startTime - b.startTime)) {
     const before = desk.seen.get(agent.id)
+    if (!before && desk.old?.has(agent.id) && stateOf(agent.status) !== 'running') continue
     const row = rowOf(agent, desk.calls.get(agent.id) ?? before?.call)
     if (before) desk.seen.set(agent.id, { ...before, ...row })
     else keep(desk, row)
@@ -529,10 +558,11 @@ async function plainTerminal($: EngineInterface): Promise<boolean> {
   }
 }
 
-// The value as text when it differs from what the atom last took, so an unchanged one redraws nothing.
-function fresh(desk: Desk, key: string, value: Routes | Board): string | undefined {
+// The value as text when it differs from what the atom last took, so an unchanged one redraws nothing. An atom that holds
+// nothing takes it again: each session has its own, and a write just before a clear switches the session went to the old one.
+function fresh(desk: Desk, key: string, value: Routes | Board, held: Routes | Board | undefined): string | undefined {
   const text = JSON.stringify(value)
-  return desk.sent[key] === text ? undefined : text
+  return held !== undefined && desk.sent[key] === text ? undefined : text
 }
 
 function routesOf(raw: unknown, plain: boolean): Routes | undefined {
@@ -559,7 +589,7 @@ export async function snapshot($: EngineInterface, desk: Desk): Promise<void> {
   try {
     const [agents, model, prior] = await Promise.all([$.agent.list(), $.session.model(), $.state.get(BOARD)])
     const board = boardOf(agents, desk, plainName(model), desk.cleared ? undefined : prior.value)
-    const text = fresh(desk, 'board', board)
+    const text = fresh(desk, 'board', board, prior.value)
     if (text === undefined) return
     await $.state.set(BOARD, board)
     desk.sent.board = text
@@ -597,7 +627,7 @@ export async function publish($: EngineInterface, desk: Desk, raw: unknown): Pro
   try {
     desk.plain ??= await plainTerminal($)
     const view = routesOf(raw, desk.plain)
-    const text = view && fresh(desk, 'routes', view)
+    const text = view && fresh(desk, 'routes', view, (await $.state.get(ROUTES)).value)
     if (view && text !== undefined) {
       await $.state.set(ROUTES, view)
       desk.sent.routes = text

@@ -489,14 +489,15 @@ class ClaudeHomeWhenHooksLoseTheConfigFolder(Sandbox):
 class TheSandboxItself(unittest.TestCase):
     """A sandboxed test reads none of the caller's Claude settings and leaves nothing in the user's real folders."""
 
-    def test_no_claude_anthropic_or_eval_variable_of_the_caller_reaches_it(self):
+    def test_no_claude_anthropic_aws_or_eval_variable_of_the_caller_reaches_it(self):
+        ours = ("CLAUDE_", "ANTHROPIC_", "AWS_", "EVAL_MODEL_ROUTER_")
         outside = {"CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST": "1", "CLAUDE_CODE_SOMETHING_NEW": "1",
-                   "ANTHROPIC_MODEL": "x", "EVAL_MODEL_ROUTER_DELEGATION": "off"}
+                   "ANTHROPIC_MODEL": "x", "AWS_PROFILE": "x", "EVAL_MODEL_ROUTER_DELEGATION": "off"}
         with mock.patch.dict(os.environ, outside):
             box = Sandbox()
             box.setUp()
             try:
-                seen = {n for n in os.environ if n.startswith(("CLAUDE_", "ANTHROPIC_", "EVAL_MODEL_ROUTER_"))}
+                seen = {n for n in os.environ if n.startswith(ours)}
             finally:
                 box.tearDown()
                 box.doCleanups()

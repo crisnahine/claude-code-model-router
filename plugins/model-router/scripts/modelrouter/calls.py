@@ -2,13 +2,12 @@
 health evidence and ledger row; the only module that reads or writes those records."""
 from __future__ import annotations
 
-import hashlib
 import re
 from dataclasses import dataclass
 from typing import Literal
 
 from . import config as cfg
-from . import health, ladder, ledger, store
+from . import health, ladder, store
 from .config import HIDDEN, Level, plain
 
 # A marked redo climbs from a run of its task that finished at most this long ago.
@@ -80,7 +79,7 @@ class Returned:
 
 
 def _digest(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:16]
+    return store.sha256(text.encode("utf-8", "replace"))[:16]
 
 
 def identify(tool_input: dict) -> tuple[str, str]:
@@ -192,6 +191,7 @@ def returned(session_id: str | None, outcome: Outcome) -> Returned:
     """One rule set for a result, failure or stop on either path: finish the call, wait on a launch, or strike the sent
     ID else the routed model; a swapped run is not recorded as finished, and a spawn another mod moved is no evidence
     about either model."""
+    from . import ledger
     if outcome.kind == "stop":
         return _stopped(session_id, outcome)
     route = route_of(session_id, outcome.key, outcome.spawn_id)
@@ -219,6 +219,14 @@ def returned(session_id: str | None, outcome: Outcome) -> Returned:
         pass
     ledger.result(session_id, outcome.agent, asked, ran_as, outcome.status, models_used=list(outcome.models_used) or None)
     return Returned(asked, route, SWAPPED if swapped else None)
+
+
+def ran_alias(outcome: Outcome, back: Returned) -> bool:
+    """Whether the run is known to have started on its family's alias, so the model it ran on is the alias's own."""
+    route = back.route
+    if not route or route.version or outcome.forced or outcome.moved or outcome.models_used:
+        return False
+    return outcome.ran_family == back.asked == (route.sent or outcome.named)
 
 
 def _wait_or_finish(session_id: str | None, outcome: Outcome, route: Route, finished: bool) -> None:
@@ -258,6 +266,7 @@ def observed(session_id: str | None, spawn_id: str, run: dict) -> None:
 
 def _failed(session_id: str | None, outcome: Outcome, route: Route | None, asked: str | None,
             guessed: bool) -> Returned:
+    from . import ledger
     if guessed or not asked or outcome.interrupted or outcome.moved:
         return Returned(asked, route)
     sent = route.sent if route and route.model == asked and not route.version else None

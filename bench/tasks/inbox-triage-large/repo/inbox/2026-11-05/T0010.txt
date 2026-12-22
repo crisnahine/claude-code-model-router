@@ -1,0 +1,54 @@
+Ticket: T0010
+Received: 2026-11-05 12:39
+From: Ivan Kowalski <ivan.kowalski@kestrelbakery.example.org>
+Account: Kestrel Bakery (plan: Enterprise)
+
+-- form --
+Module: API keys
+Issue: it works for me but not for my colleague
+Refund requested: $615.00
+-- end form --
+
+Our developers hit a problem connecting our systems to yours this week. The page involved is API keys, and what we see is that it works for me but not for my colleague. Two of my colleagues see exactly what I see, so I do not think it is only my computer. I have not made any changes to our contract or our plan, in case that matters. My manager asked me to get this resolved before our next planning meeting, which is on Thursday. I can give you a login for a test user if you would like to see it for yourselves. I am sending this from my own address because the shared support mailbox at our company is not monitored today. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. We use the product every day for our core work, so we notice a change quickly. We run the product on the latest version of two common browsers and the result is the same in both. Our invoice total this month was $5,988.60, in case that helps you find us.
+
+--- reply from Kofi (support) ---
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+Thanks for the report. I have read it and added your account details to the ticket.
+I checked the account and can see the activity you describe on the dates you gave.
+I have asked the team that owns this area to look at the logs for your workspace.
+
+--- details pasted by the customer ---
+2026-11-01 12:42:23 req-88699 POST /app/items/227 status=400 ms=1852
+2026-11-01 12:43:35 req-86083 GET /app/items/9631 status=404 ms=1660
+2026-11-01 12:44:00 req-21053 PUT /web/events/6995 status=200 ms=1345
+2026-11-01 12:44:53 req-14080 POST /web/jobs/9177 status=204 ms=124
+2026-11-01 12:46:12 req-98452 GET /v2/sessions/5891 status=500 ms=199
+2026-11-01 12:47:38 req-93677 PUT /app/records/8836 status=200 ms=1907
+2026-11-01 12:48:48 req-28597 POST /internal/records/2677 status=404 ms=1080
+2026-11-01 12:49:14 req-51080 PUT /web/items/6180 status=200 ms=730
+2026-11-01 12:49:30 req-65779 POST /internal/items/3731 status=200 ms=907
+2026-11-01 12:50:56 req-54724 GET /internal/items/3284 status=409 ms=1869
+2026-11-01 12:51:31 req-74168 POST /internal/events/4643 status=409 ms=372
+2026-11-01 12:51:58 req-49725 POST /internal/items/6064 status=200 ms=1218
+2026-11-01 12:53:16 req-99848 PUT /web/sessions/9187 status=200 ms=2167
+2026-11-01 12:53:50 req-87843 PUT /internal/records/6127 status=500 ms=1858
+2026-11-01 12:54:23 req-53471 POST /app/jobs/4703 status=200 ms=537
+2026-11-01 12:54:31 req-51229 GET /v2/items/8728 status=409 ms=1105
+2026-11-01 12:55:34 req-64198 POST /app/items/9490 status=500 ms=2119
+2026-11-01 12:56:59 req-94148 GET /web/jobs/8709 status=404 ms=1273
+2026-11-01 12:58:14 req-83106 GET /v2/records/6322 status=200 ms=46
+2026-11-01 12:58:53 req-76331 GET /web/jobs/4305 status=400 ms=1841
+2026-11-01 12:59:50 req-70050 GET /app/events/8955 status=400 ms=1538
+2026-11-01 13:00:45 req-92034 PUT /app/jobs/7706 status=500 ms=789
+2026-11-01 13:02:06 req-76176 POST /v2/events/1562 status=404 ms=1491
+2026-11-01 13:02:59 req-19692 GET /app/jobs/6382 status=500 ms=317
+2026-11-01 13:04:21 req-37588 POST /internal/jobs/6680 status=200 ms=332
+2026-11-01 13:05:34 req-71737 GET /web/items/2764 status=200 ms=624
+
+--- follow-up from Ivan ---
+If this is a known limit of the product, please say so and point me to where it is written down. I would rather you keep the whole thread on this ticket so my team can follow it. We are happy to jump on a call if that is faster than writing back and forth. Our own IT team looked at our network and found nothing that would explain it.
+
+--
+Ivan Kowalski
+Kestrel Bakery
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

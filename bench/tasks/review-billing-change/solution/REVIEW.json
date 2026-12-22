@@ -1,0 +1,54 @@
+{
+  "findings": [
+    {
+      "file": "metering/invoice.py",
+      "line": 8,
+      "why": "basis points are passed to a function that takes a percent, so tax is 100 times too high"
+    },
+    {
+      "file": "metering/quota.py",
+      "line": 17,
+      "why": "quota.reset takes the quota lock and then the usage lock, the reverse of usage.record"
+    },
+    {
+      "file": "metering/ledger.py",
+      "line": 8,
+      "why": "entries are inserted at the front but balance_at bisects on an ascending list"
+    },
+    {
+      "file": "metering/buckets.py",
+      "line": 8,
+      "why": "hour() divides by milliseconds but event times are in seconds"
+    },
+    {
+      "file": "metering/charge.py",
+      "line": 13,
+      "why": "the key changes on every attempt, so a retried charge is charged again"
+    },
+    {
+      "file": "metering/plans.py",
+      "line": 13,
+      "why": "raising the price does not drop the cached quotes"
+    },
+    {
+      "file": "metering/proration.py",
+      "line": 12,
+      "why": "a cycle runs from the 15th to the 14th, not over a calendar month"
+    },
+    {
+      "file": "metering/refunds.py",
+      "line": 12,
+      "why": "issuing a refund checks the read scope that viewers have"
+    },
+    {
+      "file": "metering/dunning.py",
+      "line": 6,
+      "why": "the reminder is marked even when the mail was rejected"
+    },
+    {
+      "file": "metering/credits.py",
+      "line": 13,
+      "why": "consume returns the balance left and the invoice reads it as the amount used"
+    }
+  ]
+}

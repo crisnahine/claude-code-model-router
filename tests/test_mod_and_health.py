@@ -22,6 +22,10 @@ BEDROCK_403 = ("Agent terminated early due to an API error: AWS authentication f
 
 
 class RefusedNewestId(Sandbox):
+    def setUp(self):
+        super().setUp()
+        os.environ["AI_AGENT"] = "claude-code_2-1-351_harness"
+
     def spawn_and_fail(self, tool_use_id: str, error: str, **extra) -> dict | None:
         tool_input = {"subagent_type": "general-purpose", "prompt": "write the tests", "description": "write tests",
                       "model": "sonnet", "effort": "medium", **extra}
@@ -127,7 +131,7 @@ class ExactModelKept(Sandbox):
         self.agent("designer", "claude-sonnet-5-5", folder=self.home / "agents")
         self.assertEqual(self.spawn("designer")["model"], "claude-sonnet-5-5")
         updated = self.pre("designer", "design the store")["updatedInput"]
-        self.assertEqual(updated["model"], "sonnet")  # the hook takes only an alias, and a call names its model
+        self.assertNotIn("model", updated)  # the hook can only write the alias, and Claude Code runs the file's own ID
         self.assertTrue(updated["effort"])
 
     def test_setting_effort_keeps_a_1m_variant(self):

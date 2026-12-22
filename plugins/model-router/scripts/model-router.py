@@ -64,10 +64,15 @@ def typed_skill(raw):
 
 
 def typed_command(given):
-    """As `skills.typed_command` reads it."""
-    return isinstance(given, dict) and given.get("hook_event_name") == "UserPromptExpansion" \
-        and given.get("expansion_type") == "slash_command" and isinstance(given.get("command_name"), str) \
-        and given.get("command_source") not in ("builtin", "bundled")
+    """As `skills.typed_command` reads it, with its FORKS."""
+    if not isinstance(given, dict):
+        return False
+    name, source = given.get("command_name"), given.get("command_source")
+    return given.get("hook_event_name") == "UserPromptExpansion" and given.get("expansion_type") == "slash_command" \
+        and isinstance(name, str) and (source not in ("builtin", "bundled") or source == "bundled" and name.strip() in FORKS)
+
+
+FORKS = ("code-review",)
 
 
 def cache_bytecode():
@@ -86,6 +91,10 @@ def cache_bytecode():
 
 
 if __name__ == "__main__":
+    import gc
+    import os
+    # A hook ends in well under a second, so an early pass over what its imports made frees nothing and costs time.
+    gc.set_threshold(100000)
     cache_bytecode()
     from pathlib import Path
 
@@ -97,4 +106,10 @@ if __name__ == "__main__":
         raise
     except BaseException:
         failed()
-    sys.exit(code)
+    # Python's own shutdown only frees what the end of the process frees anyway. A failed write is left to it.
+    try:
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except Exception:
+        sys.exit(code)
+    os._exit(code)

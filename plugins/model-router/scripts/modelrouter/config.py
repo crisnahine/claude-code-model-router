@@ -5,7 +5,6 @@ import math
 import operator
 import os
 import re
-import unicodedata
 from dataclasses import replace
 from enum import Enum
 from pathlib import Path
@@ -27,6 +26,10 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 DEFAULT_EFFORT = "medium"
 # The families whose current model the API runs at medium when no effort is sent; others run at high (build-with-claude/effort).
 API_MEDIUM = ("opus", "haiku")
+# A version from which a family not in API_MEDIUM runs at medium too.
+API_MEDIUM_FROM = {"sonnet": (5, 6)}
+# Claude Code knows these by their dated ID alone: undated, a modelOverrides key maps nothing and a request goes out as named.
+DATED = {"claude-haiku-4-5": "20251001", "claude-sonnet-4-5": "20250929", "claude-opus-4-5": "20251101", "claude-opus-4-1": "20250805"}
 # The first version of each family that defaults to DEFAULT_EFFORT and ignores a user file's top-level effortLevel.
 CURRENT_FROM = {"opus": (5, 5), "sonnet": (5, 5), "haiku": (5, 5), "fable": (5, 2)}
 # Before CURRENT_FROM, the first version of each family that takes effort in Claude Code (model-config.md#adjust-effort-level).
@@ -64,7 +67,9 @@ def plain_path(path: Path) -> str | None:
         if ch.isascii():
             if not (ch.isalnum() or ch in _PATH_ASCII):
                 return None
-        elif unicodedata.category(ch)[0] not in "LMN" or any(lo <= ord(ch) <= hi for lo, hi in _PATH_INVISIBLE):
+            continue
+        import unicodedata  # here, so a path in plain ASCII never loads it
+        if unicodedata.category(ch)[0] not in "LMN" or any(lo <= ord(ch) <= hi for lo, hi in _PATH_INVISIBLE):
             return None
     return text
 
@@ -114,6 +119,16 @@ class Level(str, Enum):
 
 
 LEVELS = tuple(Level)
+
+
+def dated(model_id: str) -> bool:
+    """Whether `model_id` is one of DATED with its date."""
+    return any(model_id == f"{name}-{day}" for name, day in DATED.items())
+
+
+def full_id(model_id: str) -> str:
+    """The ID Claude Code knows `model_id` by."""
+    return f"{model_id}-{DATED[model_id]}" if model_id in DATED else model_id
 
 
 def version(model_id: str, family: str) -> tuple[int, ...]:
@@ -611,6 +626,7 @@ def build(base: dict, user: dict | None = None, project: dict | None = None) -> 
     levels, trusted = _levels(_merge(shipped_levels, project_levels), problems), _levels(shipped_levels, [])
     unnamed = _unnamed(user_file.get("unnamed") if isinstance(user_file, dict) else None, base, mine, models,
                        trusted[Level.standard], levels[Level.standard], project_levels, problems)
+    later = base.get("later_aliases") or {}
     built = Registry(
         models=models,
         levels=levels,
@@ -619,6 +635,10 @@ def build(base: dict, user: dict | None = None, project: dict | None = None) -> 
         newest={k: v for k, v in (base.get("newest") or {}).items() if not k.startswith("$") and isinstance(v, str)},
         older_aliases={k: dict(v) for k, v in (base.get("older_aliases") or {}).items()
                        if not k.startswith("$") and isinstance(v, dict)},
+        later_aliases={k: v for k, v in later.items() if k in models and isinstance(v, str)},
+        blocked_aliases={k: tuple(i for i in v if isinstance(i, str)) for k, v in (base.get("blocked_aliases") or {}).items()
+                         if k in models and isinstance(v, list)},
+        later_from=tuple(int(n) for n in str(later.get("from") or "").split(".") if n.isdecimal()),
         session={k: v for k, v in (base.get("session") or {}).items() if k in models and v in EFFORTS},
         rules=_rules(base.get("agents") or {}, mine.get("agents") or {}, theirs.get("agents") or {}, held),
         problems=tuple(problems),

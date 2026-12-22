@@ -1,0 +1,54 @@
+Ticket: T0033
+Received: 2026-11-16 17:15
+From: Rafael Moreau <rafael.moreau@corranfoods.example.org>
+Account: Corran Foods (plan: Business)
+
+-- form --
+Module: Invoices
+Issue: a setting does not stay changed
+Refund requested: none
+-- end form --
+
+Our finance team flagged a problem with the amount we were billed this month. The page involved is Invoices, and what we see is that a setting does not stay changed. My manager asked me to get this resolved before our next planning meeting, which is on Thursday. We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine. We use the product every day for our core work, so we notice a change quickly. The people most affected are in our operations team, who rely on this for their daily routine. We run the product on the latest version of two common browsers and the result is the same in both. I would rather you keep the whole thread on this ticket so my team can follow it. I have not made any changes to our contract or our plan, in case that matters. Two of my colleagues see exactly what I see, so I do not think it is only my computer. Our invoice total this month was $8,573.61, in case that helps you find us.
+
+--- reply from Mei (support) ---
+I checked the account and can see the activity you describe on the dates you gave.
+Thanks for the report. I have read it and added your account details to the ticket.
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+I have asked the team that owns this area to look at the logs for your workspace.
+
+--- details pasted by the customer ---
+2026-11-01 14:57:35 req-82356 PUT /internal/jobs/1372 status=400 ms=947
+2026-11-01 14:58:17 req-90223 GET /web/records/1978 status=409 ms=1741
+2026-11-01 14:58:31 req-62479 POST /v2/items/2998 status=200 ms=1065
+2026-11-01 14:59:47 req-56201 PUT /app/jobs/7240 status=400 ms=1707
+2026-11-01 15:00:33 req-18752 GET /v2/sessions/9676 status=200 ms=1635
+2026-11-01 15:01:10 req-95023 PUT /app/items/3241 status=200 ms=195
+2026-11-01 15:02:14 req-48462 POST /web/sessions/9968 status=200 ms=445
+2026-11-01 15:03:23 req-47956 POST /internal/jobs/5948 status=500 ms=2191
+2026-11-01 15:04:05 req-39537 PUT /web/items/3596 status=204 ms=1839
+2026-11-01 15:05:00 req-35357 PUT /v2/events/3635 status=200 ms=1482
+2026-11-01 15:05:11 req-62806 PUT /web/records/6760 status=200 ms=2013
+2026-11-01 15:05:13 req-28936 PUT /v2/sessions/4126 status=404 ms=1670
+2026-11-01 15:05:21 req-26003 PUT /internal/jobs/1847 status=200 ms=1716
+2026-11-01 15:05:23 req-16085 PUT /v2/items/7675 status=200 ms=564
+2026-11-01 15:06:53 req-13793 POST /web/records/5237 status=200 ms=1865
+2026-11-01 15:07:37 req-86503 POST /web/records/2713 status=200 ms=1073
+2026-11-01 15:08:53 req-78699 GET /web/events/6641 status=204 ms=1997
+2026-11-01 15:08:54 req-64177 PUT /app/jobs/3986 status=409 ms=1686
+2026-11-01 15:09:41 req-93072 PUT /internal/jobs/7806 status=409 ms=1838
+2026-11-01 15:10:12 req-14615 GET /web/items/3157 status=404 ms=1733
+2026-11-01 15:10:56 req-71588 PUT /web/items/1166 status=200 ms=633
+2026-11-01 15:11:07 req-62082 PUT /internal/sessions/6249 status=204 ms=1118
+2026-11-01 15:11:49 req-33808 GET /internal/sessions/3452 status=200 ms=1270
+2026-11-01 15:12:48 req-92113 POST /v2/records/439 status=409 ms=1868
+2026-11-01 15:13:41 req-89365 POST /app/events/8993 status=200 ms=1514
+2026-11-01 15:14:37 req-62429 GET /v2/records/8613 status=400 ms=107
+
+--- follow-up from Rafael ---
+It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. I can give you a login for a test user if you would like to see it for yourselves. I have copied in a few details below that may help your team find the cause. If this is a known limit of the product, please say so and point me to where it is written down.
+
+--
+Rafael Moreau
+Corran Foods
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

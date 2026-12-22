@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: birchgate
+Version: 3.12.5
+Summary: Small helpers for retrying work with a delay that grows after each failure.
+Home-page: https://example.org/birchgate
+Author: Redmere Software Collective
+Requires-Python: >=3.8

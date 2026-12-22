@@ -46,6 +46,7 @@ class Facts:
     listed: frozenset = frozenset()  # a closed family whose exact ID a project's rule names and the lists permit
     definition: dict | None = None  # agents.find, or the engine's stand-in for its own agents
     parent: str | None = None  # the model an agent without one inherits, when known
+    near: str | None = None  # the family of the conversation the call comes from, as the hook or the mod names its model
     earlier: dict | None = None  # the run a marked redo climbs from; None when its own model and effort already ask for more
     on_record: bool = True  # False when `earlier` is what a marked redo would run at unmarked, not a finished run
     redoes: Level | None = None  # the level of the run a redo that runs as named redoes
@@ -57,11 +58,14 @@ class Facts:
     effort_caps: Mapping[str, str] = field(default_factory=dict)  # maxEffortLevel per registry model, where set
     effort_lock: str | None = None  # the level managed settings lock every request to, before a cap holds it
     lagging: frozenset = frozenset()  # Snapshot.lagging: the router's own pick moves one family up from these
+    unsure: frozenset = frozenset()  # Snapshot.unsure: families whose alias may run an older or a later model
+    held_out: frozenset = frozenset()  # Snapshot.held_out: those of `closed` whose call would run past the cap
     managed: frozenset = frozenset()  # the model variables managed settings set, which only the mod can read
     policy_unread: bool = False  # the mod couldn't read managed settings, so a pin may be theirs
     project_pins: frozenset = frozenset()  # the model and effort variables a project's settings set and managed ones don't
     bound: str | None = None  # with no max_tier, the session's model, or a stronger one the person named or min_tier sets
     session: str | None = None  # the main session's model, None when not known
+    hold_named: bool = False  # hold a model the call names to the first-run line too, which `spawn.first_top` asks for
     asked: str | None = None  # the strongest model the person's prompt asked for this session (`spawn.named`)
     sent_bare: bool | None = None  # with a project's values left out: `_no_model` of the real call
     # (level, level without the project's files) for each model a project's effortLevel sets the session's level on
@@ -210,7 +214,7 @@ def session_line(reg: Registry, facts: Facts, settings: Settings, model: str | N
     """Why a subagent that runs on the session's model, which no call can change, can't start under the cap or the floor:
     the model it runs on is outside them or not known; "" where it is inside both."""
     if model is None:
-        return "the router can't tell what it is here, so it can't hold it to the max_tier or min_tier the user set"
+        return "which the router can't tell here and can't hold to the max_tier or min_tier the user set"
     where = _bounds(reg, settings, runs_as(reg, facts, model) or model)
     return f"{model}{_moved_text(reg, facts, model)}, {where}" if where else ""
 
@@ -392,6 +396,9 @@ def _blamed(out: Decision, facts: Facts, reg: Registry, settings: Settings, valu
         + " the user to set max_tier in /config" + (f" or remove {' and '.join(fixed)}.".replace(
             "CLAUDE_CODE_SUBAGENT_MODEL and CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "both CLAUDE_CODE_SUBAGENT_MODEL variables")
             if fixed else ".")))
+    hint = " For a gateway's own model name, session_family there says which family it is."
+    if len(out["reason"]) + len(hint) <= 600:
+        out["reason"] += hint
     return out
 
 
@@ -692,8 +699,8 @@ def unread_line(files: tuple, what: str, limited: bool = True, start: str | None
                 f"apply to Claude Code but not to this reader, which can't tell a /cd from a cd in a shell, or either from "
                 f"EnterWorktree, so {what}. Either cd back to the "
                 f"folder the session started in{f' ({start})' if start else ''} (the user can /cd back, or call ExitWorktree after "
-                f"a worktree), or ask the user to remove those keys from the file, or to "
-                "change max_tier or min_tier in /config.")
+                f"a worktree), or ask the user to remove those keys from the file, or to let Model Router's mod run (an "
+                "organization's allowManagedModsOnly stops it), or to set max_tier and min_tier to none in /config.")
         if not files:
             return line
         return unread_line(files, what, limited, start) + " Also, " + line
@@ -741,7 +748,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         out["reason"] = f"routing is {settings.mode}"
         return out
     if not usable:
-        if facts.closed >= set(reg.models):
+        if facts.closed - facts.held_out >= set(reg.models):
             out["reason"] = "availableModels and deniedModels leave no registry model open here, so the call is left as it is"
             return out
         opened = [m for m in reg.by_strength() if m not in facts.closed]
@@ -752,7 +759,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
                 f"so no model runs at or under it and {agent} can't start. Ask the user to change {facts.moved_by[moved]}, "
                 "or to raise max_tier in /config."))
             return out
-        if settings.cap and all(reg.stronger(m, settings.cap) for m in opened):
+        if opened and settings.cap and all(reg.stronger(m, settings.cap) for m in opened):
             out.update(action="deny", effort=None, reason=(
                 f"Model Router: max_tier is {settings.cap}, and availableModels and deniedModels leave open only "
                 f"models above it ({', '.join(opened)}), so {agent} can't start. Ask the user to raise max_tier to "
@@ -891,6 +898,9 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             out["held"] = (f"{asked}, weaker than {basis} {runs_on}" if runs_on
                            else f"{asked}, and the model the call would run on isn't known")
     top = out["bound"] = _top(reg, facts, rule, pinned, env_default, pick, inherits, implementer)
+    # A model the call names, and this plugin's reviewer and architect on their files' models, aren't held under the session's.
+    lifted = ((requested if source == "caller" and not facts.hold_named else None)
+              or (pinned if agent in (f"{PLUGIN_NAME}:reviewer", f"{PLUGIN_NAME}:architect") else None))
     first = None if redo or facts.redoes else _first(reg, facts, rule, pinned, env_default, pick, inherits)
     project_var = "CLAUDE_CODE_SUBAGENT_MODEL" in facts.project_pins
     if target is None and not redo:  # a redo always climbs, so `_redo` holds it to the cap and the floor
@@ -982,9 +992,11 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             note = f"{asks}, held to {top}: with no max_tier set, a project raises a call no higher than the session's model"
             out["held"] = _with_note(out["held"], note)
         target = top
+    if lifted and reg.clamp(target, usable) == reg.clamp(top if top and reg.stronger(lifted, top) else lifted, usable):
+        first = None  # only a project's raise the bounds leave above that model is held to the line
     if first and reg.models[target].trusted and reg.stronger(reg.clamp(target, usable), first):
         why += f"; a first run goes no higher than {first}, the strongest model under the session's {facts.session}"
-        target = first
+        target, chosen = first, True
     named = (tool_input.get("model") if source == "caller" else own_model if source == "pin"
              else rule.model if source == "rule" else None)
     clamped = reg.clamp(target, usable)
@@ -1005,7 +1017,23 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
                 + f", so the call names {low}")
         clamped = low
     within = [n for n in usable if not reg.stronger(n, limit)] if limit else usable
+    # The router picks the stand-in for a family that isn't usable; for one under the floor the user's floor is the pick.
+    chosen = chosen or clamped != low
     final = reg.past_lag(clamped, within, facts.lagging) if chosen else clamped
+    # The call stays on the model it would have run on where none under the bound is current, or where a file the router
+    # can't read may name an alias that no run has placed yet.
+    unmoved = not (env_default or own_model or definition is None)
+    # A call naming a family the lists close runs on the conversation's model, unless CLAUDE_CODE_SUBAGENT_MODEL is set.
+    closed_call = source == "caller" and target in facts.closed and not settings.subagent_model
+    stays = facts.near if closed_call else out["was"] or (facts.near if unmoved else None)
+    if special and stays and not closed_call and not out["was"]:
+        ran = explore_under_fable(reg, facts, settings, {"name": agent, **definition}, stays, SESSION)
+        stays = ran if ran and ran != SESSION and ran not in facts.closed else stays
+    if stays and not closed_call and stays not in usable:
+        stays = reg.clamp(stays, usable)
+    if (chosen and (final in facts.lagging or final in facts.unsure and agents.blind(definition)) and stays in usable
+            and reg.stronger(stays, final) and not (top and reg.stronger(stays, top))):
+        final = stays
     out["version"] = _version(reg, named, final)
     # Only the user's own exact ID reopens a family the lists close (`spawn._usable`), never a project's.
     project_id = (source == "rule" and clamped != target and target in facts.listed and not reg.family(rule.model)
@@ -1021,7 +1049,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         by = own.get(limit) if limit != facts.bound else None
         why += f", inside the bound, {limit}" + (f", which {by} sets" if by else "")
     if final != clamped:
-        why += f"; {clamped}'s alias runs an older model here"
+        why += f"; {clamped}'s alias {'runs' if clamped in facts.lagging else 'may run'} an older model here"
     # Effort is set whenever nobody chose it: on current models it is the cheaper lever for quality.
     effort = (ladder.effort_on(reg, Level.standard, final) if standard_effort else None if decided or unseen
               else reg.unnamed.effort if unnamed and final == unnamed else ladder.effort_on(reg, level, final))
@@ -1115,8 +1143,9 @@ def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: 
     effort, capped_note = capped(effort, facts.effort_caps.get(final), facts.effort_lock)
     # The session's effort floor can lift a kept effort, which is a step too.
     out["no_step"] = final == ran and not (effort and above(effort, before))
+    own_id = None if "CLAUDE_CODE_SUBAGENT_MODEL" in facts.project_pins else settings.subagent_model
     named = (facts.tool_input.get("model") or (rule.model if reg.family(rule.model) else None)
-             or (facts.definition or {}).get("model"))
+             or (facts.definition or {}).get("model") or (None if (facts.definition or {}).get("inherits") else own_id))
     out["version"] = _version(reg, named, final)
     out.update(model=final, source="router", level=_redo_level(reg, final, effort, done_level),
                escalated_from=done_level,

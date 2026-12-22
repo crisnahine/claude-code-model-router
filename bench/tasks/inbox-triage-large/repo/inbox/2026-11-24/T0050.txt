@@ -1,0 +1,54 @@
+Ticket: T0050
+Received: 2026-11-24 12:37
+From: Mira Fitzgerald <mira.fitzgerald@greylagenergy.example.org>
+Account: Greylag Energy (plan: Free)
+
+-- form --
+Section: alerts
+Problem: a feature we used last week is gone
+Refund requested: $300.00
+-- end form --
+
+I want to report something that makes the product hard to use for us. The page involved is alerts, and what we see is that a feature we used last week is gone. We use the product every day for our core work, so we notice a change quickly. Please tell me if you need a screen recording, and I will make one tonight. I have not made any changes to our contract or our plan, in case that matters. I would rather you keep the whole thread on this ticket so my team can follow it. We run the product on the latest version of two common browsers and the result is the same in both. If this is a known limit of the product, please say so and point me to where it is written down. We keep a short list of known issues on our side, and this one is not on it. Our own IT team looked at our network and found nothing that would explain it. Our invoice total this month was $7,974.28, in case that helps you find us.
+
+--- reply from Kofi (support) ---
+I have asked the team that owns this area to look at the logs for your workspace.
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+I checked the account and can see the activity you describe on the dates you gave.
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+
+--- details pasted by the customer ---
+2026-11-01 12:02:35 req-48339 POST /v2/events/6492 status=200 ms=1659
+2026-11-01 12:02:58 req-54731 GET /v2/items/5416 status=200 ms=870
+2026-11-01 12:04:10 req-71451 GET /v2/records/9811 status=409 ms=1947
+2026-11-01 12:05:25 req-42888 GET /internal/sessions/9196 status=409 ms=202
+2026-11-01 12:05:36 req-29171 PUT /v2/jobs/5915 status=404 ms=2035
+2026-11-01 12:05:50 req-59487 POST /app/events/6122 status=500 ms=1547
+2026-11-01 12:07:12 req-61196 PUT /internal/sessions/2250 status=204 ms=711
+2026-11-01 12:08:14 req-35871 GET /v2/items/1937 status=200 ms=1010
+2026-11-01 12:08:16 req-35761 GET /web/events/6966 status=200 ms=1877
+2026-11-01 12:08:40 req-99334 POST /app/items/8823 status=200 ms=2303
+2026-11-01 12:09:12 req-80959 PUT /app/sessions/6493 status=404 ms=843
+2026-11-01 12:10:02 req-42435 POST /internal/items/892 status=204 ms=363
+2026-11-01 12:10:15 req-16466 PUT /app/records/3580 status=200 ms=1820
+2026-11-01 12:11:34 req-26996 GET /v2/events/6393 status=200 ms=1684
+2026-11-01 12:11:37 req-95103 GET /web/sessions/3199 status=200 ms=587
+2026-11-01 12:11:42 req-27605 PUT /v2/events/6360 status=200 ms=2264
+2026-11-01 12:12:26 req-12249 POST /v2/items/3237 status=409 ms=1445
+2026-11-01 12:12:44 req-12481 POST /app/records/4677 status=204 ms=1922
+2026-11-01 12:13:01 req-89592 POST /web/items/1998 status=409 ms=69
+2026-11-01 12:14:22 req-99996 GET /v2/events/7148 status=200 ms=252
+2026-11-01 12:15:14 req-55472 POST /v2/items/2769 status=500 ms=248
+2026-11-01 12:16:18 req-38231 PUT /web/events/691 status=400 ms=1459
+2026-11-01 12:17:17 req-31969 PUT /v2/jobs/8737 status=404 ms=2172
+2026-11-01 12:17:53 req-95202 PUT /v2/events/8261 status=200 ms=1742
+2026-11-01 12:18:48 req-68149 GET /app/items/9260 status=500 ms=519
+2026-11-01 12:19:31 req-94527 PUT /v2/records/6807 status=400 ms=643
+
+--- follow-up from Mira ---
+It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. I checked your status page and it shows no incident, so I assume this is specific to our account. I can give you a login for a test user if you would like to see it for yourselves. We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine.
+
+--
+Mira Fitzgerald
+Greylag Energy
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

@@ -1,0 +1,86 @@
+[
+  {
+    "id": "E01",
+    "name": "Marguerite Anselm",
+    "grade": 4,
+    "home_city": "Columbus",
+    "note": "These pages are kept by the finance operations team. If a page here and what a person told you differ, the page wins, and the person should be asked to fix the page. Send corrections to the team's queue."
+  },
+  {
+    "id": "E02",
+    "name": "Tobias Renner",
+    "grade": 7,
+    "home_city": "Berlin",
+    "note": "A claim is paid by the payroll run that follows its approval. Finance does not pay a claim by hand, and an approved amount is never paid in cash. An amount that is owed back to the company is taken from the next run."
+  },
+  {
+    "id": "E03",
+    "name": "Ifeoma Daramola",
+    "grade": 8,
+    "home_city": "London",
+    "note": "Each claim is looked at by one person, who writes the result into the claim's history. The person who looks at a claim does not look at the same employee's next claim, so that two people see every employee over a year."
+  },
+  {
+    "id": "E04",
+    "name": "Kasimir Vance",
+    "grade": 5,
+    "home_city": "Chicago",
+    "note": "The claim files in this folder are exports from the expense system. The notes in them are written by the employees and kept as written. The fields of each line are what the system holds."
+  },
+  {
+    "id": "E05",
+    "name": "Lucinda Prewitt",
+    "grade": 9,
+    "home_city": "New York",
+    "note": "Dates are written year, month, day. Amounts are held in the smallest unit of their currency, so 3100 in US dollars is 31.00. The system holds no finer unit."
+  },
+  {
+    "id": "E06",
+    "name": "Oskar Lindqvist",
+    "grade": 6,
+    "home_city": "Leeds",
+    "note": "Employees can see the state of their claims on the expense page. A line shows as paid, part paid or not paid, with the amount. Questions about a line go to finance operations and not to the approver."
+  },
+  {
+    "id": "E07",
+    "name": "Pilar Montoya",
+    "grade": 3,
+    "home_city": "Lyon",
+    "note": "These pages are kept by the finance operations team. If a page here and what a person told you differ, the page wins, and the person should be asked to fix the page. Send corrections to the team's queue."
+  },
+  {
+    "id": "E08",
+    "name": "Dmitri Volkov",
+    "grade": 8,
+    "home_city": "Toronto",
+    "note": "A claim is paid by the payroll run that follows its approval. Finance does not pay a claim by hand, and an approved amount is never paid in cash. An amount that is owed back to the company is taken from the next run."
+  },
+  {
+    "id": "E09",
+    "name": "Hana Kobayashi",
+    "grade": 10,
+    "home_city": "Osaka",
+    "note": "Each claim is looked at by one person, who writes the result into the claim's history. The person who looks at a claim does not look at the same employee's next claim, so that two people see every employee over a year."
+  },
+  {
+    "id": "E10",
+    "name": "Gideon Marsh",
+    "grade": 2,
+    "home_city": "Calgary",
+    "note": "The claim files in this folder are exports from the expense system. The notes in them are written by the employees and kept as written. The fields of each line are what the system holds."
+  },
+  {
+    "id": "E11",
+    "name": "Noor Haddad",
+    "grade": 6,
+    "home_city": "Sydney",
+    "note": "Dates are written year, month, day. Amounts are held in the smallest unit of their currency, so 3100 in US dollars is 31.00. The system holds no finer unit."
+  },
+  {
+    "id": "E12",
+    "name": "Evander Pike",
+    "grade": 7,
+    "home_city": "Zurich",
+    "note": "Employees can see the state of their claims on the expense page. A line shows as paid, part paid or not paid, with the amount. Questions about a line go to finance operations and not to the approver."
+  }
+]

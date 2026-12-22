@@ -44,9 +44,11 @@ def differences(source: str) -> list[str]:
         "TWINS": {twin: name for name, spec in models.items() for twin in spec.get("twins") or ()},
         "ALIASES": dict(base["aliases"]),
         "PLAIN_NAME": cfg._PLAIN_NAME.pattern,
+        "UNDATED": list(cfg.DATED),
     }
     found = {"TIERS": strings(source, "TIERS"), "EFFORTS": strings(source, "EFFORTS"), "PINS": strings(source, "PINS"),
-             "TWINS": names(source, "TWINS"), "ALIASES": names(source, "ALIASES"), "PLAIN_NAME": plain_name(source)}
+             "TWINS": names(source, "TWINS"), "ALIASES": names(source, "ALIASES"), "PLAIN_NAME": plain_name(source),
+             "UNDATED": strings(source, "UNDATED")}
     return [f"{key}: router.ts has {found[key]!r}, expected {want!r}" for key, want in expected.items() if found[key] != want]
 
 
@@ -85,6 +87,9 @@ class RouterTsConstants(unittest.TestCase):
     def test_a_changed_effort_or_pin_is_found(self):
         self.assertEqual([d.split(":")[0] for d in self.mutated("'xhigh', 'max']", "'max', 'xhigh']")], ["EFFORTS"])
         self.assertEqual([d.split(":")[0] for d in self.mutated(", 'CLAUDE_CODE_EFFORT_LEVEL']", "]")], ["PINS"])
+
+    def test_a_changed_undated_id_is_found(self):
+        self.assertEqual([d.split(":")[0] for d in self.mutated(", 'claude-opus-4-1']", "]")], ["UNDATED"])
 
     def test_a_changed_plain_name_pattern_is_found(self):
         self.assertEqual([d.split(":")[0] for d in self.mutated("{1,100}$/\n// The mod", "{1,64}$/\n// The mod")], ["PLAIN_NAME"])

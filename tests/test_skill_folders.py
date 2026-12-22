@@ -28,6 +28,7 @@ class SkillWalkEdges(tsf.SkillCase):
 
     def test_the_home_folder_is_left_out_of_a_project_chain(self):
         self.options(max_tier="sonnet")
+        self.held()
         base = Path(self.tmp.name)
         proj = base / "h" / "proj"
         proj.mkdir(parents=True)
@@ -90,6 +91,7 @@ class SkillWalkEdges(tsf.SkillCase):
 
     def test_a_session_in_the_home_folder_walks_no_folder_below_it(self):
         self.options(max_tier="sonnet")
+        self.held()
         self.put("context: fork\nmodel: opus\n", self.project / "apps" / "web" / ".claude" / "skills", name="deploy")
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
             self.assertTrue(self.denied(self.project))
@@ -295,14 +297,15 @@ class FoldersTheLookupReads(tsf.SkillCase):
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
             self.assertTrue(self.reason(other))
 
-    def test_the_nearest_folders_skill_is_named_first(self):
+    def test_the_start_folders_skill_runs_over_a_nested_twin_with_the_hooks_cwd_beside_the_twin(self):
+        # A skill folder of exactly the name in the start folder runs over a nested one (skills.md), wherever a `cd` went.
         self.options(max_tier="sonnet")
         (self.project / ".git").mkdir()
         web = self.project / "apps" / "web"
-        self.put(self.FORK, web / ".claude" / "skills", name="deploy")
+        self.put("context: fork\nmodel: haiku\n", web / ".claude" / "skills", name="deploy")
         self.put(self.FORK, name="deploy")
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
-            self.assertIn("(.claude/skills/deploy/SKILL.md)".replace("/", os.sep), self.reason(web).replace("/", os.sep))  # shown from the cwd
+            self.assertIn("opus", self.reason(web))
 
     def test_a_launch_repository_another_user_owns_still_settles_a_root_skill(self):
         (self.project / ".git").mkdir()
@@ -636,7 +639,9 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
             f"---\nname: reviewer\ndescription: d\nmodel: {model}\n---\nDo it.\n".encode("utf-8"))
 
     def denied(self, *argv: str, cwd: Path | None = None) -> bool:
-        with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", *argv]):
+        # The mod runs, so the skill file the test made after the start it sets doesn't refuse by its own times.
+        with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", *argv]), \
+                mock.patch("modelrouter.session.mod_runs", lambda *args: True, create=True):
             out = hooks.pre_skill({"session_id": "s1", "cwd": str(cwd or self.project), "tool_name": "Skill",
                                    "tool_input": {"skill": "deploy"}})
         return bool(out) and out["hookSpecificOutput"]["permissionDecision"] == "deny"
@@ -724,18 +729,19 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
 
     def test_a_folder_listed_at_the_start_still_counts_after_the_list_is_gone(self):
         """Measured on Claude Code 2.1.349: it keeps the skills it loaded at the start."""
+        self.held()
         extra = Path(self.tmp.name) / "extra"
         (self.project / ".git").mkdir()
         self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills", name="far")
         path = self.listing(self.project, str(extra))
-        os.environ["CLAUDE_PID"], began = "4242", time.time() + 60
+        os.environ["CLAUDE_PID"], began = "499994242", time.time() + 60
         call = {"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill", "tool_input": {"skill": "far"}}
         with mock.patch.object(agents.launch, "started", return_value=began), \
                 mock.patch.object(skills.launch, "argv", lambda pid: ["claude"]):
             hooks.session_start({"session_id": "s1", "source": "startup", "cwd": str(self.project)})
             path.unlink()
             self.assertEqual(hooks.pre_skill(call)["hookSpecificOutput"]["permissionDecision"], "deny")
-            os.environ["CLAUDE_PID"] = "4343"  # a session that started with no list
+            os.environ["CLAUDE_PID"] = "499994343"  # a session that started with no list
             self.assertIsNone(hooks.pre_skill(call))
 
     def test_a_relative_added_folder_is_read_from_where_the_session_started(self):
@@ -851,7 +857,12 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         with mock.patch.object(skills.launch, "argv", lambda pid: None):  # nothing read at all, as on Windows
             out = hooks.pre_skill({"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill",
                                    "tool_input": {"skill": "deploy"}})
-        self.assertIsNone(out)
+        # Without the mod, no skill holds a name then: --setting-sources may leave the project's unloaded.
+        self.assertIn("launch arguments can't be read for sure", out["hookSpecificOutput"]["permissionDecisionReason"])
+        self.held()
+        with mock.patch.object(skills.launch, "argv", lambda pid: None):
+            self.assertIsNone(hooks.pre_skill({"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill",
+                                               "tool_input": {"skill": "deploy"}}))
         self.options(max_tier="none")
         self.assertFalse(self.denied("--bg-spare", "/tmp/claim.sock"))
         self.assertTrue(agents.blind(agents.above_project("reviewer", None, ["claude", "--bg-spare", "x"], self.project)))
@@ -936,7 +947,7 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         with mock.patch.object(agents.launch, "started", return_value=began):
             self.assertTrue(self.denied())
 
-    def remember(self, began: float, pid: str = "4242") -> None:
+    def remember(self, began: float, pid: str = "499994242") -> None:
         os.environ["CLAUDE_PID"] = pid
         with mock.patch.object(agents.launch, "started", return_value=began):
             agents.remember_folders([self.project])
@@ -982,7 +993,7 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         self.assertTrue(self.checked(began + 10))
         (claude / "agents").unlink()
         (claude / "agents").symlink_to(other / ".claude" / "agents", target_is_directory=True)
-        os.environ["CLAUDE_PID"] = "4343"  # no record: as before, only times count
+        os.environ["CLAUDE_PID"] = "499994343"  # no record: as before, only times count
         self.assertFalse(self.checked(began + 10))
 
     def test_a_folder_the_start_loaded_from_still_counts_after_a_git_init_below_it(self):
@@ -991,7 +1002,7 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         sub.mkdir()
         (self.project / ".git").mkdir()
         self.agent(self.project, "opus")
-        os.environ.update(CLAUDE_PID="4242", CLAUDE_PROJECT_DIR=str(sub))
+        os.environ.update(CLAUDE_PID="499994242", CLAUDE_PROJECT_DIR=str(sub))
         began = time.time() + 60
         with mock.patch.object(agents.launch, "started", return_value=began), \
                 mock.patch.object(skills.launch, "argv", lambda pid: ["claude"]):
@@ -999,18 +1010,18 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         self.assertTrue(self.checked(began, sub))
         (sub / ".git").mkdir()
         self.assertTrue(self.checked(began, sub))
-        os.environ["CLAUDE_PID"] = "4343"  # no record: every folder up to the home folder is searched
+        os.environ["CLAUDE_PID"] = "499994343"  # no record: every folder up to the home folder is searched
         self.assertTrue(self.checked(began, sub))
         with mock.patch.object(agents.Path, "home", return_value=self.project):
             self.assertFalse(self.checked(began, sub))
         # The agent lookup too: the root's opus agent, not the user's sonnet one of that name, is what Claude Code runs.
-        os.environ["CLAUDE_PID"] = "4242"
+        os.environ["CLAUDE_PID"] = "499994242"
         (sub / ".claude").mkdir()
         shutil.move(str(self.project / ".claude" / "skills"), str(sub / ".claude" / "skills"))
         (self.home / "agents").mkdir()
         (self.home / "agents" / "reviewer.md").write_bytes(b"---\nname: reviewer\ndescription: d\nmodel: sonnet\n---\nx\n")
         self.assertTrue(self.checked(began, sub))
-        os.environ["CLAUDE_PID"] = "4343"
+        os.environ["CLAUDE_PID"] = "499994343"
         self.assertTrue(self.checked(began, sub))
         elsewhere = Path(self.tmp.name) / "elsewhere"  # a hook run outside the folder the session started in
         elsewhere.mkdir()
@@ -1018,7 +1029,7 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(elsewhere)}):  # the hook's own folder counts too
             self.assertTrue(self.checked(began, sub))
 
-    def linked(self, pid: str = "4242") -> tuple[Path, float]:
+    def linked(self, pid: str = "499994242") -> tuple[Path, float]:
         """A linked worktree of the project, outside it, whose session started with the opus agent in the project."""
         main, tree = self.project, Path(self.tmp.name) / "w1"
         (main / ".git" / "worktrees" / "w1").mkdir(parents=True, exist_ok=True)
@@ -1039,9 +1050,9 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         self.assertTrue(self.checked(began, tree))
         (tree / ".git").unlink()
         self.assertTrue(self.checked(began, tree))
-        os.environ["CLAUDE_PID"] = "4343"  # with no record the main checkout can't be found
+        os.environ["CLAUDE_PID"] = "499994343"  # with no record the main checkout can't be found
         self.assertFalse(self.checked(began, tree))
-        os.environ["CLAUDE_PID"] = "4242"
+        os.environ["CLAUDE_PID"] = "499994242"
         (tree / ".claude" / "skills").mkdir(parents=True)  # a folder made after the start loads nothing in its place
         self.assertTrue(self.checked(began, tree))
 
@@ -1053,7 +1064,7 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         made = [max(info.st_mtime, info.st_ctime) for info in map(os.lstat, (tree / ".git", tree / ".claude" / "skills"))]
         cases = (([], made[1] + 5, True), ([], sum(made) / 2, False), ([], made[0] - 5, False),
                  (["--worktree"], made[0] - 5, True), (["-w"], sum(made) / 2, False))
-        for pid, (flags, began, had) in enumerate(cases, 5000):
+        for pid, (flags, began, had) in enumerate(cases, 499995000):
             os.environ["CLAUDE_PID"] = str(pid)  # a process's first record stands, so each case is its own process
             with self.subTest(flags=flags, began=began), mock.patch.object(agents.launch, "started", return_value=began), \
                     mock.patch.object(agents.launch, "argv", lambda pid: ["claude", *flags]):
@@ -1069,7 +1080,7 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         time.sleep(0.1)
         (tree / ".claude").symlink_to(old, target_is_directory=True)
         began = (before + os.lstat(tree / ".claude").st_ctime) / 2
-        for pid, shape in enumerate(("linked", "reset"), 5000):
+        for pid, shape in enumerate(("linked", "reset"), 499995000):
             if shape == "reset":
                 (tree / ".claude").unlink()
                 (tree / ".claude" / "skills").mkdir(parents=True)
@@ -1093,12 +1104,13 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         self.agent(tree, "sonnet")
         self.put("context: fork\nagent: reviewer\n", tree / ".claude" / "skills", name="deploy")
         # A record a clear, a compaction or an in-session resume kept first came after the start, so names nothing made.
-        for pid, flags, source, refused in (("4242", ["--worktree"], "startup", False), ("4343", [], "startup", True),
+        for pid, flags, source, refused in (("499994242", ["--worktree"], "startup", False), ("499994343", [], "startup", True),
                                             ("4444", ["--worktree"], "compact", True), ("4545", ["--worktree"], "clear", True),
                                             ("4646", ["--worktree"], "resume", True), ("4747", ["--worktree"], "fork", True),
                                             ("4848", ["--worktree", "--resume", "x"], "resume", False),
                                             ("4949", ["--worktree", "-c"], "resume", False)):
             os.environ.update(CLAUDE_PID=pid, CLAUDE_PROJECT_DIR=str(tree))
+            time.sleep(0.1)  # past the slack `launch.changed_by` gives the last edit
             with self.subTest(flags=flags, source=source), mock.patch.object(agents.launch, "started", return_value=began), \
                     mock.patch.object(agents.launch, "argv", lambda pid: ["claude", *flags]):
                 with mock.patch.object(agents.store, "now", time.time):  # the record keeps the real time it was made
@@ -1118,7 +1130,7 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         before = max(max(info.st_mtime, info.st_ctime) for info in map(os.lstat, (old, tree / ".claude")))
         time.sleep(0.1)
         (old / "skills").mkdir()
-        os.environ["CLAUDE_PID"] = "5000"
+        os.environ["CLAUDE_PID"] = "499995000"
         with mock.patch.object(agents.launch, "started", return_value=(before + os.lstat(old / "skills").st_ctime) / 2):
             agents.remember_folders([], [tree])
             self.assertEqual([entry[2] for entry in agents.recorded_through()], [False])
@@ -1133,7 +1145,7 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         self.assertTrue(self.checked(began, tree))
         # A worktree that started with a commands folder of its own runs its own command.
         (tree / ".claude" / "commands" / "deploy.md").write_bytes(b"---\ndescription: d\n---\nShip it.\n")
-        tree, began = self.linked(pid="4343")
+        tree, began = self.linked(pid="499994343")
         (tree / ".git").unlink()
         self.assertFalse(self.checked(began, tree))
 
@@ -1149,20 +1161,35 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         path = store.data_dir() / f"{agents.FOLDERS}.json"
         dead = {str(pid): {"started": 5.0, "folders": {}, "roots": []} for pid in range(1, 301)}
         store.try_update(path, lambda data: data.update(dead, **{"77": {"started": 50.0, "folders": {}, "roots": []}}))
-        os.environ["CLAUDE_PID"] = "4242"
-        with mock.patch.object(agents.launch, "started", side_effect=lambda pid: {"4242": 1000.0, "77": 50.0}.get(str(pid))):
+        os.environ["CLAUDE_PID"] = "499994242"
+        with mock.patch.object(agents.launch, "started", side_effect=lambda pid: {"499994242": 1000.0, "77": 50.0}.get(str(pid))):
             agents.remember_folders([self.project])
-            self.assertEqual(sorted(store.load_state_file(path, durable=False)), ["4242", "77"])
+            self.assertEqual(sorted(store.load_state_file(path, durable=False)), ["499994242", "77"])
             self.assertEqual(agents.recorded(self.project), [self.project])
+
+    def test_each_process_keeps_its_skill_record_apart_and_a_dead_ones_goes(self):
+        folder = store.data_dir()
+        (folder / f"{agents.FOLDERS}-1.json").write_text('{"started": 5.0, "skills": {}}')
+        os.utime(folder / f"{agents.FOLDERS}-1.json", (time.time() - 120, time.time() - 120))
+        (folder / f"{agents.FOLDERS}-5.json").write_text('{"started": 5.0, "skills": {}}')
+        (folder / f"{agents.FOLDERS}-77.json").write_text('{"started": 50.0, "skills": {"held": {}}}')
+        store.try_update(folder / f"{agents.FOLDERS}.json", lambda data: data.update({"77": {"started": 50.0, "skills": True}}))
+        os.environ["CLAUDE_PID"] = "499994242"
+        with mock.patch.object(agents.launch, "started", side_effect=lambda pid: {"499994242": 1000.0, "77": 50.0}.get(str(pid))):
+            agents.remember_folders([self.project], skills=lambda made: {"held": {"x": None}})
+            self.assertEqual(agents.recorded_skills(), {"held": {"x": None}})
+        self.assertEqual(sorted(p.name for p in folder.glob(f"{agents.FOLDERS}-*.json")),
+                         [f"{agents.FOLDERS}-499994242.json", f"{agents.FOLDERS}-5.json", f"{agents.FOLDERS}-77.json"])
+        self.assertIs(store.load_entry(agents.FOLDERS, "499994242")["skills"], True)
 
     def test_a_session_start_records_each_project_agents_folder_once_per_process(self):
         self.agent(self.project, "sonnet")
-        os.environ["CLAUDE_PID"] = "4242"
+        os.environ["CLAUDE_PID"] = "499994242"
         with mock.patch.object(agents.launch, "started", return_value=1000.0), \
                 mock.patch.object(skills.launch, "argv", lambda pid: ["claude"]):
             hooks.session_start({"session_id": "s1", "source": "startup", "cwd": str(self.project)})
         seen = agents._remembered(1000.0)
-        self.assertEqual(seen[str(self.project / ".claude" / "agents")], agents._identity(self.project / ".claude" / "agents"))
+        self.assertTrue(agents.same_folder(self.project / ".claude" / "agents", seen[str(self.project / ".claude" / "agents")]))
         with mock.patch.object(agents.launch, "started", return_value=None):
             agents.remember_folders([Path(self.tmp.name)])  # no start time read, as on Windows: nothing is kept
         self.assertEqual(agents._remembered(1000.0), seen)
@@ -1174,9 +1201,10 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
     def test_with_no_limit_a_changed_agent_file_is_read_as_it_is(self):
         self.options(max_tier="none")
         self.agent(self.project, "sonnet")
-        with mock.patch.object(skills.launch, "started", return_value=time.time() + 60) as started:
+        # The skill file setUp made reads as the one Claude Code read at the start.
+        with mock.patch.object(skills.launch, "started", return_value=time.time() - 60), \
+                mock.patch.object(skills, "_unloaded", return_value=""):
             self.assertFalse(self.denied())
-        started.assert_not_called()
 
     def test_a_plugin_agents_name_given_with_agents_outranks_the_plugins(self):
         self.put("context: fork\nagent: model-router:scout\n", name="deploy")
@@ -1209,8 +1237,9 @@ class AFolderOnlyMaybeAddedOutranksNoNestedSkill(tsf.SkillCase):
             with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", *argv]):
                 return bool(self.asked("ship"))
         self.assertTrue(denied())
-        self.assertFalse(denied("--add-dir", str(extra)))
-        self.assertTrue(denied("--not-an-option", "--add-dir", str(extra)))
+        self.assertFalse(denied("-p", "--add-dir", str(extra)))
+        self.assertTrue(denied("--add-dir", str(extra)))
+        self.assertTrue(denied("-p", "--not-an-option", "--add-dir", str(extra)))
 
 
 class AGitLinkThatCanNotBeLookedAt(tsf.SkillCase):
@@ -1293,6 +1322,7 @@ class IgnoreRulesNeedAGitFolderOrFile(tsf.SkillCase):
     def setUp(self):
         super().setUp()
         self.options(max_tier="sonnet")
+        self.held()
         self.put("context: fork\nmodel: opus\n", self.project / "node_modules" / "pkg" / ".claude" / "skills", name="forky")
         (self.project / ".gitignore").write_text("node_modules/\n", encoding="utf-8")
 

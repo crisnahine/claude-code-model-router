@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: emberbar
+Version: 2.10.4
+Summary: Splits long text into pieces that respect sentence and paragraph breaks.
+Home-page: https://example.org/emberbar
+Author: Northgate Open Tools
+Requires-Python: >=3.8

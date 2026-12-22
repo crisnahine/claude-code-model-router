@@ -34,7 +34,7 @@
     "sonnet": "high"
   },
   "newest": {
-    "$comment": "The newest full model ID of each family, which an older ID or a lagging alias is measured against. Every provider in older_aliases takes this Claude API form: Bedrock and Agent Platform map it to their own ID, Foundry sends it as the deployment name, and Claude Platform on AWS and Claude Models on Google Cloud use it as is (https://platform.claude.com/docs/en/about-claude/models/overview.md).",
+    "$comment": "The newest full model ID of each family, which an older ID or a lagging alias is measured against, on every supported Claude Code version. Every provider in older_aliases takes this Claude API form: Bedrock and Agent Platform map it to their own ID, Foundry sends it as the deployment name, and Claude Platform on AWS and Claude Models on Google Cloud use it as is (https://platform.claude.com/docs/en/about-claude/models/overview.md).",
     "opus": "claude-opus-5-5",
     "sonnet": "claude-sonnet-5-5",
     "haiku": "claude-haiku-5-5"
@@ -47,7 +47,19 @@
     "mantle": {"sonnet": "claude-sonnet-5", "haiku": "claude-haiku-4-5"},
     "vertex": {"haiku": "claude-haiku-4-5"},
     "foundry": {"haiku": "claude-haiku-4-5"},
-    "gateway": {"fable": "claude-fable-5"}
+    "gateway": {"fable": "claude-fable-5", "haiku": "claude-haiku-4-5"}
+  },
+  "later_aliases": {
+    "$comment": "The families whose alias runs a later model than newest names from the Claude Code version in `from` on (version history in https://code.claude.com/docs/en/model-config.md). There the alias goes through, and these IDs are what it is judged by. Only the step guard sends one, where a variable or a list keeps it from the alias. They don't apply on a gateway, and on mantle only the step guard judges the alias by them. On Bedrock where the region is in the EU or Asia Pacific or isn't named, or where the Claude Code version isn't known, the alias can keep the older_aliases row, and the model a run reports decides.",
+    "from": "2.1.354",
+    "opus": "claude-opus-5-6",
+    "sonnet": "claude-sonnet-5-6"
+  },
+  "blocked_aliases": {
+    "$comment": "The versions Claude Code moves a family's alias to where availableModels or deniedModels blocks the one it runs, newest first. Where the lists permit none of them, the call runs on the conversation's model. Read off live requests on 2.1.352 and 2.1.354 on the Anthropic API, Claude Platform on AWS, Claude Models on Google Cloud, Bedrock, Mantle, Agent Platform and Foundry. Mantle moves to no Opus before 4.7 and no Sonnet before 5.",
+    "opus": ["claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-opus-4-5"],
+    "sonnet": ["claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6"],
+    "haiku": ["claude-haiku-5-5", "claude-haiku-4-5"]
   },
   "levels": {
     "lookup": {

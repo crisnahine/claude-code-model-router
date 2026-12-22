@@ -1,0 +1,54 @@
+Ticket: T0006
+Received: 2026-11-03 12:50
+From: Mira Fitzgerald <mira.fitzgerald@brackwaterfreight.example.org>
+Account: Brackwater Freight (plan: Starter)
+
+-- form --
+Section: Exports
+Problem: a number on the page looks wrong
+Refund requested: none
+-- end form --
+
+A task that moves our data around did not finish the way it should. The page involved is Exports, and what we see is that a number on the page looks wrong. If this is a known limit of the product, please say so and point me to where it is written down. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. Two of my colleagues see exactly what I see, so I do not think it is only my computer. The people most affected are in our operations team, who rely on this for their daily routine. Nobody on our side changed anything in the settings before this started, as far as we can tell. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. Please tell me if you need a screen recording, and I will make one tonight. We are happy to jump on a call if that is faster than writing back and forth. Our invoice total this month was $3,318.93, in case that helps you find us.
+
+--- reply from Ravi (support) ---
+I have asked the team that owns this area to look at the logs for your workspace.
+While we look, you can keep working as you do now; nothing you do will make this worse.
+I attached the support article that covers the usual causes, in case one of them fits.
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+
+--- details pasted by the customer ---
+2026-11-01 14:54:15 req-21231 GET /internal/records/8048 status=200 ms=184
+2026-11-01 14:54:24 req-18581 GET /v2/jobs/8334 status=500 ms=523
+2026-11-01 14:55:19 req-93102 GET /web/sessions/9472 status=200 ms=448
+2026-11-01 14:56:33 req-43191 POST /internal/events/6929 status=409 ms=1590
+2026-11-01 14:57:35 req-84909 POST /internal/items/1358 status=409 ms=1390
+2026-11-01 14:58:01 req-17954 GET /app/events/2237 status=500 ms=1300
+2026-11-01 14:58:04 req-56726 POST /app/sessions/3915 status=404 ms=237
+2026-11-01 14:58:24 req-87444 GET /web/jobs/7631 status=404 ms=260
+2026-11-01 14:59:13 req-65155 POST /v2/items/4731 status=409 ms=1601
+2026-11-01 15:00:32 req-72174 PUT /v2/items/7033 status=400 ms=131
+2026-11-01 15:01:17 req-72399 GET /v2/items/8913 status=200 ms=263
+2026-11-01 15:02:29 req-77543 GET /v2/events/2196 status=200 ms=1293
+2026-11-01 15:02:43 req-34575 POST /internal/sessions/4278 status=200 ms=89
+2026-11-01 15:04:01 req-12513 PUT /v2/records/4008 status=500 ms=359
+2026-11-01 15:04:17 req-13631 GET /v2/records/8610 status=200 ms=1923
+2026-11-01 15:04:41 req-82110 PUT /v2/jobs/4676 status=500 ms=100
+2026-11-01 15:05:28 req-52332 GET /v2/jobs/3234 status=200 ms=685
+2026-11-01 15:05:42 req-95387 GET /web/records/8513 status=200 ms=2245
+2026-11-01 15:07:06 req-24976 POST /v2/events/3487 status=204 ms=1131
+2026-11-01 15:07:46 req-11606 PUT /v2/jobs/4022 status=204 ms=576
+2026-11-01 15:07:47 req-82483 GET /v2/items/634 status=204 ms=1843
+2026-11-01 15:08:07 req-48927 PUT /internal/sessions/9063 status=200 ms=73
+2026-11-01 15:08:45 req-77627 PUT /web/sessions/1139 status=204 ms=616
+2026-11-01 15:10:07 req-21178 POST /app/sessions/8322 status=404 ms=1322
+2026-11-01 15:10:20 req-79505 PUT /web/records/4352 status=200 ms=1043
+2026-11-01 15:11:31 req-40562 PUT /web/records/3972 status=409 ms=137
+
+--- follow-up from Mira ---
+Our own IT team looked at our network and found nothing that would explain it. We keep a short list of known issues on our side, and this one is not on it. I can give you a login for a test user if you would like to see it for yourselves. A similar thing happened last spring and cleared by itself after a day, but this time it has lasted longer.
+
+--
+Mira Fitzgerald
+Brackwater Freight
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

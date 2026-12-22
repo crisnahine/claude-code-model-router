@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: emberpatch
+Version: 4.8.4
+Summary: Builds and signs a short-lived token from a set of claims and checks it on the way back.
+Home-page: https://example.org/emberpatch
+Author: the quillbar authors
+Requires-Python: >=3.8

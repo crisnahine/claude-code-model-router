@@ -225,6 +225,111 @@ def lock_rows(spawn_locks: dict) -> list[dict]:
                      "files": {name: round(count / len(spawns), 2) for name, count in sorted(files.items())}})
     return rows
 
+# Kept a file per Claude Code process, and per transcript for the marks, so the rows name the pattern.
+SKILL_FILES = {"folder-records": "folder-records-<pid>.json", "transcript-marks": "transcript-marks-<pid>-<digest>.json",
+               "refused-skills": "refused-skills-<pid>.json"}
+SKILL = "---\nname: {0}\ndescription: d\ncontext: fork\nmodel: {1}\n---\nbody\n"
+
+
+@contextlib.contextmanager
+def stand_ins(count: int):
+    """Live processes to stand for Claude Code ones, each with its own start time."""
+    procs = [subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE)
+             for _ in range(count)]
+    try:
+        yield [str(proc.pid) for proc in procs]
+    finally:
+        for proc in procs:
+            proc.kill()
+            proc.wait()
+            proc.stdin.close()
+
+
+def skill_files(base: Path, name: str, steps: int, offset: int, pids: list[str], tops: int, agents: int,
+                logs: int | None, watch: dict | None = None) -> None:
+    """Skill calls through the real hooks, one nested skill for each step, above the session's model. The Skill hook
+    refuses it with no limit set (`refused-skills`) and judges it again after the file changed, reading the transcript
+    and the transcripts of `agents` subagents (`transcript-marks`). A session start under a limit then records the
+    start folder, where a top folder was swapped for a new one (`folder-records`). Steps go to the processes in turn,
+    over `logs` transcripts, or a new one each with None."""
+    from modelrouter import hooks, store
+    project = base / name / "project"
+    (project / ".git").mkdir(parents=True, exist_ok=True)
+    for n in range(tops if offset == 0 else 0):
+        (project / f"top{n}").mkdir(exist_ok=True)
+    os.environ.update({"CLAUDE_PLUGIN_DATA": str(base / name / "data"), "CLAUDE_PROJECT_DIR": str(project)})
+    session = {"session_id": "s1", "cwd": str(project)}
+    for i in range(offset, offset + steps):
+        os.environ["CLAUDE_PID"] = pids[i % len(pids)]
+        log = base / name / f"t{i if logs is None else i % logs}.jsonl"
+        if not log.exists():
+            log.write_text(json.dumps({"type": "assistant", "message": {"content": []}}) + "\n", encoding="utf-8")
+            (log.parent / log.stem / "subagents").mkdir(parents=True)
+            for n in range(agents):
+                (log.parent / log.stem / "subagents" / f"agent-{n}.jsonl").write_text("{}\n", encoding="utf-8")
+        skill = project / "apps" / f"p{i}" / ".claude" / "skills" / f"s{i}"
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text(SKILL.format(f"s{i}", "fable"), encoding="utf-8")
+        shutil.rmtree(project / "apps" / f"p{i - 6}", ignore_errors=True)  # so a start's chains don't grow with the run
+        shutil.rmtree(project / f"top{i}", ignore_errors=True)
+        (project / f"top{i + tops}").mkdir()
+        call = {**session, "tool_name": "Skill", "tool_input": {"skill": f"s{i}"}, "transcript_path": str(log)}
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
+        hooks.session_start({**session, "source": "startup", "model": SESSION_MODEL})
+        hooks.pre_skill(call)
+        (skill / "SKILL.md").write_text(SKILL.format(f"s{i}", "haiku"), encoding="utf-8")
+        hooks.pre_skill(call)
+        os.environ["CLAUDE_PLUGIN_OPTION_MAX_TIER"] = "opus"
+        hooks.session_start({**session, "source": "startup", "model": SESSION_MODEL})
+        if watch is not None:
+            sizes: dict[str, int] = {}
+            for p in store.data_dir().iterdir():
+                if p.suffix == ".json":
+                    family = next((f for f in SKILL_FILES if p.name.startswith(f"{f}-")), p.name)
+                    sizes[family] = sizes.get(family, 0) + p.stat().st_size
+            for file, size in sizes.items():
+                watch[file] = max(watch.get(file, 0), size)
+    os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
+
+
+def skill_rows(base: Path, calls: int) -> tuple[list[dict], dict[str, bool]]:
+    """The three files the Skill hook keeps for a Claude Code process: their size for one process at every cap, and whether
+    each stays bounded with the caps lowered and the run carried past them twice."""
+    if os.name == "nt":  # the plugin keeps none of them there
+        return [], {}
+    from modelrouter import skills, store
+    rows: list[dict] = []
+    with stand_ins(1) as pids:
+        steps = max(skills.KEPT_REFUSED, skills.KEPT_RECORDS) + 6
+        skill_files(base, "skills-caps", steps, 0, pids, skills.START_FOLDERS, skills.LOAD_FILES, 1)
+        data = base / "skills-caps" / "data"
+        largest = {family: max(data.glob(f"{family}-*.json"), key=lambda p: p.stat().st_size) for family in SKILL_FILES}
+        kept = {family: json.loads(path.read_text(encoding="utf-8")) for family, path in largest.items()}
+        reached = {"folder-records": len(kept["folder-records"]["records"]) == skills.KEPT_RECORDS,
+                   "transcript-marks": len(kept["transcript-marks"]["files"]) == skills.LOAD_FILES + 1,
+                   "refused-skills": len(kept["refused-skills"]["files"]) == skills.KEPT_REFUSED}
+    rows = [{"file": SKILL_FILES[family], "bytes_after": path.stat().st_size, "at_caps": reached[family]}
+            for family, path in largest.items()]
+    caps = {(skills, "KEPT_REFUSED"): 4, (skills, "KEPT_RECORDS"): 4, (skills, "START_FOLDERS"): 3,
+            (skills, "LOAD_FILES"): 3, (store, "KEEP_ENTRIES"): 5}
+    saved = {key: getattr(*key) for key in caps}
+    verdict = {}
+    rounds = max(40, calls // 5)
+    for module, name in caps:
+        setattr(module, name, caps[module, name])
+    try:
+        with stand_ins(8) as pids:
+            first: dict = {}
+            skill_files(base, "skills-bound", rounds, 0, pids, 3, 3, None, first)
+            second: dict = {}
+            skill_files(base, "skills-bound", 2 * rounds, rounds, pids, 3, 3, None, second)
+    finally:
+        for (module, name), value in saved.items():
+            setattr(module, name, value)
+    for family, shown in SKILL_FILES.items():
+        verdict[shown] = family in first and second.get(family, 0) <= first[family] * 1.25 + 256
+    return rows, verdict
+
 
 def in_process(base: Path, calls: int, runs: int):
     """Imports the runtime against a throwaway data dir, times one routing decision, and
@@ -347,11 +452,15 @@ def in_process(base: Path, calls: int, runs: int):
             # Slack scaled to the file, so a file of tiny entries still shows its growth.
             verdict[name] = verdict.get(name, True) and after <= before * 1.25 + 256
     os.environ["CLAUDE_PLUGIN_DATA"] = str(box.root / "data")
+    os.environ.pop("CLAUDE_PID", None)
+    skill_state, skill_verdict = skill_rows(base, calls)
 
     state = [{"file": name, "bytes_after": grown.get(name, 0),
               "bytes_per_1000_calls": round(grown.get(name, 0) * 1000 / calls),
               "bounded": verdict.get(name, "not exercised")}
              for name in sorted(set(grown) | set(verdict) | set(STATE_FILES))]
+    state += [{**row, "bytes_per_1000_calls": None, "bounded": skill_verdict.get(row["file"], "not exercised")}
+              for row in skill_state]
     label = "config.load + spawn.facts + router.decide (in process)"
     return summary(decide, digits=2, command=label, phase="warm"), state, locks
 
@@ -491,7 +600,7 @@ def main() -> int:
     print(table([{**row, "files": ", ".join(f"{k} {v}" for k, v in row["files"].items())} for row in locks],
                 ("path", "spawns", "per_spawn", "files")))
     print(f"\nState after {args.calls} routed calls\n")
-    print(table(state, ("file", "bytes_after", "bytes_per_1000_calls", "bounded")))
+    print(table(state, ("file", "bytes_after", "bytes_per_1000_calls", "at_caps", "bounded")))
     return 0
 
 

@@ -1,0 +1,64 @@
+{
+  "cases": [
+    {
+      "plan": "business",
+      "region": "us",
+      "cause": "provider",
+      "region_wide": false,
+      "doc_defect": false,
+      "detected": "2026-03-17 22:00",
+      "restored": "2026-03-17 22:59",
+      "maintenance": null,
+      "report_published": "2026-03-17",
+      "claim_filed": "2026-03-25",
+      "id": "C-05",
+      "customer": "Elmstead Health",
+      "notes": "Customer: Elmstead Health. Plan business, region United States. Our monitor raised the alert at 22:00 on 2026-03-17, and the service was back at 22:59 on 2026-03-17. Our incident report was published on 2026-03-17. The customer filed the claim on 2026-03-25. Support asked the customer for a sample of the failing requests, and the customer sent a short file. The customer's finance contact was copied on the claim, at the customer's request. No data was lost, and the customer did not ask for the work to be redone. The review of the incident is filed under the team's usual folder and was read by the duty manager. The on-call engineer opened a ticket and linked the customer's earlier ticket about the same service. The customer's own monitoring showed the same drop and sent them an alert before ours did. The customer asked whether the credit would show on the next invoice, and support said it would. A second customer on the same cluster wrote in, and their ticket was joined to this one. The incident is counted once in the team's weekly report, whatever the number of tickets opened for it."
+    },
+    {
+      "plan": "business",
+      "region": "ap-south",
+      "cause": "provider",
+      "region_wide": false,
+      "doc_defect": false,
+      "detected": "2026-04-08 04:20",
+      "restored": "2026-04-08 05:20",
+      "maintenance": null,
+      "report_published": "2026-04-08",
+      "claim_filed": "2026-04-21",
+      "id": "C-06",
+      "customer": "Fenwood Media",
+      "notes": "Customer: Fenwood Media. Plan business, region South Asia. Our monitor raised the alert at 04:20 on 2026-04-08, and the service was back at 05:20 on 2026-04-08. Our incident report was published on 2026-04-08. The customer filed the claim on 2026-04-21. The on-call engineer opened a ticket and linked the customer's earlier ticket about the same service. The customer asked whether the credit would show on the next invoice, and support said it would. The customer's own monitoring showed the same drop and sent them an alert before ours did. A second customer on the same cluster wrote in, and their ticket was joined to this one. A status page entry was posted and later edited to say the service was back. The first fix was tried on one node and then rolled out to the rest in the order the runbook gives. No data was lost, and the customer did not ask for the work to be redone. The incident is counted once in the team's weekly report, whatever the number of tickets opened for it. The account manager phoned the customer's operations contact and left a summary of what was known."
+    },
+    {
+      "plan": "standard",
+      "region": "ap-south",
+      "cause": "provider",
+      "region_wide": false,
+      "doc_defect": false,
+      "detected": "2026-06-02 15:00",
+      "restored": "2026-06-02 18:59",
+      "maintenance": null,
+      "report_published": "2026-06-02",
+      "claim_filed": "2026-06-11",
+      "id": "C-07",
+      "customer": "Garrowby Energy",
+      "notes": "Customer: Garrowby Energy. Plan standard, region South Asia. Our monitor raised the alert at 15:00 on 2026-06-02, and the service was back at 18:59 on 2026-06-02. Our incident report was published on 2026-06-02. The customer filed the claim on 2026-06-11. The customer's own monitoring showed the same drop and sent them an alert before ours did. A status page entry was posted and later edited to say the service was back. The review of the incident is filed under the team's usual folder and was read by the duty manager. The account manager phoned the customer's operations contact and left a summary of what was known. The on-call engineer opened a ticket and linked the customer's earlier ticket about the same service. The first fix was tried on one node and then rolled out to the rest in the order the runbook gives. The customer's finance contact was copied on the claim, at the customer's request. The incident is counted once in the team's weekly report, whatever the number of tickets opened for it. The customer asked whether the credit would show on the next invoice, and support said it would."
+    },
+    {
+      "plan": "business",
+      "region": "us",
+      "cause": "provider",
+      "region_wide": false,
+      "doc_defect": false,
+      "detected": "2026-06-09 11:45",
+      "restored": "2026-06-09 15:45",
+      "maintenance": null,
+      "report_published": "2026-06-09",
+      "claim_filed": "2026-06-22",
+      "id": "C-08",
+      "customer": "Hollinbrook Bank",
+      "notes": "Customer: Hollinbrook Bank. Plan business, region United States. Our monitor raised the alert at 11:45 on 2026-06-09, and the service was back at 15:45 on 2026-06-09. Our incident report was published on 2026-06-09. The customer filed the claim on 2026-06-22. Support asked the customer for a sample of the failing requests, and the customer sent a short file. A second customer on the same cluster wrote in, and their ticket was joined to this one. The account manager phoned the customer's operations contact and left a summary of what was known. The incident is counted once in the team's weekly report, whatever the number of tickets opened for it. The on-call engineer opened a ticket and linked the customer's earlier ticket about the same service. No data was lost, and the customer did not ask for the work to be redone. The customer's own monitoring showed the same drop and sent them an alert before ours did. The review of the incident is filed under the team's usual folder and was read by the duty manager. The customer asked whether the credit would show on the next invoice, and support said it would."
+    }
+  ]
+}

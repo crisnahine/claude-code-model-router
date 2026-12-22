@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: cedarweave
+Version: 3.14.1
+Summary: Turns a folder of templates into files, with a cache so a rebuild only redoes what changed.
+Home-page: https://example.org/cedarweave
+Author: Redmere Software Collective
+Requires-Python: >=3.8

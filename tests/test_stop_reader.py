@@ -25,6 +25,11 @@ def call(name: str, at: float, command: str | None = None, tool_id: str = "toolu
     return json.dumps({"type": "assistant", "timestamp": iso(at), "message": {"role": "assistant", "content": [block]}})
 
 
+def result(tool_id: str, at: float, text: str = "Exit code 1\n1 failed") -> str:
+    block = {"type": "tool_result", "tool_use_id": tool_id, "is_error": text.startswith("Exit"), "content": text}
+    return json.dumps({"type": "user", "timestamp": iso(at), "message": {"role": "user", "content": [block]}})
+
+
 def briefing(at: float) -> str:
     return json.dumps({"type": "user", "timestamp": iso(at), "origin": {"kind": "coordinator"}})
 
@@ -83,6 +88,47 @@ class CheckStart(Sandbox):
         at_edge, past_edge = SINCE - 5.0, SINCE - 5.001
         self.assertEqual(self.started(tail(call("Bash", at_edge, "pytest -q"))), at_edge)
         self.assertEqual(self.started(tail(call("Bash", past_edge, "pytest -q"))), 0.0)
+
+    def test_within_the_5_seconds_a_check_whose_result_came_before_the_edits_call_does_not_cover_the_edit(self):
+        check = call("Bash", SINCE - 3, "pytest -q", "c")
+        edit = lambda at, name="Edit": call(name, at, tool_id="e")
+        for shown, text, counts in (
+                ("failed, then fixed", tail(check, result("c", SINCE - 2), edit(SINCE - 0.1), result("e", SINCE + 0.1)), False),
+                ("written with another tool", tail(check, result("c", SINCE - 2), edit(SINCE - 0.1, "NotebookEdit"), result("e", SINCE + 0.1)), False),
+                ("the edit's own result not written yet", tail(check, result("c", SINCE - 2), edit(SINCE - 0.1)), False),
+                ("an edit by another agent, whose call is not here", tail(check, result("c", SINCE - 2)), False),
+                ("another agent's edit, after one of this agent's own", tail(edit(SINCE - 60), result("e", SINCE - 59), check, result("c", SINCE - 2)), False),
+                ("one message", tail(check, edit(SINCE - 3), result("c", SINCE - 1), result("e", SINCE + 0.1)), True),
+                ("one message, the edit first", tail(edit(SINCE - 3.01), check, result("e", SINCE + 0.1), result("c", SINCE + 9)), True),
+                ("still running when the edit was made", tail(check, edit(SINCE - 0.1), result("e", SINCE + 0.1), result("c", SINCE + 4)), True),
+                ("no result yet", tail(check, edit(SINCE - 0.1), result("e", SINCE + 0.1)), True),
+                ("another agent's edit while it ran", tail(check, result("c", SINCE + 4)), True)):
+            with self.subTest(shown=shown):
+                self.assertEqual(self.started(text), SINCE - 3 if counts else 0.0)
+
+    def test_a_quick_check_in_one_message_with_the_edit_counts_though_its_result_came_before_the_edits_block(self):
+        def said(row: str, message: str) -> str:
+            row = json.loads(row)
+            row["message"]["id"] = message
+            return json.dumps(row)
+        for edits_message, counts in (("msg_1", True), ("msg_2", False)):
+            text = tail(said(call("Bash", SINCE - 3, "ruff check .", "c"), "msg_1"), result("c", SINCE - 2.8, "All checks passed!"),
+                        said(call("Edit", SINCE - 0.1, tool_id="e"), edits_message), result("e", SINCE + 0.1))
+            with self.subTest(edits_message=edits_message):
+                self.assertEqual(self.started(text), SINCE - 3 if counts else 0.0)
+
+    def test_an_older_check_dropped_for_its_early_result_leaves_a_later_one_counted(self):
+        text = tail(call("Bash", SINCE - 4, "pytest -q", "a"), result("a", SINCE - 3), call("Edit", SINCE - 1, tool_id="e"),
+                    result("e", SINCE + 0.1), call("Bash", SINCE + 2, "pytest -q", "b"), result("b", SINCE + 3))
+        self.assertEqual(self.started(text), SINCE + 2)
+
+    def test_a_check_after_a_shell_write_counts_however_soon_it_ends(self):
+        shell = gates._Shell(tail(call("Bash", SINCE + 1, "pytest -q", "a"), result("a", SINCE + 2)), {"a": (SINCE + 1, SINCE + 2)}, ["a"],
+                             SINCE, [], True, SINCE - 9, 0.0, 0.0, None, None)
+        hook = {"cwd": str(self.project), "session_id": "s1", "agent_id": "a1"}
+        self.assertEqual(gates._wrote_unchecked(hook, shell), 0.0)
+        early = shell._replace(tail=tail(call("Bash", SINCE - 1, "pytest -q", "a"), result("a", SINCE + 2)))
+        self.assertEqual(gates._wrote_unchecked(hook, early), SINCE)
 
     def test_a_check_at_the_cut_or_after_it_counts_and_a_command_that_checks_nothing_does_not(self):
         self.assertEqual(self.started(tail(call("Bash", SINCE, "pytest -q"))), SINCE)

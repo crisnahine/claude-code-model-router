@@ -1,0 +1,44 @@
+{
+  "findings": [
+    {
+      "file": "dispatch/config.py",
+      "line": 15
+    },
+    {
+      "file": "dispatch/config.py",
+      "line": 19
+    },
+    {
+      "file": "dispatch/config.py",
+      "line": 6
+    },
+    {
+      "file": "dispatch/config.py",
+      "line": 14
+    },
+    {
+      "file": "dispatch/config.py",
+      "line": 12
+    },
+    {
+      "file": "dispatch/config.py",
+      "line": 5
+    },
+    {
+      "file": "dispatch/config.py",
+      "line": 8
+    },
+    {
+      "file": "dispatch/config.py",
+      "line": 11
+    },
+    {
+      "file": "dispatch/config.py",
+      "line": 6
+    },
+    {
+      "file": "dispatch/config.py",
+      "line": 24
+    }
+  ]
+}

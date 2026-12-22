@@ -275,6 +275,12 @@ class Workflows(unittest.TestCase):
         self.assertIn("run: python tools/live_probe.py", job)
         self.assertNotIn("secrets.", job)  # it plays the model itself, so it needs no key
 
+    def test_the_probe_job_runs_the_skill_probe_on_every_system(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        job = ci[ci.index("\n  probe:"):ci.index("\n  live:")]
+        step = job[job.index("- name: Skill probe, no mod"):]
+        self.assertTrue(step.startswith("- name: Skill probe, no mod\n        run: python tools/skill_probe.py\n"))
+
     def test_the_probe_job_runs_the_live_check_scripted(self):
         # The live check's own code runs on all three systems before a live run spends anything.
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
@@ -343,11 +349,16 @@ class Workflows(unittest.TestCase):
         if str(ROOT / "tools") not in sys.path:
             sys.path.insert(0, str(ROOT / "tools"))
         import live_probe
+        import skill_probe
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         job = ci[ci.index("\n  probe:"):ci.index("\n  live:")]
         limit = int(re.search(r"^    timeout-minutes: (\d+)$", job, re.M).group(1)) * 60
         # The probe's Bash, refusal and PowerShell passes, then the live check twice, each with its session and version call.
         worst = 5 * (live_probe.SESSION_TIMEOUT + live_probe.VERSION_TIMEOUT)
+        # The skill probe's sessions on Windows, where three shells start the first one again.
+        with unittest.mock.patch.object(skill_probe.os, "name", "nt"):
+            sessions = len(skill_probe.sessions(dict.fromkeys(("work", "far", "copy", "extra", "flag"), "x")))
+        worst += sessions * (skill_probe.SESSION_TIMEOUT + skill_probe.VERSION_TIMEOUT)
         self.assertGreaterEqual(limit, worst + 300)
         self.assertLessEqual(limit, 60 * 60)
 
@@ -418,7 +429,7 @@ class SupportWindow(unittest.TestCase):
 
     def test_the_pages_that_state_requirements_name_both_versions(self):
         older, newer = window()
-        sentence = f"supports the newest Claude Code release and the one before it, today {newer} and {older}"
+        sentence = f"supports Claude Code {newer} and {older}, the two newest releases when this version's checks began"
         for path in ("README.md", "plugins/model-router/README.md", "docs/GUIDE.md", "CONTRIBUTING.md", "site/index.html"):
             with self.subTest(path=path):
                 self.assertIn(sentence, self.read(path))

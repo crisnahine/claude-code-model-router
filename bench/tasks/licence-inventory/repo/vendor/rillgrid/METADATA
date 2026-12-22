@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: rillgrid
+Version: 1.10.5
+Summary: Parses dates written in the many ways people type them and returns one clean form.
+Home-page: https://example.org/rillgrid
+Author: J. Okafor
+Requires-Python: >=3.8

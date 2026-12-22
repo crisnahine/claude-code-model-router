@@ -16,7 +16,7 @@ case "$cmd" in
   --data-dir=*) cmd=${2-} ;;
 esac
 case "$cmd" in
-  session-start|user-prompt|post-edit|agent-failed|agent-started|agent-stopped|handing-back|stop|pre-agent|pre-skill|post-agent|post-workflow|model-switch|mod-start|mod-delegate|mod-spawn|mod-usage|mod-status|mod-check|mod-end)
+  session-start|user-prompt|post-edit|agent-failed|agent-started|agent-stopped|handing-back|stop|pre-agent|pre-skill|post-agent|post-workflow|model-switch|mod-start|mod-delegate|mod-spawn|mod-hold|mod-usage|mod-status|mod-check|mod-end)
     hook=1 ;;
 esac
 held=
@@ -380,7 +380,8 @@ timed() {
   scratch 2>/dev/null || return 1
   "$py" -I "$dir/model-router.py" "$@" <&3 >"$outf" 2>"$errf" &
   job=$!
-  (exec >/dev/null 2>&1 <&- 3<&-; sleep "$deadline"; kill -9 "$job") &
+  # Once it kills, the timer ignores the stop that the hook's end sends, so its exit status still says it fired.
+  (exec >/dev/null 2>&1 <&- 3<&-; sleep "$deadline"; trap '' TERM; kill -9 "$job") &
   timer=$!
   wait "$job" 2>/dev/null
   code=$?

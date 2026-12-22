@@ -103,7 +103,7 @@ jobs:
       fail-fast: false
       matrix:
         # The two versions the plugin supports: the one before the newest release, and the newest (compat/baseline.json).
-        claude-code: ["2.1.350", "2.1.351"]
+        claude-code: ["2.1.354", "2.1.355"]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -134,10 +134,11 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        claude-code: ["2.1.350", "2.1.351"]
+        claude-code: ["2.1.354", "2.1.355"]
     runs-on: ${{ matrix.os }}
-    # Five sessions at most, each held to 330 s by the tools themselves, and the setup.
-    timeout-minutes: 35
+    # Five sessions of the live probe and check, each held to 330 s by the tools themselves, seven of the skill probe,
+    # each held to 150 s, and the setup.
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -166,6 +167,8 @@ jobs:
         run: npm install -g @anthropic-ai/claude-code@${{ steps.claude.outputs.version }}
       - name: Live probe
         run: python tools/live_probe.py
+      - name: Skill probe, no mod
+        run: python tools/skill_probe.py
       - name: Live check, scripted
         run: python tools/live_check.py --scripted
       - name: Live check with scripted replies, Bash
@@ -189,7 +192,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install Claude Code
-        run: npm install -g @anthropic-ai/claude-code@2.1.351
+        run: npm install -g @anthropic-ai/claude-code@2.1.355
       - name: Live check, PowerShell
         timeout-minutes: 6
         env:

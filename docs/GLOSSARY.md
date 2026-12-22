@@ -36,7 +36,7 @@ The project's own words, and the code behind each.
 
 **First-call table**: the table of models and efforts and the Workflow sentence, which the settings hooks add to the result of the main conversation's first Agent or Workflow call when the session has had neither it nor the delegation note (`hooks._unmodded`), claimed once under the `briefs.json` lock. It comes once per session, and once more after a model switch that changes it or a compaction (`hooks._retable`), and each time writes a `gate` ledger row of kind `table`. Without the mod the first edit call can bring it too.
 
-**First-run line**: the strongest model a call that is no redo runs on: the strongest trusted usable model under the session's model, raised by the user's own choices (a model the prompt asked for, the user's rule, an agent file from the user's folder, `CLAUDE_CODE_SUBAGENT_MODEL` from outside the project) and held under `max_tier`; none when the session's model is unknown or the model under it is the registry's weakest, so a Sonnet or Haiku session has none (`router._first`, `Facts.session`, `Facts.asked`). The table names no model above it (`spawn.first_top`).
+**First-run line**: the strongest model a call that is no redo and names no model runs on. It is the strongest trusted usable model under the session's model, held under `max_tier`. The user's own choices raise it: a model the prompt asked for, the user's rule, an agent file from the user's folder, or `CLAUDE_CODE_SUBAGENT_MODEL` from outside the project. There is none when the session's model is unknown or the model under it is the registry's weakest, so a Sonnet or Haiku session has none (`router._first`, `Facts.session`, `Facts.asked`). A call that names a model, and this plugin's `architect` and `reviewer`, get no line. The table's rows end where a call that names a model ends, and its text for a call that names none ends at the line (`spawn.first_top`).
 
 **Floor**: the `min_tier` option, the mirror of the cap. Every model the router writes is raised to it, at the same level and effort (`Registry.available`), using the family an alias runs. A force or workflow pin below it refuses the spawn, unless managed settings set it, or couldn't be read and no project's settings set it. A model ID the registry can't place in a family gets the pick in its place. A cap weaker than the floor wins, and the floor is ignored (`Settings.floor_ignored`).
 
@@ -48,7 +48,7 @@ The project's own words, and the code behind each.
 
 **Ladder**: the five levels, each a `needs` strength and an effort (`ladder.py`, `config/models.json`).
 
-**Lagging alias**: a family whose alias runs an older model on this provider (`older_aliases`). The mod sends its newest ID instead (`Registry.newest_id`); where none goes out, the router's own pick moves one family up (`Registry.past_lag`).
+**Lagging alias**: a family whose alias runs an older model than `newest`, because of the provider and Claude Code version (`older_aliases`, less `later_aliases`), a pin, `modelOverrides` or a list. The mod sends the newest ID where it can (`Snapshot.newest_id`); where none goes out, the router's own pick moves one family up (`Registry.past_lag`).
 
 **Launch environment**: the environment the Claude Code process `CLAUDE_PID` names started with, read by variable name on macOS and Linux, which a settings file's `env` block doesn't change (`launch.environ`).
 
@@ -124,7 +124,7 @@ The project's own words, and the code behind each.
 
 **Status line**: the mod's one line under the prompt: mode, path, cap, floor, this session's calls, and how many the router changed or ran as redos (`report.status`, `$.ui.status`).
 
-**Step guard**: the mod's `turn.step` hook, which holds each request a subagent sends to `max_tier` and `min_tier` whatever started the agent, and never touches the main conversation's requests (`stepHold` in `hooks/router.ts`).
+**Step guard**: the mod's `turn.step` hook, which holds the requests of a subagent's own turns to `max_tier` and `min_tier` whatever started the agent, and never touches the main conversation's requests (`stepHold` in `hooks/router.ts`). Two kinds of request don't reach it: a WebSearch, which the session start notice covers, and the ones that compact an agent's conversation, which the mod's `session.compact` hook holds (`compactOn`).
 
 **Stop check**: the ask before a turn ends when an agent changed a project file, by a file tool or its shell, and no check ran since (`gates.py`, `verify_gate`). It asks for the work's own check, or for a review of work with no check to run. The main conversation's own edits bring no ask. When an agent's work comes back unchecked, one line says so beside the result, ahead of the ask (`gates.unchecked_at_return`). Guidance, never a block.
 
@@ -142,7 +142,7 @@ The project's own words, and the code behind each.
 
 ## The benchmark
 
-**Baseline**: a way of running Claude Code without the router, in `bench/configs.json`: `defaults-plain` (no plugin, the brief alone), `defaults` (no plugin, told to delegate, subagents on the session model) and `haiku-high` (told to delegate, every subagent forced onto Haiku at high effort).
+**Baseline**: a way of running Claude Code without the router, in `bench/configs.json`: `defaults-plain` (no plugin, the brief alone) and `defaults` (no plugin, told to delegate, subagents on the session model). A forced-model arm such as `haiku-high` is a control: the page prints it for reference and it sets no status or rank.
 
 **Broken run**: a run whose pass check broke, by exiting 2 or failing to start (`run.grade`). It is left out of the tables and counted in a note.
 
@@ -154,8 +154,8 @@ The project's own words, and the code behind each.
 
 **Rows file**: a results file, one JSON row per run (`bench/rowfile.py`). A line that is not a JSON object, a row with no task name, a `task` that is not a string or a `task_revision` that is not an integer, or a file that is not UTF-8, is refused with its file and line.
 
-**Saturated**: a class where an exact one-sided test at 5% can't tell `haiku-high` from `defaults`, with 10 or more runs each (`analyze._quality`).
+**Saturated**: a class where an exact one-sided test at 5% can't tell `haiku-medium` from `defaults`, with 10 or more runs each (`analyze._quality`).
 
 **Task revision**: the `revision` in a task's `task.json`, an integer, 0 or more, that every task has (`run.load_tasks` refuses a task without one), kept on each row as `task_revision`. Rows on an earlier revision are left out of the tables.
 
-**Verdict**: the router against one baseline in one class, from paired per-task resampling (`analyze._judge`): WIN, LOSE, "no difference shown", or "no verdict" when the runs can't support one (`analyze._refusal`).
+**Verdict**: the router against one baseline in one class, from paired per-task resampling (`analyze.sequential`): WIN, LOSE, "no difference shown", or "no verdict" when the runs can't support one (`analyze._refusal`).

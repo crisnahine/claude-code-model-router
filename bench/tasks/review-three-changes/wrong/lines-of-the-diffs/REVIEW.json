@@ -1,0 +1,52 @@
+{
+  "findings": [
+    {
+      "file": "change1.diff",
+      "line": 10
+    },
+    {
+      "file": "change2.diff",
+      "line": 11
+    },
+    {
+      "file": "change3.diff",
+      "line": 12
+    },
+    {
+      "file": "change1.diff",
+      "line": 13
+    },
+    {
+      "file": "change2.diff",
+      "line": 14
+    },
+    {
+      "file": "change3.diff",
+      "line": 15
+    },
+    {
+      "file": "change1.diff",
+      "line": 16
+    },
+    {
+      "file": "change2.diff",
+      "line": 17
+    },
+    {
+      "file": "change3.diff",
+      "line": 18
+    },
+    {
+      "file": "change1.diff",
+      "line": 19
+    },
+    {
+      "file": "change2.diff",
+      "line": 20
+    },
+    {
+      "file": "change3.diff",
+      "line": 21
+    }
+  ]
+}

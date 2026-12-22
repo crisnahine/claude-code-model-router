@@ -1,0 +1,148 @@
+{
+  "claims": [
+    {
+      "id": "X-17",
+      "employee": "E03",
+      "submitted": "2026-11-19",
+      "notes": "Filed by Ifeoma Daramola (E03) on 2026-11-19. Purpose: Regional offsite. The finance team checks each claim once, and the check is recorded in the claim's history. The employee has no other open claim for the same trip. The claim was filed by the employee and not by an assistant, so no one else needs to sign it. Some of the lines were entered from the card statement and the rest from paper receipts. The employee's manager approved the trip before it began and was copied on the claim. The approver asked for the receipts to be attached to the claim, and they were scanned the same day.",
+      "lines": [
+        {
+          "category": "meal",
+          "date": "2026-10-13",
+          "city": "Singapore",
+          "currency": "USD",
+          "amount_minor": 10200,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        },
+        {
+          "category": "lodging",
+          "date": "2026-10-13",
+          "city": "Singapore",
+          "currency": "USD",
+          "amount_minor": 112000,
+          "receipt": true,
+          "mode": null,
+          "nights": 3,
+          "event_booking": true,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        }
+      ]
+    },
+    {
+      "id": "X-18",
+      "employee": "E05",
+      "submitted": "2026-10-08",
+      "notes": "Filed by Lucinda Prewitt (E05) on 2026-10-08. Purpose: Bank visit. The employee has no other open claim for the same trip. A short note on the purpose of the trip is kept with the claim, as the guide asks. The finance team checks each claim once, and the check is recorded in the claim's history. Nothing on the claim is paid by the company card, so nothing needs to be taken off for that. The employee's manager approved the trip before it began and was copied on the claim. The trip was booked through the travel desk, and the booking number is held in the travel system.",
+      "lines": [
+        {
+          "category": "lodging",
+          "date": "2026-10-05",
+          "city": "Zurich",
+          "currency": "EUR",
+          "amount_minor": 72000,
+          "receipt": true,
+          "mode": null,
+          "nights": 2,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        },
+        {
+          "category": "meal",
+          "date": "2026-10-05",
+          "city": "Zurich",
+          "currency": "EUR",
+          "amount_minor": 8800,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": true,
+          "alcohol_minor": 2200,
+          "km": 0
+        }
+      ]
+    },
+    {
+      "id": "X-19",
+      "employee": "E07",
+      "submitted": "2026-09-30",
+      "notes": "Filed by Pilar Montoya (E07) on 2026-09-30. Purpose: Mixed dates. The approver asked for the receipts to be attached to the claim, and they were scanned the same day. The employee's manager approved the trip before it began and was copied on the claim. The finance team checks each claim once, and the check is recorded in the claim's history. A short note on the purpose of the trip is kept with the claim, as the guide asks. The employee has no other open claim for the same trip. Some of the lines were entered from the card statement and the rest from paper receipts.",
+      "lines": [
+        {
+          "category": "meal",
+          "date": "2026-08-14",
+          "city": "Lyon",
+          "currency": "EUR",
+          "amount_minor": 3900,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        },
+        {
+          "category": "meal",
+          "date": "2026-09-02",
+          "city": "Lyon",
+          "currency": "EUR",
+          "amount_minor": 3900,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        }
+      ]
+    },
+    {
+      "id": "X-20",
+      "employee": "E09",
+      "submitted": "2026-11-10",
+      "notes": "Filed by Hana Kobayashi (E09) on 2026-11-10. Purpose: Board meeting. The finance team checks each claim once, and the check is recorded in the claim's history. The employee has no other open claim for the same trip. The claim was filed by the employee and not by an assistant, so no one else needs to sign it. A short note on the purpose of the trip is kept with the claim, as the guide asks. The approver asked for the receipts to be attached to the claim, and they were scanned the same day. Nothing on the claim is paid by the company card, so nothing needs to be taken off for that.",
+      "lines": [
+        {
+          "category": "lodging",
+          "date": "2026-11-03",
+          "city": "London",
+          "currency": "GBP",
+          "amount_minor": 63000,
+          "receipt": true,
+          "mode": null,
+          "nights": 2,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        },
+        {
+          "category": "other",
+          "date": "2026-11-04",
+          "city": "London",
+          "currency": "GBP",
+          "amount_minor": 26000,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        }
+      ]
+    }
+  ]
+}

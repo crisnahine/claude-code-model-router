@@ -1,0 +1,54 @@
+Ticket: T0056
+Received: 2026-11-26 13:57
+From: Mira Fitzgerald <mira.fitzgerald@dunmoretravel.example.org>
+Account: Dunmore Travel (plan: Starter)
+
+-- form --
+Area: Backups
+Symptom: a setting does not stay changed
+Credit requested: $725.00 (no refund asked for)
+-- end form --
+
+We are moving a large amount of information in or out of the product and ran into trouble. The page involved is Backups, and what we see is that a setting does not stay changed. Our account manager suggested that I send this to support directly, which is why I am writing here. We are happy to jump on a call if that is faster than writing back and forth. We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine. I have not made any changes to our contract or our plan, in case that matters. I checked your status page and it shows no incident, so I assume this is specific to our account. We use the product every day for our core work, so we notice a change quickly. Our own IT team looked at our network and found nothing that would explain it. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. Our invoice total this month was $2,060.48, in case that helps you find us.
+
+--- reply from Sam (support) ---
+While we look, you can keep working as you do now; nothing you do will make this worse.
+Thanks for the report. I have read it and added your account details to the ticket.
+I attached the support article that covers the usual causes, in case one of them fits.
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+
+--- details pasted by the customer ---
+2026-11-01 17:03:52 req-39733 POST /app/records/6773 status=409 ms=897
+2026-11-01 17:05:00 req-96746 GET /v2/events/8982 status=500 ms=1244
+2026-11-01 17:05:42 req-96918 PUT /internal/records/2199 status=409 ms=93
+2026-11-01 17:06:14 req-80514 POST /app/records/2917 status=409 ms=2394
+2026-11-01 17:07:31 req-82406 GET /app/events/7060 status=200 ms=312
+2026-11-01 17:08:01 req-28295 POST /v2/items/4352 status=200 ms=981
+2026-11-01 17:09:25 req-62529 GET /v2/items/1486 status=200 ms=795
+2026-11-01 17:10:02 req-56358 GET /web/records/5580 status=409 ms=255
+2026-11-01 17:10:03 req-54053 POST /web/records/3335 status=200 ms=73
+2026-11-01 17:10:37 req-71758 PUT /internal/records/7061 status=400 ms=1562
+2026-11-01 17:11:19 req-62012 GET /app/jobs/5419 status=200 ms=642
+2026-11-01 17:11:29 req-89297 PUT /app/sessions/9957 status=200 ms=1993
+2026-11-01 17:12:27 req-41103 GET /app/items/6096 status=200 ms=1066
+2026-11-01 17:12:40 req-55044 GET /internal/jobs/1486 status=409 ms=2341
+2026-11-01 17:12:42 req-36620 POST /v2/events/4715 status=404 ms=1270
+2026-11-01 17:12:54 req-65579 POST /app/records/9310 status=500 ms=1501
+2026-11-01 17:13:08 req-63184 GET /internal/records/2217 status=200 ms=1433
+2026-11-01 17:13:28 req-61690 GET /web/sessions/1975 status=200 ms=1344
+2026-11-01 17:14:52 req-31853 PUT /v2/sessions/7538 status=204 ms=1661
+2026-11-01 17:15:24 req-78936 GET /app/records/3520 status=404 ms=616
+2026-11-01 17:16:38 req-73735 PUT /app/jobs/7905 status=400 ms=13
+2026-11-01 17:16:47 req-87629 PUT /web/events/8894 status=404 ms=1563
+2026-11-01 17:17:44 req-84388 POST /app/events/4186 status=200 ms=1184
+2026-11-01 17:18:46 req-41502 POST /web/jobs/3765 status=200 ms=1143
+2026-11-01 17:19:53 req-12083 PUT /v2/records/3097 status=204 ms=1565
+2026-11-01 17:20:27 req-13225 GET /v2/records/5860 status=400 ms=1990
+
+--- follow-up from Mira ---
+We had no trouble with this until the start of the month, so the timing may point you to something that changed. Nobody on our side changed anything in the settings before this started, as far as we can tell. My manager asked me to get this resolved before our next planning meeting, which is on Thursday. The people most affected are in our operations team, who rely on this for their daily routine.
+
+--
+Mira Fitzgerald
+Dunmore Travel
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

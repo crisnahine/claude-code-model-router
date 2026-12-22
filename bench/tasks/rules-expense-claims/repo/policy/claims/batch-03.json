@@ -1,0 +1,162 @@
+{
+  "claims": [
+    {
+      "id": "X-09",
+      "employee": "E08",
+      "submitted": "2026-06-12",
+      "notes": "Filed by Dmitri Volkov (E08) on 2026-06-12. Purpose: Regional review. The claim was filed by the employee and not by an assistant, so no one else needs to sign it. Some of the lines were entered from the card statement and the rest from paper receipts. The employee's manager approved the trip before it began and was copied on the claim. The employee has no other open claim for the same trip. The finance team checks each claim once, and the check is recorded in the claim's history. A short note on the purpose of the trip is kept with the claim, as the guide asks.",
+      "lines": [
+        {
+          "category": "lodging",
+          "date": "2026-06-08",
+          "city": "Toronto",
+          "currency": "CAD",
+          "amount_minor": 51000,
+          "receipt": true,
+          "mode": null,
+          "nights": 2,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        },
+        {
+          "category": "meal",
+          "date": "2026-06-09",
+          "city": "Toronto",
+          "currency": "CAD",
+          "amount_minor": 7200,
+          "receipt": false,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        },
+        {
+          "category": "meal",
+          "date": "2026-06-09",
+          "city": "Toronto",
+          "currency": "CAD",
+          "amount_minor": 3400,
+          "receipt": false,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        }
+      ]
+    },
+    {
+      "id": "X-10",
+      "employee": "E09",
+      "submitted": "2026-02-26",
+      "notes": "Filed by Hana Kobayashi (E09) on 2026-02-26. Purpose: Supplier audit. The trip was booked through the travel desk, and the booking number is held in the travel system. The employee has no other open claim for the same trip. The claim was filed by the employee and not by an assistant, so no one else needs to sign it. The employee's manager approved the trip before it began and was copied on the claim. A short note on the purpose of the trip is kept with the claim, as the guide asks. The finance team checks each claim once, and the check is recorded in the claim's history.",
+      "lines": [
+        {
+          "category": "lodging",
+          "date": "2026-02-23",
+          "city": "Osaka",
+          "currency": "USD",
+          "amount_minor": 48000,
+          "receipt": true,
+          "mode": null,
+          "nights": 3,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        },
+        {
+          "category": "other",
+          "date": "2026-02-24",
+          "city": "Osaka",
+          "currency": "USD",
+          "amount_minor": 21000,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        }
+      ]
+    },
+    {
+      "id": "X-11",
+      "employee": "E10",
+      "submitted": "2026-07-30",
+      "notes": "Filed by Gideon Marsh (E10) on 2026-07-30. Purpose: Warehouse visit. The claim was filed by the employee and not by an assistant, so no one else needs to sign it. The finance team checks each claim once, and the check is recorded in the claim's history. Some of the lines were entered from the card statement and the rest from paper receipts. The employee's manager approved the trip before it began and was copied on the claim. Nothing on the claim is paid by the company card, so nothing needs to be taken off for that. The trip was booked through the travel desk, and the booking number is held in the travel system.",
+      "lines": [
+        {
+          "category": "meal",
+          "date": "2026-07-23",
+          "city": "Calgary",
+          "currency": "CAD",
+          "amount_minor": 5600,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        },
+        {
+          "category": "transport",
+          "date": "2026-07-23",
+          "city": "Calgary",
+          "currency": "USD",
+          "amount_minor": 41000,
+          "receipt": false,
+          "mode": "air",
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        }
+      ]
+    },
+    {
+      "id": "X-12",
+      "employee": "E11",
+      "submitted": "2026-06-05",
+      "notes": "Filed by Noor Haddad (E11) on 2026-06-05. Purpose: Launch event. The employee has no other open claim for the same trip. The approver asked for the receipts to be attached to the claim, and they were scanned the same day. A short note on the purpose of the trip is kept with the claim, as the guide asks. The finance team checks each claim once, and the check is recorded in the claim's history. Some of the lines were entered from the card statement and the rest from paper receipts. The claim was filed by the employee and not by an assistant, so no one else needs to sign it.",
+      "lines": [
+        {
+          "category": "meal",
+          "date": "2026-06-02",
+          "city": "Sydney",
+          "currency": "USD",
+          "amount_minor": 5200,
+          "receipt": true,
+          "mode": null,
+          "nights": 1,
+          "event_booking": false,
+          "client_hosted": true,
+          "alcohol_minor": 1000,
+          "km": 0
+        },
+        {
+          "category": "lodging",
+          "date": "2026-06-02",
+          "city": "Sydney",
+          "currency": "USD",
+          "amount_minor": 39500,
+          "receipt": true,
+          "mode": null,
+          "nights": 2,
+          "event_booking": true,
+          "client_hosted": false,
+          "alcohol_minor": 0,
+          "km": 0
+        }
+      ]
+    }
+  ]
+}

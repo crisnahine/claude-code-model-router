@@ -1,0 +1,54 @@
+Ticket: T0015
+Received: 2026-11-06 12:08
+From: Marcus Tanaka <marcus.tanaka@corranfoods.example.org>
+Account: Corran Foods (plan: Free)
+
+-- form --
+Module: upgrade or downgrade
+Issue: a feature we used last week is gone
+Refund requested: none
+-- end form --
+
+Our finance team flagged a problem with the amount we were billed this month. The page involved is upgrade or downgrade, and what we see is that a feature we used last week is gone. If this is a known limit of the product, please say so and point me to where it is written down. I can give you a login for a test user if you would like to see it for yourselves. Our account manager suggested that I send this to support directly, which is why I am writing here. We had no trouble with this until the start of the month, so the timing may point you to something that changed. Nobody on our side changed anything in the settings before this started, as far as we can tell. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. My manager asked me to get this resolved before our next planning meeting, which is on Thursday. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. Our invoice total this month was $6,225.12, in case that helps you find us.
+
+--- reply from Ines (support) ---
+Thanks for the report. I have read it and added your account details to the ticket.
+I attached the support article that covers the usual causes, in case one of them fits.
+While we look, you can keep working as you do now; nothing you do will make this worse.
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+
+--- details pasted by the customer ---
+2026-11-01 16:27:10 req-93038 PUT /app/events/8131 status=204 ms=318
+2026-11-01 16:28:25 req-29386 PUT /internal/jobs/9269 status=409 ms=453
+2026-11-01 16:28:48 req-55972 POST /app/records/2276 status=500 ms=963
+2026-11-01 16:29:09 req-82367 GET /internal/sessions/5527 status=200 ms=1903
+2026-11-01 16:30:37 req-22787 PUT /web/events/2562 status=200 ms=135
+2026-11-01 16:31:23 req-41263 PUT /internal/events/9749 status=204 ms=1464
+2026-11-01 16:31:40 req-94422 POST /app/items/6561 status=400 ms=1179
+2026-11-01 16:33:09 req-34745 GET /app/items/5440 status=200 ms=1453
+2026-11-01 16:33:30 req-58573 PUT /web/records/1322 status=200 ms=2200
+2026-11-01 16:33:58 req-58410 POST /internal/jobs/8946 status=409 ms=2363
+2026-11-01 16:34:35 req-29790 POST /web/records/8693 status=500 ms=1163
+2026-11-01 16:34:43 req-31230 GET /web/events/5744 status=200 ms=2110
+2026-11-01 16:34:52 req-73321 POST /web/items/6217 status=204 ms=2191
+2026-11-01 16:35:07 req-55064 POST /app/items/9641 status=500 ms=2339
+2026-11-01 16:35:08 req-29484 POST /internal/events/9668 status=409 ms=474
+2026-11-01 16:35:24 req-23031 GET /app/jobs/8791 status=500 ms=571
+2026-11-01 16:36:02 req-65074 PUT /v2/events/2236 status=409 ms=341
+2026-11-01 16:37:18 req-56070 POST /app/events/5028 status=200 ms=1945
+2026-11-01 16:38:28 req-54385 PUT /web/records/5825 status=500 ms=1922
+2026-11-01 16:39:12 req-73473 GET /app/jobs/1915 status=404 ms=1481
+2026-11-01 16:40:08 req-86258 POST /app/jobs/284 status=400 ms=2028
+2026-11-01 16:41:00 req-34343 POST /v2/events/485 status=409 ms=680
+2026-11-01 16:41:28 req-99149 GET /v2/events/5447 status=200 ms=897
+2026-11-01 16:41:55 req-58485 PUT /internal/events/2163 status=500 ms=886
+2026-11-01 16:42:14 req-26477 PUT /web/sessions/2753 status=500 ms=1509
+2026-11-01 16:43:28 req-72589 PUT /web/events/1996 status=200 ms=1213
+
+--- follow-up from Marcus ---
+The people most affected are in our operations team, who rely on this for their daily routine. Please tell me if you need a screen recording, and I will make one tonight. We keep a short list of known issues on our side, and this one is not on it. I have copied in a few details below that may help your team find the cause.
+
+--
+Marcus Tanaka
+Corran Foods
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

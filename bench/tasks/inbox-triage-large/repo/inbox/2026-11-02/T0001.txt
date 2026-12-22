@@ -1,0 +1,54 @@
+Ticket: T0001
+Received: 2026-11-02 15:23
+From: Yara Haddad <yara.haddad@ferrisbaydental.example.org>
+Account: Ferris Bay Dental (plan: Business)
+
+-- form --
+Area: alerts
+Symptom: records that belong to another customer are visible
+The customer asks for a refund of $1,250.00
+-- end form --
+
+I want to report something that makes the product hard to use for us. The page involved is alerts, and what we see is that records that belong to another customer are visible. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. We use the product every day for our core work, so we notice a change quickly. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. Nobody on our side changed anything in the settings before this started, as far as we can tell. We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine. We run the product on the latest version of two common browsers and the result is the same in both. I checked your status page and it shows no incident, so I assume this is specific to our account. I can give you a login for a test user if you would like to see it for yourselves. Our invoice total this month was $469.29, in case that helps you find us.
+
+--- reply from Kofi (support) ---
+I have asked the team that owns this area to look at the logs for your workspace.
+I attached the support article that covers the usual causes, in case one of them fits.
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+
+--- details pasted by the customer ---
+2026-11-01 15:46:34 req-63486 GET /v2/jobs/7107 status=500 ms=1074
+2026-11-01 15:47:06 req-50346 GET /web/events/9289 status=409 ms=1077
+2026-11-01 15:48:16 req-58150 GET /internal/sessions/7136 status=409 ms=1068
+2026-11-01 15:48:40 req-11429 GET /web/jobs/3464 status=204 ms=339
+2026-11-01 15:49:55 req-72684 PUT /web/events/9912 status=409 ms=1284
+2026-11-01 15:50:11 req-72399 PUT /v2/jobs/2105 status=204 ms=2074
+2026-11-01 15:50:47 req-29287 POST /app/jobs/4983 status=204 ms=488
+2026-11-01 15:51:04 req-84764 PUT /app/jobs/1079 status=400 ms=692
+2026-11-01 15:51:35 req-90352 POST /app/jobs/3299 status=204 ms=1117
+2026-11-01 15:52:24 req-98210 POST /app/sessions/3657 status=200 ms=2305
+2026-11-01 15:53:24 req-60939 POST /web/jobs/1117 status=400 ms=861
+2026-11-01 15:53:27 req-37231 GET /internal/sessions/1771 status=200 ms=1282
+2026-11-01 15:54:18 req-55947 GET /v2/items/8688 status=200 ms=971
+2026-11-01 15:55:00 req-71057 GET /web/jobs/3250 status=200 ms=946
+2026-11-01 15:55:23 req-96461 POST /web/records/5112 status=200 ms=1090
+2026-11-01 15:55:32 req-78720 GET /internal/events/2835 status=200 ms=2074
+2026-11-01 15:55:47 req-80877 PUT /internal/records/4105 status=404 ms=964
+2026-11-01 15:55:53 req-12864 GET /web/sessions/1190 status=200 ms=809
+2026-11-01 15:57:05 req-98237 GET /v2/sessions/432 status=200 ms=1483
+2026-11-01 15:57:07 req-18117 GET /app/records/2545 status=400 ms=1763
+2026-11-01 15:57:15 req-40226 GET /internal/events/9341 status=200 ms=2298
+2026-11-01 15:57:59 req-61560 PUT /app/items/8108 status=200 ms=80
+2026-11-01 15:59:24 req-90311 PUT /internal/events/2113 status=200 ms=1232
+2026-11-01 15:59:35 req-35177 PUT /internal/items/7450 status=204 ms=1587
+2026-11-01 15:59:41 req-75303 PUT /app/events/1801 status=500 ms=1531
+2026-11-01 16:00:35 req-84886 POST /internal/events/2409 status=500 ms=217
+
+--- follow-up from Yara ---
+Two of my colleagues see exactly what I see, so I do not think it is only my computer. My manager asked me to get this resolved before our next planning meeting, which is on Thursday. I am sending this from my own address because the shared support mailbox at our company is not monitored today. Our own IT team looked at our network and found nothing that would explain it.
+
+--
+Yara Haddad
+Ferris Bay Dental
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

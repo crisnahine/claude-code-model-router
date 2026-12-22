@@ -1,0 +1,54 @@
+Ticket: T0040
+Received: 2026-11-19 10:05
+From: Marcus Fitzgerald <marcus.fitzgerald@wyndhamtools.example.org>
+Account: Wyndham Tools (plan: Business)
+
+-- form --
+Module: Notifications
+Issue: a number on the page looks wrong
+Refund requested: none
+-- end form --
+
+I want to report something that makes the product hard to use for us. The page involved is Notifications, and what we see is that a number on the page looks wrong. I checked your status page and it shows no incident, so I assume this is specific to our account. We keep a short list of known issues on our side, and this one is not on it. I can give you a login for a test user if you would like to see it for yourselves. Two of my colleagues see exactly what I see, so I do not think it is only my computer. I am sending this from my own address because the shared support mailbox at our company is not monitored today. We use the product every day for our core work, so we notice a change quickly. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. Nobody on our side changed anything in the settings before this started, as far as we can tell. Our invoice total this month was $7,249.07, in case that helps you find us.
+
+--- reply from Ines (support) ---
+I checked the account and can see the activity you describe on the dates you gave.
+I have asked the team that owns this area to look at the logs for your workspace.
+I attached the support article that covers the usual causes, in case one of them fits.
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+
+--- details pasted by the customer ---
+2026-11-01 13:08:35 req-83732 GET /internal/sessions/6439 status=200 ms=1143
+2026-11-01 13:08:51 req-74138 GET /internal/items/2820 status=200 ms=754
+2026-11-01 13:09:08 req-11188 POST /internal/items/5161 status=500 ms=173
+2026-11-01 13:10:24 req-90168 PUT /app/events/211 status=204 ms=217
+2026-11-01 13:10:28 req-75290 PUT /app/records/8967 status=400 ms=958
+2026-11-01 13:10:33 req-60642 POST /v2/records/2556 status=400 ms=1154
+2026-11-01 13:10:36 req-69913 GET /app/sessions/8416 status=404 ms=1886
+2026-11-01 13:11:40 req-69028 PUT /web/items/4269 status=200 ms=2030
+2026-11-01 13:12:22 req-33883 POST /app/items/7238 status=200 ms=338
+2026-11-01 13:12:51 req-78968 GET /web/jobs/4524 status=400 ms=223
+2026-11-01 13:14:19 req-21350 PUT /internal/jobs/5328 status=200 ms=1948
+2026-11-01 13:15:06 req-67133 PUT /web/jobs/9293 status=200 ms=623
+2026-11-01 13:16:07 req-88529 POST /v2/events/7714 status=204 ms=641
+2026-11-01 13:16:43 req-79486 GET /internal/jobs/4930 status=200 ms=2072
+2026-11-01 13:17:45 req-92224 POST /v2/jobs/587 status=200 ms=1466
+2026-11-01 13:18:57 req-44526 POST /internal/items/9881 status=200 ms=1482
+2026-11-01 13:20:15 req-71244 POST /web/items/766 status=400 ms=183
+2026-11-01 13:20:38 req-60568 POST /internal/jobs/3522 status=409 ms=843
+2026-11-01 13:20:55 req-68217 POST /web/records/5835 status=500 ms=2237
+2026-11-01 13:21:19 req-54917 PUT /app/items/4741 status=409 ms=2346
+2026-11-01 13:22:39 req-26025 GET /internal/sessions/7862 status=409 ms=178
+2026-11-01 13:22:56 req-22117 GET /v2/events/728 status=200 ms=1131
+2026-11-01 13:24:20 req-65591 GET /internal/records/9366 status=200 ms=352
+2026-11-01 13:25:24 req-34278 GET /v2/items/6018 status=404 ms=1800
+2026-11-01 13:25:47 req-63059 PUT /internal/sessions/6963 status=204 ms=194
+2026-11-01 13:26:49 req-47991 POST /v2/records/4060 status=200 ms=2113
+
+--- follow-up from Marcus ---
+It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. We would like a written summary of the cause once you find it, for our records. We had no trouble with this until the start of the month, so the timing may point you to something that changed. If this is a known limit of the product, please say so and point me to where it is written down.
+
+--
+Marcus Fitzgerald
+Wyndham Tools
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

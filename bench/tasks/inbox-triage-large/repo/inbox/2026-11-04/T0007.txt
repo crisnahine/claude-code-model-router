@@ -1,0 +1,54 @@
+Ticket: T0007
+Received: 2026-11-04 14:10
+From: Marcus Novak <marcus.novak@alderrowstudio.example.org>
+Account: Alder Row Studio (plan: Starter)
+
+-- form --
+Module: Webhooks
+Issue: a confirmation email never arrived
+Refund requested: none
+-- end form --
+
+An automation that has run for months has stopped doing its job. The page involved is Webhooks, and what we see is that a confirmation email never arrived. I have not made any changes to our contract or our plan, in case that matters. The people most affected are in our operations team, who rely on this for their daily routine. If this is a known limit of the product, please say so and point me to where it is written down. I can give you a login for a test user if you would like to see it for yourselves. We keep a short list of known issues on our side, and this one is not on it. We use the product every day for our core work, so we notice a change quickly. We are happy to jump on a call if that is faster than writing back and forth. I checked your status page and it shows no incident, so I assume this is specific to our account. Our invoice total this month was $6,289.48, in case that helps you find us.
+
+--- reply from Ravi (support) ---
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+While we look, you can keep working as you do now; nothing you do will make this worse.
+Thanks for the report. I have read it and added your account details to the ticket.
+I attached the support article that covers the usual causes, in case one of them fits.
+
+--- details pasted by the customer ---
+2026-11-01 09:01:53 req-15129 PUT /internal/jobs/9422 status=200 ms=128
+2026-11-01 09:02:50 req-49656 PUT /web/jobs/5574 status=500 ms=976
+2026-11-01 09:03:53 req-29372 PUT /web/events/8318 status=200 ms=1289
+2026-11-01 09:04:44 req-66575 POST /internal/jobs/7222 status=409 ms=760
+2026-11-01 09:05:48 req-60266 POST /internal/sessions/2891 status=200 ms=100
+2026-11-01 09:07:08 req-17814 POST /v2/records/4290 status=400 ms=1466
+2026-11-01 09:07:32 req-75587 PUT /internal/jobs/3900 status=404 ms=1732
+2026-11-01 09:08:28 req-41388 POST /internal/items/3183 status=400 ms=175
+2026-11-01 09:09:02 req-58531 PUT /web/sessions/5181 status=409 ms=1820
+2026-11-01 09:09:38 req-39525 GET /internal/records/4032 status=200 ms=1967
+2026-11-01 09:10:27 req-14741 POST /app/jobs/3274 status=200 ms=1727
+2026-11-01 09:11:04 req-98952 POST /internal/events/1890 status=400 ms=2337
+2026-11-01 09:12:24 req-87769 PUT /app/jobs/4408 status=409 ms=2192
+2026-11-01 09:13:23 req-75519 PUT /app/items/3840 status=400 ms=2253
+2026-11-01 09:14:09 req-22146 PUT /v2/sessions/9910 status=200 ms=877
+2026-11-01 09:14:59 req-39586 PUT /v2/records/2813 status=204 ms=1739
+2026-11-01 09:15:38 req-32088 GET /app/items/6453 status=400 ms=531
+2026-11-01 09:15:58 req-47515 PUT /internal/sessions/3073 status=409 ms=1302
+2026-11-01 09:16:12 req-10378 POST /app/items/5414 status=200 ms=1203
+2026-11-01 09:17:03 req-45293 PUT /internal/events/9917 status=404 ms=1517
+2026-11-01 09:18:31 req-57244 POST /v2/events/9872 status=400 ms=975
+2026-11-01 09:19:32 req-50119 GET /web/items/6359 status=404 ms=1328
+2026-11-01 09:20:35 req-81100 GET /internal/events/9190 status=500 ms=522
+2026-11-01 09:20:46 req-18199 POST /v2/jobs/9029 status=200 ms=397
+2026-11-01 09:21:48 req-49966 PUT /app/jobs/4310 status=200 ms=905
+2026-11-01 09:22:56 req-51520 PUT /v2/items/7298 status=404 ms=452
+
+--- follow-up from Marcus ---
+I would rather you keep the whole thread on this ticket so my team can follow it. Two of my colleagues see exactly what I see, so I do not think it is only my computer. We had no trouble with this until the start of the month, so the timing may point you to something that changed. Our own IT team looked at our network and found nothing that would explain it.
+
+--
+Marcus Novak
+Alder Row Studio
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

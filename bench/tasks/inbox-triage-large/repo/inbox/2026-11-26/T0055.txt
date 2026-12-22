@@ -1,0 +1,54 @@
+Ticket: T0055
+Received: 2026-11-26 17:24
+From: Elena Lindqvist <elena.lindqvist@hollinmills.example.org>
+Account: Hollin Mills (plan: Starter)
+
+-- form --
+Section: Dashboards
+Problem: the page will not load
+Refund requested: none
+-- end form --
+
+Several of us noticed the product behaving differently since the last release. The page involved is Dashboards, and what we see is that the page will not load. We use the product every day for our core work, so we notice a change quickly. We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine. A similar thing happened last spring and cleared by itself after a day, but this time it has lasted longer. I would rather you keep the whole thread on this ticket so my team can follow it. I have copied in a few details below that may help your team find the cause. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. If this is a known limit of the product, please say so and point me to where it is written down. This is blocking part of our week, so a quick answer would help, though we understand you need to look into it. Our invoice total this month was $6,544.01, in case that helps you find us.
+
+--- reply from Mei (support) ---
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+While we look, you can keep working as you do now; nothing you do will make this worse.
+I attached the support article that covers the usual causes, in case one of them fits.
+I have asked the team that owns this area to look at the logs for your workspace.
+
+--- details pasted by the customer ---
+2026-11-01 14:40:33 req-48496 PUT /v2/events/4783 status=400 ms=1985
+2026-11-01 14:41:23 req-13975 GET /web/records/9551 status=200 ms=1909
+2026-11-01 14:41:50 req-67218 PUT /v2/sessions/3394 status=200 ms=2019
+2026-11-01 14:42:57 req-41150 POST /web/jobs/2779 status=404 ms=42
+2026-11-01 14:43:16 req-25677 POST /internal/records/6482 status=404 ms=188
+2026-11-01 14:43:42 req-46754 GET /internal/events/8911 status=409 ms=1962
+2026-11-01 14:43:49 req-94799 PUT /internal/sessions/7573 status=200 ms=1447
+2026-11-01 14:44:05 req-91821 PUT /app/records/425 status=500 ms=1214
+2026-11-01 14:44:53 req-97893 PUT /v2/events/9892 status=404 ms=607
+2026-11-01 14:45:24 req-77842 PUT /v2/records/4634 status=400 ms=2248
+2026-11-01 14:46:41 req-52892 GET /v2/items/1330 status=404 ms=748
+2026-11-01 14:47:54 req-72615 PUT /web/sessions/8466 status=200 ms=1520
+2026-11-01 14:48:42 req-14756 GET /app/sessions/9470 status=200 ms=1330
+2026-11-01 14:49:35 req-98719 POST /app/jobs/7737 status=409 ms=850
+2026-11-01 14:50:33 req-68888 POST /internal/events/4976 status=200 ms=1969
+2026-11-01 14:51:11 req-47104 GET /app/events/8423 status=500 ms=855
+2026-11-01 14:52:03 req-52871 POST /v2/events/991 status=409 ms=171
+2026-11-01 14:52:54 req-54752 GET /v2/events/7539 status=500 ms=598
+2026-11-01 14:53:13 req-62632 GET /v2/sessions/6910 status=404 ms=2310
+2026-11-01 14:53:41 req-63294 PUT /app/records/9945 status=200 ms=1554
+2026-11-01 14:53:56 req-23857 PUT /internal/sessions/6634 status=500 ms=1094
+2026-11-01 14:55:21 req-80024 PUT /internal/jobs/1780 status=400 ms=252
+2026-11-01 14:56:31 req-95149 POST /v2/events/6166 status=500 ms=2015
+2026-11-01 14:57:48 req-78520 PUT /v2/jobs/5775 status=200 ms=1994
+2026-11-01 14:57:51 req-88725 PUT /v2/records/4089 status=500 ms=1993
+2026-11-01 14:59:20 req-77350 POST /internal/events/1458 status=200 ms=1250
+
+--- follow-up from Elena ---
+I checked your status page and it shows no incident, so I assume this is specific to our account. We run the product on the latest version of two common browsers and the result is the same in both. The people most affected are in our operations team, who rely on this for their daily routine. Our account manager suggested that I send this to support directly, which is why I am writing here.
+
+--
+Elena Lindqvist
+Hollin Mills
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

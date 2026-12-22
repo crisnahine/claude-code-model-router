@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: ternscan
+Version: 3.6.5
+Summary: Splits long text into pieces that respect sentence and paragraph breaks.
+Home-page: https://example.org/ternscan
+Author: the Ostrava developers
+Requires-Python: >=3.8

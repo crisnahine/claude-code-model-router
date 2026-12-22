@@ -1,0 +1,272 @@
+[
+  {
+    "contract": "contracts/AINSFORD-PAYROLL-SYSTEMS/",
+    "governing_law": "VICTORIA",
+    "payment_days": 90,
+    "initial_term_months": 36
+  },
+  {
+    "contract": "contracts/ALDERMOOR-CATERING/",
+    "governing_law": "ILLINOIS",
+    "payment_days": 45,
+    "initial_term_months": 24
+  },
+  {
+    "contract": "contracts/ASHVARROW-STAFFING/",
+    "governing_law": "DELAWARE",
+    "payment_days": 20,
+    "initial_term_months": 6
+  },
+  {
+    "contract": "contracts/BEXHILL-TRAINING/",
+    "governing_law": "ILLINOIS",
+    "payment_days": 50,
+    "initial_term_months": 60
+  },
+  {
+    "contract": "contracts/BRACKWELL-STAFFING/",
+    "governing_law": "TEXAS",
+    "payment_days": 20,
+    "initial_term_months": 18
+  },
+  {
+    "contract": "contracts/BRINDLEMOOR-TELECOM/",
+    "governing_law": "IRELAND",
+    "payment_days": 40,
+    "initial_term_months": 24
+  },
+  {
+    "contract": "contracts/CALDERWICK-DATA-STORAGE/",
+    "governing_law": "MASSACHUSETTS",
+    "payment_days": 21,
+    "initial_term_months": 18
+  },
+  {
+    "contract": "contracts/CORVANE-PEST-CONTROL/",
+    "governing_law": "SINGAPORE",
+    "payment_days": 10,
+    "initial_term_months": 36
+  },
+  {
+    "contract": "contracts/DENHOLM-CLOUD/",
+    "governing_law": "ONTARIO",
+    "payment_days": 40,
+    "initial_term_months": 48
+  },
+  {
+    "contract": "contracts/DORRANCE-DATA-STORAGE/",
+    "governing_law": "SINGAPORE",
+    "payment_days": 90,
+    "initial_term_months": 36
+  },
+  {
+    "contract": "contracts/DUNMARSH-FACILITY-SERVICES/",
+    "governing_law": "SINGAPORE",
+    "payment_days": 90,
+    "initial_term_months": 24
+  },
+  {
+    "contract": "contracts/ELMSTEAD-LOGISTICS/",
+    "governing_law": "NEW YORK",
+    "payment_days": 20,
+    "initial_term_months": 12
+  },
+  {
+    "contract": "contracts/EVERLEY-COURIER/",
+    "governing_law": "VICTORIA",
+    "payment_days": 15,
+    "initial_term_months": 36
+  },
+  {
+    "contract": "contracts/FENWOLD-CATERING/",
+    "governing_law": "TEXAS",
+    "payment_days": 10,
+    "initial_term_months": 24
+  },
+  {
+    "contract": "contracts/GARROWMOOR-FLEET-MAINTENANCE/",
+    "governing_law": "IRELAND",
+    "payment_days": 20,
+    "initial_term_months": 18
+  },
+  {
+    "contract": "contracts/GRANSBY-CLOUD/",
+    "governing_law": "WASHINGTON",
+    "payment_days": 75,
+    "initial_term_months": 36
+  },
+  {
+    "contract": "contracts/HARROWDENE-PRINT-AND-MAIL/",
+    "governing_law": "DELAWARE",
+    "payment_days": 25,
+    "initial_term_months": 48
+  },
+  {
+    "contract": "contracts/HESKETH-LOGISTICS/",
+    "governing_law": "CALIFORNIA",
+    "payment_days": 50,
+    "initial_term_months": 18
+  },
+  {
+    "contract": "contracts/HOLLOWAY-SECURITY-SERVICES/",
+    "governing_law": "CALIFORNIA",
+    "payment_days": 90,
+    "initial_term_months": 24
+  },
+  {
+    "contract": "contracts/ILVERTON-IT-SUPPORT/",
+    "governing_law": "MASSACHUSETTS",
+    "payment_days": 15,
+    "initial_term_months": 24
+  },
+  {
+    "contract": "contracts/INGLEBY-TRANSLATION/",
+    "governing_law": "MASSACHUSETTS",
+    "payment_days": 14,
+    "initial_term_months": 36
+  },
+  {
+    "contract": "contracts/JARROWMERE-TRAINING/",
+    "governing_law": "ENGLAND AND WALES",
+    "payment_days": 25,
+    "initial_term_months": 30
+  },
+  {
+    "contract": "contracts/JESSOP-ANALYTICS/",
+    "governing_law": "IRELAND",
+    "payment_days": 75,
+    "initial_term_months": 6
+  },
+  {
+    "contract": "contracts/KESTOVAR-PRINT-AND-MAIL/",
+    "governing_law": "WASHINGTON",
+    "payment_days": 45,
+    "initial_term_months": 60
+  },
+  {
+    "contract": "contracts/KINLOSK-SECURITY-SERVICES/",
+    "governing_law": "WASHINGTON",
+    "payment_days": 15,
+    "initial_term_months": 24
+  },
+  {
+    "contract": "contracts/KIRKWELL-WASTE-SERVICES/",
+    "governing_law": "VICTORIA",
+    "payment_days": 45,
+    "initial_term_months": 6
+  },
+  {
+    "contract": "contracts/LANMERE-SECURITY-SERVICES/",
+    "governing_law": "TEXAS",
+    "payment_days": 40,
+    "initial_term_months": 48
+  },
+  {
+    "contract": "contracts/MARROWBY-PEST-CONTROL/",
+    "governing_law": "VICTORIA",
+    "payment_days": 30,
+    "initial_term_months": 24
+  },
+  {
+    "contract": "contracts/MASTOW-FACILITY-SERVICES/",
+    "governing_law": "SINGAPORE",
+    "payment_days": 20,
+    "initial_term_months": 18
+  },
+  {
+    "contract": "contracts/NETHERVALE-WASTE-SERVICES/",
+    "governing_law": "VICTORIA",
+    "payment_days": 21,
+    "initial_term_months": 36
+  },
+  {
+    "contract": "contracts/ORRINMOOR-IT-SUPPORT/",
+    "governing_law": "ILLINOIS",
+    "payment_days": 40,
+    "initial_term_months": 30
+  },
+  {
+    "contract": "contracts/PENHALLOW-CATERING/",
+    "governing_law": "DELAWARE",
+    "payment_days": 14,
+    "initial_term_months": 18
+  },
+  {
+    "contract": "contracts/QUARNBY-WASTE-SERVICES/",
+    "governing_law": "DELAWARE",
+    "payment_days": 35,
+    "initial_term_months": 18
+  },
+  {
+    "contract": "contracts/QUELLSTONE-LOGISTICS/",
+    "governing_law": "SINGAPORE",
+    "payment_days": 60,
+    "initial_term_months": 12
+  },
+  {
+    "contract": "contracts/SANDRAKE-TRANSLATION/",
+    "governing_law": "IRELAND",
+    "payment_days": 50,
+    "initial_term_months": 36
+  },
+  {
+    "contract": "contracts/TALLISFORD-CLOUD/",
+    "governing_law": "SINGAPORE",
+    "payment_days": 15,
+    "initial_term_months": 48
+  },
+  {
+    "contract": "contracts/THORNWICK-TELECOM/",
+    "governing_law": "ILLINOIS",
+    "payment_days": 60,
+    "initial_term_months": 12
+  },
+  {
+    "contract": "contracts/ULVERBY-TELECOM/",
+    "governing_law": "IRELAND",
+    "payment_days": 21,
+    "initial_term_months": 36
+  },
+  {
+    "contract": "contracts/VANTOR-ANALYTICS/",
+    "governing_law": "ENGLAND AND WALES",
+    "payment_days": 10,
+    "initial_term_months": 12
+  },
+  {
+    "contract": "contracts/VERRANDT-FLEET-MAINTENANCE/",
+    "governing_law": "ENGLAND AND WALES",
+    "payment_days": 45,
+    "initial_term_months": 30
+  },
+  {
+    "contract": "contracts/WEXCOMBE-COURIER/",
+    "governing_law": "ONTARIO",
+    "payment_days": 14,
+    "initial_term_months": 60
+  },
+  {
+    "contract": "contracts/WHITLOCK-IT-SUPPORT/",
+    "governing_law": "IRELAND",
+    "payment_days": 10,
+    "initial_term_months": 48
+  },
+  {
+    "contract": "contracts/YARROWICK-PAYROLL-SYSTEMS/",
+    "governing_law": "TEXAS",
+    "payment_days": 90,
+    "initial_term_months": 12
+  },
+  {
+    "contract": "contracts/YELVERTON-ANALYTICS/",
+    "governing_law": "NEW YORK",
+    "payment_days": 25,
+    "initial_term_months": 60
+  },
+  {
+    "contract": "contracts/ZELDAMERE-PRINT-AND-MAIL/",
+    "governing_law": "MASSACHUSETTS",
+    "payment_days": 10,
+    "initial_term_months": 30
+  }
+]

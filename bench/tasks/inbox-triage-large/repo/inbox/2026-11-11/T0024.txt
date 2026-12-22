@@ -1,0 +1,54 @@
+Ticket: T0024
+Received: 2026-11-11 16:17
+From: Chloe Varga <chloe.varga@wyndhamtools.example.org>
+Account: Wyndham Tools (plan: Free)
+
+-- form --
+Module: login
+Issue: the page will not load
+Refund requested: none
+-- end form --
+
+A colleague asked me to report a problem with a profile on our account. The page involved is login, and what we see is that the page will not load. I can give you a login for a test user if you would like to see it for yourselves. Our account manager suggested that I send this to support directly, which is why I am writing here. We use the product every day for our core work, so we notice a change quickly. The people most affected are in our operations team, who rely on this for their daily routine. Our own IT team looked at our network and found nothing that would explain it. We would like a written summary of the cause once you find it, for our records. We keep a short list of known issues on our side, and this one is not on it. I am sending this from my own address because the shared support mailbox at our company is not monitored today. Our invoice total this month was $4,440.43, in case that helps you find us.
+
+--- reply from Mei (support) ---
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+Thanks for the report. I have read it and added your account details to the ticket.
+I have asked the team that owns this area to look at the logs for your workspace.
+I attached the support article that covers the usual causes, in case one of them fits.
+
+--- details pasted by the customer ---
+2026-11-01 10:53:25 req-28928 GET /app/records/2774 status=409 ms=1906
+2026-11-01 10:54:23 req-67811 GET /app/records/3716 status=404 ms=1226
+2026-11-01 10:54:33 req-47771 GET /app/records/5609 status=500 ms=901
+2026-11-01 10:55:29 req-40472 POST /internal/items/8110 status=204 ms=786
+2026-11-01 10:56:52 req-68536 PUT /web/records/3303 status=409 ms=1144
+2026-11-01 10:57:43 req-42790 POST /web/records/1700 status=500 ms=1461
+2026-11-01 10:59:03 req-98693 PUT /internal/sessions/174 status=200 ms=1534
+2026-11-01 10:59:18 req-67557 POST /app/jobs/1740 status=200 ms=1864
+2026-11-01 11:00:08 req-13812 PUT /web/items/4106 status=409 ms=99
+2026-11-01 11:00:41 req-13914 GET /app/sessions/4108 status=409 ms=2335
+2026-11-01 11:01:33 req-42316 POST /v2/records/5643 status=400 ms=1747
+2026-11-01 11:03:01 req-30337 GET /internal/events/3360 status=409 ms=2057
+2026-11-01 11:04:08 req-13048 POST /web/sessions/518 status=400 ms=718
+2026-11-01 11:05:30 req-21759 GET /app/events/7553 status=409 ms=1594
+2026-11-01 11:06:55 req-10325 PUT /web/jobs/8184 status=200 ms=2251
+2026-11-01 11:07:51 req-24589 POST /internal/sessions/7505 status=500 ms=1524
+2026-11-01 11:09:02 req-30719 POST /web/items/1848 status=200 ms=221
+2026-11-01 11:10:00 req-15509 POST /v2/items/398 status=404 ms=100
+2026-11-01 11:10:45 req-25342 POST /app/jobs/8516 status=500 ms=2077
+2026-11-01 11:11:01 req-95749 PUT /app/items/2494 status=404 ms=99
+2026-11-01 11:11:18 req-19203 PUT /app/sessions/8997 status=204 ms=637
+2026-11-01 11:12:07 req-74716 GET /app/jobs/4309 status=409 ms=1523
+2026-11-01 11:12:44 req-84207 GET /v2/items/5174 status=200 ms=2077
+2026-11-01 11:13:46 req-63372 GET /internal/sessions/786 status=400 ms=1745
+2026-11-01 11:13:57 req-28062 PUT /v2/events/4297 status=500 ms=988
+2026-11-01 11:14:31 req-50049 PUT /v2/events/8461 status=200 ms=1183
+
+--- follow-up from Chloe ---
+If this is a known limit of the product, please say so and point me to where it is written down. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. We had no trouble with this until the start of the month, so the timing may point you to something that changed. A similar thing happened last spring and cleared by itself after a day, but this time it has lasted longer.
+
+--
+Chloe Varga
+Wyndham Tools
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

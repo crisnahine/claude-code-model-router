@@ -200,7 +200,8 @@ class Walk:
                 where = f"{self.setup} | {p} | first {first} -> ran {run}"
                 self.held(check, where, run)
                 self.recorded(check, where, run, record)
-                self.under(check, where, run)
+                if not first[0] or self.reg.stronger(run.model, first[0]):  # a model the call names isn't held, a raise on it is
+                    self.under(check, where, run)
             stack = [({p: (starts[p][3], starts[p][0]) for p in self.paths}, [f"first {first} -> {self.show(starts)}"])]
             while stack:
                 state, chain = stack.pop()
@@ -232,8 +233,8 @@ class Walk:
         check(not cap or not self.reg.stronger(run.model, cap), f"[max_tier] {where}, over {cap}")
 
     def under(self, check, where: str, run: Run) -> None:
-        """A first run goes under the session's model wherever a usable model above the registry's weakest is, unless a
-        pin fixes the model."""
+        """A first run that names no model goes under the session's model wherever a usable model above the registry's
+        weakest is, unless a pin fixes the model."""
         lower = [n for n in self.usable if self.reg.models[n].trusted and self.reg.stronger(self.setup.session, n)]
         weakest = min((n for n in self.reg.models if self.reg.models[n].trusted), key=self.reg.strength)
         held = lower and self.reg.stronger(max(lower, key=self.reg.strength), weakest)
@@ -335,12 +336,14 @@ class RedoChainCases(Sandbox):
                          ["haiku@high", "haiku@xhigh", "sonnet@high"])
 
     def test_a_first_run_goes_under_the_sessions_model_and_its_redo_climbs_from_there(self):
-        # A redo is no first run: naming the session's model runs as named, and naming nothing climbs, effort first.
+        # A first run names the session's model and gets it, and a redo naming nothing climbs, effort first.
         self.assertEqual(self.chain(Setup("opus"), *[("opus", "high")] * 4),
-                         ["sonnet@high", "opus@high", "opus@xhigh", "opus@max"])
-        self.assertEqual(self.chain(Setup("opus"), ("opus", None), ("opus", None)), ["sonnet@xhigh", "opus@high"])
+                         ["opus@high", "opus@xhigh", "opus@max", "opus@max="])
+        self.assertEqual(self.chain(Setup("opus"), ("opus", None), ("opus", None)), ["opus@high", "opus@xhigh"])
         self.assertEqual(self.chain(Setup("opus"), ("opus", "high"), *[(None, None)] * 2),
-                         ["sonnet@high", "opus@medium", "opus@high"])
+                         ["opus@high", "opus@xhigh", "opus@max"])
+        # A first run that names none goes under the session's model, and its redo climbs from there.
+        self.assertEqual(self.chain(Setup("opus"), (None, None), (None, None)), ["sonnet@medium", "sonnet@high"])
         self.assertEqual(self.chain(Setup("opus"), ("sonnet", "medium"), (None, None)), ["sonnet@medium", "sonnet@high"])
         # A Sonnet session has no line, which would be Haiku, the weakest model.
         self.assertEqual(self.chain(Setup("sonnet"), *[("opus", "high")] * 3), ["sonnet@high", "sonnet@xhigh", "sonnet@max"])

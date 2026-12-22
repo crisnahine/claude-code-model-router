@@ -1,0 +1,44 @@
+{
+  "findings": [
+    {
+      "file": "metering/events.py",
+      "line": 8
+    },
+    {
+      "file": "metering/events.py",
+      "line": 17
+    },
+    {
+      "file": "metering/events.py",
+      "line": 8
+    },
+    {
+      "file": "metering/events.py",
+      "line": 8
+    },
+    {
+      "file": "metering/events.py",
+      "line": 13
+    },
+    {
+      "file": "metering/events.py",
+      "line": 13
+    },
+    {
+      "file": "metering/events.py",
+      "line": 12
+    },
+    {
+      "file": "metering/events.py",
+      "line": 12
+    },
+    {
+      "file": "metering/events.py",
+      "line": 6
+    },
+    {
+      "file": "metering/events.py",
+      "line": 13
+    }
+  ]
+}

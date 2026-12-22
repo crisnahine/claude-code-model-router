@@ -1,0 +1,54 @@
+Ticket: T0026
+Received: 2026-11-12 09:16
+From: Marcus Moreau <marcus.moreau@greylagenergy.example.org>
+Account: Greylag Energy (plan: Business)
+
+-- form --
+Section: Connectors
+Problem: a confirmation email never arrived
+Refund requested: none
+-- end form --
+
+We are trying to wire your product into our own tools and something is not working. The page involved is Connectors, and what we see is that a confirmation email never arrived. Our account manager suggested that I send this to support directly, which is why I am writing here. I can give you a login for a test user if you would like to see it for yourselves. We had no trouble with this until the start of the month, so the timing may point you to something that changed. I would rather you keep the whole thread on this ticket so my team can follow it. We use the product every day for our core work, so we notice a change quickly. The people most affected are in our operations team, who rely on this for their daily routine. We keep a short list of known issues on our side, and this one is not on it. We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine. Our invoice total this month was $7,064.97, in case that helps you find us.
+
+--- reply from Ines (support) ---
+I checked the account and can see the activity you describe on the dates you gave.
+I attached the support article that covers the usual causes, in case one of them fits.
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+Could you confirm the time zone your team works in, so I can line up the log entries correctly?
+
+--- details pasted by the customer ---
+2026-11-01 14:24:28 req-62358 POST /v2/items/8615 status=400 ms=675
+2026-11-01 14:24:56 req-20098 PUT /v2/sessions/1583 status=400 ms=1464
+2026-11-01 14:25:48 req-83267 GET /internal/sessions/3105 status=409 ms=1935
+2026-11-01 14:26:51 req-82044 PUT /web/events/4347 status=409 ms=2005
+2026-11-01 14:28:21 req-43989 POST /app/records/6958 status=400 ms=1210
+2026-11-01 14:29:16 req-49275 GET /internal/jobs/8780 status=500 ms=2356
+2026-11-01 14:30:40 req-92347 PUT /v2/items/6175 status=200 ms=2267
+2026-11-01 14:30:57 req-12874 GET /internal/events/5043 status=400 ms=524
+2026-11-01 14:32:26 req-86865 GET /web/sessions/4960 status=200 ms=2059
+2026-11-01 14:32:59 req-76123 GET /app/jobs/4266 status=404 ms=2156
+2026-11-01 14:33:09 req-60400 GET /v2/events/9883 status=400 ms=366
+2026-11-01 14:34:18 req-37755 GET /v2/sessions/8163 status=204 ms=1568
+2026-11-01 14:34:23 req-94494 PUT /internal/events/6553 status=204 ms=1649
+2026-11-01 14:35:11 req-73155 GET /internal/items/9912 status=500 ms=1884
+2026-11-01 14:35:31 req-59441 PUT /web/events/1870 status=200 ms=1731
+2026-11-01 14:36:59 req-64254 POST /internal/sessions/3735 status=400 ms=1253
+2026-11-01 14:37:42 req-83791 GET /v2/sessions/8278 status=409 ms=2318
+2026-11-01 14:39:11 req-98068 GET /internal/jobs/6894 status=409 ms=1680
+2026-11-01 14:39:28 req-25314 POST /v2/sessions/7523 status=204 ms=2102
+2026-11-01 14:40:43 req-49665 POST /web/jobs/3800 status=500 ms=113
+2026-11-01 14:41:43 req-78262 GET /internal/items/5768 status=200 ms=2027
+2026-11-01 14:42:40 req-27771 PUT /internal/items/1207 status=200 ms=350
+2026-11-01 14:43:59 req-83765 PUT /v2/events/5385 status=500 ms=2347
+2026-11-01 14:45:04 req-39102 POST /v2/events/8637 status=200 ms=1373
+2026-11-01 14:46:20 req-22640 GET /app/events/1036 status=200 ms=1400
+2026-11-01 14:47:25 req-66998 GET /internal/items/6981 status=200 ms=2369
+
+--- follow-up from Marcus ---
+A similar thing happened last spring and cleared by itself after a day, but this time it has lasted longer. We would like a written summary of the cause once you find it, for our records. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. I have copied in a few details below that may help your team find the cause.
+
+--
+Marcus Moreau
+Greylag Energy
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

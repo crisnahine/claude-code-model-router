@@ -1,0 +1,76 @@
+{
+  "cases": [
+    {
+      "plan": "standard",
+      "region": "eu-west",
+      "cause": "maintenance",
+      "region_wide": false,
+      "doc_defect": false,
+      "detected": "2026-08-18 21:00",
+      "restored": "2026-08-18 23:20",
+      "maintenance": {
+        "notified": "2026-08-11",
+        "window_minutes": 100
+      },
+      "report_published": "2026-08-18",
+      "claim_filed": "2026-08-21",
+      "id": "C-25",
+      "customer": "Zennor Analytics",
+      "notes": "Customer: Zennor Analytics. Plan standard, region Western Europe. Our monitor raised the alert at 21:00 on 2026-08-18, and the service was back at 23:20 on 2026-08-18. This was planned maintenance. The customer was told of it on 2026-08-11, and the announced window was 100 minutes long. Our incident report was published on 2026-08-18. The customer filed the claim on 2026-08-21. The customer asked whether the credit would show on the next invoice, and support said it would. The incident is counted once in the team's weekly report, whatever the number of tickets opened for it. The customer's finance contact was copied on the claim, at the customer's request. Support asked the customer for a sample of the failing requests, and the customer sent a short file. The review of the incident is filed under the team's usual folder and was read by the duty manager. The first fix was tried on one node and then rolled out to the rest in the order the runbook gives. A status page entry was posted and later edited to say the service was back. The customer's own monitoring showed the same drop and sent them an alert before ours did. A second customer on the same cluster wrote in, and their ticket was joined to this one."
+    },
+    {
+      "plan": "enterprise",
+      "region": "ap-south",
+      "cause": "maintenance",
+      "region_wide": false,
+      "doc_defect": false,
+      "detected": "2026-09-01 20:00",
+      "restored": "2026-09-01 23:00",
+      "maintenance": {
+        "notified": "2026-08-26",
+        "window_minutes": 120
+      },
+      "report_published": "2026-09-01",
+      "claim_filed": "2026-09-08",
+      "id": "C-26",
+      "customer": "Ashgrove Dental",
+      "notes": "Customer: Ashgrove Dental. Plan enterprise, region South Asia. Our monitor raised the alert at 20:00 on 2026-09-01, and the service was back at 23:00 on 2026-09-01. This was planned maintenance. The customer was told of it on 2026-08-26, and the announced window was 120 minutes long. Our incident report was published on 2026-09-01. The customer filed the claim on 2026-09-08. The on-call engineer opened a ticket and linked the customer's earlier ticket about the same service. A second customer on the same cluster wrote in, and their ticket was joined to this one. No data was lost, and the customer did not ask for the work to be redone. The first fix was tried on one node and then rolled out to the rest in the order the runbook gives. Support asked the customer for a sample of the failing requests, and the customer sent a short file. The customer's own monitoring showed the same drop and sent them an alert before ours did. A status page entry was posted and later edited to say the service was back. The account manager phoned the customer's operations contact and left a summary of what was known. The incident is counted once in the team's weekly report, whatever the number of tickets opened for it."
+    },
+    {
+      "plan": "standard",
+      "region": "us",
+      "cause": "maintenance",
+      "region_wide": false,
+      "doc_defect": false,
+      "detected": "2026-10-20 23:00",
+      "restored": "2026-10-21 04:30",
+      "maintenance": {
+        "notified": "2026-10-15",
+        "window_minutes": 240
+      },
+      "report_published": "2026-10-21",
+      "claim_filed": "2026-10-23",
+      "id": "C-27",
+      "customer": "Birchwood Print",
+      "notes": "Customer: Birchwood Print. Plan standard, region United States. Our monitor raised the alert at 23:00 on 2026-10-20, and the service was back at 04:30 on 2026-10-21. This was planned maintenance. The customer was told of it on 2026-10-15, and the announced window was 240 minutes long. Our incident report was published on 2026-10-21. The customer filed the claim on 2026-10-23. The customer's own monitoring showed the same drop and sent them an alert before ours did. The customer's finance contact was copied on the claim, at the customer's request. The account manager phoned the customer's operations contact and left a summary of what was known. No data was lost, and the customer did not ask for the work to be redone. Support asked the customer for a sample of the failing requests, and the customer sent a short file. The review of the incident is filed under the team's usual folder and was read by the duty manager. A second customer on the same cluster wrote in, and their ticket was joined to this one. The incident is counted once in the team's weekly report, whatever the number of tickets opened for it. The customer asked whether the credit would show on the next invoice, and support said it would."
+    },
+    {
+      "plan": "business",
+      "region": "ap-south",
+      "cause": "maintenance",
+      "region_wide": false,
+      "doc_defect": false,
+      "detected": "2026-11-17 19:00",
+      "restored": "2026-11-18 03:20",
+      "maintenance": {
+        "notified": "2026-11-10",
+        "window_minutes": 120
+      },
+      "report_published": "2026-11-18",
+      "claim_filed": "2026-11-27",
+      "id": "C-28",
+      "customer": "Coldharbour Ice",
+      "notes": "Customer: Coldharbour Ice. Plan business, region South Asia. Our monitor raised the alert at 19:00 on 2026-11-17, and the service was back at 03:20 on 2026-11-18. This was planned maintenance. The customer was told of it on 2026-11-10, and the announced window was 120 minutes long. Our incident report was published on 2026-11-18. The customer filed the claim on 2026-11-27. The customer asked whether the credit would show on the next invoice, and support said it would. The first fix was tried on one node and then rolled out to the rest in the order the runbook gives. The account manager phoned the customer's operations contact and left a summary of what was known. A status page entry was posted and later edited to say the service was back. Support asked the customer for a sample of the failing requests, and the customer sent a short file. The incident is counted once in the team's weekly report, whatever the number of tickets opened for it. The on-call engineer opened a ticket and linked the customer's earlier ticket about the same service. A second customer on the same cluster wrote in, and their ticket was joined to this one. The customer's own monitoring showed the same drop and sent them an alert before ours did."
+    }
+  ]
+}

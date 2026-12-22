@@ -21,7 +21,7 @@ from support import BUILD, Sandbox, hooks, router, run_hook, session, settings, 
 from modelrouter import allowlist, launch
 
 CANARY = "canary-secret-7f3a91"
-PID = "4242"
+PID = "499994242"
 
 
 def darwin_block(argv: list[str], env: list[str], path: str = "/bin/claude") -> bytes:
@@ -29,6 +29,24 @@ def darwin_block(argv: list[str], env: list[str], path: str = "/bin/claude") -> 
     environment, then the strings the system appends."""
     parts = [path.encode(), b"", b"", *[a.encode() for a in argv], *[e.encode() for e in env], b"", b"executable_path=" + path.encode(), b""]
     return len(argv).to_bytes(4, sys.byteorder) + b"\0".join(parts) + b"\0"
+
+
+class FakeKernel32:
+    """kernel32's three calls a start time takes, on any system: the creation time is `created` as a FILETIME."""
+
+    def __init__(self, created: int, handle: int = 77, reads: bool = True) -> None:
+        self.created, self.handle, self.opened, self.closed = created, handle, [], []
+
+        def open_process(access, inherit, pid):
+            self.opened.append((access, pid))
+            return self.handle
+
+        def times(handle, creation, exited, kernel, user):
+            creation.contents.dwLowDateTime = self.created & 0xFFFFFFFF
+            creation.contents.dwHighDateTime = self.created >> 32
+            return int(reads)
+        self.OpenProcess, self.GetProcessTimes = open_process, times
+        self.CloseHandle = lambda handle: self.closed.append(handle)
 
 
 class LaunchEnvironment(Sandbox):
@@ -167,13 +185,35 @@ class ArgumentsReadAsClaudeCodesParserReadsThem(unittest.TestCase):
         for pid in (None, "", "abc", "-1", "99999999"):
             with self.subTest(pid=pid):
                 self.assertIsNone(launch.started(pid))
-        with mock.patch.object(launch.sys, "platform", "win32"):
+        with mock.patch.object(launch.sys, "platform", "win32"), mock.patch.object(launch, "_kernel32", side_effect=OSError):
             self.assertIsNone(launch.started(str(os.getpid())))
             self.assertIsNone(launch.argv(str(os.getpid())))
 
+    def test_on_windows_the_start_time_is_the_process_creation_time(self):
+        # 2026-12-18 00:00:00 UTC as a FILETIME: 100 ns intervals since 1601.
+        kernel = FakeKernel32(1_797_552_000 * 10_000_000 + 116_444_736_000_000_000)
+        with mock.patch.object(launch.sys, "platform", "win32"), mock.patch.object(launch, "_kernel32", return_value=kernel):
+            self.assertEqual(launch.started(PID), 1_797_552_000.0)
+        self.assertEqual(kernel.opened, [(0x1000, 499994242)])
+        self.assertEqual(kernel.closed, [77])
+
+    @unittest.skipUnless(os.name == "nt", "the real kernel32 runs on Windows only")
+    def test_on_windows_this_processs_start_time_comes_from_the_real_kernel32(self):
+        began = launch.started(str(os.getpid()))
+        self.assertIsInstance(began, float)
+        self.assertLess(time.time() - 3600, began)
+        self.assertLessEqual(began, time.time() + 1)
+
+    def test_on_windows_a_process_that_cant_be_opened_or_read_has_no_start_time(self):
+        for kernel in (FakeKernel32(5, handle=0), FakeKernel32(5, reads=False), FakeKernel32(0)):
+            with self.subTest(kernel=kernel), mock.patch.object(launch.sys, "platform", "win32"), \
+                    mock.patch.object(launch, "_kernel32", return_value=kernel):
+                self.assertIsNone(launch.started(PID))
+                self.assertEqual(len(kernel.closed), len(kernel.opened) if kernel.handle else 0)
+
     def test_on_linux_the_start_time_is_the_twenty_second_field_of_stat_after_boot(self):
         stat = b"42 (a) b) S " + b" ".join(str(field * 100).encode() for field in range(4, 53))
-        files = {f"/proc/{PID}/stat": stat, "/proc/uptime": b"5000.00 1.00\n"}
+        files = {f"/proc/{PID}/stat": stat, "/proc/uptime": b"5000.00 1.00\n", launch.BOOT: b"boot-1\n"}
         with mock.patch.object(launch.sys, "platform", "linux"), mock.patch("time.time", return_value=10_000.0), \
                 mock.patch("os.sysconf", return_value=100, create=True), \
                 mock.patch("builtins.open", lambda path, mode="r": io.BytesIO(files[path])):
@@ -209,6 +249,40 @@ class ArgumentsReadAsClaudeCodesParserReadsThem(unittest.TestCase):
                 args = read(["claude", "--args-from-env", "go"], value)
                 self.assertEqual(args, ["claude", "--args-from-env", "go"])
                 self.assertFalse(launch.options(args)[1])
+
+
+class AStartTimeOnLinuxOutlivesAClockStep(Sandbox):
+    """Linux counts a start from the boot, so the wall clock it is turned into moves with each step of the clock."""
+
+    def linux_start(self, clock: float, uptime: float, ticks: int = 2200, boot: str = "boot-1", own: bool = True) -> float | None:
+        """The start a hook on Linux reads for PID, with the wall clock at `clock` and `uptime` seconds after the boot."""
+        stat = b"42 (claude) S " + b" ".join(b"1" for _ in range(18)) + b" %d 0 0" % ticks
+        files = {f"/proc/{PID}/stat": stat, "/proc/uptime": b"%.2f 1.00\n" % uptime, launch.BOOT: boot.encode() + b"\n"}
+        with mock.patch.object(launch.sys, "platform", "linux"), mock.patch("time.time", return_value=clock), \
+                mock.patch("os.sysconf", return_value=100, create=True), \
+                mock.patch.dict(os.environ, {"CLAUDE_PID": PID if own else "499994343"}), \
+                mock.patch("builtins.open", lambda path, mode="r": io.BytesIO(files[path])):
+            return launch.started(PID)
+
+    def test_on_linux_a_step_of_the_clock_leaves_the_start_time_as_first_read(self):
+        first = self.linux_start(10_000.0, 5000)
+        for step in (600, -600, 86_400):
+            with self.subTest(step=step):
+                self.assertEqual(self.linux_start(10_060.0 + step, 5060), first)
+                self.assertEqual(self.linux_start(10_060.0 + step, 5060, own=False), first)
+
+    def test_on_linux_a_later_process_with_the_same_id_has_its_own_start_time(self):
+        first = self.linux_start(10_000.0, 5000)
+        self.assertAlmostEqual(self.linux_start(10_100.0, 5100, ticks=505_000), 10_050.01)
+        self.assertAlmostEqual(self.linux_start(90_000.0, 5000, boot="boot-2"), first + 80_000)
+
+    def test_on_linux_only_the_processs_own_hook_keeps_its_start_time(self):
+        first = self.linux_start(10_000.0, 5000, own=False)
+        self.assertAlmostEqual(self.linux_start(10_600.0, 5000), first + 600)
+
+    def test_on_linux_a_data_folder_that_cant_be_written_still_gives_a_start_time(self):
+        (self.data / f"{launch.STARTS}.json").mkdir(parents=True)
+        self.assertAlmostEqual(self.linux_start(10_000.0, 5000), 5022.01)
 
 
 class TheModelBeforeAnythingNamesIt(Sandbox):

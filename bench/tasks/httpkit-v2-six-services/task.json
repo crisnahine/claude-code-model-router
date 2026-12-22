@@ -1,0 +1,5 @@
+{
+  "class": "implementation",
+  "revision": 1,
+  "brief": "Our six services in services/ call internal APIs through httpkit, and httpkit/ is now the vendored version 2. httpkit/UPGRADING.md lists what changed since version 1, which the services were written for. Move all six services to httpkit 2 so each behaves as it did before: same timeouts, same retries, and every item of a listing. Change only files under services/, and every test (python3 -m unittest discover) must pass unchanged."
+}

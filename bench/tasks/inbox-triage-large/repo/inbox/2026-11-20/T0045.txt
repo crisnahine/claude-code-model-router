@@ -1,0 +1,54 @@
+Ticket: T0045
+Received: 2026-11-20 07:03
+From: Oskar Reyes <oskar.reyes@saltmarshpress.example.org>
+Account: Saltmarsh Press (plan: Starter)
+
+-- form --
+Module: login
+Issue: a setting does not stay changed
+Refund requested: none
+-- end form --
+
+I am the account owner and I am trying to change who can use our workspace. The page involved is login, and what we see is that a setting does not stay changed. We would like a written summary of the cause once you find it, for our records. Two of my colleagues see exactly what I see, so I do not think it is only my computer. We have tried the obvious fixes on our side, including signing out, clearing the browser and trying another machine. I am sending this from my own address because the shared support mailbox at our company is not monitored today. We run the product on the latest version of two common browsers and the result is the same in both. I have not made any changes to our contract or our plan, in case that matters. I would rather you keep the whole thread on this ticket so my team can follow it. It started on a Tuesday afternoon and has been the same since then, with no pattern we could find. Our invoice total this month was $2,264.67, in case that helps you find us.
+
+--- reply from Mei (support) ---
+I have asked the team that owns this area to look at the logs for your workspace.
+I will write again as soon as I have something concrete, and in any case by the end of tomorrow.
+While we look, you can keep working as you do now; nothing you do will make this worse.
+I checked the account and can see the activity you describe on the dates you gave.
+
+--- details pasted by the customer ---
+2026-11-01 17:29:07 req-78033 PUT /internal/items/6201 status=404 ms=1005
+2026-11-01 17:29:55 req-76992 POST /web/events/5140 status=200 ms=395
+2026-11-01 17:31:05 req-78112 GET /internal/jobs/1019 status=200 ms=284
+2026-11-01 17:31:12 req-24433 GET /app/sessions/9715 status=200 ms=1849
+2026-11-01 17:31:49 req-12588 PUT /internal/jobs/3127 status=500 ms=865
+2026-11-01 17:32:36 req-66575 GET /v2/events/3771 status=404 ms=949
+2026-11-01 17:33:43 req-52395 PUT /app/sessions/1652 status=204 ms=671
+2026-11-01 17:34:38 req-74420 POST /web/sessions/1819 status=200 ms=459
+2026-11-01 17:36:04 req-52996 GET /app/items/409 status=204 ms=971
+2026-11-01 17:36:57 req-22884 PUT /app/jobs/4013 status=200 ms=825
+2026-11-01 17:37:46 req-78542 POST /web/jobs/7714 status=200 ms=1014
+2026-11-01 17:38:10 req-43722 GET /web/sessions/6706 status=200 ms=1682
+2026-11-01 17:38:27 req-73336 PUT /web/jobs/9432 status=200 ms=529
+2026-11-01 17:38:30 req-78586 POST /web/jobs/5015 status=200 ms=841
+2026-11-01 17:39:31 req-95977 GET /internal/sessions/2149 status=200 ms=1040
+2026-11-01 17:39:52 req-20265 PUT /internal/events/2932 status=404 ms=1070
+2026-11-01 17:41:22 req-45180 PUT /internal/records/7888 status=200 ms=1036
+2026-11-01 17:42:43 req-41116 POST /internal/sessions/3361 status=404 ms=996
+2026-11-01 17:43:37 req-54000 GET /internal/items/5826 status=500 ms=1252
+2026-11-01 17:43:52 req-60260 POST /v2/records/6151 status=409 ms=2350
+2026-11-01 17:44:48 req-43357 PUT /web/events/1434 status=409 ms=2082
+2026-11-01 17:45:50 req-21590 POST /v2/items/1112 status=200 ms=442
+2026-11-01 17:46:48 req-53116 POST /app/items/8051 status=200 ms=1508
+2026-11-01 17:47:16 req-20670 GET /app/sessions/9302 status=200 ms=2223
+2026-11-01 17:47:49 req-77028 GET /app/events/7873 status=404 ms=537
+2026-11-01 17:49:18 req-54187 POST /internal/events/1737 status=500 ms=2015
+
+--- follow-up from Oskar ---
+I can give you a login for a test user if you would like to see it for yourselves. I checked your status page and it shows no incident, so I assume this is specific to our account. Nobody on our side changed anything in the settings before this started, as far as we can tell. We are happy to jump on a call if that is faster than writing back and forth.
+
+--
+Oskar Reyes
+Saltmarsh Press
+This message and any files sent with it are confidential and meant only for the person or team it is addressed to. If you received it by mistake, please tell the sender and delete it. Support tickets are kept to help us improve the service and are handled under our privacy notice. Reply to this message to add to the ticket; please do not change the subject line.

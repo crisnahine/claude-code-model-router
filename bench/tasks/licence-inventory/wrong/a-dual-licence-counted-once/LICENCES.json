@@ -1,0 +1,265 @@
+{
+  "packages": [
+    {
+      "package": "ambergate",
+      "version": "1.16.3",
+      "spdx": "Apache-2.0"
+    },
+    {
+      "package": "amberrelay",
+      "version": "4.15.2",
+      "spdx": "BSD-3-Clause"
+    },
+    {
+      "package": "amberstack",
+      "version": "4.12.1",
+      "spdx": "Apache-2.0"
+    },
+    {
+      "package": "birchcache",
+      "version": "3.16.4",
+      "spdx": "MIT"
+    },
+    {
+      "package": "birchgate",
+      "version": "3.12.5",
+      "spdx": "ISC"
+    },
+    {
+      "package": "briskkit",
+      "version": "2.7.7",
+      "spdx": "ISC"
+    },
+    {
+      "package": "cedarloom",
+      "version": "2.16.8",
+      "spdx": "MPL-2.0"
+    },
+    {
+      "package": "cedarrelay",
+      "version": "4.16.4",
+      "spdx": "Apache-2.0"
+    },
+    {
+      "package": "cedarweave",
+      "version": "3.14.1",
+      "spdx": "BSD-3-Clause"
+    },
+    {
+      "package": "cobaltgrid",
+      "version": "1.15.2",
+      "spdx": "MIT"
+    },
+    {
+      "package": "dunekit",
+      "version": "4.8.6",
+      "spdx": "MIT"
+    },
+    {
+      "package": "duneloom",
+      "version": "3.14.2",
+      "spdx": "MIT"
+    },
+    {
+      "package": "emberbar",
+      "version": "2.10.4",
+      "spdx": "Apache-2.0"
+    },
+    {
+      "package": "emberpatch",
+      "version": "4.8.4",
+      "spdx": "Apache-2.0"
+    },
+    {
+      "package": "emberwire",
+      "version": "4.15.3",
+      "spdx": "MIT"
+    },
+    {
+      "package": "flintbar",
+      "version": "2.6.3",
+      "spdx": "Apache-2.0"
+    },
+    {
+      "package": "flintparse",
+      "version": "1.8.6",
+      "spdx": "MIT"
+    },
+    {
+      "package": "flintpipe",
+      "version": "1.7.1",
+      "spdx": "MPL-2.0"
+    },
+    {
+      "package": "nodebar",
+      "version": "2.16.4",
+      "spdx": "BSD-3-Clause"
+    },
+    {
+      "package": "nodepatch",
+      "version": "1.12.1",
+      "spdx": "MIT"
+    },
+    {
+      "package": "nodestack",
+      "version": "3.10.1",
+      "spdx": "GPL-3.0-or-later OR MIT"
+    },
+    {
+      "package": "onyxgate",
+      "version": "3.14.3",
+      "spdx": "Apache-2.0"
+    },
+    {
+      "package": "onyxkit",
+      "version": "2.13.3",
+      "spdx": "MIT"
+    },
+    {
+      "package": "onyxwire",
+      "version": "2.6.6",
+      "spdx": "GPL-3.0-or-later"
+    },
+    {
+      "package": "plumemark",
+      "version": "2.7.5",
+      "spdx": "BSD-3-Clause"
+    },
+    {
+      "package": "plumepatch",
+      "version": "2.11.4",
+      "spdx": "MPL-2.0"
+    },
+    {
+      "package": "plumeweave",
+      "version": "1.6.9",
+      "spdx": "Apache-2.0 OR MIT"
+    },
+    {
+      "package": "quillcache",
+      "version": "2.12.9",
+      "spdx": "GPL-3.0-or-later"
+    },
+    {
+      "package": "quillgate",
+      "version": "3.12.3",
+      "spdx": "MIT"
+    },
+    {
+      "package": "quillgrid",
+      "version": "2.12.3",
+      "spdx": "BSD-3-Clause"
+    },
+    {
+      "package": "rilldrift",
+      "version": "4.11.3",
+      "spdx": "GPL-3.0-or-later"
+    },
+    {
+      "package": "rillforge",
+      "version": "2.9.8",
+      "spdx": "ISC"
+    },
+    {
+      "package": "rillgrid",
+      "version": "1.10.5",
+      "spdx": "Apache-2.0 OR MIT"
+    },
+    {
+      "package": "sablegrid",
+      "version": "2.6.5",
+      "spdx": "Apache-2.0"
+    },
+    {
+      "package": "sablelens",
+      "version": "4.17.8",
+      "spdx": "ISC"
+    },
+    {
+      "package": "sablepipe",
+      "version": "3.8.3",
+      "spdx": "BSD-3-Clause"
+    },
+    {
+      "package": "slategrid",
+      "version": "4.10.2",
+      "spdx": "BSD-3-Clause"
+    },
+    {
+      "package": "slaterelay",
+      "version": "2.8.7",
+      "spdx": "GPL-3.0-or-later OR MPL-2.0"
+    },
+    {
+      "package": "ternscan",
+      "version": "3.6.5",
+      "spdx": "BSD-3-Clause"
+    },
+    {
+      "package": "thistledrift",
+      "version": "4.10.5",
+      "spdx": "MPL-2.0"
+    },
+    {
+      "package": "thistlegrid",
+      "version": "4.10.8",
+      "spdx": "Apache-2.0"
+    },
+    {
+      "package": "thistlepipe",
+      "version": "1.17.1",
+      "spdx": "MIT"
+    },
+    {
+      "package": "wrenmark",
+      "version": "1.18.5",
+      "spdx": "MIT"
+    },
+    {
+      "package": "wrenpatch",
+      "version": "2.18.8",
+      "spdx": "MIT"
+    },
+    {
+      "package": "yarrowlens",
+      "version": "2.17.6",
+      "spdx": "ISC"
+    },
+    {
+      "package": "yarrowmark",
+      "version": "4.15.5",
+      "spdx": "MIT"
+    },
+    {
+      "package": "yarrowwire",
+      "version": "4.10.4",
+      "spdx": "ISC"
+    },
+    {
+      "package": "zephyrlens",
+      "version": "4.6.1",
+      "spdx": "MIT"
+    },
+    {
+      "package": "zephyrpatch",
+      "version": "4.14.8",
+      "spdx": "MIT"
+    },
+    {
+      "package": "zephyrrelay",
+      "version": "3.17.3",
+      "spdx": "GPL-3.0-or-later"
+    }
+  ],
+  "not_allowed": [
+    "cedarloom",
+    "flintpipe",
+    "onyxwire",
+    "plumepatch",
+    "quillcache",
+    "rilldrift",
+    "slaterelay",
+    "thistledrift",
+    "zephyrrelay"
+  ]
+}

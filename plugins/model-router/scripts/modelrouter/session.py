@@ -3,9 +3,10 @@ setups the registry recommends for the session that plans and delegates."""
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
-from . import launch, router, settings, store, transcript
-from .config import API_MEDIUM, DEFAULT_EFFORT, EFFORT_FROM, EFFORTS, XHIGH_DEFAULT, current, load, project_dir, version
+from . import launch, settings, store
+from .config import API_MEDIUM, API_MEDIUM_FROM, DEFAULT_EFFORT, EFFORT_FROM, EFFORTS, XHIGH_DEFAULT, base_config, current, load, project_dir, version
 from .registry import ALIAS_ONLY, Registry
 
 HEADER = "Model Router"  # $.ui.ask's chip takes 12 characters at most
@@ -103,21 +104,24 @@ def recommended(reg: Registry, family: str | None, effort: str | None) -> bool:
     return bool(floor) and effort in EFFORTS and EFFORTS.index(effort) >= EFFORTS.index(floor)
 
 
-def older(reg: Registry, provider: str | None, model: object) -> bool:
+def older(snap: settings.Snapshot, model: object) -> bool:
     """Whether `model` runs an older version than its family's newest: the provider's alias where it lags (never on an
     alias-only provider, whose alias is the newest it serves), or an older full ID; an ID with no version to read counts
-    as current."""
+    as current. One at `newest` is never older, though later_aliases names a later one: an organization can keep a
+    session off that."""
+    reg = snap.registry
     family = reg.family(model, twins=False)
     if family not in reg.newest or not isinstance(model, str):
         return False
     name = model.lower().split("[")[0]
     if name == family:
-        return provider not in ALIAS_ONLY and family in reg.older_aliases.get(provider or "", {})
+        return snap.options.provider not in ALIAS_ONLY and family in snap.older and family not in snap.unsure
     return () < version(name, family) < version(reg.newest[family], family)
 
 
 def _pinned(snap: settings.Snapshot, family: str | None, model_id: str | None) -> str | None:
     """The effort CLAUDE_CODE_EFFORT_LEVEL fixes on `family` running as `model_id`, or None when it leaves the choice open."""
+    from . import router
     env = str(snap.options.effort_level or "").lower()
     if env in EFFORTS:
         return env
@@ -127,16 +131,26 @@ def _pinned(snap: settings.Snapshot, family: str | None, model_id: str | None) -
     # held to maxEffortLevel when one is set. An organization's per-role effort limit does the same, and a hook can't read it.
     cap = snap.allowed.effort_cap(snap.registry, family, model_id)
     if cap:
-        return router.capped(_default(family, model_id), cap)[0]
+        return router.capped(_default(family, model_id, new=_unreleased(snap, family, model_id)), cap)[0]
     return _default(family, model_id, api=True)
 
 
-def _default(family: str | None, model_id: str | None, api: bool = False) -> str | None:
+def _unreleased(snap: settings.Snapshot, family: str | None, model_id: str | None) -> bool:
+    """Whether the running Claude Code is known to be from before `model_id`, so it treats it as a model it doesn't know."""
+    reg, first = snap.registry, snap.registry.later_aliases.get(family or "")
+    return bool(first and version(model_id or "", family or "") >= version(first, family or "")
+                and () < snap.claude_code < reg.later_from)
+
+
+def _default(family: str | None, model_id: str | None, api: bool = False, new: bool = False) -> str | None:
     """The effort a model runs at when nothing sets one, Claude Code's or with `api` the API's, or None on a model that
-    takes none."""
-    if current(model_id, family):
-        return "medium" if not api or family in API_MEDIUM else "high"
+    takes none. Claude Code runs a model too `new` for it to know at high (measured on 2.1.351 and 2.1.352)."""
     found = version(model_id or "", family or "")
+    if new and not api:
+        return "high"
+    if current(model_id, family):
+        later = family in API_MEDIUM_FROM and found >= API_MEDIUM_FROM[family]
+        return "medium" if not api or family in API_MEDIUM or later else "high"
     if found < EFFORT_FROM.get(family or "", ()):
         return None
     return "xhigh" if not api and found == XHIGH_DEFAULT.get(family or "") else "high"
@@ -147,9 +161,10 @@ def effort_on(snap: settings.Snapshot, model: str, launched: object = None, sent
     `launched` (a --effort flag), then the settings files, then Claude Code's default, held to maxEffortLevel; None on a
     model that takes no effort; an organization's default isn't visible here. Without `sent`, a lagging alias runs the
     older model it names here, as the session's own model does, since the mod rewrites only Agent calls."""
+    from . import router
     reg = snap.registry
     family, model_id = reg.family(model), snap.runs_as(model, sent)
-    default = _default(family, model_id)
+    default = _default(family, model_id, new=_unreleased(snap, family, model_id))
     if default is None:
         return None
     if snap.effort_lock:  # the managed level beats the environment variable, a flag and every setting
@@ -166,6 +181,7 @@ def _named(family: str, effort: str | None) -> str:
 def _efforts(snap: settings.Snapshot, family: str) -> list[str]:
     """The efforts a session on `family` may pick: from its lowest recommended one up, held to maxEffortLevel, or only
     the pinned one since lockedEffortLevel and CLAUDE_CODE_EFFORT_LEVEL outrank /effort."""
+    from . import router
     reg, model_id = snap.registry, snap.runs_as(family)
     floor, cap = reg.session[family], snap.allowed.effort_cap(reg, family, model_id) or "max"
     levels = [e for e in EFFORTS[EFFORTS.index(floor):] if EFFORTS.index(e) <= EFFORTS.index(cap)]
@@ -185,10 +201,14 @@ def _model_choice(snap: settings.Snapshot, family: str | None, name: str, launch
     recommended effort."""
     reg, options = snap.registry, snap.options
     efforts = _efforts(snap, name)
-    if not efforts or name not in snap.allowed.permitted(reg, snap.sendable):
+    if not efforts or name not in snap.allowed.permitted(reg, snap.sendable, snap.later):
         return None
+    if name != family and name in snap.unsure:
+        return None  # its alias may run an older model, and the pick is kept for new sessions, where an ID would go stale
     # An alias that runs an older model here moves to the family's newest ID, or the family is left out.
-    lagging = name in reg.older_aliases.get(options.provider or "", {})
+    lagging = name in snap.older
+    if name != family and not lagging and (name in snap.lagging or snap.alias_runs(name) == ""):
+        return None  # the user's pin or a list keeps the alias off the newest version
     model = None if name == family else reg.newest_id(name, options.provider, snap.allowed, snap.health) if lagging else name
     if name != family and not model:
         return None
@@ -221,7 +241,7 @@ def check(snap: settings.Snapshot, model: object, locked: bool = False) -> dict:
     launched = _effort_flag(argv) if argv is not None else None
     family = reg.family(model)
     effort = effort_on(snap, model, launched, sent=False) if family else None
-    stale = older(reg, options.provider, model)
+    stale = older(snap, model)
     fine = recommended(reg, family, effort) and not stale
 
     def mark(entry: dict) -> None:
@@ -256,13 +276,88 @@ def observe(snap: settings.Snapshot, model: object, effort: object) -> None:
         return
     level = effort if effort in EFFORTS else None
     setup = {"model": family, "effort": level, "recommended": recommended(snap.registry, family, level)
-             and not older(snap.registry, snap.options.provider, model)}
+             and not older(snap, model)}
     store.mutate_entry(settings.SWITCHES, snap.session_id, lambda entry: entry.update(setup=setup), max_age=settings.SWITCH_KEPT)
 
 
 def record(session_id: str | None, model: object) -> None:
     if session_id and isinstance(model, str) and model:
         store.save_entry("sessions", session_id, {"model": model})
+
+
+MODS = "mods"  # per session and Claude Code process: the limits its mod announced the session with
+
+
+def _process() -> dict:
+    pid = os.environ.get("CLAUDE_PID")
+    return {"pid": pid, "began": launch.started(pid)}
+
+
+def _limit(name: str) -> str | None:
+    value = os.environ.get(f"CLAUDE_PLUGIN_OPTION_{name.upper()}", "").strip().lower()
+    return value or None
+
+
+def note_mod(session_id: object) -> None:
+    """The mod's session start: this session's Claude Code process runs the mod, holding the limits in its options. A
+    record whose process ended goes, so a long session's record outlasts any number of short ones. With no start time
+    nothing is kept, since a record can't tell the process from a later one with its id."""
+    here = _process()
+    if not isinstance(session_id, str) or not session_id or not here["pid"] or here["began"] is None:
+        return
+    # A mod-start runs with the mod's own options, which it holds whatever the hooks' environment says.
+    mine = {"began": here["began"], "max": _limit("max_tier"), "min": _limit("min_tier"), "at": store.now()}
+    alive: dict[str, bool] = {}
+
+    def lives(pid: str, record: object) -> bool:
+        if not isinstance(record, dict):
+            return False
+        if pid not in alive:
+            alive[pid] = _same_process(record, {"pid": pid, "began": launch.started(pid)})
+        return alive[pid]
+
+    def change(data: dict) -> None:
+        for key in list(data):
+            entry = data[key]
+            kept = {pid: r for pid, r in entry.items() if pid != "_at" and lives(pid, r)} if isinstance(entry, dict) else {}
+            if kept:
+                data[key] = {**kept, "_at": max(store.stamp(r.get("at")) for r in kept.values())}
+            else:
+                del data[key]
+        data[session_id] = {**data.get(session_id, {}), here["pid"]: mine, "_at": mine["at"]}
+        for old in sorted(data, key=lambda k: store.stamp(data[k].get("_at")))[:-store.KEEP_ENTRIES]:
+            del data[old]
+
+    if store.try_update(store.data_dir() / f"{MODS}.json", change, durable=False)[1] != "saved":
+        spare = store.spare_dir(make=True)
+        if spare:
+            store.try_update(spare / f"{MODS}.json", change, durable=False)
+
+
+def mod_runs(session_id: object, options: settings.Settings) -> bool:
+    """Whether the mod announced this session from the Claude Code process this hook runs for, holding every limit this
+    hook holds: a cap or floor the mod can't name (one the user's own registry adds) is none it holds."""
+    here = _process()
+    if not isinstance(session_id, str) or not session_id or not here["pid"]:
+        return False
+    record = _mod_record(store.data_dir(), session_id, here) or _mod_record(store.spare_dir(), session_id, here)
+    if not record:
+        return False
+    tiers = base_config().get("models") or {}
+    return all(not held or held == record.get(key) and held in tiers
+               for held, key in ((options.cap, "max"), (options.floor, "min")))
+
+
+def _mod_record(folder: Path | None, session_id: str, here: dict) -> dict | None:
+    entry = store.load_state_file(folder / f"{MODS}.json", durable=False).get(session_id) if folder else None
+    record = entry.get(here["pid"]) if isinstance(entry, dict) else None
+    return record if isinstance(record, dict) and _same_process(record, here) else None
+
+
+def _same_process(entry: dict, here: dict) -> bool:
+    # On Linux a start time reads a few hundredths of a second apart from one read to the next.
+    began, was = here["began"], entry.get("began")
+    return store.is_number(began) and store.is_number(was) and abs(began - was) < 1
 
 
 def transcript_tail(transcript_path: object, size: int) -> str | None:
@@ -280,6 +375,7 @@ def transcript_tail(transcript_path: object, size: int) -> str | None:
 
 def handed_back(tail: str | None) -> bool:
     """Did the agent deliver a report through SubagentHandback? `tail` is the end of its transcript."""
+    from . import transcript
     for _, block in transcript.rows(tail).tool_uses('"SubagentHandback"'):
         message = (block.get("input") or {}).get("message") if isinstance(block.get("input"), dict) else None
         if block.get("name") == "SubagentHandback" and isinstance(message, str) and message.strip():
@@ -311,6 +407,7 @@ def _row_model(row: object) -> str | None:
 def from_transcript(transcript_path: object) -> tuple[str | None, float | None]:
     """The model the newest main-thread row names (a reply, the `model` attachment or an API request), read from the
     file's tail, and when it was written (None when its timestamp doesn't parse)."""
+    from . import transcript
     tail = transcript_tail(transcript_path, 512 * 1024)
     if tail is None:
         return None, None

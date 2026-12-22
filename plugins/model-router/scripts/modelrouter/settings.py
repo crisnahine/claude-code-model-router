@@ -3,14 +3,16 @@ options as CLAUDE_PLUGIN_OPTION_<KEY> variables (outside an installed plugin, an
 EVAL_MODEL_ROUTER_DELEGATION wins for delegation), skills pass them to cli.py as flags."""
 from __future__ import annotations
 
+import copy
 import json
 import os
+import re
 import sys
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path, PurePath
 
-from . import allowlist, health, ladder, launch, store
+from . import health, ladder, launch, store
 from . import config as cfg
 from .config import Level, parse_mode
 from .registry import ALIAS_ONLY, Registry
@@ -24,7 +26,9 @@ SWITCHES = "switches"
 SWITCH_KEPT = 86400
 # Claude Code ignores a user, project or local settings file over this many bytes (2,097,152 applied, 2,097,153 ignored).
 SETTINGS_MAX_BYTES = 2 * 1024 * 1024
-UNKNOWN = "unknown"  # a provider whose aliases aren't documented: only aliases are sent, and none counts as moving
+AWS_REGION = r"[a-z]+(-[a-z]+)+-\d+"
+REGIONAL = ("eu", "apac", "jp", "au")  # the Bedrock prefixes under which an alias can keep an older model
+UNKNOWN = "unknown"  # several providers on at once: only aliases are sent, and none counts as moving
 # Claude Code's managed settings files and drop-in folders on this system (https://code.claude.com/docs/en/managed-settings.md).
 MANAGED_SETTINGS = {
     "darwin": ("/Library/Application Support/ClaudeCode/managed-settings.json",
@@ -73,14 +77,16 @@ def _on(value: str | None) -> bool:
 
 
 def _provider(on: set) -> str | None:
-    """Bedrock and Foundry win over Claude Platform on AWS, and Claude Models on Google Cloud over Agent Platform; Mantle
-    alone has its own alias row, and any other mix is UNKNOWN."""
+    """Bedrock and Foundry win over Claude Platform on AWS, and Claude Models on Google Cloud over Agent Platform. Beside
+    Bedrock, Mantle takes only IDs in its own form, so the aliases are Bedrock's. Any other mix is UNKNOWN."""
     if not on:
         return None
     if on & {"bedrock", "foundry"}:
         on = on - {"anthropic_aws"}
     if "anthropic_google_cloud" in on:
         on = on - {"vertex"}
+    if on == {"bedrock", "mantle"}:
+        on = {"bedrock"}
     return next(iter(on)) if len(on) == 1 else UNKNOWN
 
 
@@ -97,6 +103,7 @@ def switch(session_id: str | None, mode: str) -> None:
 
 PINS = ("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL",
         "CLAUDE_CODE_SUBAGENT_EFFORT", "CLAUDE_CODE_EFFORT_LEVEL")
+WEB_SEARCH_MODEL = "CLAUDE_CODE_WEB_SEARCH_MODEL"
 ANY_CASE = os.name == "nt"  # Windows reads an environment variable's name without case
 # A /cd keeps each earlier folder's project env live, so a session's newest working folders stay project folders.
 FOLDERS_KEPT = 20
@@ -128,8 +135,8 @@ def pin_sources(starts: list, read: dict | None = None) -> tuple[frozenset, froz
     if not live:
         return frozenset(), frozenset(), False
     managed, unread = set(), False
-    for path in MANAGED_SETTINGS:
-        envs = _sections(Path(path), "env", read)
+    for path in (*map(Path, MANAGED_SETTINGS), *_registry_paths()):
+        envs = _sections(path, "env", read)
         unread = unread or envs is None
         managed.update(n for n, v in live.items() for env in envs or () if v in _values(env, n))
     return frozenset(managed), frozenset(_set_by_project(starts, live, read) - managed), unread
@@ -166,7 +173,8 @@ def project_options(starts: list, read: dict | None = None) -> frozenset[str]:
         return frozenset()
     saved = {(f"CLAUDE_PLUGIN_OPTION_{key.upper()}", str(value).lower() if isinstance(value, bool) else value)
              for configs in [*_flag_configs(read),
-                             *(c for path in (store.claude_home() / "settings.json", *map(Path, MANAGED_SETTINGS))
+                             *(c for path in (store.claude_home() / "settings.json", *map(Path, MANAGED_SETTINGS),
+                                              *_registry_paths())
                                for c in _sections(path, "pluginConfigs", read) or ())]
              for plugin, config in configs.items() if plugin.split("@")[0] == cfg.PLUGIN_NAME and isinstance(config, dict)
              for options in [config.get("options")] if isinstance(options, dict)
@@ -298,6 +306,7 @@ def _find_paths(project: Path, session_dir: str | None) -> dict[str, list[Path]]
 def effort_layers(project: Path, read: dict | None = None) -> dict:
     """The settings sources' effort keys, the nearest project folder's first for a project source and the repository root's
     for the local source, for a hook the mod sent no sources to; managed ones merged as drop-in files merge, the rest resolved."""
+    from . import allowlist
     paths = _paths(project)
     found = {source: _effort_keys([d for _, d in _source(paths, source, read)]) for source in ("user", "project", "local")}
     # Each managed key comes from the winning object that sets it; a block merges key by key as drop-in files do, a later
@@ -313,6 +322,7 @@ def effort_layers(project: Path, read: dict | None = None) -> dict:
 
 def _valid_levels(block: dict) -> dict:
     """A `modelSettings` block less each model's `effortLevel` or `maxEffortLevel` that isn't a valid level."""
+    from . import allowlist
     fields = allowlist.KEY_EFFORTS
     return {name: {k: v for k, v in entry.items() if k not in fields or v in fields[k]} if isinstance(entry, dict) else entry
             for name, entry in block.items()}
@@ -322,6 +332,7 @@ def _effort_keys(objects: list) -> dict:
     """One source's effort keys from its files, the winning one first, as Claude Code resolves each model: the first file
     with a valid top-level `effortLevel` sets it and outranks a model's level in any file below it; a model's lowest cap
     counts. An invalid value counts as unset."""
+    from . import allowlist
     levels, caps = allowlist.KEY_EFFORTS["effortLevel"], allowlist.KEY_EFFORTS["maxEffortLevel"]
     top = next((i for i, d in enumerate(objects) if d.get("effortLevel") in levels), len(objects))
     models: dict = {}
@@ -388,6 +399,26 @@ def fallback_layers(project: Path, sources: list, read: dict | None = None) -> d
     return found
 
 
+def list_layers(project: Path, sources: list, read: dict | None = None) -> dict:
+    """The `availableModels` each of `sources` sets in its settings files, and the managed `deniedModels`, for a hook the
+    mod sent no layer for: every file of a source joined, and for policy the allow list of the highest-ranked managed
+    source that sets one (model-config.md, Merge behavior). A value that isn't a list counts as unset."""
+    paths = _paths(project)
+    found: dict = {}
+    for source in sources:
+        if source == "policy":
+            pairs = next((pairs for pairs in _managed_sources(read) if any("availableModels" in d for _, d in pairs)), [])
+        else:
+            pairs = _flag_layers(read, sourced=True) or [] if source == "flag" else _source(paths, source, read)
+        lists = [d["availableModels"] for _, d in pairs if isinstance(d.get("availableModels"), list)]
+        if lists:
+            found[source] = {"availableModels": [entry for entries in lists for entry in entries]}
+    denied = [d["deniedModels"] for d in _managed(read) if isinstance(d.get("deniedModels"), list)] if "policy" in sources else []
+    if denied:
+        found.setdefault("policy", {})["deniedModels"] = [entry for entries in denied for entry in entries]
+    return found
+
+
 def fallback_file(project: Path, source: str, read: dict | None = None) -> Path | None:
     """The settings file of `source` that holds the `fallbackModel` chain `fallback_layers` takes, or None."""
     return next((p for p, d in _source(_paths(project), source, read) if isinstance(d.get("fallbackModel"), list)), None)
@@ -402,18 +433,30 @@ def locked_layer(read: dict | None = None) -> dict:
 CONTROL_KEYS = frozenset({"managedSourcesBehavior", "wslInheritsWindowsSettings"})  # a source holding only these is skipped
 
 
+def _sets_policy(data: dict) -> bool:
+    """Whether a managed settings object sets a policy key: any key but the control keys, to a value other than null,
+    since a null removes the key (managed-settings.md, "When an admin document counts as present")."""
+    return any(key not in CONTROL_KEYS and value is not None for key, value in data.items())
+
+
 def _managed_sources(read: dict | None = None, login: bool = False) -> list[list[tuple[Path, dict]]]:
     """The managed sources Claude Code applies on this machine, highest-ranked first, each as its settings objects and
-    their files with the winning one first: the highest-ranked source that holds a policy key (the macOS plist, then the
-    managed files merged), or every such source under a `merge` `managedSourcesBehavior` that the highest-ranked source
-    holding it or a policy key sets. `login` keys come from the first source alone either way. Server-managed settings,
-    the Windows registry and a policy helper aren't read."""
+    their files with the winning one first: the highest-ranked source that sets a policy key (the macOS plist or the
+    Windows HKLM registry, then the managed files merged), or every such source under a `merge` `managedSourcesBehavior`
+    that the highest-ranked source holding it or a policy key sets. `login` keys come from the first source alone either
+    way. The Windows HKCU registry applies alone, and only where no source above it sets a policy key or can't be read,
+    never under a merge and never for login keys (managed-settings.md). Server-managed settings, a policy helper and the
+    Windows sources under WSL aren't read."""
     paths = [Path(p) for p in MANAGED_SETTINGS]
+    groups = [[p for p in paths if p.suffix == ".plist"], [HKLM] if REGISTRY else [], [p for p in paths if p.suffix != ".plist"]]
     ranked = [[(p, d) for p in group for d in _read(p, read) or [] if isinstance(d, dict)][::-1]  # a later file wins
-              for group in ([p for p in paths if p.suffix == ".plist"], [p for p in paths if p.suffix != ".plist"])]
-    decides = next((pairs for pairs in ranked if any(set(d) - CONTROL_KEYS or "managedSourcesBehavior" in d for _, d in pairs)), [])
+              for group in groups]
+    decides = next((pairs for pairs in ranked if any(_sets_policy(d) or "managedSourcesBehavior" in d for _, d in pairs)), [])
     merge = not login and next((d["managedSourcesBehavior"] for _, d in decides if "managedSourcesBehavior" in d), None) == "merge"
-    sources = [pairs for pairs in ranked if any(set(d) - CONTROL_KEYS for _, d in pairs)]
+    sources = [pairs for pairs in ranked if any(_sets_policy(d) for _, d in pairs)]
+    if REGISTRY and not login and not sources and all(_read(p, read) is not None for group in groups for p in group):
+        user = [(HKCU, d) for d in _read(HKCU, read) or [] if isinstance(d, dict)]
+        sources = [user] if any(_sets_policy(d) for _, d in user) else []
     return sources if merge else sources[:1]
 
 
@@ -440,6 +483,322 @@ def _first(project: Path, key: str, read: dict | None = None) -> object:
     paths = _paths(project)
     return next((data[key] for source in ("policy", "local", "project", "user") for _, data in _source(paths, source, read)
                  if key in data), None)
+
+
+MANAGED_FLAGS = ("--managed-settings", "--managed-settings-in-initialize")  # a host passes managed settings with these
+
+
+def given_sources(argv: list[str] | None, parsed: list[tuple[str, str | None]], sure: bool) -> frozenset[str] | None:
+    """The settings sources the session reads by `--setting-sources`, which the Agent SDK passes from `settingSources`:
+    all three without the flag, and None where the launch arguments can't be read for sure, or the flag
+    holds a value Claude Code doesn't take."""
+    if not argv or not sure:
+        return None
+    value = launch.last(parsed, "--setting-sources")
+    if value is None:
+        return frozenset(("user", "project", "local"))
+    parts = [part.strip() for part in value.split(",") if part.strip()]
+    return frozenset(parts) if all(part in ("user", "project", "local") for part in parts) else None
+
+
+def _flag_layers(read: dict | None, sourced: bool = False) -> list[tuple[Path | None, dict]] | None:
+    """The settings the session's `--settings` flag gives, each with its file (None for inline JSON), or None where they
+    can't be told: the arguments can't be read for sure, the file can't be read, a relative file may have moved, or,
+    unless `sourced`, the arguments give `--setting-sources` at all. Arguments that can't be read at all give none."""
+    argv = launch.argv(os.environ.get("CLAUDE_PID"))
+    found, sure = launch.options(argv)
+    if argv and not sure or not sourced and launch.last(found, "--setting-sources") is not None:
+        return None
+    value = launch.last(found, "--settings")
+    if value is None:
+        return []
+    if value.lstrip().startswith("{"):
+        try:
+            data = store.loads(value, parse_int=store.short_int)
+        except ValueError:
+            return None
+        return [(None, data)] if isinstance(data, dict) else None
+    path = Path(value)
+    if not path.is_absolute():
+        if launch.moved(found):
+            return None
+        path = Path(os.environ.get("CLAUDE_PROJECT_DIR") or ".") / path
+    parsed = _read(path, read)
+    return None if parsed is None else [(path, d) for d in reversed(parsed) if isinstance(d, dict)]
+
+
+def _touched(path: Path, since: float, written: frozenset[str] = frozenset(), made: tuple[Path, ...] = ()) -> bool:
+    """Whether a settings file, or a drop-in folder and its files, changed at or after `since`; a missing one by the
+    folder it would be in, where that folder is there. Claude Code writes in each folder of `written` as it starts and
+    checks out each worktree in `made` after it starts, so neither a missing file's folder there nor a file in such a
+    worktree counts."""
+    if path in _registry_paths():
+        written = _registry_written(path)
+        return written is None or written + 0.02 >= since
+    try:
+        if any(tree == path or tree in path.parents for tree in made):
+            return False
+        if not os.path.lexists(path):
+            if not os.path.isdir(path.parent) or str(path.parent) in written:
+                return False
+            paths = [path.parent]
+        else:
+            paths = [path, *path.iterdir()] if path.is_dir() else [path]
+        return any(launch.changed_by(info) >= since for info in map(os.lstat, paths))
+    except (OSError, ValueError):
+        return True
+
+
+def managed_plugins(read: dict | None = None) -> list[str]:
+    """The plugin ids the managed settings name in `enabledPlugins`, on or off: such a plugin loads ahead of any other of
+    its name (plugins/loading.md, "Name conflicts"). HKCU's count too, though Claude Code honors few of them."""
+    user = [d for d in _read(HKCU, read) or [] if isinstance(d, dict)] if REGISTRY else []
+    return list(dict.fromkeys(key for d in [*_managed(read), *user] if isinstance(d.get("enabledPlugins"), dict)
+                              for key in d["enabledPlugins"]))
+
+
+def plugin_switches(project: Path, added: list[Path], since: float | None = None, read: dict | None = None,
+                    written: frozenset[str] = frozenset(), made: tuple[Path, ...] = ()) -> dict[str, bool | None] | None:
+    """Each plugin id `enabledPlugins` names, with the value that applies: the highest-ranked settings that name it
+    decide, managed first, then the `--settings` flag, local, project, the user's own and last the files of the folders
+    in `added`, the session's `--add-dir` ones (plugins/loading.md, "Find where a plugin is enabled"). None where a file
+    can't be read or, with `since`, changed since then, by `_touched` with `written` and `made`. A value that isn't true
+    or false is None, and so is a true that only an added folder gives, since Claude Code skips that until the folder is
+    trusted. An id HKCU names is None as well: Claude Code ignores an HKCU entry that turns a plugin on."""
+    paths = _paths(project)
+    flag = _flag_layers(read)
+    files = [*map(Path, MANAGED_SETTINGS), *_registry_paths(), *(p for source in ("local", "project", "user") for p in paths[source]
+                                                                 if p not in paths["foreign"])]
+    extra = [folder / ".claude" / name for folder in added for name in ("settings.json", "settings.local.json")]
+    if flag is None or any(_read(p, read) is None for p in (*files, *extra)) or since is not None and (
+            any(_touched(p, since, written, made) for p in (*files, *extra))
+            or any(p is not None and _touched(p, since, written, made) for p, _ in flag)):
+        return None
+    found: dict[str, bool | None] = {}
+    for _, data in [*_managed_files(read), *flag, *(pair for source in ("local", "project", "user")
+                                                     for pair in _source(paths, source, read))]:
+        switches = data.get("enabledPlugins")
+        for key, value in switches.items() if isinstance(switches, dict) else ():
+            found.setdefault(key, value if isinstance(value, bool) else None)
+    low: dict[str, bool | None] = {}
+    for data in (d for path in extra for d in _read(path, read) or [] if isinstance(d, dict)):
+        switches = data.get("enabledPlugins")
+        for key, value in switches.items() if isinstance(switches, dict) else ():
+            low[key] = False if value is False and low.get(key, False) is False else None
+    for data in (d for d in _read(HKCU, read) or [] if isinstance(d, dict)) if REGISTRY else ():
+        switches = data.get("enabledPlugins")
+        found.update(dict.fromkeys(switches if isinstance(switches, dict) else ()))
+    return {**low, **found}
+
+
+def project_plugins(project: Path, read: dict | None = None) -> tuple[set[str], set[str]]:
+    """The plugin ids the project's shared settings switch on, and the marketplaces they name."""
+    keys, markets = set(), set()
+    for _, data in _source(_paths(project), "project", read):
+        on, named = data.get("enabledPlugins"), data.get("extraKnownMarketplaces")
+        keys |= {key for key, value in on.items() if value is True} if isinstance(on, dict) else set()
+        markets |= set(named) if isinstance(named, dict) else set()
+    return keys, markets
+
+
+REMOTE_SETTINGS = "remote-settings.json"  # where Claude Code keeps the server-managed settings it fetched
+REGISTRY = sys.platform == "win32"  # Windows keeps managed settings in the registry as well
+REGISTRY_KEY = "SOFTWARE\\Policies\\ClaudeCode"
+# The two registry sources, as `_read` takes them: HKLM ranks with the macOS plist, HKCU below the managed files.
+HKLM, HKCU = Path("HKLM\\" + REGISTRY_KEY), Path("HKCU\\" + REGISTRY_KEY)
+REGISTRY_VALUES = 1000  # values in the key past which it isn't read
+
+
+def _on_wsl(version: str = "/proc/version") -> bool:
+    """Whether this Linux runs under WSL, told as Claude Code tells it: by /proc/version, which there names Microsoft or WSL."""
+    text = (store.read_head(version, 4096) or b"").lower()
+    return b"microsoft" in text or b"wsl" in text
+
+
+# Under WSL Claude Code may read the Windows policy too, by `wslInheritsWindowsSettings` (settings-reference.md).
+WSL = sys.platform.startswith("linux") and _on_wsl()
+
+
+def _registry_paths() -> tuple[Path, ...]:
+    return (HKLM, HKCU) if REGISTRY or WSL else ()
+
+
+def _registry_key(path: Path, key: str):
+    """`key` in the hive of the registry source `path`, opened in the 64-bit view, as Claude Code's reg.exe reads it."""
+    import winreg  # here, not at the top: only Windows has it
+    hive = winreg.HKEY_LOCAL_MACHINE if path == HKLM else winreg.HKEY_CURRENT_USER
+    return winreg.OpenKey(hive, key, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY)
+
+
+def _registry(path: Path) -> list | None:
+    """What a registry source holds, as `_read` gives a file's: its `Settings` value's settings object, [] where the key or
+    the value isn't there, None where it can't be read for sure. Claude Code 2.1.352 reads the value with reg.exe and takes
+    it under that exact name, as REG_SZ or REG_EXPAND_SZ text, unexpanded. A value of another type or name case, or one
+    that isn't a JSON object, stops a start from HKLM and is skipped from HKCU, and reads as unsure here. Under WSL,
+    where Claude Code runs /mnt/c/Windows/System32/reg.exe and the hook runs no Windows program, both read as unsure."""
+    if not REGISTRY:
+        return None
+    try:
+        import winreg
+        try:
+            key = _registry_key(path, REGISTRY_KEY)
+        except FileNotFoundError:
+            return []
+        with key:
+            count = winreg.QueryInfoKey(key)[1]
+            if count > REGISTRY_VALUES:
+                return None
+            found = [entry for entry in (winreg.EnumValue(key, i) for i in range(count)) if entry[0].lower() == "settings"]
+    except (OSError, ImportError, AttributeError, ValueError, TypeError):
+        return None
+    if not found:
+        return []
+    name, value, kind = found[0]
+    if name != "Settings" or kind not in (winreg.REG_SZ, winreg.REG_EXPAND_SZ) or not isinstance(value, str) \
+            or len(value) > SETTINGS_MAX_BYTES:
+        return None
+    try:
+        data = store.loads(value, parse_int=store.short_int, parse_constant=_not_json)
+    except ValueError:
+        return None
+    return [data] if isinstance(data, dict) else None
+
+
+def _registry_written(path: Path) -> float | None:
+    """When the registry source's key, or the nearest key above it that is there, was last written, in seconds since the
+    epoch; None where that can't be read."""
+    try:
+        import winreg
+        parts = REGISTRY_KEY.split("\\")
+        for depth in range(len(parts), 0, -1):
+            try:
+                with _registry_key(path, "\\".join(parts[:depth])) as key:
+                    # A FILETIME counts 100 ns from 1601.
+                    return (winreg.QueryInfoKey(key)[2] - 116_444_736_000_000_000) / 1e7
+            except FileNotFoundError:
+                continue
+    except (OSError, ImportError, AttributeError, TypeError):
+        pass
+    return None
+
+
+def _policy_files() -> list[Path]:
+    """The managed settings files and folders, with the macOS per-user managed preferences file and the Windows registry
+    sources."""
+    files = [*map(Path, MANAGED_SETTINGS), *_registry_paths()]
+    if sys.platform == "darwin":
+        try:
+            import pwd  # here, not at the top: Windows has none
+            files.append(Path("/Library/Managed Preferences") / pwd.getpwuid(os.getuid()).pw_name
+                         / "com.anthropic.claudecode.plist")
+        except (KeyError, OSError, ImportError):
+            files.append(Path("/Library/Managed Preferences"))  # a folder, which reads as unreadable
+    return files
+
+
+def _unread_policy(read: dict | None, words: tuple[bytes, ...]) -> bool:
+    """Whether managed settings the hook can't read may set one of `words`: where a managed file or registry source can't
+    be read or names a `policyHelper`, whose output counts as managed; or where the server-managed settings Claude Code
+    keeps in the config folder can't be read or mention one of `words` or a policy helper. Any mention counts, since that
+    file's shape isn't documented."""
+    for path in _policy_files():
+        found = _read(path, read)
+        if found is None or any(isinstance(d, dict) and "policyHelper" in d for d in found):
+            return True
+    remote = store.claude_home() / REMOTE_SETTINGS
+    try:
+        if not os.path.lexists(remote):
+            return False
+        raw = store.read_head(remote, SETTINGS_MAX_BYTES + 1)
+    except (OSError, ValueError):
+        return True
+    return raw is None or any(word in raw for word in (*words, b"policyHelper"))
+
+
+def custom_skills_on(read: dict | None = None) -> bool:
+    """Whether no managed setting locks skills and commands to plugins: `strictPluginOnlyCustomization` true, or a list
+    holding "skills", turns off personal, project and `--add-dir` skills and commands; a value Claude Code can't read
+    counts as true. Every managed source counts, HKCU too, whichever applies. False where a managed source the hook can't
+    read may set it."""
+    if _unread_policy(read, (b"strictPluginOnlyCustomization",)):
+        return False
+    for path in _policy_files():
+        for data in _read(path, read) or []:
+            value = data.get("strictPluginOnlyCustomization", False) if isinstance(data, dict) else False
+            if value is not False and not (isinstance(value, list) and all(isinstance(v, str) for v in value)
+                                           and "skills" not in value):
+                return False
+    return True
+
+
+def bundled_on(project: Path, variables: tuple[str, ...], read: dict | None = None) -> bool:
+    """Whether no settings file turns bundled skills off: no `disableBundledSkills` but false, and no `env` that sets one
+    of `variables`, in managed settings, the `--settings` flag, or the local, project and user files (skills.md,
+    "Bundled skills"). False where a file, the flag or a managed source can't be read, where the launch arguments
+    can't be read for sure, and where they pass managed settings from a host (MANAGED_FLAGS), which the router doesn't
+    read. Every managed source counts, HKCU too, whichever applies. Claude Code applies a change to the setting at once,
+    and reads it only from the sources `--setting-sources` names, the flag and managed settings (measured on 2.1.351 and
+    2.1.352), so the files are read as they are now."""
+    paths = _paths(project)
+    flag = _flag_layers(read, sourced=True)
+    argv = launch.argv(os.environ.get("CLAUDE_PID"))
+    parsed, sure = launch.options(argv)
+    sources = given_sources(argv, parsed, sure)
+    # The hook's folder's files count too: after a `/cd` Claude Code reads them.
+    files = [*_policy_files(), *(p for source in ("local", "project", "user") if source in (sources or ()) for p in paths[source])]
+    if flag is None or sources is None or any(option in MANAGED_FLAGS for option, _ in parsed) \
+            or any(_read(p, read) is None for p in files) \
+            or _unread_policy(read, (b"disableBundledSkills", *(name.encode() for name in variables))):
+        return False
+    for data in [*(d for _, d in flag), *(d for p in files for d in _read(p, read) or [])]:
+        if not isinstance(data, dict):
+            continue
+        env = data.get("env")
+        if data.get("disableBundledSkills", False) is not False or isinstance(env, dict) and any(
+                str(value).strip().lower() not in ("", "0", "false", "no", "off")
+                for name in variables for value in _values(env, name)):
+            return False
+    return True
+
+
+def change_hooked(project: Path, read: dict | None = None) -> bool:
+    """Whether a `ConfigChange` hook may run, which can stop Claude Code from reading a changed skill again: one in
+    managed settings, the `--settings` flag, or a local, project or user file, whatever `--setting-sources` says. True
+    where any of those can't be read, or a host passes managed settings."""
+    paths = _paths(project)
+    flag = _flag_layers(read, sourced=True)
+    parsed = launch.options(launch.argv(os.environ.get("CLAUDE_PID")))[0]
+    if flag is None or any(option in MANAGED_FLAGS for option, _ in parsed) \
+            or _unread_policy(read, (b"ConfigChange",)):
+        return True
+    files = [*_policy_files(), *(p for source in ("local", "project", "user") for p in paths[source])]
+    layers = [_read(p, read) for p in files]
+    if None in layers:
+        return True
+    every = [*(d for _, d in flag), *(d for layer in layers for d in layer)]
+    return any(_skills_hooked(data["hooks"].get("ConfigChange")) for data in every
+               if isinstance(data, dict) and isinstance(data.get("hooks"), dict))
+
+
+def _skills_hooked(groups: object) -> bool:
+    """Whether `ConfigChange` hook groups hold one whose matcher can match the `skills` source; a shape this can't read
+    counts."""
+    if not isinstance(groups, list):
+        return bool(groups)
+    return any(not isinstance(group, dict) or _matches_skills(group.get("matcher")) for group in groups)
+
+
+def _matches_skills(matcher: object) -> bool:
+    """Whether a hook matcher matches `skills`, as Claude Code reads one: all for none, "" or "*", a list of exact names
+    where it holds only letters, digits, `_`, `-`, spaces, `,` and `|`, else a regular expression found anywhere in it."""
+    if not isinstance(matcher, str) or matcher in ("", "*"):
+        return True
+    if re.fullmatch(r"[A-Za-z0-9_\- ,|]+", matcher):
+        return "skills" in (part.strip() for part in re.split(r"[|,]", matcher))
+    try:
+        return re.search(matcher, "skills") is not None
+    except (re.error, RecursionError):
+        return True
 
 
 def listed_folders(project: Path) -> list[str]:
@@ -510,6 +869,11 @@ def _read(path: Path, read: dict | None) -> list | None:
     ignores it for its size, None when one can't be read. Kept in `read`, so one hook run reads a file once."""
     if read is not None and path in read:
         return read[path]
+    if path in _registry_paths():
+        found = _registry(path)
+        if read is not None:
+            read[path] = found
+        return found
     try:
         if not os.path.lexists(path):
             return []
@@ -588,6 +952,7 @@ SETS = " (sets "
 
 def _router_value(key: str, value: object) -> object:
     """`value` as the router reads `key`, or None where it ignores it and the key counts as unset."""
+    from . import allowlist
     efforts = allowlist.KEY_EFFORTS
     if key in ("effortLevel", "maxEffortLevel"):
         return value if isinstance(value, str) and value in efforts[key] else None
@@ -706,9 +1071,8 @@ def resolve(reg: Registry | None = None, session_id: str | None = None, project:
         effort_level=env("CLAUDE_CODE_EFFORT_LEVEL"),
         own=own_values(read),
         agent_teams=truthy(env("CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS")),
-        # A host that manages the provider ignores these switches in settings files, and its alias table isn't documented.
-        provider=UNKNOWN if env("CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST")
-        else _provider({p for p in PROVIDERS if truthy(env(f"CLAUDE_CODE_USE_{p.upper()}"))} or gateway(read)),
+        # Where a host manages the provider, Claude Code keeps a settings file's switches out of this environment.
+        provider=_provider({p for p in PROVIDERS if truthy(env(f"CLAUDE_CODE_USE_{p.upper()}"))} or gateway(read)),
     )
 
 
@@ -734,23 +1098,300 @@ class Snapshot:
 
     @cached_property
     def allowed(self) -> allowlist.Allowlist:
+        from . import allowlist
         return allowlist.read(self.session_id, (self.hook_input or {}).get("settings"), self.options.provider)
+
+    @cached_property
+    def _asks_later(self) -> dict[str, str]:
+        """Each family whose alias can ask for a later model than its `newest` here, and that model's ID; none on a Claude Code
+        known to be before them, or where the user pins the family."""
+        reg = self.registry
+        if self.options.provider in (UNKNOWN, *ALIAS_ONLY) or () < self.claude_code < reg.later_from:
+            return {}
+        return {n: i for n, i in reg.later_aliases.items() if not os.environ.get(f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL")}
+
+    @cached_property
+    def maybe_later(self) -> dict[str, str]:
+        """Those of `_asks_later` whose later model the lists let the alias run."""
+        return {n: i for n, i in self._asks_later.items() if self.allowed.alias_permits(self.registry, n, i, self._near)}
+
+    @cached_property
+    def later(self) -> dict[str, str]:
+        """Those of `maybe_later` whose alias runs that later model: as its last run here showed (`learn`), else on a
+        Claude Code and in a region known to run it."""
+        return {n: i for n, i in self.maybe_later.items() for older in [self._ran_older(n)]
+                if older is False or older is None and (not self._in_doubt or self._listed_later(n, i))}
+
+    def _listed_later(self, name: str, model_id: str) -> bool:
+        """Whether a known Claude Code runs `model_id` for the alias of `name` because a list blocks the older model."""
+        reg = self.registry
+        runs = (reg.older_aliases.get(self.options.provider or "") or {}).get(name)
+        return bool(self.claude_code and runs and self.allowed.alias_runs(reg, name, runs, True, self._near) == model_id)
+
+    @cached_property
+    def _in_doubt(self) -> bool:
+        return not self.claude_code or self.options.provider == "bedrock" and self._regional()
+
+    @cached_property
+    def unsure(self) -> frozenset[str]:
+        """Families whose alias may run an older model than `newest` here or a later one, with no run yet to tell."""
+        return frozenset(n for n in self.older if n in self.maybe_later and self._ran_older(n) is None)
+
+    def _ran_older(self, name: str) -> bool | None:
+        return self.health.alias_older(name, self._where) if self.health.has_alias(name) else None
+
+    @cached_property
+    def _where(self) -> str:
+        """A key for what decides the model an alias runs: the Claude Code version, and the AWS region and profile."""
+        return store.sha256("\0".join([".".join(map(str, self.claude_code)), self._profile_region, *(os.environ.get(v, "") for v in (
+            "ANTHROPIC_BEDROCK_REGION_PREFIX", "AWS_REGION", "AWS_DEFAULT_REGION", "AWS_PROFILE"))]).encode("utf-8", "replace"))[:16]
+
+    @cached_property
+    def _listed_at(self) -> str:
+        """`_where` and the session's start folder, whose settings can hold a list."""
+        folder = os.environ.get("CLAUDE_PROJECT_DIR") or str(self.project)
+        return f"{self._where}-{store.sha256(folder.encode('utf-8', 'surrogatepass'))[:16]}"
+
+    @cached_property
+    def _profile_region(self) -> str:
+        """The region the active AWS profile sets, where Bedrock takes it from there. The credentials file, which can set one
+        too, holds keys and is never read."""
+        if self.options.provider != "bedrock" or os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION"):
+            return ""
+        path = os.environ.get("AWS_CONFIG_FILE") or os.path.join(os.path.expanduser("~"), ".aws", "config")
+        found, section = {}, ""
+        for line in (store.read_head(path, 1 << 20) or b"").decode("utf-8", "replace").splitlines():
+            line = re.split(r"(?:^|\s)[;#]", line)[0].rstrip()
+            if line.startswith("["):
+                section = re.sub(r"""^\[profile\s(["']?)([^\s"']+)\1\]$""", r"[profile \2]", line)
+            elif value := re.fullmatch(r"region\s*=\s*(\S+)", line):
+                found[section] = value[1]
+        name = os.environ.get("AWS_PROFILE") or "default"
+        return found.get(f"[profile {name}]") or name == "default" and found.get("[default]") or ""
+
+    def learn(self, name: str, ran_as: str) -> None:
+        """Keep what a run of `name`'s alias on `ran_as` shows. Where no table has the alias on an older model, that is whether
+        it ran below `newest`, as under a list this path can't read. Else, or on an unknown version, it is whether it ran an
+        older model than `maybe_later` names; an override, or a parent of that family, can have chosen the model in its place."""
+        ran, tabled = cfg.version(ran_as, name), name in (self.registry.older_aliases.get(self.options.provider or "") or ())
+        if not tabled:
+            behind = () < ran < cfg.version(self.registry.newest.get(name, ""), name)
+            if (ran and behind is not self.health.alias_behind(name, self._listed_at) and name not in self.parent_ids
+                    and not os.environ.get(f"ANTHROPIC_DEFAULT_{name.upper()}_MODEL")):
+                health.saw_behind(name, behind, self._listed_at, self.options.provider)
+            if self.claude_code:
+                return
+        later = self.maybe_later.get(name)
+        if ran and later and name not in self.parent_ids and not self.allowed.maps_other(self.registry, name, ""):
+            older = ran < cfg.version(later, name)
+            if self._ran_older(name) is not older:
+                health.saw_alias(name, older, self._where, self.options.provider)
+
+    @cached_property
+    def claude_code(self) -> tuple[int, ...]:
+        """The running Claude Code's version, or (). The slower read is only for where it changes the model that is sent: a
+        list, or a provider whose alias ran an older one."""
+        reg, older = self.registry, self.registry.older_aliases.get(self.options.provider or "", ())
+        return launch.claude_code(path=self.allowed.allow is not None or not reg.later_aliases.keys().isdisjoint(older))
+
+    def _regional(self) -> bool:
+        """Whether Bedrock may run a prefix under which an alias can keep an older model (amazon-bedrock.md, When a default
+        model would run outside your region)."""
+        prefix = os.environ.get("ANTHROPIC_BEDROCK_REGION_PREFIX", "")
+        if prefix in (*REGIONAL, "us", "global"):
+            return prefix in REGIONAL
+        model = self._near
+        for region in (os.environ.get("AWS_REGION", ""), os.environ.get("AWS_DEFAULT_REGION", ""), *model.split(":")[3:4]):
+            if re.fullmatch(AWS_REGION, region):
+                return region.startswith(("eu-", "ap-"))
+        if model.startswith(("us.", "us-gov.")):
+            return False
+        return not re.fullmatch(AWS_REGION, self._profile_region) or self._profile_region.startswith(("eu-", "ap-"))
+
+    @property
+    def _near(self) -> str:
+        """The conversation's model as the mod or a tool hook names it, or ""."""
+        model = (self.hook_input or {}).get("parent_model") or (self.hook_input or {}).get("model")
+        return model if isinstance(model, str) else ""
+
+    @property
+    def near_family(self) -> str | None:
+        """The family of the conversation's model, a model the user's or managed modelOverrides or the user's pin names too."""
+        model, reg = self._near, self.registry
+        found = next(iter(self.parent_ids), None) or reg.family(model) or self.placed(model)
+        if found or not model:
+            return found
+        maps = self._override_maps(("project", "local"))
+        return next((reg.family(i) for i, own in maps.items() if _plain_name(own) == _plain_name(model)), None)
+
+    @cached_property
+    def older(self) -> dict[str, str]:
+        """Each family whose alias runs an older model than its `newest` here, or may (`unsure`), and that model's ID."""
+        table = self.registry.older_aliases.get(self.options.provider or "") or {}
+        return {n: i for n, i in table.items() if n not in self.later}
+
+    def newest_id(self, name: str | None, own: bool = False) -> str | None:
+        """The newest ID to send in place of `name`'s alias, or None to send the alias, as where the parent conversation
+        already runs a later version of the family, which the alias keeps. A call that would run on the family anyway
+        (`own`) keeps an alias that may run a later model, unless a parent on an older one holds it there or it would run past
+        the cap."""
+        parent = self.parent_ids.get(name or "")
+        if name not in self.older or self._parent_later(name):
+            return None
+        if own and name in self.unsure and not parent and name not in self._past_cap:
+            return None
+        return self.registry.newest_id(name, self.options.provider, self.allowed, self.health, self._near)
 
     @cached_property
     def sendable(self) -> frozenset[str]:
         """Families whose alias runs an older model here and whose newest ID this path sends in its place."""
         reg, provider = self.registry, self.options.provider
-        return frozenset(n for n in reg.older_aliases.get(provider or "", {})
-                         if self.sends_ids and reg.newest_id(n, provider, self.allowed, self.health))
+        return frozenset(n for n in self.older
+                         if self.sends_ids and reg.newest_id(n, provider, self.allowed, self.health, self._near))
 
     @cached_property
     def lagging(self) -> frozenset[str]:
-        """Families whose alias runs an older model here with no newest ID sent in its place, unless the user pinned the
-        family's model; the router's own pick moves one family up from them, and an alias-only provider has none."""
-        if self.options.provider in ALIAS_ONLY:
+        """Families whose alias runs an older model than `newest` here with no newest ID sent in its place, by the provider's
+        table or as the user's pin, override or list leaves it; the router's own pick moves one family up from them."""
+        return frozenset(n for n in self.registry.models
+                         if n not in self.sendable and not self._parent_current(n) and self._behind(n))
+
+    def _behind(self, name: str) -> bool:
+        newest, pinned = self.registry.newest.get(name), os.environ.get(f"ANTHROPIC_DEFAULT_{name.upper()}_MODEL")
+        if name in self.older and not pinned:
+            return True
+        if not newest or name in self.parent_ids:
+            return False
+        if (not pinned and (self.options.provider == "gateway" or not self.allowed.sent)
+                and self.health.alias_behind(name, self._listed_at)):
+            return True  # only a run shows what a gateway serves, or what a list that wasn't sent here leaves the alias on
+        ran = self.alias_runs(name) or ""
+        ran = self.overrides.get(ran.lower() if pinned else cfg.full_id(ran), ran)
+        return () < cfg.version(ran, name) < cfg.version(newest, name)
+
+    def alias_runs(self, name: str) -> str | None:
+        """The model ID family `name`'s alias runs here once the user's pin and the lists count, "" where Claude Code runs the
+        call on the conversation's model instead (`Allowlist.alias_runs`), or None where no table names one."""
+        runs, later = self.runs_as(name, sent=False), () < self.registry.later_from <= self.claude_code
+        if not self._in_doubt and self._ran_older(name) is not True:  # a list moves the alias on from the model it asks for
+            runs = self._asks_later.get(name, runs)
+        return runs and self.allowed.alias_runs(self.registry, name, runs, later, self._near)
+
+    def step_name(self, name: str, cap: str | None, floor: str | None) -> str | None:
+        """What a `turn.step` hook can name to run family `name` between `cap` and `floor`, or None. Claude Code moves no blocked
+        alias there and drops a name the lists block, so it is the alias only where they permit the model it asks for, else the
+        newest ID they permit."""
+        reg, lists, provider = self.registry, self.allowed, self.options.provider
+
+        def inside(ran: str) -> bool:
+            return not (cap and reg.stronger(ran, cap)) and (not reg.stronger(floor, ran) or reg.stronger(floor, name))
+        pin = os.environ.get(f"ANTHROPIC_DEFAULT_{name.upper()}_MODEL", "").strip().lower()
+        base = (reg.older_aliases.get(provider or "") or {}).get(name) or reg.newest.get(name)
+        # On Mantle too the alias asks for the later one, though Mantle may not serve it.
+        found = () if provider in (UNKNOWN, "gateway") else launch.claude_code(path=True)
+        later = None if provider in (UNKNOWN, "gateway") or () < found < reg.later_from else reg.later_aliases.get(name)
+        doubt = not found or provider == "bedrock" and self._regional()
+        # In a region that may keep the older model, an override of the later one settles which the alias asks for.
+        asks = {pin} if pin else {later, base} if doubt and not (found and later in self.overrides) else {later or base}
+        maps = {} if pin else {i: self.overrides[cfg.full_id(i)] for i in asks if i and cfg.full_id(i) in self.overrides}
+        given = [reg.family(to) or name for to in maps.values()]
+        listed = [e for e in lists.allow or () if reg.family(e, twins=False) == name and cfg.version(e, name)]
+        whole = not listed and not any(reg.family(e, twins=False) == name for e in lists.deny or ())
+        if all(map(inside, (self.runs.get(name, name), *given))) and all(
+                lists.step_permits(reg, name, i, self._near, pin or maps.get(i)) if i
+                else whole and name in self.allowed.permitted(reg) for i in asks):
+            return name
+        # A version some provider or region may not serve is named only where a list or an override names it.
+        known = [] if provider in (UNKNOWN, *ALIAS_ONLY) else [
+            None if provider == "bedrock" and doubt else later, reg.newest.get(name), *reg.blocked_aliases.get(name, ())]
+        known += maps
+        ids = [e for e in listed if lists.lists_permit(reg, name, e.lower())]
+        ids += [i for i in known if i and lists.permits_id(reg, name, i)]
+        if provider in ("bedrock", "mantle", "vertex"):  # their own IDs come from the dated one
+            ids = [cfg.full_id(i) for i in ids]
+        ids = [i for i in ids if inside(self.runs.get(i.lower(), name))]
+        # Named itself, a listed target goes out as it is, whichever version the alias asks for.
+        targets = [] if ids or pin else [(cfg.version(i, name), to) for i, to in self.overrides.items() if reg.family(i, twins=False) == name
+                                         and inside(reg.family(to) or name) and lists.target_permits(reg, name, i, to)]
+        return max(targets)[1] if targets else max(ids, key=lambda i: cfg.version(i, name), default=None)
+
+    def _parent_current(self, family: str) -> bool:
+        """Whether a subagent naming `family`'s alias runs the parent's model, at or past the family's newest."""
+        model, newest = self.parent_ids.get(family), self.registry.newest.get(family)
+        return bool(model and newest and cfg.version(model, family) >= cfg.version(newest, family))
+
+    def _parent_later(self, family: str) -> bool:
+        """Whether a subagent naming `family`'s alias runs the parent's model, past the family's newest."""
+        model, newest = self.parent_ids.get(family), self.registry.newest.get(family)
+        return bool(model and newest and cfg.version(model, family) > cfg.version(newest, family))
+
+    @cached_property
+    def session_model(self) -> str | None:
+        """The main session's model, see `session.model`."""
+        from . import session
+        return session.model(self.session_id, (self.hook_input or {}).get("transcript_path"), self)
+
+    @cached_property
+    def parent_ids(self) -> dict[str, str]:
+        """The family of the parent conversation's model and that model, where it names a version: a subagent naming
+        that family's alias runs on it (sub-agents.md, "Which version a model alias selects"). The parent is the mod's
+        `parent_model`, else the `model` of a tool hook, which names the conversation the call comes from, a subagent's
+        too (hooks.md, Common input fields), else on the main thread the session's model."""
+        hook_input = self.hook_input or {}
+        inside = hook_input.get("agent_id") or hook_input.get("parent_agent_id")
+        # The mod's own payloads carry a `model` too, with no hook_event_name.
+        tool_hook = str(hook_input.get("hook_event_name")).startswith(("PreToolUse", "PostToolUse"))
+        return (self._versioned(hook_input.get("parent_model") or (hook_input.get("model") if tool_hook else None))
+                or ({} if hook_input.get("parent_model") or inside else self._versioned(self.session_model)))
+
+    def _versioned(self, model: object) -> dict[str, str]:
+        """The family of a model ID that names a version, and the ID; empty for anything else."""
+        model = model.strip().lower() if isinstance(model, str) else None
+        family = self.registry.family(model, twins=False) if model else None
+        return {family: model} if family and cfg.version(model, family) else {}
+
+    @property
+    def list_ids(self) -> dict[str, str]:
+        """The version a family's alias runs where the tables for `newest` don't say, as availableModels and deniedModels
+        see it, only where a list is set: `maybe_later` unless a run showed the older one, then `parent_ids`."""
+        if self.allowed.allow is None and not self.allowed.deny:
+            return {}
+        return {**{n: i for n, i in self.maybe_later.items() if not self._ran_older(n)}, **self.parent_ids}
+
+    def with_parent(self, model: object) -> Snapshot:
+        """This snapshot for a subagent of a conversation on `model`, sharing every value the parent doesn't change."""
+        twin = copy.copy(self)
+        twin.hook_input = {**(self.hook_input or {}), "parent_model": model}
+        for name in ("parent_ids", "_in_doubt", "maybe_later", "later", "unsure", "older", "sendable", "_past_cap", "permitted", "lagging",
+                     "usable"):
+            twin.__dict__.pop(name, None)
+        return twin
+
+    @cached_property
+    def permitted(self) -> set[str]:
+        """The registry models availableModels and deniedModels leave open to a subagent here, see `Allowlist.permitted`."""
+        return self.allowed.permitted(self.registry, self.sendable, self.list_ids) - self.held_out
+
+    @property
+    def held_out(self) -> frozenset[str]:
+        """The families whose alias would take the call past the cap (`_past_cap`) and that no newest ID stands in for."""
+        return self._past_cap - self.sendable
+
+    @cached_property
+    def _past_cap(self) -> frozenset[str]:
+        """The families the lists open and whose alias Claude Code would still run on the conversation's model (`alias_runs`),
+        where that is past the user's cap or not known. On an unknown Claude Code, one the lists open to a later model isn't
+        counted: only a run can settle it."""
+        reg, cap = self.registry, self.options.cap
+        if not cap or self.allowed.allow is None and not self.allowed.deny:
             return frozenset()
-        return frozenset(n for n in self.registry.older_aliases.get(self.options.provider or "", {})
-                         if n not in self.sendable and not os.environ.get(f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL"))
+        inside = (self.hook_input or {}).get("agent_id") or (self.hook_input or {}).get("parent_agent_id")
+        parent = (reg.family(self._near) or self.placed(self._near) or next(iter(self.parent_ids), None)
+                  or (None if inside else self.options.session_family))
+        if not any(reg.stronger(n, cap) for n in ([parent] if parent else reg.models)):
+            return frozenset()
+        return frozenset(n for n in self.allowed.permitted(reg, self.sendable, self.list_ids)
+                         if self.alias_runs(n) == "" and (self.claude_code or n not in self.maybe_later))
 
     @cached_property
     def declared(self) -> dict[str, str]:
@@ -770,24 +1411,32 @@ class Snapshot:
         return found
 
     def placed(self, model: object, session: bool = False) -> str | None:
-        """The family of a model the registry can't place, as the user's own settings declare it; for the session's own
-        model (`session`, a model nothing names included) the session_family option stands in."""
+        """The family of a model the registry can't place, as the user's own settings declare it, or as the mod, which reads
+        the shell's variables too, sent it for the conversation's model; for the session's own model (`session`, a model
+        nothing names included) the session_family option stands in."""
         name = _plain_name(model) if isinstance(model, str) else ""
-        return (self.declared.get(name) if name else None) or (self.options.session_family if session else None)
+        sent = (self.hook_input or {}).get("session_family") if name and name == _plain_name(self._near) else None
+        return ((self.declared.get(name) if name else None) or (sent if isinstance(sent, str) and sent in self.registry.models else None)
+                or (self.options.session_family if session else None))
 
-    def runs_as(self, model: str | None, sent: bool = True) -> str | None:
+    def runs_as(self, model: str | None, sent: bool = True, spawned: bool = False) -> str | None:
         """The model ID `model` runs as on this path: an ID with a version as named, else the one its family's alias
-        runs here, or with `sent` the newest ID this path sends in its place; None where that isn't known."""
+        runs here, or with `sent` the newest ID this path sends in its place; None where that isn't known. With
+        `spawned`, for a subagent, an alias of the parent's family runs the parent's own model (`parent_ids`)."""
         reg, provider = self.registry, self.options.provider
         family = reg.family(model, twins=False)
         if not family or not isinstance(model, str) or provider == UNKNOWN:
             return None
         if cfg.version(model, family):
             return model
+        if spawned and self._parent_later(family):
+            return self.parent_ids[family]
         if sent and family in self.sendable:
             return reg.newest.get(family)
+        if spawned and family in self.parent_ids:
+            return self.parent_ids[family]
         return (os.environ.get(f"ANTHROPIC_DEFAULT_{family.upper()}_MODEL")
-                or (reg.older_aliases.get(provider or "") or {}).get(family) or reg.newest.get(family))
+                or self.later.get(family) or self.older.get(family) or reg.newest.get(family))
 
     def pick(self, level: Level) -> ladder.Pick:
         """The ladder's pick for `level` among this setup's usable models."""
@@ -808,6 +1457,7 @@ class Snapshot:
         return self._override_maps()
 
     def _override_maps(self, skip: tuple[str, ...] = ()) -> dict[str, str]:
+        from . import allowlist
         missing = [s for s in ("policy", "user", "project", "local") if s not in self.allowed.sent and s not in skip]
         if not missing and not skip:
             return dict(self.allowed.ids)
@@ -836,15 +1486,28 @@ class Snapshot:
     def fallback(self) -> tuple[str, tuple[str, ...]] | None:
         """The source that sets the `fallbackModel` chain Claude Code uses and its entries: the highest source that sets
         one, taken whole (settings.md, merge rules); a source the mod sent no layer for is read from its files."""
+        from . import allowlist
         missing = [s for s in ("policy", "user", "project", "local") if s not in self.allowed.sent]
         layers = {s: layer for s, layer in self.allowed.efforts if s in self.allowed.sent}
         merged = allowlist.from_layers({**layers, **fallback_layers(self.project, missing, self.read)})
         return next(((s, tuple(layer["fallbackModel"])) for s, layer in merged.efforts if "fallbackModel" in layer), None)
 
     @cached_property
+    def listed(self) -> allowlist.Allowlist:
+        """The lists as Claude Code applies them: each source as the mod read it, else `availableModels` and the managed
+        `deniedModels` as the settings files hold them, for a hook that runs before the mod sends its layers, such as SessionStart."""
+        from . import allowlist
+        missing = [s for s in ("policy", "user", "project", "local", "flag") if s not in self.allowed.sent]
+        if not missing:
+            return self.allowed
+        layers = {s: layer for s, layer in self.allowed.efforts if s in self.allowed.sent}
+        return allowlist.from_layers({**layers, **list_layers(self.project, missing, self.read)}, self.options.provider)
+
+    @cached_property
     def effort_lock(self) -> str | None:
         """The level managed settings lock every request to (model-config.md), as the mod read the policy source, else as
         the managed settings files hold it."""
+        from . import allowlist
         if "policy" in self.allowed.sent:
             return self.allowed.locked_effort()
         return allowlist.from_layers(locked_layer(self.read)).locked_effort()
@@ -858,6 +1521,21 @@ class Snapshot:
             for path, data in _source(paths, source, self.read):
                 if isinstance(data.get("advisorModel"), str):
                     return source, path, data["advisorModel"]
+        return None
+
+    @cached_property
+    def web_search(self) -> tuple[str, Path, str] | None:
+        """The source, settings file and value of the WEB_SEARCH_MODEL the session runs with: the highest of the managed,
+        local, project and user settings whose `env` sets it, while this hook's environment holds that value. A `--settings`
+        file or a launch environment that outranks the file leaves None."""
+        paths, live = _paths(self.project), os.environ.get(WEB_SEARCH_MODEL)
+        for source in ("policy", "local", "project", "user"):
+            for path, data in _source(paths, source, self.read):
+                env = data.get("env")
+                value = next((v for v in reversed(_values(env, WEB_SEARCH_MODEL)) if isinstance(v, str)), None) \
+                    if isinstance(env, dict) else None
+                if value is not None:
+                    return (source, path, value) if value == live else None
         return None
 
     @cached_property
@@ -900,8 +1578,7 @@ class Snapshot:
         for name in reg.models:
             variable = f"ANTHROPIC_DEFAULT_{name.upper()}_MODEL"
             pinned = (shell or {}).get(variable) if variable in unset else os.environ.get(variable)
-            ids = [pinned] if pinned else [i for i in ((reg.older_aliases.get(self.options.provider or "") or {}).get(name),
-                                                       reg.newest.get(name)) if i]
+            ids = [pinned] if pinned else [cfg.full_id(i) for i in (self.older.get(name), self.later.get(name), reg.newest.get(name)) if i]
             top = max((moved(i) or name for i in ids), key=reg.strength, default=name)
             if top != name:
                 # The variable alone, or modelOverrides on the ID it or the alias resolves to.
@@ -914,5 +1591,6 @@ class Snapshot:
 
     @cached_property
     def usable(self) -> list[str]:
-        return self.registry.available(self.options.cap, floor=self.options.floor, allowed=self.allowed, table=self.health,
-                                       sendable=self.sendable, runs=self.runs)
+        found = self.registry.available(self.options.cap, floor=self.options.floor, allowed=self.allowed, table=self.health,
+                                        sendable=self.sendable, runs=self.runs, ids=self.list_ids)
+        return [n for n in found if n not in self.held_out]

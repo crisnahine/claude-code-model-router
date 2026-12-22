@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: slaterelay
+Version: 2.8.7
+Summary: A thin layer over the platform's file watcher that hides its differences between systems.
+Home-page: https://example.org/slaterelay
+Author: Marlow Labs
+Requires-Python: >=3.8
