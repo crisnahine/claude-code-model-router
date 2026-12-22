@@ -370,9 +370,9 @@ class WithoutTheMod(Versions):
         with self.on("2.1.352", US):
             self.assertEqual(self.routed(OPUS, model=arn, agent_id="a1"), "sonnet")
 
-    def finished(self, named: str, ran_as: str) -> None:
+    def finished(self, named: str, ran_as: str, parent: str = OPUS) -> None:
         """An Agent call naming `named` went out through the hooks alone and ran on `ran_as`."""
-        call = {**self.call("general-purpose", "x", model=named), "hook_event_name": "PreToolUse", "model": OPUS,
+        call = {**self.call("general-purpose", "x", model=named), "hook_event_name": "PreToolUse", "model": parent,
                 "tool_use_id": f"toolu_{next(IDS)}"}
         hooks.pre_agent(call)
         hooks.post_agent({**call, "hook_event_name": "PostToolUse", "tool_response": {"resolvedModel": ran_as, "status": "completed"}})
@@ -407,6 +407,40 @@ class WithoutTheMod(Versions):
                         self.assertEqual(self.routed(OPUS), want)
                     with at("listed"):
                         self.assertEqual(self.routed(OPUS), "opus")
+
+    def test_what_a_run_showed_ends_with_the_version_the_clock_a_pin_or_a_list_that_was_read(self):
+        def shown(version="2.1.354", env=None):
+            health.forget()
+            with self.on("2.1.354"):
+                self.finished("sonnet", "claude-sonnet-4-6")
+            return self.on(version, env)
+        with shown("2.1.352"):
+            self.assertEqual(self.routed(OPUS), "sonnet")
+        with shown(env={"ANTHROPIC_DEFAULT_SONNET_MODEL": SONNET}):
+            self.assertEqual(self.routed(OPUS), "sonnet")
+        with shown(), mock.patch.object(store, "now", return_value=store.now() - 9000):
+            self.assertEqual(self.routed(OPUS), "sonnet")
+        with shown():
+            self.assertEqual(self.sent(None, parent=OPUS, layers={"user": {"availableModels": ["opus", "sonnet", "haiku"]}}), "sonnet")
+
+    def test_a_run_that_names_no_version_or_ran_the_parents_own_model_teaches_nothing(self):
+        with self.on("2.1.354"):
+            self.finished("sonnet", "claude-sonnet-4-6")
+            self.finished("sonnet", "sonnet")
+            self.assertEqual(self.routed(OPUS), "opus")
+            health.forget()
+            self.finished("sonnet", "claude-sonnet-4-6", parent="claude-sonnet-4-6")
+            self.assertEqual(self.routed(OPUS), "sonnet")
+
+    def test_a_broken_record_of_what_ran_reads_as_none(self):
+        with self.on("2.1.354"):
+            place = settings.Snapshot({"session_id": "s1"})._listed_at
+            for broken in ("x", ["a"], 7, True, None, {"k": 3}, {place: "z"}, {place: 10 ** 400}, {place: None}):
+                with self.subTest(broken=str(broken)[:20]):
+                    store.update_state(lambda state: state.update(health={"sonnet": {"behind": broken}}))
+                    self.assertEqual(self.routed(OPUS), "sonnet")
+                    self.finished("sonnet", "claude-sonnet-4-6")
+                    self.assertEqual(self.routed(OPUS), "opus")
 
     def test_a_sonnet_the_lists_close_is_not_swapped_for_a_haiku_shown_to_be_older(self):
         named = {"subagent_type": "general-purpose", "prompt": "x", "description": "x", "model": "sonnet"}
@@ -701,6 +735,25 @@ class WhatABlockedAliasRuns(Versions):
                         self.assertEqual(self.sent(named, parent="claude-opus-5-6", layers=layers), "sonnet")
                         self.assertFalse(settings.Snapshot({"session_id": "s1", "settings": layers}).held_out)
 
+    def test_with_the_version_unknown_a_list_that_blocks_the_later_model_still_holds_the_cap(self):
+        layers = {"user": {"availableModels": ["opus", "claude-sonnet-4-5", "haiku"]}}
+        with self.on(None, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}):
+            self.assertEqual(self.sent("sonnet", parent=OPUS, layers=layers), "haiku")
+
+    def test_under_a_list_the_version_is_read_from_a_native_installs_path_on_any_provider(self):
+        layers = {"user": {"availableModels": ["opus", "claude-sonnet-5-6", "haiku"]}}
+        for version, want in (("2.1.352", HAIKU), ("2.1.354", "sonnet")):
+            path = f"/Users/x/.local/share/claude/versions/{version}"
+            with self.subTest(version=version), mock.patch.object(launch, "_executable", return_value=path), \
+                    self.on(None, {**VERTEX, "AI_AGENT": "other-tool", "CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}):
+                self.assertEqual(self.sent("sonnet", parent=OPUS, layers=layers), want)
+
+    def test_with_the_version_unknown_a_european_list_settles_nothing(self):
+        own = "eu.anthropic.claude-{}".format
+        layers = {"user": {"availableModels": [own("opus-5-6"), own("sonnet-5-5"), own("sonnet-5-6")]}}
+        with self.on(None, EU):
+            self.assertEqual(self.sent(None, parent=own("opus-5-6"), layers=layers, agent="model-router:implementer"), own("sonnet-5-5"))
+
     def test_a_european_list_that_blocks_the_older_sonnet_settles_what_the_alias_runs(self):
         own, parent = "eu.anthropic.claude-{}".format, "eu.anthropic.claude-opus-5-6"
         old, new = [own("sonnet-4-5-20250929-v1:0")], [own("opus-5-6"), own("sonnet-5-6"), own("haiku-4-5-20251001-v1:0")]
@@ -750,6 +803,8 @@ class TheRoutersOwnPick(Versions):
         with self.on("2.1.354"):  # there `opus` runs the session's own 4.8
             snap = settings.Snapshot({"session_id": "s1", "parent_model": "claude-opus-4-8"})
             self.assertEqual(snap.lagging, frozenset())
+        with self.on("2.1.354", {"ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-4-5", "CLAUDE_PLUGIN_OPTION_MAX_TIER": "opus"}):
+            self.assertIn(self.picked("claude-sonnet-4-5"), (None, "sonnet"))
 
     def test_a_call_naming_a_family_no_list_entry_opens_does_not_land_on_an_older_haiku(self):
         # With no plugin each runs the conversation's Opus 5.5.
