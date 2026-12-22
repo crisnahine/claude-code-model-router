@@ -432,6 +432,8 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
     # file, and a start copy without a session start record too.
     # A start copy the listing shows active past its `paths`, or one Claude Code has read that settles the name, runs over
     # every such copy.
+    if expanded and not limited:  # a typed skill runs, so no wait was asked for
+        _end_waits([*(path for path, _ in files), *search.copies])
     kept = _kept_copy(name, files, snap.project, hook_input.get("transcript_path"), skill, it) \
         if not limited and not expanded and not search.active and not search.shadowed else None
     if kept:
@@ -439,7 +441,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
     unknown = next((path for path, _ in files if path in search.unknown), None) if not expanded else None
     if unknown is not None:
         return _deny(_unread_copy(search.unknown[unknown], unknown, skill, it, snap.project,
-                                  unknown in search.ghosts or not os.path.lexists(unknown)))
+                                  unknown in search.ghosts or not os.path.lexists(unknown), unknown in search.stuck))
     passed = search.shadowed and not expanded and any(_read(path)["manual"] for path, _ in files)
     # Without the mod, Claude Code's bundled fork is held as a skill that names no model or agent is. Only a start,
     # personal or --add-dir skill or command runs over it, and on a Skill call not one that sets disable-model-invocation;
@@ -572,6 +574,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                     names += RENEW_WAIT if watch else RENEW_ANY
                     if path not in search.held:
                         _note_refused(path, name, watch)
+                    _end_waits([path])  # refused for its model, not asked to wait
                 # The wait or restart advice for another copy that would hold the name, not for this one.
                 then = (f", or to type {'/' + label if label else 'its command'} to run it as written, which skips this check"
                         + (_advice(search, snap.project, skill) if search.fresh_at != path else "") if not limited else
@@ -584,7 +587,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                              f"{where}, so it can't run.{held} change {names}, or max_tier or min_tier in /config{then}.")
         # Without a start record, Claude Code may still run a copy from before the change, which the router can't read.
         if copy is not None and copy[1] and path not in search.held and not info.get("held"):
-            return _deny(_unread_copy(_told(search, path, copy[1]), path, skill, it, snap.project))
+            return _deny(_unread_copy(_told(search, path, copy[1]), path, skill, it, snap.project, stuck=path in search.stuck))
     if limited and not mod and not bundled:
         seen = [*(path for path, _ in files), *agent_files]
         unheld = _beside_own(name, skill, it, seen, search, snap.project) \
@@ -1377,6 +1380,15 @@ def _synced_folders(home: str) -> tuple[str, str]:
 def _renamed_in(step: Path, since: float) -> bool:
     """Whether a recorded skills or commands folder shows a rename in it that Windows hides from the entry itself."""
     return WRITE_TIMES and step.name.lower() in ("skills", "commands") and _moved(step, since)
+
+
+def _new_at_start(path: Path | str, began: float) -> bool:
+    """`_moved` as the session start asks it. A time ahead of the clock was set, so the status time tells, which no
+    program sets; on Windows, which keeps none, it counts as set before `began`."""
+    when = _newest(path)
+    if when is not None and when > store.now() + AHEAD_SECONDS:
+        when = None if WRITE_TIMES else _status_time(path)
+    return when is not None and when >= began
 
 
 def _changed(path: Path, top: Path, began: float) -> Path | None:
@@ -2496,11 +2508,11 @@ def start_folders(project: Path, made: Iterable[str] = ()) -> dict:
                 os.path.dirname(os.path.dirname(str(folder))) == str(synced):
             return True
         if os.path.lexists(folder):
-            return not _moved(folder, began)
+            return not _new_at_start(folder, began)
         # Missing then where the folder above is unchanged, or is one Claude Code writes in as it starts: the config
         # folder, or a worktree this process made, the folder holding it or the .claude folder above that.
         up = next((p for p in folder.parents if os.path.lexists(p)), None)
-        return up is not None and (fresh(up) or _written(up, home) or not _moved(up, began))
+        return up is not None and (fresh(up) or _written(up, home) or not _new_at_start(up, began))
 
     def known(folder: Path) -> tuple | None | bool:
         identity = agents._identity(folder)
@@ -2565,8 +2577,7 @@ def _copy_of(path: Path, began: float, fresh: bool) -> list | None:
         own, held = os.stat(path), os.stat(path.parent)
     except (OSError, ValueError):
         return None
-    when = _newest(path)
-    if not own.st_ino or when is None or when >= began and not fresh:
+    if not own.st_ino or _new_at_start(path, began) and not fresh:
         return None
     info = _read_file(path)
     return [own.st_dev, own.st_ino, own.st_size, own.st_mtime_ns, own.st_ctime_ns, {k: info[k] for k in FIELDS},
@@ -3123,10 +3134,10 @@ def _advice(search: _Search, project: Path, skill: str) -> str:
                                               shown=_shown(search.fresh_at, project))
 
 
-def _unread_copy(why: str, path: Path, skill: str, it: str, project: Path, gone: bool = False) -> str:
+def _unread_copy(why: str, path: Path, skill: str, it: str, project: Path, gone: bool = False, stuck: bool = False) -> str:
     """The refusal of a start or main checkout file whose copy Claude Code runs the hook can't know: one the session start
     recorded no copy of, or one changed in a way the hook didn't see, see `_hold`. `gone` is a file removed or renamed, or
-    one whose `name` no longer gives the name."""
+    one whose `name` no longer gives the name, and `stuck` one whose wait could repeat."""
     shown = _shown(path, project)
     if gone and os.path.isfile(path):
         if why == "wait":
@@ -3147,9 +3158,10 @@ def _unread_copy(why: str, path: Path, skill: str, it: str, project: Path, gone:
         return (f"{shown} was made or changed just now, and Claude Code may not have read it yet and may still run an "
                 f"older copy of {skill}, which the router can't read, so {it} can't run yet. "
                 f"{_again(skill, 'read ' + shown)}")
-    return (f"{shown} was made or changed after this Claude Code process started, and Claude Code may not have read it "
-            f"and may still run an older copy of {skill}, which the router can't read, so {it} can't run. Ask the user "
-            f"to {RESTART_ANY}, so it loads {shown} as it is now.")
+    how = "keeps changing or its time is ahead of the clock" if stuck else \
+        "was made or changed after this Claude Code process started"
+    return (f"{shown} {how}, and Claude Code may not have read it and may still run an older copy of {skill}, which the "
+            f"router can't read, so {it} can't run. Ask the user to {RESTART_ANY}, so it loads {shown} as it is now.")
 
 
 def _name_of(skill: str, it: str) -> str:
@@ -3181,7 +3193,9 @@ def _just_changed(path: Path) -> str:
     for step in (path, *list(path.parents)[:4]):
         when = _newest(step)
         if when is not None:
-            return _wait(path, _on_clock(when, step))
+            when = _on_clock(when, step)
+            # Settled by its own time, the file keeps the wait its folder's time began, see `_unloaded`.
+            return "" if when is not None and store.now() - when >= RELOAD_SECONDS else _wait(path, when)
     return ""
 
 
@@ -3304,7 +3318,6 @@ def _unloaded(path: Path, base: Path, kind: str, project: Path, read: dict | Non
 
 # A change time this far ahead of the clock was set, not made: one read in whole seconds runs up to 2.03 s ahead.
 AHEAD_SECONDS = 3.0
-SECOND_WAIT_SECONDS = 30.0  # a change this long after a file's first wait may be an unrelated one, so it waits once more
 WAITS_KEPT_SECONDS = 600.0  # a file's waits older than this count for nothing
 
 
@@ -3313,14 +3326,14 @@ def _on_clock(when: float | None, path: Path) -> float | None:
     and its folder, which setting it moved; `math.inf` where that is ahead too, or on Windows, which keeps none."""
     if when is None or when <= store.now() + AHEAD_SECONDS:
         return when
-    status = None if WRITE_TIMES else _status_time(path)
+    status = None if WRITE_TIMES else _status_time(path, path.parent)
     return math.inf if status is None or status > store.now() + AHEAD_SECONDS else status
 
 
-def _status_time(path: Path) -> float | None:
-    """The latest status change time of `path` and its folder, and what a link at either leads to, or None."""
+def _status_time(*steps: Path | str) -> float | None:
+    """The latest status change time of `steps`, and what a link at any leads to, or None."""
     times = []
-    for step in (path, path.parent):
+    for step in steps:
         try:
             own = os.lstat(step)
         except (OSError, ValueError):
@@ -3335,9 +3348,9 @@ def _status_time(path: Path) -> float | None:
 
 def _wait(path: Path, when: float | None) -> str:
     """"wait" where `path` changed at `when`, from `_on_clock`, in the last `RELOAD_SECONDS`, else "". "stuck" where a
-    wait could repeat, so Claude is told to restart: at a time the clock can't place, or at a change made since a wait for
-    `path` that came at least `RELOAD_SECONDS` before, as a file rewritten more often does. One `SECOND_WAIT_SECONDS`
-    after the first wait gets a second, and none a third. A change time that stays put settles. The wait is kept until
+    wait could repeat, so Claude is told to restart: at a time the clock can't place, or at a change made since the second
+    wait for `path`, `RELOAD_SECONDS` or more after it, as a file rewritten all the time shows. The first such change after
+    one wait gets the second, since a person may save twice. A change time that stays put settles. The wait is kept until
     the file settles, runs or Claude writes it, for `WAITS_KEPT_SECONDS`."""
     now = store.now()
     if when is None or now - when >= RELOAD_SECONDS:
@@ -3348,7 +3361,7 @@ def _wait(path: Path, when: float | None) -> str:
     at, change, count = _waits().get(str(path)) or (now, when, 0)
     if not 0 <= now - at < WAITS_KEPT_SECONDS:
         count = 0
-    if not count or count == 1 and now - at >= SECOND_WAIT_SECONDS and when > change:
+    if not count or count == 1 and now - at >= RELOAD_SECONDS and when > change:
         _note_waits({str(path): [now, when, count + 1]})
         return "wait"
     return "stuck" if now - at >= RELOAD_SECONDS and when > change else "wait"
