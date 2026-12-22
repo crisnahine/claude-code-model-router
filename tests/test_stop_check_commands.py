@@ -178,6 +178,31 @@ class CheckCommands(Sandbox):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command))
 
+    def reads(self, checks: list, mentions: list) -> None:
+        for command, counts in (*((c, True) for c in checks), *((c, False) for c in mentions)):
+            with self.subTest(command=command, counts=counts):
+                self.assertEqual(gates.is_check(command), counts)
+                self.assertEqual(gates._project_check({"cwd": str(self.project)}, command), counts)
+
+    def test_a_container_tools_own_flags_before_its_subcommand_are_skipped_with_their_values(self):
+        self.reads([
+            "docker compose -f docker-compose.test.yml run --rm api pytest", "docker compose --file=a.yml run --rm api pytest",
+            "docker compose --file a.yml -p foo exec api pytest", "docker compose -fa.yml exec api pytest",
+            "docker compose --profile test run --rm api pytest", "docker compose --env-file .env.test run api npm test",
+            "docker compose --project-directory web exec -T web npm test", "docker compose -f a.yml -f b.yml run api sh -c 'npm test'",
+            "docker compose --compatibility run api pytest", "docker-compose -f a.yml exec api pytest", "docker-compose --project-name x run api pytest",
+            "docker --context x exec api pytest", "docker -H tcp://h:1 run img pytest", "docker -D exec api pytest",
+            "docker --context x compose -f a.yml run api pytest", "podman --log-level error exec api pytest", "podman --remote run img pytest",
+            "kubectl -n dev exec pod -- pytest", "kubectl --namespace=dev exec pod -- pytest", "kubectl --context prod -n dev exec -it pod -- pytest -q",
+            "kubectl -ndev --kubeconfig k exec pod -c app -- npm test", "sudo docker compose -f a.yml run api pytest"],
+            ["docker compose -f x up", "docker compose -f x up test", "docker compose -f x build", "docker compose -f x build test",
+             "docker compose -f x config", "docker compose -f x ps", "docker compose -f x run web bash", "docker compose -f x run web",
+             "docker compose -f test up", "docker compose -f x logs pytest", "docker compose -f pytest ps", "docker compose --profile test up -d",
+             "docker compose -f x exec api pip install pytest", "docker compose --dry-run run api pytest", "docker compose --unknown run api pytest",
+             "docker compose -f", "docker compose -f run", "docker --version run img pytest", "docker --context x ps", "docker --context test build .",
+             "docker -H x build -t test .", "docker-compose -f x down", "podman --log-level error build -t test .", "kubectl -n dev get pods",
+             "kubectl -n test apply -f test.yaml", "kubectl -n dev logs pytest", "kubectl -n dev exec pod -- ls"])
+
     def test_a_command_nested_past_the_stack_is_no_check(self):
         for shell in ("cmd /c ", "cmd.exe /c ", "pwsh -c ", "powershell -Command ", "bash -c "):
             command = shell * 400 + "pytest"
@@ -1605,7 +1630,8 @@ class StopCheck(StopTranscripts):
         for command in ("bash scripts/build.sh && pytest -q", "sh scripts/build.sh; pytest -q", "python3 build.py && pytest -q",
                         "git status && pytest -q", "./build && pytest -q", "make-all.sh\npytest -q", "poetry run build && pytest -q",
                         "docker compose run web build && pytest -q", "bundle exec rake build && pytest -q", "env FOO=1 build && pytest -q",
-                        "cd api && pytest -q", "cd api; echo x; export A=1; pytest -q", "true && : && pytest -q", "cd api && python3 -m pytest -q"):
+                        "cd api && pytest -q", "cd api; echo x; export A=1; pytest -q", "true && : && pytest -q", "cd api && python3 -m pytest -q",
+                        "docker compose -f x run web pytest"):
             with self.subTest(command=command):
                 self.assertTrue(self.asked_after(command, gone))
         for command, text in (("pytest -q && bash scripts/build.sh", gone),
@@ -1646,7 +1672,8 @@ class StopCheck(StopTranscripts):
         odd = "Exit code 127\nsomething the reader has no line for"
         for command in ("bash scripts/build.sh && pytest -q", "git status && pytest -q", "env ruff check .", "xargs ruff check < files",
                         "true && : && pytest -q", "cd api && pytest -q",
-                        "nohup pytest -q", "timeout 60 pytest -q", "poetry run pytest -q", "docker compose run web pytest", "bundle exec rspec"):
+                        "nohup pytest -q", "timeout 60 pytest -q", "poetry run pytest -q", "docker compose run web pytest", "bundle exec rspec",
+                        "docker compose -f x run web pytest", "docker --context x exec app pytest", "kubectl -n dev exec pod -- pytest"):
             with self.subTest(command=command):
                 self.assertTrue(self.asked_after(command, odd))
         for command in ("pytest -q", "sh run_checks.sh", "pytest -q && git status", ".venv/bin/pytest -q", "./gradlew test", "bash scripts/test.sh"):

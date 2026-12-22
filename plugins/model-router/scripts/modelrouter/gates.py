@@ -146,6 +146,24 @@ _WRAPPERS = {**dict.fromkeys(("sudo", "env", "time", "nice", "nohup", "stdbuf", 
                               "podman exec", "podman run", "kubectl exec", "direnv exec", "nix develop", "nix shell",
                               "flock", "script"), 1),
              **dict.fromkeys(("command -v", "command -V"), None)}  # these only say where a command is
+# A container tool's own flags before its subcommand: those that take a value, then the switches. Any other, such as compose's
+# `--dry-run` or docker's `--version`, may run nothing.
+_COMPOSE_FLAGS = ({"-f", "--file", "-p", "--project-name", "--profile", "--env-file", "--project-directory", "--parallel",
+                   "--progress", "--ansi"}, {"--all-resources", "--compatibility", "--verbose"})
+_DOCKER_FLAGS = ({"-c", "--context", "-H", "--host", "-l", "--log-level", "--config", "--tlscacert", "--tlscert", "--tlskey"},
+                 {"-D", "--debug", "--tls", "--tlsverify"})
+_OWN_FLAGS = {
+    "docker": _DOCKER_FLAGS, "docker compose": _COMPOSE_FLAGS,
+    "docker-compose": (_COMPOSE_FLAGS[0] | _DOCKER_FLAGS[0], _COMPOSE_FLAGS[1] | _DOCKER_FLAGS[1] | {"--no-ansi", "--skip-hostname-check"}),
+    "podman": ({"-c", "--connection", "--url", "--identity", "--log-level", "--root", "--runroot", "--runtime", "--runtime-flag",
+                "--storage-driver", "--storage-opt", "--tmpdir", "--cgroup-manager", "--events-backend", "--network-cmd-path",
+                "--conmon", "--module", "--ssh", "--volumepath", "--imagestore", "--hooks-dir"},
+               {"-r", "--remote", "--syslog", "--transient-store"}),
+    "kubectl": ({"-n", "--namespace", "--context", "--cluster", "--user", "--kubeconfig", "-s", "--server", "--token", "--as",
+                 "--as-group", "--as-uid", "--cache-dir", "--certificate-authority", "--client-certificate", "--client-key",
+                 "--request-timeout", "--tls-server-name", "--username", "--password", "-v", "--v", "--vmodule"},
+                {"--insecure-skip-tls-verify", "--match-server-version", "--warnings-as-errors", "--disable-compression"}),
+}
 # Wrappers that read `x=1` before the command as an assignment; the others run a command named `x=1`, which fails.
 # The shell's own words take `a[1]=1` too, where zsh reads it after `env` as a pattern that matches no file.
 _TAKE_ASSIGNS = frozenset({"sudo", "env", "cross-env", "watch"})
@@ -3549,6 +3567,27 @@ def _after_duration(words: list[str], i: int) -> int | None:
     return i + 2 if given.isascii() and given.isdecimal() else None
 
 
+def _command_words(words: list[str], i: int) -> list[int]:
+    """Where the command word at `i` and the two after it stand, which can name a wrapper together, past a container tool's
+    own flags."""
+    spots, tool = [i], _base(words[i])
+    while len(spots) < 3 and tool in _OWN_FLAGS:
+        k, (values, switches) = spots[-1] + 1, _OWN_FLAGS[tool]
+        while k < len(words) and words[k].startswith("-"):
+            flag, given, _ = words[k].partition("=")
+            if flag in values:
+                k += 1 if given else 2
+            elif flag in switches or not flag.startswith("--") and flag[:2] in values:  # `-fa.yml`
+                k += 1
+            else:
+                break
+        if k >= len(words):
+            return spots
+        spots.append(k)
+        tool = f"{tool} {words[k]}"
+    return spots + list(range(spots[-1] + 1, min(len(words), spots[-1] + 4 - len(spots))))
+
+
 def _unwrap(words: list[str], i: int, crossed: list | None = None) -> int:
     """The index of the command that runs once the wrappers from `i` are past. Into `crossed` goes the name of each wrapper
     past, then False after a `timeout` that can't run its command, or None for one it can't tell."""
@@ -3557,8 +3596,9 @@ def _unwrap(words: list[str], i: int, crossed: list | None = None) -> int:
     assigned = False  # whether the wrapper before is `eval` with assignments, as in `eval x=1 time pytest`
     named = any(name not in _SHELL_ASSIGNS for name in crossed if name)  # whether a wrapper past is no shell assignment
     while i < len(words):
-        name, rest = _base(words[i]), words[i + 1:i + 3]
-        key = next((k for k in (" ".join([name, *rest]), " ".join([name, *rest[:1]]), name) if k in _WRAPPERS), None)
+        spots = _command_words(words, i)
+        named_by = [_base(words[i]), *(words[k] for k in spots[1:])]
+        key = next((k for k in (" ".join(named_by[:n]) for n in (3, 2, 1)) if k in _WRAPPERS), None)
         if key is None:
             # `op run -- pytest`: a command this module doesn't know runs the one named after its `--`.
             try:
@@ -3581,7 +3621,7 @@ def _unwrap(words: list[str], i: int, crossed: list | None = None) -> int:
             return len(words)  # macOS `xargs` runs nothing on empty input, and the reader can't see the input
         own = key in _SHELL_ASSIGNS and "/" not in words[i] and (shell or key != "time")
         assigns = (_EVAL_ASSIGN if key == "eval" else _ASSIGN) if own else _PLAIN_ASSIGN if key in _TAKE_ASSIGNS else None  # `env time FOO=1` runs `FOO=1`
-        command = _find(words, i + key.count(" ") + 1, _WRAPPERS[key], _known, _VALUE_FLAGS.get(key), assigns)
+        command = _find(words, spots[key.count(" ")] + 1, _WRAPPERS[key], _known, _VALUE_FLAGS.get(key), assigns)
         shell = own and not any(_ASSIGN.match(word) for word in words[i + 1:command])  # `eval x=1 time`
         assigned = key == "eval" and own and not shell
         if key == "env" and "-i" in words[i + 1:command] and not any(w.startswith("PATH=") for w in words[i + 1:command]) and (
@@ -5132,7 +5172,7 @@ def _first_statement_is_check(hook_input: dict, command: str, powershell: bool) 
         return False
     words = [word for word in _WORDS.findall(first) if not _ASSIGNMENT.fullmatch(word)]
     if (not words or not _RUNNERS_AND_TASKS.isdisjoint(_base(word) for word in words)
-            or any(" ".join(words[:n]) in _WRAPPERS for n in (1, 2, 3))):
+            or _base(words[0]) in _OWN_FLAGS or any(" ".join(words[:n]) in _WRAPPERS for n in (1, 2, 3))):
         return False
     return _project_check(hook_input, first, powershell)
 
