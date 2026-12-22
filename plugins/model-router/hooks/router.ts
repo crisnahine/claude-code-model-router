@@ -662,6 +662,7 @@ type Live = {
   stale: boolean
   turned: boolean // the main loop's first turn started: a question now would land in the middle of work
   working: boolean // a main-loop turn is in flight, so its agents may still be starting
+  rested?: boolean // a main-loop turn ended and none has started since
   desk?: Desk // what the row and the pane draw from; nothing routes by it
 }
 
@@ -1007,7 +1008,12 @@ export const register: Register = (on, options) => {
   const counter = delegationCounter()
   // Whether a main-loop turn runs with a delegation in force, whose count a reload would start over.
   const counting = (): boolean => live.working && !!counter.delegate && (live.routingOn ?? routing(opts))
-  const desk: Desk = live.desk = { calls: agentCall, seen: new Map(), gauge: counter.gauge, routing: () => live.routingOn ?? routing(opts), sent: {} }
+  // The next turn counts from 0, so between turns no refusal is in force and none is lifted.
+  const gauge = (): Gauge | undefined => {
+    const now = counter.gauge()
+    return now && live.rested && (now.lifted || now.moved >= (now.bar ?? Infinity)) ? { ...now, moved: 0, lifted: false } : now
+  }
+  const desk: Desk = live.desk = { calls: agentCall, seen: new Map(), gauge, routing: () => live.routingOn ?? routing(opts), sent: {} }
   // A note whose record failed: asked again with the next call that runs, and given once recorded or after ASKS asks.
   // Each ask for one note carries its id, so the runtime answers an ask whose first try it recorded the same way; the
   // runtime counts the note once told it was given (`gave`), and the next note's ask names the last one given.
@@ -1354,6 +1360,7 @@ export const register: Register = (on, options) => {
     if (e.agentId === undefined) {
       counter.restart()
       live.turned = live.working = true
+      live.rested = false
       if (live.interactive) later($, () => seeAgents($, desk))
       // session.start doesn't fire after /clear, so the new session's first turn sends the layers, and after /model
       // the first turn gets delegation texts built for the new model.
@@ -1431,7 +1438,10 @@ export const register: Register = (on, options) => {
 
   // The main loop's cost and tokens are Claude Code's own (/usage), so only a subagent's turn is recorded.
   on('turn.complete', async ($, e, next) => {
-    if (e.agentId === undefined) live.working = false
+    if (e.agentId === undefined) {
+      live.working = false
+      live.rested = true
+    }
     const done = await next(e)
     if (e.agentId === undefined) {
       if (live.interactive) {

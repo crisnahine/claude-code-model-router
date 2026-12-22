@@ -10,6 +10,7 @@ const TICK_MS = 2000
 // Set while the person has closed the pane, so a new session leaves it closed.
 const CLOSED = 'view-closed'
 const KEPT_AGENTS = 30
+const KEPT_OLD = 100
 // A pane narrower than this stacks each agent on two lines.
 const WIDE = 84
 
@@ -33,6 +34,7 @@ export type Desk = {
   sent: Record<string, string>
   plain?: boolean
   cleared?: boolean // the conversation was cleared, so the last board is another conversation's
+  old?: Set<string> // the agents of cleared conversations, which Claude Code lists for a while after they end
   agentless?: boolean // the main session can't start an agent, so no refusal can come
   open?: boolean
   tick?: { cancel: () => void }
@@ -336,9 +338,12 @@ export function paneLines(view: Routes | undefined, board: Board | undefined, wi
   if (view?.cap) top.push([{ text: 'cap ', dim: true }, chip(view.cap, look)])
   if (view?.floor) top.push([{ text: 'floor ', dim: true }, chip(view.floor, look)])
   const session = desk.model ?? view?.session?.model
+  // The effort is the last request's, so it says nothing of a model switched to since.
+  const [now, then] = [familyOf(session), familyOf(view?.session?.model)]
+  const switched = !!now && !!then && now !== then
   if (session) {
     top.push([{ text: 'session ', dim: true }, chip(session, look),
-      ...(view?.session?.effort ? [{ text: ` at ${view.session.effort}` }] : [])])
+      ...(view?.session?.effort && !switched ? [{ text: ` at ${view.session.effort}` }] : [])])
   }
   const lines: Line[] = []
   let line: Part[] = []
@@ -452,6 +457,7 @@ export function noted(desk: Desk, id: string, listed: { figures?: object; ran?: 
 }
 
 export function forget(desk: Desk): void {
+  desk.old = new Set([...(desk.old ?? []), ...desk.seen.keys()].slice(-KEPT_OLD))
   desk.seen.clear()
   desk.sent = {}
   desk.cleared = true
@@ -459,9 +465,9 @@ export function forget(desk: Desk): void {
 
 // The session's agents as the pane draws them, oldest first: the ones Claude Code lists now over the ones this mod saw
 // start, and over `prior`, the last board, which outlives a reload of the mod.
-export function boardOf(agents: readonly Listed[], desk: Pick<Desk, 'calls' | 'gauge' | 'routing' | 'seen' | 'agentless'>, model: string | undefined,
+export function boardOf(agents: readonly Listed[], desk: Pick<Desk, 'calls' | 'gauge' | 'routing' | 'seen' | 'agentless' | 'old'>, model: string | undefined,
   prior: Board | undefined): Board {
-  const earlier = (prior?.agents ?? []).filter(row => !desk.seen.has(row.id))
+  const earlier = (prior?.agents ?? []).filter(row => !desk.seen.has(row.id) && !desk.old?.has(row.id))
   if (earlier.length) {
     // The last board's rows go before any agent seen to start since the reload.
     const since = [...desk.seen.values()]
@@ -471,6 +477,7 @@ export function boardOf(agents: readonly Listed[], desk: Pick<Desk, 'calls' | 'g
   const live = new Set(agents.map(agent => agent.id))
   for (const agent of [...agents].sort((a, b) => a.startTime - b.startTime)) {
     const before = desk.seen.get(agent.id)
+    if (!before && desk.old?.has(agent.id) && stateOf(agent.status) !== 'running') continue
     const row = rowOf(agent, desk.calls.get(agent.id) ?? before?.call)
     if (before) desk.seen.set(agent.id, { ...before, ...row })
     else keep(desk, row)
@@ -551,10 +558,11 @@ async function plainTerminal($: EngineInterface): Promise<boolean> {
   }
 }
 
-// The value as text when it differs from what the atom last took, so an unchanged one redraws nothing.
-function fresh(desk: Desk, key: string, value: Routes | Board): string | undefined {
+// The value as text when it differs from what the atom last took, so an unchanged one redraws nothing. An atom that holds
+// nothing takes it again: each session has its own, and a write just before a clear switches the session went to the old one.
+function fresh(desk: Desk, key: string, value: Routes | Board, held: Routes | Board | undefined): string | undefined {
   const text = JSON.stringify(value)
-  return desk.sent[key] === text ? undefined : text
+  return held !== undefined && desk.sent[key] === text ? undefined : text
 }
 
 function routesOf(raw: unknown, plain: boolean): Routes | undefined {
@@ -581,7 +589,7 @@ export async function snapshot($: EngineInterface, desk: Desk): Promise<void> {
   try {
     const [agents, model, prior] = await Promise.all([$.agent.list(), $.session.model(), $.state.get(BOARD)])
     const board = boardOf(agents, desk, plainName(model), desk.cleared ? undefined : prior.value)
-    const text = fresh(desk, 'board', board)
+    const text = fresh(desk, 'board', board, prior.value)
     if (text === undefined) return
     await $.state.set(BOARD, board)
     desk.sent.board = text
@@ -619,7 +627,7 @@ export async function publish($: EngineInterface, desk: Desk, raw: unknown): Pro
   try {
     desk.plain ??= await plainTerminal($)
     const view = routesOf(raw, desk.plain)
-    const text = view && fresh(desk, 'routes', view)
+    const text = view && fresh(desk, 'routes', view, (await $.state.get(ROUTES)).value)
     if (view && text !== undefined) {
       await $.state.set(ROUTES, view)
       desk.sent.routes = text

@@ -8742,6 +8742,35 @@ class Reports(Sandbox):
             self.assertIn(f"Model: **{d['model'] or d['was']}**, effort: {d['effort'] or 'unchanged'} (", text)
             self.assertIn(f"Why: {d['reason']}.", text)
 
+    def test_explain_names_the_effort_the_mods_spawn_sets(self):
+        from support import run_hook
+        os.environ["CLAUDE_CODE_VERSION"] = "2.1.352"
+        n = 0
+        for main in ("claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2"):
+            for level in (None, "low", "medium", "high", "xhigh", "max"):
+                sid = f"{main}-{level}"
+                base = {"session_id": sid, "cwd": str(self.project)}
+                self.session_on(main, sid)
+                run_hook("mod-status", {**base, "setup": {"model": main, "effort": level}})
+                for agent, model in (("general-purpose", None), ("general-purpose", "sonnet"), ("general-purpose", "opus"),
+                                     ("Explore", None), ("model-router:implementer", None)):
+                    with self.subTest(main=main, level=level, agent=agent, model=model):
+                        n += 1
+                        named = {"model": model} if model else {}
+                        ran = json.loads(run_hook("mod-spawn", {
+                            **base, "tool_use_id": f"t{n}", "parent_model": main, "kind": "subagent", "settings": {},
+                            **({"session_effort": level} if level else {}),
+                            "tool_input": {"subagent_type": agent, "prompt": f"p{n}", "description": f"d{n}", **named}}))
+                        text = self.out("explain", "--agent", agent, f"--session-id={sid}", *(["--model", model] if model else []))
+                        self.assertIn(f", effort: {ran.get('effort') or 'unchanged'} (", text)
+
+    def test_explain_reads_the_effort_estimated_before_the_first_request(self):
+        self.session_on("claude-sonnet-5-5")
+        store.mutate_entry(settings.SWITCHES, "s1", lambda entry: entry.update(estimate={"model": "sonnet", "effort": "high"}),
+                           max_age=settings.SWITCH_KEPT)
+        self.assertIn("Model: **sonnet**, effort: high (", self.out("explain", "--session-id=s1"))
+        self.assertIn("Model: **sonnet**, effort: medium (", self.out("explain", "--session-id=s2", "--model", "sonnet"))
+
     def test_explain_says_a_refused_call_does_not_start(self):
         # A project settings file nested too deeply to read refuses the call under a max_tier the skill line passes.
         path = self.project / ".claude" / "settings.json"
@@ -8812,6 +8841,14 @@ class Reports(Sandbox):
         self.assertIn("A session in this window was on a subscription: usage inside the plan isn't billed in dollars.", text)
         self.assertIn("Claude Code priced a model with no known price at another model's rates for: Plan.", text)
         self.assertIn("Claude Code gives no estimate for these agents, such as workflow agents: stage.", text)
+
+    def test_usage_shows_spend_under_half_a_cent(self):
+        for agent, usd in (("Explore", 0.004), ("Plan", 0.0004), ("scout", 0.0)):
+            modpath.usage(listed(f"id-{agent}", agent, usd, tokens("claude-haiku-5-5", 1000)))
+        text = self.out("usage", "30")
+        self.assertIn("not the bill: $0.004", text)
+        for row in ("| Explore | 1 | 0.004 |", "| Plan | 1 | <0.001 |", "| scout | 1 | 0.00 |"):
+            self.assertIn(row, text)
 
     def test_usage_of_zero_days_reads_the_default_window_it_names(self):
         old = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=20)).isoformat(timespec="seconds")
