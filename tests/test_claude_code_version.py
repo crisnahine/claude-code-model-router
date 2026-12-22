@@ -201,7 +201,8 @@ class TheNameAHeldRequestGoesOutOn(Versions):
         # Read off live Agent calls on 2.1.355, under a list that names the target and Opus.
         sonnets = ("claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6", "claude-sonnet-4-5-20250929")
         haikus = ("claude-haiku-5-5", "claude-haiku-4-5-20251001", "claude-haiku-4-5")
-        for env, opened in (({}, {sonnets[0], haikus[0]}), (AWS, {sonnets[0], haikus[1]}), (US, {*sonnets, *haikus[:2]}), (EU, {*sonnets, *haikus[:2]}),
+        for env, opened in (({}, {sonnets[0], haikus[0]}), (AWS, {sonnets[0], haikus[1]}), (GOOGLE, {sonnets[0], haikus[1]}),
+                            (US, {*sonnets, *haikus[:2]}), (EU, {*sonnets, *haikus[:2]}),
                             (VERTEX, {*sonnets[:4], *haikus[:2]}), (FOUNDRY, {*sonnets[:4], *haikus[:2]}), (MANTLE, {*sonnets[:3], *haikus[:2]})):
             for named, ids in (("sonnet", sonnets), ("haiku", haikus)):
                 for key in ids:
