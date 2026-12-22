@@ -22,6 +22,10 @@ BEDROCK_403 = ("Agent terminated early due to an API error: AWS authentication f
 
 
 class RefusedNewestId(Sandbox):
+    def setUp(self):
+        super().setUp()
+        os.environ["AI_AGENT"] = "claude-code_2-1-351_harness"
+
     def spawn_and_fail(self, tool_use_id: str, error: str, **extra) -> dict | None:
         tool_input = {"subagent_type": "general-purpose", "prompt": "write the tests", "description": "write tests",
                       "model": "sonnet", "effort": "medium", **extra}

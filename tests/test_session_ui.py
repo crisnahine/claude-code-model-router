@@ -469,6 +469,7 @@ class SessionCheck(Sandbox):
         self.assertEqual([o.get("effort") for o in self.choice(answer, "Opus")["then"]["options"]], ["medium", None, "xhigh", "max"])
 
     def test_a_lagging_alias_sends_the_newest_id_or_is_left_out(self):
+        os.environ["AI_AGENT"] = "claude-code_2-1-351_harness"
         self.options(CLAUDE_CODE_USE_BEDROCK="1")
         low = {"user": {"modelSettings": {OPUS: {"effortLevel": "low"}}}}
         answer = self.check(OPUS, **low)
@@ -479,6 +480,7 @@ class SessionCheck(Sandbox):
         self.assertEqual(self.labels(answer), ["Opus (Recommended)", "Fable (the strongest model)", "Stay on Opus at low"])
 
     def test_a_session_on_an_older_model_of_its_family_is_below_the_setups_and_is_offered_the_newest(self):
+        os.environ["AI_AGENT"] = "claude-code_2-1-351_harness"
         self.options(CLAUDE_CODE_USE_BEDROCK="1")  # where the sonnet alias runs Sonnet 4.5
         for session_id, model in (("alias", "sonnet"), ("id", "us.anthropic.claude-sonnet-4-5-20250929-v1:0")):
             answer = launched_at("xhigh", session_id, model)

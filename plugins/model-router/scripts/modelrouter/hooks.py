@@ -796,6 +796,11 @@ def post_agent(hook_input: dict) -> dict | None:
                        models_used=() if launched else tuple(calls.models_used(response)))
     _settled(session_id, outcome.key)
     returned = calls.returned(session_id, outcome)
+    if returned.asked and calls.ran_alias(outcome, returned):
+        try:
+            snap.learn(returned.asked, str(ran_as))
+        except OSError:
+            pass
     notes = []
     if returned.note == calls.SWAPPED:
         notes.append(f"Model Router: this agent switched models mid-run ({outcome.models_used[0]} to "

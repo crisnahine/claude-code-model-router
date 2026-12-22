@@ -5205,6 +5205,10 @@ class NewestOnProviders(Sandbox):
             "anthropic_aws": ("sonnet", "haiku"), "anthropic_google_cloud": ("haiku",)}
     NEWEST = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5"}
 
+    def setUp(self):
+        super().setUp()
+        os.environ["AI_AGENT"] = "claude-code_2-1-351_harness"
+
     def spawn(self, prompt: str, agent: str = "general-purpose", tool_use_id: str | None = None,
               parent: str = "claude-opus-5-5", **extra) -> tuple[dict | None, dict]:
         if agent == "general-purpose":  # Claude names the model each brief needs

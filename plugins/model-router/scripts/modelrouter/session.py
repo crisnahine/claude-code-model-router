@@ -114,7 +114,7 @@ def older(snap: settings.Snapshot, model: object) -> bool:
         return False
     name = model.lower().split("[")[0]
     if name == family:
-        return snap.options.provider not in ALIAS_ONLY and family in snap.older
+        return snap.options.provider not in ALIAS_ONLY and family in snap.older and family not in snap.unsure
     return () < version(name, family) < version(reg.newest[family], family)
 
 
@@ -202,6 +202,8 @@ def _model_choice(snap: settings.Snapshot, family: str | None, name: str, launch
     efforts = _efforts(snap, name)
     if not efforts or name not in snap.allowed.permitted(reg, snap.sendable, snap.later):
         return None
+    if name != family and name in snap.unsure:
+        return None  # its alias may run an older model, and the pick is kept for new sessions, where an ID would go stale
     # An alias that runs an older model here moves to the family's newest ID, or the family is left out.
     lagging = name in snap.older
     model = None if name == family else reg.newest_id(name, options.provider, snap.allowed, snap.health) if lagging else name

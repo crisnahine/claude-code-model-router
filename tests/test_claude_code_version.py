@@ -2,19 +2,21 @@
 where an earlier version needs the 5.5 ID. The IDs without the plugin were read off live requests on 2.1.351 and 2.1.354."""
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import sys
 import unittest
 from unittest import mock
 
-from support import PLUGIN, Sandbox, fallback, modpath, session, settings, spawn, store
+from support import PLUGIN, Sandbox, fallback, health, hooks, modpath, session, settings, spawn, store
 
 from modelrouter import launch
 
 FABLE = "claude-fable-5-2"
+IDS = itertools.count()
 OPUS, SONNET, HAIKU = "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"
-OLD, NEW = ("2.1.351", "2.1.353", None), ("2.1.354", "2.1.360", "2.2.0", "3.0.0")
+OLD, NEW = ("2.1.351", "2.1.353"), ("2.1.354", "2.1.360", "2.2.0", "3.0.0")
 BEDROCK = {"CLAUDE_CODE_USE_BEDROCK": "1"}
 US, EU, AP = ({**BEDROCK, "AWS_REGION": r} for r in ("us-east-1", "eu-west-1", "ap-northeast-1"))
 AWS, GOOGLE, VERTEX, FOUNDRY, MANTLE = ({f"CLAUDE_CODE_USE_{p}": "1"} for p in (
@@ -28,11 +30,24 @@ class Versions(Sandbox):
         clear = {name: "" for name in ("AWS_REGION", "AWS_DEFAULT_REGION", "ANTHROPIC_BEDROCK_REGION_PREFIX")}
         return mock.patch.dict(os.environ, {**clear, **agent, **(env or {})})
 
-    def sent(self, named: str, parent: str = FABLE, layers: dict | None = None, **fields) -> str:
+    def sent(self, named: str | None, parent: str = FABLE, layers: dict | None = None, **fields) -> str:
         """The model an Agent call naming `named` starts on, as the mod passes it on."""
         out = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": parent, "settings": layers or {},
-                             "tool_input": {"prompt": "x", "description": "x", "model": named}, **fields}) or {}
+                             "tool_input": {"prompt": "x", "description": "x", **({"model": named} if named else {})}, **fields}) or {}
         return out.get("model", named)
+
+    def picked(self, parent: str = FABLE) -> str:
+        """The model an Agent call that names none starts on: the router's own pick, Sonnet."""
+        return self.sent(None, parent=parent)
+
+    def ran(self, model: str, named: str | None = "sonnet", parent: str = "eu.anthropic.claude-fable-5-2", status="completed",
+            **fields) -> None:
+        """An Agent call naming `named` went out through the mod, and Claude Code reports that it ran on `model`."""
+        call = {"session_id": "s1", "cwd": str(self.project), "tool_use_id": f"toolu_{next(IDS)}",
+                "tool_input": {"prompt": "x", "description": "x", **({"model": named} if named else {})}, **fields}
+        modpath.spawn({**call, "parent_model": parent})
+        hooks.post_agent({**call, "hook_event_name": "PostToolUse", "model": parent,
+                          "tool_response": {"resolvedModel": model, "status": status, "agentId": "a1"}})
 
     def three(self, **kwargs) -> list[str]:
         return [self.sent(n, **kwargs) for n in ("opus", "sonnet", "haiku")]
@@ -48,28 +63,24 @@ class WhatIsSent(Versions):
                 with self.subTest(env=env, version=version), self.on(version, env):
                     self.assertEqual(self.three(), ["opus", "sonnet", HAIKU])  # haiku still runs 4.5 there
 
-    def test_an_eu_or_asia_pacific_prefix_keeps_the_sonnet_id_on_every_version(self):
-        # Until the account lists a later regional model, the alias there runs Sonnet 4.5.
-        for env in (EU, AP, {**US, "ANTHROPIC_BEDROCK_REGION_PREFIX": "eu"}, {**US, "ANTHROPIC_BEDROCK_REGION_PREFIX": "jp"}):
-            for version in (*OLD, *NEW):
-                with self.subTest(env=env, version=version), self.on(version, env):
-                    self.assertEqual(self.three(), ["opus", SONNET, HAIKU])
-
     def test_the_bedrock_region_is_read_in_claude_codes_order(self):
         for env, want in (({"AWS_REGION": "us-east-1", "AWS_DEFAULT_REGION": "eu-west-1"}, "sonnet"),
                           ({"AWS_DEFAULT_REGION": "us-east-1"}, "sonnet"), ({"AWS_DEFAULT_REGION": "eu-west-1"}, SONNET),
                           ({"AWS_REGION": "not/a.region", "AWS_DEFAULT_REGION": "us-west-2"}, "sonnet"),
                           ({"ANTHROPIC_BEDROCK_REGION_PREFIX": "global", "AWS_REGION": "eu-west-1"}, "sonnet"),
+                          ({"ANTHROPIC_BEDROCK_REGION_PREFIX": "jp", "AWS_REGION": "us-east-1"}, SONNET),
                           ({"ANTHROPIC_BEDROCK_REGION_PREFIX": "mars", "AWS_REGION": "eu-west-1"}, SONNET)):
             with self.subTest(env=env), self.on("2.1.354", {**BEDROCK, **env}):
-                self.assertEqual(self.sent("sonnet"), want)
+                self.assertEqual(self.picked(), want)
 
     def test_a_region_only_an_aws_profile_names_is_read_off_the_conversations_model(self):
+        # Outside the US, the EU and Asia Pacific the conversation runs a `global.` model, and the alias a 5.6 one.
+        arn = "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/abc"
         for parent, want in (("us.anthropic.claude-fable-5-2", "sonnet"), ("eu.anthropic.claude-fable-5-2", SONNET),
-                             ("apac.anthropic.claude-fable-5-2", SONNET), ("global.anthropic.claude-fable-5-2", SONNET),
-                             (FABLE, SONNET)):
+                             ("apac.anthropic.claude-fable-5-2", SONNET), ("global.anthropic.claude-fable-5-2", "sonnet"),
+                             (arn, "sonnet"), (FABLE, "sonnet")):
             with self.subTest(parent=parent), self.on("2.1.354", BEDROCK):
-                self.assertEqual(self.sent("sonnet", parent=parent), want)
+                self.assertEqual(self.picked(parent), want)
 
     def test_every_other_provider_gets_the_opus_and_sonnet_alias_on_every_version(self):
         for env, haiku in (({}, "haiku"), (GOOGLE, HAIKU), (VERTEX, HAIKU), (FOUNDRY, HAIKU), (MANTLE, "haiku")):
@@ -117,9 +128,128 @@ class WhatIsSent(Versions):
                         self.assertIn(self.sent("haiku"), ("sonnet", SONNET))
 
     def test_the_agent_call_fallback_no_longer_passes_over_sonnet(self):
-        for version, lagging in ((None, {"sonnet", "haiku"}), ("2.1.353", {"sonnet", "haiku"}), ("2.1.354", {"haiku"})):
+        for version, lagging in (("2.1.353", {"sonnet", "haiku"}), ("2.1.354", {"haiku"})):
             with self.subTest(version=version), self.on(version, US):
                 self.assertEqual(settings.Snapshot({"session_id": "s1"}, sends_ids=False).lagging, lagging)
+
+
+class WhereTheTablesCannotTell(Versions):
+    """On Bedrock the EU and Asia Pacific run Sonnet 4.5 on the alias until the account lists a later regional model, which a
+    hook can't see, and an unknown Claude Code version may be before or after 2.1.354. A run reports what the alias gave
+    (measured on 2.1.354 with and without `eu.anthropic.claude-sonnet-5-6` listed)."""
+
+    OLDER, LATER = "eu.anthropic.claude-sonnet-4-5-20250929-v1:0", "eu.anthropic.claude-sonnet-5-6"
+    UNKNOWN = ((EU, "2.1.354"), (AP, "2.1.354"), ({**US, "ANTHROPIC_BEDROCK_REGION_PREFIX": "eu"}, "2.1.360"), (US, None), (AWS, None))
+
+    def both(self) -> list[str]:
+        """What a call naming `sonnet` starts on, and one the router picks Sonnet for."""
+        return [self.sent("sonnet"), self.picked()]
+
+    def test_a_call_that_names_the_alias_keeps_it_and_the_routers_own_pick_gets_the_5_5_id(self):
+        for env, version in self.UNKNOWN:
+            with self.subTest(env=env, version=version), self.on(version, env):
+                self.assertEqual(self.both(), ["sonnet", SONNET])
+                self.assertEqual(self.sent("haiku"), HAIKU)
+        for env in (US, EU, AWS):
+            with self.subTest(env=env), self.on("2.1.353", env):
+                self.assertEqual(self.both(), [SONNET, SONNET])
+
+    def test_an_alias_that_ran_an_older_model_gets_the_5_5_id_for_a_day(self):
+        for env, version in self.UNKNOWN:
+            for status in ("completed", "async_launched"):
+                with self.subTest(env=env, version=version, status=status), self.on(version, env):
+                    health.forget()
+                    self.ran(self.OLDER, status=status)
+                    self.assertEqual(self.both(), [SONNET, SONNET])
+                    with mock.patch.object(store, "now", return_value=store.now() + 86401):
+                        self.assertEqual(self.both(), ["sonnet", SONNET])
+
+    def test_an_alias_that_ran_5_6_is_sent_for_every_call(self):
+        for env, version in self.UNKNOWN:
+            with self.subTest(env=env, version=version), self.on(version, env):
+                health.forget()
+                self.ran(self.LATER)
+                self.assertEqual(self.both(), ["sonnet", "sonnet"])
+                self.ran(self.OLDER)  # the account no longer has it
+                self.assertEqual(self.both(), [SONNET, SONNET])
+
+    def test_a_region_that_should_run_5_6_still_learns_that_it_does_not(self):
+        with self.on("2.1.354", BEDROCK):
+            self.assertEqual(self.both(), ["sonnet", "sonnet"])
+            self.ran(self.OLDER, parent="global.anthropic.claude-fable-5-2")
+            self.assertEqual(self.both(), [SONNET, SONNET])
+
+    def test_what_ran_counts_only_for_that_version_region_and_aws_profile(self):
+        with self.on("2.1.354", {**EU, "AWS_PROFILE": "work"}):
+            self.ran(self.OLDER)
+            self.assertEqual(self.both(), [SONNET, SONNET])
+        for version, env in (("2.1.355", {**EU, "AWS_PROFILE": "work"}), ("2.1.354", {**EU, "AWS_PROFILE": "other"}),
+                             ("2.1.354", {**AP, "AWS_PROFILE": "work"})):
+            with self.subTest(version=version, env=env), self.on(version, env):
+                self.assertEqual(self.both(), ["sonnet", SONNET])
+        self.assertNotIn("work", store.state_path().read_text(encoding="utf-8"))
+        with self.on("2.1.354", US):
+            self.assertEqual(self.both(), ["sonnet", "sonnet"])
+
+    def test_forgetting_the_record_asks_again(self):
+        with self.on("2.1.354", EU):
+            self.ran(self.OLDER)
+            health.forget()
+            self.assertEqual(self.both(), ["sonnet", SONNET])
+
+    def test_a_run_the_alias_did_not_choose_says_nothing(self):
+        overrides = {"user": {"modelOverrides": {"claude-sonnet-5-6": self.OLDER}}}
+        with self.on("2.1.354", EU):
+            for case in ({"named": None}, {"parent": "eu.anthropic.claude-sonnet-4-5-20250929-v1:0"},
+                         {"settings": overrides, "session_id": "s2"}):
+                with self.subTest(case=case):
+                    self.ran(self.OLDER, **case)
+                    self.assertEqual(self.both(), ["sonnet", SONNET])
+            with mock.patch.dict(os.environ, {"ANTHROPIC_DEFAULT_SONNET_MODEL": self.OLDER}):
+                self.ran(self.OLDER)
+            with mock.patch.dict(os.environ, {"CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1", "CLAUDE_CODE_SUBAGENT_MODEL": self.OLDER}):
+                self.ran(self.OLDER)
+            self.assertEqual(self.both(), ["sonnet", SONNET])
+
+    def test_a_list_naming_only_5_6_leaves_the_family_open(self):
+        for env, version in self.UNKNOWN[:3]:
+            with self.subTest(env=env, version=version), self.on(version, env):
+                layers = {"policy": {"availableModels": ["claude-sonnet-5-6", "fable", "haiku"]}}
+                self.assertEqual(self.sent("sonnet", layers=layers), "sonnet")
+
+    def test_the_agent_call_fallback_picks_opus_until_the_alias_ran_5_6(self):
+        with self.on("2.1.354", EU):
+            for ran, lagging in ((None, {"sonnet", "haiku"}), (self.OLDER, {"sonnet", "haiku"}), (self.LATER, {"haiku"})):
+                with self.subTest(ran=ran):
+                    health.forget()
+                    if ran:
+                        self.ran(ran)
+                    self.assertEqual(settings.Snapshot({"session_id": "s1"}, sends_ids=False).lagging, lagging)
+
+    def test_a_run_through_the_agent_call_fallback_counts_too(self):
+        call = {**self.call("general-purpose", "x", model="sonnet"), "hook_event_name": "PreToolUse", "model": FABLE}
+        with self.on("2.1.354", EU):
+            hooks.pre_agent(call)
+            hooks.post_agent({**call, "hook_event_name": "PostToolUse",
+                              "tool_response": {"resolvedModel": self.OLDER, "status": "completed"}})
+            self.assertEqual(self.both(), [SONNET, SONNET])
+
+
+class WithoutTheMod(Versions):
+    def routed(self, parent: str, **fields) -> str:
+        call = {**self.call("general-purpose", "x"), "hook_event_name": "PreToolUse", "tool_name": "Agent", "model": parent, **fields}
+        self.session_on(parent)
+        out = fallback.route(call, settings.Snapshot(call, sends_ids=False))
+        return ((out or {}).get("hookSpecificOutput", {}).get("updatedInput") or call["tool_input"]).get("model", "opus")
+
+    def test_a_call_that_names_no_model_stays_on_opus_where_the_sonnet_alias_runs_an_older_model(self):
+        for env, version in ((US, "2.1.351"), (AWS, "2.1.351"), (EU, "2.1.354"), (US, None)):
+            with self.subTest(env=env, version=version), self.on(version, env):
+                self.assertEqual(self.routed("us.anthropic.claude-opus-5-5"), "opus")
+                with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}):
+                    self.assertEqual(self.routed("us.anthropic.claude-opus-5-5"), "sonnet")
+        with self.on("2.1.354", US):
+            self.assertEqual(self.routed("us.anthropic.claude-opus-5-5"), "sonnet")
 
 
 class Lists(Versions):
@@ -152,9 +282,18 @@ class Lists(Versions):
 
     def test_a_deny_entry_naming_5_6_keeps_the_5_5_id_where_the_alias_would_run_an_older_one(self):
         for env in (US, AWS):
-            for version in NEW:
+            for version in (*NEW, None):
                 with self.subTest(env=env, version=version), self.on(version, env):
                     self.assertEqual(self.sent_under("sonnet", deniedModels=["claude-sonnet-5-6"]), SONNET)
+
+    def test_an_effort_cap_on_5_6_leaves_an_agent_that_names_5_5_alone(self):
+        self.agent("old", model=OPUS)
+        layers = {"user": {"modelSettings": {"claude-opus-5-6": {"maxEffortLevel": "low"}}}}
+        for named, want in (("old", None), ("general-purpose", "low")):
+            call = {"session_id": "s1", "cwd": str(self.project), "settings": layers, "parent_model": FABLE,
+                    "tool_input": {"prompt": "x", "subagent_type": named}}
+            with self.subTest(named=named), self.on("2.1.354"):
+                self.assertEqual(spawn.facts(call, settings.Snapshot(call)).effort_caps.get("opus"), want)
 
     def test_an_effort_cap_keyed_by_5_6_holds_an_alias_call(self):
         layers = {"user": {"modelSettings": {"claude-opus-5-6": {"maxEffortLevel": "low"}}}}
@@ -189,11 +328,14 @@ class TheSessionCheck(Versions):
             with self.subTest(version=version), self.on(version, US):
                 self.assertEqual(bool(self.asked("sonnet", "high", f"alias-{i}")), version in OLD)
 
-    def test_a_switch_to_sonnet_names_the_alias_from_2_1_354(self):
-        for i, (version, want) in enumerate(((None, SONNET), ("2.1.353", SONNET), ("2.1.354", "sonnet"))):
-            with self.subTest(version=version), self.on(version, US):
+    def test_a_switch_to_sonnet_names_the_alias_from_2_1_354_and_is_left_out_where_the_alias_is_unknown(self):
+        for i, (version, env, want) in enumerate((("2.1.353", US, SONNET), ("2.1.354", US, "sonnet"), ("2.1.353", EU, SONNET),
+                                                  ("2.1.354", EU, None), (None, US, None))):
+            with self.subTest(version=version, env=env), self.on(version, env):
                 answer = self.asked(OPUS, "low", f"switch-{i}")
-                self.assertEqual({o["family"]: o.get("model") for o in answer["options"] if "family" in o}["sonnet"], want)
+                offered = {o["family"]: o.get("model") for o in answer["options"] if "family" in o}
+                self.assertEqual(offered.get("sonnet"), want)
+                self.assertEqual("sonnet" in offered, bool(want))
 
     def test_a_5_6_session_on_an_earlier_version_is_estimated_at_high(self):
         # Claude Code runs a model it doesn't know at high; an unknown version is read as one that knows it.

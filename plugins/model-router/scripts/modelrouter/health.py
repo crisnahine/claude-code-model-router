@@ -50,6 +50,19 @@ class Health:
             _clamp(name, latest, self._provider)
             del self._clamps[name]
 
+    def has_alias(self, name: str) -> bool:
+        return isinstance(self._info(name).get("alias"), dict)
+
+    def alias_older(self, name: str, where: str) -> bool | None:
+        """Whether `name`'s alias last ran an older model than it can at `where` (`Snapshot._where`), or None with no run
+        there; a yes holds for a day, since the account can get the later one."""
+        seen = self._info(name).get("alias")
+        if not isinstance(seen, dict) or seen.get("where") != where or not isinstance(seen.get("older"), bool):
+            return None
+        if seen["older"] and not 0 <= store.now() - store.stamp(seen.get("at")) <= OUTAGE:
+            return None
+        return seen["older"]
+
     def last_ran_as(self, name: str) -> str | None:
         last = self._info(name).get("last_model")
         return last if isinstance(last, str) and last else None
@@ -150,6 +163,11 @@ def ran(name: str | None, ran_as: object, ran_family: str | None, forced: bool, 
         if info["substituted"] >= 2:
             _route_around(info, f"ran as {ran_as} instead")
     _edit(name, change, provider)
+
+
+def saw_alias(name: str, older: bool, where: str, provider: str | None = None) -> None:
+    """A run on `name`'s alias showed whether it is `older` than the alias can run at `where`."""
+    _edit(name, lambda info: info.update(alias={"older": older, "where": where, "at": store.now()}), provider)
 
 
 def forget() -> tuple[bool, str]:

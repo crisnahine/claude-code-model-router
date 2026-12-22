@@ -221,6 +221,14 @@ def returned(session_id: str | None, outcome: Outcome) -> Returned:
     return Returned(asked, route, SWAPPED if swapped else None)
 
 
+def ran_alias(outcome: Outcome, back: Returned) -> bool:
+    """Whether the run is known to have started on its family's alias, so the model it ran on is the alias's own."""
+    route = back.route
+    if not route or route.version or outcome.forced or outcome.moved or outcome.models_used:
+        return False
+    return outcome.ran_family == back.asked == (route.sent or outcome.named)
+
+
 def _wait_or_finish(session_id: str | None, outcome: Outcome, route: Route, finished: bool) -> None:
     # The spawn id lets what the mod sees later still correct the record (`observed`).
     run = {**route.run, **({"spawn": outcome.spawn_id} if outcome.spawn_id else {})}

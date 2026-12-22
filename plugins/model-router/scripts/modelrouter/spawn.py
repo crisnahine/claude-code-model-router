@@ -38,7 +38,10 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     name = tool_input.get("name")
     has_name = isinstance(name, str) and bool(name.strip()) and not tool_input.get("isolation") and not hook_input.get("agent_id")
     teammate = hook_input.get("kind") == "teammate" or (has_name and snap.options.agent_teams)
-    caps = {n: c for n in reg.models for c in [snap.allowed.effort_cap(reg, n, snap.runs_as(n, spawned=True))] if c}
+    own = tool_input.get("model") or (definition or {}).get("model")  # a version it names is the one its family's cap is for
+    exact_family = reg.family(own, twins=False) if isinstance(own, str) and cfg.version(own, reg.family(own) or "") else None
+    caps = {n: c for n in reg.models
+            for c in [snap.allowed.effort_cap(reg, n, own if n == exact_family else snap.runs_as(n, spawned=True))] if c}
     # The main conversation's level: the mod reads it from the main loop's requests, a hook gets it as `effort`.
     # A nested call runs at its parent's effort instead, so it gets none.
     effort = hook_input.get("effort")

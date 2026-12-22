@@ -1090,16 +1090,45 @@ class Snapshot:
         return allowlist.read(self.session_id, (self.hook_input or {}).get("settings"), self.options.provider)
 
     @cached_property
-    def later(self) -> dict[str, str]:
-        """Each family whose alias runs a later model than its `newest` here, and that model's ID; none where the Claude
-        Code version isn't known or is before them, or where the user's pin or a list keeps the alias off that model."""
-        reg, provider = self.registry, self.options.provider
-        if provider in (UNKNOWN, *ALIAS_ONLY) or self.claude_code < reg.later_from:
-            return {}
-        if provider == "bedrock" and self._keeps_older():
+    def maybe_later(self) -> dict[str, str]:
+        """Each family whose alias can run a later model than its `newest` here, and that model's ID; none on a Claude Code
+        known to be before them, or where the user's pin or a list keeps the alias off that model."""
+        reg = self.registry
+        if self.options.provider in (UNKNOWN, *ALIAS_ONLY) or () < self.claude_code < reg.later_from:
             return {}
         return {n: i for n, i in reg.later_aliases.items()
-                if not os.environ.get(f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL") and self.allowed.lists_permit(reg, n, i)}
+                if not os.environ.get(f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL") and self.allowed.alias_permits(reg, n, i)}
+
+    @cached_property
+    def later(self) -> dict[str, str]:
+        """Those of `maybe_later` whose alias runs that later model: as its last run here showed (`learn`), else on a
+        Claude Code and in a region known to run it."""
+        doubt = not self.claude_code or self.options.provider == "bedrock" and self._regional()
+        return {n: i for n, i in self.maybe_later.items()
+                for older in [self._ran_older(n)] if older is False or older is None and not doubt}
+
+    @cached_property
+    def unsure(self) -> frozenset[str]:
+        """Families whose alias may run an older model than `newest` here or a later one, with no run yet to tell."""
+        return frozenset(n for n in self.older if n in self.maybe_later and self._ran_older(n) is None)
+
+    def _ran_older(self, name: str) -> bool | None:
+        return self.health.alias_older(name, self._where) if self.health.has_alias(name) else None
+
+    @cached_property
+    def _where(self) -> str:
+        """A key for what decides the model an alias runs: the Claude Code version, and the AWS region and profile."""
+        return store.sha256("\0".join([".".join(map(str, self.claude_code)), *(os.environ.get(v, "") for v in (
+            "ANTHROPIC_BEDROCK_REGION_PREFIX", "AWS_REGION", "AWS_DEFAULT_REGION", "AWS_PROFILE"))]).encode("utf-8", "replace"))[:16]
+
+    def learn(self, name: str, ran_as: str) -> None:
+        """Keep whether `name`'s alias runs an older model than `maybe_later` names, now that a run of it resolved to
+        `ran_as`; an override, or a parent of that family, can have chosen the model in its place."""
+        ran, later = cfg.version(ran_as, name), self.maybe_later.get(name)
+        if ran and later and name not in self.parent_ids and not self.allowed.overrides:
+            older = ran < cfg.version(later, name)
+            if self._ran_older(name) is not older:
+                health.saw_alias(name, older, self._where, self.options.provider)
 
     @cached_property
     def claude_code(self) -> tuple[int, ...]:
@@ -1108,9 +1137,9 @@ class Snapshot:
         reg = self.registry
         return launch.claude_code(path=not reg.later_aliases.keys().isdisjoint(reg.older_aliases.get(self.options.provider or "", ())))
 
-    def _keeps_older(self) -> bool:
-        """Whether Bedrock's EU or Asia Pacific prefix, or a region this hook can't read, may keep an alias on its older
-        model (amazon-bedrock.md, When a default model would run outside your region)."""
+    def _regional(self) -> bool:
+        """Whether Bedrock runs a prefix under which an alias can keep an older model (amazon-bedrock.md, When a default
+        model would run outside your region)."""
         prefix = os.environ.get("ANTHROPIC_BEDROCK_REGION_PREFIX", "")
         if prefix in (*REGIONAL, "us", "global"):
             return prefix in REGIONAL
@@ -1118,21 +1147,23 @@ class Snapshot:
             region = os.environ.get(name, "")
             if re.fullmatch(r"[a-z]+(-[a-z]+)+-\d+", region):
                 return region.startswith(("eu-", "ap-"))
-        # The region is in an AWS profile, which the prefix of the conversation's own model shows; `global.` can stand in for any.
+        # The region is in an AWS profile, which the prefix of the conversation's own model shows.
         hook_input = self.hook_input or {}
         model = hook_input.get("parent_model") or hook_input.get("model")
-        return not (isinstance(model, str) and model.startswith(("us.", "us-gov.")))
+        return isinstance(model, str) and model.startswith(tuple(f"{p}." for p in REGIONAL))
 
     @cached_property
     def older(self) -> dict[str, str]:
-        """Each family whose alias runs an older model than its `newest` here, and that model's ID."""
+        """Each family whose alias runs an older model than its `newest` here, or may (`unsure`), and that model's ID."""
         table = self.registry.older_aliases.get(self.options.provider or "") or {}
         return {n: i for n, i in table.items() if n not in self.later}
 
-    def newest_id(self, name: str | None) -> str | None:
+    def newest_id(self, name: str | None, own: bool = False) -> str | None:
         """The newest ID to send in place of `name`'s alias, or None to send the alias, as where the parent conversation
-        already runs a later version of the family, which the alias keeps."""
-        if name not in self.older or self._parent_later(name):
+        already runs a later version of the family, which the alias keeps. A call that would run on the family anyway
+        (`own`) keeps an alias that may run a later model, unless a parent on an older one holds it there."""
+        parent = self.parent_ids.get(name or "")
+        if name not in self.older or self._parent_later(name) or own and name in self.unsure and not parent:
             return None
         return self.registry.newest_id(name, self.options.provider, self.allowed, self.health)
 
@@ -1190,11 +1221,12 @@ class Snapshot:
     @property
     def list_ids(self) -> dict[str, str]:
         """The version a family's alias runs where the tables for `newest` don't say, as availableModels and deniedModels
-        see it, only where a list is set: `later`, then `parent_ids`, only in the Claude API form the entries name, so a
+        see it, only where a list is set: `later` and `unsure`, then `parent_ids`, only in the Claude API form the entries name, so a
         provider's own form of it is checked as the alias."""
         if self.allowed.allow is None and not self.allowed.deny:
             return {}
-        return {**self.later, **{n: m for n, m in self.parent_ids.items() if m.startswith("claude-")}}
+        return {**self.later, **{n: self.maybe_later[n] for n in self.unsure},
+                **{n: m for n, m in self.parent_ids.items() if m.startswith("claude-")}}
 
     def with_parent(self, model: object) -> Snapshot:
         """This snapshot for a subagent of a conversation on `model`, sharing every value the parent doesn't change."""

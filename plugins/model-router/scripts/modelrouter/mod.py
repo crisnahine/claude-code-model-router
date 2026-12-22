@@ -112,7 +112,7 @@ def _newest(snap: settings.Snapshot, decision: dict) -> str | None:
     full ID."""
     if decision["action"] == "deny" or decision["version"]:
         return None
-    return snap.newest_id(decision["model"])
+    return snap.newest_id(decision["model"], own=decision["model"] == decision["was"])
 
 
 def status(hook_input: dict) -> dict:

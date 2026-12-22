@@ -2,9 +2,10 @@
 effort a settings file saves for one, and the level managed settings lock; without the mod's layers no list applies here."""
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from . import store
 from .config import EFFORTS, current, project_dir, version
@@ -105,17 +106,17 @@ def _covers(reg: Registry, key: str, name: str | None, model_id: str | None) -> 
     return not ran or not own or own == ran
 
 
+def _bare(entry: str) -> str:
+    return entry.strip().lower().split("[")[0]
+
+
 def _effective(reg: Registry, entries: tuple[str, ...]) -> tuple[str, ...]:
     """An allow list as Claude Code applies it: an entry naming a version (a digit, or a `claude-` or provider prefix)
     turns off the entry naming its family."""
     plain = set(reg.models) | set(reg.aliases)
-
-    def bare(entry: str) -> str:
-        return entry.strip().lower().split("[")[0]
-
     specific = {reg.family(e, twins=False) for e in entries
-                if bare(e) not in plain and re.search(r"\d|^claude-|^[\w-]+[./]", bare(e))} - {None}
-    return tuple(e for e in entries if bare(e) not in specific)
+                if _bare(e) not in plain and re.search(r"\d|^claude-|^[\w-]+[./]", _bare(e))} - {None}
+    return tuple(e for e in entries if _bare(e) not in specific)
 
 
 @dataclass(frozen=True)
@@ -132,12 +133,15 @@ class Allowlist:
 
     def permitted(self, reg: Registry, sendable: frozenset = frozenset(),
                   ids: Mapping[str, str] | None = None) -> set[str]:
-        """Registry models the lists leave open; an allow entry matches its family (claude-opus-4-6 permits opus). Where
-        the alias doesn't move, the version it runs must be open too: the one in `ids` (`Snapshot.list_ids`), else the
-        version the provider's alias runs."""
+        """Registry models the lists leave open; an allow entry matches its family (claude-opus-4-6 permits opus), or the
+        ID ANTHROPIC_DEFAULT_<FAMILY>_MODEL gives it. Where the alias doesn't move, the version it runs must be open too:
+        the one in `ids` (`Snapshot.list_ids`), else that ID, else the version the provider's alias runs."""
         names = set(reg.models)
+        pins = {n: v.strip().lower() for n in reg.models for v in [os.environ.get(f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL")] if v}
         if self.allow is not None:
-            found = {reg.family(e, twins=False) for e in _effective(reg, self.allow)}
+            entries = _effective(reg, self.allow)
+            listed = {_bare(e) for e in entries}
+            found = {reg.family(e, twins=False) for e in entries} | {n for n, i in pins.items() if _bare(i) in listed}
             names = {n for n in names if n in found}
         if self.deny is not None:
             blocked = {_blocked_family(reg, e) for e in self.deny} - {None}
@@ -146,9 +150,24 @@ class Allowlist:
         if self.provider in SUBSTITUTING:
             return names
         # Where the alias doesn't move, the version it runs must be permitted too, unless the newest ID is sent instead.
-        runs = {**(reg.older_aliases.get(self.provider or "") or {}), **(ids or {})}
+        runs = {**(reg.older_aliases.get(self.provider or "") or {}), **pins, **(ids or {})}
+        native = self._native(reg)  # Claude Code picks the version there
         return {n for n in names if n not in reg.newest or n in sendable
-                or self.lists_permit(reg, n, runs.get(n, reg.newest[n]))}
+                or (replace(self, allow=None) if n in native else self).lists_permit(reg, n, runs.get(n, reg.newest[n]))}
+
+    def _native(self, reg: Registry) -> dict[str | None, set[tuple[int, ...]]]:
+        """Each family an allow entry names by a provider's own ID, such as us.anthropic.claude-opus-5-5, and the versions."""
+        found: dict[str | None, set[tuple[int, ...]]] = {}
+        for entry in self.allow or ():
+            if re.search(r"^[\w-]+[.:/]|@", entry.strip()) and (family := reg.family(entry, twins=False)):
+                found.setdefault(family, set()).add(version(entry, family))
+        return found
+
+    def alias_permits(self, reg: Registry, name: str, model_id: str) -> bool:
+        """Whether family `name`'s alias may run `model_id`, which an entry can name by a provider's own ID too."""
+        if version(model_id, name) in self._native(reg).get(name, ()):
+            return replace(self, allow=None).lists_permit(reg, name, model_id)
+        return self.lists_permit(reg, name, model_id)
 
     def lists_permit(self, reg: Registry, name: str, model_id: str) -> bool:
         """Whether availableModels and deniedModels let the full ID `model_id` of family `name` run."""

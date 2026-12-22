@@ -1012,6 +1012,9 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         clamped = low
     within = [n for n in usable if not reg.stronger(n, limit)] if limit else usable
     final = reg.past_lag(clamped, within, facts.lagging) if chosen else clamped
+    if chosen and final in facts.lagging and out["was"] in usable and reg.stronger(out["was"], final) and not (
+            top and reg.stronger(out["was"], top)):
+        final = out["was"]  # the model it would have run on, since none under the bound is current
     out["version"] = _version(reg, named, final)
     # Only the user's own exact ID reopens a family the lists close (`spawn._usable`), never a project's.
     project_id = (source == "rule" and clamped != target and target in facts.listed and not reg.family(rule.model)

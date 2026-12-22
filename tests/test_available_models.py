@@ -243,3 +243,72 @@ class AnAliasRunsItsParentsVersion(Sandbox):
             self.assertEqual(spawn.first_top({"session_id": "s1", "settings": pol}, snap, "claude-opus-5-6")[2], "opus")
             self.assertIn("opus", snap.with_parent("claude-opus-5-6").usable)
             self.assertNotIn("opus", snap.usable)
+
+
+class TheProvidersOwnIds(Sandbox):
+    """model-config.md, "Add provider model IDs to an availableModels allowlist": an admin lists the provider's own IDs, with or
+    without the variables that pin them. With no plugin every call below ran (measured on 2.1.351, 2.1.352 and 2.1.354)."""
+
+    HAIKU = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+    PROFILE = "arn:aws:bedrock:us-east-1:111122223333:inference-profile/"
+
+    def closed(self, provider: str | None, entries: list[str], pins: dict | None = None, **policy) -> set[str]:
+        """The families of Opus, Sonnet and Haiku that a call can't run on."""
+        env = {f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL": i for n, i in (pins or {}).items()}
+        with mock.patch.dict(os.environ, env):
+            lists = allowlist.from_layers({"policy": {"availableModels": entries, **policy}}, provider)
+            return {"opus", "sonnet", "haiku"} - lists.permitted(cfg.load())
+
+    def test_an_entry_in_a_providers_own_form_opens_its_family(self):
+        for provider, entries in (
+                ("bedrock", ["us.anthropic.claude-opus-5-5", "us.anthropic.claude-sonnet-5-5", self.HAIKU]),
+                ("bedrock", ["us.anthropic.claude-opus-4-8", "global.anthropic.claude-sonnet-4-5-20250929-v1:0", self.HAIKU]),
+                ("bedrock", [f"{self.PROFILE}us.anthropic.claude-opus-5-6", f"{self.PROFILE}us.anthropic.claude-sonnet-5-6",
+                             f"{self.PROFILE}{self.HAIKU}"]),
+                ("mantle", ["anthropic.claude-opus-5-5", "anthropic.claude-sonnet-5", "anthropic.claude-haiku-4-5"]),
+                ("vertex", ["claude-opus-4-1@20250805", "claude-sonnet-4-5@20250929", "claude-haiku-4-5@20251001"])):
+            with self.subTest(entries=entries):
+                self.assertEqual(self.closed(provider, entries), set())
+                self.assertEqual(self.closed(provider, entries[1:]), {"opus"})
+
+    def test_an_entry_that_equals_a_pin_opens_the_family_it_pins(self):
+        for provider in ("foundry", "bedrock", "vertex", "anthropic_aws", None):
+            for ids in (("prod-large", "prod-mid", "prod-small"), ("my-opus", "My-Sonnet", "my-haiku[1m]")):
+                pins = dict(zip(("opus", "sonnet", "haiku"), ids))
+                with self.subTest(provider=provider, ids=ids):
+                    self.assertEqual(self.closed(provider, [i.lower() for i in ids], pins), set())
+                    self.assertEqual(self.closed(provider, [ids[1], ids[2]], {k: pins[k] for k in ("sonnet", "haiku")}), {"opus"})
+
+    def test_an_entry_naming_5_6_in_the_providers_form_lets_the_router_pick_sonnet(self):
+        env = {"CLAUDE_CODE_USE_BEDROCK": "1", "AWS_REGION": "us-east-1", "AI_AGENT": "claude-code_2-1-354_harness"}
+        for entry, denied, later in (("us.anthropic.claude-sonnet-5-6", [], True), ("us.anthropic.claude-sonnet-5-5", [], False),
+                                     ("us.anthropic.claude-sonnet-5-6", ["claude-sonnet-5-6"], False)):
+            layers = {"policy": {"availableModels": [entry, "us.anthropic.claude-opus-5-6"], "deniedModels": denied}}
+            with self.subTest(entry=entry, denied=denied), mock.patch.dict(os.environ, env):
+                self.assertEqual("sonnet" in settings.Snapshot({"session_id": "s1", "settings": layers}).later, later)
+
+    def test_a_pin_to_an_older_version_is_the_one_the_list_must_name(self):
+        self.assertEqual(self.closed("vertex", ["claude-opus-4-6", "sonnet", "haiku"], {"opus": "claude-opus-4-6"}), set())
+        self.assertEqual(self.closed("vertex", ["claude-opus-5-5", "sonnet", "haiku"], {"opus": "claude-opus-4-6"}), {"opus"})
+
+    def test_a_deny_entry_still_closes_a_family_an_entry_opens(self):
+        entries = ["us.anthropic.claude-opus-5-5", "us.anthropic.claude-sonnet-5-5", self.HAIKU]
+        for denied in ("opus", "claude-opus-5-5"):
+            with self.subTest(denied=denied):
+                self.assertEqual(self.closed("bedrock", entries, deniedModels=[denied]), {"opus"})
+
+    def test_an_entry_in_the_claude_form_still_needs_the_version_the_alias_runs(self):
+        self.assertEqual(self.closed("vertex", ["claude-opus-4-8", "sonnet", "haiku"]), {"opus"})
+
+    def test_calls_start_under_such_a_list_whatever_the_session_runs(self):
+        entries = ["us.anthropic.claude-opus-5-5", "us.anthropic.claude-sonnet-5-5", self.HAIKU]
+        env = {"CLAUDE_CODE_USE_BEDROCK": "1", "AWS_REGION": "us-east-1", "AI_AGENT": "claude-code_2-1-354_harness"}
+        for parent, extra in (("us.anthropic.claude-opus-5-5", []), ("us.anthropic.claude-fable-5-2", ["us.anthropic.claude-fable-5-2"])):
+            for named in ("opus", "sonnet", "haiku", None):
+                call = {"session_id": "s1", "cwd": str(self.project), "parent_model": parent,
+                        "settings": {"policy": {"availableModels": entries + extra}},
+                        "tool_input": {"prompt": "x", "description": "x", **({"model": named} if named else {})}}
+                with self.subTest(parent=parent, named=named), mock.patch.dict(os.environ, env):
+                    out = modpath.spawn(call) or {}
+                    self.assertNotIn("deny", out)
+                    self.assertIn(out.get("model", named), (named,) if named else ("sonnet", "opus"))
