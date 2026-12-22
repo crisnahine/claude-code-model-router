@@ -92,8 +92,9 @@ class Sandbox(unittest.TestCase):
         self.env = {"CLAUDE_PLUGIN_DATA": str(self.data), "CLAUDE_CONFIG_DIR": str(self.home),
                     "CLAUDE_PROJECT_DIR": str(self.project), "CLAUDE_PLUGIN_ROOT": str(PLUGIN),
                     "AWS_CONFIG_FILE": str(base / "no-aws-config")}
-        self.patch = mock.patch.dict(os.environ, self.env)
-        self.patch.start()
+        environment = mock.patch.dict(os.environ, self.env)
+        environment.start()
+        self.addCleanup(environment.stop)  # after every patch a test adds, since each puts back all it found
         for name in list(os.environ):
             if name.startswith(("CLAUDE_", "ANTHROPIC_", "EVAL_MODEL_ROUTER_", "DISABLE_PROMPT_CACHING", "AI_AGENT", "AWS_")) and name not in self.env:
                 del os.environ[name]
@@ -110,7 +111,6 @@ class Sandbox(unittest.TestCase):
         store.owner = None
         settings.given = frozenset()
         settings.hook_run = False
-        self.patch.stop()
         self.tmp.cleanup()
 
     def advance(self, seconds: float) -> None:

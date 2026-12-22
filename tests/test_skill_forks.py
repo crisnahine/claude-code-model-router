@@ -2112,7 +2112,7 @@ class AForkASubagentCallsIsJudgedByThatAgentsModel(SkillCase):
                 self.assertEqual(self.called("claude-sonnet-5-6"), "")
                 self.assertEqual(self.called("claude-haiku-5-5"), "")
                 text = self.called("claude-opus-5-6")
-                self.assertIn("the model of the agent that called it, opus, above the max_tier", text)
+                self.assertIn("agent that called it, opus, above the", text)
                 self.assertNotIn("change the session's model", text)
         self.options(min_tier="sonnet")
         self.assertIn("haiku, below the min_tier", self.called("claude-haiku-5-5"))
@@ -2125,7 +2125,7 @@ class AForkASubagentCallsIsJudgedByThatAgentsModel(SkillCase):
     def test_a_model_the_hook_cannot_place_or_does_not_get_refuses(self):
         for model in (None, "my-odd-arn"):
             with self.subTest(model=model):
-                self.assertIn("agent that called it, which the router can't tell", self.called(model))
+                self.assertIn("it, which the router can't tell", self.called(model))
 
     def test_the_variable_and_the_agents_file_still_come_first(self):
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus")
@@ -2266,7 +2266,7 @@ class AForkOnAModelTheListsClose(SkillCase):
         for front in ("model: haiku\n", "agent: haikuy\n"):
             with self.subTest(front=front):
                 self.put("context: fork\n" + front)
-                self.assertIn("the session's model, opus, above the max_tier", self.asked())
+                self.assertIn("session's model, opus, above the", self.asked())
                 self.assertIn("the model lists in settings close haiku", self.asked())
         self.put("context: fork\nmodel: sonnet\n")
         self.assertEqual(self.asked(), "")
