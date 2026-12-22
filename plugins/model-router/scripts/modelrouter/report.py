@@ -101,6 +101,14 @@ VIEW_ROUTES = 50  # the newest calls a session's drawings get
 _ROUTE_TEXT = ("model", "was", "effort", "level")
 
 
+def _session(snap: settings.Snapshot) -> dict:
+    """The model and effort the session's latest request carried, or the estimate before its first."""
+    entry = store.load_entry(settings.SWITCHES, snap.session_id) if isinstance(snap.session_id, str) else {}
+    setup = entry.get("setup") or entry.get("estimate")
+    return {name: setup[name] for name in ("model", "effort")
+            if isinstance(setup.get(name), str) and setup[name]} if isinstance(setup, dict) else {}
+
+
 def view(snap: settings.Snapshot) -> dict:
     """What the mod's row and pane draw for the person: the cap, the floor, the session's model, and where each of the
     session's newest calls went, by spawn id."""
@@ -109,10 +117,7 @@ def view(snap: settings.Snapshot) -> dict:
     newest = calls.newest(session_id, VIEW_ROUTES) if known else {}
     routes = {key: {name: route[name] for name in _ROUTE_TEXT if isinstance(route.get(name), str) and route[name]}
               for key, route in newest.items()}
-    entry = store.load_entry(settings.SWITCHES, session_id) if known else {}
-    setup = entry.get("setup") or entry.get("estimate")
-    session = {name: setup[name] for name in ("model", "effort")
-               if isinstance(setup.get(name), str) and setup[name]} if isinstance(setup, dict) else {}
+    session = _session(snap)
     return {**({"cap": options.cap} if options.cap else {}), **({"floor": options.floor} if options.floor else {}),
             **({"session": session} if session.get("model") else {}),
             "routes": {key: route for key, route in routes.items() if route}}
@@ -255,7 +260,8 @@ def explain(snap: settings.Snapshot, text: str, agent: str | None = None, model:
     nothing; `text` is the call's prompt."""
     tool_input = {"prompt": text, "subagent_type": agent or "general-purpose",
                   **({"model": model} if model else {}), **({"effort": effort} if effort else {})}
-    decision = spawn.decide({"session_id": snap.session_id, "tool_input": tool_input}, snap).decision
+    decision = spawn.decide({"session_id": snap.session_id, "session_effort": _session(snap).get("effort"),
+                             "tool_input": tool_input}, snap).decision
     runs_on = decision["model"] or decision["was"]
     out = [f"Level: **{decision['level']}**." if decision["level"] else "Level: none, the model it runs on isn't known.",
            "Model: none, the router refuses the call, so it doesn't start." if decision["action"] == "deny" else
@@ -381,6 +387,13 @@ def usage_data(days: int, exact: bool = False) -> dict:
     }
 
 
+def _dollars(usd: float) -> str:
+    """Two decimals, or three as the routing pane shows it for spend that two would round to nothing."""
+    if 0 < usd < 0.005:
+        return "<$0.001" if usd < 0.001 else f"${usd:.3f}"
+    return f"${usd:,.2f}"
+
+
 def usage(days: int) -> str:
     data = usage_data(days, exact=True)
     spend = data["spend"]
@@ -407,11 +420,11 @@ def usage(days: int) -> str:
     if data["model_errors"]:
         lines += ["", f"Agent calls that failed with a model error: {data['model_errors']}."]
     if spend["rows"]:
-        lines += ["", f"Subagent spend, Claude Code's estimate and not the bill: ${spend['total_usd']:,.2f}"]
+        lines += ["", f"Subagent spend, Claude Code's estimate and not the bill: {_dollars(spend['total_usd'])}"]
         if spend["subscription"]:
             lines.append("A session in this window was on a subscription: usage inside the plan isn't billed in dollars.")
         lines += ["", "| Agent | Runs | USD |", "| :- | -: | -: |"]
-        lines += [f"| {v['agent']} | {v['runs']} | {v['usd']:,.2f} |" for v in spend["rows"]]
+        lines += [f"| {v['agent']} | {v['runs']} | {_dollars(v['usd']).replace('$', '')} |" for v in spend["rows"]]
         if spend["unknown_price"]:
             lines.append("\nClaude Code priced a model with no known price at another model's rates for: "
                          f"{', '.join(spend['unknown_price'])}.")
