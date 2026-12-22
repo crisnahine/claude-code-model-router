@@ -561,7 +561,7 @@ def _wrote_unchecked(hook_input: dict, shell: _Shell) -> float:
     checking = _spans((shell.ran[call][0] - _COARSE, shell.ran[call][1]) for call in shell.checks)
     wrote = record.newest_shell_write(shell.heredoc, (at for at, _, _ in _by_shell(record, shell, unseen=True)),
                                       lambda at: _within(at, checking))
-    return 0.0 if not wrote or _check_started_in(hook_input, shell.tail or "", wrote + _SAME_MESSAGE_SLACK, shell.read) else wrote
+    return 0.0 if not wrote or _check_started_in(hook_input, shell.tail or "", wrote, shell.read, 0) else wrote
 
 
 @_one_run
@@ -5146,9 +5146,10 @@ def _without_goals(command: str, goals: list[str]) -> str:
     return _MAKE_STATEMENT.sub(lambda found: goal.sub("", found[0]), command)
 
 
-def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | None = None) -> float:
-    """When the last check command that ran after `since` started, in a transcript's tail. 0 for none. `read` holds what
-    this hook run already read, by call."""
+def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | None = None, slack: float = _SAME_MESSAGE_SLACK) -> float:
+    """When the last check command that ran after `since` started, in a transcript's tail. 0 for none. One that started up to
+    `slack` seconds before counts too, unless its result came before the edit made at `since`. `read` holds what this hook
+    run already read, by call."""
     # Newest first: once the hook run's budget is spent, the commands left unread are the oldest, and count as no check.
     rows = []
     for stamp, block in _stamped(tail, '"command"'):
@@ -5156,7 +5157,10 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
         if isinstance(command, str) and command.strip():
             rows.append((stamp, block, command, block["id"] if isinstance(block.get("id"), str) else None))
     last = {call: i for i, (*_, call) in enumerate(rows)}  # a repeated id is read from its newest row only, whatever its stamp
-    found = [row for i, row in enumerate(rows) if row[0] >= since - _SAME_MESSAGE_SLACK and (row[3] is None or last[row[3]] == i)]
+    found = [row for i, row in enumerate(rows) if row[0] >= since - slack and (row[3] is None or last[row[3]] == i)]
+    early = {call for stamp, *_, call in found if call and stamp < since}
+    if early and (over := transcript.rows(tail).before_edit(early, since, slack)):
+        found = [row for row in found if row[3] not in over]
     commands = {call: (command, block.get("name") == "PowerShell") for _, block, command, call in found if call}
 
     def ran(call: str, names: list[str], text: str = "") -> bool:

@@ -18,6 +18,9 @@ def time_of(text: str) -> float:
     return _dt.datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
 
 
+_EDITS = frozenset({"Edit", "Write", "NotebookEdit"})  # the tools hooks.json sends to `post-edit`
+
+
 def _written_at(row) -> float | None:
     """When `row` was written, or None when it has no readable time."""
     try:
@@ -313,6 +316,23 @@ class Rows:
                 if isinstance(block.get("tool_use_id"), str) and block["tool_use_id"] in calls:
                     ended[block["tool_use_id"]] = at
         return ended
+
+    def before_edit(self, calls: set, made: float, slack: float) -> set:
+        """The calls among `calls` whose result was written before the call of the edit recorded at `made`, which none of them
+        shares a message with. That call is the newest edit here whose result came no earlier than `slack` seconds before
+        `made`; with none, another agent made the edit, and `made` stands for it."""
+        edits, messages = {}, {}
+        for row, block in self.tool_uses('"tool_use"'):
+            call, at, message = block.get("id"), _written_at(row), row.get("message")
+            if isinstance(call, str) and at is not None:
+                if block.get("name") in _EDITS and at <= made:
+                    edits[call] = at
+                if call in calls or call in edits:
+                    messages[call] = message.get("id")
+        ended = self.ended({*calls, *edits})
+        edit = max((call for call in edits if ended.get(call, made) >= made - slack), key=edits.get, default=None)
+        return {call for call in calls if ended.get(call, made) < edits.get(edit, made)
+                and not (messages.get(call) and messages.get(call) == messages.get(edit))}
 
     def refused(self, ids: set, ran: Callable[[str, list[str], str], bool] | None = None,
                 charge: Callable[[int], bool] | None = None) -> set:
