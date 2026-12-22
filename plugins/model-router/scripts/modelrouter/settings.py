@@ -1149,12 +1149,18 @@ class Snapshot:
         return found.get(f"[profile {name}]") or name == "default" and found.get("[default]") or ""
 
     def learn(self, name: str, ran_as: str) -> None:
-        """Keep whether `name`'s alias runs an older model than `maybe_later` names, now that a run of it resolved to
-        `ran_as`; an override, or a parent of that family, can have chosen the model in its place. Nothing where the
-        tables settle it: a known version, on a provider whose alias has run none older than `newest`."""
-        if self.claude_code and name not in (self.registry.older_aliases.get(self.options.provider or "") or ()):
-            return
-        ran, later = cfg.version(ran_as, name), self.maybe_later.get(name)
+        """Keep what a run of `name`'s alias on `ran_as` shows. Where no table has the alias on an older model, that is whether
+        it ran below `newest`, as under a list this path can't read. Else, or on an unknown version, it is whether it ran an
+        older model than `maybe_later` names; an override, or a parent of that family, can have chosen the model in its place."""
+        ran, tabled = cfg.version(ran_as, name), name in (self.registry.older_aliases.get(self.options.provider or "") or ())
+        if not tabled:
+            behind = () < ran < cfg.version(self.registry.newest.get(name, ""), name)
+            if (ran and behind is not self.health.alias_behind(name, self._where) and name not in self.parent_ids
+                    and not os.environ.get(f"ANTHROPIC_DEFAULT_{name.upper()}_MODEL")):
+                health.saw_behind(name, behind, self._where, self.options.provider)
+            if self.claude_code:
+                return
+        later = self.maybe_later.get(name)
         if ran and later and name not in self.parent_ids and not self.allowed.maps_other(self.registry, name, ""):
             older = ran < cfg.version(later, name)
             if self._ran_older(name) is not older:
@@ -1230,12 +1236,13 @@ class Snapshot:
                          if n not in self.sendable and not self._parent_current(n) and self._behind(n))
 
     def _behind(self, name: str) -> bool:
-        reg, newest = self.registry, self.registry.newest.get(name)
-        if name in self.older and not os.environ.get(f"ANTHROPIC_DEFAULT_{name.upper()}_MODEL"):
-            # `later` holds nothing on Mantle, whose alias still runs the later model from that version on.
-            return not (self.options.provider == "mantle" and name in reg.later_aliases and () < reg.later_from <= self.claude_code)
+        newest, pinned = self.registry.newest.get(name), os.environ.get(f"ANTHROPIC_DEFAULT_{name.upper()}_MODEL")
+        if name in self.older and not pinned:
+            return True
         if not newest or name in self.parent_ids:
             return False
+        if not pinned and not self.allowed.sent and self.health.alias_behind(name, self._where):
+            return True  # no list was sent here, so only a run shows what one leaves the alias on
         ran = self.alias_runs(name) or ""
         return () < cfg.version(self.overrides.get(ran.lower(), ran), name) < cfg.version(newest, name)
 

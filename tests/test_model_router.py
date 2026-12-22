@@ -1886,7 +1886,7 @@ class Allowlist(Sandbox):
                          "tool_input": {"prompt": LOOKUP}})  # this read failed: the latest set stands
         self.assertEqual(allowlist.read("s1").permitted(self.config), {"opus"})
 
-    def test_a_blocked_alias_counts_only_where_it_moves_or_a_permitted_version_runs(self):
+    def test_an_allow_entry_opens_its_family_and_a_deny_closes_it_where_the_alias_does_not_move(self):
         def permitted(provider, overrides=False, sends_ids=True, **policy):
             layers = {"policy": policy, **({"user": {"modelOverrides": {"a": "b"}}} if overrides else {})}
             switch = {f"CLAUDE_CODE_USE_{provider.upper()}": "1"} if provider else {}

@@ -1014,6 +1014,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
                 + f", so the call names {low}")
         clamped = low
     within = [n for n in usable if not reg.stronger(n, limit)] if limit else usable
+    chosen = chosen or clamped != target  # the router picks for a family that isn't usable
     final = reg.past_lag(clamped, within, facts.lagging) if chosen else clamped
     # The call stays on the model it would have run on where none under the bound is current, or where a file the router
     # can't read may name an alias that no run has placed yet.

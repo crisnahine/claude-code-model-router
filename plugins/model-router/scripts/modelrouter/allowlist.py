@@ -173,7 +173,7 @@ class Allowlist:
         if self.allow is None and not (self.deny and self.provider in SUBSTITUTING):
             return runs
         if _pin(name):
-            if name in self._pinned(reg) or self.lists_permit(reg, name, runs.strip().lower()):
+            if self.lists_permit(reg, name, runs.strip().lower()):
                 return runs
             if self.provider not in SUBSTITUTING:
                 return ""

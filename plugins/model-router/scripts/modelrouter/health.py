@@ -63,6 +63,12 @@ class Health:
             return None
         return seen["older"]
 
+    def alias_behind(self, name: str, where: str) -> bool:
+        """Whether a run on `name`'s alias at `where`, a day ago at most, was on a version older than the registry's newest."""
+        seen = self._info(name).get("behind")
+        return (isinstance(seen, dict) and seen.get("where") == where
+                and 0 <= store.now() - store.stamp(seen.get("at")) <= OUTAGE)
+
     def last_ran_as(self, name: str) -> str | None:
         last = self._info(name).get("last_model")
         return last if isinstance(last, str) and last else None
@@ -168,6 +174,11 @@ def ran(name: str | None, ran_as: object, ran_family: str | None, forced: bool, 
 def saw_alias(name: str, older: bool, where: str, provider: str | None = None) -> None:
     """A run on `name`'s alias showed whether it is `older` than the alias can run at `where`."""
     _edit(name, lambda info: info.update(alias={"older": older, "where": where, "at": store.now()}), provider)
+
+
+def saw_behind(name: str, behind: bool, where: str, provider: str | None = None) -> None:
+    """A run on `name`'s alias showed whether it is on a version older than the registry's newest at `where`."""
+    _edit(name, lambda info: info.update(behind={"where": where, "at": store.now()}) if behind else info.pop("behind", None), provider)
 
 
 def forget() -> tuple[bool, str]:
