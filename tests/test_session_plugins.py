@@ -3037,6 +3037,131 @@ class AColonNameAPluginOfThatNameAnswers(SessionPluginCase):
             self.assertIn("stopped before", self.asked("gamma"))
 
 
+class AnInstallClaudeCodeNeverLoadsHere(SessionPluginCase):
+    """Claude Code loads a `project` or `local` install only in the repository its `projectPath` is in, any worktree of it
+    included, and a plugin `enabledPlugins` switches off not at all (measured on 2.1.351, 2.1.352 and 2.1.354 with plugins
+    from a git marketplace). Such a copy is not judged, and leaves the one that loads as sure as it is alone."""
+
+    def setUp(self):
+        super().setUp()
+        (self.project / ".git").mkdir()
+        self.cache = self.home / "plugins" / "cache" / "market" / "q"
+        self.plugin(self.cache / "1.0", "q", "haiku")
+        self.old = self.plugin(self.cache / "0.9", "q", "opus")
+        self.elsewhere = self.other / "elsewhere"
+        self.elsewhere.mkdir(parents=True)
+        self.switch({"q@market": True})
+
+    def switch(self, value: dict) -> None:
+        (self.home / "settings.json").write_bytes(json.dumps({"enabledPlugins": value}).encode())
+
+    def record(self, *installs: dict, more: dict | None = None) -> None:
+        (self.home / "plugins" / "installed_plugins.json").write_bytes(
+            json.dumps({"version": 2, "plugins": {"q@market": list(installs), **(more or {})}}).encode())
+
+    def both(self, project: Path | None, scope: str | None = "project") -> None:
+        """A user install on haiku, and an older one on opus of `scope` for `project`."""
+        self.record({"scope": "user", "installPath": str(self.cache / "1.0")},
+                    {"scope": scope, "installPath": str(self.old), **({"projectPath": str(project)} if project else {})})
+
+    def verdicts(self, name: str = "q:deploy", cwd: Path | None = None) -> list[bool]:
+        """Whether the hook refuses `name` under a cap, without the mod and with it."""
+        found = []
+        for held in (False, True):
+            with mock.patch.object(session, "mod_runs", lambda *args, held=held: held):
+                found.append(self.denied(cwd or self.project, name))
+        return found
+
+    def test_one_for_another_project_is_not_judged(self):
+        for scope in ("project", "local"):
+            for path in (self.elsewhere, self.other / "gone long ago"):
+                with self.subTest(scope=scope, path=path.name):
+                    self.both(path, scope)
+                    self.start()
+                    self.assertEqual(self.verdicts(), [False, False])
+
+    def test_one_for_another_project_with_the_same_text_changes_nothing(self):
+        self.plugin(self.old, "q", "haiku")
+        self.both(self.elsewhere)
+        self.start()
+        self.assertEqual(self.verdicts(), [False, False])
+
+    def test_a_bare_name_reaches_none_for_another_project(self):
+        self.plugin(self.old, "q", "opus", text=NAMED.replace("{}", "ship", 1))
+        self.both(self.elsewhere)
+        with mock.patch.object(session, "mod_runs", lambda *args: True):
+            self.assertFalse(self.denied(self.project, "ship"))
+            self.both(self.project)
+            self.assertTrue(self.denied(self.project, "ship"))
+
+    def test_one_that_may_load_here_is_still_judged(self):
+        main, tree, below = self.project, self.other / "w1", self.project / "app"
+        below.mkdir()
+        (main / ".git" / "worktrees" / "w1").mkdir(parents=True)
+        (main / ".git" / "worktrees" / "w1" / "commondir").write_bytes(b"../..\n")
+        tree.mkdir(parents=True)
+        (tree / ".git").write_bytes(b"gitdir: " + str(main / ".git" / "worktrees" / "w1").encode("utf-8") + b"\n")
+        places = {"here": main, "below": below, "beside": main / "api", "above": main.parent, "worktree": tree}
+        for start in (main, below, tree):
+            with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(start)}):
+                for place, path in places.items():
+                    if start != tree or place != "above":
+                        with self.subTest(start=start.name, place=place):
+                            self.both(path)
+                            self.assertEqual(self.verdicts(cwd=start), [True, True])
+        for scope, path in (("user", None), ("managed", None), ("project", None), (None, self.elsewhere), ("odd", self.elsewhere)):
+            with self.subTest(scope=scope):
+                self.both(path, scope)
+                self.assertEqual(self.verdicts(), [True, True])
+
+    @unittest.skipIf(os.name == "nt", "a symlink needs a privilege on Windows")
+    def test_one_for_a_link_to_this_project_is_still_judged(self):
+        os.symlink(self.project, self.other / "link", target_is_directory=True)
+        self.both(self.other / "link")
+        self.assertEqual(self.verdicts(), [True, True])
+
+    def test_one_for_a_folder_gone_since_the_start_is_still_judged(self):
+        self.both(self.other / "tree")
+        with self.newer(self.other):
+            self.assertEqual(self.verdicts(), [True, True])
+
+    def test_one_folder_recorded_for_this_project_too_is_still_judged(self):
+        self.record({"scope": "project", "projectPath": str(self.elsewhere), "installPath": str(self.old)},
+                    {"scope": "user", "installPath": str(self.old)})
+        self.assertEqual(self.verdicts(), [True, True])
+
+    def off(self, value: object = False) -> None:
+        """The same plugin from another marketplace, on opus, with its switch at `value`."""
+        self.record({"scope": "user", "installPath": str(self.cache / "1.0")},
+                    more={"q@else": [{"scope": "user", "installPath": str(self.old)}]})
+        self.switch({"q@market": True, **({"q@else": value} if value is not None else {})})
+
+    def test_one_switched_off_as_the_start_recorded_is_not_judged(self):
+        self.off()
+        self.start()
+        self.assertEqual(self.verdicts(), [False, False])
+        self.plugin(self.old, "q", "opus", text=NAMED.replace("{}", "ship", 1))
+        with mock.patch.object(session, "mod_runs", lambda *args: True):
+            self.assertFalse(self.denied(self.project, "ship"))
+
+    def test_one_switched_on_unset_or_with_no_start_record_is_still_judged(self):
+        for value in (True, None, "no"):
+            with self.subTest(value=value):
+                self.off(value)
+                (store.data_dir() / "agent-folders.json").unlink(missing_ok=True)
+                self.start()
+                self.assertEqual(self.verdicts(), [True, True])
+        self.off()
+        (store.data_dir() / "agent-folders.json").unlink(missing_ok=True)
+        self.assertEqual(self.verdicts(), [True, True])
+
+    def test_one_switched_off_since_the_start_is_still_judged(self):
+        self.off(True)
+        self.start()
+        self.off(False)
+        self.assertEqual(self.verdicts(), [True, True])
+
+
 class ASkillFolderNamedForAPluginsSkill(SessionPluginCase):
     """A project or personal skill folder named `q:deploy` runs over plugin q's own `deploy`, from `--plugin-dir` or an
     install (measured on 2.1.351 and 2.1.352), so one there at the start and gone since may still run as Claude Code read
@@ -3401,6 +3526,150 @@ class APersonalSkillOverAStartCopy(SessionPluginCase):
             with self.subTest(why=why):
                 self.personal.write_bytes(text.encode())
                 self.assertIn("above the session's model", self.asked("deploy"))
+
+
+class AStarInABlockText(unittest.TestCase):
+    """A `*` in the text of a `|` or `>` value is text, so a bullet such as `- **bold**` is no YAML alias. Only a value
+    whose first and last line are plain to see is left out, and any other `*` still counts as one."""
+
+    def test_a_bullet_in_a_block_value_is_text(self):
+        for text in ("description: |\n  Use it:\n  - **bold** x\n  * y\ncontext: fork\n", "name: a\ndescription: >-\n  - **b**\n",
+                     'name: "a"\nmodel: haiku\ndescription: |\n\n    a\n\n      - *b*\n    c\n',
+                     "description: |+\r\n  - **b**\r\nmodel: haiku\r\n"):
+            with self.subTest(text=text):
+                self.assertFalse(skills._aliased(text))
+
+    def test_an_alias_outside_one_still_counts(self):
+        for text in ("description: |\n  - **b**\nmodel: *m\n", "description: |\n  a\nwhen_to_use:\n  - *x\n",
+                     "model: *m\ndescription: |\n  a\n", "description:\n  - **b**\n", "description: |\n  a\n*x : b\n",
+                     "description: |\n    a\n  - *x\n", "metadata:\n  a: |\n    b\n  c: *x\n",
+                     'name: "a\ndescription: |\n  b" \nmodel: *m\n', "x: [a,\ndescription: |\n  - *b\n",
+                     'name: "a\ndescription: |\n  ", y: [\n  *b\n', "description: | x\n  - *b\n", "description: |\n\t- *b\n",
+                     "description: |\n  a\r  b\rmodel: *m\n", "description: |2\n  - *b\n", "? a\n: b\ndescription: |\n  - *b\n",
+                     "name: a\n  b\ndescription: |\n  - *b\n"):
+            with self.subTest(text=text):
+                self.assertTrue(skills._aliased(text))
+
+
+class TheStartCopyThatRunsIsJudgedAlone(SessionPluginCase):
+    """Of the start, worktree, `--add-dir` and personal copies of a name, Claude Code runs a skill over any command, the
+    nearest folder's copy over one above it, a personal command over a project's and a project's over an `--add-dir`
+    folder's (measured on 2.1.351, 2.1.352 and 2.1.354). Where the copy that runs surely holds the name, one ranked below
+    it is never judged. Any doubt about it leaves them all judged."""
+
+    def setUp(self):
+        super().setUp()
+        (self.project / ".git").mkdir()
+        self.app, self.extra = self.project / "app", self.other / "cli"
+        self.near, self.root = self.app / ".claude", self.project / ".claude"
+        self.app.mkdir()
+        patch = mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.app)})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.started(["claude", "-p", "--add-dir", str(self.extra)])
+
+    def copy(self, base: Path, kind: str, text: str) -> Path:
+        path = base / "skills" / "deploy" / "SKILL.md" if kind == "skill" else base / "commands" / "deploy.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode())
+        return path
+
+    def call(self, name: str = "deploy", cwd: Path | None = None) -> str:
+        out = hooks.pre_skill({"session_id": "s1", "cwd": str(cwd or self.app), "tool_name": "Skill", "tool_input": {"skill": name}})
+        return ((out or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason", "")
+
+    def modes(self):
+        """Under a cap without the mod, under a cap with it, and with no limit."""
+        for mode in ("cap", "mod", "free"):
+            with self.subTest(mode=mode), mock.patch.object(session, "mod_runs", lambda *args, mode=mode: mode == "mod"):
+                self.options(max_tier="none" if mode == "free" else "sonnet")
+                yield mode
+
+    def pairs(self):
+        """Each pair of copies, the one that runs first."""
+        added = self.extra / ".claude"
+        return ((self.near, "skill", self.root, "skill"), (self.near, "command", self.root, "command"),
+                (self.near, "skill", self.root, "command"), (self.root, "skill", self.near, "command"),
+                (self.near, "skill", self.home, "command"), (self.home, "command", self.near, "command"),
+                (added, "skill", self.near, "command"), (added, "skill", self.home, "command"),
+                (self.near, "command", added, "command"))
+
+    def test_the_copy_that_runs_is_the_only_one_judged(self):
+        for mode in self.modes():
+            for over, kind, under, other in self.pairs():
+                with self.subTest(over=str(over), kind=kind, under=str(under), other=other):
+                    paths = [self.copy(over, kind, FORK.format("haiku")), self.copy(under, other, FORK.format("opus"))]
+                    self.assertEqual(self.call(), "")
+                    self.copy(over, kind, PLAIN)
+                    self.assertEqual(self.call(), "")
+                    if mode != "free" or over in (self.near, self.root):  # with no limit only a project's copy is held
+                        self.copy(over, kind, FORK.format("opus"))
+                        self.copy(under, other, FORK.format("haiku"))
+                        self.assertIn("above", self.call())
+                    for path in paths:
+                        path.unlink()
+                        if kind == "skill" and path.name == "SKILL.md":
+                            path.parent.rmdir()
+
+    def test_a_main_checkouts_skill_is_judged_over_a_personal_command(self):
+        main, tree = self.project, self.other / "w1"
+        (main / ".git" / "worktrees" / "w1").mkdir(parents=True)
+        (main / ".git" / "worktrees" / "w1" / "commondir").write_bytes(b"../..\n")
+        tree.mkdir(parents=True)
+        (tree / ".git").write_bytes(b"gitdir: " + str(main / ".git" / "worktrees" / "w1").encode("utf-8") + b"\n")
+        self.copy(self.root, "skill", FORK.format("haiku"))
+        self.copy(self.home, "command", FORK.format("opus"))
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
+            self.assertEqual(self.call(cwd=tree), "")
+
+    def test_a_copy_that_may_not_hold_the_name_leaves_each_one_judged(self):
+        self.copy(self.root, "skill", FORK.format("opus"))
+        for mode in self.modes():
+            for why, line in (("paths", 'paths: "src/**"'), ("manual", "disable-model-invocation: true"), ("named", "name: other"),
+                              ("hidden", "user-invocable: false"), ("alias", "when_to_use: *d")):
+                with self.subTest(why=why):
+                    self.copy(self.near, "skill", PLAIN.replace("---\n", f"---\n{line}\n", 1).replace("description: d", "description: &d d"))
+                    self.assertIn("above", self.call())
+
+    def test_a_copy_ranked_above_that_only_its_name_line_gives_is_still_judged(self):
+        self.put(NAMED.format("deploy", "opus").encode(), self.near / "skills", name="x")
+        self.copy(self.root, "skill", FORK.format("haiku"))
+        for _ in self.modes():
+            self.assertIn("above", self.call())
+
+    @unittest.skipIf(os.name == "nt", "a symlink needs a privilege on Windows")
+    def test_a_link_to_a_skill_claude_code_reads_first_leaves_the_copy_below_judged(self):
+        # Claude Code loads one file once, under the name it meets first, so the near copy is dropped.
+        real = self.put(FORK.format("haiku").encode(), self.home / "skills", name="other")
+        (self.near / "skills").mkdir(parents=True)
+        os.symlink(real.parent, self.near / "skills" / "deploy", target_is_directory=True)
+        self.copy(self.root, "skill", FORK.format("opus"))
+        for mode in self.modes():
+            if mode != "mod":  # the mod holds whichever copy forks
+                self.assertIn("above", self.call())
+
+    def test_a_copy_changed_or_gone_since_the_start_leaves_the_one_below_judged(self):
+        near = self.copy(self.near, "skill", FORK.format("haiku"))
+        self.copy(self.root, "skill", FORK.format("opus"))
+        hooks.session_start({"session_id": "s1", "cwd": str(self.app), "source": "startup"})
+        for _ in self.modes():
+            with self.newer(near):
+                self.assertIn("deploy", self.call())
+
+    def test_with_no_limit_a_near_fork_deleted_just_now_is_still_judged(self):
+        self.options(max_tier="none")
+        near = self.copy(self.near, "skill", FORK.format("opus"))
+        self.copy(self.root, "skill", FORK.format("haiku"))
+        hooks.session_start({"session_id": "s1", "cwd": str(self.app), "source": "startup"})
+        shutil.rmtree(near.parent)
+        self.assertNotEqual(self.call(), "")
+
+    def test_a_copy_in_a_folder_a_cd_reached_is_still_judged(self):
+        out = self.other / "out"
+        self.copy(self.near, "skill", FORK.format("haiku"))
+        self.copy(out / ".claude", "skill", FORK.format("opus"))
+        for _ in self.modes():
+            self.assertIn("above", self.call(cwd=out))
 
 
 class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):

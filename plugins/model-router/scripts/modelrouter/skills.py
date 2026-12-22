@@ -15,9 +15,13 @@ import time
 from collections import deque
 from collections.abc import Callable, Iterable
 from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING
 
 from . import agents, launch, settings, store, transcript
 from . import config as cfg
+
+if TYPE_CHECKING:
+    from .router import Facts
 
 SCAN_DIRS = 20000  # folders walked below the repository for nested .claude/skills folders
 SCAN_FILES = 1000  # skill files read to match a name
@@ -426,7 +430,6 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
         """With no limit, a start or main checkout file as it is and each other copy of it Claude Code may still run."""
         now = [] if path in search.ghosts else _infos(path, search)
         return now if expanded else [*now, *search.held.get(path, ())]
-    entries = ((path, source, info) for path, source in files for info in judged(path))
     # Claude Code keeps running a nested copy it loaded though its file changes or goes. It reads a start copy again
     # only at a reload, about 4 seconds after a change in a folder it watches, or 0.3 seconds after Claude's own write in
     # a skills folder (measured on 2.1.351 and 2.1.352). With no limit the hook holds a nested copy once it refused the
@@ -443,6 +446,9 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
     if unknown is not None:
         return _deny(_unread_copy(search.unknown[unknown], unknown, skill, it, snap.project,
                                   unknown in search.ghosts or not os.path.lexists(unknown), unknown in search.stuck))
+    if mod or not limited:
+        files = _one_package(name, files, search, snap.project, hook_input.get("transcript_path"))
+    entries = ((path, source, info) for path, source in files for info in judged(path))
     passed = search.shadowed and not expanded and any(_read(path)["manual"] for path, _ in files)
     # Without the mod, Claude Code's bundled fork is held as a skill that names no model or agent is. Only a start,
     # personal or --add-dir skill or command runs over it, and on a Skill call not one that sets disable-model-invocation;
@@ -657,7 +663,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
     return None
 
 
-def _guarded(snap: settings.Snapshot, facts: router.Facts) -> bool:
+def _guarded(snap: settings.Snapshot, facts: Facts) -> bool:
     """Whether the mod's step guard, where the mod runs, holds every fork to the limits. It leaves a request alone on a
     model a subagent variable may pin past them and, with no max_tier, on one it can't place."""
     from . import router
@@ -1132,15 +1138,67 @@ def _ends_in(folder: Path, name: str) -> bool:
         return False
 
 
-def _plugin_roots(only: str, limited: bool = False) -> list[Path]:
-    """This plugin's folder, or each installed plugin's that `only` names, from Claude Code's install record. Under a
-    limit that is also one whose manifest gives it the name, which can differ from its marketplace's."""
+def _plugin_roots(only: str, project: Path, limited: bool = False) -> list[Path]:
+    """This plugin's folder, or each installed plugin's that `only` names, from Claude Code's install record, less those
+    `_unloaded_installs` gives where another is left. Under a limit that is also one whose manifest gives it the name,
+    which can differ from its marketplace's."""
     if only == cfg.PLUGIN_NAME:
         return [cfg.PLUGIN_ROOT]
     roots = agents.installed_roots(only)
     if limited:
         roots += [root for root in agents.installed_roots() if agents.manifest(root).get("name") == only]
-    return list(dict.fromkeys(roots))
+    roots = list(dict.fromkeys(roots))
+    return limited and len(roots) > 1 and [root for root in roots if root not in _unloaded_installs(project)] or roots
+
+
+def _unloaded_installs(project: Path) -> set[Path]:
+    """The install folders Claude Code surely loaded nothing from: each record of one is for another repository, or its
+    plugin was switched off when the session started."""
+    def find() -> set[Path]:
+        file = agents.plugins_folder() / "installed_plugins.json"
+        began, record = launch.started(os.environ.get("CLAUDE_PID")), agents._load(file).get("plugins")
+        if began is None or not isinstance(record, dict) or agents._since(file, began):
+            return set()
+        loads: dict[Path, bool] = {}
+        for key, installs in record.items():
+            for install in installs if isinstance(installs, list) else [installs]:
+                path = install.get("installPath") if isinstance(install, dict) else None
+                if isinstance(path, str) and "\0" not in path and not loads.get(Path(path)):
+                    loads[Path(path)] = not (_for_another(install, project, began)
+                                             or agents.recorded_skills() and _switch(project, str(key)) == (True, False))
+        return {root for root, may in loads.items() if not may}
+    return cfg._kept(("unloaded installs", project), find)
+
+
+def _for_another(install: dict, project: Path, began: float) -> bool:
+    """Whether an install record is for a project outside this session's repository, whose plugin Claude Code doesn't load
+    here. A folder above or below the session's, or gone since the start, may be in its repository."""
+    path = install.get("projectPath")
+    if install.get("scope") not in ("project", "local") or not isinstance(path, str) or "\0" in path or not os.path.isabs(path):
+        return False
+    other = Path(os.path.normpath(path))
+    if not os.path.lexists(other) and _was_there(other, began):
+        return False
+    theirs = {other, cfg._resolved(other)}
+    for folder in {project, cfg.project_dir()}:
+        ours = {Path(os.path.normpath(folder)), cfg._resolved(folder)}
+        if any(a == b or a in b.parents or b in a.parents for a in ours for b in theirs) or _same_repository(folder, other):
+            return False
+    return True
+
+
+def _same_repository(one: Path, other: Path) -> bool:
+    """Whether two folders are in one git repository, a linked worktree of it included, or may be."""
+    def top(folder: Path) -> Path | None:
+        root = next((f for f in (cfg._resolved(folder), *cfg._resolved(folder).parents) if cfg.has_git(f)), None)
+        return root and (cfg.main_checkout(root) or root)
+    first, second = top(one), top(other)
+    if first is None or second is None:
+        return False
+    try:
+        return os.path.samefile(first, second)
+    except (OSError, ValueError):
+        return True
 
 
 def _starts(name: str, own: str) -> bool:
@@ -1152,7 +1210,7 @@ def _plugin_matches(name: str, limited: bool, project: Path) -> list[tuple[Path,
     """Each plugin a colon name may call a skill or command of: its folder, the rest of the name past the plugin's, and
     where it comes from. A session's plugin replaces an installed one of its name, but both are searched."""
     first, _, rest = name.partition(":")
-    found = [(root, rest, "plugin") for root in _plugin_roots(first, limited)]
+    found = [(root, rest, "plugin") for root in _plugin_roots(first, project, limited)]
     if first == cfg.PLUGIN_NAME:
         return found
     named = [(root, names, "project") for root, names in _project_plugins(project)[0]]
@@ -2321,27 +2379,48 @@ def _nested_copy(name: str, files: list[Found], search: _Search, log_path: objec
         others, cut, bare = _files(leaf, project, True, None, True, False, snap.read)
         if cut or bare.doubt is not None or any(source != "plugin" for _, source in others):
             return files
+    path = _loaded_copy(log, leaf, held, start, search)
+    if path is None:
+        return files
+    search.strict, search.anchored = "", {path, path.parent.parent}
+    return files if any(found == path for found, _ in files) else [*files, (path, "project")]
+
+
+def _loaded_copy(log: _Log, leaf: str, held: str, start: Path, search: _Search) -> Path | None:
+    """The file of the nested copy in the package `held` that Claude Code surely loaded and still runs, or None, with
+    `search.unloaded` where the refusal can say why."""
     folder = start / held / ".claude" / "skills"
     load = _load_row(log, leaf, held, folder)
     if load is None:
-        return files
+        return None
     if load == "" or _listed_before(log, leaf, held, load):
         search.unloaded = ("cd", held)
-        return files
+        return None
     path = folder / leaf / "SKILL.md"
     before = _load_start(load, path)
     why = _unmoved(path, start, before) if before is not None else ("odd", path)
     if why is not None:
         search.unloaded = ("changed", why[1], held) if why[0] == "changed" else None
-        return files
+        return None
     if _disk(str(folder)) not in LOCAL_DISKS or not _exact(folder, leaf) or not _exact(path.parent, "SKILL.md") \
             or not _fits(path, SKILL_BYTES):
-        return files
+        return None
     info = _read(path)
-    if not info["name_sure"] or info["name"] not in (None, leaf):
+    return path if info["name_sure"] and info["name"] in (None, leaf) else None
+
+
+def _one_package(name: str, files: list[Found], search: _Search, project: Path, log_path: object) -> list[Found]:
+    """`files` without the nested copies Claude Code doesn't run for a bare name more than one package gives: the last
+    listing gives the name to one package, whose copy the transcript dates. With a start copy of the name, `files`."""
+    nested = {path for path, source in files if source == "project" and _nested_rel(path, project, False) is not None}
+    if len(nested) < 2 or not LOAD_RECORDS or ":" in name or name in BUNDLED or name in GATED or search.doubts \
+            or any(source != "plugin" and path not in nested for path, source in files):
         return files
-    search.strict, search.anchored = "", {path, folder}
-    return files if any(found == path for found, _ in files) else [*files, (path, "project")]
+    log = _log(log_path, launch.started(os.environ.get("CLAUDE_PID")))
+    entries = _latest_listing(log, name) if log is not None else None
+    held = _holder(entries, name, None) if entries is not None else None
+    path = _loaded_copy(log, name, held, _start(project), _Search()) if held is not None else None
+    return [found for found in files if found[0] not in nested or found[0] == path] if path in nested else files
 
 
 def _gated_listed(name: str, files: list[Found], search: _Search, log_path: object) -> None:
@@ -2526,7 +2605,7 @@ def _plugins_moved(name: str, search: _Search, project: Path, began: float) -> b
     """Whether a plugin the name may reach changed since the start where it wasn't found, or a plugin that a folder the
     session loads plugins from held then is gone or another folder: Claude Code may run either."""
     roots = [root for root, _, _ in _plugin_matches(name, True, project)] if _plugin_style(name) else \
-        [root for root, _ in _every_plugin(True, project)]
+        [root for root, _ in _every_plugin(True, project, True)]
     found = set(search.homes.values())
     folders = [folder for root in roots if root not in found for folder in (root, root / "skills", root / "commands")]
     if _since(folders, began, absent=False):
@@ -2570,7 +2649,7 @@ def start_folders(project: Path, made: Iterable[str] = ()) -> dict:
     accounts = _with_manifests(synced, any_folder=True)[0]
     tops += [synced, *accounts, *(skill for account in accounts for skill in _with_manifests(account, any_folder=True)[0]),
              plugins]
-    tops += [root for root, _ in _every_plugin(True, project)]
+    tops += [root for root, _ in _every_plugin(True, project, True)]
 
     def fresh(folder: Path) -> bool:
         return str(folder) in around or any(folder == tree or tree in folder.parents for tree in trees)
@@ -2725,10 +2804,12 @@ def _in_plugin(root: Path, leaf: str, search: _Search, whole: str | None = None)
     return found
 
 
-def _every_plugin(limited: bool, project: Path) -> list[tuple[Path, str]]:
-    """Each plugin's folder, with where it comes from: this one, the installed ones, the project's skills folder's, and
-    under a limit those with no install record."""
-    found = [(cfg.PLUGIN_ROOT, "plugin"), *((root, "plugin") for root in agents.installed_roots())]
+def _every_plugin(limited: bool, project: Path, starting: bool = False) -> list[tuple[Path, str]]:
+    """Each plugin's folder, with where it comes from: this one, the installed ones less those `_unloaded_installs` gives,
+    the project's skills folder's, and under a limit those with no install record. With `starting`, each installed one."""
+    installed = agents.installed_roots()
+    unloaded = set() if starting or not limited or not installed else _unloaded_installs(project)
+    found = [(cfg.PLUGIN_ROOT, "plugin"), *((root, "plugin") for root in installed if root not in unloaded)]
     found += [(root, "project") for root, _ in _project_plugins(project)[0]]
     found += [(root, "plugin") for root, _ in _unrecorded(project)[0]] if limited else []
     first: dict[Path, str] = {}
@@ -2929,6 +3010,14 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     # Every folder but the nested ones is read first, so only nested ones can be left unread when the search stops.
     shadowed, own, kept, first = False, False, False, False
     if not prefix:
+        # Measured on 2.1.351, 2.1.352 and 2.1.354: a personal copy runs over a project's, the nearest folder's over one
+        # above it, any of them over an --add-dir folder's, and each skill over every command.
+        tiers = [[home], *([f / ".claude"] for f in cfg.launch_folders()), skill_mains | command_mains, [f / ".claude" for f in added]]
+        ranks: dict[Path, int] = {}
+        for rank, tier in enumerate(tiers):
+            for base in tier:
+                ranks.setdefault(base, rank)
+        holders: list[tuple[int, Path, Path, bool]] = []
         lent, read = range(len(roots), len(roots) + len(added)), []  # where the added folders sit in skill_bases
         for i, (base, source) in enumerate(skill_bases):
             hits = _in_skills(base / "skills", leaf, source, search)
@@ -2941,11 +3030,12 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
                 if not limited and any(wins) else ""
             shadowed = shadowed or wins[0] and not why
             holds = bool(wins[1]) and (not (added or listed or limited) or _named_at_start(entry, base, SKILL_BYTES))
-            mine = base == home and holds and _personal_holds(entry, limited)
+            mine = base == home and holds and _holds_name(entry, base, limited)
             own, kept = own or holds and bool(added or listed), kept or holds and not why
             first = first or mine and not why
             _freshen(search, why if wins[0] and base != home or mine else "", entry)
             read.append((base, i in lent, hits))
+            holders += [(ranks[base], base, entry, True)] if any(wins) and not why else []
         # A managed skill runs over a personal one, and no probe has loaded one.
         first = first and not any(hits for base, _, hits in read if base.parent in managed)
         # Measured on 2.1.351 and 2.1.352: until its `paths` match, Claude Code gives the bare name to a nested copy.
@@ -2957,10 +3047,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
                 own, kept = own or holds and bool(added or listed), kept or holds
         # Measured on 2.1.351: an added folder's skill is `folder:skill` where a project or personal skill folder
         # has the name, while a project's command leaves it the plain name.
-        # Claude Code runs a personal skill over a start, worktree or --add-dir skill and over a command of the name.
-        found += [hit for base, added_here, hits in read if not (added_here and own or left_out(base)
-                                                                  or first and base != home and base.parent not in managed)
-                  for hit in hits]
+        commands = []
         for base, source in command_bases:
             hits = _in_commands(base / "commands", [], leaf, source, search)
             # Measured on 2.1.351 and 2.1.352: a command of the start folder's chain, an --add-dir folder or your own,
@@ -2979,7 +3066,21 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
             _freshen(search, why, file)
             holds = bool(wins[1]) and (not (listed or limited) or _named_at_start(file, base, FILE_BYTES))
             own, kept = own or holds and bool(listed), kept or holds and not why and source == "project"
-            found += [] if left_out(base) or first and base != home and base.parent not in managed else hits
+            commands.append((base, hits))
+            holders += [(len(tiers) + ranks[base], base, file, False)] if wins[0] and not why else []
+        copies = [(ranks.get(base, -1), base, hits) for base, added_here, hits in read if not (added_here and own)] \
+            + [(len(tiers) + ranks[base] if base in ranks else -1, base, hits) for base, hits in commands]
+        # Only a fork, or a file that can't be read, may be refused, and with no limit only a project's.
+        lowest = max((rank for rank, _, hits in copies for path, source in hits if limited or source == "project"
+                      if (info := _read(path, search))["fork"] or not info["sure"]), default=-1) if holders else -1
+        # The mod holds whichever copy forks. A copy in a folder with no rank, as a /cd reached or a managed one, stays.
+        top = next((rank for rank, base, path, skill in sorted(holders) if rank < lowest and _holds_name(path, base, limited)
+                    and (not limited or _named_at_start(path, base, SKILL_BYTES if skill else FILE_BYTES))
+                    and (held or not _sure_source(base, path, leaf, skill, project))), math.inf)
+        # Claude Code runs a personal skill over a start, worktree or --add-dir skill and over a command of the name.
+        found += [hit for rank, base, hits in copies if not (left_out(base) or rank > top
+                                                             or first and base != home and base.parent not in managed)
+                  for hit in hits]
         # Measured on 2.1.350 and 2.1.351: a project's or the user's own skill or command of exactly the name runs over a listed folder's.
         search.cut = search.cut or not own and len(listed) > LISTED_DIRS
         for folder in listed[:LISTED_DIRS] if not own else ():
@@ -3111,7 +3212,7 @@ def _answers(root: Path, own: str, project: Path, name: str) -> bool:
     if inline or root not in agents.installed_roots() or any(key not in ids for key in locked) or not (
             given == own or given is None and any(key.rpartition("@")[0] == own for key in ids)):
         return False
-    if any(r != root and own in _install_names(r) for r in agents.installed_roots()):
+    if any(r != root and own in _install_names(r) and r not in _unloaded_installs(project) for r in agents.installed_roots()):
         return False
     return any(_switch(project, key) == (True, True) for key in ids)
 
@@ -3652,14 +3753,14 @@ def note_written(file: object, project: Path, read: dict | None = None, original
                                 "missed": missed, **mine}})
 
 
-def _personal_holds(path: Path, limited: bool) -> bool:
-    """Whether a personal skill folder of the name that holds it is the copy a call runs: it names itself, keeps nothing
-    back, has no frontmatter Claude Code may drop, lets a Skill call and a typed command run it, and under a limit its
-    source surely loads."""
+def _holds_name(path: Path, base: Path, limited: bool) -> bool:
+    """Whether a skill or command file of exactly the name, in the `.claude` or config folder `base`, is the copy a call
+    runs over each one ranked below it: it names itself, keeps nothing back, has no frontmatter Claude Code may drop, lets
+    a Skill call and a typed command run it, and under a limit its source surely loads."""
     info, raw = _read(path), store.read_head(path, agents.HEAD_BYTES)
-    return info["name_sure"] and info["name"] in (None, path.parent.name) and not (
+    return info["name_sure"] and info["name"] in (None, path.parent.name if path.name == "SKILL.md" else path.stem) and not (
         info["conditional"] or info["aliased"] or info["manual"]) and raw is not None \
-        and not _HIDDEN_KEY.search(raw.decode("utf-8", "replace")) and (not limited or "user" in _loads_from())
+        and not _HIDDEN_KEY.search(raw.decode("utf-8", "replace")) and (not limited or _source(base) in _loads_from())
 
 
 def _sources() -> frozenset[str] | None:
@@ -4091,8 +4192,33 @@ def _conditional(text: str) -> bool:
     return "paths" in text.lower() and bool(_PATHS_KEY.search(text))
 
 
+_ONE_LINE = agents._Lazy(r"""[\w-]+:(?: +(?:"[^"\\]*"|'[^']*'|[\w./~(][^:#]*))? *""")
+_BLOCK_KEY = agents._Lazy(r"[\w-]+: +[|>][+-]? *")
+_ODD_BREAK = agents._Lazy("\r(?!\n)|[\t\v\f\x85\u2028\u2029]")
+
+
+def _outside_blocks(text: str) -> str:
+    """The frontmatter less the text of its `|` and `>` values, as far as each line before is one key and its value, so
+    no quote or bracket is open where a value starts. From the first other line on it is given whole."""
+    if _ODD_BREAK.search(text):
+        return text
+    lines, kept, at = text.replace("\r\n", "\n").split("\n"), [], 0
+    while at < len(lines):
+        block = _BLOCK_KEY.fullmatch(lines[at])
+        if not block and lines[at] and not _ONE_LINE.fullmatch(lines[at]):
+            break
+        kept.append(lines[at])
+        at += 1
+        first = next((line for line in lines[at:] if line.strip()), "") if block else ""
+        indent = " " * (len(first) - len(first.lstrip(" ")))
+        while indent and at < len(lines) and (lines[at].startswith(indent) or not lines[at]):
+            at += 1
+    return "\n".join(kept + lines[at:])
+
+
 def _aliased(text: str) -> bool:
     """Whether a `*` may start a YAML node: at a line's start, after `[`, `{` or `,`, or after `:`, `-` or `?` and a blank."""
+    text = _outside_blocks(text) if "*" in text else text
     for match in _ALIAS.finditer(text) if "*" in text else ():
         at = before = match.start()
         while before and text[before - 1] in " \t":
