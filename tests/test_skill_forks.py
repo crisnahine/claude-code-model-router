@@ -49,6 +49,10 @@ class SkillCase(Sandbox):
         patch.start()
         self.addCleanup(patch.stop)
 
+    def unguarded(self) -> None:
+        """A workflow pin over the cap, which the mod's step guard leaves alone, so a cut search still refuses."""
+        self.options(CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="opus")
+
     def lenient(self) -> None:
         """No name is refused only because a nested copy may take it, so each other check shows on its own."""
         patch = mock.patch.object(skills, "_strict", lambda *args: "")
@@ -589,6 +593,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.assertEqual(self.verdict(name), "")
 
     def test_a_refusal_never_echoes_control_characters_in_the_name(self):
+        self.unguarded()
         name = "x\x1b]0;pwned\x07y"
         with mock.patch.object(skills, "SCAN_DIRS", 0):
             text = self.asked(name)
@@ -726,6 +731,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.assertTrue((out or {})["reason"].endswith(f"F{way_out[1:]}".replace("or to", "or")), out)
 
     def test_a_search_that_stops_short_refuses_a_name_unless_a_project_skill_folder_holds_it_and_only_under_a_limit(self):
+        self.unguarded()
         for i in range(10):
             (self.project / f"dir{i}" / "sub").mkdir(parents=True)
         self.put("context: fork\nmodel: sonnet\n")
@@ -777,6 +783,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.assertEqual(self.verdict("simplify"), "")
 
     def test_files_in_a_commands_folder_do_not_count_toward_the_folder_limit(self):
+        self.unguarded()
         commands = self.project / ".claude" / "commands"
         commands.mkdir(parents=True)
         with mock.patch.object(skills, "SCAN_ENTRIES", 20):
@@ -799,6 +806,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                     self.assertEqual(search.cut, count > 20)
 
     def test_more_folders_than_the_limit_in_one_folder_stop_the_search_for_a_name_no_project_skill_folder_holds(self):
+        self.unguarded()
         with mock.patch.object(skills, "SCAN_ENTRIES", 20):
             for i in range(40):
                 (self.project / f"dir{i:03d}").mkdir()
@@ -1055,6 +1063,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.assertLess(time.monotonic() - start, 3 * SLOWDOWN)
 
     def test_a_search_cut_short_refuses_a_name_found_below_unless_a_project_skill_of_that_name_wins(self):
+        self.unguarded()
         self.repository()
         low = b"---\nname: deep\ndescription: x\ncontext: fork\nmodel: haiku\n---\nbody\n"
         for rel in ("a", *(f"p{i:03}" for i in range(80))):
@@ -1079,6 +1088,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                             shutil.rmtree(other.parent)
 
     def test_a_search_that_runs_out_of_work_stops_short(self):
+        self.unguarded()
         self.repository()
         for i in range(40):
             (self.project / f"p{i:02}").mkdir()
@@ -1088,6 +1098,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.assertEqual(self.verdict("deep"), "deny")
 
     def test_a_plugin_skill_called_by_its_plugin_name_runs_after_a_cut_search(self):
+        self.unguarded()
         self.repository()
         root = self.home / "plugins" / "cache" / "market" / "acme" / "1.0"
         self.put("context: fork\nmodel: haiku\n", root / "skills", name="tool")
@@ -1130,6 +1141,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                 self.assertLess(time.monotonic() - start, 3 * SLOWDOWN)
 
     def test_skill_files_the_retry_may_rewrite_end_the_search_in_time(self):
+        self.unguarded()
         self.repository()
         self.options(max_tier="sonnet")
         shapes = {"blanks": b"description: a" + b" " * 23000 + b"b&\n",
@@ -1183,6 +1195,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
             self.assertEqual(self.verdict("no-such-skill"), "")
 
     def test_many_links_to_one_skills_folder_or_down_a_chain_end_the_search_in_time(self):
+        self.unguarded()
         self.repository()
         shared = self.project.parent / "shared"
         for i in range(500):
@@ -1208,6 +1221,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
             self.assertIn("stopped before", self.asked("no-such-skill"))
 
     def test_reading_the_root_ignore_file_counts_as_work(self):
+        self.unguarded()
         self.repository()
         (self.project / ".gitignore").write_bytes(b"a\n" * 20000)
         with mock.patch.object(skills, "SCAN_WORK", 10_000_000):
@@ -1215,6 +1229,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.assertEqual(self.asked("no-such-skill"), "")
 
     def test_reading_nested_ignore_files_counts_as_work(self):
+        self.unguarded()
         self.repository()
         (self.project / ".gitignore").write_bytes(b"skipme\n")
         for i in range(10):
@@ -1225,6 +1240,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.assertEqual(self.asked("no-such-skill"), "")
 
     def test_links_to_files_count_toward_the_search_work(self):
+        self.unguarded()
         self.repository()
         target = self.project.parent / "target.txt"
         target.write_bytes(b"x\n")
@@ -1284,6 +1300,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.assertLessEqual(told.call_count, 10)
 
     def test_a_cut_before_the_colon_name_reads_end_keeps_the_plugin_from_settling_it(self):
+        self.unguarded()
         self.repository()
         root = self.home / "plugins" / "cache" / "market" / "acme" / "1.0"
         self.put("context: fork\nmodel: haiku\n", root / "skills", name="tool")
@@ -1296,6 +1313,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
             self.assertIn("stopped before", self.asked("acme:tool"))
 
     def test_a_colon_name_walks_no_nested_folder_so_a_large_repository_cuts_no_search_for_it(self):
+        self.unguarded()
         self.repository()
         root = self.home / "plugins" / "cache" / "market" / "acme" / "1.0"
         self.put(b'---\nname: "a\ndescription: x\n---\nbody\n', root / "skills", name="other")
@@ -1363,6 +1381,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
             self.assertEqual(self.verdict("odd"), "deny")
 
     def test_a_junction_counts_toward_the_search_work_as_a_link_does(self):
+        self.unguarded()
         self.repository()
         for i in range(20):
             (self.project / f"j{i:02}").mkdir()
@@ -1383,6 +1402,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
             self.assertEqual(self.verdict("no-such-skill"), "")
 
     def test_rules_that_match_many_segments_of_a_deep_tree_finish_in_time(self):
+        self.unguarded()
         self.repository()
         chain = self.project.joinpath(*[f"c{i:02}" + "a" * 27 for i in range(27)])
         try:
@@ -1510,6 +1530,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.assertEqual(self.verdict(), "deny")
 
     def test_many_listed_folders_are_searched_and_stop_the_search_only_past_a_high_count(self):
+        self.unguarded()
         (self.project / ".git").mkdir()
         extra = [Path(self.tmp.name) / f"listed{i:02d}" for i in range(skills.ADD_DIRS + 5)]
         for folder in extra:
@@ -1857,6 +1878,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
             self.assertEqual(self.verdict("mani:nosuch"), "")
 
     def test_a_skills_folder_both_the_manifest_and_the_marketplace_entry_list_is_read_once(self):
+        self.unguarded()
         many = {f"more/s{i}/SKILL.md": f"---\nname: s{i}\ndescription: d\n---\nx\n" for i in range(30)}
         self.options(max_tier="sonnet")
         for manifest, entry in (({"skills": ["./more"]}, {"skills": "./more/"}), ({"skills": ["./more", "more"]}, None),
@@ -1939,6 +1961,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.assertEqual(looked, [])
 
     def test_more_added_folders_than_are_searched_stop_the_search(self):
+        self.unguarded()
         (self.project / ".git").mkdir()
         extra = [Path(self.tmp.name) / f"added{i:02d}" for i in range(skills.ADD_DIRS + 1)]
         self.put("context: fork\nmodel: opus\n", extra[-1] / ".claude" / "skills")
@@ -2322,6 +2345,7 @@ class ATypedSkillIsHeldToTheUsersLimits(SkillCase):
     would run outside max_tier or min_tier. Typing a skill is the user's choice, so with no limit set nothing is blocked."""
 
     def test_a_typed_built_in_command_is_not_held_after_a_cut_search(self):
+        self.unguarded()
         self.options(max_tier="sonnet")
         self.held()
         with mock.patch.object(skills, "SCAN_DIRS", 0):
