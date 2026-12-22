@@ -562,6 +562,14 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                     return _deny(f"{owner} forks a subagent that runs on {runs}, {why}, so it can't run"
                                  f"{f': the model lists in settings close {reg.family(shut)}' if shut else ''}. Ask the user to {fix}.")
                 continue
+            plan = _named(info, definition, options)
+            if limited and not shut and isinstance(plan, str) and plan.strip().lower().split("[")[0] == "opusplan":
+                # Claude Code runs it on `opus` in plan mode and on `sonnet` in any other.
+                low = router.runs_as(reg, facts, "sonnet") or "sonnet"
+                fits = low in reg.models and not router._bounds(reg, options, low)
+                if guarded and fits and hook_input.get("permission_mode") not in (None, "plan"):
+                    continue
+                base = base if mod or fits else low
             if base not in reg.models:
                 if limited:
                     return _deny(f"{owner} forks a subagent on {cfg.plain(base, 'a model')}, which the registry can't "

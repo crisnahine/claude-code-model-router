@@ -2219,6 +2219,38 @@ class AForkToAnAgentMoreThanOneFileNames(SkillCase):
         self.assertEqual(self.at(start), "")
 
 
+class AForkOnOpusplan(SkillCase):
+    def setUp(self):
+        super().setUp()
+        self.session_on("claude-opus-5-6")
+        self.put("context: fork\nmodel: opusplan\n")
+
+    def mode(self, mode: str | None) -> str:
+        """The refusal's text for a Skill call whose hook input gives `mode` as the permission mode."""
+        out = hooks.pre_skill({"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill",
+                               "tool_input": {"skill": "forky"}, **({"permission_mode": mode} if mode else {})})
+        return ((out or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason", "")
+
+    def test_runs_under_a_sonnet_cap_outside_plan_mode_where_the_mod_holds_it(self):
+        self.options(max_tier="sonnet")
+        self.assertIn("above the max_tier", self.mode("default"))
+        self.held()
+        for mode in ("default", "acceptEdits", "bypassPermissions"):
+            with self.subTest(mode=mode):
+                self.assertEqual(self.mode(mode), "")
+        for mode in ("plan", None):
+            with self.subTest(mode=mode):
+                self.assertIn("above the max_tier", self.mode(mode))
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus")
+        self.assertIn("above the max_tier", self.mode("default"))
+
+    def test_counts_as_sonnet_too_where_the_mod_does_not_run(self):
+        self.options(min_tier="opus")
+        self.assertIn("on sonnet, below the min_tier", self.mode("default"))
+        self.held()
+        self.assertEqual(self.mode("default"), "")
+
+
 class AForkOnAModelTheListsClose(SkillCase):
     """Measured on Claude Code 2.1.351, 2.1.352 and 2.1.354: a fork whose skill or agent names a model availableModels
     leaves out runs on CLAUDE_CODE_SUBAGENT_MODEL, else on the session's model."""
