@@ -284,22 +284,22 @@ def exact(snap: settings.Snapshot, decision: dict) -> str | None:
 def kept(snap: settings.Snapshot, decision: dict, facts: router.Facts) -> str | None:
     """The exact ID the hook leaves unwritten, which is only one that runs without being written: the call's own, the model
     of an agent file the plugin trusts, or the user's CLAUDE_CODE_SUBAGENT_MODEL. Any other, a rule's or a project's, is
-    written as the alias, and so is any but the variable's where the call must name a model (`router.needs_model`)."""
+    written as the alias. Where the call must name a model (`router.needs_model`), only an ID newer than what its alias
+    runs stays unwritten, and none under a limit the user set."""
     version = exact(snap, decision)
     if not version:
         return None
     named, definition = facts.tool_input.get("model"), facts.definition or {}
-    if router.needs_model(facts, snap.options, snap.registry):
-        # Naming the family would run an older version than the variable's, so only a limit the user set does that.
-        family = decision["model"]
-        runs = cfg.version(snap.runs_as(family, sent=False) or "", family)
-        return version if (version == snap.options.subagent_model and definition and not definition.get("model")
-                           and not definition.get("inherits") and not agents.blind(definition)
-                           and not (snap.options.cap or snap.options.floor)
-                           and "CLAUDE_CODE_SUBAGENT_MODEL" not in facts.project_pins
-                           and () < runs < cfg.version(version, family)) else None
     own = (not named and definition.get("model") == version and definition.get("source") != "project"
            and not agents.blind(definition))
+    if router.needs_model(facts, snap.options, snap.registry):
+        family = decision["model"]
+        runs = cfg.version(snap.runs_as(family, sent=False, spawned=True) or "", family)
+        variable = (version == snap.options.subagent_model and definition and not definition.get("model")
+                    and not definition.get("inherits") and not agents.blind(definition)
+                    and "CLAUDE_CODE_SUBAGENT_MODEL" not in facts.project_pins)
+        return version if ((own or variable) and not (snap.options.cap or snap.options.floor)
+                           and () < runs < cfg.version(version, family)) else None
     return version if named == version or own else None
 
 

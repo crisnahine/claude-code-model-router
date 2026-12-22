@@ -396,6 +396,9 @@ def _blamed(out: Decision, facts: Facts, reg: Registry, settings: Settings, valu
         + " the user to set max_tier in /config" + (f" or remove {' and '.join(fixed)}.".replace(
             "CLAUDE_CODE_SUBAGENT_MODEL and CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "both CLAUDE_CODE_SUBAGENT_MODEL variables")
             if fixed else ".")))
+    hint = " For a gateway's own model name, session_family there says which family it is."
+    if len(out["reason"]) + len(hint) <= 600:
+        out["reason"] += hint
     return out
 
 
@@ -1025,7 +1028,9 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     stays = facts.near if closed_call else out["was"] or (facts.near if unmoved else None)
     if special and stays and not closed_call and not out["was"]:
         ran = explore_under_fable(reg, facts, settings, {"name": agent, **definition}, stays, SESSION)
-        stays = ran if ran and ran != SESSION else stays
+        stays = ran if ran and ran != SESSION and ran not in facts.closed else stays
+    if stays and not closed_call and stays not in usable:
+        stays = reg.clamp(stays, usable)
     if (chosen and (final in facts.lagging or final in facts.unsure and agents.blind(definition)) and stays in usable
             and reg.stronger(stays, final) and not (top and reg.stronger(stays, top))):
         final = stays
@@ -1138,8 +1143,9 @@ def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: 
     effort, capped_note = capped(effort, facts.effort_caps.get(final), facts.effort_lock)
     # The session's effort floor can lift a kept effort, which is a step too.
     out["no_step"] = final == ran and not (effort and above(effort, before))
+    own_id = None if "CLAUDE_CODE_SUBAGENT_MODEL" in facts.project_pins else settings.subagent_model
     named = (facts.tool_input.get("model") or (rule.model if reg.family(rule.model) else None)
-             or (facts.definition or {}).get("model"))
+             or (facts.definition or {}).get("model") or (None if (facts.definition or {}).get("inherits") else own_id))
     out["version"] = _version(reg, named, final)
     out.update(model=final, source="router", level=_redo_level(reg, final, effort, done_level),
                escalated_from=done_level,

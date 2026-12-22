@@ -474,13 +474,19 @@ class WithoutTheMod(Versions):
                         self.assertEqual(out.get("hookSpecificOutput", {}).get("updatedInput", {}).get("model"), cap or None)
                         self.assertEqual(bool(out), bool(cap))  # nothing to change, so nothing is said to have changed
 
-    def written(self, version: str, env: dict, parent: str = OPUS) -> str | None:
-        """The model the hook writes on a general-purpose call that names none."""
-        call = {**self.call("general-purpose", "x"), "hook_event_name": "PreToolUse", "tool_name": "Agent", "model": parent}
+    def written(self, version: str, env: dict, parent: str = OPUS, agent: str = "general-purpose") -> str | None:
+        """The model the hook writes on a call to `agent` that names none."""
+        call = {**self.call(agent, "x"), "hook_event_name": "PreToolUse", "tool_name": "Agent", "model": parent}
         self.session_on(parent)
         with self.on(version, env):
             out = fallback.route(call, settings.Snapshot(call, sends_ids=False)) or {}
         return out.get("hookSpecificOutput", {}).get("updatedInput", {}).get("model")
+
+    def test_a_full_id_in_the_subagent_variable_is_not_replaced_by_an_older_session_model_of_its_family(self):
+        full = {"CLAUDE_CODE_SUBAGENT_MODEL": "claude-opus-5-6"}
+        for version in ("2.1.352", "2.1.354"):
+            with self.subTest(version=version):
+                self.assertIsNone(self.written(version, full, "claude-opus-4-8"))
 
     def test_a_full_id_in_the_subagent_variable_goes_out_as_its_family_where_the_aliass_version_is_not_known(self):
         pinned = {**FOUNDRY, "CLAUDE_CODE_SUBAGENT_MODEL": SONNET, "ANTHROPIC_DEFAULT_SONNET_MODEL": "prod-mid"}
@@ -521,6 +527,50 @@ class WithoutTheMod(Versions):
             self.assertFalse(fallback.route(call, settings.Snapshot(call, sends_ids=False)))
         row = ledger.read(event="spawn")[-1]
         self.assertEqual((row["action"], row["model"]), ("keep", "sonnet"))
+
+    def test_a_full_id_in_the_users_agent_file_is_not_replaced_by_an_alias_that_runs_an_older_model(self):
+        newest = "claude-opus-5-6"
+        for version, parent, want in (("2.1.352", FABLE, None), ("2.1.352", "claude-opus-4-8", None), ("2.1.354", "claude-opus-4-8", None),
+                                      ("2.1.354", OPUS, None), ("2.1.354", FABLE, "opus")):  # the alias runs 5.6 there
+            self.agent("fix", model=newest, folder=self.home / "agents")
+            with self.subTest(version=version, parent=parent):
+                self.assertEqual(self.written(version, {}, parent, "fix"), want)
+                # A limit the user set is held by naming the family, whatever file Claude Code reads for the agent.
+                self.assertEqual(self.written(version, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "opus"}, parent, "fix"), "opus")
+
+    def test_a_full_id_in_a_projects_agent_file_still_goes_out_as_its_family(self):
+        self.agent("fix", model="claude-sonnet-5-6", folder=self.project / ".claude" / "agents")
+        self.assertEqual(self.written("2.1.352", {}, OPUS, "fix"), "sonnet")
+
+    def redone(self, version: str, env: dict, full: str) -> dict:
+        """What the hook writes on a redo of an unnamed call that ran on `full`, the ID in CLAUDE_CODE_SUBAGENT_MODEL."""
+        store.drop_entry("done", "s1")
+        call = {**self.call("general-purpose", "x"), "hook_event_name": "PreToolUse", "tool_name": "Agent",
+                "tool_use_id": f"toolu_{next(IDS)}", "model": f"us.anthropic.{OPUS}"}
+        call["tool_input"] = {**call["tool_input"], "description": "the job"}
+        self.session_on(OPUS)
+        with self.on(version, {**env, "CLAUDE_CODE_SUBAGENT_MODEL": full}):
+            fallback.route(call, settings.Snapshot(call, sends_ids=False))
+            hooks.post_agent({**call, "hook_event_name": "PostToolUse",
+                              "tool_response": {"resolvedModel": full, "status": "completed", "agentId": "a1"}})
+            again = {**call, "tool_use_id": f"toolu_{next(IDS)}",
+                     "tool_input": {**call["tool_input"], "description": "Redo: the job"}}
+            out = fallback.route(again, settings.Snapshot(again, sends_ids=False)) or {}
+        return out.get("hookSpecificOutput", {}).get("updatedInput", {})
+
+    def test_a_redo_keeps_a_full_id_in_the_subagent_variable_where_the_alias_runs_an_older_model(self):
+        for env, version, full in ((US, "2.1.352", f"us.anthropic.{SONNET}"), (US, "2.1.352", f"us.anthropic.{HAIKU}"),
+                                   (US, "2.1.354", f"us.anthropic.{HAIKU}"), (EU, "2.1.354", f"eu.anthropic.{SONNET}")):
+            with self.subTest(version=version, full=full):
+                written = self.redone(version, env, full)
+                self.assertNotIn("model", written)
+                self.assertEqual(written.get("effort"), "high")
+        full = f"us.anthropic.{SONNET}"
+        self.assertEqual(self.redone("2.1.352", {**US, "CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}, full).get("model"), "sonnet")
+        rules = self.project / ".claude" / "settings.json"
+        rules.parent.mkdir(parents=True, exist_ok=True)
+        rules.write_text(json.dumps({"env": {"CLAUDE_CODE_SUBAGENT_MODEL": full}}), encoding="utf-8")
+        self.assertEqual(self.redone("2.1.352", US, full).get("model"), "sonnet")
 
     def test_a_projects_subagent_variable_does_not_keep_its_full_id(self):
         full = f"us.anthropic.{SONNET}"
@@ -1015,6 +1065,24 @@ class TheRoutersOwnPick(Versions):
             self.assertEqual(self.sent(None, agent="Explore", parent=f"anthropic.{OPUS}"), "sonnet")
         with self.on("2.1.354"):
             self.assertEqual(self.sent(None, agent="Explore", parent=OPUS), "haiku")
+
+    def test_under_a_cap_an_unnamed_call_goes_to_the_strongest_model_inside_it_where_the_cheaper_ones_are_older(self):
+        pins = {"ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-4-6", "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-4-5"}
+        for env, parent in ((MANTLE, f"anthropic.{FABLE}"), (pins, FABLE), ({**US, **pins}, f"us.anthropic.{FABLE}")):
+            for version in ("2.1.352", "2.1.354"):
+                with self.subTest(env=env, version=version), self.on(version, {**env, "CLAUDE_PLUGIN_OPTION_MAX_TIER": "opus"}):
+                    where = {"parent": parent, "session_id": f"s{next(IDS)}"}
+                    self.assertEqual([self.sent(None, agent=a, **where) for a in ("Explore", "Plan", "general-purpose")], ["opus"] * 3)
+                    self.assertEqual(self.sent("sonnet", agent="Plan", **where), "sonnet")
+            with self.on("2.1.354", {**env, "CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}):
+                self.assertEqual(self.sent(None, agent="Plan", parent=parent, session_id=f"s{next(IDS)}"), "sonnet")
+
+    def test_explore_stays_on_fable_where_a_list_closes_opus_and_the_cheaper_ones_are_older(self):
+        listed = {"policy": {"availableModels": [FABLE, "claude-sonnet-4-6", "claude-haiku-4-5"]}}
+        for version in ("2.1.352", "2.1.354"):
+            where = {"parent": FABLE, "layers": listed, "session_id": f"s{next(IDS)}"}
+            with self.subTest(version=version), self.on(version):
+                self.assertEqual([self.sent(None, agent=a, **where) for a in ("Explore", "Plan")], ["fable", "fable"])
 
     def test_explore_through_the_agent_call_fallback_stays_on_opus_where_the_cheaper_aliases_are_older(self):
         call = {**self.call("Explore", "x"), "hook_event_name": "PreToolUse", "tool_name": "Agent", "model": f"us.anthropic.{OPUS}"}
