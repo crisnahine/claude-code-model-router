@@ -131,7 +131,7 @@ class ExactModelKept(Sandbox):
         self.agent("designer", "claude-sonnet-5-5", folder=self.home / "agents")
         self.assertEqual(self.spawn("designer")["model"], "claude-sonnet-5-5")
         updated = self.pre("designer", "design the store")["updatedInput"]
-        self.assertEqual(updated["model"], "sonnet")  # the hook takes only an alias, and a call names its model
+        self.assertNotIn("model", updated)  # the hook can only write the alias, and Claude Code runs the file's own ID
         self.assertTrue(updated["effort"])
 
     def test_setting_effort_keeps_a_1m_variant(self):
