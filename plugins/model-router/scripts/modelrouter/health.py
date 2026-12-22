@@ -10,12 +10,12 @@ from . import store
 # Claude Code remembers a model the account can't invoke for up to a day (https://code.claude.com/docs/en/amazon-bedrock.md).
 OUTAGE = 86400
 # The hooks page calls the error text display text, so only the API's error type identifiers count, never its wording.
-MODEL_ERROR = re.compile(r"\b(?:not_found_error|model_not_found|claude_code_version_too_old)\b")
+MODEL_ERROR = r"\b(?:not_found_error|model_not_found|claude_code_version_too_old)\b"
 # A provider refusing a model ID the account hasn't enabled. An expired AWS token or a rejected Foundry credential shows
 # the same "authentication failed", so AWS counts only with Bedrock's model access answer and Foundry not at all
 # (https://code.claude.com/docs/en/errors.md). It strikes only a full ID the router chose, never an alias.
-REFUSED = re.compile(r"\b(?:Google Cloud authentication failed\b"
-                     r"|AWS authentication failed\b(?=.*?(?:enable th(?:is|e) model|specified model ID)))", re.S)
+REFUSED = (r"(?s)\b(?:Google Cloud authentication failed\b"
+           r"|AWS authentication failed\b(?=.*?(?:enable th(?:is|e) model|specified model ID)))")
 # Claude Code's unknown-agent-type error echoes the type and every agent's name, and comes before any model request.
 UNKNOWN_AGENT = "not found. Available agents:"
 
@@ -84,13 +84,13 @@ def load(provider: str | None = None) -> Health:
 
 def is_model_error(error: object) -> bool:
     text = str(error or "")
-    return UNKNOWN_AGENT not in text and bool(MODEL_ERROR.search(text))
+    return UNKNOWN_AGENT not in text and bool(re.search(MODEL_ERROR, text))
 
 
 def is_refusal(error: object) -> bool:
     """A model error, or the provider refusing the request, as a sent full ID can be refused."""
     text = str(error or "")
-    return is_model_error(text) or UNKNOWN_AGENT not in text and bool(REFUSED.search(text))
+    return is_model_error(text) or UNKNOWN_AGENT not in text and bool(re.search(REFUSED, text))
 
 
 def _edit(name: str, change: Callable[[dict], Any], provider: str | None = None) -> dict:
@@ -129,7 +129,7 @@ def _route_around(info: dict, why: str) -> None:
 def _cause(error: str) -> str:
     """The error type identifier or provider refusal in an error's text; the rest is display text, which can quote a
     model ID a repository's settings chose."""
-    found = MODEL_ERROR.search(error) or REFUSED.search(error)
+    found = re.search(MODEL_ERROR, error) or re.search(REFUSED, error)
     return found.group(0) if found else "a model error"
 
 

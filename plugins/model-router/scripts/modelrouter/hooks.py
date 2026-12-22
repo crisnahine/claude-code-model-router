@@ -156,7 +156,7 @@ def session_start(hook_input: dict) -> dict | None:
     """A session that never gets the delegation note gets the level rule here; a delegating one gets it later. The
     notices go to the user (`systemMessage`) only when a session opens, since a clear or compaction continues one they
     saw."""
-    from . import session, skills, spawn
+    from . import session, skills
     snap = settings.Snapshot(hook_input)
     options = snap.options
     session.record(hook_input.get("session_id"), hook_input.get("model"))
@@ -172,6 +172,7 @@ def session_start(hook_input: dict) -> dict | None:
     note, notices = None, []
     if options.mode == "auto":
         if not _delegating(options, hook_input):
+            from . import spawn
             note = _table(options, snap.registry, *spawn.first_top(hook_input, snap), snap=snap) + "\n" + _BRIEF
             _table_for(hook_input.get("session_id"), store.load_entry("sessions", hook_input.get("session_id")).get("model"))
         pin = cfg.plain(options.subagent_model, None)
@@ -201,9 +202,9 @@ def session_start(hook_input: dict) -> dict | None:
 def _chain(snap: settings.Snapshot) -> list[str]:
     """A notice when a project's fallbackModel chain holds a model above max_tier, which an overloaded subagent can move
     to: only the mod's step guard holds that request, and no settings hook can."""
-    from . import router
     if not snap.options.cap or not snap.fallback or snap.fallback[0] not in ("project", "local"):
         return []
+    from . import router
     reg, cap = snap.registry, snap.options.cap
     facts = router.Facts(agent="fallbackModel", tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
     above = [e for e in snap.fallback[1] if (ran := router.runs_as(reg, facts, e)) and reg.stronger(ran, cap)
@@ -226,10 +227,10 @@ def _chain(snap: settings.Snapshot) -> list[str]:
 def _advisor(snap: settings.Snapshot) -> list[str]:
     """A notice when a project's settings set an advisorModel above max_tier: a subagent inherits the advisor and consults
     it, which no hook can hold."""
-    from . import router
     found = snap.advisor
     if not snap.options.cap or not found or found[0] not in ("project", "local"):
         return []
+    from . import router
     reg, cap, model = snap.registry, snap.options.cap, found[2]
     facts = router.Facts(agent="advisorModel", tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
     ran = router.runs_as(reg, facts, model)
@@ -243,10 +244,10 @@ def _advisor(snap: settings.Snapshot) -> list[str]:
 def _web_search(snap: settings.Snapshot) -> list[str]:
     """A notice when a project's settings `env` sets CLAUDE_CODE_WEB_SEARCH_MODEL above max_tier: every WebSearch, a
     subagent's too, runs on that model, and neither the hooks nor the mod's step guard sees that request."""
-    from . import router
     found = snap.web_search
     if not snap.options.cap or not found or found[0] not in ("project", "local"):
         return []
+    from . import router
     reg, cap, model = snap.registry, snap.options.cap, found[2]
     # Probed: outside plan mode `opusplan` searches on Sonnet, and `default` goes out as that name.
     if model.strip().lower().split("[")[0] in ("opusplan", "default"):

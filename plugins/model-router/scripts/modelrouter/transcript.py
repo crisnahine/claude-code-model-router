@@ -436,7 +436,9 @@ def _suffix(template: str) -> re.Pattern:
     return re.compile(pattern + r"\Z")
 
 
-_NESTED = (("from", _suffix(NESTED_FROM)), ("scoped", _suffix(NESTED_SCOPED)))
+@functools.lru_cache(maxsize=None)
+def _nested_forms() -> tuple[tuple[str, re.Pattern], ...]:
+    return ("from", _suffix(NESTED_FROM)), ("scoped", _suffix(NESTED_SCOPED))
 
 
 def _opens(line: str, name: str) -> str | None:
@@ -496,7 +498,7 @@ def nested(entry: str | None, name: str) -> tuple[str, str] | None:
     "from" or "scoped". None where the line has no such suffix, or Claude Code cut it."""
     if not entry or entry.endswith("\u2026"):
         return None
-    for form, pattern in _NESTED:
+    for form, pattern in _nested_forms():
         found = pattern.search(entry)
         if found and (form == "from" or found.group("name") == name):
             return found.group("rel"), form

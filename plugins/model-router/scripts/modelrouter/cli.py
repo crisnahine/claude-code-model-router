@@ -7,7 +7,6 @@ import os
 import re
 import sys
 import types
-import unicodedata
 
 from . import agents, health, hooks, settings, store
 
@@ -93,6 +92,7 @@ def _days(typed: str) -> int | None:
     """A positive whole number of days, capped at 100 years so the cutoff stays a date; else None."""
     if not typed.isdecimal():
         return None
+    import unicodedata
     digits = "".join(str(unicodedata.decimal(c)) for c in typed).lstrip("0")
     if not digits:
         return None

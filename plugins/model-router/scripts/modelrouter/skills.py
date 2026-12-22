@@ -12,11 +12,11 @@ import re
 import stat
 import sys
 import time
-from collections import Counter, deque
+from collections import deque
 from collections.abc import Callable, Iterable
 from pathlib import Path, PurePosixPath
 
-from . import agents, launch, router, settings, store, transcript
+from . import agents, launch, settings, store, transcript
 from . import config as cfg
 
 SCAN_DIRS = 20000  # folders walked below the repository for nested .claude/skills folders
@@ -391,7 +391,7 @@ def _you(text: str) -> str:
 def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool = False) -> dict | None:
     """The refusal for a skill call or a typed skill, else None. `bundled` is a typed command Claude Code says is its
     bundled skill, so no other copy can take the name."""
-    from . import session
+    from . import router, session
     options = snap.options
     if options.mode != "auto" or not name:
         return None
@@ -1956,6 +1956,7 @@ KEPT_RECORDS = 64  # records of folders one Claude Code process keeps: the first
 RECORDS_BYTES = 1 << 20  # past this a process's file drops records too, from the middle as KEPT_RECORDS does
 START_FOLDERS = 500  # folders directly in the start folder a session start records
 HOLDER_LOOKS = 2000  # folders a session start looks in for a skills folder one or two levels below the start folder
+HOLDER_LISTS = 100  # of the folders in the start folder, those it lists for the second level, as opening one costs most
 
 
 def _records() -> list[dict]:
@@ -2024,33 +2025,38 @@ def _encoded(rows: list[list], records: list[dict]) -> dict:
                          "own": [[number[n], time] for n, time in record["own"] if n in number]} for record in records]}
 
 
-def _snapshot(chains: Iterable[tuple[Path, Path | None]]) -> dict[str, list]:
-    """What each folder on each chain is now, from the folder up to its top (the root where None); a chain that can't be
-    read whole, or doesn't reach its top, is left out."""
-    taken: dict[str, list] = {}
+def _snapshot(chains: Iterable[tuple[Path | str, Path | str | None]]) -> dict[str, list]:
+    """What each folder on each chain is now, from the folder up to its top (the root where None). A chain with a link or an
+    unreadable folder on it is left out from there down, so each folder kept has its whole way up kept too."""
+    steps: dict[str, str] = {}  # each folder and the one above it
+    walked: dict[str, set[str]] = {}
     for folder, top in chains:
-        steps: dict[str, list] | None = {}
-        step = folder
-        while steps is not None:
-            try:
-                own, above = os.lstat(step), os.lstat(step.parent)
-            except (OSError, ValueError):
-                steps = None
+        step, end = str(folder), str(top)
+        done = walked.setdefault(end, set())
+        while step not in done:
+            done.add(step)
+            up = steps[step] = os.path.dirname(step)
+            if step in (end, up):
                 break
-            if not stat.S_ISDIR(own.st_mode):
-                steps = None
-                break
-            steps[str(step)] = [own.st_dev, own.st_ino, own.st_ctime_ns, _entries_moved(above)]
-            if step == top or step == step.parent:
-                break
-            step = step.parent
-            if top is not None and step != top and top not in step.parents:
-                steps = None
-        taken.update(steps or {})
+            step = up
+    found, moved, above = {}, {}, set(steps.values())
+    # A folder is read after each one in it: a rename between the two then shows in its write time.
+    for step in sorted(above.union(steps), key=len, reverse=True):
+        try:
+            info = found[step] = os.lstat(step)
+        except (OSError, ValueError):
+            continue
+        if step in above:
+            moved[step] = _entries_moved(info)
+    taken: dict[str, list] = {}
+    for step in reversed(found):
+        info, up = found[step], steps.get(step)
+        if up in moved and stat.S_ISDIR(info.st_mode) and (step in walked or up == step or up in taken):
+            taken[step] = [info.st_dev, info.st_ino, info.st_ctime_ns, moved[up]]
     return taken
 
 
-def remember_chains(chains: Iterable[tuple[Path, Path | None]]) -> None:
+def remember_chains(chains: Iterable[tuple[Path | str, Path | str | None]]) -> None:
     """Keeps for this process what each folder on each chain is now, where a record doesn't hold it yet: a later check
     can then tell a folder that was only written in from one renamed into its place."""
     pid = os.environ.get("CLAUDE_PID") if LOAD_RECORDS else None
@@ -2070,17 +2076,14 @@ def remember_chains(chains: Iterable[tuple[Path, Path | None]]) -> None:
                  "above": _pairs(r.get("above"), str), "own": _pairs(r.get("own"), int)}
                 for r in (kept if isinstance(kept, list) else ()) if isinstance(r, dict) and isinstance(r.get("ids"), list)]
         number = {tuple(row): n for n, row in enumerate(rows) if _row(row)}
-        shared: dict[str, Counter] = {}
-        for path, info in taken.items():
-            shared.setdefault(os.path.dirname(path), Counter())[info[3]] += 1
-        above = {parent: counts.most_common(1)[0][0] for parent, counts in shared.items()}
+        above: dict[str, int] = {}
         ids, own = [], []
         for path, (dev, ino, ctime, written) in taken.items():
             at = number.setdefault((path, dev, ino, ctime), len(rows))
             if at == len(rows):
                 rows.append([path, dev, ino, ctime])
             ids.append(at)
-            if written != above[os.path.dirname(path)]:
+            if above.setdefault(os.path.dirname(path), written) != written:
                 own.append([at, written])
         kept.append({"at": store.now(), "ids": ids, "above": [[parent, time] for parent, time in above.items()], "own": own})
         if len(kept) > KEPT_RECORDS:
@@ -2140,46 +2143,39 @@ def remember_start(project: Path) -> None:
     """At a session start: what the start folder and up to START_FOLDERS folders in it are, the folders on the way to
     each skills folder one or two levels below it, and those on the way to each start skill or command reached through a
     link, so ordinary writes in them later aren't read as a folder swapped in."""
-    start = _start(project)
-    chains: list[tuple[Path, Path | None]] = [(start, start)]
+    start = str(_start(project))
+    chains: list[tuple[str, str | None]] = [(start, start)]
     try:
         with os.scandir(start) as listing:
-            tops = [Path(entry.path) for entry in itertools.islice(listing, SCAN_ENTRIES) if entry.is_dir(follow_symlinks=False)]
+            tops = [entry.path for entry in itertools.islice(listing, SCAN_ENTRIES) if entry.is_dir(follow_symlinks=False)]
     except (OSError, ValueError):
         tops = []
     chains += [(top, start) for top in tops[:START_FOLDERS]]
     # A nested copy off a local disk is never lifted, so its folders need no record.
-    chains += [(folder, start) for folder in _shallow_skills(tops)] if _disk(str(start)) in LOCAL_DISKS else []
+    chains += [(folder, start) for folder in _shallow_skills(tops)] if tops and _disk(start) in LOCAL_DISKS else []
     if LINKS_FOLLOWED:
         for root, kind in _start_roots(project, 3):
             for _, file, via in _entries(root, kind)[0]:
                 walked = _walk_links(file) if via else None
                 if walked is not None:
-                    chains += [(Path(os.path.dirname(entry)), None) for entry in (*walked[1], walked[0])]
-    remember_chains(dict.fromkeys(chains))
+                    chains += [(os.path.dirname(entry), None) for entry in (*walked[1], walked[0])]
+    remember_chains(chains)
 
 
-def _shallow_skills(tops: list[Path]) -> list[Path]:
-    """The .claude/skills folders in each of `tops` and in each folder directly in one, looking in HOLDER_LOOKS folders
-    at most. Hidden folders and node_modules are passed over."""
-    found, left = [], HOLDER_LOOKS
-    for top in tops:
-        if top.name.startswith(".") or top.name == "node_modules":
-            continue
+def _shallow_skills(tops: list[str]) -> list[str]:
+    """The .claude/skills folders in each of `tops` and in each folder directly in the first HOLDER_LISTS, looking in
+    HOLDER_LOOKS folders at most. Hidden folders and node_modules are passed over."""
+    def plain(name: str) -> bool:
+        return not name.startswith(".") and name != "node_modules"
+    looked = [top for top in tops if plain(os.path.basename(top))]
+    for top in looked[:HOLDER_LISTS]:
         try:
             with os.scandir(top) as listing:
-                below = [Path(entry.path) for entry in itertools.islice(listing, max(left, 0))
-                         if not entry.name.startswith(".") and entry.name != "node_modules"
-                         and entry.is_dir(follow_symlinks=False)]
+                looked += [entry.path for entry in itertools.islice(listing, HOLDER_LOOKS)
+                           if plain(entry.name) and entry.is_dir(follow_symlinks=False)]
         except (OSError, ValueError):
-            below = []
-        for folder in (top, *below):
-            left -= 1
-            if left < 0:
-                return found
-            if os.path.isdir(folder / ".claude" / "skills"):
-                found.append(folder / ".claude" / "skills")
-    return found
+            pass
+    return [skills for folder in looked[:HOLDER_LOOKS] if os.access(skills := f"{folder}/.claude/skills", os.F_OK)]
 
 
 def remember_edit(project: Path, file: object) -> None:
@@ -2218,9 +2214,8 @@ def _disk(path: str) -> str | None:
     try:
         if sys.platform == "darwin":
             import ctypes
-            import platform
             libc = ctypes.CDLL(None, use_errno=True)
-            call = getattr(libc, "statfs$INODE64" if platform.machine() == "x86_64" else "statfs")
+            call = getattr(libc, "statfs$INODE64" if os.uname().machine == "x86_64" else "statfs")
             call.argtypes, call.restype = [ctypes.c_char_p, ctypes.c_void_p], ctypes.c_int
             found = ctypes.create_string_buffer(4096)  # a 64-bit struct statfs, which is 2168 bytes
             if call(os.fsencode(path), found) != 0:
@@ -4063,7 +4058,7 @@ def _read_file(path: Path, search: _Search | None = None, text: bytes | None = N
               "name_sure": False, "conditional": True, "aliased": True, "manual": True, "paths": False}
     if raw is None:
         return unsure
-    head = raw.decode("utf-8-sig", "replace")
+    head = raw.decode("utf-8", "replace").removeprefix("\ufeff")
     if not agents._OPEN.match(head):
         return {**unsure, "sure": True, "name_sure": True, "conditional": False, "aliased": False, "manual": False}
     text = agents.frontmatter(head)

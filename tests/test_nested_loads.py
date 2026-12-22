@@ -1233,6 +1233,38 @@ class TheFolderRecords(NestedCase):
         self.assertIn(self.folder(), kept)
         self.assertNotIn(deep.parents[3], kept)
 
+    def test_a_start_with_many_folders_lists_only_some_of_them_and_still_finds_each_package_directly_in_it(self):
+        packages = [self.project / f"p{n}" / ".claude" / "skills" for n in range(6)]
+        for package in packages:
+            package.mkdir(parents=True)
+        with mock.patch.object(skills, "HOLDER_LISTS", 2), mock.patch.object(skills.os, "scandir", wraps=os.scandir) as listed:
+            self.start()
+        tops = [call.args[0] for call in listed.call_args_list if Path(call.args[0]).parent == self.project]
+        self.assertEqual(len([top for top in tops if Path(top).name != ".claude"]), 2)
+        (entry,) = self.records().values()
+        self.assertLessEqual({str(package) for package in packages}, {row[0] for row in entry["rows"]})
+
+    def test_a_folder_reached_through_a_link_or_gone_leaves_no_row_and_no_row_below_it(self):
+        inside = self.project / "real" / "pkg" / "deep"
+        inside.mkdir(parents=True)
+        try:
+            os.symlink(self.project / "real", self.project / "linked", target_is_directory=True)
+        except OSError:
+            self.skipTest("no links here")
+        top = self.project
+        taken = skills._snapshot([(top / "linked" / "pkg" / "deep", top), (top / "gone" / "pkg", top)])
+        self.assertEqual(list(taken), [str(top)])
+        self.assertEqual(set(skills._snapshot([(inside, top)])), {str(p) for p in (top, top / "real", inside.parent, inside)})
+
+    def test_a_folder_is_read_after_each_one_in_it(self):
+        inside = self.web / ".claude" / "skills"
+        with mock.patch.object(skills.os, "lstat", wraps=os.lstat) as read:
+            skills._snapshot([(self.web, self.project), (inside, self.project)])
+        order = [Path(call.args[0]) for call in read.call_args_list]
+        self.assertEqual(len(order), len(set(order)))
+        for path in order:
+            self.assertFalse(any(path in later.parents for later in order[order.index(path):]), path)
+
     def remember(self, taken: dict) -> None:
         with mock.patch.object(skills, "_snapshot", lambda chains: taken):
             skills.remember_chains([(self.project, None)])
