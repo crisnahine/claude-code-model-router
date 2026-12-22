@@ -1887,7 +1887,6 @@ class Allowlist(Sandbox):
         self.assertEqual(allowlist.read("s1").permitted(self.config), {"opus"})
 
     def test_a_blocked_alias_counts_only_where_it_moves_or_a_permitted_version_runs(self):
-        # model-config.md: the alias moves to the newest permitted version on the Anthropic API and Claude Platform on AWS only.
         def permitted(provider, overrides=False, sends_ids=True, **policy):
             layers = {"policy": policy, **({"user": {"modelOverrides": {"a": "b"}}} if overrides else {})}
             switch = {f"CLAUDE_CODE_USE_{provider.upper()}": "1"} if provider else {}
@@ -1897,11 +1896,11 @@ class Allowlist(Sandbox):
 
         every = set(self.config.models)
         newest_only = {"availableModels": ["opus", "claude-sonnet-5-5", "haiku", "fable"]}
-        for provider in (None, "anthropic_aws", "vertex"):  # Bedrock's sonnet alias runs Sonnet 4.5
+        # An entry opens its family everywhere: a call on an alias Claude Code still blocks runs the conversation's model.
+        for provider in (None, "anthropic_aws", "vertex", "bedrock"):
             self.assertEqual(permitted(provider, **newest_only), every, provider)
-        self.assertEqual(permitted("bedrock", **newest_only), every)  # the mod sends claude-sonnet-5-5
-        self.assertEqual(permitted("bedrock", overrides=True, **newest_only), every - {"sonnet"})
-        self.assertEqual(permitted("bedrock", sends_ids=False, **newest_only), every - {"sonnet"})  # the Agent call fallback
+        self.assertEqual(permitted("bedrock", overrides=True, **newest_only), every)
+        self.assertEqual(permitted("bedrock", sends_ids=False, **newest_only), every)  # the Agent call fallback
         old_and_new = {"deniedModels": ["claude-haiku-4-5", "claude-haiku-5-5"]}
         self.assertEqual(permitted(None, **old_and_new), every)
         self.assertEqual(permitted("vertex", **old_and_new), every - {"haiku"})
@@ -5247,18 +5246,19 @@ class NewestOnProviders(Sandbox):
         for provider in (None, "mantle", *self.LAGS):
             env = {f"CLAUDE_CODE_USE_{provider.upper()}": "1"} if provider else {}
             with self.subTest(provider=provider), mock.patch.dict(os.environ, env):
-                want = self.NEWEST["sonnet"] if "sonnet" in self.LAGS.get(provider, ()) else "sonnet"
+                # Mantle's `sonnet` is Sonnet 5 and gets no newer ID, so there the call stays on the agent's Opus.
+                want = "opus" if provider == "mantle" else self.NEWEST["sonnet"] if "sonnet" in self.LAGS.get(provider, ()) else "sonnet"
                 self.assertEqual(self.model(HARDEST, agent="theirs"), want)
                 self.assertEqual(self.model(HARDEST), "claude-opus-5-5" if "opus" in self.LAGS.get(provider, ()) else "opus")
 
-    def test_mantle_keeps_its_alias_row_but_sends_no_newer_id_and_moves_no_pick(self):
+    def test_mantle_keeps_its_alias_row_sends_no_newer_id_and_moves_the_routers_pick_up(self):
         # Mantle serves only a subset of versions and no page lists claude-sonnet-5-5 or claude-haiku-5-5 among them.
         os.environ["CLAUDE_CODE_USE_MANTLE"] = "1"
         for family, prompt in (("opus", HARDEST), ("sonnet", BUILD), ("haiku", LOOKUP)):
             self.assertEqual(self.model(prompt, parent="claude-fable-5-2"), family)
         snap = settings.Snapshot({"session_id": "s1", "cwd": str(self.project)})
-        self.assertEqual((snap.sendable, snap.lagging), (frozenset(), frozenset()))
-        self.assertEqual([snap.pick(level).model for level in (Level.lookup, Level.standard)], ["haiku", "sonnet"])
+        self.assertEqual((snap.sendable, snap.lagging), (frozenset(), frozenset({"sonnet", "haiku"})))
+        self.assertEqual([snap.pick(level).model for level in (Level.lookup, Level.standard)], ["sonnet", "opus"])
         self.assertIsNone(snap.registry.newest_id("sonnet", "mantle", snap.allowed, snap.health))
         self.assertFalse(session.older(snap, "sonnet"))
         del os.environ["CLAUDE_CODE_USE_MANTLE"]
@@ -5277,7 +5277,7 @@ class NewestOnProviders(Sandbox):
         snap = provider(login)
         self.assertEqual(snap.options.provider, "gateway")
         self.assertEqual([snap.runs_as(n) for n in ("fable", "opus", "sonnet")], ["claude-fable-5", *[self.NEWEST[n] for n in ("opus", "sonnet")]])
-        self.assertEqual((snap.sendable, snap.lagging), (frozenset(), frozenset()))
+        self.assertEqual((snap.sendable, snap.lagging), (frozenset(), frozenset({"fable"})))  # with none stronger to move to
         self.assertEqual(session._default("fable", snap.runs_as("fable")), "high")  # Fable 5's default, where 5.2's is medium
         self.assertEqual(self.model(HARDEST, parent="claude-fable-5-2"), "opus")
         # Managed settings turn off a gateway the user's own settings name, and can name one themselves.
@@ -5319,8 +5319,8 @@ class NewestOnProviders(Sandbox):
         del os.environ["ANTHROPIC_DEFAULT_HAIKU_MODEL"]
         for managed, want in (({"availableModels": ["haiku", "sonnet", "opus"]}, "claude-haiku-5-5"),
                               ({"availableModels": ["claude-haiku-5", "sonnet"]}, "claude-haiku-5-5"),
-                              # Bedrock's haiku alias runs Haiku 4.5, which the exact list rules out too: the next family up.
-                              ({"availableModels": ["claude-haiku-5", "sonnet"], "availableModelsMatch": "exact"}, "claude-sonnet-5-5"),
+                              # The exact list rules out Haiku 4.5 too, so the alias runs the conversation's model.
+                              ({"availableModels": ["claude-haiku-5", "sonnet"], "availableModelsMatch": "exact"}, "haiku"),
                               ({"availableModels": ["claude-haiku-4-5", "sonnet", "opus"]}, "haiku"),
                               ({"deniedModels": ["claude-haiku-5-5"]}, "haiku")):
             modpath.start({"session_id": "s1", "settings": {"policy": managed}})
@@ -5375,7 +5375,8 @@ class NewestOnProviders(Sandbox):
 
     def test_a_lagging_pick_moves_one_family_up_at_most(self):
         os.environ["CLAUDE_CODE_USE_BEDROCK"] = "1"
-        modpath.start({"session_id": "s1", "settings": {"user": {"modelOverrides": {"claude-sonnet-5-5": "arn:aws:x"}}}})
+        modpath.start({"session_id": "s1", "settings": {"user": {"modelOverrides": {
+            "claude-sonnet-4-5": "arn:aws:x", "claude-haiku-4-5": "arn:aws:y"}}}})
         snap = settings.Snapshot({"session_id": "s1", "cwd": str(self.project)})
         self.assertEqual(snap.lagging, frozenset({"sonnet", "haiku"}))  # no newest ID is sent
         self.assertEqual([snap.pick(level).model for level in (Level.lookup, Level.standard, Level.complex, Level.hardest)],
@@ -5399,8 +5400,9 @@ class NewestOnProviders(Sandbox):
         self.override({"agents": {"general-purpose": {"level": "lookup"}}}, user=True)
         self.assertEqual(self.decide("general-purpose", LOOKUP)["model"], "sonnet")  # a rule's floor is a pick too
         self.assertEqual(self.model(LOOKUP), "haiku")  # a model the caller names is kept
-        os.environ["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = "claude-haiku-4-5"  # the user chose the version
-        self.assertEqual(snap().pick(Level.lookup).model, "haiku")
+        for pin, want in (("claude-haiku-4-5", "sonnet"), ("claude-haiku-5-5", "haiku"), ("my-haiku", "haiku")):
+            os.environ["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = pin
+            self.assertEqual((snap().pick(Level.lookup).model, self.model(LOOKUP)), (want, "haiku"))  # a named one is kept
 
     def test_the_agent_call_fallback_sends_only_aliases(self):
         os.environ["CLAUDE_CODE_USE_BEDROCK"] = "1"

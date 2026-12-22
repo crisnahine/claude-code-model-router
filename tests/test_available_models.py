@@ -169,9 +169,12 @@ class AnAliasRunsItsParentsVersion(Sandbox):
                 self.assertIn(model, ("opus", "claude-opus-5-6"))
                 self.assertNotIn("don't allow opus", reason)
 
-    def test_a_parent_of_another_family_still_runs_the_aliass_own_version(self):
-        with self.on("vertex"):
-            model, reason = self.spawned("claude-fable-5-2", availableModels=["claude-opus-5-6", "sonnet", "haiku"])
+    def test_under_a_parent_of_another_family_a_blocked_alias_goes_out_only_inside_the_cap(self):
+        with self.on("vertex"):  # Claude Code runs it on the parent's Fable
+            allow = ["claude-opus-5-6", "sonnet", "haiku"]
+            self.assertEqual(self.spawned("claude-fable-5-2", availableModels=allow)[0], "opus")
+            with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "opus"}):
+                model, reason = self.spawned("claude-fable-5-2", availableModels=allow)
         self.assertEqual(model, "sonnet")
         self.assertIn("don't allow opus", reason)
 
@@ -187,13 +190,11 @@ class AnAliasRunsItsParentsVersion(Sandbox):
             model, _ = self.spawned("claude-opus-5-6", availableModels=["opus", "sonnet", "haiku"])
         self.assertIn(model, ("opus", "claude-opus-5-6"))
 
-    def test_a_list_naming_only_an_older_id_closes_the_family_for_a_newer_parent(self):
+    def test_a_list_naming_only_an_older_id_keeps_the_family_open_for_a_newer_parent(self):
         with self.on("vertex"):
-            model, reason = self.spawned("claude-opus-5-6", availableModels=["claude-opus-5-5", "sonnet", "haiku"])
-            self.assertEqual(model, "sonnet")
-            self.assertIn("don't allow opus", reason)
-            self.assertIn(self.spawned("claude-opus-5-5", availableModels=["claude-opus-5-5", "sonnet", "haiku"])[0],
-                          ("opus", "claude-opus-5-5"))
+            for parent in ("claude-opus-5-6", "claude-opus-5-5"):
+                model, _ = self.spawned(parent, availableModels=["claude-opus-5-5", "sonnet", "haiku"])
+                self.assertIn(model, ("opus", "claude-opus-5-5"))
 
     def test_the_cap_and_the_floor_still_hold(self):
         allow = ["claude-opus-5-6", "sonnet", "haiku"]
@@ -240,7 +241,7 @@ class AnAliasRunsItsParentsVersion(Sandbox):
 
     def test_the_first_call_table_reads_the_model_it_is_asked_about(self):
         pol = {"policy": {"availableModels": ["claude-opus-5-6", "sonnet", "haiku"]}}
-        with self.on("vertex"):
+        with self.on("vertex"), mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "opus"}):
             call = {"session_id": "s1", "settings": pol, "parent_model": "claude-fable-5-2"}
             snap = settings.Snapshot(call)
             self.assertNotIn("opus", snap.usable)
@@ -313,8 +314,9 @@ class TheProvidersOwnIds(Sandbox):
             with self.subTest(denied=denied):
                 self.assertEqual(self.closed("bedrock", entries, deniedModels=[denied]), {"opus"})
 
-    def test_an_entry_in_the_claude_form_still_needs_the_version_the_alias_runs(self):
-        self.assertEqual(self.closed("vertex", ["claude-opus-4-8", "sonnet", "haiku"]), {"opus"})
+    def test_an_entry_for_a_version_the_alias_does_not_run_opens_its_family(self):
+        for provider in (None, "anthropic_aws", "vertex", "foundry", "bedrock"):  # `opus` ran Opus 4.8 there, the session's on Bedrock
+            self.assertEqual(self.closed(provider, ["claude-opus-4-8", "sonnet", "haiku"]), set(), provider)
 
     ENTRIES = ("us.anthropic.claude-opus-5-5", "us.anthropic.claude-sonnet-5-5", HAIKU)
 

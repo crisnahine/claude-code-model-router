@@ -397,9 +397,11 @@ class Lists(Versions):
                 with self.subTest(env=env, version=version), self.on(version, env):
                     self.assertEqual(self.sent_under("opus", "claude-opus-5-6"), "opus")
                     self.assertEqual(self.sent_under("sonnet", "claude-sonnet-5-6"), "sonnet")
-            for version in OLD:  # the alias runs 5.5 there, which the list rules out
+            for version in OLD:  # the alias runs 5.5 there, which the list rules out, so the call runs the session's Fable
                 with self.subTest(env=env, version=version), self.on(version, env):
-                    self.assertEqual(self.sent_under("opus", "claude-opus-5-6"), HAIKU)
+                    self.assertEqual(self.sent_under("opus", "claude-opus-5-6"), "opus")
+                    with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "opus"}):
+                        self.assertEqual(self.sent_under("opus", "claude-opus-5-6"), HAIKU)
 
     def test_a_list_naming_only_5_6_leaves_the_family_open_on_a_version_not_known(self):
         for env in (VERTEX, FOUNDRY, GOOGLE, US, AWS):
@@ -701,7 +703,7 @@ class TheParentAToolHookNames(Versions):
         for fields in ({}, {"model": None}, {"model": ""}, {"model": 7}, {"model": ["claude-opus-4-8"]}, {"model": "opus"},
                        {"model": "gpt-9"}):
             with self.subTest(fields=fields), self.on(None, VERTEX):
-                self.assertEqual(self.routed(**fields), "sonnet")
+                self.assertEqual(self.routed(**fields), "opus")  # Agent Platform moves `opus` to the 4.8 the list names
                 self.assertEqual(self.snap(agent_id="a1", **fields).parent_ids, {})
 
     def test_an_odd_model_on_the_main_thread_falls_back_to_the_sessions(self):
