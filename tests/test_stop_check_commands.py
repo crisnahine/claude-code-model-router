@@ -1425,6 +1425,11 @@ class StopCheck(StopTranscripts):
         # the same line from a tool that the command's own script started
         ("make test", "uv run pytest\nerror: Failed to spawn: `pytest`\nmake: *** [test] Error 2"),
         ("npm test", "> x@1.0.0 test\n> bundle exec rspec\n\nCould not locate Gemfile"),
+        ("npm test", "> x@1.0.0 test\n> deno task nope\n\nTask not found: nope\nAvailable tasks:\n- a\n    echo 1"),
+        ("make test", "poetry run pytest\nCommand not found: pytest\nmake: *** [test] Error 1"),
+        ("poetry run pytest; echo done", "Command not found: pytest\ndone"),
+        ("pnpm test", "> x@1.0.0 test\n> poetry run pytest\n\nCommand not found: pytest\n\u2009ELIFECYCLE\u2009 Test failed. See above for more details."),
+        ("npm test", "> x@1.0.0 test\n> poetry run pytest\n\nCommand not found: pytest\n\nnpm error Lifecycle script `test` failed with error:"),
     ]
     # The same lines beside a check that ran, or words of them inside a passing run's output.
     TOOLS_OWN_LINES_BESIDE_A_CHECK = [
@@ -1457,6 +1462,10 @@ class StopCheck(StopTranscripts):
         ("rake test", "says No Rakefile found (looking for: x)\n5 runs, 0 failures"),
         ("npm test", "  ok reports Could not locate Gemfile\n  ok error: No justfile found\n2 passing"),
         ("swift test", "Test Case 'says error: Could not find Package.swift in this directory' passed"),
+        # lines the program under test prints itself
+        ("npm test", "> app@1 test\n> node --test\n\nTask not found: 42\nok 1 - unknown task\n# pass 1"),
+        ("go test -v ./...", "=== RUN   TestGet\nTask not found: 42\n--- PASS: TestGet (0.00s)\nPASS\nok  \ttasks\t0.2s"),
+        ("npm test", "> bot@1 test\n> node --test\n\nCommand not found: foo\nok 1 - unknown command\n# pass 1"),
     ]
 
     def test_a_tools_own_line_for_nothing_to_run_is_a_check_that_never_started(self):

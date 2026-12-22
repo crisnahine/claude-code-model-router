@@ -92,12 +92,14 @@ _TOOL_LINES = (("Failed to spawn", (), r"^[ \t]*error: Failed to spawn: `([^`\n]
                 r"^(?:Task(?: with path)? '[^'\n]+'|Cannot locate tasks that match '[^'\n]+' as task '[^'\n]+') not found in (?:root )?project"),
                ("there is no POM", ("mvn", "mvnw"), r"^\[ERROR\] The goal you specified requires a project to execute but there is no POM"),
                ("Don't know how to build task", (), r"^Don't know how to build task '([^'\n]+)'"),  # rake
-               ("Task not found", (), r"^Task not found: (\S+)"),  # deno
+               ("Task not found", (), r"^Task not found: (\S+)[ \t\r]*(?=\n(?:Available tasks:|\s*\Z)|\Z)"),  # deno
                ("(Mix) The task", (), r"^\*\* \(Mix\) The task \"([^\"\n]+)\" could not be found"),
                ("no such command", (), r"^error: no such command: `([^`\n]+)`"),  # cargo
                ("Could not find '", ("node",), r"\A\s*(?:Exit code \d+\n)?Could not find '[^'\n]+'[ \t\r]*(?:\n\s*)?\Z"),
                ("Cannot find module", (), _NO_NODE_FILE), 
                *((held, _DOCKER, _NO_CONTAINER) for held in ("ocker", "Error response from daemon", "service", "no configuration file")))
+# Poetry's line where nothing the program under test prints follows it: that program may print the same words.
+_POETRY_ENDS = r"^Command not found: [^\s:]+[ \t\r]*(?=\n\s*(?:(?:g?make|npm|error|Command not found)\b|\[?ELIFECYCLE\b|\Z)|\Z)"
 # `make` with nothing to do for a goal, as when a folder has the goal's name.
 _MAKE_IDLE = r"^g?make: (?:Nothing to be done for )?[`']([^'\n]+)'(?: is up to date)?\.[ \t\r]*$"
 _COLOR = r"\x1b\[[0-9;]*m"
@@ -220,6 +222,14 @@ def tool_lines(text: str) -> list[str]:
             names = re.findall(line, text, re.M)
             found += words if words and names else names
     return found
+
+
+def own_line(text: str) -> bool:
+    """Whether the text holds a tool's own line that the program under test can't have printed."""
+    names = tool_lines(text)
+    if "Command not found: " not in text or re.search(_POETRY_ENDS, _plain(text), re.M):
+        return bool(names)
+    return len(names) > len(re.findall(r"^Command not found: [^\s:]+[ \t\r]*$", _plain(text), re.M))
 
 
 def idle_goals(text: str) -> list[str]:

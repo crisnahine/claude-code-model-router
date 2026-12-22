@@ -5273,7 +5273,7 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
         if call not in commands or not _charge(0):
             return False
         command, powershell = commands[call]
-        idle, never = transcript.idle_goals(text), transcript.tool_lines(text)
+        idle, never = transcript.idle_goals(text), transcript.own_line(text)
         given = command = _without_goals(command, idle) if idle else command
         ended = transcript.runner_ended(text)
         if not ended and transcript.only_headers(text):  # a pipe hides the 127
