@@ -431,6 +431,43 @@ test('an agent Claude Code no longer lists stays on the board as it was last see
   assert.deepEqual(boardOf([], mine, undefined, undefined).agents, [])
 })
 
+test('after a clear, an agent of the old conversation Claude Code still lists is left out unless it runs', () => {
+  const mine = desk()
+  const list = (...rows: [string, string][]) => boardOf(rows.map(([id, status]) => LISTED(id, { status })) as any, mine, undefined, undefined)
+    .agents.map(one => [one.id, one.status])
+  began(mine, 'a', 't1', 'write the parser')
+  began(mine, 'b', 't2', 'review the diff')
+  list(['a', 'completed'], ['b', 'running'])
+  forget(mine)
+  assert.deepEqual(list(['a', 'completed'], ['b', 'running']), [['b', 'running']])
+  // The last board of the old conversation, written as the clear came, brings none of them back either.
+  assert.deepEqual(boardOf([], mine, undefined, { agents: [agent('a')] }).agents.map(one => one.id), ['b'])
+  began(mine, 'c', 't3', 'find the call sites')
+  assert.deepEqual(list(['a', 'failed'], ['b', 'completed'], ['c', 'completed']), [['b', 'completed'], ['c', 'completed']])
+  // One resumed in the new conversation is that conversation's from then on.
+  assert.deepEqual(list(['a', 'running'], ['c', 'completed']).at(-1), ['a', 'running'])
+  assert.deepEqual(list(['a', 'completed']).at(-1), ['a', 'completed'])
+  forget(mine)
+  assert.deepEqual(list(['a', 'completed'], ['b', 'completed'], ['c', 'completed']), [])
+})
+
+test('the agents remembered from cleared conversations are bounded, newest kept', () => {
+  const mine = desk()
+  for (let round = 0; round < 50; round++) {
+    for (let at = 0; at < 30; at++) began(mine, `r${round}-${at}`, undefined, 'task')
+    forget(mine)
+  }
+  assert.ok(mine.old!.size <= 100, String(mine.old!.size))
+  assert.deepEqual([mine.old!.has('r49-0'), mine.old!.has('r48-0'), mine.old!.has('r0-0')], [true, true, false])
+})
+
+test('a model switched since the last request is shown without the old model\'s effort', () => {
+  const first = (model: string, session: object) => flat(paneLines({ session, routes: {} } as any, { agents: [], model }, 100, 'bars'))[0]
+  assert.equal(first('claude-fable-5-2', { model: 'opus', effort: 'medium' }), 'Routing auto · session ▇ Fable 5.2')
+  assert.equal(first('claude-opus-5-5', { model: 'opus', effort: 'medium' }), 'Routing auto · session ▅ Opus 5.5 at medium')
+  assert.equal(first('my-gateway-model', { model: 'gateway', effort: 'medium' }), 'Routing auto · session ◆ my-gateway-model at medium')
+})
+
 test('the list of agents kept is bounded', () => {
   const mine = desk()
   for (let at = 0; at < 40; at++) began(mine, `a${at}`, undefined, `task ${at}`)

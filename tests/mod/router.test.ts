@@ -4475,6 +4475,28 @@ test('the pane shows how far the main conversation is from a strict refusal', as
   assert.ok(delegation.moved >= 4000 && delegation.moved < 5000)
 })
 
+test('once a turn ends, the pane no longer says work is refused, and keeps a count that refused nothing', async () => {
+  const mod = load({ ...asDelegate({ after: 100000, each: 200000, note: NOTE, deny: DENY }), 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) } })
+  const gauge = async () => {
+    ;[...mod.ui.timers].forEach(tick => tick())
+    await settled()
+    const { moved, lifted } = JSON.parse(mod.state.get('model-router.board')!).delegation
+    return [moved >= 100000, moved > 0, lifted]
+  }
+  const read = (id: string, chars: number) =>
+    mod.work({ tool: 'Read', tool_use_id: id, input: { file_path: 'a.py' } }, () => ({ result: {}, text: 'x'.repeat(chars) }))
+  await mod.sessionStart(START)
+  await mod.start(mainTurn)
+  await read('r1', 120000)
+  assert.deepEqual(await gauge(), [true, true, false])
+  await mod.complete(completeEvent({ reason: 'aborted', isAborted: true }))
+  assert.deepEqual(await gauge(), [false, false, false])
+  await mod.start(mainTurn)
+  await read('r2', 5000)
+  await mod.complete(completeEvent({}))
+  assert.deepEqual(await gauge(), [false, true, false])
+})
+
 test('the pane shows no count toward a refusal while the main session cannot start an agent', async () => {
   const mod = load({ ...asDelegate({ after: 100000, note: NOTE, deny: DENY }), 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) } })
   mod.engine.tools = ['Read', 'Bash']
