@@ -1064,11 +1064,12 @@ def market_moved(market: str) -> bool:
     """Whether what a local marketplace says may have changed since Claude Code started: its file, or where it is. One
     that is local no more counts where the start record holds it, since an update of a git one looks just like a move."""
     top, began = local_markets().get(market), launch.started(os.environ.get("CLAUDE_PID"))
+    held = _record(began).get(LOCAL)
+    held = held if isinstance(held, dict) else {}
     if top is None:
-        held = _record(began).get(LOCAL)
-        return isinstance(held, list) and market in held and _written_since(market, began)
+        return market in held and _written_since(market, began)
     return began is None or cfg._kept(("market moved", top, began), lambda: _since(
-        top / ".claude-plugin" / "marketplace.json", began)) or _written_since(market, began)
+        top / ".claude-plugin" / "marketplace.json", began)) or held.get(market) != str(top) and _written_since(market, began)
 
 
 def _written_since(market: str, began: float) -> bool:
@@ -1199,7 +1200,7 @@ def _scan(folder: Path, name: str, budget: _Budget, after: float | None = None) 
 
 
 FOLDERS = "agent-folders"  # what each project agents folder was when a Claude Code process's first session started
-LOCAL = "local markets"  # in a process's record, the marketplaces that were local as it started
+LOCAL = "local markets"  # in a process's record, the marketplaces local as it started and their folders, null where not known
 
 
 # Before 3.12 Windows gives a 64-bit file number, which ReFS may give two folders; a final path doesn't repeat.
@@ -1267,9 +1268,9 @@ def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = (), sourc
                               "listed": [str(folder) for folder in listed], "skills": held is not None and
                               _keep_skills(pid, began, held), "_at": store.now()}
             # One this process moved before this hook ran was still local when the last one started.
-            before = last[LOCAL] if isinstance(last.get(LOCAL), list) else _load(plugins_folder() / "known_marketplaces.json")
-            moved = {m for m in before if isinstance(m, str) and _written_since(m, began)}
-            data[str(pid)][LOCAL] = sorted(moved.union(local_markets()))
+            before = last[LOCAL] if isinstance(last.get(LOCAL), dict) else _load(plugins_folder() / "known_marketplaces.json")
+            local, new = local_markets(), {m for m in {*before, *local_markets()} if _written_since(m, began)}
+            data[str(pid)][LOCAL] = {**{m: str(top) for m, top in local.items()}, **dict.fromkeys(new)}
         _sweep_skills(data)
     try:
         store.try_update(store.data_dir() / f"{FOLDERS}.json", keep, durable=False, patient=True)

@@ -3403,12 +3403,30 @@ class AMarketplaceInALocalFolder(SessionPluginCase):
                     self.record()
                 self.start()
                 self.assertEqual(self.verdicts(), [False, False])
-                self.known(updated="2999-01-01T00:00:00.000Z")
+                self.known(updated="2999-01-01T00:00:00.000Z", folder=self.moved_copy())
                 self.assertEqual(self.verdicts(), [True, False])
                 told = self.asked("pp:deploy")
                 self.assertIn("marketplace", told)
                 self.assertIn("start a new Claude Code session", told)
                 self.assertNotIn("nested", told)
+
+    def moved_copy(self) -> Path:
+        there = self.market.parent / "moved" / "mk"
+        shutil.copytree(self.market, there, dirs_exist_ok=True)
+        return there
+
+    def test_one_recorded_anew_in_the_folder_it_had_runs_on(self):
+        # A refresh, by the marketplace's own auto-update or by hand, writes the record and moves nothing.
+        self.place("haiku", "haiku")
+        self.start()
+        self.known(updated="2999-01-01T00:00:00.000Z")
+        self.assertEqual(self.verdicts(), [False, False])
+        self.known(updated="2999-01-01T00:00:00.000Z", folder=self.moved_copy())
+        self.assertEqual(self.verdicts(), [True, False])
+        # Recorded before the session start hook ran, it may have moved: this process can still hold the old folder.
+        (store.data_dir() / "agent-folders.json").unlink()
+        self.start()
+        self.assertEqual(self.verdicts(), [True, False])
 
     def test_one_that_moved_to_a_git_source_is_refused_without_the_mod_for_that_session(self):
         # A clone made anew says nothing: an update of a git marketplace makes one too.
