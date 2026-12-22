@@ -142,6 +142,17 @@ class TheNameAHeldRequestGoesOutOn(Versions):
             self.assertEqual(self.held(("opus",), None, "corp-mid", {"user": {**maps, "availableModels": ["corp-big", "corp-mid"]}}, min="opus"),
                              "opus")
 
+    def test_beside_a_managed_list_a_deployment_is_named_by_the_model_it_stands_for(self):
+        families = {"policy": {"availableModels": ["haiku", "sonnet", "opus"]}}
+        given = lambda name: {"user": {"modelOverrides": {"claude-opus-5-6": "corp-big", "claude-sonnet-5-6": name}}, **families}
+        for env in ({}, US, EU, AP, VERTEX, FOUNDRY, MANTLE):
+            for name, want in (("corp-mid", "claude-sonnet-5-6"), ("arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/abc", "claude-sonnet-5-6"),
+                               ("us.anthropic.claude-sonnet-5-6", "sonnet"), ("claude-sonnet-5-5", "sonnet"), ("my-claude-sonnet-5-6", "sonnet")):
+                with self.subTest(env=env, name=name), self.on("2.1.354", env):
+                    self.assertEqual(self.held(("sonnet",), layers=given(name)), want)
+            with self.subTest(env=env, floor=True), self.on("2.1.354", env):
+                self.assertEqual(self.held(("opus",), None, "claude-sonnet-5-6", given("corp-mid"), min="opus"), "claude-opus-5-6")
+
     def test_where_the_region_may_keep_an_older_model_the_name_given_to_the_newest_one_settles_it(self):
         big, mid = (f"arn:aws:bedrock:eu-west-1:111122223333:application-inference-profile/{n}" for n in ("aaa", "bbb"))
         for env in (EU, AP):

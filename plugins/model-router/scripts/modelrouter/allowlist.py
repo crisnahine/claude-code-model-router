@@ -279,11 +279,14 @@ class Allowlist:
     def step_permits(self, reg: Registry, name: str, model_id: str, near: str, given: str | None) -> bool:
         """Whether a `turn.step` hook can name family `name`'s alias where it asks for `model_id`. Claude Code moves no alias
         there. It checks the name the user's own pin or modelOverrides gives (`given`) whole, a modelOverrides one by the bare
-        family too, and a deny of `model_id` or of `given` closes it (measured on 2.1.354 and 2.1.355)."""
+        family too, unless the list is a managed one and `given` holds no Claude ID, and a deny of `model_id` or of `given`
+        closes it (measured on 2.1.354 and 2.1.355)."""
         if self.allow is None or self._lists(given):
             return self._undenied(reg, name, model_id, given or model_id)
         if (given or model_id).lower() == model_id:  # a pin, which no override moves here, or neither
             return replace(self, ids=()).alias_permits(reg, name, model_id, near)
+        if "claude-" not in given.lower() and "availableModels" in (dict(self.efforts).get("policy") or {}):
+            return False
         return name in map(_bare, _effective(reg, self.allow)) and self._undenied(reg, name, model_id, given or model_id)
 
     def lists_permit(self, reg: Registry, name: str, model_id: str) -> bool:

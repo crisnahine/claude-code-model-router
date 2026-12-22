@@ -1299,9 +1299,10 @@ class Snapshot:
                 lists.step_permits(reg, name, i, self._near, pin or self.overrides.get(i)) if i
                 else whole and name in self.allowed.permitted(reg) for i in asks):
             return name
-        # A version some provider or region may not serve is named only where a list names it.
+        # A version some provider or region may not serve is named only where a list or an override names it.
         known = [] if provider in (UNKNOWN, *ALIAS_ONLY) else [
             None if provider == "bedrock" and doubt else later, reg.newest.get(name), *reg.blocked_aliases.get(name, ())]
+        known += [] if pin else [i for i in asks if i in self.overrides]
         ids = [e for e in listed if lists.lists_permit(reg, name, e.lower())]
         ids += [i for i in known if i and lists.permits_id(reg, name, i)]
         ids = [i for i in ids if inside(self.runs.get(i.lower(), name))]
