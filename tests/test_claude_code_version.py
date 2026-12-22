@@ -132,8 +132,10 @@ class TheNameAHeldRequestGoesOutOn(Versions):
                                  (["opus", "sonnet"], "sonnet"), ([*ids, big, mid], "sonnet"), ([big], None)):
                 for source in ("user", "policy"):
                     layers = {**maps, source: {**maps.get(source, {}), "availableModels": listed}}
+                    # Beside a managed list of families, Claude Code drops the alias a user's entry gives a deployment's name.
+                    name = new if source == "policy" and listed == ["opus", "sonnet"] else want
                     with self.subTest(env=env, big=big, listed=listed, source=source), self.on("2.1.354", env):
-                        self.assertEqual(self.held(("sonnet",), model=big, layers=layers), want)
+                        self.assertEqual(self.held(("sonnet",), model=big, layers=layers), name)
         with self.on("2.1.354"):
             maps = {"modelOverrides": dict(zip(ids, ("corp-big", "corp-mid")))}
             self.assertEqual(self.held(("opus",), None, "corp-mid", {"user": {**maps, "availableModels": ids}}, min="opus"), ids[0])
