@@ -806,6 +806,23 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
             self.put("context: fork\nmodel: sonnet\n")
             self.assertEqual(self.verdict("forky"), "")
 
+    def test_a_cut_search_refuses_nothing_where_the_mods_step_guard_holds_every_fork(self):
+        self.held()
+        for i in range(40):
+            (self.project / f"dir{i:03d}").mkdir()
+        with mock.patch.object(skills, "SCAN_ENTRIES", 20):
+            for limits, env, refused in (({"max_tier": "opus"}, {}, False), ({"max_tier": "opus", "min_tier": "sonnet"}, {}, False),
+                                         ({"min_tier": "sonnet"}, {}, True),  # the guard passes a model that names no tier
+                                         ({"max_tier": "opus"}, {"CLAUDE_CODE_SUBAGENT_MODEL": "opus"}, False),
+                                         ({"max_tier": "opus"}, {"CLAUDE_CODE_SUBAGENT_MODEL": "fable"}, True),
+                                         ({"max_tier": "opus"}, {"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "gw-1"}, True),
+                                         ({"max_tier": "opus"}, {"CLAUDE_CODE_SUBAGENT_MODEL": "opus",
+                                                                 "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-fable-5-2"}, True)):
+                self.options(max_tier="none", min_tier="none")
+                self.options(**limits)
+                with self.subTest(limits=limits, env=env), mock.patch.dict(os.environ, env):
+                    self.assertEqual(self.verdict("simplify"), "deny" if refused else "")
+
     def test_a_folder_name_hit_is_found_however_many_folders_the_skills_folder_holds(self):
         with mock.patch.object(skills, "SCAN_ENTRIES", 20):
             for i in range(60):
