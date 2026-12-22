@@ -1456,6 +1456,20 @@ def _changed(path: Path, after: float | None) -> bool:
     return launch.changed_by(stat) >= after
 
 
+def at_start(name: str, project: Path, added: Iterable[Path], began: float) -> dict | None:
+    """The project agent `name` in the folders the session that started at `began` recorded then; None where it recorded none
+    or they hold none, and a stand-in where a file or folder changed since, a link gives the agent, or another folder may."""
+    then = [Path(folder).parent.parent for folder in _remembered(began) or ()]
+    budget = _run or _Budget()
+    if not _project(name, then, budget, began):
+        return None
+    folders = list(dict.fromkeys([*then, *cfg.agent_folders(project), *added]))
+    # A link on the way to a file can be pointed elsewhere, which neither the file nor its folder shows.
+    linked = any(agent["name"] == name and path.is_symlink() for folder in folders
+                 for path, agent in _folder(folder / ".claude" / "agents", budget)[0])
+    return _stand_in(name) if linked else _project(name, folders, budget, began)
+
+
 def _in_listed(name: str, folders: list[Path], budget: _Budget, after: float | None) -> dict | None:
     """The agent `name` of the folders a local settings file lists, which Claude Code ranks below the project's agents and
     above the user's. With `after`, only a change to a file of that name counts, since other work may change such a folder."""

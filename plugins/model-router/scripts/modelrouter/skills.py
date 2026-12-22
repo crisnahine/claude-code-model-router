@@ -1030,6 +1030,19 @@ def _added(project: Path) -> tuple[list[Path], bool]:
     return list(dict.fromkeys(found)), sure
 
 
+def agent_at_start(name: str, project: Path) -> dict | None:
+    """`agents.at_start`, or None where Claude Code may take the agent from elsewhere or load no project agents: from managed
+    settings, `--agents` or a stream-json input, or under arguments that can't be read for sure."""
+    began = launch.started(os.environ.get("CLAUDE_PID"))
+    if began is None or "project" not in _loads_from() or _over_input()[0]:
+        return None
+    managed = Path(settings.MANAGED_SETTINGS[0]).parent if settings.MANAGED_SETTINGS else None
+    added, sure = _added(project)
+    if not sure or agents.above_project(name, managed, _launch()[0], project):
+        return None
+    return agents.at_start(name, project, added, began)
+
+
 def listed_folders(project: Path, limited: bool = False) -> list[Path]:
     """The folders with a `.claude` that a settings.local.json lists. Measured on Claude Code 2.1.350 and 2.1.351: one loads its skills,
     commands and agents where it is trusted and git doesn't track that file, and none nested below it. Neither condition is

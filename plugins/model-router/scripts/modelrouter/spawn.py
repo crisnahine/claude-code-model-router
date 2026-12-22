@@ -2,10 +2,11 @@
 (ledger row and route), with the path free to adjust between."""
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, replace
 
-from . import agents, allowlist, calls, router, session, settings, store
+from . import agents, allowlist, calls, launch, router, session, settings, store
 from . import config as cfg
 from .allowlist import Allowlist
 from .config import EFFORTS, Level
@@ -285,22 +286,44 @@ def kept(snap: settings.Snapshot, decision: dict, facts: router.Facts) -> str | 
     """The exact ID the hook leaves unwritten, which is only one that runs without being written: the call's own, the model
     of an agent file the plugin trusts, or the user's CLAUDE_CODE_SUBAGENT_MODEL. Any other, a rule's or a project's, is
     written as the alias. Where the call must name a model (`router.needs_model`), only an ID newer than what its alias
-    runs stays unwritten, and none under a limit the user set."""
+    runs stays unwritten, and none under a limit the user set or where Claude Code may still run a project file it read
+    at its start (`_read_at_start`). There a project file's ID stays too, where it is one whole Claude ID."""
     version = exact(snap, decision)
     if not version:
         return None
     named, definition = facts.tool_input.get("model"), facts.definition or {}
-    own = (not named and definition.get("model") == version and definition.get("source") != "project"
-           and not agents.blind(definition))
+    filed = not named and definition.get("model") == version and not agents.blind(definition)
+    own = filed and definition.get("source") != "project"
     if router.needs_model(facts, snap.options, snap.registry):
         family = decision["model"]
         runs = cfg.version(snap.runs_as(family, sent=False, spawned=True) or "", family)
         variable = (version == snap.options.subagent_model and definition and not definition.get("model")
                     and not definition.get("inherits") and not agents.blind(definition)
                     and "CLAUDE_CODE_SUBAGENT_MODEL" not in facts.project_pins)
-        return version if ((own or variable) and not (snap.options.cap or snap.options.floor)
-                           and () < runs < cfg.version(version, family)) else None
+        if (snap.options.cap or snap.options.floor) or not () < runs < cfg.version(version, family):
+            return None
+        return version if (own or variable or filed and _whole(version, family)) and _read_at_start(facts, snap) else None
     return version if named == version or own else None
+
+
+def _whole(model_id: str, family: str) -> bool:
+    """Whether the ID is one Claude ID of `family` in a form a provider gives it, with no other text a second model could be in."""
+    return bool(re.fullmatch(r"(arn:aws[\w-]*:bedrock:[\w-]*:\d*:inference-profile/)?([a-z-]{2,8}\.)?(anthropic\.)?"
+                             rf"claude-{re.escape(family)}-\d{{1,2}}(-\d{{1,2}})?([-@]\d{{8}})?(-v\d+(:\d+)?)?(\[1m\])?", model_id))
+
+
+def _read_at_start(facts: router.Facts, snap: settings.Snapshot) -> bool:
+    """Whether the agent Claude Code read at its start is still the one found now. A project file that names a model must
+    show it; any other counts as replaced only where a project's file or folder changed since."""
+    own, began = facts.definition or {}, launch.started(os.environ.get("CLAUDE_PID"))
+    if own.get("source") == "project" and own.get("model"):
+        from . import skills  # a large module, which most calls don't need
+        found = skills.agent_at_start(facts.agent, snap.project)
+    elif began is None:
+        return True
+    else:
+        found = agents.find(facts.agent, snap.project, every=True, after=began) or own
+    return bool(found) and not agents.blind(found) and (found["source"], found["model"]) == (own["source"], own["model"])
 
 
 def redo_note(decision: router.Decision) -> str | None:

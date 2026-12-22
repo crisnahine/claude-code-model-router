@@ -25,7 +25,7 @@ def route(hook_input: dict, snap: settings.Snapshot) -> dict | None:
     call = hook_input.get("tool_use_id")
     _guard(session_id, spawned, call, hook_input.get("transcript_path"))
     # The Agent tool's model takes only an alias, so an exact model is kept by leaving the call's own, and only where that
-    # runs it: a rule's ID or a project's agent would run on another model, so they get the alias.
+    # runs it: a rule's ID, or a project file Claude Code may not run as it is now, gets the alias.
     kept = spawn.kept(snap, decision, spawned.facts)
     changes = decision["action"] == "rewrite" and (decision["effort"] or not kept)
     writes = changes or router.drops_model(decision, cfg.tool_input(hook_input))

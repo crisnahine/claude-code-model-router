@@ -5,13 +5,16 @@ from __future__ import annotations
 import itertools
 import json
 import os
+import shutil
 import sys
+import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from support import PLUGIN, Sandbox, fallback, health, hooks, ledger, modpath, session, settings, spawn, store
 
-from modelrouter import launch
+from modelrouter import launch, skills
 
 FABLE = "claude-fable-5-2"
 IDS = itertools.count()
@@ -538,9 +541,152 @@ class WithoutTheMod(Versions):
                 # A limit the user set is held by naming the family, whatever file Claude Code reads for the agent.
                 self.assertEqual(self.written(version, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "opus"}, parent, "fix"), "opus")
 
-    def test_a_full_id_in_a_projects_agent_file_still_goes_out_as_its_family(self):
-        self.agent("fix", model="claude-sonnet-5-6", folder=self.project / ".claude" / "agents")
-        self.assertEqual(self.written("2.1.352", {}, OPUS, "fix"), "sonnet")
+    def in_project(self, model: str = f"us.anthropic.{SONNET}", change=None, env: dict = US, version: str = "2.1.352",
+                   parent: str = f"us.anthropic.{OPUS}", launched: tuple = (), known: bool = True, record: bool = True) -> str | None:
+        """The model the hook writes for the project's agent `fix`, whose file names `model`, in a session that starts once the
+        file is there; `change` runs after that start."""
+        folder = self.project / ".claude" / "agents"
+        self.agent("fix", model=model, folder=folder)
+        began, pid = time.time() + 0.1, f"49999{next(IDS):04d}"
+        with mock.patch.dict(os.environ, {"CLAUDE_PID": pid}), \
+                mock.patch.object(launch, "started", return_value=began if known else None), \
+                mock.patch.object(launch, "argv", return_value=["claude", *launched]):
+            if record:
+                hooks.session_start({"session_id": "s1", "source": "startup", "cwd": str(self.project)})
+            if change:
+                time.sleep(0.2)
+                change(folder)
+            return self.written(version, env, parent, "fix")
+
+    def test_a_full_id_in_a_projects_agent_file_is_not_replaced_by_an_alias_that_runs_an_older_model(self):
+        for env, version, full in ((US, "2.1.352", f"us.anthropic.{SONNET}"), (US, "2.1.354", HAIKU), (EU, "2.1.354", SONNET),
+                                   (AWS, "2.1.352", SONNET), (GOOGLE, "2.1.352", HAIKU), ({}, "2.1.352", "claude-sonnet-5-6")):
+            with self.subTest(env=env, version=version, full=full):
+                self.assertIsNone(self.in_project(full, env=env, version=version))
+
+    def test_a_projects_full_id_stays_in_each_form_a_provider_gives_it(self):
+        for full in (f"{SONNET}[1m]", f"{SONNET}@20251001", f"us-gov.anthropic.{SONNET}-20251001-v1:0", f"anthropic.{SONNET}",
+                     f"arn:aws:bedrock:us-east-1:111122223333:inference-profile/us.anthropic.{SONNET}"):
+            with self.subTest(full=full):
+                self.assertIsNone(self.in_project(full))
+
+    def uncovered(self, deleted, env: dict, agent: str = "fix", known: bool = True) -> str | None:
+        """The model the hook writes for `agent` after `deleted` takes the project's agents away mid-session."""
+        folder, began = self.project / ".claude" / "agents", time.time() + 0.1
+        with mock.patch.dict(os.environ, {"CLAUDE_PID": f"49999{next(IDS):04d}"}), \
+                mock.patch.object(launch, "started", return_value=began if known else None), \
+                mock.patch.object(launch, "argv", return_value=["claude"]):
+            hooks.session_start({"session_id": "s1", "source": "startup", "cwd": str(self.project)})
+            time.sleep(0.2)
+            deleted(folder)
+            return self.written("2.1.352", env, f"us.anthropic.{SONNET}", agent)
+
+    def test_a_users_full_id_goes_out_as_its_family_where_a_project_file_was_deleted_after_the_start(self):
+        # Claude Code still runs the project's file it read at its start, whatever model that named.
+        variable = {**US, "CLAUDE_CODE_SUBAGENT_MODEL": f"us.anthropic.{HAIKU}"}
+        self.agent("fix", model=f"us.anthropic.{HAIKU}", folder=self.home / "agents")
+        for name, env in (("fix", US), ("general-purpose", variable)):
+            for deleted in (lambda folder: (folder / f"{name}.md").unlink(), lambda folder: shutil.rmtree(folder)):
+                self.agent(name, model=f"us.anthropic.{OPUS}")
+                with self.subTest(name=name):
+                    self.assertEqual(self.uncovered(deleted, env, name), "haiku")
+
+    def test_a_users_full_id_stays_where_no_project_file_changed_after_the_start(self):
+        self.agent("fix", model=f"us.anthropic.{HAIKU}", folder=self.home / "agents")
+        self.assertIsNone(self.uncovered(lambda folder: None, US))  # with no agents folder in the project
+        self.agent("other", model=OPUS)
+        self.assertIsNone(self.uncovered(lambda folder: None, US))
+        self.assertIsNone(self.uncovered(lambda folder: (folder / "other.md").unlink(), US, known=False))
+
+    def test_the_subagent_variables_full_id_stays_for_a_project_agent_that_names_no_model(self):
+        variable = {**US, "CLAUDE_CODE_SUBAGENT_MODEL": f"us.anthropic.{HAIKU}"}
+        self.agent("fix")
+        for known in (True, False):
+            with self.subTest(known=known):
+                self.assertIsNone(self.uncovered(lambda folder: None, variable, known=known))
+        self.assertEqual(self.uncovered(lambda folder: self.agent("fix"), variable), "haiku")
+
+    def test_a_projects_full_id_goes_out_as_its_family_under_a_limit(self):
+        for limit in ("MAX", "MIN"):
+            with self.subTest(limit=limit):
+                self.assertEqual(self.in_project(env={**US, f"CLAUDE_PLUGIN_OPTION_{limit}_TIER": "sonnet"}), "sonnet")
+
+    def test_a_projects_full_id_goes_out_as_its_family_unless_the_alias_runs_an_older_model(self):
+        self.assertEqual(self.in_project(version="2.1.354"), "sonnet")  # Sonnet 5.6
+        self.assertEqual(self.in_project("us.anthropic.claude-sonnet-4-5"), "sonnet")
+
+    def test_a_projects_full_id_of_a_model_above_the_sessions_is_never_left_to_run(self):
+        self.assertEqual(self.in_project("us.anthropic.claude-opus-5-6", parent=f"us.anthropic.{SONNET}"), "sonnet")
+
+    def test_a_projects_full_id_that_names_two_families_goes_out_as_one(self):
+        for full in ("claude-sonnet-opus-9", "claude-opus-5-5-haiku-5-5", "claude-sonnet-5-5/mythos", f"{SONNET}#{OPUS}",
+                     f"{HAIKU}/{OPUS}", f"us.anthropic.{SONNET}-20251001-v1:0:{OPUS}"):
+            with self.subTest(full=full):
+                self.assertIn(self.in_project(full), ("opus", "sonnet", "haiku"))
+
+    def test_a_projects_full_id_goes_out_as_its_family_where_its_file_or_folder_changed_after_the_start(self):
+        def rewritten(folder):
+            (folder / "fix.md").write_bytes((folder / "fix.md").read_bytes())
+
+        def swapped(folder):
+            folder.rename(folder.parent / "was")
+            shutil.copytree(folder.parent / "was", folder)
+
+        def moved_in(folder):
+            (folder.parent / "new.md").write_bytes((folder / "fix.md").read_bytes())
+            os.replace(folder.parent / "new.md", folder / "fix.md")
+        for change in (rewritten, swapped, moved_in, lambda folder: (folder / "note.txt").write_bytes(b"x")):
+            with self.subTest(change=change.__name__):
+                self.assertEqual(self.in_project(change=change), "sonnet")
+            shutil.rmtree(self.project / ".claude")
+
+    @unittest.skipIf(os.name == "nt", "links need a privilege on Windows")
+    def test_a_projects_full_id_goes_out_as_its_family_where_its_file_is_a_link(self):
+        # A link on the way to the file can be pointed elsewhere, and neither the file nor its folder shows it.
+        folder, kept = self.project / ".claude" / "agents", self.project / "kept"
+        self.agent("fix", folder=kept)
+        folder.mkdir(parents=True)
+        (folder / "fix.md").symlink_to(kept / "fix.md")
+        self.assertEqual(self.in_project(), "sonnet")
+
+    def test_a_projects_full_id_goes_out_as_its_family_where_the_start_is_not_known(self):
+        self.assertEqual(self.in_project(known=False), "sonnet")
+        self.assertEqual(self.in_project(record=False), "sonnet")
+
+    def test_a_projects_full_id_goes_out_as_its_family_where_the_file_cannot_be_read(self):
+        folder = self.project / ".claude" / "agents"
+        self.agent("other", folder=folder, extra=f"model: {OPUS}\nmodel: {SONNET}\n")
+        self.assertEqual(self.in_project(), "opus")  # the pick for an agent with no file
+
+    def test_a_projects_full_id_goes_out_as_its_family_where_another_file_may_give_the_agent(self):
+        full, folder = f"us.anthropic.{SONNET}", self.project / ".claude" / "agents"
+        self.agent("fix", model=full, folder=folder / "more")
+        self.assertEqual(self.in_project(), "opus")  # the pick for an agent with no file
+        shutil.rmtree(folder)
+        extra = Path(self.tmp.name) / "extra"
+        self.agent("fix", model=OPUS, folder=extra / ".claude" / "agents")
+        given = json.dumps({"fix": {"description": "d", "prompt": "p", "model": OPUS}})
+        many = [part for n in range(20) for part in ("--add-dir", str(extra / str(n)))]  # more than a session start records
+        for launched in (("--add-dir", str(extra)), (*many, "--add-dir", str(extra)), ("--agents", given), ("--setting-sources", "user"),
+                         ("--input-format", "stream-json"), ("--not-an-option",)):
+            with self.subTest(launched=launched[0]):
+                self.assertEqual(self.in_project(launched=launched), "sonnet")
+
+    def test_a_projects_full_id_goes_out_as_its_family_in_a_folder_the_session_did_not_start_with(self):
+        other = Path(self.tmp.name) / "other"
+        self.agent("late", model=f"us.anthropic.{SONNET}", folder=other / ".claude" / "agents")
+        real = self.call
+
+        def there(agent, prompt, **extra):
+            return {**real("late", prompt, **extra), "cwd": str(other)}
+        with mock.patch.object(self, "call", there):
+            self.assertEqual(self.in_project(), "sonnet")
+
+    def test_the_file_times_are_read_only_where_all_else_leaves_a_projects_full_id_unwritten(self):
+        with mock.patch.object(skills, "agent_at_start", side_effect=AssertionError("read")):
+            self.assertEqual(self.in_project(env={**US, "CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}), "sonnet")
+            self.assertEqual(self.in_project(version="2.1.354"), "sonnet")
+            self.assertEqual(self.in_project("sonnet"), "sonnet")
 
     def redone(self, version: str, env: dict, full: str) -> dict:
         """What the hook writes on a redo of an unnamed call that ran on `full`, the ID in CLAUDE_CODE_SUBAGENT_MODEL."""
