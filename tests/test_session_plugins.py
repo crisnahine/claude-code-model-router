@@ -3459,6 +3459,7 @@ class AMarketplaceInALocalFolder(SessionPluginCase):
         self.assertIn("marketplace", told)
         self.assertNotIn("new Claude Code session", told)
 
+    @unittest.skipIf(os.name == "nt", "Windows takes a lone surrogate in a folder's name")
     def test_a_source_no_file_system_takes_names_no_folder(self):
         self.place("haiku", "haiku")
         self.catalog({"name": "pp", "source": "./\ud800"})
