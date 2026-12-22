@@ -3410,6 +3410,55 @@ class AMarketplaceInALocalFolder(SessionPluginCase):
                 self.assertIn("start a new Claude Code session", told)
                 self.assertNotIn("nested", told)
 
+    def test_one_that_moved_to_a_git_source_is_refused_without_the_mod_for_that_session(self):
+        # A clone made anew says nothing: an update of a git marketplace makes one too.
+        iso = lambda at: time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(at))
+        times, base = {}, self.when
+        patch = mock.patch.object(skills.launch, "started", lambda pid: times.get(str(pid)))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+        def session_of(pid: str, began: float):
+            times[pid] = began
+            return mock.patch.dict(os.environ, {"CLAUDE_PID": pid})
+        for first in ("the record", "the hook"):
+            with self.subTest(first=first):
+                times.clear()
+                self.place("haiku", "haiku")
+                with session_of("71", base):
+                    self.start()
+                    self.assertEqual(self.verdicts(), [False, False])
+                moved = lambda: self.known("git", updated=iso(base + 101))
+                with session_of("72", base + 100):
+                    for step in (moved, self.start) if first == "the record" else (self.start, moved):
+                        step()
+                    self.assertEqual(self.verdicts(), [True, False])
+                    self.assertIn("marketplace", self.asked("pp:deploy"))
+                with session_of("73", base + 200):
+                    self.start()
+                    self.assertEqual(self.verdicts(), [False, False])
+                    self.known("git", updated=iso(base + 300))  # an update while the session runs
+                    self.assertEqual(self.verdicts(), [False, False])
+                with session_of("72", base + 100):
+                    self.assertEqual(self.verdicts(), [True, False])
+
+    def test_a_git_one_is_refused_where_no_session_start_told_what_it_was(self):
+        # The first session with the plugin: what Claude Code recorded as it started may have been local before.
+        self.place("haiku", "haiku")
+        for updated, refused in (("2999-01-01T00:00:00.000Z", True), ("2026-01-01T00:00:00.000Z", False)):
+            with self.subTest(updated=updated):
+                (store.data_dir() / "agent-folders.json").unlink(missing_ok=True)
+                self.known("git", updated=updated)
+                self.start()
+                self.assertEqual(self.verdicts(), [refused, False])
+
+    def test_the_refusal_offers_no_new_session_where_the_start_is_not_known(self):
+        self.place("haiku", "haiku")
+        self.began(None)
+        told = self.asked("pp:deploy")
+        self.assertIn("marketplace", told)
+        self.assertNotIn("new Claude Code session", told)
+
     def test_a_source_no_file_system_takes_names_no_folder(self):
         self.place("haiku", "haiku")
         self.catalog({"name": "pp", "source": "./\ud800"})

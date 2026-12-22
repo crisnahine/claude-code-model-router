@@ -1814,7 +1814,9 @@ def _strict(why: str, skill: str, it: str, doubt: tuple[Path, str] | None = None
     if doubt is not None and doubt[1] == "market":
         return (f"the local marketplace of {skill} may have changed its folder or its marketplace.json since Claude Code "
                 f"started, so Claude Code may still run an older copy of the plugin, which the router can't read, {MOD}, so "
-                f"{it} can't run. Ask the user to {NEW_SESSION}, or to {LET_MOD}, or to {NO_LIMIT}.")
+                f"{it} can't run. Ask the user to "
+                f"{NEW_SESSION + ', or to ' if launch.started(os.environ.get('CLAUDE_PID')) is not None else ''}{LET_MOD}, or to "
+                f"{NO_LIMIT}.")
     holder = "a project, personal or --add-dir skill folder or command, or a bundled skill every session offers"
     if doubt is not None and why != "named":
         shown = _shown(doubt[0], project) if project is not None else "a skill file"

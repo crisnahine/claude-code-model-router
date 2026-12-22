@@ -1061,22 +1061,26 @@ def _source_folder(top: Path, source: object) -> Path | None:
 
 
 def market_moved(market: str) -> bool:
-    """Whether what a local marketplace says may have changed since Claude Code started: its file, or where it is."""
-    top = local_markets().get(market)
+    """Whether what a local marketplace says may have changed since Claude Code started: its file, or where it is. One
+    that is local no more counts where the start record holds it, since an update of a git one looks just like a move."""
+    top, began = local_markets().get(market), launch.started(os.environ.get("CLAUDE_PID"))
     if top is None:
-        return False
-    began = launch.started(os.environ.get("CLAUDE_PID"))
+        held = _record(began).get(LOCAL)
+        return isinstance(held, list) and market in held and _written_since(market, began)
+    return began is None or cfg._kept(("market moved", top, began), lambda: _since(
+        top / ".claude-plugin" / "marketplace.json", began)) or _written_since(market, began)
 
+
+def _written_since(market: str, began: float) -> bool:
+    """Whether Claude Code wrote its record of a marketplace at or after `began`, or it can't be read."""
     def read() -> bool:
         from datetime import datetime  # here, not at the top: only a local marketplace needs it
-        if began is None or _since(top / ".claude-plugin" / "marketplace.json", began):
-            return True
         known = _load(plugins_folder() / "known_marketplaces.json").get(market)
         try:
             return datetime.fromisoformat(known["lastUpdated"].replace("Z", "+00:00")).timestamp() >= began
         except (AttributeError, KeyError, OverflowError, TypeError, ValueError):
             return True
-    return cfg._kept(("market moved", market, top, began), read)
+    return cfg._kept(("market written", market, began), read)
 
 
 def _load(path: Path) -> dict:
@@ -1195,6 +1199,7 @@ def _scan(folder: Path, name: str, budget: _Budget, after: float | None = None) 
 
 
 FOLDERS = "agent-folders"  # what each project agents folder was when a Claude Code process's first session started
+LOCAL = "local markets"  # in a process's record, the marketplaces that were local as it started
 
 
 # Before 3.12 Windows gives a 64-bit file number, which ReFS may give two folders; a final path doesn't repeat.
@@ -1251,6 +1256,8 @@ def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = (), sourc
         linked.append([str(main), str(root), *(_there_at(root, kind, began, here) for kind in ("skills", "commands"))])
 
     def keep(data: dict) -> None:
+        last = max((v for v in reversed(list(data.values())) if isinstance(v, dict)), default={},
+                   key=lambda v: v["_at"] if store.is_number(v.get("_at")) else 0)
         # A record lasts while its process runs, so no number of later sessions pushes it out.
         for key in [k for k, v in data.items() if k != str(pid) and not (isinstance(v, dict) and _same_start(v, launch.started(k)))]:
             del data[key]
@@ -1259,6 +1266,10 @@ def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = (), sourc
             data[str(pid)] = {"started": began, "folders": seen, "roots": kept, "through": linked, "made": made,
                               "listed": [str(folder) for folder in listed], "skills": held is not None and
                               _keep_skills(pid, began, held), "_at": store.now()}
+            # One this process moved before this hook ran was still local when the last one started.
+            before = last[LOCAL] if isinstance(last.get(LOCAL), list) else _load(plugins_folder() / "known_marketplaces.json")
+            moved = {m for m in before if isinstance(m, str) and _written_since(m, began)}
+            data[str(pid)][LOCAL] = sorted(moved.union(local_markets()))
         _sweep_skills(data)
     try:
         store.try_update(store.data_dir() / f"{FOLDERS}.json", keep, durable=False, patient=True)
