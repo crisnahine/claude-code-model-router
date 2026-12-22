@@ -274,9 +274,9 @@ NOT_CHECK_TASKS = ["test-setup", "test-clean", "test-seed", "test-env", "test-db
                    "check:format:write", "check-format-write", "check:format:fix"]
 # Tools the reader does not count in any form, so adding one needs a reason.
 NOT_COUNTED = [
-    "next lint", "next lint --strict", "deno task test", "pdm test", "poe test", "invoke test", "inv test",
+    "next lint", "next lint --strict", "pdm test", "invoke test", "inv test",
     "django-admin test", "python -m doctest README.md", "forge test", "npx hardhat test", "hardhat test",
-    "cargo-nextest run", "ansible-lint", "helm lint", "helm lint chart/", "python -m helm lint", "uv run poe test",
+    "cargo-nextest run", "ansible-lint", "helm lint", "helm lint chart/", "python -m helm lint",
     "git checkout -- python -m doctest x.py", "next build", "next dev", "deno task build", "deno run test-server.ts", "pdm install",
     "poe format", "invoke build", "invoke --list", "django-admin migrate", "forge build", "forge fmt",
     "npx hardhat compile", "cargo-nextest list", "helm install x y", "ansible-playbook site.yml", "python -m http.server",
