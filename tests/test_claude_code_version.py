@@ -91,7 +91,8 @@ class WhatIsSent(Versions):
                                     (other + "[profile work]\nregion=ca-central-1  # home\n", "work", "sonnet"),
                                     (other + "[profile 'work']\r\nregion = us-west-2\r\n", "work", "sonnet"),
                                     ("[default]\nregion = us-east-1\n[profile work]\noutput = json\n", "work", SONNET),
-                                    ("[work]\nregion = us-east-1\n", "work", SONNET), ("[profile default]\nregion = us-east-1\n" + other, "", "sonnet"),
+                                    ("[work]\nregion = us-east-1\n", "work", SONNET),
+                                    ("[profile  work]\nregion = us-east-1\n", "work", SONNET), ("[profile default]\nregion = us-east-1\n" + other, "", "sonnet"),
                                     ("[default]\nregion = us-east-1\nregion = eu-west-1\n", "", SONNET),
                                     ("[default]\ns3 =\n  region = us-east-1\n", "", SONNET), ("region = us-east-1", "", SONNET)):
             config.write_bytes(text.encode("utf-8"))

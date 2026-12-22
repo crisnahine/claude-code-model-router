@@ -1303,8 +1303,8 @@ def _loads(path: Path, most: int, source: str, search: _Search) -> bool:
 
 def _newest(path: Path | str) -> float | None:
     """The latest time `path`, or what a link at it leads to, can have been last made, moved or changed, or None where
-    that can't be read. Off Windows nothing sets the status change time back, so a rename, a link swapped in or a set
-    time can't hide a change."""
+    that can't be read. Off Windows nothing sets the status change time back, so a link swapped in or a set time can't hide
+    a change. Nor can a rename, except on HFS+, where only the folder's own time shows it."""
     try:
         own = os.lstat(path)
         # A plain entry gives stat the same answer; a link or a Windows junction leads on.
@@ -1929,9 +1929,14 @@ def _after(before: float, ns: int) -> bool:
     return ns / 1e9 >= before
 
 
+def _entries_moved(info: os.stat_result) -> int:
+    """When something was last made, moved or removed in a folder, in nanoseconds; never a time set ahead of that."""
+    return launch.change_times(info, not WRITE_TIMES)[0]
+
+
 def _written_since(folder: Path, before: float) -> bool:
     try:
-        return os.lstat(folder).st_mtime >= before
+        return _entries_moved(os.lstat(folder)) / 1e9 >= before
     except (OSError, ValueError):
         return True
 
@@ -2025,7 +2030,7 @@ def _snapshot(chains: Iterable[tuple[Path, Path | None]]) -> dict[str, list]:
             if not stat.S_ISDIR(own.st_mode):
                 steps = None
                 break
-            steps[str(step)] = [own.st_dev, own.st_ino, own.st_ctime_ns, above.st_mtime_ns]
+            steps[str(step)] = [own.st_dev, own.st_ino, own.st_ctime_ns, _entries_moved(above)]
             if step == top or step == step.parent:
                 break
             step = step.parent
@@ -3760,7 +3765,7 @@ def _swapped(entry: str, since: float, anchors: set, seen: set[str]) -> str | No
         if (own.st_dev, own.st_ino) in anchors:
             return None
         walked.append((Path(folder), own))
-        if late(own.st_ctime_ns) and late(above.st_mtime_ns):
+        if late(own.st_ctime_ns) and late(_entries_moved(above)):
             if any(_proven(step, seen_as, None, late, anchors) for step, seen_as in walked):
                 return None
             return folder

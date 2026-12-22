@@ -1051,6 +1051,39 @@ class AChangeAfterTheLoad(NestedCase):
 
 
 @OFF_WINDOWS
+class ATreeDatedAhead(NestedCase):
+    """With real file times: a package and the folders above it dated ahead of the clock, as `unzip` or `rsync -a` can
+    leave them."""
+
+    def dated(self) -> None:
+        ahead = time.time() + 13 * 3600
+        for path in [self.copy, *list(self.copy.parents)[:5]]:
+            os.utime(path, (ahead, ahead))
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(skills.launch, "AHEAD_NS", 3 * 10**9)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.dated()
+        time.sleep(0.1)
+        self.began(time.time())
+        self.t, self.gap = time.time(), 0.01
+        self.loads()
+        time.sleep(0.1)
+
+    def test_a_file_added_in_the_package_changes_nothing(self):
+        (self.web / "new.ts").write_bytes(b"x")
+        self.assertEqual(self.at(), "")
+
+    def test_a_package_swapped_in_and_dated_ahead_too_refuses(self):
+        os.rename(self.web, self.project / "apps" / "old")
+        self.put(FORK.format("haiku").encode(), self.web / ".claude" / "skills", name="deploy")
+        self.dated()
+        self.assertIn("changed after that", self.at())
+
+
+@OFF_WINDOWS
 class ChurnAfterTheLoad(NestedCase):
     """With real file times and no margin: ordinary changes in and around the package after a load, the skill file
     untouched. A folder counts as moved only where no record shows it is the folder it was."""

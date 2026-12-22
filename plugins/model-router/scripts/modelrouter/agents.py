@@ -1296,8 +1296,8 @@ def _there_at(tree: Path, kind: str, began: float, made: bool) -> bool:
 
 def _since(path: Path, began: float) -> bool:
     """Whether `path` itself, not what a link leads to, was made, moved or changed at or after `began`, or can't be read,
-    by `launch.changed_by`. Off Windows nothing sets the status change time back, so a link, a move or a reset time can't
-    hide a change."""
+    by `launch.changed_by`. Off Windows nothing sets the status change time back, so a link or a reset time can't hide a
+    change. Nor can a move, except on HFS+, where only the folder's own time shows it."""
     try:
         info = os.lstat(path)
     except (OSError, ValueError):

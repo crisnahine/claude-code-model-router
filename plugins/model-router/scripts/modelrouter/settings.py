@@ -1136,7 +1136,7 @@ class Snapshot:
         for line in (store.read_head(path, 1 << 20) or b"").decode("utf-8", "replace").splitlines():
             line = re.split(r"(?:^|\s)[;#]", line)[0].rstrip()
             if line.startswith("["):
-                section = re.sub(r"""^\[profile\s+(["']?)(.+)\1\]$""", r"[profile \2]", line)
+                section = re.sub(r"""^\[profile\s(["']?)([^\s"']+)\1\]$""", r"[profile \2]", line)
             elif value := re.fullmatch(r"region\s*=\s*(\S+)", line):
                 found[section] = value[1]
         name = os.environ.get("AWS_PROFILE") or "default"
