@@ -623,6 +623,8 @@ def build(base: dict, user: dict | None = None, project: dict | None = None) -> 
         older_aliases={k: dict(v) for k, v in (base.get("older_aliases") or {}).items()
                        if not k.startswith("$") and isinstance(v, dict)},
         later_aliases={k: v for k, v in later.items() if k in models and isinstance(v, str)},
+        blocked_aliases={k: tuple(i for i in v if isinstance(i, str)) for k, v in (base.get("blocked_aliases") or {}).items()
+                         if k in models and isinstance(v, list)},
         later_from=tuple(int(n) for n in str(later.get("from") or "").split(".") if n.isdecimal()),
         session={k: v for k, v in (base.get("session") or {}).items() if k in models and v in EFFORTS},
         rules=_rules(base.get("agents") or {}, mine.get("agents") or {}, theirs.get("agents") or {}, held),

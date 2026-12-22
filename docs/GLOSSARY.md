@@ -48,7 +48,7 @@ The project's own words, and the code behind each.
 
 **Ladder**: the five levels, each a `needs` strength and an effort (`ladder.py`, `config/models.json`).
 
-**Lagging alias**: a family whose alias runs an older model on this provider and Claude Code version (`older_aliases`, less the families `later_aliases` lifts). The mod sends its newest ID instead (`Snapshot.newest_id`); where none goes out, the router's own pick moves one family up (`Registry.past_lag`).
+**Lagging alias**: a family whose alias runs an older model than `newest`, because of the provider and Claude Code version (`older_aliases`, less `later_aliases`), a pin, `modelOverrides` or a list. The mod sends the newest ID where it can (`Snapshot.newest_id`); where none goes out, the router's own pick moves one family up (`Registry.past_lag`).
 
 **Launch environment**: the environment the Claude Code process `CLAUDE_PID` names started with, read by variable name on macOS and Linux, which a settings file's `env` block doesn't change (`launch.environ`).
 

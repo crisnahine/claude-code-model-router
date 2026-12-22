@@ -46,6 +46,7 @@ class Facts:
     listed: frozenset = frozenset()  # a closed family whose exact ID a project's rule names and the lists permit
     definition: dict | None = None  # agents.find, or the engine's stand-in for its own agents
     parent: str | None = None  # the model an agent without one inherits, when known
+    near: str | None = None  # the family of the conversation the call comes from, as the hook or the mod names its model
     earlier: dict | None = None  # the run a marked redo climbs from; None when its own model and effort already ask for more
     on_record: bool = True  # False when `earlier` is what a marked redo would run at unmarked, not a finished run
     redoes: Level | None = None  # the level of the run a redo that runs as named redoes
@@ -1016,9 +1017,10 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     final = reg.past_lag(clamped, within, facts.lagging) if chosen else clamped
     # The call stays on the model it would have run on where none under the bound is current, or where a file the router
     # can't read may name an alias that no run has placed yet.
-    if (chosen and (final in facts.lagging or final in facts.unsure and agents.blind(definition)) and out["was"] in usable
-            and reg.stronger(out["was"], final) and not (top and reg.stronger(out["was"], top))):
-        final = out["was"]
+    stays = out["was"] or (None if special or env_default or own_model or definition is None else facts.near)
+    if (chosen and (final in facts.lagging or final in facts.unsure and agents.blind(definition)) and stays in usable
+            and reg.stronger(stays, final) and not (top and reg.stronger(stays, top))):
+        final = stays
     out["version"] = _version(reg, named, final)
     # Only the user's own exact ID reopens a family the lists close (`spawn._usable`), never a project's.
     project_id = (source == "rule" and clamped != target and target in facts.listed and not reg.family(rule.model)

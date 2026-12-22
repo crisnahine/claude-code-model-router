@@ -206,6 +206,8 @@ def _model_choice(snap: settings.Snapshot, family: str | None, name: str, launch
         return None  # its alias may run an older model, and the pick is kept for new sessions, where an ID would go stale
     # An alias that runs an older model here moves to the family's newest ID, or the family is left out.
     lagging = name in snap.older
+    if name != family and not lagging and (name in snap.lagging or snap.alias_runs(name) == ""):
+        return None  # the user's pin or a list keeps the alias off the newest version
     model = None if name == family else reg.newest_id(name, options.provider, snap.allowed, snap.health) if lagging else name
     if name != family and not model:
         return None

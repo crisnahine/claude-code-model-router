@@ -66,7 +66,7 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
                                                      snap.options.workflow_model))
     found = router.Facts(agent=agent, tool_input=tool_input, usable=usable, closed=closed, blocked=blocked,
                          doubtful=doubtful, listed=listed,
-                         definition=definition, parent=parent, teammate=teammate, workflow=workflow,
+                         definition=definition, parent=parent, near=snap.near_family, teammate=teammate, workflow=workflow,
                          session_effort=session_effort, spawner_effort=spawner_effort, turn_effort=turn_effort, effort_caps=caps,
                          effort_lock=snap.effort_lock,
                          lagging=snap.lagging, unsure=snap.unsure, held_out=snap.held_out, managed=managed, policy_unread=unread, project_pins=project,
@@ -282,12 +282,22 @@ def exact(snap: settings.Snapshot, decision: dict) -> str | None:
 
 
 def kept(snap: settings.Snapshot, decision: dict, facts: router.Facts) -> str | None:
-    """The exact ID the hook leaves unwritten, which is only one that runs without being written: the call's own, or the
-    model of an agent file the plugin trusts. Any other, a rule's or a project's, is written as the alias."""
+    """The exact ID the hook leaves unwritten, which is only one that runs without being written: the call's own, the model
+    of an agent file the plugin trusts, or the user's CLAUDE_CODE_SUBAGENT_MODEL. Any other, a rule's or a project's, is
+    written as the alias, and so is any but the variable's where the call must name a model (`router.needs_model`)."""
     version = exact(snap, decision)
     if not version:
         return None
     named, definition = facts.tool_input.get("model"), facts.definition or {}
+    if router.needs_model(facts, snap.options, snap.registry):
+        # Naming the family would run an older version than the variable's, so only a limit the user set does that.
+        family = decision["model"]
+        runs = cfg.version(snap.runs_as(family, sent=False) or "", family)
+        return version if (version == snap.options.subagent_model and definition and not definition.get("model")
+                           and not definition.get("inherits") and not agents.blind(definition)
+                           and not (snap.options.cap or snap.options.floor)
+                           and "CLAUDE_CODE_SUBAGENT_MODEL" not in facts.project_pins
+                           and () < runs < cfg.version(version, family)) else None
     own = (not named and definition.get("model") == version and definition.get("source") != "project"
            and not agents.blind(definition))
     return version if named == version or own else None

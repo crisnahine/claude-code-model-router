@@ -18,6 +18,8 @@ MODE_ALIASES = ("best", "opusplan", "default")  # aliases with no family of thei
 # Where a blocked family alias moves to the newest permitted version (https://code.claude.com/docs/en/model-config.md).
 # None is the Anthropic API.
 SUBSTITUTING = (None, "anthropic_aws")
+# Where live requests showed it move to a listed version too, though not from the user's own pin.
+MOVING = (*SUBSTITUTING, "bedrock", "vertex", "foundry")
 MAX_ENTRIES = 200
 MAX_CHARS = 200
 # effortLevel and lockedEffortLevel take no "max"; maxEffortLevel takes all five (https://code.claude.com/docs/en/model-config.md).
@@ -143,43 +145,67 @@ class Allowlist:
 
     def permitted(self, reg: Registry, sendable: frozenset = frozenset(),
                   ids: Mapping[str, str] | None = None) -> set[str]:
-        """Registry models the lists leave open; an allow entry matches its family (claude-opus-4-6 permits opus), or the
-        ID ANTHROPIC_DEFAULT_<FAMILY>_MODEL gives it. Where the alias doesn't move, the version it runs must be open too:
-        the one in `ids` (`Snapshot.list_ids`), else the version the provider's alias runs. An entry in a provider's own
-        form, or one that equals such an ID, opens its family whatever that version, see `falls_back`."""
+        """Registry models the lists leave open: an allow entry opens its family (claude-opus-4-6 permits opus), or the one
+        whose ANTHROPIC_DEFAULT_<FAMILY>_MODEL it equals. `Snapshot.alias_runs` says which version runs there. A deny entry
+        closes a family, and where the alias doesn't move, the one whose alias runs the version it names: that in `ids`
+        (`Snapshot.list_ids`), else the provider's own."""
         names = set(reg.models)
-        opened = set(self._native(reg)) | self._pinned(reg)
         if self.allow is not None:
-            names &= {reg.family(e, twins=False) for e in _effective(reg, self.allow)} | opened
+            names &= {reg.family(e, twins=False) for e in _effective(reg, self.allow)} | set(self._native(reg)) | self._pinned(reg)
         if self.deny is not None:
             blocked = {_blocked_family(reg, e) for e in self.deny} - {None}
             # A project's model that resolves to a blocked family, such as `best`, goes with it.
             names = {n for n in names if reg.family(n) not in blocked}
         if self.provider in SUBSTITUTING:
             return names
-        # Where the alias doesn't move, the version it runs must be permitted too, unless the newest ID is sent instead.
-        runs = {**(reg.older_aliases.get(self.provider or "") or {}), **(ids or {})}
-        return {n for n in names if n not in reg.newest or n in sendable
-                or (replace(self, allow=None) if n in opened else self).lists_permit(reg, n, runs.get(n, reg.newest[n]))}
+        runs, denied = {**(reg.older_aliases.get(self.provider or "") or {}), **(ids or {})}, replace(self, allow=None)
+        return {n for n in names if n not in reg.newest or n in sendable or denied.lists_permit(reg, n, runs.get(n, reg.newest[n]))}
 
     def _pinned(self, reg: Registry) -> set[str]:
         """The families whose ANTHROPIC_DEFAULT_<FAMILY>_MODEL is an allow entry."""
         listed = {_bare(e) for e in self.allow or ()}
         return {n for n in reg.models if _bare(_pin(n) or "") in listed}
 
-    def falls_back(self, reg: Registry, name: str, moves: bool, near: str) -> bool:
-        """Whether the lists leave family `name` open and still block the ID its alias runs, so Claude Code runs the call
-        on the conversation's model (measured on 2.1.351, 2.1.352 and 2.1.354). With `moves`, as from 2.1.354 on, it runs
-        a blocked alias on a version the list names in the provider's form, under the prefix of `near`, the conversation's model."""
-        if self.allow is None or self.provider in SUBSTITUTING:
-            return False
-        if pin := _pin(name):
-            return name not in self._pinned(reg) and not self.lists_permit(reg, name, pin.strip().lower())
-        runs = (reg.older_aliases.get(self.provider or "") or {}).get(name) or reg.newest.get(name)
-        if not runs or name not in self._native(reg):
-            return False
-        native = self._native(reg, _prefix(near)).get(name)
-        return not native or not moves and version(runs, name) not in native
+    def alias_runs(self, reg: Registry, name: str, runs: str, later: bool, near: str) -> str:
+        """The ID family `name`'s alias runs where it, or the user's pin, resolves to `runs`: that ID where the lists permit it,
+        else the version Claude Code moves the alias to (`blocked_aliases` in models.json), or "" where the call runs on `near`,
+        the conversation's model. `later` is a Claude Code from `later_from` on."""
+        if self.allow is None and not (self.deny and self.provider in SUBSTITUTING):
+            return runs
+        if _pin(name):
+            if name in self._pinned(reg) or self.lists_permit(reg, name, runs.strip().lower()):
+                return runs
+            if self.provider not in SUBSTITUTING:
+                return ""
+            runs = later and reg.later_aliases.get(name) or reg.newest.get(name, "")
+        ids = [runs]
+        # Bedrock moves a `sonnet` that runs Sonnet 4.5 nowhere, and from `later_from` on to an exact version an entry names.
+        if self.provider in MOVING and not (self.provider == "bedrock" and name in reg.later_aliases
+                                            and version(runs, name) < version(reg.newest.get(name, ""), name)):
+            ids += reg.blocked_aliases.get(name, ())
+        if self.provider == "bedrock" and later:
+            found = self._native(reg, _prefix(near)).get(name, ())
+            ids += [f"claude-{name}-" + "-".join(map(str, v)) for v in sorted(found, reverse=True) if len(v) > 1]
+        return next((i for i in ids if i and self.alias_permits(reg, name, i, near)), "")
+
+    def _as_checked(self, reg: Registry, name: str, near: str) -> tuple[str, ...]:
+        """The allow entries that can match the ID an alias of family `name` runs, in the Claude API form. Claude Code checks the
+        provider's own ID: on Bedrock one with the prefix of `near`, on Agent Platform one with a date before 4.6."""
+        plain, kept = set(reg.models) | set(reg.aliases), []
+        for entry in _effective(reg, self.allow or ()):
+            own, found = self._own_form(entry), version(entry, name)
+            if _bare(entry) in plain:
+                matches = True
+            elif self.provider == "bedrock":
+                matches = own and _prefix(near) in ("", _prefix(entry))
+            elif self.provider == "vertex":
+                matches = own or not (len(found) == 2 and found < (4, 6))
+            else:
+                matches = not own
+            if matches:
+                entry = _bare(entry).rpartition("/")[2].rpartition("anthropic.")[2]
+                kept.append(re.sub(r"[-@]20\d{6}(-v\d+(:\d+)?)?$|-v\d+(:\d+)?$", "", entry))
+        return tuple(kept)
 
     def own_id(self, reg: Registry, name: str, model_id: str, near: str) -> str | None:
         """The allow entry that names `model_id` in the provider's own form under the prefix of `near`, the conversation's
@@ -204,11 +230,10 @@ class Allowlist:
                 found.setdefault(family, set()).add(version(entry, family))
         return found
 
-    def alias_permits(self, reg: Registry, name: str, model_id: str) -> bool:
-        """Whether family `name`'s alias may run `model_id`, which an entry can name by a provider's own ID too."""
-        if version(model_id, name) in self._native(reg).get(name, ()):
-            return replace(self, allow=None).lists_permit(reg, name, model_id)
-        return self.lists_permit(reg, name, model_id)
+    def alias_permits(self, reg: Registry, name: str, model_id: str, near: str) -> bool:
+        """Whether the lists let family `name`'s alias run `model_id` in a conversation on `near`."""
+        lists = self if self.allow is None else replace(self, allow=self._as_checked(reg, name, near))
+        return lists.lists_permit(reg, name, model_id)
 
     def lists_permit(self, reg: Registry, name: str, model_id: str) -> bool:
         """Whether availableModels and deniedModels let the full ID `model_id` of family `name` run."""
@@ -227,9 +252,18 @@ class Allowlist:
         return self.deny is None or not any(names(map(str.lower, self.deny), True, asked) for asked in (model_id, bare))
 
     def permits_id(self, reg: Registry, name: str, model_id: str) -> bool:
-        """Whether the full ID of family `name` may run: not ruled out by the lists or by
-        modelOverrides, which Claude Code applies to the ID itself."""
-        return self.lists_permit(reg, name, model_id) and not self.overrides
+        """Whether the full ID of family `name` may be sent: the lists let it run and modelOverrides doesn't rule it out."""
+        return self.lists_permit(reg, name, model_id) and not self.maps_other(reg, name, model_id)
+
+    def maps_other(self, reg: Registry, name: str, model_id: str) -> bool:
+        """Whether modelOverrides, which Claude Code applies to the ID itself, maps family `name` and leaves `model_id` out or
+        runs it on an older version: the user chose what that family runs. True too where the maps weren't sent."""
+        if self.overrides and not self.ids:
+            return True
+        ids = dict(self.ids)
+        if model_id not in ids:
+            return any(reg.family(key, twins=False) == name for key in ids)
+        return () < version(ids[model_id], name) < version(model_id, name)
 
     def effort_cap(self, reg: Registry, name: str | None, model_id: str | None = None) -> str | None:
         """The highest effort `name`'s family may run at as `model_id`, or None: the lowest cap of any source, where its

@@ -1098,7 +1098,7 @@ class Snapshot:
         if self.options.provider in (UNKNOWN, *ALIAS_ONLY) or () < self.claude_code < reg.later_from:
             return {}
         return {n: i for n, i in reg.later_aliases.items()
-                if not os.environ.get(f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL") and self.allowed.alias_permits(reg, n, i)}
+                if not os.environ.get(f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL") and self.allowed.alias_permits(reg, n, i, self._near)}
 
     @cached_property
     def later(self) -> dict[str, str]:
@@ -1149,7 +1149,7 @@ class Snapshot:
         if self.claude_code and name not in (self.registry.older_aliases.get(self.options.provider or "") or ()):
             return
         ran, later = cfg.version(ran_as, name), self.maybe_later.get(name)
-        if ran and later and name not in self.parent_ids and not self.allowed.overrides:
+        if ran and later and name not in self.parent_ids and not self.allowed.maps_other(self.registry, name, ""):
             older = ran < cfg.version(later, name)
             if self._ran_older(name) is not older:
                 health.saw_alias(name, older, self._where, self.options.provider)
@@ -1181,6 +1181,16 @@ class Snapshot:
         model = (self.hook_input or {}).get("parent_model") or (self.hook_input or {}).get("model")
         return model if isinstance(model, str) else ""
 
+    @property
+    def near_family(self) -> str | None:
+        """The family of the conversation's model, a model the user's or managed modelOverrides or the user's pin names too."""
+        model, reg = self._near, self.registry
+        found = next(iter(self.parent_ids), None) or reg.family(model) or self.placed(model)
+        if found or not model:
+            return found
+        maps = self._override_maps(("project", "local"))
+        return next((reg.family(i) for i, own in maps.items() if _plain_name(own) == _plain_name(model)), None)
+
     @cached_property
     def older(self) -> dict[str, str]:
         """Each family whose alias runs an older model than its `newest` here, or may (`unsure`), and that model's ID."""
@@ -1205,13 +1215,26 @@ class Snapshot:
 
     @cached_property
     def lagging(self) -> frozenset[str]:
-        """Families whose alias runs an older model here with no newest ID sent in its place, unless the user pinned the
-        family's model; the router's own pick moves one family up from them, and an alias-only provider has none."""
-        if self.options.provider in ALIAS_ONLY:
-            return frozenset()
-        return frozenset(n for n in self.older
-                         if n not in self.sendable and not os.environ.get(f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL")
-                         and not self._parent_current(n))
+        """Families whose alias runs an older model than `newest` here with no newest ID sent in its place, by the provider's
+        table or as the user's pin, override or list leaves it; the router's own pick moves one family up from them."""
+        return frozenset(n for n in self.registry.models
+                         if n not in self.sendable and not self._parent_current(n) and self._behind(n))
+
+    def _behind(self, name: str) -> bool:
+        reg, newest = self.registry, self.registry.newest.get(name)
+        if name in self.older and not os.environ.get(f"ANTHROPIC_DEFAULT_{name.upper()}_MODEL"):
+            # `later` holds nothing on Mantle, whose alias still runs the later model from that version on.
+            return not (self.options.provider == "mantle" and name in reg.later_aliases and () < reg.later_from <= self.claude_code)
+        if not newest or name in self.parent_ids:
+            return False
+        ran = self.alias_runs(name) or ""
+        return () < cfg.version(self.overrides.get(ran.lower(), ran), name) < cfg.version(newest, name)
+
+    def alias_runs(self, name: str) -> str | None:
+        """The model ID family `name`'s alias runs here once the user's pin and the lists count, "" where Claude Code runs the
+        call on the conversation's model instead (`Allowlist.alias_runs`), or None where no table names one."""
+        runs, later = self.runs_as(name, sent=False), () < self.registry.later_from <= self.claude_code
+        return runs and self.allowed.alias_runs(self.registry, name, runs, later, self._near)
 
     def _parent_current(self, family: str) -> bool:
         """Whether a subagent naming `family`'s alias runs the parent's model, at or past the family's newest."""
@@ -1274,16 +1297,16 @@ class Snapshot:
 
     @cached_property
     def held_out(self) -> frozenset[str]:
-        """The families whose call Claude Code would run on the conversation's model (`Allowlist.falls_back`), where that
-        is past the user's cap or not known."""
+        """The families the lists open and whose call Claude Code would still run on the conversation's model (`alias_runs`),
+        where that is past the user's cap or not known."""
         reg, cap = self.registry, self.options.cap
-        if not cap or self.allowed.allow is None:
+        if not cap or self.allowed.allow is None and not self.allowed.deny:
             return frozenset()
         parent = reg.family(self._near) or self.placed(self._near) or next(iter(self.parent_ids), None)
         if not any(reg.stronger(n, cap) for n in ([parent] if parent else reg.models)):
             return frozenset()
-        moves = not () < self.claude_code < reg.later_from
-        return frozenset(n for n in reg.models if n not in self.sendable and self.allowed.falls_back(reg, n, moves, self._near))
+        return frozenset(n for n in self.allowed.permitted(reg, self.sendable, self.list_ids)
+                         if n not in self.sendable and self.alias_runs(n) == "")
 
     @cached_property
     def declared(self) -> dict[str, str]:

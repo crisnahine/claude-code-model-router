@@ -65,6 +65,7 @@ class Registry:
     newest: Mapping[str, str] = field(default_factory=dict)
     older_aliases: Mapping[str, Mapping[str, str]] = field(default_factory=dict)  # provider: family: the ID its alias runs
     later_aliases: Mapping[str, str] = field(default_factory=dict)  # family: the ID its alias runs from later_from on
+    blocked_aliases: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # family: the IDs a blocked alias moves to
     later_from: tuple[int, ...] = ()  # the first Claude Code version later_aliases holds for
     session: Mapping[str, str] = field(default_factory=dict)  # family: its lowest effort for a recommended main session
     rules: Mapping[str, Rule] = field(default_factory=dict)
@@ -110,7 +111,7 @@ class Registry:
                 or os.environ.get(f"ANTHROPIC_DEFAULT_{str(name).upper()}_MODEL")):
             return None
         if not allowed.permits_id(self, name, model_id):
-            model_id = None if near is None or allowed.overrides else allowed.own_id(self, name, model_id, near)
+            model_id = None if near is None or allowed.maps_other(self, name, model_id) else allowed.own_id(self, name, model_id, near)
         return model_id if model_id and table.healthy(model_id) else None
 
     def available(self, cap: str | None = None, *, floor: str | None = None, allowed: allowlist.Allowlist | None = None,
