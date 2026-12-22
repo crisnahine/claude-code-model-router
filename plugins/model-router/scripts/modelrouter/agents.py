@@ -1373,20 +1373,24 @@ def blind(definition: dict | None) -> bool:
     return bool(definition and (definition.get("unread") or definition.get("model_unread")))
 
 
-def _project(name: str, projects: list[Path], budget: _Budget, after: float | None = None) -> dict | None:
+def _project(name: str, projects: list[Path], budget: _Budget, after: float | None = None,
+             either: list[dict] | None = None) -> dict | None:
     """The project's agent `name`, nearest folder first. A folder Claude Code may read differently, two files of the one
     name, or the same name with another model in a second folder give a stand-in with no model of its own, which the
-    router holds to the cap as it does any agent that names none."""
-    chosen = None
+    router holds to the cap as it does any agent that names none. Where every folder was read, `either` gets each file's
+    definition with that stand-in, since any of them may run."""
+    found, twins = [], False
     for folder in projects:
         matches, unread = _scan(folder / ".claude" / "agents", name, budget, after)
-        if unread or len(matches) > 1:
+        if unread:
             return _stand_in(name)
-        if matches and chosen is None:
-            chosen = matches[0]
-        elif matches and (matches[0]["model"], matches[0]["inherits"]) != (chosen["model"], chosen["inherits"]):
-            return _stand_in(name)
-    return chosen
+        twins = twins or len(matches) > 1
+        found += matches
+    if twins or len({(d["model"], d["inherits"], blind(d)) for d in found}) > 1:
+        if either is not None:
+            either += found
+        return _stand_in(name)
+    return found[0] if found else None
 
 
 AGENTS_JSON_MAX = 1 << 20  # what this reader takes of a `--agents` file
@@ -1470,22 +1474,34 @@ def at_start(name: str, project: Path, added: Iterable[Path], began: float) -> d
     return _stand_in(name) if linked else _project(name, folders, budget, began)
 
 
-def _in_listed(name: str, folders: list[Path], budget: _Budget, after: float | None) -> dict | None:
+def _in_listed(name: str, folders: list[Path], budget: _Budget, after: float | None,
+               either: list[dict] | None = None) -> dict | None:
     """The agent `name` of the folders a local settings file lists, which Claude Code ranks below the project's agents and
     above the user's. With `after`, only a change to a file of that name counts, since other work may change such a folder."""
-    found = _project(name, folders, budget)
+    found = _project(name, folders, budget, either=either)
     changed = found and after is not None and any(
         agent["name"] == name and _changed(path, after) for folder in folders
         for path, agent in _folder(folder / ".claude" / "agents", budget)[0])
+    if changed and either is not None:
+        either.clear()
     return _stand_in(name) if changed else found
 
 
-def find_each(agent_type: str, project: Path, first: Iterable[Path] = (), **lookup) -> list[tuple[dict, Path | None, Path | None]]:
+def find_each(agent_type: str, project: Path, first: Iterable[Path] = (), start: Path | None = None,
+              **lookup) -> list[tuple[dict, Path | None, Path | None]]:
     """Each definition the agent's name may run, with its file and plugin folder where it is a plugin's. A colon name gives
-    one from each `first` plugin folder and the installed one, since either may run; else `find` gives one."""
+    one from each `first` plugin folder and the installed one, since either may run; else `find` gives one, or each of the
+    files between which it can't tell. With `start`, the session's start folder, the user's own agent of the name comes
+    with a project file from any other folder: Claude Code ranks that file below the user's until its folder is trusted."""
     if ":" not in agent_type:
-        found = find(agent_type, project, **lookup)
-        return [(found, None, None)] if found else []
+        either: list[dict] = []
+        found = find(agent_type, project, either=either, **lookup)
+        each = either or ([found] if found else [])
+        if start and found and found["source"] == "project":
+            own = _search([("user", store.claude_home() / "agents")], agent_type)
+            if own and not _scan(start / ".claude" / "agents", agent_type, _run or _Budget())[0]:
+                each = [*each, own]
+        return [(definition, None, None) for definition in each]
     plugin, name = agent_type.split(":", 1)
     leaf, each = name.split(":")[-1], []
     for root in first:
@@ -1503,13 +1519,13 @@ def find_each(agent_type: str, project: Path, first: Iterable[Path] = (), **look
 
 def find(agent_type: str, project: Path, every: bool = False, added: Iterable[Path] = (),
          after: float | None = None, listed: Iterable[Path] = (), first: Iterable[Path] = (),
-         where: list[Path] | None = None) -> dict | None:
+         where: list[Path] | None = None, either: list[dict] | None = None) -> dict | None:
     """The agent's definition, or None when it can't be found, so an agent we can't see keeps any model of its own. With
     `every`, project agents come from every folder Claude Code loads them from, whoever owns it, and `added` folders'
     own `.claude/agents`, for a check that only refuses; `listed` folders' come after those. With `after`, a project file
     of the agent's name changed since then gives the stand-in. A plugin agent is looked for in the `first` plugin folders
     before the installed ones: a session's plugin replaces an installed one of its name. `where` gets a plugin agent's
-    file."""
+    file, and `either` the definitions a stand-in for more than one readable file may run."""
     if ":" in agent_type:
         plugin, name = agent_type.split(":", 1)
         leaf = name.split(":")[-1]
@@ -1535,7 +1551,7 @@ def find(agent_type: str, project: Path, every: bool = False, added: Iterable[Pa
     else:
         folders = cfg.project_folders(project)
     budget = _run or _Budget()
-    found = _project(agent_type, folders, budget, after) or _in_listed(agent_type, list(listed), budget, after) \
+    found = _project(agent_type, folders, budget, after, either) or _in_listed(agent_type, list(listed), budget, after, either) \
         or _search([("user", store.claude_home() / "agents")], agent_type)
     if found:
         return found

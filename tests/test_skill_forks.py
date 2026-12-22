@@ -2048,6 +2048,257 @@ class AForkSkillThatNamesNoModelRunsOnTheSessionsModel(SkillCase):
         self.assertEqual(self.asked(), "")
 
 
+class AForkThatNamesItsOwnModelNeedsNoAgentFile(SkillCase):
+    """Measured on Claude Code 2.1.351, 2.1.352 and 2.1.354: a fork runs on the model its skill names, whatever agent it
+    names and whatever changed in the agents folder."""
+
+    def setUp(self):
+        super().setUp()
+        self.options(max_tier="sonnet")
+
+    def test_an_agent_the_hook_cannot_find_or_read_does_not_matter(self):
+        self.agent("other", "opus")
+        for front in ("model: haiku\n", "model: inherit\n", "model: haiku\nagent: ghost\n", "model: inherit\nagent: ghost\n"):
+            with self.subTest(front=front):
+                self.put("context: fork\n" + front)
+                with mock.patch.object(agents.launch, "started", return_value=time.time() - 60), \
+                        mock.patch.object(skills, "_unheld", lambda *args: ""):
+                    self.assertEqual(self.asked(), "")
+        self.put("context: fork\nmodel: opus\nagent: ghost\n")
+        self.assertIn("on opus, above the max_tier", self.asked())
+
+    def test_with_the_mod_a_changed_agents_folder_holds_no_fork_that_names_no_agent(self):
+        self.held()
+        self.agent("other", "opus")
+        self.put("context: fork\n")
+        with mock.patch.object(agents.launch, "started", return_value=time.time() - 60):
+            self.assertEqual(self.asked(), "")
+            self.agent("general-purpose", "opus")
+            self.assertIn("on opus, above the max_tier", self.asked())
+            self.options(CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="opus")
+            (self.project / ".claude" / "agents" / "general-purpose.md").unlink()
+            self.assertIn("the agent general-purpose", self.asked())
+
+    def test_a_forced_variable_keeps_the_refusal(self):
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
+        self.put("context: fork\nmodel: haiku\nagent: ghost\n")
+        self.assertIn("the agent ghost", self.asked())
+
+    def test_with_no_limit_an_unknown_agent_hides_no_model_above_the_sessions(self):
+        self.options(max_tier="none")
+        self.put("context: fork\nmodel: opus\nagent: ghost\n")
+        self.assertIn("above the session's model", self.asked())
+        self.put("context: fork\nagent: ghost\n")
+        self.assertEqual(self.asked(), "")
+
+
+class AForkASubagentCallsIsJudgedByThatAgentsModel(SkillCase):
+    def setUp(self):
+        super().setUp()
+        self.session_on("claude-fable-5-2")
+        self.options(max_tier="sonnet")
+        self.put("context: fork\n")
+
+    def called(self, model: str | None, name: str = "forky") -> str:
+        """The refusal's text for a Skill call from a subagent whose model the hook input gives as `model`."""
+        out = hooks.pre_skill({"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill", "agent_id": "a1",
+                               "agent_type": "general-purpose", "tool_input": {"skill": name}, **({"model": model} if model else {})})
+        return ((out or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason", "")
+
+    def test_it_runs_inside_the_limits_and_is_refused_outside_them(self):
+        for front in ("context: fork\n", "context: fork\nmodel: inherit\n"):
+            with self.subTest(front=front):
+                self.put(front)
+                self.assertEqual(self.called("claude-sonnet-5-6"), "")
+                self.assertEqual(self.called("claude-haiku-5-5"), "")
+                text = self.called("claude-opus-5-6")
+                self.assertIn("the model of the agent that called it, opus, above the max_tier", text)
+                self.assertNotIn("change the session's model", text)
+        self.options(min_tier="sonnet")
+        self.assertIn("haiku, below the min_tier", self.called("claude-haiku-5-5"))
+
+    def test_the_id_counts_as_it_is_whatever_the_alias_runs(self):
+        self.options(ANTHROPIC_DEFAULT_SONNET_MODEL="claude-fable-5-2")
+        self.assertEqual(self.called("claude-sonnet-5-6"), "")
+        self.assertIn("fable, above", self.called("claude-fable-5-2"))
+
+    def test_a_model_the_hook_cannot_place_or_does_not_get_refuses(self):
+        for model in (None, "my-odd-arn"):
+            with self.subTest(model=model):
+                self.assertIn("agent that called it, which the router can't tell", self.called(model))
+
+    def test_the_variable_and_the_agents_file_still_come_first(self):
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus")
+        self.assertIn("on opus, above", self.called("claude-sonnet-5-6"))
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="inherit")
+        self.agent("general-purpose", "opus")
+        self.assertIn("on opus, above", self.called("claude-sonnet-5-6"))
+
+    def test_explore_called_by_a_fable_agent_is_judged_as_opus(self):
+        self.put("context: fork\nagent: Explore\n")
+        self.assertIn("on opus, above", self.called("claude-fable-5-2"))
+        self.options(max_tier="opus")
+        self.assertEqual(self.called("claude-fable-5-2"), "")
+
+    def test_the_mods_guard_holds_it_on_any_model(self):
+        self.held()
+        self.assertEqual(self.called("claude-opus-5-6"), "")
+        self.assertEqual(self.called(None), "")
+        self.options(CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="opus")
+        self.assertIn("opus, above the max_tier", self.called("claude-opus-5-6"))
+
+    def test_with_a_floor_alone_the_guard_leaves_an_unknown_model_so_the_hook_refuses_it(self):
+        self.held()
+        self.options(max_tier="none", min_tier="sonnet")
+        self.assertEqual(self.called("claude-opus-5-6"), "")
+        self.assertIn("which the router can't tell", self.called("my-odd-arn"))
+
+
+class AForkToAnAgentMoreThanOneFileNames(SkillCase):
+    def setUp(self):
+        super().setUp()
+        self.session_on("claude-opus-5-6")
+        self.options(max_tier="opus")
+        self.put("context: fork\nagent: worker\n")
+        self.agents = self.project / ".claude" / "agents"
+
+    def twin(self, model: str, file: str = "second") -> None:
+        self.agent(file, model)
+        path = self.agents / f"{file}.md"
+        path.write_bytes(path.read_bytes().replace(f"name: {file}".encode(), b"name: worker"))
+
+    def test_runs_where_every_one_fits_the_limits(self):
+        self.agent("worker", "haiku")
+        self.twin("sonnet")
+        self.assertEqual(self.asked(), "")
+        self.twin("fable")
+        self.assertIn("on fable, above", self.asked())
+        self.twin("inherit")
+        self.assertEqual(self.asked(), "")
+        self.session_on("claude-fable-5-2")
+        self.assertIn("the session's model, fable, above", self.asked())
+
+    def test_a_file_the_reader_cannot_place_beside_them_refuses(self):
+        self.agent("worker", "haiku")
+        self.twin("sonnet")
+        (self.agents / "odd.md").write_bytes(b"---\nname: worker\ndescription: d\nmodel: [a\n---\nx\n")
+        self.assertIn("can't be found or read", self.asked())
+
+    def outer(self, model: str) -> Path:
+        """A start folder inside the project, whose own `.claude` holds only the skill, under a parent agent file."""
+        self.agent("worker", model)
+        start = self.project / "web"
+        self.put("context: fork\nagent: worker\n", start / ".claude" / "skills")
+        return start
+
+    def at(self, cwd: Path) -> str:
+        out = hooks.pre_skill({"session_id": "s1", "cwd": str(cwd), "tool_name": "Skill", "tool_input": {"skill": "forky"}})
+        return ((out or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason", "")
+
+    def test_the_users_own_counts_too_where_the_project_file_is_not_in_the_start_folder(self):
+        start = self.outer("haiku")
+        self.options(CLAUDE_PROJECT_DIR=str(start))
+        self.assertEqual(self.at(start), "")
+        self.agent("worker", "fable", self.home / "agents")
+        self.assertRegex(self.at(start), "on fable, above.*in the user's own agent file of the name worker")
+        self.agent("worker", "sonnet", self.home / "agents")
+        self.assertEqual(self.at(start), "")
+
+    def test_the_start_folders_own_file_runs_over_the_users(self):
+        start = self.outer("haiku")
+        self.agent("worker", "fable", self.home / "agents")
+        self.agent("worker", "sonnet", start / ".claude" / "agents")
+        self.options(CLAUDE_PROJECT_DIR=str(start))
+        self.assertEqual(self.at(start), "")
+
+    def test_the_mods_guard_needs_no_look_at_the_users_file(self):
+        start = self.outer("haiku")
+        self.agent("worker", "fable", self.home / "agents")
+        self.options(CLAUDE_PROJECT_DIR=str(start))
+        self.held()
+        self.assertEqual(self.at(start), "")
+
+
+class AForkOnOpusplan(SkillCase):
+    def setUp(self):
+        super().setUp()
+        self.session_on("claude-opus-5-6")
+        self.put("context: fork\nmodel: opusplan\n")
+
+    def mode(self, mode: str | None) -> str:
+        """The refusal's text for a Skill call whose hook input gives `mode` as the permission mode."""
+        out = hooks.pre_skill({"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill",
+                               "tool_input": {"skill": "forky"}, **({"permission_mode": mode} if mode else {})})
+        return ((out or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason", "")
+
+    def test_runs_under_a_sonnet_cap_outside_plan_mode_where_the_mod_holds_it(self):
+        self.options(max_tier="sonnet")
+        self.assertIn("above the max_tier", self.mode("default"))
+        self.held()
+        for mode in ("default", "acceptEdits", "bypassPermissions"):
+            with self.subTest(mode=mode):
+                self.assertEqual(self.mode(mode), "")
+        for mode in ("plan", None):
+            with self.subTest(mode=mode):
+                self.assertIn("above the max_tier", self.mode(mode))
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus")
+        self.assertIn("above the max_tier", self.mode("default"))
+
+    def test_counts_as_sonnet_too_where_the_mod_does_not_run(self):
+        self.options(min_tier="opus")
+        self.assertIn("on sonnet, below the min_tier", self.mode("default"))
+        self.held()
+        self.assertEqual(self.mode("default"), "")
+
+
+class AForkOnAModelTheListsClose(SkillCase):
+    """Measured on Claude Code 2.1.351, 2.1.352 and 2.1.354: a fork whose skill or agent names a model availableModels
+    leaves out runs on CLAUDE_CODE_SUBAGENT_MODEL, else on the session's model."""
+
+    def setUp(self):
+        super().setUp()
+        self.session_on("claude-opus-5-5")
+        self.options(max_tier="sonnet")
+        self.settings_file({"availableModels": ["opus", "sonnet"]})
+        self.agent("haikuy", "haiku")
+
+    def test_is_judged_by_the_sessions_model(self):
+        for front in ("model: haiku\n", "agent: haikuy\n"):
+            with self.subTest(front=front):
+                self.put("context: fork\n" + front)
+                self.assertIn("the session's model, opus, above the max_tier", self.asked())
+                self.assertIn("the model lists in settings close haiku", self.asked())
+        self.put("context: fork\nmodel: sonnet\n")
+        self.assertEqual(self.asked(), "")
+        self.session_on("claude-sonnet-5-5")
+        self.put("context: fork\nmodel: haiku\n")
+        self.assertEqual(self.asked(), "")
+
+    def test_the_model_it_names_must_fit_too_since_a_session_may_not_load_the_list(self):
+        self.options(max_tier="opus")
+        self.put("context: fork\nmodel: fable\n")
+        self.assertIn("on fable, above the max_tier", self.asked())
+
+    def test_a_list_the_settings_flag_gives_counts(self):
+        (self.project / ".claude" / "settings.json").unlink()
+        self.put("context: fork\nmodel: haiku\n")
+        self.assertEqual(self.asked(), "")
+        with mock.patch.object(settings.launch, "argv", lambda pid: ["claude", "--settings", '{"availableModels": ["opus"]}']):
+            self.assertIn("the session's model, opus", self.asked())
+
+    def test_an_exact_id_the_list_names_still_runs(self):
+        self.settings_file({"availableModels": ["opus", "claude-haiku-4-5-20251001"]})
+        self.put("context: fork\nmodel: claude-haiku-4-5-20251001\n")
+        self.assertEqual(self.asked(), "")
+
+    def test_the_mod_holds_it_unless_a_variable_may_pin_it_past_the_limit(self):
+        self.held()
+        self.put("context: fork\nmodel: haiku\n")
+        self.assertEqual(self.asked(), "")
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus")
+        self.assertIn("opus", self.asked())
+
+
 class ATypedSkillIsHeldToTheUsersLimits(SkillCase):
     """A typed /name runs a skill with no tool call, so the Skill hook never sees it; the hook on the expansion of a typed
     command (UserPromptExpansion, which Claude Code 2.1.337 and later fire with the command's name) blocks a fork skill that
