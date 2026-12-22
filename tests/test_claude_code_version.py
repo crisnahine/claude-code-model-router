@@ -827,6 +827,12 @@ class TheRoutersOwnPick(Versions):
                         self.on(version, {**env, "CLAUDE_PLUGIN_OPTION_MIN_TIER": "sonnet"}):
                     self.assertEqual(self.sent("haiku", parent=parent), "sonnet")
 
+    def test_a_haiku_call_past_a_closed_floor_does_not_land_on_an_older_opus(self):
+        old = {"ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-4-8"}
+        for env, allow in (({}, [FABLE, "claude-opus-4-8", "claude-haiku-4-5"]), (old, ["fable", "opus", "haiku"])):
+            with self.subTest(allow=allow), self.on("2.1.354", {**env, "CLAUDE_PLUGIN_OPTION_MIN_TIER": "sonnet"}):
+                self.assertEqual(self.sent("haiku", layers={"user": {"availableModels": allow}}), "fable")
+
     def test_it_stays_on_opus_on_mantle_where_sonnet_and_haiku_run_older_versions(self):
         for version in ("2.1.352", "2.1.354", None):  # from 2.1.354 on `sonnet` asks for a 5.6 that Mantle doesn't serve yet
             with self.subTest(version=version), self.on(version, MANTLE):
