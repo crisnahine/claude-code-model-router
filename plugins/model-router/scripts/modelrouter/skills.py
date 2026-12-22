@@ -1439,7 +1439,20 @@ def _newest(path: Path | str) -> float | None:
 
 def _since(paths: Iterable[Path], began: float, absent: bool = True) -> bool:
     """Whether any of `paths` changed at or after `began`; one that can't be read counts only with `absent`."""
-    return any(absent if (when := _newest(path)) is None else when >= began for path in paths)
+    return any(absent if (when := _newest(path)) is None else when >= began and not _first_load(path, when) for path in paths)
+
+
+def _first_load(path: Path | str, when: float) -> bool:
+    """Whether an installed plugin's folder last changed, at `when`, as Claude Code made its `.in_use` folder there, which it
+    does when a session first loads the plugin. With no birth time to read, that folder's last change stands for it."""
+    if Path(path).parent.parent.parent != agents.plugins_folder() / "cache":
+        return False
+    try:
+        info = os.lstat(os.path.join(path, ".in_use"))
+    except (OSError, ValueError):
+        return False
+    made = getattr(info, "st_birthtime", 0) or info.st_ctime
+    return stat.S_ISDIR(info.st_mode) and when <= made + 0.1
 
 
 def _chain(path: Path, top: Path) -> list[Path]:
@@ -1480,7 +1493,7 @@ def _since_read(folder: Path, began: float) -> float:
 
 
 def _moved(path: Path | str, since: float) -> bool:
-    return (when := _newest(path)) is not None and when >= since
+    return _since([path], since, absent=False)
 
 
 def _written(folder: Path, home: Path | None = None) -> bool:
@@ -1524,8 +1537,7 @@ def _changed(path: Path, top: Path, began: float) -> Path | None:
                 return step
             break  # the folder it was, so nothing above it changes what is below
         # Each sync round rewrites files in its account's folder; one swapped in still changes the folder above.
-        elif step.parent not in (home / "skills" / "synced", home / "plugins" / "synced") and (
-                (when := _newest(step)) is None or when >= since):
+        elif step.parent not in (home / "skills" / "synced", home / "plugins" / "synced") and _since([step], since):
             return step
     return None
 

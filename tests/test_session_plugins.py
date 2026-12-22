@@ -3162,6 +3162,66 @@ class AnInstallClaudeCodeNeverLoadsHere(SessionPluginCase):
         self.assertEqual(self.verdicts(), [True, True])
 
 
+class APluginsFirstLoad(SessionPluginCase):
+    """Claude Code makes a `.in_use` folder in an installed plugin's folder the first time a session loads it, after the session
+    started, and keeps a file for each of its processes there (measured on 2.1.351 to 2.1.355)."""
+
+    def setUp(self):
+        super().setUp()
+        self.root = self.plugin(self.home / "plugins" / "cache" / "market" / "q" / "1.0", "q", "haiku")
+        (self.root / "skills" / "plain").mkdir()
+        (self.root / "skills" / "plain" / "SKILL.md").write_bytes(PLAIN.encode())
+        self.own = self.home / "skills" / "mine"
+        self.own.mkdir(parents=True)
+        (self.own / "SKILL.md").write_bytes(FORK.format("haiku").encode())
+        (self.home / "plugins" / "installed_plugins.json").write_bytes(json.dumps(
+            {"version": 2, "plugins": {"q@market": [{"scope": "user", "installPath": str(self.root)}]}}).encode())
+        (self.home / "settings.json").write_bytes(json.dumps({"enabledPlugins": {"q@market": True}}).encode())
+        time.sleep(0.3)
+        self.began(time.time())
+        time.sleep(0.1)
+
+    def loaded(self) -> None:
+        (self.root / ".in_use").mkdir()
+        (self.root / ".in_use" / "4242").write_bytes(b"")
+        time.sleep(0.3)
+
+    def test_its_skills_run_in_that_session(self):
+        self.loaded()
+        self.start()
+        for name in ("q:deploy", "q:plain"):
+            with self.subTest(name=name):
+                self.assertFalse(self.denied(self.project, name))
+
+    def test_a_second_process_of_the_plugin_changes_nothing(self):
+        self.loaded()
+        (self.root / ".in_use" / "4343").write_bytes(b"")
+        self.assertFalse(self.denied(self.project, "q:deploy"))
+
+    def test_a_change_after_the_load_still_refuses(self):
+        def renamed():
+            os.replace(self.root / "skills", self.root / "was")
+            shutil.copytree(self.root / "was", self.root / "skills", copy_function=shutil.copy2)
+
+        def another_folder():
+            os.replace(self.root, self.root.with_name("0.9"))
+            shutil.copytree(self.root.with_name("0.9"), self.root, copy_function=shutil.copy2)
+
+        def edited():
+            (self.root / "skills" / "deploy" / "SKILL.md").write_bytes(FORK.format("haiku").encode())
+        for change in (renamed, another_folder, edited):
+            with self.subTest(change=change.__name__):
+                if not (self.root / ".in_use").exists():
+                    self.loaded()
+                change()
+                self.assertTrue(self.denied(self.project, "q:deploy"))
+
+    def test_the_folder_counts_nowhere_but_in_an_installed_plugin(self):
+        self.assertFalse(self.denied(self.project, "mine"))
+        (self.own / ".in_use").mkdir()
+        self.assertTrue(self.denied(self.project, "mine"))
+
+
 class ASkillFolderNamedForAPluginsSkill(SessionPluginCase):
     """A project or personal skill folder named `q:deploy` runs over plugin q's own `deploy`, from `--plugin-dir` or an
     install (measured on 2.1.351 and 2.1.352), so one there at the start and gone since may still run as Claude Code read
