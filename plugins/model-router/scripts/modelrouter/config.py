@@ -121,6 +121,11 @@ class Level(str, Enum):
 LEVELS = tuple(Level)
 
 
+def dated(model_id: str) -> bool:
+    """Whether `model_id` is one of DATED with its date."""
+    return any(model_id == f"{name}-{day}" for name, day in DATED.items())
+
+
 def full_id(model_id: str) -> str:
     """The ID Claude Code knows `model_id` by."""
     return f"{model_id}-{DATED[model_id]}" if model_id in DATED else model_id

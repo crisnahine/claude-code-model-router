@@ -273,7 +273,7 @@ async function sendLayers($: EngineInterface, opts: Record<string, string>, read
   after: Promise<unknown>): Promise<Answer | undefined> {
   const layers = await modelSettings($, reads)
   return await ask($, opts, 'mod-start', { ...(layers ? { settings: layers } : {}), ...(model ? { model } : {}),
-    ...await familyFacts($, opts, reads, model), ...await runsAs($) }, after)
+    ...await familyFacts($, opts, reads, model, model), ...await runsAs($) }, after)
 }
 
 // The agent the session itself runs as (--agent, or a teammate in a pane of its own): the runtime tells no such
@@ -498,11 +498,12 @@ async function placing($: EngineInterface, opts: Record<string, string>, reads: 
   return name => tierOf(name) ?? (name ? declared.get(name.toLowerCase()) ?? (told && name === own ? told : undefined) : undefined)
 }
 
-// The tier a session model that carries none is placed on, for the runtime. Never throws.
-async function familyFacts($: EngineInterface, opts: Record<string, string>, reads: Reads, model: string | undefined): Promise<{ session_family?: string }> {
+// The tier a conversation's model that carries none is placed on, for the runtime; `session` is the session's own model, where it is
+// at hand. Never throws.
+async function familyFacts($: EngineInterface, opts: Record<string, string>, reads: Reads, model: string | undefined, session?: string): Promise<{ session_family?: string }> {
   try {
     if (!model || tierOf(model)) return {}
-    const placed = (await placing($, opts, reads, await variables($), model))(model)
+    const placed = (await placing($, opts, reads, await variables($), session))(model)
     return placed ? { session_family: placed } : {}
   } catch {
     return {}
@@ -1522,7 +1523,7 @@ export const register: Register = (on, options) => {
         ...(layers ? { settings: layers } : {}),
         parent_agent_id: e.parentAgentId,
         parent_model: e.parentModel,
-        ...await familyFacts($, opts, reads, e.parentModel),
+        ...await familyFacts($, opts, reads, e.parentModel, e.parentAgentId ? undefined : e.parentModel),
         ...await sessionCwd($),
         ...(sessionEffort ? { session_effort: sessionEffort } : {}),
         ...pinFacts(reads.pins),

@@ -210,6 +210,15 @@ class TheNameAHeldRequestGoesOutOn(Versions):
                         got = self.spawned(named, {key: "corp-x"}, ["corp-x", "claude-opus-5-6", "opus"])
                         self.assertEqual(got, named if key in opened else "refused")
 
+    def test_a_dated_target_opens_a_version_the_alias_moves_to(self):
+        old, dated, opus = "claude-sonnet-5-5", "claude-sonnet-4-5-20250929", "claude-opus-5-6"
+        for env in ({}, AWS):
+            for named, key, to, want in (("sonnet", old, dated, "sonnet"), ("sonnet", old, "claude-sonnet-4-5", "refused"), ("sonnet", old, "claude-sonnet-9", "refused"),
+                                         ("sonnet", old, "claude-haiku-4-5-20251001", "haiku"), ("opus", "claude-opus-5-5", "claude-opus-4-1-20250805", "opus")):
+                other = "claude-sonnet-5-6" if named == "opus" else opus
+                with self.subTest(env=env, to=to), self.on("2.1.355", {**env, "CLAUDE_PLUGIN_OPTION_MIN_TIER" if named == "opus" else "CLAUDE_PLUGIN_OPTION_MAX_TIER": named}):
+                    self.assertEqual(self.spawned(named, {key: to}, [to, other], parent=other), want)
+
     def test_a_held_request_goes_out_on_a_listed_target_where_no_other_name_is_safe(self):
         arn = "arn:aws:bedrock:eu-west-1:111122223333:application-inference-profile/mid"
         for env, key, own in ((EU, "claude-sonnet-4-5-20250929", arn), (AP, "claude-sonnet-4-5-20250929", "corp-mid"), ({}, "claude-sonnet-5-5", "corp-mid")):
@@ -1232,6 +1241,24 @@ class WhatABlockedAliasRuns(Versions):
         # Inside a subagent the option says nothing of the model the call comes from.
         with self.on("2.1.354", {**US, **opus}):
             self.assertNotEqual(self.sent("opus", parent=arn, layers=layers, parent_agent_id="a1"), "opus")
+
+    def test_the_family_the_mod_finds_for_the_conversations_model_places_it(self):
+        # The mod reads the shell's ANTHROPIC_DEFAULT_*_MODEL, which no settings file here holds.
+        arn = "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/{}".format
+        for env, names in ((US, [arn(n) for n in ("aaa", "bbb", "ccc")]), (FOUNDRY, ["team-low", "team-mid", "team-big"]), (VERTEX, ["low", "mid", "big"])):
+            pins = dict(zip((f"ANTHROPIC_DEFAULT_{n}_MODEL" for n in ("HAIKU", "SONNET", "OPUS")), names))
+            layers = {"policy": {}, "user": {"availableModels": ["haiku", "sonnet", "opus"]}}
+            for parent, family in ((names[1], "sonnet"), (names[2], "opus")):
+                with self.subTest(env=env, family=family), self.on("2.1.355", {**env, **pins, "CLAUDE_PLUGIN_OPTION_MAX_TIER": family}):
+                    said = lambda named, **sent: modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": parent, "settings": layers,
+                                                                "tool_input": {"prompt": "x", "description": "x", "model": named}, **sent})
+                    self.assertEqual(said(family, session_family=family)["model"], family)
+                    self.assertEqual(said("haiku", session_family=family)["model"], "haiku")
+                    self.assertEqual(said("fable", session_family=family)["model"], family)
+                    for junk in ("banana", ["opus"], None):
+                        self.assertIn("deny", said(family, session_family=junk))
+        with self.on("2.1.355", US):  # it places that model alone, and a session on Sonnet bounds its calls
+            self.assertEqual(self.sent("opus", parent=arn("bbb"), session_family="sonnet"), "sonnet")
 
     def test_with_no_cap_a_blocked_alias_goes_out_and_runs_the_conversations_model_as_without_the_plugin(self):
         allow = {"user": {"availableModels": ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-4-5"]}}

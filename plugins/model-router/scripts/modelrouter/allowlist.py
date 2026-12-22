@@ -209,8 +209,9 @@ class Allowlist:
             found = self._native(reg, _prefix(near)).get(name, ())
             ids += [f"claude-{name}-" + "-".join(map(str, v)) for v in sorted(found, reverse=True) if len(v) > 1]
             ids += sorted((i for i, _ in self.ids if reg.family(i, twins=False) == name), key=lambda i: version(i, name), reverse=True)
-        # On the Claude API a listed modelOverrides target opens only the version the alias asks for, none it moves to.
-        moved = replace(self, ids=()) if self.provider in PIN_MOVING else self
+        # On the Claude API a listed modelOverrides target opens a version the alias moves to only as a dated ID of the family.
+        moved = replace(self, ids=tuple((i, own) for i, own in self.ids if cfg.dated(own) and reg.family(own) == name)) \
+            if self.provider in PIN_MOVING else self
         return next((i for n, i in enumerate(ids) if i and (moved if n or _pin(name) else self).alias_permits(reg, name, i, near)), "")
 
     def _as_checked(self, reg: Registry, name: str, near: str) -> tuple[str, ...]:

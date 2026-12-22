@@ -1411,10 +1411,13 @@ class Snapshot:
         return found
 
     def placed(self, model: object, session: bool = False) -> str | None:
-        """The family of a model the registry can't place, as the user's own settings declare it; for the session's own
-        model (`session`, a model nothing names included) the session_family option stands in."""
+        """The family of a model the registry can't place, as the user's own settings declare it, or as the mod, which reads
+        the shell's variables too, sent it for the conversation's model; for the session's own model (`session`, a model
+        nothing names included) the session_family option stands in."""
         name = _plain_name(model) if isinstance(model, str) else ""
-        return (self.declared.get(name) if name else None) or (self.options.session_family if session else None)
+        sent = (self.hook_input or {}).get("session_family") if name and name == _plain_name(self._near) else None
+        return ((self.declared.get(name) if name else None) or (sent if isinstance(sent, str) and sent in self.registry.models else None)
+                or (self.options.session_family if session else None))
 
     def runs_as(self, model: str | None, sent: bool = True, spawned: bool = False) -> str | None:
         """The model ID `model` runs as on this path: an ID with a version as named, else the one its family's alias

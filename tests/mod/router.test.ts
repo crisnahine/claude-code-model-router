@@ -4130,6 +4130,19 @@ test("mod-start and mod-spawn carry the tier a session model that names none is 
   assert.deepEqual(await run({ session_family: 'banana' }, ARN), [undefined, undefined])
 })
 
+test("mod-spawn places a subagent's model by session_family only where it is the session's own", async () => {
+  const run = async (parentModel: string, env: Record<string, string> = {}) => {
+    const mod = load({ 'mod-spawn': PICK }, { session_family: 'opus' })
+    mod.ui.model = ARN
+    mod.engine.env = env
+    await mod.spawn(spawnEvent({ parentModel, parentAgentId: 'a1' }))
+    return mod.calls.at(-1)!.stdin.session_family
+  }
+  assert.equal(await run('my-gateway-llm'), undefined)
+  assert.equal(await run('my-gateway-llm', { ANTHROPIC_DEFAULT_SONNET_MODEL: 'my-gateway-llm' }), 'sonnet')
+  assert.equal(await run(ARN), 'opus')
+})
+
 test('turn.step: every request of every kind of subagent, on every model, goes out inside the bounds or is answered', async () => {
   const TIER_NAMES = ['haiku', 'sonnet', 'opus', 'fable']
   const MODELS = ['claude-haiku-5-5', 'claude-haiku-4-5', 'claude-sonnet-5-5', 'claude-sonnet-4-6', 'claude-opus-5-5', 'claude-opus-4-8', 'claude-fable-5-2',
