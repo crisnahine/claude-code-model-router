@@ -627,6 +627,8 @@ const FILES_NAMED = 20
 
 // Asks for what Claude Code's own compaction asks for, since the summary replaces all that came before it.
 function summaryPrompt(instructions: string | undefined): string {
+  const told = instructions?.trim()
+  const more = told ? `\n\nAdditional instructions:\n${told}` : ''
   return `Answer with text only and call no tool: this reply is your one turn, and a tool call would waste it.
 
 Write a detailed summary of the conversation so far. It replaces the messages above, so whoever goes on with this work knows only what you write here. Be exact about file names, code, commands, numbers and decisions.
@@ -645,10 +647,7 @@ Use these sections:
 10. Current work: exactly what you were doing just before this message, with file names and code.
 11. Next step: the next step of that same work, with a verbatim quote of the latest messages that shows where you stopped. Name none if the work is finished.
 
-If the conversation holds instructions from the user on how to summarize it, follow them.${instructions?.trim() ? `
-
-Additional instructions:
-${instructions.trim()}` : ''}
+If the conversation holds instructions from the user on how to summarize it, follow them.${more}
 
 Put the whole summary between <summary> and </summary>, and write nothing after it. Call no tool.`
 }
