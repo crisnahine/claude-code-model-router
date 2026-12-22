@@ -3,6 +3,7 @@ setups the registry recommends for the session that plans and delegates."""
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 from . import launch, settings, store
 from .config import API_MEDIUM, API_MEDIUM_FROM, DEFAULT_EFFORT, EFFORT_FROM, EFFORTS, XHIGH_DEFAULT, base_config, current, load, project_dir, version
@@ -327,7 +328,10 @@ def note_mod(session_id: object) -> None:
         for old in sorted(data, key=lambda k: store.stamp(data[k].get("_at")))[:-store.KEEP_ENTRIES]:
             del data[old]
 
-    store.try_update(store.data_dir() / f"{MODS}.json", change, durable=False)
+    if store.try_update(store.data_dir() / f"{MODS}.json", change, durable=False)[1] != "saved":
+        spare = store.spare_dir(make=True)
+        if spare:
+            store.try_update(spare / f"{MODS}.json", change, durable=False)
 
 
 def mod_runs(session_id: object, options: settings.Settings) -> bool:
@@ -336,12 +340,18 @@ def mod_runs(session_id: object, options: settings.Settings) -> bool:
     here = _process()
     if not isinstance(session_id, str) or not session_id or not here["pid"]:
         return False
-    record = store.load_entry(MODS, session_id).get(here["pid"])
-    if not isinstance(record, dict) or not _same_process(record, here):
+    record = _mod_record(store.data_dir(), session_id, here) or _mod_record(store.spare_dir(), session_id, here)
+    if not record:
         return False
     tiers = base_config().get("models") or {}
     return all(not held or held == record.get(key) and held in tiers
                for held, key in ((options.cap, "max"), (options.floor, "min")))
+
+
+def _mod_record(folder: Path | None, session_id: str, here: dict) -> dict | None:
+    entry = store.load_state_file(folder / f"{MODS}.json", durable=False).get(session_id) if folder else None
+    record = entry.get(here["pid"]) if isinstance(entry, dict) else None
+    return record if isinstance(record, dict) and _same_process(record, here) else None
 
 
 def _same_process(entry: dict, here: dict) -> bool:

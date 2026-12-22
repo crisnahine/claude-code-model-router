@@ -610,6 +610,41 @@ class TheModsRecord(SessionPluginCase):
             {"s1": {"499994242": {"began": self.when, "max": "sonnet", "min": None, "at": 0}, "_at": 0}}).encode())
         self.assertEqual(self.verdict("acme:deploy"), "")
 
+    def blocked(self) -> Path:
+        """The data folder's record can't be written, and the system's temp folder is the test's own."""
+        (store.data_dir() / "mods.json").mkdir(parents=True)
+        temp = self.home / "temp"
+        temp.mkdir()
+        os.environ["TMPDIR"] = str(temp)
+        return temp
+
+    def test_a_record_the_data_folder_cant_take_is_kept_in_the_temp_folder(self):
+        temp = self.blocked()
+        self.assertEqual(self.verdict("acme:deploy"), "deny")
+        self.mod_ran()
+        self.assertEqual(self.verdict("acme:deploy"), "")
+        self.assertEqual([path.name for path in store.spare_dir().iterdir() if path.suffix == ".json"], ["mods.json"])
+        self.assertEqual(store.spare_dir().parent, temp)
+        self.began(self.when + 60)
+        self.assertEqual(self.verdict("acme:deploy"), "deny")
+
+    @unittest.skipIf(os.name == "nt", "Windows gives each user a temp folder of their own")
+    def test_a_temp_folder_another_user_could_write_vouches_for_nothing(self):
+        self.blocked()
+        self.mod_ran()
+        spare = store.spare_dir()
+        spare.chmod(0o770)
+        self.assertEqual(self.verdict("acme:deploy"), "deny")
+        spare.chmod(0o700)
+        self.assertEqual(self.verdict("acme:deploy"), "")
+        moved = spare.rename(spare.with_name("moved"))
+        spare.symlink_to(moved)
+        self.assertEqual(self.verdict("acme:deploy"), "deny")
+        spare.unlink()
+        moved.rename(spare)
+        with mock.patch.object(os, "getuid", return_value=os.getuid() + 1):
+            self.assertEqual(self.verdict("acme:deploy"), "deny")
+
     def test_a_record_of_a_process_that_ended_goes(self):
         self.mod_ran()
         with mock.patch.object(skills.launch, "started", lambda pid: None if pid == "499994242" else 5.0):
@@ -628,6 +663,20 @@ class AFileChangedSinceTheStartRefuses(SessionPluginCase):
         self.assertIn("forky", self.asked("forky"))
         self.mod_ran()
         self.assertEqual(self.verdict("forky"), "")
+
+    @unittest.skipIf(os.name == "nt" or not hasattr(os, "geteuid") or os.geteuid() == 0, "root writes any folder")
+    def test_the_refusal_names_a_data_folder_that_cant_be_written(self):
+        self.put("context: fork\nmodel: haiku\n")
+        self.began(time.time() - 3600)
+        self.assertNotIn("can't be written", self.asked("forky"))
+        data = store.data_dir()
+        data.chmod(0o500)
+        try:
+            said = self.asked("forky")
+        finally:
+            data.chmod(0o700)
+        self.assertIn(f"{data} can't be written", said)
+        self.assertIn("make it writable", said)
 
     def test_a_session_plugins_skill_or_folder_changed_since_the_start(self):
         root = self.plugin(self.other / "devp", "devp", "haiku")

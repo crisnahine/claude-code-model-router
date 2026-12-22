@@ -308,13 +308,12 @@ def _started(pid: object) -> float | None:
         if sys.platform == "win32":
             return _windows_started(int(found))
         if sys.platform.startswith("linux"):
-            import os
             import time
             with open(f"/proc/{found}/stat", "rb") as fh:
                 ticks = int(fh.read(4096).rsplit(b")", 1)[1].split()[19])
             with open("/proc/uptime", "rb") as fh:
                 up = float(fh.read(64).split()[0])
-            return time.time() - up + (ticks + 1) / os.sysconf("SC_CLK_TCK")
+            return _first_read(found, ticks, time.time() - up + (ticks + 1) / os.sysconf("SC_CLK_TCK"))
         if sys.platform == "darwin":
             import ctypes
             import struct
@@ -331,6 +330,41 @@ def _started(pid: object) -> float | None:
     except (OSError, ValueError, IndexError, AttributeError, ImportError):
         pass
     return None
+
+
+BOOT = "/proc/sys/kernel/random/boot_id"
+STARTS = "process-starts"
+
+
+def _first_read(pid: str, ticks: int, now: float) -> float:
+    """The start a hook of process `pid` first read, else `now`: a step of the wall clock, as when a virtual machine
+    wakes, moves every later reading."""
+    from . import store
+    try:
+        with open(BOOT, "rb") as fh:
+            boot = fh.read(64).decode("ascii", "replace").strip()
+    except OSError:
+        boot = ""
+    born = [boot, ticks]
+
+    def kept(data: dict) -> float | None:
+        entry = data.get(pid)
+        at = entry.get("at") if isinstance(entry, dict) and entry.get("born") == born else None
+        return at if store.is_number(at) else None
+
+    def change(data: dict) -> None:
+        for key in [k for k in data if not (_pid(k) and os.path.exists(f"/proc/{k}"))]:
+            del data[key]
+        if kept(data) is None:
+            data[pid] = {"born": born, "at": now}
+    path = store.data_dir() / f"{STARTS}.json"
+    at = kept(store.load_state_file(path, durable=False))
+    if at is None and pid == os.environ.get("CLAUDE_PID"):
+        try:
+            at = kept(store.try_update(path, change, durable=False)[0])
+        except OSError:
+            pass
+    return now if at is None else at
 
 
 # How much earlier than `started` a change made after the start can look: Linux counts a start in ticks and reads it up

@@ -93,6 +93,23 @@ def data_dir() -> Path:
     return path
 
 
+def spare_dir(make: bool = False) -> Path | None:
+    """The user's own folder in the system's temp folder, for a record the data folder can't take, or None where there
+    is none or another user could write there."""
+    temp = next((os.environ[name] for name in ("TMPDIR", "TEMP", "TMP") if os.environ.get(name)), "/tmp")
+    user = os.getuid() if hasattr(os, "getuid") else None
+    path = Path(temp) / ("model-router" if user is None else f"model-router-{user}")
+    try:
+        if make:
+            with contextlib.suppress(FileExistsError):
+                os.mkdir(path, 0o700)
+        info = os.lstat(path)
+    except (OSError, ValueError):
+        return None
+    private = user is None or info.st_uid == user and not info.st_mode & 0o077
+    return path if stat.S_ISDIR(info.st_mode) and private else None
+
+
 class TooDeep(ValueError):
     """JSON nested past Python's recursion limit."""
 

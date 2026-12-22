@@ -1569,6 +1569,16 @@ def _shown(path: Path, project: Path) -> str:
     return cfg.plain_path(path.relative_to(project) if project in path.parents else path) or "a skill file or folder"
 
 
+def _restart(project: Path) -> str:
+    """RESTART, or where the plugin can't keep a record of the start, what makes a new session help."""
+    folder = store.data_dir()
+    if os.access(folder, os.W_OK):
+        return RESTART
+    return (f"The plugin's data folder {_shown(folder, project)} can't be written, so it keeps no record of what this "
+            f"session loaded, and a new session is refused too. Ask the user to make it writable and {NEW_SESSION}, or "
+            f"to {NO_LIMIT}.")
+
+
 def _unseen(name: str, skill: str, it: str, files: list[Path], search: _Search, project: Path, why: set[str],
             reach: bool, settled: bool) -> str:
     """Why the skill may run from a copy the router can't read, which only the mod can hold to the limits: the refusal,
@@ -1581,10 +1591,10 @@ def _unseen(name: str, skill: str, it: str, files: list[Path], search: _Search, 
     if changed is not None and _held().get(str(changed), ()) is None:
         return (f"{_shown(changed, project)} was made after this session started, so Claude Code may not have read {skill} "
                 f"there and may run another skill of that name, which the router can't read, {MOD}, so {it} can't run. "
-                f"{RESTART}")
+                f"{_restart(project)}")
     if changed is not None:
         return (f"{_shown(changed, project)} changed after this session started, and Claude Code may still run the copy of "
-                f"{skill} it read before, which the router can't read, {MOD}, so {it} can't run. {RESTART}")
+                f"{skill} it read before, which the router can't read, {MOD}, so {it} can't run. {_restart(project)}")
     if "unsure" in why:
         return (f"this session's launch arguments can't be read for sure, as in a `--bg` session or one started with "
                 f"`--args-from-env` on Windows, so the router can't tell which plugins they load or whether one replaces "
@@ -1594,7 +1604,7 @@ def _unseen(name: str, skill: str, it: str, files: list[Path], search: _Search, 
     if left is not None:
         return (f"{_shown(left, project)} changed after this session started, and Claude Code may still run a copy of "
                 f"{skill} it read before, from a skill since deleted, renamed or given another name there, which the "
-                f"router can't read, {MOD}, so {it} can't run. {RESTART}")
+                f"router can't read, {MOD}, so {it} can't run. {_restart(project)}")
     if ":" not in name and _over_input()[1] and not _settled(name, project, False):
         return (f"this session can add folders over its input (--initialize-fields names additionalDirectories), which "
                 f"the router can't read, and no project or personal skill folder named {it} that Claude Code read at the "
@@ -1609,7 +1619,7 @@ def _unseen(name: str, skill: str, it: str, files: list[Path], search: _Search, 
                 f"Claude Code loaded from it, which may hold {skill}, {MOD}, so {it} can't run. {RESTART}")
     if reach and began is not None and _plugins_moved(name, search, project, began):
         return (f"a plugin folder {skill} may come from changed after this session started, and Claude Code runs what it "
-                f"held then until the plugins reload, which the router can't read, {MOD}, so {it} can't run. {RESTART}")
+                f"held then until the plugins reload, which the router can't read, {MOD}, so {it} can't run. {_restart(project)}")
     return _strict(search.strict, skill, it, search.doubt, project, name, search.unloaded, search.resumed) \
         if search.strict else ""
 

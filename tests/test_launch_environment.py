@@ -213,7 +213,7 @@ class ArgumentsReadAsClaudeCodesParserReadsThem(unittest.TestCase):
 
     def test_on_linux_the_start_time_is_the_twenty_second_field_of_stat_after_boot(self):
         stat = b"42 (a) b) S " + b" ".join(str(field * 100).encode() for field in range(4, 53))
-        files = {f"/proc/{PID}/stat": stat, "/proc/uptime": b"5000.00 1.00\n"}
+        files = {f"/proc/{PID}/stat": stat, "/proc/uptime": b"5000.00 1.00\n", launch.BOOT: b"boot-1\n"}
         with mock.patch.object(launch.sys, "platform", "linux"), mock.patch("time.time", return_value=10_000.0), \
                 mock.patch("os.sysconf", return_value=100, create=True), \
                 mock.patch("builtins.open", lambda path, mode="r": io.BytesIO(files[path])):
@@ -249,6 +249,40 @@ class ArgumentsReadAsClaudeCodesParserReadsThem(unittest.TestCase):
                 args = read(["claude", "--args-from-env", "go"], value)
                 self.assertEqual(args, ["claude", "--args-from-env", "go"])
                 self.assertFalse(launch.options(args)[1])
+
+
+class AStartTimeOnLinuxOutlivesAClockStep(Sandbox):
+    """Linux counts a start from the boot, so the wall clock it is turned into moves with each step of the clock."""
+
+    def linux_start(self, clock: float, uptime: float, ticks: int = 2200, boot: str = "boot-1", own: bool = True) -> float | None:
+        """The start a hook on Linux reads for PID, with the wall clock at `clock` and `uptime` seconds after the boot."""
+        stat = b"42 (claude) S " + b" ".join(b"1" for _ in range(18)) + b" %d 0 0" % ticks
+        files = {f"/proc/{PID}/stat": stat, "/proc/uptime": b"%.2f 1.00\n" % uptime, launch.BOOT: boot.encode() + b"\n"}
+        with mock.patch.object(launch.sys, "platform", "linux"), mock.patch("time.time", return_value=clock), \
+                mock.patch("os.sysconf", return_value=100, create=True), \
+                mock.patch.dict(os.environ, {"CLAUDE_PID": PID if own else "499994343"}), \
+                mock.patch("builtins.open", lambda path, mode="r": io.BytesIO(files[path])):
+            return launch.started(PID)
+
+    def test_on_linux_a_step_of_the_clock_leaves_the_start_time_as_first_read(self):
+        first = self.linux_start(10_000.0, 5000)
+        for step in (600, -600, 86_400):
+            with self.subTest(step=step):
+                self.assertEqual(self.linux_start(10_060.0 + step, 5060), first)
+                self.assertEqual(self.linux_start(10_060.0 + step, 5060, own=False), first)
+
+    def test_on_linux_a_later_process_with_the_same_id_has_its_own_start_time(self):
+        first = self.linux_start(10_000.0, 5000)
+        self.assertAlmostEqual(self.linux_start(10_100.0, 5100, ticks=505_000), 10_050.01)
+        self.assertAlmostEqual(self.linux_start(90_000.0, 5000, boot="boot-2"), first + 80_000)
+
+    def test_on_linux_only_the_processs_own_hook_keeps_its_start_time(self):
+        first = self.linux_start(10_000.0, 5000, own=False)
+        self.assertAlmostEqual(self.linux_start(10_600.0, 5000), first + 600)
+
+    def test_on_linux_a_data_folder_that_cant_be_written_still_gives_a_start_time(self):
+        (self.data / f"{launch.STARTS}.json").mkdir(parents=True)
+        self.assertAlmostEqual(self.linux_start(10_000.0, 5000), 5022.01)
 
 
 class TheModelBeforeAnythingNamesIt(Sandbox):
