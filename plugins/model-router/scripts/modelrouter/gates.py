@@ -734,6 +734,11 @@ def _hidden_move(lines: list[str], parts: dict) -> bool:
         or named != followed
 
 
+def _rooted(path: str) -> bool:
+    """Whether a shell takes this path from a root, as Git Bash does `/tmp`, which Windows' isabs denies from Python 3.13 on."""
+    return os.path.isabs(path) or path.startswith(("/", os.sep))
+
+
 def _skips(path: str) -> bool:
     """Whether the disk scan leaves out this path for a folder's name in it."""
     return any(name.lower() in _NOT_WORK or name.startswith(".") and name.strip(".") for name in re.split(r"[/\\]", path))
@@ -803,7 +808,7 @@ def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False)
         if path.startswith("/dev/") or re.search(r"[$`]", path):  # a variable or a command's output could be anywhere
             return False
         path = path if path == "\0" else _own_home(path)
-        if path == "\0" or lost and not os.path.isabs(path):
+        if path == "\0" or lost and not _rooted(path):
             unsure, named = True, [path, *way]
             way.clear()  # each word is looked at once
             return any(skipped(word) for word in named)
@@ -835,7 +840,7 @@ def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False)
                     base = os.path.join(base or "", target) if known else base
                 except ValueError:  # a NUL or a lone surrogate in the home folder's path
                     known = False
-                lost = hidden or not known or lost and not os.path.isabs(target)
+                lost = hidden or not known or lost and not _rooted(target)
                 if lost and not hidden:
                     way += words[1:]
             if not _HEREDOC.search(line):
