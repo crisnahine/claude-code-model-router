@@ -489,6 +489,10 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
         # though not one a managed source or --agents gives (measured on 2.1.351 and 2.1.352). A model the skill names
         # runs over the agent's own.
         own = info["inherits"] or info["model"] and not options.force
+        # A `general-purpose` file is all that can move a fork that names no agent, and the mod holds it whatever Claude
+        # Code read there, so the folder is read as it is now.
+        since = launch.started(os.environ.get("CLAUDE_PID")) if limited and not (
+            guarded and agent == "general-purpose") else None
         if limited and not mod and not above and not own and _plugin_style(agent) \
                 and agent.partition(":")[0] != cfg.PLUGIN_NAME and "stdin" in _unrecorded(snap.project)[1]:
             who = f"the agent {cfg.plain(agent, None)}" if cfg.plain(agent, None) else "its agent"
@@ -497,13 +501,13 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                          f"can't read, {MOD}, so {it} can't run. Ask the user to {LET_MOD}, or to {NO_LIMIT}.")
         each = [(above, None, None)] if above else agents.find_each(
             agent, snap.project, every=True, added=added[:ADD_DIRS], listed=_beside(snap.project, limited)[:LISTED_DIRS],
-            after=launch.started(os.environ.get("CLAUDE_PID")) if limited else None,
+            after=since,
             first=_session_roots(agent, snap.project) if limited else ()) if sure or not limited else []
         for definition, file, root in each or [(agents.unseen(agent), None, None)]:
             if file is not None and root is not None:
                 search.homes[file] = root
                 agent_files.append(file)
-            if agents.blind(definition):
+            if agents.blind(definition) and not own or definition.get("unsure_arguments"):
                 if limited and definition.get("unsure_arguments"):
                     return _deny(f"{owner} forks to an agent, and this session's launch arguments can't be read for sure, as "
                                  f"in a `--bg` session or one started with `--args-from-env` on Windows, so the router can't "

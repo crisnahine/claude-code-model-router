@@ -2048,6 +2048,50 @@ class AForkSkillThatNamesNoModelRunsOnTheSessionsModel(SkillCase):
         self.assertEqual(self.asked(), "")
 
 
+class AForkThatNamesItsOwnModelNeedsNoAgentFile(SkillCase):
+    """Measured on Claude Code 2.1.351, 2.1.352 and 2.1.354: a fork runs on the model its skill names, whatever agent it
+    names and whatever changed in the agents folder."""
+
+    def setUp(self):
+        super().setUp()
+        self.options(max_tier="sonnet")
+
+    def test_an_agent_the_hook_cannot_find_or_read_does_not_matter(self):
+        self.agent("other", "opus")
+        for front in ("model: haiku\n", "model: inherit\n", "model: haiku\nagent: ghost\n", "model: inherit\nagent: ghost\n"):
+            with self.subTest(front=front):
+                self.put("context: fork\n" + front)
+                with mock.patch.object(agents.launch, "started", return_value=time.time() - 60), \
+                        mock.patch.object(skills, "_unheld", lambda *args: ""):
+                    self.assertEqual(self.asked(), "")
+        self.put("context: fork\nmodel: opus\nagent: ghost\n")
+        self.assertIn("on opus, above the max_tier", self.asked())
+
+    def test_with_the_mod_a_changed_agents_folder_holds_no_fork_that_names_no_agent(self):
+        self.held()
+        self.agent("other", "opus")
+        self.put("context: fork\n")
+        with mock.patch.object(agents.launch, "started", return_value=time.time() - 60):
+            self.assertEqual(self.asked(), "")
+            self.agent("general-purpose", "opus")
+            self.assertIn("on opus, above the max_tier", self.asked())
+            self.options(CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="opus")
+            (self.project / ".claude" / "agents" / "general-purpose.md").unlink()
+            self.assertIn("the agent general-purpose", self.asked())
+
+    def test_a_forced_variable_keeps_the_refusal(self):
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
+        self.put("context: fork\nmodel: haiku\nagent: ghost\n")
+        self.assertIn("the agent ghost", self.asked())
+
+    def test_with_no_limit_an_unknown_agent_hides_no_model_above_the_sessions(self):
+        self.options(max_tier="none")
+        self.put("context: fork\nmodel: opus\nagent: ghost\n")
+        self.assertIn("above the session's model", self.asked())
+        self.put("context: fork\nagent: ghost\n")
+        self.assertEqual(self.asked(), "")
+
+
 class AForkOnAModelTheListsClose(SkillCase):
     """Measured on Claude Code 2.1.351, 2.1.352 and 2.1.354: a fork whose skill or agent names a model availableModels
     leaves out runs on CLAUDE_CODE_SUBAGENT_MODEL, else on the session's model."""
