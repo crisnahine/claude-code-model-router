@@ -989,7 +989,7 @@ def plugins_folder() -> Path:
 
 
 def installed_roots(plugin: str | None = None) -> list[Path]:
-    """Install folders of a plugin, or of every plugin, from Claude Code's install record alone, one file read and no
+    """The folders an installed plugin, or every one, may run from (`run_folders`), by Claude Code's install record, with no
     folder walk, so a plugin it doesn't list (one loaded for the session, or from a skills folder) isn't found."""
     roots: list[Path] = []
     record = _load(plugins_folder() / "installed_plugins.json").get("plugins")
@@ -997,9 +997,79 @@ def installed_roots(plugin: str | None = None) -> list[Path]:
         if plugin is not None and str(key).split("@")[0] != plugin:
             continue
         for install in installs if isinstance(installs, list) else [installs]:
-            if isinstance(install, dict) and isinstance(install.get("installPath"), str) and "\0" not in install["installPath"]:
-                roots.append(Path(install["installPath"]))
+            roots += run_folders(str(key), install)
     return list(dict.fromkeys(roots))
+
+
+LOCAL_SOURCES = ("directory", "file")  # the marketplace sources whose folder Claude Code uses in place
+
+
+def local_markets() -> dict[str, Path]:
+    """The root of each marketplace added from a local folder or file, by the marketplace's name."""
+    def read() -> dict[str, Path]:
+        found: dict[str, Path] = {}
+        for market, known in _load(plugins_folder() / "known_marketplaces.json").items():
+            source, root = (known.get("source"), known.get("installLocation")) if isinstance(known, dict) else (None, None)
+            if isinstance(source, dict) and source.get("source") in LOCAL_SOURCES and isinstance(root, str) \
+                    and "\0" not in root and os.path.isabs(root):
+                found[market] = Path(os.path.normpath(root))
+        return found
+    return cfg._kept(("local markets", plugins_folder()), read)
+
+
+def run_folders(key: str, install: object) -> list[Path]:
+    """The folders the plugin `key`, a `name@marketplace` id, may run from, given its install record or {}. Claude Code
+    loads a relative source of a local marketplace from the marketplace's folder and never from `installPath`, and any
+    other source from `installPath` (measured on 2.1.352, 2.1.354 and 2.1.355). Both where the marketplace doesn't say, or
+    changed since the start."""
+    install = install if isinstance(install, dict) else {}
+    path = install.get("installPath")
+    cached = [Path(path)] if isinstance(path, str) and "\0" not in path else []
+    name, _, market = key.partition("@")
+    top = local_markets().get(market)
+    if top is None:
+        return cached
+    entry = next(iter(_entries(market).get(name, ())), {})
+    now, sure = _source_folder(top, entry.get("source")), not _market_moved(market, top)
+    if sure and isinstance(entry.get("source"), dict):
+        return cached
+    if sure and now is not None and os.path.isdir(now):
+        return [now]
+    declared = install.get("entryDeclarations")
+    then = _source_folder(top, declared.get("relativeSource") if isinstance(declared, dict) else None)
+    return list(dict.fromkeys([*(folder for folder in (now, then) if folder is not None), *cached]))
+
+
+def _source_folder(top: Path, source: object) -> Path | None:
+    """The folder a relative `source` names in the marketplace at `top`, a bare name under its `metadata.pluginRoot`, or
+    None where Claude Code takes it for no such folder."""
+    if not isinstance(source, str) or "\0" in source or os.name != "nt" and "\\" in source:
+        return None
+    if source != "." and not source.startswith(("./", ".\\")):
+        metadata = _load(top / ".claude-plugin" / "marketplace.json").get("metadata")
+        base = metadata.get("pluginRoot") if isinstance(metadata, dict) else None
+        if not source or not isinstance(base, str) or "\0" in base or "/" in source or "\\" in source:
+            return None
+        source = os.path.join(base, source)
+    if os.path.isabs(source) or os.path.splitdrive(source)[0] or ".." in Path(source).parts:
+        return None
+    return Path(os.path.normpath(top / source))
+
+
+def _market_moved(market: str, top: Path) -> bool:
+    """Whether what a local marketplace says may have changed since Claude Code started: its file, or where it is."""
+    began = launch.started(os.environ.get("CLAUDE_PID"))
+
+    def read() -> bool:
+        from datetime import datetime  # here, not at the top: only a local marketplace needs it
+        if began is None or _since(top / ".claude-plugin" / "marketplace.json", began):
+            return True
+        known = _load(plugins_folder() / "known_marketplaces.json").get(market)
+        try:
+            return datetime.fromisoformat(known["lastUpdated"].replace("Z", "+00:00")).timestamp() >= began
+        except (AttributeError, KeyError, OverflowError, TypeError, ValueError):
+            return True
+    return cfg._kept(("market moved", market, top, began), read)
 
 
 def _load(path: Path) -> dict:
@@ -1019,21 +1089,26 @@ def manifests(root: Path, plugin: str | None = None) -> list[dict]:
 
 
 def plugin_ids(root: Path) -> list[str]:
-    """The `name@marketplace` ids the install record keeps the plugin at `root` under."""
+    """The `name@marketplace` ids the plugin at `root` is installed as, or is listed as in a local marketplace."""
     return [f"{name}@{market}" for name, market in _installs().get(str(root), [])]
 
 
 def _installs() -> dict[str, list[tuple[str, str]]]:
-    """The plugin and marketplace names each install folder is recorded under."""
+    """The plugin and marketplace names each folder a plugin may run from goes under."""
     def read() -> dict:
         found: dict[str, list[tuple[str, str]]] = {}
         record = _load(plugins_folder() / "installed_plugins.json").get("plugins")
         for key, installs in record.items() if isinstance(record, dict) else []:
             name, _, market = str(key).partition("@")
             for install in installs if isinstance(installs, list) else [installs]:
-                path = install.get("installPath") if isinstance(install, dict) else None
-                if isinstance(path, str) and (name, market) not in found.setdefault(path, []):
-                    found[path].append((name, market))
+                for root in run_folders(str(key), install):
+                    if (name, market) not in found.setdefault(str(root), []):
+                        found[str(root)].append((name, market))
+        for market in local_markets():
+            for name in _entries(market):
+                for root in run_folders(f"{name}@{market}", {}):
+                    if (name, market) not in found.setdefault(str(root), []):
+                        found[str(root)].append((name, market))
         return found
     return cfg._kept(("installs", plugins_folder()), read)
 
@@ -1050,6 +1125,11 @@ def _entries(market: str) -> dict[str, list[dict]]:
                 found.setdefault(entry["name"], []).append(entry)
         return found
     return cfg._kept(("entries", plugins_folder(), market), read)
+
+
+def listed_plugins(market: str) -> list[str]:
+    """The names a marketplace lists its plugins by."""
+    return list(_entries(market))
 
 
 def named_paths(value: object) -> list[str]:
