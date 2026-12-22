@@ -1061,8 +1061,7 @@ class Allowlist(Sandbox):
 
     def test_denied_models_count_only_in_policy_and_block_a_family_only_by_name(self):
         self.assertEqual(self.permitted(policy={"deniedModels": ["Opus"]}), {"haiku", "sonnet", "fable"})
-        self.assertEqual(len(self.permitted(policy={"deniedModels": ["claude-opus-5-5", "sonnet[1m]", "best",
-                                                                     "opusplan", "default"]})), 4)
+        self.assertEqual(len(self.permitted(policy={"deniedModels": ["claude-opus-5-5", "best", "opusplan", "default"]})), 4)
         self.assertEqual(len(self.permitted(user={"deniedModels": ["opus"]}, project={"deniedModels": ["haiku"]})), 4)
 
     def test_a_family_deny_also_blocks_a_project_model_that_resolves_to_that_family(self):
@@ -1701,9 +1700,9 @@ class Allowlist(Sandbox):
 
     def test_deny_entries_match_after_trimming_and_by_family_name(self):
         every = {"haiku", "sonnet", "opus", "fable"}
-        for entry in ("opus ", " opus", "claude-opus", "OPUS\t"):
+        for entry in ("opus ", " opus", "claude-opus", "OPUS\t", "opus[1m]"):
             self.assertEqual(self.permitted(policy={"deniedModels": [entry]}), every - {"opus"}, repr(entry))
-        for entry in ("claude-opus-5-5", "sonnet[1m]", "claude-opus-5"):
+        for entry in ("claude-opus-5-5", "claude-opus-5-5[1m]", "claude-opus-5"):
             self.assertEqual(self.permitted(policy={"deniedModels": [entry]}), every, repr(entry))
         self.assertFalse(allowlist.from_layers({"policy": {"deniedModels": ["claude-opus"]}}).permits_id(self.config, "opus", "claude-opus-5-5"))
         self.assertFalse(allowlist.from_layers({"policy": {"deniedModels": [" opus "]}}).permits_id(self.config, "opus", "claude-opus-5-5"))
