@@ -97,7 +97,7 @@ In `scripts/modelrouter/`, standard library only:
 | `mod`, `fallback` | The mod's commands and mark; the fallback's rewrite, repeat guard and deny |
 | `spawn`, `router` | The shared procedure and the run a redo redoes; `decide`, from facts alone |
 | `ladder`, `registry`, `config` | Levels and rungs; the `Registry` (`select`, `available`, `clamp`, `family`); building it from the config files |
-| `settings` | Options, environment facts, the session's routing switch, and each hook's `Snapshot`, which places a model the registry can't by what the user's own settings declare or by `session_family` (`Snapshot.placed`) |
+| `settings` | Options, environment facts, the session's routing switch, and each hook's `Snapshot`. `Snapshot.placed` places a model the registry can't: by what the user's own settings declare, by the family the mod sent for the conversation's model (`familyFacts`), or by the `session_family` option |
 | `allowlist`, `health` | `availableModels`, `deniedModels`, `maxEffortLevel`; model errors and substitutions |
 | `calls` | Routes, outcomes, the redo mark, tasks, done records |
 | `agents`, `session` | Agent definitions and whether one can only read (`agents.read_only`); the conversation's model, which before any row names it is the launch's `--model` or `ANTHROPIC_MODEL`, the settings' `model` or the launch's `ANTHROPIC_DEFAULT_MODEL` (`session.launched_model`); the effort a skill set for the current turn (`session.note_turn`), transcripts, and the session check |
