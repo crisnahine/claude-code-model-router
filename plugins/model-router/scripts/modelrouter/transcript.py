@@ -69,8 +69,10 @@ _NO_MODULE = r"^(?:pattern |level=error )[^\n]*directory prefix \S+ does not con
 _NO_NODE_FILE = r"^node:internal/modules/[^\n]*\n(?:[^\n]*\n){0,4}?Error: Cannot find module '([^'\n]+)'\n(?!Require stack:)"
 # Docker's line for no daemon, container or service, as all the text there is: `docker rm` prints one too, before a check that runs.
 _DOCKER = ("docker", "docker-compose")
-_NO_CONTAINER = (r"\A\s*(?:Exit code \d+\n)?(?:(?:time=|WARN\[)[^\n]*\n)*(?:Cannot connect to the Docker daemon|Error response from daemon: "
-                 r"(?:No such container: |[Cc]ontainer \S+ is not running)|(?:no such service: |service \"[^\"\n]+\" is not running))[^\n]*(?:\n\s*)?\Z")
+_NO_CONTAINER = (r"\A(?:Exit code \d+\n)?(?:(?:(?:time=|WARN\[|Unable to find image )[^\n]*|[ \t\r]*)\n)*"
+                 r"(?:docker: |(?:ERROR: )?Cannot connect to the Docker daemon|failed to connect to the docker API|Error response from daemon: "
+                 r"|unable to get image |no such service: |no configuration file provided|service \"[^\"\n]+\" is not running)[^\n]*"
+                 r"(?:\n(?:[ \t\r]*|(?:Run|See) 'docker [^\n]*))*\Z")
 _TOOL_LINES = (("Failed to spawn", (), r"^[ \t]*error: Failed to spawn: `([^`\n]+)`"),
                ("Command not found", (), r"^Command not found: ([^\s:]+)[ \t\r]*$"),  # poetry
                ("bundler: command not found", (), r"^bundler: command not found: ([^\s:]+)[ \t\r]*$"),
@@ -94,7 +96,8 @@ _TOOL_LINES = (("Failed to spawn", (), r"^[ \t]*error: Failed to spawn: `([^`\n]
                ("(Mix) The task", (), r"^\*\* \(Mix\) The task \"([^\"\n]+)\" could not be found"),
                ("no such command", (), r"^error: no such command: `([^`\n]+)`"),  # cargo
                ("Could not find '", ("node",), r"\A\s*(?:Exit code \d+\n)?Could not find '[^'\n]+'[ \t\r]*(?:\n\s*)?\Z"),
-               ("Cannot find module", (), _NO_NODE_FILE), (" daemon", _DOCKER, _NO_CONTAINER), ("service", _DOCKER, _NO_CONTAINER))
+               ("Cannot find module", (), _NO_NODE_FILE), 
+               *((held, _DOCKER, _NO_CONTAINER) for held in ("ocker", "Error response from daemon", "service", "no configuration file")))
 # `make` with nothing to do for a goal, as when a folder has the goal's name.
 _MAKE_IDLE = r"^g?make: (?:Nothing to be done for )?[`']([^'\n]+)'(?: is up to date)?\.[ \t\r]*$"
 _COLOR = r"\x1b\[[0-9;]*m"
