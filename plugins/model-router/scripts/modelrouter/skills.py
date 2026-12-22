@@ -552,6 +552,8 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                                      f"user set and {it} can't run. Ask the user to {NO_LIMIT}.")
                     continue
             if base == router.SESSION:
+                if parent is None and guarded:  # the mod reads more, and holds a name it can't place either
+                    continue
                 why = "" if not limited else router.session_line(reg, facts, options, parent) if not caller or not parent else \
                     f"{parent}, {where}" if (where := router._bounds(reg, options, parent)) else ""
                 if why:
@@ -565,6 +567,8 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                     if not path and search.doubt is not None and search.doubt[1] == "changed":
                         # A restart offers the start copy again, which runs over the bundled skill.
                         fix += f", or to {NEW_SESSION} to run {_shown(search.doubt[0], snap.project)} instead"
+                    if not parent and not hook_input.get("agent_id"):
+                        fix += ". If the session's model has a name of your own, set session_family there to its family"
                     runs = "the model of the agent that called it" if caller and parent else \
                         "the session's model" if parent else "the model of the session or agent that called it"
                     return _deny(f"{owner} forks a subagent that runs on {runs}, {why}, so it can't run"

@@ -2203,6 +2203,40 @@ class AForkASubagentCallsIsJudgedByThatAgentsModel(SkillCase):
         self.assertIn("which the router can't tell", self.called("my-odd-arn"))
 
 
+class AForkInASessionOnAModelTheHookCannotPlace(SkillCase):
+    # Such as an inference profile ARN that only the shell's ANTHROPIC_DEFAULT_SONNET_MODEL names.
+    def setUp(self):
+        super().setUp()
+        self.session_on("arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/bbb")
+        self.options(max_tier="sonnet")
+
+    def test_under_a_cap_the_mods_guard_holds_it(self):
+        for front in ("context: fork\n", "context: fork\nmodel: inherit\n"):
+            with self.subTest(front=front):
+                self.put(front)
+                self.assertIn("which the router can't tell", self.asked())
+                with mock.patch.object(session, "mod_runs", lambda *args: True):
+                    self.assertEqual(self.asked(), "")
+                    self.options(CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="opus")
+                    self.assertIn("which the router can't tell", self.asked())
+                    self.options(CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="")
+
+    def test_a_refusal_names_the_option_that_says_what_the_model_is(self):
+        self.put("context: fork\n")
+        self.assertIn("set session_family there", self.asked())
+        self.held()
+        self.options(max_tier="none", min_tier="sonnet")
+        self.assertIn("set session_family there", self.asked())
+        self.options(session_family="sonnet")
+        self.assertEqual(self.asked(), "")
+
+    def test_a_session_the_router_places_outside_the_cap_is_still_refused(self):
+        self.held()
+        self.put("context: fork\n")
+        self.session_on("claude-opus-5-6")
+        self.assertIn("opus, above the max_tier", self.asked())
+
+
 class AForkToAnAgentMoreThanOneFileNames(SkillCase):
     def setUp(self):
         super().setUp()
