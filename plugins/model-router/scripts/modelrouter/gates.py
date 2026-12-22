@@ -4836,7 +4836,7 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
             return None
         if len(path) > _PATH_LIMIT or re.search(r"[$\0]", path):
             return None
-        if not (base or os.path.isabs(path)):
+        if not (base or _rooted(path)):
             return None if base is None else ""  # "": a move was left unfollowed, so a relative path is somewhere else
         joined = os.path.join(base or "", path)
         cost = _names(joined)

@@ -8393,6 +8393,14 @@ class SubagentChecks(Sandbox):
         with mock.patch.object(gates, "_SCAN_LIMIT", -1 if cut else gates._SCAN_LIMIT):
             return self.shell_writes(command, tool)
 
+    def test_a_path_with_no_drive_is_a_full_one_where_pythons_isabs_denies_it(self):
+        hook, isabs = {"cwd": str(self.project)}, os.path.isabs  # as on Windows from Python 3.13 on
+        with mock.patch.object(gates.os.path, "isabs", lambda path: isabs(path) and not str(path).startswith("/elsewhere")):
+            for before in ('cd "$D" && ', "cd /elsewhere && ", ""):
+                with self.subTest(before=before):
+                    self.assertFalse(gates._project_check(hook, before + "python /elsewhere/test_x.py"))
+            self.assertIs(gates._heredoc_writes(hook, 'cd "$D" && cd /elsewhere && cat > notes.md <<EOF\nhi\nEOF'), False)
+
     def test_a_directory_change_before_a_heredoc_moves_where_it_writes(self):
         write = "cat > notes.md <<EOF\nhi\nEOF"
         # The scan is cut short, so only the command says where the file went.
