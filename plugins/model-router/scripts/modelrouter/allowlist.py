@@ -154,9 +154,9 @@ class Allowlist:
     def permitted(self, reg: Registry, sendable: frozenset = frozenset(),
                   ids: Mapping[str, str] | None = None) -> set[str]:
         """Registry models the lists leave open: an allow entry opens its family (claude-opus-4-6 permits opus), or the one
-        whose ANTHROPIC_DEFAULT_<FAMILY>_MODEL it equals. `Snapshot.alias_runs` says which version runs there. A deny entry
-        closes a family, and where the alias doesn't move, the one whose alias runs the version it names: that in `ids`
-        (`Snapshot.list_ids`), the user's pin, else the provider's own."""
+        whose ANTHROPIC_DEFAULT_<FAMILY>_MODEL or modelOverrides target it equals. `Snapshot.alias_runs` says which version
+        runs there. A deny entry closes a family, and where the alias doesn't move, the one whose alias runs the version it
+        names: that in `ids` (`Snapshot.list_ids`), the user's pin, else the provider's own."""
         names = set(reg.models)
         if self.allow is not None:
             names &= {reg.family(e, twins=False) for e in _effective(reg, self.allow)} | set(self._native(reg)) | self._pinned(reg)
@@ -176,9 +176,14 @@ class Allowlist:
         return {n for n in names if n not in reg.newest or n in sendable or denied.lists_permit(reg, n, runs(n))}
 
     def _pinned(self, reg: Registry) -> set[str]:
-        """The families whose ANTHROPIC_DEFAULT_<FAMILY>_MODEL is an allow entry."""
-        listed = {_bare(e) for e in self.allow or ()}
-        return {n for n in reg.models if _bare(_pin(n) or "") in listed}
+        """The families whose ANTHROPIC_DEFAULT_<FAMILY>_MODEL is an allow entry, or a name modelOverrides runs one of their
+        models as."""
+        mapped = {reg.family(i, twins=False) for i, own in self.ids if self._lists(own)} - {None}
+        return mapped | {n for n in reg.models if self._lists(_pin(n))}
+
+    def _lists(self, name: str | None) -> bool:
+        """Whether `name`, a name the user's own settings give a model, is an allow entry as a whole."""
+        return bool(name) and _bare(name) in map(_bare, self.allow or ())
 
     def alias_runs(self, reg: Registry, name: str, runs: str, later: bool, near: str) -> str:
         """The ID family `name`'s alias runs where it, or the user's pin, resolves to `runs`: that ID where the lists permit it,
@@ -254,9 +259,28 @@ class Allowlist:
         return found
 
     def alias_permits(self, reg: Registry, name: str, model_id: str, near: str) -> bool:
-        """Whether the lists let family `name`'s alias run `model_id` in a conversation on `near`."""
+        """Whether the lists let family `name`'s alias run `model_id` in a conversation on `near`: a modelOverrides target that
+        is an allow entry opens its model too."""
+        given = dict(self.ids).get(model_id, "")
+        if self._lists(given):
+            return self._undenied(reg, name, model_id, given)
         lists = self if self.allow is None else replace(self, allow=self._as_checked(reg, name, near))
         return lists.lists_permit(reg, name, model_id)
+
+    def _undenied(self, reg: Registry, name: str, *names: str) -> bool:
+        """Whether deniedModels leaves open every one of `names`, each a name of one model of family `name`."""
+        denied = replace(self, allow=None)
+        return all(denied.lists_permit(reg, name, n.lower()) for n in names)
+
+    def step_permits(self, reg: Registry, name: str, model_id: str, near: str, given: str | None) -> bool:
+        """Whether a `turn.step` hook can name family `name`'s alias where it asks for `model_id`. Claude Code moves no alias
+        there. It checks the name the user's own pin or modelOverrides gives (`given`) whole, a modelOverrides one by the bare
+        family too, and a deny of `model_id` or of `given` closes it (measured on 2.1.354 and 2.1.355)."""
+        if self.allow is None or self._lists(given):
+            return self._undenied(reg, name, model_id, given or model_id)
+        if (given or model_id).lower() == model_id:  # a pin, which no override moves here, or neither
+            return replace(self, ids=()).alias_permits(reg, name, model_id, near)
+        return name in map(_bare, _effective(reg, self.allow)) and self._undenied(reg, name, model_id, given or model_id)
 
     def lists_permit(self, reg: Registry, name: str, model_id: str) -> bool:
         """Whether availableModels and deniedModels let the full ID `model_id` of family `name` run."""

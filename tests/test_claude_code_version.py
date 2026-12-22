@@ -122,6 +122,48 @@ class TheNameAHeldRequestGoesOutOn(Versions):
             self.assertEqual(self.held(layers={"project": {"modelOverrides": maps}}), "haiku")
             self.assertEqual(self.held(layers={"project": {"modelOverrides": maps}, "user": {"availableModels": self.BOTH + ["haiku"]}}), "haiku")
 
+    def test_an_override_is_judged_by_the_name_it_gives(self):
+        arns = [f"arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/{n}" for n in ("aaa", "bbb")]
+        ids, new = ["claude-opus-5-6", "claude-sonnet-5-6"], "claude-sonnet-5-6"
+        for env, (big, mid) in (({}, ("corp-big", "corp-mid")), ({}, ("corp/big", "corp/mid")), (VERTEX, ("corp-big", "corp-mid")),
+                                (FOUNDRY, ("corp-big", "corp-mid")), (US, arns)):
+            maps = {"user": {"modelOverrides": dict(zip(ids, (big, mid)))}}
+            for listed, want in ((ids, new), (["opus", new, "haiku"], new), (["claude-opus-5", "claude-sonnet-5"], new), ([big, mid], "sonnet"),
+                                 (["opus", "sonnet"], "sonnet"), ([*ids, big, mid], "sonnet"), ([big], None)):
+                for source in ("user", "policy"):
+                    layers = {**maps, source: {**maps.get(source, {}), "availableModels": listed}}
+                    with self.subTest(env=env, big=big, listed=listed, source=source), self.on("2.1.354", env):
+                        self.assertEqual(self.held(("sonnet",), model=big, layers=layers), want)
+        with self.on("2.1.354"):
+            maps = {"modelOverrides": dict(zip(ids, ("corp-big", "corp-mid")))}
+            self.assertEqual(self.held(("opus",), None, "corp-mid", {"user": {**maps, "availableModels": ids}}, min="opus"), ids[0])
+            self.assertEqual(self.held(("opus",), None, "corp-mid", {"user": {**maps, "availableModels": ["corp-big", "corp-mid"]}}, min="opus"),
+                             "opus")
+
+    def test_a_managed_deny_closes_an_override_by_either_name(self):
+        maps = {"modelOverrides": {"claude-opus-5-6": "corp-big", "claude-sonnet-5-6": "corp-mid"}}
+        values = {**maps, "availableModels": ["corp-big", "corp-mid"]}
+        with self.on("2.1.354"):
+            for user, denied, want in ((maps, "corp-mid", "claude-sonnet-5-6"), (maps, "claude-sonnet-5-6", None),
+                                       (values, "corp-mid", None), (values, "claude-sonnet-5-6", None), (values, "corp-big", "sonnet")):
+                with self.subTest(user=user, denied=denied):
+                    layers = {"user": user, "policy": {"deniedModels": [denied]}}
+                    self.assertEqual(self.held(("sonnet",), model="corp-big", layers=layers), want)
+
+    def test_a_variable_is_judged_by_the_whole_name_it_holds(self):
+        arns = [f"arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/{n}" for n in ("aaa", "bbb")]
+        for env, (big, mid) in ((US, arns), ({}, ("corp/big", "corp/mid")), ({}, ("corp-big", "corp-mid"))):
+            named = {"ANTHROPIC_DEFAULT_OPUS_MODEL": big, "ANTHROPIC_DEFAULT_SONNET_MODEL": mid}
+            for source in ("user", "policy"):
+                with self.subTest(big=big, source=source), self.on("2.1.354", {**env, **named}):
+                    self.assertEqual(self.held(("sonnet",), model=big, layers={source: {"availableModels": [big, mid]}}), "sonnet")
+        maps = {"modelOverrides": {"claude-opus-5-6": "corp-big", "claude-sonnet-5-6": "corp-mid"}}
+        with self.on("2.1.354", {"ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5-6"}):
+            for listed, want in ((["claude-opus-5-6", "claude-sonnet-5-6"], "sonnet"), (["corp-big", "corp-mid"], None)):
+                with self.subTest(listed=listed):
+                    layers = {"user": {**maps, "availableModels": listed}}
+                    self.assertEqual(self.held(("sonnet",), model="corp-big", layers=layers), want)
+
     def test_a_provider_that_serves_some_versions_only_gets_no_id_but_a_listed_one(self):
         moved = {"ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-opus-5-5"}
         with self.on("2.1.354", {**MANTLE, **moved}):
@@ -201,6 +243,29 @@ class WhatIsSent(Versions):
             for version in (*OLD, *NEW):
                 with self.subTest(env=env, version=version), self.on(version, env):
                     self.assertEqual(self.three(), ["opus", "sonnet", haiku])
+
+    def test_a_list_of_the_names_modelOverrides_gives_opens_their_families(self):
+        arns = [f"arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/{n}" for n in ("aaa", "bbb")]
+        for env, (big, mid) in (({}, ("corp-big", "corp-mid")), ({}, ("corp/opus-5-6", "corp/sonnet-5-6")), (FOUNDRY, ("corp-big", "corp-mid")),
+                                (VERTEX, ("corp-big", "corp-mid")), (US, arns)):
+            maps = {"modelOverrides": {"claude-opus-5-6": big, "claude-sonnet-5-6": mid}}
+            for source, cap in (("user", "none"), ("policy", "none"), ("user", "sonnet"), ("policy", "sonnet")):
+                layers = {"user": maps, source: {**(maps if source == "user" else {}), "availableModels": [big, mid]}}
+                with self.subTest(env=env, big=big, source=source, cap=cap), self.on("2.1.354", env):
+                    self.options(max_tier=cap)
+                    self.assertEqual([self.sent(n, big, layers, session_id=f"s{next(IDS)}") for n in (None, "sonnet")], ["sonnet", "sonnet"])
+            with self.subTest(env=env, big=big, only=big), self.on("2.1.354", env):
+                self.options(max_tier="none")
+                layers = {"user": {**maps, "availableModels": [big]}}
+                self.assertEqual(self.sent(None, big, layers, session_id=f"s{next(IDS)}"), "opus")
+
+    def test_a_listed_name_that_is_denied_too_runs_nothing_of_its_own(self):
+        maps = {"modelOverrides": {"claude-opus-5-6": "corp-big", "claude-sonnet-5-6": "corp-mid"}, "availableModels": ["corp-big", "corp-mid"]}
+        for denied, want in (("corp-mid", ""), ("claude-sonnet-5-6", ""), ("corp-big", "claude-sonnet-5-6")):
+            with self.subTest(denied=denied), self.on("2.1.354"):
+                snap = settings.Snapshot({"session_id": f"s{next(IDS)}", "parent_model": "corp-big",
+                                          "settings": {"user": maps, "policy": {"deniedModels": [denied]}}})
+                self.assertEqual(snap.alias_runs("sonnet"), want)
 
     def test_a_gateway_gets_the_alias_and_is_judged_on_5_5_on_every_version(self):
         (self.home / "settings.json").write_bytes(json.dumps({"forceLoginMethod": "gateway"}).encode("utf-8"))

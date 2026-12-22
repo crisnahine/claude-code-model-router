@@ -1293,7 +1293,8 @@ class Snapshot:
         listed = [e for e in lists.allow or () if reg.family(e, twins=False) == name and cfg.version(e, name)]
         whole = not listed and not any(reg.family(e, twins=False) == name for e in lists.deny or ())
         if inside(self.runs.get(name, name)) and all(
-                lists.alias_permits(reg, name, i, self._near) if i else whole and name in self.allowed.permitted(reg) for i in asks):
+                lists.step_permits(reg, name, i, self._near, pin or self.overrides.get(i)) if i
+                else whole and name in self.allowed.permitted(reg) for i in asks):
             return name
         # A version some provider or region may not serve is named only where a list names it.
         known = [] if provider in (UNKNOWN, *ALIAS_ONLY) else [
