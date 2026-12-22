@@ -3403,6 +3403,127 @@ class APersonalSkillOverAStartCopy(SessionPluginCase):
                 self.assertIn("above the session's model", self.asked("deploy"))
 
 
+class TheStartCopyThatRunsIsJudgedAlone(SessionPluginCase):
+    """Of the start, worktree, `--add-dir` and personal copies of a name, Claude Code runs a skill over any command, the
+    nearest folder's copy over one above it, a personal command over a project's and a project's over an `--add-dir`
+    folder's (measured on 2.1.351, 2.1.352 and 2.1.354). Where the copy that runs surely holds the name, one ranked below
+    it is never judged. Any doubt about it leaves them all judged."""
+
+    def setUp(self):
+        super().setUp()
+        (self.project / ".git").mkdir()
+        self.app, self.extra = self.project / "app", self.other / "cli"
+        self.near, self.root = self.app / ".claude", self.project / ".claude"
+        self.app.mkdir()
+        patch = mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.app)})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.started(["claude", "-p", "--add-dir", str(self.extra)])
+
+    def copy(self, base: Path, kind: str, text: str) -> Path:
+        path = base / "skills" / "deploy" / "SKILL.md" if kind == "skill" else base / "commands" / "deploy.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode())
+        return path
+
+    def call(self, name: str = "deploy", cwd: Path | None = None) -> str:
+        out = hooks.pre_skill({"session_id": "s1", "cwd": str(cwd or self.app), "tool_name": "Skill", "tool_input": {"skill": name}})
+        return ((out or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason", "")
+
+    def modes(self):
+        """Under a cap without the mod, under a cap with it, and with no limit."""
+        for mode in ("cap", "mod", "free"):
+            with self.subTest(mode=mode), mock.patch.object(session, "mod_runs", lambda *args, mode=mode: mode == "mod"):
+                self.options(max_tier="none" if mode == "free" else "sonnet")
+                yield mode
+
+    def pairs(self):
+        """Each pair of copies, the one that runs first."""
+        added = self.extra / ".claude"
+        return ((self.near, "skill", self.root, "skill"), (self.near, "command", self.root, "command"),
+                (self.near, "skill", self.root, "command"), (self.root, "skill", self.near, "command"),
+                (self.near, "skill", self.home, "command"), (self.home, "command", self.near, "command"),
+                (added, "skill", self.near, "command"), (added, "skill", self.home, "command"),
+                (self.near, "command", added, "command"))
+
+    def test_the_copy_that_runs_is_the_only_one_judged(self):
+        for mode in self.modes():
+            for over, kind, under, other in self.pairs():
+                with self.subTest(over=str(over), kind=kind, under=str(under), other=other):
+                    paths = [self.copy(over, kind, FORK.format("haiku")), self.copy(under, other, FORK.format("opus"))]
+                    self.assertEqual(self.call(), "")
+                    self.copy(over, kind, PLAIN)
+                    self.assertEqual(self.call(), "")
+                    if mode != "free" or over in (self.near, self.root):  # with no limit only a project's copy is held
+                        self.copy(over, kind, FORK.format("opus"))
+                        self.copy(under, other, FORK.format("haiku"))
+                        self.assertIn("above", self.call())
+                    for path in paths:
+                        path.unlink()
+                        if kind == "skill" and path.name == "SKILL.md":
+                            path.parent.rmdir()
+
+    def test_a_main_checkouts_skill_is_judged_over_a_personal_command(self):
+        main, tree = self.project, self.other / "w1"
+        (main / ".git" / "worktrees" / "w1").mkdir(parents=True)
+        (main / ".git" / "worktrees" / "w1" / "commondir").write_bytes(b"../..\n")
+        tree.mkdir(parents=True)
+        (tree / ".git").write_bytes(b"gitdir: " + str(main / ".git" / "worktrees" / "w1").encode("utf-8") + b"\n")
+        self.copy(self.root, "skill", FORK.format("haiku"))
+        self.copy(self.home, "command", FORK.format("opus"))
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
+            self.assertEqual(self.call(cwd=tree), "")
+
+    def test_a_copy_that_may_not_hold_the_name_leaves_each_one_judged(self):
+        self.copy(self.root, "skill", FORK.format("opus"))
+        for mode in self.modes():
+            for why, line in (("paths", 'paths: "src/**"'), ("manual", "disable-model-invocation: true"), ("named", "name: other"),
+                              ("hidden", "user-invocable: false"), ("alias", "when_to_use: *d")):
+                with self.subTest(why=why):
+                    self.copy(self.near, "skill", PLAIN.replace("---\n", f"---\n{line}\n", 1).replace("description: d", "description: &d d"))
+                    self.assertIn("above", self.call())
+
+    def test_a_copy_ranked_above_that_only_its_name_line_gives_is_still_judged(self):
+        self.put(NAMED.format("deploy", "opus").encode(), self.near / "skills", name="x")
+        self.copy(self.root, "skill", FORK.format("haiku"))
+        for _ in self.modes():
+            self.assertIn("above", self.call())
+
+    @unittest.skipIf(os.name == "nt", "a symlink needs a privilege on Windows")
+    def test_a_link_to_a_skill_claude_code_reads_first_leaves_the_copy_below_judged(self):
+        # Claude Code loads one file once, under the name it meets first, so the near copy is dropped.
+        real = self.put(FORK.format("haiku").encode(), self.home / "skills", name="other")
+        (self.near / "skills").mkdir(parents=True)
+        os.symlink(real.parent, self.near / "skills" / "deploy", target_is_directory=True)
+        self.copy(self.root, "skill", FORK.format("opus"))
+        for mode in self.modes():
+            if mode != "mod":  # the mod holds whichever copy forks
+                self.assertIn("above", self.call())
+
+    def test_a_copy_changed_or_gone_since_the_start_leaves_the_one_below_judged(self):
+        near = self.copy(self.near, "skill", FORK.format("haiku"))
+        self.copy(self.root, "skill", FORK.format("opus"))
+        hooks.session_start({"session_id": "s1", "cwd": str(self.app), "source": "startup"})
+        for _ in self.modes():
+            with self.newer(near):
+                self.assertIn("deploy", self.call())
+
+    def test_with_no_limit_a_near_fork_deleted_just_now_is_still_judged(self):
+        self.options(max_tier="none")
+        near = self.copy(self.near, "skill", FORK.format("opus"))
+        self.copy(self.root, "skill", FORK.format("haiku"))
+        hooks.session_start({"session_id": "s1", "cwd": str(self.app), "source": "startup"})
+        shutil.rmtree(near.parent)
+        self.assertNotEqual(self.call(), "")
+
+    def test_a_copy_in_a_folder_a_cd_reached_is_still_judged(self):
+        out = self.other / "out"
+        self.copy(self.near, "skill", FORK.format("haiku"))
+        self.copy(out / ".claude", "skill", FORK.format("opus"))
+        for _ in self.modes():
+            self.assertIn("above", self.call(cwd=out))
+
+
 class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
     """With no limit, a start, personal or command copy holds the bare name only once Claude Code has read it. Measured on
     2.1.351 and 2.1.352, it never reads a skills or commands folder missing at the start, and reads a change in one it

@@ -2869,6 +2869,14 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     # Every folder but the nested ones is read first, so only nested ones can be left unread when the search stops.
     shadowed, own, kept, first = False, False, False, False
     if not prefix:
+        # Measured on 2.1.351, 2.1.352 and 2.1.354: a personal copy runs over a project's, the nearest folder's over one
+        # above it, any of them over an --add-dir folder's, and each skill over every command.
+        tiers = [[home], *([f / ".claude"] for f in cfg.launch_folders()), skill_mains | command_mains, [f / ".claude" for f in added]]
+        ranks: dict[Path, int] = {}
+        for rank, tier in enumerate(tiers):
+            for base in tier:
+                ranks.setdefault(base, rank)
+        holders: list[tuple[int, Path, Path, bool]] = []
         lent, read = range(len(roots), len(roots) + len(added)), []  # where the added folders sit in skill_bases
         for i, (base, source) in enumerate(skill_bases):
             hits = _in_skills(base / "skills", leaf, source, search)
@@ -2881,11 +2889,12 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
                 if not limited and any(wins) else ""
             shadowed = shadowed or wins[0] and not why
             holds = bool(wins[1]) and (not (added or listed or limited) or _named_at_start(entry, base, SKILL_BYTES))
-            mine = base == home and holds and _personal_holds(entry, limited)
+            mine = base == home and holds and _holds_name(entry, base, limited)
             own, kept = own or holds and bool(added or listed), kept or holds and not why
             first = first or mine and not why
             _freshen(search, why if wins[0] and base != home or mine else "", entry)
             read.append((base, i in lent, hits))
+            holders += [(ranks[base], base, entry, True)] if any(wins) and not why else []
         # A managed skill runs over a personal one, and no probe has loaded one.
         first = first and not any(hits for base, _, hits in read if base.parent in managed)
         # Measured on 2.1.351 and 2.1.352: until its `paths` match, Claude Code gives the bare name to a nested copy.
@@ -2897,10 +2906,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
                 own, kept = own or holds and bool(added or listed), kept or holds
         # Measured on 2.1.351: an added folder's skill is `folder:skill` where a project or personal skill folder
         # has the name, while a project's command leaves it the plain name.
-        # Claude Code runs a personal skill over a start, worktree or --add-dir skill and over a command of the name.
-        found += [hit for base, added_here, hits in read if not (added_here and own or left_out(base)
-                                                                  or first and base != home and base.parent not in managed)
-                  for hit in hits]
+        commands = []
         for base, source in command_bases:
             hits = _in_commands(base / "commands", [], leaf, source, search)
             # Measured on 2.1.351 and 2.1.352: a command of the start folder's chain, an --add-dir folder or your own,
@@ -2919,7 +2925,19 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
             _freshen(search, why, file)
             holds = bool(wins[1]) and (not (listed or limited) or _named_at_start(file, base, FILE_BYTES))
             own, kept = own or holds and bool(listed), kept or holds and not why and source == "project"
-            found += [] if left_out(base) or first and base != home and base.parent not in managed else hits
+            commands.append((base, hits))
+            holders += [(len(tiers) + ranks[base], base, file, False)] if wins[0] and not why else []
+        copies = [(ranks.get(base, -1), base, hits) for base, added_here, hits in read if not (added_here and own)] \
+            + [(len(tiers) + ranks[base] if base in ranks else -1, base, hits) for base, hits in commands]
+        lowest = max((rank for rank, _, hits in copies if hits), default=-1)
+        # The mod holds whichever copy forks. A copy in a folder with no rank, as a /cd reached or a managed one, stays.
+        top = next((rank for rank, base, path, skill in sorted(holders) if rank < lowest and _holds_name(path, base, limited)
+                    and (not limited or _named_at_start(path, base, SKILL_BYTES if skill else FILE_BYTES))
+                    and (held or not _sure_source(base, path, leaf, skill, project))), math.inf)
+        # Claude Code runs a personal skill over a start, worktree or --add-dir skill and over a command of the name.
+        found += [hit for rank, base, hits in copies if not (left_out(base) or rank > top
+                                                             or first and base != home and base.parent not in managed)
+                  for hit in hits]
         # Measured on 2.1.350 and 2.1.351: a project's or the user's own skill or command of exactly the name runs over a listed folder's.
         search.cut = search.cut or not own and len(listed) > LISTED_DIRS
         for folder in listed[:LISTED_DIRS] if not own else ():
@@ -3592,14 +3610,14 @@ def note_written(file: object, project: Path, read: dict | None = None, original
                                 "missed": missed, **mine}})
 
 
-def _personal_holds(path: Path, limited: bool) -> bool:
-    """Whether a personal skill folder of the name that holds it is the copy a call runs: it names itself, keeps nothing
-    back, has no frontmatter Claude Code may drop, lets a Skill call and a typed command run it, and under a limit its
-    source surely loads."""
+def _holds_name(path: Path, base: Path, limited: bool) -> bool:
+    """Whether a skill or command file of exactly the name, in the `.claude` or config folder `base`, is the copy a call
+    runs over each one ranked below it: it names itself, keeps nothing back, has no frontmatter Claude Code may drop, lets
+    a Skill call and a typed command run it, and under a limit its source surely loads."""
     info, raw = _read(path), store.read_head(path, agents.HEAD_BYTES)
-    return info["name_sure"] and info["name"] in (None, path.parent.name) and not (
+    return info["name_sure"] and info["name"] in (None, path.parent.name if path.name == "SKILL.md" else path.stem) and not (
         info["conditional"] or info["aliased"] or info["manual"]) and raw is not None \
-        and not _HIDDEN_KEY.search(raw.decode("utf-8", "replace")) and (not limited or "user" in _loads_from())
+        and not _HIDDEN_KEY.search(raw.decode("utf-8", "replace")) and (not limited or _source(base) in _loads_from())
 
 
 def _sources() -> frozenset[str] | None:
