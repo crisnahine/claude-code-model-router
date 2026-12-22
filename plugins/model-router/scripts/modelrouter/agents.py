@@ -991,14 +991,16 @@ def plugins_folder() -> Path:
 def installed_roots(plugin: str | None = None) -> list[Path]:
     """The folders an installed plugin, or every one, may run from (`run_folders`), by Claude Code's install record, with no
     folder walk, so a plugin it doesn't list (one loaded for the session, or from a skills folder) isn't found."""
-    roots: list[Path] = []
-    record = _load(plugins_folder() / "installed_plugins.json").get("plugins")
-    for key, installs in record.items() if isinstance(record, dict) else []:
-        if plugin is not None and str(key).split("@")[0] != plugin:
-            continue
-        for install in installs if isinstance(installs, list) else [installs]:
-            roots += run_folders(str(key), install)
-    return list(dict.fromkeys(roots))
+    def read() -> list[Path]:
+        roots: list[Path] = []
+        record = _load(plugins_folder() / "installed_plugins.json").get("plugins")
+        for key, installs in record.items() if isinstance(record, dict) else []:
+            if plugin is not None and str(key).split("@")[0] != plugin:
+                continue
+            for install in installs if isinstance(installs, list) else [installs]:
+                roots += run_folders(str(key), install)
+        return list(dict.fromkeys(roots))
+    return list(cfg._kept(("installed roots", plugins_folder(), plugin), read))
 
 
 LOCAL_SOURCES = ("directory", "file")  # the marketplace sources whose folder Claude Code uses in place
@@ -1029,15 +1031,19 @@ def run_folders(key: str, install: object) -> list[Path]:
     top = local_markets().get(market)
     if top is None:
         return cached
-    entry = next(iter(_entries(market).get(name, ())), {})
-    now, sure = _source_folder(top, entry.get("source")), not market_moved(market)
-    if sure and isinstance(entry.get("source"), dict):
-        return cached
-    if sure and now is not None and os.path.isdir(now):
-        return [now]
     declared = install.get("entryDeclarations")
-    then = _source_folder(top, declared.get("relativeSource") if isinstance(declared, dict) else None)
-    return list(dict.fromkeys([*(folder for folder in (now, then) if folder is not None), *cached]))
+    declared = declared.get("relativeSource") if isinstance(declared, dict) else None
+
+    def read() -> list[Path]:
+        entry = next(iter(_entries(market).get(name, ())), {})
+        now, sure = _source_folder(top, entry.get("source")), not market_moved(market)
+        if sure and isinstance(entry.get("source"), dict):
+            return cached
+        if sure and now is not None and os.path.isdir(now):
+            return [now]
+        then = _source_folder(top, declared)
+        return list(dict.fromkeys([*(folder for folder in (now, then) if folder is not None), *cached]))
+    return list(cfg._kept(("run folders", top, key, str(path), str(declared)), read))
 
 
 def _source_folder(top: Path, source: object) -> Path | None:

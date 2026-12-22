@@ -3504,6 +3504,30 @@ class AMarketplaceInALocalFolder(SessionPluginCase):
         self.assertEqual([str(p) for p in agents.installed_roots("pp")], [str(self.market / "pp"), str(self.cache)])
         self.assertEqual(agents.plugin_ids(self.cache), ["pp@mk"])
 
+    def test_a_hook_works_out_a_plugins_folder_once_as_installed_and_once_as_listed(self):
+        self.place("haiku", "haiku")
+        real, asked = agents._source_folder, []
+        agents.begin_run()
+        self.addCleanup(agents.end_run)
+        with mock.patch.object(agents, "_source_folder", lambda top, source: asked.append(source) or real(top, source)):
+            self.assertEqual(self.asked("pp:deploy"), "")
+        self.assertIn(asked.count("./pp"), (1, 2))
+
+    def test_the_folders_a_hook_kept_hold_after_a_session_start_records_the_marketplaces(self):
+        for updated in ("2026-12-01T00:00:00.000Z", "2999-01-01T00:00:00.000Z"):
+            with self.subTest(updated=updated):
+                folder = self.place("haiku", "haiku")
+                self.known(updated=updated)
+                agents.begin_run()
+                try:
+                    kept = agents.installed_roots("pp")
+                    self.start()
+                    self.assertEqual(agents.installed_roots("pp"), kept)
+                finally:
+                    agents.end_run()
+                self.assertEqual(agents.installed_roots("pp"), kept)
+                self.assertEqual(kept, [folder] if updated < "2027" else [folder, self.cache])
+
     def test_with_no_limit_only_one_the_project_brings_is_held_under_the_session(self):
         self.options(max_tier="none")
         self.market = self.project / "mk"
