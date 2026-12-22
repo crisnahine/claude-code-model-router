@@ -15,9 +15,13 @@ import time
 from collections import deque
 from collections.abc import Callable, Iterable
 from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING
 
 from . import agents, launch, settings, store, transcript
 from . import config as cfg
+
+if TYPE_CHECKING:
+    from .router import Facts
 
 SCAN_DIRS = 20000  # folders walked below the repository for nested .claude/skills folders
 SCAN_FILES = 1000  # skill files read to match a name
@@ -657,9 +661,10 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
     return None
 
 
-def _guarded(snap: settings.Snapshot, facts: router.Facts) -> bool:
+def _guarded(snap: settings.Snapshot, facts: Facts) -> bool:
     """Whether the mod's step guard, where the mod runs, holds every fork to the limits. It leaves a request alone on a
     model a subagent variable may pin past them and, with no max_tier, on one it can't place."""
+    from . import router
     reg, options = snap.registry, snap.options
     pins = [pin for pin in (options.subagent_model, options.workflow_model) if pin and pin.strip().lower() != "inherit"]
     return options.cap is not None and all(runs in reg.models and not router._bounds(reg, options, runs)
