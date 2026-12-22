@@ -124,7 +124,7 @@ The project's own words, and the code behind each.
 
 **Status line**: the mod's one line under the prompt: mode, path, cap, floor, this session's calls, and how many the router changed or ran as redos (`report.status`, `$.ui.status`).
 
-**Step guard**: the mod's `turn.step` hook, which holds the requests of a subagent's own turns to `max_tier` and `min_tier` whatever started the agent, and never touches the main conversation's requests (`stepHold` in `hooks/router.ts`). Two kinds of request are left out: a WebSearch, which the session start notice covers, and the ones that compact a fork's conversation.
+**Step guard**: the mod's `turn.step` hook, which holds the requests of a subagent's own turns to `max_tier` and `min_tier` whatever started the agent, and never touches the main conversation's requests (`stepHold` in `hooks/router.ts`). Two kinds of request don't reach it: a WebSearch, which the session start notice covers, and the ones that compact an agent's conversation, which the mod's `session.compact` hook holds (`compactOn`).
 
 **Stop check**: the ask before a turn ends when an agent changed a project file, by a file tool or its shell, and no check ran since (`gates.py`, `verify_gate`). It asks for the work's own check, or for a review of work with no check to run. The main conversation's own edits bring no ask. When an agent's work comes back unchecked, one line says so beside the result, ahead of the ask (`gates.unchecked_at_return`). Guidance, never a block.
 
