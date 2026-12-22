@@ -21,7 +21,7 @@ from support import BUILD, Sandbox, hooks, router, run_hook, session, settings, 
 from modelrouter import allowlist, launch
 
 CANARY = "canary-secret-7f3a91"
-PID = "4242"
+PID = "499994242"
 
 
 def darwin_block(argv: list[str], env: list[str], path: str = "/bin/claude") -> bytes:
@@ -194,7 +194,7 @@ class ArgumentsReadAsClaudeCodesParserReadsThem(unittest.TestCase):
         kernel = FakeKernel32(1_797_552_000 * 10_000_000 + 116_444_736_000_000_000)
         with mock.patch.object(launch.sys, "platform", "win32"), mock.patch.object(launch, "_kernel32", return_value=kernel):
             self.assertEqual(launch.started(PID), 1_797_552_000.0)
-        self.assertEqual(kernel.opened, [(0x1000, 4242)])
+        self.assertEqual(kernel.opened, [(0x1000, 499994242)])
         self.assertEqual(kernel.closed, [77])
 
     @unittest.skipUnless(os.name == "nt", "the real kernel32 runs on Windows only")

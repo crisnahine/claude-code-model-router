@@ -1049,7 +1049,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
             self.assertIn("stopped before", self.asked("deep"))
             # Claude Code ranks a project skill above a nested one only by a folder named exactly that.
             extra = Path(self.tmp.name) / "extra"
-            os.environ["CLAUDE_PID"] = "4242"
+            os.environ["CLAUDE_PID"] = "499994242"
             with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "-p", "--add-dir", str(extra)]):
                 for base in (self.project / ".claude" / "skills", self.home / "skills", extra / ".claude" / "skills"):
                     for folder in ("zzz", "Deep", "deep"):
@@ -1428,7 +1428,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         (self.project / ".git").mkdir()
         extra = Path(self.tmp.name) / "extra"
         self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills")
-        os.environ["CLAUDE_PID"] = "4242"
+        os.environ["CLAUDE_PID"] = "499994242"
         self.assertEqual(self.verdict(), "")
         for argv in (["claude", "--add-dir", str(extra)], ["claude", "--add-dir", "/nowhere", str(extra), "--model", "opus"],
                      ["claude", f"--add-dir={extra}"]):
@@ -1519,7 +1519,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.listing(str(extra))
         self.assertEqual(self.verdict(), "deny")
         command = self.project / ".claude" / "commands" / "forky.md"
-        os.environ["CLAUDE_PID"] = "4242"
+        os.environ["CLAUDE_PID"] = "499994242"
         with mock.patch.object(skills.launch, "started", lambda pid: time.time() + 60):
             for own in (self.project / ".claude" / "skills", self.home / "skills"):
                 with self.subTest(own=own.parent.name):
@@ -1539,7 +1539,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills")
         self.listing(str(extra))
         other = skill(low).replace(b"name: forky", b"name: other")
-        os.environ["CLAUDE_PID"] = "4242"
+        os.environ["CLAUDE_PID"] = "499994242"
         for label, body, start in (("named other", other, 60), ("made later", skill(low), -60),
                                    ("start unknown", skill(low), None)):
             began = None if start is None else time.time() + start
@@ -1574,7 +1574,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills")
         (extra / ".claude" / "commands" / "db").mkdir(parents=True)
         (extra / ".claude" / "commands" / "db" / "move.md").write_bytes(skill("context: fork\nmodel: opus\n"))
-        os.environ["CLAUDE_PID"] = "4242"
+        os.environ["CLAUDE_PID"] = "499994242"
         names = ("My Cli:forky", "my cli:forky", "tools/My Cli:forky", "My Cli:db:move")
         self.assertEqual([self.verdict(name) for name in names], [""] * 4)
         for argv, listed in ((["claude", "--add-dir", str(extra)], []), (["claude"], [str(extra)])):
@@ -1590,7 +1590,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         extra, low = Path(self.tmp.name) / "extra", "context: fork\nmodel: haiku\n"
         for name in ("forky", "other"):
             self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills", name=name)
-        os.environ["CLAUDE_PID"] = "4242"
+        os.environ["CLAUDE_PID"] = "499994242"
         with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--add-dir", str(extra)]), \
                 mock.patch.object(skills.launch, "started", lambda pid: time.time() + 60):
             for own in (self.project / ".claude" / "skills", self.home / "skills"):
@@ -1612,7 +1612,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         extra, low = Path(self.tmp.name) / "extra", "context: fork\nmodel: haiku\n"
         self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills")
         other = skill(low).replace(b"name: forky", b"name: other")
-        os.environ["CLAUDE_PID"] = "4242"
+        os.environ["CLAUDE_PID"] = "499994242"
         with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--add-dir", str(extra)]):
             for label, body, start in (("named other", other, 60), ("made later", skill(low), -60),
                                        ("start unknown", skill(low), None)):
@@ -1788,7 +1788,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         user = self.home / "settings.json"
         saved = json.loads(user.read_bytes())
         off = {"enabledPlugins": {"foo@m1": True, "bar@m2": False}}
-        with mock.patch.dict(os.environ, {"CLAUDE_PID": "4242"}), \
+        with mock.patch.dict(os.environ, {"CLAUDE_PID": "499994242"}), \
                 mock.patch.object(skills.launch, "argv", lambda pid: ["claude"]), \
                 mock.patch.object(skills.launch, "started", lambda pid: time.time() + 60):
             for where in ("user", "settings.json", "settings.local.json"):
@@ -1864,7 +1864,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.put("context: fork\nmodel: haiku\n", added / ".claude" / "skills")
         self.put("context: fork\nmodel: opus\n", listed / ".claude" / "skills")
         self.listing(str(listed))
-        os.environ["CLAUDE_PID"] = "4242"
+        os.environ["CLAUDE_PID"] = "499994242"
         with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--add-dir", str(added)]):
             self.assertEqual(self.verdict(), "deny")
 
@@ -1873,7 +1873,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         extra = Path(self.tmp.name) / "extra"
         self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills")
         self.listing(str(extra), "../extra")
-        os.environ["CLAUDE_PID"] = "4242"
+        os.environ["CLAUDE_PID"] = "499994242"
         with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--add-dir", str(extra)]):
             self.assertEqual(skills._beside(self.project, True), [])
             self.assertEqual([path for path, _ in skills._files("forky", self.project, True, limited=True)[0]],
@@ -1925,7 +1925,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         (self.project / ".git").mkdir()
         extra = [Path(self.tmp.name) / f"added{i:02d}" for i in range(skills.ADD_DIRS + 1)]
         self.put("context: fork\nmodel: opus\n", extra[-1] / ".claude" / "skills")
-        os.environ["CLAUDE_PID"] = "4242"
+        os.environ["CLAUDE_PID"] = "499994242"
         argv = ["claude", *(arg for folder in extra for arg in ("--add-dir", str(folder)))]
         with mock.patch.object(skills.launch, "argv", lambda pid: argv):
             asked = self.asked()
@@ -2615,7 +2615,7 @@ class TheFoldersClaudeCodeLoadsSkillsFrom(SkillCase):
         self.put("effort: high\n", self.home / "skills", name="homeskill")
         self.put("effort: high\n", extra / ".claude" / "skills", name="addedskill")
         self.put("effort: high\n", managed / ".claude" / "skills", name="mgskill")
-        with mock.patch.dict(os.environ, {"CLAUDE_PID": "4242"}), \
+        with mock.patch.dict(os.environ, {"CLAUDE_PID": "499994242"}), \
                 mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--add-dir", str(extra)]), \
                 mock.patch.object(settings, "MANAGED_SETTINGS", (str(managed / "managed-settings.json"),)):
             for name, walks in (("homeskill", 0), ("addedskill", 0), ("mgskill", 1)):

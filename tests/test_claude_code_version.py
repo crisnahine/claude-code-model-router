@@ -1100,7 +1100,7 @@ class ReadingTheVersion(Versions):
 
     def test_where_another_tool_set_it_a_native_installs_path_names_it(self):
         home = "/Users/x/.local/share/claude/versions"
-        with mock.patch.dict(os.environ, {"AI_AGENT": "other-tool", "CLAUDE_PID": "4242"}):
+        with mock.patch.dict(os.environ, {"AI_AGENT": "other-tool", "CLAUDE_PID": "499994242"}):
             for path, want in ((f"{home}/2.1.354", (2, 1, 354)), (f"{home}/2.1.354 (deleted)", (2, 1, 354)),
                                (f"{home}/bundles/2.1.354@b8af.609c/claude.app/Contents/MacOS/claude", (2, 1, 354)),
                                ("/Users/x/.nodenv/versions/22.14.0/bin/node", ()), ("/opt/claude/versions/latest/claude", ()), ("", ())):

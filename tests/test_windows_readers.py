@@ -19,7 +19,7 @@ import test_session_plugins as plugin_cases
 from support import Sandbox
 from modelrouter import hooks, launch, settings
 
-PID = "4242"
+PID = "499994242"
 READ_ARGV = launch.argv
 WORD = ctypes.sizeof(ctypes.c_void_p)
 MISMATCH = -1073741820  # STATUS_INFO_LENGTH_MISMATCH as a signed NTSTATUS
@@ -116,7 +116,7 @@ class WindowsCommandLine(unittest.TestCase):
         fake = FakeWindows('"C:\\Program Files\\claude.exe" -p --add-dir "C:\\a b" --model opus')
         with on_windows(fake):
             self.assertEqual(launch.argv(PID), ["C:\\Program Files\\claude.exe", "-p", "--add-dir", "C:\\a b", "--model", "opus"])
-        self.assertEqual(fake.opened, [(0x1000, 4242)])
+        self.assertEqual(fake.opened, [(0x1000, 499994242)])
         self.assertEqual(fake.closed, [77])
         self.assertEqual(len(fake.freed), 1)
 

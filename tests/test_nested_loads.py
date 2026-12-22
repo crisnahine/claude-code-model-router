@@ -379,7 +379,7 @@ class ANestedCopyWithNoLimit(NestedCase):
                                   "command_name": "deploy", "command_args": "", "command_source": "projectSettings"})
 
     def refused_at(self) -> float:
-        (kept,) = json.loads(store.part_path("refused-skills", "4242").read_text())["files"].values()
+        (kept,) = json.loads(store.part_path("refused-skills", "499994242").read_text())["files"].values()
         return kept["at"]
 
     def refuse(self, at: float | None = None) -> str:
@@ -507,11 +507,11 @@ class ANestedCopyWithNoLimit(NestedCase):
         began = self.loads()
         self.at()
         self.lower(began)
-        os.environ["CLAUDE_PID"] = "4343"
+        os.environ["CLAUDE_PID"] = "499994343"
         self.assertEqual(self.at(), "")
 
     def test_the_record_keeps_a_path_a_time_and_a_name_and_drops_a_gone_process(self):
-        gone, other = store.part_path("refused-skills", "999"), store.part_path("refused-skills", "4343")
+        gone, other = store.part_path("refused-skills", "999"), store.part_path("refused-skills", "499994343")
         gone.parent.mkdir(parents=True, exist_ok=True)
         for path in (gone, gone.with_name(gone.name + ".flock"), other):
             path.write_text(json.dumps({"started": 5.0, "files": {"/x/SKILL.md": 6.0}}))
@@ -519,8 +519,8 @@ class ANestedCopyWithNoLimit(NestedCase):
         with mock.patch.object(skills.launch, "started", lambda pid: None if pid == "999" else self.when):
             self.at("apps/web:deploy")
         self.assertEqual(sorted(p.name for p in gone.parent.glob("refused-skills-*")),
-                         ["refused-skills-4242.json", "refused-skills-4242.json.flock", "refused-skills-4343.json"])
-        data = json.loads(store.part_path("refused-skills", "4242").read_text())
+                         ["refused-skills-499994242.json", "refused-skills-499994242.json.flock", "refused-skills-499994343.json"])
+        data = json.loads(store.part_path("refused-skills", "499994242").read_text())
         self.assertEqual(set(data), {"started", "files"})
         (file, kept), = data["files"].items()
         self.assertTrue(file.endswith("apps/web/.claude/skills/deploy/SKILL.md"))
@@ -1195,7 +1195,7 @@ class ChurnAfterTheLoadWithLinuxStartTimes(LinuxStartTimes, ChurnAfterTheLoad):
         for _ in range(3):
             self.edited(self.web / "index.txt")
         self.assertEqual([path.name for path in store.data_dir().glob("folder-records-*.json")],
-                         ["folder-records-4242.json"])
+                         ["folder-records-499994242.json"])
 
 
 class TheSearchIsKeptWithLinuxStartTimes(LinuxStartTimes, TheSearchIsKept):
@@ -1214,10 +1214,10 @@ class TheFolderRecords(NestedCase):
         path = store.part_path("folder-records", "999")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"started": 5.0, "rows": [], "records": [{"at": 6.0, "ids": []}]}))
-        with mock.patch.object(skills.launch, "started", lambda pid: self.when if pid == "4242" else None):
+        with mock.patch.object(skills.launch, "started", lambda pid: self.when if pid == "499994242" else None):
             self.start()
-        self.assertEqual(list(self.records()), ["4242"])
-        self.assertEqual(self.records()["4242"]["started"], self.when)
+        self.assertEqual(list(self.records()), ["499994242"])
+        self.assertEqual(self.records()["499994242"]["started"], self.when)
 
     def test_the_start_keeps_a_few_top_folders_and_the_way_to_each_shallow_package(self):
         for name in ("a", "b", "c", "d"):
@@ -1253,13 +1253,13 @@ class TheFolderRecords(NestedCase):
         store.part_path("folder-records", "999").write_text(json.dumps({"started": self.when, "rows": [], "records": []}))
         with mock.patch.object(store, "load_state_file", wraps=store.load_state_file) as read:
             skills._records()
-        self.assertEqual([call.args[0].name for call in read.call_args_list], ["folder-records-4242.json"])
+        self.assertEqual([call.args[0].name for call in read.call_args_list], ["folder-records-499994242.json"])
 
     def test_past_its_byte_cap_a_process_file_drops_middle_records_and_keeps_the_latest(self):
         with mock.patch.object(skills, "RECORDS_BYTES", 600):
             for n in range(12):
                 self.remember({f"/s/t{n}-{i}": [1, 100 * n + i, 3, 4] for i in range(5)})
-        self.assertLessEqual(store.part_path("folder-records", "4242").stat().st_size, 600)
+        self.assertLessEqual(store.part_path("folder-records", "499994242").stat().st_size, 600)
         self.assertLess(len(skills._records()), 12)
         self.assertEqual(skills._records()[0]["folders"].get("/s/t0-0"), [1, 0, 3, 4])
         self.assertFalse(any(record["folders"].get("/s/t6-0") for record in skills._records()))

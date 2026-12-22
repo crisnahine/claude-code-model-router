@@ -37,7 +37,7 @@ class SessionPluginCase(SkillCase):
     def setUp(self):
         super().setUp()
         self.options(max_tier="sonnet")
-        os.environ["CLAUDE_PID"] = "4242"
+        os.environ["CLAUDE_PID"] = "499994242"
         self.started(["claude"])
         self.began(time.time() + 60)
         self.other = Path(self.tmp.name) / "other"
@@ -389,7 +389,7 @@ class WithoutTheModUnseenPluginsRefuse(SessionPluginCase):
         self.mod_ran("s2")
         self.assertEqual(self.verdict("acme:deploy"), "deny")
         self.mod_ran()
-        with mock.patch.dict(os.environ, {"CLAUDE_PID": "4343"}):
+        with mock.patch.dict(os.environ, {"CLAUDE_PID": "499994343"}):
             self.assertEqual(self.verdict("acme:deploy"), "deny")
 
     def test_unsure_arguments_refuse_a_plugin_skill_found_or_not(self):
@@ -550,7 +550,7 @@ class TheModsRecord(SessionPluginCase):
         self.installed(self.plugin(self.home / "plugins" / "cache" / "mk" / "acme" / "1.0", "acme", "haiku", PLAIN), "acme@mk")
         self.started(STREAM)
 
-    def mod_under(self, pid: str = "4242", **options: str) -> None:
+    def mod_under(self, pid: str = "499994242", **options: str) -> None:
         with mock.patch.dict(os.environ, {"CLAUDE_PID": pid, **{f"CLAUDE_PLUGIN_OPTION_{k.upper()}": v for k, v in options.items()}}):
             self.mod_ran()
 
@@ -579,19 +579,19 @@ class TheModsRecord(SessionPluginCase):
         self.assertEqual(self.verdict("acme:deploy"), "deny")
 
     def test_two_processes_of_one_session_each_keep_their_record(self):
-        self.mod_under("4343")
+        self.mod_under("499994343")
         self.mod_ran()
-        self.mod_under("4343")
+        self.mod_under("499994343")
         self.assertEqual(self.verdict("acme:deploy"), "")
 
     def test_the_record_outlives_many_ended_sessions(self):
         self.mod_ran()
         # Each short session's process is alive at its own start and gone by the next one's.
-        live = {"4242"}
+        live = {"499994242"}
         with mock.patch.object(skills.launch, "started", lambda pid: self.when if pid in live else None):
             for n in range(store.KEEP_ENTRIES + 5):
-                live = {"4242", str(5000 + n)}
-                with mock.patch.dict(os.environ, {"CLAUDE_PID": str(5000 + n)}):
+                live = {"499994242", str(499995000 + n)}
+                with mock.patch.dict(os.environ, {"CLAUDE_PID": str(499995000 + n)}):
                     modpath.start({"session_id": f"other{n}"})
         self.assertEqual(self.verdict("acme:deploy"), "")
         self.assertLess(len(store.load_state_file(store.data_dir() / "mods.json")), 3)
@@ -607,14 +607,14 @@ class TheModsRecord(SessionPluginCase):
         self.assertEqual(self.verdict("acme:deploy"), "deny")
         store.data_dir().mkdir(parents=True, exist_ok=True)
         (store.data_dir() / "mods.json").write_bytes(json.dumps(
-            {"s1": {"4242": {"began": self.when, "max": "sonnet", "min": None, "at": 0}, "_at": 0}}).encode())
+            {"s1": {"499994242": {"began": self.when, "max": "sonnet", "min": None, "at": 0}, "_at": 0}}).encode())
         self.assertEqual(self.verdict("acme:deploy"), "")
 
     def test_a_record_of_a_process_that_ended_goes(self):
         self.mod_ran()
-        with mock.patch.object(skills.launch, "started", lambda pid: None if pid == "4242" else 5.0):
-            self.mod_under("4343")
-        self.assertEqual(list(store.load_entry("mods", "s1")), ["4343", "_at"])
+        with mock.patch.object(skills.launch, "started", lambda pid: None if pid == "499994242" else 5.0):
+            self.mod_under("499994343")
+        self.assertEqual(list(store.load_entry("mods", "s1")), ["499994343", "_at"])
 
 
 class AFileChangedSinceTheStartRefuses(SessionPluginCase):
@@ -792,7 +792,7 @@ class AWriteBesideTheSkillsChangesNothing(SessionPluginCase):
         self.runs(self.home)
 
     def test_a_record_key_with_a_nul_refuses_and_does_not_fail(self):
-        path = store.data_dir() / "agent-folders-4242.json"
+        path = store.data_dir() / "agent-folders-499994242.json"
         data, real = json.loads(path.read_text()), self.bucket / "devs"
         for key, verdict in ((str(real), ""), (f"{real}\u0000", "deny")):
             with self.subTest(key=key):
@@ -1100,7 +1100,7 @@ class AShellCdMovesNoFolderClaudeCodeLoaded(SessionPluginCase):
             if record:
                 self.started_at_root()
             else:
-                os.environ["CLAUDE_PID"] = "4343"  # no record
+                os.environ["CLAUDE_PID"] = "499994343"  # no record
             with self.newer(web, web.parent):
                 for cwd in (self.project, web):
                     for name in ("rootok", "plain"):
@@ -2354,7 +2354,7 @@ class AWorktreeTheSessionMade(SessionPluginCase):
         self.advance(0.4)
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
             hooks.session_start({"session_id": "s1", "cwd": str(tree), "source": "startup"})
-        at = json.loads((store.data_dir() / "agent-folders.json").read_text())["4242"]["_at"]
+        at = json.loads((store.data_dir() / "agent-folders.json").read_text())["499994242"]["_at"]
         return tree, path, at
 
     def denied(self, cwd: Path, name: str = "forky") -> bool:
@@ -2380,7 +2380,7 @@ class AWorktreeTheSessionMade(SessionPluginCase):
 
     def test_a_write_in_its_claude_folder_after_the_record_changes_nothing(self):
         tree, path, at = self.made()
-        entry = json.loads((store.data_dir() / "agent-folders-4242.json").read_text())
+        entry = json.loads((store.data_dir() / "agent-folders-499994242.json").read_text())
         for folder in (tree / ".claude", self.project / ".claude"):
             self.assertIn(str(folder), entry["skills"]["held"])
         claude = self.project / ".claude"

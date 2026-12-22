@@ -276,10 +276,10 @@ class SessionCheck(Sandbox):
             self.assertEqual(session._effort_flag(argv), want, argv)
 
     def test_the_session_check_reads_the_claude_code_processs_arguments(self):
-        self.options(CLAUDE_PID="4242")
+        self.options(CLAUDE_PID="499994242")
         with mock.patch.object(session, "_argv", return_value=["claude", "-p", "fix the --effort low bug"]) as argv:
             self.assertEqual(session.check(snapshot("prompt"), OPUS), {})  # Opus at medium asks nothing
-        argv.assert_called_with("4242")
+        argv.assert_called_with("499994242")
         with mock.patch.object(session, "_argv", return_value=["claude", "--effort", "low"]):
             self.assertIn("This session is on Opus at low.", session.check(snapshot("flag"), OPUS)["question"])
         with mock.patch.object(session, "_argv", return_value=None):  # unreadable, as on Windows: no flag counts
@@ -291,18 +291,18 @@ class SessionCheck(Sandbox):
             self.assertEqual(hooks.HANDLERS["mod-check"]({"session_id": "s1", "model": OPUS, "launch_effort": "low"}),
                              {"ok": True})
 
-    def test_the_arguments_are_read_on_linux_and_macos_only(self):
+    def test_linux_arguments_come_from_proc_and_a_process_that_isnt_there_has_none(self):
         with mock.patch.object(launch.sys, "platform", "linux"), \
                 mock.patch("builtins.open", mock.mock_open(read_data=b"claude\0--effort\0high\0")) as opened:
-            self.assertEqual(session._argv("4242"), ["claude", "--effort", "high"])
-        self.assertEqual(opened.call_args[0][0], "/proc/4242/cmdline")
+            self.assertEqual(session._argv("499994242"), ["claude", "--effort", "high"])
+        self.assertEqual(opened.call_args[0][0], "/proc/499994242/cmdline")
         with mock.patch.object(launch.sys, "platform", "win32"), mock.patch("builtins.open") as opened:
-            self.assertIsNone(session._argv("4242"))
+            self.assertIsNone(session._argv("499994242"))
         opened.assert_not_called()
         for pid in (None, "", "42 43", "../1", "-1"):
             self.assertIsNone(session._argv(pid), pid)
         with mock.patch.object(launch.sys, "platform", "darwin"), mock.patch.dict(sys.modules, {"ctypes": None}):
-            self.assertIsNone(session._argv("4242"))  # a Python built without ctypes
+            self.assertIsNone(session._argv("499994242"))  # a Python built without ctypes
 
     @unittest.skipUnless(sys.platform == "darwin" or sys.platform.startswith("linux"), "reads macOS or Linux arguments")
     def test_this_processs_own_arguments_read_whole(self):
