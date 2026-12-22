@@ -90,11 +90,12 @@ class Sandbox(unittest.TestCase):
         self.home.mkdir()
         self.project.mkdir()
         self.env = {"CLAUDE_PLUGIN_DATA": str(self.data), "CLAUDE_CONFIG_DIR": str(self.home),
-                    "CLAUDE_PROJECT_DIR": str(self.project), "CLAUDE_PLUGIN_ROOT": str(PLUGIN)}
+                    "CLAUDE_PROJECT_DIR": str(self.project), "CLAUDE_PLUGIN_ROOT": str(PLUGIN),
+                    "AWS_CONFIG_FILE": str(base / "no-aws-config")}
         self.patch = mock.patch.dict(os.environ, self.env)
         self.patch.start()
         for name in list(os.environ):
-            if name.startswith(("CLAUDE_", "ANTHROPIC_", "EVAL_MODEL_ROUTER_", "DISABLE_PROMPT_CACHING", "AI_AGENT")) and name not in self.env:
+            if name.startswith(("CLAUDE_", "ANTHROPIC_", "EVAL_MODEL_ROUTER_", "DISABLE_PROMPT_CACHING", "AI_AGENT", "AWS_")) and name not in self.env:
                 del os.environ[name]
         if sys.platform != "win32":
             # The launcher can keep bytecode in the real home, under a copy of this folder's path.

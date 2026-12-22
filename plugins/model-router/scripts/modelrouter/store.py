@@ -110,7 +110,7 @@ _digest: Callable[[bytes], Any] | None = None
 
 def sha256(data: bytes) -> str:
     """The hex SHA-256 of `data`, from Python's own module where it has one: hashlib loads OpenSSL first, which costs a hook
-    up to 3 ms."""
+    up to 6 ms."""
     global _digest
     if _digest is None:
         # Kept, since Python walks its whole path again for each import that fails.

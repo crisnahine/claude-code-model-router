@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 from unittest import mock
 
-from support import Sandbox, settings, spawn
+from support import Sandbox, fallback, settings, spawn
 from modelrouter import allowlist
 from modelrouter import mod as modpath
 from modelrouter import config as cfg
@@ -149,6 +149,10 @@ class AnAliasRunsItsParentsVersion(Sandbox):
     PROVIDERS = {"vertex": "CLAUDE_CODE_USE_VERTEX", "foundry": "CLAUDE_CODE_USE_FOUNDRY",
                  "bedrock": "CLAUDE_CODE_USE_BEDROCK", "anthropic_google_cloud": "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD"}
 
+    def setUp(self):
+        super().setUp()
+        os.environ["AI_AGENT"] = "claude-code_2-1-352_harness"
+
     def spawned(self, parent: str, named: str = "opus", **policy) -> tuple[str, str]:
         out = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": parent,
                              "tool_input": {"prompt": "x", "description": "x", "model": named},
@@ -287,9 +291,21 @@ class TheProvidersOwnIds(Sandbox):
             with self.subTest(entry=entry, denied=denied), mock.patch.dict(os.environ, env):
                 self.assertEqual("sonnet" in settings.Snapshot({"session_id": "s1", "settings": layers}).later, later)
 
-    def test_a_pin_to_an_older_version_is_the_one_the_list_must_name(self):
+    def test_a_pin_opens_a_family_and_never_closes_one(self):
+        # Claude Code runs a call that names a blocked alias on the session's model, and one that names none as it would.
         self.assertEqual(self.closed("vertex", ["claude-opus-4-6", "sonnet", "haiku"], {"opus": "claude-opus-4-6"}), set())
-        self.assertEqual(self.closed("vertex", ["claude-opus-5-5", "sonnet", "haiku"], {"opus": "claude-opus-4-6"}), {"opus"})
+        arn = "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/{}"
+        for provider, ids in (("foundry", ("prod-large", "prod-mid", "prod-small")),
+                              ("bedrock", tuple(arn.format(i) for i in ("a1", "b2", "c3"))),
+                              ("vertex", ("claude-opus-4-6", "claude-sonnet-4-5", "claude-haiku-4-5"))):
+            for count in (1, 3):
+                pins = dict(list(zip(("opus", "sonnet", "haiku"), ids))[:count])
+                with self.subTest(provider=provider, count=count):
+                    self.assertEqual(self.closed(provider, ["opus", "sonnet", "haiku"], pins), set())
+        ids = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_USE_BEDROCK": "1"}):
+            self.assertNotIn("opus", self.closed("bedrock", list(ids), dict(zip(("opus", "sonnet", "haiku"),
+                                                                          (f"us.anthropic.{i}" for i in ids)))))
 
     def test_a_deny_entry_still_closes_a_family_an_entry_opens(self):
         entries = ["us.anthropic.claude-opus-5-5", "us.anthropic.claude-sonnet-5-5", self.HAIKU]
@@ -300,15 +316,73 @@ class TheProvidersOwnIds(Sandbox):
     def test_an_entry_in_the_claude_form_still_needs_the_version_the_alias_runs(self):
         self.assertEqual(self.closed("vertex", ["claude-opus-4-8", "sonnet", "haiku"]), {"opus"})
 
-    def test_calls_start_under_such_a_list_whatever_the_session_runs(self):
-        entries = ["us.anthropic.claude-opus-5-5", "us.anthropic.claude-sonnet-5-5", self.HAIKU]
-        env = {"CLAUDE_CODE_USE_BEDROCK": "1", "AWS_REGION": "us-east-1", "AI_AGENT": "claude-code_2-1-354_harness"}
-        for parent, extra in (("us.anthropic.claude-opus-5-5", []), ("us.anthropic.claude-fable-5-2", ["us.anthropic.claude-fable-5-2"])):
-            for named in ("opus", "sonnet", "haiku", None):
-                call = {"session_id": "s1", "cwd": str(self.project), "parent_model": parent,
-                        "settings": {"policy": {"availableModels": entries + extra}},
-                        "tool_input": {"prompt": "x", "description": "x", **({"model": named} if named else {})}}
-                with self.subTest(parent=parent, named=named), mock.patch.dict(os.environ, env):
-                    out = modpath.spawn(call) or {}
-                    self.assertNotIn("deny", out)
-                    self.assertIn(out.get("model", named), (named,) if named else ("sonnet", "opus"))
+    ENTRIES = ("us.anthropic.claude-opus-5-5", "us.anthropic.claude-sonnet-5-5", HAIKU)
+
+    def started(self, named: str | None, parent: str, entries: tuple[str, ...] = ENTRIES, version: str = "2.1.352",
+                cap: str = "", mod: bool = True, **env) -> str:
+        """The model a call naming `named` starts on in us-east-1 on Bedrock, or "refused"."""
+        call = {"session_id": "s1", "cwd": str(self.project), "settings": {"policy": {"availableModels": list(entries)}},
+                "tool_input": {"prompt": "x", "description": "x", **({"model": named} if named else {})}}
+        env = {"CLAUDE_CODE_USE_BEDROCK": "1", "AWS_REGION": "us-east-1", "CLAUDE_PLUGIN_OPTION_MAX_TIER": cap,
+               "AI_AGENT": f"claude-code_{version.replace('.', '-')}_harness", **env}
+        with mock.patch.dict(os.environ, env):
+            if mod:
+                out = modpath.spawn({**call, "parent_model": parent}) or {}
+                return "refused" if "deny" in out else out.get("model", named)
+            call = {**call, "hook_event_name": "PreToolUse", "tool_name": "Agent", "model": parent}
+            out = (fallback.route(call, settings.Snapshot(call, sends_ids=False)) or {}).get("hookSpecificOutput", {})
+            return "refused" if out.get("permissionDecision") == "deny" else (out.get("updatedInput") or {}).get("model", named)
+
+    def test_a_call_gets_the_lists_own_entry_for_the_newest_version_under_the_conversations_prefix(self):
+        sonnet, arn = "us.anthropic.claude-sonnet-5-5", f"{self.PROFILE}us.anthropic.claude-sonnet-5-5"
+        fable, opus = "us.anthropic.claude-fable-5-2", "us.anthropic.claude-opus-5-5"
+        for version in ("2.1.351", "2.1.352", "2.1.354"):
+            for cap in ("", "sonnet"):
+                for parent in (opus, fable):
+                    with self.subTest(version=version, cap=cap, parent=parent):
+                        entries = (*self.ENTRIES, "eu.anthropic.claude-sonnet-5-5", fable)
+                        self.assertEqual([self.started(n, parent, entries, version, cap) for n in ("sonnet", None, "haiku")],
+                                         [sonnet, sonnet, "haiku"])
+        self.assertEqual(self.started("sonnet", opus, (opus, arn)), arn)
+        for parent in ("claude-opus-5-5", f"{self.PROFILE}{opus}"):
+            self.assertEqual(self.started("sonnet", parent), sonnet, parent)
+
+    def test_with_no_entry_to_send_the_alias_goes_out_except_where_that_runs_past_the_cap(self):
+        # Before 2.1.354 the alias runs Sonnet 4.5, which the list blocks, and Claude Code runs the call on the session's Opus.
+        other = ("us.anthropic.claude-opus-5-5", "eu.anthropic.claude-sonnet-5-5", self.HAIKU)
+        opus = "us.anthropic.claude-opus-5-5"
+        for entries, mod in ((other, True), (self.ENTRIES, False)):
+            with self.subTest(mod=mod):
+                self.assertEqual(self.started("sonnet", opus, entries, mod=mod), "sonnet")
+                self.assertNotEqual(self.started(None, opus, entries, mod=mod), "refused")
+                self.assertNotIn(self.started("sonnet", opus, entries, cap="sonnet", mod=mod), ("sonnet", "opus", None))
+                self.assertEqual(self.started("sonnet", opus, entries, cap="opus", mod=mod), "sonnet")
+        self.assertEqual(self.started("sonnet", opus, version="2.1.354", cap="sonnet", mod=False), "sonnet")
+        # From 2.1.354 on it takes only an entry under the conversation's own prefix, a `global.` one among them.
+        for entry, parent, held in (("eu.anthropic.claude-sonnet-5-5", opus, True), ("global.anthropic.claude-sonnet-5-5", opus, True),
+                                    ("anthropic.claude-sonnet-5-5", opus, True), ("us.anthropic.claude-sonnet-5-5", opus, False),
+                                    ("global.anthropic.claude-sonnet-5-5", "global.anthropic.claude-opus-5-6", False),
+                                    ("eu.anthropic.claude-sonnet-5-5", "global.anthropic.claude-opus-5-6", True)):
+            with self.subTest(entry=entry, parent=parent):
+                got = self.started("sonnet", parent, (parent, entry, self.HAIKU), "2.1.354", "sonnet")
+                (self.assertNotIn if held else self.assertIn)(got, ("sonnet", "opus", None, entry))
+
+    def test_a_copy_for_another_parent_asks_again_which_families_are_held_out(self):
+        us, world = "us.anthropic.claude-opus-5-5", "global.anthropic.claude-opus-5-6"
+        entries = [us, world, "global.anthropic.claude-sonnet-5-5", self.HAIKU]
+        env = {"CLAUDE_CODE_USE_BEDROCK": "1", "AWS_REGION": "us-east-1", "CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet",
+               "AI_AGENT": "claude-code_2-1-354_harness"}
+        with mock.patch.dict(os.environ, env):
+            policy = {"availableModels": entries}
+            snap = settings.Snapshot({"session_id": "s1", "settings": {"policy": policy}, "parent_model": us})
+            self.assertIn("sonnet", snap.held_out)
+            self.assertNotIn("sonnet", snap.with_parent(world).held_out)
+
+    def test_a_pin_a_list_blocks_is_refused_only_where_the_sessions_model_is_past_the_cap(self):
+        pins = {f"ANTHROPIC_DEFAULT_{n}_MODEL": f"{self.PROFILE}x{i}" for i, n in enumerate(("OPUS", "SONNET", "HAIKU"))}
+        names, opus = ("opus", "sonnet", "haiku"), "us.anthropic.claude-opus-5-6"
+        for named in (None, "sonnet"):
+            with self.subTest(named=named):
+                self.assertNotEqual(self.started(named, opus, names, "2.1.354", **pins), "refused")
+                self.assertNotEqual(self.started(named, opus, names, "2.1.354", cap="opus", **pins), "refused")
+                self.assertEqual(self.started(named, opus, names, "2.1.354", cap="sonnet", **pins), "refused")

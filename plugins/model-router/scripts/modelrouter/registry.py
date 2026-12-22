@@ -100,15 +100,18 @@ class Registry:
         return next((name for text, name in sorted(names, key=lambda pair: len(pair[0]), reverse=True) if text in m), None)
 
     def newest_id(self, name: str | None, provider: str | None, allowed: allowlist.Allowlist,
-                  table: health.Health) -> str | None:
+                  table: health.Health, near: str | None = None) -> str | None:
         """The newest full ID of `name`'s family where `provider`'s alias runs an older model, or None to send the alias;
-        never past the user's own pins, overrides or lists, and an ID that failed here is routed around."""
+        never past the user's own pins, overrides or lists, and an ID that failed here is routed around. With `near`, the
+        conversation's model, a list that names that version in the provider's own form gives its entry."""
         model_id = self.newest.get(name or "")
         if (provider in ALIAS_ONLY or not isinstance(model_id, str)
                 or name not in (self.older_aliases.get(provider or "") or ())
                 or os.environ.get(f"ANTHROPIC_DEFAULT_{str(name).upper()}_MODEL")):
             return None
-        return model_id if allowed.permits_id(self, name, model_id) and table.healthy(model_id) else None
+        if not allowed.permits_id(self, name, model_id):
+            model_id = None if near is None or allowed.overrides else allowed.own_id(self, name, model_id, near)
+        return model_id if model_id and table.healthy(model_id) else None
 
     def available(self, cap: str | None = None, *, floor: str | None = None, allowed: allowlist.Allowlist | None = None,
                   table: health.Health | None = None, sendable: frozenset = frozenset(),

@@ -82,7 +82,7 @@ def spawn(hook_input: dict) -> dict | None:
     snap = settings.Snapshot(hook_input)
     spawned = procedure.decide({**hook_input, "agent_id": hook_input.get("parent_agent_id")}, snap)
     decision = spawned.decision
-    newest = _newest(snap, decision)
+    newest = _newest(snap, decision, bool(spawned.facts.tool_input.get("model")))
     sent = procedure.exact(snap, decision) or _wide(snap, decision, hook_input.get("parent_model")) or newest
     procedure.record(spawned, "mod", sent)
     if decision["action"] == "deny":
@@ -107,12 +107,13 @@ def _wide(snap: settings.Snapshot, decision: dict, parent: object) -> str | None
     return parent if snap.allowed.lists_permit(reg, model, parent) and snap.health.healthy(parent) else None
 
 
-def _newest(snap: settings.Snapshot, decision: dict) -> str | None:
+def _newest(snap: settings.Snapshot, decision: dict, named: bool) -> str | None:
     """The newest full ID to send in place of the family alias on a provider whose alias lags; only agent.spawn takes a
-    full ID."""
+    full ID. This plugin's implementer runs on its file's family by the router's choice, unless the call `named` one."""
     if decision["action"] == "deny" or decision["version"]:
         return None
-    return snap.newest_id(decision["model"], own=decision["model"] == decision["was"])
+    own = decision["model"] == decision["was"] and (named or decision["agent"] != f"{cfg.PLUGIN_NAME}:implementer")
+    return snap.newest_id(decision["model"], own=own)
 
 
 def status(hook_input: dict) -> dict:

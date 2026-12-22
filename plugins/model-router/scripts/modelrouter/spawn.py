@@ -69,7 +69,7 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
                          definition=definition, parent=parent, teammate=teammate, workflow=workflow,
                          session_effort=session_effort, spawner_effort=spawner_effort, turn_effort=turn_effort, effort_caps=caps,
                          effort_lock=snap.effort_lock,
-                         lagging=snap.lagging, managed=managed, policy_unread=unread, project_pins=project,
+                         lagging=snap.lagging, unsure=snap.unsure, held_out=snap.held_out, managed=managed, policy_unread=unread, project_pins=project,
                          bound=bound, session=main, asked=asked,
                          project_levels={} if bound or snap.options.cap else project_levels(snap),
                          runs=snap.runs, moved_by=snap.moved_by,

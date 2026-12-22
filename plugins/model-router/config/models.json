@@ -50,7 +50,7 @@
     "gateway": {"fable": "claude-fable-5"}
   },
   "later_aliases": {
-    "$comment": "The families whose alias runs a later model than newest names from the Claude Code version in `from` on (version history in https://code.claude.com/docs/en/model-config.md). There the alias goes through, and these IDs are only what it is judged by: none is ever sent. They don't apply on mantle or a gateway. On Bedrock with an EU or Asia Pacific region prefix, or where the Claude Code version isn't known, the alias can keep the older_aliases row, and the model a run reports decides.",
+    "$comment": "The families whose alias runs a later model than newest names from the Claude Code version in `from` on (version history in https://code.claude.com/docs/en/model-config.md). There the alias goes through, and these IDs are only what it is judged by: none is ever sent. They don't apply on mantle or a gateway. On Bedrock where the region is in the EU or Asia Pacific or isn't named, or where the Claude Code version isn't known, the alias can keep the older_aliases row, and the model a run reports decides.",
     "from": "2.1.354",
     "opus": "claude-opus-5-6",
     "sonnet": "claude-sonnet-5-6"

@@ -57,6 +57,8 @@ class Facts:
     effort_caps: Mapping[str, str] = field(default_factory=dict)  # maxEffortLevel per registry model, where set
     effort_lock: str | None = None  # the level managed settings lock every request to, before a cap holds it
     lagging: frozenset = frozenset()  # Snapshot.lagging: the router's own pick moves one family up from these
+    unsure: frozenset = frozenset()  # Snapshot.unsure: families whose alias may run an older or a later model
+    held_out: frozenset = frozenset()  # Snapshot.held_out: those of `closed` whose call would run past the cap
     managed: frozenset = frozenset()  # the model variables managed settings set, which only the mod can read
     policy_unread: bool = False  # the mod couldn't read managed settings, so a pin may be theirs
     project_pins: frozenset = frozenset()  # the model and effort variables a project's settings set and managed ones don't
@@ -742,7 +744,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         out["reason"] = f"routing is {settings.mode}"
         return out
     if not usable:
-        if facts.closed >= set(reg.models):
+        if facts.closed - facts.held_out >= set(reg.models):
             out["reason"] = "availableModels and deniedModels leave no registry model open here, so the call is left as it is"
             return out
         opened = [m for m in reg.by_strength() if m not in facts.closed]
@@ -753,7 +755,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
                 f"so no model runs at or under it and {agent} can't start. Ask the user to change {facts.moved_by[moved]}, "
                 "or to raise max_tier in /config."))
             return out
-        if settings.cap and all(reg.stronger(m, settings.cap) for m in opened):
+        if opened and settings.cap and all(reg.stronger(m, settings.cap) for m in opened):
             out.update(action="deny", effort=None, reason=(
                 f"Model Router: max_tier is {settings.cap}, and availableModels and deniedModels leave open only "
                 f"models above it ({', '.join(opened)}), so {agent} can't start. Ask the user to raise max_tier to "
@@ -990,7 +992,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         first = None  # only a project's raise the bounds leave above that model is held to the line
     if first and reg.models[target].trusted and reg.stronger(reg.clamp(target, usable), first):
         why += f"; a first run goes no higher than {first}, the strongest model under the session's {facts.session}"
-        target = first
+        target, chosen = first, True
     named = (tool_input.get("model") if source == "caller" else own_model if source == "pin"
              else rule.model if source == "rule" else None)
     clamped = reg.clamp(target, usable)
@@ -1012,9 +1014,11 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         clamped = low
     within = [n for n in usable if not reg.stronger(n, limit)] if limit else usable
     final = reg.past_lag(clamped, within, facts.lagging) if chosen else clamped
-    if chosen and final in facts.lagging and out["was"] in usable and reg.stronger(out["was"], final) and not (
-            top and reg.stronger(out["was"], top)):
-        final = out["was"]  # the model it would have run on, since none under the bound is current
+    # The call stays on the model it would have run on where none under the bound is current, or where a file the router
+    # can't read may name an alias that no run has placed yet.
+    if (chosen and (final in facts.lagging or final in facts.unsure and agents.blind(definition)) and out["was"] in usable
+            and reg.stronger(out["was"], final) and not (top and reg.stronger(out["was"], top))):
+        final = out["was"]
     out["version"] = _version(reg, named, final)
     # Only the user's own exact ID reopens a family the lists close (`spawn._usable`), never a project's.
     project_id = (source == "rule" and clamped != target and target in facts.listed and not reg.family(rule.model)
@@ -1030,7 +1034,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         by = own.get(limit) if limit != facts.bound else None
         why += f", inside the bound, {limit}" + (f", which {by} sets" if by else "")
     if final != clamped:
-        why += f"; {clamped}'s alias runs an older model here"
+        why += f"; {clamped}'s alias {'runs' if clamped in facts.lagging else 'may run'} an older model here"
     # Effort is set whenever nobody chose it: on current models it is the cheaper lever for quality.
     effort = (ladder.effort_on(reg, Level.standard, final) if standard_effort else None if decided or unseen
               else reg.unnamed.effort if unnamed and final == unnamed else ladder.effort_on(reg, level, final))

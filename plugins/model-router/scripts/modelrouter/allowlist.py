@@ -110,6 +110,16 @@ def _bare(entry: str) -> str:
     return entry.strip().lower().split("[")[0]
 
 
+def _pin(name: str) -> str | None:
+    """The ID ANTHROPIC_DEFAULT_<FAMILY>_MODEL gives family `name`."""
+    return os.environ.get(f"ANTHROPIC_DEFAULT_{name.upper()}_MODEL")
+
+
+def _prefix(model_id: str) -> str:
+    """A Bedrock ID's own prefix, such as `us.`, a profile ARN's too; "" for one that shows none."""
+    return model_id.lower().rpartition("/")[2].partition("anthropic.")[0] if "anthropic." in model_id.lower() else ""
+
+
 def _effective(reg: Registry, entries: tuple[str, ...]) -> tuple[str, ...]:
     """An allow list as Claude Code applies it: an entry naming a version (a digit, or a `claude-` or provider prefix)
     turns off the entry naming its family."""
@@ -135,14 +145,12 @@ class Allowlist:
                   ids: Mapping[str, str] | None = None) -> set[str]:
         """Registry models the lists leave open; an allow entry matches its family (claude-opus-4-6 permits opus), or the
         ID ANTHROPIC_DEFAULT_<FAMILY>_MODEL gives it. Where the alias doesn't move, the version it runs must be open too:
-        the one in `ids` (`Snapshot.list_ids`), else that ID, else the version the provider's alias runs."""
+        the one in `ids` (`Snapshot.list_ids`), else the version the provider's alias runs. An entry in a provider's own
+        form, or one that equals such an ID, opens its family whatever that version, see `falls_back`."""
         names = set(reg.models)
-        pins = {n: v.strip().lower() for n in reg.models for v in [os.environ.get(f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL")] if v}
+        opened = set(self._native(reg)) | self._pinned(reg)
         if self.allow is not None:
-            entries = _effective(reg, self.allow)
-            listed = {_bare(e) for e in entries}
-            found = {reg.family(e, twins=False) for e in entries} | {n for n, i in pins.items() if _bare(i) in listed}
-            names = {n for n in names if n in found}
+            names &= {reg.family(e, twins=False) for e in _effective(reg, self.allow)} | opened
         if self.deny is not None:
             blocked = {_blocked_family(reg, e) for e in self.deny} - {None}
             # A project's model that resolves to a blocked family, such as `best`, goes with it.
@@ -150,16 +158,49 @@ class Allowlist:
         if self.provider in SUBSTITUTING:
             return names
         # Where the alias doesn't move, the version it runs must be permitted too, unless the newest ID is sent instead.
-        runs = {**(reg.older_aliases.get(self.provider or "") or {}), **pins, **(ids or {})}
-        native = self._native(reg)  # Claude Code picks the version there
+        runs = {**(reg.older_aliases.get(self.provider or "") or {}), **(ids or {})}
         return {n for n in names if n not in reg.newest or n in sendable
-                or (replace(self, allow=None) if n in native else self).lists_permit(reg, n, runs.get(n, reg.newest[n]))}
+                or (replace(self, allow=None) if n in opened else self).lists_permit(reg, n, runs.get(n, reg.newest[n]))}
 
-    def _native(self, reg: Registry) -> dict[str | None, set[tuple[int, ...]]]:
-        """Each family an allow entry names by a provider's own ID, such as us.anthropic.claude-opus-5-5, and the versions."""
+    def _pinned(self, reg: Registry) -> set[str]:
+        """The families whose ANTHROPIC_DEFAULT_<FAMILY>_MODEL is an allow entry."""
+        listed = {_bare(e) for e in self.allow or ()}
+        return {n for n in reg.models if _bare(_pin(n) or "") in listed}
+
+    def falls_back(self, reg: Registry, name: str, moves: bool, near: str) -> bool:
+        """Whether the lists leave family `name` open and still block the ID its alias runs, so Claude Code runs the call
+        on the conversation's model (measured on 2.1.351, 2.1.352 and 2.1.354). With `moves`, as from 2.1.354 on, it runs
+        a blocked alias on a version the list names in the provider's form, under the prefix of `near`, the conversation's model."""
+        if self.allow is None or self.provider in SUBSTITUTING:
+            return False
+        if pin := _pin(name):
+            return name not in self._pinned(reg) and not self.lists_permit(reg, name, pin.strip().lower())
+        runs = (reg.older_aliases.get(self.provider or "") or {}).get(name) or reg.newest.get(name)
+        if not runs or name not in self._native(reg):
+            return False
+        native = self._native(reg, _prefix(near)).get(name)
+        return not native or not moves and version(runs, name) not in native
+
+    def own_id(self, reg: Registry, name: str, model_id: str, near: str) -> str | None:
+        """The allow entry that names `model_id` in the provider's own form under the prefix of `near`, the conversation's
+        model; where that shows none, the only such entry."""
+        found = [e.strip() for e in self.allow or () if self._own_form(e) and reg.family(e, twins=False) == name
+                 and version(e, name) == version(model_id, name)]
+        prefix = _prefix(near)
+        found = [e for e in found if _prefix(e) == prefix] if prefix else found if len(found) == 1 else []
+        denied = replace(self, allow=None)
+        return next((e for e in found if denied.lists_permit(reg, name, model_id) and denied.lists_permit(reg, name, e.lower())), None)
+
+    @staticmethod
+    def _own_form(entry: str) -> bool:
+        return bool(re.search(r"^[\w-]+[.:/]|@", entry.strip()))
+
+    def _native(self, reg: Registry, prefix: str = "") -> dict[str | None, set[tuple[int, ...]]]:
+        """Each family an allow entry names by a provider's own ID, such as us.anthropic.claude-opus-5-5, and the versions;
+        only those under a Bedrock `prefix`, where one is given."""
         found: dict[str | None, set[tuple[int, ...]]] = {}
         for entry in self.allow or ():
-            if re.search(r"^[\w-]+[.:/]|@", entry.strip()) and (family := reg.family(entry, twins=False)):
+            if self._own_form(entry) and prefix in ("", _prefix(entry)) and (family := reg.family(entry, twins=False)):
                 found.setdefault(family, set()).add(version(entry, family))
         return found
 

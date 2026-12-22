@@ -26,6 +26,7 @@ SWITCHES = "switches"
 SWITCH_KEPT = 86400
 # Claude Code ignores a user, project or local settings file over this many bytes (2,097,152 applied, 2,097,153 ignored).
 SETTINGS_MAX_BYTES = 2 * 1024 * 1024
+AWS_REGION = r"[a-z]+(-[a-z]+)+-\d+"
 REGIONAL = ("eu", "apac", "jp", "au")  # the Bedrock prefixes under which an alias can keep an older model
 UNKNOWN = "unknown"  # a provider whose aliases aren't documented: only aliases are sent, and none counts as moving
 # Claude Code's managed settings files and drop-in folders on this system (https://code.claude.com/docs/en/managed-settings.md).
@@ -1103,9 +1104,12 @@ class Snapshot:
     def later(self) -> dict[str, str]:
         """Those of `maybe_later` whose alias runs that later model: as its last run here showed (`learn`), else on a
         Claude Code and in a region known to run it."""
-        doubt = not self.claude_code or self.options.provider == "bedrock" and self._regional()
         return {n: i for n, i in self.maybe_later.items()
-                for older in [self._ran_older(n)] if older is False or older is None and not doubt}
+                for older in [self._ran_older(n)] if older is False or older is None and not self._in_doubt}
+
+    @cached_property
+    def _in_doubt(self) -> bool:
+        return not self.claude_code or self.options.provider == "bedrock" and self._regional()
 
     @cached_property
     def unsure(self) -> frozenset[str]:
@@ -1118,12 +1122,32 @@ class Snapshot:
     @cached_property
     def _where(self) -> str:
         """A key for what decides the model an alias runs: the Claude Code version, and the AWS region and profile."""
-        return store.sha256("\0".join([".".join(map(str, self.claude_code)), *(os.environ.get(v, "") for v in (
+        return store.sha256("\0".join([".".join(map(str, self.claude_code)), self._profile_region, *(os.environ.get(v, "") for v in (
             "ANTHROPIC_BEDROCK_REGION_PREFIX", "AWS_REGION", "AWS_DEFAULT_REGION", "AWS_PROFILE"))]).encode("utf-8", "replace"))[:16]
+
+    @cached_property
+    def _profile_region(self) -> str:
+        """The region the active AWS profile sets, where Bedrock takes it from there. The credentials file, which can set one
+        too, holds keys and is never read."""
+        if self.options.provider != "bedrock" or os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION"):
+            return ""
+        path = os.environ.get("AWS_CONFIG_FILE") or os.path.join(os.path.expanduser("~"), ".aws", "config")
+        found, section = {}, ""
+        for line in (store.read_head(path, 1 << 20) or b"").decode("utf-8", "replace").splitlines():
+            line = re.split(r"(?:^|\s)[;#]", line)[0].rstrip()
+            if line.startswith("["):
+                section = re.sub(r"""^\[profile\s+(["']?)(.+)\1\]$""", r"[profile \2]", line)
+            elif value := re.fullmatch(r"region\s*=\s*(\S+)", line):
+                found[section] = value[1]
+        name = os.environ.get("AWS_PROFILE") or "default"
+        return found.get(f"[profile {name}]") or name == "default" and found.get("[default]") or ""
 
     def learn(self, name: str, ran_as: str) -> None:
         """Keep whether `name`'s alias runs an older model than `maybe_later` names, now that a run of it resolved to
-        `ran_as`; an override, or a parent of that family, can have chosen the model in its place."""
+        `ran_as`; an override, or a parent of that family, can have chosen the model in its place. Nothing where the
+        tables settle it: a known version, on a provider whose alias has run none older than `newest`."""
+        if self.claude_code and name not in (self.registry.older_aliases.get(self.options.provider or "") or ()):
+            return
         ran, later = cfg.version(ran_as, name), self.maybe_later.get(name)
         if ran and later and name not in self.parent_ids and not self.allowed.overrides:
             older = ran < cfg.version(later, name)
@@ -1138,19 +1162,24 @@ class Snapshot:
         return launch.claude_code(path=not reg.later_aliases.keys().isdisjoint(reg.older_aliases.get(self.options.provider or "", ())))
 
     def _regional(self) -> bool:
-        """Whether Bedrock runs a prefix under which an alias can keep an older model (amazon-bedrock.md, When a default
+        """Whether Bedrock may run a prefix under which an alias can keep an older model (amazon-bedrock.md, When a default
         model would run outside your region)."""
         prefix = os.environ.get("ANTHROPIC_BEDROCK_REGION_PREFIX", "")
         if prefix in (*REGIONAL, "us", "global"):
             return prefix in REGIONAL
-        for name in ("AWS_REGION", "AWS_DEFAULT_REGION"):
-            region = os.environ.get(name, "")
-            if re.fullmatch(r"[a-z]+(-[a-z]+)+-\d+", region):
+        model = self._near
+        for region in (os.environ.get("AWS_REGION", ""), os.environ.get("AWS_DEFAULT_REGION", ""), *model.split(":")[3:4]):
+            if re.fullmatch(AWS_REGION, region):
                 return region.startswith(("eu-", "ap-"))
-        # The region is in an AWS profile, which the prefix of the conversation's own model shows.
-        hook_input = self.hook_input or {}
-        model = hook_input.get("parent_model") or hook_input.get("model")
-        return isinstance(model, str) and model.startswith(tuple(f"{p}." for p in REGIONAL))
+        if model.startswith(("us.", "us-gov.")):
+            return False
+        return not re.fullmatch(AWS_REGION, self._profile_region) or self._profile_region.startswith(("eu-", "ap-"))
+
+    @property
+    def _near(self) -> str:
+        """The conversation's model as the mod or a tool hook names it, or ""."""
+        model = (self.hook_input or {}).get("parent_model") or (self.hook_input or {}).get("model")
+        return model if isinstance(model, str) else ""
 
     @cached_property
     def older(self) -> dict[str, str]:
@@ -1165,13 +1194,14 @@ class Snapshot:
         parent = self.parent_ids.get(name or "")
         if name not in self.older or self._parent_later(name) or own and name in self.unsure and not parent:
             return None
-        return self.registry.newest_id(name, self.options.provider, self.allowed, self.health)
+        return self.registry.newest_id(name, self.options.provider, self.allowed, self.health, self._near)
 
     @cached_property
     def sendable(self) -> frozenset[str]:
         """Families whose alias runs an older model here and whose newest ID this path sends in its place."""
         reg, provider = self.registry, self.options.provider
-        return frozenset(n for n in self.older if self.sends_ids and reg.newest_id(n, provider, self.allowed, self.health))
+        return frozenset(n for n in self.older
+                         if self.sends_ids and reg.newest_id(n, provider, self.allowed, self.health, self._near))
 
     @cached_property
     def lagging(self) -> frozenset[str]:
@@ -1221,25 +1251,39 @@ class Snapshot:
     @property
     def list_ids(self) -> dict[str, str]:
         """The version a family's alias runs where the tables for `newest` don't say, as availableModels and deniedModels
-        see it, only where a list is set: `later` and `unsure`, then `parent_ids`, only in the Claude API form the entries name, so a
-        provider's own form of it is checked as the alias."""
+        see it, only where a list is set: `maybe_later` unless a run showed the older one, then `parent_ids`, only in the
+        Claude API form the entries name, so a provider's own form of it is checked as the alias."""
         if self.allowed.allow is None and not self.allowed.deny:
             return {}
-        return {**self.later, **{n: self.maybe_later[n] for n in self.unsure},
+        return {**{n: i for n, i in self.maybe_later.items() if not self._ran_older(n)},
                 **{n: m for n, m in self.parent_ids.items() if m.startswith("claude-")}}
 
     def with_parent(self, model: object) -> Snapshot:
         """This snapshot for a subagent of a conversation on `model`, sharing every value the parent doesn't change."""
         twin = copy.copy(self)
         twin.hook_input = {**(self.hook_input or {}), "parent_model": model}
-        for name in ("parent_ids", "permitted", "lagging", "usable"):
+        for name in ("parent_ids", "_in_doubt", "later", "unsure", "older", "sendable", "held_out", "permitted", "lagging",
+                     "usable"):
             twin.__dict__.pop(name, None)
         return twin
 
     @cached_property
     def permitted(self) -> set[str]:
         """The registry models availableModels and deniedModels leave open to a subagent here, see `Allowlist.permitted`."""
-        return self.allowed.permitted(self.registry, self.sendable, self.list_ids)
+        return self.allowed.permitted(self.registry, self.sendable, self.list_ids) - self.held_out
+
+    @cached_property
+    def held_out(self) -> frozenset[str]:
+        """The families whose call Claude Code would run on the conversation's model (`Allowlist.falls_back`), where that
+        is past the user's cap or not known."""
+        reg, cap = self.registry, self.options.cap
+        if not cap or self.allowed.allow is None:
+            return frozenset()
+        parent = reg.family(self._near) or self.placed(self._near) or next(iter(self.parent_ids), None)
+        if not any(reg.stronger(n, cap) for n in ([parent] if parent else reg.models)):
+            return frozenset()
+        moves = not () < self.claude_code < reg.later_from
+        return frozenset(n for n in reg.models if n not in self.sendable and self.allowed.falls_back(reg, n, moves, self._near))
 
     @cached_property
     def declared(self) -> dict[str, str]:
@@ -1436,5 +1480,6 @@ class Snapshot:
 
     @cached_property
     def usable(self) -> list[str]:
-        return self.registry.available(self.options.cap, floor=self.options.floor, allowed=self.allowed, table=self.health,
-                                       sendable=self.sendable, runs=self.runs, ids=self.list_ids)
+        found = self.registry.available(self.options.cap, floor=self.options.floor, allowed=self.allowed, table=self.health,
+                                        sendable=self.sendable, runs=self.runs, ids=self.list_ids)
+        return [n for n in found if n not in self.held_out]

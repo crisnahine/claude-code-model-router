@@ -2836,6 +2836,7 @@ class AColonNameAPluginOfThatNameAnswers(SessionPluginCase):
         self.assertEqual(self.deleted(lambda: self.switched("q@market", True)), "deny")
 
     def test_a_switch_flipped_after_the_start_and_before_the_record_leaves_it_unsure(self):
+        self.set_times_count()
         self.switched("q@market", False)
         path = self.put(NAMED.format("q:deploy", "opus").encode(), name="x")
         self.switched("q@market", True)
@@ -2849,6 +2850,7 @@ class AColonNameAPluginOfThatNameAnswers(SessionPluginCase):
         """Whether `q:deploy` from a session plugin q is refused once a project skill that gave that name is deleted,
         where each folder in `written` changed between Claude Code's start and the record, as Claude Code's own start
         writes there."""
+        self.set_times_count()
         project = cwd or self.project
         path = self.put(NAMED.format("q:deploy", "opus").encode(), project / ".claude" / "skills", name="x")
         for folder in written:
@@ -3011,7 +3013,7 @@ class ASkillFolderNamedForAPluginsSkill(SessionPluginCase):
         self.start()
         self.assertEqual(self.verdict("q:deploy"), "")
         target.unlink()
-        with self.newer(target.parent):
+        with self.newer(link):
             self.assertIn("start a new Claude Code session", self.asked("q:deploy"))
 
     @unittest.skipIf(os.name == "nt", "Windows allows no colon in a folder's name")
