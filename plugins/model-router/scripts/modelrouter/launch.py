@@ -338,11 +338,21 @@ def _started(pid: object) -> float | None:
 _START_SLACK = 0.03 if sys.platform.startswith("linux") else 0.02 if sys.platform == "win32" else 0.0
 
 
-def changed_by(info: os.stat_result) -> float:
-    """The latest time the last change to a file could have been, by its status, on the clock `started` reads: a time in
-    whole seconds can be up to a second early, or two where it is even, as on FAT, and one in hundredths a hundredth."""
+# A modified time this far past the status time was set, not made: one read in whole seconds runs up to 2.03 s past it.
+AHEAD_NS = 3 * 10**9
+
+
+def change_times(info: os.stat_result, status: bool = os.name != "nt") -> tuple[int, ...]:
+    """A file's times that can tell when it last changed, in nanoseconds. With `status`, off Windows, where setting a time
+    moves the status time, a modified time ahead of that was set, as an unzip or `rsync -a` does, and tells nothing."""
     written, changed = info.st_mtime_ns, info.st_ctime_ns
-    return max(written / 1e9 + _coarse(written), changed / 1e9 + _coarse(changed)) + _START_SLACK
+    return (changed,) if status and 0 < changed < written - AHEAD_NS else (written, changed)
+
+
+def changed_by(info: os.stat_result, status: bool = os.name != "nt") -> float:
+    """The latest time the last change to a file could have been, by `change_times`, on the clock `started` reads: a time
+    in whole seconds can be up to a second early, or two where it is even, as on FAT, and one in hundredths a hundredth."""
+    return max(ns / 1e9 + _coarse(ns) for ns in change_times(info, status)) + _START_SLACK
 
 
 def _coarse(ns: int) -> float:

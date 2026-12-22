@@ -772,7 +772,7 @@ def _changed_since(path: Path, before: float) -> bool:
         own = os.lstat(path)
     except (OSError, ValueError):
         return True
-    return own.st_mtime >= before or own.st_ctime >= before
+    return any(_after(before, ns) for ns in launch.change_times(own))
 
 
 def _named(info: dict, definition: dict, options: settings.Settings) -> str | None:
@@ -1303,7 +1303,7 @@ def _loads(path: Path, most: int, source: str, search: _Search) -> bool:
 
 def _newest(path: Path | str) -> float | None:
     """The latest time `path`, or what a link at it leads to, can have been last made, moved or changed, or None where
-    that can't be read. Off Windows nothing sets the status change time back, so a rename, a link swapped in or a reset
+    that can't be read. Off Windows nothing sets the status change time back, so a rename, a link swapped in or a set
     time can't hide a change."""
     try:
         own = os.lstat(path)
@@ -1311,7 +1311,7 @@ def _newest(path: Path | str) -> float | None:
         stats = (own, os.stat(path)) if stat.S_ISLNK(own.st_mode) or getattr(own, "st_reparse_tag", 0) else (own,)
     except (OSError, ValueError):
         return None
-    return max(map(launch.changed_by, stats))
+    return max(launch.changed_by(info, not WRITE_TIMES) for info in stats)
 
 
 def _since(paths: Iterable[Path], began: float, absent: bool = True) -> bool:
@@ -1383,12 +1383,10 @@ def _renamed_in(step: Path, since: float) -> bool:
 
 
 def _new_at_start(path: Path | str, began: float) -> bool:
-    """`_moved` as the session start asks it. A time ahead of the clock was set, so the status time tells, which no
-    program sets; on Windows, which keeps none, it counts as set before `began`."""
+    """`_moved` as the session start asks it. On Windows, which keeps no status time, a time ahead of the clock counts as
+    set before `began`."""
     when = _newest(path)
-    if when is not None and when > store.now() + AHEAD_SECONDS:
-        when = None if WRITE_TIMES else _status_time(path)
-    return when is not None and when >= began
+    return when is not None and when >= began and not (WRITE_TIMES and when > store.now() + AHEAD_SECONDS)
 
 
 def _changed(path: Path, top: Path, began: float) -> Path | None:
@@ -1900,10 +1898,10 @@ def _unmoved(path: Path, start: Path, before: float) -> tuple[str, Path] | None:
         return "odd", path
     if not stat.S_ISREG(own.st_mode):
         return "odd", path
-    if own.st_mtime >= before or own.st_ctime >= before:
+    late = functools.partial(_after, before)
+    if any(map(late, launch.change_times(own))):
         return "changed", path
     folder, walked = path.parent, []
-    late = functools.partial(_after, before)
     while True:
         try:
             info = os.lstat(folder)
@@ -3193,7 +3191,7 @@ def _just_changed(path: Path) -> str:
     for step in (path, *list(path.parents)[:4]):
         when = _newest(step)
         if when is not None:
-            when = _on_clock(when, step)
+            when = _on_clock(when)
             # Settled by its own time, the file keeps the wait its folder's time began, see `_unloaded`.
             return "" if when is not None and store.now() - when >= RELOAD_SECONDS else _wait(path, when)
     return ""
@@ -3310,7 +3308,7 @@ def _unloaded(path: Path, base: Path, kind: str, project: Path, read: dict | Non
     when = None if when is None or when < began or start and _moved_in(path.parent, start) else \
         max(when, _renamed(path.parent) or when)
     when = _change_time(path, folder) if when is None else when
-    why = _wait(path, _on_clock(when, path))
+    why = _wait(path, _on_clock(when))
     if why == "stuck":
         stuck.add(path)
     return "wait" if why else ""
@@ -3321,29 +3319,9 @@ AHEAD_SECONDS = 3.0
 WAITS_KEPT_SECONDS = 600.0  # a file's waits older than this count for nothing
 
 
-def _on_clock(when: float | None, path: Path) -> float | None:
-    """`when`, or where it is ahead of the clock, as a modified time an unzip or `rsync -a` set, the status time of `path`
-    and its folder, which setting it moved; `math.inf` where that is ahead too, or on Windows, which keeps none."""
-    if when is None or when <= store.now() + AHEAD_SECONDS:
-        return when
-    status = None if WRITE_TIMES else _status_time(path, path.parent)
-    return math.inf if status is None or status > store.now() + AHEAD_SECONDS else status
-
-
-def _status_time(*steps: Path | str) -> float | None:
-    """The latest status change time of `steps`, and what a link at any leads to, or None."""
-    times = []
-    for step in steps:
-        try:
-            own = os.lstat(step)
-        except (OSError, ValueError):
-            continue
-        times.append(_late(own.st_ctime_ns))
-        try:
-            times += [_late(os.stat(step).st_ctime_ns)] if stat.S_ISLNK(own.st_mode) else []
-        except (OSError, ValueError):
-            pass
-    return max(times) if times else None
+def _on_clock(when: float | None) -> float | None:
+    """`when`, or `math.inf` where the clock can't place it, ahead of it: the status time off Windows, else any time."""
+    return when if when is None or when <= store.now() + AHEAD_SECONDS else math.inf
 
 
 def _wait(path: Path, when: float | None) -> str:

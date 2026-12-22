@@ -24,6 +24,7 @@ PLAIN = "---\ndescription: d\n---\nx\n"
 STREAM = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
 UNSURE = ["claude bg-spare", "--bg-spare", "/tmp/x.sock"]
 NAMED = FORK.replace("---\n", "---\nname: {}\n", 1)
+FAR = 10**19
 # The wait line, which has Claude call the skill again itself once Claude Code has read the change.
 AGAIN = "about 10 seconds (for example, run `sleep 10`), then call"
 
@@ -64,6 +65,12 @@ class SessionPluginCase(SkillCase):
         """Inside the block, each of `times` reads as changed at its time, and with `rest` every other path at that."""
         real, given = skills._newest, {str(path): when for path, when in times.items()}
         return mock.patch.object(skills, "_newest", lambda p: given.get(str(p), real(p) if rest is None else rest))
+
+    def set_times_count(self) -> None:
+        """For the rest of the test, a modified time the test sets ahead of the clock counts as a change made then."""
+        patch = mock.patch.object(skills.launch, "AHEAD_NS", FAR)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def start(self) -> None:
         """The session start hook, which records what the skill lookup's top folders and session plugin folders are."""
@@ -2238,7 +2245,18 @@ class AFileWrittenJustBeforeTheStart(SessionPluginCase):
         for ns, early in ((second + 123_456_789, 0), (second, 1), (second + 10**9, 2), (second + 120_000_000, 0.01)):
             with self.subTest(ns=ns):
                 info = types.SimpleNamespace(st_mtime_ns=ns, st_ctime_ns=second - 10**9 + 1)
-                self.assertAlmostEqual(skills.launch.changed_by(info), ns / 1e9 + early + slack, places=6)
+                with mock.patch.object(skills.launch, "AHEAD_NS", FAR):
+                    self.assertAlmostEqual(skills.launch.changed_by(info), ns / 1e9 + early + slack, places=6)
+
+    def test_a_time_ahead_of_the_status_time_counts_only_where_no_status_time_is_kept(self):
+        second, slack = 1_797_000_001 * 10**9 + 1, skills.launch._START_SLACK
+        ahead, ordinary = second + 13 * 3600 * 10**9, second + 2 * 10**9
+        for written, changed, status, counts in (
+                (ahead, second, True, second), (ahead, second, False, ahead), (ordinary, second, True, ordinary),
+                (second, ordinary, True, ordinary), (ahead, 0, True, ahead)):
+            with self.subTest(written=written, changed=changed, status=status):
+                info = types.SimpleNamespace(st_mtime_ns=written, st_ctime_ns=changed)
+                self.assertAlmostEqual(skills.launch.changed_by(info, status), counts / 1e9 + slack, places=5)
 
     def test_a_plugin_folder_or_a_project_skill_written_just_before_the_start_runs(self):
         root = self.plugin(self.other / "q", "q", "haiku")
@@ -2253,6 +2271,7 @@ class AFileWrittenJustBeforeTheStart(SessionPluginCase):
         root = self.plugin(self.other / "q", "q", "haiku")
         self.started(["claude", "--plugin-dir", str(root)])
         skill, odd = root / "skills" / "deploy" / "SKILL.md", int(time.time()) // 2 * 2 + 11
+        self.set_times_count()
         for ns, after, refused in ((odd * 10**9, 0.5, True), (odd * 10**9, 1.5, False), ((odd + 1) * 10**9, 1.5, True),
                                    ((odd + 1) * 10**9, 2.5, False), (odd * 10**9 + 500_000, 0.05, False)):
             with self.subTest(ns=ns, after=after):
@@ -2264,11 +2283,55 @@ class AFileWrittenJustBeforeTheStart(SessionPluginCase):
         path = self.project / "fast.md"
         path.write_bytes(b"x")
         odd = int(time.time()) // 2 * 2 + 11
+        self.set_times_count()
         for second, after, changed in ((odd, 0.4, True), (odd, 1.5, False), (odd + 1, 1.5, True), (odd + 1, 2.5, False)):
             with self.subTest(second=second, after=after):
                 os.utime(path, ns=(second * 10**9, second * 10**9))
                 self.assertEqual((skills.agents._changed(path, second + after), skills.agents._since(path, second + after)),
                                  (changed, changed))
+
+
+@unittest.skipIf(os.name == "nt", "Windows has no status change time")
+class AFileDatedAheadBeforeTheStart(SessionPluginCase):
+    """A file whose modified time is ahead of the clock, as an unzip of a package made in a time zone ahead leaves it, and
+    that nothing changed since Claude Code started is what Claude Code read, under a limit and with no mod too."""
+
+    def dated(self, *paths: Path) -> None:
+        ahead = time.time() + 13 * 3600
+        for path in paths:
+            os.utime(path, (ahead, ahead))
+
+    def test_a_skill_or_command_runs_and_is_refused_once_it_changed(self):
+        command = self.project / ".claude" / "commands" / "deploy.md"
+        command.parent.mkdir(parents=True)
+        root = self.plugin(self.other / "q", "q", "haiku")
+        self.started(["claude", "--plugin-dir", str(root)])
+        for name, path in (("deploy", self.project / ".claude" / "skills" / "deploy" / "SKILL.md"), ("deploy", command),
+                           ("deploy", self.home / "skills" / "deploy" / "SKILL.md"),
+                           ("q:deploy", root / "skills" / "deploy" / "SKILL.md")):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            for text in (PLAIN, FORK.format("haiku")):
+                with self.subTest(path=str(path)[-40:], text=text[:24]):
+                    path.write_bytes(text.encode())
+                    self.dated(path, path.parent)
+                    self.began(time.time() + 60)
+                    self.assertEqual(self.asked(name), "")
+                    with mock.patch.object(store, "now", return_value=time.time() + 14 * 3600):
+                        self.assertEqual(self.asked(name), "")
+                    self.began(time.time() - 60)
+                    self.assertIn("start a new Claude Code session", self.asked(name))
+            path.unlink()
+            if path.name == "SKILL.md":
+                path.parent.rmdir()
+
+    def test_an_agent_file_and_a_settings_file_read_as_unchanged(self):
+        path = self.project / "fast.md"
+        path.write_bytes(b"x")
+        self.dated(path)
+        for began, changed in ((time.time() + 60, False), (time.time() - 60, True)):
+            with self.subTest(changed=changed):
+                self.assertEqual((skills.agents._changed(path, began), skills.agents._since(path, began),
+                                  settings._touched(path, began)), (changed,) * 3)
 
 
 class AWorktreeTheSessionMade(SessionPluginCase):
@@ -2948,8 +3011,8 @@ class ASkillFolderNamedForAPluginsSkill(SessionPluginCase):
         self.start()
         self.assertEqual(self.verdict("q:deploy"), "")
         target.unlink()
-        os.utime(target.parent, (self.when + 5, self.when + 5))
-        self.assertIn("start a new Claude Code session", self.asked("q:deploy"))
+        with self.newer(target.parent):
+            self.assertIn("start a new Claude Code session", self.asked("q:deploy"))
 
     @unittest.skipIf(os.name == "nt", "Windows allows no colon in a folder's name")
     def test_one_made_anew_under_a_file_number_that_came_back_refuses(self):

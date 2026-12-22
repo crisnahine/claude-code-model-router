@@ -133,6 +133,7 @@ class NestedCase(SessionPluginCase):
         self.copy = self.put(FORK.format("haiku").encode(), self.web / ".claude" / "skills", name="deploy")
         self.log = Log(Path(self.tmp.name) / "transcripts" / "s1.jsonl")
         self.t = self.when + 10  # rows start after the process start
+        self.set_times_count()
         self.gap = 0.1  # between the rows of a Read that loads a package
 
     def hook(self, name: str = "deploy", **extra) -> dict:
@@ -166,6 +167,14 @@ class ANestedSkillWithALoadRecord(NestedCase):
         self.put(FORK.format("opus").encode(), self.web / ".claude" / "skills", name="deploy")
         os.utime(self.copy, (self.t - 1000, self.t - 1000))
         self.assertIn("forks a subagent on opus", self.at())
+
+    def test_a_copy_dated_ahead_and_unchanged_since_its_load_runs(self):
+        self.loads()
+        ahead = self.t + 13 * 3600
+        with mock.patch.object(skills.launch, "AHEAD_NS", 3 * 10**9):
+            for path in (self.copy, self.copy.parent, self.copy.parent.parent):
+                os.utime(path, (ahead, ahead))
+            self.assertEqual(self.at(), "")
 
     def test_a_typed_command_runs_too(self):
         self.loads()
