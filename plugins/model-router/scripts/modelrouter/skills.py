@@ -425,7 +425,6 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
         """With no limit, a start or main checkout file as it is and each other copy of it Claude Code may still run."""
         now = [] if path in search.ghosts else _infos(path, search)
         return now if expanded else [*now, *search.held.get(path, ())]
-    entries = ((path, source, info) for path, source in files for info in judged(path))
     # Claude Code keeps running a nested copy it loaded though its file changes or goes. It reads a start copy again
     # only at a reload, about 4 seconds after a change in a folder it watches, or 0.3 seconds after Claude's own write in
     # a skills folder (measured on 2.1.351 and 2.1.352). With no limit the hook holds a nested copy once it refused the
@@ -442,6 +441,9 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
     if unknown is not None:
         return _deny(_unread_copy(search.unknown[unknown], unknown, skill, it, snap.project,
                                   unknown in search.ghosts or not os.path.lexists(unknown), unknown in search.stuck))
+    if mod or not limited:
+        files = _one_package(name, files, search, snap.project, hook_input.get("transcript_path"))
+    entries = ((path, source, info) for path, source in files for info in judged(path))
     passed = search.shadowed and not expanded and any(_read(path)["manual"] for path, _ in files)
     # Without the mod, Claude Code's bundled fork is held as a skill that names no model or agent is. Only a start,
     # personal or --add-dir skill or command runs over it, and on a Skill call not one that sets disable-model-invocation;
@@ -2313,27 +2315,48 @@ def _nested_copy(name: str, files: list[Found], search: _Search, log_path: objec
         others, cut, bare = _files(leaf, project, True, None, True, False, snap.read)
         if cut or bare.doubt is not None or any(source != "plugin" for _, source in others):
             return files
+    path = _loaded_copy(log, leaf, held, start, search)
+    if path is None:
+        return files
+    search.strict, search.anchored = "", {path, path.parent.parent}
+    return files if any(found == path for found, _ in files) else [*files, (path, "project")]
+
+
+def _loaded_copy(log: _Log, leaf: str, held: str, start: Path, search: _Search) -> Path | None:
+    """The file of the nested copy in the package `held` that Claude Code surely loaded and still runs, or None, with
+    `search.unloaded` where the refusal can say why."""
     folder = start / held / ".claude" / "skills"
     load = _load_row(log, leaf, held, folder)
     if load is None:
-        return files
+        return None
     if load == "" or _listed_before(log, leaf, held, load):
         search.unloaded = ("cd", held)
-        return files
+        return None
     path = folder / leaf / "SKILL.md"
     before = _load_start(load, path)
     why = _unmoved(path, start, before) if before is not None else ("odd", path)
     if why is not None:
         search.unloaded = ("changed", why[1], held) if why[0] == "changed" else None
-        return files
+        return None
     if _disk(str(folder)) not in LOCAL_DISKS or not _exact(folder, leaf) or not _exact(path.parent, "SKILL.md") \
             or not _fits(path, SKILL_BYTES):
-        return files
+        return None
     info = _read(path)
-    if not info["name_sure"] or info["name"] not in (None, leaf):
+    return path if info["name_sure"] and info["name"] in (None, leaf) else None
+
+
+def _one_package(name: str, files: list[Found], search: _Search, project: Path, log_path: object) -> list[Found]:
+    """`files` without the nested copies Claude Code doesn't run for a bare name more than one package gives: the last
+    listing gives the name to one package, whose copy the transcript dates. With a start copy of the name, `files`."""
+    nested = {path for path, source in files if source == "project" and _nested_rel(path, project, False) is not None}
+    if len(nested) < 2 or not LOAD_RECORDS or ":" in name or name in BUNDLED or name in GATED or search.doubts \
+            or any(source != "plugin" and path not in nested for path, source in files):
         return files
-    search.strict, search.anchored = "", {path, folder}
-    return files if any(found == path for found, _ in files) else [*files, (path, "project")]
+    log = _log(log_path, launch.started(os.environ.get("CLAUDE_PID")))
+    entries = _latest_listing(log, name) if log is not None else None
+    held = _holder(entries, name, None) if entries is not None else None
+    path = _loaded_copy(log, name, held, _start(project), _Search()) if held is not None else None
+    return [found for found in files if found[0] not in nested or found[0] == path] if path in nested else files
 
 
 def _gated_listed(name: str, files: list[Found], search: _Search, log_path: object) -> None:

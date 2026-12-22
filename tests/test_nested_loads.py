@@ -17,7 +17,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_session_plugins import FORK, PLAIN, SessionPluginCase
-from modelrouter import hooks, skills, store, transcript
+from modelrouter import hooks, session, skills, store, transcript
 
 NAMED = FORK.replace("---\n", "---\nname: {}\n", 1)
 PATHS = FORK.replace("context:", 'paths: "src/**"\ncontext:')
@@ -356,6 +356,59 @@ class AResumedSession(NestedCase):
     def test_a_session_with_no_earlier_listing_keeps_the_plain_text(self):
         self.log.read(self.t, self.folder(), "apps/web", ["deploy"], None)
         self.assertNotIn("resumed", self.at())
+
+
+@OFF_WINDOWS
+class ACopyOfAPackageThatNeverLoaded(NestedCase):
+    """Two packages give one name, and the transcript shows only one of them loaded. Claude Code runs that one for the bare
+    name (measured on 2.1.352), so with the mod or with no limit the other is not judged. Any doubt leaves both judged."""
+
+    def setUp(self):
+        super().setUp()
+        self.api = self.put(FORK.format("opus").encode(), self.folder("apps/api"), name="deploy")
+
+    def modes(self):
+        for mode in ("mod", "free"):
+            with self.subTest(mode=mode), mock.patch.object(session, "mod_runs", lambda *args, mode=mode: mode == "mod"):
+                self.options(max_tier="none" if mode == "free" else "sonnet")
+                yield mode
+
+    def test_only_the_loaded_one_is_judged(self):
+        self.loads()
+        for _ in self.modes():
+            self.assertEqual(self.at(), "")
+
+    def test_the_loaded_one_is_still_held(self):
+        self.put(FORK.format("haiku").encode(), self.folder("apps/api"), name="deploy")
+        self.put(FORK.format("opus").encode(), self.folder(), name="deploy")
+        self.loads()
+        for _ in self.modes():
+            self.assertIn("above", self.at())
+
+    def test_with_none_or_both_loaded_each_is_judged(self):
+        for _ in self.modes():
+            self.assertIn("above", self.at())
+        self.loads()
+        self.log.read(self.t, self.folder("apps/api"), "apps/api", ["apps/api:deploy"])
+        self.log.listing(self.t + 0.35, ("apps/api:deploy", nested("apps/api")), ("apps/web:deploy", nested()))
+        for _ in self.modes():
+            self.assertIn("above", self.at())
+
+    def test_a_loaded_one_changed_since_leaves_each_judged(self):
+        self.loads()
+        os.utime(self.copy, (self.t + 5, self.t + 5))
+        for _ in self.modes():
+            self.assertIn("deploy", self.at())
+
+    def test_a_start_copy_of_the_name_leaves_each_judged(self):
+        self.loads()
+        self.put(NAMED.format("deploy", "opus").encode(), name="x")
+        for _ in self.modes():
+            self.assertIn("above", self.at())
+
+    def test_a_missing_transcript_leaves_each_judged(self):
+        for _ in self.modes():
+            self.assertIn("above", self.at(transcript_path=str(self.log.path) + ".none"))
 
 
 @OFF_WINDOWS
