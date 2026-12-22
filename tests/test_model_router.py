@@ -9436,6 +9436,17 @@ class Launcher(Sandbox):
         res = subprocess.run([sys.executable, "-I", "-B", "-c", probe, str(SCRIPTS)], capture_output=True, text=True)
         self.assertEqual(res.stdout.strip(), "False", res.stderr)
 
+    def test_a_delegating_session_start_loads_no_module_it_never_uses(self):
+        probe = ("import sys; sys.path.insert(0, sys.argv[1]); from modelrouter import cli; cli.main(['session-start']); "
+                 "print([m for m in ('modelrouter.router', 'modelrouter.spawn', 'modelrouter.calls', 'platform', 'unicodedata') "
+                 "if m in sys.modules])")
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {**os.environ, "HOME": tmp, "CLAUDE_CONFIG_DIR": tmp, "CLAUDE_PLUGIN_DATA": tmp, "CLAUDE_PROJECT_DIR": tmp,
+                   "CLAUDE_PLUGIN_OPTION_MAX_TIER": "opus", "CLAUDE_PID": str(os.getpid())}
+            res = subprocess.run([sys.executable, "-I", "-B", "-c", probe, str(SCRIPTS)], capture_output=True, text=True, env=env,
+                                 input=json.dumps({"session_id": "s1", "source": "startup", "cwd": tmp}))
+        self.assertEqual(res.stdout.strip(), "[]", res.stderr)
+
     def test_the_entry_point_exits_87_on_an_old_python_before_importing_anything(self):
         source = (SCRIPTS / "model-router.py").read_text(encoding="utf-8")
         # Runs the file as a Python that reports 3.8 would, with nothing imported but its fake sys.

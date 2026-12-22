@@ -18,7 +18,7 @@ def _pid(pid: object) -> str | None:
 
 # AI_AGENT on 2.1.351 to 2.1.354, such as claude-code_2-1-354_harness, and the executable of a native install.
 _AI_AGENT = re.compile(r"claude-code_(\d+)-(\d+)-(\d+)(?!\d)")
-_NATIVE = re.compile(r"/claude/versions/(?:bundles/)?(\d+)\.(\d+)\.(\d+)(?=[@/ ]|$)")
+_NATIVE = r"/claude/versions/(?:bundles/)?(\d+)\.(\d+)\.(\d+)(?=[@/ ]|$)"
 
 
 def claude_code(path: bool = False) -> tuple[int, ...]:
@@ -27,7 +27,7 @@ def claude_code(path: bool = False) -> tuple[int, ...]:
     an import of ctypes."""
     found = _AI_AGENT.match(os.environ.get("AI_AGENT", ""))
     if not found and path:
-        found = _NATIVE.search(_executable(os.environ.get("CLAUDE_PID")))
+        found = re.search(_NATIVE, _executable(os.environ.get("CLAUDE_PID")))
     return tuple(map(int, found.groups())) if found else ()
 
 

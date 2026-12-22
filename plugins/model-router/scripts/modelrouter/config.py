@@ -5,7 +5,6 @@ import math
 import operator
 import os
 import re
-import unicodedata
 from dataclasses import replace
 from enum import Enum
 from pathlib import Path
@@ -66,7 +65,9 @@ def plain_path(path: Path) -> str | None:
         if ch.isascii():
             if not (ch.isalnum() or ch in _PATH_ASCII):
                 return None
-        elif unicodedata.category(ch)[0] not in "LMN" or any(lo <= ord(ch) <= hi for lo, hi in _PATH_INVISIBLE):
+            continue
+        import unicodedata  # here, so a path in plain ASCII never loads it
+        if unicodedata.category(ch)[0] not in "LMN" or any(lo <= ord(ch) <= hi for lo, hi in _PATH_INVISIBLE):
             return None
     return text
 

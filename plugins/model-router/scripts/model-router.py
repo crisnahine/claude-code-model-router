@@ -91,6 +91,10 @@ def cache_bytecode():
 
 
 if __name__ == "__main__":
+    import gc
+    import os
+    # A hook ends in well under a second, so an early pass over what its imports made frees nothing and costs time.
+    gc.set_threshold(100000)
     cache_bytecode()
     from pathlib import Path
 
@@ -102,4 +106,10 @@ if __name__ == "__main__":
         raise
     except BaseException:
         failed()
-    sys.exit(code)
+    # Python's own shutdown only frees what the end of the process frees anyway. A failed write is left to it.
+    try:
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except Exception:
+        sys.exit(code)
+    os._exit(code)
