@@ -2184,6 +2184,40 @@ class AForkToAnAgentMoreThanOneFileNames(SkillCase):
         (self.agents / "odd.md").write_bytes(b"---\nname: worker\ndescription: d\nmodel: [a\n---\nx\n")
         self.assertIn("can't be found or read", self.asked())
 
+    def outer(self, model: str) -> Path:
+        """A start folder inside the project, whose own `.claude` holds only the skill, under a parent agent file."""
+        self.agent("worker", model)
+        start = self.project / "web"
+        self.put("context: fork\nagent: worker\n", start / ".claude" / "skills")
+        return start
+
+    def at(self, cwd: Path) -> str:
+        out = hooks.pre_skill({"session_id": "s1", "cwd": str(cwd), "tool_name": "Skill", "tool_input": {"skill": "forky"}})
+        return ((out or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason", "")
+
+    def test_the_users_own_counts_too_where_the_project_file_is_not_in_the_start_folder(self):
+        start = self.outer("haiku")
+        self.options(CLAUDE_PROJECT_DIR=str(start))
+        self.assertEqual(self.at(start), "")
+        self.agent("worker", "fable", self.home / "agents")
+        self.assertIn("on fable, above", self.at(start))
+        self.agent("worker", "sonnet", self.home / "agents")
+        self.assertEqual(self.at(start), "")
+
+    def test_the_start_folders_own_file_runs_over_the_users(self):
+        start = self.outer("haiku")
+        self.agent("worker", "fable", self.home / "agents")
+        self.agent("worker", "sonnet", start / ".claude" / "agents")
+        self.options(CLAUDE_PROJECT_DIR=str(start))
+        self.assertEqual(self.at(start), "")
+
+    def test_the_mods_guard_needs_no_look_at_the_users_file(self):
+        start = self.outer("haiku")
+        self.agent("worker", "fable", self.home / "agents")
+        self.options(CLAUDE_PROJECT_DIR=str(start))
+        self.held()
+        self.assertEqual(self.at(start), "")
+
 
 class AForkOnAModelTheListsClose(SkillCase):
     """Measured on Claude Code 2.1.351, 2.1.352 and 2.1.354: a fork whose skill or agent names a model availableModels

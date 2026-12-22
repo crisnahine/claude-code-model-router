@@ -1473,14 +1473,19 @@ def _in_listed(name: str, folders: list[Path], budget: _Budget, after: float | N
     return _stand_in(name) if changed else found
 
 
-def find_each(agent_type: str, project: Path, first: Iterable[Path] = (), **lookup) -> list[tuple[dict, Path | None, Path | None]]:
+def find_each(agent_type: str, project: Path, first: Iterable[Path] = (), start: Path | None = None, **lookup) -> list[tuple[dict, Path | None, Path | None]]:
     """Each definition the agent's name may run, with its file and plugin folder where it is a plugin's. A colon name gives
     one from each `first` plugin folder and the installed one, since either may run; else `find` gives one, or each of the
-    files between which it can't tell."""
+    files between which it can't tell. With `start`, the session's start folder, the user's own agent of the name comes
+    with a project file from any other folder: Claude Code ranks that file below the user's until its folder is trusted."""
     if ":" not in agent_type:
         either: list[dict] = []
         found = find(agent_type, project, either=either, **lookup)
         each = either or ([found] if found else [])
+        if start and found and found["source"] == "project":
+            own = _search([("user", store.claude_home() / "agents")], agent_type)
+            if own and not _scan(start / ".claude" / "agents", agent_type, _run or _Budget())[0]:
+                each = [*each, own]
         return [(definition, None, None) for definition in each]
     plugin, name = agent_type.split(":", 1)
     leaf, each = name.split(":")[-1], []

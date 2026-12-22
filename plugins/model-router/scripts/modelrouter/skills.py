@@ -501,7 +501,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                          f"can't read, {MOD}, so {it} can't run. Ask the user to {LET_MOD}, or to {NO_LIMIT}.")
         each = [(above, None, None)] if above else agents.find_each(
             agent, snap.project, every=True, added=added[:ADD_DIRS], listed=_beside(snap.project, limited)[:LISTED_DIRS],
-            after=since,
+            after=since, start=Path(os.environ.get("CLAUDE_PROJECT_DIR") or snap.project) if limited and not guarded else None,
             first=_session_roots(agent, snap.project) if limited else ()) if sure or not limited else []
         for definition, file, root in each or [(agents.unseen(agent), None, None)]:
             if file is not None and root is not None:
