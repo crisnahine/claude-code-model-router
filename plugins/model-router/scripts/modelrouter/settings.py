@@ -28,7 +28,7 @@ SWITCH_KEPT = 86400
 SETTINGS_MAX_BYTES = 2 * 1024 * 1024
 AWS_REGION = r"[a-z]+(-[a-z]+)+-\d+"
 REGIONAL = ("eu", "apac", "jp", "au")  # the Bedrock prefixes under which an alias can keep an older model
-UNKNOWN = "unknown"  # a provider whose aliases aren't documented: only aliases are sent, and none counts as moving
+UNKNOWN = "unknown"  # several providers on at once: only aliases are sent, and none counts as moving
 # Claude Code's managed settings files and drop-in folders on this system (https://code.claude.com/docs/en/managed-settings.md).
 MANAGED_SETTINGS = {
     "darwin": ("/Library/Application Support/ClaudeCode/managed-settings.json",
@@ -1059,9 +1059,8 @@ def resolve(reg: Registry | None = None, session_id: str | None = None, project:
         effort_level=env("CLAUDE_CODE_EFFORT_LEVEL"),
         own=own_values(read),
         agent_teams=truthy(env("CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS")),
-        # A host that manages the provider ignores these switches in settings files, and its alias table isn't documented.
-        provider=UNKNOWN if env("CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST")
-        else _provider({p for p in PROVIDERS if truthy(env(f"CLAUDE_CODE_USE_{p.upper()}"))} or gateway(read)),
+        # Where a host manages the provider, Claude Code keeps a settings file's switches out of this environment.
+        provider=_provider({p for p in PROVIDERS if truthy(env(f"CLAUDE_CODE_USE_{p.upper()}"))} or gateway(read)),
     )
 
 
@@ -1249,9 +1248,7 @@ class Snapshot:
             return False
         if not pinned and not self.allowed.sent and self.health.alias_behind(name, self._listed_at):
             return True  # no list was sent here, so only a run shows what one leaves the alias on
-        ran = self.alias_runs(name)
-        if ran is None:  # no table for a provider the host chose
-            ran = pinned or self.allowed.newest_open(self.registry, name)
+        ran = self.alias_runs(name) or ""
         return () < cfg.version(self.overrides.get(ran.lower(), ran), name) < cfg.version(newest, name)
 
     def alias_runs(self, name: str) -> str | None:
@@ -1333,7 +1330,8 @@ class Snapshot:
         if not cap or self.allowed.allow is None and not self.allowed.deny:
             return frozenset()
         inside = (self.hook_input or {}).get("agent_id") or (self.hook_input or {}).get("parent_agent_id")
-        parent = reg.family(self._near) or self.placed(self._near, not inside) or next(iter(self.parent_ids), None)
+        parent = (reg.family(self._near) or self.placed(self._near) or next(iter(self.parent_ids), None)
+                  or (None if inside else self.options.session_family))
         if not any(reg.stronger(n, cap) for n in ([parent] if parent else reg.models)):
             return frozenset()
         return frozenset(n for n in self.allowed.permitted(reg, self.sendable, self.list_ids)

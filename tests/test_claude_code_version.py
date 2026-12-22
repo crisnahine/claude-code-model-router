@@ -22,6 +22,7 @@ US, EU, AP = ({**BEDROCK, "AWS_REGION": r} for r in ("us-east-1", "eu-west-1", "
 AWS, GOOGLE, VERTEX, FOUNDRY, MANTLE = ({f"CLAUDE_CODE_USE_{p}": "1"} for p in (
     "ANTHROPIC_AWS", "ANTHROPIC_GOOGLE_CLOUD", "VERTEX", "FOUNDRY", "MANTLE"))
 
+HOST = {"CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST": "desktop"}  # any value counts
 LISTED = {"opus": ("4-5", "4-6", "4-7", "4-8", "5", "5-5", "5-6"), "sonnet": ("4", "4-5", "4-6", "5", "5-5", "5-6"),
           "haiku": ("4-5", "5", "5-5")}
 
@@ -460,8 +461,7 @@ class WithoutTheMod(Versions):
 
     def test_a_full_id_in_the_subagent_variable_is_not_replaced_by_an_alias_that_runs_an_older_model(self):
         full = {"CLAUDE_CODE_SUBAGENT_MODEL": "us.anthropic.claude-sonnet-5-5"}
-        host = {"CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST": "desktop"}  # what its aliases run isn't known
-        for env, version in ((US, "2.1.352"), (EU, "2.1.354"), (host, "2.1.354"), ({**EU, **host}, "2.1.352")):
+        for env, version in ((US, "2.1.352"), (EU, "2.1.354"), ({**US, **HOST}, "2.1.352"), ({**EU, **HOST}, "2.1.354")):
             for nested in ({}, {"agent_id": "a1"}):
                 for cap in ("", "sonnet"):
                     call = {**self.call("general-purpose", "x"), "hook_event_name": "PreToolUse", "tool_name": "Agent",
@@ -813,21 +813,6 @@ class TheRoutersOwnPick(Versions):
                 self.assertIn(self.sent(None, parent=OPUS, layers=layers), (None, "opus"))
                 self.assertEqual(self.sent("sonnet", parent=OPUS, layers=layers), "sonnet")
 
-    def test_it_stays_on_opus_where_a_host_chose_the_provider_and_sonnet_is_held_to_an_older_version(self):
-        host, older = {"CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST": "desktop"}, "claude-sonnet-4-6"
-        cases = (({}, {"availableModels": [OPUS, older, "haiku"]}), ({"ANTHROPIC_DEFAULT_SONNET_MODEL": older}, {}),
-                 (BEDROCK, {"availableModels": [f"us.anthropic.{OPUS}", f"us.anthropic.{older}", "haiku"]}),
-                 ({}, {"modelOverrides": {SONNET: older}}))
-        for version in ("2.1.352", "2.1.354"):
-            for pin, held in cases:
-                with self.subTest(version=version, pin=pin, held=held), self.on(version, {**host, **pin}):
-                    self.assertIn(self.sent(None, parent=OPUS, layers={"user": held}), (None, "opus"))
-                    self.assertEqual(self.sent("sonnet", parent=OPUS, layers={"user": held}), "sonnet")
-            with self.subTest(version=version), self.on(version, host):
-                self.assertEqual(self.sent(None, parent=OPUS, session_id="s2"), "sonnet")  # s1 keeps the lists the mod sent
-                for allow in (["opus", "sonnet"], [f"us.anthropic.{OPUS}", f"us.anthropic.{SONNET}"]):
-                    self.assertEqual(self.sent(None, parent=OPUS, layers={"user": {"availableModels": allow}}), "sonnet")
-
     def test_the_family_of_a_session_on_an_older_version_is_not_passed_over(self):
         with self.on("2.1.354"):  # there `opus` runs the session's own 4.8
             snap = settings.Snapshot({"session_id": "s1", "parent_model": "claude-opus-4-8"})
@@ -908,6 +893,32 @@ class OverridesAndTheNewestId(Versions):
             with self.subTest(overrides=overrides), self.on("2.1.352", US):
                 self.assertEqual(self.sent("sonnet", parent=OPUS, layers=layers), "sonnet")
                 self.assertIn(self.sent(None, parent=OPUS, layers=layers), (None, "opus"))
+
+
+class WhereAHostManagesTheProvider(Versions):
+    """An app that starts Claude Code can choose the provider. Hooks then see its switch and none a settings file sets, and
+    live requests ran what that provider's aliases run without the app."""
+
+    OLDER = "claude-sonnet-4-6"
+
+    def test_an_unnamed_call_never_lands_on_an_older_sonnet(self):
+        moved = {"modelOverrides": {SONNET: self.OLDER, "claude-sonnet-5-6": self.OLDER}}
+        for n, (version, env, held, picked) in enumerate((
+                ("2.1.352", US, {}, SONNET), ("2.1.354", US, {}, "sonnet"), ("2.1.354", EU, {}, SONNET), ("2.1.352", AWS, {}, SONNET),
+                ("2.1.352", {}, {}, "sonnet"), ("2.1.354", {}, {}, "sonnet"), ("2.1.352", FOUNDRY, {}, "sonnet"),
+                *((v, e, h, "opus") for v in ("2.1.352", "2.1.354") for e, h in (
+                    ({}, {"availableModels": [OPUS, self.OLDER, "haiku"]}), ({"ANTHROPIC_DEFAULT_SONNET_MODEL": self.OLDER}, {}),
+                    (US, {"availableModels": [f"us.anthropic.{OPUS}", f"us.anthropic.{self.OLDER}", "haiku"]}), ({}, moved))))):
+            parent = f"us.anthropic.{OPUS}" if env is US else f"eu.anthropic.{OPUS}" if env is EU else OPUS
+            with self.subTest(version=version, env=env, held=held), self.on(version, {**env, **HOST}):
+                self.assertEqual(self.sent(None, parent=parent, layers={"user": held}, session_id=f"s{n}") or "opus", picked)
+
+    def test_a_cap_holds_under_a_list_that_leaves_sonnet_on_the_conversations_model(self):
+        call = {"session_id": "s1", "cwd": str(self.project), "parent_model": OPUS,
+                "settings": {"user": {"availableModels": [OPUS, "claude-sonnet-4-5"]}}}
+        for named in ({}, {"model": "sonnet"}, {"model": "opus"}):  # with no plugin each runs Opus
+            with self.subTest(named=named), self.on("2.1.354", {**HOST, "CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}):
+                self.assertIn("deny", modpath.spawn({**call, "tool_input": {"prompt": "x", "description": "x", **named}}) or {})
 
 
 class ReadingTheVersion(Versions):
