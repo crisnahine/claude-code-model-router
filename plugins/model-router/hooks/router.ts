@@ -474,8 +474,11 @@ function fallbackChain(layers: Layers | undefined): { models: string[]; project:
 // Where a model name that carries no tier sits: the tier the user's own alias variable or modelOverrides gives it, or, for the
 // session's own model, session_family. A project's settings place nothing. Never throws.
 async function placing($: EngineInterface, opts: Record<string, string>, reads: Reads, env: Variables, session?: string): Promise<Place> {
-  const declared = new Map<string, string>()
-  const plain = (value: string): string => value.trim().toLowerCase().split('[')[0]!  // settings._plain_name
+  const declared = new Map<string, string>(), exact = new Map<string, string>()
+  const spelled = (value: string): string => value.trim().toLowerCase()
+  const plain = (value: string): string => spelled(value).split('[')[0]!  // settings._plain_name
+  // The full name comes first, since two families can share a deployment with [1m] on one of them.
+  const declare = (value: string, tier: string): void => { exact.set(spelled(value), tier); declared.set(plain(value), tier) }
   try {
     const read = (source: SettingsSource): boolean => reads.names[source] !== undefined
     // A shell value, or the user's settings', stands only while no project source could have replaced it.
@@ -483,20 +486,20 @@ async function placing($: EngineInterface, opts: Record<string, string>, reads: 
     for (const tier of TIERS) {
       const winner = WINNING.find(source => reads.names[source]?.[tier])
       const value = winner ? reads.names[winner]![tier] : env[aliasVariable(tier)]
-      if (value && (winner === 'policy' || winner === 'flag' || (projects && (winner === 'user' || winner === undefined)))) declared.set(plain(value), tier)
+      if (value && (winner === 'policy' || winner === 'flag' || (projects && (winner === 'user' || winner === undefined)))) declare(value, tier)
     }
     for (const source of ['policy', 'flag', 'user'] as const) {
       const map = reads.latest[source]?.modelOverrides
       if (!map || typeof map !== 'object' || Array.isArray(map)) continue
       for (const [key, value] of Object.entries(map)) {
         const tier = tierOf(key)
-        if (tier && typeof value === 'string') declared.set(plain(value), tier)
+        if (tier && typeof value === 'string') declare(value, tier)
       }
     }
   } catch {}
   const told = declaredFamily(opts)
   const own = told ? session ?? await sessionModel($) : undefined
-  return name => tierOf(name) ?? (name ? declared.get(plain(name)) ?? (told && name === own ? told : undefined) : undefined)
+  return name => tierOf(name) ?? (name ? exact.get(spelled(name)) ?? declared.get(plain(name)) ?? (told && name === own ? told : undefined) : undefined)
 }
 
 // The tier a conversation's model that carries none is placed on, for the runtime; `session` is the session's own model, where it is
