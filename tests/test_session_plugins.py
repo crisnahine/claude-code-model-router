@@ -4417,6 +4417,21 @@ class ACopyClaudeCodeMayNotHaveReadYet(SessionPluginCase):
                         self.assertEqual(self.asked("deploy"), "")
 
     @unittest.skipIf(os.name == "nt", "Windows has no status change time")
+    def test_a_file_or_folder_with_a_time_ahead_at_the_start_counts_by_its_status_time(self):
+        for changed in (False, True):
+            with self.subTest(changed=changed):
+                self.forget()
+                path = self.put(FORK.format("haiku").encode(), name="deploy")
+                ahead = time.time() + 13 * 3600
+                for step in (path, *list(path.parents)[:3]):
+                    os.utime(step, (ahead, ahead))
+                self.began(time.time() + (-60 if changed else 60))
+                self.start()
+                text = self.asked("deploy")
+                self.assertEqual("restart Claude Code" in text, changed, text)
+                self.assertEqual(text == "", not changed, text)
+
+    @unittest.skipIf(os.name == "nt", "Windows has no status change time")
     @mock.patch.object(skills, "_start_copies", return_value=None)
     def test_a_refused_fork_with_no_start_record_rewritten_with_a_time_ahead_waits_once(self, _):
         path = self.put(FORK.format("opus").encode(), name="deploy")

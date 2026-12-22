@@ -1383,8 +1383,12 @@ def _renamed_in(step: Path, since: float) -> bool:
 
 
 def _new_at_start(path: Path | str, began: float) -> bool:
-    """`_moved` as the session start asks it: a time ahead of the clock was set, not made since `began`."""
-    return (when := _newest(path)) is not None and began <= when <= store.now() + AHEAD_SECONDS
+    """`_moved` as the session start asks it. A time ahead of the clock was set, so the status time tells, which no
+    program sets; on Windows, which keeps none, it counts as set before `began`."""
+    when = _newest(path)
+    if when is not None and when > store.now() + AHEAD_SECONDS:
+        when = None if WRITE_TIMES else _status_time(path)
+    return when is not None and when >= began
 
 
 def _changed(path: Path, top: Path, began: float) -> Path | None:
@@ -3322,14 +3326,14 @@ def _on_clock(when: float | None, path: Path) -> float | None:
     and its folder, which setting it moved; `math.inf` where that is ahead too, or on Windows, which keeps none."""
     if when is None or when <= store.now() + AHEAD_SECONDS:
         return when
-    status = None if WRITE_TIMES else _status_time(path)
+    status = None if WRITE_TIMES else _status_time(path, path.parent)
     return math.inf if status is None or status > store.now() + AHEAD_SECONDS else status
 
 
-def _status_time(path: Path) -> float | None:
-    """The latest status change time of `path` and its folder, and what a link at either leads to, or None."""
+def _status_time(*steps: Path | str) -> float | None:
+    """The latest status change time of `steps`, and what a link at any leads to, or None."""
     times = []
-    for step in (path, path.parent):
+    for step in steps:
         try:
             own = os.lstat(step)
         except (OSError, ValueError):
