@@ -203,6 +203,26 @@ class CheckCommands(Sandbox):
              "docker -H x build -t test .", "docker-compose -f x down", "podman --log-level error build -t test .", "kubectl -n dev get pods",
              "kubectl -n test apply -f test.yaml", "kubectl -n dev logs pytest", "kubectl -n dev exec pod -- ls"])
 
+    def test_a_gradle_or_sbt_task_is_a_check_by_its_camel_case_name(self):
+        self.reads([
+            "./gradlew testDebugUnitTest", "./gradlew :app:testDebugUnitTest --tests com.a.BTest", "./gradlew connectedAndroidTest",
+            "./gradlew connectedCheck", "gradle integrationTest", "./gradlew jvmTest", "./gradlew allTests", "./gradlew ktlintCheck",
+            "./gradlew spotlessCheck", "./gradlew :app:lintDebug", "./gradlew testDebug", "gradle clean testRelease",
+            "./gradlew.bat testDebugUnitTest", "./gradlew assembleDebug testDebugUnitTest -x lint", "./gradlew integrationTest -x test",
+            "./gradlew test -x lint", "./gradlew -p app testDebug", "./gradlew runIntegrationTest", "./gradlew test2",
+            'sbt "testOnly a.B"', 'sbt "testOnly a.B -- -z x"', "sbt api/test", 'sbt "api/testOnly a.B"', "sbt testQuick", "sbt Test/test",
+            "sbt clean api/test"],
+            ["./gradlew " + task for task in (
+                "testClasses", ":app:testClasses", "cleanTest", "cleanTestDebugUnitTest", "compileTestJava", "compileDebugUnitTest",
+                "processTestResources", "processDebugAndroidTest", "assembleDebug", "assembleAndroidTest", "bundleDebugAndroidTest",
+                "installDebugAndroidTest", "uninstallDebugAndroidTest", "packageDebugAndroidTest", "preDebugAndroidTest",
+                "generateDebugAndroidTest", "validateSigningDebugAndroidTest", "lintFix", "lintFixDebug", "lintDebugFix", "updateLintBaseline",
+                "testFixturesJar", "testJar", "testSourcesJar", "testResources", "publishTest", "setupIntegrationTest", "ktlintFormat",
+                "latest", "testing", "linter", "contest", "tasks", "testDebugUnitTest --dry-run", "testDebugUnitTest -m",
+                "assembleDebug -x testDebugUnitTest", "assembleDebug -x lintDebug", "assemble -x lint", "assemble --exclude-task testDebug",
+                "assemble -x integrationTest", "installDebug --tests FooTest", "-p test assemble", "-PtestDebug assemble",
+                "help --task testDebug")] + ["sbt compile", "sbt Test/compile", 'sbt "runMain a.Test"', "sbt api/compile", 'sbt "show testOnly"'])
+
     def test_a_command_nested_past_the_stack_is_no_check(self):
         for shell in ("cmd /c ", "cmd.exe /c ", "pwsh -c ", "powershell -Command ", "bash -c "):
             command = shell * 400 + "pytest"

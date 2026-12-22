@@ -53,6 +53,14 @@ _TASK = _Lazy(r"(?![\w:.-]*[:_-](?:fix|data|setup|clean|seed|env|db|reset|fixtur
                    r"(?!(?!check[:_-])[\w:.-]*[:_-]format(?![^\W_]))"
                    r"(?:tests?|lint|type-?check|check|vet|verify|validate|spec|clippy|nextest|analyze|credo|dialyzer"
                    r"|detekt)(?:[:_-][\w:.-]*)?")
+# Gradle's task names that run a check: `testDebugUnitTest`, `lintDebug`, `integrationTest`, `allTests`, `ktlintCheck`. The Android and
+# Java plugins name the tasks that only build, install or clean a test after it as well.
+_GRADLE_CHECK = _Lazy(r"(?!(?:clean|compile|process|assemble|bundle|install|uninstall|package|pre|prepare|generate|validateSigning|publish"
+                      r"|merge|create|copy|build|write|extract|link|kapt|ksp|transform|collect|map|desugar|strip|sync|download|update|delete"
+                      r"|remove|setup|reset|seed|configure|init|start|stop|deploy|skip|list|print|watch|open)(?![a-z]))"
+                      r"(?!\w*(?:Classes|Jar|Resources|Fixtures|Fix|Baseline|Watch|Compile|SigningConfig|Dex|DataBinding)(?![a-z]))"
+                      r"(?:(?:test|lint)(?![a-z])\w*|\w*(?:Tests?|Check))")
+_SBT_CHECK = _Lazy(r"(?:[\w.-]+[/:]){0,4}test(?:Only|Quick)?(?:\s.*)?", re.S)  # one word, which holds the task's own arguments when quoted
 _RUNNERS = {"pytest", "py.test", "unittest", "tox", "nox", "jest", "vitest", "mocha", "rspec", "phpunit", "ctest",
             "tsc", "mypy", "pyright", "ruff", "eslint", "flake8", "pylint", "clippy", "golangci-lint", "rubocop",
             "basedpyright", "bandit", "behave", "ava", "jasmine", "oxlint", "stylelint", "vue-tsc", "svelte-check",
@@ -94,6 +102,9 @@ _VALUE_FLAGS = {
     **dict.fromkeys(("make", "gmake"), {"-C", "-f", "-I", "-o", "-W", "--directory", "--file", "--makefile",
                                         "--include-dir", "--old-file", "--assume-old", "--what-if", "--new-file",
                                         "--assume-new"}),
+    **dict.fromkeys(("gradle", "gradlew"), {"-x", "--exclude-task", "--tests", "--task", "-p", "--project-dir", "-b", "--build-file",
+                                            "-c", "--settings-file", "-g", "--gradle-user-home", "-I", "--init-script",
+                                            "--include-build", "--console", "--max-workers", "--warning-mode", "--project-cache-dir"}),
     "just": {"-f", "--justfile", "-d", "--working-directory"},
     "cargo": {"-C", "--config", "-Z", "--color", "--manifest-path"},
     "go": {"-C"},
@@ -3723,7 +3734,8 @@ def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
             # A task may carry its project, as in `gradle :app:test` or `nx run web:lint`. Gradle's build task runs
             # its check task; any other bare build only compiles.
             return any(_TASK.fullmatch(w) or _TASK.fullmatch(task := w.rsplit(":", 1)[-1])
-                       or (task == "build" and name.startswith("gradle"))
+                       or name.startswith("gradle") and (task == "build" or _GRADLE_CHECK.fullmatch(task))
+                       or name == "sbt" and _SBT_CHECK.fullmatch(w)
                        for n, w in enumerate(rest) if not (n and rest[n - 1] in values))
         return _script_runs_check(words, i)
     return False
