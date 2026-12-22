@@ -639,7 +639,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
         return _deny(f"no file of {skill} was found, and {settings.shown(deep[0], snap.project)} can't be read ({settings.DEEP}), so "
                      f"the router can't tell whether a folder it lists in additionalDirectories holds one, and {it} can't run. "
                      "Ask the user to fix the file.")
-    if cut and limited:
+    if cut and limited and not guarded:
         many = len(_added(snap.project)[0]) > ADD_DIRS
         listed = not many and len(_beside(snap.project, limited)) > LISTED_DIRS
         # Claude Code keeps the folders listed when it started, so this lasts until it restarts.
