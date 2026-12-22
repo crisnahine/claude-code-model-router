@@ -5368,10 +5368,15 @@ class NewestOnProviders(Sandbox):
             hooks.agent_failed({**hook_input, "error": "API Error: 404 not_found_error: model: claude-haiku-5-5"})
         self.assertEqual([health.load("foundry").healthy("haiku"), health.load("foundry").healthy("claude-haiku-5-5")], [True, False])
 
-    def test_a_host_managed_provider_sends_only_aliases(self):
-        os.environ.update(CLAUDE_CODE_USE_BEDROCK="1", CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST="desktop")  # any value counts
+    def test_several_providers_at_once_get_only_aliases(self):
+        os.environ.update(CLAUDE_CODE_USE_BEDROCK="1", CLAUDE_CODE_USE_VERTEX="1")
         self.assertEqual(settings.resolve().provider, "unknown")
         self.assertEqual((self.model(LOOKUP), self.model(BUILD)), ("haiku", "sonnet"))
+
+    def test_a_host_managed_provider_is_the_one_the_environment_names(self):
+        os.environ.update(CLAUDE_CODE_USE_BEDROCK="1", CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST="desktop")  # any value counts
+        self.assertEqual(settings.resolve().provider, "bedrock")
+        self.assertEqual((self.model(LOOKUP), self.model(BUILD)), ("claude-haiku-5-5", "claude-sonnet-5-5"))
 
     def test_a_lagging_pick_moves_one_family_up_at_most(self):
         os.environ["CLAUDE_CODE_USE_BEDROCK"] = "1"

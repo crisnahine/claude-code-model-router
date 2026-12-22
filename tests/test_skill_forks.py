@@ -461,13 +461,13 @@ class ExploreUnderAFableSession(SkillCase):
         self.assertIn("session's model", text)
 
     def test_a_provider_the_router_cannot_read_is_refused_under_a_limit_without_naming_fable(self):
-        self.options(max_tier="opus", CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST="1")
+        self.options(max_tier="opus", CLAUDE_CODE_USE_BEDROCK="1", CLAUDE_CODE_USE_VERTEX="1")
         text = self.asked()
         self.assertIn("can't tell", text)
         self.assertNotIn("fable", text)
 
     def test_a_provider_the_router_cannot_read_is_let_through_with_no_limit(self):
-        self.options(CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST="1")
+        self.options(CLAUDE_CODE_USE_BEDROCK="1", CLAUDE_CODE_USE_VERTEX="1")
         self.assertEqual(self.asked(), "")
 
     def test_plan_keeps_the_sessions_model_on_every_path(self):
