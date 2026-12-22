@@ -298,6 +298,22 @@ class CheckCommands(Sandbox):
             with self.subTest(command=command, shown="outside the project"):
                 self.assertFalse(gates._project_check({"cwd": str(self.project)}, command))
 
+    def test_a_short_substitution_glued_into_an_argument_leaves_the_command_whole(self):
+        self.reads([
+            "make -j$(nproc) test", "make -j`nproc` test", "make -j$(sysctl -n hw.ncpu) check", "make DIR=$(pwd)/x test",
+            "docker run -v $(pwd):/app img npm test", "docker run -v `pwd`:/app img npm test", "docker run --user $(id -u):$(id -g) img pytest",
+            "docker run --rm -v $(pwd):/app -w /app node:20 npm test", "nohup $(pwd)/run_tests.sh", "echo a$(pytest)", "echo a`pytest`b"],
+            ["echo a$(true) pytest", "echo a`true` pytest", "echo $(date)-$(id -u) pytest", "make -j$(nproc) build", "make -j$(nproc) -n test",
+             "grep -n x $(cat a.txt)/spec/n_plus_one_scan_spec.rb", "docker run -v $(pwd):/app img npm run build", "cat $(pwd)/run_tests.sh",
+             "echo a$(echo pytest)", "ls $(pwd)/bin/test", "echo x$(nproc"])
+
+    def test_a_long_run_of_substitutions_is_read_in_a_few_seconds(self):
+        for text in ("make a$(" * 30_000, "make a$(b) " * 20_000, "a $(" * 25_000 + ")" * 25_000, "make a`" * 30_000):
+            with self.subTest(text=text[:12]):
+                started = time.process_time()
+                gates.is_check(text)
+                self.assertLess(time.process_time() - started, 4 * SLOWDOWN)
+
     def test_a_command_nested_past_the_stack_is_no_check(self):
         for shell in ("cmd /c ", "cmd.exe /c ", "pwsh -c ", "powershell -Command ", "bash -c "):
             command = shell * 400 + "pytest"

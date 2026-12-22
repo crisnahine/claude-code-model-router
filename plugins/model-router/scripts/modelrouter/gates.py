@@ -3271,6 +3271,11 @@ def _quoted_word(word: str, escaped: int | None, leading: bool) -> str:
     return "./" + word if 0 <= escaped <= word.find("=") and _ASSIGN.match(word) else word
 
 
+# A substitution glued into an argument, as in `make -j$(nproc) test`. One with quotes or another inside splits the command.
+_SHORT_SUBSTITUTION = _Lazy(r"\$\([^()`'\"\\#\n]{0,200}\)|`[^`'\"\\#\n]{0,200}`")
+_WORD_ENDS = frozenset(("", *" \t\r\n;&|()<>"))
+
+
 def _parts(command: str, subs: bool = False, nest: int = 0, tags: list | None = None, closes: dict | None = None,
            shell: int = 0) -> list[list[str]]:
     """The command's simple commands as words, split at separators outside quotes, with quotes, comments and
@@ -3336,6 +3341,13 @@ def _parts(command: str, subs: bool = False, nest: int = 0, tags: list | None = 
                         parts += _substitution_parts(command, found.start("at"), n, nest, tags, closes)
             word += command[i:end]
             i = end
+            continue
+        elif (c in "(`" and tags is not None and words and not leading and not target and not brace and nest < 4
+              and not (c == "`" and inside and inside[-1] < 0) and (found := _SHORT_SUBSTITUTION.match(command, i - (c == "(")))
+              and ((word or "") != "$"[c == "`":] or command[found.end():found.end() + 1] not in _WORD_ENDS)):
+            parts += _substitution_parts(command, found.start(), found.end(), nest, tags, closes)
+            word = (word or "") + command[i:found.end()]
+            i = found.end()
             continue
         elif brace and c in ";&|<>":
             word += c  # `${x:-a;pytest }` is one word
