@@ -558,10 +558,11 @@ async function plainTerminal($: EngineInterface): Promise<boolean> {
   }
 }
 
-// The value as text when it differs from what the atom last took, so an unchanged one redraws nothing.
-function fresh(desk: Desk, key: string, value: Routes | Board): string | undefined {
+// The value as text when it differs from what the atom last took, so an unchanged one redraws nothing. An atom that holds
+// nothing takes it again: each session has its own, and a write just before a clear switches the session went to the old one.
+function fresh(desk: Desk, key: string, value: Routes | Board, held: Routes | Board | undefined): string | undefined {
   const text = JSON.stringify(value)
-  return desk.sent[key] === text ? undefined : text
+  return held !== undefined && desk.sent[key] === text ? undefined : text
 }
 
 function routesOf(raw: unknown, plain: boolean): Routes | undefined {
@@ -588,7 +589,7 @@ export async function snapshot($: EngineInterface, desk: Desk): Promise<void> {
   try {
     const [agents, model, prior] = await Promise.all([$.agent.list(), $.session.model(), $.state.get(BOARD)])
     const board = boardOf(agents, desk, plainName(model), desk.cleared ? undefined : prior.value)
-    const text = fresh(desk, 'board', board)
+    const text = fresh(desk, 'board', board, prior.value)
     if (text === undefined) return
     await $.state.set(BOARD, board)
     desk.sent.board = text
@@ -626,7 +627,7 @@ export async function publish($: EngineInterface, desk: Desk, raw: unknown): Pro
   try {
     desk.plain ??= await plainTerminal($)
     const view = routesOf(raw, desk.plain)
-    const text = view && fresh(desk, 'routes', view)
+    const text = view && fresh(desk, 'routes', view, (await $.state.get(ROUTES)).value)
     if (view && text !== undefined) {
       await $.state.set(ROUTES, view)
       desk.sent.routes = text

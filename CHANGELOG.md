@@ -26,6 +26,7 @@ This release needs Claude Code 2.1.351 or later. A call that names a model, and 
 - The routing pane calls each cost Claude Code's estimate, since a managed or host `modelPricing` table changes it. It gives no saving when Claude Code prices an agent below its tokens at list price.
 - `/model-router:route` names the effort a call on the session's own model runs at. In a session above the level's effort, such as Sonnet at high, it said `medium` while the agent ran at `high`.
 - After `/clear`, the routing pane leaves out the old conversation's agents, except any still running. A `/clear` soon after an agent ended kept that agent in the pane for the whole new session.
+- After `/clear`, the routing pane keeps its delegation count. Now and then a clear left it saying the session isn't asked to hand work to agents, though it was.
 - After a model switch, the routing pane shows the new model with no effort until its next turn ends. It showed the old model's effort beside it.
 - The routing pane stops saying the main session's work is refused once that turn ends, since the next turn counts from 0.
 - `/model-router:usage` shows spend under half a cent, such as `$0.004`. It showed `$0.00`.

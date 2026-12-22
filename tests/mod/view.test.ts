@@ -335,6 +335,20 @@ test('the view command opens the pane with the agents read, keeps it fresh, and 
   assert.equal(done.lists, 3)
 })
 
+test('a board and routes written just before a clear switched the session are written again in the new one', async () => {
+  const { $, done, state } = engine({}, { panes: [{ id: PANE, isPlaced: true }] })
+  const mine = desk()
+  const raw = { cap: 'opus', routes: {} }
+  forget(mine)
+  await publish($, mine, raw)
+  const wrote = done.sets.map(([key]) => key)
+  // Claude Code keeps these values per session, so the new session id starts with none.
+  for (const key of Object.keys(state)) delete state[key]
+  await publish($, mine, raw)
+  await publish($, mine, raw)
+  assert.deepEqual([wrote, done.sets.slice(2).map(([key]) => key)], [['routes', 'board'], ['routes', 'board']])
+})
+
 test('the timer stops itself once the pane is gone, and a mod that reloads under an open pane takes it up again', async () => {
   const { $, done } = engine({}, { panes: [{ id: PANE, isPlaced: true }] })
   const mine = desk()
