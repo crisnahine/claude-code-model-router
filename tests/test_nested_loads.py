@@ -180,14 +180,15 @@ class ANestedSkillWithALoadRecord(NestedCase):
     def test_a_folder_dated_ahead_does_not_read_as_changed_since(self):
         folder = Path(os.path.realpath(self.web)) / "held"
         (folder / "in").mkdir(parents=True)
-        os.utime(folder, (self.t + 3 * 86400,) * 2)
+        os.utime(folder, (self.t + 13 * 3600,) * 2)
         made = os.lstat(folder)
-        self.assertEqual(skills._snapshot([(folder / "in", folder / "in")])[str(folder / "in")][3], made.st_ctime_ns)
         since = skills._late(made.st_ctime_ns) + 0.05
         time.sleep(0.1)
         (folder / "in").chmod(0o700)  # its own times are now after `since`
         top = {(made.st_dev, made.st_ino)}
-        self.assertIsNone(skills._swapped(str(folder / "in" / "SKILL.md"), since, top, set()))
+        with mock.patch.object(skills.launch, "AHEAD_NS", 3 * 10**9):
+            self.assertEqual(skills._snapshot([(folder / "in", folder / "in")])[str(folder / "in")][3], made.st_ctime_ns)
+            self.assertIsNone(skills._swapped(str(folder / "in" / "SKILL.md"), since, top, set()))
 
     def test_a_typed_command_runs_too(self):
         self.loads()
