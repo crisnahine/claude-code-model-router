@@ -429,7 +429,7 @@ class SupportWindow(unittest.TestCase):
 
     def test_the_pages_that_state_requirements_name_both_versions(self):
         older, newer = window()
-        sentence = f"supports the newest Claude Code release and the one before it, today {newer} and {older}"
+        sentence = f"supports Claude Code {newer} and {older}, the two newest releases when this version's checks began"
         for path in ("README.md", "plugins/model-router/README.md", "docs/GUIDE.md", "CONTRIBUTING.md", "site/index.html"):
             with self.subTest(path=path):
                 self.assertIn(sentence, self.read(path))
