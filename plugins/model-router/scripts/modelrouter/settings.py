@@ -591,6 +591,16 @@ def plugin_switches(project: Path, added: list[Path], since: float | None = None
     return {**low, **found}
 
 
+def project_plugins(project: Path, read: dict | None = None) -> tuple[set[str], set[str]]:
+    """The plugin ids the project's shared settings switch on, and the marketplaces they name."""
+    keys, markets = set(), set()
+    for _, data in _source(_paths(project), "project", read):
+        on, named = data.get("enabledPlugins"), data.get("extraKnownMarketplaces")
+        keys |= {key for key, value in on.items() if value is True} if isinstance(on, dict) else set()
+        markets |= set(named) if isinstance(named, dict) else set()
+    return keys, markets
+
+
 REMOTE_SETTINGS = "remote-settings.json"  # where Claude Code keeps the server-managed settings it fetched
 REGISTRY = sys.platform == "win32"  # Windows keeps managed settings in the registry as well
 REGISTRY_KEY = "SOFTWARE\\Policies\\ClaudeCode"

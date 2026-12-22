@@ -1144,7 +1144,7 @@ def _plugin_roots(only: str, project: Path, limited: bool = False) -> list[Path]
     which can differ from its marketplace's."""
     if only == cfg.PLUGIN_NAME:
         return [cfg.PLUGIN_ROOT]
-    roots = agents.installed_roots(only)
+    roots = agents.installed_roots(only) + [root for root, names, _ in _placed(project) if limited and only in names]
     if limited:
         roots += [root for root in agents.installed_roots() if agents.manifest(root).get("name") == only]
     roots = list(dict.fromkeys(roots))
@@ -1153,7 +1153,8 @@ def _plugin_roots(only: str, project: Path, limited: bool = False) -> list[Path]
 
 def _unloaded_installs(project: Path) -> set[Path]:
     """The install folders Claude Code surely loaded nothing from: each record of one is for another repository, or its
-    plugin was switched off when the session started."""
+    plugin was switched off when the session started. One in a local marketplace loads wherever a setting switches it on,
+    whatever repository its record is for."""
     def find() -> set[Path]:
         file = agents.plugins_folder() / "installed_plugins.json"
         began, record = launch.started(os.environ.get("CLAUDE_PID")), agents._load(file).get("plugins")
@@ -1162,12 +1163,44 @@ def _unloaded_installs(project: Path) -> set[Path]:
         loads: dict[Path, bool] = {}
         for key, installs in record.items():
             for install in installs if isinstance(installs, list) else [installs]:
-                path = install.get("installPath") if isinstance(install, dict) else None
-                if isinstance(path, str) and "\0" not in path and not loads.get(Path(path)):
-                    loads[Path(path)] = not (_for_another(install, project, began)
-                                             or agents.recorded_skills() and _switch(project, str(key)) == (True, False))
+                for root in agents.run_folders(str(key), install) if isinstance(install, dict) else ():
+                    if not loads.get(root):
+                        off = (False, None) if str(key).partition("@")[2] in agents.local_markets() else (False,)
+                        away = len(off) == 1 and _for_another(install, project, began)
+                        sure, on = _switch(project, str(key)) if not away and agents.recorded_skills() else (False, None)
+                        loads[root] = not (away or sure and on in off)
         return {root for root, may in loads.items() if not may}
     return cfg._kept(("unloaded installs", project), find)
+
+
+def _placed(project: Path) -> list[tuple[Path, list[str], str]]:
+    """The plugins of local marketplaces that a setting switches on, now or at the start, with the names each may go by:
+    Claude Code needs no install record for one (measured on 2.1.352, 2.1.354 and 2.1.355). "project" for one in a project
+    folder whose settings name its marketplace or switch it on, else "plugin"."""
+    def find() -> list[tuple[Path, list[str], str]]:
+        found = []
+        for key, ours in _placed_keys(project).items():
+            for root in agents.run_folders(key, {}):
+                given = agents.manifest(root).get("name")
+                own = given if isinstance(given, str) and given else key.partition("@")[0]
+                inside = ours and any(agents._inside(root, folder) for folder in cfg.project_folders(project))
+                found.append((root, [own], "project" if inside else "plugin"))
+        return found
+    return cfg._kept(("placed", project), find) if agents.local_markets() else []
+
+
+def _placed_keys(project: Path) -> dict[str, bool]:
+    """Each plugin id of a local marketplace that a setting may switch on, and whether the project's own settings bring
+    it."""
+    then, now = agents.recorded_skills().get("switch"), _switches(project)
+    named, brought = settings.project_plugins(project)
+    keys = {*(then if isinstance(then, dict) else ()), *(now or ()), *named}
+    markets = agents.local_markets()
+    if now is None:  # a settings file that can't be read may switch on any
+        keys |= {f"{name}@{market}" for market in markets for name in agents.listed_plugins(market)}
+    return {key: key in named or key.partition("@")[2] in brought for key in sorted(keys)
+            if key.partition("@")[2] in markets
+            and not (now is not None and now.get(key) is False and isinstance(then, dict) and then.get(key) is False)}
 
 
 def _for_another(install: dict, project: Path, began: float) -> bool:
@@ -1214,6 +1247,7 @@ def _plugin_matches(name: str, limited: bool, project: Path) -> list[tuple[Path,
     if first == cfg.PLUGIN_NAME:
         return found
     named = [(root, names, "project") for root, names in _project_plugins(project)[0]]
+    named += [row for row in _placed(project) if row[2] == "project"]
     named += [(root, names, "plugin") for root, names in _unrecorded(project)[0]] if limited else []
     found += [(root, name[len(own) + 1:], source) for root, names, source in named for own in names if _starts(name, own)]
     return list(dict.fromkeys(found))
@@ -1221,7 +1255,8 @@ def _plugin_matches(name: str, limited: bool, project: Path) -> list[tuple[Path,
 
 def _session_roots(name: str, project: Path) -> list[Path]:
     """The folders of the plugins with no install record that a colon name may call into, for its agent."""
-    return list(dict.fromkeys(root for root, names in [*_project_plugins(project)[0], *_unrecorded(project)[0]]
+    placed = [(root, names) for root, names, _ in _placed(project)]
+    return list(dict.fromkeys(root for root, names in [*_project_plugins(project)[0], *_unrecorded(project)[0], *placed]
                               for own in names if ":" in name and _starts(name, own)))
 
 
@@ -2776,10 +2811,10 @@ def _with_manifests(folder: Path | str, any_folder: bool = False) -> tuple[list[
 
 
 def _manifests(root: Path, search: _Search) -> list[dict]:
-    """What declares the plugin's skills and commands. With no limit a plugin's skill is never refused, so its marketplace
-    entries aren't read."""
-    return cfg._kept(("manifests", root, search.unsure), lambda: agents.manifests(root) if search.unsure else
-                     [agents.manifest(root)])
+    """What declares the plugin's skills and commands. With no limit only a project's plugin is refused, which a marketplace
+    entry describes only in a local marketplace, so no other entry is read."""
+    return cfg._kept(("manifests", root, search.unsure), lambda: agents.manifests(root) if search.unsure
+                     or agents.local_markets() else [agents.manifest(root)])
 
 
 def _in_plugin(root: Path, leaf: str, search: _Search, whole: str | None = None) -> list[Found]:
@@ -2811,6 +2846,7 @@ def _every_plugin(limited: bool, project: Path, starting: bool = False) -> list[
     unloaded = set() if starting or not limited or not installed else _unloaded_installs(project)
     found = [(cfg.PLUGIN_ROOT, "plugin"), *((root, "plugin") for root in installed if root not in unloaded)]
     found += [(root, "project") for root, _ in _project_plugins(project)[0]]
+    found = [(root, source) for root, _, source in _placed(project) if limited or source == "project"] + found
     found += [(root, "plugin") for root, _ in _unrecorded(project)[0]] if limited else []
     first: dict[Path, str] = {}
     for root, source in found:
@@ -3209,12 +3245,17 @@ def _answers(root: Path, own: str, project: Path, name: str) -> bool:
         return len(inline) == 1 and not locked and sure and on is not False \
             and agents.manifest(root).get("defaultEnabled") is not False
     ids, given = agents.plugin_ids(root), agents.manifest(root).get("name")
-    if inline or root not in agents.installed_roots() or any(key not in ids for key in locked) or not (
+    if inline or root not in _installed(project) or any(key not in ids for key in locked) or not (
             given == own or given is None and any(key.rpartition("@")[0] == own for key in ids)):
         return False
-    if any(r != root and own in _install_names(r) and r not in _unloaded_installs(project) for r in agents.installed_roots()):
+    if any(r != root and own in _install_names(r) and r not in _unloaded_installs(project) for r in _installed(project)):
         return False
     return any(_switch(project, key) == (True, True) for key in ids)
+
+
+def _installed(project: Path) -> list[Path]:
+    """Each folder an installed plugin may run from, those a setting alone switches on included."""
+    return list(dict.fromkeys([*agents.installed_roots(), *(root for root, _, _ in _placed(project))]))
 
 
 def _install_names(root: Path) -> set[str]:

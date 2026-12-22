@@ -16,7 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_skill_forks import SkillCase
-from modelrouter import hooks, session, settings, skills, store
+from modelrouter import agents, hooks, session, settings, skills, store
 from modelrouter import mod as modpath
 
 FORK = "---\ndescription: d\ncontext: fork\nmodel: {}\n---\nx\n"
@@ -3160,6 +3160,203 @@ class AnInstallClaudeCodeNeverLoadsHere(SessionPluginCase):
         self.start()
         self.off(False)
         self.assertEqual(self.verdicts(), [True, True])
+
+
+class AMarketplaceInALocalFolder(SessionPluginCase):
+    """Claude Code loads a plugin with a relative source from the folder of a `directory` or `file` marketplace, never
+    from the copy at its `installPath`, whichever settings switch it on and with no install record too, and one it can't
+    find there not at all (measured on 2.1.352, 2.1.354 and 2.1.355)."""
+
+    def setUp(self):
+        super().setUp()
+        (self.project / ".git").mkdir()
+        self.market = self.other / "mk"
+        self.cache = self.home / "plugins" / "cache" / "mk" / "pp" / "1.0.0"
+        self.switch({"pp@mk": True})
+
+    def switch(self, value: dict) -> None:
+        (self.home / "settings.json").write_bytes(json.dumps({"enabledPlugins": value}).encode())
+
+    def catalog(self, *entries: dict, **more: object) -> None:
+        (self.market / ".claude-plugin").mkdir(parents=True, exist_ok=True)
+        (self.market / ".claude-plugin" / "marketplace.json").write_bytes(
+            json.dumps({"name": "mk", "plugins": list(entries), **more}).encode())
+
+    def known(self, kind: str = "directory", updated: str = "2026-12-01T00:00:00.000Z", folder: Path | None = None) -> None:
+        (self.home / "plugins").mkdir(parents=True, exist_ok=True)
+        (self.home / "plugins" / "known_marketplaces.json").write_bytes(json.dumps({"mk": {
+            "source": {"source": kind, "path": str(self.market)}, "installLocation": str(folder or self.market),
+            "lastUpdated": updated}}).encode())
+
+    def record(self, *installs: dict) -> None:
+        (self.home / "plugins" / "installed_plugins.json").write_bytes(
+            json.dumps({"version": 2, "plugins": {"pp@mk": list(installs)} if installs else {}}).encode())
+
+    def place(self, cached: str, own: str, source: object = "./pp", at: str = "pp", kind: str = "directory",
+              name: str | None = "pp", **more: object) -> Path:
+        """The plugin installed from the marketplace, its cached copy forking on `cached` and the folder's on `own`."""
+        self.plugin(self.cache, name, cached)
+        folder = self.plugin(self.market / at, name, own)
+        self.catalog({"name": "pp", "source": source}, **more)
+        self.known(kind)
+        (store.data_dir() / "agent-folders.json").unlink(missing_ok=True)
+        self.record({"scope": "user", "installPath": str(self.cache), "entryDeclarations": {"relativeSource": "./pp"}})
+        return folder
+
+    def verdicts(self, name: str = "pp:deploy", cwd: Path | None = None) -> list[bool]:
+        """Whether the hook refuses `name`, without the mod and with it."""
+        found = []
+        for held in (False, True):
+            with mock.patch.object(session, "mod_runs", lambda *args, held=held: held):
+                found.append(self.denied(cwd or self.project, name))
+        return found
+
+    def test_the_folders_copy_is_judged_and_the_cached_one_is_not(self):
+        roots = {"metadata": {"pluginRoot": "./plugs"}}
+        for label, source, at, kind, more in (
+                ("a subfolder", "./pp", "pp", "directory", {}), ("the root", "./", "", "directory", {}),
+                ("a dot", ".", "", "directory", {}), ("a file source", "./pp", "pp", "file", {}),
+                ("a file source at the root", "./", "", "file", {}), ("a bare name", "pp", "plugs/pp", "directory", roots),
+                ("a dotted source beside pluginRoot", "./pp", "pp", "directory", roots),
+                ("a pluginRoot with no dot", "pp", "plugs/pp", "directory", {"metadata": {"pluginRoot": "plugs"}})):
+            for cached, own, refused in (("haiku", "opus", True), ("opus", "haiku", False)):
+                with self.subTest(label, own=own):
+                    shutil.rmtree(self.market, ignore_errors=True)
+                    self.place(cached, own, source, at, kind, **more)
+                    self.start()
+                    self.assertEqual(self.verdicts(), [refused, refused])
+
+    @unittest.skipUnless(os.name == "nt", "a backslash is no separator off Windows")
+    def test_a_windows_path_is_read_with_backslashes(self):
+        self.place("haiku", "opus", ".\\plugs\\pp", "plugs/pp")
+        self.assertEqual(self.verdicts(), [True, True])
+
+    def test_commands_and_the_manifests_own_paths_come_from_the_folder(self):
+        folder = self.place("haiku", "haiku")
+        manifest = {"name": "pp", "skills": ["./extra"], "commands": {"mapped": {"source": "./maps/m.md"}}}
+        for root, model in ((self.cache, "haiku"), (folder, "opus")):
+            for path in ("commands/cm.md", "extra/ex/SKILL.md", "maps/m.md"):
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_bytes(FORK.format(model).encode())
+        (folder / ".claude-plugin" / "plugin.json").write_bytes(json.dumps(manifest).encode())
+        for name in ("pp:cm", "pp:ex", "pp:mapped"):
+            with self.subTest(name):
+                self.assertEqual(self.verdicts(name), [True, True])
+
+    def test_the_entrys_own_paths_are_read_for_a_plugin_with_no_manifest(self):
+        self.place("haiku", "haiku", name=None)
+        self.catalog({"name": "pp", "source": "./pp", "skills": ["./extra"]})
+        path = self.market / "pp" / "extra" / "ex" / "SKILL.md"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(FORK.format("opus").encode())
+        self.assertEqual(self.verdicts("pp:ex"), [True, True])
+
+    def test_the_folders_manifest_names_the_plugin(self):
+        folder = self.place("haiku", "opus")
+        (folder / ".claude-plugin" / "plugin.json").write_bytes(b'{"name": "qq"}')
+        self.assertEqual(self.verdicts("qq:deploy"), [True, True])
+
+    def test_an_agent_a_fork_names_comes_from_the_folder(self):
+        folder = self.place("haiku", "haiku")
+        self.agent(self.cache, "ag", "haiku")
+        self.put("context: fork\nagent: pp:ag\n")
+        for model, refused in (("opus", True), ("haiku", False)):
+            with self.subTest(model):
+                self.agent(folder, "ag", model)
+                with mock.patch.object(session, "mod_runs", lambda *args: True):
+                    self.assertEqual(self.denied(self.project, "forky"), refused)
+
+    def test_another_kind_of_source_runs_the_cached_copy(self):
+        for label, kind, source in (("a cloned marketplace", "github", "./pp"), ("a git one", "git", "./pp"),
+                                    ("a plugin from GitHub", "directory", {"source": "github", "repo": "a/b"})):
+            for cached, own, refused in (("haiku", "opus", False), ("opus", "haiku", True)):
+                with self.subTest(label, cached=cached):
+                    self.place(cached, own, source, kind=kind)
+                    self.start()
+                    self.assertEqual(self.verdicts(), [refused, refused])
+
+    def test_both_copies_are_judged_where_the_marketplace_does_not_say(self):
+        def gone():
+            (self.market / ".claude-plugin" / "marketplace.json").unlink()
+
+        def bad():
+            (self.market / ".claude-plugin" / "marketplace.json").write_bytes(b"{")
+        for label, change in (("no file", gone), ("a file that can't be read", bad), ("no entry", self.catalog),
+                              ("another entry", lambda: self.catalog({"name": "zz", "source": "./pp"})),
+                              ("a source outside", lambda: self.catalog({"name": "pp", "source": "./../x"})),
+                              ("changed since", lambda: self.known(updated="2999-01-01T00:00:00.000Z"))):
+            for cached, own, refused in (("haiku", "opus", True), ("opus", "haiku", True), ("haiku", "haiku", False)):
+                with self.subTest(label, cached=cached, own=own):
+                    self.place(cached, own)
+                    change()
+                    with mock.patch.object(session, "mod_runs", lambda *args: True):
+                        self.assertEqual(self.denied(self.project, "pp:deploy"), refused)
+
+    def test_a_marketplace_file_changed_since_the_start_leaves_both_and_the_folder_first_recorded(self):
+        self.place("haiku", "opus")
+        self.plugin(self.market / "qq", "pp", "haiku")
+        self.catalog({"name": "pp", "source": "./qq"})
+        self.began(time.time() - 60)
+        with mock.patch.object(session, "mod_runs", lambda *args: True):
+            self.assertTrue(self.denied(self.project, "pp:deploy"))
+
+    def test_a_folder_gone_since_the_start_is_refused_and_one_gone_before_is_not(self):
+        self.place("haiku", "haiku")
+        shutil.rmtree(self.market)
+        with self.newer(self.other):
+            self.assertEqual(self.verdicts(), [True, False])
+
+    def test_one_with_no_install_record_is_judged_where_a_setting_switches_it_on(self):
+        for model, refused in (("opus", True), ("haiku", False)):
+            with self.subTest(model):
+                self.place("haiku", model)
+                self.record()
+                self.start()
+                self.assertEqual(self.verdicts(), [refused, refused])
+        self.place("haiku", "opus")
+        self.record()
+        self.switch({})
+        with mock.patch.object(session, "mod_runs", lambda *args: True):
+            self.assertFalse(self.denied(self.project, "pp:deploy"))
+
+    def test_one_installed_for_another_project_is_judged_where_it_is_switched_on(self):
+        self.place("haiku", "opus")
+        self.plugin(self.home / "plugins" / "cache" / "m2" / "pp" / "1", "pp", "haiku")
+        data = {"pp@mk": [{"scope": "project", "projectPath": str(self.other / "elsewhere"), "installPath": str(self.cache)}],
+                "pp@m2": [{"scope": "user", "installPath": str(self.home / "plugins" / "cache" / "m2" / "pp" / "1")}]}
+        (self.home / "plugins" / "installed_plugins.json").write_bytes(json.dumps({"version": 2, "plugins": data}).encode())
+        for on, refused in ({"pp@mk": True, "pp@m2": True}, True), ({"pp@m2": True}, False):
+            with self.subTest(on=on):
+                self.switch(on)
+                (store.data_dir() / "agent-folders.json").unlink(missing_ok=True)
+                self.start()
+                self.assertEqual(self.verdicts(), [refused, refused])
+
+    def test_with_no_limit_only_one_the_project_brings_is_held_under_the_session(self):
+        self.options(max_tier="none")
+        self.market = self.project / "mk"
+        ours = {"extraKnownMarketplaces": {"mk": {"source": {"source": "directory", "path": "./mk"}}}}
+        for label, own, recorded, refused in (
+                ("the project's marketplace and switch", {**ours, "enabledPlugins": {"pp@mk": True}}, False, True),
+                ("its marketplace, the user's switch", ours, True, True), ("the user's own", {}, True, False)):
+            with self.subTest(label):
+                self.place("haiku", "opus")
+                self.settings_file(own)
+                if not recorded:
+                    self.record()
+                self.switch({"pp@mk": True} if recorded else {})
+                self.assertEqual(self.verdicts(), [refused, refused])
+                self.plugin(self.market / "pp", "pp", "haiku")
+                self.assertEqual(self.verdicts(), [False, False])
+
+    def test_a_cloned_marketplace_reads_no_catalog_and_no_settings_for_it(self):
+        self.place("haiku", "haiku", kind="github")
+        real, read = agents._load, []
+        with mock.patch.object(agents, "_load", lambda path: read.append(Path(path).name) or real(path)), \
+                mock.patch.object(skills, "_placed_keys", side_effect=AssertionError):
+            self.options(max_tier="none")
+            self.assertEqual(self.verdicts(), [False, False])
+        self.assertNotIn("marketplace.json", read)
 
 
 class ASkillFolderNamedForAPluginsSkill(SessionPluginCase):
