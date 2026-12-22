@@ -140,12 +140,54 @@ class TheNameAHeldRequestGoesOutOn(Versions):
             self.assertEqual(self.held(("opus",), None, "corp-mid", {"user": {**maps, "availableModels": ["corp-big", "corp-mid"]}}, min="opus"),
                              "opus")
 
+    def test_where_the_region_may_keep_an_older_model_the_name_given_to_the_newest_one_settles_it(self):
+        big, mid = (f"arn:aws:bedrock:eu-west-1:111122223333:application-inference-profile/{n}" for n in ("aaa", "bbb"))
+        for env in (EU, AP):
+            for given, want in (("claude-sonnet-5-6", "sonnet"), ("claude-sonnet-5-5", None)):
+                values = {"modelOverrides": {"claude-opus-5-6": big, given: mid}, "availableModels": [big, mid]}
+                with self.subTest(region=env["AWS_REGION"], given=given), self.on("2.1.354", env):
+                    self.assertEqual(self.held(("sonnet",), model=big, layers={"user": values}), want)
+        with self.on(None, EU):  # no version known: the alias may ask for the older one
+            values = {"modelOverrides": {"claude-opus-5-6": big, "claude-sonnet-5-6": mid}, "availableModels": [big, mid]}
+            self.assertIsNone(self.held(("sonnet",), model=big, layers={"user": values}))
+
+    def test_on_mantle_the_alias_asks_for_the_newest_one_too(self):
+        maps = lambda *ids: {"modelOverrides": {"claude-opus-5-6": "corp-big", **dict(ids)}}
+        new, old, vals = ("claude-sonnet-5-6", "corp-mid"), ("claude-sonnet-5", "corp-low"), ["corp-big", "corp-mid"]
+        for user, denied, want in (
+                ({**maps(new), "availableModels": vals}, None, "sonnet"), ({**maps(new, old), "availableModels": vals}, None, "sonnet"),
+                ({**maps(old), "availableModels": ["corp-big", "corp-low"]}, None, None),
+                ({**maps(new, old), "availableModels": ["corp-big", "corp-low"]}, None, None),
+                ({**maps(("claude-sonnet-5-5", "corp-mid")), "availableModels": vals}, None, None),
+                ({}, "claude-sonnet-4-6", "sonnet"), ({}, "claude-sonnet-5-5", "sonnet"), ({}, "claude-sonnet-5", None),
+                ({}, "claude-sonnet-5-6", None), ({}, "anthropic.claude-sonnet-5-6", None),
+                ({"availableModels": ["opus", "sonnet"]}, None, "sonnet"),
+                ({"availableModels": ["opus", "anthropic.claude-sonnet-5-5"]}, None, "anthropic.claude-sonnet-5-5")):
+            near = "corp-big" if "modelOverrides" in user else "anthropic.claude-opus-5-6"
+            layers = {"user": user, **({"policy": {"deniedModels": [denied]}} if denied else {})}
+            with self.subTest(user=user, denied=denied), self.on("2.1.354", MANTLE):
+                self.assertEqual(self.held(("sonnet",), model=near, layers=layers), want)
+
+    def test_an_alias_an_override_takes_under_the_floor_gives_way_to_a_listed_id(self):
+        with self.on("2.1.354"):
+            values = {"modelOverrides": {"claude-opus-5-6": "claude-sonnet-5-6"}, "availableModels": [OPUS, "claude-sonnet-5-6", "haiku"]}
+            self.assertEqual(self.held(("opus",), None, "claude-sonnet-5-6", {"user": values}, min="opus"), OPUS)
+
+    def test_a_key_claude_code_does_not_match_maps_nothing(self):
+        for keys in (("Claude-Opus-5-6", "Claude-Sonnet-5-6"), ("claude-opus-5-6 ", " claude-sonnet-5-6")):
+            with self.subTest(keys=keys), self.on("2.1.354"):
+                values = {"modelOverrides": dict(zip(keys, ("corp-big", "corp-mid"))), "availableModels": ["corp-big", "corp-mid"]}
+                self.assertIsNone(self.held(("sonnet",), layers={"user": values}))
+                snap = settings.Snapshot({"session_id": f"s{next(IDS)}", "parent_model": "claude-opus-5-6", "settings": {"user": values}})
+                self.assertEqual((snap.permitted, snap.overrides), (set(), {}))
+
     def test_a_managed_deny_closes_an_override_by_either_name(self):
         maps = {"modelOverrides": {"claude-opus-5-6": "corp-big", "claude-sonnet-5-6": "corp-mid"}}
         values = {**maps, "availableModels": ["corp-big", "corp-mid"]}
         with self.on("2.1.354"):
             for user, denied, want in ((maps, "corp-mid", "claude-sonnet-5-6"), (maps, "claude-sonnet-5-6", None),
-                                       (values, "corp-mid", None), (values, "claude-sonnet-5-6", None), (values, "corp-big", "sonnet")):
+                                       (values, "corp-mid", None), (values, "claude-sonnet-5-6", None), (values, "corp-big", "sonnet"),
+                                       (values, "corp", "sonnet")):  # the start of a name that is no model ID closes nothing
                 with self.subTest(user=user, denied=denied):
                     layers = {"user": user, "policy": {"deniedModels": [denied]}}
                     self.assertEqual(self.held(("sonnet",), model="corp-big", layers=layers), want)
@@ -259,9 +301,22 @@ class WhatIsSent(Versions):
                 layers = {"user": {**maps, "availableModels": [big]}}
                 self.assertEqual(self.sent(None, big, layers, session_id=f"s{next(IDS)}"), "opus")
 
+    def test_an_override_on_bedrock_opens_its_family_under_a_cap_whatever_form_the_list_takes(self):
+        big, mid = (f"arn:aws:bedrock:eu-west-1:111122223333:application-inference-profile/{n}" for n in ("aaa", "bbb"))
+        ids = ["claude-opus-5-6", "claude-sonnet-5-6"]
+        for env, prefix in ((US, "us"), (EU, "eu"), (AP, "apac")):
+            for listed, near in (([big, mid], big), (ids, big), ([f"{prefix}.anthropic.{i}" for i in ids], f"{prefix}.anthropic.{ids[0]}")):
+                for source in ("user", "policy"):
+                    maps = {"modelOverrides": dict(zip(ids, (big, mid)))}
+                    layers = {"user": maps, source: {**(maps if source == "user" else {}), "availableModels": listed}}
+                    with self.subTest(region=env["AWS_REGION"], listed=listed, source=source), self.on("2.1.354", env):
+                        self.options(max_tier="sonnet")
+                        got = [self.sent(n, near, layers, session_id=f"s{next(IDS)}") for n in (None, "opus", "sonnet")]
+                        self.assertEqual(got, ["sonnet"] * 3)
+
     def test_a_listed_name_that_is_denied_too_runs_nothing_of_its_own(self):
         maps = {"modelOverrides": {"claude-opus-5-6": "corp-big", "claude-sonnet-5-6": "corp-mid"}, "availableModels": ["corp-big", "corp-mid"]}
-        for denied, want in (("corp-mid", ""), ("claude-sonnet-5-6", ""), ("corp-big", "claude-sonnet-5-6")):
+        for denied, want in (("corp-mid", ""), ("claude-sonnet-5-6", ""), ("corp-big", "claude-sonnet-5-6"), ("corp", "claude-sonnet-5-6")):
             with self.subTest(denied=denied), self.on("2.1.354"):
                 snap = settings.Snapshot({"session_id": f"s{next(IDS)}", "parent_model": "corp-big",
                                           "settings": {"user": maps, "policy": {"deniedModels": [denied]}}})

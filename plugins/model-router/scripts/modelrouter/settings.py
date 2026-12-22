@@ -1286,13 +1286,16 @@ class Snapshot:
             return not (cap and reg.stronger(ran, cap)) and (not reg.stronger(floor, ran) or reg.stronger(floor, name))
         pin = os.environ.get(f"ANTHROPIC_DEFAULT_{name.upper()}_MODEL", "").strip().lower()
         base = (reg.older_aliases.get(provider or "") or {}).get(name) or reg.newest.get(name)
-        found = () if provider in (UNKNOWN, *ALIAS_ONLY) else launch.claude_code(path=True)
-        later = None if provider in (UNKNOWN, *ALIAS_ONLY) or () < found < reg.later_from else reg.later_aliases.get(name)
+        # On Mantle too the alias asks for the later one, though Mantle may not serve it.
+        found = () if provider in (UNKNOWN, "gateway") else launch.claude_code(path=True)
+        later = None if provider in (UNKNOWN, "gateway") or () < found < reg.later_from else reg.later_aliases.get(name)
         doubt = not found or provider == "bedrock" and self._regional()
-        asks = {pin} if pin else {later, base} if doubt else {later or base}
+        # In a region that may keep the older model, an override of the later one settles which the alias asks for.
+        asks = {pin} if pin else {later, base} if doubt and not (found and later in self.overrides) else {later or base}
+        given = () if pin else [reg.family(self.overrides[i]) or name for i in asks if i in self.overrides]
         listed = [e for e in lists.allow or () if reg.family(e, twins=False) == name and cfg.version(e, name)]
         whole = not listed and not any(reg.family(e, twins=False) == name for e in lists.deny or ())
-        if inside(self.runs.get(name, name)) and all(
+        if all(map(inside, (self.runs.get(name, name), *given))) and all(
                 lists.step_permits(reg, name, i, self._near, pin or self.overrides.get(i)) if i
                 else whole and name in self.allowed.permitted(reg) for i in asks):
             return name

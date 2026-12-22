@@ -71,10 +71,10 @@ def _layer(raw: object, policy: bool = False) -> dict:
         layer["availableModelsMatch"] = "exact"
     if isinstance(raw.get("modelOverrides"), (dict, bool)):
         layer["modelOverrides"] = bool(raw["modelOverrides"])
-    # The map itself, kept whole: a dropped entry could be the one that runs a stronger model.
+    # Claude Code matches a key as written, so one with a capital or a space maps nothing.
     ids = raw.get("modelOverrides") if isinstance(raw.get("modelOverrides"), dict) else raw.get("overrideIds")
-    if isinstance(ids, dict) and (kept := {k.strip().lower(): v.strip() for k, v in ids.items()
-                                           if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip()}):
+    if isinstance(ids, dict) and (kept := {k: v.strip() for k, v in ids.items() if isinstance(k, str) and isinstance(v, str)
+                                           and k == k.strip().lower() and k and v.strip()}):
         layer["overrideIds"] = kept
     for key in KEY_EFFORTS:
         if raw.get(key) in KEY_EFFORTS[key] and (policy or key != "lockedEffortLevel"):  # only managed settings lock
@@ -208,6 +208,8 @@ class Allowlist:
         if self.provider == "bedrock" and later:
             found = self._native(reg, _prefix(near)).get(name, ())
             ids += [f"claude-{name}-" + "-".join(map(str, v)) for v in sorted(found, reverse=True) if len(v) > 1]
+            newest, mapped = version(reg.newest.get(name, ""), name), [i for i, _ in self.ids if reg.family(i, twins=False) == name]
+            ids += sorted((i for i in mapped if version(i, name) >= newest), key=lambda i: version(i, name), reverse=True)
         return next((i for i in ids if i and self.alias_permits(reg, name, i, near)), "")
 
     def _as_checked(self, reg: Registry, name: str, near: str) -> tuple[str, ...]:
@@ -260,17 +262,19 @@ class Allowlist:
 
     def alias_permits(self, reg: Registry, name: str, model_id: str, near: str) -> bool:
         """Whether the lists let family `name`'s alias run `model_id` in a conversation on `near`: a modelOverrides target that
-        is an allow entry opens its model too."""
+        is an allow entry opens its model too, and so does an entry in the Claude API form for a model with an override."""
         given = dict(self.ids).get(model_id, "")
         if self._lists(given):
             return self._undenied(reg, name, model_id, given)
-        lists = self if self.allow is None else replace(self, allow=self._as_checked(reg, name, near))
-        return lists.lists_permit(reg, name, model_id)
+        if (self.allow is None or given) and self.lists_permit(reg, name, model_id):
+            return True
+        return self.allow is not None and replace(self, allow=self._as_checked(reg, name, near)).lists_permit(reg, name, model_id)
 
     def _undenied(self, reg: Registry, name: str, *names: str) -> bool:
-        """Whether deniedModels leaves open every one of `names`, each a name of one model of family `name`."""
-        denied = replace(self, allow=None)
-        return all(denied.lists_permit(reg, name, n.lower()) for n in names)
+        """Whether deniedModels leaves open every one of `names`, each a name of one model of family `name`. One that holds no
+        Claude ID, such as a deployment's, is closed only by an entry that names it whole."""
+        denied, whole = replace(self, allow=None), set(map(_bare, self.deny or ()))
+        return all(denied.lists_permit(reg, name, n.lower()) if "claude-" in n.lower() else _bare(n) not in whole for n in names)
 
     def step_permits(self, reg: Registry, name: str, model_id: str, near: str, given: str | None) -> bool:
         """Whether a `turn.step` hook can name family `name`'s alias where it asks for `model_id`. Claude Code moves no alias
