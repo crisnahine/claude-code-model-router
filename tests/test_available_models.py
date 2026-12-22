@@ -52,11 +52,13 @@ class OneMillionSuffix(Sandbox):
         self.assertFalse(self.lists("bedrock", availableModels=["claude-sonnet-5-5[1m]"]).lists_permit(
             self.config, "opus", "claude-opus-5-5"))
 
-    def test_the_deny_list_keeps_matching_its_entries_as_written(self):
-        self.assertEqual(self.lists("bedrock", deniedModels=["opus[1m]"]).permitted(self.config),
-                         self.lists("bedrock").permitted(self.config))
-        self.assertTrue(self.lists("bedrock", deniedModels=["claude-opus-5-5[1m]"]).lists_permit(
-            self.config, "opus", "claude-opus-5-5"))
+    def test_a_deny_entry_with_the_suffix_closes_what_one_without_it_does(self):
+        for provider in (None, "bedrock"):
+            for entry in ("opus", "claude-opus-5-5"):
+                with self.subTest(provider=provider, entry=entry):
+                    self.assertEqual(self.lists(provider, deniedModels=[f"{entry}[1m]"]).permitted(self.config),
+                                     self.lists(provider, deniedModels=[entry]).permitted(self.config))
+        self.assertNotIn("opus", self.lists(None, deniedModels=["opus[1m]"]).permitted(self.config))
 
     def test_a_deny_entry_catches_a_request_with_the_suffix_as_well_as_without_it(self):
         for allow, deny, match, requested in (
@@ -70,10 +72,11 @@ class OneMillionSuffix(Sandbox):
                                                                     ("availableModelsMatch", match)) if v})
                 self.assertFalse(lists.lists_permit(self.config, "opus", requested))
 
-    def test_a_deny_entry_with_the_suffix_blocks_that_variant_only(self):
-        lists = self.lists("bedrock", availableModels=["claude-opus-5-5"], deniedModels=["claude-opus-5-5[1m]"])
+    def test_a_deny_entry_with_the_suffix_blocks_the_plain_model_too(self):
+        lists = self.lists("bedrock", availableModels=["claude-opus-5"], deniedModels=["claude-opus-5-5[1m]"])
         self.assertFalse(lists.lists_permit(self.config, "opus", "claude-opus-5-5[1m]"))
-        self.assertTrue(lists.lists_permit(self.config, "opus", "claude-opus-5-5"))
+        self.assertFalse(lists.lists_permit(self.config, "opus", "claude-opus-5-5"))
+        self.assertTrue(lists.lists_permit(self.config, "opus", "claude-opus-5-6"))
 
 
 class EffortForTheIdThatRuns(Sandbox):
