@@ -16,7 +16,7 @@ case "$cmd" in
   --data-dir=*) cmd=${2-} ;;
 esac
 case "$cmd" in
-  session-start|user-prompt|post-edit|agent-failed|agent-started|agent-stopped|handing-back|stop|pre-agent|pre-skill|post-agent|post-workflow|model-switch|mod-start|mod-delegate|mod-spawn|mod-usage|mod-status|mod-check|mod-end)
+  session-start|user-prompt|post-edit|agent-failed|agent-started|agent-stopped|handing-back|stop|pre-agent|pre-skill|post-agent|post-workflow|model-switch|mod-start|mod-delegate|mod-spawn|mod-hold|mod-usage|mod-status|mod-check|mod-end)
     hook=1 ;;
 esac
 held=

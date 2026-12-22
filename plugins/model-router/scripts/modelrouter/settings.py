@@ -1266,6 +1266,33 @@ class Snapshot:
             runs = self._asks_later.get(name, runs)
         return runs and self.allowed.alias_runs(self.registry, name, runs, later, self._near)
 
+    def step_name(self, name: str, cap: str | None, floor: str | None) -> str | None:
+        """What a `turn.step` hook can name to run family `name` between `cap` and `floor`, or None. Claude Code moves no blocked
+        alias there and drops a name the lists block, so it is the alias only where they permit the model it asks for, else the
+        newest ID they permit."""
+        reg, lists, provider = self.registry, self.allowed, self.options.provider
+
+        def inside(ran: str) -> bool:
+            return not (cap and reg.stronger(ran, cap)) and (not reg.stronger(floor, ran) or reg.stronger(floor, name))
+        pin = os.environ.get(f"ANTHROPIC_DEFAULT_{name.upper()}_MODEL", "").strip().lower()
+        base = (reg.older_aliases.get(provider or "") or {}).get(name) or reg.newest.get(name)
+        found = () if provider in (UNKNOWN, *ALIAS_ONLY) else launch.claude_code(path=True)
+        later = None if provider in (UNKNOWN, *ALIAS_ONLY) or () < found < reg.later_from else reg.later_aliases.get(name)
+        doubt = not found or provider == "bedrock" and self._regional()
+        asks = {pin} if pin else {later, base} if doubt else {later or base}
+        listed = [e for e in lists.allow or () if reg.family(e, twins=False) == name and cfg.version(e, name)]
+        whole = not listed and not any(reg.family(e, twins=False) == name for e in lists.deny or ())
+        if inside(self.runs.get(name, name)) and all(
+                lists.alias_permits(reg, name, i, self._near) if i else whole and name in self.allowed.permitted(reg) for i in asks):
+            return name
+        # A version some provider or region may not serve is named only where a list names it.
+        known = [] if provider in (UNKNOWN, *ALIAS_ONLY) else [
+            None if provider == "bedrock" and doubt else later, reg.newest.get(name), *reg.blocked_aliases.get(name, ())]
+        ids = [e for e in listed if lists.lists_permit(reg, name, e.lower())]
+        ids += [i for i in known if i and lists.permits_id(reg, name, i)]
+        ids = [i for i in ids if inside(self.runs.get(i.lower(), name))]
+        return max(ids, key=lambda i: cfg.version(i, name), default=None)
+
     def _parent_current(self, family: str) -> bool:
         """Whether a subagent naming `family`'s alias runs the parent's model, at or past the family's newest."""
         model, newest = self.parent_ids.get(family), self.registry.newest.get(family)

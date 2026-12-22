@@ -101,6 +101,16 @@ def spawn(hook_input: dict) -> dict | None:
             **drop}
 
 
+def hold(hook_input: dict) -> dict:
+    """What a subagent request outside the limits goes out on: the first of the mod's `tiers` that runs here between `max` and
+    `min`, as a name Claude Code takes in `turn.step`, or `nowhere`."""
+    snap, tiers = settings.Snapshot(hook_input), hook_input.get("tiers")
+    known = [t for t in tiers if isinstance(t, str) and t in snap.registry.models] if isinstance(tiers, list) else []
+    cap, floor = (v if isinstance(v, str) and v in snap.registry.models else None for v in map(hook_input.get, ("max", "min")))
+    name = next((found for t in known for found in [snap.step_name(t, cap, floor)] if found), None)
+    return {**OK, "model": name} if name else {**OK, "nowhere": True}
+
+
 def _wide(snap: settings.Snapshot, decision: dict, parent: object) -> str | None:
     """The parent's own [1m] model when the pick is its family and the lists permit it, so a written family alias doesn't
     take the 1M window away (model-config.md, Model aliases)."""
