@@ -1090,7 +1090,7 @@ def model_switch(hook_input: dict) -> dict | None:
 
 
 HANDLERS = {
-    "mod-start": mod_start, "mod-delegate": mod_delegate, "mod-spawn": mod_spawn, "mod-usage": mod.usage,
+    "mod-start": mod_start, "mod-delegate": mod_delegate, "mod-spawn": mod_spawn, "mod-hold": mod.hold, "mod-usage": mod.usage,
     "mod-status": mod.status, "mod-check": mod.check, "mod-end": mod.end,
     "session-start": session_start, "user-prompt": user_prompt, "pre-agent": pre_agent, "pre-skill": pre_skill,
     "post-agent": post_agent, "agent-failed": agent_failed, "agent-started": agent_started, "agent-stopped": agent_stopped,

@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from support import PLUGIN, Sandbox, fallback, health, hooks, ledger, modpath, session, settings, spawn, store
+from support import PLUGIN, Sandbox, fallback, health, hooks, ledger, modpath, run_hook, session, settings, spawn, store
 
 from modelrouter import launch, skills
 
@@ -60,6 +60,84 @@ class Versions(Sandbox):
 
     def three(self, **kwargs) -> list[str]:
         return [self.sent(n, **kwargs) for n in ("opus", "sonnet", "haiku")]
+
+
+
+class TheNameAHeldRequestGoesOutOn(Versions):
+    """`mod-hold`: a `turn.step` hook's model goes out only where the lists permit what it stands for, and Claude Code moves no
+    blocked alias there; a full ID runs what it names. Read off live requests on 2.1.352, 2.1.354 and 2.1.355."""
+    BOTH = ["claude-opus-5-5", "claude-sonnet-5-5"]
+
+    def held(self, tiers=("sonnet", "haiku"), max="sonnet", model="claude-opus-5-6", layers=None, **fields):
+        answer = json.loads(run_hook("mod-hold", {"session_id": "s1", "cwd": str(self.project), "model": model, "tiers": list(tiers),
+                                                  "settings": layers or {}, **({"max": max} if max else {}), **fields}))
+        self.assertIs(answer["ok"], True)
+        return None if answer.get("nowhere") else answer["model"]
+
+    def test_a_list_of_versions_only_gives_the_listed_id_where_the_alias_stands_for_another(self):
+        for source in ("policy", "user"):
+            layers = {source: {"availableModels": self.BOTH}}
+            for version, want in (("2.1.352", "sonnet"), ("2.1.354", SONNET), ("2.1.355", SONNET), (None, SONNET)):
+                with self.subTest(source=source, version=version), self.on(version):
+                    self.assertEqual(self.held(layers=layers), want)
+
+    def test_a_managed_deny_of_the_version_the_alias_runs_gives_the_one_before_it(self):
+        with self.on("2.1.354"):
+            self.assertEqual(self.held(layers={"policy": {"deniedModels": ["claude-sonnet-5-6"]}}), SONNET)
+            # Claude Code reads deniedModels from managed settings alone.
+            self.assertEqual(self.held(layers={"user": {"deniedModels": ["claude-sonnet-5-6"]}}), "sonnet")
+            self.assertEqual(self.held(layers={"policy": {"deniedModels": ["sonnet"]}}), "haiku")
+
+    def test_a_tier_the_lists_close_is_passed_over_and_with_none_left_there_is_no_name(self):
+        with self.on("2.1.354"):
+            self.assertEqual(self.held(layers={"policy": {"availableModels": ["haiku", "opus", "fable"]}}), "haiku")
+            self.assertEqual(self.held(layers={"policy": {"availableModels": ["opus", "claude-haiku-4-5"]}}), "claude-haiku-4-5")
+            self.assertIsNone(self.held(("haiku",), "haiku", layers={"policy": {"availableModels": ["sonnet", "opus"]}}))
+            self.assertIsNone(self.held(layers={"policy": {"availableModels": []}}))
+            self.assertIsNone(self.held(()))
+
+    def test_with_no_list_and_no_variable_it_is_the_alias(self):
+        for version in ("2.1.352", "2.1.354", None):
+            with self.subTest(version=version), self.on(version):
+                self.assertEqual(self.held(), "sonnet")
+                self.assertEqual(self.held(layers={"user": {"availableModels": ["opus", "sonnet"]}}), "sonnet")
+
+    def test_a_variable_that_runs_the_alias_above_the_limit_gives_the_id_the_alias_stands_for(self):
+        moved = {"ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-opus-5-6"}
+        for version, want in (("2.1.352", SONNET), ("2.1.354", "claude-sonnet-5-6"), (None, "claude-sonnet-5-6")):
+            with self.subTest(version=version), self.on(version, moved):
+                self.assertEqual(self.held(), want)
+                self.assertEqual(self.held(layers={"user": {"availableModels": [*self.BOTH, "claude-opus-5-6"]}}), SONNET)
+                self.assertEqual(self.held(layers={"policy": {"availableModels": ["haiku", "opus"]}}), "haiku")
+        with self.on("2.1.354", {"ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-4-6"}):
+            self.assertEqual(self.held(), "sonnet")
+            self.assertEqual(self.held(layers={"policy": {"deniedModels": ["claude-sonnet-4-6"]}}), "claude-sonnet-5-6")
+        with self.on("2.1.354", {"ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-haiku-5-5"}):
+            self.assertEqual(self.held(), "sonnet")
+            self.assertEqual(self.held(("sonnet", "opus"), None, "claude-haiku-5-5", min="sonnet"), "claude-sonnet-5-6")
+
+    def test_an_id_modelOverrides_runs_above_the_limit_is_never_named(self):
+        with self.on("2.1.354"):
+            maps = {"claude-sonnet-5-5": "claude-opus-5-5", "claude-sonnet-5-6": "claude-opus-5-6"}
+            self.assertEqual(self.held(layers={"project": {"modelOverrides": maps}}), "haiku")
+            self.assertEqual(self.held(layers={"project": {"modelOverrides": maps}, "user": {"availableModels": self.BOTH + ["haiku"]}}), "haiku")
+
+    def test_a_provider_that_serves_some_versions_only_gets_no_id_but_a_listed_one(self):
+        moved = {"ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-opus-5-5"}
+        with self.on("2.1.354", {**MANTLE, **moved}):
+            self.assertEqual(self.held(), "haiku")
+        with self.on("2.1.354", US):
+            own = "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+            self.assertEqual(self.held(model="us.anthropic.claude-opus-5-5",
+                                       layers={"policy": {"availableModels": [own, "us.anthropic.claude-opus-5-5"]}}), own)
+        with self.on("2.1.354", {**EU, **moved}):
+            self.assertEqual(self.held(model="eu.anthropic.claude-opus-5-5"), SONNET)
+
+    def test_a_malformed_ask_names_nothing_it_was_not_asked_for(self):
+        for tiers in (None, "sonnet", [1, "gpt", None]):
+            with self.subTest(tiers=tiers):
+                answer = json.loads(run_hook("mod-hold", {"session_id": "s1", "tiers": tiers, "max": 3}))
+                self.assertEqual(answer, {"ok": True, "nowhere": True})
 
 
 class WhatIsSent(Versions):
