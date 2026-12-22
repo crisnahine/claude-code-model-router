@@ -619,7 +619,7 @@ async function stepHold($: EngineInterface, guard: Guard, e: { agentId: string; 
   }
 }
 
-// Summaries of one agent that may fail in a row before no more are asked for.
+// Summaries of one agent that may fail in a row before no more are asked for in its turn.
 const SUMMARY_TRIES = 3
 // A provider ends a request at ten minutes.
 const SUMMARY_MS = 600_000
@@ -652,10 +652,10 @@ If the conversation holds instructions from the user on how to summarize it, fol
 Put the whole summary between <summary> and </summary>, and write nothing after it. Call no tool.`
 }
 
-// The summary in a reply, or undefined for one that holds none, such as a refusal. A tag Claude Code marks its own text with is
+// The summary in a reply, one left unclosed too, or undefined for a reply that holds none, such as a refusal. A tag Claude Code marks its own text with is
 // defused, since the conversation's text can put one there.
 function summaryIn(reply: string): string | undefined {
-  const text = /<summary>([\s\S]*)<\/summary>/.exec(reply)?.[1]?.trim()
+  const text = (/<summary>([\s\S]*)<\/summary>/.exec(reply) ?? /<summary>([\s\S]*)/.exec(reply))?.[1]?.trim()
   return text ? text.replace(/<(?=\s*\/?\s*system-reminder)/gi, '&lt;') : undefined
 }
 
@@ -1656,6 +1656,9 @@ export const register: Register = (on, options) => {
       if (held) remember(folded.steps, e.agentId, added(folded.steps.get(e.agentId), done.usage))
       // Only a request that got no answer, or a refusal, is sent again: after a compaction a new one can be as long as this one.
       if (done.stopReason !== 'refusal') seen.count.delete(e.agentId)
+    } else if (e.agentId !== undefined) {
+      // A full conversation gets no answer either, and only a summary can save it.
+      folded.failed.delete(e.agentId)
     }
     return done
   }).catch(async function* ($, e, next) {
@@ -1694,6 +1697,7 @@ export const register: Register = (on, options) => {
       }
       return done
     }
+    folded.failed.delete(e.agentId)
     const type = agentType.get(e.agentId)
     const summaries = folded.summaries.get(e.agentId)
     const steps = folded.steps.get(e.agentId)
@@ -1723,15 +1727,18 @@ export const register: Register = (on, options) => {
     // Nothing waits on a precomputed one: the summary is made when it is needed.
     if (e.trigger === 'precompute') return { skip: notCompacted('it is made when the conversation is full') }
     const failed = folded.failed.get(agentId) ?? 0
-    const spent = (usage: ModelUsage, model: string): void =>
+    let asked = false
+    const spent = (usage: ModelUsage, model: string): void => {
+      asked = true
       remember(folded.summaries, agentId, { model, ...added(folded.summaries.get(agentId), usage) })
+    }
     const made = 'answer' in held ? 'no model inside them can be named'
       : failed >= SUMMARY_TRIES ? `${SUMMARY_TRIES} summaries in a row failed`
         : await compactOn($, e, agentId, held.model, spent)
     if (typeof made === 'string') {
-      remember(folded.failed, agentId, failed + 1)
       const text = notCompacted(made)
-      if (!failed) toast($, text)
+      if (!folded.failed.has(agentId)) toast($, text)
+      remember(folded.failed, agentId, failed + (asked ? 1 : 0))
       return { skip: text }
     }
     folded.failed.delete(agentId)

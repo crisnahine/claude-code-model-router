@@ -4868,6 +4868,48 @@ test('three summaries that fail in a row end the tries, and one that works start
   assert.deepEqual(mod.core, [])
 })
 
+const BROKEN = () => ({ isAnswered: false, reason: 'api-error', status: 529, usage: TOKENS })
+
+test('the tries start over once a request of the agent gets no answer, or its turn ends', async () => {
+  const ends: [string, (mod: ReturnType<typeof fork>) => Promise<unknown>][] = [
+    ['no answer', mod => mod.request(20)],
+    ['turn over', mod => mod.hooks['turn.complete']!(mod.$, { agentId: 'f1', turnId: 't', reason: 'answer' }, async () => undefined)],
+  ]
+  for (const [name, end] of ends) {
+    const mod = fork()
+    await mod.request(9, undefined, TOKENS, 'tool_use')
+    mod.engine.complete = BROKEN
+    for (let i = 0; i < 4; i++) await mod.compact()
+    assert.equal(mod.engine.asked.length, 3, name)
+    await mod.request(15, undefined, TOKENS, 'tool_use')
+    await mod.compact()
+    assert.equal(mod.engine.asked.length, 3, name) // an answered request changes nothing
+    await end(mod)
+    mod.engine.complete = answers()
+    assert.ok((await mod.compact()).messages, name)
+    assert.deepEqual(mod.core, [])
+  }
+})
+
+test('a summary Claude Code never sent is no failed try, and is told once', async () => {
+  const mod = fork()
+  await mod.request(9)
+  mod.engine.complete = () => { throw new Error('not among the agents that answered last') }
+  for (let i = 0; i < 5; i++) assert.match((await mod.compact()).skip, /refused/)
+  assert.equal(mod.ui.toasts.length, 1)
+  mod.engine.complete = answers()
+  assert.ok((await mod.compact()).messages)
+})
+
+test('a summary with no closing tag is taken whole', async () => {
+  const mod = fork()
+  await mod.request(9)
+  mod.engine.complete = answers('<analysis>notes</analysis>\n<summary>\nThe task and its state')
+  const [summary] = (await mod.compact()).messages
+  assert.match(summary.text, /The task and its state/)
+  assert.doesNotMatch(summary.text, /notes|<summary>/)
+})
+
 test('a compaction hook that fails skips the compaction', async () => {
   const mod = fork()
   const e = { trigger: 'auto', agentId: 'f1', messages: [] }
