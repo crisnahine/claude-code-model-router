@@ -3394,6 +3394,28 @@ class AMarketplaceInALocalFolder(SessionPluginCase):
                 self.start()
                 self.assertEqual(self.verdicts(), [refused, refused])
 
+    def test_a_marketplace_recorded_anew_since_the_start_is_refused_without_the_mod(self):
+        # Claude Code runs the plugin from the folder it had on record, and records the one the project names now.
+        for installed in (False, True):
+            with self.subTest(installed=installed):
+                self.place("haiku", "haiku")
+                if not installed:
+                    self.record()
+                self.start()
+                self.assertEqual(self.verdicts(), [False, False])
+                self.known(updated="2999-01-01T00:00:00.000Z")
+                self.assertEqual(self.verdicts(), [True, False])
+                told = self.asked("pp:deploy")
+                self.assertIn("marketplace", told)
+                self.assertIn("start a new Claude Code session", told)
+                self.assertNotIn("nested", told)
+
+    def test_a_source_no_file_system_takes_names_no_folder(self):
+        self.place("haiku", "haiku")
+        self.catalog({"name": "pp", "source": "./\ud800"})
+        self.assertEqual([str(p) for p in agents.installed_roots("pp")], [str(self.market / "pp"), str(self.cache)])
+        self.assertEqual(agents.plugin_ids(self.cache), ["pp@mk"])
+
     def test_with_no_limit_only_one_the_project_brings_is_held_under_the_session(self):
         self.options(max_tier="none")
         self.market = self.project / "mk"

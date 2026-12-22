@@ -1030,7 +1030,7 @@ def run_folders(key: str, install: object) -> list[Path]:
     if top is None:
         return cached
     entry = next(iter(_entries(market).get(name, ())), {})
-    now, sure = _source_folder(top, entry.get("source")), not _market_moved(market, top)
+    now, sure = _source_folder(top, entry.get("source")), not market_moved(market)
     if sure and isinstance(entry.get("source"), dict):
         return cached
     if sure and now is not None and os.path.isdir(now):
@@ -1053,11 +1053,18 @@ def _source_folder(top: Path, source: object) -> Path | None:
         source = os.path.join(base, source)
     if os.path.isabs(source) or os.path.splitdrive(source)[0] or ".." in Path(source).parts:
         return None
+    try:
+        os.fsencode(source)
+    except UnicodeEncodeError:
+        return None
     return Path(os.path.normpath(top / source))
 
 
-def _market_moved(market: str, top: Path) -> bool:
+def market_moved(market: str) -> bool:
     """Whether what a local marketplace says may have changed since Claude Code started: its file, or where it is."""
+    top = local_markets().get(market)
+    if top is None:
+        return False
     began = launch.started(os.environ.get("CLAUDE_PID"))
 
     def read() -> bool:

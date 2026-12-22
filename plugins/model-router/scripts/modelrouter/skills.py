@@ -1811,6 +1811,10 @@ def _strict(why: str, skill: str, it: str, doubt: tuple[Path, str] | None = None
                 f"a /cd into that folder, a /resume, or a load by an agent still running, so the router can't tell "
                 f"whether the file there now is the copy it loaded, {MOD}, so {it} can't run. Ask the user to start "
                 f"Claude Code in {rel}, or to {LET_MOD}, or to {NO_LIMIT}.")
+    if doubt is not None and doubt[1] == "market":
+        return (f"the local marketplace of {skill} may have changed its folder or its marketplace.json since Claude Code "
+                f"started, so Claude Code may still run an older copy of the plugin, which the router can't read, {MOD}, so "
+                f"{it} can't run. Ask the user to {NEW_SESSION}, or to {LET_MOD}, or to {NO_LIMIT}.")
     holder = "a project, personal or --add-dir skill folder or command, or a bundled skill every session offers"
     if doubt is not None and why != "named":
         shown = _shown(doubt[0], project) if project is not None else "a skill file"
@@ -3174,6 +3178,8 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
                 doubt = next((d for path in firm if (d := _plugin_sure(root, path, project))), "")
                 search.doubt = search.doubt or (doubt and (firm[0], doubt)) or None
                 answers = not doubt
+            elif firm and not answers and _market_moved(root):
+                search.doubt = search.doubt or (firm[0], "market")
             shadowed = shadowed or answers
             found += hits
     for bucket in _synced(search) if limited and prefix == [SYNCED] else ():
@@ -3257,12 +3263,18 @@ def _answers(root: Path, own: str, project: Path, name: str) -> bool:
         return len(inline) == 1 and not locked and sure and on is not False \
             and agents.manifest(root).get("defaultEnabled") is not False
     ids, given = agents.plugin_ids(root), agents.manifest(root).get("name")
-    if inline or root not in _installed(project) or any(key not in ids for key in locked) or not (
+    if _market_moved(root) or inline or root not in _installed(project) or any(key not in ids for key in locked) or not (
             given == own or given is None and any(key.rpartition("@")[0] == own for key in ids)):
         return False
     if any(r != root and own in _install_names(r) and r not in _unloaded_installs(project) for r in _installed(project)):
         return False
     return any(_switch(project, key) == (True, True) for key in ids)
+
+
+def _market_moved(root: Path) -> bool:
+    """Whether a local marketplace of the plugin at `root` may have changed since Claude Code started, which records a new
+    folder in the start that still runs the plugin from the old one (measured on 2.1.354 and 2.1.355)."""
+    return any(agents.market_moved(key.rpartition("@")[2]) for key in agents.plugin_ids(root))
 
 
 def _installed(project: Path) -> list[Path]:
