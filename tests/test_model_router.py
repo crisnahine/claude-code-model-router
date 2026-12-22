@@ -8405,6 +8405,7 @@ class SubagentChecks(Sandbox):
                 with self.subTest(before=before):
                     self.assertFalse(gates._project_check(hook, before + "python /elsewhere/test_x.py"))
             self.assertIs(gates._heredoc_writes(hook, 'cd "$D" && cd /elsewhere && cat > notes.md <<EOF\nhi\nEOF'), False)
+            self.assertIs(gates._heredoc_writes(hook, 'cd "$D" && cat > /elsewhere/notes.md <<EOF\nhi\nEOF'), False)
 
     def test_a_directory_change_before_a_heredoc_moves_where_it_writes(self):
         write = "cat > notes.md <<EOF\nhi\nEOF"

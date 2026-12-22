@@ -176,6 +176,19 @@ class ANestedSkillWithALoadRecord(NestedCase):
                 os.utime(path, (ahead, ahead))
             self.assertEqual(self.at(), "")
 
+    @unittest.skipIf(skills.WRITE_TIMES, "Windows has no status time to check a set time by")
+    def test_a_folder_dated_ahead_does_not_read_as_changed_since(self):
+        folder = Path(os.path.realpath(self.web)) / "held"
+        (folder / "in").mkdir(parents=True)
+        os.utime(folder, (self.t + 3 * 86400,) * 2)
+        made = os.lstat(folder)
+        self.assertEqual(skills._snapshot([(folder / "in", folder / "in")])[str(folder / "in")][3], made.st_ctime_ns)
+        since = skills._late(made.st_ctime_ns) + 0.05
+        time.sleep(0.1)
+        (folder / "in").chmod(0o700)  # its own times are now after `since`
+        top = {(made.st_dev, made.st_ino)}
+        self.assertIsNone(skills._swapped(str(folder / "in" / "SKILL.md"), since, top, set()))
+
     def test_a_typed_command_runs_too(self):
         self.loads()
         hook = {**self.hook(), "hook_event_name": "UserPromptExpansion", "expansion_type": "slash_command",

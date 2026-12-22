@@ -56,9 +56,9 @@
     "sonnet": "claude-sonnet-5-6"
   },
   "blocked_aliases": {
-    "$comment": "The versions Claude Code moves a family's alias to where availableModels blocks the one it runs, newest first. Where the list permits none of them, the call runs on the conversation's model. Read off live requests on 2.1.352 and 2.1.354 on the Anthropic API, Claude Platform on AWS, Bedrock, Agent Platform and Foundry.",
-    "opus": ["claude-opus-5-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-opus-4-5"],
-    "sonnet": ["claude-sonnet-5-5", "claude-sonnet-4-6"],
+    "$comment": "The versions Claude Code moves a family's alias to where availableModels or deniedModels blocks the one it runs, newest first. Where the lists permit none of them, the call runs on the conversation's model. Read off live requests on 2.1.352 and 2.1.354 on the Anthropic API, Claude Platform on AWS, Claude Models on Google Cloud, Bedrock, Mantle, Agent Platform and Foundry. Mantle moves to no Opus before 4.7 and no Sonnet before 5.",
+    "opus": ["claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-opus-4-5"],
+    "sonnet": ["claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6"],
     "haiku": ["claude-haiku-5-5", "claude-haiku-4-5"]
   },
   "levels": {

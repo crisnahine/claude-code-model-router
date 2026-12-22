@@ -1090,14 +1090,18 @@ class Snapshot:
         return allowlist.read(self.session_id, (self.hook_input or {}).get("settings"), self.options.provider)
 
     @cached_property
-    def maybe_later(self) -> dict[str, str]:
-        """Each family whose alias can run a later model than its `newest` here, and that model's ID; none on a Claude Code
-        known to be before them, or where the user's pin or a list keeps the alias off that model."""
+    def _asks_later(self) -> dict[str, str]:
+        """Each family whose alias can ask for a later model than its `newest` here, and that model's ID; none on a Claude Code
+        known to be before them, or where the user pins the family."""
         reg = self.registry
         if self.options.provider in (UNKNOWN, *ALIAS_ONLY) or () < self.claude_code < reg.later_from:
             return {}
-        return {n: i for n, i in reg.later_aliases.items()
-                if not os.environ.get(f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL") and self.allowed.alias_permits(reg, n, i, self._near)}
+        return {n: i for n, i in reg.later_aliases.items() if not os.environ.get(f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL")}
+
+    @cached_property
+    def maybe_later(self) -> dict[str, str]:
+        """Those of `_asks_later` whose later model the lists let the alias run."""
+        return {n: i for n, i in self._asks_later.items() if self.allowed.alias_permits(self.registry, n, i, self._near)}
 
     @cached_property
     def later(self) -> dict[str, str]:
@@ -1255,6 +1259,8 @@ class Snapshot:
         """The model ID family `name`'s alias runs here once the user's pin and the lists count, "" where Claude Code runs the
         call on the conversation's model instead (`Allowlist.alias_runs`), or None where no table names one."""
         runs, later = self.runs_as(name, sent=False), () < self.registry.later_from <= self.claude_code
+        if not self._in_doubt and self._ran_older(name) is not True:  # a list moves the alias on from the model it asks for
+            runs = self._asks_later.get(name, runs)
         return runs and self.allowed.alias_runs(self.registry, name, runs, later, self._near)
 
     def _parent_current(self, family: str) -> bool:

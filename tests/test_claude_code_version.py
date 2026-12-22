@@ -630,21 +630,27 @@ class WhatABlockedAliasRuns(Versions):
         ("2.1.354", "VERTEX", True): {"sonnet": "4-5"},
         ("2.1.354", "us-east-1", True): {},
         ("2.1.354", "eu-west-1", True): {"sonnet": "5"},
+        ("2.1.352", "ANTHROPIC_GOOGLE_CLOUD", False): {"opus": "5-6", "sonnet": "4-5 5-6"},
+        ("2.1.354", "ANTHROPIC_GOOGLE_CLOUD", False): {"sonnet": "4-5"},
+        ("2.1.352", "MANTLE", True): {"opus": "4-5 4-6 5-6", "sonnet": "4 4-5 4-6 5-6"},
+        ("2.1.354", "MANTLE", True): {"opus": "4-5 4-6", "sonnet": "4 4-5 4-6"},
         **{(v, r, False): {f: " ".join(LISTED[f]) for f in LISTED} for v in ("2.1.352", "2.1.354")
-           for r in ("us-east-1", "eu-west-1")},
+           for r in ("us-east-1", "eu-west-1", "MANTLE")},
     }
 
     def entry(self, provider: str, own: bool, model: str) -> str:
         date = self.DATED.get(model, "")
         if own and "-" in provider:
             return f"{provider[:2]}.anthropic.claude-{model}" + (f"-{date}-v1:0" if date else "")
+        if own and provider == "MANTLE":
+            return f"anthropic.claude-{model}"
         return f"claude-{model}" + (f"@{date}" if own and date else "")
 
     def test_under_a_cap_the_alias_goes_out_only_where_it_does_not_run_the_conversations_model(self):
         for (version, provider, own), blocked in self.BLOCKED.items():
             region = "-" in provider
             env = {**BEDROCK, "AWS_REGION": provider} if region else {f"CLAUDE_CODE_USE_{provider}": "1"} if provider else {}
-            parent = f"{provider[:2]}.anthropic.{FABLE}" if region else FABLE
+            parent = f"{provider[:2]}.anthropic.{FABLE}" if region else f"anthropic.{FABLE}" if provider == "MANTLE" else FABLE
             for family, listed in LISTED.items():
                 for ran in listed:
                     layers = {"policy": {"availableModels": [parent, FABLE, self.entry(provider, own, f"{family}-{ran}")]}}
@@ -807,7 +813,7 @@ class TheRoutersOwnPick(Versions):
                 self.assertEqual(self.picked(OPUS), "sonnet")
 
     def test_it_stays_on_opus_where_a_list_moves_sonnet_to_an_older_version(self):
-        for env in ({}, AWS, VERTEX, FOUNDRY):
+        for env in ({}, AWS, VERTEX, FOUNDRY, GOOGLE):
             with self.subTest(env=env), self.on("2.1.352", env):
                 layers = {"user": {"availableModels": ["opus", "claude-sonnet-4-6", "haiku"]}}
                 self.assertIn(self.sent(None, parent=OPUS, layers=layers), (None, "opus"))
@@ -830,6 +836,12 @@ class TheRoutersOwnPick(Versions):
                     self.assertEqual(self.sent("haiku", parent=OPUS, layers=layers), "haiku")
                     with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}):
                         self.assertEqual(self.sent("sonnet", parent=OPUS, layers=layers), "haiku")
+        for env in ({}, AWS, VERTEX, FOUNDRY):  # and the conversation's Fable, where every stand-in is older
+            layers = {"user": {"availableModels": [FABLE, "claude-opus-4-8", "claude-haiku-4-5"]}}
+            with self.subTest(env=env), self.on("2.1.354", env):
+                self.assertEqual(self.sent("sonnet", layers=layers), "fable")
+                with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "opus"}):
+                    self.assertEqual(self.sent("sonnet", layers=layers), "opus")
         with self.on("2.1.354"):  # Haiku 5.5 is current, so the cheaper family takes the call
             self.assertEqual(self.sent("sonnet", parent=OPUS, layers={"user": {"availableModels": ["opus", "haiku"]}}), "haiku")
 
@@ -846,6 +858,39 @@ class TheRoutersOwnPick(Versions):
         for env, allow in (({}, [FABLE, "claude-opus-4-8", "claude-haiku-4-5"]), (old, ["fable", "opus", "haiku"])):
             with self.subTest(allow=allow), self.on("2.1.354", {**env, "CLAUDE_PLUGIN_OPTION_MIN_TIER": "sonnet"}):
                 self.assertEqual(self.sent("haiku", layers={"user": {"availableModels": allow}}), "fable")
+
+    def test_on_google_cloud_a_blocked_pin_moves_to_the_listed_version(self):
+        layers = {"user": {"availableModels": ["opus", "claude-sonnet-4-6", "haiku"]}}
+        with self.on("2.1.354", {**GOOGLE, "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-4-5"}):
+            self.assertIn(self.sent(None, parent=OPUS, layers=layers), (None, "opus"))
+            with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}):
+                self.assertEqual(self.sent("sonnet", parent=OPUS, layers=layers), "sonnet")
+
+    def test_on_mantle_under_a_list_in_its_own_ids_a_capped_call_runs_and_a_pick_stays_off_an_older_opus(self):
+        own, parent = "anthropic.{}".format, f"anthropic.{OPUS}"
+        for version in ("2.1.352", "2.1.354"):
+            layers = {"user": {"availableModels": [own(OPUS), own("claude-sonnet-5"), own("claude-haiku-4-5")]}}
+            with self.on(version, {**MANTLE, "CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}):
+                for named, runs in (("sonnet", "sonnet"), ("haiku", "haiku"), ("opus", "sonnet"), (None, "sonnet")):
+                    with self.subTest(version=version, named=named):
+                        self.assertEqual(self.sent(named, parent=parent, layers=layers), runs)
+            layers = {"user": {"availableModels": [own(FABLE), own("claude-opus-4-8"), own("claude-haiku-4-5")]}}
+            with self.subTest(version=version), self.on(version, MANTLE):
+                self.assertIn(self.sent(None, parent=own(FABLE), layers=layers, session_id="s2"), (None, "fable"))
+
+    def test_it_stays_on_opus_where_an_exact_list_or_a_deny_list_leaves_sonnet_5(self):
+        for env, form in (({}, "{}"), (AWS, "{}"), (GOOGLE, "{}"), (VERTEX, "{}"), (FOUNDRY, "{}"), (MANTLE, "anthropic.{}"),
+                          (US, "us.anthropic.{}")):
+            parent = form.format(OPUS)
+            listed = {"availableModels": [parent, form.format("claude-sonnet-5"), "haiku"], "availableModelsMatch": "exact"}
+            denied = {"deniedModels": [form.format(SONNET), form.format("claude-sonnet-5-6"), "haiku"]}
+            for policy in (listed, denied):
+                with self.subTest(env=env, policy=policy), self.on("2.1.354", env):
+                    where = {"parent": parent, "layers": {"policy": policy}, "session_id": f"s{next(IDS)}"}
+                    self.assertIn(self.sent(None, **where), (None, "opus"))
+                    with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}):
+                        if policy is listed:
+                            self.assertEqual(self.sent("sonnet", **where), "sonnet")
 
     def test_it_stays_on_opus_on_mantle_where_sonnet_and_haiku_run_older_versions(self):
         for version in ("2.1.352", "2.1.354", None):  # from 2.1.354 on `sonnet` asks for a 5.6 that Mantle doesn't serve yet

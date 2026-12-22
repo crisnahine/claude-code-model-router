@@ -18,8 +18,10 @@ MODE_ALIASES = ("best", "opusplan", "default")  # aliases with no family of thei
 # Where a blocked family alias moves to the newest permitted version (https://code.claude.com/docs/en/model-config.md).
 # None is the Anthropic API.
 SUBSTITUTING = (None, "anthropic_aws")
-# Where live requests showed it move to a listed version too, though not from the user's own pin.
-MOVING = (*SUBSTITUTING, "bedrock", "vertex", "foundry")
+# Where live requests showed it move to a listed version too, from the user's own pin on the first three only.
+PIN_MOVING = (*SUBSTITUTING, "anthropic_google_cloud")
+MOVING = (*PIN_MOVING, "bedrock", "mantle", "vertex", "foundry")
+MANTLE_OLDEST = {"opus": (4, 7), "sonnet": (5,)}  # the oldest versions Mantle moves these to
 MAX_ENTRIES = 200
 MAX_CHARS = 200
 # effortLevel and lockedEffortLevel take no "max"; maxEffortLevel takes all five (https://code.claude.com/docs/en/model-config.md).
@@ -117,6 +119,13 @@ def _pin(name: str) -> str | None:
     return os.environ.get(f"ANTHROPIC_DEFAULT_{name.upper()}_MODEL")
 
 
+def _claude_form(entry: str) -> str:
+    """A provider's own ID, such as us.anthropic.claude-opus-4-6-v1:0 or a profile ARN, in the Claude API form."""
+    plain = re.sub(r"-v\d+(:\d+)?$", "", entry.rpartition("/")[2].rpartition("anthropic.")[2])
+    # Sonnet 4's own ID is claude-sonnet-4 and a date: without the date it would stand for 4.5 and 4.6 too.
+    return re.sub(r"(-\d{1,2}-\d{1,2})[-@]20\d{6}$", r"\1", plain)
+
+
 def _prefix(model_id: str) -> str:
     """A Bedrock ID's own prefix, such as `us.`, a profile ARN's too; "" for one that shows none."""
     return model_id.lower().rpartition("/")[2].partition("anthropic.")[0] if "anthropic." in model_id.lower() else ""
@@ -175,14 +184,17 @@ class Allowlist:
         if _pin(name):
             if self.lists_permit(reg, name, runs.strip().lower()):
                 return runs
-            if self.provider not in SUBSTITUTING:
+            if self.provider not in PIN_MOVING:
                 return ""
             runs = later and reg.later_aliases.get(name) or reg.newest.get(name, "")
         ids = [runs]
         # Bedrock moves a `sonnet` that runs Sonnet 4.5 nowhere, and from `later_from` on to an exact version an entry names.
         if self.provider in MOVING and not (self.provider == "bedrock" and name in reg.later_aliases
                                             and version(runs, name) < version(reg.newest.get(name, ""), name)):
-            ids += reg.blocked_aliases.get(name, ())
+            oldest = MANTLE_OLDEST.get(name, ()) if self.provider == "mantle" else ()
+            ids += [i for i in reg.blocked_aliases.get(name, ()) if version(i, name) >= oldest]
+        if self.provider == "mantle" and later:  # the alias asks for this one, which Mantle may not serve
+            ids.append(reg.later_aliases.get(name, ""))
         if self.provider == "bedrock" and later:
             found = self._native(reg, _prefix(near)).get(name, ())
             ids += [f"claude-{name}-" + "-".join(map(str, v)) for v in sorted(found, reverse=True) if len(v) > 1]
@@ -190,7 +202,8 @@ class Allowlist:
 
     def _as_checked(self, reg: Registry, name: str, near: str) -> tuple[str, ...]:
         """The allow entries that can match the ID an alias of family `name` runs, in the Claude API form. Claude Code checks the
-        provider's own ID: on Bedrock one with the prefix of `near`, on Agent Platform one with a date before 4.6."""
+        provider's own ID: on Bedrock one with the prefix of `near`, on Mantle `anthropic.` and the ID, on Agent Platform one
+        with a date before 4.6."""
         plain, kept = set(reg.models) | set(reg.aliases), []
         for entry in _effective(reg, self.allow or ()):
             own, found = self._own_form(entry), version(entry, name)
@@ -198,14 +211,14 @@ class Allowlist:
                 matches = True
             elif self.provider == "bedrock":
                 matches = own and _prefix(near) in ("", _prefix(entry))
+            elif self.provider == "mantle":
+                matches = _bare(entry).startswith("anthropic.")
             elif self.provider == "vertex":
                 matches = own or not (len(found) == 2 and found < (4, 6))
             else:
                 matches = not own
             if matches:
-                entry = re.sub(r"-v\d+(:\d+)?$", "", _bare(entry).rpartition("/")[2].rpartition("anthropic.")[2])
-                # Sonnet 4's own ID is claude-sonnet-4 and a date: without the date it would stand for 4.5 and 4.6 too.
-                kept.append(entry if len(found) == 1 else re.sub(r"[-@]20\d{6}$", "", entry))
+                kept.append(_claude_form(_bare(entry)))
         return tuple(kept)
 
     def own_id(self, reg: Registry, name: str, model_id: str, near: str) -> str | None:
@@ -254,7 +267,8 @@ class Allowlist:
         if self.allow is not None and not names((e.lower().split("[")[0] for e in _effective(reg, self.allow)), not self.exact, bare):
             return False
         # A deny entry catches the request with and without the suffix; one written with it blocks that variant only.
-        return self.deny is None or not any(names(map(str.lower, self.deny), True, asked) for asked in (model_id, bare))
+        denied = {form for e in map(str.lower, self.deny or ()) for form in (e, _claude_form(e))}
+        return not any(names(denied, True, asked) for asked in (model_id, bare))
 
     def permits_id(self, reg: Registry, name: str, model_id: str) -> bool:
         """Whether the full ID of family `name` may be sent: the lists let it run and modelOverrides doesn't rule it out."""
