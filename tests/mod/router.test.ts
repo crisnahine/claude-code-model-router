@@ -4125,6 +4125,8 @@ test("mod-start and mod-spawn carry the tier a session model that names none is 
   }
   assert.deepEqual(await run({ session_family: 'sonnet' }, ARN), ['sonnet', 'sonnet'])
   assert.deepEqual(await run({}, ARN, { ANTHROPIC_DEFAULT_OPUS_MODEL: ARN }), ['opus', 'opus'])
+  assert.deepEqual(await run({}, `${ARN}[1m]`, { ANTHROPIC_DEFAULT_OPUS_MODEL: ARN }), ['opus', 'opus'])
+  assert.deepEqual(await run({}, ARN, { ANTHROPIC_DEFAULT_OPUS_MODEL: ` ${ARN}[1M]` }), ['opus', 'opus'])
   assert.deepEqual(await run({ session_family: 'sonnet' }, 'claude-opus-5-5'), [undefined, undefined])
   assert.deepEqual(await run({}, ARN), [undefined, undefined])
   assert.deepEqual(await run({ session_family: 'banana' }, ARN), [undefined, undefined])
