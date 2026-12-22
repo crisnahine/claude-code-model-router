@@ -2962,6 +2962,7 @@ class AColonNameAPluginOfThatNameAnswers(SessionPluginCase):
         self.assertTrue(self.gone_after([self.project / ".claude"]))
 
     def test_a_large_repository_cuts_no_colon_search_where_claude_code_wrote_in_the_config_folder(self):
+        self.unguarded()
         self.held()
         self.session({"name": "q"})
         (self.project / ".git").mkdir()
@@ -3024,6 +3025,7 @@ class AColonNameAPluginOfThatNameAnswers(SessionPluginCase):
             self.assertEqual(self.deleted(), "deny")
 
     def test_with_the_mod_a_large_repository_cuts_no_colon_search_whatever_the_switch(self):
+        self.unguarded()
         (self.project / ".git").mkdir()
         for i in range(30):
             (self.project / f"pkg{i:02d}" / "src").mkdir(parents=True)
