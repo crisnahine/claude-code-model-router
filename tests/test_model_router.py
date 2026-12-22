@@ -5226,7 +5226,7 @@ class NewestOnProviders(Sandbox):
                             (("anthropic_google_cloud",), "anthropic_google_cloud"),
                             (("bedrock", "anthropic_aws"), "bedrock"), (("foundry", "anthropic_aws"), "foundry"),
                             (("anthropic_google_cloud", "vertex"), "anthropic_google_cloud"),
-                            (("mantle",), "mantle"), (("bedrock", "mantle"), "unknown"), (("mantle", "anthropic_aws"), "unknown"),
+                            (("mantle",), "mantle"), (("bedrock", "mantle"), "bedrock"), (("mantle", "anthropic_aws"), "unknown"),
                             (("bedrock", "vertex"), "unknown")):
             with mock.patch.dict(os.environ, {f"CLAUDE_CODE_USE_{f.upper()}": "1" for f in flags}):
                 self.assertEqual(settings.resolve().provider, want, flags)
@@ -5276,7 +5276,7 @@ class NewestOnProviders(Sandbox):
         snap = provider(login)
         self.assertEqual(snap.options.provider, "gateway")
         self.assertEqual([snap.runs_as(n) for n in ("fable", "opus", "sonnet")], ["claude-fable-5", *[self.NEWEST[n] for n in ("opus", "sonnet")]])
-        self.assertEqual((snap.sendable, snap.lagging), (frozenset(), frozenset({"fable"})))  # with none stronger to move to
+        self.assertEqual((snap.sendable, snap.lagging), (frozenset(), frozenset({"fable", "haiku"})))
         self.assertEqual(session._default("fable", snap.runs_as("fable")), "high")  # Fable 5's default, where 5.2's is medium
         self.assertEqual(self.model(HARDEST, parent="claude-fable-5-2"), "opus")
         # Managed settings turn off a gateway the user's own settings name, and can name one themselves.
@@ -5301,13 +5301,13 @@ class NewestOnProviders(Sandbox):
     def test_the_shipped_ids_belong_to_their_families(self):
         config = cfg.shipped()
         self.assertEqual({p: tuple(f) for p, f in config.older_aliases.items()},
-                         {**self.LAGS, "mantle": ("sonnet", "haiku"), "gateway": ("fable",)})
+                         {**self.LAGS, "mantle": ("sonnet", "haiku"), "gateway": ("fable", "haiku")})
         for provider, runs in config.older_aliases.items():
             for family, model_id in runs.items():  # the version the alias runs there, older than the newest
                 self.assertEqual(config.family(model_id), family, provider)
                 self.assertNotEqual(model_id, config.newest.get(family), provider)
         self.assertEqual(config.older_aliases["mantle"], {"sonnet": "claude-sonnet-5", "haiku": "claude-haiku-4-5"})
-        self.assertEqual(config.older_aliases["gateway"], {"fable": "claude-fable-5"})  # older than Fable 5.2
+        self.assertEqual(config.older_aliases["gateway"], {"fable": "claude-fable-5", "haiku": "claude-haiku-4-5"})
         for family, model_id in config.newest.items():
             self.assertEqual((config.family(model_id), model_id), (family, self.NEWEST[family]))
 
