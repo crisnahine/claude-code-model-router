@@ -71,11 +71,11 @@ def _layer(raw: object, policy: bool = False) -> dict:
         layer["availableModelsMatch"] = "exact"
     if isinstance(raw.get("modelOverrides"), (dict, bool)):
         layer["modelOverrides"] = bool(raw["modelOverrides"])
-    # Claude Code matches a key as written, so one with a capital or a space maps nothing.
+    # Claude Code matches a key as written, so one with a capital or a space, or without its date, maps nothing.
     ids = raw.get("modelOverrides") if isinstance(raw.get("modelOverrides"), dict) else raw.get("overrideIds")
-    if isinstance(ids, dict) and (kept := {k: v.strip() for k, v in ids.items() if isinstance(k, str) and isinstance(v, str)
-                                           and k == k.strip().lower() and k and v.strip()}):
-        layer["overrideIds"] = kept
+    if isinstance(ids, dict):
+        layer["overrideIds"] = {k: v.strip() for k, v in ids.items() if isinstance(k, str) and isinstance(v, str)
+                                and k == cfg.full_id(k.strip().lower()) and k and v.strip()}
     for key in KEY_EFFORTS:
         if raw.get(key) in KEY_EFFORTS[key] and (policy or key != "lockedEffortLevel"):  # only managed settings lock
             layer[key] = raw[key]
@@ -144,7 +144,7 @@ class Allowlist:
     allow: tuple[str, ...] | None  # None: no source set availableModels
     deny: tuple[str, ...] | None
     exact: bool  # availableModelsMatch is "exact"
-    overrides: bool  # some source sets modelOverrides
+    overrides: bool  # some source sets modelOverrides and its map wasn't sent
     effort_caps: tuple[dict, ...] = ()  # each source's maxEffortLevel and modelSettings caps
     provider: str | None = None  # settings.provider: whether a blocked alias moves to a permitted version
     efforts: tuple[tuple[str, dict], ...] = ()  # each source and its layer, in PRECEDENCE order
@@ -178,7 +178,7 @@ class Allowlist:
     def _pinned(self, reg: Registry) -> set[str]:
         """The families whose ANTHROPIC_DEFAULT_<FAMILY>_MODEL is an allow entry, or a name modelOverrides runs one of their
         models as."""
-        mapped = {reg.family(i, twins=False) for i, own in self.ids if self._lists(own) and i == cfg.full_id(i)} - {None}
+        mapped = {reg.family(i, twins=False) for i, own in self.ids if self._lists(own)} - {None}
         return mapped | {n for n in reg.models if self._lists(_pin(n))}
 
     def _lists(self, name: str | None) -> bool:
@@ -208,9 +208,10 @@ class Allowlist:
         if self.provider == "bedrock" and later:
             found = self._native(reg, _prefix(near)).get(name, ())
             ids += [f"claude-{name}-" + "-".join(map(str, v)) for v in sorted(found, reverse=True) if len(v) > 1]
-            newest, mapped = version(reg.newest.get(name, ""), name), [i for i, _ in self.ids if reg.family(i, twins=False) == name]
-            ids += sorted((i for i in mapped if version(i, name) >= newest), key=lambda i: version(i, name), reverse=True)
-        return next((i for i in ids if i and self.alias_permits(reg, name, i, near)), "")
+            ids += sorted((i for i, _ in self.ids if reg.family(i, twins=False) == name), key=lambda i: version(i, name), reverse=True)
+        # On the Claude API a listed modelOverrides target opens only the version the alias asks for, none it moves to.
+        moved = replace(self, ids=()) if self.provider in PIN_MOVING else self
+        return next((i for n, i in enumerate(ids) if i and (moved if n or _pin(name) else self).alias_permits(reg, name, i, near)), "")
 
     def _as_checked(self, reg: Registry, name: str, near: str) -> tuple[str, ...]:
         """The allow entries that can match the ID an alias of family `name` runs, in the Claude API form. Claude Code checks the
@@ -272,6 +273,10 @@ class Allowlist:
             return True
         return self.allow is not None and replace(self, allow=self._as_checked(reg, name, near)).lists_permit(reg, name, model_id)
 
+    def target_permits(self, reg: Registry, name: str, model_id: str, given: str) -> bool:
+        """Whether the lists name `given`, what modelOverrides runs `model_id` of family `name` as, and deny neither."""
+        return self._lists(given) and self._undenied(reg, name, model_id, given)
+
     def _undenied(self, reg: Registry, name: str, *names: str) -> bool:
         """Whether deniedModels leaves open every one of `names`, each a name of one model of family `name`. One that holds no
         Claude ID, such as a deployment's, is closed only by an entry that names it whole."""
@@ -317,7 +322,7 @@ class Allowlist:
     def maps_other(self, reg: Registry, name: str, model_id: str) -> bool:
         """Whether modelOverrides, which Claude Code applies to the ID itself, maps family `name` and leaves `model_id` out or
         runs it on an older version: the user chose what that family runs. True too where the maps weren't sent."""
-        if self.overrides and not self.ids:
+        if self.overrides:
             return True
         ids, asked = dict(self.ids), cfg.full_id(model_id)
         if asked not in ids:
@@ -372,7 +377,7 @@ def from_layers(layers: dict, provider: str | None = None) -> Allowlist:
         return None if found is None else tuple(found)
     deny = policy.get("deniedModels")
     return Allowlist(allow=joined(SOURCES[1:]), deny=None if deny is None else tuple(deny), exact=exact,
-                     overrides=any(layer.get("modelOverrides") for layer in layers.values()),
+                     overrides=any(layer.get("modelOverrides") and "overrideIds" not in layer for layer in layers.values()),
                      effort_caps=tuple(layer for layer in layers.values()
                                        if "maxEffortLevel" in layer or "modelSettings" in layer),
                      provider=provider, efforts=tuple((s, layers[s]) for s in PRECEDENCE), sent=tuple(cleaned),

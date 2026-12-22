@@ -191,6 +191,49 @@ class TheNameAHeldRequestGoesOutOn(Versions):
                     own = "claude-haiku-4-5" if env is FOUNDRY and not lists else None  # no key maps the undated ID
                     self.assertEqual(held, "haiku" if want == "haiku" else own)
 
+    def spawned(self, named, maps, listed=None, policy=None, parent=OPUS):
+        out = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": parent,
+                             "tool_input": {"prompt": "x", "description": "x", "model": named},
+                             "settings": {"policy": policy or {}, "user": {"modelOverrides": maps, **({"availableModels": listed} if listed else {})}}})
+        return "refused" if out.get("deny") else out["model"]
+
+    def test_which_mapped_versions_a_list_of_their_targets_opens(self):
+        # Read off live Agent calls on 2.1.355, under a list that names the target and Opus.
+        sonnets = ("claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6", "claude-sonnet-4-5-20250929")
+        haikus = ("claude-haiku-5-5", "claude-haiku-4-5-20251001", "claude-haiku-4-5")
+        for env, opened in (({}, {sonnets[0], haikus[0]}), (AWS, {sonnets[0], haikus[1]}), (US, {*sonnets, *haikus[:2]}), (EU, {*sonnets, *haikus[:2]}),
+                            (VERTEX, {*sonnets[:4], *haikus[:2]}), (FOUNDRY, {*sonnets[:4], *haikus[:2]}), (MANTLE, {*sonnets[:3], *haikus[:2]})):
+            for named, ids in (("sonnet", sonnets), ("haiku", haikus)):
+                for key in ids:
+                    with self.subTest(env=env, key=key), self.on("2.1.355", {**env, "CLAUDE_PLUGIN_OPTION_MAX_TIER": named}):
+                        got = self.spawned(named, {key: "corp-x"}, ["corp-x", "claude-opus-5-6", "opus"])
+                        self.assertEqual(got, named if key in opened else "refused")
+
+    def test_a_held_request_goes_out_on_a_listed_target_where_no_other_name_is_safe(self):
+        arn = "arn:aws:bedrock:eu-west-1:111122223333:application-inference-profile/mid"
+        for env, key, own in ((EU, "claude-sonnet-4-5-20250929", arn), (AP, "claude-sonnet-4-5-20250929", "corp-mid"), ({}, "claude-sonnet-5-5", "corp-mid")):
+            for source in ("user", "policy"):
+                with self.subTest(env=env, source=source), self.on("2.1.355", env):
+                    layers = {"policy": {}, "user": {"modelOverrides": {key: own}}}
+                    layers[source] = {**layers[source], "availableModels": [own, "claude-opus-5-6"]}
+                    self.assertEqual(self.held(("sonnet",), layers=layers), own)
+                    self.assertIsNone(self.held(("sonnet",), layers={**layers, "policy": {**layers["policy"], "deniedModels": [own]}}))
+        with self.on("2.1.355"):  # a target on a stronger model is no Sonnet
+            layers = {"policy": {}, "user": {"modelOverrides": {"claude-sonnet-5-5": "claude-opus-5-6"}, "availableModels": ["claude-opus-5-6"]}}
+            self.assertIsNone(self.held(("sonnet",), layers=layers))
+
+    def test_a_pin_is_looked_up_in_the_map_as_it_is_written(self):
+        maps = {"claude-haiku-4-5-20251001": "claude-sonnet-5-6"}
+        for pin, want in (("claude-haiku-4-5", "haiku"), ("claude-haiku-4-5-20251001", "refused")):
+            with self.subTest(pin=pin), self.on("2.1.355", {**US, "CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku", "ANTHROPIC_DEFAULT_HAIKU_MODEL": pin}):
+                self.assertEqual(self.spawned("haiku", maps), want)
+
+    def test_a_key_claude_code_ignores_keeps_no_newest_id_back(self):
+        for maps, want in (({"claude-haiku-4-5": "corp-x"}, "claude-haiku-5-5"), ({"Claude-Haiku-5-5": "corp-x"}, "claude-haiku-5-5"),
+                           ({"claude-haiku-4-5-20251001": "corp-x"}, "haiku")):
+            with self.subTest(maps=maps), self.on("2.1.355", US):
+                self.assertEqual(self.sent("haiku", layers={"policy": {}, "user": {"modelOverrides": maps}}), want)
+
     def test_sonnet_4_5_is_known_by_its_dated_id_alone(self):
         for env in (EU, AP):
             with self.subTest(env=env), self.on("2.1.354", env):

@@ -17,6 +17,8 @@ const EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max']
 const TIERS: readonly string[] = ['haiku', 'sonnet', 'opus', 'fable']
 const TWINS: Readonly<Record<string, string>> = { mythos: 'fable' }
 const ALIASES: Readonly<Record<string, string>> = { best: 'opus' }
+// The IDs Claude Code knows only with their date (config.DATED): one of these as a modelOverrides key maps nothing.
+const UNDATED: readonly string[] = ['claude-haiku-4-5', 'claude-sonnet-4-5', 'claude-opus-4-5', 'claude-opus-4-1']
 // The id names a file the fallback looks up, so only a plain one is marked.
 const PLAIN_ID = /^[A-Za-z0-9_-]{1,128}$/
 // A model a repository's settings can set is shown only as a plain name, as the runtime shows one (config._PLAIN_NAME).
@@ -428,6 +430,7 @@ function aliasMoves(env: Variables, layers: Layers | undefined): Moves {
     const map = layer.modelOverrides
     if (!map || typeof map !== 'object' || Array.isArray(map)) continue
     for (const [key, value] of Object.entries(map)) {
+      if (key !== key.trim().toLowerCase() || UNDATED.includes(key)) continue
       const from = family(key)
       const to = typeof value === 'string' ? family(value) : undefined
       if (!from || !to || !TIERS.includes(from) || !TIERS.includes(to)) continue

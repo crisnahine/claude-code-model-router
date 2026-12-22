@@ -3751,6 +3751,20 @@ test('turn.step: min_tier raises a subagent request below it, and a cap weaker t
   assert.equal((await guarded(both, weak)).sent, weak)
 })
 
+test('turn.step: under min_tier a modelOverrides key Claude Code ignores moves nothing', async () => {
+  const sent = async (key: string, model: string) => {
+    const mod = load({}, { min_tier: 'sonnet' }, { user: { modelOverrides: { [key]: 'claude-sonnet-5-6' } } })
+    const e = fresh({ model })
+    const out = await guarded(mod, e)
+    return out.sent === e ? 'kept' : out.sent.model
+  }
+  const dated = 'claude-haiku-4-5-20251001'
+  assert.equal(await sent('claude-haiku-4-5', dated), 'sonnet')
+  assert.equal(await sent('Claude-Haiku-5-5', 'claude-haiku-5-5'), 'sonnet')
+  assert.equal(await sent(' claude-haiku-5-5', 'claude-haiku-5-5'), 'sonnet')
+  assert.equal(await sent(dated, dated), 'kept')
+})
+
 test('turn.step: with no max_tier, no min_tier and no project chain a subagent request goes on as it came, and the main loop is never touched', async () => {
   const none = load()
   for (const model of ['claude-opus-5-5', 'claude-fable-5-2', 'claude-haiku-5-5', ARN, 'my-gateway-llm']) {

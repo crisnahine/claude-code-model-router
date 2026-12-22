@@ -1266,7 +1266,8 @@ class Snapshot:
                 and self.health.alias_behind(name, self._listed_at)):
             return True  # only a run shows what a gateway serves, or what a list that wasn't sent here leaves the alias on
         ran = self.alias_runs(name) or ""
-        return () < cfg.version(self.overrides.get(cfg.full_id(ran.lower()), ran), name) < cfg.version(newest, name)
+        ran = self.overrides.get(ran.lower() if pinned else cfg.full_id(ran), ran)
+        return () < cfg.version(ran, name) < cfg.version(newest, name)
 
     def alias_runs(self, name: str) -> str | None:
         """The model ID family `name`'s alias runs here once the user's pin and the lists count, "" where Claude Code runs the
@@ -1309,7 +1310,10 @@ class Snapshot:
         if provider in ("bedrock", "mantle", "vertex"):  # their own IDs come from the dated one
             ids = [cfg.full_id(i) for i in ids]
         ids = [i for i in ids if inside(self.runs.get(i.lower(), name))]
-        return max(ids, key=lambda i: cfg.version(i, name), default=None)
+        # Named itself, a listed target goes out as it is, whichever version the alias asks for.
+        targets = [] if ids or pin else [(cfg.version(i, name), to) for i, to in self.overrides.items() if reg.family(i, twins=False) == name
+                                         and inside(reg.family(to) or name) and lists.target_permits(reg, name, i, to)]
+        return max(targets)[1] if targets else max(ids, key=lambda i: cfg.version(i, name), default=None)
 
     def _parent_current(self, family: str) -> bool:
         """Whether a subagent naming `family`'s alias runs the parent's model, at or past the family's newest."""
@@ -1567,11 +1571,11 @@ class Snapshot:
         reg, found = self.registry, {}
 
         def moved(model_id: str) -> str | None:
-            return reg.family(maps.get(cfg.full_id(model_id.strip().lower()), model_id)) or reg.family(model_id)
+            return reg.family(maps.get(model_id.strip().lower(), model_id)) or reg.family(model_id)
         for name in reg.models:
             variable = f"ANTHROPIC_DEFAULT_{name.upper()}_MODEL"
             pinned = (shell or {}).get(variable) if variable in unset else os.environ.get(variable)
-            ids = [pinned] if pinned else [i for i in (self.older.get(name), self.later.get(name), reg.newest.get(name)) if i]
+            ids = [pinned] if pinned else [cfg.full_id(i) for i in (self.older.get(name), self.later.get(name), reg.newest.get(name)) if i]
             top = max((moved(i) or name for i in ids), key=reg.strength, default=name)
             if top != name:
                 # The variable alone, or modelOverrides on the ID it or the alias resolves to.
