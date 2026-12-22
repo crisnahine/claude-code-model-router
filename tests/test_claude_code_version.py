@@ -718,10 +718,11 @@ class WhatABlockedAliasRuns(Versions):
             return {"policy": {"deniedModels": list(deny)}}
 
         with self.on("2.1.352"):
-            self.assertIn(self.sent(None, parent=OPUS, layers=policy(SONNET)), (None, "opus"))  # `sonnet` runs Sonnet 4.6
+            self.assertIn(self.sent(None, parent=OPUS, layers=policy(SONNET)), (None, "opus"))  # `sonnet` runs Sonnet 5
             with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}):
                 self.assertEqual(self.sent("sonnet", parent=OPUS, layers=policy(SONNET)), "sonnet")
-                self.assertEqual(self.sent("sonnet", parent=OPUS, layers=policy(SONNET, "claude-sonnet-4-6")), "haiku")
+                self.assertEqual(self.sent("sonnet", parent=OPUS, layers=policy(SONNET, "claude-sonnet-4-6")), "sonnet")
+                self.assertEqual(self.sent("sonnet", parent=OPUS, layers=policy("claude-sonnet-5", "claude-sonnet-4-6")), "haiku")
 
     def test_a_dated_entry_of_a_major_version_names_that_version_only(self):
         for env, form in (({}, "{}-20250514"), (US, "us.anthropic.{}-20250514-v1:0"), (VERTEX, "{}@20250514")):
