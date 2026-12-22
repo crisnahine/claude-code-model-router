@@ -1473,7 +1473,8 @@ def _in_listed(name: str, folders: list[Path], budget: _Budget, after: float | N
     return _stand_in(name) if changed else found
 
 
-def find_each(agent_type: str, project: Path, first: Iterable[Path] = (), start: Path | None = None, **lookup) -> list[tuple[dict, Path | None, Path | None]]:
+def find_each(agent_type: str, project: Path, first: Iterable[Path] = (), start: Path | None = None,
+              **lookup) -> list[tuple[dict, Path | None, Path | None]]:
     """Each definition the agent's name may run, with its file and plugin folder where it is a plugin's. A colon name gives
     one from each `first` plugin folder and the installed one, since either may run; else `find` gives one, or each of the
     files between which it can't tell. With `start`, the session's start folder, the user's own agent of the name comes

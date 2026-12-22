@@ -489,8 +489,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
         # though not one a managed source or --agents gives (measured on 2.1.351 and 2.1.352). A model the skill names
         # runs over the agent's own.
         own = info["inherits"] or info["model"] and not options.force
-        # A `general-purpose` file is all that can move a fork that names no agent, and the mod holds it whatever Claude
-        # Code read there, so the folder is read as it is now.
+        # Only a `general-purpose` file moves a fork that names no agent, and the mod's guard holds whichever copy runs.
         since = launch.started(os.environ.get("CLAUDE_PID")) if limited and not (
             guarded and agent == "general-purpose") else None
         if limited and not mod and not above and not own and _plugin_style(agent) \
@@ -522,11 +521,14 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
             # `model: inherit` on the skill is the session's model, ahead of the agent's own and the force variable.
             closed = _closed(snap, info["model"], definition.get("model"), options.subagent_model) \
                 if limited and not guarded else frozenset()
-            shut = _named(info, definition, options)
-            shut = shut if reg.family(shut) in closed else None
-            base = router.SESSION if info["inherits"] else router.claude_code_runs(
-                reg, info["model"], {"name": agent, **definition}, options.subagent_model, options.force, closed, None,
-                frozenset(), facts)
+
+            def runs(lists: frozenset[str]) -> str:
+                return router.claude_code_runs(reg, info["model"], {"name": agent, **definition}, options.subagent_model,
+                                               options.force, lists, None, frozenset(), facts)
+            base, shut = router.SESSION if info["inherits"] else runs(frozenset()), None
+            # The session may not load the file that sets a list, so the model named has to fit the limits as well.
+            if closed and base in reg.models and not router._bounds(reg, options, base) and runs(closed) != base:
+                base, shut = runs(closed), reg.family(_named(info, definition, options))
             caller = hook_input.get("model") if hook_input.get("agent_id") else None
             if base == router.SESSION:
                 if hook_input.get("agent_id") and guarded:
@@ -560,10 +562,10 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                     runs = "the model of the agent that called it" if caller and parent else \
                         "the session's model" if parent else "the model of the session or agent that called it"
                     return _deny(f"{owner} forks a subagent that runs on {runs}, {why}, so it can't run"
-                                 f"{f': the model lists in settings close {reg.family(shut)}' if shut else ''}. Ask the user to {fix}.")
+                                 f"{f': the model lists in settings close {shut}' if shut else ''}. Ask the user to {fix}.")
                 continue
-            plan = _named(info, definition, options)
-            if limited and not shut and isinstance(plan, str) and plan.strip().lower().split("[")[0] == "opusplan":
+            plan = options.subagent_model if shut else _named(info, definition, options)
+            if limited and isinstance(plan, str) and plan.strip().lower().split("[")[0] == "opusplan":
                 # Claude Code runs it on `opus` in plan mode and on `sonnet` in any other.
                 low = router.runs_as(reg, facts, "sonnet") or "sonnet"
                 fits = low in reg.models and not router._bounds(reg, options, low)
@@ -583,6 +585,9 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                 where = f"above the session's model ({bound}), the most a project's skill runs on with no max_tier set" \
                     if bound and reg.stronger(base, bound) else ""
             if where:
+                if definition.get("source") == "user" and definition is not each[0][0]:
+                    names += (f" or in the user's own agent file of the name {cfg.plain(agent, 'its agent has')}, which Claude Code "
+                              "runs over the project's until that one's folder is trusted")
                 named = options.subagent_model if shut else _named(info, definition, options)
                 moved = router._moved_text(reg, facts, named)
                 if info.get("held"):
@@ -658,7 +663,7 @@ def _guarded(snap: settings.Snapshot, facts: router.Facts) -> bool:
     reg, options = snap.registry, snap.options
     pins = [pin for pin in (options.subagent_model, options.workflow_model) if pin and pin.strip().lower() != "inherit"]
     return options.cap is not None and all(runs in reg.models and not router._bounds(reg, options, runs)
-               for runs in (router.runs_as(reg, facts, pin) for pin in pins))
+                                           for runs in (router.runs_as(reg, facts, pin) for pin in pins))
 
 
 def _closed(snap: settings.Snapshot, *names: str | None) -> frozenset[str]:

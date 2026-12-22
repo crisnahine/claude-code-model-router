@@ -2200,7 +2200,7 @@ class AForkToAnAgentMoreThanOneFileNames(SkillCase):
         self.options(CLAUDE_PROJECT_DIR=str(start))
         self.assertEqual(self.at(start), "")
         self.agent("worker", "fable", self.home / "agents")
-        self.assertIn("on fable, above", self.at(start))
+        self.assertRegex(self.at(start), "on fable, above.*in the user's own agent file of the name worker")
         self.agent("worker", "sonnet", self.home / "agents")
         self.assertEqual(self.at(start), "")
 
@@ -2273,6 +2273,11 @@ class AForkOnAModelTheListsClose(SkillCase):
         self.session_on("claude-sonnet-5-5")
         self.put("context: fork\nmodel: haiku\n")
         self.assertEqual(self.asked(), "")
+
+    def test_the_model_it_names_must_fit_too_since_a_session_may_not_load_the_list(self):
+        self.options(max_tier="opus")
+        self.put("context: fork\nmodel: fable\n")
+        self.assertIn("on fable, above the max_tier", self.asked())
 
     def test_a_list_the_settings_flag_gives_counts(self):
         (self.project / ".claude" / "settings.json").unlink()
