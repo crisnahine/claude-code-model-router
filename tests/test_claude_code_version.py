@@ -558,9 +558,11 @@ class WithoutTheMod(Versions):
                 change(folder)
             return self.written(version, env, parent, "fix")
 
-    def test_a_full_id_in_a_projects_agent_file_still_goes_out_as_its_family(self):
-        self.agent("fix", model="claude-sonnet-5-6", folder=self.project / ".claude" / "agents")
-        self.assertEqual(self.written("2.1.352", {}, OPUS, "fix"), "sonnet")
+    def test_a_full_id_in_a_projects_agent_file_is_not_replaced_by_an_alias_that_runs_an_older_model(self):
+        for env, version, full in ((US, "2.1.352", f"us.anthropic.{SONNET}"), (US, "2.1.354", HAIKU), (EU, "2.1.354", SONNET),
+                                   (AWS, "2.1.352", SONNET), (GOOGLE, "2.1.352", HAIKU), ({}, "2.1.352", "claude-sonnet-5-6")):
+            with self.subTest(env=env, version=version, full=full):
+                self.assertIsNone(self.in_project(full, env=env, version=version))
 
     def test_a_projects_full_id_stays_in_each_form_a_provider_gives_it(self):
         for full in (f"{SONNET}[1m]", f"{SONNET}@20251001", f"us-gov.anthropic.{SONNET}-20251001-v1:0", f"anthropic.{SONNET}",
