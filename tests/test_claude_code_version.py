@@ -474,6 +474,31 @@ class WithoutTheMod(Versions):
                         self.assertEqual(out.get("hookSpecificOutput", {}).get("updatedInput", {}).get("model"), cap or None)
                         self.assertEqual(bool(out), bool(cap))  # nothing to change, so nothing is said to have changed
 
+    def written(self, version: str, env: dict, parent: str = OPUS) -> str | None:
+        """The model the hook writes on a general-purpose call that names none."""
+        call = {**self.call("general-purpose", "x"), "hook_event_name": "PreToolUse", "tool_name": "Agent", "model": parent}
+        self.session_on(parent)
+        with self.on(version, env):
+            out = fallback.route(call, settings.Snapshot(call, sends_ids=False)) or {}
+        return out.get("hookSpecificOutput", {}).get("updatedInput", {}).get("model")
+
+    def test_a_full_id_in_the_subagent_variable_goes_out_as_its_family_where_the_aliass_version_is_not_known(self):
+        pinned = {**FOUNDRY, "CLAUDE_CODE_SUBAGENT_MODEL": SONNET, "ANTHROPIC_DEFAULT_SONNET_MODEL": "prod-mid"}
+        self.assertEqual(self.written("2.1.354", pinned), "sonnet")
+
+    def test_a_full_id_in_the_subagent_variable_goes_out_as_its_family_where_the_agents_file_cannot_be_read(self):
+        full = f"us.anthropic.{SONNET}"
+        rule = {"agents": {"general-purpose": {"model": full}}}  # the same ID, so the decision carries it
+        (self.home / "model-router.json").write_bytes(json.dumps(rule).encode("utf-8"))
+        for folder in ("a", "b"):  # two files of one name, so which one Claude Code reads is unknown
+            self.agent("general-purpose", folder=self.project / ".claude" / "agents" / folder)
+        self.assertEqual(self.written("2.1.352", {**US, "CLAUDE_CODE_SUBAGENT_MODEL": full}), "sonnet")
+
+    def test_a_full_id_in_the_subagent_variable_goes_out_as_its_family_for_an_agent_that_says_inherit(self):
+        self.agent("general-purpose", model="inherit")
+        env = {**US, "CLAUDE_CODE_SUBAGENT_MODEL": f"us.anthropic.{SONNET}"}
+        self.assertEqual(self.written("2.1.352", env, parent="us.anthropic.claude-sonnet-4-6"), "sonnet")
+
     def test_a_full_id_in_the_subagent_variable_gives_way_where_the_alias_runs_a_later_version(self):
         with self.on("2.1.354", {**US, "CLAUDE_CODE_SUBAGENT_MODEL": f"us.anthropic.{SONNET}"}):
             self.assertEqual(self.routed(f"us.anthropic.{OPUS}"), "sonnet")  # Sonnet 5.6
@@ -851,6 +876,14 @@ class WhatABlockedAliasRuns(Versions):
             self.assertIn("sonnet", snap.maybe_later)
             self.assertEqual(snap.with_parent(f"eu.anthropic.{OPUS}").maybe_later, {})
 
+    def test_after_a_run_on_the_older_sonnet_a_list_is_judged_from_that_version(self):
+        # The list permits 5.6, which the alias asks for, and nothing it moves to from the 4.6 that ran.
+        layers = {"user": {"availableModels": ["opus", "claude-sonnet-5-6", "haiku"]}}
+        with self.on("2.1.354", {**AWS, "CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}):
+            self.assertEqual(self.sent("sonnet", parent=OPUS, layers=layers), "sonnet")
+            self.ran("claude-sonnet-4-6", parent=OPUS)
+            self.assertEqual(self.sent("sonnet", parent=OPUS, layers=layers, session_id="s2"), HAIKU)
+
 
 class TheRoutersOwnPick(Versions):
     """No call the router picks a model for runs an older model than the call would with no plugin."""
@@ -919,6 +952,12 @@ class TheRoutersOwnPick(Versions):
         for env, allow in (({}, [FABLE, "claude-opus-4-8", "claude-haiku-4-5"]), (old, ["fable", "opus", "haiku"])):
             with self.subTest(allow=allow), self.on("2.1.354", {**env, "CLAUDE_PLUGIN_OPTION_MIN_TIER": "sonnet"}):
                 self.assertEqual(self.sent("haiku", layers={"user": {"availableModels": allow}}), "fable")
+
+    def test_a_call_naming_a_closed_family_is_not_sent_to_the_session_where_the_subagent_variable_runs_it(self):
+        layers = {"user": {"availableModels": [FABLE, "claude-opus-4-8", "claude-haiku-4-5"]}}
+        for version in ("2.1.352", "2.1.354", None):
+            with self.subTest(version=version), self.on(version, {"CLAUDE_CODE_SUBAGENT_MODEL": "haiku"}):
+                self.assertNotEqual(self.sent("sonnet", layers=layers), "fable")
 
     def test_on_google_cloud_a_blocked_pin_moves_to_the_listed_version(self):
         layers = {"user": {"availableModels": ["opus", "claude-sonnet-4-6", "haiku"]}}
