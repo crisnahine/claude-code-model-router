@@ -3037,6 +3037,131 @@ class AColonNameAPluginOfThatNameAnswers(SessionPluginCase):
             self.assertIn("stopped before", self.asked("gamma"))
 
 
+class AnInstallClaudeCodeNeverLoadsHere(SessionPluginCase):
+    """Claude Code loads a `project` or `local` install only in the repository its `projectPath` is in, any worktree of it
+    included, and a plugin `enabledPlugins` switches off not at all (measured on 2.1.351, 2.1.352 and 2.1.354 with plugins
+    from a git marketplace). Such a copy is not judged, and leaves the one that loads as sure as it is alone."""
+
+    def setUp(self):
+        super().setUp()
+        (self.project / ".git").mkdir()
+        self.cache = self.home / "plugins" / "cache" / "market" / "q"
+        self.plugin(self.cache / "1.0", "q", "haiku")
+        self.old = self.plugin(self.cache / "0.9", "q", "opus")
+        self.elsewhere = self.other / "elsewhere"
+        self.elsewhere.mkdir(parents=True)
+        self.switch({"q@market": True})
+
+    def switch(self, value: dict) -> None:
+        (self.home / "settings.json").write_bytes(json.dumps({"enabledPlugins": value}).encode())
+
+    def record(self, *installs: dict, more: dict | None = None) -> None:
+        (self.home / "plugins" / "installed_plugins.json").write_bytes(
+            json.dumps({"version": 2, "plugins": {"q@market": list(installs), **(more or {})}}).encode())
+
+    def both(self, project: Path | None, scope: str | None = "project") -> None:
+        """A user install on haiku, and an older one on opus of `scope` for `project`."""
+        self.record({"scope": "user", "installPath": str(self.cache / "1.0")},
+                    {"scope": scope, "installPath": str(self.old), **({"projectPath": str(project)} if project else {})})
+
+    def verdicts(self, name: str = "q:deploy", cwd: Path | None = None) -> list[bool]:
+        """Whether the hook refuses `name` under a cap, without the mod and with it."""
+        found = []
+        for held in (False, True):
+            with mock.patch.object(session, "mod_runs", lambda *args, held=held: held):
+                found.append(self.denied(cwd or self.project, name))
+        return found
+
+    def test_one_for_another_project_is_not_judged(self):
+        for scope in ("project", "local"):
+            for path in (self.elsewhere, self.other / "gone long ago"):
+                with self.subTest(scope=scope, path=path.name):
+                    self.both(path, scope)
+                    self.start()
+                    self.assertEqual(self.verdicts(), [False, False])
+
+    def test_one_for_another_project_with_the_same_text_changes_nothing(self):
+        self.plugin(self.old, "q", "haiku")
+        self.both(self.elsewhere)
+        self.start()
+        self.assertEqual(self.verdicts(), [False, False])
+
+    def test_a_bare_name_reaches_none_for_another_project(self):
+        self.plugin(self.old, "q", "opus", text=NAMED.replace("{}", "ship", 1))
+        self.both(self.elsewhere)
+        with mock.patch.object(session, "mod_runs", lambda *args: True):
+            self.assertFalse(self.denied(self.project, "ship"))
+            self.both(self.project)
+            self.assertTrue(self.denied(self.project, "ship"))
+
+    def test_one_that_may_load_here_is_still_judged(self):
+        main, tree, below = self.project, self.other / "w1", self.project / "app"
+        below.mkdir()
+        (main / ".git" / "worktrees" / "w1").mkdir(parents=True)
+        (main / ".git" / "worktrees" / "w1" / "commondir").write_bytes(b"../..\n")
+        tree.mkdir(parents=True)
+        (tree / ".git").write_bytes(b"gitdir: " + str(main / ".git" / "worktrees" / "w1").encode("utf-8") + b"\n")
+        places = {"here": main, "below": below, "beside": main / "api", "above": main.parent, "worktree": tree}
+        for start in (main, below, tree):
+            with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(start)}):
+                for place, path in places.items():
+                    if start != tree or place != "above":
+                        with self.subTest(start=start.name, place=place):
+                            self.both(path)
+                            self.assertEqual(self.verdicts(cwd=start), [True, True])
+        for scope, path in (("user", None), ("managed", None), ("project", None), (None, self.elsewhere), ("odd", self.elsewhere)):
+            with self.subTest(scope=scope):
+                self.both(path, scope)
+                self.assertEqual(self.verdicts(), [True, True])
+
+    @unittest.skipIf(os.name == "nt", "a symlink needs a privilege on Windows")
+    def test_one_for_a_link_to_this_project_is_still_judged(self):
+        os.symlink(self.project, self.other / "link", target_is_directory=True)
+        self.both(self.other / "link")
+        self.assertEqual(self.verdicts(), [True, True])
+
+    def test_one_for_a_folder_gone_since_the_start_is_still_judged(self):
+        self.both(self.other / "tree")
+        with self.newer(self.other):
+            self.assertEqual(self.verdicts(), [True, True])
+
+    def test_one_folder_recorded_for_this_project_too_is_still_judged(self):
+        self.record({"scope": "project", "projectPath": str(self.elsewhere), "installPath": str(self.old)},
+                    {"scope": "user", "installPath": str(self.old)})
+        self.assertEqual(self.verdicts(), [True, True])
+
+    def off(self, value: object = False) -> None:
+        """The same plugin from another marketplace, on opus, with its switch at `value`."""
+        self.record({"scope": "user", "installPath": str(self.cache / "1.0")},
+                    more={"q@else": [{"scope": "user", "installPath": str(self.old)}]})
+        self.switch({"q@market": True, **({"q@else": value} if value is not None else {})})
+
+    def test_one_switched_off_as_the_start_recorded_is_not_judged(self):
+        self.off()
+        self.start()
+        self.assertEqual(self.verdicts(), [False, False])
+        self.plugin(self.old, "q", "opus", text=NAMED.replace("{}", "ship", 1))
+        with mock.patch.object(session, "mod_runs", lambda *args: True):
+            self.assertFalse(self.denied(self.project, "ship"))
+
+    def test_one_switched_on_unset_or_with_no_start_record_is_still_judged(self):
+        for value in (True, None, "no"):
+            with self.subTest(value=value):
+                self.off(value)
+                (store.data_dir() / "agent-folders.json").unlink(missing_ok=True)
+                self.start()
+                self.assertEqual(self.verdicts(), [True, True])
+        self.off()
+        (store.data_dir() / "agent-folders.json").unlink(missing_ok=True)
+        self.assertEqual(self.verdicts(), [True, True])
+
+    def test_one_switched_off_since_the_start_is_still_judged(self):
+        self.off(True)
+        self.start()
+        self.off(False)
+        self.assertEqual(self.verdicts(), [True, True])
+
+
 class ASkillFolderNamedForAPluginsSkill(SessionPluginCase):
     """A project or personal skill folder named `q:deploy` runs over plugin q's own `deploy`, from `--plugin-dir` or an
     install (measured on 2.1.351 and 2.1.352), so one there at the start and gone since may still run as Claude Code read

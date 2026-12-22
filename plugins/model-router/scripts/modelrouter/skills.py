@@ -1067,15 +1067,67 @@ def _ends_in(folder: Path, name: str) -> bool:
         return False
 
 
-def _plugin_roots(only: str, limited: bool = False) -> list[Path]:
-    """This plugin's folder, or each installed plugin's that `only` names, from Claude Code's install record. Under a
-    limit that is also one whose manifest gives it the name, which can differ from its marketplace's."""
+def _plugin_roots(only: str, project: Path, limited: bool = False) -> list[Path]:
+    """This plugin's folder, or each installed plugin's that `only` names, from Claude Code's install record, less those
+    `_unloaded_installs` gives where another is left. Under a limit that is also one whose manifest gives it the name,
+    which can differ from its marketplace's."""
     if only == cfg.PLUGIN_NAME:
         return [cfg.PLUGIN_ROOT]
     roots = agents.installed_roots(only)
     if limited:
         roots += [root for root in agents.installed_roots() if agents.manifest(root).get("name") == only]
-    return list(dict.fromkeys(roots))
+    roots = list(dict.fromkeys(roots))
+    return len(roots) > 1 and [root for root in roots if root not in _unloaded_installs(project)] or roots
+
+
+def _unloaded_installs(project: Path) -> set[Path]:
+    """The install folders Claude Code surely loaded nothing from: each record of one is for another repository, or its
+    plugin was switched off when the session started."""
+    def find() -> set[Path]:
+        file = agents.plugins_folder() / "installed_plugins.json"
+        began, record = launch.started(os.environ.get("CLAUDE_PID")), agents._load(file).get("plugins")
+        if began is None or not isinstance(record, dict) or agents._since(file, began):
+            return set()
+        loads: dict[Path, bool] = {}
+        for key, installs in record.items():
+            for install in installs if isinstance(installs, list) else [installs]:
+                path = install.get("installPath") if isinstance(install, dict) else None
+                if isinstance(path, str) and "\0" not in path and not loads.get(Path(path)):
+                    loads[Path(path)] = not (_for_another(install, project, began)
+                                             or agents.recorded_skills() and _switch(project, str(key)) == (True, False))
+        return {root for root, may in loads.items() if not may}
+    return cfg._kept(("unloaded installs", project), find)
+
+
+def _for_another(install: dict, project: Path, began: float) -> bool:
+    """Whether an install record is for a project outside this session's repository, whose plugin Claude Code doesn't load
+    here. A folder above or below the session's, or gone since the start, may be in its repository."""
+    path = install.get("projectPath")
+    if install.get("scope") not in ("project", "local") or not isinstance(path, str) or "\0" in path or not os.path.isabs(path):
+        return False
+    other = Path(os.path.normpath(path))
+    if not os.path.lexists(other) and _was_there(other, began):
+        return False
+    theirs = {other, cfg._resolved(other)}
+    for folder in {project, cfg.project_dir()}:
+        ours = {Path(os.path.normpath(folder)), cfg._resolved(folder)}
+        if any(a == b or a in b.parents or b in a.parents for a in ours for b in theirs) or _same_repository(folder, other):
+            return False
+    return True
+
+
+def _same_repository(one: Path, other: Path) -> bool:
+    """Whether two folders are in one git repository, a linked worktree of it included, or may be."""
+    def top(folder: Path) -> Path | None:
+        root = next((f for f in (cfg._resolved(folder), *cfg._resolved(folder).parents) if cfg.has_git(f)), None)
+        return root and (cfg.main_checkout(root) or root)
+    first, second = top(one), top(other)
+    if first is None or second is None:
+        return False
+    try:
+        return os.path.samefile(first, second)
+    except (OSError, ValueError):
+        return True
 
 
 def _starts(name: str, own: str) -> bool:
@@ -1087,7 +1139,7 @@ def _plugin_matches(name: str, limited: bool, project: Path) -> list[tuple[Path,
     """Each plugin a colon name may call a skill or command of: its folder, the rest of the name past the plugin's, and
     where it comes from. A session's plugin replaces an installed one of its name, but both are searched."""
     first, _, rest = name.partition(":")
-    found = [(root, rest, "plugin") for root in _plugin_roots(first, limited)]
+    found = [(root, rest, "plugin") for root in _plugin_roots(first, project, limited)]
     if first == cfg.PLUGIN_NAME:
         return found
     named = [(root, names, "project") for root, names in _project_plugins(project)[0]]
@@ -2466,7 +2518,7 @@ def _plugins_moved(name: str, search: _Search, project: Path, began: float) -> b
     """Whether a plugin the name may reach changed since the start where it wasn't found, or a plugin that a folder the
     session loads plugins from held then is gone or another folder: Claude Code may run either."""
     roots = [root for root, _, _ in _plugin_matches(name, True, project)] if _plugin_style(name) else \
-        [root for root, _ in _every_plugin(True, project)]
+        [root for root, _ in _every_plugin(True, project, True)]
     found = set(search.homes.values())
     folders = [folder for root in roots if root not in found for folder in (root, root / "skills", root / "commands")]
     if _since(folders, began, absent=False):
@@ -2510,7 +2562,7 @@ def start_folders(project: Path, made: Iterable[str] = ()) -> dict:
     accounts = _with_manifests(synced, any_folder=True)[0]
     tops += [synced, *accounts, *(skill for account in accounts for skill in _with_manifests(account, any_folder=True)[0]),
              plugins]
-    tops += [root for root, _ in _every_plugin(True, project)]
+    tops += [root for root, _ in _every_plugin(True, project, True)]
 
     def fresh(folder: Path) -> bool:
         return str(folder) in around or any(folder == tree or tree in folder.parents for tree in trees)
@@ -2665,10 +2717,12 @@ def _in_plugin(root: Path, leaf: str, search: _Search, whole: str | None = None)
     return found
 
 
-def _every_plugin(limited: bool, project: Path) -> list[tuple[Path, str]]:
-    """Each plugin's folder, with where it comes from: this one, the installed ones, the project's skills folder's, and
-    under a limit those with no install record."""
-    found = [(cfg.PLUGIN_ROOT, "plugin"), *((root, "plugin") for root in agents.installed_roots())]
+def _every_plugin(limited: bool, project: Path, starting: bool = False) -> list[tuple[Path, str]]:
+    """Each plugin's folder, with where it comes from: this one, the installed ones less those `_unloaded_installs` gives,
+    the project's skills folder's, and under a limit those with no install record. With `starting`, each installed one."""
+    installed = agents.installed_roots()
+    unloaded = set() if starting or not installed else _unloaded_installs(project)
+    found = [(cfg.PLUGIN_ROOT, "plugin"), *((root, "plugin") for root in installed if root not in unloaded)]
     found += [(root, "project") for root, _ in _project_plugins(project)[0]]
     found += [(root, "plugin") for root, _ in _unrecorded(project)[0]] if limited else []
     first: dict[Path, str] = {}
@@ -3069,7 +3123,7 @@ def _answers(root: Path, own: str, project: Path, name: str) -> bool:
     if inline or root not in agents.installed_roots() or any(key not in ids for key in locked) or not (
             given == own or given is None and any(key.rpartition("@")[0] == own for key in ids)):
         return False
-    if any(r != root and own in _install_names(r) for r in agents.installed_roots()):
+    if any(r != root and own in _install_names(r) and r not in _unloaded_installs(project) for r in agents.installed_roots()):
         return False
     return any(_switch(project, key) == (True, True) for key in ids)
 
