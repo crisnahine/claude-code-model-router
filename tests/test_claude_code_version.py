@@ -750,13 +750,11 @@ class TheRoutersOwnPick(Versions):
             self.assertEqual(self.sent("sonnet", parent=OPUS, layers={"user": {"availableModels": ["opus", "haiku"]}}), "haiku")
 
     def test_it_stays_on_opus_on_mantle_where_sonnet_and_haiku_run_older_versions(self):
-        for version in ("2.1.352", None):
+        for version in ("2.1.352", "2.1.354", None):  # from 2.1.354 on `sonnet` asks for a 5.6 that Mantle doesn't serve yet
             with self.subTest(version=version), self.on(version, MANTLE):
                 self.assertIn(self.picked(OPUS), (None, "opus"))
                 self.assertEqual(self.sent("sonnet", parent=OPUS), "sonnet")
-        with self.on("2.1.354", MANTLE):  # `sonnet` runs Sonnet 5.6 there
-            self.assertEqual(self.picked(OPUS), "sonnet")
-            self.assertEqual(settings.Snapshot({"session_id": "s1"}).lagging, frozenset({"haiku"}))
+                self.assertEqual(settings.Snapshot({"session_id": "s1"}).lagging, frozenset({"haiku", "sonnet"}))
 
     def test_a_nested_call_through_the_agent_call_fallback_stays_on_its_parents_opus(self):
         for env, version in ((US, "2.1.352"), (EU, "2.1.354"), (AWS, "2.1.352")):
