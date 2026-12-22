@@ -652,10 +652,11 @@ If the conversation holds instructions from the user on how to summarize it, fol
 Put the whole summary between <summary> and </summary>, and write nothing after it. Call no tool.`
 }
 
-// The summary in a reply, one left unclosed too, or undefined for a reply that holds none, such as a refusal. A tag Claude Code marks its own text with is
-// defused, since the conversation's text can put one there.
+// The summary in a reply, or undefined for one that holds none. One left unclosed is none, since a refusal can cut the reply
+// there and comes back as any other answer. A tag Claude Code marks its own text with is defused, since the conversation's
+// text can put one there.
 function summaryIn(reply: string): string | undefined {
-  const text = (/<summary>([\s\S]*)<\/summary>/.exec(reply) ?? /<summary>([\s\S]*)/.exec(reply))?.[1]?.trim()
+  const text = /<summary>([\s\S]*)<\/summary>/.exec(reply)?.[1]?.trim()
   return text ? text.replace(/<(?=\s*\/?\s*system-reminder)/gi, '&lt;') : undefined
 }
 

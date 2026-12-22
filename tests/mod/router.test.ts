@@ -4901,13 +4901,13 @@ test('a summary Claude Code never sent is no failed try, and is told once', asyn
   assert.ok((await mod.compact()).messages)
 })
 
-test('a summary with no closing tag is taken whole', async () => {
-  const mod = fork()
-  await mod.request(9)
-  mod.engine.complete = answers('<analysis>notes</analysis>\n<summary>\nThe task and its state')
-  const [summary] = (await mod.compact()).messages
-  assert.match(summary.text, /The task and its state/)
-  assert.doesNotMatch(summary.text, /notes|<summary>/)
+test('a summary with no closing tag is a failed try, since a refused reply comes back as an answer cut there', async () => {
+  for (const text of ["<summary>\nI can't help with", "I can't write the <summary> you asked for, since it goes against my rules."]) {
+    const mod = fork()
+    await mod.request(9)
+    mod.engine.complete = answers(text)
+    assert.match((await mod.compact()).skip, /no summary/)
+  }
 })
 
 test('a compaction hook that fails skips the compaction', async () => {
