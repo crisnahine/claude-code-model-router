@@ -65,9 +65,7 @@ class Health:
 
     def alias_behind(self, name: str, where: str) -> bool:
         """Whether a run on `name`'s alias at `where`, a day ago at most, was on a version older than the registry's newest."""
-        seen = self._info(name).get("behind")
-        return (isinstance(seen, dict) and seen.get("where") == where
-                and 0 <= store.now() - store.stamp(seen.get("at")) <= OUTAGE)
+        return where in _held(self._info(name))
 
     def last_ran_as(self, name: str) -> str | None:
         last = self._info(name).get("last_model")
@@ -176,9 +174,19 @@ def saw_alias(name: str, older: bool, where: str, provider: str | None = None) -
     _edit(name, lambda info: info.update(alias={"older": older, "where": where, "at": store.now()}), provider)
 
 
+def _held(info: dict) -> dict[str, float]:
+    """Where a run of the last day showed the alias on an older version, each with its time."""
+    seen, now = info.get("behind"), store.now()
+    return {where: at for where, at in seen.items() if 0 <= now - store.stamp(at) <= OUTAGE} if isinstance(seen, dict) else {}
+
+
 def saw_behind(name: str, behind: bool, where: str, provider: str | None = None) -> None:
     """A run on `name`'s alias showed whether it is on a version older than the registry's newest at `where`."""
-    _edit(name, lambda info: info.update(behind={"where": where, "at": store.now()}) if behind else info.pop("behind", None), provider)
+    def change(info: dict) -> None:
+        info["behind"] = {**_held(info), where: store.now()}
+        if not behind:
+            del info["behind"][where]
+    _edit(name, change, provider)
 
 
 def forget() -> tuple[bool, str]:

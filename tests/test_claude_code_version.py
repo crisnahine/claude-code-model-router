@@ -393,6 +393,21 @@ class WithoutTheMod(Versions):
                     self.finished("sonnet", SONNET)
                     self.assertEqual(self.routed(OPUS), "sonnet")
 
+    def test_what_a_run_shows_under_one_projects_list_stays_in_that_project(self):
+        def at(name):
+            return mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project / name)})
+        with self.on("2.1.354"):
+            with at("listed"):
+                self.finished("sonnet", "claude-sonnet-4-6")
+            for ran_as, want in ((SONNET, "sonnet"), ("claude-sonnet-4-6", "opus")):
+                with self.subTest(ran_as=ran_as):
+                    with at("other"):
+                        self.assertEqual(self.routed(OPUS), "sonnet")
+                        self.finished("sonnet", ran_as)
+                        self.assertEqual(self.routed(OPUS), want)
+                    with at("listed"):
+                        self.assertEqual(self.routed(OPUS), "opus")
+
     def test_a_sonnet_the_lists_close_is_not_swapped_for_a_haiku_shown_to_be_older(self):
         named = {"subagent_type": "general-purpose", "prompt": "x", "description": "x", "model": "sonnet"}
         for last, want in (("claude-haiku-4-5-20251001", "opus"), (HAIKU, "haiku")):

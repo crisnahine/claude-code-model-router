@@ -1132,6 +1132,12 @@ class Snapshot:
             "ANTHROPIC_BEDROCK_REGION_PREFIX", "AWS_REGION", "AWS_DEFAULT_REGION", "AWS_PROFILE"))]).encode("utf-8", "replace"))[:16]
 
     @cached_property
+    def _listed_at(self) -> str:
+        """`_where` and the session's start folder, whose settings can hold a list."""
+        folder = os.environ.get("CLAUDE_PROJECT_DIR") or str(self.project)
+        return f"{self._where}-{store.sha256(folder.encode('utf-8', 'surrogatepass'))[:16]}"
+
+    @cached_property
     def _profile_region(self) -> str:
         """The region the active AWS profile sets, where Bedrock takes it from there. The credentials file, which can set one
         too, holds keys and is never read."""
@@ -1155,9 +1161,9 @@ class Snapshot:
         ran, tabled = cfg.version(ran_as, name), name in (self.registry.older_aliases.get(self.options.provider or "") or ())
         if not tabled:
             behind = () < ran < cfg.version(self.registry.newest.get(name, ""), name)
-            if (ran and behind is not self.health.alias_behind(name, self._where) and name not in self.parent_ids
+            if (ran and behind is not self.health.alias_behind(name, self._listed_at) and name not in self.parent_ids
                     and not os.environ.get(f"ANTHROPIC_DEFAULT_{name.upper()}_MODEL")):
-                health.saw_behind(name, behind, self._where, self.options.provider)
+                health.saw_behind(name, behind, self._listed_at, self.options.provider)
             if self.claude_code:
                 return
         later = self.maybe_later.get(name)
@@ -1241,7 +1247,7 @@ class Snapshot:
             return True
         if not newest or name in self.parent_ids:
             return False
-        if not pinned and not self.allowed.sent and self.health.alias_behind(name, self._where):
+        if not pinned and not self.allowed.sent and self.health.alias_behind(name, self._listed_at):
             return True  # no list was sent here, so only a run shows what one leaves the alias on
         ran = self.alias_runs(name) or ""
         return () < cfg.version(self.overrides.get(ran.lower(), ran), name) < cfg.version(newest, name)
