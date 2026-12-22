@@ -56,8 +56,31 @@ def _moved(text: str) -> bool:
 
 # A runner that found nothing to run, whatever the check was: npm and yarn without the script, make without the target,
 # cargo and go outside a project, `npx tsc` without typescript.
-_RUNNER_NEVER = (r"Missing script|No rule to make target|Command \"[^\"\n]+\" not found|could not find `Cargo\.toml`"
-                 r"|go\.mod file not found|This is not the tsc command")
+_RUNNER_NEVER = (r"^(?:[\w@/.:-]+: )?npm (?:error|ERR!) [Mm]issing script: |^[ \t\u2009]*(?:\[?ERR_PNPM_NO_SCRIPT\]?[ \t\u2009]+|\u00d7 )Missing script: "
+                 r"|No rule to make target|Command \"[^\"\n]+\" not found|^[ \t]*(?:error: )?could not find `Cargo\.toml`"
+                 r"|^(?:go: |level=error [^\n]*go: )go\.mod file not found|This is not the tsc command")
+# A tool's own line for finding no project, no such script or no such program: a text the line holds, the words of the
+# command it speaks for (none where the line names the word itself), and the line.
+_NO_MODULE = r"^(?:pattern |level=error )[^\n]*directory prefix \S+ does not contain main module"
+_TOOL_LINES = (("Failed to spawn", (), r"^[ \t]*error: Failed to spawn: `([^`\n]+)`"),
+               ("Command not found", (), r"^Command not found: ([^\s:]+)[ \t\r]*$"),  # poetry
+               ("bundler: command not found", (), r"^bundler: command not found: ([^\s:]+)[ \t\r]*$"),
+               ("a script named", (), r"^Usage Error: Couldn't find a script named \"([^\"\n]+)\""),  # yarn 2 and later
+               ("Script not found", (), r"^error: Script not found \"([^\"\n]+)\""),  # bun
+               ("package.json", ("npm",), r"^npm (?:error|ERR!) enoent [^\n]*package\.json"),
+               ("could not determine", ("npx",), r"^npm (?:error|ERR!) could not determine executable to run"),
+               ("Could not locate Gemfile", ("bundle",), r"^Could not locate Gemfile"),
+               ("No Rakefile found", ("rake",), r"^No Rakefile found \(looking for: "),
+               ("main module", ("go", "golangci-lint", "gotestsum", "staticcheck", "govulncheck"), _NO_MODULE),
+               ("Package.swift", ("swift",), r"^error: Could not find Package\.swift in this directory"),
+               ("No justfile", ("just",), r"^error: No justfile found"))
+# `make` with nothing to do for a goal, as when a folder has the goal's name.
+_MAKE_IDLE = r"^g?make: (?:Nothing to be done for )?[`']([^'\n]+)'(?: is up to date)?\.[ \t\r]*$"
+_COLOR = r"\x1b\[[0-9;]*m"
+# What a package manager prints around a script: its header, its own lines, the exit code Claude Code or an `echo` adds.
+_HEADER = r"(?:>|\$) \S"
+_MANAGER_LINE = (r"npm (?:error|ERR!|warn|WARN|notice)(?![^ ])|\[?ELIFECYCLE\]?[ \t\u2009]|[-=]{3,}$"
+                 r"|(?i:[\W_]*(?:exit(?:[ _]?(?:code|status))?|rc|status|done)(?![a-z])[\W_]*(?:\d+[\W_]*)?$)")
 # The shell's own lines only: a utility's `cat: x: No such file or directory` says nothing of the check.
 _SHELL_LINE = r"^(?:\S*(?:ba|z|da|k|)sh: |\(eval\):(?!cd:)(?:\w+:)?\d+: )?(?:(?:line )?\d+: )?(?:(?:source|\.|exec|eval|command|builtin): )?"
 _NOT_FOUND = (_SHELL_LINE + r"([^\s:]+): (?:command not found|not found|No such file or directory|Permission denied|cannot execute[^\n]*)[ \t\r]*$",
@@ -114,7 +137,7 @@ _MAKE_NOT_STARTED = (r"^make(?:\[\d+\])?: [^\s:]+: (?:No such file or directory|
 
 @functools.lru_cache(maxsize=None)
 def _never() -> tuple:
-    return (re.compile(_RUNNER_NEVER), [re.compile(pattern, re.M) for pattern in _NOT_FOUND],
+    return (re.compile(_RUNNER_NEVER, re.M), [re.compile(pattern, re.M) for pattern in _NOT_FOUND],
             [re.compile(pattern, re.M | re.I) for pattern in _CD_FAILED])
 
 
@@ -158,12 +181,49 @@ def _ended() -> tuple:
     return [re.compile(pattern, re.M) for pattern in _RUNNER_ENDED], [re.compile(pattern, re.M) for pattern in _MAKE_NOT_STARTED]
 
 
-def not_started(text: str) -> tuple[bool, list[str]]:
-    """Whether a failed command's text is a runner's own not-found line, and the names its shell or interpreter couldn't find,
-    `CD` for a `cd` that failed, `CMD_PATH` for cmd's missing-path line."""
-    runner, finders, moves = _never()
+def _plain(text: str) -> str:
+    """The part of a result read here, without its color codes, which can stand before a line's first word."""
     text = text[:65536]
-    names = [name for finder in finders for name in finder.findall(text)]
+    return re.sub(_COLOR, "", text) if "\x1b" in text else text
+
+
+def tool_lines(text: str) -> list[str]:
+    """The words of the command that a tool's own lines say did not start: the script or program it could not find, or the
+    tool itself where it found no project."""
+    text, found = _plain(text), []
+    for held, words, line in _TOOL_LINES:
+        if held in text:
+            names = re.findall(line, text, re.M)
+            found += words if words and names else names
+    return found
+
+
+def idle_goals(text: str) -> list[str]:
+    """The goals `make` had nothing to do for."""
+    return re.findall(_MAKE_IDLE, _plain(text), re.M) if "make: " in text else []
+
+
+def only_headers(text: str) -> bool:
+    """Whether a package manager's header and its own lines are all the text holds, up to the shell's line that the script's
+    tool is missing, so a runner printed nothing."""
+    header = missing = False
+    for line in _plain(text).splitlines() if re.search(r"^(?:>|\$) ", text, re.M) else ():
+        line = line.strip()
+        if re.match(_HEADER, line):
+            header, missing = True, False
+        elif line and re.search(_NOT_FOUND[0], line):
+            missing = True
+        elif line and not re.match(_MANAGER_LINE, line):
+            return False
+    return header and missing
+
+
+def not_started(text: str) -> tuple[bool, list[str]]:
+    """Whether a failed command's text is a runner's own not-found line, and the names its shell, interpreter or tool couldn't
+    find, `CD` for a `cd` that failed, `CMD_PATH` for cmd's missing-path line."""
+    runner, finders, moves = _never()
+    text = _plain(text)
+    names = [name for finder in finders for name in finder.findall(text)] + tool_lines(text)
     return bool(runner.search(text)), names + [CD] * any(move.search(text) for move in moves) + [CMD_PATH] * bool(_cmd_path().search(text))
 
 
@@ -276,7 +336,7 @@ class Rows:
                     continue
                 runner, names = not_started(text)
                 unknown = ran is not None and not names and runner_ended(text)  # a command that did not start, by no line read here
-                if runner or launcher(text) or (names or unknown) and not (ran and ran(block["tool_use_id"], names, text)):
+                if runner or launcher(text) or (names or unknown or idle_goals(text)) and not (ran and ran(block["tool_use_id"], names, text)):
                     found.add(block["tool_use_id"])
         return found
 

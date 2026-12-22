@@ -5137,6 +5137,15 @@ def _first_statement_is_check(hook_input: dict, command: str, powershell: bool) 
     return _project_check(hook_input, first, powershell)
 
 
+_MAKE_STATEMENT = _Lazy(r"(?<![\w.-])g?make(?![\w.=-])[^;&|\n()]*")
+
+
+def _without_goals(command: str, goals: list[str]) -> str:
+    """The command with these goals taken out of its `make` statements."""
+    goal = re.compile(r"(?<![^\s'\"])(?:" + "|".join(map(re.escape, set(goals))) + r")(?![^\s'\"])")
+    return _MAKE_STATEMENT.sub(lambda found: goal.sub("", found[0]), command)
+
+
 def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | None = None) -> float:
     """When the last check command that ran after `since` started, in a transcript's tail. 0 for none. `read` holds what
     this hook run already read, by call."""
@@ -5157,7 +5166,11 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
         if call not in commands or not _charge(0):
             return False
         command, powershell = commands[call]
+        idle, never = transcript.idle_goals(text), transcript.tool_lines(text)
+        given = command = _without_goals(command, idle) if idle else command
         ended = transcript.runner_ended(text)
+        if not ended and transcript.only_headers(text):  # a pipe hides the 127
+            names = [*names, *sorted(_PACKAGE_MANAGERS)]
         if ended and (not names or transcript.cut(text)):
             return False  # no name read, or one that may be hidden: the check itself may be the command that did not start
         moved = transcript.CD in names
@@ -5174,7 +5187,9 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
         skip = _unfailed_moves(command, text) if moved and not powershell else None
         found = _missing_word(command, names, fold=powershell, skip=skip)
         if found is None:
-            return not ended or _first_statement_is_check(hook_input, command, powershell)
+            if ended or never:
+                return _first_statement_is_check(hook_input, command, powershell)
+            return not idle or _project_check(hook_input, given, powershell)
         parts, at = [], 0
         while found and len(parts) <= _MISSING_STATEMENTS and _charge(0):
             parts.append(command[at:found[0]].rstrip(" \t\n;&|"))

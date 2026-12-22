@@ -1232,6 +1232,103 @@ class StopCheck(StopTranscripts):
         ("cd $API_DIR && pytest -q || true", "bash: line 1: cd: /home/u/api: No such file or directory"),
     ]
 
+    # A tool's own line for having no project, no such script or no such program, as each tool prints it.
+    NO_PACKAGE = ("npm error code ENOENT\nnpm error syscall open\nnpm error path /x/package.json\nnpm error errno -2\nnpm error enoent "
+                  "Could not read package.json: Error: ENOENT: no such file or directory, open '/x/package.json'\nnpm error enoent This is "
+                  "related to npm not being able to find a file.\nnpm error enoent")
+    TOOLS_OWN_LINES = [
+        ("uv run pytest", "error: Failed to spawn: `pytest`\n  Caused by: No such file or directory (os error 2)"),
+        ("cd api && uv run mypy .", "error: Failed to spawn: `mypy`\n  Caused by: No such file or directory (os error 2)"),
+        ("npm test", NO_PACKAGE),
+        ("npm run lint", NO_PACKAGE.replace("npm error", "npm ERR!").replace("Could not read package.json: Error: ", "")),
+        ("npm test", "npm ERR! missing script: test\n\nnpm ERR! A complete log of this run can be found in:"),
+        ("npm test", "npm ERR! Missing script: \"test\""),
+        ("pnpm test", "Error: ERR_PNPM_NO_SCRIPT\n\n  \u00d7 Missing script: test\n  help: Command \"test\" not found."),
+        ("pnpm test", "\u2009ERR_PNPM_NO_SCRIPT\u2009 Missing script: test"),
+        ("bundle exec rspec", "Could not locate Gemfile or .bundle/ directory"), ("bundle exec rubocop", "Could not locate Gemfile"),
+        ("bundle exec rspec", "bundler: command not found: rspec\nInstall missing gem executables with `bundle install`"),
+        ("rake test", "rake aborted!\nNo Rakefile found (looking for: rakefile, Rakefile, rakefile.rb, Rakefile.rb)"),
+        ("go test ./...", "# ./...\npattern ./...: directory prefix . does not contain main module or its selected dependencies\nFAIL\t./... [setup failed]"),
+        ("go vet ./...", "pattern ./...: directory prefix . does not contain main module or its selected dependencies"),
+        ("golangci-lint run", "level=error msg=\"[linters_context] typechecking error: pattern ./...: directory prefix . does not contain main module or its selected dependencies\""),
+        ("go test", "go: go.mod file not found in current directory or any parent directory; see 'go help modules'"),
+        ("swift test", "error: Could not find Package.swift in this directory or any of its parent directories."),
+        ("just test", "error: No justfile found"),
+        ("make test", "make: Nothing to be done for `test'."), ("make test", "make: Nothing to be done for 'test'."),
+        ("make test", "make: `test' is up to date."), ("make -s lint test", "make: 'lint' is up to date.\nmake: 'test' is up to date."),
+        ("poetry run pytest", "Command not found: pytest"),
+        ("yarn test", "Usage Error: Couldn't find a script named \"test\".\n\n$ yarn run [--inspect]"),
+        ("yarn vitest run", "Usage Error: Couldn't find a script named \"vitest\"."),
+        ("bun run test", "error: Script not found \"test\""),
+        ("npx vitest run", "npm error could not determine executable to run"),
+        ("npm exec vitest", "npm ERR! could not determine executable to run"),
+        # the same line from a tool that the command's own script started
+        ("make test", "uv run pytest\nerror: Failed to spawn: `pytest`\nmake: *** [test] Error 2"),
+        ("npm test", "> x@1.0.0 test\n> bundle exec rspec\n\nCould not locate Gemfile"),
+    ]
+    # The same lines beside a check that ran, or words of them inside a passing run's output.
+    TOOLS_OWN_LINES_BESIDE_A_CHECK = [
+        ("uv run mypy .; uv run pytest", "error: Failed to spawn: `mypy`\n  Caused by: No such file or directory (os error 2)\n3 passed"),
+        ("uv run pytest && uv run ruff check .", "3 passed\nerror: Failed to spawn: `ruff`"),
+        ("bundle exec rubocop\nnpm test", "Could not locate Gemfile\n3 passed"),
+        ("yarn lint; yarn test", "Usage Error: Couldn't find a script named \"lint\".\n3 passed"),
+        ("cd web; npm test; cd ../api && pytest -q", NO_PACKAGE + "\n3 passed"),
+        ("make && make test", "make: Nothing to be done for 'all'.\npytest -q\n3 passed"),
+        ("make build && pytest -q", "make: Nothing to be done for 'build'.\n3 passed"),
+        ("make build && pytest -q", "make: 'build' is up to date.\n3 passed"),
+        ("make build test", "make: 'build' is up to date.\npytest -q\n3 passed"),
+        ("make check; npm test", "make: Nothing to be done for 'check'.\n3 passed"),
+        ("make check", "make[1]: Nothing to be done for 'check-am'.\nmake[1]: Nothing to be done for 'check'.\nPASS: t1"),
+        ("make test", "make[1]: 'test' is up to date.\n./run\n3 passed"),
+        ("npm test", "> app@1 test\n> node test.js\n\nok 1 - reports Missing script: foo\nok 2 - npm error Missing script: \"x\"\n# pass 2"),
+        ("cargo test", "test says could not find `Cargo.toml` in a folder ... ok\ntest result: ok. 5 passed"),
+        ("go test ./...", "    main_test.go:9: want go.mod file not found in current directory\nok  \tx/cmd\t0.1s"),
+        ("pytest -q", "test_a.py::test_bun[error: Script not found \"x\"] PASSED\n1 passed"),
+        ("rake test", "says No Rakefile found (looking for: x)\n5 runs, 0 failures"),
+        ("npm test", "  ok reports Could not locate Gemfile\n  ok error: No justfile found\n2 passing"),
+        ("swift test", "Test Case 'says error: Could not find Package.swift in this directory' passed"),
+    ]
+
+    def test_a_tools_own_line_for_nothing_to_run_is_a_check_that_never_started(self):
+        for command, text in self.TOOLS_OWN_LINES:
+            for shown, given, error in (("exit 1", "Exit code 1\n" + text, True), ("piped", text, False),
+                                        ("colored", "Exit code 1\n\x1b[31m" + text + "\x1b[0m", True)):
+                with self.subTest(command=command, text=text[:60], shown=shown):
+                    self.assertTrue(self.asked_after(command, given, error=error))
+
+    def test_a_tools_own_line_leaves_a_check_beside_it_counted_and_its_words_inside_other_text_say_nothing(self):
+        for command, text in self.TOOLS_OWN_LINES_BESIDE_A_CHECK:
+            with self.subTest(command=command, text=text[:60]):
+                self.assertFalse(self.asked_after(command, text, error=False))
+
+    # A package manager's header, then the shell's line that the script's tool is missing, with the exit code hidden by a pipe.
+    ONLY_HEADERS = [
+        ("npm test 2>&1 | tail -5", "\n> app@1.0.0 test\n> jest\n\nsh: jest: command not found"),
+        ("npm test 2>&1 | tail -5", "> app@1.0.0 test\n> jest\n\nsh: 1: jest: not found"),
+        ("cd web && npm run lint 2>&1 | tail -3", "> eslint . --max-warnings 0\n\nsh: eslint: command not found"),
+        ("npm test 2>&1 | tail -20", "> app@1.0.0 pretest\n> husky || true\n\nsh: husky: command not found\n\n> app@1.0.0 test\n> jest\n\nsh: jest: command not found"),
+        ("npm run lint 2>&1 | tail -20; echo ---; npm test 2>&1 | tail", "> app@1.0.0 lint\n> eslint .\n\nsh: eslint: command not found\n---\n> app@1.0.0 test\n> jest\n\nsh: jest: command not found"),
+        ("npm test 2>&1 | tail -5; echo \"exit: ${PIPESTATUS[0]}\"", "> app@1.0.0 test\n> jest\n\nsh: jest: command not found\nexit: 127"),
+        ("npm test --workspaces 2>&1 | tail -9", "> app@1.0.0 test\n> jest\n\nsh: jest: command not found\nnpm error Lifecycle script `test` failed with error:\nnpm error code 127\nnpm error workspace app@1.0.0"),
+        ("pnpm test 2>&1 | tail -5", "$ jest\nsh: jest: command not found\n[ELIFECYCLE] Test failed. See above for more details."),
+    ]
+    HEADERS_AND_A_RUN = [
+        ("npm test 2>&1 | tail", "> app@1.0.0 pretest\n> husky\nsh: husky: command not found\n> app@1.0.0 test\n> jest\nTests: 3 passed"),
+        ("npm test 2>&1 | tail", "> app@1.0.0 test\n> jest; codecov\n\nTests: 3 passed\nsh: codecov: command not found"),
+        ("npm test 2>&1 | tail", "> app@1.0.0 test\n> tsc; jest\n\nsh: tsc: command not found\nPASS a.test.js"),
+        ("npm test 2>&1 | tail", "> app@1.0.0 test\n> lint; jest -s\n\nsh: lint: command not found\n."),
+        ("pytest -q > out.txt; npm run lint 2>&1 | tail -5", "> app@1.0.0 lint\n> eslint .\n\nsh: eslint: command not found"),
+        ("bash run_checks.sh | tail", "sh: codecov: command not found"),
+    ]
+
+    def test_a_script_whose_tool_is_missing_never_ran_though_a_pipe_hides_the_exit_code(self):
+        for command, text in self.ONLY_HEADERS:
+            with self.subTest(command=command, text=text[-60:]):
+                self.assertTrue(self.asked_after(command, text, error=False))
+        for command, text in self.HEADERS_AND_A_RUN:
+            with self.subTest(command=command, text=text[-60:]):
+                self.assertFalse(self.asked_after(command, text, error=False))
+
     def test_a_check_whose_tool_never_started_never_ran(self):
         for command, text in self.NEVER_STARTED:
             with self.subTest(command=command):
