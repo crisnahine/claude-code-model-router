@@ -205,6 +205,17 @@ class TheNameAHeldRequestGoesOutOn(Versions):
                     layers = {"user": user, "policy": {"deniedModels": [denied]}}
                     self.assertEqual(self.held(("sonnet",), model="corp-big", layers=layers), want)
 
+    def test_a_variable_with_a_claude_id_passes_no_list_in_the_providers_own_ids(self):
+        for env, own in ((US, "us.anthropic."), (EU, "eu.anthropic."), (MANTLE, "anthropic.")):
+            for new in ("claude-sonnet-5-5", "claude-sonnet-5-6"):
+                for source in ("user", "policy"):
+                    for listed, want in (([own + "claude-opus-5-6", own + new], own + new), (["claude-opus-5-6", new], "sonnet"),
+                                         (["opus", "sonnet"], "sonnet")):
+                        with self.subTest(env=env, new=new, source=source, listed=listed), \
+                                self.on("2.1.354", {**env, "ANTHROPIC_DEFAULT_SONNET_MODEL": new}):
+                            layers = {source: {"availableModels": listed}}
+                            self.assertEqual(self.held(("sonnet",), model=own + "claude-opus-5-6", layers=layers), want)
+
     def test_a_variable_is_judged_by_the_whole_name_it_holds(self):
         arns = [f"arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/{n}" for n in ("aaa", "bbb")]
         for env, (big, mid) in ((US, arns), ({}, ("corp/big", "corp/mid")), ({}, ("corp-big", "corp-mid"))):

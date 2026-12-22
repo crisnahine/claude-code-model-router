@@ -283,8 +283,10 @@ class Allowlist:
         closes it (measured on 2.1.354 and 2.1.355)."""
         if self.allow is None or self._lists(given):
             return self._undenied(reg, name, model_id, given or model_id)
-        if (given or model_id).lower() == model_id:  # a pin, which no override moves here, or neither
+        if given is None:
             return replace(self, ids=()).alias_permits(reg, name, model_id, near)
+        if given.lower() == model_id:  # a pin, which no override moves here and no entry in another form matches
+            return self.lists_permit(reg, name, model_id)
         if "claude-" not in given.lower() and "availableModels" in (dict(self.efforts).get("policy") or {}):
             return False
         return name in map(_bare, _effective(reg, self.allow)) and self._undenied(reg, name, model_id, given or model_id)
