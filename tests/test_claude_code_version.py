@@ -460,7 +460,8 @@ class WithoutTheMod(Versions):
 
     def test_a_full_id_in_the_subagent_variable_is_not_replaced_by_an_alias_that_runs_an_older_model(self):
         full = {"CLAUDE_CODE_SUBAGENT_MODEL": "us.anthropic.claude-sonnet-5-5"}
-        for env, version in ((US, "2.1.352"), (EU, "2.1.354")):
+        host = {"CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST": "desktop"}  # what its aliases run isn't known
+        for env, version in ((US, "2.1.352"), (EU, "2.1.354"), (host, "2.1.354"), ({**EU, **host}, "2.1.352")):
             for nested in ({}, {"agent_id": "a1"}):
                 for cap in ("", "sonnet"):
                     call = {**self.call("general-purpose", "x"), "hook_event_name": "PreToolUse", "tool_name": "Agent",
@@ -672,6 +673,19 @@ class WhatABlockedAliasRuns(Versions):
                         self.on(version, {**env, "CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}):
                     self.assertIn(self.sent(named, parent=OPUS, layers=layers), ("haiku", HAIKU))
 
+    def test_a_cap_reads_a_session_no_table_places_by_the_session_family_option(self):
+        arn = "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/abc"
+        layers = {"user": {"availableModels": [arn, OPUS, SONNET, "haiku"]}}
+        opus = {name: "opus" for name in ("CLAUDE_PLUGIN_OPTION_MAX_TIER", "CLAUDE_PLUGIN_OPTION_SESSION_FAMILY")}
+        for floor in ({}, {"CLAUDE_PLUGIN_OPTION_MIN_TIER": "opus"}):
+            with self.subTest(floor=floor), self.on("2.1.354", {**US, **opus, **floor}):
+                self.assertEqual(self.sent("opus", parent=arn, layers=layers), "opus")
+                self.assertNotIn("deny", modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": arn, "settings": layers,
+                                                        "tool_input": {"prompt": "x", "description": "x", "model": "opus"}}) or {})
+        # Inside a subagent the option says nothing of the model the call comes from.
+        with self.on("2.1.354", {**US, **opus}):
+            self.assertNotEqual(self.sent("opus", parent=arn, layers=layers, parent_agent_id="a1"), "opus")
+
     def test_with_no_cap_a_blocked_alias_goes_out_and_runs_the_conversations_model_as_without_the_plugin(self):
         allow = {"user": {"availableModels": ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-4-5"]}}
         for env in ({}, AWS, VERTEX, FOUNDRY):
@@ -798,6 +812,21 @@ class TheRoutersOwnPick(Versions):
                 layers = {"user": {"availableModels": ["opus", "claude-sonnet-4-6", "haiku"]}}
                 self.assertIn(self.sent(None, parent=OPUS, layers=layers), (None, "opus"))
                 self.assertEqual(self.sent("sonnet", parent=OPUS, layers=layers), "sonnet")
+
+    def test_it_stays_on_opus_where_a_host_chose_the_provider_and_sonnet_is_held_to_an_older_version(self):
+        host, older = {"CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST": "desktop"}, "claude-sonnet-4-6"
+        cases = (({}, {"availableModels": [OPUS, older, "haiku"]}), ({"ANTHROPIC_DEFAULT_SONNET_MODEL": older}, {}),
+                 (BEDROCK, {"availableModels": [f"us.anthropic.{OPUS}", f"us.anthropic.{older}", "haiku"]}),
+                 ({}, {"modelOverrides": {SONNET: older}}))
+        for version in ("2.1.352", "2.1.354"):
+            for pin, held in cases:
+                with self.subTest(version=version, pin=pin, held=held), self.on(version, {**host, **pin}):
+                    self.assertIn(self.sent(None, parent=OPUS, layers={"user": held}), (None, "opus"))
+                    self.assertEqual(self.sent("sonnet", parent=OPUS, layers={"user": held}), "sonnet")
+            with self.subTest(version=version), self.on(version, host):
+                self.assertEqual(self.sent(None, parent=OPUS, session_id="s2"), "sonnet")  # s1 keeps the lists the mod sent
+                for allow in (["opus", "sonnet"], [f"us.anthropic.{OPUS}", f"us.anthropic.{SONNET}"]):
+                    self.assertEqual(self.sent(None, parent=OPUS, layers={"user": {"availableModels": allow}}), "sonnet")
 
     def test_the_family_of_a_session_on_an_older_version_is_not_passed_over(self):
         with self.on("2.1.354"):  # there `opus` runs the session's own 4.8

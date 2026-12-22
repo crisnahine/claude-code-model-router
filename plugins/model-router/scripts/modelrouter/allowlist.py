@@ -256,6 +256,14 @@ class Allowlist:
         # A deny entry catches the request with and without the suffix; one written with it blocks that variant only.
         return self.deny is None or not any(names(map(str.lower, self.deny), True, asked) for asked in (model_id, bare))
 
+    def newest_open(self, reg: Registry, name: str) -> str:
+        """The newest version of family `name` the lists let run where the provider isn't known: `newest`, else one its alias
+        moves to, else the newest an entry in any provider's form names, or ""."""
+        ids = (reg.newest.get(name, ""), *reg.blocked_aliases.get(name, ()))
+        named = [e for e in self.allow or () if reg.family(e, twins=False) == name]
+        return next((i for i in ids if i and self.lists_permit(reg, name, i)), None) \
+            or max(named, key=lambda e: version(e, name), default="")
+
     def permits_id(self, reg: Registry, name: str, model_id: str) -> bool:
         """Whether the full ID of family `name` may be sent: the lists let it run and modelOverrides doesn't rule it out."""
         return self.lists_permit(reg, name, model_id) and not self.maps_other(reg, name, model_id)

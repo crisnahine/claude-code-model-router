@@ -290,14 +290,14 @@ def kept(snap: settings.Snapshot, decision: dict, facts: router.Facts) -> str | 
         return None
     named, definition = facts.tool_input.get("model"), facts.definition or {}
     if router.needs_model(facts, snap.options, snap.registry):
-        # Naming the family would run an older version than the variable's, so only a limit the user set does that.
+        # Naming the family would run an older version than the variable's, or may, so only a limit the user set does that.
         family = decision["model"]
-        runs = cfg.version(snap.runs_as(family, sent=False) or "", family)
+        runs = snap.runs_as(family, sent=False)
         return version if (version == snap.options.subagent_model and definition and not definition.get("model")
                            and not definition.get("inherits") and not agents.blind(definition)
                            and not (snap.options.cap or snap.options.floor)
                            and "CLAUDE_CODE_SUBAGENT_MODEL" not in facts.project_pins
-                           and () < runs < cfg.version(version, family)) else None
+                           and (runs is None or () < cfg.version(runs, family) < cfg.version(version, family))) else None
     own = (not named and definition.get("model") == version and definition.get("source") != "project"
            and not agents.blind(definition))
     return version if named == version or own else None

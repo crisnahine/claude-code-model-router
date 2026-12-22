@@ -1249,7 +1249,9 @@ class Snapshot:
             return False
         if not pinned and not self.allowed.sent and self.health.alias_behind(name, self._listed_at):
             return True  # no list was sent here, so only a run shows what one leaves the alias on
-        ran = self.alias_runs(name) or ""
+        ran = self.alias_runs(name)
+        if ran is None:  # no table for a provider the host chose
+            ran = pinned or self.allowed.newest_open(self.registry, name)
         return () < cfg.version(self.overrides.get(ran.lower(), ran), name) < cfg.version(newest, name)
 
     def alias_runs(self, name: str) -> str | None:
@@ -1330,7 +1332,8 @@ class Snapshot:
         reg, cap = self.registry, self.options.cap
         if not cap or self.allowed.allow is None and not self.allowed.deny:
             return frozenset()
-        parent = reg.family(self._near) or self.placed(self._near) or next(iter(self.parent_ids), None)
+        inside = (self.hook_input or {}).get("agent_id") or (self.hook_input or {}).get("parent_agent_id")
+        parent = reg.family(self._near) or self.placed(self._near, not inside) or next(iter(self.parent_ids), None)
         if not any(reg.stronger(n, cap) for n in ([parent] if parent else reg.models)):
             return frozenset()
         return frozenset(n for n in self.allowed.permitted(reg, self.sendable, self.list_ids)
