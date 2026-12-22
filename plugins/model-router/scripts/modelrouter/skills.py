@@ -4126,8 +4126,33 @@ def _conditional(text: str) -> bool:
     return "paths" in text.lower() and bool(_PATHS_KEY.search(text))
 
 
+_ONE_LINE = re.compile(r"""[\w-]+:(?: +(?:"[^"\\]*"|'[^']*'|[\w./~(][^:#]*))? *""")
+_BLOCK_KEY = re.compile(r"[\w-]+: +[|>][+-]? *")
+_ODD_BREAK = re.compile("\r(?!\n)|[\t\v\f\x85\u2028\u2029]")
+
+
+def _outside_blocks(text: str) -> str:
+    """The frontmatter less the text of its `|` and `>` values, as far as each line before is one key and its value, so
+    no quote or bracket is open where a value starts. From the first other line on it is given whole."""
+    if _ODD_BREAK.search(text):
+        return text
+    lines, kept, at = text.replace("\r\n", "\n").split("\n"), [], 0
+    while at < len(lines):
+        block = _BLOCK_KEY.fullmatch(lines[at])
+        if not block and lines[at] and not _ONE_LINE.fullmatch(lines[at]):
+            break
+        kept.append(lines[at])
+        at += 1
+        first = next((line for line in lines[at:] if line.strip()), "") if block else ""
+        indent = " " * (len(first) - len(first.lstrip(" ")))
+        while indent and at < len(lines) and (lines[at].startswith(indent) or not lines[at]):
+            at += 1
+    return "\n".join(kept + lines[at:])
+
+
 def _aliased(text: str) -> bool:
     """Whether a `*` may start a YAML node: at a line's start, after `[`, `{` or `,`, or after `:`, `-` or `?` and a blank."""
+    text = _outside_blocks(text) if "*" in text else text
     for match in _ALIAS.finditer(text) if "*" in text else ():
         at = before = match.start()
         while before and text[before - 1] in " \t":

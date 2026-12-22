@@ -3528,6 +3528,29 @@ class APersonalSkillOverAStartCopy(SessionPluginCase):
                 self.assertIn("above the session's model", self.asked("deploy"))
 
 
+class AStarInABlockText(unittest.TestCase):
+    """A `*` in the text of a `|` or `>` value is text, so a bullet such as `- **bold**` is no YAML alias. Only a value
+    whose first and last line are plain to see is left out, and any other `*` still counts as one."""
+
+    def test_a_bullet_in_a_block_value_is_text(self):
+        for text in ("description: |\n  Use it:\n  - **bold** x\n  * y\ncontext: fork\n", "name: a\ndescription: >-\n  - **b**\n",
+                     'name: "a"\nmodel: haiku\ndescription: |\n\n    a\n\n      - *b*\n    c\n',
+                     "description: |+\r\n  - **b**\r\nmodel: haiku\r\n"):
+            with self.subTest(text=text):
+                self.assertFalse(skills._aliased(text))
+
+    def test_an_alias_outside_one_still_counts(self):
+        for text in ("description: |\n  - **b**\nmodel: *m\n", "description: |\n  a\nwhen_to_use:\n  - *x\n",
+                     "model: *m\ndescription: |\n  a\n", "description:\n  - **b**\n", "description: |\n  a\n*x : b\n",
+                     "description: |\n    a\n  - *x\n", "metadata:\n  a: |\n    b\n  c: *x\n",
+                     'name: "a\ndescription: |\n  b" \nmodel: *m\n', "x: [a,\ndescription: |\n  - *b\n",
+                     'name: "a\ndescription: |\n  ", y: [\n  *b\n', "description: | x\n  - *b\n", "description: |\n\t- *b\n",
+                     "description: |\n  a\r  b\rmodel: *m\n", "description: |2\n  - *b\n", "? a\n: b\ndescription: |\n  - *b\n",
+                     "name: a\n  b\ndescription: |\n  - *b\n"):
+            with self.subTest(text=text):
+                self.assertTrue(skills._aliased(text))
+
+
 class TheStartCopyThatRunsIsJudgedAlone(SessionPluginCase):
     """Of the start, worktree, `--add-dir` and personal copies of a name, Claude Code runs a skill over any command, the
     nearest folder's copy over one above it, a personal command over a project's and a project's over an `--add-dir`
