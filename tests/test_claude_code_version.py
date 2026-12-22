@@ -1084,6 +1084,35 @@ class TheRoutersOwnPick(Versions):
             with self.subTest(version=version), self.on(version):
                 self.assertEqual([self.sent(None, agent=a, **where) for a in ("Explore", "Plan")], ["fable", "fable"])
 
+    def test_a_rule_naming_the_family_of_an_agent_files_own_id_doesnt_put_it_on_an_older_alias(self):
+        self.agent("pinned", SONNET, folder=self.home / "agents")
+        self.agent("plain", "sonnet", folder=self.home / "agents")
+        self.override({"agents": {"pinned": {"model": "sonnet"}, "plain": {"model": "sonnet"}}}, user=True)
+        where = {"parent": f"eu.anthropic.{OPUS}"}
+        for cap in ("", "sonnet"):
+            with self.subTest(cap=cap), self.on("2.1.354", {**EU, "CLAUDE_PLUGIN_OPTION_MAX_TIER": cap}):
+                self.assertEqual(self.sent(None, agent="pinned", **where), SONNET)
+        self.agent("bare", None, folder=self.home / "agents")
+        self.override({"agents": {n: {"model": "sonnet"} for n in ("pinned", "plain", "bare")}}, user=True)
+        with self.on("2.1.354", {**EU, "CLAUDE_CODE_SUBAGENT_MODEL": SONNET}):
+            self.assertEqual(self.sent(None, agent="bare", **where), SONNET)
+        with self.on("2.1.354", EU):  # the alias may run Sonnet 5.6, as it would without the rule
+            self.assertIn(self.sent(None, agent="plain", **where), (None, "sonnet"))
+
+    def test_a_claude_apps_gateway_keeps_unnamed_calls_off_the_older_versions_it_serves(self):
+        # Its haiku is Haiku 4.5 and the gateway sets the other two (docs/en/model-config.md, Model aliases).
+        (self.home / "settings.json").write_text(json.dumps({"forceLoginMethod": "gateway"}), encoding="utf-8")
+        both = lambda: [self.sent(None, agent=a, parent=OPUS, layers=layers) for a in ("Explore", "general-purpose")]  # noqa: E731
+        for version, layers in itertools.product(("2.1.352", "2.1.354"), ({}, {"user": {}})):
+            with self.subTest(version=version, layers=layers), self.on(version):
+                health.forget()
+                self.assertEqual(both(), ["sonnet", "sonnet"])
+                self.ran("claude-sonnet-4-6", parent=OPUS, settings=layers)
+                self.assertEqual(both(), ["opus", "opus"])
+                self.assertEqual(self.sent("sonnet", parent=OPUS, layers=layers), "sonnet")
+                self.ran(SONNET, parent=OPUS, settings=layers)
+                self.assertEqual(both(), ["sonnet", "sonnet"])
+
     def test_explore_through_the_agent_call_fallback_stays_on_opus_where_the_cheaper_aliases_are_older(self):
         call = {**self.call("Explore", "x"), "hook_event_name": "PreToolUse", "tool_name": "Agent", "model": f"us.anthropic.{OPUS}"}
         self.session_on(OPUS)

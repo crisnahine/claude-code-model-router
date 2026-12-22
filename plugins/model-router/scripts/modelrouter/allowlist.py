@@ -155,8 +155,8 @@ class Allowlist:
                   ids: Mapping[str, str] | None = None) -> set[str]:
         """Registry models the lists leave open: an allow entry opens its family (claude-opus-4-6 permits opus), or the one
         whose ANTHROPIC_DEFAULT_<FAMILY>_MODEL it equals. `Snapshot.alias_runs` says which version runs there. A deny entry
-        closes a family, and where the alias doesn't move, the one whose alias runs the version it names: the user's pin,
-        that in `ids` (`Snapshot.list_ids`), else the provider's own."""
+        closes a family, and where the alias doesn't move, the one whose alias runs the version it names: that in `ids`
+        (`Snapshot.list_ids`), the user's pin, else the provider's own."""
         names = set(reg.models)
         if self.allow is not None:
             names &= {reg.family(e, twins=False) for e in _effective(reg, self.allow)} | set(self._native(reg)) | self._pinned(reg)
@@ -166,9 +166,14 @@ class Allowlist:
             names = {n for n in names if reg.family(n) not in blocked}
         if self.provider in SUBSTITUTING:
             return names
-        runs, denied = {**(reg.older_aliases.get(self.provider or "") or {}), **(ids or {})}, replace(self, allow=None)
-        return {n for n in names if n not in reg.newest or n in sendable
-                or denied.lists_permit(reg, n, (_pin(n) or "").strip().lower() or runs.get(n, reg.newest[n]))}
+        known, denied = ids or {}, replace(self, allow=None)
+        older = reg.older_aliases.get(self.provider or "") or {}
+
+        def runs(name: str) -> str:
+            pin = (_pin(name) or "").strip().lower()
+            moves = self.provider in PIN_MOVING and not denied.lists_permit(reg, name, pin)
+            return known.get(name) or (pin if pin and not moves else older.get(name, reg.newest[name]))
+        return {n for n in names if n not in reg.newest or n in sendable or denied.lists_permit(reg, n, runs(n))}
 
     def _pinned(self, reg: Registry) -> set[str]:
         """The families whose ANTHROPIC_DEFAULT_<FAMILY>_MODEL is an allow entry."""

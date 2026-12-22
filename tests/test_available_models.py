@@ -338,6 +338,64 @@ class TheProvidersOwnIds(Sandbox):
             out = (fallback.route(call, settings.Snapshot(call, sends_ids=False)) or {}).get("hookSpecificOutput", {})
             return "refused" if out.get("permissionDecision") == "deny" else (out.get("updatedInput") or {}).get("model", named)
 
+    def under(self, env: dict, named: str | None, parent: str, policy: dict, version: str, cap: str = "", agent: str = "") -> str:
+        """The model a call naming `named` starts on with `env` choosing the provider and `policy` its lists, or "refused"."""
+        env = {"AWS_REGION": "", "CLAUDE_PLUGIN_OPTION_MAX_TIER": cap, "AI_AGENT": f"claude-code_{version.replace('.', '-')}_harness", **env}
+        call = {"prompt": "x", "description": "x", **({"model": named} if named else {}), **({"subagent_type": agent} if agent else {})}
+        with mock.patch.dict(os.environ, env):
+            out = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "settings": {"policy": policy}, "parent_model": parent,
+                                 "tool_input": call}) or {}
+        return "refused" if "deny" in out else out.get("model", named) or "unchanged"
+
+    def test_a_denied_pin_leaves_the_conversations_own_family_open(self):
+        old = {"ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-4-5", "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-4-5"}
+        deny = {"deniedModels": ["claude-sonnet-4-5", "claude-haiku-4-5"]}
+        for provider in ("VERTEX", "FOUNDRY"):
+            for version in ("2.1.352", "2.1.354"):
+                env = {f"CLAUDE_CODE_USE_{provider}": "1", **old}
+                with self.subTest(provider=provider, version=version):
+                    for named in (None, "sonnet"):
+                        self.assertIn(self.under(env, named, "claude-sonnet-5-5", deny, version), ("unchanged", "sonnet"))
+                    self.assertNotIn(self.under(env, "haiku", "claude-sonnet-5-5", deny, version), ("refused", "haiku"))
+                    pin = {f"CLAUDE_CODE_USE_{provider}": "1", "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-4-8"}
+                    self.assertEqual(self.under(pin, "opus", "claude-opus-5-5", {"deniedModels": ["claude-opus-4-8"]}, version), "opus")
+
+    def test_google_cloud_moves_a_denied_pin_on_so_its_family_stays_open(self):
+        env = {"CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD": "1", "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-4-6"}
+        for version in ("2.1.352", "2.1.354"):
+            with self.subTest(version=version):
+                self.assertEqual(self.under(env, "sonnet", "claude-opus-5-5", {"deniedModels": ["claude-sonnet-4-6"]}, version), "sonnet")
+
+    def test_a_denied_pin_of_the_conversations_family_lets_no_call_past_the_cap(self):
+        opus = "eu.anthropic.claude-opus-5-5"
+        env = {"CLAUDE_CODE_USE_BEDROCK": "1", "AWS_REGION": "eu-west-1", "ANTHROPIC_DEFAULT_OPUS_MODEL": "eu.anthropic.claude-opus-4-6"}
+        lists = {"availableModels": [opus], "deniedModels": ["claude-opus-4-6", "claude-sonnet-4-5", "claude-haiku-4-5"]}
+        for version in ("2.1.352", "2.1.354"):
+            for named in (None, "opus"):
+                with self.subTest(version=version, named=named):
+                    self.assertEqual(self.under(env, named, opus, lists, version, cap="sonnet"), "refused")
+
+    def test_mantle_beside_bedrock_leaves_the_aliases_bedrocks_and_the_cap_held(self):
+        # Mantle takes only IDs in its own form there (docs/en/amazon-bedrock.md, Run Mantle alongside the Invoke API).
+        opus, both = "us.anthropic.claude-opus-5-5", {"CLAUDE_CODE_USE_BEDROCK": "1", "CLAUDE_CODE_USE_MANTLE": "1", "AWS_REGION": "us-east-1"}
+        old = {"deniedModels": ["claude-sonnet-4-5", "claude-sonnet-4-6", "claude-haiku-4-5"]}
+        own = {"availableModels": [f"us.anthropic.claude-{n}-5-5" for n in ("opus", "sonnet", "haiku")]}
+        for lists, prefix in ((old, ""), (own, "us.anthropic."), ({}, "")):
+            for named in (None, "sonnet", "opus"):
+                with self.subTest(lists=[*lists], named=named):
+                    self.assertEqual(self.under(both, named, opus, lists, "2.1.352", cap="sonnet"), f"{prefix}claude-sonnet-5-5")
+
+    def test_an_agent_files_id_the_list_holds_in_bedrocks_form_stays_inside_the_cap(self):
+        us = [f"us.anthropic.claude-{name}-5-5" for name in ("opus", "sonnet", "haiku")]
+        for name in ("sonnet", "haiku"):
+            self.agent(f"own-{name}", f"claude-{name}-5-5", folder=self.home / "agents")
+        env = {"CLAUDE_CODE_USE_BEDROCK": "1", "AWS_REGION": "us-east-1"}
+        for version in ("2.1.351", "2.1.352"):
+            for cap in ("sonnet", ""):
+                for name, model in (("sonnet", us[1]), ("haiku", us[2])):
+                    with self.subTest(version=version, cap=cap, name=name):
+                        self.assertEqual(self.under(env, None, us[0], {"availableModels": us}, version, cap, f"own-{name}"), model)
+
     def test_a_call_gets_the_lists_own_entry_for_the_newest_version_under_the_conversations_prefix(self):
         sonnet, arn = "us.anthropic.claude-sonnet-5-5", f"{self.PROFILE}us.anthropic.claude-sonnet-5-5"
         fable, opus = "us.anthropic.claude-fable-5-2", "us.anthropic.claude-opus-5-5"

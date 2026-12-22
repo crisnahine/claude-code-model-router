@@ -77,14 +77,16 @@ def _on(value: str | None) -> bool:
 
 
 def _provider(on: set) -> str | None:
-    """Bedrock and Foundry win over Claude Platform on AWS, and Claude Models on Google Cloud over Agent Platform; Mantle
-    alone has its own alias row, and any other mix is UNKNOWN."""
+    """Bedrock and Foundry win over Claude Platform on AWS, and Claude Models on Google Cloud over Agent Platform. Beside
+    Bedrock, Mantle takes only IDs in its own form, so the aliases are Bedrock's. Any other mix is UNKNOWN."""
     if not on:
         return None
     if on & {"bedrock", "foundry"}:
         on = on - {"anthropic_aws"}
     if "anthropic_google_cloud" in on:
         on = on - {"vertex"}
+    if on == {"bedrock", "mantle"}:
+        on = {"bedrock"}
     return next(iter(on)) if len(on) == 1 else UNKNOWN
 
 
@@ -1250,8 +1252,9 @@ class Snapshot:
             return True
         if not newest or name in self.parent_ids:
             return False
-        if not pinned and not self.allowed.sent and self.health.alias_behind(name, self._listed_at):
-            return True  # no list was sent here, so only a run shows what one leaves the alias on
+        if (not pinned and (self.options.provider == "gateway" or not self.allowed.sent)
+                and self.health.alias_behind(name, self._listed_at)):
+            return True  # only a run shows what a gateway serves, or what a list that wasn't sent here leaves the alias on
         ran = self.alias_runs(name) or ""
         return () < cfg.version(self.overrides.get(ran.lower(), ran), name) < cfg.version(newest, name)
 

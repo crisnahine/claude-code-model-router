@@ -5,9 +5,13 @@ from __future__ import annotations
 import re
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from . import ladder, settings, store
 from . import config as cfg
+
+if TYPE_CHECKING:
+    from .router import Facts
 
 # hooks/router.ts writes an empty file here per Agent call it routes at spawn, and `<id>.moved` for one a later mod moved
 MARKS = "mod-calls"
@@ -82,7 +86,7 @@ def spawn(hook_input: dict) -> dict | None:
     snap = settings.Snapshot(hook_input)
     spawned = procedure.decide({**hook_input, "agent_id": hook_input.get("parent_agent_id")}, snap)
     decision = spawned.decision
-    newest = _newest(snap, decision, bool(spawned.facts.tool_input.get("model")))
+    newest = _newest(snap, decision, spawned.facts)
     sent = procedure.exact(snap, decision) or _wide(snap, decision, hook_input.get("parent_model")) or newest
     procedure.record(spawned, "mod", sent)
     if decision["action"] == "deny":
@@ -107,13 +111,19 @@ def _wide(snap: settings.Snapshot, decision: dict, parent: object) -> str | None
     return parent if snap.allowed.lists_permit(reg, model, parent) and snap.health.healthy(parent) else None
 
 
-def _newest(snap: settings.Snapshot, decision: dict, named: bool) -> str | None:
+def _newest(snap: settings.Snapshot, decision: dict, facts: Facts) -> str | None:
     """The newest full ID to send in place of the family alias on a provider whose alias lags; only agent.spawn takes a
-    full ID. This plugin's implementer runs on its file's family by the router's choice, unless the call `named` one."""
-    if decision["action"] == "deny" or decision["version"]:
+    full ID. This plugin's implementer runs on its file's family by the router's choice, unless the call named one, and a full
+    ID the agent's file or CLAUDE_CODE_SUBAGENT_MODEL names never ran on the alias."""
+    from . import spawn as procedure
+    if decision["action"] == "deny" or decision["version"] and (
+            decision["action"] != "rewrite" or procedure.exact(snap, decision)):
         return None
-    own = decision["model"] == decision["was"] and (named or decision["agent"] != f"{cfg.PLUGIN_NAME}:implementer")
-    return snap.newest_id(decision["model"], own=own)
+    model, named = decision["model"], facts.tool_input.get("model")
+    asked = (facts.definition or {}).get("model") or snap.options.subagent_model
+    own = model == decision["was"] and bool(named or decision["agent"] != f"{cfg.PLUGIN_NAME}:implementer"
+                                            and not cfg.version(str(asked), model))
+    return snap.newest_id(model, own=own)
 
 
 def status(hook_input: dict) -> dict:
