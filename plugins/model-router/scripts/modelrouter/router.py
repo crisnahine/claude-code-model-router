@@ -1019,10 +1019,13 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     final = reg.past_lag(clamped, within, facts.lagging) if chosen else clamped
     # The call stays on the model it would have run on where none under the bound is current, or where a file the router
     # can't read may name an alias that no run has placed yet.
-    unmoved = not (special or env_default or own_model or definition is None)
+    unmoved = not (env_default or own_model or definition is None)
     # A call naming a family the lists close runs on the conversation's model, unless CLAUDE_CODE_SUBAGENT_MODEL is set.
     closed_call = source == "caller" and target in facts.closed and not settings.subagent_model
     stays = facts.near if closed_call else out["was"] or (facts.near if unmoved else None)
+    if special and stays and not closed_call and not out["was"]:
+        ran = explore_under_fable(reg, facts, settings, {"name": agent, **definition}, stays, SESSION)
+        stays = ran if ran and ran != SESSION else stays
     if (chosen and (final in facts.lagging or final in facts.unsure and agents.blind(definition)) and stays in usable
             and reg.stronger(stays, final) and not (top and reg.stronger(stays, top))):
         final = stays

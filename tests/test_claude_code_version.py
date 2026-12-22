@@ -9,7 +9,7 @@ import sys
 import unittest
 from unittest import mock
 
-from support import PLUGIN, Sandbox, fallback, health, hooks, modpath, session, settings, spawn, store
+from support import PLUGIN, Sandbox, fallback, health, hooks, ledger, modpath, session, settings, spawn, store
 
 from modelrouter import launch
 
@@ -487,6 +487,16 @@ class WithoutTheMod(Versions):
         with self.on("2.1.352", US):
             self.assertEqual(self.routed(parent), "sonnet")
 
+    def test_a_full_id_the_hook_leaves_alone_is_not_counted_as_changed(self):
+        full = {"CLAUDE_CODE_SUBAGENT_MODEL": "us.anthropic.claude-sonnet-5-5"}
+        call = {**self.call("general-purpose", "x"), "hook_event_name": "PreToolUse", "tool_name": "Agent",
+                "model": f"us.anthropic.{OPUS}"}
+        self.session_on(OPUS)
+        with self.on("2.1.352", {**US, **full}):
+            self.assertFalse(fallback.route(call, settings.Snapshot(call, sends_ids=False)))
+        row = ledger.read(event="spawn")[-1]
+        self.assertEqual((row["action"], row["model"]), ("keep", "sonnet"))
+
     def test_a_projects_subagent_variable_does_not_keep_its_full_id(self):
         full = f"us.anthropic.{SONNET}"
         rules = self.project / ".claude" / "settings.json"
@@ -724,6 +734,56 @@ class WhatABlockedAliasRuns(Versions):
                 self.assertEqual(self.sent("sonnet", parent=OPUS, layers=policy(SONNET, "claude-sonnet-4-6")), "sonnet")
                 self.assertEqual(self.sent("sonnet", parent=OPUS, layers=policy("claude-sonnet-5", "claude-sonnet-4-6")), "haiku")
 
+    def capped(self, tier: str = "sonnet"):
+        return mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": tier})
+
+    def test_a_denied_sonnet_4_5_does_not_lift_the_cap_where_the_alias_would_run_it(self):
+        for env, prefix in ((EU, "eu"), (AP, "apac")):
+            for entry in ("claude-sonnet-4-5", f"{prefix}.anthropic.claude-sonnet-4-5-20250929-v1:0"):
+                where = {"parent": f"{prefix}.anthropic.{OPUS}", "layers": {"policy": {"deniedModels": [entry]}}}
+                with self.subTest(env=env, entry=entry), self.on("2.1.354", env), self.capped():
+                    self.assertEqual([self.sent(n, **where) for n in ("sonnet", None)], [SONNET, SONNET])
+
+    def test_a_pin_on_the_newest_version_keeps_its_family_open_where_the_older_ones_are_denied(self):
+        denied = {"policy": {"deniedModels": ["claude-sonnet-4-5", "claude-sonnet-4-6", "claude-haiku-4-5"]}}
+        for env, form in ((US, "{}"), (US, "us.anthropic.{}"), (VERTEX, "{}"), (FOUNDRY, "{}"), (GOOGLE, "{}"),
+                          (MANTLE, "anthropic.{}")):
+            pins = {"ANTHROPIC_DEFAULT_SONNET_MODEL": form.format(SONNET), "ANTHROPIC_DEFAULT_HAIKU_MODEL": form.format(HAIKU)}
+            for version, tier in itertools.product(("2.1.352", "2.1.354"), ("", "sonnet")):
+                where = {"parent": form.format(OPUS), "layers": denied}
+                with self.subTest(env=env, form=form, version=version, tier=tier), self.on(version, {**env, **pins}), self.capped(tier):
+                    self.assertEqual([self.sent(n, **where) for n in ("sonnet", "haiku", None)], ["sonnet", "haiku", "sonnet"])
+
+    def test_a_pin_the_deny_list_blocks_does_not_lift_the_cap(self):
+        for env, form in ((US, "{}"), (US, "us.anthropic.{}"), (VERTEX, "{}"), (FOUNDRY, "{}")):
+            pin = {"ANTHROPIC_DEFAULT_SONNET_MODEL": form.format("claude-sonnet-4-6")}
+            where = {"parent": form.format(OPUS), "layers": {"policy": {"deniedModels": ["claude-sonnet-4-6"]}}}
+            for version in ("2.1.352", "2.1.354"):
+                with self.subTest(env=env, form=form, version=version), self.on(version, {**env, **pin}), self.capped():
+                    for named in ("sonnet", "opus", None):
+                        self.assertIn(self.sent(named, **where), ("haiku", HAIKU))
+
+    def test_a_session_on_opus_5_6_in_the_providers_own_form_keeps_opus_open_where_5_5_is_denied(self):
+        for env, prefix in ((US, "us."), (EU, "eu."), (MANTLE, "")):
+            for version in ("2.1.352", "2.1.354"):
+                where = {"parent": f"{prefix}anthropic.claude-opus-5-6", "session_id": f"s{next(IDS)}",
+                         "layers": {"policy": {"deniedModels": [OPUS]}}}
+                with self.subTest(env=env, version=version), self.on(version, env):
+                    self.assertEqual(self.sent("opus", **where), "opus")
+                    if env is MANTLE:
+                        self.assertIn(self.sent(None, **where), (None, "opus"))
+
+    def test_a_deny_entry_with_the_1m_suffix_blocks_the_plain_model(self):
+        later = "claude-sonnet-5-6[1m]"
+        with self.on("2.1.352"):  # `sonnet` runs Sonnet 5 there
+            self.assertIn(self.sent(None, parent=OPUS, layers={"policy": {"deniedModels": [f"{SONNET}[1m]"]}}), (None, "opus"))
+        with self.on("2.1.354", US), self.capped():
+            where = {"parent": f"us.anthropic.{OPUS}", "layers": {"policy": {"deniedModels": [f"{SONNET}[1m]", later]}}}
+            self.assertNotEqual(self.sent("sonnet", **where), "opus")
+            self.assertEqual(self.sent("sonnet", **where), "sonnet")
+        with self.on("2.1.354"), self.capped():
+            self.assertEqual(self.sent("sonnet", parent=OPUS, layers={"policy": {"deniedModels": ["sonnet[1m]"]}}), "haiku")
+
     def test_a_dated_entry_of_a_major_version_names_that_version_only(self):
         for env, form in (({}, "{}-20250514"), (US, "us.anthropic.{}-20250514-v1:0"), (VERTEX, "{}@20250514")):
             layers = {"user": {"availableModels": ["opus", form.format("claude-sonnet-4"), "haiku"]}}
@@ -899,6 +959,30 @@ class TheRoutersOwnPick(Versions):
                 self.assertIn(self.picked(OPUS), (None, "opus"))
                 self.assertEqual(self.sent("sonnet", parent=OPUS), "sonnet")
                 self.assertEqual(settings.Snapshot({"session_id": "s1"}).lagging, frozenset({"haiku", "sonnet"}))
+
+    def test_explore_and_plan_stay_on_the_model_they_would_run_on_where_the_cheaper_families_are_older(self):
+        pins = {"ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-4-6", "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-4-5"}
+        listed = {"policy": {"availableModels": [FABLE, OPUS, "claude-sonnet-4-6", "claude-haiku-4-5"]}}
+        for env, layers, parent, explore, plan in (
+                (MANTLE, {}, f"anthropic.{OPUS}", "opus", "opus"), (pins, {}, OPUS, "opus", "opus"), ({}, listed, OPUS, "opus", "opus"),
+                # Claude Code runs Explore on Opus under Fable on the Anthropic API alone.
+                (pins, {}, FABLE, "opus", "fable"), ({}, listed, FABLE, "opus", "fable"),
+                (MANTLE, {}, f"anthropic.{FABLE}", "fable", "fable")):
+            for version in ("2.1.352", "2.1.354"):
+                where = {"parent": parent, "layers": layers, "session_id": f"s{next(IDS)}"}
+                with self.subTest(env=env, layers=layers, parent=parent, version=version), self.on(version, env):
+                    self.assertEqual([self.sent(None, agent=a, **where) for a in ("Explore", "Plan")], [explore, plan])
+        with self.on("2.1.352", {**MANTLE, "CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}):
+            self.assertEqual(self.sent(None, agent="Explore", parent=f"anthropic.{OPUS}"), "sonnet")
+        with self.on("2.1.354"):
+            self.assertEqual(self.sent(None, agent="Explore", parent=OPUS), "haiku")
+
+    def test_explore_through_the_agent_call_fallback_stays_on_opus_where_the_cheaper_aliases_are_older(self):
+        call = {**self.call("Explore", "x"), "hook_event_name": "PreToolUse", "tool_name": "Agent", "model": f"us.anthropic.{OPUS}"}
+        self.session_on(OPUS)
+        with self.on("2.1.352", US):
+            out = fallback.route(call, settings.Snapshot(call, sends_ids=False)) or {}
+            self.assertEqual(out.get("hookSpecificOutput", {}).get("updatedInput", {}).get("model", "opus"), "opus")
 
     def test_a_nested_call_through_the_agent_call_fallback_stays_on_its_parents_opus(self):
         for env, version in ((US, "2.1.352"), (EU, "2.1.354"), (AWS, "2.1.352")):

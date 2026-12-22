@@ -27,10 +27,13 @@ def route(hook_input: dict, snap: settings.Snapshot) -> dict | None:
     # The Agent tool's model takes only an alias, so an exact model is kept by leaving the call's own, and only where that
     # runs it: a rule's ID or a project's agent would run on another model, so they get the alias.
     kept = spawn.kept(snap, decision, spawned.facts)
+    changes = decision["action"] == "rewrite" and (decision["effort"] or not kept)
+    writes = changes or router.drops_model(decision, cfg.tool_input(hook_input))
+    if decision["action"] == "rewrite" and not writes:
+        spawned = replace(spawned, decision={**decision, "action": "keep"})
     spawn.record(spawned, "fallback", kept)
     same = spawn.redo_note(decision)
-    changes = decision["action"] == "rewrite" and (decision["effort"] or not kept)
-    if changes or router.drops_model(decision, cfg.tool_input(hook_input)):
+    if writes:
         # A rewrite auto mode denies gets no result, so it stays pending and the next copy counts as refused.
         try:
             remember(session_id, spawned.key, decision, call)

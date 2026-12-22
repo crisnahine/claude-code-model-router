@@ -1301,12 +1301,10 @@ class Snapshot:
     @property
     def list_ids(self) -> dict[str, str]:
         """The version a family's alias runs where the tables for `newest` don't say, as availableModels and deniedModels
-        see it, only where a list is set: `maybe_later` unless a run showed the older one, then `parent_ids`, only in the
-        Claude API form the entries name, so a provider's own form of it is checked as the alias."""
+        see it, only where a list is set: `maybe_later` unless a run showed the older one, then `parent_ids`."""
         if self.allowed.allow is None and not self.allowed.deny:
             return {}
-        return {**{n: i for n, i in self.maybe_later.items() if not self._ran_older(n)},
-                **{n: m for n, m in self.parent_ids.items() if m.startswith("claude-")}}
+        return {**{n: i for n, i in self.maybe_later.items() if not self._ran_older(n)}, **self.parent_ids}
 
     def with_parent(self, model: object) -> Snapshot:
         """This snapshot for a subagent of a conversation on `model`, sharing every value the parent doesn't change."""

@@ -91,10 +91,9 @@ def _layers(raw: object) -> dict[str, dict]:
 
 
 def _blocked_family(reg: Registry, entry: str) -> str | None:
-    """The registry model a deny entry blocks whole: one naming the family with no version; a version or a variant such
-    as sonnet[1m] blocks that model only."""
-    e = entry.strip().lower()
-    if e in MODE_ALIASES or "[" in e:
+    """The registry model a deny entry blocks whole: one naming the family with no version; a version blocks that model only."""
+    e = _bare(entry)
+    if e in MODE_ALIASES:
         return None
     if e in reg.models:
         return e
@@ -156,8 +155,8 @@ class Allowlist:
                   ids: Mapping[str, str] | None = None) -> set[str]:
         """Registry models the lists leave open: an allow entry opens its family (claude-opus-4-6 permits opus), or the one
         whose ANTHROPIC_DEFAULT_<FAMILY>_MODEL it equals. `Snapshot.alias_runs` says which version runs there. A deny entry
-        closes a family, and where the alias doesn't move, the one whose alias runs the version it names: that in `ids`
-        (`Snapshot.list_ids`), else the provider's own."""
+        closes a family, and where the alias doesn't move, the one whose alias runs the version it names: the user's pin,
+        that in `ids` (`Snapshot.list_ids`), else the provider's own."""
         names = set(reg.models)
         if self.allow is not None:
             names &= {reg.family(e, twins=False) for e in _effective(reg, self.allow)} | set(self._native(reg)) | self._pinned(reg)
@@ -168,7 +167,8 @@ class Allowlist:
         if self.provider in SUBSTITUTING:
             return names
         runs, denied = {**(reg.older_aliases.get(self.provider or "") or {}), **(ids or {})}, replace(self, allow=None)
-        return {n for n in names if n not in reg.newest or n in sendable or denied.lists_permit(reg, n, runs.get(n, reg.newest[n]))}
+        return {n for n in names if n not in reg.newest or n in sendable
+                or denied.lists_permit(reg, n, (_pin(n) or "").strip().lower() or runs.get(n, reg.newest[n]))}
 
     def _pinned(self, reg: Registry) -> set[str]:
         """The families whose ANTHROPIC_DEFAULT_<FAMILY>_MODEL is an allow entry."""
@@ -179,7 +179,7 @@ class Allowlist:
         """The ID family `name`'s alias runs where it, or the user's pin, resolves to `runs`: that ID where the lists permit it,
         else the version Claude Code moves the alias to (`blocked_aliases` in models.json), or "" where the call runs on `near`,
         the conversation's model. `later` is a Claude Code from `later_from` on."""
-        if self.allow is None and not (self.deny and self.provider in SUBSTITUTING):
+        if self.allow is None and not self.deny:
             return runs
         if _pin(name):
             if self.lists_permit(reg, name, runs.strip().lower()):
@@ -263,12 +263,11 @@ class Allowlist:
                        or asked.startswith(e + "-") and (prefix or re.fullmatch(r"\d{8}", asked[len(e) + 1:]))
                        for e in entries)
 
-        bare = model_id.split("[")[0]  # availableModels drops a [1m] suffix from the entry and the request
+        bare = model_id.split("[")[0]  # both lists drop a [1m] suffix from the entry and the request
         if self.allow is not None and not names((e.lower().split("[")[0] for e in _effective(reg, self.allow)), not self.exact, bare):
             return False
-        # A deny entry catches the request with and without the suffix; one written with it blocks that variant only.
-        denied = {form for e in map(str.lower, self.deny or ()) for form in (e, _claude_form(e))}
-        return not any(names(denied, True, asked) for asked in (model_id, bare))
+        denied = {form for e in map(_bare, self.deny or ()) for form in (e, _claude_form(e))}
+        return not any(names(denied, True, asked) for asked in (bare, _claude_form(bare)))
 
     def permits_id(self, reg: Registry, name: str, model_id: str) -> bool:
         """Whether the full ID of family `name` may be sent: the lists let it run and modelOverrides doesn't rule it out."""
