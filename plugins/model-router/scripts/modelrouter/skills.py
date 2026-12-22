@@ -527,9 +527,14 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
             base = router.SESSION if info["inherits"] else router.claude_code_runs(
                 reg, info["model"], {"name": agent, **definition}, options.subagent_model, options.force, closed, None,
                 frozenset(), facts)
+            caller = hook_input.get("model") if hook_input.get("agent_id") else None
             if base == router.SESSION:
+                if hook_input.get("agent_id") and guarded:
+                    continue
                 from . import spawn
-            parent = spawn.shared(hook_input, snap)[0] if base == router.SESSION else None
+            # In a subagent the hook input names the model the caller runs on, and the fork runs on that same one.
+            parent = None if base != router.SESSION else reg.family(caller) or snap.placed(caller) if caller else \
+                spawn.shared(hook_input, snap)[0]
             if base == router.SESSION and not info["inherits"]:
                 base = router.explore_under_fable(reg, facts, options, {"name": agent, **definition}, parent, base)
                 if base is None:
@@ -539,17 +544,21 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                                      f"user set and {it} can't run. Ask the user to {NO_LIMIT}.")
                     continue
             if base == router.SESSION:
-                why = router.session_line(reg, facts, options, parent) if limited else ""
+                why = "" if not limited else router.session_line(reg, facts, options, parent) if not caller or not parent else \
+                    f"{parent}, {where}" if (where := router._bounds(reg, options, parent)) else ""
                 if why:
                     fix = (f"name a model or an agent in the skill ({shown}){renew}, or to change the session's model, "
-                           "or max_tier or min_tier in /config") if path else \
-                        f"change the session's model, or max_tier or min_tier in /config, or to {LET_MOD}" if parent else \
+                           "or max_tier or min_tier in /config") if path and not (caller and parent) else \
+                        f"name a model or an agent in the skill ({shown}){renew}, or to change max_tier or min_tier in /config" \
+                        if path else \
+                        f"change the session's model, or max_tier or min_tier in /config, or to {LET_MOD}" if parent and not caller else \
                         ("set CLAUDE_CODE_SUBAGENT_MODEL, or the model of a general-purpose agent file, to one inside max_tier "
                          f"and min_tier, or to {LET_MOD}, or to {NO_LIMIT}")
                     if not path and search.doubt is not None and search.doubt[1] == "changed":
                         # A restart offers the start copy again, which runs over the bundled skill.
                         fix += f", or to {NEW_SESSION} to run {_shown(search.doubt[0], snap.project)} instead"
-                    runs = "the session's model" if parent else "the model of the session or agent that called it"
+                    runs = "the model of the agent that called it" if caller and parent else \
+                        "the session's model" if parent else "the model of the session or agent that called it"
                     return _deny(f"{owner} forks a subagent that runs on {runs}, {why}, so it can't run"
                                  f"{f': the model lists in settings close {reg.family(shut)}' if shut else ''}. Ask the user to {fix}.")
                 continue
@@ -636,11 +645,11 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
 
 
 def _guarded(snap: settings.Snapshot, facts: router.Facts) -> bool:
-    """Whether the mod's step guard, where the mod runs, holds every fork to the limits: it leaves a request alone only on
-    a model a subagent variable may pin past them."""
+    """Whether the mod's step guard, where the mod runs, holds every fork to the limits. It leaves a request alone on a
+    model a subagent variable may pin past them and, with no max_tier, on one it can't place."""
     reg, options = snap.registry, snap.options
     pins = [pin for pin in (options.subagent_model, options.workflow_model) if pin and pin.strip().lower() != "inherit"]
-    return all(runs in reg.models and not router._bounds(reg, options, runs)
+    return options.cap is not None and all(runs in reg.models and not router._bounds(reg, options, runs)
                for runs in (router.runs_as(reg, facts, pin) for pin in pins))
 
 

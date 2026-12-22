@@ -2092,6 +2092,68 @@ class AForkThatNamesItsOwnModelNeedsNoAgentFile(SkillCase):
         self.assertEqual(self.asked(), "")
 
 
+class AForkASubagentCallsIsJudgedByThatAgentsModel(SkillCase):
+    def setUp(self):
+        super().setUp()
+        self.session_on("claude-fable-5-2")
+        self.options(max_tier="sonnet")
+        self.put("context: fork\n")
+
+    def called(self, model: str | None, name: str = "forky") -> str:
+        """The refusal's text for a Skill call from a subagent whose model the hook input gives as `model`."""
+        out = hooks.pre_skill({"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill", "agent_id": "a1",
+                               "agent_type": "general-purpose", "tool_input": {"skill": name}, **({"model": model} if model else {})})
+        return ((out or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason", "")
+
+    def test_it_runs_inside_the_limits_and_is_refused_outside_them(self):
+        for front in ("context: fork\n", "context: fork\nmodel: inherit\n"):
+            with self.subTest(front=front):
+                self.put(front)
+                self.assertEqual(self.called("claude-sonnet-5-6"), "")
+                self.assertEqual(self.called("claude-haiku-5-5"), "")
+                text = self.called("claude-opus-5-6")
+                self.assertIn("the model of the agent that called it, opus, above the max_tier", text)
+                self.assertNotIn("change the session's model", text)
+        self.options(min_tier="sonnet")
+        self.assertIn("haiku, below the min_tier", self.called("claude-haiku-5-5"))
+
+    def test_the_id_counts_as_it_is_whatever_the_alias_runs(self):
+        self.options(ANTHROPIC_DEFAULT_SONNET_MODEL="claude-fable-5-2")
+        self.assertEqual(self.called("claude-sonnet-5-6"), "")
+        self.assertIn("fable, above", self.called("claude-fable-5-2"))
+
+    def test_a_model_the_hook_cannot_place_or_does_not_get_refuses(self):
+        for model in (None, "my-odd-arn"):
+            with self.subTest(model=model):
+                self.assertIn("agent that called it, which the router can't tell", self.called(model))
+
+    def test_the_variable_and_the_agents_file_still_come_first(self):
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus")
+        self.assertIn("on opus, above", self.called("claude-sonnet-5-6"))
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="inherit")
+        self.agent("general-purpose", "opus")
+        self.assertIn("on opus, above", self.called("claude-sonnet-5-6"))
+
+    def test_explore_called_by_a_fable_agent_is_judged_as_opus(self):
+        self.put("context: fork\nagent: Explore\n")
+        self.assertIn("on opus, above", self.called("claude-fable-5-2"))
+        self.options(max_tier="opus")
+        self.assertEqual(self.called("claude-fable-5-2"), "")
+
+    def test_the_mods_guard_holds_it_on_any_model(self):
+        self.held()
+        self.assertEqual(self.called("claude-opus-5-6"), "")
+        self.assertEqual(self.called(None), "")
+        self.options(CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="opus")
+        self.assertIn("opus, above the max_tier", self.called("claude-opus-5-6"))
+
+    def test_with_a_floor_alone_the_guard_leaves_an_unknown_model_so_the_hook_refuses_it(self):
+        self.held()
+        self.options(max_tier="none", min_tier="sonnet")
+        self.assertEqual(self.called("claude-opus-5-6"), "")
+        self.assertIn("which the router can't tell", self.called("my-odd-arn"))
+
+
 class AForkOnAModelTheListsClose(SkillCase):
     """Measured on Claude Code 2.1.351, 2.1.352 and 2.1.354: a fork whose skill or agent names a model availableModels
     leaves out runs on CLAUDE_CODE_SUBAGENT_MODEL, else on the session's model."""
