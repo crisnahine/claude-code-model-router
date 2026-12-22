@@ -116,7 +116,7 @@ def _newest(snap: settings.Snapshot, decision: dict, facts: Facts) -> str | None
     full ID. This plugin's implementer runs on its file's family by the router's choice, unless the call named one, and a full
     ID the agent's file or CLAUDE_CODE_SUBAGENT_MODEL names never ran on the alias."""
     from . import spawn as procedure
-    if decision["action"] == "deny" or decision["version"] and (
+    if decision["action"] == "deny" or not decision["model"] or decision["version"] and (
             decision["action"] != "rewrite" or procedure.exact(snap, decision)):
         return None
     model, named = decision["model"], facts.tool_input.get("model")
