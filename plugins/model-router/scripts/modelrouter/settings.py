@@ -409,7 +409,7 @@ def list_layers(project: Path, sources: list, read: dict | None = None) -> dict:
         if source == "policy":
             pairs = next((pairs for pairs in _managed_sources(read) if any("availableModels" in d for _, d in pairs)), [])
         else:
-            pairs = _source(paths, source, read)
+            pairs = _flag_layers(read, sourced=True) or [] if source == "flag" else _source(paths, source, read)
         lists = [d["availableModels"] for _, d in pairs if isinstance(d.get("availableModels"), list)]
         if lists:
             found[source] = {"availableModels": [entry for entries in lists for entry in entries]}
@@ -1445,7 +1445,7 @@ class Snapshot:
         """The lists as Claude Code applies them: each source as the mod read it, else `availableModels` and the managed
         `deniedModels` as the settings files hold them, for a hook that runs before the mod sends its layers, such as SessionStart."""
         from . import allowlist
-        missing = [s for s in ("policy", "user", "project", "local") if s not in self.allowed.sent]
+        missing = [s for s in ("policy", "user", "project", "local", "flag") if s not in self.allowed.sent]
         if not missing:
             return self.allowed
         layers = {s: layer for s, layer in self.allowed.efforts if s in self.allowed.sent}

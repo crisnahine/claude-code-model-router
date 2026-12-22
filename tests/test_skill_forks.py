@@ -2048,6 +2048,49 @@ class AForkSkillThatNamesNoModelRunsOnTheSessionsModel(SkillCase):
         self.assertEqual(self.asked(), "")
 
 
+class AForkOnAModelTheListsClose(SkillCase):
+    """Measured on Claude Code 2.1.351, 2.1.352 and 2.1.354: a fork whose skill or agent names a model availableModels
+    leaves out runs on CLAUDE_CODE_SUBAGENT_MODEL, else on the session's model."""
+
+    def setUp(self):
+        super().setUp()
+        self.session_on("claude-opus-5-5")
+        self.options(max_tier="sonnet")
+        self.settings_file({"availableModels": ["opus", "sonnet"]})
+        self.agent("haikuy", "haiku")
+
+    def test_is_judged_by_the_sessions_model(self):
+        for front in ("model: haiku\n", "agent: haikuy\n"):
+            with self.subTest(front=front):
+                self.put("context: fork\n" + front)
+                self.assertIn("the session's model, opus, above the max_tier", self.asked())
+                self.assertIn("the model lists in settings close haiku", self.asked())
+        self.put("context: fork\nmodel: sonnet\n")
+        self.assertEqual(self.asked(), "")
+        self.session_on("claude-sonnet-5-5")
+        self.put("context: fork\nmodel: haiku\n")
+        self.assertEqual(self.asked(), "")
+
+    def test_a_list_the_settings_flag_gives_counts(self):
+        (self.project / ".claude" / "settings.json").unlink()
+        self.put("context: fork\nmodel: haiku\n")
+        self.assertEqual(self.asked(), "")
+        with mock.patch.object(settings.launch, "argv", lambda pid: ["claude", "--settings", '{"availableModels": ["opus"]}']):
+            self.assertIn("the session's model, opus", self.asked())
+
+    def test_an_exact_id_the_list_names_still_runs(self):
+        self.settings_file({"availableModels": ["opus", "claude-haiku-4-5-20251001"]})
+        self.put("context: fork\nmodel: claude-haiku-4-5-20251001\n")
+        self.assertEqual(self.asked(), "")
+
+    def test_the_mod_holds_it_unless_a_variable_may_pin_it_past_the_limit(self):
+        self.held()
+        self.put("context: fork\nmodel: haiku\n")
+        self.assertEqual(self.asked(), "")
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus")
+        self.assertIn("opus", self.asked())
+
+
 class ATypedSkillIsHeldToTheUsersLimits(SkillCase):
     """A typed /name runs a skill with no tool call, so the Skill hook never sees it; the hook on the expansion of a typed
     command (UserPromptExpansion, which Claude Code 2.1.337 and later fire with the command's name) blocks a fork skill that

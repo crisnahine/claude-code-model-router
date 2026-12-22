@@ -405,6 +405,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
     reg, bound = snap.registry, None
     facts = router.Facts(agent=name, tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
     mod = limited and session.mod_runs(hook_input.get("session_id"), snap.options)
+    guarded = mod and _guarded(snap, facts)
     try:
         files, cut, search = ([], False, _Search()) if bundled else \
             _files(name, snap.project, limited, None if limited else time.monotonic() + OPEN_SECONDS, limited, mod, snap.read,
@@ -515,8 +516,12 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                                  f"Claude Code if the file changed after this session started), or to {NO_LIMIT}.")
                 continue
             # `model: inherit` on the skill is the session's model, ahead of the agent's own and the force variable.
+            closed = _closed(snap, info["model"], definition.get("model"), options.subagent_model) \
+                if limited and not guarded else frozenset()
+            shut = _named(info, definition, options)
+            shut = shut if reg.family(shut) in closed else None
             base = router.SESSION if info["inherits"] else router.claude_code_runs(
-                reg, info["model"], {"name": agent, **definition}, options.subagent_model, options.force, frozenset(), None,
+                reg, info["model"], {"name": agent, **definition}, options.subagent_model, options.force, closed, None,
                 frozenset(), facts)
             if base == router.SESSION:
                 from . import spawn
@@ -541,7 +546,8 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                         # A restart offers the start copy again, which runs over the bundled skill.
                         fix += f", or to {NEW_SESSION} to run {_shown(search.doubt[0], snap.project)} instead"
                     runs = "the session's model" if parent else "the model of the session or agent that called it"
-                    return _deny(f"{owner} forks a subagent that runs on {runs}, {why}, so it can't run. Ask the user to {fix}.")
+                    return _deny(f"{owner} forks a subagent that runs on {runs}, {why}, so it can't run"
+                                 f"{f': the model lists in settings close {reg.family(shut)}' if shut else ''}. Ask the user to {fix}.")
                 continue
             if base not in reg.models:
                 if limited:
@@ -556,7 +562,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
                 where = f"above the session's model ({bound}), the most a project's skill runs on with no max_tier set" \
                     if bound and reg.stronger(base, bound) else ""
             if where:
-                named = _named(info, definition, options)
+                named = options.subagent_model if shut else _named(info, definition, options)
                 moved = router._moved_text(reg, facts, named)
                 if info.get("held"):
                     return _deny(_held_line(info, path, skill, it, f"{cfg.plain(named, None) or base if moved else base}"
@@ -623,6 +629,25 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, bundled: bool =
     if not limited:
         _end_waits([*(path for path, _ in files), *search.copies])
     return None
+
+
+def _guarded(snap: settings.Snapshot, facts: router.Facts) -> bool:
+    """Whether the mod's step guard, where the mod runs, holds every fork to the limits: it leaves a request alone only on
+    a model a subagent variable may pin past them."""
+    reg, options = snap.registry, snap.options
+    pins = [pin for pin in (options.subagent_model, options.workflow_model) if pin and pin.strip().lower() != "inherit"]
+    return all(runs in reg.models and not router._bounds(reg, options, runs)
+               for runs in (router.runs_as(reg, facts, pin) for pin in pins))
+
+
+def _closed(snap: settings.Snapshot, *names: str | None) -> frozenset[str]:
+    """The families availableModels and deniedModels close to a fork, but for one an exact ID in `names` still runs on."""
+    reg, lists = snap.registry, snap.listed
+    if lists.allow is None and lists.deny is None:
+        return frozenset()
+    closed = frozenset(reg.models) - lists.permitted(reg, frozenset(), snap.list_ids)
+    return closed - {family for name in names if isinstance(name, str) and (family := reg.family(name)) in closed
+                     and name.strip().lower() != family and lists.lists_permit(reg, family, name)}
 
 
 def _nested_rel(path: Path, project: Path, dated: bool = True) -> str | None:
