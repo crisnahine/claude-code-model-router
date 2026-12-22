@@ -2154,6 +2154,37 @@ class AForkASubagentCallsIsJudgedByThatAgentsModel(SkillCase):
         self.assertIn("which the router can't tell", self.called("my-odd-arn"))
 
 
+class AForkToAnAgentMoreThanOneFileNames(SkillCase):
+    def setUp(self):
+        super().setUp()
+        self.session_on("claude-opus-5-6")
+        self.options(max_tier="opus")
+        self.put("context: fork\nagent: worker\n")
+        self.agents = self.project / ".claude" / "agents"
+
+    def twin(self, model: str, file: str = "second") -> None:
+        self.agent(file, model)
+        path = self.agents / f"{file}.md"
+        path.write_bytes(path.read_bytes().replace(f"name: {file}".encode(), b"name: worker"))
+
+    def test_runs_where_every_one_fits_the_limits(self):
+        self.agent("worker", "haiku")
+        self.twin("sonnet")
+        self.assertEqual(self.asked(), "")
+        self.twin("fable")
+        self.assertIn("on fable, above", self.asked())
+        self.twin("inherit")
+        self.assertEqual(self.asked(), "")
+        self.session_on("claude-fable-5-2")
+        self.assertIn("the session's model, fable, above", self.asked())
+
+    def test_a_file_the_reader_cannot_place_beside_them_refuses(self):
+        self.agent("worker", "haiku")
+        self.twin("sonnet")
+        (self.agents / "odd.md").write_bytes(b"---\nname: worker\ndescription: d\nmodel: [a\n---\nx\n")
+        self.assertIn("can't be found or read", self.asked())
+
+
 class AForkOnAModelTheListsClose(SkillCase):
     """Measured on Claude Code 2.1.351, 2.1.352 and 2.1.354: a fork whose skill or agent names a model availableModels
     leaves out runs on CLAUDE_CODE_SUBAGENT_MODEL, else on the session's model."""
