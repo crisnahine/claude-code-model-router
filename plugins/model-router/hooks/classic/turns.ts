@@ -65,6 +65,13 @@ export async function onPrompt(hook: Hook): Promise<Answer> {
   return { said, ...(shown ? { shown } : {}) }
 }
 
+/** The model a session starts on or was switched to. A typed command tells none, and it may start an agent on it. */
+export async function onModel(hook: Hook): Promise<Answer> {
+  const { to_model: to } = hook.input
+  await hook.store.edit(was => seen(typeof to === 'string' && to ? { ...hook, model: to } : hook, was))
+  return null
+}
+
 /** The person typed a skill or a command, which no tool call carries. */
 export async function onCommand(hook: Hook): Promise<Answer> {
   const name = String(hook.input.command_name ?? '')

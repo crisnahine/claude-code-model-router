@@ -5,6 +5,20 @@
   "hooks": {
     "SessionStart": [
       {
+        "matcher": "startup|resume|clear|fork",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/hook.sh",
+              "opened"
+            ],
+            "timeout": 10
+          }
+        ]
+      },
+      {
         "matcher": "compact",
         "hooks": [
           {
@@ -13,6 +27,21 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/scripts/hook.sh",
               "compacted"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostModelSwitch": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/hook.sh",
+              "switched"
             ],
             "timeout": 10
           }

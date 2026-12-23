@@ -2,7 +2,7 @@
 
 // hooks/classic/main.ts
 import { homedir } from "node:os";
-import { dirname as dirname4 } from "node:path";
+import { dirname as dirname5 } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // hooks/core/text.ts
@@ -2554,11 +2554,30 @@ function toolsIn(entry) {
   items = items.map((item) => item.trim().replace(/^(["'])(.*)\1$/, "$2")).filter((item) => item);
   return items.length && items.every((item) => TOOL.test(item) && !NOT_TEXT.test(item)) ? items : null;
 }
+function headIn(raw) {
+  const text2 = raw.replaceAll("\r\n", "\n");
+  const opener = OPENER.exec(text2);
+  if (!opener) return null;
+  const rest = text2.slice(opener[0].length);
+  const close = rest.indexOf("---");
+  return close < 0 ? void 0 : rest.slice(0, close);
+}
+function skillIn(text2) {
+  const head = headIn(text2);
+  const keys = head ? entries(head) : head === void 0 ? null : /* @__PURE__ */ new Map();
+  if (!keys) return { name: void 0, forks: head === void 0 || /fork/i.test(head), agent: void 0, model: void 0, effort: void 0 };
+  const [name, context] = [keys.get("name"), word(keys.get("context"))];
+  return {
+    name: name ? textOf(name) ?? void 0 : null,
+    forks: context === void 0 || context?.toLowerCase() === "fork",
+    agent: word(keys.get("agent")),
+    model: word(keys.get("model")),
+    effort: word(keys.get("effort"))
+  };
+}
 function readAgent(text2) {
-  const opener = OPENER.exec(text2.replaceAll("\r\n", "\n"));
-  const rest = text2.replaceAll("\r\n", "\n").slice(opener?.[0].length ?? 0);
-  const close = opener ? rest.indexOf("---") : -1;
-  const keys = close < 0 ? /* @__PURE__ */ new Map() : entries(rest.slice(0, close));
+  const head = headIn(text2);
+  const keys = head ? entries(head) : /* @__PURE__ */ new Map();
   const [model, effort] = [word(keys?.get("model")), word(keys?.get("effort"))];
   const inherits = model?.toLowerCase() === "inherit";
   return {
@@ -2791,13 +2810,13 @@ async function filesIn(folder, depth = 0) {
 async function rootsOf(host2, { config }, plugin) {
   if (plugin === "model-router") return [host2.plugin];
   const installs = parsed(await textOf2(join2(config, "plugins/installed_plugins.json")).catch(() => null)).plugins;
-  const roots = Object.entries(installs && typeof installs === "object" ? installs : {}).filter(([id]) => id.split("@")[0] === plugin).flatMap(([, copies]) => Array.isArray(copies) ? copies.map((copy) => copy?.installPath) : []);
+  const roots = Object.entries(installs && typeof installs === "object" ? installs : {}).filter(([id]) => plugin === null || id.split("@")[0] === plugin).flatMap(([, copies]) => Array.isArray(copies) ? copies.map((copy) => copy?.installPath) : []);
   return [...new Set(roots.filter((path) => typeof path === "string" && !!path))];
 }
-async function pluginFolders(root) {
-  const { agents } = parsed(await textOf2(join2(root, ".claude-plugin/plugin.json")).catch(() => null));
-  const named2 = (Array.isArray(agents) ? agents : [agents]).filter((path) => typeof path === "string" && !path.includes(".."));
-  return [join2(root, "agents"), ...named2.map((path) => join2(root, path))];
+async function pluginFiles(root, kind) {
+  const value = parsed(await textOf2(join2(root, ".claude-plugin/plugin.json")).catch(() => null))[kind];
+  const listed2 = isDict(value) ? Object.entries(value).map(([name, one]) => [isDict(one) ? one.source : one, name]) : (Array.isArray(value) ? value : [value]).map((one) => [one]);
+  return [{ path: join2(root, kind) }, ...listed2.flatMap(([path, name]) => typeof path === "string" && !path.includes("..") ? [{ path: join2(root, path), ...name ? { name } : {} }] : [])];
 }
 var nameIn = (text2) => {
   const line = /^name:[ \t]*(.*?)[ \t]*$/m.exec(text2.split("---")[1] ?? "")?.[1];
@@ -2818,7 +2837,7 @@ function finder(host2, place) {
   return async (agent) => {
     const [plugin, leaf] = agent.includes(":") ? [agent.split(":")[0], agent.split(":").at(-1)] : [null, agent];
     if (plugin) {
-      const texts = await Promise.all((await Promise.all((await rootsOf(host2, place, plugin)).map(pluginFolders))).flat().map(textsIn));
+      const texts = await Promise.all((await Promise.all((await rootsOf(host2, place, plugin)).map((root) => pluginFiles(root, "agents")))).flat().map(({ path }) => textsIn(path)));
       return texts.includes(null) ? unseen(agent) : definitionOf(agent, { source: "plugin", description: null }, texts.flat());
     }
     for (const [folder, source] of folders) {
@@ -3661,50 +3680,100 @@ function policyText(setup, agents) {
 }
 
 // hooks/classic/skills.ts
-import { join as join6 } from "node:path";
-async function filesOf(host2, place, name) {
-  if (!/^[\w.-]+(?::[\w.-]+)*$/.test(name) || name.includes("..")) return [];
+import { readdir as readdir5 } from "node:fs/promises";
+import { basename as basename2, dirname as dirname4, join as join6, relative } from "node:path";
+var SKILLS = 2e3;
+var FOLDERS = 2e4;
+var DEPENDENCIES = "node_modules";
+async function filesAt(paths) {
+  const texts = await Promise.all(paths.map(async (path) => ({ path, text: await headOf(path) })));
+  return texts.flatMap(({ path, text: text2 }) => text2 === null ? [] : [{ path, skill: skillIn(text2) }]);
+}
+async function skillFolders(top) {
+  const found = [];
+  const last = [];
+  let left = FOLDERS;
+  for (let level = [top]; level.length && left > 0; ) {
+    const now = level.slice(0, left);
+    left -= now.length;
+    const listed2 = await Promise.all(now.map((folder) => readdir5(folder, { withFileTypes: true }).then((entries2) => entries2.filter((one) => one.isDirectory() || one.name === ".claude").map((one) => join6(folder, one.name)), () => [])));
+    level = [];
+    for (const path of listed2.flat()) {
+      const name = basename2(path);
+      if (name === ".claude") found.push(join6(path, "skills"));
+      else if (name !== ".git") (name === DEPENDENCIES ? last : level).push(path);
+    }
+    if (!level.length) level = last.splice(0);
+  }
+  return found;
+}
+async function skillsIn(folder) {
+  const names2 = await readdir5(folder).catch((error) => isMissing(error) ? [] : null);
+  return names2 && names2.length <= SKILLS ? [join6(folder, "SKILL.md"), ...names2.map((name) => join6(folder, name, "SKILL.md"))] : null;
+}
+var commandIn = (folder, parts) => /\.md$/i.test(folder) ? basename2(folder).slice(0, -3) === parts.at(-1) ? [folder] : [] : parts.some((part) => /[\\/]|^\.\.?$/.test(part)) ? [] : [`${join6(folder, ...parts)}.md`];
+var answers = ({ path, skill: { name } }, names2) => name === void 0 || names2.some((one) => [basename2(dirname4(path)), name].some((own2) => own2?.toLowerCase() === one.toLowerCase()));
+async function filesOf({ host: host2, place }, name, isWide) {
   const parts = name.split(":");
-  const under = (folder, path) => [join6(folder, "skills", ...path, "SKILL.md"), join6(folder, "commands", ...path.slice(0, -1), `${path.at(-1)}.md`)];
-  if (parts.length > 1) {
-    const roots = await rootsOf(host2, place, parts[0]);
-    if (roots.length) return roots.flatMap((root) => under(root, parts.slice(1)));
-  }
-  return [join6(host2.managed, ".claude"), place.config, ...place.near.map((folder) => join6(folder, ".claude"))].flatMap((folder) => under(folder, parts));
+  const names2 = [name, parts.at(-1)];
+  const own2 = [join6(host2.managed, ".claude"), place.config];
+  const settled2 = /[\\/:]|^\.\.?$/.test(name) ? [] : await filesAt(own2.map((folder) => join6(folder, "skills", name, "SKILL.md")));
+  if (settled2.length) return settled2.slice(0, 1);
+  const starts = [...place.near, ...place.main ? [place.main] : []].map((folder) => join6(folder, ".claude"));
+  const named2 = parts.length > 1 ? await rootsOf(host2, place, parts[0]) : [];
+  const roots = named2.length ? named2 : await rootsOf(host2, place, null);
+  const [below2, pluginSkills, pluginCommands] = await Promise.all([
+    isWide ? skillFolders(place.near.at(-1)) : [],
+    Promise.all(roots.map((root) => pluginFiles(root, "skills"))),
+    Promise.all(roots.map((root) => pluginFiles(root, "commands")))
+  ]);
+  const folders = [.../* @__PURE__ */ new Set([...starts.map((folder) => join6(folder, "skills")), ...below2, ...own2.map((folder) => join6(folder, "skills")), ...pluginSkills.flat().map(({ path }) => path)])];
+  const listed2 = await Promise.all(folders.map(skillsIn));
+  if (listed2.includes(null)) return null;
+  const commands = [
+    ...[...own2, ...starts].flatMap((folder) => commandIn(join6(folder, "commands"), parts)),
+    ...pluginCommands.flat().flatMap(({ path, name: own3 }) => own3 === parts.at(-1) ? [path] : commandIn(path, named2.length ? parts.slice(1) : parts))
+  ];
+  const [skills, typed] = await Promise.all([filesAt(listed2.flat()), filesAt(commands)]);
+  return [...skills.filter((file) => answers(file, names2)), ...typed];
 }
-async function skillOf(host2, place, name) {
-  for (const path of await filesOf(host2, place, name)) {
-    const text2 = await headOf(path);
-    if (text2 === null) continue;
-    const head = /^\ufeff?---[^\S\n]*\n([^]*?)\n---/.exec(text2)?.[1] ?? "";
-    const value = (key) => new RegExp(`^${key}:[ \\t]*(["']?)([\\w:.-]+)\\1[ \\t]*(?:#.*)?$`, "m").exec(head)?.[2] ?? null;
-    const { model, effort } = definitionOf(name, { source: "plugin", description: null }, [{ path: `${name.split(":").at(-1)}.md`, text: text2 }]);
-    return { forks: value("context") === "fork", agent: value("agent"), model: model ?? null, effort: isEffort(effort) ? effort : null };
-  }
-  return null;
-}
-async function outside2(hook, found, { agent, model }) {
+var HOW = "max_tier or min_tier in /config";
+async function outside2(hook, found, { path, skill: { agent, model } }) {
   const { setup } = found;
-  const { cap, floor } = setup.input.options;
+  const { reg, input: { options: { cap, floor } } } = setup;
   const type = agent ?? "general-purpose";
   const toolInput = { subagent_type: type, prompt: "", description: "", ...model ? { model } : {} };
-  const { answer: answer3, decision: { was } } = routeCall(setup, { agent: type, toolInput, definition: await found.define(type), kind: "subagent", ...aroundOf(hook, found), last: null });
-  if (answer3?.deny !== void 0) return answer3.deny;
-  const { reg } = setup;
+  const definition = await found.define(type);
+  const { answer: answer3, decision: { was } } = routeCall(setup, { agent: type, toolInput, definition, kind: "subagent", ...aroundOf(hook, found), last: null });
   const ran2 = was && (setup.runs().get(was) ?? was);
-  const limit = cap && reg.stronger(ran2, cap) ? `above the max_tier you set (${cap})` : floor && reg.stronger(floor, ran2) ? `below the min_tier you set (${floor})` : null;
-  return limit && `Model Router: this skill starts an agent of its own on ${isPlain(ran2) ? ran2 : "another model"}, ${limit}, so it can't run. Another \`model\` in the skill's file lets it, or max_tier or min_tier in /config.`;
+  const under = relative(hook.place.near.at(-1), path);
+  const file = under.startsWith("..") ? path : under;
+  const change = `Another \`model\` in ${/^[\w@.:/\\ -]{1,200}$/.test(file) ? file : "the skill's file"} lets it, or ${HOW}.`;
+  const isHidden = agent === void 0 || model === void 0 || !model && !!(definition?.unread || definition?.modelUnread);
+  if (isHidden || !reg.has(ran2)) {
+    const isEarly = !isHidden && !setup.input.sessionModel;
+    return `Model Router: this skill starts an agent of its own on a model that can't be told${isEarly ? " before this session has answered once" : ""}, so nothing shows it stays inside your max_tier and min_tier, and it can't run${isEarly ? " yet. Send another prompt first" : ""}. ${change}`;
+  }
+  if (cap && reg.stronger(ran2, cap)) return `Model Router: this skill starts an agent of its own on ${ran2}, above the max_tier you set (${cap}), so it can't run. ${change}`;
+  if (floor && reg.stronger(floor, ran2)) return `Model Router: this skill starts an agent of its own on ${ran2}, below the min_tier you set (${floor}), so it can't run. ${change}`;
+  return answer3?.deny ?? null;
 }
 async function startsSkill(hook, name) {
-  const skill = await skillOf(hook.host, hook.place, name);
-  if (!skill) return null;
   const found = await look(hook);
   const { mode, cap, floor } = found.world.options;
   if (mode !== "auto") return null;
-  if (skill.forks) return cap || floor ? outside2(hook, found, skill) : null;
-  const { effort } = skill;
+  const isHeld = !!cap || !!floor;
+  const files = await filesOf(hook, name, isHeld);
+  if (isHeld) {
+    if (!files) return `Model Router: a folder of skills here can't be read, or holds over ${SKILLS} of them, so nothing shows whether this one stays inside your max_tier and min_tier, and it can't run. Change ${HOW} to run it.`;
+    for (const file of files) {
+      const refused2 = file.skill.forks ? await outside2(hook, found, file) : null;
+      if (refused2) return refused2;
+    }
+  }
+  const { forks, effort } = files?.[0]?.skill ?? {};
   const prompt = hook.input.prompt_id;
-  if (effort && !hook.agentId && typeof prompt === "string") await hook.store.edit((was) => ({ ...was, turn: { prompt, effort } }));
+  if (!forks && isEffort(effort) && !hook.agentId && typeof prompt === "string") await hook.store.edit((was) => ({ ...was, turn: { prompt, effort } }));
   return null;
 }
 
@@ -3749,6 +3818,11 @@ async function onPrompt(hook) {
   const [scene, checks] = await Promise.all([sceneOf(hook, found, OWN), isReport ? withOwnChecks(hook, found.session) : []]);
   const said = await tell(hook, (was) => atPrompt(counting(was, checks), scene, { text: text2, isPersons: isPersons(source, text2), isReport }, OWN));
   return { said, ...shown2 ? { shown: shown2 } : {} };
+}
+async function onModel(hook) {
+  const { to_model: to } = hook.input;
+  await hook.store.edit((was) => seen(typeof to === "string" && to ? { ...hook, model: to } : hook, was));
+  return null;
 }
 async function onCommand(hook) {
   const name = String(hook.input.command_name ?? "");
@@ -3803,7 +3877,9 @@ var EVENTS = {
   prompt: [onPrompt, "UserPromptSubmit"],
   command: [onCommand, "UserPromptExpansion"],
   stop: [onStop, "Stop"],
-  compacted: [onCompact, "SessionStart"]
+  compacted: [onCompact, "SessionStart"],
+  opened: [onModel, "SessionStart"],
+  switched: [onModel, "PostModelSwitch"]
 };
 function written(answer3, name) {
   const { deny, updated, said = [], shown: shown2 } = answer3 ?? {};
@@ -3830,7 +3906,7 @@ var host = {
   uid: process.getuid?.() ?? null,
   managed: managedFolder(process.platform),
   home: homedir(),
-  plugin: dirname4(dirname4(fileURLToPath(import.meta.url)))
+  plugin: dirname5(dirname5(fileURLToPath(import.meta.url)))
 };
 function giveUp(why) {
   process.stderr.write(`Model Router: ${why instanceof Error ? why.stack : why}

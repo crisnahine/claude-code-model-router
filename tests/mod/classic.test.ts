@@ -367,6 +367,56 @@ test('a skill that starts an agent runs only inside the limits, called or typed,
   assert.match(await m.said('command', { command_name: 'model-router:route' }), /^Model Router's policy here:\n\n[^]*Cap: \*\*sonnet\*\*/)
 })
 
+test('a skill that starts an agent is found wherever Claude Code loads it from, and runs under a limit only where its model is known to be inside', async () => {
+  const forks = (name: string, more = 'model: opus\n') => `---\nname: ${name}\ndescription: x\ncontext: fork\n${more}---\nGo.\n`
+  const at = (files: Dict, options: Dict = { max_tier: 'sonnet' }) => {
+    const m = machine({ files, options })
+    return async (name: string, model: string | null = 'claude-haiku-5-5') =>
+      (await m.send('skill', { tool_name: 'Skill', tool_input: { skill: name }, ...(model ? { model } : {}) }))?.hookSpecificOutput.permissionDecisionReason as string | undefined
+  }
+  const nested = 'repo/apps/web/.claude/skills'
+  // Below the start folder: by its folder's name, by its own, and by both under the folder's path.
+  const deep = at({ [`${nested}/deploy/SKILL.md`]: forks('deploy'), [`${nested}/other/SKILL.md`]: forks('fancy'), 'repo/node_modules/dep/.claude/skills/dep/SKILL.md': forks('dep'),
+    'repo/apps/web/.claude/commands/cmd.md': forks('cmd') })
+  for (const name of ['deploy', 'apps/web:deploy', 'other', 'fancy', 'apps/web:fancy', 'dep']) assert.match(await deep(name) ?? '', /starts an agent of its own on opus, above the max_tier you set \(sonnet\)/, name)
+  assert.match((await deep('fancy'))!, /apps\/web\/\.claude\/skills\/other\/SKILL\.md/, 'the file to change')
+  assert.equal(await deep('cmd'), undefined, 'a command below the start folder is none')
+  assert.equal(await deep('code-review'), undefined, "Claude Code's own")
+  // A copy at the root leaves the name open to one below it, and the person's own copy holds it.
+  const calm = '---\nname: deploy\ndescription: x\n---\nGo.\n'
+  assert.match(await at({ [`${nested}/deploy/SKILL.md`]: forks('deploy'), 'repo/.claude/skills/deploy/SKILL.md': `---\nname: deploy\ndescription: x\npaths: none/**\n---\nGo.\n` })('deploy') ?? '', /on opus/)
+  assert.equal(await at({ [`${nested}/deploy/SKILL.md`]: forks('deploy'), 'home/.claude/skills/deploy/SKILL.md': calm })('deploy'), undefined)
+  assert.equal(await at({ 'home/.claude/commands/deploy.md': calm, 'repo/.claude/skills/deploy/SKILL.md': forks('deploy') })('deploy').then(said => /on opus/.test(said ?? '')), true, 'any skill goes before a command')
+  // A plugin's, by its full name and by its bare one, by its folder and by its own name.
+  const plug = (root: string) => ({ 'home/.claude/plugins/installed_plugins.json': { plugins: { 'pack@shop': [{ installPath: root }] } } })
+  const files = { 'home/pack/skills/ship/SKILL.md': forks('send'), 'home/pack/.claude-plugin/plugin.json': { name: 'pack', skills: './more', commands: { mapped: { source: './odd.md' } } }, 'home/pack/odd.md': forks('odd'), 'home/pack/more/late/SKILL.md': forks('late') }
+  const m = machine({ files, options: { max_tier: 'sonnet' } })
+  m.write('home/.claude/plugins/installed_plugins.json', plug(join(m.root, 'home/pack'))['home/.claude/plugins/installed_plugins.json'])
+  for (const skill of ['pack:ship', 'pack:send', 'ship', 'send', 'pack:late', 'late', 'pack:mapped', 'mapped']) {
+    assert.match((await m.send('skill', { tool_name: 'Skill', tool_input: { skill }, model: 'claude-haiku-5-5' }))?.hookSpecificOutput.permissionDecisionReason ?? '', /on opus/, skill)
+  }
+  // Under a limit a model nothing tells is no reason to run.
+  const bare = { 'repo/.claude/skills/go/SKILL.md': forks('go', ''), 'repo/.claude/skills/by/SKILL.md': forks('by', 'agent: nobody\n') }
+  assert.equal(await at(bare)('go'), undefined, 'on the session\'s Haiku')
+  assert.match(await at(bare)('go', null) ?? '', /can't be told/)
+  assert.match(await at(bare, { min_tier: 'sonnet' })('go', null) ?? '', /can't be told/)
+  assert.match(await at(bare)('by') ?? '', /can't be told/)
+  const hidden = (head: string) => at({ 'repo/.claude/skills/odd/SKILL.md': `---\n${head}---\nGo.\n` })('odd')
+  for (const head of ['"context": "fork"\nmodel: haiku\n', 'context: fork\nagent: "\\x64ev"\n', 'context: fork\nmodel: !!str opus\n', `context: fork\ndescription: ${'x'.repeat(30_000)}\nmodel: opus\n`]) assert.match(await hidden(head) ?? '', /can't be told/, head.slice(0, 40))
+  // A typed command tells no model: the session's start and a switch do.
+  const typed = machine({ files: bare, options: { max_tier: 'sonnet' } })
+  const reason = async () => (await typed.send('command', { command_name: 'go' }))?.reason as string | undefined
+  assert.match(await reason() ?? '', /can't be told before this session has answered once.*Send another prompt first\. Another `model` in \.claude/)
+  await typed.send('opened', { source: 'startup', model: 'claude-haiku-5-5' })
+  assert.equal(await reason(), undefined)
+  await typed.send('switched', { from_model: 'claude-haiku-5-5', to_model: 'claude-opus-5-6', source: 'command' })
+  assert.match(await reason() ?? '', /on opus, above/)
+  assert.equal(await at(bare, {})('go', null), undefined, 'no limit, no search')
+  // More skills than anyone keeps hide none.
+  const many = Object.fromEntries(Array.from({ length: 2_100 }, (_, n) => [`repo/.claude/skills/s${n}/x.txt`, '']))
+  assert.match(await at({ ...many, 'repo/.claude/skills/zz/SKILL.md': forks('hidden') })('hidden') ?? '', /on opus|can't be read/)
+})
+
 test('a run goes on record at the effort Claude Code gives it: the agent\'s that started it, else a skill\'s turn, else the variable', async () => {
   const m = machine({ files: { 'home/.claude/skills/calm/SKILL.md': '---\nname: calm\neffort: low\n---\nGo.\n' }, env: { CLAUDE_CODE_SUBAGENT_EFFORT: 'medium' } })
   const recorded = async (more: Dict = {}) => { await m.agent({}, more); return m.session().book.runs.out.t1.effort }

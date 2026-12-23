@@ -101,12 +101,31 @@ function toolsIn(entry: Entry | undefined): string[] | null {
   return items.length && items.every(item => TOOL.test(item) && !NOT_TEXT.test(item)) ? items : null
 }
 
+/** A file's frontmatter: null for a file with none, undefined for one it opens in and never closes. */
+function headIn(raw: string): string | null | undefined {
+  const text = raw.replaceAll('\r\n', '\n')
+  const opener = OPENER.exec(text)
+  if (!opener) return null
+  const rest = text.slice(opener[0].length)
+  const close = rest.indexOf('---') // Claude Code closes it at the first ---, mid-line too
+  return close < 0 ? undefined : rest.slice(0, close)
+}
+
+/** What a skill's or a command's file says of how it runs. Null is a key it doesn't have, and undefined one this reader can't be sure of. */
+export type Skill = { name: string | null | undefined; forks: boolean; agent: string | null | undefined; model: string | null | undefined; effort: string | null | undefined }
+export function skillIn(text: string): Skill {
+  const head = headIn(text)
+  const keys = head ? entries(head) : head === undefined ? null : new Map<string, Entry>()
+  if (!keys) return { name: undefined, forks: head === undefined || /fork/i.test(head!), agent: undefined, model: undefined, effort: undefined }
+  const [name, context] = [keys.get('name'), word(keys.get('context'))]
+  return { name: name ? textOf(name) ?? undefined : null, forks: context === undefined || context?.toLowerCase() === 'fork',
+    agent: word(keys.get('agent')), model: word(keys.get('model')), effort: word(keys.get('effort')) }
+}
+
 /** What one agent file says, its description where that is one line. A value this reader can't be sure of is marked, never guessed. */
 function readAgent(text: string): { name: string | null; description: string | null; definition: Definition } {
-  const opener = OPENER.exec(text.replaceAll('\r\n', '\n'))
-  const rest = text.replaceAll('\r\n', '\n').slice(opener?.[0].length ?? 0)
-  const close = opener ? rest.indexOf('---') : -1 // Claude Code closes the frontmatter at the first ---, mid-line too
-  const keys = close < 0 ? new Map<string, Entry>() : entries(rest.slice(0, close))
+  const head = headIn(text)
+  const keys = head ? entries(head) : new Map<string, Entry>()
   const [model, effort] = [word(keys?.get('model')), word(keys?.get('effort'))]
   const inherits = model?.toLowerCase() === 'inherit'
   return {

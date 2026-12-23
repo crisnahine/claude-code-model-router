@@ -3,6 +3,7 @@ import { open, readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { definitionOf } from '../core/agents'
 import { unseen } from '../core/claude'
+import { isDict } from '../core/text'
 import type { Definition } from '../core/types'
 import { parsed } from '../core/world'
 import { isMissing, textOf } from './machine'
@@ -43,19 +44,22 @@ async function filesIn(folder: string, depth = 0): Promise<string[] | null> {
   return found.includes(null) || found.flat().length > MOST ? null : found.flat() as string[]
 }
 
-/** The folders a plugin was installed in. */
-export async function rootsOf(host: Host, { config }: Place, plugin: string): Promise<string[]> {
+/** The folders a plugin was installed in, or with no name those of every plugin. */
+export async function rootsOf(host: Host, { config }: Place, plugin: string | null): Promise<string[]> {
   if (plugin === 'model-router') return [host.plugin]
   const installs = parsed(await textOf(join(config, 'plugins/installed_plugins.json')).catch(() => null)).plugins
-  const roots = Object.entries(installs && typeof installs === 'object' ? installs : {}).filter(([id]) => id.split('@')[0] === plugin)
+  const roots = Object.entries(installs && typeof installs === 'object' ? installs : {}).filter(([id]) => plugin === null || id.split('@')[0] === plugin)
     .flatMap(([, copies]) => (Array.isArray(copies) ? copies.map(copy => copy?.installPath) : []))
   return [...new Set(roots.filter((path): path is string => typeof path === 'string' && !!path))]
 }
 
-async function pluginFolders(root: string): Promise<string[]> {
-  const { agents } = parsed(await textOf(join(root, '.claude-plugin/plugin.json')).catch(() => null))
-  const named = (Array.isArray(agents) ? agents : [agents]).filter((path): path is string => typeof path === 'string' && !path.includes('..'))
-  return [join(root, 'agents'), ...named.map(path => join(root, path))]
+/** Where a plugin keeps its files of one kind: the folder of that name, and the files and folders its manifest lists, each with the name
+ *  a map gives it. */
+export async function pluginFiles(root: string, kind: 'agents' | 'skills' | 'commands'): Promise<{ path: string; name?: string }[]> {
+  const value = parsed(await textOf(join(root, '.claude-plugin/plugin.json')).catch(() => null))[kind]
+  const listed: (readonly [unknown, string?])[] = isDict(value) ? Object.entries(value).map(([name, one]) => [isDict(one) ? one.source : one, name])
+    : (Array.isArray(value) ? value : [value]).map(one => [one])
+  return [{ path: join(root, kind) }, ...listed.flatMap(([path, name]) => (typeof path === 'string' && !path.includes('..') ? [{ path: join(root, path), ...(name ? { name } : {}) }] : []))]
 }
 
 /** The name a file gives its agent, or null where this can't tell which it is. */
@@ -82,7 +86,7 @@ export function finder(host: Host, place: Place): (agent: string) => Promise<Def
   return async agent => {
     const [plugin, leaf] = agent.includes(':') ? [agent.split(':')[0]!, agent.split(':').at(-1)!] : [null, agent]
     if (plugin) {
-      const texts = await Promise.all((await Promise.all((await rootsOf(host, place, plugin)).map(pluginFolders))).flat().map(textsIn))
+      const texts = await Promise.all((await Promise.all((await rootsOf(host, place, plugin)).map(root => pluginFiles(root, 'agents')))).flat().map(({ path }) => textsIn(path)))
       return texts.includes(null) ? unseen(agent) : definitionOf(agent, { source: 'plugin', description: null }, texts.flat() as Found[])
     }
     for (const [folder, source] of folders) {
