@@ -145,7 +145,7 @@ export function heldTo(call: Case, values: readonly string[]): Decision {
   const lower = would ? (would === now ? `${would} at ${base.effort || 'its own effort'}` : would)
     : sendsNone(base) ? "the session's model" : 'the model it inherits, not known yet'
   const note = `a project's files would run ${facts.agent} on ${now}, held to ${lower}: ${UNTIL}`
-  const pin = settings.force ? FORCE : facts.workflow && settings.workflowModel && !facts.toolInput.model ? WORKFLOW : null
+  const pin = settings.force ? FORCE : facts.workflow && settings.workflowModel && !(facts.toolInput.model && facts.closed.has(reg.family(settings.workflowModel) ?? '')) ? WORKFLOW : null
   if (pin && out.model === null) {
     if (would === now) { // more effort on the same model, which a call still sets under the pin
       Object.assign(out, { action: 'rewrite', effort: base.effort, source: 'router', reason: `${out.reason}; ${note}`,

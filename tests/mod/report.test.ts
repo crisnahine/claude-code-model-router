@@ -149,7 +149,7 @@ test('the model a variable pins workflow agents to is named only where its name 
     const made = setup({}, undefined, { env: { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: value } })
     return [models(made).workflow_model, modelsText(made.input.options, models(made))] as const
   }
-  assert.match(pinned('haiku')[1], /CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL pins every workflow agent whose script names no model to haiku, so/)
+  assert.match(pinned('haiku')[1], /CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL pins every workflow agent to haiku, whatever model its script names, so/)
   assert.equal(pinned('x\ny')[0], 'not a plain name')
   assert.equal(models(setup()).workflow_model, null)
 })

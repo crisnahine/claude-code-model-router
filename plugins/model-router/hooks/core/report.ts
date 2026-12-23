@@ -154,7 +154,7 @@ export function modelsText(options: Options, data: ReturnType<typeof modelsData>
       ...data.held_back.map(h => `- ${h.kind} ${h.name}: ${h.reason}`))
   }
   if (data.workflow_model) {
-    lines.push('', `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL pins every workflow agent whose script names no model to ${data.workflow_model}, so Model Router sets only their effort. `
+    lines.push('', `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL pins every workflow agent to ${data.workflow_model}, whatever model its script names, so Model Router sets only their effort. `
       + '`/model-router usage` shows the model each one ran on.')
   }
   if (data.newer_config.length) {

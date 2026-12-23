@@ -444,7 +444,7 @@ def defined_tests() -> set:
 
 class CitedTests(unittest.TestCase):
     # Citations of tests that went with the Python runtime. A page that is rewritten lowers its number, and no new one may come.
-    OWED = {"CLAUDE_CODE_DOCS.md": 291, "PERFORMANCE.md": 5, "SECURITY.md": 391, "TESTING.md": 2}
+    OWED = {"PERFORMANCE.md": 5, "TESTING.md": 2}
 
     def test_every_test_a_page_cites_exists(self):
         defined = defined_tests()

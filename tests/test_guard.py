@@ -150,6 +150,22 @@ class Skills(Guarded):
             self.assertEqual(self.refusal("command", typed, **{CAP: "sonnet"}) == "", runs or "nowhere" in name or name in ("../plain", "a b"), name)
             self.assertEqual(self.refusal("command", typed), "")
 
+    def test_a_fork_is_seen_however_its_file_spells_it(self):
+        spelled = {"folded": "context: >-\n  fork", "late": "\n".join(f"k{n}: x" for n in range(150)) + "\ncontext: fork", "key": '"cont\\x65xt": fork',
+                   "value": 'context: "f\\u006frk"', "both": '"cont\\x65xt": "f\\x6frk"', "asked": "? context\n: fork", "flow": "{description: x, context: fork}",
+                   "tagged": "!!str context: fork", "alias": "a: &c context\n*c : fork", "upper": "context: FORK", "old": "description: x\rcontext: fork", "indented": "  description: x\n  context: fork"}
+        for name, head in spelled.items():
+            self.write(self.repo / f".claude/skills/{name}/SKILL.md", f"---\n{head}\n---\nGo.\n")
+        wide = self.repo / ".claude/skills/wide/SKILL.md"
+        self.write(wide, "")
+        wide.write_bytes("\ufeff---\ncontext: fork\n---\nGo.\n".encode("utf-16-le"))
+        plain = {"inline": "context: inline # not a fork", "bullets": "description: |\n  * fork the repository\n  - [x] fork", "words": "description: fork a context, then go", "quoted": 'description: "a \\"fork\\""'}
+        for name, head in plain.items():
+            self.write(self.repo / f".claude/skills/{name}/SKILL.md", f"---\n{head}\n---\nWrite this:\n---\ncontext: fork\n---\n")
+        for name in (*spelled, "wide", *plain):
+            with self.subTest(name):
+                self.assertEqual(self.refusal("skill", {"tool_input": {"skill": name}}, **{CAP: "sonnet"}) == "", name in plain)
+
     def test_a_plugin_is_read_where_claude_code_runs_it_from(self):
         fork, limit = "---\nname: x\ncontext: fork\n---\n", {CAP: "sonnet"}
         shop, moved = self.top / "a shop", self.top / "else where/plugins"

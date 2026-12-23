@@ -147,7 +147,7 @@ function forced(out: Decision, facts: Facts, reg: Registry, settings: Settings, 
   return pinnedTo(out, pin, model, level, effort, facts, said, kept)
 }
 
-/** A workflow pin decides a stage that names no model, and refuses one it would run outside the limits; null where the
+/** A workflow pin decides each stage, whatever model its script names, and refuses one it would run outside the limits; null where the
  *  call goes on to the usual choice. */
 function workflowPin(out: Decision, facts: Facts, reg: Registry, settings: Settings, { effort: named, decided }: Asked): Decision | null {
   const set = facts.workflow ? settings.workflowModel : null
@@ -158,11 +158,7 @@ function workflowPin(out: Decision, facts: Facts, reg: Registry, settings: Setti
   const model = runsAs(reg, facts, set)
   const shut = !!family && facts.closed.has(family)
   const kept = keptBy(facts, [WORKFLOW])
-  if (given(facts.toolInput.model)) {
-    const stops = !shut && (projectAbove(out, reg, facts, pin, model, WORKFLOW, set)
-      || typeof outside(out, reg, settings, pin, model, kept) !== 'string')
-    return stops ? out : null
-  }
+  if (shut && given(facts.toolInput.model)) return null // Claude Code goes by the stage's own model where the lists close the pin
   // Claude Code runs a closed pin's call on the session's model, which is fine wherever that is within the bound.
   const bound = facts.bound || settings.cap
   const main = facts.session

@@ -148,6 +148,20 @@ if [ "$event" = agent ]; then
   exit 0
 fi
 
+# Whether a skill's file may say `context: fork`. This reads no YAML, so its front matter counts as saying so when its context key has
+# anything but one other plain word, or when a line could spell the key another way and an escape or the word fork is there.
+key="^[ $tab]*[\"']?context[\"']?[ $tab]*:"
+forks() {
+  head=$({ LC_ALL=C tr -d '\000' | LC_ALL=C tr '\r' '\n' | LC_ALL=C sed -n '/---/,$p' | LC_ALL=C sed '1!{/^---/q;}'; } 2>/dev/null <"$1") || return 0
+  said=$(printf '%s\n' "$head" | LC_ALL=C grep -E "$key")
+  if [ -n "$said" ]; then
+    ! printf '%s\n' "$said" | LC_ALL=C grep -q -i -E "$key[ $tab]*[\"']?fork" || return 0
+    ! printf '%s\n' "$said" | LC_ALL=C grep -q -v -E "$key[ $tab]+[\"']?[A-Za-z_-]+[\"']?[ $tab]*(#.*)?\$" || return 0
+  fi
+  printf '%s\n' "$head" | LC_ALL=C grep -q -E "^[ $tab]*([?!&{[]|[*][^ $tab]|<<|\"[^\"]*\\\\)" || return 1
+  printf '%s\n' "$head" | LC_ALL=C grep -q -i -E 'fork|\\[xu]'
+}
+
 # A skill or a typed command. Only one with `context: fork` starts an agent, on a model no call carries.
 if [ "$event" = skill ]; then name=$(given skill); else name=$(printf '%s' "$input" | sed -n 's/.*"command_name" *: *"\([^"]*\)".*/\1/p'); fi
 name=${name#/}
@@ -176,7 +190,7 @@ IFS=$nl
 for file in $files; do
   [ -f "$file" ] || continue
   seen=1
-  ! sed -n 1,100p "$file" 2>/dev/null | grep -q -E "context[\"']?[ $tab]*:.*fork|^[\"']?context[\"']?[ $tab]*:[ $tab]*\$" ||
+  ! forks "$file" ||
     refuse "$need, and this skill starts an agent of its own on a model that nothing else holds to max_tier and min_tier, so it can't run. To run it, $fix."
 done
 unset IFS

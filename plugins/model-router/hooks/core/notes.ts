@@ -177,8 +177,8 @@ export function notices(setup: Setup, theirs: Theirs, holdsSteps = true): string
       + `${yours}, and names the variable's model where it is inside.`)
   }
   if (workflowModel) {
-    found.push(`CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on ${named(workflowModel, 'one model')} when its script names no model, so the router `
-      + 'sets only their effort, and refuses a stage whose model runs outside your limits.')
+    found.push(`CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on ${named(workflowModel, 'one model')}, whatever model its script names, so the router `
+      + 'sets only their effort, and refuses each one if that model is outside your limits.')
   }
   if (!cap) return found
   /** Whether `model` runs above the cap, and the lists let Claude Code run it. With `moves`, as a fallbackModel chain does, Claude

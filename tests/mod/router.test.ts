@@ -53,6 +53,17 @@ test('a fork and a resumed run pass as they came, with no note in their brief', 
   assert.deepEqual(await fire('agent.spawn', resumed, async sent => ({ agentId: 'a9', sent })), { agentId: 'a9', sent: resumed })
 })
 
+test('a variable that pins workflow agents decides a stage whatever model its script names', async () => {
+  const env = { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: 'haiku' }
+  const runs = () => 'claude-haiku-5-5'
+  const { steps } = await (await play({ env, effort: 'low' })).agent({ model: 'opus' }, { workflow: true, runs })
+  assert.deepEqual([steps[0]!.model, steps[0]!.effort], ['claude-haiku-5-5', 'medium'])
+  for (const model of ['opus', undefined]) {
+    const { result } = await (await play({ env, options: { min_tier: 'sonnet' } })).agent(model ? { model } : {}, { workflow: true, runs })
+    assert.match(result.text, /CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on haiku, below the min_tier/)
+  }
+})
+
 test('a workflow stage gets its effort raised, never lowered, and takes no part in redos', async () => {
   const { agent, book } = await play()
   const { steps } = await agent({ model: 'opus' }, { workflow: true })

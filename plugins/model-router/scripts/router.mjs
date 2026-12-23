@@ -662,10 +662,7 @@ function workflowPin(out, facts, reg, settings, { effort: named2, decided }) {
   const model = runsAs(reg, facts, set);
   const shut = !!family && facts.closed.has(family);
   const kept2 = keptBy(facts, [WORKFLOW]);
-  if (given(facts.toolInput.model)) {
-    const stops = !shut && (projectAbove(out, reg, facts, pin, model, WORKFLOW, set) || typeof outside(out, reg, settings, pin, model, kept2) !== "string");
-    return stops ? out : null;
-  }
+  if (shut && given(facts.toolInput.model)) return null;
   const bound2 = facts.bound || settings.cap;
   const main = facts.session;
   const within2 = !!(bound2 && main && !facts.closed.has(main) && !reg.stronger(main, bound2) && !bounds(reg, settings, main));
@@ -1112,7 +1109,7 @@ function heldTo(call, values) {
   }
   const lower2 = would ? would === now ? `${would} at ${base2.effort || "its own effort"}` : would : sendsNone(base2) ? "the session's model" : "the model it inherits, not known yet";
   const note = `a project's files would run ${facts.agent} on ${now}, held to ${lower2}: ${UNTIL}`;
-  const pin = settings.force ? FORCE : facts.workflow && settings.workflowModel && !facts.toolInput.model ? WORKFLOW : null;
+  const pin = settings.force ? FORCE : facts.workflow && settings.workflowModel && !(facts.toolInput.model && facts.closed.has(reg.family(settings.workflowModel) ?? "")) ? WORKFLOW : null;
   if (pin && out.model === null) {
     if (would === now) {
       Object.assign(out, {
@@ -1753,7 +1750,7 @@ function notices(setup, theirs, holdsSteps = true) {
     found.push(`CLAUDE_CODE_SUBAGENT_MODEL ${isPlain(subagentModel) ? `is ${subagentModel}` : "is set"}. Model Router names a model on every agent call that names none, ${yours}, and names the variable's model where it is inside.`);
   }
   if (workflowModel) {
-    found.push(`CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on ${named(workflowModel, "one model")} when its script names no model, so the router sets only their effort, and refuses a stage whose model runs outside your limits.`);
+    found.push(`CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on ${named(workflowModel, "one model")}, whatever model its script names, so the router sets only their effort, and refuses each one if that model is outside your limits.`);
   }
   if (!cap) return found;
   const above2 = (model, moves = false) => {
