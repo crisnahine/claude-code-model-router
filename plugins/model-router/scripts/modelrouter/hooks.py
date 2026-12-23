@@ -127,12 +127,14 @@ def _table(options: settings.Settings, reg: Registry, top: str | None = None, li
         groups: list[tuple[str | None, list[str]]] = []
         for level in (cfg.Level.lookup, cfg.Level.standard, cfg.Level.complex):
             effort = ladder.effort(reg, level)
+            if not effort:
+                continue  # an override file can leave a level with none
             if groups and groups[-1][0] == effort:
                 groups[-1][1].append(work[level])
             else:
                 groups.append((effort, [work[level]]))
         plain = "; ".join(f"{effort} for {' and '.join(whats)}" for effort, whats in groups)
-        return (lead + f" Model Router keeps the `effort` a call names, by the work: {plain}."
+        return (lead + (f" Model Router keeps the `effort` a call names, by the work: {plain}." if plain else "")
                 + ("" if options.subagent_effort else " " + redo.format(above="one effort step higher")))
     held = f"up to {top}" if top else ""
     called = held
@@ -342,19 +344,23 @@ def _named(hook_input: dict, snap: settings.Snapshot, prompt: object) -> str | N
     if not wanted or options.mode != "auto" or options.force or not snap.usable:
         return None  # with no registry model usable, Claude Code's allowlist decides where the call runs
     common = spawn.shared(hook_input, snap)
-    calls_on = {agent: d["model"] or d["was"] for agent, d in spawn.naming(hook_input, snap, wanted, common).items()}
+    naming = spawn.naming(hook_input, snap, wanted, common)
+    calls_on = {agent: d["model"] or d["was"] for agent, d in naming.items()}
     final, clamped = calls_on["general-purpose"], reg.clamp(wanted, snap.usable)
     parent, _, bound, *_ = common  # a prompt never comes from inside a subagent, so this is the session's model
     under = "the strongest model under the session's"  # where a first run goes (`router._first`)
     unless = f"unless the user writes a sentence like \"use {wanted} for this\""
-    if not options.cap and final != clamped:
+    if not final:
+        runs = ("is refused, and its result says why" if naming["general-purpose"]["action"] == "deny"
+                else f"runs on the session's own model, {unless}")
+    elif not options.cap and final != clamped:
         what = ("the session's model" if final == parent else "the min_tier the user set" if final == options.floor
                 else "the model the user's prompt asked for" if final == bound
                 else under if parent and reg.stronger(parent, final) else "the most the user's own settings allow it")
         runs = f"runs on {final}, {what}, {unless}"
         others: dict = {}
         for agent, model in sorted(calls_on.items()):
-            if model != final:
+            if model and model != final:
                 others.setdefault(model, []).append(agent)
         for model, agents in others.items():
             names = ", ".join(agents[:-1]) + " and " + agents[-1] if len(agents) > 1 else agents[0]

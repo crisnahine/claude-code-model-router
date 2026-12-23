@@ -325,7 +325,7 @@ def setups(count, seed):
             drawn = replace(drawn, agent="model-router:implementer", definition={**(drawn.definition or {}), "source": "plugin"}) if chance(.6) else drawn
         profile, switched = one(["", "eu-west-1", "us-east-1"]), one([None, None, None, "off", "auto"])
         ask = {"ids": rng.sample([*IDS, *OWN_IDS], 5), "given": one([None, *OWN_IDS, *IDS, "my-deployment", "team-opus-prod"]), "later": chance(.5),
-               "cap": one([None, *names]), "floor": one([None, None, *names]), "learn": [one(names), one([*IDS, *OWN_IDS])]}
+               "cap": one([None, *names]), "floor": one([None, None, *names]), "learn": [one(names), one([*IDS, *OWN_IDS])], "wanted": one(names)}
         call = {"agent": drawn.agent, "toolInput": dict(drawn.tool_input), "definition": renamed(drawn.definition),
                 "kind": one(["subagent"] * 8 + ["workflow", "teammate"]), "sessionEffort": drawn.session_effort,
                 "spawnerEffort": rng.choice(EFFORTS) if nested and chance(.3) else None, "turnEffort": drawn.turn_effort, "managed": plain(drawn.managed), "policyUnread": drawn.policy_unread,
@@ -355,13 +355,34 @@ def setups(count, seed):
                     region.get("AWS_REGION") or region.get("AWS_DEFAULT_REGION")) else "", declared=declared,
                 health=SimpleNamespace(healthy=lambda n: n not in down, has_alias=lambda n: n in older, alias_older=lambda n, _: older[n],
                                        alias_behind=lambda n, _: n in behind))
-            want = {**seen(snap, ask), "call": answered(snap, call, parent, nested), "learned": taught(snap, *ask["learn"])}
+            want = {**seen(snap, ask), "call": answered(snap, call, parent, nested), "learned": taught(snap, *ask["learn"]), "notes": None if nested else noted(snap, call, parent, ask["wanted"])}
         yield {"kind": "setup", "user": user, "project": project, "options": options, "env": pairs(env), "own": [], "sources": raw, "read": bool(raw), "declared": pairs(declared),
                "claudeCode": list(claude), "parent": parent, "nested": nested, "sessionModel": session, "gateway": gateway, "switched": switched,
                "health": {"down": down, "older": older, "behind": behind}, "pins": pairs(pins),
                "ownPins": [*([n, v] for n, v in pins.items() if n not in replaced), *map(list, shell.items())],
                "region": {"prefix": region.get("ANTHROPIC_BEDROCK_REGION_PREFIX", ""), "names": [region.get("AWS_REGION", ""), region.get("AWS_DEFAULT_REGION", "")],
                           "profile": snap._profile_region}, "ask": ask, "call": call, "want": want}
+
+
+def noted(snap, call, parent, wanted):
+    """The table, the hand-off texts and the line on a model the prompt names, for a main conversation on `parent`."""
+    from unittest import mock
+    from modelrouter import hooks, intake, request, spawn
+    main = {"session_id": "s1", "session_effort": call["sessionEffort"], "managed_pins": call["managed"], "project_pins": call["projectPins"],
+            "policy_unread": call["policyUnread"], **({"parent_model": parent} if parent else {})}
+    was = dict(snap.__dict__)
+    snap.__dict__["hook_input"] = main
+    try:
+        with mock.patch.object(type(snap), "with_parent", lambda self, *_: self), mock.patch.object(intake, "is_user_prompt", lambda *_: True), \
+                mock.patch.object(request, "named_model", lambda *_: wanted):
+            top = spawn.first_top(main, snap, parent) if snap.registry.family(parent) else (None, False, None)
+            texts = hooks._delegate(snap.options, snap.registry, *top, snap=snap)
+            return {"top": list(top), "table": hooks._table(snap.options, snap.registry, *top, snap=snap), "stages": hooks._stages(snap.options),
+                    "handOff": [texts[key] for key in ("note", "acted_note", "alone", "acted_alone")],
+                    "refusal": [texts.get("deny"), texts.get("acted_deny")], "named": hooks._named(main, snap, "x")}
+    finally:
+        snap.__dict__.clear()
+        snap.__dict__.update(was)
 
 
 def taught(snap, name, ran_as):

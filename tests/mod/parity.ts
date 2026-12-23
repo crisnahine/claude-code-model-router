@@ -20,6 +20,7 @@ const { build, isNewer } = await import('../../plugins/model-router/hooks/core/c
 const { Registry } = await import('../../plugins/model-router/hooks/core/registry.ts')
 const { layerOf } = await import('../../plugins/model-router/hooks/core/lists.ts')
 const { routeCall, runOf } = await import('../../plugins/model-router/hooks/core/call.ts')
+const notes = await import('../../plugins/model-router/hooks/core/notes.ts')
 const records = await import('../../plugins/model-router/hooks/core/records.ts')
 const { askedModel, namedModel } = await import('../../plugins/model-router/hooks/core/request.ts')
 const { optionsOf, providerOf, Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
@@ -41,6 +42,7 @@ function call({ facts, reg, settings }: any): Answers {
   return { ...decide(world), fork: forkHeld(world), needs: needsModel(world) }
 }
 
+const AGENTS = ['architect', 'implementer', 'reviewer', 'scout', 'verifier'].map(name => `model-router:${name}`)
 let base: unknown
 function config({ user, project }: any): Answers {
   const { registry, held, ...rest } = build(base, user, project)
@@ -68,7 +70,14 @@ function setup({ user, project, options, env, own, sources, read, declared, clau
   const marks = Object.fromEntries(names.map(n => [n, { ...(n in health.older ? { alias: { older: health.older[n], where: 'w', at: 1e6 } } : {}),
     ...(health.behind.includes(n) ? { behind: { l: 1e6 } } : {}) }]))
   const taught = records.learned(marks, made, ask.learn[0], ask.learn[1], 1e6 + 5, place)[ask.learn[0]] ?? {}
+  const { agent: _a, toolInput: _t, kind: _k, last: _l, definition, ...around } = { ...call, managed: new Set<string>(call.managed), projectPins: new Set<string>(call.projectPins) }
+  const define = () => definition // as the Python's own lookup is stood in for
+  const top = notes.firstTop(made, { ...around, define })
+  const strict = settings.delegation === 'strict'
   return {
+    notes: nested ? null : { top: [top.top, top.line, top.judged], table: notes.tableOf(made, top), stages: notes.stagesNote(made),
+      handOff: [[false, true], [true, true], [false, false], [true, false]].map(([acted, whole]) => notes.handOff(made, top, acted!, whole!)),
+      refusal: strict ? [notes.refusal(false), notes.refusal(true)] : [null, null], named: notes.namedNote(made, { ...around, define }, ask.wanted, AGENTS) },
     learned: { ...(taught.alias?.at === 1e6 + 5 ? { alias: taught.alias.older } : {}),
       ...(taught.behind !== (marks[ask.learn[0]] as { behind?: object })?.behind ? { behind: 'l' in (taught.behind ?? {}) } : {}) },
     call: { ...routed, facts: Object.fromEntries(Object.entries(routed.facts).map(([key, value]) => [key, plain(value)])), run: runOf(made, routed) },
