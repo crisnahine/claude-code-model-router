@@ -1,5 +1,6 @@
 """Routing decisions as JSON lines, one call and the Python router's answer each, for tests/mod/parity.ts to repeat through
-the TypeScript core. `python3 tests/core_cases.py COUNT SEED` writes random calls, and with `configs` after them random override files."""
+the TypeScript core. `python3 tests/core_cases.py COUNT SEED` writes random calls, and with `configs` after them random override files, or with
+`setups` random settings sources, variables and options."""
 import json
 import random
 import sys
@@ -66,9 +67,9 @@ def answer(out):
 
 
 def case(facts, reg, settings):
-    given = world(facts, reg, settings)
-    return {**given, "want": answer(router.decide(facts, reg, settings)), "fork": answer(router.fork_held(facts, reg, settings)),
-            "needs": router.needs_model(facts, settings, reg)}
+    return {"kind": "call", **world(facts, reg, settings), "want": {
+        **answer(router.decide(facts, reg, settings)), "fork": answer(router.fork_held(facts, reg, settings)),
+        "needs": router.needs_model(facts, settings, reg)}}
 
 
 def files(rng):
@@ -214,18 +215,157 @@ def configs(count, seed):
     """The shipped table first, then COUNT pairs of override files, each with the registry the Python builds from it."""
     rng, shipped = random.Random(seed), config.base_config()
     base = shipped
-    yield {"base": base}
+    yield {"kind": "base", "base": base}
     for n in range(count):
         if n % 20 == 19:  # a damaged shipped file now and then, which must build the same too
             base = damaged(rng, shipped) if base is shipped else shipped
-            yield {"base": base}
+            yield {"kind": "base", "base": base}
         user, project = files(rng)
-        yield {"user": user, "project": project, "built": built(base, user, project)}
+        yield {"kind": "config", "user": user, "project": project, "want": built(base, user, project)}
+
+
+IDS = ["claude-opus-5-6", "claude-opus-5-5", "claude-opus-4-6", "claude-opus-4-5-20251101", "claude-sonnet-5-6", "claude-sonnet-5-5",
+       "claude-sonnet-4-6", "claude-sonnet-4-5", "claude-sonnet-4-5-20250929", "claude-haiku-5-5", "claude-haiku-4-5", "claude-haiku-4-5-20251001",
+       "claude-fable-5-2", "claude-fable-5", "claude-mythos-5-2", "claude-opus-5-6[1m]", "claude-sonnet-4-20250514", "claude-3-5-haiku-20241022"]
+OWN_IDS = ["us.anthropic.claude-opus-5-6", "eu.anthropic.claude-sonnet-5-5", "us.anthropic.claude-sonnet-4-5-20250929-v1:0", "anthropic.claude-opus-5",
+           "anthropic.claude-sonnet-5", "claude-opus-4-5@20251101", "arn:aws:bedrock:eu-west-1:123456789012:inference-profile/eu.anthropic.claude-opus-5-5",
+           "us.anthropic.claude-haiku-5-5", "global.anthropic.claude-sonnet-5-6"]
+OTHERS = ["gpt-5", "my-deployment", "team-opus-prod", "best", "opusplan", "default", "Opus", " sonnet ", "mythos", "claude-", "opus-5", ""]
+
+
+def sources(rng):
+    """The settings of each source, as Claude Code hands them to a mod."""
+    one, chance = rng.choice, lambda p: rng.random() < p
+    names = ["haiku", "sonnet", "opus", "fable"]
+    entry = lambda: one([*names, *names, *IDS, *OWN_IDS, *OTHERS]) if chance(.98) else one([5, None, "x" * 200, "x" * 201])  # noqa: E731
+    entries = lambda most: [entry() for _ in range(rng.randint(0, most))]  # noqa: E731
+    level = lambda: one([*EFFORTS, "turbo", 3])  # noqa: E731
+
+    targets = [*OWN_IDS[:3], "my-deployment", "team-opus-prod"]
+
+    def layer(source):
+        out = {}
+        if chance(.06):  # names of the user's own, listed: Claude Code opens the models they stand for
+            family = one(["claude-opus-", "claude-sonnet-"])
+            return {"modelOverrides": {i: one(targets) for i in IDS[:8] if i.startswith(family) and chance(.7)}, "availableModels": [*targets, entry()]}
+        if chance(.22):
+            out["availableModels"] = entries(5) if chance(.96) else one(["opus", None, [*["x"] * 199, "opus"], [*["x"] * 200, "opus"]])
+        if chance(.3 if source == "policy" else .05):
+            out["deniedModels"] = entries(3) if chance(.95) else one(["opus", ["opus"] * 200, ["opus"] * 201])
+        if chance(.1):
+            out["availableModelsMatch"] = one(["exact", "exact", "prefix"])
+        if chance(.15):
+            out["modelOverrides"] = {one(IDS): one([*IDS, *OWN_IDS, "my-deployment", "gpt-5", " x "]) for _ in range(rng.randint(1, 3))} \
+                if chance(.93) else one([True, False, {}, {"claude-opus-5-6": 5}])
+        for key in ("maxEffortLevel", "effortLevel", "lockedEffortLevel"):
+            if chance(.1):
+                out[key] = level()
+        if chance(.12):
+            out["modelSettings"] = {one([*names, *IDS, "gpt-5"]): one([{"maxEffortLevel": level()}, {"effortLevel": level()},
+                                                                     {"effortLevel": level(), "maxEffortLevel": level()}, 5]) for _ in range(2)}
+        return out if chance(.99) else one([None, 5])
+    return {s: layer(s) for s in ("policy", "user", "project", "local", "flag")}
+
+
+def setups(count, seed):
+    """COUNT random setups, each with what `settings.Snapshot` and its lists make of it."""
+    import os
+    from types import SimpleNamespace
+    from unittest import mock
+    from modelrouter import allowlist, launch, settings
+    rng, base = random.Random(seed), config.base_config()
+    one, chance = rng.choice, lambda p: rng.random() < p
+    providers = ["BEDROCK", "VERTEX", "FOUNDRY", "ANTHROPIC_AWS", "ANTHROPIC_GOOGLE_CLOUD", "MANTLE"]
+    yield {"kind": "base", "base": base}
+    for _ in range(count):
+        user, project = files(rng) if chance(.25) else (None, None)
+        for models in (f["models"] for f in (user, project) if isinstance(f, dict) and isinstance(f.get("models"), dict)):
+            models.pop("", None)  # every ID holds an empty name, so the Python places any unknown model there: not worth copying
+        reg = config.build(base, user, project)
+        names = list(reg.models)
+        raw = sources(rng) if chance(.8) else {}
+        on = {f"CLAUDE_CODE_USE_{p}": one(["1", "true"]) for p in (rng.sample(providers, one([1, 1, 1, 2])) if chance(.6) else [])}
+        gateway = not on and chance(.1)
+        alias = lambda n: f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL"  # noqa: E731
+        pins = {n: one([*IDS, *OWN_IDS, "my-deployment", *names]) for n in (rng.sample(names, one([1, 1, 2])) if chance(.3) else [])}
+        replaced = {n for n in pins if chance(.4)}
+        shell = {n: one(IDS) for n in replaced if chance(.4)}
+        region = {k: v for k, v in (("ANTHROPIC_BEDROCK_REGION_PREFIX", one(["", "eu", "us", "global", "x"])),
+                                    ("AWS_REGION", one(["", "us-east-1", "eu-west-1", "ap-south-1", "nowhere"])),
+                                    ("AWS_DEFAULT_REGION", one(["", "eu-west-1"]))) if v and chance(.5)}
+        agent = {k: v for k, v in (("CLAUDE_CODE_SUBAGENT_MODEL", one([*names, "gpt-5"])), ("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", one(["1", "0"])),
+                                   ("CLAUDE_CODE_SUBAGENT_EFFORT", "low"), ("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "opus"),
+                                   ("CLAUDE_CODE_EFFORT_LEVEL", "high"), ("CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS", "1")) if chance(.1)}
+        env = {**on, **{alias(n): v for n, v in pins.items()}, **region, **agent}
+        options = {k: v for k, v in (("max_tier", one([*names, "none", " Opus "])), ("min_tier", one([*names, "none"])), ("routing_mode", one(["off", "auto", "x"])),
+                                     ("delegation", one(["on", "off", "strict", "x"])), ("verify_gate", one(["false", "true", "no"])),
+                                     ("session_check", one(["off", "ask"])), ("session_family", one(names))) if chance(.3)}
+        parent = one([None, *IDS, *OWN_IDS, "gpt-5", "my-deployment", "opus"]) if chance(.8) else None
+        nested, session = chance(.3), one([None, *IDS, "gpt-5"])
+        claude = one([(), (2, 1, 353), (2, 1, 354), (2, 1, 357), (2, 1, 357)])
+        down, older = [n for n in [*names, *IDS[:12]] if chance(.03)], {n: chance(.5) for n in names if chance(.12)}
+        behind, declared = [n for n in names if chance(.1)], {"my-deployment": one(names)} if chance(.4) else {}
+        profile, switched = one(["", "eu-west-1", "us-east-1"]), one([None, None, None, "off", "auto"])
+        ask = {"ids": rng.sample([*IDS, *OWN_IDS], 5), "given": one([None, *OWN_IDS, *IDS, "my-deployment", "team-opus-prod"]), "later": chance(.5),
+               "cap": one([None, *names]), "floor": one([None, None, *names])}
+        # A value the provider's own variables hold is passed through os.environ, which Snapshot reads.
+        with mock.patch.dict(os.environ, {**env, **{f"CLAUDE_PLUGIN_OPTION_{k.upper()}": v for k, v in options.items()}}, clear=True), \
+                mock.patch.object(settings, "gateway", lambda read=None: {"gateway"} if gateway else set()), \
+                mock.patch.object(settings, "project_options", lambda *_: frozenset()), \
+                mock.patch.object(settings, "own_values", lambda read=None: ()), \
+                mock.patch.object(settings, "override_layers", lambda *_: {}), \
+                mock.patch.object(settings.store, "load_entry", lambda *_: {"routing": switched} if switched else {}), \
+                mock.patch.object(settings, "_set_by_project", lambda *_: {alias(n) for n in replaced}), \
+                mock.patch.object(launch, "environ", lambda *_: {alias(n): v for n, v in shell.items()}), \
+                mock.patch.object(launch, "claude_code", lambda path=False: claude):
+            snap = object.__new__(settings.Snapshot)
+            chosen = settings.resolve(reg, "s1", Path("/repo"), {})
+            snap.__dict__.update(
+                hook_input={**({"parent_model": parent} if parent else {}), **({"agent_id": "a1"} if nested else {})}, session_id=None, registry=reg,
+                project=Path("/repo"), read={}, options=chosen, sends_ids=True, allowed=allowlist.from_layers(raw, chosen.provider), claude_code=claude,
+                session_model=session, _where="w", _listed_at="l", _profile_region=profile if chosen.provider == "bedrock" and not (
+                    region.get("AWS_REGION") or region.get("AWS_DEFAULT_REGION")) else "", declared=declared,
+                health=SimpleNamespace(healthy=lambda n: n not in down, has_alias=lambda n: n in older, alias_older=lambda n, _: older[n],
+                                       alias_behind=lambda n, _: n in behind))
+            want = seen(snap, ask)
+        yield {"kind": "setup", "user": user, "project": project, "options": options, "env": pairs(env), "own": [], "sources": raw, "read": bool(raw), "declared": pairs(declared),
+               "claudeCode": list(claude), "parent": parent, "nested": nested, "sessionModel": session, "gateway": gateway, "switched": switched,
+               "health": {"down": down, "older": older, "behind": behind}, "pins": pairs(pins),
+               "ownPins": [*([n, v] for n, v in pins.items() if n not in replaced), *map(list, shell.items())],
+               "region": {"prefix": region.get("ANTHROPIC_BEDROCK_REGION_PREFIX", ""), "names": [region.get("AWS_REGION", ""), region.get("AWS_DEFAULT_REGION", "")],
+                          "profile": snap._profile_region}, "ask": ask, "want": want}
+
+
+def seen(snap, ask):
+    from dataclasses import replace as change
+    reg, lists, o, near = snap.registry, snap.allowed, snap.options, snap._near
+    names = list(reg.models)
+    each = lambda check: [check(n, i) for i in ask["ids"] for n in names]  # noqa: E731
+    order = lambda table: sorted(pairs(table), key=json.dumps)  # noqa: E731
+    own = change(lists, efforts=tuple(e for e in lists.efforts if e[0] not in ("project", "local")))
+    given = ask["given"]
+    return {
+        "options": {new: plain(getattr(o, old)) for old, new in {**SETTINGS, "saved_mode": "savedMode", "delegation": "delegation", "session_check": "sessionCheck",
+                                                                 "session_family": "sessionFamily", "verify_gate": "verifyGate", "agent_teams": "agentTeams",
+                                                                 "floor_ignored": "floorIgnored"}.items()},
+        "allow": plain(lists.allow), "deny": plain(lists.deny), "exact": lists.exact, "ids": order(dict(lists.ids)), "locked": lists.locked_effort(),
+        "open": sorted(lists.permitted(reg)), "permits": each(lambda n, i: lists.lists_permit(reg, n, i)), "permitsId": each(lambda n, i: lists.permits_id(reg, n, i)),
+        "mapsOther": each(lambda n, i: lists.maps_other(reg, n, i)), "permitsAlias": each(lambda n, i: lists.alias_permits(reg, n, i, near)),
+        "permitsTarget": each(lambda n, i: lists.target_permits(reg, n, i, given)), "permitsStep": each(lambda n, i: bool(lists.step_permits(reg, n, i, near, given))),
+        "ownId": each(lambda n, i: lists.own_id(reg, n, i, near)), "listRuns": each(lambda n, i: lists.alias_runs(reg, n, i, ask["later"], near)),
+        "effortCap": each(lambda n, i: lists.effort_cap(reg, n, i)), "savedEffort": each(lambda n, i: lists.saved_effort(reg, n, i)),
+        "ownEffort": each(lambda n, i: own.saved_effort(reg, n, i)),
+        "older": order(snap.older), "unsure": sorted(snap.unsure), "sendable": sorted(snap.sendable), "lagging": sorted(snap.lagging),
+        "heldOut": sorted(snap.held_out), "permitted": sorted(snap.permitted), "usable": snap.usable, "runs": order(snap.runs), "movedBy": order(snap.moved_by),
+        "projectMoves": sorted(snap.project_moves), "nearFamily": snap.near_family, "placed": [snap.placed(near or None), snap.placed(near or None, True)],
+        "aliasRuns": [snap.alias_runs(n) for n in names], "newestId": [[snap.newest_id(n), snap.newest_id(n, own=True)] for n in names],
+        "runsAs": [[snap.runs_as(n), snap.runs_as(n, sent=False), snap.runs_as(n, spawned=True)] for n in [*names, *ask["ids"]]],
+        "stepName": [snap.step_name(n, ask["cap"], ask["floor"]) for n in names]}
 
 
 def main(count, seed, kind="calls"):
-    if kind == "configs":
-        for line in configs(count, seed):
+    if kind != "calls":
+        for line in {"configs": configs, "setups": setups}[kind](count, seed):
             print(json.dumps(line))
         return
     rng, base, failed = random.Random(seed), config.load(), 0

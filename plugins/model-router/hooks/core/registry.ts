@@ -58,14 +58,16 @@ export class Registry {
   }
 
   /** An alias or a full model ID as a registry name; null when unknown. A project's own names match only exactly, so
-   *  they can't capture an ID outside the registry. */
-  family(model: unknown): string | null {
+   *  they can't capture an ID outside the registry. Without `twins` a model only another name places (Mythos for Fable) is
+   *  unknown, as Claude Code's lists match by name. */
+  family(model: unknown, twins = true): string | null {
     if (!model || typeof model !== 'string') return null
     const lower = model.toLowerCase().split('[')[0]!
     const name = this.data.aliases.get(lower) ?? lower
     if (this.data.models.has(name)) return name
     const own = this.names.filter(n => this.trusted(n))
-    const texts = [...own.map(n => [n, n] as const), ...own.flatMap(n => this.data.models.get(n)!.twins.map(t => [t, n] as const))]
+    const others = twins ? own.flatMap(n => this.data.models.get(n)!.twins.map(t => [t, n] as const)) : []
+    const texts = [...own.map(n => [n, n] as const), ...others]
     return texts.sort((a, b) => b[0].length - a[0].length).find(([text]) => name.includes(text))?.[1] ?? null
   }
 

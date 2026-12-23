@@ -1,5 +1,5 @@
-// Repeats decisions the Python router made through the TypeScript core and reports every answer that differs.
-// node --experimental-strip-types tests/mod/parity.ts CASES.jsonl
+// Repeats what the Python worked out through the TypeScript core and reports every answer that differs.
+// node --experimental-strip-types tests/mod/parity.ts CASES.jsonl   (SHOW=n prints up to n of each kind of difference)
 import { createReadStream } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { createInterface } from 'node:readline'
@@ -18,70 +18,90 @@ registerHooks({
 const { decide, forkHeld, needsModel } = await import('../../plugins/model-router/hooks/core/route.ts')
 const { build, isNewer } = await import('../../plugins/model-router/hooks/core/config.ts')
 const { Registry } = await import('../../plugins/model-router/hooks/core/registry.ts')
+const { layerOf } = await import('../../plugins/model-router/hooks/core/lists.ts')
+const { optionsOf, providerOf, Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
+
+type Answers = Record<string, unknown>
+/** Maps as pairs and sets as sorted lists, the way the Python writes them. */
+const plain = (value: any): unknown => (value instanceof Map ? [...value].map(([k, v]) => [k, plain(v)])
+  : value instanceof Set ? [...value].sort() : value)
+const sorted = (value: any): unknown => [...value].sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1))
 
 const SETS = ['closed', 'blocked', 'doubtful', 'listed', 'lagging', 'unsure', 'heldOut', 'managed', 'projectPins', 'projectMoves']
 const MAPS = ['effortCaps', 'projectLevels', 'runs', 'movedBy']
-function revive({ facts, reg, settings }: any) {
+
+function call({ facts, reg, settings }: any): Answers {
   for (const key of SETS) facts[key] = new Set(facts[key])
   for (const key of MAPS) facts[key] = new Map(facts[key])
   for (const key of ['models', 'levels', 'trustedLevels', 'aliases', 'rules']) reg[key] = new Map(reg[key])
-  return { facts, reg: new Registry(reg), settings: { ...settings, own: new Map(settings.own) } }
-}
-
-/** A config as the Python writes it: maps as pairs, and a rule's missing fields as null. */
-function flat(user: unknown, project: unknown) {
-  const { registry, held, ...rest } = build(base, user, project)
-  const { models, levels, trustedLevels, aliases, rules, unnamed, ownStandard } = registry.data
-  const none = { model: null, level: null, route: null, floor: null, suggested: null }
-  const plain = (value: any): unknown => (value instanceof Map ? [...value].map(([k, v]) => [k, plain(v)]) : value)
-  return { ...Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, plain(v)])), held: held.map(h => [h.kind, h.name, h.reason]),
-    newer: [isNewer(user), isNewer(project)], reg: { models: plain(models), levels: plain(levels), trustedLevels: plain(trustedLevels),
-      aliases: plain(aliases), rules: [...rules].map(([name, rule]) => [name, { ...none, ...rule }]), unnamed, ownStandard } }
+  const world = { facts, reg: new Registry(reg), settings: { ...settings, own: new Map(settings.own) } }
+  return { ...decide(world), fork: forkHeld(world), needs: needsModel(world) }
 }
 
 let base: unknown
-let [total, wrong] = [0, 0]
-const actions = new Map<string, number>()
-const kinds = new Map<string, number>()
+function config({ user, project }: any): Answers {
+  const { registry, held, ...rest } = build(base, user, project)
+  const { rules, unnamed, ownStandard, ...tables } = registry.data
+  const none = { model: null, level: null, route: null, floor: null, suggested: null }
+  const flat = (table: object): Answers => Object.fromEntries(Object.entries(table).map(([k, v]) => [k, plain(v)]))
+  return { ...flat(rest), held: held.map(h => [h.kind, h.name, h.reason]), newer: [isNewer(user), isNewer(project)],
+    reg: { ...flat(tables), rules: [...rules].map(([name, rule]) => [name, { ...none, ...rule }]), unnamed, ownStandard } }
+}
+
+function setup({ user, project, options, env, own, sources, read, declared, claudeCode, parent, nested, sessionModel, health, region, pins, ownPins, gateway, switched, ask }: any): Answers {
+  const built = build(base, user, project)
+  const variables = new Map<string, string>(env)
+  const settings = optionsOf(built.registry, options, variables, new Map(own), providerOf(variables, gateway), switched)
+  const layers = Object.fromEntries(Object.entries(sources).map(([source, raw]) => [source, layerOf(raw, source === 'policy')]))
+  const made = new Setup({ config: built, options: settings, layers, read, pins: new Map(pins), ownPins: new Map(ownPins), region, claudeCode, parent,
+    declared: new Map(declared), nested, sessionModel, health: {
+      healthy: name => !health.down.includes(name), ranOlder: name => health.older[name] ?? null, ranBehind: name => health.behind.includes(name) } })
+  const { lists } = made
+  const names: string[] = built.registry.names
+  const each = (check: (name: string, id: string) => unknown): unknown => ask.ids.flatMap((id: string) => names.map(name => check(name, id)))
+  return {
+    options: { ...settings, own: sorted(settings.own) }, allow: lists.allow, deny: lists.deny, exact: lists.exact, ids: sorted(lists.ids), locked: lists.lockedEffort,
+    open: plain(lists.permitted()), permits: each((n, id) => lists.permits(n, id)), permitsId: each((n, id) => lists.permitsId(n, id)),
+    mapsOther: each((n, id) => lists.mapsOther(n, id)), permitsAlias: each((n, id) => lists.permitsAlias(n, id, made.near)),
+    permitsTarget: each((n, id) => lists.permitsTarget(n, id, ask.given)), permitsStep: each((n, id) => lists.permitsStep(n, id, made.near, ask.given)),
+    ownId: each((n, id) => lists.ownId(n, id, made.near)), listRuns: each((n, id) => lists.aliasRuns(n, id, ask.later, made.near)),
+    effortCap: each((n, id) => lists.effortCap(n, id)), savedEffort: each((n, id) => lists.savedEffort(n, id)),
+    ownEffort: each((n, id) => lists.savedEffort(n, id, ['project', 'local'])),
+    older: sorted(made.older()), unsure: plain(made.unsure()), sendable: plain(made.sendable()), lagging: plain(made.lagging()),
+    heldOut: plain(made.heldOut()), permitted: plain(made.permitted()), usable: made.usable(), runs: sorted(made.runs()), movedBy: sorted(made.movedBy()),
+    projectMoves: plain(made.projectMoves()), nearFamily: made.nearFamily(), placed: [made.placed(parent), made.placed(parent, true)],
+    aliasRuns: names.map(n => made.aliasRuns(n)), newestId: names.map(n => [made.newestId(n), made.newestId(n, true)]),
+    runsAs: [...names, ...ask.ids].map(n => [made.runsAs(n), made.runsAs(n, { sent: false }), made.runsAs(n, { spawned: true })]),
+    stepName: names.map(n => made.stepName(n, ask.cap, ask.floor)),
+  }
+}
+
+const REPLAY: Readonly<Record<string, (raw: any) => Answers>> = { call, config, setup }
+const [ran, kinds] = [new Map<string, number>(), new Map<string, number>()]
+let wrong = 0
 for await (const line of createInterface({ input: createReadStream(process.argv[2]!) })) {
   // Python writes a number JSON has no form for as Infinity, which reads back from 1e400 as a file would hold it.
-  const { want, fork, needs, ...raw } = JSON.parse(line.replaceAll('Infinity', '1e400'))
-  if (raw.base) {
+  const { kind, want, ...raw } = JSON.parse(line.replaceAll(/\bInfinity\b/g, '1e400'))
+  if (kind === 'base') {
     base = raw.base
     continue
   }
-  total += 1
-  if (raw.built) {
-    const got: any = flat(raw.user, raw.project)
-    const off = Object.keys({ ...got, ...raw.built }).filter(k => !isDeepStrictEqual(got[k], raw.built[k]))
-    actions.set('config', (actions.get('config') ?? 0) + 1)
-    if (!off.length) continue
-    wrong += 1
-    kinds.set(off.join(), (kinds.get(off.join()) ?? 0) + 1)
-    if (kinds.get(off.join())! <= Number(process.env.SHOW ?? 1)) {
-      console.log(`--- ${off}\n  files ${JSON.stringify([raw.user, raw.project])}`)
-      for (const k of off) console.log(`  ${k}\n    py ${JSON.stringify(raw.built[k])}\n    ts ${JSON.stringify(got[k])}`)
-    }
-    continue
-  }
-  actions.set(want.action, (actions.get(want.action) ?? 0) + 1)
-  let got: any
+  ran.set(kind, (ran.get(kind) ?? 0) + 1)
+  let got: Answers
   try {
-    const world = revive(raw)
-    got = { want: decide(world), fork: forkHeld(world), needs: needsModel(world) }
+    got = REPLAY[kind]!(structuredClone(raw))
   } catch (error) {
-    got = { want: { raised: String((error as Error).stack).split('\n').slice(0, 3).join(' ') } }
+    got = { raised: String((error as Error).stack).split('\n').slice(0, 3).join(' ') }
   }
-  if (isDeepStrictEqual(got, { want, fork, needs })) continue
+  const off = got.raised ? ['raised'] : [...new Set([...Object.keys(want), ...Object.keys(got)])].filter(key => !isDeepStrictEqual(got[key], want[key]))
+  if (!off.length) continue
   wrong += 1
-  const keys = got.want.raised ? ['raised'] : [...Object.keys(want).filter(k => got.want[k] !== want[k]),
-    ...(isDeepStrictEqual(got.fork, fork) ? [] : ['fork']), ...(got.needs === needs ? [] : ['needs'])]
-  const kind = keys.join(',')
-  kinds.set(kind, (kinds.get(kind) ?? 0) + 1)
-  if (kinds.get(kind)! <= Number(process.env.SHOW ?? 1)) {
-    console.log(`--- ${kind}\n${keys.map(k => `  ${k}\n    py ${JSON.stringify(want[k])}\n    ts ${JSON.stringify(got.want[k])}`).join('\n')}`)
-    if (process.env.CASE) console.log(line)
-  }
+  const label = `${kind}: ${off}`
+  kinds.set(label, (kinds.get(label) ?? 0) + 1)
+  if (kinds.get(label)! > Number(process.env.SHOW ?? 1)) continue
+  console.log(`--- ${label}\n  ${JSON.stringify(raw)}`)
+  for (const key of off) console.log(`  ${key}\n    py ${JSON.stringify(want[key])}\n    ts ${JSON.stringify(got[key])}`)
 }
-console.log(`${total} decisions, ${wrong} differ`, Object.fromEntries(actions), Object.fromEntries(kinds))
+const total = [...ran.values()].reduce((a, b) => a + b, 0)
+console.log(`${total} cases, ${wrong} differ`, Object.fromEntries(ran), Object.fromEntries(kinds))
 process.exitCode = wrong || !total ? 1 : 0
