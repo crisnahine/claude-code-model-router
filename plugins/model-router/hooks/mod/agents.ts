@@ -9,25 +9,24 @@ import { foldersOf, homes, textOf } from './machine'
 import type { Seen } from './machine'
 
 const HEAD = 24_000 // how much of an agent file is read
-const MOST = 500 // the files read for one agent; a repository can hold any number
+const MOST = 500 // the entries looked at in one place; a repository can hold any number, and links that lead back to it
 const DEEP = 6
 const OWN = 'model-router'
 
 type File = { path: string; stat: { size: number; mtimeMs: number } }
 
-/** The Markdown files under `folder`, or null for more than `MOST`. A link is followed. */
-async function filesIn($: EngineInterface, folder: string, depth = 0): Promise<File[] | null> {
-  const entries = await $.fs.list(folder).catch(() => [])
-  if (entries.length > MOST) return null
+/** The Markdown files under `folder`, or null where it holds more than is `left` to look at. A link is followed. */
+async function filesIn($: EngineInterface, folder: string, depth = 0, left = { entries: MOST }): Promise<File[] | null> {
+  const entries = left.entries < 0 ? [] : await $.fs.list(folder).catch(() => [])
+  left.entries -= entries.length
+  if (left.entries < 0) return null
   const found = await Promise.all(entries.map(async (entry): Promise<File[] | null> => {
     const path = `${folder}/${entry.name}`
     const { kind, size, mtimeMs } = entry.isLink ? await $.fs.stat(path).catch(() => entry) : entry
-    if (kind === 'dir') return depth < DEEP ? filesIn($, path, depth + 1) : []
+    if (kind === 'dir') return depth < DEEP ? filesIn($, path, depth + 1, left) : []
     return kind === 'file' && /\.md$/i.test(entry.name) ? [{ path, stat: { size, mtimeMs } }] : []
   }))
-  if (found.includes(null)) return null
-  const files = (found as File[][]).flat()
-  return files.length > MOST ? null : files
+  return found.includes(null) ? null : (found as File[][]).flat()
 }
 
 /** The folders and files a plugin's agents come from. */

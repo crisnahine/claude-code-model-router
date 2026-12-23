@@ -1,0 +1,124 @@
+// The hold on one request of an agent: what it goes out on under the user's limits.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import './load.ts'
+import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
+import type { Raw } from '../../plugins/model-router/hooks/core/world.ts'
+
+const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
+const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
+const { closedStep, holdStep } = await import('../../plugins/model-router/hooks/core/steps.ts')
+
+const EMPTY = { policy: {}, user: {}, project: {}, local: {}, flag: {} }
+const [HAIKU, SONNET, OPUS, FABLE] = ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-fable-5-2'] as const
+type Case = { project?: object; cap?: string; floor?: string; family?: string; session?: string | null; settings?: Raw['settings']; env?: Record<string, string> }
+type Asked = { model: string; first?: string | null; sent?: string | null; again?: boolean }
+
+function held({ project, cap, floor, family, session = OPUS, settings = {}, env = {} }: Case, { model, first = null, sent = null, again = false }: Asked) {
+  const options = { max_tier: cap, min_tier: floor, session_family: family }
+  const world = worldOf({ files: { shipped, project }, options, env: new Map(Object.entries(env)), settings: { ...EMPTY, ...settings }, version: '2.1.357', folder: '/work', marks: {}, now: 1 })
+  return holdStep(new Setup(world.from({ parent: session, nested: false, sessionModel: session })), world, { model, first, sent, again })
+}
+/** The model a request goes out on, `null` where it is left, `'stopped'` where it is answered. */
+const goes = (at: Case, asked: Asked | string): string | null => {
+  const found = held(at, typeof asked === 'string' ? { model: asked } : asked)
+  return found && ('model' in found ? found.model : 'stopped')
+}
+
+test('a request outside the limits goes to the nearest tier inside them', () => {
+  assert.equal(goes({ cap: 'sonnet' }, OPUS), 'sonnet')
+  assert.equal(goes({ cap: 'haiku' }, FABLE), 'haiku')
+  assert.equal(goes({ cap: 'opus' }, 'claude-mythos-5-2'), 'opus')
+  assert.equal(goes({ floor: 'opus' }, HAIKU), 'opus')
+  assert.equal(goes({ cap: 'opus', floor: 'sonnet' }, HAIKU), 'sonnet')
+  assert.equal(goes({ cap: 'opus', floor: 'sonnet' }, FABLE), 'opus')
+  for (const model of [HAIKU, SONNET, 'us.anthropic.claude-sonnet-4-6', 'haiku']) assert.equal(goes({ cap: 'sonnet' }, model), null, model)
+  assert.equal(goes({}, FABLE), null)
+})
+
+test('a model nothing places counts as the strongest under a cap, and is left under a floor alone', () => {
+  assert.equal(goes({ cap: 'sonnet' }, 'gpt-5'), 'sonnet')
+  assert.equal(goes({ cap: 'fable' }, 'gpt-5'), null)
+  assert.equal(goes({ floor: 'opus' }, 'gpt-5'), null)
+  assert.equal(goes({ cap: 'sonnet', project: { models: { titan: { strength: 1 } } } }, 'titan'), 'sonnet', 'a project\'s word for its strength')
+  // The user's own settings say which family a deployment is.
+  assert.equal(goes({ cap: 'sonnet', settings: { user: { modelOverrides: { [SONNET]: 'my-deployment' } } } }, 'my-deployment'), null)
+  assert.equal(goes({ cap: 'sonnet', settings: { project: { modelOverrides: { [SONNET]: 'my-deployment' } } } }, 'my-deployment'), 'sonnet')
+  // session_family speaks for the session's own model alone.
+  assert.equal(goes({ cap: 'sonnet', family: 'sonnet', session: 'my-deployment' }, 'my-deployment'), null)
+  assert.equal(goes({ cap: 'sonnet', family: 'sonnet', session: 'my-deployment' }, 'other-deployment'), 'sonnet')
+})
+
+test('an override moves the one ID it names, and a variable the alias alone', () => {
+  const stronger = { settings: { user: { modelOverrides: { 'claude-haiku-4-5-20251001': OPUS, 'claude-sonnet-5-5': OPUS } } } }
+  assert.equal(goes({ cap: 'sonnet', ...stronger }, SONNET), null)
+  assert.equal(goes({ cap: 'haiku', ...stronger }, 'claude-haiku-4-5'), 'haiku')
+  assert.equal(goes({ cap: 'haiku', ...stronger }, HAIKU), null)
+  const weaker = { settings: { user: { modelOverrides: { [OPUS]: HAIKU } } } }
+  assert.equal(goes({ floor: 'sonnet', ...weaker }, OPUS), 'sonnet')
+  const pinned = { env: { ANTHROPIC_DEFAULT_FABLE_MODEL: HAIKU } }
+  assert.equal(goes({ cap: 'sonnet', ...pinned }, FABLE), 'sonnet')
+  assert.equal(goes({ cap: 'sonnet', ...pinned }, 'fable'), null)
+  assert.equal(goes({ cap: 'sonnet', ...pinned }, 'default'), 'sonnet')
+  assert.equal(goes({ cap: 'sonnet', env: { ANTHROPIC_DEFAULT_OPUS_MODEL: HAIKU } }, 'best'), null)
+})
+
+test('the name sent is one the lists permit, and with none the agent stops only over the cap', () => {
+  const listed = (...availableModels: string[]): Case => ({ settings: { policy: { availableModels } } })
+  assert.equal(goes({ cap: 'sonnet', ...listed(OPUS, 'claude-sonnet-5-5') }, OPUS), 'claude-sonnet-5-5')
+  assert.equal(goes({ cap: 'sonnet', ...listed('opus', 'haiku') }, OPUS), 'haiku')
+  assert.equal(goes({ cap: 'opus', floor: 'opus', ...listed('fable', 'haiku', 'sonnet') }, FABLE), 'sonnet')
+  const none = held({ cap: 'sonnet', ...listed('opus') }, { model: OPUS })
+  assert.match((none as { answer: string }).answer, /^Model Router: no model runs at or under max_tier/)
+  assert.equal(goes({ floor: 'opus', ...listed('haiku') }, HAIKU), null)
+})
+
+test('a model managed settings pinned stays, and one the user or a project pinned does not', () => {
+  const env = { CLAUDE_CODE_SUBAGENT_MODEL: 'opus' }
+  const by = (source: string) => goes({ cap: 'sonnet', env, settings: { [source]: { env } } }, OPUS)
+  assert.deepEqual(['policy', 'user', 'project'].map(by), [null, 'sonnet', 'sonnet'])
+  assert.equal(goes({ cap: 'sonnet', env, settings: { policy: undefined } }, OPUS), null)
+  assert.equal(goes({ cap: 'sonnet', env, settings: { policy: undefined, project: { env } } }, OPUS), 'sonnet')
+  assert.equal(goes({ cap: 'sonnet', env, settings: { policy: { env } } }, FABLE), 'sonnet')
+})
+
+test('a request sent again or moved off the first model takes a chain model inside the limits, else the agent stops', () => {
+  const chain = (...fallbackModel: string[]): Case => ({ cap: 'sonnet', settings: { user: { fallbackModel } } })
+  const again = { model: OPUS, first: OPUS, sent: 'sonnet', again: true }
+  assert.equal(goes(chain('opus', 'haiku'), again), 'haiku')
+  assert.equal(goes(chain('sonnet'), again), 'stopped', 'what was sent before gave no answer')
+  assert.equal(goes({ ...chain('sonnet', 'haiku') }, { ...again, sent: null }), 'haiku')
+  assert.equal(goes({ cap: 'sonnet', settings: { policy: { availableModels: ['opus', 'haiku'], fallbackModel: ['haiku'] } } }, { ...again, sent: 'haiku' }), 'stopped')
+  assert.equal(goes(chain('sonnet', 'haiku'), { model: FABLE, first: SONNET }), 'haiku', 'the first model failed')
+  assert.equal(goes(chain('haiku', 'sonnet'), { model: OPUS, first: HAIKU }), 'sonnet')
+  assert.equal(goes({ floor: 'opus', settings: { user: { fallbackModel: ['haiku'] } } }, { model: HAIKU, first: OPUS }), 'stopped')
+  assert.equal(goes(chain('opus'), { model: HAIKU, first: SONNET }), null)
+  assert.equal(goes({ cap: 'sonnet', settings: { policy: { fallbackModel: ['opus'] }, user: { fallbackModel: ['haiku'] } } }, again), 'stopped')
+  const { answer } = held(chain(), { ...again, model: 'x\ny' }) as { answer: string }
+  assert.match(answer, /moved it to another model .*max_tier or min_tier/)
+})
+
+test('with no limit, only a chain a project set is held to the session\'s model', () => {
+  const at = (source: string, session: string | null, more: Case = {}): Case => ({ session, settings: { [source]: { fallbackModel: ['fable', 'sonnet'] } }, ...more })
+  const moved = { model: FABLE, first: HAIKU }
+  assert.equal(goes(at('project', OPUS), moved), 'sonnet')
+  assert.equal(goes(at('local', SONNET), moved), 'sonnet')
+  assert.equal(goes(at('user', OPUS), moved), null)
+  assert.equal(goes(at('project', FABLE), moved), null)
+  assert.equal(goes(at('project', OPUS), FABLE), null, 'the agent\'s first model')
+  assert.equal(goes(at('project', OPUS), { model: FABLE, first: FABLE, again: true }), null, 'the same, sent again')
+  assert.equal(goes(at('project', SONNET), { model: 'claude-mythos-5-2', first: FABLE }), 'sonnet', 'nothing was sent on it before')
+  assert.equal(goes(at('project', null), moved), null)
+  assert.equal(goes(at('project', 'my-deployment', { family: 'opus' }), moved), 'sonnet')
+  const { answer } = held(at('project', HAIKU), { model: FABLE, first: SONNET }) as { answer: string }
+  assert.match(answer, /fallbackModel chain a project's settings set moved it to claude-fable-5-2/)
+})
+
+test('with nothing read, a request is held by its own name', () => {
+  const name = (model: string, cap: string | null, floor: string | null) => (closedStep(model, cap, floor) as { model: string } | null)?.model ?? null
+  assert.deepEqual([OPUS, 'gpt-5', HAIKU, 'claude-mythos-5'].map(model => name(model, 'sonnet', null)), ['sonnet', 'sonnet', null, 'sonnet'])
+  assert.deepEqual([HAIKU, SONNET, 'gpt-5'].map(model => name(model, null, 'sonnet')), ['sonnet', null, null])
+  assert.equal(name(HAIKU, 'haiku', 'opus'), null, 'a cap weaker than the floor wins')
+  assert.equal(name(FABLE, null, null), null)
+  assert.equal(name('claude-mythos-5', 'fable', null), null)
+})

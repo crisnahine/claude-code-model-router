@@ -27,6 +27,7 @@ export type Look = 'bars' | 'dots' | 'plain'
 type Listed = Awaited<ReturnType<EngineInterface['agent']['list']>>[number]
 // What the mod keeps between draws: the Agent call of each agent, the delegation count, and what the atoms last held.
 export type Desk = {
+  routes: Map<string, Route> // where the session's calls went, by tool_use_id
   calls: Map<string, string>
   seen: Map<string, Agent>
   gauge: () => Gauge | undefined
@@ -36,6 +37,7 @@ export type Desk = {
   cleared?: boolean // the conversation was cleared, so the last board is another conversation's
   old?: Set<string> // the agents of cleared conversations, which Claude Code lists for a while after they end
   agentless?: boolean // the main session can't start an agent, so no refusal can come
+  drawing?: 'once' | 'again' // the status is being drawn, and is drawn once more after that
   open?: boolean
   tick?: { cancel: () => void }
 }
@@ -565,23 +567,23 @@ function fresh(desk: Desk, key: string, value: Routes | Board, held: Routes | Bo
   return held !== undefined && desk.sent[key] === text ? undefined : text
 }
 
-function routesOf(raw: unknown, plain: boolean): Routes | undefined {
-  if (!raw || typeof raw !== 'object') return undefined
-  const given = raw as { cap?: unknown; floor?: unknown; session?: unknown; routes?: unknown }
-  const routes: Routes['routes'] = {}
-  for (const [id, route] of Object.entries(given.routes && typeof given.routes === 'object' ? given.routes : {})) {
-    if (!route || typeof route !== 'object') continue
-    const one = route as Record<string, unknown>
-    const [model, was, effort, level] = [plainName(one.model), plainName(one.was), word(one.effort), word(one.level)]
-    routes[id] = { ...(model ? { model } : {}), ...(was ? { was } : {}), ...(effort ? { effort } : {}), ...(level ? { level } : {}) }
-  }
-  const session = given.session && typeof given.session === 'object' ? given.session as Record<string, unknown> : {}
-  const cap = plainName(given.cap)
-  const floor = plainName(given.floor)
+// What the drawings take, each name only as a plain one: a model's can come from a repository's settings.
+export type Given = {
+  cap: string | null
+  floor: string | null
+  session: { model: string | null; effort: string | null }
+  routes: readonly (readonly [id: string, route: Route])[]
+}
+
+function routesOf({ cap, floor, session, routes }: Given, plain: boolean): Routes {
+  const named = <K extends string>(key: K, value: string | undefined): Partial<Record<K, string>> => (value ? { [key]: value } as Record<K, string> : {})
   const model = plainName(session.model)
-  const effort = word(session.effort)
-  return { ...(cap ? { cap } : {}), ...(floor ? { floor } : {}), ...(model ? { session: { model, ...(effort ? { effort } : {}) } } : {}),
-    ...(plain ? { plain: true as const } : {}), routes }
+  return {
+    ...named('cap', plainName(cap)), ...named('floor', plainName(floor)), ...(model ? { session: { model, ...named('effort', word(session.effort)) } } : {}),
+    ...(plain ? { plain: true as const } : {}),
+    routes: Object.fromEntries(routes.map(([id, route]) => [id, { ...named('model', plainName(route.model)), ...named('was', plainName(route.was)),
+      ...named('effort', word(route.effort)), ...named('level', word(route.level)) }])),
+  }
 }
 
 // The agents as they stand now, for an open pane. One list call, and a failure leaves the last board up.
@@ -622,13 +624,13 @@ function watch($: EngineInterface, desk: Desk): void {
   desk.tick = $.clock.every(TICK_MS, () => { tick($, desk).catch(() => {}) })
 }
 
-// Hands the drawings what the runtime's status answer says of this session's routes. Runs after the hook that asked.
-export async function publish($: EngineInterface, desk: Desk, raw: unknown): Promise<void> {
+// Hands the drawings the limits, what the session runs on, and where its calls went.
+export async function publish($: EngineInterface, desk: Desk, given: Given): Promise<void> {
   try {
     desk.plain ??= await plainTerminal($)
-    const view = routesOf(raw, desk.plain)
-    const text = view && fresh(desk, 'routes', view, (await $.state.get(ROUTES)).value)
-    if (view && text !== undefined) {
+    const view = routesOf(given, desk.plain)
+    const text = fresh(desk, 'routes', view, (await $.state.get(ROUTES)).value)
+    if (text !== undefined) {
       await $.state.set(ROUTES, view)
       desk.sent.routes = text
     }

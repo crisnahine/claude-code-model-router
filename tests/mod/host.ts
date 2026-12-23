@@ -72,3 +72,47 @@ export function host({ files = {}, at = 'repo', env = {}, settings = {}, git = t
   }
   return { $, top, write, reads, store, variables, settings }
 }
+
+/** A person at the prompt of a `host` session on `model`: what the mod can show, ask and run there, and all it did. `answers` are the
+ *  labels picked, one for each question; `switches` are the models a /model lands on where that isn't the one it names. */
+export function person($: any, { model = 'claude-opus-5-6', answers = [], switches = {} }: { model?: string | null; answers?: string[]; switches?: Record<string, string> } = {}) {
+  const row = { key: 'model-router.session_check', value: 'ask', isLocked: false }
+  const did = { model, row, asked: [] as { question: string; options: string[] }[], ran: [] as string[], set: [] as unknown[], toasts: [] as string[],
+    lines: [] as string[], fails: null as string | null }
+  const state = table()
+  Object.assign($.session, {
+    model: async () => { if (did.model === null) throw new Error('no model'); return did.model }, id: async () => 's1', turns: async () => 0, cwd: async () => $.session.root(),
+  })
+  $.clock.every = (ms: number, run: () => void) => { const id = setInterval(run, ms).unref(); return { cancel: () => clearInterval(id) } }
+  Object.assign($, {
+    state: {
+      get: async ({ key }: { key: string }) => state.get(key, { isVersioned: true }),
+      set: async ({ key }: { key: string }, value: unknown, how?: { ifVersion?: number }) => state.set(key, value, how),
+    },
+    agent: { list: async () => [] },
+    config: {
+      list: async () => [row],
+      set: async ({ value }: { value: string }) => {
+        if (row.isLocked) return { deny: 'managed settings own it' }
+        did.set.push(value)
+        return { value }
+      },
+    },
+    command: { run: async ({ command, args }: { command: string; args: string }) => {
+      if (did.fails === command) throw new Error('refused')
+      did.ran.push(`/${command} ${args}`)
+      if (command === 'model') did.model = switches[args] ?? `claude-${args}-5-6`
+    } },
+    ui: {
+      status: (line: string) => { did.lines.push(line) }, toast: (text: string) => { did.toasts.push(text) }, panes: async () => [],
+      open: async () => ({ isPlaced: true }), close: async () => {},
+      ask: async (question: string, { options }: { options: string[] }) => {
+        did.asked.push({ question, options })
+        const picked = answers.shift()
+        if (picked === undefined) throw new Error('dismissed')
+        return options.find(label => label.startsWith(picked)) ?? picked
+      },
+    },
+  })
+  return did
+}

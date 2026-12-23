@@ -14,14 +14,14 @@ const KEPT = 600
 /** What one load of the mod has read. */
 export type Seen = {
   settings: Partial<Record<Source, unknown>> // each source's newest answer
-  out: Set<Source> // the reads not answered yet
+  out: Map<Source, Promise<void>> // the reads not answered yet
   slow: Set<Source> // those that once missed SETTINGS_MS, read without waiting from then on
   files: Map<string, { stamp: string; text: string }>
   folders?: { root: string; near: string[]; main: string | null }
   shipped?: unknown
   version?: string
 }
-export const nothingSeen = (): Seen => ({ settings: {}, out: new Set(), slow: new Set(), files: new Map() })
+export const nothingSeen = (): Seen => ({ settings: {}, out: new Map(), slow: new Set(), files: new Map() })
 
 /** Whether `wait` settles within `ms`; with no clock, whether it settles at all. Never throws. */
 export async function within($: EngineInterface, wait: Promise<unknown>, ms: number): Promise<boolean> {
@@ -38,15 +38,17 @@ export async function within($: EngineInterface, wait: Promise<unknown>, ms: num
   return settled
 }
 
-/** Reads every source again. One whose read fails counts as unread, and one still out after two seconds keeps its last answer. */
+function readSource($: EngineInterface, seen: Seen, source: Source): Promise<void> {
+  const read = $.settings.read({ source }).then(found => { seen.settings[source] = found }, () => { delete seen.settings[source] })
+    .finally(() => seen.out.delete(source))
+  seen.out.set(source, read)
+  return read
+}
+
+/** Reads every source again, or waits on a read another call has out. One whose read fails counts as unread, and one still out after
+ *  two seconds keeps its last answer. */
 async function readSettings($: EngineInterface, seen: Seen): Promise<void> {
-  const own = PRECEDENCE.filter(source => !seen.out.has(source)).map(source => {
-    seen.out.add(source)
-    const read = $.settings.read({ source }).then(found => { seen.settings[source] = found }, () => { delete seen.settings[source] })
-      .finally(() => seen.out.delete(source))
-    return { source, read }
-  })
-  const waited = own.filter(({ source }) => !seen.slow.has(source))
+  const waited = PRECEDENCE.map(source => ({ source, read: seen.out.get(source) ?? readSource($, seen, source) })).filter(({ source }) => !seen.slow.has(source))
   if (await within($, Promise.all(waited.map(({ read }) => read)), SETTINGS_MS)) return
   for (const { source } of waited) if (seen.out.has(source)) seen.slow.add(source)
 }

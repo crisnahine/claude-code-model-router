@@ -96,6 +96,17 @@ test('a check script counts only inside the project, wherever a cd before it lea
   }
 })
 
+test('running the very program that was changed checks it, and running or reading another does not', () => {
+  const where = { cwd: '/work/app', root: '/work', home: '/home/me', changed: new Set(['/work/app/z.py', '/work/tool.ts', '/work/app/go.sh']) }
+  for (const [command, counts] of [['python3 z.py', true], ['python3 -I /work/app/z.py 3', true], ['cd .. && python3 app/z.py', true], ['uv run python z.py', true], ['timeout 9 python3 z.py | head', true],
+    ['./go.sh', true], ['bash go.sh all', true], ['node ../tool.ts', true], ['npx tsx ../tool.ts', true], ['deno run -A ../tool.ts', true], ['bun ../tool.ts', true],
+    ['python3 z.py --help', false], ['python3 other.py', false], ['cat z.py', false], ['wc -l z.py', false], ['python3 -m py_compile z.py', false], ['bash -n go.sh', false],
+    ['bun build ../tool.ts', false], ['git add z.py', false], ['node --check ../tool.ts', false], ['echo python3 z.py', false]] as const) {
+    assert.equal(runsCheck(command, where), counts, command)
+  }
+  assert.equal(runsCheck('python3 z.py', { ...where, changed: new Set() }), false)
+})
+
 test('PowerShell reads a backslash as part of a path', () => {
   assert.equal(runsCheck('.\\gradlew.bat test', null, false), true)
   assert.equal(runsCheck('& ./run_tests.ps1', null, false), true)

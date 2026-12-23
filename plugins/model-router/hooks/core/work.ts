@@ -24,6 +24,9 @@ export function wrote(work: Work, path: string, mtime: number, now: number, byAg
 export const byShell = (work: Work, files: readonly { path: string; mtime: number }[], since: number): string[] =>
   files.filter(({ path, mtime }) => mtime >= since && work.wrote[path] !== mtime && !NOT_WORK.test(path)).map(({ path }) => path).sort()
 
+/** The files a file tool wrote since the last check. */
+export const unsettled = (work: Work): string[] => Object.entries(work.wrote).filter(([, mtime]) => mtime > (work.settled ?? 0)).map(([path]) => path)
+
 export const edited = (work: Work, now: number): Work => ({ ...work, edited: Math.max(work.edited ?? 0, now) })
 /** A check covers what was changed before it started. */
 export const checked = (work: Work, startedAt: number): Work => ({ ...work, settled: Math.max(work.settled ?? 0, startedAt) })

@@ -1,27 +1,21 @@
-// What the person reads: the session check, the status line, the models and policy tables and the usage table. The choices, the levels
-// and each model's state are compared with random setups (parity.ts); these hold the wording and the sums.
+// What the person reads: the session check's question, the status line, the policy, a dry run and the models table.
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { fileURLToPath } from 'node:url'
 import './load.ts'
+import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
+import type { Raw } from '../../plugins/model-router/hooks/core/world.ts'
 
-const { build } = await import('../../plugins/model-router/hooks/core/config.ts')
-const { optionsOf, Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
-const { explainText, modelsData, modelsText, policyText, statusLine, statusText, switchedText } = await import('../../plugins/model-router/hooks/core/report.ts')
+const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
+const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
+const { atLevel, explainData, explainText, modelsData, modelsText, policyText, statusLine, statusText, switchedText } = await import('../../plugins/model-router/hooks/core/report.ts')
 const { question, running, startEffort } = await import('../../plugins/model-router/hooks/core/session.ts')
 const { definitionOf } = await import('../../plugins/model-router/hooks/core/agents.ts')
-const { called, failedOnce, finished, NO_DAY, spent, together, usageData, usageText } = await import('../../plugins/model-router/hooks/core/usage.ts')
 
-const shipped = JSON.parse(readFileSync(fileURLToPath(new URL('../../plugins/model-router/config/models.json', import.meta.url).href), 'utf8'))
-const setup = (options: object = {}, model = 'claude-opus-5-6', switched: string | null = null, project: object | null = null) => {
-  const config = build(shipped, null, project)
-  return new Setup({
-    config, options: optionsOf(config.registry, { ...options }, new Map(), new Map(), null, switched), read: true, pins: new Map(), ownPins: new Map(), layers: {},
-    declared: new Map(), region: { prefix: '', names: [], profile: '' }, claudeCode: [2, 1, 357], parent: model, nested: false, sessionModel: model,
-    health: { healthy: () => true, ranOlder: () => null, ranBehind: () => false },
-  })
-}
+const NOW = 1_790_000_000_000
+type More = { switched?: string; user?: object; project?: object; env?: Record<string, string>; settings?: Raw['settings'] }
+const setup = (options: object = {}, model = 'claude-opus-5-6', { switched, user, project, env = {}, settings = {} }: More = {}) =>
+  new Setup(worldOf({ files: { shipped, user, project }, options: { ...options }, env: new Map(Object.entries(env)), switched, version: '2.1.357', folder: '/work', marks: {}, now: NOW,
+    settings: { policy: {}, user: {}, project: {}, local: {}, flag: {}, ...settings } }).from({ parent: model, nested: false, sessionModel: model }))
 const call = (agent: string, toolInput: object = {}) => ({ agent, toolInput: { ...toolInput }, definition: definitionOf(agent, { source: 'built-in', description: '' }, []), kind: 'subagent' as const, sessionEffort: null, spawnerEffort: null,
   turnEffort: null, managed: new Set<string>(), policyUnread: false, projectPins: new Set<string>(), asked: null, last: null, start: null, unread: [] })
 
@@ -51,71 +45,115 @@ test('the status line counts every call, and says what was changed and redone on
   assert.equal(statusText('auto · 0 calls', options, { model: 'sonnet', effort: 'medium', recommended: false }, false),
     'auto · 0 calls\nsession: sonnet at medium (below the recommended setups), estimated before the first request\n'
     + 'Switch it off for this session with /model-router off, or for good with Routing mode in /config.')
+  assert.equal(statusText('off', setup({ routing_mode: 'off' }).input.options, { model: 'opus', effort: null, recommended: true }, true),
+    'off\nsession: opus\nSwitch it on for this session with /model-router on, or for good with Routing mode in /config.')
 })
 
 test('a switch says whether it lasts', () => {
-  assert.equal(switchedText(setup({}, undefined, 'off').input.options), 'Routing is off for this session. To keep it off, set Routing mode in /config.')
-  assert.equal(switchedText(setup({}, undefined, 'auto').input.options), 'Routing is on, as Routing mode in /config sets it.')
+  assert.equal(switchedText(setup({}, undefined, { switched: 'off' }).input.options), 'Routing is off for this session. To keep it off, set Routing mode in /config.')
+  assert.equal(switchedText(setup({}, undefined, { switched: 'auto' }).input.options), 'Routing is on, as Routing mode in /config sets it.')
 })
 
 test('the policy names each level, what an unnamed call to an agent runs on, and what is not in use', () => {
-  const text = policyText(setup({ max_tier: 'opus' }), [call('general-purpose'), call('Explore')])
+  const text = policyText(setup({ max_tier: 'opus' }), [call('general-purpose'), call('Explore'), call('odd | name')])
   assert.match(text, /^Routing: \*\*auto\*\*\. Cap: \*\*opus\*\*\. Models in use: haiku, sonnet and opus \(not in use: fable\)\. Delegation: \*\*strict\*\*\./)
   assert.match(text, /\| lookup \| haiku \| medium \|\n\| standard \| sonnet \| medium \|\n\| complex \| opus \| high \|/)
-  assert.match(text, /\| general-purpose \| sonnet \| medium \|\n\| Explore \| haiku \| medium \|$/)
+  assert.match(text, /\| general-purpose \| sonnet \| medium \|\n\| Explore \| haiku \| medium \|\n\| not a plain name \|.*$/)
+  assert.match(policyText(setup(), []), /Cap: \*\*none\*\*\. Models in use: haiku, sonnet, opus and fable\. Delegation/)
+  assert.match(policyText(setup({ max_tier: 'sonnet', min_tier: 'opus' }), []), /Cap: \*\*sonnet\*\*\. Floor \*\*opus\*\* is ignored, because the cap \(sonnet\) is weaker\./)
+  assert.match(policyText(setup({ min_tier: 'opus' }), []), /Cap: \*\*none\*\*\. Floor: \*\*opus\*\*\. Models in use: opus and fable \(not in use: haiku and sonnet\)\./)
+})
+
+test('the policy says what a limit, a lock or a forced model leaves of a level', () => {
+  assert.match(policyText(setup({}, undefined, { settings: { user: { maxEffortLevel: 'medium' } } }), []), /\| complex \| opus \| medium \(effort held to medium by maxEffortLevel\) \|/)
+  assert.deepEqual(atLevel(setup({}, undefined, { settings: { policy: { lockedEffortLevel: 'high' } } }), 'lookup'), { model: 'haiku', effort: 'high', held: 'effort set to high by lockedEffortLevel' })
+  assert.equal(atLevel(setup({ max_tier: 'sonnet' }), 'complex').effort, 'xhigh', 'one step more on a model weaker than the level needs')
+  // The cap is the one for the version a subagent runs: here the conversation's own older Opus.
+  const older = { settings: { user: { modelSettings: { 'claude-opus-4-8': { maxEffortLevel: 'low' } } } } }
+  assert.equal(atLevel(setup({}, 'claude-opus-4-8', older), 'complex').effort, 'low')
+  const closed = policyText(setup({ max_tier: 'haiku' }, undefined, { settings: { policy: { availableModels: ['opus'] } } }), [call('general-purpose', {})])
+  assert.match(closed, /Models in use: none \(not in use: haiku, sonnet, opus and fable\)/)
+  assert.match(closed, /\| lookup \| left as it is \| medium \|/)
+  assert.match(closed, /\| general-purpose \| refused \|/)
+  const forced = policyText(setup({}, undefined, { env: { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1', CLAUDE_CODE_EFFORT_LEVEL: 'low' } }), [call('general-purpose')])
+  assert.match(forced, /\| general-purpose \| haiku \| as the agent or session sets it \|$/)
+})
+
+test('the policy tells where the user\'s own setting for unnamed calls runs them', () => {
+  const user = { unnamed: { needs: 2, effort: 'high' } }
+  assert.match(policyText(setup({}, undefined, { user }), []), /Your `unnamed` setting runs a subagent call at standard that names no effort either on sonnet at high in a session on a model stronger than sonnet\./)
+  assert.match(policyText(setup({ min_tier: 'opus' }, undefined, { user }), []), /Your `unnamed` setting names sonnet, which isn't usable here, so a subagent call that names neither model nor effort runs at standard\./)
+  assert.doesNotMatch(policyText(setup(), []), /unnamed/)
 })
 
 test('a dry run says what a call would run on and why', () => {
-  const text = explainText(setup(), call('general-purpose', { model: 'opus', effort: 'high' }))
-  assert.match(text, /^Level: \*\*\w+\*\*\.\nModel: \*\*sonnet\*\*, effort: unchanged \(the call is changed\)\.\nWhy: .+[^.]\.\nModels in use: haiku, sonnet, opus, fable\.$/)
+  const text = explainText(setup({ max_tier: 'sonnet' }), call('general-purpose', { model: 'opus', effort: 'high' }))
+  assert.match(text, /^Level: \*\*\w+\*\*\.\nModel: \*\*sonnet\*\*, effort: unchanged \(the call is changed\)\.\nWhy: .+[^.]\.\nModels in use: haiku, sonnet\.$/)
+  assert.match(explainText(setup(), call('general-purpose', { model: 'haiku', effort: 'high' })), /\nModel: \*\*haiku\*\*, effort: unchanged \(the call is left as it is\)\.\n/)
+  assert.match(explainText(setup(), call('general-purpose', { model: 'haiku' })), /\nModel: \*\*haiku\*\*, effort: medium \(the call is changed\)\.\n/)
+  const closed = { settings: { policy: { availableModels: ['opus'] } } }
+  assert.match(explainText(setup({ max_tier: 'haiku' }, undefined, closed), call('general-purpose')), /\nModel: none, the router refuses the call, so it doesn't start\.\nWhy: .+\nModels in use: none: availableModels and deniedModels leave no registry model open\.$/)
+  assert.match(explainText(setup({}, 'my-deployment', { settings: { policy: { deniedModels: ['haiku', 'sonnet', 'opus', 'fable'] } } }), call('fork')), /^Level: none, the model it runs on isn't known\.\nModel: \*\*left as it is\*\*/)
 })
+
+test('a dry run for a program names the agent only where its name is plain, and a refused call no model', () => {
+  const made = setup({ max_tier: 'sonnet' })
+  assert.deepEqual(explainData(made, call('general-purpose', { model: 'opus', effort: 'high' })), { schema: 'model-router.explain/1', agent: 'general-purpose', level: 'complex',
+    action: 'rewrite', model: 'sonnet', effort: null, reason: explainData(made, call('general-purpose', { model: 'opus', effort: 'high' })).reason, models_in_use: ['haiku', 'sonnet'] })
+  assert.equal(explainData(made, call('x | y')).agent, 'not a plain name')
+  const closed = setup({ max_tier: 'haiku' }, undefined, { settings: { policy: { availableModels: ['opus'] } } })
+  const { action, model, models_in_use: usable } = explainData(closed, call('general-purpose', { model: 'opus' }))
+  assert.deepEqual([action, model, usable], ['deny', null, []])
+})
+
+const models = (made: ReturnType<typeof setup>, marks = {}, asks = {}, newer: string[] = []) => modelsData(made, made.input.config, marks, NOW, asks, newer)
+const states = (made: ReturnType<typeof setup>) => Object.fromEntries(models(made).models.map(m => [m.model, m.status]))
 
 test('the models table says which model is routed around, and what a project asked for in vain', () => {
-  const made = setup({ max_tier: 'opus' }, undefined, null, { levels: { complex: { effort: 'low' } } })
-  const data = modelsData(made, made.input.config, { haiku: { ranAs: 'claude-haiku-5-5', until: 2000, why: 'calls failed' }, sonnet: { ranAs: 'claude-sonnet-5-6' } }, 1000,
-    { 'code-writer': 'level lookup is below standard' }, ['~/.claude/model-router.json'])
-  assert.deepEqual(data.models.map(m => m.status), ['routed_around', 'working', 'not_used', 'above_cap'])
+  const made = setup({ max_tier: 'opus' }, undefined, { project: { levels: { complex: { effort: 'low' } } } })
+  const data = models(made, { haiku: { ranAs: 'claude-haiku-5-5', until: NOW + 1000, why: 'calls failed' }, sonnet: { ranAs: 'claude-sonnet-5-6' } },
+    { zed: 'z', 'code-writer': 'level lookup is below standard', b: 'c' }, ['~/.claude/model-router.json'])
+  assert.deepEqual(data.models.map(m => [m.status, m.last_ran_as]), [['routed_around', 'claude-haiku-5-5'], ['working', 'claude-sonnet-5-6'], ['not_used', null], ['above_cap', null]])
   const text = modelsText(made.input.options, data)
+  assert.match(text, /^Cap: \*\*opus\*\*\. Strongest model in use: \*\*opus\*\*\.\n/)
   assert.match(text, /\| haiku \| claude-haiku-5-5 \| routed around until retried \(calls failed\) \|/)
+  assert.match(text, /\| opus \| - \| not used yet \|/)
   assert.match(text, /models reset/)
-  assert.match(text, /- level complex: effort low is below high\n- rule code-writer: level lookup is below standard/)
+  assert.match(text, /- level complex: effort low is below high\n- rule b: c\n- rule code-writer: level lookup is below standard\n- rule zed: z/)
   assert.match(text, /Written for a newer Model Router, .*~\/\.claude\/model-router\.json/)
+  assert.doesNotMatch(modelsText(setup().input.options, models(setup())), /models reset|did not apply|newer Model Router|Left out|WORKFLOW/)
 })
 
-const figures = (usd: number | null, tokens: Record<string, number>, more: object = {}) => ({ usd, tokens, noPrice: false, plan: false, ...more })
-
-test('usage adds an agent up by what each stop brings, so a resumed agent counts once', () => {
-  let day = called(NO_DAY, { agent: 'Explore', level: 'lookup', changed: true })
-  day = finished(day, 'Explore', 'claude-haiku-5-5', 'medium')
-  const first = figures(0.01, { 'claude-haiku-5-5': 1000 })
-  day = spent(day, 'Explore', first, null)
-  day = spent(day, 'Explore', figures(0.03, { 'claude-haiku-5-5': 2500 }), first)
-  const { agents, models, spend } = usageData(7, null, day)
-  assert.deepEqual(agents, [{ agent: 'Explore', calls: 1, routed: 1, levels: { lookup: 1 }, ran_on: { 'claude-haiku-5-5': 1 }, efforts: { medium: 1 } }])
-  assert.deepEqual(models, [{ model: 'claude-haiku-5-5', runs: 1, run_tokens: 2500 }])
-  assert.deepEqual(spend.rows, [{ agent: 'Explore', runs: 1, usd: 0.03 }])
+test('each model that is not in use says which limit or list keeps it out', () => {
+  const project = { models: { titan: { strength: 9 } } }
+  assert.deepEqual(states(setup({ min_tier: 'opus' }, undefined, { project })), { haiku: 'below_floor', sonnet: 'below_floor', opus: 'not_used', fable: 'not_used', titan: 'project_model_under_floor' })
+  assert.deepEqual(states(setup({ max_tier: 'fable' }, undefined, { project })), { haiku: 'not_used', sonnet: 'not_used', opus: 'not_used', fable: 'not_used', titan: 'above_cap' })
+  assert.equal(states(setup({ max_tier: 'opus' }, undefined, { project: { models: { pebble: { strength: 2 } } } })).pebble, 'project_model_under_cap')
+  assert.deepEqual(states(setup({}, undefined, { settings: { user: { availableModels: ['opus', 'haiku'] } } })), { haiku: 'not_used', sonnet: 'not_permitted', opus: 'not_used', fable: 'not_permitted' })
+  // Below the floor, but the only one the list leaves: it is what runs.
+  assert.equal(states(setup({ min_tier: 'opus' }, undefined, { settings: { user: { availableModels: ['sonnet'] } } })).sonnet, 'not_used')
 })
 
-test('days add up, and the table says what it left out', () => {
-  const one = called(NO_DAY, { agent: 'a', level: 'standard', changed: false, redoes: 'lookup', held: 'why' })
-  const two = failedOnce(spent(finished(called(NO_DAY, { agent: 'a', level: null, changed: true }), 'a', null, null), 'a', figures(null, { m: 5 }), null))
-  const day = together([one, two])
-  assert.equal(day.agents.a!.calls, 2)
-  assert.deepEqual(day.held, { a: 'why' })
-  const text = usageText(7, '2026-12-20', day)
-  assert.match(text, /^Subagent usage, last 7 days \(the record starts 2026-12-20\)\n/)
-  assert.match(text, /\| a \| 2 \| 1 \| standard x1 \| unset x1 \| not reported x1 \|/)
-  assert.match(text, /Redos by the level they climbed from: lookup x1\. /)
-  assert.match(text, /failed with a model error: 1\.\n\nClaude Code gives no estimate for these agents, such as workflow agents: a\./)
-  assert.equal(usageText(7, null, NO_DAY), 'No activity recorded in the last 7 days.')
+test('the strongest model in use is one the user vouches for, a project\'s own only where it is the only one', () => {
+  const project = { models: { titan: { strength: 9 } } }
+  assert.equal(models(setup({}, undefined, { project })).strongest_in_use, 'fable')
+  assert.equal(models(setup({}, undefined, { project, settings: { user: { availableModels: ['titan'] } } })).strongest_in_use, 'titan')
+  const none = setup({ max_tier: 'haiku' }, undefined, { settings: { policy: { availableModels: ['opus'] } } })
+  assert.match(modelsText(none.input.options, models(none)), /^Cap: \*\*haiku\*\*\. Strongest model in use: \*\*none\*\*\./)
+  assert.match(modelsText(setup().input.options, models(setup())), /^Cap: \*\*none\*\*\./)
 })
 
-test('a name no table should hold is hidden, one a language keeps for itself is a name like any other, and a flood of names is bounded', () => {
-  let day = called(NO_DAY, { agent: 'x | y', level: null, changed: false })
-  day = called(day, { agent: '__proto__', level: null, changed: false })
-  assert.deepEqual(Object.keys(day.agents), ['not a plain name', '__proto__'])
-  assert.deepEqual(Object.keys(together([day, day]).agents), ['not a plain name', '__proto__'])
-  for (let i = 0; i < 300; i++) day = called(day, { agent: `agent-${i}`, level: null, changed: false })
-  assert.equal(Object.keys(day.agents).length, 101)
-  assert.equal(day.agents.others!.calls, 202)
+test('the model a variable pins workflow agents to is named only where its name is plain', () => {
+  const pinned = (value: string) => {
+    const made = setup({}, undefined, { env: { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: value } })
+    return [models(made).workflow_model, modelsText(made.input.options, models(made))] as const
+  }
+  assert.match(pinned('haiku')[1], /CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL pins every workflow agent whose script names no model to haiku, so/)
+  assert.equal(pinned('x\ny')[0], 'not a plain name')
+  assert.equal(models(setup()).workflow_model, null)
+})
+
+test('what an override file got wrong is listed', () => {
+  const made = setup({}, undefined, { user: { levels: { lookup: { effort: 'fast' } } } })
+  assert.match(modelsText(made.input.options, models(made)), /Left out of the override files, so the registry runs without them: .*levels\.lookup\.effort.*\./)
 })

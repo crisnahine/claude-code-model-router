@@ -10,7 +10,7 @@ import type { Theirs } from './notes'
 import { healthOf } from './records'
 import type { Marks, Place } from './records'
 import { optionsOf, providerOf } from './setup'
-import type { Options, SetupInput } from './setup'
+import type { Health, Options, SetupInput } from './setup'
 import { strip } from './text'
 
 const SEARCH = 'CLAUDE_CODE_WEB_SEARCH_MODEL'
@@ -47,6 +47,7 @@ export type World = {
   place: Place // what a mark about an alias holds for
   theirs: Theirs // what a project's settings set, for the notices
   around: Pick<Call, 'managed' | 'policyUnread' | 'projectPins' | 'start' | 'unread'>
+  health: (marks: Marks, now: number) => Health
   from: (at: From) => SetupInput
 }
 
@@ -158,8 +159,9 @@ export function worldOf(raw: Raw): World {
   const where = [claudeCode.join('.'), region.profile, prefix, ...names, env.get('AWS_PROFILE') ?? ''].join('|')
   const place = { where, listed: `${where}|${raw.folder}` }
 
+  const health = (marks: Marks, at: number): Health => healthOf(marks, at, place)
   return {
-    config, options, layers, place, theirs: theirsIn(raw, layers, sets),
+    config, options, layers, place, health, theirs: theirsIn(raw, layers, sets),
     around: {
       managed: new Set(PINS.filter(name => live(name) && text('policy', name))), policyUnread: !sets.policy,
       projectPins: new Set(PINS.filter(name => live(name) && byProject(name))), start: null,
@@ -168,7 +170,7 @@ export function worldOf(raw: Raw): World {
     },
     from: at => ({
       config, options, layers, read: PRECEDENCE.every(source => isDict(settings[source])), pins, ownPins, declared, region, claudeCode, ...at,
-      health: healthOf(raw.marks, now, place),
+      health: health(raw.marks, now),
     }),
   }
 }

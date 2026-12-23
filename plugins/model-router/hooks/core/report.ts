@@ -95,15 +95,23 @@ export function policyText(setup: Setup, agents: readonly Call[]): string {
   ].join('\n')
 }
 
-/** What one call would run on here, and why. */
-export function explainText(setup: Setup, call: Call): string {
+/** What one call would run on here, and why, in the `model-router.explain/1` shape. */
+export function explainData(setup: Setup, call: Call) {
   const { decision: { level, action, model, was, effort, reason } } = routeCall(setup, call)
+  return {
+    schema: 'model-router.explain/1', agent: plain(call.agent), level, action, model: action === 'deny' ? null : model || was, effort,
+    reason: `${(reason ?? '').replace(/\.+$/, '')}.`, models_in_use: setup.usable(),
+  }
+}
+
+export function explainText(setup: Setup, call: Call): string {
+  const { level, action, model, effort, reason, models_in_use: usable } = explainData(setup, call)
   return [
     level ? `Level: **${level}**.` : "Level: none, the model it runs on isn't known.",
     action === 'deny' ? "Model: none, the router refuses the call, so it doesn't start."
-      : `Model: **${model || was || 'left as it is'}**, effort: ${effort ?? 'unchanged'} (the call is ${action === 'rewrite' ? 'changed' : 'left as it is'}).`,
-    `Why: ${(reason ?? '').replace(/\.+$/, '')}.`,
-    `Models in use: ${setup.usable().join(', ') || 'none: availableModels and deniedModels leave no registry model open'}.`,
+      : `Model: **${model || 'left as it is'}**, effort: ${effort ?? 'unchanged'} (the call is ${action === 'rewrite' ? 'changed' : 'left as it is'}).`,
+    `Why: ${reason}`,
+    `Models in use: ${usable.join(', ') || 'none: availableModels and deniedModels leave no registry model open'}.`,
   ].join('\n')
 }
 

@@ -1,5 +1,5 @@
-// Whether a shell command runs a check: a test, lint or type-check tool, or a task or script named for one. It reads plain commands,
-// past the usual wrappers, and takes anything it can't read for no check, which costs one reminder at most.
+// Whether a shell command runs a check: a test, lint or type-check tool, a task or script named for one, or the very program that was
+// changed. It reads plain commands, past the usual wrappers, and takes anything it can't read for no check, which costs one reminder at most.
 
 const words = (text: string): ReadonlySet<string> => new Set(text.trim().split(/\s+/))
 
@@ -21,6 +21,7 @@ const TASK_FIRST = words('cargo go dotnet swift mix deno bazel bazelisk flutter 
 const TASK_ANY = words('make gmake just mvn mvnw gradle gradlew rake sbt zig turbo nx lerna xcodebuild ninja')
 const PACKAGES = words('npm pnpm yarn bun')
 const SHELLS = words('sh bash zsh dash ksh')
+const RUNS_FILES = words('tsx ts-node bun deno go perl lua julia Rscript java swift') // and node, ruby, php and python, read on their own
 /** Wrappers, with how many words of their own come before the command they run. */
 const WRAPPERS = new Map([
   ...[...words(`sudo env time nice nohup stdbuf npx pnpx bunx uvx nyc c8 if then else elif do while until ! { command exec eval watch xvfb-run cross-env
@@ -193,8 +194,9 @@ function unwrapped(from: readonly string[]): { rest: readonly string[]; task: bo
   }
 }
 
-/** Where a command runs: a check script outside the project is no check, since an agent may have written it to check its own work. */
-export type Where = { cwd: string; root: string; home?: string }
+/** Where a command runs: a check script outside the project is no check, since an agent may have written it to check its own work.
+ *  `changed` holds the full paths of the files whose own run checks them. */
+export type Where = { cwd: string; root: string; home?: string; changed?: ReadonlySet<string> }
 
 function resolve(path: string, { cwd, home }: Where): string {
   const full = path.startsWith('~') ? `${home ?? '~'}/${path.slice(1)}` : /^(?:\/|[A-Za-z]:)/.test(path) ? path : `${cwd}/${path}`
@@ -205,12 +207,14 @@ function resolve(path: string, { cwd, home }: Where): string {
 const isInside = (path: string, where: Where | null): boolean =>
   !where || /^\$/.test(path) || `${resolve(path, where)}/`.startsWith(`${where.root.replace(/\/$/, '')}/`)
 
+const isChanged = (path: string, where: Where | null): boolean => !!where?.changed?.has(resolve(path, where))
+
 const codeChecks = (code: string): boolean => code.length < 32_000 && CODE_CHECKS.test(code) && !CODE_WRITES.test(code)
 
 function scriptChecks([script, ...args]: readonly string[], where: Where | null): boolean {
   if (!script || prints(args)) return false
   // A shell script given a test file runs it: `bash run.sh tests/test_a.py::test_b`.
-  return isInside(script, where) && (SCRIPT.test(script) || BARE_SCRIPT.test(script) || (script.endsWith('.sh') && args.some(arg => SCRIPT.test(arg.split(/[:[]/)[0]!))))
+  return isChanged(script, where) || isInside(script, where) && (SCRIPT.test(script) || BARE_SCRIPT.test(script) || (script.endsWith('.sh') && args.some(arg => SCRIPT.test(arg.split(/[:[]/)[0]!))))
 }
 
 /** Whether a package manager's arguments run a check: `npm run lint`, `yarn workspace web test`, `pnpm exec vitest`. */
@@ -254,7 +258,7 @@ function runs(command: Command, where: Where | null, deep: number): boolean {
     const [flag = '-', what = ''] = given.slice(at < 0 ? given.length : at)
     if (/^-\w*c$/.test(flag)) return codeChecks(what)
     if (/^-\w*m$/.test(flag)) return isTool(what) && again(given.slice(at + 1))
-    return flag === '-' ? !command.piped && codeChecks(command.input ?? '') : again(given.slice(at)) && isKnown(flag)
+    return flag === '-' ? !command.piped && codeChecks(command.input ?? '') : again(given.slice(at)) && (isKnown(flag) || isChanged(flag, where))
   }
   if (name === 'node' || name === 'ruby' || name === 'php') {
     if (name === 'node' && args.includes('--test')) return !prints(args)
@@ -262,6 +266,7 @@ function runs(command: Command, where: Where | null, deep: number): boolean {
     const [file = '', ...rest] = afterFlags(args)
     return again([MODULE_FILE.exec(file)?.[1] ?? file, ...rest])
   }
+  if (RUNS_FILES.has(name) && isChanged(afterFlags(args[0] === 'run' ? args.slice(1) : args)[0] ?? '', where)) return !prints(args)
   if (PACKAGES.has(name)) return packageChecks(name, args, where, deep)
   if (FORMATTERS.test(name) || FORMATTERS.test(`${name} ${second}`)) return !prints(args) && args.some(arg => FORMAT_CHECKS.has(arg))
   if (prints(args, name)) return false

@@ -75,11 +75,13 @@ export function failed(marks: Marks, name: string, error: string, now: number, i
 /** A call meant for `name` ran on `family`'s `ranAs`. `was` is the model it would have run on had the pick never arrived. */
 export function ran(marks: Marks, name: string, ranAs: string, family: string, now: number, was: string | null = null): Marks {
   const shown = plain(ranAs)
-  if (family === name) return put(marks, name, { ranAs: shown, fails: 0, substituted: 0, until: 0 })
+  const mark = marks[name]
+  if (family === name) {
+    return mark?.ranAs === shown && !mark.fails && !mark.substituted && !mark.until ? marks : put(marks, name, { ranAs: shown, fails: 0, substituted: 0, until: 0 })
+  }
   if (family === was) return marks
-  const substituted = (marks[name]?.substituted ?? 0) + 1
-  const mark = { ...marks[name], substituted }
-  return { ...marks, [name]: substituted >= 2 ? around(mark, `ran as ${shown} instead`, now) : mark }
+  const substituted = (mark?.substituted ?? 0) + 1
+  return { ...marks, [name]: substituted >= 2 ? around({ ...mark, substituted }, `ran as ${shown} instead`, now) : { ...mark, substituted } }
 }
 
 /** What a run of `name`'s alias on `ranAs` shows. Where no table has the alias on an older model, that is whether it ran below the
@@ -102,14 +104,7 @@ export function learned(marks: Marks, setup: Setup, name: string, ranAs: string,
 }
 
 /** One agent the router sent out, from its start until it reports. */
-export type Run = Earlier & {
-  agent: string
-  task: string | null // what a marked redo finds it by
-  asked: string | null // the family it was meant to run on
-  sent: string | null // the full ID sent in place of the family's alias
-  named: boolean // the caller or the agent named an exact model
-  was: string | null
-}
+export type Run = Earlier & { task: string | null } // what a marked redo finds it by
 export type Runs = { readonly out: Readonly<Record<string, Run>>; readonly done: Readonly<Record<string, Earlier & { at: number }>> }
 export const NO_RUNS: Runs = { out: {}, done: {} }
 

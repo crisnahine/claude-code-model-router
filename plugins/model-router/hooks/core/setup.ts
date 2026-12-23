@@ -29,23 +29,31 @@ export function providerOf(env: ReadonlyMap<string, string>, gateway = false): s
 export type Options = Settings & { savedMode: string; delegation: string; sessionCheck: string; sessionFamily: string | null
   verifyGate: boolean; agentTeams: boolean; floorIgnored: string | null }
 
+const chosen = (options: Readonly<Record<string, unknown>>, name: string): string | null => strip(String(options[name] ?? '')).toLowerCase() || null
+
+/** The options that take no model, which need nothing read to be known. `switched` is this session's own routing switch. */
+export function switchesOf(options: Readonly<Record<string, unknown>>, switched: string | null = null):
+  Pick<Options, 'mode' | 'savedMode' | 'delegation' | 'sessionCheck' | 'verifyGate'> {
+  const mode = (value: string | null): string | null => (value === 'auto' || value === 'off' ? value : null)
+  const savedMode = mode(chosen(options, 'routing_mode')) ?? 'auto'
+  const delegation = chosen(options, 'delegation')
+  return {
+    mode: mode(switched) ?? savedMode, savedMode, delegation: delegation === 'on' || delegation === 'off' ? delegation : 'strict',
+    sessionCheck: chosen(options, 'session_check') === 'off' ? 'off' : 'ask',
+    verifyGate: !['false', '0', 'no', 'off'].includes(chosen(options, 'verify_gate') ?? ''),
+  }
+}
+
 export function optionsOf(reg: Registry, options: Readonly<Record<string, unknown>>, env: ReadonlyMap<string, string>,
                           own: ReadonlyMap<string, string>, provider: string | null, switched: string | null = null): Options {
-  const option = (name: string): string | null => strip(String(options[name] ?? '')).toLowerCase() || null
-  const model = (name: string): string | null => (reg.has(option(name)) ? option(name) : null)
-  const mode = (value: string | null): string | null => (value === 'auto' || value === 'off' ? value : null)
+  const model = (name: string): string | null => (reg.has(chosen(options, name)) ? chosen(options, name) : null)
   const cap = model('max_tier')
   // The weakest model is no floor, and a cap weaker than the floor wins.
   const weakest = reg.weakest(reg.names.filter(n => reg.trusted(n)))
   const floor = reg.strength(model('min_tier')) > reg.strength(weakest) ? model('min_tier') : null
   const held = !!cap && !!floor && reg.stronger(floor, cap)
-  const savedMode = mode(option('routing_mode')) ?? 'auto'
-  const delegation = option('delegation')
   return {
-    mode: mode(switched) ?? savedMode, savedMode, cap, floor: held ? null : floor, floorIgnored: held ? floor : null,
-    delegation: delegation === 'on' || delegation === 'off' ? delegation : 'strict',
-    sessionCheck: option('session_check') === 'off' ? 'off' : 'ask', sessionFamily: model('session_family'),
-    verifyGate: !['false', '0', 'no', 'off'].includes(option('verify_gate') ?? ''),
+    ...switchesOf(options, switched), cap, floor: held ? null : floor, floorIgnored: held ? floor : null, sessionFamily: model('session_family'),
     subagentModel: env.get('CLAUDE_CODE_SUBAGENT_MODEL') || null, force: truthy(env.get('CLAUDE_CODE_SUBAGENT_MODEL_FORCE')),
     subagentEffort: env.get('CLAUDE_CODE_SUBAGENT_EFFORT') || null,
     workflowModel: env.get('CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL') || null, effortLevel: env.get('CLAUDE_CODE_EFFORT_LEVEL') || null,

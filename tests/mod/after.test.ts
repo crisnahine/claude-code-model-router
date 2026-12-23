@@ -4,19 +4,19 @@ import { test } from 'node:test'
 import './load.ts'
 import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
 
-const { idRefused, movedOutside, offerAfter } = await import('../../plugins/model-router/hooks/core/after.ts')
+const { idRefused, movedOutside, offerAfter, swapped } = await import('../../plugins/model-router/hooks/core/after.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 const { failed } = await import('../../plugins/model-router/hooks/core/records.ts')
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
 
 const NOW = 1_790_000_000_000
-const made = (options: object = {}, env: Record<string, string> = {}, marks = {}) => {
-  const world = worldOf({ files: { shipped }, options: { ...options }, env: new Map(Object.entries(env)), settings: { policy: {}, user: {}, project: {}, local: {}, flag: {} },
+const made = (options: object = {}, env: Record<string, string> = {}, marks = {}, user: object = {}) => {
+  const world = worldOf({ files: { shipped, user }, options: { ...options }, env: new Map(Object.entries(env)), settings: { policy: {}, user: {}, project: {}, local: {}, flag: {} },
     version: '2.1.357', folder: '/work', marks, now: NOW })
   return { world, setup: new Setup(world.from({ parent: 'claude-opus-5-6', nested: false, sessionModel: 'claude-opus-5-6' })) }
 }
-const offered = (asked: string, options: object = {}, env: Record<string, string> = {}, isAround = false) => {
-  const { world, setup } = made(options, env, failed({}, asked, 'not_found_error', NOW))
+const offered = (asked: string, options: object = {}, env: Record<string, string> = {}, isAround = false, user: object = {}) => {
+  const { world, setup } = made(options, env, failed({}, asked, 'not_found_error', NOW), user)
   return offerAfter(setup, { agent: 'general-purpose', toolInput: { model: asked, prompt: 'Fix it.', description: 'Fix it' }, definition: null, kind: 'subagent',
     sessionEffort: 'high', spawnerEffort: null, turnEffort: null, asked: null, last: null, ...world.around }, asked, isAround)
 }
@@ -25,11 +25,13 @@ test('a failed model is answered with the strongest weaker one, then with a stro
   assert.match(offered('sonnet')!, /^The 'sonnet' model looks unavailable here\. This agent call re-issued with model: "haiku" runs on a usable model\.$/)
   assert.match(offered('sonnet', {}, {}, true)!, /runs on a usable model\. Model Router will route around it for up to a day\.$/)
   assert.match(offered('haiku')!, /model: "sonnet"/)
+  assert.match(offered('sonnet', {}, {}, false, { agents: { 'general-purpose': { route: false } } })!, /model: "haiku"/, 'an agent the user keeps out of routing')
 })
 
 test('nothing is offered where the limits or a variable leave no other model', () => {
   assert.equal(offered('haiku', { max_tier: 'haiku' }), null)
   assert.equal(offered('sonnet', {}, { CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }), null)
+  assert.equal(offered('opus', {}, { CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }), null, 'a named model moves nothing')
 })
 
 test('a refused full ID names the alias that runs from now on', () => {
@@ -43,4 +45,21 @@ test('an agent moved outside the limits is named once, on the last such model', 
   assert.match(movedOutside(made({ min_tier: 'sonnet' }).setup, 'a b', ['claude-sonnet-5-6', 'claude-haiku-5-5'])!, /^Model Router: an agent switched .* below the user's min_tier \(sonnet\)/)
   assert.equal(movedOutside(setup, 'x', ['claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-haiku-5-5']), null)
   assert.equal(movedOutside(setup, 'x', []), null)
+})
+
+test('only a model the agent moved to counts, by its family', () => {
+  const [capped, floored] = [made({ max_tier: 'sonnet' }).setup, made({ min_tier: 'sonnet' }).setup]
+  assert.equal(movedOutside(capped, 'x', ['claude-opus-5-6']), null, 'where it began')
+  assert.equal(movedOutside(capped, 'x', ['claude-opus-5-6', 'claude-sonnet-5-6']), null)
+  assert.equal(movedOutside(floored, 'x', ['claude-opus-5-6', 'claude-sonnet-5-6']), null)
+  assert.equal(movedOutside(floored, 'x', ['claude-opus-5-6', 'my-deployment']), null, 'a model no family places')
+  assert.match(movedOutside(capped, 'x', ['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-fable-5-2'])!, /from sonnet to fable mid-run/)
+  assert.match(movedOutside(capped, null, ['my-deployment', 'claude-opus-5-6'])!, /^Model Router: an agent switched to opus mid-run/)
+  const declared = made({ max_tier: 'sonnet' }, { ANTHROPIC_DEFAULT_OPUS_MODEL: 'my-deployment' }).setup
+  assert.match(movedOutside(declared, 'x', ['claude-sonnet-5-6', 'my-deployment'])!, /from sonnet to opus mid-run/)
+})
+
+test('a run that switched models is named by its first and its last', () => {
+  assert.equal(swapped(['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5']),
+    'Model Router: this agent switched models mid-run (claude-opus-5-6 to claude-haiku-5-5), so its result needs a check before it is relied on.')
 })

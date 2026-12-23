@@ -4,7 +4,8 @@ import { unseen } from './claude'
 import { strip } from './text'
 import type { Definition } from './types'
 
-export type Offer = { source: string; description: string }
+/** `description` is null for an agent Claude Code hasn't offered yet. */
+export type Offer = { source: string; description: string | null }
 
 const OPENER = /^\ufeff?---[^\S\n]*\n/
 const KEY = /^([A-Za-z_][\w-]*):(?:[ \t]+(.*))?$/
@@ -128,7 +129,8 @@ export function definitionOf(agent: string, offer: Offer, files: readonly { path
   const named = files.map(({ path, text }) => ({ ...readAgent(text), stem: stem(path) }))
     .filter(file => file.name === leaf || (source === 'plugin' && file.stem === leaf))
   const plain = (text: string): string => strip(text.replaceAll('\\n', '\n')) // Claude Code reads \n in a description as a line break
-  const same = named.filter(file => file.description !== null && plain(file.description) === plain(offer.description))
+  const offered = offer.description === null ? null : plain(offer.description)
+  const same = named.filter(file => offered === null || (file.description !== null && plain(file.description) === offered))
   // A description this reader can't take whole says nothing; another one is a file Claude Code hasn't loaded as it is now.
   const fits = same.length ? same : named.filter(file => file.description === null)
   const [first, ...others] = fits.map(file => file.definition)

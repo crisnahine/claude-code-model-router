@@ -4,6 +4,10 @@ import type { Setup } from './setup'
 
 const TYPE = /^[\w:-]{1,80}$/ // a plugin's agents are `plugin:agent`
 
+/** The agent switched models mid-run, so neither of them stands for its result. */
+export const swapped = (models: readonly string[]): string =>
+  `Model Router: this agent switched models mid-run (${models[0]} to ${models.at(-1)}), so its result needs a check before it is relied on.`
+
 /** The provider refused the full ID that went out in place of the family's alias. */
 export const idRefused = (sent: string, asked: string): string =>
   `${sent} isn't available here. The '${asked}' alias runs from now on, as Claude Code resolves it for this provider; the same agent `

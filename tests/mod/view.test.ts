@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { LEAST, PANE, PRICES, TIERED, began, boardOf, chip, closedByHand, drawPane, drawRow, familyOf, forget, modelName, money, noted, openAtStart, paneLines,
-  publish, rowParts, saved, snapshot, toggle } from '../../plugins/model-router/hooks/view.ts'
-import type { Desk, Line, Part } from '../../plugins/model-router/hooks/view.ts'
+  publish, rowParts, saved, snapshot, toggle } from '../../plugins/model-router/hooks/mod/view.ts'
+import type { Desk, Given, Line, Part } from '../../plugins/model-router/hooks/mod/view.ts'
 
 const text = (parts: readonly Part[]): string => parts.map(part => part.text).join('')
 const flat = (lines: readonly Line[]): string[] => lines.map(line => Array.isArray(line) ? text(line) : `[${line.value}/${line.max}] ${line.text}`)
@@ -54,7 +54,9 @@ function engine(state: Record<string, unknown> = {}, more: { agents?: object[]; 
   }
   return { $, done, state, store }
 }
-const desk = (calls: [string, string][] = []): Desk => ({ calls: new Map(calls), seen: new Map(), gauge: () => undefined, routing: () => true, sent: {} })
+const desk = (calls: [string, string][] = []): Desk => ({ routes: new Map(), calls: new Map(calls), seen: new Map(), gauge: () => undefined, routing: () => true, sent: {} })
+const shown = ({ cap = null, floor = null, session = {}, routes = {} }: { cap?: string | null; floor?: string | null; session?: object; routes?: Record<string, object> } = {}): Given =>
+  ({ cap, floor, session: { model: null, effort: null, ...session }, routes: Object.entries(routes) })
 const toolUse = (id: string, surface = 'terminal'): any => ({ surface, props: { tool_use_id: id, tool: 'Agent', isRunning: true } })
 
 test('each family has its own mark and color, and the name beside them', () => {
@@ -294,21 +296,19 @@ test('the board joins each agent to its call and carries what Claude Code keeps 
 test('publishing writes the routes once per change and lists agents only while the pane is open', async () => {
   const { $, done } = engine()
   const mine = desk()
-  const raw = { cap: 'opus', routes: { t1: { model: 'sonnet', was: 'opus', level: 'standard', source: 'router', path: 'mod' }, t2: 'junk' }, more: 1 }
-  await publish($, mine, raw)
-  await publish($, mine, raw)
-  assert.deepEqual(done.sets, [['routes', { cap: 'opus', routes: { t1: { model: 'sonnet', was: 'opus', level: 'standard' } } }]])
+  const t1 = { model: 'sonnet', was: 'opus', level: 'standard' }
+  await publish($, mine, shown({ cap: 'opus', routes: { t1 } }))
+  await publish($, mine, shown({ cap: 'opus', routes: { t1 } }))
+  assert.deepEqual(done.sets, [['routes', { cap: 'opus', routes: { t1 } }]])
   assert.equal(done.lists, 0)
-  await publish($, mine, undefined) // no answer keeps the last routes up
-  assert.equal(done.sets.length, 1)
-  await publish($, mine, { cap: 'opus', routes: { ...raw.routes, t2: { model: 'haiku' } } })
-  assert.deepEqual(done.sets[1], ['routes', { cap: 'opus', routes: { t1: { model: 'sonnet', was: 'opus', level: 'standard' }, t2: { model: 'haiku' } } }])
+  await publish($, mine, shown({ cap: 'opus', routes: { t1, t2: { model: 'haiku' } } }))
+  assert.deepEqual(done.sets[1], ['routes', { cap: 'opus', routes: { t1, t2: { model: 'haiku' } } }])
 })
 
 test('a terminal with no UTF-8 locale or no Unicode face is drawn in ASCII', async () => {
   const plain = async (env: Record<string, string>, platform?: string) => {
     const { $, done } = engine({}, { env, platform })
-    await publish($, desk(), { routes: {} })
+    await publish($, desk(), shown())
     return done.sets[0][1].plain === true
   }
   assert.deepEqual(await Promise.all([plain({}), plain({ LANG: 'en_US.UTF-8' }), plain({ LANG: 'C' }), plain({ LC_ALL: 'POSIX', LANG: 'en_US.UTF-8' }),
@@ -327,18 +327,18 @@ test('the view command opens the pane with the agents read, keeps it fresh, and 
   done.ticks[0]()
   await new Promise(resolve => setTimeout(resolve, 5))
   assert.equal(done.lists, 2)
-  await publish($, mine, { routes: {} })
+  await publish($, mine, shown())
   assert.equal(done.lists, 3)
   assert.equal(await toggle($, mine), 'Model Router view closed. New sessions start without it until you run /model-router view again.')
   assert.deepEqual([done.closed, done.cancelled, mine.open, store], [[{ id: PANE }], 1, false, { 'view-closed': true }])
-  await publish($, mine, { routes: {} })
+  await publish($, mine, shown())
   assert.equal(done.lists, 3)
 })
 
 test('a board and routes written just before a clear switched the session are written again in the new one', async () => {
   const { $, done, state } = engine({}, { panes: [{ id: PANE, isPlaced: true }] })
   const mine = desk()
-  const raw = { cap: 'opus', routes: {} }
+  const raw = shown({ cap: 'opus' })
   forget(mine)
   await publish($, mine, raw)
   const wrote = done.sets.map(([key]) => key)
@@ -352,7 +352,7 @@ test('a board and routes written just before a clear switched the session are wr
 test('the timer stops itself once the pane is gone, and a mod that reloads under an open pane takes it up again', async () => {
   const { $, done } = engine({}, { panes: [{ id: PANE, isPlaced: true }] })
   const mine = desk()
-  await publish($, mine, { routes: {} })
+  await publish($, mine, shown())
   assert.deepEqual([mine.open, done.ticks.length, done.lists], [true, 1, 1])
   ;(await $.ui.panes()).splice(0)
   done.ticks[0]()
@@ -408,7 +408,7 @@ test("the view command says when Claude Code couldn't save the person's choice, 
 test('a pane that waits undrawn lists no agents, and the view command draws it in place of closing it', async () => {
   const { $, done } = engine({}, { panes: [{ id: PANE, isPlaced: false }] })
   const mine = desk()
-  await publish($, mine, { routes: {} })
+  await publish($, mine, shown())
   done.ticks[0]()
   await new Promise(resolve => setTimeout(resolve, 5))
   assert.deepEqual([mine.open, done.lists, done.cancelled], [true, 0, 0])
@@ -548,8 +548,8 @@ test('a long task name is cut with three dots so the state and the cost stay on 
 test('a model name that is no short plain name is not drawn, and a task name is drawn on one line', async () => {
   const { $, done } = engine()
   const odd = 'claude-opus\u001b[31m rm -rf'
-  await publish($, desk(), { cap: odd, session: { model: odd, effort: 'HIGH!' }, routes: {
-    t1: { model: odd, was: 'opus', effort: 'medium\n', level: 'standard' }, t2: { model: 'my-gateway/model:v2', effort: 'low' } } })
+  await publish($, desk(), shown({ cap: odd, session: { model: odd, effort: 'HIGH!' }, routes: {
+    t1: { model: odd, was: 'opus', effort: 'medium\n', level: 'standard' }, t2: { model: 'my-gateway/model:v2', effort: 'low' } } }))
   assert.deepEqual(done.sets[0][1], { routes: { t1: { was: 'opus', level: 'standard' }, t2: { model: 'my-gateway/model:v2', effort: 'low' } } })
   const mine = desk()
   began(mine, 'a', undefined, 'first line\nsecond\u001b[2J line')

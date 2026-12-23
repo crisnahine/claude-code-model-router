@@ -5,7 +5,7 @@ import './load.ts'
 import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
 import type { Raw } from '../../plugins/model-router/hooks/core/world.ts'
 
-const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
+const { awsRegion, needsRegion, parsed, slashed, upTo, worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 
 const EMPTY = { policy: {}, user: {}, project: {}, local: {}, flag: {} }
@@ -89,4 +89,54 @@ test('a mark about an alias holds for this version, region and folder', () => {
   assert.equal(world({ env: { ...bedrock, AWS_REGION: 'us-east-1' }, awsRegion: 'eu-west-1' }).from(at).region.profile, '')
   assert.deepEqual(world({ version: '2.1.358-dev.2026' }).from(at).claudeCode, [2, 1, 358])
   assert.deepEqual(world({ version: '' }).from(at).claudeCode, [])
+})
+
+test('an env that is no map leaves its source unread, and a value that is no text sets nothing of the user\'s', () => {
+  const pins = (project: object) => sorted(world({ env: { [MODEL]: 'haiku' }, settings: { project } }).around.projectPins)
+  assert.deepEqual([pins({ env: 'x' }), pins({ env: null }), pins({}), pins({ env: {} })], [[MODEL], [MODEL], [], []])
+  const own = (env: Record<string, string>, value: unknown) =>
+    [...world({ env, settings: { user: { env: { [MODEL]: value } }, project: { env: { [MODEL]: 'opus' } } } }).options.own]
+  assert.deepEqual([own({ [MODEL]: 'opus' }, 5), own({ [MODEL]: 'opus' }, ''), own({}, 'sonnet')], [[], [], []])
+})
+
+test('a managed list that is no list closes every model, and the user\'s own is passed over', () => {
+  const open = (settings: Raw['settings']) => new Setup(world({ settings }).from(at)).permitted().size
+  assert.deepEqual([open({ policy: { availableModels: 'opus' } }), open({ user: { availableModels: 'opus' } })], [0, 4])
+})
+
+test('a name counts as declared once it is text, as it is written and without its suffix', () => {
+  const declared = (to: unknown) => [...world({ settings: { user: { modelOverrides: { 'claude-opus-5-6': to } } } }).from(at).declared]
+  assert.deepEqual([declared(' One[1m] '), declared('  '), declared(5)], [[['one[1m]', 'opus'], ['one', 'opus']], [], []])
+  const { pins, ownPins } = world({ env: { [PIN]: 'claude-opus-5-5' }, settings: { project: { env: { [PIN]: 'claude-opus-5-5' } } } }).from(at)
+  assert.deepEqual([pins.size, ownPins.size], [1, 0], 'only a project sets it')
+})
+
+test('a blank gateway address is none', () => {
+  assert.equal(world({ settings: { policy: { forceLoginGatewayUrl: '  ' } } }).options.provider, null)
+})
+
+test('a file that is missing, broken or no object reads as empty', () => {
+  assert.deepEqual([parsed(null), parsed('{'), parsed('[1]'), parsed('null'), parsed('{"a":1}')], [{}, {}, {}, {}, { a: 1 }])
+})
+
+test('Windows paths read with forward slashes, and other paths keep their backslashes', () => {
+  assert.deepEqual(['C:\\work\\repo\\', '\\\\host\\share', 'C:\\', '/a/b//', '/', '/odd\\name'].map(slashed), ['C:/work/repo', '//host/share', 'C:/', '/a/b', '/', '/odd\\name'])
+})
+
+test('the folders between two are listed nearest first, and none for one that is not inside', () => {
+  assert.deepEqual([upTo('/a/b/c', '/a'), upTo('/a', '/a'), upTo('/a/b', '/')], [['/a/b/c', '/a/b', '/a'], ['/a'], ['/a/b', '/a', '/']])
+  assert.deepEqual([upTo('/ab', '/a'), upTo('/a', '/a/b')], [null, null])
+})
+
+test('an AWS profile tells the region only on Bedrock with no region set', () => {
+  const needs = (env: Record<string, string>) => needsRegion(new Map(Object.entries(env)))
+  const bedrock = { CLAUDE_CODE_USE_BEDROCK: '1' }
+  assert.deepEqual([needs(bedrock), needs({}), needs({ ...bedrock, AWS_REGION: 'us-east-1' }), needs({ ...bedrock, AWS_DEFAULT_REGION: 'us-east-1' })], [true, false, false, false])
+})
+
+test('a region is read from its own profile, past comments and other keys', () => {
+  const text = 'region = lost\n[default]\nregion = us-east-1 ; near\n[profile "eu"]\noutput = json\nregion=eu-west-1 # far\n#region = none\n[profile bare]\noutput = json\n[sso-session eu2]\nregion = us-west-2\n'
+  assert.deepEqual([awsRegion(text, null), awsRegion(text, 'default'), awsRegion(text, 'eu'), awsRegion(text, 'bare'), awsRegion(text, 'eu2'), awsRegion('', null)],
+    ['us-east-1', 'us-east-1', 'eu-west-1', '', '', ''])
+  assert.equal(awsRegion('[default]\nregion = a-b-1\n[profile default]\nregion = c-d-2\n', null), 'c-d-2')
 })
