@@ -19,6 +19,7 @@ const { decide, forkHeld, needsModel } = await import('../../plugins/model-route
 const { build, isNewer } = await import('../../plugins/model-router/hooks/core/config.ts')
 const { Registry } = await import('../../plugins/model-router/hooks/core/registry.ts')
 const { layerOf } = await import('../../plugins/model-router/hooks/core/lists.ts')
+const { routeCall, runOf } = await import('../../plugins/model-router/hooks/core/call.ts')
 const { optionsOf, providerOf, Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 
 type Answers = Record<string, unknown>
@@ -48,7 +49,7 @@ function config({ user, project }: any): Answers {
     reg: { ...flat(tables), rules: [...rules].map(([name, rule]) => [name, { ...none, ...rule }]), unnamed, ownStandard } }
 }
 
-function setup({ user, project, options, env, own, sources, read, declared, claudeCode, parent, nested, sessionModel, health, region, pins, ownPins, gateway, switched, ask }: any): Answers {
+function setup({ user, project, options, env, own, sources, read, declared, claudeCode, parent, nested, sessionModel, health, region, pins, ownPins, gateway, switched, ask, call }: any): Answers {
   const built = build(base, user, project)
   const variables = new Map<string, string>(env)
   const settings = optionsOf(built.registry, options, variables, new Map(own), providerOf(variables, gateway), switched)
@@ -59,7 +60,9 @@ function setup({ user, project, options, env, own, sources, read, declared, clau
   const { lists } = made
   const names: string[] = built.registry.names
   const each = (check: (name: string, id: string) => unknown): unknown => ask.ids.flatMap((id: string) => names.map(name => check(name, id)))
+  const routed = routeCall(made, { ...call, managed: new Set(call.managed), projectPins: new Set(call.projectPins) })
   return {
+    call: { ...routed, facts: Object.fromEntries(Object.entries(routed.facts).map(([key, value]) => [key, plain(value)])), run: runOf(made, routed) },
     options: { ...settings, own: sorted(settings.own) }, allow: lists.allow, deny: lists.deny, exact: lists.exact, ids: sorted(lists.ids), locked: lists.lockedEffort,
     open: plain(lists.permitted()), permits: each((n, id) => lists.permits(n, id)), permitsId: each((n, id) => lists.permitsId(n, id)),
     mapsOther: each((n, id) => lists.mapsOther(n, id)), permitsAlias: each((n, id) => lists.permitsAlias(n, id, made.near)),

@@ -332,7 +332,7 @@ def redo_note(decision: router.Decision) -> str | None:
         return None
     at = f" at {decision['effort']}" if decision["effort"] else ""
     # It names the effort as the most usable, since the call may have named one the model doesn't take.
-    return (f"This redo ran on {decision['model'] or decision['was']}{at}, the strongest model and the most effort "
+    return (f"This redo ran on {decision['model'] or decision['was'] or 'its model'}{at}, the strongest model and the most effort "
             "usable here, the same as the run it redoes.")
 
 

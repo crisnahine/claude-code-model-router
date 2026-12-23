@@ -9,7 +9,7 @@
 - From an Opus session a first run that names Opus now runs on Sonnet unless it is a review or a design, and from a Fable session one that names Fable runs on Opus. The router knows a review or a design by its agent's name or by a `description` that opens or ends as one, such as "Review the diff" or "Security review". This plugin's `reviewer` and `architect`, a teammate and a workflow stage keep the model they name, and a "use opus" sentence in your prompt, your own rule, `min_tier` and a redo still bring Opus back. This takes back part of 0.2.9, where any call that named a model kept it.
 - The table of models the session gets has a row of its own for a review or a design, and its other rows end at the model a first run gets.
 - Security fix: a project's `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` could skip your `min_tier`. With no `max_tier`, before the session's model was known, a call to an agent with no file crashed the hook, and the call started. It is now refused.
-- A refusal or a held note no longer says "None" where a call's effort or model isn't known.
+- A refusal, a held note or the note after a redo with no step left no longer says "None" where a call's effort or model isn't known.
 
 ## 0.2.9 - 2026-12-23
 

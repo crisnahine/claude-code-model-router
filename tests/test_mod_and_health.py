@@ -297,6 +297,8 @@ class RedoWithNothingHigher(Sandbox):
         same = self.decide("general-purpose", LOOKUP, description="Redo: list src")
         self.assertEqual((same["model"], same["effort"], same["no_step"]), ("haiku", "max", True))
         self.assertEqual(spawn.redo_note(same), self.SAME)
+        unknown = spawn.redo_note({**same, "model": None, "was": None})
+        self.assertTrue(unknown.startswith("This redo ran on its model at max, "), unknown)
         self.assertFalse(self.decide("general-purpose", LOOKUP, description="List src")["no_step"])
 
     def test_the_fallback_tells_claude_beside_its_rewrite(self):

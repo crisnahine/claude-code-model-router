@@ -41,14 +41,18 @@ def pairs(value):
     return [[str(k), plain(v)] for k, v in value.items()]
 
 
-def world(facts, reg, settings):
+def renamed(table):
+    return table and {{"model_unread": "modelUnread", "no_effort": "noEffort"}.get(k, k): plain(v) for k, v in table.items()}
+
+
+def told(facts):
     out = {new: getattr(facts, old) for old, new in FACTS.items()}
     out = {k: pairs(v) if hasattr(v, "items") and k != "toolInput" else plain(v) for k, v in out.items()}
-    d = facts.definition
-    out["definition"] = d and {"modelUnread" if k == "model_unread" else k: plain(v) for k, v in d.items()}
-    e = facts.earlier
-    out["earlier"] = e and {"noEffort" if k == "no_effort" else k: plain(v) for k, v in e.items()}
-    return {"facts": out, "settings": {new: plain(getattr(settings, old)) for old, new in SETTINGS.items()}, "reg": registry(reg)}
+    return {**out, "definition": renamed(facts.definition), "earlier": renamed(facts.earlier)}
+
+
+def world(facts, reg, settings):
+    return {"facts": told(facts), "settings": {new: plain(getattr(settings, old)) for old, new in SETTINGS.items()}, "reg": registry(reg)}
 
 
 def registry(reg):
@@ -230,6 +234,7 @@ IDS = ["claude-opus-5-6", "claude-opus-5-5", "claude-opus-4-6", "claude-opus-4-5
 OWN_IDS = ["us.anthropic.claude-opus-5-6", "eu.anthropic.claude-sonnet-5-5", "us.anthropic.claude-sonnet-4-5-20250929-v1:0", "anthropic.claude-opus-5",
            "anthropic.claude-sonnet-5", "claude-opus-4-5@20251101", "arn:aws:bedrock:eu-west-1:123456789012:inference-profile/eu.anthropic.claude-opus-5-5",
            "us.anthropic.claude-haiku-5-5", "global.anthropic.claude-sonnet-5-6"]
+UNPLACED = ["gpt-5", "gpt-5-20260101", "gpt-5-mini", "vendor/gpt-5", "GPT-5", "gpt", "my-deployment-20260101", "inherit"]
 OTHERS = ["gpt-5", "my-deployment", "team-opus-prod", "best", "opusplan", "default", "Opus", " sonnet ", "mythos", "claude-", "opus-5", ""]
 
 
@@ -272,7 +277,7 @@ def setups(count, seed):
     import os
     from types import SimpleNamespace
     from unittest import mock
-    from modelrouter import allowlist, launch, settings
+    from modelrouter import agents, allowlist, calls, launch, settings
     rng, base = random.Random(seed), config.base_config()
     one, chance = rng.choice, lambda p: rng.random() < p
     providers = ["BEDROCK", "VERTEX", "FOUNDRY", "ANTHROPIC_AWS", "ANTHROPIC_GOOGLE_CLOUD", "MANTLE"]
@@ -282,6 +287,11 @@ def setups(count, seed):
         for models in (f["models"] for f in (user, project) if isinstance(f, dict) and isinstance(f.get("models"), dict)):
             models.pop("", None)  # every ID holds an empty name, so the Python places any unknown model there: not worth copying
         reg = config.build(base, user, project)
+        drawn = draw(rng, reg)[0]
+        if chance(.2):  # a rule for this very agent, from the person's file or the project's
+            rule = {"agents": {drawn.agent: one([{"model": one(IDS)}, {"model": one(IDS)}, {"level": one(LEVELS).value}])}}
+            user, project = one([(rule, None), (None, rule)])
+            reg = config.build(base, user, project)
         names = list(reg.models)
         raw = sources(rng) if chance(.8) else {}
         on = {f"CLAUDE_CODE_USE_{p}": one(["1", "true"]) for p in (rng.sample(providers, one([1, 1, 1, 2])) if chance(.6) else [])}
@@ -293,9 +303,12 @@ def setups(count, seed):
         region = {k: v for k, v in (("ANTHROPIC_BEDROCK_REGION_PREFIX", one(["", "eu", "us", "global", "x"])),
                                     ("AWS_REGION", one(["", "us-east-1", "eu-west-1", "ap-south-1", "nowhere"])),
                                     ("AWS_DEFAULT_REGION", one(["", "eu-west-1"]))) if v and chance(.5)}
-        agent = {k: v for k, v in (("CLAUDE_CODE_SUBAGENT_MODEL", one([*names, "gpt-5"])), ("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", one(["1", "0"])),
-                                   ("CLAUDE_CODE_SUBAGENT_EFFORT", "low"), ("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "opus"),
+        agent = {k: v for k, v in (("CLAUDE_CODE_SUBAGENT_MODEL", one([*names, *UNPLACED])), ("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", one(["1", "0"])),
+                                   ("CLAUDE_CODE_SUBAGENT_EFFORT", "low"), ("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", one(["opus", *UNPLACED])),
                                    ("CLAUDE_CODE_EFFORT_LEVEL", "high"), ("CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS", "1")) if chance(.1)}
+        doubt = chance(.1)  # nothing tells yet which version an alias runs, where a call that names one keeps the alias
+        if doubt:
+            on, gateway, pins, raw, region = {"CLAUDE_CODE_USE_BEDROCK": "1"}, False, {}, {}, {"AWS_REGION": "eu-west-1"}
         env = {**on, **{alias(n): v for n, v in pins.items()}, **region, **agent}
         options = {k: v for k, v in (("max_tier", one([*names, "none", " Opus "])), ("min_tier", one([*names, "none"])), ("routing_mode", one(["off", "auto", "x"])),
                                      ("delegation", one(["on", "off", "strict", "x"])), ("verify_gate", one(["false", "true", "no"])),
@@ -305,16 +318,30 @@ def setups(count, seed):
         claude = one([(), (2, 1, 353), (2, 1, 354), (2, 1, 357), (2, 1, 357)])
         down, older = [n for n in [*names, *IDS[:12]] if chance(.03)], {n: chance(.5) for n in names if chance(.12)}
         behind, declared = [n for n in names if chance(.1)], {"my-deployment": one(names)} if chance(.4) else {}
+        if doubt:
+            claude, parent, nested, down, older = one([(), claude]), None, False, [], {}
+            session = one([None, None, session])
+            drawn = replace(drawn, agent="model-router:implementer", definition={**(drawn.definition or {}), "source": "plugin"}) if chance(.6) else drawn
         profile, switched = one(["", "eu-west-1", "us-east-1"]), one([None, None, None, "off", "auto"])
         ask = {"ids": rng.sample([*IDS, *OWN_IDS], 5), "given": one([None, *OWN_IDS, *IDS, "my-deployment", "team-opus-prod"]), "later": chance(.5),
                "cap": one([None, *names]), "floor": one([None, None, *names])}
+        call = {"agent": drawn.agent, "toolInput": dict(drawn.tool_input), "definition": renamed(drawn.definition),
+                "kind": one(["subagent"] * 8 + ["workflow", "teammate"]), "sessionEffort": drawn.session_effort,
+                "spawnerEffort": rng.choice(EFFORTS) if nested and chance(.3) else None, "turnEffort": drawn.turn_effort, "managed": plain(drawn.managed), "policyUnread": drawn.policy_unread,
+                "projectPins": plain(drawn.project_pins - drawn.managed), "asked": drawn.asked, "last": renamed(drawn.earlier) if chance(.7) else None,
+                "start": drawn.start, "unread": plain(drawn.unread)}
+        if chance(.25):
+            call["toolInput"]["description"] = one(["Redo: ", "redo:redo: ", " REDO:"]) + call["toolInput"]["description"]
         # A value the provider's own variables hold is passed through os.environ, which Snapshot reads.
         with mock.patch.dict(os.environ, {**env, **{f"CLAUDE_PLUGIN_OPTION_{k.upper()}": v for k, v in options.items()}}, clear=True), \
                 mock.patch.object(settings, "gateway", lambda read=None: {"gateway"} if gateway else set()), \
                 mock.patch.object(settings, "project_options", lambda *_: frozenset()), \
                 mock.patch.object(settings, "own_values", lambda read=None: ()), \
                 mock.patch.object(settings, "override_layers", lambda *_: {}), \
-                mock.patch.object(settings.store, "load_entry", lambda *_: {"routing": switched} if switched else {}), \
+                mock.patch.object(settings.store, "load_entry", lambda *_: {"routing": switched, "named": drawn.asked, "effort": drawn.turn_effort}), \
+                mock.patch.object(settings, "effort_layers", lambda *_: {}), \
+                mock.patch.object(agents, "find", lambda *_, **__: drawn.definition), \
+                mock.patch.object(calls, "last_run", lambda *_: call["last"] and drawn.earlier), \
                 mock.patch.object(settings, "_set_by_project", lambda *_: {alias(n) for n in replaced}), \
                 mock.patch.object(launch, "environ", lambda *_: {alias(n): v for n, v in shell.items()}), \
                 mock.patch.object(launch, "claude_code", lambda path=False: claude):
@@ -327,13 +354,33 @@ def setups(count, seed):
                     region.get("AWS_REGION") or region.get("AWS_DEFAULT_REGION")) else "", declared=declared,
                 health=SimpleNamespace(healthy=lambda n: n not in down, has_alias=lambda n: n in older, alias_older=lambda n, _: older[n],
                                        alias_behind=lambda n, _: n in behind))
-            want = seen(snap, ask)
+            want = {**seen(snap, ask), "call": answered(snap, call, parent, nested)}
         yield {"kind": "setup", "user": user, "project": project, "options": options, "env": pairs(env), "own": [], "sources": raw, "read": bool(raw), "declared": pairs(declared),
                "claudeCode": list(claude), "parent": parent, "nested": nested, "sessionModel": session, "gateway": gateway, "switched": switched,
                "health": {"down": down, "older": older, "behind": behind}, "pins": pairs(pins),
                "ownPins": [*([n, v] for n, v in pins.items() if n not in replaced), *map(list, shell.items())],
                "region": {"prefix": region.get("ANTHROPIC_BEDROCK_REGION_PREFIX", ""), "names": [region.get("AWS_REGION", ""), region.get("AWS_DEFAULT_REGION", "")],
-                          "profile": snap._profile_region}, "ask": ask, "want": want}
+                          "profile": snap._profile_region}, "ask": ask, "call": call, "want": want}
+
+
+def answered(snap, call, parent, nested):
+    """What the mod path answers for one call, with the facts it decided on and the run that goes on record."""
+    from unittest import mock
+    from modelrouter import allowlist, mod, spawn
+    snap.__dict__.update(unread=tuple(call["unread"]), start=call["start"], effort_lock=snap.allowed.locked_effort())
+    hook = {"session_id": "s1", "tool_input": {"subagent_type": call["agent"], **call["toolInput"]}, "kind": call["kind"], "agent_id": "a1" if nested else None,
+            "session_effort": call["sessionEffort"], "effort": {"level": call["spawnerEffort"]}, "managed_pins": call["managed"],
+            "project_pins": call["projectPins"], "policy_unread": call["policyUnread"], **({"parent_model": parent} if parent else {})}
+    spawned = spawn.decide(hook, snap)
+    with mock.patch.object(spawn, "record") as record, mock.patch.object(mod.settings, "Snapshot", lambda *_: snap), \
+            mock.patch.object(allowlist, "remember"):
+        reply = mod.spawn({**hook, "agent_id": None, "parent_agent_id": hook["agent_id"]})
+    facts, decision = spawned.facts, spawned.decision
+    model = None if router.is_fork(facts.agent, facts.definition) else decision["model"] or decision["was"]
+    said = {"dropModel" if k == "drop_model" else k: v for k, v in (reply or {}).items() if k not in ("ok", "reason") and v is not None}
+    return {"facts": {**told(facts), "toolInput": call["toolInput"]}, "decision": answer(decision), "sent": record.call_args[0][2],
+            "answer": {"effort": None, **said} if said or reply else None,
+            "run": {"level": plain(decision["level"]), "model": model, "effort": spawn.effort_at(decision["effort"], model, facts, snap)}}
 
 
 def seen(snap, ask):
