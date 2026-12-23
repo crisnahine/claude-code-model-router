@@ -1,6 +1,6 @@
 import { registerHooks } from 'node:module'
 
-// Node resolves no import without its extension, and Claude Code's check refuses one that ends in .ts.
+// Node resolves no import without its extension, which the plugin's files leave out.
 // `claude-code` is a module only inside Claude Code, so one stands in with the one function the mod takes from it.
 const ENGINE = `export async function update($, ref, change, options) {
   for (let tries = 0; tries < 64; tries++) {
@@ -21,5 +21,8 @@ registerHooks({
     }
   },
 })
+
+/** How much longer than usual a test may take, for a busy machine. */
+export const SLOWDOWN = Math.max(1, Number(process.env.MODEL_ROUTER_TEST_SLOWDOWN) || 1)
 
 export const { register } = await import('../../plugins/model-router/hooks/router.ts')

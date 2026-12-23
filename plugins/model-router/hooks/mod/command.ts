@@ -1,18 +1,19 @@
 // The /model-router command: what the routing is and did, and this session's own switch.
 import type { EngineInterface } from 'claude-code'
 import { isNewer, PROJECT_FILE, USER_FILE } from '../core/config'
-import { explainData, explainText, modelsData, modelsText, statusText } from '../core/report'
+import { EFFORTS, isEffort } from '../core/levels'
+import { explainData, explainText, HELD_DAYS, modelsData, modelsText, statusText } from '../core/report'
 import { plain } from '../core/text'
 import { together, usageData, usageText } from '../core/usage'
 import { reset, switchTo } from './actions'
 import { toggle } from './board'
 import type { Desk } from './board'
 import { setCheck } from './check'
-import { look, OWN, sceneOf } from './live'
+import { look, offerOf, optionsAt, sceneOf } from './live'
 import type { Live } from './live'
 import { readMachine } from './machine'
 import { dryCall, policyOf, standingOf } from './status'
-import { usageOf } from './storage'
+import { dayOf, usageOf } from './storage'
 
 export const COMMAND = 'model-router'
 export const DESCRIPTION = "Shows Model Router's state, models and usage, or switches routing for this session"
@@ -26,17 +27,15 @@ const HELP = `\`/model-router\` alone says how the routing stands. With one of t
 | \`usage [days]\` | what the agents did and cost, over 7 days or the number given |
 | \`models [reset]\` | the models in use; reset clears what earlier runs showed of them |
 | \`explain\` | what one agent call would run on, and why: \`--agent NAME\`, \`--model MODEL\` and \`--effort EFFORT\` say which call |
-| \`policy\` | which model each kind of work gets |
+| \`policy\` | the limits, what each agent runs on, and the guide Claude chooses a model by |
 | \`check on\`, \`check off\` | the question a new session asks below the recommended setups |
 
 usage, models and explain also take \`--json\`.`
 
-const DAY = 86_400_000
 const DAYS = 7
 const MOST_DAYS = 36_500
-const HELD_DAYS = 7 // how far back a project's asks that weren't followed are listed
 
-export type Answer = { text: string; isSwitched: boolean }
+export type Answer = { text: string; isSwitched: boolean } // `isSwitched`: what the pane shows changed with it
 
 const json = (data: unknown): string => JSON.stringify(data, null, 2)
 const ignored = (words: readonly string[], command: string, takes: string): string =>
@@ -56,7 +55,7 @@ async function usage($: EngineInterface, words: readonly string[], isJson: boole
   const typed = words.find(word => /^\d+$/.test(word) && Number(word) > 0)
   const days = Math.min(Number(typed ?? DAYS), MOST_DAYS)
   const now = Date.now()
-  const from = new Date(now - (days - 1) * DAY).toISOString().slice(0, 10)
+  const from = dayOf(now, days - 1)
   const all = await usageOf($, now, MOST_DAYS)
   const [first] = all[0] ?? []
   const day = together(all.filter(([date]) => date >= from).map(([, one]) => one))
@@ -81,13 +80,15 @@ function flagsIn(words: readonly string[]): { named: Named; rest: string[] } {
 }
 
 async function explain($: EngineInterface, live: Live, words: readonly string[], isJson: boolean): Promise<string> {
-  const { named: { agent = 'general-purpose', model, effort }, rest } = flagsIn(words)
+  const { named: { agent = 'general-purpose', model, effort: typed }, rest } = flagsIn(words)
+  const effort = isEffort(typed) ? typed : null
   const { setup, around } = await sceneOf($, live, [agent])
   const call = dryCall(around, agent, { ...(model ? { model } : {}), ...(effort ? { effort } : {}) })
-  if (isJson) return json(explainData(setup, call))
-  const isKnown = live.offers.has(agent) || OWN.includes(agent) || agent === 'general-purpose'
-  const unknown = isKnown ? '' : `\n\nClaude Code names its agents to the router with a session's first request, and ${plain(agent)} isn't among those so far, so its own model and tools don't count here.`
-  return explainText(setup, call) + unknown + ignored(rest, 'explain', '--agent, --model, --effort and --json')
+  const isKnown = !!offerOf(live, agent)
+  if (isJson) return json({ ...explainData(setup, call), agent_known: isKnown })
+  const unknown = isKnown ? '' : "A model in this agent's own file isn't counted here: "
+    + `${live.offers.size ? 'the latest request offered no agent of this name' : 'no request has gone out since this session opened or an option changed'}.\n\n`
+  return unknown + explainText(setup, call) + ignored(typed && !effort ? [...rest, '--effort', typed] : rest, 'explain', `--agent, --model, --effort (${EFFORTS.join(', ')}) and --json`)
 }
 
 /** Answers `/model-router ARGS`. */
@@ -96,17 +97,18 @@ export async function runCommand($: EngineInterface, live: Live, desk: Desk, arg
   const [word, isJson, rest] = [first.toLowerCase(), more.includes('--json'), more.filter(other => other !== '--json')]
   const says = (text: string, isSwitched = false): Answer => ({ text, isSwitched })
   if (word === '') {
-    const { setup, running, isSeen } = await standingOf($, live)
-    return says(statusText(setup.input.options, live.book.tally, running, isSeen))
+    const { setup, about, running, isSeen } = await standingOf($, live)
+    return says(statusText(setup, about, live.book.tally, running, isSeen, await optionsAt($)))
   }
-  if (word === 'models') return says(await models($, live, rest, isJson))
+  if (word === 'models') return says(await models($, live, rest, isJson), rest.includes('reset'))
   if (word === 'usage') return says(await usage($, rest, isJson))
   if (word === 'explain') return says(await explain($, live, rest, isJson))
+  const noSuch = `There is no \`/model-router ${[first, ...more].map(plain).join(' ')}\`.\n\n${HELP}`
   const [to = ''] = rest.map(other => other.toLowerCase())
   if (word === 'check' && rest.length === 1 && (to === 'on' || to === 'off')) return says(await setCheck($, to === 'on' ? 'ask' : 'off'))
-  if (more.length) return says(HELP)
+  if (more.length) return says(noSuch)
   if (word === 'on' || word === 'off') return says(await switchTo($, live, word === 'on' ? 'auto' : 'off'), true)
   if (word === 'policy') return says(await policyOf($, live))
   if (word === 'view') return says(await toggle($, desk))
-  return says(HELP)
+  return says(word === 'help' ? HELP : noSuch)
 }

@@ -1,17 +1,17 @@
 // An Agent or a Workflow call answered: what it shows of the models, and what Claude reads beside it.
 import type { EngineInterface } from 'claude-code'
 import { offerAfter, swapped } from '../core/after'
-import { atResult } from '../core/book'
-import { failed, isModelError, ran, switched } from '../core/records'
+import { owed } from '../core/book'
+import { failed, isModelError, ran, reported, switched } from '../core/records'
 import { failedOnce } from '../core/usage'
-import { look, sceneOf, tell, withMarks } from './live'
+import { look, loopOf, remember, switches, tell, withMarks } from './live'
 import type { Live, Sent } from './live'
 import { count, mark } from './storage'
 
 export type Answered = { deny?: string; isError?: boolean; text?: string; result?: unknown }
-type Record_ = { status?: unknown; resolvedModel?: unknown; modelsUsed?: unknown }
+type Result = { status?: unknown; resolvedModel?: unknown; modelsUsed?: unknown }
 
-const recordOf = (done: Answered): Record_ => (done.result && typeof done.result === 'object' ? done.result as Record_ : {})
+const recordOf = (done: Answered): Result => (done.result && typeof done.result === 'object' ? done.result as Result : {})
 
 /** A call that failed on its model: the health it leaves, and another model for it. */
 async function afterFailure($: EngineInterface, live: Live, sent: Sent, error: string): Promise<string[]> {
@@ -20,39 +20,59 @@ async function afterFailure($: EngineInterface, live: Live, sent: Sent, error: s
   const now = Date.now()
   void count($, now, failedOnce)
   if (version) return []
-  const marks = await mark($, before => failed(before, asked, error, now))
   const found = await look($, live)
-  const offer = offerAfter(withMarks(found, marks, now), call, asked, (marks[asked]?.fails ?? 0) >= 2)
+  // A project's settings can name a model that isn't there, which says nothing of the family elsewhere.
+  const isTheirs = found.setup.isTheirs(asked)
+  const marks = isTheirs ? found.marks : failed(found.marks, asked, error, now)
+  if (!isTheirs) await mark($, before => failed(before, asked, error, now))
+  const offer = offerAfter(withMarks(found, marks, now), call, asked, !isTheirs && (marks[asked]?.fails ?? 0) >= 2)
   return offer ? [offer] : []
 }
 
-/** What the model an agent runs on shows of the one it was meant for. */
-async function judge($: EngineInterface, live: Live, { asked, was, isMoved }: Sent, ranAs: string): Promise<void> {
+/** What the model an agent ran on shows of the one it was meant for. `models` are those its requests went to, where they are known. */
+async function judge($: EngineInterface, live: Live, sent: Sent, ranAs: string, models: readonly string[] = []): Promise<void> {
+  const { asked, isMoved } = sent
   if (!asked || isMoved) return
-  const { world, setup, now } = await look($, live)
+  const { setup, now } = await look($, live)
   const family = setup.reg.family(ranAs, false)
-  if (!family || world.options.force) return
-  await mark($, marks => ran(marks, asked, ranAs, family, now, was))
+  if (!family || setup.isTheirs(asked) || models.some(model => (setup.reg.family(model) ?? family) !== family)) return
+  await mark($, marks => ran(marks, sent, ranAs, family, now))
+}
+
+/** What waits to be said to the main conversation, beside a call's answer. */
+async function due($: EngineInterface, live: Live, isBack: boolean): Promise<string[]> {
+  if (!isBack && !live.book.lines.length) return []
+  return tell($, live, book => owed(book, switches(live).verifyGate, isBack, Date.now()))
 }
 
 /** What Claude reads beside an Agent call's answer. `isMain`: the call is the main conversation's. */
-export async function afterAgent($: EngineInterface, live: Live, { id, agent, isMain }: { id: string; agent: string; isMain: boolean }, done: Answered): Promise<string[]> {
+export async function afterAgent($: EngineInterface, live: Live, { id, isMain }: { id: string; isMain: boolean }, done: Answered): Promise<string[]> {
   const sent = live.sent.get(id)
   live.sent.delete(id)
   if (done.deny !== undefined) return []
   if (done.isError) return sent ? afterFailure($, live, sent, done.text ?? '') : []
   const { status, resolvedModel, modelsUsed } = recordOf(done)
   const models = switched(Array.isArray(modelsUsed) ? modelsUsed : [])
-  if (sent && typeof resolvedModel === 'string' && !models.length) await judge($, live, sent, resolvedModel)
+  const ranAs = typeof resolvedModel === 'string' ? resolvedModel : undefined
+  if (sent && status === 'async_launched') remember(live.sent, id, { ...sent, ...(ranAs ? { ranAs } : {}) })
+  else if (sent && ranAs && status === 'completed' && !models.length) await judge($, live, sent, ranAs)
   const own = [...(models.length ? [swapped(models)] : []), ...(sent?.note ? [sent.note] : [])]
   if (!isMain) return own
-  const scene = await sceneOf($, live)
   // A background agent's call answers as it starts, and a teammate's as it joins.
-  return [...own, ...await tell($, live, book => atResult(book, scene, { agent, isBack: status === 'completed' }))]
+  return [...own, ...await due($, live, status === 'completed')]
+}
+
+/** A background agent's report came as a prompt: what it shows of the model, and what Claude reads beside it. */
+export async function afterReport($: EngineInterface, live: Live, text: string): Promise<string[]> {
+  const report = reported(text)
+  const sent = report ? live.sent.get(report.call) : undefined
+  if (!report || !sent) return []
+  live.sent.delete(report.call)
+  if (report.error !== null) return afterFailure($, live, sent, report.error)
+  if (report.isDone && sent.ranAs) await judge($, live, sent, sent.ranAs, loopOf(live, report.agentId).models)
+  return []
 }
 
 export async function afterWorkflow($: EngineInterface, live: Live, done: Answered): Promise<string[]> {
-  if (done.deny !== undefined || done.isError) return []
-  const scene = await sceneOf($, live)
-  return tell($, live, book => atResult(book, scene, { agent: null, isBack: false }))
+  return done.deny !== undefined || done.isError ? [] : due($, live, false)
 }

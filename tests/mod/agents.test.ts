@@ -1,20 +1,18 @@
-// The agent file Claude Code says it uses, as the router reads it: exact where the file is plain, and unread where it isn't.
+// An agent's or a skill's file as the router reads it: exact where the file is plain, and unread where it isn't.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import './load.ts'
+import { SLOWDOWN } from './load.ts'
 
-const { definitionOf } = await import('../../plugins/model-router/hooks/core/agents.ts')
-const { blind, readOnly } = await import('../../plugins/model-router/hooks/core/claude.ts')
+const { defines, definitionOf, skillIn } = await import('../../plugins/model-router/hooks/core/agents.ts')
+const { blind } = await import('../../plugins/model-router/hooks/core/claude.ts')
 
 const PROJECT = { source: 'projectSettings', description: 'Reads code' }
 const file = (body: string, path = '/repo/.claude/agents/scout.md') =>
   ({ path, text: `---\nname: scout\ndescription: Reads code\n${body}\n---\nLook around.\n` })
 const read = (body: string) => definitionOf('scout', PROJECT, [file(body)])
 
-test('a plain file gives its model, effort and tools', () => {
-  const found = read('model: sonnet\neffort: high\ntools: Read, Grep, Bash(git log:*)\ndisallowedTools: [Write, "Edit"]')
-  assert.deepEqual(found, { source: 'project', name: 'scout', model: 'sonnet', inherits: false, effort: 'high',
-    tools: ['Read', 'Grep', 'Bash(git log:*)'], disallowed: ['Write', 'Edit'], memory: false })
+test('a plain file gives its model and effort', () => {
+  assert.deepEqual(read('model: sonnet\neffort: high\ntools: Read, Grep'), { source: 'project', name: 'scout', model: 'sonnet', inherits: false, effort: 'high' })
 })
 
 test('a model is read however YAML may write one word', () => {
@@ -76,11 +74,64 @@ test('a built-in needs no file, and a plugin agent goes by its file name too', (
   assert.equal(definitionOf('scout', PROJECT, [{ path: '/repo/.claude/agents/scout.md', text }]).unread, true)
 })
 
-test('tools it cannot read count as every tool, so an agent is taken as read-only only when its file says so', () => {
-  for (const [body, only] of [['tools: Read, Grep', true], ['tools:\n  - Read\n  - "Grep" # both', true], ['tools:\n- Read', true], ['tools: [Read,', false],
-    ['tools: Read\n  Edit', false], ['tools:\n  Read\n  Grep', false], ['tools: Read, no', false], ['tools: Read, 5', false], ['tools: true', false],
-    ['tools:\n  - Read\n  - [Edit]', false], ['tools: []', false], ["tools: 'Read, Grep'", true], ['tools: Agent(a, b), Read', true], ['tools: Read, Edit', false], ['color: red', false], ['disallowedTools: Edit, Write, NotebookEdit, Bash, PowerShell, Monitor', true],
-    ['tools: Read\nmemory: user', false], ['tools: "*"', false]] as const) {
-    assert.equal(readOnly(read(body)), only, body)
+test('a skill that forks is seen however its front matter spells it, and one that can\'t be read for another reason is no fork', () => {
+  const skill = (head: string) => skillIn(`---\ndescription: x\n${head}\n---\nGo.\n`)
+  for (const head of ['context: fork', '"context": "f\\x6frk"', '"context": "\\U00000066ork"', 'context: "fo\\\n  rk"', '? context\n: "fo\\\n  rk"', '? context\n: "fo\\\r  rk"', 'x: &a "f\\u006frk"\ncontext: *a', '? "cont\\x65xt"\n: fork', '<<: {context: fork}']) {
+    assert.equal(skill(head).forks, true, head)
   }
+  for (const head of ['argument-hint: [a] [b]', 'context: inline', '"context": other', 'context: other\nargument-hint: [a] [b]']) assert.equal(skill(head).forks, false, head)
+})
+
+test('a skill\'s name that YAML reads as a number is the one Claude Code writes for it', () => {
+  const name = (value: string) => skillIn(`---\nname: ${value}\ndescription: x\n---\n`).name
+  for (const [value, own] of [['0x10', '16'], ['0o17', '15'], ['010', '10'], ['+7', '7'], ['-0', '0'], ['1.50', '1.5'], ['5.', '5'], ['.5', '0.5'], ['1e3', '1000'], ['1E2', '100'], ['1e21', '1e+21']] as const) assert.equal(name(value), own, value)
+  for (const value of ['7', '1.5', '1_000', '1:30', '2026-01-02', 'v1.50', '0b11', '0X1A', 'e3', '3d-print']) assert.equal(name(value), value)
+  for (const value of ['.inf', '-.INF', '.nan', '-0x10']) assert.equal(name(value), undefined, value)
+  assert.equal(name('"0x10"'), '0x10')
+})
+
+test('a file a repository made to be slow to read takes no longer than another', () => {
+  const N = 24_000
+  const spent = (line: string): number => {
+    const [text, from] = [`---\nname: x\ndescription: d\n${line}\n---\n`, process.cpuUsage()]
+    definitionOf('x', { source: 'projectSettings', description: '' }, [{ path: 'x.md', text }])
+    skillIn(text)
+    const { user, system } = process.cpuUsage(from)
+    return (user + system) / 1000
+  }
+  spent('model: opus')
+  for (const line of [`model: a${' '.repeat(N)}b`, `model: a${'\t'.repeat(N)}b`, `model:${'\t'.repeat(N)}\u2028b`, `name: ${'1'.repeat(N)}x`]) assert.ok(spent(line) < 300 * SLOWDOWN, line.slice(0, 12))
+})
+
+test('a file of the project\'s local settings is a project\'s, one with a byte order mark reads, and two that differ in effort alone are unsure', () => {
+  assert.equal(definitionOf('scout', { ...PROJECT, source: 'localSettings' }, [file('model: haiku')]).source, 'project')
+  const { path, text } = file('model: haiku')
+  assert.equal(definitionOf('scout', PROJECT, [{ path, text: `\ufeff${text}` }]).model, 'haiku')
+  assert.equal(definitionOf('scout', PROJECT, [file('model: haiku\neffort: low'), file('model: haiku\neffort: max', '/b.md')]).unread, true)
+})
+
+// Each of these files was given to 2.1.357, which says in its first line which agents it has.
+test('a file Claude Code skips for its hooks, or for YAML it can\'t take further in, is no proof of an agent, and one with sound hooks is', () => {
+  const is = (body: string) => defines(`---\nname: dev\ndescription: x\nmodel: haiku\n${body}\n---\n`, 'dev', true)
+  const hook = (lines: string, matcher = 'matcher: Bash', event = 'PreToolUse') => `hooks:\n  ${event}:\n    - ${matcher}\n      hooks:\n        - ${lines.replaceAll('\n', '\n          ')}`
+  const RUN = 'type: command\ncommand: "./x.sh \\"$F\\""'
+  const loaded = [
+    'hooks:', 'hooks: {}', 'hooks: null', 'hooks:\n  PreToolUse:', 'hooks:\n  PreToolUse: []', hook(RUN), hook(RUN, 'matcher: "Edit|Write"'), hook(RUN, 'matcher: ""'), hook(`${RUN}\ntimeout: 5\nonce: true\nif: Bash(git *)\nshell: bash\nargs: ["a"]`),
+    hook('type: prompt\nprompt: Is it ok?'), hook('type: http\nurl: https://x.invalid/\nheaders:\n  A: b\nallowedEnvVars: [A]'), hook('type: mcp_tool\nserver: a\ntool: b'), hook('type: command\ncommand: |\n  set -e\n  # go\n  ./x: y'),
+    'hooks:\n  Stop:\n  - hooks:\n    - type: command\n      command: ./x.sh', hook('type: nope', 'matcher: 3', 'Stop'), // only the hooks that decide on a tool cost a file its agent
+    'mcpServers:\n  - lab:\n      command: npx\n      args: ["-y", "x"]\n      env:\n        A: "b"\n  - other', 'tools:\n  - Read\n  - Bash(git *)', 'tools: [Read, "Bash(git *)"]', 'initialPrompt: |\n  Do:\n  - x', 'color: blue # x',
+  ]
+  const skipped = [
+    'hooks: []', 'hooks: 3', 'hooks: true', 'hooks: x', 'hooks:\n  - type: command\n    command: x', 'hooks:\n  PreToolUse: x', 'hooks:\n  PreToolUse:\n    - matcher: Bash', 'hooks:\n  PreToolUse:\n    - type: command\n      command: x',
+    ...['3', 'true', 'null', '~', '[Bash]', '*', '.inf', ''].map(name => hook(RUN, `matcher: ${name}`)), hook('command: x'), hook('type: nope\ncommand: x'), hook('type: command'), hook('type: command\ncommand: 3'), hook('type: http\nurl: x'),
+    ...['timeout: 0', 'timeout: "5"', 'once: 3', 'async: x', 'if: 3', 'shell: nope', 'args: 3', 'args: [3]', 'args:\n  a: b', 'rewakeMessage: 3'].map(line => hook(`${RUN}\n${line}`)), hook('type: nope', undefined, 'PermissionRequest'),
+    hook(RUN).replace('hooks:', 'hoks:'), 'PreToolUse: x', 'x:\n  a:\n    PreToolUse: x', 'hooks:\n  Stop:\n  - hooks:\n    - type: command\n      command: x\n    PermissionRequest:\n    - matcher: Bash',
+    'x: "\\ud800"', 'x: "\\q"', 'tools:\n  - "\\ud800"', 'x: a\0b', 'mcpServers:\n  - lab:\n      args: ["-y" "x"]', 'x:\n  a: |\n    b\n   c: d', 'x:\n  a: |\n    b\n# note\n    c', 'color: blue #\n x', 'x1: a: b',
+  ]
+  assert.deepEqual(loaded.filter(body => is(body) !== true), [])
+  assert.deepEqual(skipped.filter(body => is(body) !== undefined), [])
+  const [about, name] = [(value: string) => defines(`---\nname: dev\ndescription: ${value}\n---\n`, 'dev', true), (value: string) => defines(`---\nname: ${value}\ndescription: x\n---\n`, 'dev', true)]
+  assert.deepEqual(['.inf', '.nan', '0x10', '"\\ud800"', 'Use when:'].filter(value => about(value) === true), [])
+  assert.deepEqual(['0b1', '"\\ud83d\\ude80 go"', 'Use it: when asked', 'Use it # so:'].filter(value => about(value) !== true), [])
+  assert.deepEqual(['dev\u00a0', '\u00a0dev', 'dev\u2003', 'dev\v'].filter(value => name(value) === true), [], 'blanks that belong to the name')
 })

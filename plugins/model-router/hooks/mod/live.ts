@@ -1,17 +1,21 @@
 // What one load of the mod knows of its session: the conversation's record, kept in $.state with the transcript, and what is only
 // needed while it runs. A reload of the mod reads the record back and starts the rest over.
 import { update } from 'claude-code'
-import type { EngineInterface, ModelUsage, PluginOptions } from 'claude-code'
+import type { AgentInfo, EngineInterface, ModelUsage, PluginOptions } from 'claude-code'
 import type { Offer } from '../core/agents'
 import { bookIn, NO_BOOK } from '../core/book'
-import type { Book, Said, Scene, Want } from '../core/book'
+import type { Book, Said, Want } from '../core/book'
 import type { Call } from '../core/call'
+import type { Meant } from '../core/claude'
+import type { Around } from '../core/notes'
+import type { Place } from '../core/report'
 import { healthOf, settled } from '../core/records'
 import type { Marks } from '../core/records'
 import type { Hold } from '../core/steps'
 import { Setup, switchesOf } from '../core/setup'
 import type { Definition } from '../core/types'
 import type { Spent } from '../core/usage'
+import type { ShellLine } from '../core/work'
 import { worldOf } from '../core/world'
 import type { World } from '../core/world'
 import { definitionFor } from './agents'
@@ -24,63 +28,84 @@ const KEPT = 500
 export const OWN: readonly string[] = ['scout', 'implementer', 'verifier', 'architect', 'reviewer'].map(name => `model-router:${name}`)
 
 /** An Agent call the router let start, as its result is judged. */
-export type Sent = {
+export type Sent = Meant & {
   call: Call
-  asked: string | null // the family it was meant to run on
   was: string | null
-  version: string | null // the exact model the caller or the agent named, whose failure says nothing of its family
   isMoved: boolean // another mod changed the model after this one
+  ranAs?: string // the model one that went on in the background was started on
   note?: string // what Claude reads after the result
+}
+/** A check that went to the background, of the project's working copy or of `copy`, a worktree of the agent's own. */
+export type Started = { line: string; startedAt: number; copy: string | undefined }
+/** A request that goes to another model than Claude Code asked for and names no effort, so Claude Code picks one for that model. */
+export type Picked = {
+  like: string // what the pick goes by: a request with the same runs at the same effort
+  at: number // when the request went out
+  effort: string | null // null until Claude Code tells
 }
 /** What one subagent's requests showed. */
 export type Loop = {
   agent: string | null // its type, for one this mod saw start
   first: string | null // the model of its first request
   models: string[] // those its requests and replies named, in order
-  effort: string | null // its last request's
+  effort: string | null // what its last request asked for, which the agents it starts take over
+  picked?: Picked | undefined // that request, where it runs at another
   count: number | null // the messages of a request that hasn't been answered
   sent: string | null // the model a hold sent its first request on
   startedAt: number // its latest run's
+  turnId?: string // that run's
   hasRead: boolean // that run looked at something
+  hasChanged: boolean // it changed a project file
+  apart?: string // the worktree of its own in which that run changed code
   wrote: Set<string> // the files its shell changed
+  checks: Map<string, Started> // those it runs in the background, by the id that names the output file
   spent: Spent | null // what it had used at its last stop
   isCounted: boolean
+  isWorking: boolean // a request of it went out and its run hasn't ended
+  want?: Want // the effort its call was given
+  row?: AgentInfo // how Claude Code listed it after its latest answer or report
   held: Hold | undefined // what its last request was held to; undefined for one this mod saw no request of
+  isLeft: boolean // its last compaction left the conversation as it was, since no summary could be asked for
   summaries: (ModelUsage & { model: string }) | null // the tokens of the summaries made for it here
 }
+/** An agent as Claude Code offers it, with the plugin it comes from. */
+type Offered = Offer & { plugin: string }
+/** An edit or a shell command that hasn't answered yet. */
+export type Doing = { agentId: string | undefined; path?: string; command?: string }
 export type Live = {
   options: PluginOptions
   seen: Seen
-  offers: Map<string, Offer & { plugin: string }>
+  reading?: Promise<Reads> // what a look reads, while it is read
+  offers: Map<string, Offered>
   book: Book
   loading?: Promise<void>
   saving: Promise<void> // the reads and writes of the record, one at a time
   pending: ((book: Book) => Book)[] // the changes not written yet; another conversation starts another list
   named: Map<string, string> // the effort each Agent call names, which its spawn doesn't carry, by tool_use_id
   sent: Map<string, Sent> // by tool_use_id
+  underWay: Set<Doing>
+  shellLine?: ShellLine // the last one said or waiting
+  byShells: Map<string, number> // when each project file was found changed by an agent's shell
+  early: Map<string, number> // when Claude itself last edited each file while no agent had worked, as the call named it
   waiting: Map<string, (Want | null)[]> // the spawns under way, by the prompt each agent starts with
   loops: Map<string, Loop>
   isInteractive: boolean // a person sees the session, in a terminal or in an app
   runsAsAgent: boolean
+  isMarked: boolean // the settings hooks were told that this load of the mod does their work
   hasPrompt: boolean // the conversation got its first prompt, or began a turn
   heardStop: boolean // `classic.Stop` was heard in this turn, which Claude Code passes over in some setups
   logo: string | null // the effort Claude Code's logo names, which --effort or a saved level set
   effort: string | null // the main conversation's, from its latest request
   turn: { effort?: string | null; isTyped: boolean; own: string | null } // the level the turn began at, and one a skill set in it
-  count: number // the messages of the main conversation's latest request
+  isShown: boolean // that request still shows the effort: no other was set since, nor another model
+  typed: string | null // the effort /effort or an app's own control set, for an app that draws no logo
+  flagged?: unknown // the effort in the settings given for this session alone, as Claude Code last read them
 }
 
 export const begin = (options: PluginOptions): Live => ({
-  options, seen: nothingSeen(), offers: new Map(), book: NO_BOOK, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), waiting: new Map(), loops: new Map(),
-  isInteractive: false, runsAsAgent: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { isTyped: false, own: null }, count: 0,
+  options, seen: nothingSeen(), offers: new Map(), book: NO_BOOK, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), early: new Map(), waiting: new Map(), loops: new Map(),
+  isInteractive: false, runsAsAgent: false, isMarked: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { isTyped: false, own: null }, isShown: false, typed: null,
 })
-
-/** A line for the person alone, where the session can show one. Never throws. */
-export function toast($: EngineInterface, text: string): void {
-  try {
-    $.ui.toast(text)
-  } catch {}
-}
 
 export function remember<V>(map: Map<string, V>, key: string, value: V): V {
   map.delete(key)
@@ -89,9 +114,21 @@ export function remember<V>(map: Map<string, V>, key: string, value: V): V {
   return value
 }
 
-export const loopOf = (live: Live, agentId: string): Loop => live.loops.get(agentId) ?? remember(live.loops, agentId, {
-  agent: null, first: null, models: [], effort: null, count: null, sent: null, startedAt: 0, hasRead: false, wrote: new Set(), spent: null, isCounted: false, held: undefined, summaries: null,
-})
+export function loopOf(live: Live, agentId: string): Loop {
+  const { loops } = live
+  const known = loops.get(agentId)
+  if (known) return known
+  // One whose agent still works is never dropped.
+  const old = loops.size >= KEPT ? [...loops].find(([, { isWorking }]) => !isWorking) : undefined
+  if (old) loops.delete(old[0])
+  const loop: Loop = { agent: null, first: null, models: [], effort: null, count: null, sent: null, startedAt: 0, hasRead: false, hasChanged: false, wrote: new Set(), checks: new Map(), spent: null, isCounted: false, isWorking: false,
+    held: undefined, isLeft: false, summaries: null }
+  loops.set(agentId, loop)
+  return loop
+}
+
+/** The effort an agent's last request runs at; null where that is not known. */
+export const effortNow = ({ effort, picked }: Loop): string | null => (picked ? picked.effort : effort)
 
 /** This session's options that need nothing read. */
 export const switches = (live: Live): ReturnType<typeof switchesOf> => switchesOf(live.options, live.book.switched)
@@ -142,16 +179,28 @@ export async function tell($: EngineInterface, live: Live, change: (book: Book) 
   return said
 }
 
-/** Another conversation begins in this process, by /clear or /resume: what stays is what was read of the machine. */
+/** Another conversation begins in this process, by /clear or /resume: what stays is what was read of the machine, and what is known of
+ *  the agents that go on working. */
 export function forgetSession(live: Live): void {
-  Object.assign(live, { ...begin(live.options), loading: undefined, hasPrompt: true, seen: live.seen, offers: live.offers, saving: live.saving, isInteractive: live.isInteractive, runsAsAgent: live.runsAsAgent, logo: live.logo })
+  Object.assign(live, { ...begin(live.options), loading: undefined, hasPrompt: true, loops: new Map([...live.loops].filter(([, { isWorking }]) => isWorking)), seen: live.seen, offers: live.offers, underWay: live.underWay, saving: live.saving, isInteractive: live.isInteractive, runsAsAgent: live.runsAsAgent, isMarked: live.isMarked, logo: live.logo, typed: live.typed, flagged: live.flagged })
+}
+
+type Reads = [machine: Awaited<ReturnType<typeof readMachine>>, marks: Marks, sessionModel: string | null]
+function readAll($: EngineInterface, live: Live): Promise<Reads> {
+  return Promise.all([readMachine($, live.seen, live.options), marksIn($), $.session.model().catch(() => null)])
+}
+
+/** Reads that overlap, as with thirty agents that start at once, are one. Where that one fails, as with the event it belongs to, each reads alone. */
+function readTogether($: EngineInterface, live: Live): Promise<Reads> {
+  live.reading ??= readAll($, live).finally(() => { live.reading = undefined })
+  return live.reading.catch(() => readAll($, live))
 }
 
 export type Look = { world: World; setup: Setup; marks: Marks; now: number }
 /** This machine and session as they stand now, for a call from a conversation on `parent`: a subagent's when `isNested`, else the
  *  main one's. */
 export async function look($: EngineInterface, live: Live, { parent, isNested = false }: { parent?: string; isNested?: boolean } = {}): Promise<Look> {
-  const [machine, marks, sessionModel] = await Promise.all([readMachine($, live.seen, live.options), marksIn($), $.session.model().catch(() => null)])
+  const [machine, marks, sessionModel] = await readTogether($, live)
   const now = Date.now()
   const kept = settled(marks, now)
   const world = worldOf({ ...machine, marks: kept, now, switched: live.book.switched })
@@ -166,15 +215,29 @@ export const aroundOf = (live: Live, world: World, spawner: string | null = null
   sessionEffort: live.effort, spawnerEffort: spawner, turnEffort: live.turn.own, asked: live.book.asked, ...world.around,
 })
 
-/** The definitions of `names`. Claude Code offers an agent before a request lists it, so one not offered yet is taken for its own. */
-export async function definitionsOf($: EngineInterface, live: Live, names: readonly string[]): Promise<Map<string, Definition>> {
-  const offer = (name: string) => live.offers.get(name) ?? (OWN.includes(name) ? { source: 'plugin', description: null, plugin: 'model-router' }
-    : name === 'general-purpose' ? { source: 'built-in', description: null, plugin: 'engine' } : undefined)
-  return new Map(await Promise.all([...new Set(names)].map(async name => [name, await definitionFor($, live.seen, name, offer(name))] as const)))
+/** Where `agent` comes from. Claude Code offers its agents before the first request lists them, so until then its own are taken for its own. */
+export const offerOf = (live: Live, agent: string): Offered | undefined => live.offers.get(agent)
+  ?? (OWN.includes(agent) ? { source: 'plugin', description: null, plugin: 'model-router' }
+    : agent === 'general-purpose' || (agent === 'Explore' && !live.offers.size) ? { source: 'built-in', description: null, plugin: 'engine' } : undefined)
+
+async function definitionsOf($: EngineInterface, live: Live, names: readonly string[]): Promise<Map<string, Definition>> {
+  return new Map(await Promise.all([...new Set(names)].map(async name => [name, await definitionFor($, live.seen, name, offerOf(live, name))] as const)))
 }
 
-/** The main conversation as it stands, for what it is told. */
-export async function sceneOf($: EngineInterface, live: Live, names: readonly string[] = []): Promise<Scene & Look> {
+/** Where the person can set the plugin's options from here. The /config of an app has none of them, though Claude Code can list them there too. */
+export async function optionsAt($: EngineInterface): Promise<Place> {
+  const surfaces = await $.session.surfaces().catch((): string[] => [])
+  // At a session's first message an app hasn't said yet that it draws.
+  const app = surfaces.length ? '' : String(await $.env.get('CLAUDE_CODE_ENTRYPOINT').catch(() => ''))
+  if (!surfaces.includes('terminal')) {
+    if (surfaces.includes('desktop') || app.startsWith('claude-desktop')) return 'settings'
+    if (surfaces.includes('vscode') || app === 'claude-vscode') return 'plugins'
+  }
+  return $.config.list().then(rows => (rows.some(({ key }) => key.startsWith('model-router.')) ? 'config' : 'terminal'), () => 'config')
+}
+
+/** The main conversation as it stands, for a dry run of its calls. */
+export async function sceneOf($: EngineInterface, live: Live, names: readonly string[] = []): Promise<Look & { around: Around }> {
   const found = await look($, live)
   const known = await definitionsOf($, live, ['general-purpose', ...names, ...found.setup.reg.data.rules.keys()])
   return { ...found, around: { ...aroundOf(live, found.world), define: name => known.get(name) ?? null } }

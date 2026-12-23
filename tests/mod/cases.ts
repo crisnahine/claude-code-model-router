@@ -7,7 +7,6 @@ export type Case = {
   options: Dict
   env: [string, string][]
   sources: Dict // each settings source
-  pins: [string, string][]; ownPins: [string, string][] // the alias variables, and those of them no project's settings set
   parent: string | null; nested: boolean; sessionModel: string | null
   switched: string | null
   health: { down: string[] }
@@ -25,7 +24,7 @@ const AGENTS = ['general-purpose', 'general-purpose', 'worker', 'worker', 'code-
 const PINS = ['CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_SUBAGENT_EFFORT', 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL', 'CLAUDE_CODE_EFFORT_LEVEL', 'CLAUDE_CODE_SUBAGENT_MODEL_FORCE']
 
 /** Numbers from 0 up to 1, by the mulberry32 generator. */
-function random(seed: number): () => number {
+export function random(seed: number): () => number {
   let state = seed >>> 0
   return () => {
     state = (state + 0x6d2b79f5) >>> 0
@@ -50,8 +49,8 @@ export function cases(count: number, seed: number): Case[] {
   const file = (agent: string): unknown => (chance(0.05) ? one([[], 'x', null]) : maybe(0.4, {
     agents: { [agent]: rule(), ...(chance(0.3) ? { Explore: rule() } : {}) },
     levels: { [one(LEVELS)]: spec(), ...(chance(0.1) ? { standard: { needs: '2' } } : {}) },
-    models: { titan: { strength: one([2.5, 3, 5]), cost: one([1, 3]), twins: ['gpt-5'] }, ...(chance(0.2) ? { opus: { strength: one([1, 5]) } } : {}) },
-    aliases: { best: one(NAMES) }, unnamed: spec(),
+    models: { titan: { strength: one([2.5, 3, 5]), cost: one([1, 3]) }, ...(chance(0.2) ? { opus: { strength: one([1, 5]) } } : {}) },
+    unnamed: spec(),
   }))
   const level = (): unknown => one([...EFFORTS, 'turbo', 3])
   const listed = (most: number): unknown[] => (chance(0.97) ? Array.from({ length: Math.floor(next() * (most + 1)) }, model) : [5, null, 'opus'])
@@ -65,13 +64,14 @@ export function cases(count: number, seed: number): Case[] {
     if (['general-purpose', 'Explore', 'Plan', 'fork', 'web-fetch'].includes(agent)) return { source: 'builtin', name: agent, model: null }
     if (chance(0.08)) return null
     const named = some(0.55, model)
-    return { source: agent.startsWith('model-router:') ? 'plugin' : one(['user', 'project']), name: agent, model: named, inherits: !named && chance(0.3), effort: some(0.3, () => one(EFFORTS)),
-      tools: some(0.4, () => one([['Read'], ['Read', 'Edit'], ['Bash(git:*)'], ['*']])), disallowed: some(0.15, () => ['Edit', 'Write']), memory: some(0.08, () => 'project'), modelUnread: chance(0.06) }
+    return { source: agent.startsWith('model-router:') ? 'plugin' : one(['user', 'project']), name: agent, model: named, inherits: !named && chance(0.3), effort: some(0.3, () => one(EFFORTS)), modelUnread: chance(0.06) }
   }
 
   return Array.from({ length: count }, () => {
     const agent = one(AGENTS)
     const nested = chance(0.3)
+    const sessionModel = some(0.9, () => one([...IDS, 'gpt-5']))
+    const parent = some(0.8, () => one([...IDS, 'gpt-5', 'opus'])) ?? (nested ? null : sessionModel) // the main conversation's model is known where the session's is
     const pins = some(0.3, () => several(NAMES, 1.3).map(name => [name, one([...IDS, 'my-deployment', ...NAMES])] as [string, string])) ?? []
     const limits = { max_tier: one([...NAMES, 'none', ' Opus ']), min_tier: one([...NAMES, 'none']), routing_mode: one(['off', 'auto', 'auto', 'x']),
       delegation: one(['on', 'off', 'x']), verify_gate: one(['false', 'true']), session_family: one(NAMES) }
@@ -80,12 +80,12 @@ export function cases(count: number, seed: number): Case[] {
     return {
       user: some(0.3, () => file(agent)), project: some(0.3, () => file(agent)), options: maybe(0.25, limits),
       env: Object.entries({ ...maybe(0.1, variables), ...Object.fromEntries(pins.map(([name, value]) => [`ANTHROPIC_DEFAULT_${name.toUpperCase()}_MODEL`, value])) }) as [string, string][],
-      sources, pins, ownPins: pins.filter(() => chance(0.6)), parent: some(0.8, () => one([...IDS, 'gpt-5', 'opus'])), nested, sessionModel: some(0.9, () => one([...IDS, 'gpt-5'])),
+      sources, parent, nested, sessionModel,
       switched: one([null, null, null, 'off', 'auto']), health: { down: several([...NAMES, ...IDS], 0.5) },
       call: {
         agent, definition: definition(agent),
         toolInput: { prompt: 'x', description: `${chance(0.25) ? one(['Redo: ', 'redo:redo: ', ' REDO:']) : ''}Fix the bug`, ...maybe(0.35, { model: model(), effort: one(EFFORTS) }) },
-        sessionEffort: some(0.3, () => one(EFFORTS)), spawnerEffort: nested ? some(0.3, () => one(EFFORTS)) : null, turnEffort: some(0.06, () => one(EFFORTS)), asked: some(0.12, () => one(NAMES)),
+        sessionEffort: some(0.3, () => one(EFFORTS)), spawnerEffort: nested ? some(0.3, () => one(EFFORTS)) : null, turnEffort: some(0.06, () => one(EFFORTS)), asked: chance(0.12) ? [one(NAMES)] : [],
         last: some(0.3, () => ({ level: one([...LEVELS, null]), model: one(NAMES), effort: one([...EFFORTS, null]) })),
       },
     }

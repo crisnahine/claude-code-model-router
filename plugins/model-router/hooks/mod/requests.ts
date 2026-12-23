@@ -19,7 +19,7 @@ export function isLimited(live: Live): boolean {
 }
 
 /** The hold for a request by its own name alone, where nothing else can be read. */
-export function closedRequest(live: Live, model: string): Hold {
+export function closedRequest(live: Live, model: string): { model: string } | null {
   const { cap, floor } = limitsOf(live)
   return switches(live).mode === 'auto' ? closedStep(model, cap, floor) : null
 }
@@ -58,12 +58,9 @@ export function added(total: ModelUsage | null, more: ModelUsage): ModelUsage {
   }
 }
 
-/** An agent's request is over. */
-export function requestDone(live: Live, agentId: string, done: Pick<TurnStepResult, 'usage' | 'stopReason'> | undefined): void {
-  const loop = loopOf(live, agentId)
-  if (!done?.usage) return
-  // Only a request that got no answer, or a refusal, is sent again: after a compaction a new one can be as long as this one.
-  if (done.stopReason !== 'refusal') loop.count = null
+/** An agent's request is over. Only one that got no answer, or a refusal, is sent again: after a compaction a new one can be as long as this one. */
+export function requestDone(live: Live, agentId: string, { usage, stopReason }: TurnStepResult): void {
+  if (usage && stopReason !== 'refusal') loopOf(live, agentId).count = null
 }
 
 /** The text as the model's whole response to a request that was never sent. */

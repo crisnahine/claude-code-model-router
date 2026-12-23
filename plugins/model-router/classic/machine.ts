@@ -3,10 +3,11 @@
 import { execFile } from 'node:child_process'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
+import { isEffort, lowest } from '../hooks/core/levels'
 import type { Source } from '../hooks/core/lists'
 import { isDict } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
-import { OVERRIDES, parsed, VARIABLES } from '../hooks/core/world'
+import { OVERRIDES, overrideOf, VARIABLES } from '../hooks/core/world'
 import type { Raw } from '../hooks/core/world'
 
 /** The process the hook runs in. */
@@ -19,15 +20,17 @@ export type Host = {
   home: string
 }
 /** Where this session works. `near` holds the folders a project's files lie in, nearest first, and `main` the main copy of a linked
- *  worktree. `added` holds the folders the person's local settings add, whose skills, commands and agents load too. */
-export type Place = { root: string; near: string[]; main: string | null; added: string[]; config: string; plugins: string }
+ *  worktree. `up` holds the folders whose agents, skills and commands load: with no Git repository, those are all from here up to
+ *  the home folder. `added` holds the folders the person's local settings add, whose agents, skills and commands load too. */
+export type Place = { root: string; near: string[]; up: string[]; main: string | null; added: string[]; config: string; plugins: string }
 
 const PLUGIN = 'model-router'
-const OPTIONS = ['routing_mode', 'max_tier', 'min_tier', 'verify_gate', 'delegation', 'session_family']
+const OPTIONS = ['routing_mode', 'max_tier', 'min_tier', 'verify_gate', 'session_family']
 const SETTINGS_MAX = 2_097_152 // Claude Code ignores a larger settings file
 const PROJECT_MAX = 64 * 1024
 const RUN_MS = 2_000
-/** What a server-managed file would have to name to move a call. */
+const DAY_MS = 86_400_000
+/** What old settings from a server would have to name to move a call. */
 const COUNTS = /availableModels|deniedModels|modelOverrides|modelSettings|EffortLevel|fallbackModel|CLAUDE_CODE_|ANTHROPIC_|policyHelper/
 const CONTROLS = ['managedSourcesBehavior', 'wslInheritsWindowsSettings'] // a source that holds only these sets nothing
 
@@ -82,12 +85,19 @@ function merged(low: unknown, high: unknown, key = ''): unknown {
 const together = (files: readonly (Dict | null)[]): Dict | null =>
   (files.includes(null) ? null : (files as Dict[]).reduce((all, one) => merged(all, one) as Dict, {}))
 
+/** A managed source without a `deniedModels` that is no list, which blocks nothing (measured). */
+const listed = (one: Dict | null): Dict | null => {
+  if (!one || Array.isArray(one.deniedModels)) return one
+  const { deniedModels: _, ...rest } = one
+  return rest
+}
+
 async function managedFiles({ managed }: Host): Promise<Dict | null> {
   const folder = join(managed, 'managed-settings.d')
   const names = await readdir(folder).catch(error => (isMissing(error) ? [] : null))
   if (!names) return null
   const parts = names.filter(name => name.endsWith('.json') && !name.startsWith('.')).sort().map(name => join(folder, name))
-  return together(await Promise.all([join(managed, 'managed-settings.json'), ...parts].map(path => settingsIn(path, true))))
+  return together(await Promise.all([join(managed, 'managed-settings.json'), ...parts].map(path => settingsIn(path, true).then(listed))))
 }
 
 /** A profile an administrator installed on macOS. */
@@ -120,19 +130,46 @@ function parsedStrictly(text: string | null): Dict | null {
   }
 }
 
+/** The settings an organization's server sent, as Claude Code stored them, with the time beside them. Claude Code starts with them for a
+ *  day after it. Later they count as unread, or as not there where they could move no call. */
+async function delivered(config: string): Promise<Dict | null> {
+  const path = join(config, 'remote-settings.json')
+  const [text, at] = await Promise.all([textOf(path).catch(() => undefined), textOf(`${path}.synced-at`).catch(() => null)])
+  if (!text?.trim()) return text === undefined ? null : {}
+  if (Date.now() - Number(at ?? 0) > DAY_MS) return COUNTS.test(text) ? null : {}
+  const sent = parsedStrictly(text)
+  delete sent?.policyHelper // Claude Code takes none from a server
+  return sent
+}
+
 /** The managed settings Claude Code applies here: the highest source that sets anything, or all of them under `merge`. Null where one
- *  can't be read, or where the server or a helper may give more than the files do. */
+ *  can't be read, or where a helper may give more than the files do. */
 async function policyOf(host: Host, config: string): Promise<Dict | null> {
-  const [sent, ...found] = await Promise.all([textOf(join(config, 'remote-settings.json')).catch(() => 'policyHelper'),
-    profile(host), registry(host, 'HKLM'), managedFiles(host)])
-  if (COUNTS.test(sent ?? '') || found.some(one => !one || 'policyHelper' in one)) return null
-  // A null takes its key away (managed-settings.md).
-  const ranked = found.map(one => Object.fromEntries(Object.entries(one!).filter(([, value]) => value !== null)))
+  const [sent, ...found] = await Promise.all([delivered(config), profile(host), registry(host, 'HKLM'), managedFiles(host)])
+  if (!sent || found.some(one => !one || 'policyHelper' in one)) return null
+  // A null takes its key away, but for a list of models, where Claude Code then allows none (managed-settings.md).
+  const [server, ...ranked] = [sent, ...found].map(one => Object.fromEntries(Object.entries(listed(one)!).filter(([key, value]) => value !== null || key === 'availableModels'))) as [Dict, ...Dict[]]
   const sets = (one: Dict): boolean => Object.keys(one).some(key => !CONTROLS.includes(key))
   const own = ranked.filter(sets)
-  if (!own.length) return registry(host, 'HKCU')
-  const decides = ranked.find(one => sets(one) || 'managedSourcesBehavior' in one)
-  return decides?.managedSourcesBehavior === 'merge' ? together([...own].reverse()) : own[0]!
+  const decides = [server, ...ranked].find(one => sets(one) || 'managedSourcesBehavior' in one)
+  const below = own.length ? composed(own, decides?.managedSourcesBehavior === 'merge') : listed(await registry(host, 'HKCU'))
+  // A server's settings go alone, but Claude Code skips them with a provider or an address of the person's own, which nothing here tells for
+  // sure. A list too many costs a cheaper model; one too few lets an agent past a limit.
+  return sets(server) ? composed([server, below ?? {}], true) : below
+}
+
+/** Several managed sources as Claude Code applies them, the highest first: that one alone, or with `merge` all of them, but for the keys
+ *  taken whole from the highest that sets them. In both cases every source's `env` counts, and its effort cap (managed-settings.md). */
+function composed(own: readonly Dict[], isMerged: boolean): Dict {
+  const first = (key: string): number => own.findIndex(one => key in one)
+  const [list, map] = [first('availableModels'), first('modelOverrides')]
+  const whole = ['availableModels', 'fallbackModel', 'modelOverrides'].filter(key => first(key) >= 0).map(key => [key, own[first(key)]![key]])
+  const all: Dict = isMerged ? { ...together([...own].reverse()), ...Object.fromEntries(whole) } : { ...own[0] }
+  if (isMerged && list >= 0 && list < map) delete all.modelOverrides // they belong to the list of their own source
+  if (isMerged && own.some(one => one.availableModelsMatch === 'exact')) all.availableModelsMatch = 'exact'
+  const caps = own.map(one => one.maxEffortLevel).filter(isEffort)
+  const envs = own.map(({ env }) => env).filter(env => env !== undefined)
+  return { ...all, ...(caps.length ? { maxEffortLevel: lowest(caps) } : {}), ...(envs.length && envs.every(isDict) ? { env: Object.assign({}, ...envs.reverse()) } : {}) }
 }
 
 /** Whether the person owns the folder and what Claude Code reads in it. */
@@ -145,7 +182,7 @@ async function isOwn(host: Host, folder: string): Promise<boolean> {
 
 /** The main copy of the linked worktree at `top`, by the two files Git links them with. */
 async function mainOf(top: string): Promise<string | null> {
-  const link = /^gitdir:\s*(.+?)\s*$/m.exec(await textOf(join(top, '.git')).catch(() => null) ?? '')?.[1]
+  const link = /^gitdir:(.*)$/m.exec(await textOf(join(top, '.git')).catch(() => null) ?? '')?.[1]?.trim()
   if (!link) return null
   const folder = resolve(top, link)
   const shared = resolve(folder, (await textOf(join(folder, 'commondir')).catch(() => null) ?? '').trim())
@@ -175,34 +212,36 @@ export async function placeOf(host: Host, root: string): Promise<Place> {
 }
 
 /** The project's own folders. A home folder kept in Git is no project, nor is a repository another user made. */
-async function projectOf(host: Host, root: string): Promise<Pick<Place, 'root' | 'near' | 'main'>> {
+export async function projectOf(host: Host, root: string): Promise<Pick<Place, 'root' | 'near' | 'up' | 'main'>> {
   const home = await real(host.home)
   const near: string[] = []
   for (let folder = root; ; folder = dirname(folder)) {
     if (await real(folder) === home) break
     near.push(folder)
-    if (await stat(join(folder, '.git')).catch(() => null)) return await isOwn(host, folder) ? { root, near, main: await mainOf(folder) } : { root, near: [root], main: null }
+    if (await stat(join(folder, '.git')).catch(() => null)) return await isOwn(host, folder) ? { root, near, up: near, main: await mainOf(folder) } : { root, near: [root], up: near, main: null }
     if (dirname(folder) === folder) break
   }
-  return { root, near: [root], main: null }
+  return { root, near: [root], up: near.length ? near : [root], main: null }
 }
 
 /** The project's two settings files. The local one lies in the repository's main copy and in the folder the session started in, the
- *  first winning. None is a project's in the person's own config folder. */
+ *  first winning. The person's own config folder holds no project's. */
 async function projectSettings(host: Host, { root, near, main, config }: Omit<Place, 'added'>): Promise<{ project: Dict | null; local: Dict | null }> {
   const own = await real(config)
   const top = main ?? near.at(-1)!
   const read = async (folder: string, name: string): Promise<Dict | null> => {
     const path = join(folder, '.claude')
-    return await real(path) === own ? {} : settingsIn(join(path, name))
+    // Started in the home folder, a session reads the local file there, and the other one is the person's own.
+    return await real(path) === own && (folder !== root || name === 'settings.json') ? {} : settingsIn(join(path, name))
   }
   const far = top !== root && host.platform !== 'win32' && await isOwn(host, top)
   const [project, near_, top_] = await Promise.all([read(root, 'settings.json'), read(root, 'settings.local.json'), far ? read(top, 'settings.local.json') : {}])
   return { project, local: together([near_, top_]) }
 }
 
-/** The options as the person set them. A project's `env` can put its own value in a hook's variable, so one it names is taken from
- *  where Claude Code saves the option. */
+/** The options as the person set them. Claude Code writes what they set over a project's `env`, so a project's value shows in a hook's
+ *  variable only for an option they left alone. As `max_tier` that is one limit more, and it can't be told from one of --settings, which
+ *  no file holds. Any other that a project names with the value found here counts as Claude Code saved it. */
 function optionsIn(host: Host, { policy, user, project, local }: Partial<Record<Source, Dict | null>>): Dict {
   const saved = [user, policy].reduce<Dict>((all, one) => {
     const configs = isDict(one?.pluginConfigs) ? Object.entries(one.pluginConfigs) : []
@@ -210,20 +249,21 @@ function optionsIn(host: Host, { policy, user, project, local }: Partial<Record<
   }, {})
   return Object.fromEntries(OPTIONS.map(name => {
     const variable = `CLAUDE_PLUGIN_OPTION_${name.toUpperCase()}`
-    const isTheirs = [project, local].some(one => !one || (one.env !== undefined && !isDict(one.env))
-      || Object.keys(one.env ?? {}).some(key => (host.platform === 'win32' ? key.toUpperCase() : key) === variable))
-    return [name, isTheirs ? saved[name] : host.env[variable]]
+    const value = host.env[variable]
+    const isTheirs = name !== 'max_tier' && [project, local].some(one => !one || Object.entries(isDict(one.env) ? one.env : {})
+      .some(([key, set]) => (host.platform === 'win32' ? key.toUpperCase() : key) === variable && String(set) === value))
+    return [name, isTheirs ? saved[name] : value]
   }))
 }
 
 /** The person's override file and the project's nearest one. Started in the home folder, the project's file is the person's own. */
 async function overrides({ near, config }: Place): Promise<Pick<Raw['files'], 'user' | 'project'>> {
   const own = join(config, OVERRIDES)
-  const user = parsed(await textOf(own).catch(() => null))
+  const user = overrideOf(await textOf(own).catch(() => null))
   for (const folder of near) {
     const path = join(folder, '.claude', OVERRIDES)
     if (!(await stat(path).catch(() => null))?.isFile()) continue
-    return await real(path) === await real(own) ? { user } : { user, project: parsed(await textOf(path, PROJECT_MAX).catch(() => null)) }
+    return await real(path) === await real(own) ? { user } : { user, project: overrideOf(await textOf(path, PROJECT_MAX).catch(() => null)) }
   }
   return { user }
 }

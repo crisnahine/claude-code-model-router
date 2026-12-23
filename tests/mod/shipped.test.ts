@@ -9,43 +9,54 @@ import manifest from '../../plugins/model-router/.claude-plugin/plugin.json' wit
 
 const { definitionOf } = await import('../../plugins/model-router/hooks/core/agents.ts')
 const { routeCall, runOf } = await import('../../plugins/model-router/hooks/core/call.ts')
-const { LEVELS } = await import('../../plugins/model-router/hooks/core/levels.ts')
+const { guideOf } = await import('../../plugins/model-router/hooks/core/guide.ts')
 const { HANDOFF } = await import('../../plugins/model-router/hooks/core/notes.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
 
 const ROOT = resolve(import.meta.dirname, '../..')
 const read = (...path: string[]) => readFileSync(join(ROOT, ...path), 'utf8').replaceAll('\r\n', '\n')
+/** Text between two runs in a grader's pattern: anything but another run. */
+const ANY = String.raw`(?:(?!"resolvedModel")[\s\S])*`
 const plugin = (...path: string[]) => read('plugins/model-router', ...path)
 /** The model and effort each level runs on, as config/models.json has it. */
 const at = Object.fromEntries(Object.entries(shipped.levels).map(([level, { needs, effort }]) => [level, [Object.entries(shipped.models).find(([, { strength }]) => strength >= needs)![0], effort]]))
 const world = (options: Record<string, unknown> = {}) => worldOf({ files: { shipped }, options, env: new Map(), settings: { policy: {}, user: {}, project: {}, local: {}, flag: {} }, marks: {}, now: 1 })
+const setupOn = (session: string) => new Setup(world().from({ parent: session, nested: false, sessionModel: session }))
 type Last = Parameters<typeof routeCall>[1]['last']
 /** What a call from a session on `session` goes out with, and the run a redo of it would climb from. */
 const runs = (session: string, toolInput: Record<string, string>, last: Last = null) => {
-  const { from, around } = world()
-  const setup = new Setup(from({ parent: session, nested: false, sessionModel: session }))
+  const { around } = world()
+  const setup = setupOn(session)
   const agent = toolInput.subagent_type || 'general-purpose'
-  const call = routeCall(setup, { agent, toolInput, definition: definitionOf(agent, { source: 'built-in', description: '' }, []), kind: 'subagent', sessionEffort: 'medium', spawnerEffort: null, turnEffort: null, asked: null, last, ...around })
+  const call = routeCall(setup, { agent, toolInput, definition: definitionOf(agent, { source: 'built-in', description: '' }, []), kind: 'subagent', sessionEffort: 'medium', spawnerEffort: null, turnEffort: null, asked: [], last, ...around })
   const { decision } = call
   return { model: decision.model ?? decision.was, effort: call.answer?.effort ?? toolInput.effort, run: runOf(setup, call) }
 }
 
-test('each role agent carries the model and effort of its level, which holds with the router off', () => {
+test('$ goes to function declarations only, since Claude Code silently drops the whole mod for any other', () => {
+  const files = ['router.ts', ...['mod', 'view'].flatMap(folder => readdirSync(join(ROOT, 'plugins/model-router/hooks', folder)).map(name => `${folder}/${name}`))].filter(name => name.endsWith('.ts'))
+  assert.ok(files.length > 20)
+  for (const name of files) assert.doesNotMatch(plugin('hooks', name), /^(?:export )?(?:const|let|var) .*=\s*(?:async )?\(\$[:,)]|\{ \$[,: ]|\.\$[^\w{]/m, name)
+})
+
+test('each role agent runs on the model of its work, and those that judge at the effort Claude Code gives it', () => {
   const levels = { scout: 'lookup', verifier: 'lookup', implementer: 'standard', architect: 'complex', reviewer: 'complex' }
   assert.deepEqual(readdirSync(join(ROOT, 'plugins/model-router/agents')).filter(name => name.endsWith('.md')).map(name => name.slice(0, -3)).sort(), Object.keys(levels).sort())
   for (const [name, level] of Object.entries(levels)) {
     const text = plugin('agents', `${name}.md`)
     const { model, effort } = definitionOf(`model-router:${name}`, { source: 'plugin', description: null }, [{ path: `${name}.md`, text }])
-    assert.deepEqual([model, effort], at[level], name)
+    assert.deepEqual([model, effort], level === 'complex' ? [at[level]![0], null] : at[level], name)
     assert.doesNotMatch(/^description: (.*)$/m.exec(text)![1]!, /\b(?:every|any) (?:diff|code change|change)\b/i, `${name} asks to run on every change`)
   }
 })
 
-test('the skill\'s table and the architect\'s step name each level\'s model and effort', () => {
-  const three = [at.lookup, at.standard, at.complex]
-  assert.deepEqual([...plugin('skills/route/SKILL.md').matchAll(/\| `(haiku|sonnet|opus|fable)` \| `(\w+)` \|/g)].map(([, ...pair]) => pair), three)
-  assert.deepEqual([...plugin('agents/architect.md').matchAll(/`(haiku|sonnet|opus|fable)` at `(\w+)`/g)].map(([, ...pair]) => pair), three)
+test('the skill\'s table and the architect\'s step give the work the models that the rule in the Agent tool gives it', () => {
+  const rule = [...guideOf(new Setup(world().from({ parent: 'claude-opus-9', nested: false, sessionModel: 'claude-opus-9' })))!.matchAll(/^- `(\w+)`: (.*)$/gm)].map(([, model, work]) => [model, work])
+  assert.equal(rule.length, 2)
+  const rows = [...plugin('skills/route/SKILL.md').matchAll(/^\| (To [^|]*) \| `(\w+)` \|/gm)].map(([, work, model]) => [model, work!.replace(/^To/, 'to')])
+  assert.deepEqual(rows, rule)
+  for (const [model, work] of rule) assert.ok(plugin('agents/architect.md').includes(`\`${model}\` ${work}`), model)
 })
 
 test('each option\'s default and choices are those the router takes', () => {
@@ -63,58 +74,59 @@ test('each option\'s default and choices are those the router takes', () => {
   }
 })
 
-test('the delegation option and the site name the numbers in force', () => {
+test('the delegation option and the guide name the numbers in force', () => {
   const numbers = (text: string) => text.match(/\d{1,3}(?:,\d{3})+/g)
   const [after, acted, each] = [HANDOFF.after, HANDOFF.acted, HANDOFF.each].map(n => n.toLocaleString('en-US'))
   assert.deepEqual(numbers(manifest.userConfig.delegation.description), [after, acted, each])
-  assert.deepEqual(numbers(/<tr><td><code>delegation<\/code><\/td>.*?<\/tr>/.exec(read('site/index.html'))![0]), [after, acted])
+  assert.deepEqual(numbers(/^It comes when the main conversation's own .*$/m.exec(read('docs/GUIDE.md'))![0]), [after, acted, each])
 })
 
-test('each routing eval case runs its call on the model and effort it expects, and grades both', () => {
+/** The prompt and what the frontmatter says each of its Agent calls runs on, for every case that tests the routing. */
+const routing = () => {
   const folder = join(ROOT, 'plugins/model-router/evals')
-  const cases = readdirSync(folder).filter(name => existsSync(join(folder, name, 'prompt.md')))
-    .map(name => ({ name, text: plugin('evals', name, 'prompt.md') })).filter(({ text }) => /^tags: \[.*\brouting\b/m.test(text))
-  assert.ok(cases.length >= 5)
-  for (const { name, text } of cases) {
-    const want = /^expected_outcome: "model (\w+), effort (\w+)"$/m.exec(text)?.slice(1)
-    assert.ok(want, `${name}: expected_outcome must read 'model M, effort E'`)
-    const [, session] = /^model: (\w+)$/m.exec(text)!
-    const body = text.slice(text.indexOf('\n---\n') + 5)
-    const pinned = /description "([^"]+)"(?:, model "(\w+)")?(?:, effort "(\w+)")?/.exec(body)
-    assert.ok(pinned, `${name}: the prompt must pin the Agent call's description, model and effort`)
-    const [, description, model, effort] = pinned
-    const agent = /subagent_type ([\w:-]+)/.exec(body)?.[1]
-    const graders = readdirSync(join(folder, name, 'graders')).map(file => plugin('evals', name, 'graders', file)).join('\n')
-    assert.ok(graders.includes(`claude-${want[0]}-`), `${name}: no grader checks the model the subagent ran on`)
-    for (const [key, value, form] of [['model', model, `(?:claude-)?${model}`], ['effort', effort, `${effort}"`]] as const) {
-      assert.ok(graders.includes(value ? String.raw`"${key}"\s*:\s*"${form}` : `'"${key}"\\s*:'\nmin: 0\nmax: 0`), `${name}: no grader checks the ${key} the call names`)
-    }
-    const got = runs(`claude-${session}-9`, { description: description!, prompt: 'the case\'s brief', ...(agent ? { subagent_type: agent } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}) })
-    assert.deepEqual([got.model, got.effort], want, name)
+  return readdirSync(folder).filter(name => existsSync(join(folder, name, 'prompt.md'))).map(name => ({ name, text: plugin('evals', name, 'prompt.md') }))
+    .filter(({ text }) => /^tags: \[.*\brouting\b/m.test(text)).map(({ name, text }) => {
+      const wants = [...(/^expected_outcome: "(.*)"$/m.exec(text)?.[1] ?? '').matchAll(/model (\w+)(?:, effort (\w+))?/g)].map(([, model, effort]) => [model!, effort])
+      return { name, wants, session: `claude-${/^model: (\w+)$/m.exec(text)![1]}-9`, body: text.slice(text.indexOf('\n---\n') + 5),
+        graders: readdirSync(join(folder, name, 'graders')).map(file => plugin('evals', name, 'graders', file)).join('\n') }
+    })
+}
+
+test('each routing eval case leaves the model open, and expects and grades the one it then runs on', () => {
+  const cases = routing()
+  assert.ok(cases.length >= 6)
+  const ran = new Set<string>()
+  for (const { name, wants, session, body, graders } of cases) {
+    // A model in the prompt would count as the person's own words, which come before the rule and the router's pick.
+    assert.doesNotMatch(body, /\b(?:haiku|sonnet|opus|fable|models?|effort)\b/i, `${name}: the prompt must leave the choice open`)
+    const [, family] = /^claude-(\w+)-/.exec(session)!
+    const agent = /subagent_type "?([\w:-]+)/.exec(body)![1]!
+    const guided = [...guideOf(setupOn(session))!.matchAll(/^- `(\w+)`: /gm)].map(([, model]) => model!)
+    let last: Last = null
+    const got = [...body.matchAll(/description "([^"]+)"/g)].map(([, description], n) => {
+      const [model] = wants[n] ?? []
+      // What the rule names a cheaper model for, Claude has to name; the router gives the rest.
+      const named = agent === 'general-purpose' && model !== family
+      if (named) assert.ok(guided.includes(model!), `${name}: the rule names no ${model}`)
+      const run = runs(session, { subagent_type: agent, description: description!, prompt: 'x', ...(named ? { model: model! } : {}) }, last)
+      last = run.run
+      ran.add(run.model!)
+      return [run.model, run.effort]
+    })
+    assert.deepEqual(got, wants, name)
+    const row = wants.map(([model]) => `"resolvedModel": ?"claude-${model}-`)
+    assert.ok(graders.includes(`target: trace\npattern: '${row.length > 1 ? `^${ANY}` : ''}${row.join(ANY)}'`), `${name}: no grader checks the model each run was on`)
   }
+  assert.deepEqual([...ran].sort(), ['haiku', 'opus', 'sonnet'])
 })
 
-test('the redo case climbs from Haiku at medium to Haiku at high, then to Sonnet', () => {
-  const calls = [...plugin('evals/route-redo-escalates/prompt.md').matchAll(/description "([^"]+)", model "(\w+)", effort "(\w+)"/g)]
-  let last: Last = null
-  const ran = calls.map(([, description, model, effort]) => {
-    const got = runs('claude-opus-9', { subagent_type: 'general-purpose', description: description!, model: model!, effort: effort!, prompt: 'x' }, last)
-    last = got.run
-    return [got.model, got.effort]
-  })
-  assert.deepEqual(ran, [['haiku', 'medium'], ['haiku', 'high'], ['sonnet', 'medium']])
-})
-
-test('the diagrams of the levels and of a redo show what the router does', () => {
-  const words = (name: string) => [...read('docs/assets', name).matchAll(/<text[^>]*>([^<]*)/g)].map(([, text]) => text!.trim()).join(' ').toLowerCase()
-  const ladder = words('ladder.svg')
-  for (const level of LEVELS) assert.ok(ladder.includes([level, ...at[level]!].join(' ')), level)
-  assert.ok(ladder.includes('the pick moves to the strongest usable model under it, else the next one up'))
-  const redo = words('redo-escalation.svg')
-  const first = runs('claude-opus-9', { description: 'x', prompt: 'x', model: 'haiku', effort: 'medium' }).run
-  const second = runs('claude-opus-9', { description: 'Redo: x', prompt: 'x', model: 'haiku', effort: 'medium' }, first).run
-  const third = runs('claude-opus-9', { description: 'Redo: x', prompt: 'x', model: 'haiku', effort: 'medium' }, second).run
-  assert.ok(redo.includes(`lookup, ${at.lookup!.join(', ')}`))
-  assert.ok(redo.includes(`${second.model}, ${second.effort}`))
-  assert.ok(redo.includes(`${third.level}, ${third.model}, ${third.effort}`), JSON.stringify(third))
+test('the diagram of a redo shows what the router does in an Opus session', () => {
+  const drawn = [...read('docs/assets/redo-escalation.svg').matchAll(/<text[^>]*>((?:haiku|sonnet|opus|fable), \w+)</g)].map(([, run]) => run)
+  const call = { description: 'Redo: x', prompt: 'x', model: 'sonnet' }
+  let past = runs('claude-opus-9', { ...call, description: 'x' }).run
+  const ran = [['sonnet', 'medium'], ...[1, 2].map(() => {
+    past = runs('claude-opus-9', call, past).run
+    return [past.model, past.effort ?? 'medium'] // none set: the effort of the session, which is medium in the picture
+  })]
+  assert.deepEqual(drawn, ran.map(run => run.join(', ')))
 })

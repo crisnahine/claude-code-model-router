@@ -7,6 +7,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 # TYPES_COMMIT=main checks against the newest published types instead of the pinned ones.
+# The pin is the newest commit of the types file when Claude Code 2.1.357 became the supported version.
 TYPES_COMMIT=${TYPES_COMMIT:-c0b4966359f4063b7c3fbf190e8fa3aa31c10c60}
 curl -fsSL -o "$work/claude-code.d.ts" \
   "https://raw.githubusercontent.com/anthropics/claude-code/$TYPES_COMMIT/mods/types/claude-code.d.ts"
@@ -19,4 +20,15 @@ cat > "$work/tsconfig.json" <<EOF
   "include": ["$here/../../plugins/model-router/hooks/**/*.ts", "$here/../../plugins/model-router/classic/*.ts", "$here/*.ts"]
 }
 EOF
+# The settings hooks run on Node.js 18 too, and nothing above sees a call to an API it lacks. Its types get a folder of their own:
+# they refer to `node`, which would bring in the newer ones beside them.
+npm install --ignore-scripts --prefix "$work/node18" --no-save --no-package-lock --no-audit --no-fund @types/node@18.19.130 >/dev/null
+cat > "$work/tsconfig.node18.json" <<EOF
+{
+  "extends": "$here/tsconfig.json",
+  "compilerOptions": { "typeRoots": ["$work/node18/node_modules/@types"] },
+  "include": ["$here/../../plugins/model-router/classic/*.ts"]
+}
+EOF
 "$work/node_modules/.bin/tsc" -p "$work/tsconfig.json"
+"$work/node_modules/.bin/tsc" -p "$work/tsconfig.node18.json"

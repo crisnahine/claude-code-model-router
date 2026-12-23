@@ -7,7 +7,7 @@ import { climbLines, statusParts } from './facts'
 import type { Acts } from './facts'
 import { runsOn } from './ladder'
 import type { Routes } from './ladder'
-import { chip, dot, plainName, sign, textOf } from './marks'
+import { chip, dot, plainName, sign, size, textOf } from './marks'
 import type { Look } from './marks'
 import { callParts, line } from './parts'
 import { terminalPane } from './terminal'
@@ -16,31 +16,41 @@ const ROUTES = { plugin: 'model-router', key: 'routes' } as const
 const BOARD = { plugin: 'model-router', key: 'board' } as const
 const UNFOLDED = { plugin: 'model-router', key: 'unfolded' } as const
 
-const lookOf = (surface: string | undefined, view: Routes | undefined): Look => (surface !== undefined && surface !== 'terminal' ? 'app' : view?.plain ? 'plain' : 'bars')
+/** How a surface is drawn. The person can turn the screen reader mode on at any time, so it is read for each drawing. */
+async function lookOf($: EngineInterface, surface: string | undefined, view: Routes | undefined): Promise<Look> {
+  if (surface !== undefined && surface !== 'terminal') return 'app'
+  const isSpoken = await $.session.info().then(({ isScreenReader }) => !!isScreenReader, () => false)
+  return isSpoken ? 'spoken' : view?.plain ? 'plain' : 'bars'
+}
 
 /** An Agent call's own row with the line under it that says where the call went; the row alone when no route is known. */
 export async function drawCall($: EngineInterface, e: RenderInput<'ToolUse'>, row: RenderElement): Promise<RenderElement> {
   const view = (await $.state.get(ROUTES)).value
   const route = view?.routes[e.props.tool_use_id]
-  const parts = callParts(route, lookOf(e.surface, view))
+  const parts = callParts(route, await lookOf($, e.surface, view))
   if (!parts.length) return row
   const kit = $.ui.resolve(e)
   const said = line(kit, parts, 'wrap')
   // A phone draws the line as one quiet row, which a picture would break up.
-  const marked = e.surface === 'desktop' || e.surface === 'vscode' ? [modelMark($.ui.resolve(e as typeof e & { surface: 'vscode' }), runsOn(route)!), said] : [said]
-  return kit.Box({ flexDirection: 'column', children: [row, kit.Box({ paddingLeft: 2, columnGap: 'xs', alignItems: 'center', children: marked })] })
+  const marked = e.surface === 'desktop' || e.surface === 'vscode' ? [modelMark($.ui.resolve(e as typeof e & { surface: 'vscode' }), runsOn(route)!), kit.Box({ flexDirection: 'column', flexShrink: 1, children: said })] : [said]
+  return kit.Box({ flexDirection: 'column', children: [row, kit.Box({ paddingLeft: 2, columnGap: 'xs', alignItems: 'flex-start', flexWrap: 'nowrap', children: marked })] })
 }
 
 export async function drawPane($: EngineInterface, e: RenderInput<'Pane'>, acts: Acts, again: () => void): Promise<RenderElement> {
   const [{ value: view }, { value: board }, { value: unfolded }] = await Promise.all([$.state.get(ROUTES), $.state.get(BOARD), $.state.get(UNFOLDED)])
-  if (board?.now !== undefined) again()
-  const shown = { view, board, unfolded: unfolded?.id, look: lookOf(e.surface, view), acts }
+  const look = await lookOf($, e.surface, view)
+  // The clock would have a screen reader read the pane out each second.
+  if (board?.now !== undefined && look !== 'spoken') again()
+  // A minimized pane of the desktop app is read at a glance, and a click may not reach it.
+  if (e.props.placement === 'widget') return line($.ui.resolve(e), statusParts(board ?? { agents: [] }, look), 'wrap')
+  const shown = { view, board, unfolded: unfolded?.id, look, acts }
   const columns = e.props.bodyColumns ?? e.viewport?.columns
   if (e.surface !== 'terminal') return appPane($.ui.resolve(e as typeof e & { surface: 'desktop' }), shown, e.surface, columns)
   return terminalPane($.ui.resolve(e as typeof e & { surface: 'terminal' }), shown, columns, e.props.scroll?.bodyRows)
 }
 
 const SPOKEN = /^model-router: / // Claude Code puts the plugin's name before what a command answers
+const ASIDE = 4 // the columns Claude Code keeps free beside a status line
 const ONE_LINE = /^[^|\n].*(?=\n[^|\n-])/gm // a line of text over another, which Markdown would run into one
 
 /** What /model-router answered. An app has a Markdown of its own; JSON and an error stay as Claude Code draws them. */
@@ -49,14 +59,14 @@ export async function drawAnswer($: EngineInterface, e: RenderInput<'CommandOutp
   if (e.props.isErrored || text.startsWith('{')) return undefined
   const view = (await $.state.get(ROUTES)).value
   if (e.surface !== 'terminal') return $.ui.resolve(e).Markdown({ text: text.replace(ONE_LINE, '$&  ') })
-  return terminalAnswer($.ui.resolve(e as RenderInput<'CommandOutput'> & { surface: 'terminal' }), text, lookOf(e.surface, view), e.viewport?.columns ?? 80)
+  return terminalAnswer($.ui.resolve(e as RenderInput<'CommandOutput'> & { surface: 'terminal' }), text, await lookOf($, e.surface, view), e.viewport?.columns ?? 80)
 }
 
 /** The session check's question, with the ladder over it: the rung the session is on, and the climb to the one that is recommended. */
 export async function drawQuestion($: EngineInterface, e: RenderInput<'AskUserQuestion'>, asking: Asking | undefined, dialog: RenderElement): Promise<RenderElement> {
   if (!asking || (e.props.questions[0] as { question?: string } | undefined)?.question !== asking.question) return dialog
   const view = (await $.state.get(ROUTES)).value
-  const [kit, look] = [$.ui.resolve(e), lookOf(e.surface, view)]
+  const [kit, look] = [$.ui.resolve(e), await lookOf($, e.surface, view)]
   const lines = climbLines((view?.rungs ?? []).map(({ name }) => name), asking, look)
   return kit.Box({ flexDirection: 'column', children: [kit.Box({ flexDirection: 'column', paddingLeft: 1, paddingBottom: 1, children: lines.map(parts => line(kit, parts)) }), dialog] })
 }
@@ -66,14 +76,17 @@ export async function drawStatus($: EngineInterface, e: RenderInput<'StatusLine'
   const [{ value: view }, { value: board }] = await Promise.all([$.state.get(ROUTES), $.state.get(BOARD)])
   if (!board || e.props.maxRows <= (e.props.text?.split('\n').length ?? 0)) return own
   const kit = $.ui.resolve(e)
-  const look = lookOf(e.surface, view)
-  return kit.Box({ flexDirection: 'column', children: [...(e.props.text ? [own] : []), line(kit, [...sign(look), { text: ' ' }, ...statusParts(board, look)])] })
+  const look = await lookOf($, e.surface, view)
+  const mark = sign(look)
+  // A second row can be cut with no sign of it, so the line keeps to one.
+  const parts = statusParts(board, look, e.props.columns - ASIDE - size(mark))
+  return kit.Box({ flexDirection: 'column', children: [...(e.props.text ? [own] : []), line(kit, [...mark, ...parts], 'wrap')] })
 }
 
 /** An agent's row in Claude Code's own list, with the model it runs on before what it does. */
 export async function labelled($: EngineInterface, { surface, props: { model, label } }: RenderInput<'AgentRow'>): Promise<string> {
   const name = plainName(model)
   if (!name) return label
-  const look = lookOf(surface, (await $.state.get(ROUTES)).value)
+  const look = await lookOf($, surface, (await $.state.get(ROUTES)).value)
   return textOf([...chip(name, look), dot(look), { text: label }])
 }

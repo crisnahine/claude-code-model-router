@@ -15,16 +15,23 @@ const made = ({ env = {}, settings = {}, model = 'claude-haiku-5-5' }: Made = {}
     marks: {}, now: 1_790_000_000_000 }).from({ parent: model, nested: false, sessionModel: model }))
 const LEVEL = 'CLAUDE_CODE_EFFORT_LEVEL'
 
-test('a model with no effort set runs at Claude Code\'s own default, whatever its version', () => {
-  const at = (model: string) => startEffort(made(), model)
-  assert.deepEqual(['claude-opus-5-6', 'claude-sonnet-5', 'haiku', 'claude-fable-9-1', 'claude-mythos-5-2'].map(at), ['medium', 'medium', 'medium', 'medium', 'medium'])
+test('a model with no effort set runs at Claude Code\'s own default, which isn\'t known for an older version', () => {
+  const at = (model: string, effortLevel?: string) => startEffort(made({ settings: { user: { effortLevel } } }), model)
+  assert.deepEqual(['claude-opus-5-6', 'us.anthropic.claude-sonnet-5-5', 'haiku', 'claude-fable-5-2', 'claude-fable-9-1', 'claude-mythos-5-2'].map(id => at(id)), Array(6).fill('medium'))
+  const older = ['claude-opus-4-7', 'claude-opus-5', 'claude-sonnet-4-6', 'claude-sonnet-5', 'claude-haiku-4-5-20251001', 'claude-fable-5-1']
+  assert.deepEqual(older.map(id => at(id)), Array(6).fill(null))
+  assert.deepEqual(older.map(id => at(id, 'low')), Array(6).fill('low'), 'one the person\'s own file sets counts there')
+  assert.equal(startEffort(made(), 'claude-sonnet-5', 'high'), 'high')
   assert.equal(at('my-deployment'), null)
   assert.equal(startEffort(made({ settings: { user: { effortLevel: 'high' } } }), 'claude-opus-5-6'), 'medium', 'Claude Code passes over the user file\'s own level')
 })
 
-test('auto and unset leave Claude Code\'s default, which a cap holds', () => {
-  const at = (value: string, settings = {}) => startEffort(made({ env: { [LEVEL]: value }, settings }), 'claude-sonnet-5-6', 'high')
-  assert.deepEqual([at('auto'), at('UNSET'), at('auto', { user: { maxEffortLevel: 'low' } }), at('turbo')], ['medium', 'medium', 'low', 'high'])
+test('under auto and unset no effort is known, but for Claude Code\'s default where a cap has it send one', () => {
+  const at = (value: string, settings = {}, model = 'claude-sonnet-5-6') => startEffort(made({ env: { [LEVEL]: value }, settings }), model, 'high')
+  assert.deepEqual([at('auto'), at('UNSET'), at('turbo')], [null, null, 'high'])
+  const cap = (maxEffortLevel: string) => ({ user: { maxEffortLevel } })
+  assert.deepEqual([at('auto', cap('low')), at('auto', cap('xhigh')), at('unset', cap('high'), 'claude-sonnet-5')], ['low', 'medium', null])
+  assert.equal(at('auto', { policy: { lockedEffortLevel: 'high' } }), 'high')
 })
 
 test('a managed level beats the variable, which beats the flag, the settings and the default, and a cap holds each', () => {
@@ -41,7 +48,8 @@ test('a managed level beats the variable, which beats the flag, the settings and
 test('a setup is recommended from its family\'s lowest effort up, on any version', () => {
   const at = (model: string, effort: string | null) => running(made(), model, effort)?.recommended
   assert.deepEqual([at('claude-opus-5-6', 'medium'), at('claude-opus-5-6', 'low'), at('claude-sonnet-5-6', 'medium'), at('claude-sonnet-5-6', 'high')], [true, false, false, true])
-  assert.deepEqual([at('claude-opus-5', 'high'), at('claude-haiku-5-5', 'max'), at('claude-opus-5-6', null), at('my-deployment', 'high')], [true, false, false, undefined])
+  assert.deepEqual([at('claude-opus-5', 'high'), at('claude-haiku-5-5', 'max'), at('claude-opus-5-6', null), at('claude-haiku-5-5', null), at('my-deployment', 'high')], [true, false, true, false, undefined],
+    'at an effort not known it may be')
   assert.equal(running(made(), 'claude-opus-5-6', 'turbo')!.effort, null)
 })
 
@@ -54,6 +62,17 @@ test('a session on a strong model at a low effort is offered that model with no 
   assert.equal(first!.then!.question, 'Which effort for Opus? Claude Code keeps this model and effort as your default for new sessions.')
   assert.deepEqual(first!.then!.options[0], { label: "medium (Recommended, Claude Code's default)", done: 'This session is now on Opus at medium.', effort: 'medium' })
   assert.equal(asked({}, 'claude-opus-5', 'low')!.options[0]!.model, undefined, 'on any version of the family')
+})
+
+test('nothing is asked where the session may be on a recommended setup at an effort that isn\'t known', () => {
+  const at = (model: string, more: Made = {}) => asked(more, model, startEffort(made({ model, ...more }), model))
+  assert.deepEqual(['claude-sonnet-5', 'claude-opus-4-8', 'claude-fable-5-1'].map(model => at(model)), [null, null, null])
+  assert.match(at('claude-sonnet-5-6')!.question, /This session is on Sonnet at medium\./)
+  assert.match(at('claude-haiku-4-5')!.question, /This session is on Haiku\./, 'Haiku is recommended at no effort')
+  const auto = { env: { [LEVEL]: 'auto' } }
+  assert.deepEqual(['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-haiku-5-5'].map(model => at(model, auto)), [null, null, null])
+  const [first] = at('claude-haiku-5-5', { ...auto, settings: { user: { maxEffortLevel: 'high' } } })!.options
+  assert.deepEqual([first!.done, first!.effort], ['This session is now on Opus at medium.', undefined], 'the one effort the variable leaves')
 })
 
 test('one effort left goes with the model, and none leaves the model out', () => {

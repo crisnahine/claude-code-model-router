@@ -19,6 +19,7 @@ declare module 'claude-code' {
       board: {
         model?: string
         routing?: boolean
+        blocked?: string // why no agent can start, while none can
         now?: number // while an agent works, for how long it has
         agents: {
           id: string
@@ -31,11 +32,19 @@ declare module 'claude-code' {
           effort?: string
           usd?: number
           unpriced?: true
+          earlier?: { usd?: number; unpriced?: true } // what it had cost at the last clear, which `usd` takes in
           tokens?: number
           started?: number
-          ms?: number // how long its last run took
+          ms?: number // how long its runs took
         }[]
+        // The agents that ended before those, by what they ran on and how they ended.
+        past?: { status: string; model?: string; count: number; usd: number; isOpen?: true }[]
+        old?: string[] // the agents of cleared conversations that Claude Code still lists
       }
+      // What the person has seen in this session, which a reload of the mod would show again: the session check, by the session it asked,
+      // and the notices of its start.
+      asked: { session: string }
+      noticed: { lines: string[] }
       // The agent the person unfolded in the pane.
       unfolded: { id: string | null }
     }

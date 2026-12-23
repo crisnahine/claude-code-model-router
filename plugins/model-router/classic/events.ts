@@ -6,7 +6,7 @@ import type { Host } from './machine'
 import { agentStarts, agentStops } from './runs'
 import { hookOf } from './scene'
 import type { Answer, Hook } from './scene'
-import { onCommand, onCompact, onModel, onPrompt, onSkill, onStop } from './turns'
+import { onCommand, onCompact, onModel, onOpen, onPrompt, onSkill, onStop } from './turns'
 
 const MOST = 10_000 // characters Claude Code takes from one hook
 
@@ -16,7 +16,7 @@ const EVENTS: Readonly<Record<string, readonly [(hook: Hook) => Promise<Answer>,
   answered: [afterAgent, 'PostToolUse'], failed: [afterFailure, 'PostToolUseFailure'], workflow: [afterWorkflow, 'PostToolUse'],
   started: [agentStarts, 'SubagentStart'], stopped: [agentStops, 'SubagentStop'],
   prompt: [onPrompt, 'UserPromptSubmit'], command: [onCommand, 'UserPromptExpansion'], stop: [onStop, 'Stop'], compacted: [onCompact, 'SessionStart'],
-  opened: [onModel, 'SessionStart'], switched: [onModel, 'PostModelSwitch'],
+  opened: [onOpen, 'SessionStart'], switched: [onModel, 'PostModelSwitch'],
 }
 
 /** An answer in the form Claude Code reads. */

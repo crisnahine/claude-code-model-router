@@ -1,0 +1,88 @@
+// The rule Claude chooses an agent's model by. It stands in the Agent tool's own description, which Claude reads as it writes the call, with
+// the work in view. The router can't see the work, so it chooses only where nobody did.
+import type { Setup } from './setup'
+
+/** The work a weaker model gets, as the rule says it and in a few words for the view. */
+const LINES = [
+  ['haiku', 'to find, list or extract what plainly stands in files or pages, or to run checks and report what they print', 'finding, listing, running checks'],
+  ['sonnet', 'to write or fix one well-scoped thing to a brief that settles the approach, where a check can show it works', 'writing to a clear brief'],
+  ['opus', 'for other building work, and for a routine design, review or piece of research', 'other builds, routine reviews'],
+] as const
+
+/** The open models the rule names, each weaker than the session's own, or than the strongest where that isn't known, with its work. Where
+ *  `haiku` is closed, an old one or one no agent reaches, the next takes its work too. Only a Fable session has a line for `opus`. */
+function weaker(setup: Setup): (readonly [name: string, work: string, short: string])[] {
+  const { reg, input: { parent } } = setup
+  const open = setup.inside()
+  const own = reg.family(parent)
+  const top = own ? reg.clamp(own, open) : reg.strongest(open)
+  const found = LINES.filter(([name]) => open.includes(name) && setup.isReached(name) && reg.stronger(top, name) && !(name === 'haiku' && setup.hasOldHaiku()) && (name !== 'opus' || own === 'fable'))
+  const [[, finds], [, writes], [, , routine]] = LINES
+  const [first, ...rest] = found
+  if (first?.[0] === 'sonnet') return [['sonnet', `${finds}, or ${writes}`, 'finding, checks, clear briefs'], ...rest]
+  if (first?.[0] === 'opus') return [['opus', 'to find, list or extract, to build, and for a routine design, review or piece of research', `finding, ${routine.replace('other ', '')}`]]
+  return found
+}
+
+/** The rule under the limits as they stand, or null where Claude has nothing to choose: with routing off, with one model for every agent, and
+ *  where the person's own variable chooses. It names a model by its alias, so a new version changes nothing here. */
+export function guideOf(setup: Setup): string | null {
+  const { reg, input: { parent, isAliasOnly, options: { mode, force, cap, floor, subagentModel } } } = setup
+  if (mode !== 'auto' || force || (subagentModel && subagentModel.toLowerCase() !== 'inherit')) return null
+  const lines = weaker(setup)
+  if (!lines.length) return null
+  // With the user's `unnamed` setting, a call that names no model runs on that one.
+  const [otherwise, own] = reg.data.unnamed ? ['name your own model', 'Name your own'] : ['leave `model` out', 'Leave it out']
+  // The built-in Explore goes to the weakest model of all, unless the user has a rule for it. A settings hook may write this before anything
+  // names the session's model, and the hook that starts Explore is told that.
+  const finds = (reg.family(parent) || (isAliasOnly && !parent)) && !setup.hasOldHaiku() && !reg.data.rules.has('Explore') ? ` The built-in \`Explore\` runs on \`${lines[0]![0]}\`, so don't take it for these.` : ''
+  const runs = reg.data.unnamed ? '' : ` An agent type with no model of its own, such as \`general-purpose\`, then runs on yours${cap || floor ? ', within the limits the user set' : ''}.${finds}`
+  // Every agent that can start agents reads the same text, and one on a weaker model must not take such work for its own. The note a settings
+  // hook gives reaches the conversation alone.
+  const hasOpus = lines.some(([name]) => name === 'opus')
+  const strong = hasOpus ? 'opus' : reg.family(parent) && reg.clamp(reg.family(parent)!, setup.inside())
+  const agents = strong && !isAliasOnly ? ` If you are an agent on a weaker model than \`${strong}\`, name \`${strong}\` for these.` : ''
+  return `## Which model
+
+If the user, CLAUDE.md, a skill or the agent's file names a model, use that one. Otherwise ${otherwise}, except where one of these is cheaper than yours and fits the work:
+${lines.map(([name, work]) => `- \`${name}\`: ${work}`).join('\n')}
+
+${own} above all for ${hasOpus ? 'any other' : 'a'} design or review, open research, a cause nobody has found, a conclusion drawn from what was read, and other work whose faults no check would show, however small: what a weaker model misses there nobody else would see.${runs}${agents}
+
+If an agent's work falls short, send it again with "Redo:" in front of its \`description\` and no \`model\`: it then runs on your own model, or a step up if it already did.`
+}
+
+/** The same for the stages of a workflow script, or null where a variable chooses their model. */
+export const stagesGuide = (setup: Setup): string | null => (setup.input.options.workflowModel || !guideOf(setup) ? null
+  : 'In a script, `agent()` takes `model` by the rule under "Which model" in the Agent tool\'s description.')
+
+const GONE = 'Model Router: what stands under "Which model", in the Agent tool\'s description or in a later note, holds no longer. Choose the `model` of a call as if it weren\'t there.'
+
+/** The whole rule as a note in the conversation, where nothing can add it to a tool's description. `isChange`: Claude has read another one
+ *  or none, and hears where none holds any more too. */
+export function guideNote(setup: Setup, isChange = false): string | null {
+  const guide = guideOf(setup)
+  if (!guide) return isChange ? GONE : null
+  const what = `the \`model\` of an Agent call${setup.input.options.workflowModel ? '' : " and of a workflow script's `agent()`"}`
+  return `Model Router: ${isChange ? `from now on, choose ${what} by this, in place of any earlier rule under "Which model"` : `how to choose ${what}`}.\n\n${guide}`
+}
+
+/** What tells one rule from another in a conversation's record: a short hash of its text, or null for none. */
+export function ruleOf(setup: Setup): string | null {
+  const guide = guideOf(setup)
+  if (!guide) return null
+  let hash = 0x811c9dc5
+  for (let at = 0; at < guide.length; at++) hash = Math.imul(hash ^ guide.charCodeAt(at), 0x01000193)
+  return (hash >>> 0).toString(36)
+}
+
+export const UNNAMED = 'agents no model is named for'
+/** The work each model gets by the rule, in a few words for the view: a weaker one's own, and the session's model what needs judgment. */
+export function worksOf(setup: Setup): Map<string, string> {
+  const { reg, input: { parent } } = setup
+  const works = new Map<string, string>(guideOf(setup) ? weaker(setup).map(([name, , short]) => [name, short]) : [])
+  const open = setup.inside()
+  const own = reg.family(parent)
+  if (own && open.length) works.set(reg.clamp(own, open), works.has('sonnet') ? 'design, review, research' : works.size ? 'everything else' : open.length === 1 ? 'every agent' : UNNAMED)
+  return works
+}

@@ -1,5 +1,6 @@
 // The session check: whether the main conversation runs on a setup the registry recommends for planning and delegating, and the
 // question that offers one.
+import { isOlder } from './ids'
 import { above, capped, DEFAULT_EFFORT, EFFORTS, isEffort, step } from './levels'
 import type { Setup } from './setup'
 
@@ -13,33 +14,40 @@ export type Question = { question: string; header: string; options: Option[] }
 /** What the main conversation runs on. */
 export type Running = { model: string; effort: string | null; recommended: boolean }
 
-/** The effort CLAUDE_CODE_EFFORT_LEVEL fixes, or null when it leaves the choice open. */
-function pinnedEffort({ input: { options } }: Setup): string | null {
-  const value = (options.effortLevel ?? '').toLowerCase()
-  return isEffort(value) ? value : value === 'auto' || value === 'unset' ? DEFAULT_EFFORT : null
-}
+const variable = ({ input: { options } }: Setup): string => (options.effortLevel ?? '').toLowerCase()
+/** Claude Code then sends no effort, and the API runs the model at a default of its own, which nothing here knows. */
+const isAuto = (setup: Setup): boolean => ['auto', 'unset'].includes(variable(setup))
+/** Whether CLAUDE_CODE_EFFORT_LEVEL decides the effort, or leaves the choice open. */
+export const isPinned = (setup: Setup): boolean => isEffort(variable(setup)) || isAuto(setup)
 
-/** The effort the main conversation runs at on `model` before its first request shows it; null on one that no family places. `flag` is
- *  what --effort set. */
+/** The effort the main conversation runs at on `model` before its first request shows it; null where nothing tells it, and on a model that no
+ *  family places. `flag` is what --effort set. */
 export function startEffort(setup: Setup, model: string, flag: string | null = null): string | null {
   const { reg, lists } = setup
   const family = reg.family(model)
   if (!family) return null
   const id = setup.runsAs(model)
-  // The managed level beats the variable, the flag and every setting.
-  const effort = lists.lockedEffort ?? pinnedEffort(setup) ?? (isEffort(flag) ? flag : lists.savedEffort(family, id) ?? DEFAULT_EFFORT)
-  return capped(effort, lists.effortCap(family, id))[0]
+  const [usual, cap] = [isOlder(id, family) ? null : DEFAULT_EFFORT, lists.effortCap(family, id)]
+  // The managed level beats the variable, the flag and every setting. Under a cap Claude Code sends its default for `auto` too (measured on 2.1.357).
+  const chosen = isAuto(setup) ? cap && usual : [variable(setup), flag].find(isEffort) ?? lists.savedEffort(family, id) ?? usual
+  return capped(lists.lockedEffort ?? chosen, cap)[0]
 }
 
-/** What the main conversation runs on, and whether the registry recommends it; null for a model no family places. */
+/** What the main conversation runs on, and whether the registry recommends it, as it may at an effort not known; null for a model no family
+ *  places. */
 export function running(setup: Setup, model: string, effort: string | null): Running | null {
   const family = setup.reg.family(model)
   if (!family) return null
   const floor = setup.input.config.session.get(family)
-  return { model: family, effort: isEffort(effort) ? effort : null, recommended: isEffort(floor) && isEffort(effort) && step(effort) >= step(floor) }
+  return { model: family, effort: isEffort(effort) ? effort : null, recommended: isEffort(floor) && (!isEffort(effort) || step(effort) >= step(floor)) }
 }
 
 const titled = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1)
+/** The recommended setups in words, such as "Opus or Fable at medium effort or higher, Sonnet at high or higher". */
+export function setupsText({ input: { config: { session } } }: Setup): string {
+  const familiesAt = (effort: string): string => [...session].filter(([, floor]) => floor === effort).map(([family]) => titled(family)).join(' or ')
+  return [...new Set(session.values())].map((effort, i) => `${familiesAt(effort)} at ${effort}${i ? '' : ' effort'} or higher`).join(', ')
+}
 const named = (family: string, effort: string | null): string => `${titled(family)}${effort ? ` at ${effort}` : ''}`
 const remarks = (...found: (string | false | null)[]): string => {
   const kept = found.filter(remark => !!remark)
@@ -50,14 +58,15 @@ const remarks = (...found: (string | false | null)[]): string => {
 function effortsFor(setup: Setup, family: string): string[] {
   const { lists } = setup
   const [floor, cap] = [setup.input.config.session.get(family)!, lists.effortCap(family, setup.runsAs(family)) ?? 'max']
-  const fixed = lists.lockedEffort ? capped(lists.lockedEffort, cap)[0] : pinnedEffort(setup)
-  return EFFORTS.filter(effort => step(effort) >= step(floor) && step(effort) <= step(cap) && (!fixed || effort === fixed))
+  const isFixed = !!lists.lockedEffort || isPinned(setup)
+  const fixed = startEffort(setup, family)
+  return EFFORTS.filter(effort => step(effort) >= step(floor) && step(effort) <= step(cap) && (!isFixed || effort === fixed))
 }
 
 type Offer = Omit<Option, 'label'> & { family: string; efforts: string[] }
 
 /** The choice of `name` with the question about its effort, or null when it can't run here at a recommended one. */
-function offer(setup: Setup, current: string, name: string, flag: string | null): Offer | null {
+function offer(setup: Setup, current: string, name: string, flag: string | null, isKept: boolean): Offer | null {
   const efforts = effortsFor(setup, name)
   if (!efforts.length || !setup.permitted().has(name)) return null
   const runs = startEffort(setup, name, flag)
@@ -72,17 +81,18 @@ function offer(setup: Setup, current: string, name: string, flag: string | null)
     return { ...choice, ...only }
   }
   return { ...choice, then: { header: HEADER, options: picks,
-    question: `Which effort for ${titled(name)}? Claude Code keeps this model and effort as your default for new sessions.` } }
+    question: `Which effort for ${titled(name)}? ${isKept ? 'Claude Code keeps this model and effort as your default for new sessions.' : 'This model and effort are for this session only.'}` } }
 }
 
 /** The question for a session that starts on `model` at `effort`, below the recommended setups; null to ask nothing. `locked`:
  *  managed settings own the option, so it doesn't offer to turn itself off. max_tier caps subagents and not the session, so it
- *  leaves nothing out here. */
-export function question(setup: Setup, model: string, effort: string | null, { flag = null, locked = false }: { flag?: string | null; locked?: boolean } = {}): Question | null {
+ *  leaves nothing out here. `isKept`: Claude Code keeps what is picked for new sessions, as it does in a terminal and in no app. */
+export function question(setup: Setup, model: string, effort: string | null,
+  { flag = null, locked = false, isKept = true }: { flag?: string | null; locked?: boolean; isKept?: boolean } = {}): Question | null {
   const { reg, input: { config } } = setup
   const now = running(setup, model, effort)
   if (!now || now.recommended) return null
-  const offers = [...config.session.keys()].map(name => offer(setup, now.model, name, flag)).filter(found => found !== null)
+  const offers = [...config.session.keys()].map(name => offer(setup, now.model, name, flag, isKept)).filter(found => found !== null)
   if (!offers.length) return null
   const strongest = reg.strongest(offers.map(found => found.family))
   const options = offers.map(({ efforts, ...choice }, i): Option => {

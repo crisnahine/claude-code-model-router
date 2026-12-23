@@ -36,6 +36,14 @@ test('a request outside the limits goes to the nearest tier inside them', () => 
   assert.equal(goes({}, FABLE), null)
 })
 
+test('a request goes to a model that rests after failed calls only where no other is inside the limits', () => {
+  const marks = { opus: { until: 9 }, haiku: { until: 9 } }
+  assert.equal(goes({ cap: 'opus', marks }, FABLE), 'sonnet')
+  assert.equal(goes({ cap: 'opus', floor: 'opus', marks }, FABLE), 'opus', 'and not under the floor')
+  assert.equal(goes({ floor: 'sonnet', marks: { sonnet: { until: 9 } } }, HAIKU), 'opus')
+  assert.equal(goes({ cap: 'haiku', marks }, FABLE), 'haiku')
+})
+
 test('a model nothing places counts as the strongest under a cap, and is left under a floor alone', () => {
   assert.equal(goes({ cap: 'sonnet' }, 'gpt-5'), 'sonnet')
   assert.equal(goes({ cap: 'fable' }, 'gpt-5'), null)
@@ -43,16 +51,65 @@ test('a model nothing places counts as the strongest under a cap, and is left un
   assert.equal(goes({ cap: 'sonnet', project: { models: { titan: { strength: 1 } } } }, 'titan'), 'sonnet', 'a project\'s word for its strength')
   // The user's own settings say which family a deployment is.
   assert.equal(goes({ cap: 'sonnet', settings: { user: { modelOverrides: { [SONNET]: 'my-deployment' } } } }, 'my-deployment'), null)
-  assert.equal(goes({ cap: 'sonnet', settings: { project: { modelOverrides: { [SONNET]: 'my-deployment' } } } }, 'my-deployment'), 'sonnet')
+  assert.equal(goes({ cap: 'sonnet', settings: { project: { modelOverrides: { [SONNET]: 'my-deployment' } } } }, 'my-deployment'), 'haiku')
   // session_family speaks for the session's own model alone.
   assert.equal(goes({ cap: 'sonnet', family: 'sonnet', session: 'my-deployment' }, 'my-deployment'), null)
   assert.equal(goes({ cap: 'sonnet', family: 'sonnet', session: 'my-deployment' }, 'other-deployment'), 'sonnet')
 })
 
+test('under a limit no request goes out on a name nobody can rank that only a folder\'s modelOverrides gives, nor on an alias that runs it', () => {
+  const [small, large, huge] = [{ [HAIKU]: 'team-small' }, { [SONNET]: 'team-large' }, { [OPUS]: 'team-xl', [FABLE]: 'team-xxl' }]
+  const on = (project: object, limit: Case = { cap: 'sonnet' }, more: Raw['settings'] = {}): Case => ({ ...limit, settings: { project: { modelOverrides: project }, ...more } })
+  for (const model of [SONNET, OPUS, 'sonnet', 'team-large']) assert.equal(goes(on(large), model), 'haiku', model)
+  assert.equal(goes(on(large), HAIKU), null)
+  assert.equal(goes(on(large, { cap: 'opus' }), 'team-large'), 'opus')
+  for (const model of [HAIKU, SONNET, OPUS, 'team-small', 'team-large']) {
+    assert.deepEqual(held(on({ ...small, ...large }), { model }), { answer: "Model Router: max_tier is sonnet, and modelOverrides in this folder's settings runs haiku on team-small, a name the router can't rank, so no model is sure to run at "
+      + "or under it and this agent stopped. Ask the user to add that entry to modelOverrides in their own settings.json if the name stands for haiku, or else to take it out of this folder's settings." }, model)
+  }
+  assert.equal(goes(on(large), { model: 'team-large', first: OPUS, sent: 'haiku', again: true }), 'stopped', 'and a request sent again takes no such name either')
+  // Under min_tier alone such a name counts as below it, as when a call starts.
+  for (const model of [SONNET, 'team-large']) assert.equal(goes(on(large, { floor: 'sonnet' }), model), 'opus', model)
+  for (const model of ['team-large', 'team-xl', HAIKU]) assert.deepEqual(held(on({ ...large, ...huge }, { floor: 'opus' }), { model }), { answer: "Model Router: min_tier is opus, and modelOverrides in this folder's settings runs opus on team-xl, a name the router can't rank, so no "
+    + "model is sure to run at or above it and this agent stopped. Ask the user to add that entry to modelOverrides in their own settings.json if the name stands for opus, or else to take it out of this folder's settings." })
+  assert.equal(goes(on(large, { floor: 'opus' }, { policy: { availableModels: ['sonnet', 'team-large'] } }), 'team-large'), null, 'where the lists alone leave no other it goes on, as any does')
+  assert.equal(goes(on(large, { floor: 'sonnet' }), 'gpt-5'), null, 'a name of no entry is left')
+  assert.equal(goes(on(large, { cap: 'fable' }), 'team-large'), null, 'and under the highest max_tier each may run')
+  assert.equal(goes(on(large, { cap: 'fable', floor: 'sonnet' }), 'team-large'), 'opus', 'but over a min_tier too')
+  // One that Claude Code moved along a fallback chain takes no such model from it.
+  const chained = (...fallbackModel: string[]) => on(large, { cap: 'sonnet' }, { user: { fallbackModel } })
+  assert.equal(goes(chained('sonnet'), { model: 'team-large', first: OPUS, sent: 'haiku' }), 'stopped')
+  assert.equal(goes(chained('sonnet', 'haiku'), { model: 'team-large', first: SONNET }), 'haiku')
+  // With no limit, where the person or their organization gives it, and where Claude Code passes over the entry, it counts as its key's.
+  const all = { ...small, ...large, ...huge }
+  for (const model of [SONNET, 'team-large']) {
+    assert.equal(goes(on(all, {}), model), null)
+    for (const limit of [{ cap: 'sonnet' }, { floor: 'sonnet' }]) for (const source of ['user', 'policy']) assert.equal(goes(on(all, limit, { [source]: { modelOverrides: all } }), model), null, source)
+  }
+  assert.equal(goes(on(large, { cap: 'sonnet' }, { policy: { availableModels: ['haiku', 'sonnet', 'opus'] } }), OPUS), SONNET)
+  assert.equal(goes(on(large, { cap: 'sonnet' }, { policy: { deniedModels: ['team-large'] } }), OPUS), SONNET)
+})
+
+test('under a limit no request goes out on a name nobody can rank that only a folder\'s variable for a family gives, nor on an alias that runs it', () => {
+  const [small, large, top] = [{ ANTHROPIC_DEFAULT_HAIKU_MODEL: 'team-small' }, { ANTHROPIC_DEFAULT_SONNET_MODEL: 'team-large' }, { ANTHROPIC_DEFAULT_OPUS_MODEL: 'team-xl', ANTHROPIC_DEFAULT_FABLE_MODEL: 'team-xxl' }]
+  const on = (env: Record<string, string>, limit: Case = { cap: 'sonnet' }, more: Raw['settings'] = {}): Case => ({ ...limit, env, settings: { project: { env }, ...more } })
+  for (const model of [OPUS, 'sonnet', 'team-large']) assert.equal(goes(on(large), model), 'haiku', model)
+  for (const model of [HAIKU, SONNET]) assert.equal(goes(on(large), model), null, `${model}: a variable moves no ID`)
+  assert.equal(goes(on(large, { cap: 'sonnet', marks: { sonnet: { ranAs: SONNET } } }), OPUS), SONNET, 'so the ID Sonnet ran as before goes out')
+  assert.deepEqual(held(on({ ...small, ...large }), { model: 'team-large' }), { answer: "Model Router: max_tier is sonnet, and ANTHROPIC_DEFAULT_HAIKU_MODEL in this folder's settings runs haiku on team-small, a name the router can't rank, so no model is "
+    + "sure to run at or under it and this agent stopped. Ask the user to set ANTHROPIC_DEFAULT_HAIKU_MODEL to that name in their own settings.json too if the name stands for haiku, or else to take it out of this folder's settings." })
+  assert.equal(goes(on(large, { floor: 'sonnet' }), 'team-large'), 'opus')
+  assert.match((held({ ...on({ ...large, ...top }, { floor: 'opus' }), session: SONNET }, { model: 'team-large' }) as { answer: string }).answer, /min_tier is opus, and ANTHROPIC_DEFAULT_OPUS_MODEL in this folder's settings runs opus on team-xl, /)
+  const all = { ...small, ...large, ...top }
+  assert.equal(goes(on(all, {}), 'team-large'), null)
+  for (const limit of [{ cap: 'sonnet' }, { floor: 'sonnet' }]) for (const source of ['user', 'policy']) assert.equal(goes(on(all, limit, { [source]: { env: all } }), 'team-large'), null, source)
+})
+
 test('an override moves the one ID it names, and a variable the alias alone', () => {
   const stronger = { settings: { user: { modelOverrides: { 'claude-haiku-4-5-20251001': OPUS, 'claude-sonnet-5-5': OPUS } } } }
   assert.equal(goes({ cap: 'sonnet', ...stronger }, SONNET), null)
-  assert.equal(goes({ cap: 'haiku', ...stronger }, 'claude-haiku-4-5'), 'stopped', 'the alias may run the version that override moves')
+  assert.equal(goes({ cap: 'haiku', ...stronger }, 'claude-haiku-4-5-20251001'), 'stopped', 'the alias may run the version that override moves')
+  assert.equal(goes({ cap: 'haiku', ...stronger }, 'claude-haiku-4-5'), null, 'the ID as the key spells it, and no other form of it')
   assert.equal(goes({ cap: 'haiku', ...stronger }, HAIKU), null)
   const weaker = { settings: { user: { modelOverrides: { [OPUS]: HAIKU } } } }
   assert.equal(goes({ floor: 'sonnet', ...weaker }, OPUS), 'sonnet')
@@ -67,6 +124,7 @@ test('the name sent is one the lists permit, and with none the agent stops only 
   const listed = (...availableModels: string[]): Case => ({ settings: { policy: { availableModels } } })
   assert.equal(goes({ cap: 'sonnet', ...listed(OPUS, 'claude-sonnet-5-5') }, OPUS), 'claude-sonnet-5-5')
   assert.equal(goes({ cap: 'sonnet', ...listed('opus', 'haiku') }, OPUS), 'haiku')
+  assert.equal(goes({ cap: 'haiku', ...listed('opus', 'claude-haiku-5'), marks: { haiku: { ranAs: HAIKU } } }, OPUS), HAIKU, 'one that ran, since no model may have the major version alone as its ID')
   assert.equal(goes({ cap: 'opus', floor: 'opus', ...listed('fable', 'haiku', 'sonnet') }, FABLE), 'sonnet')
   const none = held({ cap: 'sonnet', ...listed('opus') }, { model: OPUS })
   assert.match((none as { answer: string }).answer, /^Model Router: no model runs at or under max_tier/)
@@ -83,6 +141,24 @@ test('an alias goes out only where no deny entry names a version it may run, sin
   assert.equal(at(['claude-sonnet-5-5'], { session: SONNET }), SONNET, 'the session\'s own')
 })
 
+test('of the versions a list permits, the newest anyone knows goes out, though it names an older one', () => {
+  const settings = { policy: { availableModels: ['opus', 'claude-sonnet-5', 'claude-sonnet-5-5'] } }
+  assert.equal(goes({ cap: 'sonnet', settings, marks: { sonnet: { ranAs: SONNET } } }, OPUS), SONNET)
+})
+
+test('on Amazon Bedrock and Mantle a request goes out on no listed ID that is no model\'s: a major version alone, or an older one without its date', () => {
+  const at = (provider: string, cap: string, ...availableModels: string[]) => goes({ cap, settings: { policy: { availableModels } },
+    env: { AWS_REGION: 'us-east-1', ...Object.fromEntries(provider.split('+').map(name => [`CLAUDE_CODE_USE_${name}`, '1'])) } }, OPUS)
+  const [own, mantle] = ['us.anthropic.claude', 'anthropic.claude']
+  assert.equal(at('BEDROCK+MANTLE', 'haiku', 'opus', 'sonnet', 'claude-haiku-4-5', `${mantle}-haiku-4-5`), `${mantle}-haiku-4-5`, 'the list of amazon-bedrock.md, whose Mantle ID has no date')
+  assert.equal(at('MANTLE', 'haiku', 'opus', `${mantle}-haiku-4-5`), `${mantle}-haiku-4-5`)
+  assert.equal(at('BEDROCK', 'haiku', 'opus', `${mantle}-haiku-4-5`), 'stopped', 'which Bedrock alone is asked for in its own form, where it has one')
+  assert.equal(at('BEDROCK', 'sonnet', 'opus', `${own}-sonnet-4-5`, `${own}-haiku-5-5`), `${own}-haiku-5-5`)
+  assert.equal(at('BEDROCK', 'sonnet', 'opus', `${own}-sonnet-4-5`, `${own}-sonnet-4-5-20250929-v1:0`), `${own}-sonnet-4-5-20250929-v1:0`)
+  for (const provider of ['BEDROCK', 'MANTLE', 'BEDROCK+MANTLE']) for (const form of ['', 'us.anthropic.', 'anthropic.']) assert.equal(at(provider, 'haiku', 'opus', `${form}claude-haiku-4`), 'stopped', `${provider} ${form}`)
+  for (const provider of ['ANTHROPIC_AWS', 'FOUNDRY']) assert.equal(at(provider, 'haiku', 'opus', 'claude-haiku-4-5'), 'claude-haiku-4-5', `${provider} has models by such a name`)
+})
+
 test('an override in managed settings passes beside a managed list whatever it names, and one in the user\'s only where a listed family\'s name stands in it', () => {
   const at = (availableModels: string[], own: object, user: object = {}) => goes({ cap: 'sonnet', settings: { policy: { availableModels, modelOverrides: own }, user: { modelOverrides: user } } }, OPUS)
   const families = ['opus', 'sonnet']
@@ -93,14 +169,21 @@ test('an override in managed settings passes beside a managed list whatever it n
   assert.equal(at(['opus', 'deploy-5'], { 'claude-sonnet-5-5': 'deploy-5' }), 'deploy-5')
 })
 
-test('a name sent is judged by every override it could match, whichever way the version is spelled', () => {
+test('an ID sent is judged by the override whose key spells it so, and an alias by each of its family', () => {
   const at = (availableModels: string[], modelOverrides: object, cap = 'haiku') => goes({ cap, settings: { policy: { availableModels }, user: { modelOverrides } } }, OPUS)
-  assert.equal(at(['claude-haiku-4-5'], { 'claude-haiku-4-5-20251001': OPUS }), 'stopped')
-  assert.equal(at(['claude-haiku-4-5-20251001'], { 'claude-haiku-4-5': OPUS }), 'stopped')
-  assert.equal(at(['us.anthropic.claude-haiku-4-5-20251001-v1:0'], { 'claude-haiku-4-5-20251001': OPUS }), 'stopped')
-  assert.equal(at(['claude-haiku-4-5', 'claude-haiku-5-5'], { 'claude-haiku-5-5': OPUS }), 'claude-haiku-4-5')
-  assert.equal(at(['claude-haiku-4-5', 'claude-haiku-5-5'], { 'claude-haiku-4-5-20251001': OPUS }), HAIKU)
-  assert.equal(at(['haiku'], { 'claude-haiku-4-5-20251001': OPUS }), 'stopped')
+  const [plain, dated, regional] = ['claude-haiku-4-5', 'claude-haiku-4-5-20251001', 'us.anthropic.claude-haiku-4-5-20251001-v1:0']
+  for (const id of [plain, dated, regional]) {
+    for (const key of [plain, dated]) {
+      const [listed, modelOverrides] = [{ availableModels: [id] }, { [key]: OPUS }]
+      const want = id === key ? 'stopped' : id
+      assert.equal(goes({ cap: 'haiku', settings: { user: { ...listed, modelOverrides } } }, OPUS), want)
+      assert.equal(goes({ cap: 'haiku', settings: { policy: { ...listed, modelOverrides } } }, OPUS), want)
+      assert.equal(at([id], modelOverrides), id, 'only a managed one counts beside a managed list')
+    }
+  }
+  assert.equal(goes({ cap: 'haiku', settings: { user: { availableModels: [plain, HAIKU], modelOverrides: { [HAIKU]: OPUS } } } }, OPUS), plain)
+  assert.equal(at(['haiku'], { [dated]: OPUS }), dated, 'the alias may run it and be moved, and the ID is not')
+  assert.equal(goes({ cap: 'haiku', settings: { user: { availableModels: ['haiku'], modelOverrides: { [dated]: OPUS } } } }, OPUS), 'stopped')
   assert.equal(at(['haiku'], { 'claude-haiku-4-5-20251001': 'team-prod' }), 'claude-haiku-4-5-20251001', 'no family\'s name stands in what a managed list checks')
   assert.equal(at(['my-haiku-prod'], { [HAIKU]: 'my-haiku-prod', 'claude-haiku-4-5-20251001': OPUS }), 'my-haiku-prod')
 })
@@ -147,7 +230,7 @@ test('with no limit, only a chain a project set is held to the session\'s model'
 })
 
 test('with nothing read, a request is held by its own name', () => {
-  const name = (model: string, cap: string | null, floor: string | null) => (closedStep(model, cap, floor) as { model: string } | null)?.model ?? null
+  const name = (model: string, cap: string | null, floor: string | null) => closedStep(model, cap, floor)?.model ?? null
   assert.deepEqual([OPUS, 'gpt-5', HAIKU, 'claude-mythos-5'].map(model => name(model, 'sonnet', null)), ['sonnet', 'sonnet', null, 'sonnet'])
   assert.deepEqual([HAIKU, SONNET, 'gpt-5'].map(model => name(model, null, 'sonnet')), ['sonnet', null, null])
   assert.equal(name(HAIKU, 'haiku', 'opus'), null, 'a cap weaker than the floor wins')

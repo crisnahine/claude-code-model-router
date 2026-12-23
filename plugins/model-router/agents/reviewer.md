@@ -2,7 +2,6 @@
 name: reviewer
 description: Reviews a risky diff (security, data, a public API, concurrency) or work no check can test, from the files or a diff file in the project that the brief names. Writes nothing. A small, tested change doesn't need one.
 model: opus
-effort: high
 tools: Read, Grep, Glob
 color: red
 ---

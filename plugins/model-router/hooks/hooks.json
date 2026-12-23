@@ -179,7 +179,7 @@
               "${CLAUDE_PLUGIN_ROOT}/scripts/hook.sh",
               "stopped"
             ],
-            "timeout": 20
+            "timeout": 10
           }
         ]
       }

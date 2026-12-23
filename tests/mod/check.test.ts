@@ -21,11 +21,30 @@ async function open({ options = {}, settings, logo, ...more }: Setting = {}, cha
 }
 
 test('a session below the recommended setups is asked which model, then which effort, and both commands run', async () => {
-  const { did } = await open({ answers: ['Opus', 'high'] })
+  const { did, live } = await open({ answers: ['Opus', 'high'] })
   assert.deepEqual(did.asked.map(({ options }) => options), [
     ['Opus (Recommended)', 'Fable (the strongest model)', 'Sonnet (at high effort or higher)', 'Stay on Haiku at medium'],
     ["medium (Recommended, Claude Code's default)", 'high', 'xhigh', 'max (this session only)']])
   assert.deepEqual([did.ran, did.toasts], [['/model opus', '/effort high'], ['This session is now on Opus at high.']])
+  assert.deepEqual([live.typed, live.isShown], ['high', false], 'the pane shows it before the next request')
+})
+
+test('in an app, whose session names the new model a moment after /model ran, the picked effort is set too, and for that session only', async () => {
+  const { did } = await open({ answers: ['Opus', 'high'] }, ({ $, did }) => {
+    $.session.surfaces = async () => ['desktop']
+    const { run } = $.command
+    $.command.run = async (what: { command: string }) => {
+      const was = did.model
+      await run(what)
+      const now = did.model
+      did.model = was
+      setTimeout(() => { did.model = now }, 120)
+    }
+  })
+  assert.deepEqual([did.ran, did.toasts], [['/model opus', '/effort high'], ['This session is now on Opus at high.']])
+  const effort = (await open({ answers: ['Opus', 'high'] })).did.asked[1]!.question
+  assert.deepEqual([did.asked[1]!.question, effort], ['Which effort for Opus? This model and effort are for this session only.',
+    'Which effort for Opus? Claude Code keeps this model and effort as your default for new sessions.'])
 })
 
 test('an effort the model starts at anyway runs no /effort', async () => {
@@ -59,6 +78,10 @@ test('a session is asked once, also where the mod loads again', async () => {
   $.session.id = async () => 's2'
   await askAtStart($, begin(ON), {})
   assert.equal(did.asked.length, 2)
+  // A second session that is open beside it has a state of its own.
+  const other = await open()
+  await askAtStart($, begin(ON), {})
+  assert.deepEqual([did.asked.length, other.did.asked.length], [2, 1])
 })
 
 test('the effort --effort set is read off the logo, and an effort it would run at anyway is not taken for the flag', async () => {
@@ -86,7 +109,7 @@ test('only the logo of the main conversation counts, and one that names no effor
 
 test("staying and then not asking again turns the check off, which managed settings can't be asked for", async () => {
   const { did } = await open({ answers: ['Stay on', "Don't ask again"] })
-  assert.deepEqual([did.set, did.toasts], [['off'], ['Session check is off. /model-router check on, or Session check in /config, turns it back on.']])
+  assert.deepEqual([did.set, did.toasts], [['off'], ['Session check is off. /model-router check on turns it back on.']])
   const { did: owned } = await open({ answers: ['Stay on'] }, ({ did }) => { did.row.isLocked = true })
   assert.equal(owned.asked.length, 1)
   const { did: unread } = await open({ answers: ['Stay on'] }, ({ $ }) => { $.config.list = async () => { throw new Error('no list') } })
@@ -105,12 +128,12 @@ test('writing the option says what happened', async () => {
   $.config.set = async () => { throw new Error('no config') }
   assert.equal(await setCheck($, 'off'), 'Session check stays as it is: Claude Code did not take the change.')
   $.config.list = async () => []
-  assert.equal(await setCheck($, 'off'), 'Session check stays as it is: this session has no /config to change it in. Run the command again in an interactive session.')
+  assert.equal(await setCheck($, 'off'), "Session check stays as it is, since it can't be changed here. To change it, run `claude` in a terminal and set Session check in /config there.")
 })
 
 test('a switch that fails or that Claude Code did not make says so, and sets no effort for the wrong model', async () => {
   const said = async (more: Setting, change?: Parameters<typeof open>[1]) => {
-    const { did } = await open({ answers: ['Opus', 'xhigh'], ...more }, change)
+    const { did } = await open({ answers: ['Opus', 'xhigh'], ...more }, made => { made.$.clock.sleep = async () => {}; change?.(made) })
     return [did.ran, did.toasts]
   }
   assert.deepEqual(await said({}, ({ did }) => { did.fails = 'model' }), [[], ['Claude Code did not run /model opus, so the session is left as it is.']])

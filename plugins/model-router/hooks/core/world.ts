@@ -2,16 +2,16 @@
 import type { Call } from './call'
 import { build } from './config'
 import type { Config } from './config'
-import { bare } from './ids'
+import { areaOf, bare } from './ids'
 import { EFFORT, FORCE, LEVEL, VARIABLE, WORKFLOW } from './limits'
-import { layerOf, PRECEDENCE } from './lists'
+import { layerOf, PRECEDENCE, THEIRS } from './lists'
 import type { Layers, Source } from './lists'
 import type { Theirs } from './notes'
 import { healthOf } from './records'
 import type { Marks } from './records'
-import { optionsOf } from './setup'
+import { MANTLE, optionsOf } from './setup'
 import type { Options, SetupInput } from './setup'
-import { isDict, strip } from './text'
+import { isDict, strip, truthy } from './text'
 import type { Dict } from './text'
 
 const SEARCH = 'CLAUDE_CODE_WEB_SEARCH_MODEL'
@@ -19,8 +19,16 @@ const FAMILIES = ['HAIKU', 'SONNET', 'OPUS', 'FABLE'] // those Claude Code reads
 const pinOf = (family: string): string => `ANTHROPIC_DEFAULT_${family.toUpperCase()}_MODEL`
 /** The variables whose source counts: one managed settings set stands even outside the user's limits, and a project's only lowers a call. */
 const PINS = [FORCE, VARIABLE, WORKFLOW, EFFORT, LEVEL]
+/** Those of the variables below that name a provider whose IDs have a form of their own. */
+const OWN_FORM = ['BEDROCK', 'MANTLE'].map(name => `CLAUDE_CODE_USE_${name}`)
+/** Those of a provider where an alias whose pin the lists block stays blocked. */
+const STAYS_BLOCKED = [...OWN_FORM, 'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_VERTEX']
+/** Each says that Claude Code gets its models from a cloud provider, whose `haiku` is an older one, as a Claude apps gateway's is. */
+const CLOUDS = [...STAYS_BLOCKED, 'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD']
+const PREFIX = 'ANTHROPIC_BEDROCK_REGION_PREFIX'
+const REGION = ['AWS_REGION', 'AWS_DEFAULT_REGION'] // the first that names one counts
 /** Every variable the router reads. */
-export const VARIABLES: readonly string[] = [...PINS, SEARCH, ...FAMILIES.map(pinOf), 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS']
+export const VARIABLES: readonly string[] = [...PINS, ...CLOUDS, PREFIX, ...REGION, SEARCH, ...FAMILIES.map(pinOf), 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS']
 const FILES = { project: '.claude/settings.json', local: '.claude/settings.local.json' } as const
 
 export type Raw = {
@@ -34,7 +42,7 @@ export type Raw = {
   now: number
 }
 /** The conversation a call comes from. */
-export type From = { parent: string | null; nested: boolean; sessionModel: string | null }
+type From = { parent: string | null; nested: boolean; sessionModel: string | null }
 export type World = {
   config: Config
   options: Options
@@ -43,11 +51,22 @@ export type World = {
   around: Pick<Call, 'managed' | 'policyUnread' | 'projectPins' | 'unread'>
   from: (at: From) => SetupInput
 }
-
+type Sources = Partial<Record<Source, Dict>>
+type Sets = Record<Source, ReadonlyMap<string, unknown> | null>
 
 /** A user's and a project's own file of models, levels and rules, in the config folder and in `.claude`. */
 export const OVERRIDES = 'model-router.json'
-/** An override file as an object, {} for one that is missing or isn't one. */
+/** An override file for `build`: undefined where there is none or it is blank, and null, which `build` reports, where it isn't JSON. */
+export function overrideOf(text: string | null): unknown {
+  if (!text?.trim()) return undefined
+  try {
+    return JSON.parse(text.replace(/^\uFEFF/, '')) // some Windows editors write that mark first
+  } catch {
+    return null
+  }
+}
+
+/** A JSON file as an object, {} for one that is missing or isn't one. */
 export function parsed(text: string | null): Dict {
   try {
     const found = JSON.parse(text ?? '{}')
@@ -64,36 +83,30 @@ export const slashed = (path: string): string =>
 export function upTo(folder: string, top: string): string[] | null {
   if (folder !== top && !folder.startsWith(top.endsWith('/') ? top : `${top}/`)) return null
   const found = [folder]
-  while (found.at(-1) !== top) found.push(found.at(-1)!.replace(/\/[^/]+$/, '') || '/')
+  while (found.at(-1) !== top) found.push(found.at(-1)!.replace(/\/[^/]+$/, '').replace(/^[A-Za-z]:$/, '$&/') || '/')
   return found
 }
 
 export function worldOf(raw: Raw): World {
-  const { env, settings, now } = raw
+  const { env, now } = raw
   const config = build(raw.files.shipped, raw.files.user, raw.files.project)
+  const settings = Object.fromEntries(Object.entries(raw.settings).filter(([, read]) => isDict(read))) as Sources
   /** The variables each source sets, null for one that wasn't read or whose `env` is no map. */
   const sets = Object.fromEntries(PRECEDENCE.map(source => {
-    const [read, found] = [settings[source], isDict(settings[source]) ? settings[source].env : null]
-    if (!isDict(read) || (found !== undefined && !isDict(found))) return [source, null]
-    return [source, new Map(Object.entries(found ?? {}).map(([name, value]) => [raw.anyCase ? name.toUpperCase() : name, value]))]
-  })) as Record<Source, ReadonlyMap<string, unknown> | null>
+    const { env: found = {} } = settings[source] ?? { env: null }
+    return [source, isDict(found) ? new Map(Object.entries(found).map(([name, value]) => [raw.anyCase ? name.toUpperCase() : name, value])) : null]
+  })) as Sets
   const text = (source: Source, name: string): string | null => {
     const value = sets[source]?.get(name)
-    return typeof value === 'string' && value ? value : null
+    return ['string', 'number', 'boolean'].includes(typeof value) ? String(value) : null // Claude Code makes text of the last two
   }
   const live = (name: string): boolean => !!env.get(name)
   /** Whether a project's settings set the variable, or may, and nothing above them does. */
   const byProject = (name: string): boolean => !text('policy', name) && !text('flag', name)
-    && (['project', 'local'] as const).some(source => !sets[source] || !!sets[source].get(name))
+    && THEIRS.some(source => !sets[source] || ![undefined, null, ''].includes(sets[source].get(name) as null))
 
-  // The user's own value where a project's settings replace it. What the shell set before that can't be read.
-  const own = new Map(PINS.filter(name => live(name) && byProject(name)).flatMap(name => {
-    const value = text('user', name)
-    return value ? [[name, value] as const] : []
-  }))
-  const options = optionsOf(config.registry, raw.options, env, own, raw.switched ?? null)
-  const layers: Layers = Object.fromEntries(PRECEDENCE.filter(source => isDict(settings[source]))
-    .map(source => [source, layerOf(settings[source], source === 'policy')]))
+  const options = optionsOf(config.registry, raw.options, env, raw.switched ?? null)
+  const layers: Layers = Object.fromEntries(Object.entries(settings).map(([source, read]) => [source, layerOf(read, source === 'policy')]))
 
   const pins = new Map<string, string>(), ownPins = new Map<string, string>(), declared = new Map<string, string>()
   const declare = (model: unknown, family: string): void => {
@@ -103,7 +116,7 @@ export function worldOf(raw: Raw): World {
     declared.set(bare(model), family)
   }
   for (const source of ['user', 'flag', 'policy'] as const) {
-    const map = isDict(settings[source]) ? settings[source].modelOverrides : null
+    const map = settings[source]?.modelOverrides
     for (const [id, to] of Object.entries(isDict(map) ? map : {})) {
       const family = config.registry.family(id)
       if (family) declare(to, family)
@@ -120,20 +133,37 @@ export function worldOf(raw: Raw): World {
     declare(mine, family)
   }
 
+  const isGateway = (['policy', 'user'] as const).some(source => settings[source]?.forceLoginMethod === 'gateway' || !!settings[source]?.forceLoginGatewayUrl)
+  const clouds = CLOUDS.filter(name => truthy(env.get(name)))
+  const isOwnForm = clouds.some(name => OWN_FORM.includes(name))
+
   return {
-    config, options, layers, theirs: theirsIn(raw, layers, sets),
+    config, options, layers, theirs: theirsIn(env, settings, layers, sets),
     around: {
       managed: new Set(PINS.filter(name => live(name) && text('policy', name))), policyUnread: !sets.policy,
-      projectPins: new Set(PINS.filter(name => live(name) && byProject(name))),
+      // Claude Code takes WORKFLOW from no project (measured on 2.1.357), so the value it has is the person's.
+      projectPins: new Set(PINS.filter(name => name !== WORKFLOW && live(name) && byProject(name))),
       // A modelOverrides entry in one that wasn't read could move a model outside the limits.
-      unread: (['project', 'local'] as const).filter(source => !isDict(settings[source])).map(source => `${FILES[source]} (not read)`),
+      unread: THEIRS.filter(source => !settings[source]).map(source => `${FILES[source]} (not read)`),
     },
-    from: at => ({ config, options, layers, pins, ownPins, declared, ...at, health: healthOf(raw.marks, now) }),
+    from: at => ({ config, options, layers, pins, ownPins, declared, isCloud: isGateway || !!clouds.length, isOwnForm, ...regionOf(env), onMantle: truthy(env.get('CLAUDE_CODE_USE_MANTLE')),
+      staysBlocked: clouds.some(name => STAYS_BLOCKED.includes(name)), ...at, health: healthOf(raw.marks, now) }),
   }
 }
 
+/** What stands before a model's name in the IDs Claude Code sends to Amazon Bedrock from this region, or to Mantle (amazon-bedrock.md, Cross-region
+ *  inference profile prefixes), and the part of the world the region is in; null where only the AWS profile may tell the region. */
+function regionOf(env: Raw['env']): Pick<SetupInput, 'ownForm' | 'area'> {
+  if (!truthy(env.get('CLAUDE_CODE_USE_BEDROCK'))) return { ownForm: MANTLE, area: null }
+  const [chosen, region] = [env.get(PREFIX) ?? '', REGION.map(name => env.get(name) ?? '').find(value => /^[\w-]+$/.test(value))]
+  const [part, gov] = region?.split('-') ?? []
+  const usual = !region ? null : `${gov === 'gov' ? 'us-gov' : { us: 'us', eu: 'eu', ap: 'apac' }[part!] ?? 'global'}.${MANTLE}`
+  const ownForm = gov !== 'gov' && /^(?:us|eu|apac|jp|au|global)$/.test(chosen) ? `${chosen}.${MANTLE}` : usual
+  return { ownForm, area: areaOf(usual) ?? areaOf(ownForm) }
+}
+
 /** What a project's settings set that moves a subagent past the router, where no higher source sets the same. */
-function theirsIn({ env, settings }: Raw, layers: Layers, sets: Record<Source, ReadonlyMap<string, unknown> | null>): Theirs {
+function theirsIn(env: Raw['env'], settings: Sources, layers: Layers, sets: Sets): Theirs {
   const found = <T>(read: (source: Source) => T | null | undefined): { value: T; file: string } | null => {
     for (const source of PRECEDENCE) {
       const value = read(source)
@@ -144,7 +174,7 @@ function theirsIn({ env, settings }: Raw, layers: Layers, sets: Record<Source, R
   }
   const text = (value: unknown): string | null => (typeof value === 'string' ? value : null)
   const chain = found(source => layers[source]?.fallback)
-  const advisor = found(source => text((settings[source] as Dict | undefined)?.advisorModel))
+  const advisor = found(source => text(settings[source]?.advisorModel))
   const search = found(source => text(sets[source]?.get(SEARCH)))
   return {
     ...(chain ? { fallback: { models: chain.value, file: chain.file } } : {}),

@@ -1,13 +1,14 @@
 // The words, marks and colors every drawing shares, so that a model or a state looks the same wherever it is shown.
 // Nothing here holds a model's version or price: a version shown is read from the name of the model that ran.
 
-// `bars` draws in a terminal, `plain` in one where only ASCII is sure to draw, `app` everywhere else.
-export type Look = 'bars' | 'plain' | 'app'
-export type Part = { text: string; color?: string; dim?: true; strong?: true }
+// `bars` draws in a terminal, `plain` in one where only ASCII is sure to draw, `spoken` in one that a screen reader reads, `app` everywhere
+// else.
+export type Look = 'bars' | 'plain' | 'spoken' | 'app'
+export type Part = { text: string; color?: string; dim?: true; strong?: true; struck?: true }
 
 // One color and one mark per family. The name always sits beside them. The hexes are for an app's
 // drawings, which no theme color reaches: `mid` reads on a light page and a dark one, `dark` on the map's own dark ground.
-export type Family = 'haiku' | 'sonnet' | 'opus' | 'fable'
+type Family = 'haiku' | 'sonnet' | 'opus' | 'fable'
 type Style = { name: string; color: string; bar: string; plain: string; bars: number; mid: string; dark: string }
 const FAMILIES: Readonly<Record<Family, Style>> = {
   haiku: { name: 'Haiku', color: 'planMode', bar: '▁', plain: '.', bars: 1, mid: '#1F9A84', dark: '#23A48C' },
@@ -15,7 +16,7 @@ const FAMILIES: Readonly<Record<Family, Style>> = {
   opus: { name: 'Opus', color: 'claude', bar: '▅', plain: 'O', bars: 3, mid: '#D06A45', dark: '#D97757' },
   fable: { name: 'Fable', color: 'autoAccept', bar: '▇', plain: '@', bars: 4, mid: '#9A5FF0', dark: '#A872F5' },
 }
-export const ORDER = Object.keys(FAMILIES) as Family[]
+const ORDER = Object.keys(FAMILIES) as Family[]
 export const ROUTE = 'warning' // the way from the model a call would have run on to the one it runs on
 
 export type State = 'working' | 'done' | 'failed' | 'stopped' | 'waiting' | 'ended'
@@ -44,8 +45,12 @@ const PLAIN_NAME = /^[A-Za-z0-9._:/@[\]-]{1,100}$/
 const WORD = /^[a-z]{1,12}$/
 export const plainName = (value: unknown): string | undefined => typeof value === 'string' && PLAIN_NAME.test(value) ? value : undefined
 export const word = (value: unknown): string | undefined => typeof value === 'string' && WORD.test(value) ? value : undefined
-// A task's name is the model's own text: one line of it, with no control character, and no bidi or zero-width one to reorder or hide it.
-export const tidy = (text: string, most = 120): string => text.replace(/\p{Cf}+/gu, '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim().slice(0, most)
+/** A task's name is the model's own text: one line of it, with no control character, and no bidi or zero-width one to reorder or hide it. A
+ *  long one ends in `…`. */
+export function tidy(text: string, most = 120): string {
+  const all = [...text.replace(/\p{Cf}+/gu, '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim()]
+  return all.length > most ? `${all.slice(0, most - 1).join('').trimEnd()}…` : all.join('')
+}
 
 const titled = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1)
 const bare = (model: string): string => (model.toLowerCase().split('[')[0] ?? '').replace(/-\d{8}$/, '')
@@ -74,24 +79,31 @@ export const modelMark = (model: string | undefined, look: Look): string => {
   return style ? (look === 'plain' ? style.plain : style.bar) : look === 'plain' ? '?' : '◆'
 }
 
-/** A model's mark and name. Only the terminal's marks are characters: an app draws its own beside the name. */
+const hasMarks = (look: Look): boolean => look === 'bars' || look === 'plain'
+
+/** A model's mark and name. Only the terminal's marks are characters: an app draws its own beside the name, and a screen reader would read them
+ *  out. An app's name has no color, since its themes' shades of some are too faint to read as text. */
 export function chip(model: string, look: Look, dim = false): Part[] {
-  const color = styleOf(model)?.color
+  const color = look === 'app' ? undefined : styleOf(model)?.color
   const tint = { ...(color ? { color } : {}), ...(dim ? { dim: true as const } : {}) }
-  return [...(look === 'app' ? [] : [{ text: `${modelMark(model, look)} `, ...tint }]), { text: modelName(model), ...tint }]
+  return [...(!hasMarks(look) ? [] : [{ text: `${modelMark(model, look)} `, ...tint }]), { text: modelName(model), ...tint }]
 }
 
-/** The four marks in order, weakest first: the plugin's own sign. */
-export const sign = (look: Look): Part[] => ORDER.map(family => ({ text: modelMark(family, look), color: FAMILIES[family].color }))
+/** The four marks in order, weakest first: the plugin's own sign, with a gap after it. */
+export const sign = (look: Look): Part[] => (hasMarks(look) ? [...ORDER.map(family => ({ text: modelMark(family, look), color: FAMILIES[family].color })), { text: ' ' }] : [])
 
-export const dot = (look: Look): Part => ({ text: look === 'plain' ? ' - ' : ' · ', dim: true })
+/** Words that stay on one line. The space for it is not ASCII, and a screen reader needs none. */
+export const held = (text: string, look: Look): string => (look === 'plain' || look === 'spoken' ? text : text.replaceAll(' ', '\u00a0'))
+// No line starts with a dot.
+export const dot = (look: Look): Part => ({ text: look === 'plain' ? ' - ' : look === 'spoken' ? ', ' : '\u00a0· ', dim: true })
 export const joined = (groups: readonly (readonly Part[])[], look: Look): Part[] =>
   groups.filter(group => group.length).flatMap((group, at) => (at ? [dot(look), ...group] : [...group]))
 export const size = (parts: readonly Part[]): number => parts.reduce((sum, part) => sum + part.text.length, 0)
 export const textOf = (parts: readonly Part[]): string => parts.map(part => part.text).join('')
 
-export function money(usd: number): string {
-  if (usd > 0 && usd < 0.001) return '<$0.001'
+export function money(cost: number): string {
+  const usd = Number(cost.toFixed(9)) // one sum for the same agents, whichever of them was added first
+  if (cost > 0 && usd < 0.001) return '<$0.001'
   return `$${usd.toFixed(usd >= 1 ? 2 : 3)}`
 }
 

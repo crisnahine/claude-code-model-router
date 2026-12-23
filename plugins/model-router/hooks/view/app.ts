@@ -2,39 +2,49 @@
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 import { ALL, counts, countPart, ESTIMATES, inOrder, isOff, isUnfolded, moreOf, NO_AGENTS, notices, resting, sessionParts, timeOf, total } from './facts'
 import type { Shown } from './facts'
-import { ladderOf, modelOf, routeOf } from './ladder'
+import { costOf, ladderOf, modelOf, routeOf } from './ladder'
 import type { Agent } from './ladder'
-import { joined, modelName, money, stateColor, stateOf, textOf } from './marks'
+import { dot, held, joined, modelName, stateColor, stateOf, textOf } from './marks'
 import { effortPart, line, whyParts } from './parts'
 import { mapOf, modelIcon, stateIcon } from './svg'
 
 type Surface = Exclude<keyof Elements, 'terminal'>
 type Kit = Elements[Surface]
 
-const [CELL, MOST, LEAST, STEP] = [8, 640, 300, 20] // pixels: a column, and the map's widths
+const [CELL, MOST, LEAST, STEP] = [8, 2000, 220, 20] // pixels: a column, about, and the widths the map is drawn for
+// Columns: at each side of the pane, with fewer than these a name gets its card's whole width, and with fewer than these no words are held together.
+// No app counts below 20, and VS Code's side bar can be narrower still.
+const [PADDING, NARROW, TINY] = [1, 40, 24]
 const TIGHT = 0.3 // of a row. VS Code draws no step this small under its name
 
-export const modelMark = (kit: Kit, model: string): RenderElement => kit.Svg({ source: modelIcon(model), alt: modelName(model), width: 14, height: 17 })
+/** A model's bars, for beside its name: a reader that can't see them has the name. */
+export const modelMark = (kit: Kit, model: string): RenderElement => kit.Svg({ source: modelIcon(model), alt: '', width: 14, height: 17 })
 
-/** An agent: its name, time and cost, and under them what it runs on and why. */
-function agentCard(kit: Kit, agent: Agent, shown: Shown): RenderElement {
+/** An agent: its name, time and cost, and under them what it runs on and why. In a narrow pane the time and the cost end that second line,
+ *  since in columns of their own they would leave the name no room. VS Code wraps a row that doesn't say `nowrap`, which would put
+ *  each mark on a line of its own over a long text, and lets a text that stands in a row itself be no narrower than its longest word. */
+function agentCard(kit: Kit, agent: Agent, shown: Shown, columns: number): RenderElement {
+  const [isNarrow, isTiny] = [columns < NARROW, columns < TINY]
   const route = routeOf(shown.view, agent)
   const [model, state] = [modelOf(agent, route), stateOf(agent.status)]
-  const color = stateColor(state)
+  const [color, isPlain] = [stateColor(state), state === 'done' || state === 'working'] // these two are told by their mark alone
   const small = (children: RenderChildren, look: { dimColor?: true; color?: string; weight?: 'medium' | 'semibold' } = {}): RenderElement => kit.Text({ size: 'footnote', tabular: true, ...look, children })
   const figure = (width: number, text: string, look?: { dimColor: true }): RenderElement => kit.Box({ width, flexShrink: 0, justifyContent: 'flex-end', children: small(text || ' ', look) })
-  const why = textOf(joined([whyParts(route, 'app', model), effortPart(agent.effort ?? route?.effort)], 'app')).replace(/ effort$/, '\u00a0effort') // the two words wrap as one
-  return kit.Box({ key: `card-${agent.id}`, borderStyle: 'round', borderColor: 'promptBorder', paddingX: 1, paddingY: TIGHT, columnGap: 1, hover: { backgroundColor: 'userMessageBackground' }, children: [
-    kit.Svg({ source: stateIcon(state, model), alt: state, width: 18, height: 18 }),
+  const [time, cost] = [timeOf(agent, shown.board?.now), costOf(agent)]
+  // The words of an effort, a time and a cost wrap as one, where a line has room for them.
+  const apart = [textOf(effortPart(agent.effort ?? route?.effort, 'app')), ...(isNarrow ? [time, cost] : [])].filter(Boolean).map(text => [{ text: isTiny ? text.replaceAll('\u00a0', ' ') : held(text, 'app') }])
+  const why = textOf(joined([whyParts(route, 'app', model), ...apart], 'app'))
+  return kit.Box({ key: `card-${agent.id}`, borderStyle: 'round', borderColor: 'promptBorder', paddingX: 1, paddingY: TIGHT, columnGap: 1, flexWrap: 'nowrap', ...(isTiny ? { flexDirection: 'column' as const } : {}), hover: { backgroundColor: 'userMessageBackground' }, children: [
+    kit.Svg({ source: stateIcon(state, model), alt: isPlain ? state : '', width: 18, height: 18 }),
     kit.Box({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, children: [
-      kit.Box({ alignItems: 'center', children: [
-        kit.Box({ flexGrow: 1, flexShrink: 1, children: kit.Text({ weight: 'semibold', wrap: 'truncate-end', children: agent.name }) }),
-        ...(state === 'done' || state === 'working' ? [] : [kit.Box({ paddingLeft: 1, flexShrink: 0, children: small(state, { weight: 'semibold', ...(color ? { color } : { dimColor: true }) }) })]),
-        figure(7, timeOf(agent, shown.board?.now), { dimColor: true }), figure(8, agent.unpriced ? 'no price' : agent.usd ? money(agent.usd) : ''),
+      kit.Box({ alignItems: 'center', flexWrap: isTiny ? 'wrap' : 'nowrap', children: [
+        kit.Box({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, children: kit.Text({ weight: 'semibold', wrap: 'wrap', children: agent.name }) }),
+        ...(isPlain ? [] : [kit.Box({ paddingLeft: isTiny ? 0 : 1, flexShrink: 0, children: small(state, { weight: 'semibold', ...(color ? { color } : { dimColor: true }) }) })]),
+        ...(isNarrow ? [] : [figure(7, time, { dimColor: true }), figure(8, cost)]),
       ] }),
-      ...(model ? [kit.Box({ columnGap: 0.6, children: [modelMark(kit, model), kit.Text({ size: 'footnote', wrap: 'wrap', children: [
-        small(modelName(model), { weight: 'medium' }), ...(why ? [small(` · ${why}`, { dimColor: true })] : []),
-      ] })] })] : []),
+      ...(model ? [kit.Box({ alignItems: 'flex-start', columnGap: 0.6, flexWrap: 'nowrap', children: [modelMark(kit, model), kit.Box({ flexDirection: 'column', flexShrink: 1, children: kit.Text({ size: 'footnote', wrap: 'wrap', children: [
+        small(modelName(model), { weight: 'medium' }), ...(why ? [small(dot('app').text + why, { dimColor: true })] : []),
+      ] }) })] })] : why ? [kit.Text({ size: 'footnote', dimColor: true, wrap: 'wrap', children: why })] : []),
       ...(isUnfolded(agent, shown) ? moreOf(agent, shown) : []).map(text => kit.Text({ size: 'footnote', dimColor: true, wrap: 'wrap', children: text })),
     ] }),
   ] })
@@ -42,14 +52,14 @@ function agentCard(kit: Kit, agent: Agent, shown: Shown): RenderElement {
 
 /** The agents, each with more to say. The desktop app makes a whole card the button for it; the others draw only a button's label, so
  *  there one button opens them all. */
-function cards(kit: Kit, agents: readonly Agent[], shown: Shown, surface: Surface): RenderElement {
+function cards(kit: Kit, agents: readonly Agent[], shown: Shown, surface: Surface, columns: number): RenderElement {
   const { acts: { unfold }, unfolded } = shown
   const drawn = inOrder(agents).map(agent => {
-    const card = agentCard(kit, agent, shown)
+    const card = agentCard(kit, agent, shown, columns)
     return surface === 'desktop' ? kit.Button({ key: `agent-${agent.id}`, plain: true, onPress: () => unfold(agent.id), children: card }) : card
   })
   return kit.Box({ flexDirection: 'column', rowGap: TIGHT, children: surface === 'desktop' ? drawn : [
-    kit.Box({ justifyContent: 'space-between', alignItems: 'center', children: [
+    kit.Box({ justifyContent: 'space-between', alignItems: 'center', columnGap: 'md', children: [
       kit.Text({ weight: 'semibold', children: 'Agents' }), kit.Button({ key: 'details', label: unfolded === ALL ? 'Hide details' : 'Show details', onPress: () => unfold(ALL) }),
     ] }), ...drawn,
   ] })
@@ -58,29 +68,29 @@ function cards(kit: Kit, agents: readonly Agent[], shown: Shown, surface: Surfac
 export function appPane(kit: Kit, shown: Shown, surface: Surface, columns = 48): RenderElement {
   const { view, board } = shown
   const agents = board?.agents ?? []
-  const [spent, rests] = [total(agents), resting(shown)]
-  const width = Math.round(Math.min(MOST, Math.max(LEAST, columns * CELL)) / STEP) * STEP
-  const map = mapOf(ladderOf(view, agents), width)
+  const [spent, rests] = [total(agents, board?.past), resting(shown)]
+  const width = Math.round(Math.min(MOST, Math.max(LEAST, (columns - 2 * PADDING) * CELL)) / STEP) * STEP
+  const map = mapOf(ladderOf(view, agents, board?.past), width)
   const said = notices(shown)
-  return kit.Box({ flexDirection: 'column', rowGap: 'md', paddingX: 1, paddingY: 0.5, children: [
+  return kit.Box({ flexDirection: 'column', rowGap: 'md', paddingX: PADDING, paddingY: 0.5, children: [
     kit.Box({ flexDirection: 'column', rowGap: TIGHT, children: [
       kit.Box({ justifyContent: 'space-between', alignItems: 'flex-end', columnGap: 'md', children: [
-        kit.Text({ size: 'heading', weight: 'semibold', children: agents.length ? joined(counts(agents).map(({ state, count }) => countPart(state, count)), 'app').map(({ text, color, dim }) =>
+        kit.Text({ size: 'heading', weight: 'semibold', children: agents.length ? joined(counts(agents, board?.past).map(({ state, count }) => countPart(state, count, 'app')), 'app').map(({ text, color, dim }) =>
           kit.Text({ ...(color ? { color } : {}), ...(dim ? { dimColor: true } : {}), children: text })) : 'No agents yet' }),
-        ...(spent ? [kit.Text({ size: 'heading', weight: 'semibold', tabular: true, children: spent })] : []),
+        ...(spent ? [kit.Box({ flexShrink: 0, children: kit.Text({ size: 'heading', weight: 'semibold', tabular: true, children: spent }) })] : []),
       ] }),
-      kit.Box({ justifyContent: 'space-between', alignItems: 'center', columnGap: 'md', children: [
-        line(kit, sessionParts(shown), 'wrap'),
-        kit.Button({ key: 'route', label: isOff(shown) ? 'Turn routing on' : 'Turn routing off', ...(isOff(shown) ? { variant: 'primary' as const } : {}), onPress: shown.acts.route }),
+      kit.Box({ justifyContent: 'space-between', alignItems: 'center', columnGap: 'md', rowGap: TIGHT, flexWrap: 'wrap', children: [
+        kit.Box({ flexDirection: 'column', width: 20, flexGrow: 1, flexShrink: 1, children: line(kit, sessionParts(shown), 'wrap') }),
+        kit.Button({ key: 'route', label: isOff(shown) ? 'Turn routing on' : 'Turn routing off', ...(isOff(shown) ? { variant: 'primary' as const } : {}), onPress: () => shown.acts.route(isOff(shown) ? 'auto' : 'off') }),
       ] }),
     ] }),
-    kit.Svg({ ...map, width }),
-    ...(said.length ? [kit.Box({ borderStyle: 'round', borderColor: 'warning', paddingX: 1, paddingY: TIGHT, columnGap: 'md', alignItems: 'center', justifyContent: 'space-between', children: [
+    kit.Svg({ ...map, width: MOST }), // an app shrinks it to the pane's own width, which no count of columns tells to the pixel
+    ...(said.length ? [kit.Box({ borderStyle: 'round', borderColor: 'warning', paddingX: 1, paddingY: TIGHT, columnGap: 'md', rowGap: TIGHT, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', children: [
       kit.Box({ flexDirection: 'column', flexShrink: 1, children: said.map(text => kit.Text({ wrap: 'wrap', children: text })) }),
       ...(rests.length ? [kit.Button({ key: 'retry', label: `Retry ${rests.join(', ')}`, onPress: shown.acts.retry })] : []),
     ] })] : []),
-    ...(agents.length ? [cards(kit, agents, shown, surface)]
-      : isOff(shown) ? [] : [kit.Text({ dimColor: true, wrap: 'wrap', children: NO_AGENTS })]),
+    ...(agents.length ? [cards(kit, agents, shown, surface, columns)]
+      : isOff(shown) || board?.blocked ? [] : [kit.Text({ dimColor: true, wrap: 'wrap', children: NO_AGENTS })]),
     ...(spent ? [kit.Text({ size: 'caption', dimColor: true, children: ESTIMATES })] : []),
   ] })
 }

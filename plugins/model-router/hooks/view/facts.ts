@@ -1,37 +1,38 @@
 // What the pane says, in words and numbers, for whichever surface draws it.
 import type { Asking } from '../mod/board'
 import { isCostOpen, knownCost, modelOf, routeOf } from './ladder'
-import type { Agent, Board, Routes } from './ladder'
-import { chip, familyOf, joined, lasted, modelName, money, ROUTE, short, stateColor, stateMark, stateOf } from './marks'
+import type { Agent, Board, Past, Routes } from './ladder'
+import { chip, held, joined, lasted, modelName, money, ROUTE, short, size, stateColor, stateMark, stateOf } from './marks'
 import type { Look, Part, State } from './marks'
 import { effortPart, whyParts } from './parts'
 
 /** What a press runs. */
-export type Acts = { route: () => Promise<unknown>; retry: () => Promise<unknown>; close: () => Promise<unknown>; unfold: (id: string) => Promise<unknown> }
+export type Acts = { route: (to: 'auto' | 'off') => Promise<unknown>; retry: () => Promise<unknown>; close: () => Promise<unknown>; unfold: (id: string) => Promise<unknown> }
 export type Shown = { view?: Routes; board?: Board; unfolded?: string | null; look: Look; acts: Acts }
 
-export const NO_AGENTS = 'No agent has started, so there is nothing to route. When Claude starts one, it runs on the model that fits its work.'
-const IS_OFF = 'Routing is off: each agent runs on the model Claude or the agent itself picks.'
+export const NO_AGENTS = 'No agent has started since this session was opened. When Claude starts one, it shows here with the model it runs on.'
+const IS_OFF = 'Routing is off: the router leaves the model of each agent as it is.'
+const NO_LIMITS = " Your limits don't hold until it is on again."
 export const ESTIMATES = "Costs are Claude Code's own estimates."
 
 export const isOff = ({ board }: Shown): boolean => board?.routing === false
 
 const SHOWN: readonly State[] = ['working', 'failed', 'stopped', 'waiting', 'done', 'ended']
 /** How many agents stand in each state, those that may need the person first. */
-export function counts(agents: readonly Agent[]): { state: State; count: number }[] {
-  const states = agents.map(agent => stateOf(agent.status))
-  return SHOWN.map(state => ({ state, count: states.filter(one => one === state).length })).filter(({ count }) => count)
+export function counts(agents: readonly Agent[], past: readonly Past[] = []): { state: State; count: number }[] {
+  const all = [...agents.map(({ status }) => ({ status, count: 1 })), ...past]
+  return SHOWN.map(state => ({ state, count: all.reduce((sum, { status, count }) => sum + (stateOf(status) === state ? count : 0), 0) })).filter(({ count }) => count)
 }
 
-export function countPart(state: State, count: number): Part[] {
+export function countPart(state: State, count: number, look: Look): Part[] {
   const color = stateColor(state)
-  return [{ text: `${count} ${state}`, ...(color ? { color } : state === 'working' ? { strong: true } : { dim: true }) }]
+  return [{ text: held(`${count} ${state}`, look), ...(color ? { color } : state === 'working' ? { strong: true } : { dim: true }) }]
 }
 
 /** What all the agents cost so far, or '' where nothing is known of it. */
-export function total(agents: readonly Agent[]): string {
-  const usd = agents.reduce((sum, agent) => sum + knownCost(agent), 0)
-  return usd ? `${agents.some(isCostOpen) ? 'at least ' : ''}${money(usd)}` : ''
+export function total(agents: readonly Agent[], past: readonly Past[] = []): string {
+  const usd = agents.reduce((sum, agent) => sum + knownCost(agent), 0) + past.reduce((sum, one) => sum + one.usd, 0)
+  return usd ? `${agents.some(isCostOpen) || past.some(({ isOpen }) => isOpen) ? 'at least ' : ''}${money(usd)}` : ''
 }
 
 /** The agents at work first, and the rest with the latest first. */
@@ -47,14 +48,16 @@ export function timeOf({ status, started, ms }: Agent, now: number | undefined):
   return stateOf(status) === 'working' && started !== undefined && now !== undefined ? lasted(now - started) : ''
 }
 
-/** What this session runs on, and the person's own limits. */
-export function sessionParts({ view, board, look }: Shown): Part[] {
-  const [model, last] = [board?.model ?? view?.session?.model, view?.session]
-  // The effort is the last request's, so it says nothing of a model switched to since.
-  const effort = last?.effort && familyOf(last.model) === familyOf(model) ? last.effort : undefined
+/** What this session runs on, and the person's own limits. With routing off none holds: an app strikes them out, since without their words
+ *  the button that turns it on would move away from under the pointer that turned it off. */
+export function sessionParts(shown: Shown): Part[] {
+  const { view, board, look } = shown
+  const { cap, floor } = !view || (isOff(shown) && look !== 'app') ? {} : view
+  const limit = (text: string, name?: string): Part[] => (name ? [{ text, dim: true as const }, ...chip(name, look)].map(part => (isOff(shown) ? { ...part, struck: true as const } : part)) : [])
+  const [model, effort] = [board?.model ?? view?.session?.model, view?.session?.effort]
   return joined([
-    model ? [{ text: 'This session: ', dim: true }, ...chip(model, look), ...(effort ? [{ text: `, ${effort} effort`, dim: true as const }] : [])] : [],
-    view?.cap ? [{ text: 'limit ', dim: true }, ...chip(view.cap, look)] : [], view?.floor ? [{ text: 'minimum ', dim: true }, ...chip(view.floor, look)] : [],
+    model ? [{ text: 'This session: ', dim: true }, ...chip(model, look), ...(effort ? [{ text: `, ${held(`${effort} effort`, look)}`, dim: true as const }] : [])] : [],
+    limit('limit ', cap), limit('minimum ', floor),
   ], look)
 }
 
@@ -63,7 +66,7 @@ export function runParts(agent: Agent, { view, look }: Shown): Part[] {
   const route = routeOf(view, agent)
   const model = modelOf(agent, route)
   const effort = agent.effort ?? route?.effort
-  return joined([model ? chip(model, look) : [], whyParts(route, look, model), effortPart(effort)], look)
+  return joined([model ? chip(model, look) : [], whyParts(route, look, model), effortPart(effort, look)], look)
 }
 
 export const ALL = 'all' // unfolds every agent at once
@@ -73,13 +76,13 @@ export const isUnfolded = ({ id }: Agent, { unfolded }: Shown): boolean => unfol
 export function moreOf(agent: Agent, { view }: Shown): string[] {
   const reason = routeOf(view, agent)?.reason
   const facts = [agent.type, agent.tokens && `${short(agent.tokens)} tokens in use`].filter(Boolean).join(', ')
-  return [agent.doing && `Now: ${agent.doing}`, reason && `${reason.charAt(0).toUpperCase()}${reason.slice(1).replace(/\.+$/, '')}.`, facts].filter(line => !!line) as string[]
+  return [agent.doing && `Now: ${agent.doing}`, reason && `${reason.charAt(0).toUpperCase()}${reason.slice(1).replace(/\.+$/, '').replace(/(?<!…)$/, '.')}`, facts].filter(line => !!line) as string[]
 }
 
 /** The way from the model a session is on to the one recommended for it: the ladder in a terminal, one line in an app. */
 export function climbLines(rungs: readonly string[], { now, best }: Asking, look: Look): Part[][] {
   if (now === best) return []
-  if (look === 'app') return [joined([[...chip(now, look), { text: ' now', dim: true }], [...chip(best, look), { text: ' recommended', dim: true }]], look)]
+  if (look === 'app' || look === 'spoken') return [joined([[...chip(now, look), { text: ' now', dim: true }], [...chip(best, look), { text: ' recommended', dim: true }]], look)]
   const names = Math.max(...rungs.map(name => modelName(name).length))
   const [from, to] = [rungs.indexOf(now), rungs.indexOf(best)]
   const [rail, way, tip] = look === 'plain' ? ['-', '|', from < to ? '^' : 'v'] : ['─', '│', from < to ? '▲' : '▼']
@@ -92,21 +95,37 @@ export function climbLines(rungs: readonly string[], { now, best }: Asking, look
   }).reverse()
 }
 
-/** How the routing and its agents stand, in one line. */
-export function statusParts(board: Board, look: Look): Part[] {
-  const [agents, spent] = [board.agents, total(board.agents)]
-  const off = board.routing === false
-  return joined([
-    [{ text: off ? 'routing off' : 'routing on', ...(off ? { color: 'warning' } : { dim: true as const }) }],
-    ...counts(agents).filter(({ state }) => state !== 'ended').map(({ state, count }) => countPart(state, count)),
-    spent ? [{ text: `${spent} est.`, dim: true }] : [],
-  ], look)
+/** The counts and the cost as far as `room` takes them: those that are done give way first, then the cost. */
+export function fitted(states: ReturnType<typeof counts>, cost: Part[], look: Look, room: number, lead: Part[][] = []): Part[] {
+  const open = states.filter(({ state }) => state !== 'done')
+  const ways = ([[states, cost], [open, cost], [open.length ? open : states, []]] as const)
+    .map(([some, sum]) => joined([...lead, ...some.map(({ state, count }) => countPart(state, count, look)), sum], look))
+  return ways.find(parts => size(parts) <= room) ?? ways.at(-1)!
+}
+
+/** Whether the routing is on, or that no agent can start. */
+export const leadOf = ({ routing, blocked }: Board): Part => (routing === false ? { text: 'routing off', color: 'warning' }
+  : blocked ? { text: 'no agent can start', color: 'warning' } : { text: 'routing on', dim: true })
+
+/** How the routing and its agents stand, in one line. An app can cut it anywhere, so there what the person needs comes first. */
+export function statusParts(board: Board, look: Look, room = Infinity): Part[] {
+  const { agents, past } = board
+  const spent = total(agents, past)
+  const lead = leadOf(board)
+  const [states, cost] = [counts(agents, past).filter(({ state }) => state !== 'ended'), spent ? [{ text: held(`${spent} est.`, look), dim: true as const }] : []]
+  if (look !== 'app') return fitted(states, cost, look, room, [[lead]])
+  const some = (is: (state: State) => boolean): Part[][] => states.filter(({ state }) => is(state)).map(({ state, count }) => countPart(state, count, look))
+  const facts = [...some(state => state === 'failed'), ...some(state => state !== 'failed' && state !== 'done'), cost, ...some(state => state === 'done')]
+  return joined(lead.color || !states.length ? [[lead], ...facts] : facts, look)
 }
 
 /** What the person may want to act on. */
 export function notices(shown: Shown): string[] {
   const rests = resting(shown)
-  return [...(isOff(shown) ? [IS_OFF] : []), ...(rests.length ? [`${rests.join(' and ')} ${rests.length > 1 ? 'rest' : 'rests'} after failed calls, so other models take the work.`] : [])]
+  return [
+    ...(isOff(shown) ? [IS_OFF + (shown.view?.cap || shown.view?.floor ? NO_LIMITS : '')] : []),
+    ...(shown.board?.blocked ? [`No agent can start: ${shown.board.blocked}.`] : []), ...(rests.length ? [`${rests.join(' and ')} ${rests.length > 1 ? 'rest' : 'rests'} after failed calls${shown.board?.blocked ? '' : ', so other models take the work'}.`] : []),
+  ]
 }
 
 /** The models that rest after failed calls, by name. */

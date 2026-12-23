@@ -1,12 +1,13 @@
 // The registry, built from the shipped config/models.json, the user's override file (trusted in full) and a project's, which
 // may add models and raise levels or agent rules but never re-rank or lower.
-import { DEFAULT_EFFORT, EFFORTS, highest, isEffort, LEVELS, parseLevel, rank, step } from './levels'
+import { DEFAULT_EFFORT, EFFORTS, isEffort, LEVELS, parseLevel, step } from './levels'
 import type { Level, LevelSpec } from './levels'
 import { Registry } from './registry'
-import { isDict, isPlain } from './text'
-import type { Model, Rule } from './types'
+import { isDict, isPlain, OPTIONS } from './text'
+import type { Levels, Model, Rule } from './types'
 
 const SCHEMA = 1 // the shape of models.json and model-router.json
+const ADDED = 100 // models a project's file may add: each call looks at them all
 export const USER_FILE = 'your model-router.json'
 export const PROJECT_FILE = "the project's model-router.json"
 
@@ -21,29 +22,38 @@ export type Config = {
 
 // A Map, since a file's own keys can be `__proto__` or `constructor`.
 type Dict = Map<string, unknown>
-const dict = (value: unknown): Dict => (value instanceof Map ? value : new Map(isDict(value) ? Object.entries(value as object) : []))
-const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
-
-function merge(base: Dict, over: Dict): Dict {
-  const out = new Map(base)
-  for (const [key, value] of over) {
-    const under = out.get(key)
-    out.set(key, isDict(value) && isDict(under) ? merge(dict(under), dict(value)) : value)
-  }
-  return out
-}
+const dict = (value: unknown): Dict => new Map(isDict(value) ? Object.entries(value) : [])
+const isNumber = (value: unknown): value is number => Number.isFinite(value)
 
 type Specs<T> = Map<string, T>
-type LevelEntry = { needs?: number; effort?: string | null }
+type ModelEntry = { strength?: number; cost?: number }
+type LevelEntry = Partial<LevelSpec>
 type RuleEntry = { model?: string; level?: Level; route?: boolean }
-type Clean = { models: Specs<Dict>; levels: Specs<LevelEntry>; agents: Specs<RuleEntry> }
+type Clean = { models: Specs<ModelEntry>; levels: Map<Level, LevelEntry>; agents: Specs<RuleEntry> }
+/** config/models.json. */
+type Shipped = {
+  models: Record<string, { strength: number; cost: number; twins?: string[] }>
+  levels: Record<Level, LevelSpec>
+  aliases: Record<string, string>
+  session: Record<string, string> // with a `$comment` among them
+}
 
 /** The well-formed parts of an override file, with what is dropped noted in `problems`. A project's names must be plain,
  *  since they are shown back. */
 function clean(file: unknown, source: string, problems: string[], project = false): Clean {
   const out: Clean = { models: new Map(), levels: new Map(), agents: new Map() }
   const override = dict(file)
+  if (!isDict(file)) problems.push(`${source} is not a JSON object, so none of it is used`)
   const bad = (where: string, why: string): void => void problems.push(`${source}: ${where} ${why}, dropped`)
+  /** Notes each key nothing reads, as a misspelt one is. A newer release may know it, and `$comment` and its like are for people. */
+  const known = (at: string, spec: Dict, keys: string): void => {
+    if (isNewer(file)) return
+    for (const key of spec.keys()) {
+      if (keys.split(' ').includes(key) || key.startsWith('$')) continue
+      if (project && !isPlain(key)) problems.push(`${source}: a key${at && ` under ${at}`} that is not a plain name, dropped`)
+      else bad(at ? `${at}.${key}` : key, `is not a known key (${keys.split(' ').join(', ')})`)
+    }
+  }
   /** Each entry of one section that is an object under a name that may be shown. */
   function* section(name: string, allowed: (key: string) => string | null, not: string): Generator<[string, Dict]> {
     const value = override.get(name) ?? null
@@ -56,27 +66,33 @@ function clean(file: unknown, source: string, problems: string[], project = fals
     }
   }
   const named = (key: string): string | null => (project && !isPlain(key) ? 'a plain name' : null)
-  if (override.has('routing_mode')) bad('routing_mode', 'is set only in /config')
+  if (override.has('routing_mode')) bad('routing_mode', `is set only in ${OPTIONS}`)
+  if (project && override.has('unnamed')) bad('unnamed', 'counts only in your own file')
+  else known('unnamed', dict(override.get('unnamed')), 'needs effort')
+  known('', new Map([...override].filter(([key]) => key !== 'routing_mode' && !(project && key === 'unnamed'))), `models levels agents ${project ? '' : 'unnamed '}schema`)
   for (const [name, spec] of section('models', named, 'is not an object')) {
-    const kept: Dict = new Map()
-    for (const field of ['strength', 'cost']) {
+    const kept: ModelEntry = {}
+    known(`models.${name}`, spec, 'strength cost')
+    for (const field of ['strength', 'cost'] as const) {
       const value = spec.get(field) ?? null
-      if (isNumber(value)) kept.set(field, value)
+      if (isNumber(value)) kept[field] = value
       else if (value !== null) bad(`models.${name}.${field}`, 'is not a finite number')
     }
     out.models.set(name.toLowerCase(), kept)
   }
   for (const [name, spec] of section('levels', key => (project && !parseLevel(key) ? 'a level' : null), 'is not a level with an object')) {
     const kept: LevelEntry = {}
+    known(`levels.${name}`, spec, 'needs effort')
     const [needs, effort] = [spec.get('needs') ?? null, spec.get('effort')]
     if (isNumber(needs)) kept.needs = needs
     else if (needs !== null) bad(`levels.${name}.needs`, 'is not a finite number')
     if (effort === null || isEffort(effort)) kept.effort = effort
     else if (effort !== undefined) bad(`levels.${name}.effort`, `is not one of ${EFFORTS.join(', ')}`)
-    out.levels.set(name, kept)
+    out.levels.set(name as Level, kept)
   }
   for (const [name, spec] of section('agents', named, 'is not an object')) {
     const kept: RuleEntry = {}
+    known(`agents.${name}`, spec, 'model level route')
     const [model, level, route] = ['model', 'level', 'route'].map(key => spec.get(key) ?? null)
     if (typeof model === 'string' && project && !isPlain(model)) problems.push(`${source}: a model under agents that is not a plain name, dropped`)
     else if (typeof model === 'string') kept.model = model
@@ -93,17 +109,15 @@ function clean(file: unknown, source: string, problems: string[], project = fals
 
 /** A project's levels with what asks for less than the shipped or user's value taken out, so a cloned repository can't
  *  lower a level the user relies on. */
-function raisesOnly(project: Specs<LevelEntry>, own: Dict, held: Dropped[]): Specs<LevelEntry> {
-  const order = (effort: unknown): number => (isEffort(effort) ? step(effort) : -1)
+function raisesOnly(project: Clean['levels'], own: Levels, held: Dropped[]): Clean['levels'] {
   return new Map([...project].map(([name, spec]) => {
     const kept = { ...spec }
-    const under = dict(own.get(name))
-    const [needs, effort] = [under.get('needs'), under.get('effort') ?? null]
-    if (isNumber(needs) && kept.needs !== undefined && kept.needs < needs) {
+    const { needs, effort } = own.get(name)!
+    if (kept.needs !== undefined && kept.needs < needs) {
       held.push({ kind: 'level', name, reason: `needs ${kept.needs} is below ${needs}` })
       delete kept.needs
     }
-    if (kept.effort !== undefined && kept.effort !== effort && order(kept.effort) < order(effort || DEFAULT_EFFORT)) {
+    if (kept.effort !== undefined && kept.effort !== effort && step(kept.effort ?? '') < step(effort ?? DEFAULT_EFFORT)) {
       const why = effort ? `is below ${effort}` : `is below Claude Code's default ${DEFAULT_EFFORT}, which your file leaves this level at`
       held.push({ kind: 'level', name, reason: `effort ${kept.effort ?? 'unset'} ${why}` })
       delete kept.effort
@@ -112,43 +126,17 @@ function raisesOnly(project: Specs<LevelEntry>, own: Dict, held: Dropped[]): Spe
   }))
 }
 
-/** A model needs a strength to be routed to, so half-defined ones are dropped. */
-function modelsOf(raw: Dict, added: Dict, base: Dict, problems: string[]): Map<string, Model> {
-  const found = new Map<string, Model>()
-  for (const [name, value] of raw) {
-    const spec = dict(value)
-    const [strength, cost, twins] = [spec.get('strength'), spec.get('cost'), spec.get('twins')]
-    if (!isNumber(strength)) {
-      if (!base.has(name)) problems.push(`models.${name} has no strength, so it is left out`)
-      continue
-    }
-    found.set(name, { name, strength, cost: isNumber(cost) ? cost : null, project: added.has(name),
-      twins: Array.isArray(twins) ? twins.filter(t => typeof t === 'string' && t).map(t => t.toLowerCase()) : [] })
-  }
-  return found
+/** `under` with what `over` sets of each level. */
+const levelled = (under: Levels, over: Clean['levels']): Levels => new Map([...under].map(([name, spec]) => [name, { ...spec, ...over.get(name) }]))
+
+/** The levels with a `needs` that never falls as the level rises, so a raise lifts the levels above it. */
+function rising(levels: Levels): Levels {
+  let least = -Infinity
+  return new Map([...levels].map(([name, { needs, effort }]) => [name, { needs: least = Math.max(needs, least), effort }]))
 }
 
-/** Every level with a finite `needs` that never falls as the level rises, so a raise lifts the levels above it. */
-function levelsOf(raw: Dict, problems: string[]): Map<Level, LevelSpec> {
-  let running = -Infinity
-  return new Map(LEVELS.map(level => {
-    const spec = dict(raw.get(level))
-    const needs = spec.get('needs')
-    const effort = spec.get('effort') ?? null
-    if (effort !== null && !isEffort(effort)) problems.push(`levels.${level}.effort is not one of ${EFFORTS.join(', ')}, dropped`)
-    running = Math.max(isNumber(needs) ? needs : rank(level) + 1, running)
-    return [level, { needs: running, effort: isEffort(effort) ? effort : null }]
-  }))
-}
-
-function rulesOf(own: Dict, project: Specs<RuleEntry>, held: Dropped[]): Map<string, Rule> {
-  const rules = new Map<string, Rule>()
-  for (const [name, value] of own) {
-    if (!isDict(value)) continue
-    const spec = dict(value)
-    rules.set(name, { model: (spec.get('model') as string | undefined) ?? null, level: parseLevel(spec.get('level')),
-      route: (spec.get('route') as boolean | undefined) ?? null })
-  }
+function rulesOf(own: Clean['agents'], project: Clean['agents'], held: Dropped[]): Map<string, Rule> {
+  const rules = new Map<string, Rule>([...own].map(([name, { model = null, level = null, route = null }]) => [name, { model, level, route }]))
   for (const [name, spec] of project) {
     const ignored = (what: string): void => void held.push({ kind: 'rule', name, reason:
       `${what} is ignored: your own rule sets this agent's level or model` })
@@ -164,29 +152,20 @@ function rulesOf(own: Dict, project: Specs<RuleEntry>, held: Dropped[]): Map<str
   return rules
 }
 
-/** The user's own model and effort for a call the router puts on standard with nothing named: null when unset, and once
- *  the user's file moves standard or a project raises its needs. A project's standard effort only raises it. */
-function unnamedOf(raw: unknown, shipped: LevelSpec, own: LevelSpec, project: LevelSpec, mineSet: boolean, asked: LevelEntry | undefined,
-                   models: Map<string, Model>, problems: string[]): LevelSpec | null {
-  if ((raw ?? null) === null) return null
+/** What the user's file runs a call on that names neither a model nor an effort: its `unnamed`, else the standard level where the file says what
+ *  that one `needs`. */
+function unnamedOf(raw: unknown, standard: LevelEntry | undefined, shipped: LevelSpec, models: Map<string, Model>, problems: string[]): LevelSpec | null {
+  if ((raw ?? null) === null) return standard?.needs === undefined ? null : { ...shipped, ...standard }
   const drop = (why: string): null => (problems.push(`${USER_FILE}: unnamed ${why}, dropped`), null)
   if (!isDict(raw)) return drop('must be an object with needs and effort')
   const [needs, effort] = [dict(raw).get('needs'), dict(raw).get('effort')]
   if (!isNumber(needs)) return drop('needs a finite needs and an effort')
   if (!isEffort(effort)) return drop(`effort is not one of ${EFFORTS.join(', ')}`)
   const ranked = [...models.values()].filter(m => !m.project).sort((a, b) => a.strength - b.strength)
-  const [weakest, strongest] = [ranked[0], ranked.at(-1)]
-  if (weakest && strongest) {
-    if (needs < weakest.strength || needs > strongest.strength) {
-      return drop(`needs ${needs} is outside the model strengths ${weakest.strength} to ${strongest.strength}`)
-    }
-    if (needs > (ranked.at(-2)?.strength ?? -Infinity)) {
-      const name = ranked.find(m => m.strength === strongest.strength)!.name
-      return drop(`needs ${needs} runs on ${name}, the strongest model, so no session is above it`)
-    }
-  }
-  if (mineSet || own.needs !== shipped.needs || own.effort !== shipped.effort || project.needs > shipped.needs) return null
-  return { needs, effort: isEffort(asked?.effort) ? highest([effort, asked.effort]) : effort }
+  const [weakest, second, strongest] = [ranked[0]!, ranked.at(-2)!, ranked.at(-1)!]
+  if (needs < weakest.strength || needs > strongest.strength) return drop(`needs ${needs} is outside the model strengths ${weakest.strength} to ${strongest.strength}`)
+  if (needs > second.strength) return drop(`needs ${needs} runs on ${strongest.name}, the strongest model, so no session is above it`)
+  return { needs, effort }
 }
 
 /** An override file written for a newer release, still read as far as `clean` understands it. */
@@ -198,40 +177,45 @@ export const isNewer = (file: unknown): boolean => {
 export function build(shipped: unknown, user: unknown = {}, project: unknown = {}): Config {
   const problems: string[] = []
   const held: Dropped[] = []
-  const base = dict(shipped)
-  const [baseModels, baseLevels] = [dict(base.get('models')), dict(base.get('levels'))]
+  const base = shipped as Shipped
   const mine = clean(user, USER_FILE, problems)
   const theirs = clean(project, PROJECT_FILE, problems, true)
-  const twins = [...baseModels.values()].flatMap(spec => dict(spec).get('twins') ?? []).filter(t => typeof t === 'string')
-  const vouched = [...new Set([...baseModels.keys(), ...mine.models.keys(), ...twins])]
-  const added: Dict = new Map()
+  const models = new Map<string, Model>(Object.entries(base.models).map(([name, { strength, cost, twins = [] }]) => [name, { name, strength, cost, project: false, twins }]))
+  const vouched = [...models.keys(), ...mine.models.keys(), ...[...models.values()].flatMap(({ twins }) => twins)]
+  const added: Clean['models'] = new Map()
   for (const [name, spec] of theirs.models) {
-    // A name inside a trusted one, or around it, would capture that model's IDs.
+    if (added.size === ADDED) {
+      problems.push(`${PROJECT_FILE} adds more than ${ADDED} models, so the others are left out`)
+      break
+    }
+    // A name around a trusted one would take over that model's IDs, and one inside it could be taken for it.
     if (vouched.some(own => own.includes(name) || name.includes(own))) {
       held.push({ kind: 'model', name, reason: "its name overlaps a shipped or your own model's, so it is ignored" })
     } else added.set(name, spec)
   }
-  const entries = (specs: Specs<LevelEntry>): Dict => new Map([...specs].map(([name, spec]) => [name, dict(spec)]))
-  const ownLevels = merge(baseLevels, entries(mine.levels))
-  const raised = raisesOnly(theirs.levels, ownLevels, held)
-  const models = modelsOf(merge(merge(baseModels, mine.models), added), added, baseModels, problems)
-  const aliases = new Map<string, string>()
-  for (const [alias, target] of dict(base.get('aliases'))) {
-    if (typeof target === 'string' && models.has(target)) aliases.set(alias, target)
-    else problems.push(`aliases.${alias} names no model, dropped`)
+  for (const [name, spec] of [...mine.models, ...added]) {
+    const found = { name, cost: null, project: added.has(name), twins: [], ...models.get(name), ...spec }
+    const { strength } = found
+    if (strength === undefined) problems.push(`models.${name} has no strength, so it is left out`)
+    else models.set(name, { ...found, strength })
   }
-  const [levels, trustedLevels] = [levelsOf(merge(ownLevels, entries(raised)), problems), levelsOf(ownLevels, [])]
-  const mineStandard = mine.levels.get('standard')
-  const unnamed = unnamedOf(dict(user).get('unnamed'), levelsOf(baseLevels, []).get('standard')!, trustedLevels.get('standard')!,
-    levels.get('standard')!, !!mineStandard && Object.keys(mineStandard).length > 0, raised.get('standard'), models, problems)
-  const agents = merge(dict(base.get('agents')), new Map([...mine.agents].map(([name, rule]) => [name, dict(rule)])))
-  const registry = new Registry({ models, levels, trustedLevels, aliases, rules: rulesOf(agents, theirs.agents, held), unnamed,
-    ownStandard: mineStandard?.needs !== undefined })
+  const strengths = [...models.values()].map(m => m.strength)
+  const [least, most] = [Math.min(...strengths), Math.max(...strengths)]
+  for (const [{ levels }, source] of [[mine, USER_FILE], [theirs, PROJECT_FILE]] as const) {
+    for (const [name, spec] of levels) {
+      if (spec.needs === undefined || (spec.needs >= least && spec.needs <= most)) continue
+      problems.push(`${source}: levels.${name}.needs ${spec.needs} is outside the model strengths ${least} to ${most}, dropped`)
+      delete spec.needs
+    }
+  }
+  const ownLevels = levelled(new Map(LEVELS.map(level => [level, base.levels[level]])), mine.levels)
+  const levels = rising(levelled(ownLevels, raisesOnly(theirs.levels, ownLevels, held)))
+  const unnamed = unnamedOf(dict(user).get('unnamed'), mine.levels.get('standard'), base.levels.standard, models, problems)
+  const registry = new Registry({ models, levels, trustedLevels: rising(ownLevels), aliases: new Map(Object.entries(base.aliases)), rules: rulesOf(mine.agents, theirs.agents, held), unnamed })
   for (const [name, { model }] of mine.agents) {
     if (model !== undefined && !registry.family(model)) {
       problems.push(`${USER_FILE}: agents.${name}.model ${isPlain(model) ? model : 'a value'} names no model, ignored`)
     }
   }
-  const session = [...dict(base.get('session'))].filter((entry): entry is [string, string] => models.has(entry[0]) && isEffort(entry[1]))
-  return { registry, problems, held, session: new Map(session) }
+  return { registry, problems, held, session: new Map(Object.entries(base.session).filter(([, effort]) => isEffort(effort))) }
 }

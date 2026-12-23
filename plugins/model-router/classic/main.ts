@@ -7,7 +7,7 @@ import { answer } from './events'
 import { managedFolder } from './machine'
 import type { Host } from './machine'
 
-const DEADLINE = 6_000 // under each hook's own timeout, past which Claude Code lets a call through
+const DEADLINE = 5_000 // from the start of the process: before hook.sh ends it, which can't stop a `node` that is a script around the real one
 
 const host: Host = {
   env: process.env, platform: process.platform, uid: process.getuid?.() ?? null, managed: managedFolder(process.platform), home: homedir(),
@@ -19,7 +19,7 @@ function giveUp(why: unknown): never {
   process.exit(1)
 }
 
-const timer = setTimeout(giveUp, DEADLINE, 'no answer in time')
+const timer = setTimeout(giveUp, DEADLINE - performance.now(), 'no answer in time')
 try {
   const parts: Buffer[] = []
   for await (const part of process.stdin) parts.push(part)

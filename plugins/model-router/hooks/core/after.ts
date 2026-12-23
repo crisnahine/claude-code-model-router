@@ -10,20 +10,22 @@ export const swapped = (models: readonly string[]): string =>
 
 /** Another model for a call that failed on `asked`, or null where none would run it. `setup` holds the health with this failure in it. */
 export function offerAfter(setup: Setup, call: Call, asked: string, isRoutedAround: boolean): string | null {
-  const { reg, input: { options } } = setup
+  const { reg, input: { options, parent } } = setup
   if (options.force) return null // neither a named model nor a route-around moves the call
   const usable = setup.usable()
   // A model a project added is offered only where no other is usable.
   const vouched = usable.filter(name => reg.trusted(name))
   const others = (vouched.length ? vouched : usable).filter(name => name !== asked)
-  // Weaker than the failed one first, the strongest of them ahead, then stronger, the weakest ahead.
+  // In the order the router itself goes: up as far as the conversation's own model, the weakest ahead, then down, then further up.
+  const own = reg.family(parent)
   const weaker = others.filter(name => !reg.stronger(name, asked)).sort((a, b) => reg.strength(b) - reg.strength(a))
   const stronger = others.filter(name => reg.stronger(name, asked))
+  const isWithin = (name: string): boolean => own !== null && !reg.stronger(name, own)
   const runsOn = (model: string): string | null => {
     const { action, model: picked, was } = routeCall(setup, { ...call, toolInput: { ...call.toolInput, model } }).decision
     return action === 'deny' ? null : picked || was
   }
-  const offer = [...weaker, ...stronger].find(name => ![null, asked].includes(runsOn(name)))
+  const offer = [...stronger.filter(isWithin), ...weaker, ...stronger.filter(name => !isWithin(name))].find(name => ![null, asked].includes(runsOn(name)))
   return offer ? `The '${asked}' model looks unavailable here. This agent call re-issued with model: "${offer}" runs on a usable model.`
     + (isRoutedAround ? ' Model Router will route around it for up to a day.' : '') : null
 }

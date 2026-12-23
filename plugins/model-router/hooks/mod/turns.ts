@@ -1,60 +1,87 @@
 // The main conversation's prompts and turns, and each agent's requests.
-import type { ClassicResultOf, EngineInterface, PromptSubmitInput, SessionStartInput, TurnStartInput, TurnStepInput, TurnStepResult } from 'claude-code'
-import { asking, atPrompt, atStop, compacted, delegates, heldEffort, unread } from '../core/book'
+import type { ClassicResultOf, EngineInterface, HookStream, PromptSubmitInput, SessionStartInput, TurnStartInput, TurnStepInput, TurnStepResult } from 'claude-code'
+import { asking, atRule, atStop, delegates, heldEffort, owed, unread } from '../core/book'
 import type { Book } from '../core/book'
 import { isEffort } from '../core/levels'
 import { notices } from '../core/notes'
-import type { Setup } from '../core/setup'
+import { modelsIn } from '../core/request'
 import { ASK } from '../core/work'
+import type { Desk } from './board'
 import type { Counter } from './delegation'
-import { dropGone, takeStock } from './ends'
-import { edit, load, look, loopOf, OWN, sceneOf, switches, tell } from './live'
-import type { Live } from './live'
+import { agents, dropGone, keepRow, takeStock } from './ends'
+import { hasNewRule } from './guide'
+import { edit, effortNow, load, look, loopOf, switches, tell } from './live'
+import type { Live, Picked } from './live'
 import { answered, holdRequest, requestDone } from './requests'
+import { afterReport } from './results'
 import { firstWant } from './spawns'
-import { routeFacts } from './status'
+import { policyOf, refresh } from './status'
 import { sweep } from './storage'
 
 const ROUTE = 'model-router:route'
+const NOTICED = { plugin: 'model-router', key: 'noticed' } as const
 const PERSONS: readonly string[] = ['composer', 'bridge', 'sdk']
 
-/** Whether an app draws the session, which says of itself that it is not interactive. */
-async function isDrawn($: EngineInterface): Promise<boolean> {
-  return (await $.session.surfaces()).length > 0
+/** Holds a child open that Claude Code ends with this mod, however that goes: hook.sh works again once it is gone. */
+async function holdMark($: EngineInterface, own: string): Promise<void> {
+  const { token } = await $.process.open({ argv: ['sh', '-c', 'echo $$; read -r line'] })
+  const piece = await $.process.read({ token })
+  const child = 'text' in piece ? piece.text.trim() : ''
+  if (/^\d+$/.test(child)) await $.env.set('MODEL_ROUTER_MOD', `${own} ${child}`)
 }
 
-/** The session opens: what the person is told of it, and the mark that keeps the settings hooks from doing this mod's work. */
+/** Leaves the mark that keeps the settings hooks from doing this mod's work, once in each load of the mod. */
+async function leaveMark($: EngineInterface, live: Live): Promise<void> {
+  if (live.isMarked) return
+  const { CLAUDE_PID: own = '' } = await $.process.hookEnv().catch((): Record<string, string> => ({}))
+  live.isMarked = !!own
+  await $.env.set('MODEL_ROUTER_MOD', own).catch(() => {})
+  if (own) void holdMark($, own).catch(() => {})
+}
+
+/** The session opens: what the person is told of it, and the settings hooks stand aside. */
 export async function opened($: EngineInterface, live: Live, { isInteractive }: SessionStartInput): Promise<void> {
-  live.isInteractive ||= isInteractive || await isDrawn($).catch(() => false)
-  await $.process.hookEnv().then(({ CLAUDE_PID }) => $.env.set('MODEL_ROUTER_MOD', CLAUDE_PID ?? '')).catch(() => {})
+  // A session that an app draws says of itself that it is not interactive.
+  live.isInteractive ||= isInteractive || await $.session.surfaces().then(({ length }) => length > 0, () => false)
+  await leaveMark($, live)
+  $.ui.invalidate('tool.describe') // the answer of a load before this one
   live.runsAsAgent = await $.session.info().then(({ agentType }) => !!agentType, () => false)
   await takeStock($, live)
   void sweep($, Date.now())
   const { setup, world } = await look($, live)
-  if (world.options.mode === 'auto') for (const line of notices(setup, world.theirs)) $.ui.log(line)
+  if (world.options.mode === 'auto') await notice($, notices(setup, world.theirs))
+}
+
+/** Shows the person each line once in a session, which a reload of the mod starts over. */
+async function notice($: EngineInterface, lines: readonly string[]): Promise<void> {
+  const seen = await $.state.get(NOTICED).then(({ value }) => value?.lines ?? [], (): string[] => [])
+  const fresh = lines.filter(line => !seen.includes(line))
+  if (!fresh.length) return
+  for (const line of fresh) $.ui.log(line)
+  await $.state.set(NOTICED, { lines: [...seen, ...fresh] }).catch(() => {})
 }
 
 /** What Claude reads beside a prompt that enters the main conversation, and the record as it was before that was said. */
 export async function beforePrompt($: EngineInterface, live: Live, { text, origin, command }: PromptSubmitInput): Promise<{ said: string[]; before?: Book }> {
   await load($, live)
-  const policy = command?.name === ROUTE ? [await routeFacts($, live)] : []
-  if (switches(live).mode !== 'auto') return { said: policy }
-  const isPersons = PERSONS.includes(origin.kind)
-  if (command) {
-    // The command's own text is what Claude reads, or nothing at all, as for /cost.
-    live.turn.isTyped = true
-    if (command.name === 'compact') void edit($, live, compacted)
-    const { reg } = (await look($, live)).setup
-    if (isPersons) void edit($, live, book => asking(book, reg, text))
-    return { said: policy }
-  }
-  const scene = await sceneOf($, live, OWN)
+  const policy = command?.name === ROUTE ? [`Model Router's policy here:\n\n${await policyOf($, live)}`] : [] // under the line the skill's text names
+  const { mode, verifyGate } = switches(live)
+  const isOn = mode === 'auto'
+  const { setup } = await look($, live)
+  if (isOn && PERSONS.includes(origin.kind) && modelsIn(setup.reg, text).length) void edit($, live, book => asking(book, setup.reg, text))
+  if (command) live.turn.isTyped = true // one that starts a turn, such as a skill: Claude Code raises no prompt for /cost or /model
+  const isReport = isOn && origin.kind === 'task-notification'
+  const offers = isReport ? await afterReport($, live, text) : []
+  const isMoved = await hasNewRule($, live, setup)
+  if (!isReport && !live.book.lines.length && !isMoved) return { said: policy }
   let before: Book | undefined
   const said = await tell($, live, book => {
     before = book
-    return atPrompt(book, scene, { text, isPersons, isReport: origin.kind === 'task-notification' }, OWN)
+    const rule = atRule(book, setup)
+    const due = owed(rule.book, verifyGate, isReport, Date.now())
+    return { book: due.book, said: [...rule.said, ...due.said] }
   })
-  return { said, before }
+  return { said: [...policy, ...offers, ...said], before }
 }
 
 /** Another hook kept the prompt out, so nothing beside it was read. */
@@ -73,14 +100,13 @@ export async function mainTurn($: EngineInterface, live: Live, counter: Counter)
   counter.isOn = delegates((await look($, live)).world.options, live.runsAsAgent)
 }
 
-export function agentTurn($: EngineInterface, live: Live, agentId: string, { text }: TurnStartInput): void {
-  Object.assign(loopOf(live, agentId), { models: [], startedAt: Date.now(), hasRead: false })
+export function agentTurn($: EngineInterface, live: Live, agentId: string, { text, turnId }: TurnStartInput): void {
+  Object.assign(loopOf(live, agentId), { turnId, models: [], startedAt: Date.now(), hasRead: false })
   firstWant($, live, agentId, text)
 }
 
-/** A request of the main conversation: the effort it runs at, which a skill can set for the turn, and whether the conversation lost
- *  its earlier messages. */
-export function mainStep($: EngineInterface, live: Live, { effort: sent, messageCount }: TurnStepInput): void {
+/** A request of the main conversation: the effort it runs at, which a skill can set for the turn. */
+export function mainStep(live: Live, { effort: sent }: TurnStepInput): void {
   const effort = isEffort(sent) ? sent : null
   const { turn } = live
   if (turn.effort === undefined) {
@@ -89,35 +115,78 @@ export function mainStep($: EngineInterface, live: Live, { effort: sent, message
     turn.effort = effort
   } else if (effort !== turn.effort) turn.own = effort
   live.effort = effort
-  if (messageCount < live.count / 2) void edit($, live, compacted)
-  live.count = messageCount
+  live.isShown = true
 }
 
 type AgentStep = TurnStepInput & { agentId: string }
-type Sends = (e: TurnStepInput) => AsyncGenerator<any, TurnStepResult, unknown>
+type Sends = (e: TurnStepInput) => HookStream<any, TurnStepResult>
+
+/** Shows the effort Claude Code picked for a request. Its list has the request once the reply begins. */
+async function notePick($: EngineInterface, live: Live, desk: Desk, agentId: string, picked: Picked): Promise<void> {
+  const last = (await agents($)).find(({ id }) => id === agentId)?.lastRequest
+  if (!last || last.at < picked.at) return
+  const effort = isEffort(last.effort) ? last.effort : null
+  if (effort === picked.effort) return
+  picked.effort = effort
+  refresh($, live, desk)
+}
+
+/** A reply as it streams, with `begun` called at its first piece. */
+async function* streamed(reply: HookStream<any, TurnStepResult>, begun: () => void): AsyncGenerator<any, TurnStepResult, unknown> {
+  let isFirst = true
+  for await (const piece of reply) {
+    if (isFirst) begun()
+    isFirst = false
+    yield piece
+  }
+  return reply.result
+}
 
 /** A request of an agent, held to the limits and to the effort its call was given. */
-export async function* agentStep($: EngineInterface, live: Live, e: AgentStep, next: Sends): AsyncGenerator<any, TurnStepResult, unknown> {
+export async function* agentStep($: EngineInterface, live: Live, desk: Desk, e: AgentStep, next: Sends): AsyncGenerator<any, TurnStepResult, unknown> {
   const held = await holdRequest($, live, e)
   if (held && 'answer' in held) return yield* answered(e, held.answer)
   const loop = loopOf(live, e.agentId)
   const current = isEffort(e.effort) ? e.effort : null
-  const effort = heldEffort(live.book.wants[e.agentId], current)
+  loop.isWorking = true
+  loop.want = live.book.wants[e.agentId] ?? loop.want
+  const effort = heldEffort(loop.want, current)
   const model = held?.model ?? e.model
-  loop.effort = effort ?? current
+  const [shown, like] = [effortNow(loop), `${e.model} ${model} ${current}`]
+  const picked = model === e.model || effort ? undefined : { like, at: Date.now(), effort: loop.picked?.like === like ? loop.picked.effort : null }
+  Object.assign(loop, { effort: effort ?? current, picked })
+  if (loop.models.at(-1) !== model || effortNow(loop) !== shown) refresh($, live, desk)
   loop.models.push(model)
-  const done = yield* next({ ...e, model, ...(effort ? { effort } : {}) } as TurnStepInput)
-  if (done?.usage?.model) loop.models.push(done.usage.model)
+  const reply = next({ ...e, model, ...(effort ? { effort } : {}) } as TurnStepInput)
+  const done = yield* picked ? streamed(reply, () => { void notePick($, live, desk, e.agentId, picked) }) : reply
+  const ran = done.usage?.model // another one where Claude Code fell back
+  if (ran) {
+    loop.models.push(ran)
+    if (ran !== model) refresh($, live, desk)
+  }
   requestDone(live, e.agentId, done)
+  await keepRow($, live, e.agentId)
   return done
 }
 
-type Stop = { stop_hook_active?: boolean; background_tasks?: readonly { type: string }[] }
+type Task = { type: string }
+type Stop = { background_tasks?: readonly Task[] }
 
-/** Claude is about to finish: what its agents changed gets a check first. */
-export async function beforeStop($: EngineInterface, live: Live, { stop_hook_active, background_tasks = [] }: Stop, done: ClassicResultOf['classic.Stop']): Promise<ClassicResultOf['classic.Stop']> {
+/** Whether an agent still works. A teammate stands among the tasks as long as it is there, so the list of agents tells whether each one
+ *  waits for a message. */
+async function hasOthers($: EngineInterface, tasks: readonly Task[]): Promise<boolean> {
+  const agents = tasks.filter(({ type }) => type !== 'shell' && type !== 'monitor')
+  if (!agents.length || agents.some(({ type }) => type !== 'teammate')) return agents.length > 0
+  const listed = await $.agent.list().catch(() => [])
+  const mates = listed.filter(({ kind, taskStatus }) => kind === 'in_process_teammate' && (taskStatus === 'running' || taskStatus === 'pending'))
+  return mates.length < agents.length || mates.some(({ status }) => status !== 'idle')
+}
+
+/** Claude is about to finish: what its agents changed gets a check first. An ask counts as the check, so it can't come twice for the same
+ *  work, also where another Stop hook, such as a /goal's, sends Claude back each time. */
+export async function beforeStop($: EngineInterface, live: Live, { background_tasks = [] }: Stop, done: ClassicResultOf['classic.Stop']): Promise<ClassicResultOf['classic.Stop']> {
   live.heardStop = true
-  const isPaused = !!stop_hook_active || background_tasks.some(({ type }) => type !== 'shell' && type !== 'monitor')
+  const isPaused = await hasOthers($, background_tasks)
   const said = await tell($, live, book => atStop(book, switches(live), isPaused, Date.now()))
   return said.length ? { ...done, additionalContext: [...(done.additionalContext ?? []), ...said] } : done
 }

@@ -123,18 +123,17 @@ const times = (table: Counts): string => Object.entries(table).map(([name, count
 
 export function usageText(days: number, since: string | null, day: Day): string {
   const { agents, redos, models, model_errors: errors, spend } = usageData(days, since, day)
-  if (!agents.length) return `No activity recorded in the last ${days} days.`
+  const [span, over] = days === 1 ? ['today', 'today'] : [`in the last ${days} days`, `over the last ${days} days`]
+  if (!agents.length) return `No activity recorded ${span}.`
   const spent = new Map(spend.rows.map(row => [row.agent, dollars(row.usd)]))
-  const lines = [`**Agents over the last ${days} days**${since ? ` (the record starts ${since})` : ''}`, '',
-    '| Agent | Calls | Changed | Ran on | Est. cost |', '| :- | -: | -: | :- | -: |',
+  const lines = [`**Agents ${over}**${since ? ` (the record starts ${since})` : ''}`, '',
+    '| Agent | Calls routed | Changed | Ran on | Est. cost |', '| :- | -: | -: | :- | -: |',
     ...agents.map(a => `| ${a.agent} | ${a.calls} | ${a.routed} | ${times(a.ran_on)} | ${spent.get(a.agent) ?? '-'} |`)]
   if (models.length) {
     lines.push('', '| Model | Runs | Tokens |', '| :- | -: | -: |',
       ...models.map(m => `| ${m.model} | ${m.runs} | ${m.run_tokens?.toLocaleString('en-US') ?? '-'} |`))
   }
-  if (redos) {
-    lines.push('', `Second tries, by the level they climbed from: ${times(redos)}. A level that keeps coming back can be raised under \`levels\` in ~/.claude/model-router.json.`)
-  }
+  if (redos) lines.push('', `Second tries: ${Object.values(redos).reduce((sum, count) => sum + count, 0)}.`)
   if (errors) lines.push('', `Agent calls that failed with a model error: ${errors}.`)
   if (spend.rows.length) {
     lines.push('', `**${dollars(spend.total_usd)} in all**, by Claude Code's own estimate and not the bill.`)

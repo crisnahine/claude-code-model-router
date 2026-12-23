@@ -32,6 +32,5 @@ export function capped(effort: string | null, cap: string | null | undefined, lo
     const level = capped(lock, cap)[0]
     return level === effort ? [effort, ''] : [level, `; effort set to ${level} by lockedEffortLevel`]
   }
-  if (isEffort(effort) && isEffort(cap) && step(effort) > step(cap)) return [cap, `; effort held to ${cap} by maxEffortLevel`]
-  return [effort, '']
+  return above(effort, cap) ? [cap!, `; effort held to ${cap} by maxEffortLevel`] : [effort, '']
 }

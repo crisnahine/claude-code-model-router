@@ -2,13 +2,14 @@
 import type { EngineInterface, ToolCallInput, ToolCallResult } from 'claude-code'
 import { atHandOff } from '../core/book'
 import { isEffort } from '../core/levels'
-import { afterTool, EDITS, SHELLS } from './changes'
+import { EDITS, LOOKS, SHELLS } from '../core/work'
+import { afterTool, whileUnderWay } from './changes'
 import type { Counter } from './delegation'
-import { remember, sceneOf, switches, tell, wake } from './live'
+import { remember, switches, tell, wake } from './live'
 import type { Live } from './live'
 import { afterAgent, afterWorkflow } from './results'
 
-const WORK: readonly string[] = ['Read', 'Grep', 'Glob', ...EDITS, ...SHELLS, 'WebFetch', 'WebSearch']
+const WORK: readonly string[] = [...LOOKS, ...EDITS, 'WebFetch', 'WebSearch']
 // A shell command that runs code or writes a file. A false match, such as `grep make src`, only gives the conversation more room.
 const RUNS = /<<|(?<![\w./-])(?:python[\d.]*|py|node|deno|bun|ruby|perl|php|java|go|cargo|make|npm|npx|pnpm|yarn|pytest|jest|vitest|rspec|tox|dotnet|tee)(?![\w./-])|\bsed\s+-i\b|\bgit\s+apply\b/
 // The built-in agent that reads a page for a conversation with no WebFetch tool of its own: that read is the conversation's work too.
@@ -21,30 +22,27 @@ type Next = ((e: ToolCallInput) => Promise<ToolCallResult>) & { origin?: { plugi
 export const isOwn = (agentId: string | undefined, next: { origin?: { plugin?: string } }): boolean =>
   agentId === undefined && (next.origin?.plugin ?? 'engine') === 'engine'
 
+const agentOf = (e: Call): string => String(e.subagent_type ?? 'general-purpose')
 const acts = ({ tool, command }: Call): boolean => EDITS.includes(tool) || (SHELLS.includes(tool) && typeof command === 'string' && RUNS.test(command))
 
-/** Whether the main conversation can start an agent now. A failed read counts as no. Never throws. */
+/** Whether the main conversation can start an agent now. */
 async function canStartAgent($: EngineInterface): Promise<boolean> {
-  try {
-    if (!(await $.tool.list()).some(({ name }) => name === 'Agent')) return false
-    return (await $.tool.check({ tool: 'Agent', input: { description: 'check', prompt: 'check' } })).decision !== 'deny'
-  } catch {
-    return false
-  }
+  return (await $.tool.list()).some(({ name }) => name === 'Agent')
+    && (await $.tool.check({ tool: 'Agent', input: { description: 'check', prompt: 'check' } })).decision !== 'deny'
 }
 
 /** What Claude reads beside the result of one of the main conversation's own work calls. */
 async function afterWork($: EngineInterface, live: Live, counter: Counter, e: Call, text: string | undefined): Promise<string[]> {
   if (!counter.isOn || !counter.count(JSON.stringify(e).length + (text?.length ?? 0), acts(e)) || !await canStartAgent($)) return []
-  const scene = await sceneOf($, live)
-  return tell($, live, book => atHandOff(book, scene, counter.acted))
+  return tell($, live, book => atHandOff(book, counter.acted))
 }
 
 /** Everything Claude reads beside one result. */
-async function beside($: EngineInterface, live: Live, counter: Counter, e: Call, agent: string, isWork: boolean, done: ToolCallResult): Promise<string[]> {
-  const isMain = e.agentId === undefined
+async function beside($: EngineInterface, live: Live, counter: Counter, e: Call, isMain: boolean, done: ToolCallResult): Promise<string[]> {
+  const agent = e.tool === 'Agent' ? agentOf(e) : null
+  const isWork = isMain && (agent === FETCHER || WORK.includes(e.tool))
   return [
-    ...(agent ? await afterAgent($, live, { id: e.tool_use_id, agent, isMain }, done) : []),
+    ...(agent ? await afterAgent($, live, { id: e.tool_use_id, isMain }, done) : []),
     ...(e.tool === 'Workflow' && isMain ? await afterWorkflow($, live, done) : []),
     ...(isWork ? await afterWork($, live, counter, e, done.text) : []),
   ]
@@ -52,15 +50,17 @@ async function beside($: EngineInterface, live: Live, counter: Counter, e: Call,
 
 export async function toolCall($: EngineInterface, live: Live, counter: Counter, e: Call, next: Next): Promise<ToolCallResult> {
   const { tool, tool_use_id: id, agentId } = e
-  const agent = tool === 'Agent' ? String(e.subagent_type ?? 'general-purpose') : ''
-  if (agent && id && isEffort(e.effort)) remember(live.named, id, e.effort)
+  if (tool === 'Agent' && id && isEffort(e.effort)) remember(live.named, id, e.effort)
   await wake($, live)
   if (switches(live).mode !== 'auto') return next(e)
-  const startedAt = Date.now()
-  const done = await next(e)
+  const done = await whileUnderWay(live, { tool, agentId, command: e.command, path: e.file_path ?? e.notebook_path }, async ran => {
+    const startedAt = Date.now()
+    const done = await next(e)
+    await afterTool($, live, ran, done, startedAt)
+    return done
+  })
   if (done.deny !== undefined) return done
-  await afterTool($, live, { tool, agentId, command: e.command, file_path: e.file_path, notebook_path: e.notebook_path }, done, startedAt)
-  const isWork = isOwn(agentId, next) && (agent === FETCHER || WORK.includes(tool))
-  const said = await beside($, live, counter, e, agent, isWork, done).catch(() => [])
+  // What waits for Claude would reach only the mod whose call this is.
+  const said = await beside($, live, counter, e, isOwn(agentId, next), done).catch(() => [])
   return said.length ? { ...done, context: [...(done.context ?? []), ...said] } : done
 }

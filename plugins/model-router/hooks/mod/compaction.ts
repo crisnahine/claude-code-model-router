@@ -1,13 +1,14 @@
-// No `turn.step` hook hears the request that compacts an agent's conversation. Claude Code sends it on the model of the agent's last
-// answer, so on a held one. After a request that was too long it sends it on the agent's own model, and before the first request there
-// is no other. So under a limit the summary after the one is made here, and the other waits for the first request.
+// No `turn.step` hook hears the request that compacts an agent's conversation, and Claude Code sends it on the agent's own model, whatever
+// its requests were held to. So under a limit a held agent's summary is made here, on the model its requests go out on.
 import type { EngineInterface, SessionCompactInput, SessionCompactResult, SessionMessage } from 'claude-code'
-import { loopOf, toast } from './live'
+import { loopOf } from './live'
 import type { Live, Loop } from './live'
 import { added, hold } from './requests'
 
 const TIMEOUT = 600_000 // a provider ends a request at ten minutes
 const FILES = 20 // the files a summary names
+const LONGEST = 20_000 // tokens of a summary, where the agent's own request doesn't set it
+const REFUSED = 'Claude Code refused the request'
 
 /** Asks for what Claude Code's own compaction asks for, since the summary replaces all that came before it. */
 function summaryPrompt(instructions: string | undefined): string {
@@ -57,16 +58,12 @@ function cuts(messages: readonly SessionMessage[]): number[] {
   return [...new Set([places[0], middle])].filter(at => at !== undefined)
 }
 
-/** The agent's own transcript file, where it can be seen. Never throws. */
+/** The agent's own transcript file, where it can be seen. */
 async function transcriptOf($: EngineInterface, agentId: string): Promise<string | null> {
-  try {
-    const main = (await $.session.info()).transcriptPath
-    if (!main.endsWith('.jsonl') || !/^[\w-]{1,128}$/.test(agentId)) return null
-    const path = `${main.slice(0, -'.jsonl'.length)}/subagents/agent-${agentId}.jsonl`
-    return await $.fs.exists(path) ? path : null
-  } catch {
-    return null
-  }
+  const main = (await $.session.info()).transcriptPath
+  if (!main.endsWith('.jsonl') || !/^[\w-]{1,128}$/.test(agentId)) return null
+  const path = `${main.slice(0, -'.jsonl'.length)}/subagents/agent-${agentId}.jsonl`
+  return await $.fs.exists(path).catch(() => false) ? path : null
 }
 
 /** The message that stands for the rows a compaction took away. */
@@ -84,8 +81,14 @@ ${summary}
   'The messages after this one are the latest of that conversation, kept as they were. The summary was written without them, so something it calls undone may be done in them. Go on with the work from there, without asking the user anything and without mentioning the summary.'].join('\n')
 }
 
+/** The rows as text, a line each, so nothing in a row can pass for another one. */
+const asText = (rows: readonly SessionMessage[]): string => rows.map(({ role, text, toolUses, toolResults = [] }) => JSON.stringify({ role, text,
+  ...(toolUses.length ? { calls: toolUses.map(({ tool, input }) => ({ tool, input })) } : {}),
+  ...(toolResults.length ? { results: toolResults.map(result => ({ text: result.text, ...(result.isError ? { isError: true } : {}) })) } : {}) })).join('\n')
+
 /** The compaction of an agent's conversation with its summary made on `model`, or why there is none. `from` sends the agent's own request
- *  again with the prompt after it, as Claude Code's own compaction does. Never throws. */
+ *  again with the prompt after it, as Claude Code's own compaction does. Claude Code refuses that for an agent past the 16 that answered
+ *  last and in a cloud session, so an agent already left once has its conversation sent as text, which no prompt cache holds. Never throws. */
 async function compactOn($: EngineInterface, loop: Loop, { agentId, messages, instructions }: SessionCompactInput & { agentId: string }, model: string): Promise<SessionCompactResult | string> {
   let why = 'it holds nothing before its last exchange'
   for (const cut of cuts(messages)) {
@@ -94,27 +97,31 @@ async function compactOn($: EngineInterface, loop: Loop, { agentId, messages, in
       const rows = await $.session.messages({ agentId, last: wanted })
       const upTo = Array.isArray(rows) && rows.length === wanted ? rows[0]?.uuid : undefined
       if (!upTo) return "its messages can't be read"
-      const reply = await $.model.complete({ model, from: { agentId, upTo }, prompt: summaryPrompt(instructions), timeoutMs: TIMEOUT })
+      const [prompt, gone] = [summaryPrompt(instructions), messages.slice(0, cut)]
+      const reply = await $.model.complete({ model, from: { agentId, upTo }, prompt, timeoutMs: TIMEOUT }).catch(error => {
+        if (!loop.isLeft) throw error
+        return $.model.complete({ model, prompt: `The conversation so far, a message on each line:\n${asText(gone)}\n\n${prompt}`, maxTokens: LONGEST, timeoutMs: TIMEOUT })
+      })
       loop.summaries = { model: reply.model ?? model, ...added(loop.summaries, reply.usage) }
       if (reply.isAnswered || reply.reason === 'empty-reply') {
         const summary = reply.isAnswered ? summaryIn(reply.text) : null
         if (!summary) return 'the model gave no summary'
-        return { messages: [{ role: 'user', text: continued(summary, messages.slice(0, cut), await transcriptOf($, agentId)), toolUses: [] }, ...messages.slice(cut)] }
+        return { messages: [{ role: 'user', text: continued(summary, gone, await transcriptOf($, agentId)), toolUses: [] }, ...messages.slice(cut)] }
       }
       if (reply.reason !== 'api-error') return 'the request was cut short'
       why = reply.status === null ? 'the request got no response' : `the request failed with status ${reply.status}`
       if (reply.status !== 400 && reply.status !== 413) return why
     } catch {
-      why = 'Claude Code refused the request'
+      why = REFUSED
     }
   }
   return why
 }
 
-/** The model an agent is listed on, else the session's. Never throws. */
+/** The model an agent is listed on, else the session's: Claude Code lists no workflow's agent. */
 async function modelOf($: EngineInterface, agentId: string): Promise<string> {
-  const listed = await $.agent.list().then(agents => agents.find(({ id }) => id === agentId)?.model, () => undefined)
-  return listed ?? await $.session.model().catch(() => undefined) ?? 'default'
+  const listed = (await $.agent.list().catch(() => [])).find(({ id }) => id === agentId)
+  return listed?.model ?? $.session.model()
 }
 
 export const notCompacted = (why: string): string =>
@@ -132,13 +139,16 @@ export async function compactAgent($: EngineInterface, live: Live, e: SessionCom
   if (e.trigger === 'precompute') return { skip: notCompacted('it is made when the conversation is full') }
   // Left as it is, the next request goes out on the held model, and a summary it still needs is made there.
   if (isUnseen) return { messages: e.messages }
-  if (loop.count === null) return next(e)
   const made = 'answer' in held ? 'no model inside them can be named' : await compactOn($, loop, e, held.model)
+  // Its next request, which most often still fits, puts it back among the agents whose request can be sent again. Claude Code ends an agent
+  // that is as full after three compactions in a row, so it is left once.
+  loop.isLeft = made === REFUSED && !loop.isLeft
+  if (loop.isLeft) return { messages: e.messages }
   if (typeof made !== 'string') {
     loop.count = null
     return made
   }
   const text = notCompacted(made)
-  toast($, text)
+  $.ui.toast(text)
   return { skip: text }
 }

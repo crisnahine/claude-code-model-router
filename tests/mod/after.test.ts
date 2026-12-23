@@ -17,14 +17,17 @@ const made = (options: object = {}, env: Record<string, string> = {}, marks = {}
 const offered = (asked: string, options: object = {}, env: Record<string, string> = {}, isAround = false, user: object = {}) => {
   const { world, setup } = made(options, env, failed({}, asked, 'not_found_error', NOW), user)
   return offerAfter(setup, { agent: 'general-purpose', toolInput: { model: asked, prompt: 'Fix it.', description: 'Fix it' }, definition: null, kind: 'subagent',
-    sessionEffort: 'high', spawnerEffort: null, turnEffort: null, asked: null, last: null, ...world.around }, asked, isAround)
+    sessionEffort: 'high', spawnerEffort: null, turnEffort: null, asked: [], last: null, ...world.around }, asked, isAround)
 }
 
-test('a failed model is answered with the strongest weaker one, then with a stronger one', () => {
-  assert.match(offered('sonnet')!, /^The 'sonnet' model looks unavailable here\. This agent call re-issued with model: "haiku" runs on a usable model\.$/)
+test('a failed model is answered with the next one up as far as the conversation\'s own, then with a weaker one, then with one above it', () => {
+  assert.match(offered('sonnet')!, /^The 'sonnet' model looks unavailable here\. This agent call re-issued with model: "opus" runs on a usable model\.$/)
   assert.match(offered('sonnet', {}, {}, true)!, /runs on a usable model\. Model Router will route around it for up to a day\.$/)
   assert.match(offered('haiku')!, /model: "sonnet"/)
-  assert.match(offered('sonnet', {}, {}, false, { agents: { 'general-purpose': { route: false } } })!, /model: "haiku"/, 'an agent the user keeps out of routing')
+  assert.match(offered('sonnet', { max_tier: 'sonnet' })!, /model: "haiku"/)
+  assert.match(offered('opus')!, /model: "sonnet"/, 'the conversation\'s own')
+  assert.match(offered('opus', { min_tier: 'opus' })!, /model: "fable"/)
+  assert.match(offered('sonnet', {}, {}, false, { agents: { 'general-purpose': { route: false } } })!, /model: "opus"/, 'an agent the user keeps out of routing')
 })
 
 test('nothing is offered where the limits or a variable leave no other model', () => {

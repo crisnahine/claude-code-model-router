@@ -1,41 +1,33 @@
 // What the router needs to know of this machine, read through Claude Code: the settings sources, the variables, the override files.
 // The mod loader silently drops the whole mod if $ is passed to anything but a function declaration at the top level of a file.
 import type { EngineInterface } from 'claude-code'
+import type { AgentFile } from '../core/agents'
 import { PRECEDENCE } from '../core/lists'
 import type { Source } from '../core/lists'
-import { OVERRIDES, parsed, slashed, upTo } from '../core/world'
+import { OVERRIDES, overrideOf, slashed, upTo } from '../core/world'
 import type { Raw } from '../core/world'
 
 const SETTINGS_MS = 2000
 const PROJECT_MAX = 64 * 1024 // a repository's file can be any size
 const FILE_MAX = 4 * 1024 * 1024
-const KEPT = 600
+const KEPT = 6_000 // files, more than the agent files of one place, or each call would read them all again
 
+/** Where a project's files are looked for, nearest first. `near` goes from where the session started up to its repository's root: a home
+ *  folder kept in Git and a repository of another user's are no project beyond the first. `up` has the folders whose agents Claude Code
+ *  loads: up to the repository's root whoever made it, and with none up to the home folder, but for that one. `main` is the root of the
+ *  main copy for a linked worktree. */
+type Folders = { root: string; near: string[]; up: string[]; main: string | null }
 /** What one load of the mod has read. */
 export type Seen = {
   settings: Partial<Record<Source, unknown>> // each source's newest answer
   out: Map<Source, Promise<void>> // the reads not answered yet
   slow: Set<Source> // those that once missed SETTINGS_MS, read without waiting from then on
-  files: Map<string, { stamp: string; text: string }>
-  folders?: { root: string; near: string[]; main: string | null }
+  files: Map<string, { stamp: string; made: unknown }> // what was made of each file's text
+  looks: Map<string, Promise<AgentFile[] | null>> // the looks at a place of agent files not answered yet
+  folders?: Folders
   shipped?: unknown
 }
-export const nothingSeen = (): Seen => ({ settings: {}, out: new Map(), slow: new Set(), files: new Map() })
-
-/** Whether `wait` settles within `ms`; with no clock, whether it settles at all. Never throws. */
-export async function within($: EngineInterface, wait: Promise<unknown>, ms: number): Promise<boolean> {
-  let timer: { cancel?: () => void } | undefined
-  const late = new Promise<boolean>(resolve => {
-    try {
-      timer = $.clock.after(ms, () => resolve(false))
-    } catch {}
-  })
-  const settled = await Promise.race([wait.then(() => true, () => true), late])
-  try {
-    timer?.cancel?.()
-  } catch {}
-  return settled
-}
+export const nothingSeen = (): Seen => ({ settings: {}, out: new Map(), slow: new Set(), files: new Map(), looks: new Map() })
 
 function readSource($: EngineInterface, seen: Seen, source: Source): Promise<void> {
   const read = $.settings.read({ source }).then(found => { seen.settings[source] = found }, () => { delete seen.settings[source] })
@@ -48,7 +40,10 @@ function readSource($: EngineInterface, seen: Seen, source: Source): Promise<voi
  *  two seconds keeps its last answer. */
 async function readSettings($: EngineInterface, seen: Seen): Promise<void> {
   const waited = PRECEDENCE.map(source => ({ source, read: seen.out.get(source) ?? readSource($, seen, source) })).filter(({ source }) => !seen.slow.has(source))
-  if (await within($, Promise.all(waited.map(({ read }) => read)), SETTINGS_MS)) return
+  await new Promise<void>(resolve => {
+    const timer = $.clock.after(SETTINGS_MS, resolve)
+    void Promise.all(waited.map(({ read }) => read)).then(() => { timer.cancel(); resolve() })
+  })
   for (const { source } of waited) if (seen.out.has(source)) seen.slow.add(source)
 }
 
@@ -66,6 +61,15 @@ async function variables($: EngineInterface): Promise<ReadonlyMap<string, string
     ANTHROPIC_DEFAULT_OPUS_MODEL: $.env.get('ANTHROPIC_DEFAULT_OPUS_MODEL'),
     ANTHROPIC_DEFAULT_FABLE_MODEL: $.env.get('ANTHROPIC_DEFAULT_FABLE_MODEL'),
     CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: $.env.get('CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS'),
+    ANTHROPIC_BEDROCK_REGION_PREFIX: $.env.get('ANTHROPIC_BEDROCK_REGION_PREFIX'),
+    AWS_REGION: $.env.get('AWS_REGION'),
+    AWS_DEFAULT_REGION: $.env.get('AWS_DEFAULT_REGION'),
+    CLAUDE_CODE_USE_ANTHROPIC_AWS: $.env.get('CLAUDE_CODE_USE_ANTHROPIC_AWS'),
+    CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD: $.env.get('CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD'),
+    CLAUDE_CODE_USE_BEDROCK: $.env.get('CLAUDE_CODE_USE_BEDROCK'),
+    CLAUDE_CODE_USE_FOUNDRY: $.env.get('CLAUDE_CODE_USE_FOUNDRY'),
+    CLAUDE_CODE_USE_MANTLE: $.env.get('CLAUDE_CODE_USE_MANTLE'),
+    CLAUDE_CODE_USE_VERTEX: $.env.get('CLAUDE_CODE_USE_VERTEX'),
   }).map(async ([name, value]) => [name, await value.catch(() => undefined)] as const)
   return new Map((await Promise.all(read)).flatMap(([name, value]) => (value ? [[name, value] as const] : [])))
 }
@@ -77,24 +81,29 @@ export async function homes($: EngineInterface): Promise<{ home: string; config:
   return { home: own, config: config ? slashed(config) : own && `${own}/.claude` }
 }
 
-/** The text of a file, its first `head` bytes with one, or null where it is missing, is no file or is over `max`. Read again only once
- *  it changed; `stat` spares the look at a file a listing told of. */
-export async function textOf($: EngineInterface, seen: Seen, path: string, { max = FILE_MAX, head, stat }:
-  { max?: number; head?: number; stat?: { size: number; mtimeMs: number } } = {}): Promise<string | null> {
+type Reading = { max?: number; head?: number; stat?: { size: number; mtimeMs: number } }
+
+/** What `make` makes of a file's text, of its first `head` bytes with one, or null where the file is missing, is none or is over `max`. Read
+ *  again only once it changed; `stat` spares the look at a file a listing told of. */
+export async function madeOf<T>($: EngineInterface, seen: Seen, path: string, make: (text: string) => T, { max = FILE_MAX, head, stat }: Reading = {}): Promise<T | null> {
   try {
     const found = stat ?? await $.fs.stat(path)
     if (('kind' in found && found.kind !== 'file') || (found.size > max && !head)) return null
     const stamp = `${found.mtimeMs} ${found.size}`
     const kept = seen.files.get(path)
-    if (kept?.stamp === stamp) return kept.text
-    const text = head ? await $.fs.read(path, { offset: 0, length: head }) : await $.fs.read(path)
+    if (kept?.stamp === stamp) return kept.made as T
+    const made = make(head ? await $.fs.read(path, { offset: 0, length: head }) : await $.fs.read(path))
     seen.files.delete(path)
-    seen.files.set(path, { stamp, text })
+    seen.files.set(path, { stamp, made })
     if (seen.files.size > KEPT) seen.files.delete(seen.files.keys().next().value!)
-    return text
+    return made
   } catch {
     return null
   }
+}
+
+export async function textOf($: EngineInterface, seen: Seen, path: string, how?: Reading): Promise<string | null> {
+  return madeOf($, seen, path, text => text, how)
 }
 
 async function landed($: EngineInterface, path: string): Promise<string> {
@@ -107,31 +116,32 @@ async function isOwn($: EngineInterface, folder: string): Promise<boolean> {
   return $.process.run(['git', '-C', folder, 'rev-parse', '--git-dir'], { timeoutMs: SETTINGS_MS }).then(({ exitCode }) => exitCode === 0, () => false)
 }
 
-/** The folders a project's files are looked for in, nearest first: where the session started, up to its repository's root. `main` is the
- *  main copy's root for a linked worktree. A home folder kept in Git is no project. */
-export async function foldersOf($: EngineInterface, seen: Seen, home: string): Promise<{ near: string[]; main: string | null }> {
+/** The project's folders, found once for each folder the session is in. */
+export async function foldersOf($: EngineInterface, seen: Seen, home: string): Promise<Folders> {
   const root = slashed(await $.session.root())
   if (seen.folders?.root === root) return seen.folders
   const copy = await $.vcs.detect({ path: root }).catch(() => null)
-  const top = copy ? slashed(copy.root) : root
-  const isAlone = top === root || (home && await landed($, top) === await landed($, home)) || !await isOwn($, root)
-  const near = isAlone ? [root] : upTo(root, top) ?? upTo(await landed($, root), await landed($, top)) ?? [root]
+  const [at, top, own] = await Promise.all([root, copy ? slashed(copy.root) : '', home].map(path => path && landed($, path))) as [string, string, string]
+  const inside = top ? upTo(at, top) : null
+  const all = inside ?? upTo(at, /^[A-Za-z]:\//.exec(at)?.[0] ?? '/') ?? [root]
+  const up = all.includes(own) ? all.slice(0, all.indexOf(own)) : all
+  const isProject = inside !== null && up.length > 1 && up.length === all.length && await isOwn($, root)
   const main = copy?.mainRoot ? slashed(copy.mainRoot) : null
-  seen.folders = { root, near, main: main === top ? null : main }
+  seen.folders = { root, near: isProject ? up : [root], up: up.length ? up : [root], main: main === slashed(copy?.root ?? '') ? null : main }
   return seen.folders
 }
 
 /** The user's override file and the project's nearest one, `newer` naming those a newer release wrote. */
 async function overrides($: EngineInterface, seen: Seen, { home, config }: { home: string; config: string }): Promise<Omit<Raw['files'], 'shipped'>> {
   const own = config && `${config}/${OVERRIDES}`
-  const user = own ? parsed(await textOf($, seen, own)) : {}
+  const user = own ? overrideOf(await textOf($, seen, own)) : undefined
   for (const folder of (await foldersOf($, seen, home)).near) {
     const path = `${folder}/.claude/${OVERRIDES}`
     const found = await $.fs.stat(path, { resolve: true }).catch(() => null)
     if (found?.kind !== 'file') continue
     // Started in the home folder, the project's file is the user's own.
     if (own && slashed(found.realPath ?? path) === await landed($, own)) return { user }
-    return { user, project: parsed(await textOf($, seen, path, { max: PROJECT_MAX, stat: found })) }
+    return { user, project: overrideOf(await textOf($, seen, path, { max: PROJECT_MAX, stat: found })) }
   }
   return { user }
 }

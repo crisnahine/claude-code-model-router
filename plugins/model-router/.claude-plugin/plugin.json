@@ -7,6 +7,7 @@
     "name": "Cris Nahine",
     "url": "https://github.com/crisnahine"
   },
+  "icon": "./.claude-plugin/icon.png",
   "homepage": "https://github.com/crisnahine/claude-code-model-router",
   "repository": "https://github.com/crisnahine/claude-code-model-router",
   "documentationUrl": "https://github.com/crisnahine/claude-code-model-router/blob/main/docs/README.md",
@@ -21,14 +22,14 @@
     "subagents"
   ],
   "engines": {
-    "claude-code": ">=2.1.357"
+    "claude-code": ">=2.1.355"
   },
   "types": "./types/index.d.ts",
   "userConfig": {
     "routing_mode": {
       "type": "string",
       "title": "Routing mode",
-      "description": "auto: Claude names the model and effort of each agent, and the router keeps them inside your limits and fills in what a call leaves out. off: every call is left as it is. Your limits, the notes and the checks stop too.",
+      "description": "auto: Claude gets a short guide for choosing each agent's model, and the router keeps that choice inside your limits. An agent whose call names none runs on its file's model or your session's own. The built-in Explore, which only finds, runs on Haiku where that is 5.5 or later. off: every call is left as it is. Your limits, the notes and the checks stop too.",
       "default": "auto",
       "options": [
         "auto",
@@ -38,7 +39,7 @@
     "max_tier": {
       "type": "string",
       "title": "Strongest model allowed",
-      "description": "The strongest model an agent may run on. A stronger one is lowered to it, whoever named it. An agent that can't be lowered, such as one a CLAUDE_CODE_SUBAGENT_MODEL_FORCE variable pins, doesn't start. Where your organization blocks mods, forks and skills that start an agent are refused unless their model is known to be inside. It doesn't hold the main conversation. none: no limit but your session's own model.",
+      "description": "The strongest model an agent may run on. A stronger one is lowered to it, whoever named it. An agent that can't be lowered, such as one a CLAUDE_CODE_SUBAGENT_MODEL_FORCE variable pins, doesn't start. Where your organization blocks mods, forks and skills that start an agent are refused unless their model is known to be inside. It doesn't hold the main conversation. none: Claude's choice stands, and a redo or a project's rule goes no higher than your session's own model.",
       "default": "none",
       "options": [
         "none",
@@ -51,7 +52,7 @@
     "min_tier": {
       "type": "string",
       "title": "Weakest model allowed",
-      "description": "The weakest model an agent may run on. A weaker one is raised to it, at the same effort. An agent that can't be raised doesn't start. If the strongest model allowed is weaker than this, that one wins. none: any model may run.",
+      "description": "The weakest model an agent may run on. A weaker one is raised to it. An agent that can't be raised doesn't start. If the strongest model allowed is weaker than this, that one wins. none: any model may run.",
       "default": "none",
       "options": [
         "none",
@@ -63,13 +64,13 @@
     "verify_gate": {
       "type": "boolean",
       "title": "Check before finishing",
-      "description": "When an agent changed files and no test, linter or type checker ran after that, Claude is asked once, before its turn ends, to run one, or to have the work reviewed where no command can check it. Claude is also told which files an agent's shell changed. The ask costs one more turn. Claude's own edits bring none. false: none of this.",
+      "description": "When an agent changed code and no test, linter or type checker has run on it since, Claude is asked once, before its turn ends, to run one. Where none covers it, a risky change goes to a review. Claude is also told which files an agent's shell changed. The ask costs one more turn. Claude's own edits bring none. false: none of this.",
       "default": true
     },
     "session_check": {
       "type": "string",
       "title": "Session check",
-      "description": "ask: a new session on a model or effort below what suits planning and handing out work (Opus or Fable at medium or higher, Sonnet at high or higher) brings one question with better setups. Your pick runs /model and /effort, and both become your default for new sessions, except max. off: never asks.",
+      "description": "ask: a new session on a model or effort below what suits planning and handing out work (Opus or Fable at medium or higher, Sonnet at high or higher) brings one question with better setups. Your pick runs /model and /effort. In a terminal both become your default for new sessions, except max, and in an app they are for that session. off: never asks.",
       "default": "off",
       "options": [
         "off",
@@ -79,7 +80,7 @@
     "delegation": {
       "type": "string",
       "title": "Delegation",
-      "description": "Whether Claude is told what agents are good for. off: Model Router says nothing until Claude starts an agent itself. on: once Claude's own tool calls in one turn have moved 100,000 characters, or 200,000 after it edited a file or ran code, it gets one note about handing over long reading, independent parts and a fresh review. One call counts for 4,000 at most, and nothing is refused. It needs the plugin's mod.",
+      "description": "Whether Claude is told what agents are good for. off: Claude gets only the guide for choosing a model. on: once Claude's own tool calls in one turn have moved 100,000 characters, or 200,000 after it edited a file or ran code, it gets one note about handing over long reading, independent parts and a fresh review. One call counts for 4,000 at most, and nothing is refused. It needs the plugin's mod.",
       "default": "off",
       "options": [
         "off",

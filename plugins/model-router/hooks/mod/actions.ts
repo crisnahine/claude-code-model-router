@@ -2,17 +2,20 @@
 import type { EngineInterface } from 'claude-code'
 import { whyOut } from '../core/records'
 import type { Marks } from '../core/records'
-import { switchedText } from '../core/report'
+import { switchedText, toSet } from '../core/report'
 import { switchesOf } from '../core/setup'
 import { listed, plain } from '../core/text'
-import { edit, look } from './live'
+import { edit, load, look, optionsAt } from './live'
 import type { Live } from './live'
 import { mark, marksIn } from './storage'
 
 /** Turns the routing on or off for this session, and says so. */
 export async function switchTo($: EngineInterface, live: Live, mode: 'auto' | 'off'): Promise<string> {
   await edit($, live, book => ({ ...book, switched: switchesOf(live.options).savedMode === mode ? null : mode }))
-  return switchedText((await look($, live)).setup.input.options)
+  await load($, live) // the record as it was kept: Claude Code can refuse a write
+  const [{ setup: { input: { options } } }, place] = await Promise.all([look($, live), optionsAt($)])
+  return options.mode === mode ? switchedText(options, place)
+    : `Routing is still ${options.mode === 'auto' ? 'on' : 'off'}, since Claude Code couldn't save the switch. Run the command again, or ${toSet('Routing mode', place)}.`
 }
 
 /** Clears what earlier runs showed of the models, and says what that changes. */
@@ -22,5 +25,5 @@ export async function reset($: EngineInterface): Promise<string> {
   await mark($, (): Marks => ({}))
   if (Object.keys(await marksIn($)).length) return "What earlier runs showed could not be cleared, since Claude Code didn't save the change. Run it again."
   const out = Object.keys(before).filter(name => whyOut(before, name, Date.now())).map(plain)
-  return `Cleared what earlier runs showed about each model. ${out.length ? `${listed(out)} ${out.length > 1 ? 'are' : 'is'} no longer routed around.` : 'No model was routed around.'}`
+  return `Cleared what earlier runs showed about each model. ${out.length ? `${listed(out)} ${out.length > 1 ? 'are' : 'is'} no longer resting.` : 'No model was resting.'}`
 }

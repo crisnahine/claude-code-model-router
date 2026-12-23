@@ -1,62 +1,111 @@
 // What agents changed in the project and whether anything has checked it since, with the lines that say so. Nothing here does I/O.
+import { newest } from './records'
 
+/** Claude Code's tools that write files, that run a command and that look at something. */
+export const EDITS: readonly string[] = ['Edit', 'Write', 'NotebookEdit']
+export const SHELLS: readonly string[] = ['Bash', 'PowerShell']
+export const LOOKS: readonly string[] = ['Read', 'Grep', 'Glob', ...SHELLS]
 const KEPT = 100 // files a tool wrote, whose times tell them from a shell's
 const TICK = 20 // ms a file's time can lie before the clock's: Linux stamps a write with the time of its last timer tick
 const SHOWN = 8 // file names in one line
-const PLAIN_PATH = /^[\w.@+-][\w.@+/ -]{0,199}$/ // a file name is text an agent or a script chose
+const PLAIN_PATH = /^[\w.@+-][\w.@+/-]{0,199}$/ // a file name is text an agent or a script chose, and one with blanks could read as a sentence
 /** Folders a build or an install fills, which are no one's work. */
-const NOT_WORK = /(?:^|\/)(?:node_modules|__pycache__|venv|target|dist|build|vendor|\.[^/]*[^./][^/]*)(?:\/|$)/i
+const NOT_WORK = /(?:^|\/)(?:node_modules|__pycache__|venv|target|dist|build|vendor)(?:\/|$)/i
+/** What an agent notes for itself. */
+const MEMORY = /(?:^|\/)\.claude\/agent-memory(?:-local)?(?:\/|$)/
+/** A name that starts with a dot. Tools leave their caches and reports there, so one Git doesn't track yet counts only under `.github`. */
+const HIDDEN = /(?:^|\/)\.(?!github(?:\/|$))[^/]*[^./][^/]*(?:\/|$)/i
+
+/** Files a project's own check can cover: code, and the files that say how it is built. The rest (a document, data, an answer) has none to
+ *  run, and an ask there only started reviews that changed nothing. */
+const CODE = new RegExp('\\.(?:[cm]?[jt]sx?|vue|svelte|astro|pyi?|ipynb|rb|php|go|rs|java|kts?|scala|sbt|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|cu|mm?|swift|cs|fs|vb|(?:cs|fs|vb)proj|dart|exs?|erl|hs|mli?|clj[cs]?|lua|p[lm]|r|jl|'
+  + 'sh|bash|zsh|fish|psm?1|bat|cmd|sql|tf|hcl|proto|graphql|sol|zig|nim|sv|vhdl?)$|(?:^|/)(?:package\\.json|tsconfig[\\w.-]*\\.json|pyproject\\.toml|setup\\.cfg|requirements[\\w.-]*\\.txt|Cargo\\.toml|go\\.mod|CMakeLists\\.txt|pom\\.xml|composer\\.json|Gemfile|Rakefile|Makefile|justfile|Dockerfile(?:\\.(?!md$)[\\w-]+)?)$', 'i')
 
 export type Work = {
-  edited?: number // when an agent last changed a project file
+  edited?: number // when an agent last changed code
+  apart?: Readonly<Record<string, number>> // the same by the worktree of an agent's own, for each that had no check of its own since
   settled?: number // when the last check started, or the last ask was made
   warned?: number // when the line beside an agent's report was last said
   wrote: Readonly<Record<string, number>> // the time each file had once a file tool wrote it
 }
 export const NO_WORK: Work = { wrote: {} }
 
-/** A file tool wrote `path`, which then had the time `mtime`; only an agent's own edit waits for a check. */
+export const isCode = (path: string): boolean => CODE.test(path)
+
+/** A file tool wrote `path`, which then had the time `mtime`; only code an agent wrote waits for a check. */
 export function wrote(work: Work, path: string, mtime: number, now: number, byAgent: boolean): Work {
-  const kept = Object.fromEntries([...Object.entries(work.wrote).filter(([other]) => other !== path), [path, mtime] as const].slice(-KEPT))
-  return { ...work, wrote: kept, ...(byAgent ? { edited: now } : {}) }
+  return { ...work, wrote: newest(work.wrote, path, mtime, KEPT), ...(byAgent && isCode(path) ? { edited: now } : {}) }
 }
 
-export const isWork = (path: string): boolean => !NOT_WORK.test(path)
+export const isMemory = (path: string): boolean => MEMORY.test(path)
+/** Whether a changed file can be a shell's work on the project. `isNew`: Git doesn't track it. */
+export const isWork = (path: string, isNew: boolean): boolean => !NOT_WORK.test(path) && !isMemory(path) && !(isNew && HIDDEN.test(path))
 
-/** The project files that changed after `since` and hold no file tool's write: an agent's shell changed them. */
-export const byShell = (work: Work, files: readonly { path: string; mtime: number }[], since: number): string[] =>
-  files.filter(({ path, mtime }) => mtime >= since - TICK && work.wrote[path] !== mtime && isWork(path)).map(({ path }) => path).sort()
+export type Changed = { path: string; mtime: number }
+
+/** Whether a command line names the file at `path`, whatever folder it runs in. */
+export const isNamed = (line: string, path: string): boolean => line.split(/[\s'"`;&|()<>=]+/).some(word => !!word && `/${path}`.endsWith(`/${word.replace(/^\.\//, '')}`))
+
+/** The project files that changed from `since` to `until` and hold no file tool's write: an agent's shell changed them. */
+export const byShell = (work: Work, files: readonly Changed[], since: number, until: number): string[] =>
+  files.filter(({ path, mtime }) => mtime >= since - TICK && mtime <= until + TICK && work.wrote[path] !== mtime).map(({ path }) => path).sort()
 
 /** The files a file tool wrote since the last check. */
 export const unsettled = (work: Work): string[] => Object.entries(work.wrote).filter(([, mtime]) => mtime > (work.settled ?? 0)).map(([path]) => path)
 
-export const edited = (work: Work, now: number): Work => ({ ...work, edited: Math.max(work.edited ?? 0, now) })
-/** A check covers what was changed before it started. */
-export const checked = (work: Work, startedAt: number): Work => ({ ...work, settled: Math.max(work.settled ?? 0, startedAt) })
+/** An agent changed code, in the project's working copy or in `apart`, a worktree of its own. */
+export function edited(work: Work, now: number, apart?: string): Work {
+  if (apart === undefined) return { ...work, edited: Math.max(work.edited ?? 0, now) }
+  const others = Object.entries(work.apart ?? {}).filter(([copy, at]) => copy !== apart && at > (work.settled ?? 0))
+  return { ...work, apart: Object.fromEntries([...others, [apart, Math.max(work.apart?.[apart] ?? 0, now)]]) }
+}
+/** A check covers what was changed before it started, and one that an agent ran in `apart`, a worktree of its own, only what was changed
+ *  there. */
+export function checked(work: Work, startedAt: number, apart?: string): Work {
+  if (apart === undefined) return { ...work, settled: Math.max(work.settled ?? 0, startedAt) }
+  return { ...work, ...(work.apart ? { apart: Object.fromEntries(Object.entries(work.apart).filter(([copy, at]) => copy !== apart || at > startedAt)) } : {}) }
+}
 export const warned = (work: Work, now: number): Work => ({ ...work, warned: now })
 
-export const isUnchecked = (work: Work): boolean => (work.edited ?? 0) > (work.settled ?? 0)
+const changedAt = ({ edited = 0, apart = {} }: Work): number => Math.max(edited, ...Object.values(apart))
+export const isUnchecked = (work: Work): boolean => changedAt(work) > (work.settled ?? 0)
 /** Whether an agent's work came back unchecked and nothing has said so. */
-export const isUnwarned = (work: Work): boolean => isUnchecked(work) && work.edited! > (work.warned ?? 0)
+export const isUnwarned = (work: Work): boolean => isUnchecked(work) && changedAt(work) > (work.warned ?? 0)
 
 /** Whether an agent reviews, by the last part of its name: `code-reviewer`, `lab:review`, not `preview-builder`. */
 export const isReviewer = (agent: string): boolean => /(?:^|[^a-z])review/i.test(agent.split(':').at(-1)!)
 
-export const ASK = 'Model Router: an agent changed project files and nothing has checked them yet, so its report is the only word on them. '
-  + "The work's own check comes next: for code, the project's tests, type check or linter, and model-router:verifier for a check that takes more than one command; "
-  + 'for figures or a spreadsheet, a recompute or a diff against known values. Work with no check to run (a document, an analysis, code that no test covers) gets a review '
-  + "instead: model-router:reviewer, briefed with the request and the files, reads the work itself against its sources, and what it finds wrong goes back to the writer as a redo. A compare against the agent's report "
-  + "leaves the files themselves unread, and this conversation wrote the brief, so the review goes to an agent that didn't. Work that isn't finished or that waits on the user "
-  + 'ends the turn with one line saying so.'
-export const EARLY = 'Model Router: no check has run on what the agent changed. Once the work is all in, and before the reply that ends the turn, run the tests, type check or linter '
-  + 'that cover it, or where none does, start model-router:reviewer on it. Reading it over yourself counts as neither.'
+export const ASK = 'Model Router: an agent changed code and no check has passed on it since, so its report is the only word on it. '
+  + "Run the project's own check that covers it before the turn ends: its tests, type check or linter. A build alone, or reading it over, is no check. "
+  + 'Where none covers it, a change to security, data, a public API or concurrency goes to model-router:reviewer, and for any other one line to the user says that it is unchecked. '
+  + 'Work that is not finished, or that waits on the user, ends the turn with a line saying so.'
+export const EARLY = 'Model Router: no check has passed on code an agent changed. Once the work is all in, run the tests, type check or linter that cover it.'
 
-/** The line beside a report about files the agent's shell changed: a report that names a file can still say it is untouched. */
-export function shellNote(agentId: string, files: readonly string[]): string | null {
-  if (!files.length) return null
+const isId = (agentId: string): boolean => /^[\w-]{1,80}$/.test(agentId)
+function whose(agentIds: readonly string[]): string {
+  if (agentIds.length === 1) return isId(agentIds[0]!) ? `agent \`${agentIds[0]}\`` : 'an agent'
+  const shown = agentIds.filter(isId).slice(0, SHOWN)
+  const more = agentIds.length - shown.length
+  return `${agentIds.length} agents${shown.length ? ` (${shown.map(id => `\`${id}\``).join(', ')}${more ? ` and ${more} more` : ''})` : ''}`
+}
+
+/** The line beside a report about files the shell of an agent, or of several, changed: a report that names a file can still say it is
+ *  untouched. */
+function shellNote(agentIds: readonly string[], files: readonly string[]): string {
   const shown = files.filter(file => PLAIN_PATH.test(file)).slice(0, SHOWN)
   const more = files.length - shown.length
   const listed = shown.length ? shown.map(file => `\`${file}\``).join(', ') + (more ? ` and ${more} more` : '') : `${more} whose names can't be shown here`
-  return `Model Router: while ${/^[\w-]{1,80}$/.test(agentId) ? `agent \`${agentId}\`` : 'an agent'} ran shell commands, these project files changed and no file tool wrote them: `
-    + `${listed}. Its report may leave them out, so count them among what changed and look at any its brief didn't ask for.`
+  const isOne = agentIds.length === 1
+  return `Model Router: while ${whose(agentIds)} ran shell commands, these project files changed and no file tool of this session wrote them: `
+    + `${listed}. ${isOne ? 'Its report' : 'Their reports'} may leave them out, so count them among what changed and look at any ${isOne ? 'its brief' : 'the briefs'} didn't ask for.`
+}
+
+export type ShellLine = { line: string; by: readonly string[]; files: readonly string[] }
+/** The line about what an agent's shell changed. It takes in the agents and files of `waits`, the one Claude hasn't read yet: only a few
+ *  lines are kept, and dozens of agents can end before Claude reads again. */
+export function shellLine(waits: ShellLine | null, agentId: string, changed: Iterable<string>): ShellLine | null {
+  const files = [...changed]
+  if (!files.length) return null
+  const [by, all] = [[...new Set([...waits?.by ?? [], agentId])], [...new Set([...waits?.files ?? [], ...files])]]
+  return { line: shellNote(by, all), by, files: all }
 }

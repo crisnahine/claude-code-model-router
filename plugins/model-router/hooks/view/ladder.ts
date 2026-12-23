@@ -1,5 +1,5 @@
 // The ladder: a rung for each model, the strongest on top, and on it a bead for each agent that ran there, in the order they started.
-// An agent the router moved hangs from the rung its call would have run on.
+// An agent that was moved hangs from the rung it would have run on.
 import type { PluginState } from 'claude-code'
 import { chip, familyOf, modelName, money, ROUTE, size, stateColor, stateMark, stateOf, styleOf } from './marks'
 import type { Look, Part, State } from './marks'
@@ -8,10 +8,11 @@ export type Routes = PluginState['model-router']['routes']
 export type Route = Routes['routes'][string]
 export type Board = PluginState['model-router']['board']
 export type Agent = Board['agents'][number]
+export type Past = NonNullable<Board['past']>[number]
 type Listed = NonNullable<Routes['rungs']>[number]
 
-export type Rung = { name: string; work?: string; out?: string; count: number; usd: number; isShort: boolean }
-/** `at` and `from` count the rungs from the top. `from` is set for an agent the router moved. */
+type Rung = { name: string; work?: string; out?: string; count: number; usd: number; isShort: boolean }
+/** `at` and `from` count the rungs from the top. `from` is set for an agent that was moved. */
 export type Bead = { state: State; at: number; from?: number }
 export type Ladder = { rungs: Rung[]; beads: Bead[] }
 
@@ -22,20 +23,27 @@ export const runsOn = (route: Route | undefined): string | undefined => route?.r
 export const modelOf = (agent: Agent, route: Route | undefined): string | undefined => agent.model ?? runsOn(route)
 export const routeOf = (view: Routes | undefined, agent: Agent): Route | undefined => (agent.call ? view?.routes[agent.call] : undefined)
 
-/** The model the router moved a call from, where the one it runs on is of another family. */
-export function movedFrom(route: Route | undefined, runs = route?.ran ?? route?.model): string | undefined {
+/** The model an agent was moved from to one of another family: by the router as it was called, or later (`isLater`) by whatever did it, such as
+ *  Claude Code's own fallback or a limit set since. A name that shows no family, such as a gateway's, tells of no later move. */
+export function moveOf(route: Route | undefined, runs = route?.ran): { from: string; isLater: boolean } | undefined {
   const was = route?.was
-  return was && runs && (familyOf(was) ?? was) !== (familyOf(runs) ?? runs) ? was : undefined
+  const sent = route?.model ?? was
+  if (!sent) return undefined
+  const [ran, meant] = [familyOf(runs), familyOf(sent)]
+  if (ran && meant && ran !== meant) return { from: sent, isLater: true }
+  return was && (familyOf(was) ?? was) !== (meant ?? sent) ? { from: was, isLater: false } : undefined
 }
 
 /** Claude Code's estimate of what an agent cost. One it made at another model's rates is no figure for this one. */
 export const knownCost = ({ usd = 0, unpriced }: Agent): number => (unpriced ? 0 : usd)
+/** The same as a figure, '' where none is known. */
+export const costOf = ({ usd, unpriced }: Pick<Agent, 'usd' | 'unpriced'>): string => (unpriced ? 'no price' : usd ? money(usd) : '')
 /** Whether a sum with this agent in it is only the least it can be. */
-export const isCostOpen = ({ usd, unpriced, ms }: Agent): boolean => !!unpriced || (ms !== undefined && usd === undefined)
+export const isCostOpen = ({ usd, unpriced, ms, status }: Agent): boolean => !!unpriced || (usd === undefined && (ms !== undefined || status === 'ended'))
 
 const isOn = (name: string, model: string): boolean => (familyOf(model) ? familyOf(name) === familyOf(model) : model.toLowerCase().includes(name.toLowerCase()))
 
-export function ladderOf(view: Routes | undefined, agents: readonly Agent[]): Ladder {
+export function ladderOf(view: Routes | undefined, agents: readonly Agent[], past: readonly Past[] = []): Ladder {
   const listed: readonly Listed[] = view?.rungs ?? []
   const rungs: Rung[] = [...listed].reverse().map(({ name, work, out }) => ({ name, ...(work ? { work } : {}), ...(out ? { out } : {}), count: 0, usd: 0, isShort: false }))
   const on = (model: string): number => {
@@ -48,13 +56,18 @@ export function ladderOf(view: Routes | undefined, agents: readonly Agent[]): La
     const route = routeOf(view, agent)
     const model = modelOf(agent, route)
     if (!model) return []
-    const [at, was] = [on(model), movedFrom(route, model)]
+    const [at, move] = [on(model), moveOf(route, model)]
     const rung = rungs[at]!
     rung.count++
     rung.usd += knownCost(agent)
     rung.isShort ||= isCostOpen(agent)
-    return [{ state: stateOf(agent.status), at, ...(was && on(was) !== at ? { from: on(was) } : {}) }]
+    return [{ state: stateOf(agent.status), at, ...(move && on(move.from) !== at ? { from: on(move.from) } : {}) }]
   })
+  for (const { model, count, usd, isOpen } of past) {
+    if (!model) continue
+    const rung = rungs[on(model)]!
+    Object.assign(rung, { count: rung.count + count, usd: rung.usd + usd, isShort: rung.isShort || !!isOpen })
+  }
   return { rungs, beads }
 }
 
@@ -81,7 +94,18 @@ function merged(parts: readonly Part[]): Part[] {
   return out
 }
 
-/** The ladder's lines in a terminal, each `width` cells. `frame` moves a light along the rail to each agent at work; without one it is still. */
+/** The words of `text` in lines of `room` cells, each as full as it gets. */
+export function folded(text: string, room: number): string[] {
+  const lines = ['']
+  for (const word of text.split(' ')) {
+    const last = lines.at(-1)!
+    if (last && last.length + 1 + word.length > room) lines.push(word)
+    else lines[lines.length - 1] = last ? `${last} ${word}` : word
+  }
+  return lines
+}
+
+/** The ladder's lines in a terminal, each `width` cells: one for each model, or more where its words need them. `frame` moves a light along the rail to each agent at work; without one it is still. */
 export function ladderLines(ladder: Ladder, width: number, look: Look, frame?: number): Part[][] {
   const { rungs, beads } = ladder
   const names = Math.max(0, ...rungs.map(({ name }) => modelName(name).length))
@@ -93,11 +117,13 @@ export function ladderLines(ladder: Ladder, width: number, look: Look, frame?: n
   const step = Math.max(1, Math.min(WIDEST, Math.floor((room - 1) / Math.max(1, beads.length))))
   const shown = beads.slice(-Math.floor((room - 1) / step))
   const [rail, light, gap] = look === 'plain' ? ['-', '=', '.'] : ['─', '━', '╌']
-  return rungs.map((rung, row) => {
+  return rungs.flatMap((rung, row): Part[][] => {
     const [mark, name] = chip(rung.name, look, !!rung.out)
     const head: Part[] = [mark!, { ...name!, text: `${name!.text.padEnd(names)}  ` }]
     const said = rung.out ?? (beads.length ? undefined : rung.work)
-    if (said && !rung.count && !shown.some(bead => bead.from === row)) return [...head, { text: said.slice(0, Math.max(0, width - size(head))), dim: true }]
+    if (said && !rung.count && !shown.some(bead => bead.from === row)) {
+      return folded(said, width - size(head)).map((text, at) => [...(at ? [{ text: ' '.repeat(size(head)) }] : head), { text, dim: true }])
+    }
     const bare: Part = { text: rung.out ? gap : rail, color: 'subtle' }
     const cells = shown.flatMap((bead): Part[] => {
       const isLit = bead.state === 'working' && bead.at === row && frame !== undefined
@@ -108,6 +134,6 @@ export function ladderLines(ladder: Ladder, width: number, look: Look, frame?: n
     const tail: Part = { ...bare, text: bare.text.repeat(Math.max(0, room - size(cells))) }
     const tally = tallies[row]!
     const sums: Part[] = right ? [{ text: `  ${tally.count.padStart(counts)}` }, ...(isWide && costs ? [{ text: `  ${tally.cost.padStart(costs)}`, dim: true as const }] : [])] : []
-    return merged([...head, ...cells, tail, ...sums])
+    return [merged([...head, ...cells, tail, ...sums])]
   })
 }

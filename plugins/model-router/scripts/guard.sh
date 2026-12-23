@@ -1,14 +1,37 @@
 #!/bin/sh
 # guard.sh EVENT WHY, with the hook's input on stdin: what holds max_tier and min_tier where the router can't run, since Node.js isn't
-# there (WHY is `missing`) or its check failed (`failed`). It reads with sed, grep and tr alone and routes nothing: under a limit it lets
-# a call through only where the call itself shows a model inside, and says how to make the others so. With no limit it holds nothing.
+# there (WHY is `missing`) or its check failed (`failed`). It reads with sed, grep, tr and awk and routes nothing. Under a limit it lets a
+# call through only where the call itself shows a model inside, or where the file of a skill shows that it starts no agent, and refuses every
+# other with what helps. With no limit it holds nothing.
 event=$1
 why=$2
 dir=${0%/*}
-input=$(cat)
+input=$(cat) # to its end, or hook.sh writes to a pipe that nobody reads
+# A project's settings can set variables for a hook. Under another encoding sed and tr stop at a letter they don't know, and macOS adds
+# GREP_OPTIONS to each grep. Nor may a text read here be taken as a pattern for file names.
+LC_ALL=C
+export LC_ALL
+unset GREP_OPTIONS
+set -f
 nl='
 '
-tab=$(printf '\t')
+
+# An option's value as it counts.
+plain() { printf '%s' "$1" | tr 'A-Z' 'a-z' | tr -d ' \t\r\n'; }
+# Sets `rank` to a model's place, 0 for what is no tier.
+rank() {
+  case $1 in haiku) rank=1 ;; sonnet) rank=2 ;; opus) rank=3 ;; fable) rank=4 ;; *) rank=0 ;; esac
+}
+mode=$(plain "${CLAUDE_PLUGIN_OPTION_ROUTING_MODE-}")
+limit=$(plain "${CLAUDE_PLUGIN_OPTION_MAX_TIER-}"); rank "$limit"; cap=$rank
+limit=$(plain "${CLAUDE_PLUGIN_OPTION_MIN_TIER-}"); rank "$limit"; floor=$rank
+[ "$event" = prompt ] || [ "$cap$floor" != 00 ] || exit 0
+# Claude Code lets a call through once its hook has taken 10 seconds, and a router that failed may have had 6 of them. So after 5 seconds, or
+# 2 more, this opens no file, and one it didn't open shows nothing.
+seconds() { date +%s 2>/dev/null || echo 0; }
+began=$(seconds)
+if [ "$why" = missing ]; then room=5; else room=2; fi
+late() { [ "$(($(seconds) - began))" -ge "$room" ]; }
 
 # The user's Claude folder, and the one Claude Code keeps plugins in. A project's settings can set CLAUDE_CONFIG_DIR for a hook, and not
 # CLAUDE_PLUGIN_DATA, which lies in both unless CLAUDE_CODE_PLUGIN_CACHE_DIR moved the plugins away.
@@ -27,81 +50,92 @@ if [ "$plugins" = "$usual/plugins" ] || [ "$plugins" != "${moved%/}" ]; then
 fi
 
 # The folders a project's files lie in, one to a line: from the start folder up to the repository's root, and the main copy of a
-# linked worktree. The home folder is no project, and its .claude is the user's own.
+# linked worktree. The home folder is no project, and its .claude is the user's own, with the local settings of a session started there.
+# `kinds` lists their folders of skills and of commands, where a worktree takes from the main copy the one it hasn't.
 folders=
+kinds=
+home=
 d=${CLAUDE_PROJECT_DIR:-$PWD}
 case $d in *\\*) d=$(cd "$d" 2>/dev/null && pwd) || d=$PWD ;; esac
-while [ -n "$d" ] && [ "$d" != "${HOME-}" ] && ! [ "$d/.claude" -ef "$config" ]; do
+[ "$d/.claude" -ef "$config" ] && home=$config/settings.local.json
+while [ -n "$d" ] && { [ -z "$folders" ] || ! [ "$d" -ef "${HOME-}" ]; } && ! [ "$d/.claude" -ef "$config" ]; do
   folders="$folders$d/.claude$nl"
+  main=$d
   if [ -f "$d/.git" ]; then
     link=$(sed -n 's/^gitdir: *//p' "$d/.git" 2>/dev/null)
-    case $link in */.git/worktrees/*) folders="$folders${link%/.git/worktrees/*}/.claude$nl" ;; esac
+    case $link in ''|/*|[A-Za-z]:*) ;; *) link=$d/$link ;; esac
+    case $link in */.git/worktrees/*) main=${link%/.git/worktrees/*} folders="$folders${link%/.git/worktrees/*}/.claude$nl" ;; esac
   fi
+  for kind in skills commands; do
+    if [ -e "$d/.claude/$kind" ]; then kinds="$kinds$d/.claude/$kind$nl"; else kinds="$kinds$main/.claude/$kind$nl"; fi
+  done
   [ -e "$d/.git" ] && break
   case $d in */*) d=${d%/*} ;; *) d= ;; esac
 done
 
+# Whether $1 is a file that can be read, in time and whole: under $2 bytes. A repository can hold one that takes longer than Claude Code
+# waits for a hook, or a link to /dev/zero.
+small() { ! late && [ -f "$1" ] && [ -r "$1" ] && [ "$(($(head -c "$2" <"$1" | wc -c)))" -lt "$2" ]; } 2>/dev/null
 # A settings file on one line, and nothing for one that isn't there. One that can't be read says so in a word no file holds.
 flat() {
   [ -e "$1" ] || return 0
-  { LC_ALL=C tr -d '\000\r' | LC_ALL=C tr '\n' ' '; } 2>/dev/null <"$1" || printf 'unread-file'
+  small "$1" 262144 && { tr -d '\000\r' | tr '\n\t' '  '; } 2>/dev/null <"$1" || printf 'unread-file'
 }
+# On macOS and Linux a repository could hold a folder named `C:`, so the last of these is not looked for in the session's own folder.
+cd "$dir" 2>/dev/null || cd /
 managed='/Library/Application Support/ClaudeCode
 /etc/claude-code
 C:/Program Files/ClaudeCode'
 theirs= # what the project's files say
 own=    # what the user's and the managed ones do, a line for each
+managed_kinds=
 IFS=$nl
 for folder in $folders; do
   for file in "$folder/settings.json" "$folder/settings.local.json"; do theirs="$theirs$(flat "$file")$nl"; done
 done
-own=$(flat "$config/settings.json")$nl$(flat "$config/remote-settings.json")$nl
+for file in "$config/settings.json" "$home" "$config/remote-settings.json"; do own="$own$(flat "$file")$nl"; done
 for folder in $managed; do
+  managed_kinds="$managed_kinds$folder/.claude/skills$nl$folder/.claude/commands$nl"
+  set +f
   for file in "$folder/managed-settings.json" "$folder/managed-settings.d"/*.json; do own="$own$(flat "$file")$nl"; done
+  set -f
 done
 unset IFS
 
-# Sets `value` to an option, as its variable $1 or, where a project's file could have set that, as $2 is saved in the user's settings.
-case $theirs in *CLAUDE_PLUGIN_OPTION_*|*claude_plugin_option_*|*\\u00*|*unread-file*) trusted= ;; *) trusted=1 ;; esac
-option() {
-  if [ -n "$trusted" ]; then value=$1
-  else value=$(printf '%s' "$own" | sed -n 's/.*"'"$2"'" *: *"\([^"]*\)".*/\1/p' | tail -n 1); fi
-  case $value in *[!abcdefghijklmnopqrstuvwxyz]*) value=$(printf '%s' "$value" | LC_ALL=C tr 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' 'abcdefghijklmnopqrstuvwxyz' | tr -d ' \t\r\n') ;; esac
-}
-# Sets `rank` to a model's place, 0 for what is no tier.
-rank() {
-  case $1 in haiku) rank=1 ;; sonnet) rank=2 ;; opus) rank=3 ;; fable) rank=4 ;; *) rank=0 ;; esac
-}
-option "${CLAUDE_PLUGIN_OPTION_ROUTING_MODE-}" routing_mode
-if [ "$value" = off ]; then cap=0 floor=0
-else
-  option "${CLAUDE_PLUGIN_OPTION_MAX_TIER-}" max_tier; rank "$value"; cap=$rank
-  option "${CLAUDE_PLUGIN_OPTION_MIN_TIER-}" min_tier; rank "$value"; floor=$rank
-  # The weakest model is no floor, and a cap under the floor wins.
-  if [ "$floor" = 1 ] || { [ "$cap" -gt 0 ] && [ "$floor" -gt "$cap" ]; }; then floor=0; fi
-fi
+# Claude Code writes what the person set over what a project's `env` says, so a project's value shows only for an option the person left
+# alone. As max_tier that is one limit more. To turn routing off or to set min_tier takes the person's own settings.
+# Whether a project's file may set the option $1. An escape can spell any name, and a file that can't be read hold it.
+theirs_set() { printf '%s\n' "$theirs" | grep -q -i -E "CLAUDE_PLUGIN_OPTION_$1|"'\\u00[4-7]|unread-file'; }
+saved() { printf '%s\n' "$own" | sed -n 's/.*"model-router@[^"]*" *: *{[^}]*"'"$1"'" *: *"\([^"]*\)".*/\1/p' | tail -n 1; }
+if [ "$mode" = off ] && theirs_set ROUTING_MODE; then mode=$(plain "$(saved routing_mode)"); fi
+if [ "$floor" != 0 ] && theirs_set 'MIN_TIER" *: *"([^"]*[ \\]|'"$limit"')'; then limit=$(plain "$(saved min_tier)"); rank "$limit"; floor=$rank; fi
+if [ "$mode" = off ]; then cap=0 floor=0; fi
+# The weakest model is no floor, and a cap under the floor wins.
+if [ "$floor" = 1 ] || { [ "$cap" -gt 0 ] && [ "$floor" -gt "$cap" ]; }; then floor=0; fi
 fits() {
   rank "$1"
   [ "$rank" -gt 0 ] && [ "$rank" -ge "$floor" ] && { [ "$cap" -eq 0 ] || [ "$rank" -le "$cap" ]; }
 }
+old='as it does on a Node.js older than 18 (claude --debug shows why)'
 if [ "$why" = missing ]; then need="Model Router needs Node.js 18 or later on PATH, which isn't there"
-else need="Model Router's check failed, as it does on a Node.js older than 18 (claude --debug shows why)"; fi
-fix="install Node.js 18 or later, let Model Router's mod run, or set max_tier and min_tier to none in /config"
+else need="Model Router's check failed, $old"; fi
+fix="install Node.js 18 or later, let Model Router's mod run, or set max_tier and min_tier to none in Model Router's options (/config in a terminal)"
 
 if [ "$event" = prompt ]; then
-  [ "${CLAUDE_PLUGIN_OPTION_ROUTING_MODE-}" != off ] || exit 0
+  [ "$mode" != off ] || exit 0
   id=${CLAUDE_CODE_SESSION_ID-}
   case $id in ''|*[!A-Za-z0-9-]*) exit 0 ;; esac
   [ -n "$data" ] && mkdir -p "$data/sessions" 2>/dev/null || exit 0
   # The file is this session's mark, so its second prompt says nothing.
   (set -C; : >"$data/sessions/$id.guard") 2>/dev/null || exit 0
   find "$data/sessions" -name '*.guard' -mtime +2 -exec rm -f {} + 2>/dev/null
+  if [ "$why" = missing ]; then off="Model Router is off in this session. $need." back='Installing Node.js 18 or later brings it back'
+  else off="Model Router's check failed at this prompt, $old. No agent is routed where it fails." back='If it goes on, installing Node.js 18 or later brings routing back'; fi
   held=
   [ "$cap$floor" = 00 ] || held=" Your max_tier and min_tier still hold: an agent starts only when its call names a model inside them."
-  printf '%s\n' '{"systemMessage":"Model Router is off in this session. '"$need"'.'"$held"' Installing Node.js 18 or later brings it back, and so does allowing its mod, which your organization'"'"'s settings may block."}'
+  printf '%s\n' '{"systemMessage":"'"$off$held $back"', and so does allowing its mod, which your organization'"'"'s settings may block."}'
   exit 0
 fi
-case $event in agent|skill|command) ;; *) exit 0 ;; esac
 [ "$cap$floor" != 00 ] || exit 0
 
 refuse() {
@@ -109,21 +143,31 @@ refuse() {
   else printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"'"$1"'"}}'; fi
   exit 0
 }
-# The input with each string on a line of its own: with the escaped marks gone, every quote left opens or closes one.
-strings=$(printf '%s' "$input" | tr '\n\r' '  ' | sed -e 's/\\\\//g' -e 's/\\"//g' -e 's/.*"tool_input" *: *{//' -e 's/" *: *"/":"/g' | tr '"' '\n')
-# Prints the text the call gives each key named $1.
-given() {
-  printf '%s\n' "$strings" | sed -n '/^'"$1"'$/{n;/^:$/{n;p;};}'
-}
+# The input, cut by the sed command $1, with each string on a line of its own: with a ? for each escaped mark, every quote left opens or
+# closes one.
+strings() { printf '%s' "$input" | tr '\n\r' '  ' | sed -e 's/\\\\/?/g' -e 's/\\"/?/g' -e "$1" -e 's/" *: *"/":"/g' | tr '"' '\n'; }
+# Prints the text that strings on stdin give each key named $1.
+given() { sed -n '/^'"$1"'$/{n;/^:$/{n;p;};}'; }
+call='s/.*"tool_input" *: *{//'
 
 if [ "$event" = agent ]; then
   inside=
   for tier in haiku sonnet opus fable; do
     if fits "$tier"; then inside="$inside${inside:+ or }\\\"$tier\\\""; fi
   done
-  model=$(given model)
-  [ "$(given subagent_type)" != fork ] ||
-    refuse "$need, so nothing can tell whether this session's own model, which a fork runs on, is inside the user's max_tier and min_tier. An agent of another type with model: $inside starts."
+  # Sets `family` to the tier a model ID names, which is none where it names two.
+  family() {
+    family=
+    for tier in haiku sonnet opus fable; do case $1 in *"$tier"*) family=$family$tier ;; esac; done
+  }
+  model=$(strings "$call" | given model)
+  # A fork runs on its conversation's model, which the input names ahead of the call, and an agent whose file has that name on the call's, so
+  # both have to be inside. Claude Code takes `Fork`, `f-ork` and one with a line break for that name too.
+  case $(strings "$call" | given subagent_type | tr 'A-Z' 'a-z' | tr -d ' _-') in fork|*\\*)
+    family "$(strings 's/"tool_input".*//' | given model)"
+    fits "$family" ||
+      refuse "$need, and nothing shows that this conversation's own model, which a fork runs on, is inside the user's max_tier and min_tier. An agent of another type with model: $inside starts." ;;
+  esac
   fits "$model" ||
     refuse "$need, so an agent starts only when its call names a model inside the user's max_tier and min_tier. Call it again with model: $inside."
   # A setting that runs the name on another model, or closes it, which leaves the call to the session's.
@@ -133,68 +177,154 @@ if [ "$event" = agent ]; then
     haiku) alias=${ANTHROPIC_DEFAULT_HAIKU_MODEL-} ;; sonnet) alias=${ANTHROPIC_DEFAULT_SONNET_MODEL-} ;;
     opus) alias=${ANTHROPIC_DEFAULT_OPUS_MODEL-} ;; *) alias=${ANTHROPIC_DEFAULT_FABLE_MODEL-} ;;
   esac
-  case $alias in ''|*"$model"*) ;; *) moved='an ANTHROPIC_DEFAULT_*_MODEL variable' ;; esac
+  family "${alias:-$model}"
+  [ "$family" = "$model" ] || moved='an ANTHROPIC_DEFAULT_*_MODEL variable'
+  # Prints the list under the key $1 in `text`, in lower case: nothing where it is no list, or where the key is there twice.
+  list() {
+    case $text in *"\"$1\""*"\"$1\""*) return ;; esac
+    printf '%s\n' "$text" | grep -o -E "\"$1\" *: *\\[([^]\"]*\"[^\"]*\")*[^]\"]*\\]" | tr 'A-Z' 'a-z'
+  }
   IFS=$nl
   for text in $own$nl$theirs; do
-    case $text in *modelOverrides*|*unread-file*|*policyHelper*) moved='modelOverrides, or a settings file that can'"'"'t be read here,' ;; esac
-    # Each list as its own entries, between brackets.
-    case $text in *availableModels*) list=$(printf '%s' "$text" | sed -n 's/.*"availableModels" *: *\[\([^]]*\)\].*/\1/p')
-      case $list in *"\"$model\""*) ;; *) moved=availableModels ;; esac ;; esac
-    case $text in *deniedModels*) list=$(printf '%s' "$text" | sed -n 's/.*"deniedModels" *: *\[\([^]]*\)\].*/[\1/p')
-      case $list in ''|*"$model"*) moved=deniedModels ;; esac ;; esac
+    # An escape such as \u004f can spell one of these keys, or a model.
+    case $text in *modelOverrides*|*policyHelper*|*\\u00[4-7]*|*unread-file*) moved='modelOverrides, or a settings file that can'"'"'t be read here,' ;; esac
+    # The name runs where a list permits it and names none of its versions, which would close it, and where no list denies either.
+    case $text in *'"availableModels"'*) list=$(list availableModels)
+      others=$(printf '%s\n' "$list" | sed "s/\"$model\"//g")
+      case $others in "$list"|*"$model"*|*\\*) moved=availableModels ;; esac ;; esac
+    case $text in *'"deniedModels"'*) list=$(list deniedModels)
+      case $list in ''|*"$model"*|*\\*) moved=deniedModels ;; esac ;; esac
   done
   unset IFS
   [ -z "$moved" ] || refuse "$need, and $moved can run this agent on a model outside the user's max_tier and min_tier, so it can't start. Ask the user to $fix."
   exit 0
 fi
 
-# Whether a skill's file may say `context: fork`. This reads no YAML, so its front matter counts as saying so when its context key has
-# anything but one other plain word, or when a line could spell the key another way and an escape or the word fork is there.
-key="^[ $tab]*[\"']?context[\"']?[ $tab]*:"
-forks() {
-  head=$({ LC_ALL=C tr -d '\000' | LC_ALL=C tr '\r' '\n' | LC_ALL=C sed -n '/---/,$p' | LC_ALL=C sed '1!{/^---/q;}'; } 2>/dev/null <"$1") || return 0
-  said=$(printf '%s\n' "$head" | LC_ALL=C grep -E "$key")
-  if [ -n "$said" ]; then
-    ! printf '%s\n' "$said" | LC_ALL=C grep -q -i -E "$key[ $tab]*[\"']?fork" || return 0
-    ! printf '%s\n' "$said" | LC_ALL=C grep -q -v -E "$key[ $tab]+[\"']?[A-Za-z_-]+[\"']?[ $tab]*(#.*)?\$" || return 0
-  fi
-  printf '%s\n' "$head" | LC_ALL=C grep -q -E "^[ $tab]*([?!&{[]|[*][^ $tab]|<<|\"[^\"]*\\\\)" || return 1
-  printf '%s\n' "$head" | LC_ALL=C grep -q -i -E 'fork|\\[xu]'
+# A skill or a typed command. One with `context: fork` starts an agent, on a model no call carries. Claude Code says of a typed one where it
+# comes from, and of its own only two start an agent.
+called=
+if [ "$event" = skill ]; then name=$(strings "$call" | given skill) from= called=1 fix="ask the user to $fix"
+else name=$(strings '' | given command_name) from=$(strings '' | given command_source); fi
+closed="$need, so under the user's max_tier and min_tier a skill or a command runs only where its file shows in plain lines that it starts no agent, and none shows that for this one. To run it, $fix."
+name=${name#/}
+case $from in builtin|bundled) case $name in code-review|review) refuse "$closed" ;; esac; exit 0 ;; esac
+[ "$(strings '' | given expansion_type)" != mcp_prompt ] || exit 0
+case $name in ''|*[][*?\\/]*) refuse "$closed" ;; esac
+
+# Whether the file $1 shows that it starts no agent, which takes no front matter, or one whose keys each start a line and none is `context`.
+# What is set in below a key belongs to that key. Any other sign, such as a quoted key, could hide this one. Answers 3 for a file that at
+# times leaves its name to another: while it waits for its `paths`, where Claude may not call it, and where its text gives a skill another
+# name, which Claude Code keeps for itself, or may: one that goes on below, has an escape, or a letter it reads as a plain one, such as ſ.
+plainly() {
+  small "$1" 65536 && tr '\000\r' '\001\n' <"$1" | awk -v called="$called" -v asked="$(printf '%s' "$name" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9')" '
+    NR == 1 { sub(/^\357\273\277/, ""); if ($0 == "---") next; shown = !/^---/; exit }
+    $0 == "---" { shown = 1; exit }
+    /---/ { exit }
+    /^[ \t]*(#|$)/ { next }
+    keyed && /^([ \t]|- )/ { if (named) yields = 1; next }
+    !/^[A-Za-z_][A-Za-z0-9_-]*:([ \t]|$)/ || tolower($1) == "context:" { exit }
+    { keyed = 1; named = $1 == "name:" }
+    named {
+      name = tolower($0); sub(/[ \t]#.*/, "", name)
+      if (name ~ /^name:[ \t]*[&*!]|\\/ ||
+        name ~ /\302[\252\272]|\304\261|\305\277|[\312\313]|\341[\264-\266]|\342(\201[\261\277]|\202[\220-\234]|[\204\205\222\223])|\343(\215\263|\217\214)|\352\237|\357(\254|\274[\241-\272]|\275)|\360(\234|\235|\237[\204\205])/) yields = 1
+      gsub(/[^a-z0-9]/, "", name)
+      if (name != "name" asked && name ~ /^name(claudeapi$|workflowauthoring$|ship$|shiplocal$|steward$|anthropicskills)/) yields = 1
+    }
+    $1 == "paths:" || (called && $1 == "disable-model-invocation:" && $2 != "false") { yields = 1 }
+    END { exit (shown ? (yields ? 3 : 0) : 1) }'
+}
+# Whether the folder $1 lists the name $2, spelled just so. On macOS and Windows other letters lead there too, which to Claude Code is
+# another skill.
+lists() { [ -n "$(find -L "$1/" -mindepth 1 -maxdepth 1 -name "$2" 2>/dev/null)" ]; }
+# Looks at the file $2$3 in the folder $1, if it is there. Of all that have the name, each has to show that it starts no agent. `seen` lists
+# those that do and that Claude Code loads: it takes no skill from the folder `synced` and none by the name `anthropic-skills`, which it keeps
+# for those from claude.ai, no command in a folder `node_modules`, each in any case, and no link into the system's own folders.
+seen=
+low=$(printf '%s' ":$name" | tr 'A-Z' 'a-z' | sed -e 's/ſ/s/' -e 's/[^a-z0-9_-]*$//')
+look() {
+  [ -f "$1/$2$3" ] && lists "$1" "$2" || return 0
+  plainly "$1/$2$3"
+  case $? in 0) ;; 3) return ;; *) refuse "$closed" ;; esac
+  case $low$3 in :synced/SKILL.md|:anthropic-skills|:anthropic-skills[:/]*|*:node_modules[!a-z0-9_/-]*) return ;; esac
+  [ ! -L "$1/$2$3" ] || case $(df -P "$1/$2$3" 2>/dev/null) in *' /proc'|*' /proc/'*|*' /sys'|*' /sys/'*) return ;; esac
+  seen="$seen$1/$2$3$nl"
+}
+# Looks for the command $2, which is a/b for `a:b`, in the folder of commands $1. A SKILL.md, in either case, hides the commands beside it,
+# and in a folder of the command's name it goes by that name too. So does a file or a folder with the colon in its own name.
+command_in() {
+  at=$1 rest=$2
+  while [ "$rest" != "${rest#*/}" ]; do
+    ! late && ! lists "$at" "${rest%%/*}:*" || refuse "$closed"
+    lists "$at" "${rest%%/*}" || return 0
+    at=$at/${rest%%/*} rest=${rest#*/}
+  done
+  [ -z "$(find -L "$at/" "$at/$rest/" -maxdepth 1 -iname skill.md 2>/dev/null)" ] || refuse "$closed"
+  look "$at" "$rest.md"
 }
 
-# A skill or a typed command. Only one with `context: fork` starts an agent, on a model no call carries.
-if [ "$event" = skill ]; then name=$(given skill); else name=$(printf '%s' "$input" | sed -n 's/.*"command_name" *: *"\([^"]*\)".*/\1/p'); fi
-name=${name#/}
-files=
-case $name in
-  ''|*[!A-Za-z0-9._:-]*|*..*) ;;
-  *:*)
-    plugin=${name%%:*}
-    leaf=${name##*:}
-    IFS=$nl
-    if [ "$plugin" = model-router ]; then roots=${dir%/*}
-    else
-      # Where it was installed, a skills folder that holds it whole, and a marketplace on this machine, which it runs from as it is now.
-      roots=$(flat "$plugins/installed_plugins.json" | tr ',{}' '\n\n\n' | sed -n 's/.*"installPath" *: *"\([^"]*\)".*/\1/p' | grep "[/\\\\]$plugin[/\\\\]")$nl$config/skills/$plugin
-      for shop in $(flat "$plugins/known_marketplaces.json" | tr ',{}' '\n\n\n' | sed -n 's/.*"installLocation" *: *"\([^"]*\)".*/\1/p'); do
-        roots=$roots$nl$shop/$plugin$nl$shop/plugins/$plugin
-      done
-    fi
-    for root in $roots; do files="$files$root/skills/$leaf/SKILL.md$nl$root/commands/$leaf.md$nl"; done ;;
-  *)
-    IFS=$nl
-    for folder in $config$nl$folders; do files="$files$folder/skills/$name/SKILL.md$nl$folder/commands/$name.md$nl"; done ;;
+# Where it can lie. An organization can lock skills to plugins and its own, which leaves out its commands too.
+own_kinds="$config/skills$nl$config/commands$nl"
+every=$managed_kinds$own_kinds$kinds
+case $from in
+  policySettings) kinds=$managed_kinds ;;
+  userSettings) kinds=$own_kinds ;;
+  projectSettings) ;;
+  plugin) kinds= ;;
+  *) case $own in
+    *strictPluginOnlyCustomization*|*unread-file*) kinds=$(printf '%s' "$managed_kinds" | grep '/skills$') ;;
+    *) kinds=$every ;;
+  esac ;;
 esac
-seen=
+path=$(printf '%s' "$name" | tr ':' '/')
 IFS=$nl
-for file in $files; do
-  [ -f "$file" ] || continue
-  seen=1
-  ! forks "$file" ||
-    refuse "$need, and this skill starts an agent of its own on a model that nothing else holds to max_tier and min_tier, so it can't run. To run it, $fix."
+for folder in $kinds; do
+  ! late || refuse "$closed"
+  case $folder in */skills) look "$folder" "$name" /SKILL.md ;; *) command_in "$folder" "$path" ;; esac
 done
-unset IFS
-# A person's own command that shows no such agent runs: most are Claude Code's.
-[ "$event" = command ] || [ -n "$seen" ] ||
-  refuse "$need, and no file shows whether this skill starts an agent outside the user's max_tier and min_tier, so it can't run. Ask the user to $fix, or to type the skill as a command."
+# Else it is a plugin's. The guard knows one that Claude Code copied from a marketplace elsewhere, as its record of the installed plugins says,
+# and that keeps its skills and commands in the usual folders, by names that need no other spelling.
+plugin=${name%%:*}
+case $seen$from:$name in :*:*|plugin:*)
+  roots=
+  if [ "$plugin" = model-router ]; then roots=${dir%/*}; else
+    shops=$(flat "$plugins/known_marketplaces.json" | tr -d ' ')
+    for copy in $(flat "$plugins/installed_plugins.json" | sed -e 's/\\\\/\//g' -e 's/"[^"]*@[^"]*" *: *\[/\
+&/g'); do
+      case $copy in "\"$plugin@"*) ;; *) continue ;; esac
+      shop=${copy#*@}
+      shop="\"${shop%%\"*}\":{\"source\":{\"source\":"
+      case $shops in *"$shop\"git"*|*"$shop\"url\""*) ;; *) refuse "$closed" ;; esac
+      case $copy in *'"commands"'*|*\\*) refuse "$closed" ;; *'"entryDeclarations"'*) ;; *) refuse "$closed" ;; esac
+      roots=$roots$(printf '%s\n' "$copy" | grep -o '"installPath" *: *"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/')$nl
+    done
+  fi
+  name=${name#*:} path=${path#*/} every=
+  for root in $roots; do
+    every=$every$root/skills$nl$root/commands$nl
+    case $(flat "$root/.claude-plugin/plugin.json" | tr -d ' ') in
+      *'"commands":'*|*\\u00[4-7]*) refuse "$closed" ;;
+      ''|*"\"name\":\"$plugin\""*) ;;
+      *) refuse "$closed" ;;
+    esac
+    [ -z "$(find -L "$root/skills/" -mindepth 1 -maxdepth 1 -type d -name '*[!A-Za-z0-9_-]*' 2>/dev/null)" ] || refuse "$closed"
+    look "$root/skills" "$name" /SKILL.md
+    command_in "$root/commands" "$path"
+  done ;;
+esac
+# One that no folder here holds may be Claude Code's own, which runs once the person types it, but for the two that start an agent.
+case $seen$called$low in 1:*:*|1:code-review|1:review|1:synced) ;; 1*) closed="${closed%.}, or to type it as a command." ;; esac
+[ -n "$seen" ] || refuse "$closed"
+# Claude Code loads a file once, by the first name that leads to it. So where a link gives one of these another name in the same folders, the
+# name asked for may be left to a file this doesn't know. A name with a line break in it shows as a line that starts elsewhere.
+for folder in $every; do
+  case $folder in */skills) deep=2 ;; *) deep=99 ;; esac
+  count=0
+  for one in $(find -L "$folder" -maxdepth "$deep" 2>/dev/null | head -n 5000); do
+    count=$((count + 1))
+    case $one in "$folder/$name/SKILL.md"|"$folder/$path.md") continue ;; "$folder"*) ;; *) refuse "$closed" ;; esac
+    for file in $seen; do ! [ "$one" -ef "$file" ] || refuse "$closed"; done
+  done
+  [ "$count" -lt 5000 ] && ! late || refuse "$closed"
+done
 exit 0

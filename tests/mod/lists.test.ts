@@ -8,9 +8,10 @@ const { build } = await import('../../plugins/model-router/hooks/core/config.ts'
 const { layerOf, Lists } = await import('../../plugins/model-router/hooks/core/lists.ts')
 
 const reg = build(shipped).registry
-const lists = (settings: Record<string, unknown>, pins: Record<string, string> = {}, registry = reg) =>
-  new Lists(registry, Object.fromEntries(Object.entries(settings).map(([source, raw]) => [source, layerOf(raw, source === 'policy')])), new Map(Object.entries(pins)))
-const open = (settings: Record<string, unknown>, registry = reg) => [...lists(settings, {}, registry).permitted()]
+type Settings = Record<string, Record<string, unknown>>
+const lists = (settings: Settings, pins: Record<string, string> = {}, registry = reg) =>
+  new Lists(registry, Object.fromEntries(Object.entries(settings).map(([source, raw]) => [source, layerOf(raw, source === 'policy')])), new Map(Object.entries(pins)), false)
+const open = (settings: Settings, registry = reg) => [...lists(settings, {}, registry).permitted()]
 const allow = (...availableModels: string[]) => ({ policy: { availableModels } })
 
 test('a managed list applies alone, and without one the others are joined', () => {
@@ -34,11 +35,24 @@ test('a twin\'s name neither opens nor closes the other, and a denied family tak
 })
 
 test('an entry permits its own ID and the dated one, and by its start any longer one unless the match is exact', () => {
-  const runs = (id: string, settings: object) => lists({ policy: settings }).permits('opus', id)
+  const runs = (id: string, settings: Settings[string]) => lists({ policy: settings }).permits('opus', id)
   const [loose, exact] = [{ availableModels: ['claude-opus-7'] }, { availableModels: ['claude-opus-7'], availableModelsMatch: 'exact' }]
   assert.deepEqual(['claude-opus-7', 'claude-opus-7-20270101', 'claude-opus-7-1', 'claude-opus-70'].map(id => [runs(id, loose), runs(id, exact)]),
     [[true, true], [true, true], [true, false], [false, false]])
   assert.deepEqual([runs('claude-opus-7[1m]', loose), runs('claude-opus-7', { availableModels: ['claude-opus-7[1m]'] })], [true, true])
+})
+
+test('an availableModelsMatch that is neither of its two values counts as exact, and one that is null as unset', () => {
+  const isExact = (availableModelsMatch: unknown) => lists({ policy: { availableModels: ['claude-opus-7'], availableModelsMatch } }).permits('opus', 'claude-opus-7-1') === false
+  assert.deepEqual(['exact', 'Exact', ' exact', '', true, 5, {}].map(isExact), Array(7).fill(true))
+  assert.deepEqual(['prefix', null, undefined].map(isExact), [false, false, false])
+})
+
+test('an entry that is a family\'s name after claude- permits its every version, and a twin\'s name its own, that one not under an exact match', () => {
+  const runs = (entry: string, id: string, more = {}) => lists({ policy: { availableModels: [entry], ...more } }).permits(id.includes('opus') ? 'opus' : 'fable', id)
+  const exact = { availableModelsMatch: 'exact' }
+  assert.deepEqual([runs('claude-opus', 'claude-opus-7-1'), runs('claude-opus', 'claude-opus-7-1', exact)], [true, true])
+  assert.deepEqual([runs('mythos', 'claude-mythos-7'), runs('mythos', 'claude-mythos-7', exact), runs('mythos', 'claude-fable-7')], [true, false, false])
 })
 
 test('an entry for a version turns off the one for its family', () => {
@@ -50,37 +64,57 @@ test('a deny entry catches an ID by its start, in any provider\'s form and with 
   const { permits } = { permits: (deny: string, id: string) => lists({ policy: { deniedModels: [deny] } }).permits('opus', id) }
   assert.deepEqual([permits('claude-opus-7', 'claude-opus-7-1'), permits('claude-opus-7[1m]', 'claude-opus-7'), permits('claude-opus-7', 'claude-opus-7[1m]'),
     permits('claude-opus-7', 'us.anthropic.claude-opus-7-v1:0'), permits('claude-opus-7', 'claude-opus-8')], [false, false, false, false, true])
+  assert.equal(permits('claude-opus-7', 'Claude-Opus-7-1'), false, 'whatever the case')
 })
 
-test('the names of modes open the family they stand for, and under an exact match they count for nothing', () => {
-  assert.deepEqual(open(allow('best')), ['opus'])
+test('a deny entry that ends in -0 blocks that major version alone', () => {
+  const opus = (id: string) => lists({ policy: { deniedModels: ['claude-opus-7-0'] } }).permits('opus', id)
+  assert.deepEqual(['claude-opus-7', 'claude-opus-7-20270101', 'us.anthropic.claude-opus-7-v1:0', 'claude-opus-7-1', 'claude-opus-6', 'claude-opus-70'].map(opus), [false, false, false, true, true, true])
+})
+
+test('of the names of modes, best opens the alias of Opus, opusplan that of Sonnet and default none, and under an exact match they count for nothing', () => {
+  assert.deepEqual([open(allow('best')), open(allow('opusplan')), open(allow('default'))], [['opus'], ['sonnet'], []])
   assert.deepEqual(open({ policy: { availableModels: ['best', 'opusplan', 'default', 'haiku'], availableModelsMatch: 'exact' } }), ['haiku'])
 })
 
-test('a list that can\'t be trusted closes every model where managed settings hold it, and else counts as unset', () => {
-  const long = Array(201).fill('haiku')
-  for (const policy of [{ availableModels: 'opus' }, { deniedModels: 'opus' }, { availableModels: null }, { deniedModels: long }, { deniedModels: ['x'.repeat(201)] }]) assert.deepEqual(open({ policy }), [], JSON.stringify(policy).slice(0, 50))
-  for (const user of [{ availableModels: 'opus' }, { availableModels: null }, 5, null, []]) assert.equal(open({ user }).length, 4)
-  assert.deepEqual(open({ user: { availableModels: [...long, 'opus'] } }), ['haiku'], 'an allow list is only cut')
+test('an allow list that can\'t be read closes every model where managed settings hold it, and else counts as unset', () => {
+  for (const availableModels of ['opus', null, 5, {}]) assert.deepEqual(open({ policy: { availableModels } }), [], JSON.stringify(availableModels))
+  for (const user of [{ availableModels: 'opus' }, { availableModels: null }]) assert.equal(open({ user }).length, 4)
   assert.deepEqual(open({ user: { availableModels: [5, null, 'x'.repeat(201), 'opus'] } }), ['opus'])
 })
 
+test('a deniedModels that is no list blocks nothing, and one in it that is no text is passed over', () => {
+  for (const deniedModels of ['opus', null, 5, { opus: true }]) assert.equal(open({ policy: { deniedModels } }).length, 4, JSON.stringify(deniedModels))
+  assert.deepEqual(open({ policy: { availableModels: ['opus', 'haiku'], deniedModels: 'opus' } }), ['haiku', 'opus'], 'the other list still counts')
+  assert.deepEqual(open({ policy: { deniedModels: [5, null, '', 'opus'] } }), ['haiku', 'sonnet', 'fable'])
+})
+
+test('a managed list counts whole however long it is, and one that a repository may hold is cut', () => {
+  const long = [...Array(250).fill('team-model'), 'x'.repeat(300)]
+  assert.deepEqual(open(allow(...long, 'opus')), ['opus'])
+  assert.deepEqual(open({ policy: { deniedModels: [...long, 'opus'] } }), ['haiku', 'sonnet', 'fable'])
+  assert.deepEqual(open({ project: { availableModels: ['haiku', ...long, 'opus'] } }), ['haiku'])
+})
+
 test('the lowest effort cap of any source holds, a model\'s own entry in place of its source\'s, and max is none', () => {
-  const cap = (settings: Record<string, unknown>, name = 'sonnet', id: string | null = null) => lists(settings).effortCap(name, id)
+  const cap = (settings: Settings, name = 'sonnet', id: string | null = null) => lists(settings).effortCap(name, id)
   assert.equal(cap({ user: { maxEffortLevel: 'high' }, project: { maxEffortLevel: 'medium' }, policy: { maxEffortLevel: 'max' } }), 'medium')
   assert.equal(cap({ user: { maxEffortLevel: 'low', modelSettings: { sonnet: { maxEffortLevel: 'xhigh' } } } }), 'xhigh')
   assert.equal(cap({ user: { maxEffortLevel: 'low', modelSettings: { sonnet: { maxEffortLevel: 'max' } } } }), null)
   assert.equal(cap({ user: { modelSettings: { 'claude-mythos-7': { maxEffortLevel: 'low' } } } }, 'fable'), null, 'a twin\'s entry')
   assert.deepEqual([cap({ user: { maxEffortLevel: 'turbo' } }), cap({ user: { maxEffortLevel: 3, modelSettings: 5 } }), cap({})], [null, null, null])
   const versions = { user: { modelSettings: { 'claude-sonnet-7': { maxEffortLevel: 'low' }, 'claude-sonnet-8': { maxEffortLevel: 'high' } } } }
-  assert.deepEqual([cap(versions, 'sonnet', 'claude-sonnet-7'), cap(versions, 'sonnet', 'claude-sonnet-9'), cap(versions)], ['low', null, 'high'])
+  assert.deepEqual([cap(versions, 'sonnet', 'claude-sonnet-7'), cap(versions, 'sonnet', 'claude-sonnet-9'), cap(versions)], ['low', null, null])
+  assert.equal(cap({ user: { modelSettings: { 'claude-sonnet': { maxEffortLevel: 'low' } } } }), null, 'a key Claude Code gives no model')
 })
 
-test('the effort the settings set is the highest source\'s, never max nor a top-level one of the person\'s own file', () => {
-  const saved = (settings: Record<string, unknown>, skip: never[] = []) => lists(settings).savedEffort('sonnet', null, skip)
+test('the effort the settings set is the highest source\'s, never max, and a top-level one of the person\'s own file for an older model alone', () => {
+  const saved = (settings: Settings) => lists(settings).savedEffort('sonnet', null)
   assert.deepEqual([saved({ project: { effortLevel: 'low' }, local: { effortLevel: 'high' } }), saved({ project: { effortLevel: 'max' } }), saved({ user: { effortLevel: 'low' } })], ['high', null, null])
   assert.equal(saved({ user: { effortLevel: 'high', modelSettings: { sonnet: { effortLevel: 'low' } } } }), 'low')
-  assert.equal(saved({ project: { effortLevel: 'low' }, policy: { effortLevel: 'xhigh' } }, ['policy'] as never[]), 'low')
+  const own = lists({ user: { effortLevel: 'low' } })
+  assert.deepEqual(['claude-sonnet-5-6', 'claude-sonnet-5'].map(id => own.savedEffort('sonnet', id)), [null, 'low'])
+  assert.equal(saved({ project: { effortLevel: 'low' }, policy: { effortLevel: 'xhigh' } }), 'xhigh')
 })
 
 test('only managed settings lock the effort', () => {

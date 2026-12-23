@@ -1,14 +1,15 @@
 // What the mod reads of a machine through Claude Code, and what it keeps between sessions.
 import assert from 'node:assert/strict'
-import { symlinkSync } from 'node:fs'
+import { chmodSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import './load.ts'
 import { host } from './host.ts'
 
 const { definitionFor } = await import('../../plugins/model-router/hooks/mod/agents.ts')
-const { foldersOf, homes, nothingSeen, readMachine, textOf, within } = await import('../../plugins/model-router/hooks/mod/machine.ts')
-const { count, mark, marksIn, sweep, usageOf } = await import('../../plugins/model-router/hooks/mod/storage.ts')
+const { begin, look, loopOf } = await import('../../plugins/model-router/hooks/mod/live.ts')
+const { foldersOf, homes, nothingSeen, readMachine, textOf } = await import('../../plugins/model-router/hooks/mod/machine.ts')
+const { count, mark, marksIn, sweep, usageOf, written } = await import('../../plugins/model-router/hooks/mod/storage.ts')
 const { VARIABLES } = await import('../../plugins/model-router/hooks/core/world.ts')
 
 const NOW = Date.parse('2026-12-23T12:00:00Z')
@@ -29,7 +30,7 @@ test('the nearest project file is used, up to the repository\'s root', async () 
   assert.deepEqual((await read({ files: { ...files, 'repo/a/.claude/model-router.json': { schema: 2 } } })).project, { schema: 2 })
   assert.equal((await read({ theirs: true })).project, undefined, 'a repository Git takes for another user\'s')
   assert.equal((await read({ git: false })).project, undefined)
-  assert.deepEqual((await read({ files: { 'repo/a/b/.claude/model-router.json': 'not JSON' } })).project, {})
+  assert.deepEqual((await read({ files: { 'repo/a/b/.claude/model-router.json': 'not JSON' } })).project, null)
 })
 
 test('a session started in the home folder has the user\'s file alone', async () => {
@@ -47,6 +48,8 @@ test('a settings source that fails counts as unread, and a file is read again on
   assert.equal(reads.length, before)
   write('home/.claude/model-router.json', { agents: { scout: { model: 'haiku' } } })
   assert.deepEqual((await readMachine($, seen, {})).files.user, { agents: { scout: { model: 'haiku' } } })
+  settings.user = new Error('no')
+  assert.equal((await readMachine($, seen, {})).settings.user, undefined, 'also one that was read before')
 })
 
 test('an agent\'s file is the one its offer says', async () => {
@@ -74,6 +77,15 @@ test('an agent\'s file is the one its offer says', async () => {
   assert.equal(await model('general-purpose', offer('built-in', 'general-purpose')), null)
 })
 
+test('one file that can\'t be read is passed over, as Claude Code does, and leaves the agents beside it their model', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
+  for (const [folder, source] of [['home', 'userSettings'], ['repo', 'projectSettings']] as const) {
+    const { $, top } = host({ files: { [`${folder}/.claude/agents/one.md`]: agent('one', 'model: sonnet\n'), [`${folder}/.claude/agents/locked.md`]: agent('locked') } })
+    chmodSync(join(top, `${folder}/.claude/agents/locked.md`), 0)
+    assert.equal((await definitionFor($, nothingSeen(), 'one', offer(source, 'one'))).model, 'sonnet')
+    assert.equal((await definitionFor($, nothingSeen(), 'locked', offer(source, 'locked'))).unread, true)
+  }
+})
+
 test('counts and marks made at once all land, from two sessions too', async () => {
   const { $ } = host()
   const other = { ...$ }
@@ -83,12 +95,47 @@ test('counts and marks made at once all land, from two sessions too', async () =
   assert.deepEqual(await marksIn($), { opus: { fails: 1 } })
 })
 
+test('changes that wait behind a write go out as one, and a store that is busy or that others write to is tried again', async () => {
+  const { $, store } = host()
+  await count($, NOW, day => ({ ...day }))
+  let [writes, busy] = [0, 3]
+  $.store = { ...store, set: async (...args: [string, unknown, any]) => {
+    writes++
+    if (busy-- > 0) {
+      if (busy === 1) throw new Error('no lock in time')
+      await store.set(args[0], await store.get(args[0]))
+    }
+    return store.set(...args)
+  } }
+  for (let n = 0; n < 40; n++) void count($, NOW, day => ({ ...day, errors: day.errors + 1 }))
+  await written()
+  assert.equal((await usageOf($, NOW, 1))[0]![1].errors, 40)
+  assert.equal(writes, 4)
+})
+
 test('a store that fails costs the count alone', async () => {
   const { $ } = host()
   $.store = { get: async () => { throw new Error('full') }, keys: async () => { throw new Error('full') } }
   await count($, NOW, day => ({ ...day, errors: 1 }))
   await sweep($, NOW)
   assert.deepEqual([await marksIn($), await usageOf($, NOW, 7)], [{}, []])
+})
+
+test('what is damaged in a record counts for nothing and is written over, and the rest stands', async () => {
+  const { $, store } = host()
+  await count($, NOW, day => ({ ...day, errors: 1 }))
+  const key = (await store.keys())[0]!
+  const whole = await store.get(key) as object
+  const { noPrice: _, ...lacks } = whole as { noPrice: unknown }
+  const cases: [unknown, number][] = [[5, 0], ['x', 0], [[], 0], [{}, 0], [{ ...whole, agents: null }, 1], [{ ...whole, agents: [] }, 1], [lacks, 1]]
+  for (const [damaged, errors] of cases) {
+    await store.set(key, damaged)
+    assert.deepEqual((await usageOf($, NOW, 1))[0]![1], { ...whole, errors }, JSON.stringify(damaged))
+    await count($, NOW, day => ({ ...day, errors: day.errors + 1 }))
+    assert.deepEqual(await store.get(key), { ...whole, errors: errors + 1 })
+  }
+  await store.set('health', 5)
+  assert.deepEqual(await marksIn($), {})
 })
 
 test('usage is kept by day and dropped after half a year', async () => {
@@ -104,15 +151,7 @@ test('the folders follow the config folder and a linked worktree\'s main copy', 
   const { $, top } = host({ at: 'tree/a', git: false, env: { CLAUDE_CONFIG_DIR: '/elsewhere/' } })
   assert.equal((await homes($)).config, '/elsewhere')
   $.vcs.detect = async () => ({ root: join(top, 'tree'), mainRoot: join(top, 'repo') })
-  assert.deepEqual(await foldersOf($, nothingSeen(), ''), { root: join(top, 'tree/a'), near: [join(top, 'tree/a'), join(top, 'tree')], main: join(top, 'repo') })
-})
-
-test('a wait ends when it settles, either way, or when its time is up', async () => {
-  const { $ } = host()
-  assert.equal(await within($, Promise.reject(new Error('no')), 10_000), true)
-  assert.equal(await within($, new Promise(() => {}), 1), false)
-  $.clock.after = () => { throw new Error('no clock') }
-  assert.equal(await within($, Promise.resolve(), 1), true)
+  assert.deepEqual(await foldersOf($, nothingSeen(), ''), { root: join(top, 'tree/a'), near: [join(top, 'tree/a'), join(top, 'tree')], up: [join(top, 'tree/a'), join(top, 'tree')], main: join(top, 'repo') })
 })
 
 test('a settings source that hangs holds one call for its time, and none after it', async () => {
@@ -148,9 +187,9 @@ test('a file past its limit is not read, and one read by its head is', async () 
   assert.deepEqual([await text('a.md', { max: 5 }), await text('a.md', { max: 4 }), await text('a.md', { max: 4, head: 3 })], ['12345', null, '123'])
   assert.deepEqual([await text('folder', {}), await text('none.md', {})], [null, null])
   const project = async (size: number) => (await readMachine(host({ files: { 'repo/.claude/model-router.json': '{"schema":1}'.padEnd(size) } }).$, nothingSeen(), {})).files.project
-  assert.deepEqual([await project(64 * 1024), await project(64 * 1024 + 1)], [{ schema: 1 }, {}])
+  assert.deepEqual([await project(64 * 1024), await project(64 * 1024 + 1)], [{ schema: 1 }, undefined])
   const { $: big } = host({ files: { 'home/.claude/model-router.json': '{"schema":1}'.padEnd(4 * 1024 * 1024 + 1) } })
-  assert.deepEqual((await readMachine(big, nothingSeen(), {})).files.user, {})
+  assert.deepEqual((await readMachine(big, nothingSeen(), {})).files.user, undefined)
 })
 
 test('a project folder that leads to the user\'s own files holds no project file', async () => {
@@ -170,6 +209,7 @@ test('a home folder kept in Git is no project, and links lead to the same folder
   }
   assert.deepEqual(await near('home/sub', 'home', 'home'), ['home/sub'])
   assert.deepEqual(await near('home/sub', 'home', 'me'), ['home/sub'])
+  assert.deepEqual(await near('home/sub/deep', '', 'home'), ['home/sub/deep'], 'nor is one that holds the home folder')
   assert.deepEqual(await near('home/sub', 'home', ''), ['home/sub', 'home'])
   assert.deepEqual(await near('link/a', 'repo', 'home'), ['repo/a', 'repo'])
 })
@@ -188,7 +228,8 @@ test('the folders are found once for each folder the session is in, and alone wh
   $.process.run = async () => { throw new Error('no git') }
   assert.deepEqual((await foldersOf($, nothingSeen(), '')).near, [join(top, 'repo/a')])
   $.vcs.detect = async () => { throw new Error('no') }
-  assert.deepEqual(await foldersOf($, nothingSeen(), ''), { root: join(top, 'repo/a'), near: [join(top, 'repo/a')], main: null })
+  const { near, main } = await foldersOf($, nothingSeen(), '')
+  assert.deepEqual({ near, main }, { near: [join(top, 'repo/a')], main: null })
 })
 
 test('Windows paths and variable names are read as Windows writes them', async () => {
@@ -200,9 +241,12 @@ test('Windows paths and variable names are read as Windows writes them', async (
   $.vcs.detect = async () => ({ root: 'C:\\work\\repo', mainRoot: 'C:\\work\\main' })
   $.fs.stat = async (path: string) => ({ kind: 'file', size: 0, mtimeMs: 0, realPath: path.replaceAll('/', '\\').replace('C:\\link', 'C:\\work\\repo') })
   $.fs.read = async (path: string) => (path.endsWith('models.json') ? '{}' : '{"schema":1}')
-  assert.deepEqual(await foldersOf($, nothingSeen(), ''), { root: 'C:/link/a', near: ['C:/work/repo/a', 'C:/work/repo'], main: 'C:/work/main' })
+  assert.deepEqual(await foldersOf($, nothingSeen(), ''), { root: 'C:/link/a', near: ['C:/work/repo/a', 'C:/work/repo'], up: ['C:/work/repo/a', 'C:/work/repo'], main: 'C:/work/main' })
   $.vcs.detect = async () => ({ root: 'C:\\work\\repo', mainRoot: 'C:\\work\\repo' })
   assert.equal((await foldersOf($, nothingSeen(), '')).main, null, 'the main copy itself')
+  $.vcs.detect = async () => null
+  assert.deepEqual((await foldersOf($, nothingSeen(), '')).up, ['C:/work/repo/a', 'C:/work/repo', 'C:/work', 'C:/'])
+  $.vcs.detect = async () => ({ root: 'C:\\work\\repo', mainRoot: 'C:\\work\\repo' })
   assert.equal((await readMachine($, nothingSeen(), {})).anyCase, true)
   assert.equal((await readMachine(host().$, nothingSeen(), {})).anyCase, false)
   $.session.root = async () => 'C:\\Users\\me'
@@ -210,34 +254,79 @@ test('Windows paths and variable names are read as Windows writes them', async (
   assert.deepEqual(Object.keys((await readMachine($, nothingSeen(), {})).files), ['shipped', 'user'], 'started in the home folder')
 })
 
-const deep = (levels: number) => `repo/.claude/agents/${'d/'.repeat(levels)}one.md`
-const many = (count: number, folder: string) => Object.fromEntries(Array.from({ length: count }, (_, i) => [`repo/.claude/agents/${folder}/${i}.md`, 'x']))
+const found = async ({ $ }: ReturnType<typeof host>, source = 'projectSettings', name = 'one') => {
+  const { model, unread, ...from } = await definitionFor($, nothingSeen(), name, offer(source, name))
+  return unread ? `unread, ${from.source}` : model
+}
 
-test('an agent is looked for six folders down, among five hundred entries, and none is guessed at past that', async () => {
-  const found = async (files: Record<string, string>) => {
-    const { model, source, unread } = await definitionFor(host({ files }).$, nothingSeen(), 'one', offer('projectSettings', 'one'))
-    return unread ? `unread, ${source}` : model
-  }
-  const own = { [deep(0)]: agent('one', 'model: opus\n') }
-  assert.deepEqual([await found({ [deep(6)]: agent('one', 'model: opus\n') }), await found({ [deep(7)]: agent('one', 'model: opus\n') })], ['opus', 'unread, project'])
-  assert.equal(await found({ ...own, 'repo/.claude/agents/one.txt': agent('one', 'model: haiku\n') }), 'opus', 'only Markdown files')
-  assert.deepEqual([await found({ ...own, ...many(250, 'a'), ...many(247, 'b') }), await found({ ...own, ...many(250, 'a'), ...many(248, 'b') })], ['opus', 'unread, project'])
-  const texts = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`repo/.claude/agents/${i}.txt`, '']))
-  assert.equal(await found({ ...own, ...texts }), 'unread, project')
-  delete texts['repo/.claude/agents/0.txt']
-  assert.equal(await found({ ...own, ...texts }), 'opus')
-  const theirs = Object.fromEntries(Array.from({ length: 501 }, (_, i) => [`home/.claude/agents/a/${i}.md`, 'x']))
-  assert.equal((await definitionFor(host({ files: theirs }).$, nothingSeen(), 'one', offer('userSettings', 'one'))).source, 'user', 'still the user\'s own')
+test('an agent\'s file is looked for however deep, among five thousand entries, and none is guessed at past that', async () => {
+  const own = { 'repo/.claude/agents/one.md': agent('one', 'model: opus\n') }
+  assert.equal(await found(host({ files: { [`repo/.claude/agents/${'d/'.repeat(12)}one.md`]: agent('one', 'model: opus\n') } })), 'opus')
+  assert.equal(await found(host({ files: { ...own, 'repo/.claude/agents/one.txt': agent('one', 'model: haiku\n'), 'repo/.claude/agents/node_modules/one.md': agent('one', 'model: haiku\n') } })), 'opus', 'only what Claude Code loads')
+  const more = (count: number, folder = 'repo') => Object.fromEntries(Array.from({ length: count }, (_, i) => [`${folder}/.claude/agents/${i % 2 ? 'a' : 'b'}/${i}.md`, 'x']))
+  assert.equal(await found(host({ files: { ...own, ...more(4997) } })), 'opus')
+  assert.equal(await found(host({ files: { ...own, ...more(4998) } })), 'unread, project')
+  assert.equal(await found(host({ files: more(5001, 'home') }), 'userSettings'), 'unread, user', 'still the user\'s own')
 })
 
-test('links that lead back to their own folder end the search after five hundred entries', async () => {
-  const { $, top } = host({ files: { [deep(0)]: agent('one', 'model: opus\n') } })
-  for (let i = 0; i < 6; i++) symlinkSync('.', join(top, `repo/.claude/agents/l${i}`))
+test('a folder of agents that a link leads back to is looked through once', async () => {
+  const its = host({ files: { 'repo/.claude/agents/one.md': agent('one', 'model: opus\n'), 'repo/.claude/agents/sub/x.md': 'x', 'pack/two.md': agent('two', 'model: haiku\n') } })
+  for (const [name, to] of [['l0', '.'], ['l1', '../agents'], ['sub/up', '..'], ['pack', join(its.top, 'pack')], ['pack2', join(its.top, 'pack')]]) symlinkSync(to!, join(its.top, 'repo/.claude/agents', name!))
   let listings = 0
-  const { list } = $.fs
-  $.fs.list = (path: string) => { listings++; return list(path) }
-  assert.equal((await definitionFor($, nothingSeen(), 'one', offer('projectSettings', 'one'))).unread, true)
-  assert.ok(listings <= 500, `${listings} listings`)
+  const { list } = its.$.fs
+  its.$.fs.list = (path: string) => { listings++; return list(path) }
+  assert.deepEqual([await found(its), listings], ['opus', 3])
+  assert.equal(await found(its, 'projectSettings', 'two'), 'haiku', 'and a link that leads elsewhere is followed')
+})
+
+test('a file of agents is read again only once it changed, however many lie beside it', async () => {
+  const { $, reads, write } = host({ files: Object.fromEntries(Array.from({ length: 1200 }, (_, i) => [`repo/.claude/agents/a${i}.md`, agent(`a${i}`, 'model: haiku\n')])) })
+  const seen = nothingSeen()
+  const model = async () => (await definitionFor($, seen, 'a7', offer('projectSettings', 'a7'))).model
+  assert.deepEqual([await model(), await model(), reads.length], ['haiku', 'haiku', 1200])
+  write('repo/.claude/agents/a7.md', agent('a7', 'model: opus\n# changed\n'))
+  assert.deepEqual([await model(), reads.length], ['opus', 1201])
+})
+
+test('agents that start at once have their files looked for and read once', async () => {
+  const { $, reads } = host({ files: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`repo/.claude/agents/a${i}.md`, agent(`a${i}`, `model: ${i % 2 ? 'haiku' : 'opus'}\n`)])) })
+  const [seen, { list }] = [nothingSeen(), $.fs]
+  let listings = 0
+  $.fs.list = async (path: string) => { listings++; return list(path) }
+  const all = () => Promise.all(Array.from({ length: 40 }, async (_, i) => (await definitionFor($, seen, `a${i}`, offer('projectSettings', `a${i}`))).model))
+  assert.deepEqual([(await all()).slice(0, 2), reads.length, listings], [['opus', 'haiku'], 40, 1])
+  await all()
+  assert.deepEqual([reads.length, listings], [40, 2], 'a later one looks at what stands then')
+})
+
+test('a project\'s agents are those of each folder up to the repository\'s root, or to the home folder where there is none', async () => {
+  const files = Object.fromEntries([['home', 'athome'], ['home/w', 'up'], ['home/w/a', 'mid'], ['home/w/a/b', 'here'], ['repo', 'root'], ['', 'above']]
+    .map(([folder, name]) => [`${folder}/.claude/agents/${name}.md`, agent(name!, 'model: haiku\n')]))
+  const known = async (how: Parameters<typeof host>[0], top?: string) => {
+    const its = host({ files, ...how })
+    if (top !== undefined) its.$.vcs.detect = async () => ({ root: join(its.top, top) })
+    const models = await Promise.all(['here', 'mid', 'up', 'athome', 'root', 'above'].map(async name => [name, await found(its, 'projectSettings', name)]))
+    return models.filter(([, model]) => model === 'haiku').map(([name]) => name).join(' ')
+  }
+  assert.equal(await known({ at: 'home/w/a/b', git: false }), 'here mid up')
+  assert.equal(await known({ at: 'home/w/a/b' }, 'home'), 'here mid up', 'the home folder is kept in Git')
+  assert.equal(await known({ at: 'home/w/a/b' }, 'home/w/a'), 'here mid')
+  assert.equal(await known({ at: 'home/w/a/b', theirs: true }, 'home/w'), 'here mid up', 'Claude Code loads them from another user\'s repository too')
+  assert.equal(await known({ at: 'repo/x', git: false }), 'root above', 'outside the home folder')
+  assert.equal(await known({ at: 'home', git: false }), 'athome')
+})
+
+test('of two project folders with an agent of one name, the nearer one\'s file runs', async () => {
+  const one = (model: string, description = 'Does one.') => `---\nname: one\ndescription: ${description}\nmodel: ${model}\n---\nx`
+  const [near, far] = ['repo/a/.claude/agents/one.md', 'repo/.claude/agents/one.md']
+  const its = (files: Record<string, string>) => found(host({ at: 'repo/a/b', files }))
+  assert.equal(await its({ [near]: one('sonnet'), [far]: one('haiku') }), 'sonnet')
+  assert.equal(await its({ [near]: one('sonnet', 'Does it otherwise.'), [far]: one('haiku') }), 'haiku', 'the one whose description Claude Code gives')
+  assert.equal(await its({ [near]: one('sonnet', '|\n  Does one.'), [far]: one('haiku') }), 'haiku', 'before one whose description can\'t be read')
+  assert.equal(await its({ [near]: one('sonnet', '|\n  Does one.'), [far]: one('haiku', '|\n  Does one.') }), 'sonnet')
+  assert.equal(await its({ [near]: one('sonnet'), 'repo/a/.claude/agents/sub/one.md': one('haiku'), [far]: one('haiku') }), 'unread, project', 'nothing tells which of two in one folder runs')
+  const many = Object.fromEntries(Array.from({ length: 5001 }, (_, i) => [`repo/a/.claude/agents/${i}.txt`, '']))
+  assert.equal(await its({ ...many, [far]: one('haiku') }), 'unread, project', 'it could be among those too many to look at')
 })
 
 test('two calls that read the settings at the same moment both have them', async () => {
@@ -258,6 +347,9 @@ test('a plugin\'s agents come from its own folder and the files its manifest nam
   assert.deepEqual([await model('kin'), await model('far'), await model('out')], ['opus', 'haiku', 'unread'])
   const own = await definitionFor($, nothingSeen(), 'model-router:scout', { source: 'plugin', description: null, plugin: 'model-router@inline' })
   assert.deepEqual([own.model, own.effort], ['haiku', 'medium'])
+  write('kit2/agents/kin.md', agent('kin', 'model: haiku\n'))
+  write('home/.claude/plugins/installed_plugins.json', { plugins: { 'kit@market': [{ installPath: join(top, 'kit') }, { installPath: join(top, 'kit2') }] } })
+  assert.equal(await model('kin'), 'unread', 'two copies of it, and nothing tells which one runs')
   // Two marketplaces can hold a plugin of one name, so another one's copy isn't read for it.
   assert.equal((await definitionFor($, nothingSeen(), 'kit:kin', offer('plugin', 'kin', 'kit@other'))).unread, true)
   write('home/.claude/plugins/installed_plugins.json', { plugins: null })
@@ -270,7 +362,39 @@ test('a linked worktree also has the agents of its main copy', async () => {
   assert.equal((await definitionFor($, nothingSeen(), 'one', offer('projectSettings', 'one'))).model, 'haiku')
 })
 
-test('a write that other sessions keep beating is tried five times', async () => {
+test('a folder added to the session has agents too', async () => {
+  const { $, top } = host({ files: { 'extra/.claude/agents/one.md': agent('one', 'model: haiku\n') } })
+  const added = { value: { directories: [{ path: join(top, 'extra'), source: 'cli' }] } }
+  for (const [rules, model] of [[async () => added, 'haiku'], [async () => ({ value: undefined }), undefined], [async () => { throw new Error('no') }, undefined]] as const) {
+    $.state = { get: rules }
+    assert.equal((await definitionFor($, nothingSeen(), 'one', offer('projectSettings', 'one'))).model ?? undefined, model)
+  }
+})
+
+test('looks that overlap share one read, and each reads alone where that one fails', async () => {
+  const { $ } = host()
+  let [reads, fails] = [0, 0]
+  $.session.model = async () => 'claude-opus-5-6'
+  const { info } = $.session
+  $.session.info = async () => { reads++; if (fails-- > 0) throw new Error('aborted'); return info() }
+  const live = begin({})
+  const all = () => Promise.all(Array.from({ length: 30 }, () => look($, live)))
+  assert.equal((await all())[29]!.setup.input.sessionModel, 'claude-opus-5-6')
+  assert.equal(reads, 1)
+  await look($, live)
+  assert.equal(reads, 2, 'a later one reads what stands then')
+  fails = 1
+  assert.equal((await all()).length, 30)
+})
+
+test('what is known of an agent at work is never dropped for the number of others', () => {
+  const live = begin({})
+  loopOf(live, 'works').isWorking = true
+  for (let n = 0; n < 600; n++) loopOf(live, `a${n}`)
+  assert.deepEqual([live.loops.has('works'), live.loops.has('a0'), live.loops.has('a599'), live.loops.size], [true, false, true, 500])
+})
+
+test('a write that other sessions keep beating is tried eight times', async () => {
   const { $, store } = host()
   const landed = async (lost: number) => {
     let left = lost
@@ -278,5 +402,5 @@ test('a write that other sessions keep beating is tried five times', async () =>
     await mark($, marks => ({ ...marks, [`lost${lost}`]: {} }))
     return `lost${lost}` in await marksIn($)
   }
-  assert.deepEqual([await landed(4), await landed(5)], [true, false])
+  assert.deepEqual([await landed(7), await landed(8)], [true, false])
 })

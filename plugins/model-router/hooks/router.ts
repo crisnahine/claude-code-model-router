@@ -2,42 +2,42 @@
 // it came. Claude Code silently drops the whole mod if $ is passed to anything but a function declaration at the top level of a file.
 import type { EngineInterface, Register } from 'claude-code'
 import { reset, switchTo } from './mod/actions'
-import { again, closedByHand, forget, openAtStart, PANE, shut, unfold, woke } from './mod/board'
+import { forget, keepClosed, leaveStages, openAtStart, PANE, shut, unfold, woke } from './mod/board'
 import type { Desk } from './mod/board'
-import { askAtStart, noteLogo } from './mod/check'
+import { askAtStart, noteChange, noteFlag, noteLogo } from './mod/check'
 import { ARGUMENTS, COMMAND, DESCRIPTION, runCommand } from './mod/command'
 import { compactAgent, notCompacted } from './mod/compaction'
 import { Counter } from './mod/delegation'
-import { runEnded } from './mod/ends'
-import { begin, forgetSession, switches, wake } from './mod/live'
+import { countSoFar, keepRow, runEnded } from './mod/ends'
+import { compacted, described } from './mod/guide'
+import { begin, effortNow, forgetSession, load, switches, wake } from './mod/live'
 import type { Live } from './mod/live'
-import { answered, closedRequest, isLimited } from './mod/requests'
+import { closedRequest, isLimited } from './mod/requests'
 import { spawn } from './mod/spawns'
-import { refresh } from './mod/status'
+import { again, refresh } from './mod/status'
+import { written } from './mod/storage'
 import { FETCHER, isOwn, toolCall } from './mod/tools'
 import { afterTurn, agentStep, agentTurn, beforePrompt, beforeStop, mainStep, mainTurn, notRead, opened } from './mod/turns'
 import { drawAnswer, drawCall, drawPane, drawQuestion, drawStatus, labelled } from './view/draw'
 import type { Acts } from './view/facts'
 
-/** Runs `task` once the calling hook has returned, so nothing waits on it. Never throws. */
+/** Runs `task` once the calling hook has returned, so nothing waits on it. */
 function afterwards($: EngineInterface, task: () => Promise<unknown>): void {
-  try {
-    $.clock.after(0, () => { task().catch(() => {}) })
-  } catch {}
+  $.clock.after(0, () => { task().catch(() => {}) })
 }
 
 /** What a person at the prompt gets as the session opens: the status line, the view and the session check. */
 async function greet($: EngineInterface, live: Live, desk: Desk): Promise<void> {
   refresh($, live, desk)
-  await Promise.all([askAtStart($, live, desk), openAtStart($, desk)])
+  await Promise.all([askAtStart($, live, desk).then(() => refresh($, live, desk)), openAtStart($, desk)])
 }
 
 /** What the pane's buttons do. Each is drawn again by what it changed. */
 function actsOf($: EngineInterface, live: Live, desk: Desk): Acts {
   return {
-    route: () => switchTo($, live, switches(live).mode === 'auto' ? 'off' : 'auto').then(() => refresh($, live, desk)),
+    route: to => switchTo($, live, to).then(() => refresh($, live, desk)),
     retry: () => reset($).then(() => refresh($, live, desk)),
-    close: () => shut($, desk),
+    close: () => shut($),
     unfold: id => unfold($, id),
   }
 }
@@ -45,7 +45,11 @@ function actsOf($: EngineInterface, live: Live, desk: Desk): Acts {
 export const register: Register = (on, options) => {
   const live = begin(options)
   const counter = new Counter()
-  const desk: Desk = { routes: new Map(), calls: new Map(), seen: new Map(), routing: () => switches(live).mode === 'auto', sent: {} }
+  const asked: Desk['asked'] = id => {
+    const loop = live.loops.get(id)
+    return loop && { models: loop.models, effort: effortNow(loop) }
+  }
+  const desk: Desk = { routes: new Map(), calls: new Map(), seen: new Map(), past: [], routing: () => switches(live).mode === 'auto', asked, sent: {} }
 
   on('session.start', async ($, e, next) => {
     const done = await next(e)
@@ -69,13 +73,27 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e))
 
   on('session.end', async ($, e, next) => {
-    await live.saving
-    const done = await next(e)
-    if (e.reason !== 'clear' && e.reason !== 'resume') return done
+    const isLast = e.reason !== 'clear' && e.reason !== 'resume'
+    // Turned off, and maybe on again, while an agent is on its first run: that run is counted whole once it ends.
+    const listed = await (e.reason === 'unload' ? leaveStages($) : countSoFar($, live, isLast))
+    await Promise.all([live.saving, written()])
+    if (isLast) return next(e)
+    // Before the others hear it: where one of them takes longer than Claude Code waits, nothing after them runs.
     forgetSession(live)
     counter.restart()
-    forget(desk)
+    forget(desk, listed ?? [])
+    const done = await next(e)
     refresh($, live, desk)
+    return done
+  }).catch(($, e, next) => next(e))
+
+  // A rewind, a resume or a branch puts another record in place, and with it whether routing is on.
+  on('session.load', async ($, e, next) => {
+    const done = await next(e)
+    if (done.skip === undefined) {
+      await load($, live)
+      refresh($, live, desk)
+    }
     return done
   }).catch(($, e, next) => next(e))
 
@@ -93,6 +111,9 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
+  on('tool.describe', { tool: /^(?:Agent|Workflow)$/ }, async ($, e, next) => described($, live, e.tool, await next(e)))
+    .catch(($, e, next) => next(e))
+
   on('tool.call', ($, e, next) => toolCall($, live, counter, e, next)).catch(($, e, next) => next(e))
 
   on('agent.spawn', async ($, e, next) => {
@@ -108,7 +129,7 @@ export const register: Register = (on, options) => {
     await wake($, live)
     if (e.agentId !== undefined) {
       agentTurn($, live, e.agentId, e)
-      woke(desk, e.agentId, Date.now())
+      woke(desk, e.agentId, e.text, Date.now())
       refresh($, live, desk)
     } else {
       await mainTurn($, live, counter)
@@ -119,16 +140,20 @@ export const register: Register = (on, options) => {
   on('turn.step', async function* ($, e, next) {
     const { agentId } = e
     if (agentId === undefined) {
-      mainStep($, live, e)
+      mainStep(live, e)
       return yield* next(e)
     }
     await wake($, live)
-    return yield* agentStep($, live, { ...e, agentId }, next)
+    return yield* agentStep($, live, desk, { ...e, agentId }, next)
   }).catch(async function* ($, e, next) {
     const held = e.agentId === undefined || next.called ? null : closedRequest(live, e.model)
-    if (held && 'answer' in held) return yield* answered(e, held.answer)
     return yield* next(held ? { ...e, model: held.model } : e)
   })
+
+  on('agent.report', async ($, e, next) => {
+    await keepRow($, live, e.agentId)
+    return next(e)
+  }).catch(($, e, next) => next(e))
 
   on('turn.complete', async ($, e, next) => {
     const { agentId } = e
@@ -146,6 +171,7 @@ export const register: Register = (on, options) => {
 
   on('classic.PostModelSwitch', async ($, e, next) => {
     const done = await next(e)
+    noteChange(live)
     refresh($, live, desk)
     return done
   }).catch(($, e, next) => next(e))
@@ -155,23 +181,43 @@ export const register: Register = (on, options) => {
     return beforeStop($, live, e, await next(e))
   }).catch(($, e, next) => next(e))
 
-  on('session.compact', { agentId: /./ }, async ($, e, next) => {
-    const { agentId } = e
-    if (agentId === undefined) return next(e)
+  on('session.compact', async ($, e, next) => {
+    const { agentId, trigger } = e
+    if (agentId === undefined) {
+      const done = await next(e)
+      // The one made ahead of time installs nothing.
+      if (done.skip === undefined && trigger !== 'precompute') await compacted($, live)
+      return done
+    }
     await wake($, live)
     return compactAgent($, live, { ...e, agentId }, next)
-  }).catch(($, e, next) => (next.called || !isLimited(live) ? next(e) : { skip: notCompacted('the plugin failed') }))
+  }).catch(($, e, next) => (next.called || e.agentId === undefined || !isLimited(live) ? next(e) : { skip: notCompacted('the plugin failed') }))
 
-  // Answered here, with no model turn. The text is for the person, and Claude Code puts the plugin's name before it.
-  on('command.run', { command: COMMAND }, async ($, e, next) => {
-    await wake($, live)
+  // One hook with a list of the two names. With a second hook, Claude Code shows /model-router without the words typed after it, and with a
+  // pattern or no filter it leaves out those of every other plugin's command.
+  on('command.run', { command: [COMMAND, 'effort'] }, async ($, e, next) => {
+    if (e.command === 'effort') {
+      const done = await next(e)
+      noteChange(live, e.args)
+      refresh($, live, desk)
+      return done
+    }
+    // Answered here, with no model turn. The text is for the person, and Claude Code puts the plugin's name before it.
+    await load($, live)
     const { text, isSwitched } = await runCommand($, live, desk, e.args)
     if (isSwitched) refresh($, live, desk)
     return { text, isTextDisplayOnly: true }
   }).catch(($, e, next) => next(e))
 
+  // Claude Code reads its settings again once one changed. An app's own control for the effort sets it there, and nothing else tells of it.
+  on('settings.read', async ($, e, next) => {
+    const done = await next(e)
+    if (next.origin.plugin === 'engine' && noteFlag(live, e.layers.find(({ source }) => source === 'flag')?.settings.effortLevel)) refresh($, live, desk)
+    return done
+  }).catch(($, e, next) => next(e))
+
   on('ui.render', { component: 'Welcome' }, ($, e, next) => {
-    noteLogo(live, e.props)
+    if (noteLogo(live, e.props)) refresh($, live, desk)
     return next(e)
   }).catch(($, e, next) => next(e))
   // Drawn for the person only.
@@ -189,7 +235,7 @@ export const register: Register = (on, options) => {
     .catch(($, e, next) => next(e))
   on('ui.close', async ($, e, next) => {
     const done = await next(e)
-    if (e.id === PANE && e.origin.kind === 'person') afterwards($, () => closedByHand($, desk))
+    if (e.id === PANE && e.origin.kind === 'person') afterwards($, () => keepClosed($, true))
     return done
   }).catch(($, e, next) => next(e))
 }

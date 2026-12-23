@@ -1,15 +1,15 @@
 // One Agent call: the facts its routing needs, and what the mod sets on it.
-import { isFork, runsAt, sendsNone } from './claude'
-import { bare, familyIn, version } from './ids'
-import { above, DEFAULT_EFFORT, isEffort, parseLevel } from './levels'
+import { isFork, meantBy, runsAt, sendsNone } from './claude'
+import type { Meant } from './claude'
+import { bare, escaped, familyIn, version } from './ids'
+import { above, DEFAULT_EFFORT, highest, isEffort, parseLevel } from './levels'
 import { MODES } from './lists'
-import type { Lists, Source } from './lists'
-import type { Case } from './project'
+import type { Lists } from './lists'
 import type { Registry } from './registry'
 import { decide } from './route'
 import type { Setup } from './setup'
-import { strip } from './text'
-import type { Decision, Definition, Earlier, Facts } from './types'
+import { given, strip } from './text'
+import type { Case, Decision, Definition, Earlier, Facts } from './types'
 
 const REDO = /^\s*redo:/i
 
@@ -24,7 +24,7 @@ export type Call = {
   managed: ReadonlySet<string> // the model variables managed settings set
   policyUnread: boolean
   projectPins: ReadonlySet<string> // those a project's settings set
-  asked: string | null // the strongest model the person's prompts asked for
+  asked: readonly string[] // the models the person's own words named in this conversation
   last: Earlier | null // the finished run a marked redo repeats
   unread: readonly string[] // project settings files that couldn't be read
 }
@@ -32,48 +32,50 @@ export type Call = {
 /** Whether the description starts with "Redo:", the mark in the one field Claude doesn't rewrite when it resends a brief. */
 const markedRedo = (toolInput: Call['toolInput']): boolean => REDO.test(String(toolInput.description ?? ''))
 
-/** What names the work a call does, whatever its prompt says: its agent and its description without the redo mark; null with no
- *  description. */
+const TASK = 200 // characters of a description: the conversation's record, which holds each run's, has a limit in Claude Code
+
+/** What names the work a call does, whatever its prompt says: its agent and the start of its description without the redo mark; null with
+ *  no description. */
 export function taskOf(agent: string, toolInput: Call['toolInput']): string | null {
   const described = strip(String(toolInput.description ?? '').replace(/^(?:\s*redo:)+/i, '').toLowerCase()).split(/\s+/).join(' ')
-  return described ? `${agent}\0${described}` : null
+  return described ? `${agent}\0${described.slice(0, TASK)}` : null
 }
 
-/** The names outside the registry the lists block, and those they may block, as named. The documentation doesn't say how letter
+/** The names the lists block, but for a family's own, and those outside the registry they may block, as named. The documentation doesn't say how letter
  *  case, a suffix such as [1m] or a provider's ID around an entry match, so those leave a name in doubt. */
 function blockedNames(reg: Registry, lists: Lists, names: readonly unknown[]): { blocked: Set<string>; doubtful: Set<string> } {
-  const found = new Set(names.filter((n): n is string => typeof n === 'string').map(strip).filter(n => n && n !== 'inherit' && !reg.family(n)))
+  const all = names.filter((n): n is string => typeof n === 'string').map(strip)
+  const found = new Set(all.filter(n => n && n !== 'inherit' && !reg.family(n)))
   const page = (entry: string, name: string, prefix: boolean): boolean =>
     name === entry || (name.startsWith(`${entry}-`) && (prefix || /^\d{8}$/.test(name.slice(entry.length + 1))))
   const holds = (part: string, whole: string, start: string): boolean =>
-    new RegExp(`${start}${part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[-@:._/])`).test(whole)
+    new RegExp(`${start}${escaped(part)}($|[-@:._/])`).test(whole)
   const maybe = (entry: string, name: string): boolean => {
-    const [e, n] = [bareRaw(entry), bareRaw(name)]
+    const [e, n] = [bare(entry), bare(name)]
     return !!e && !!n && (holds(e, n, '(^|[./:])') || holds(n, e, '[./:]'))
   }
-  const deny = lists.deny ?? []
+  const { deny } = lists
   // Blocked under every reading: no entry may permit it, or one surely denies it; under some: the reverse.
   const sure = (n: string): boolean => (lists.allow !== null && !lists.allow.some(e => maybe(e, n))) || deny.some(e => page(e, n, true))
   const some = (n: string): boolean => (lists.allow !== null && !lists.allow.some(e => page(e, n, !lists.exact))) || deny.some(e => maybe(e, n))
-  const blocked = new Set([...found].filter(sure))
+  const blocked = new Set([...[...found].filter(sure), ...all.filter(n => reg.family(n) && !reg.has(n.toLowerCase()) && !lists.permits(reg.family(n)!, n.toLowerCase()))])
   return { blocked, doubtful: new Set([...found].filter(n => some(n) && !blocked.has(n))) }
 }
-
-const bareRaw = (text: string): string => text.toLowerCase().split('[')[0]!
 
 /** The family the main session runs when availableModels names that one alone: the list binds the session's model too. */
 function onlyFamily(reg: Registry, lists: Lists): string | null {
   const names = (lists.allow ?? []).map(bare)
   if (!names.length || names.some(e => MODES.includes(e) || !(reg.has(e) || /(^|[./:])claude-/.test(e)))) return null
   const found = new Set(names.map(e => reg.family(e)))
-  for (const entry of lists.deny ?? []) found.delete(strip(entry).toLowerCase())
+  for (const entry of lists.deny) found.delete(strip(entry).toLowerCase())
   const [only] = found
   return found.size === 1 && only && reg.trusted(only) ? only : null
 }
 
-/** What every call of one conversation has in common: the parent's family, the main session's, and with no cap the most a call may
- *  run on, which is the session's model or a stronger one the person's prompt named or the floor sets. */
-function commonOf(setup: Setup, asked: string | null): Pick<Facts, 'parent' | 'session' | 'bound' | 'asked'> {
+/** What every call of one conversation has in common: the parent's family, the main session's, and with no cap the most a call may run on where
+ *  nobody outside the project chose more: the session's model, or a stronger one the floor sets. Where nothing tells the session's, as with
+ *  a gateway's own name, the one for work that needs judgment stands in, so a project can't raise a call to the costliest. */
+export function commonOf(setup: Setup): Pick<Facts, 'parent' | 'session' | 'bound'> {
   const { reg, lists, input: { parent, nested, sessionModel, options } } = setup
   const main = (model: string | null): string | null => (model ? reg.family(model) : onlyFamily(reg, lists)) ?? setup.placed(model, true)
   const from = parent ? reg.family(parent) ?? setup.placed(parent, !nested) : nested ? null : main(sessionModel)
@@ -81,45 +83,52 @@ function commonOf(setup: Setup, asked: string | null): Pick<Facts, 'parent' | 's
   let { floor } = options
   // Where the user's own settings run the floor's alias below it, the weakest model that runs at or above it stands in. A project's can't
   // raise the bound that way.
-  if (floor && reg.stronger(floor, setup.runs().get(floor) ?? floor) && !setup.projectMoves().has(floor)) floor = setup.usable().find(n => reg.trusted(n)) ?? floor
-  const bound = [asked, floor].reduce((top, other) => (top && other && reg.stronger(other, top) ? other : top), session)
-  return { parent: from, session, bound: options.cap ? null : bound, asked }
+  if (floor && reg.stronger(floor, setup.named().runs.get(floor) ?? floor) && !setup.named().projectMoves.has(floor)) floor = setup.usable().find(n => reg.trusted(n)) ?? floor
+  return { parent: from, session, bound: options.cap ? null : reg.strongest([session ?? reg.trustedModel('complex'), floor]) }
 }
 
-/** The usable models, plus the family of the exact ID that will run when only the lists close it and they permit the ID (a Mythos
- *  ID for Fable, which Claude Code runs as named), and the families the lists close for what runs. */
-function usableFor(setup: Setup, { agent, toolInput, definition }: Call): { usable: readonly string[]; closed: Set<string> } {
-  const { reg, lists, input: { options: { cap, floor, subagentModel } } } = setup
-  const ruled = reg.data.rules.get(agent)?.model
-  const named = toolInput.model || (reg.family(ruled) ? ruled : null) || definition?.model || subagentModel
-  const family = reg.family(named)
+/** The usable models and the families the lists close for this call. `opened` has each family whose alias they close and an exact ID opens, with
+ *  that ID: one that the call, the user's rule, the agent's file or the variable names, or its conversation's own where the call goes by that (a
+ *  Mythos ID for Fable, which Claude Code runs as named). The settings hooks can't write it, so there only one that runs with nothing written counts:
+ *  the call's, or with no limit the file's or the variable's. */
+function usableFor(setup: Setup, { agent, toolInput, definition }: Call): Pick<Facts, 'usable' | 'opened'> & { closed: Set<string> } {
+  const { reg, lists, input: { parent, isAliasOnly } } = setup
+  const { cap, floor, subagentModel } = setup.settings()
   const closed = new Set(reg.names.filter(n => !setup.permitted().has(n)))
-  const id = typeof named === 'string' ? named : ''
-  if (!family || !closed.has(family) || id.toLowerCase() === family || !lists.permits(family, id)) return { usable: setup.usable(), closed }
-  closed.delete(family)
-  const ran = setup.runs().get(strip(id).toLowerCase()) ?? setup.runs().get(family) ?? family
-  const fits = !(cap && reg.stronger(ran, cap)) && !(floor && reg.stronger(floor, ran))
-  return { usable: fits ? reg.byStrength([...setup.usable(), family]) : setup.usable(), closed }
+  const opened = new Map<string, string>()
+  const named = [toolInput.model, reg.data.rules.get(agent)?.model, definition?.model, subagentModel].filter(given)
+  const unwritten = [toolInput.model, ...(cap || floor ? [] : [definition?.model, subagentModel])].filter(given).slice(0, 1)
+  // Where the lists leave no model by its alias, a call runs on its conversation's as it came. A closed alias gives way to the variable first.
+  const isOwn = setup.usable().length > 0 && (!named.length || (reg.family(named[0]) === reg.family(parent) && !(isAliasOnly && subagentModel)))
+  for (const id of [...(isAliasOnly ? unwritten : named), isOwn ? parent : null]) {
+    const family = reg.family(id)
+    if (typeof id !== 'string' || !family || !closed.has(family) || id.toLowerCase() === family || !lists.permits(family, id)) continue
+    closed.delete(family)
+    opened.set(family, id)
+  }
+  const { runs } = setup.named()
+  const fits = [...opened].filter(([family, id]) => {
+    const ran = runs.get(strip(id).toLowerCase()) ?? runs.get(family) ?? family
+    return !(cap && reg.stronger(ran, cap)) && !(floor && reg.stronger(floor, ran))
+  }).map(([family]) => family)
+  return { usable: fits.length ? reg.byStrength([...setup.usable(), ...fits]) : setup.usable(), closed, opened }
 }
 
-/** For each registry model a project's settings set the session's level on, that level and the one it has without them. */
-function projectLevels(setup: Setup): Map<string, readonly [string | null, string | null]> {
-  const { reg, lists } = setup
-  const theirs: readonly Source[] = ['project', 'local']
-  return new Map(reg.names.flatMap(name => {
-    const id = setup.runsAs(name)
-    const [all, own] = [lists.savedEffort(name, id), lists.savedEffort(name, id, theirs)]
-    return all === own ? [] : [[name, [all, own]] as const]
-  }))
+/** The user's own CLAUDE_CODE_SUBAGENT_MODEL, where nothing places its name and no limit or list asks what it is. */
+function unplacedOf({ reg, settings }: Setup, { projectPins }: Call, { blocked, doubtful }: ReturnType<typeof blockedNames>): string | null {
+  const { subagentModel: set, cap, floor } = settings()
+  return !set || ['inherit', 'default'].includes(set.toLowerCase()) || reg.family(set) || projectPins.has('CLAUDE_CODE_SUBAGENT_MODEL') || cap || floor
+    || blocked.has(strip(set)) || doubtful.has(strip(set)) ? null : set
 }
 
 function factsOf(setup: Setup, call: Call): Facts {
-  const { reg, lists, input: { nested, options } } = setup
+  const { reg, lists, input: { nested, parent, sessionModel } } = setup
+  const options = setup.settings()
   const { agent, toolInput } = call
   const workflow = call.kind === 'workflow'
   // Claude Code makes these agents itself: a workflow stage, or a teammate role with no file of its own.
   const definition = call.definition ?? (call.kind === 'subagent' ? null : { name: agent, source: call.kind, model: null })
-  const common = commonOf(setup, call.asked)
+  const common = commonOf(setup)
   const own = toolInput.model || definition?.model // a version it names is the one its family's cap is for
   const exact = typeof own === 'string' && version(own, reg.family(own) ?? '').length ? familyIn(reg, own) : null
   const caps = reg.names.flatMap(name => {
@@ -127,41 +136,53 @@ function factsOf(setup: Setup, call: Call): Facts {
     return cap ? [[name, cap] as const] : []
   })
   const sessionEffort = !nested && isEffort(call.sessionEffort) ? call.sessionEffort : null
-  let { usable, closed } = usableFor(setup, call)
+  const { closed, opened, usable: inUse } = usableFor(setup, call)
+  let usable = inUse
   const { bound } = common
-  // The session bound holds a pick by name, so a family an alias variable or modelOverrides runs above it isn't one.
-  if (bound) usable = usable.filter(n => !reg.stronger(setup.runs().get(n) ?? n, reg.stronger(bound, n) ? bound : n))
+  if (bound) {
+    // The session bound holds a pick by name, so a family an alias variable or modelOverrides runs above it isn't one.
+    const named = (names: readonly string[]): string[] => names.filter(n => !reg.stronger(setup.named().runs.get(n) ?? n, reg.stronger(bound, n) ? bound : n))
+    // A model is routed around only where another one is inside the bound.
+    if (!(usable = named(usable)).some(n => !reg.stronger(n, bound))) usable = named(reg.byStrength(new Set([...usable, ...setup.inside()])))
+  }
+  const names = blockedNames(reg, lists, [toolInput.model, definition?.model, options.subagentModel, options.workflowModel, reg.data.rules.get(agent)?.model])
   const suggested = reg.data.rules.get(agent)?.suggested ?? null
   const family = reg.family(suggested)
   const listed = !!family && closed.has(family) && suggested!.toLowerCase() !== family && lists.permits(family, suggested!)
   const found: Facts = {
-    agent, toolInput, definition, usable, closed, ...common, near: setup.nearFamily(), listed: new Set(listed ? [family] : []),
-    ...blockedNames(reg, lists, [definition?.model, options.subagentModel, options.workflowModel]),
+    agent, toolInput, definition, usable, closed, opened, closedByProject: setup.closedByProject(), ...common, listed: new Set(listed ? [family] : []),
+    blocked: names.blocked, unplaced: unplacedOf(setup, call, names),
     teammate: call.kind === 'teammate', workflow, sessionEffort, effortCaps: new Map(caps), effortLock: lists.lockedEffort,
     spawnerEffort: nested && isEffort(call.spawnerEffort) && call.kind !== 'teammate' ? call.spawnerEffort : null,
     turnEffort: call.turnEffort && !nested ? sessionEffort ?? call.turnEffort : null, // the session's level is the turn's, held to any cap
     managed: call.managed, policyUnread: call.policyUnread,
-    projectPins: call.projectPins, projectLevels: bound || options.cap ? new Map() : projectLevels(setup),
-    runs: setup.runs(), movedBy: setup.movedBy(), projectMoves: setup.projectMoves(), unread: call.unread,
-    earlier: null, onRecord: true, redoes: null, sentBare: null, holdNamed: false,
+    projectPins: call.projectPins,
+    ...setup.named(), byVariable: setup.byVariable(), unread: call.unread,
+    earlier: null, onRecord: true, redoes: null,
+    asked: call.asked, hasOldHaiku: setup.hasOldHaiku(),
+    opensNoOther: !!lists.allow?.every(entry => [parent, sessionModel].some(own => own && bare(own) === bare(entry))),
   }
   // A workflow stage is never redone: its script decides what runs again, and a fan-out needs one model and effort.
   if (workflow || !markedRedo(toolInput)) return found
-  // A nested run with no effort on record ran at its parent's, so a redo moves to the next stronger model, not an effort step.
-  const inherited = (run: Earlier): Earlier => (nested && !isEffort(run.effort) ? { ...run, inherited: true } : run)
+  // A nested run with no effort on record ran at its parent's, so a redo moves to the next stronger model, not an effort step. Where nothing tells
+  // the parent's, it may be the session's, and a redo must not get less than that.
+  const parents = found.spawnerEffort ?? (isEffort(call.sessionEffort) ? highest([call.sessionEffort, DEFAULT_EFFORT]) : null)
+  const inherited = (run: Earlier): Earlier => (nested && !isEffort(run.effort) ? { ...run, effort: parents, inherited: true } : run)
   if (call.last) {
     const earlier = inherited(call.last)
     // A redo is no first run, so what it names is weighed as a redo would run it.
     const redoes = { ...found, redoes: parseLevel(earlier.level) }
     // Claude names a model on every call, so the same one named again must not repeat the run.
     const named = unmarkedRun(setup, redoes)
-    return named && asksMore(reg, named, earlier) ? redoes : { ...found, earlier }
+    // One that names none goes to its conversation's own model, as the guide tells Claude, and not to a weaker one a default sets.
+    const isDefault = !given(toolInput.model) && !!named && reg.stronger(common.parent, named.model)
+    return named && !isDefault && asksMore(reg, named, earlier) ? redoes : { ...found, earlier }
   }
   const named = unmarkedRun(setup, found)
   return named?.level ? { ...found, earlier: inherited(named), onRecord: false } : found
 }
 
-const caseOf = (setup: Setup, facts: Facts): Case => ({ facts, reg: setup.reg, settings: setup.input.options })
+const caseOf = (setup: Setup, facts: Facts): Case => ({ facts, reg: setup.reg, settings: setup.settings() })
 
 /** What a redo names for itself asks for more than the run it redoes: a stronger model, or the same at more effort on one that
  *  takes effort. */
@@ -174,7 +195,7 @@ function asksMore(reg: Registry, named: Earlier, earlier: Earlier): boolean {
 
 /** The effort a call runs at as far as the router can tell, else the session's level on the session's own model. */
 function effortAt(setup: Setup, facts: Facts, effort: string | null, model: string | null): string | null {
-  return runsAt(effort, facts, facts.definition, setup.input.options) ?? (model && model === facts.parent ? facts.sessionEffort : null)
+  return runsAt(effort, facts, facts.definition, setup.settings()) ?? (model && model === facts.parent ? facts.sessionEffort : null)
 }
 
 /** What the call would run at without its mark, null where it is refused; a marked redo with no finished run on record redoes that run. */
@@ -186,7 +207,7 @@ function unmarkedRun(setup: Setup, facts: Facts): Earlier | null {
 }
 
 /** What `agent.spawn` changes on the call. */
-export type Answer = {
+type Answer = {
   deny?: string
   model?: string // what the call goes out with; absent keeps the caller's
   dropModel?: boolean // the call goes with no model, on its conversation's
@@ -200,8 +221,8 @@ export function routeCall(setup: Setup, call: Call): Routed {
   const decision = decide(caseOf(setup, facts))
   if (decision.action === 'deny') return { facts, decision, sent: null, answer: { deny: decision.reason ?? '', effort: null } }
   const { action, model: picked, version: named } = decision
-  // Where the lists name only versions of the family, its alias can't go out. A call left on the version it names keeps it.
-  const listed = picked && !(named && action !== 'rewrite') ? setup.listedId(picked) : null
+  // A call left on a version the lists permit keeps it.
+  const listed = picked && !(named && action !== 'rewrite' && setup.lists.permits(picked, named)) ? setup.aliasOf(picked).sent : null
   const sent = exactId(setup, decision) ?? wideId(setup, decision) ?? listed
   const dropModel = !!call.toolInput.model && sendsNone(decision)
   const note = redoNote(decision)
@@ -209,6 +230,9 @@ export function routeCall(setup: Setup, call: Call): Routed {
   const model = sent ?? picked
   return { facts, decision, sent, answer: { effort: decision.effort, ...(model ? { model } : {}), ...(dropModel ? { dropModel } : {}), ...(note ? { note } : {}) } }
 }
+
+/** Whether the call runs otherwise than it would without the router: refused, on another model or at an effort the router set. */
+export const isChanged = ({ action, model, was, effort }: Decision): boolean => action === 'deny' || (action === 'rewrite' && (model !== was || !!effort))
 
 /** The exact model the caller, the agent or the user's rule named, which a rewrite keeps in place of its family's alias. */
 function exactId({ lists }: Setup, { action, model, version: id }: Decision): string | null {
@@ -224,8 +248,19 @@ function wideId({ reg, lists, input: { parent } }: Setup, { action, model }: Dec
 
 /** What Claude reads after a redo that had no step left, so it doesn't send the same call again expecting more. */
 function redoNote({ noStep, effort, model, was }: Decision): string | null {
-  return noStep ? `This redo ran on ${model || was || 'its model'}${effort ? ` at ${effort}` : ''}, the strongest model and the most effort usable here, the `
-    + 'same as the run it redoes.' : null
+  return noStep ? `This redo ran on ${model || was || 'its model'}${effort ? ` at ${effort}` : ''}. The settings here and the models the user named allow no more, `
+    + 'so the same call again brings nothing new.' : null
+}
+
+/** What a run of this call shows of a model, where the call goes out naming `goes`, or none. */
+export function meantOf(setup: Setup, { facts }: Routed, goes: unknown): Meant {
+  const { reg, lists } = setup
+  const meant = meantBy(reg, facts, setup.settings(), goes)
+  const { asked } = meant
+  // An alias that the lists close, or that no agent reaches, runs its conversation's model. And which version one runs isn't always known here, while modelOverrides may run
+  // that one on another family.
+  const isUnsure = !!asked && (!setup.permitted().has(asked) || !setup.isReached(asked) || lists.idsOf(asked).some(([, to]) => (reg.family(to) ?? asked) !== asked))
+  return isUnsure ? { ...meant, isUnsure } : meant
 }
 
 /** The model and effort a run goes on record with, for the redo that may follow. */

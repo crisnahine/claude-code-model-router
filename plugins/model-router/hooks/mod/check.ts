@@ -1,30 +1,58 @@
 // The session check: once, as a new session opens below the recommended setups, a question that can switch its model and effort.
 import type { EngineInterface } from 'claude-code'
 import { isEffort } from '../core/levels'
+import { toSet } from '../core/report'
 import { question, startEffort } from '../core/session'
 import type { Option, Question } from '../core/session'
 import type { Setup } from '../core/setup'
 import { isPlain } from '../core/text'
 import type { Desk } from './board'
-import { look, switches, toast } from './live'
+import { look, optionsAt, switches } from './live'
 import type { Live } from './live'
 
 const CHECK = 'model-router.session_check' // the option's /config row
-const ASKED = 'checked-session' // the last session that was asked, since a reload of the mod starts one over
+const ASKED = { plugin: 'model-router', key: 'asked' } as const // the session that was asked, since a reload of the mod starts it over
 const EFFORT_SKIPPED = "Model Router could not read this session's model, so it did not set the effort. Check /model and /effort."
 const UNCONFIRMED = "Model Router could not read this session's model, so it could not confirm the change. Check /model and /effort."
 
 /** Keeps the effort Claude Code's logo names after the model, as in "with high effort": it does where --effort or a saved level sets one,
- *  and nothing else shows --effort before the first request. */
-export function noteLogo(live: Live, { model, agent, isLive }: { model: string; agent: string | null; isLive: boolean }): void {
-  const named = / with (\w+) effort$/.exec(model)?.[1]
-  if (isLive && agent === null && model) live.logo = isEffort(named) ? named : null
+ *  and nothing else shows --effort before the first request. True where the logo names another than it did. */
+export function noteLogo(live: Live, { model, agent, isLive }: { model: string; agent: string | null; isLive: boolean }): boolean {
+  if (!isLive || agent !== null || !model) return false
+  const [was, named] = [live.logo, / with (\w+) effort$/.exec(model)?.[1]]
+  live.logo = isEffort(named) ? named : null
+  if (live.logo === was) return false
+  if (live.logo !== live.effort) live.isShown = false
+  return true
+}
+
+/** What Claude Code goes by when it picks an effort can have changed, so its last picks tell nothing of the next. */
+function forgetPicks({ loops }: Live): void {
+  for (const { picked } of loops.values()) if (picked) picked.like = ''
+}
+
+/** The person ran /effort, or switched the model, so the latest request no longer shows what the next one runs at. An effort that /effort set holds
+ *  on another model too, and until /effort names another or `auto`. */
+export function noteChange(live: Live, typed = ''): void {
+  const effort = typed.trim().toLowerCase()
+  live.isShown = false
+  forgetPicks(live)
+  if (isEffort(effort) || effort === 'auto') live.typed = isEffort(effort) ? effort : null
+}
+
+/** The effort an app's own control, or --settings, set for this session. True where it is another than before. */
+export function noteFlag(live: Live, effort: unknown): boolean {
+  forgetPicks(live) // the settings were read again
+  if (effort === live.flagged) return false
+  live.flagged = effort
+  noteChange(live, isEffort(effort) ? effort : 'auto')
+  return true
 }
 
 /** The effort the main conversation starts at on `model`, and as `flag` one that --effort set, which holds on any model. */
 export function startsAt(live: Live, setup: Setup, model: string): { effort: string | null; flag: string | null } {
   const usual = startEffort(setup, model)
-  return { effort: live.logo ?? usual, flag: live.logo === usual ? null : live.logo }
+  return { effort: live.logo ?? startEffort(setup, model, live.typed), flag: live.logo === usual ? null : live.logo }
 }
 
 /** Whether managed settings own the option; a list that fails counts as owned, so nothing offers to write it. */
@@ -36,15 +64,15 @@ async function isLocked($: EngineInterface): Promise<boolean> {
 export async function setCheck($: EngineInterface, value: 'ask' | 'off'): Promise<string> {
   const rows = await $.config.list().catch(() => null)
   const row = rows?.find(found => found.key === CHECK)
-  // `claude -p` lists no plugin's options, and refuses to write one.
-  if (rows && !row) return 'Session check stays as it is: this session has no /config to change it in. Run the command again in an interactive session.'
+  // Where Claude Code lists no plugin's options, as in `claude -p`, it refuses to write one.
+  if (rows && !row) return `Session check stays as it is, since it can't be changed here. To change it, ${toSet('Session check', await optionsAt($))}.`
   try {
     const { deny } = await $.config.set({ key: CHECK, value })
     if (deny !== undefined) return row?.isLocked ? `Session check is set by managed settings, so it stays ${String(row.value)}.` : `Session check stays as it is: ${deny}`
   } catch {
     return 'Session check stays as it is: Claude Code did not take the change.'
   }
-  return value === 'off' ? 'Session check is off. /model-router check on, or Session check in /config, turns it back on.'
+  return value === 'off' ? 'Session check is off. /model-router check on turns it back on.'
     : 'Session check is on: Model Router asks once when a new session starts below the recommended setups.'
 }
 
@@ -58,13 +86,23 @@ async function walk($: EngineInterface, { question, header, options }: Question)
   return rest && [choice, ...rest]
 }
 
+/** The session's model once it is the one picked, else as it stands after two seconds: an app's session names the new one a moment
+ *  after /model ran. Null where it can't be read. */
+async function modelNow($: EngineInterface, isPicked: (model: string) => boolean): Promise<string | null> {
+  for (let tries = 40; ; tries--) {
+    const now = await $.session.model().catch(() => null)
+    if (now === null || isPicked(now) || !tries) return now
+    await $.clock.sleep(50)
+  }
+}
+
 /** Runs what was picked, and gives the line that says so; null where there is nothing to say. */
-async function apply($: EngineInterface, familyOf: (model: string) => string | null, picks: readonly Option[]): Promise<string | null> {
+async function apply($: EngineInterface, live: Live, familyOf: (model: string) => string | null, picks: readonly Option[]): Promise<string | null> {
   if (picks.some(choice => choice.check === 'off')) return setCheck($, 'off')
   const { family, model, effort, done } = Object.assign({}, ...picks) as Partial<Option>
   if (!family || (!model && !effort)) return null
-  const current = (): Promise<string | null> => $.session.model().catch(() => null)
-  const was = await current()
+  const isPicked = (name: string): boolean => familyOf(name) === family
+  const was = await $.session.model().catch(() => null)
   let now: string | null = null
   for (const [command, args] of [['model', model], ['effort', effort]] as const) {
     if (!args) continue
@@ -76,12 +114,10 @@ async function apply($: EngineInterface, familyOf: (model: string) => string | n
       return now ? `This session is now on ${isPlain(now) ? now : 'the model you picked'}, but Claude Code did not run /effort ${args}.`
         : `Claude Code did not run /${command} ${args}, so the session is left as it is.`
     }
-    now = await current()
-    if (now === null) continue
+    noteChange(live, command === 'effort' ? args : '') // no hook of the mod's own hears what it runs
+    now = await modelNow($, isPicked)
     // A switch the allowlist or a declined consent refused: an effort set now would be saved for the old model.
-    if (familyOf(now) !== family) {
-      return `This session stays on ${isPlain(now) ? now : 'its model'}: Claude Code did not switch it.`
-    }
+    if (now !== null && !isPicked(now)) return `This session stays on ${isPlain(now) ? now : 'its model'}: Claude Code did not switch it.`
   }
   return now === null ? UNCONFIRMED : done ?? null
 }
@@ -91,20 +127,20 @@ async function apply($: EngineInterface, familyOf: (model: string) => string | n
 export async function askAtStart($: EngineInterface, live: Live, desk: Pick<Desk, 'asking'>): Promise<void> {
   const { mode, sessionCheck } = switches(live)
   if (mode !== 'auto' || sessionCheck === 'off' || live.runsAsAgent) return
-  const [turns, id, asked] = await Promise.all([$.session.turns(), $.session.id(), $.store.get(ASKED).catch(() => null)])
+  const [turns, id, asked] = await Promise.all([$.session.turns(), $.session.id(), $.state.get(ASKED).then(({ value }) => value?.session, () => null)])
   if (turns !== 0 || asked === id) return
-  const [{ setup }, locked] = await Promise.all([look($, live), isLocked($)])
+  const [{ setup }, locked, surfaces] = await Promise.all([look($, live), isLocked($), $.session.surfaces()])
   const model = setup.input.sessionModel
   if (!model) return
   const { effort, flag } = startsAt(live, setup, model)
-  const step = question(setup, model, effort, { flag, locked })
+  const step = question(setup, model, effort, { flag, locked, isKept: surfaces.includes('terminal') })
   if (!step) return
-  await $.store.set(ASKED, id).catch(() => {})
+  await $.state.set(ASKED, { session: id }).catch(() => {})
   if (live.hasPrompt) return
   const [now, best] = [setup.reg.family(model), step.options[0]?.family]
   if (now && best) desk.asking = { question: step.question, now, best }
   const picks = await walk($, step)
   desk.asking = undefined
-  const said = picks && await apply($, name => setup.reg.family(name), picks)
-  if (said) toast($, said)
+  const said = picks && await apply($, live, name => setup.reg.family(name), picks)
+  if (said) $.ui.toast(said)
 }

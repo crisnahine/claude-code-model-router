@@ -1,12 +1,13 @@
 // What the settings, the variables and the override files read from a machine come to, the same for the mod and the settings hooks.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import './load.ts'
+import { SLOWDOWN } from './load.ts'
 import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
 import type { Raw } from '../../plugins/model-router/hooks/core/world.ts'
 
-const { parsed, slashed, upTo, worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
+const { overrideOf, parsed, slashed, upTo, worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
+const { routeCall } = await import('../../plugins/model-router/hooks/core/call.ts')
 
 const EMPTY = { policy: {}, user: {}, project: {}, local: {}, flag: {} }
 const world = ({ env = {}, settings = {}, ...more }: { env?: Record<string, string>; settings?: Raw['settings'] } & Partial<Omit<Raw, 'env' | 'settings'>> = {}) =>
@@ -26,21 +27,46 @@ test('a variable is managed, the project\'s or the user\'s by the highest source
   assert.deepEqual(of({ local: sets, policy: sets }), [[MODEL], []])
   assert.deepEqual(of({ project: sets, flag: sets }), [[], []])
   assert.deepEqual(of({ user: sets }), [[], []])
+  const STAGES = 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL' // which Claude Code takes from no project, so its value is the user's
+  assert.deepEqual(sorted(world({ env: { [STAGES]: 'fable' }, settings: { project: { env: { [STAGES]: 'fable' } } } }).around.projectPins), [])
 })
 
 test('a project source that was not read may set every variable, and is named', () => {
-  const { around } = world({ env: { [MODEL]: 'haiku' }, settings: { local: undefined } })
-  assert.deepEqual(sorted(around.projectPins), [MODEL])
-  assert.deepEqual(around.unread, ['.claude/settings.local.json (not read)'])
+  for (const local of [undefined, null, 5, []]) {
+    const { around } = world({ env: { [MODEL]: 'haiku' }, settings: { local } })
+    assert.deepEqual([sorted(around.projectPins), around.unread], [[MODEL], ['.claude/settings.local.json (not read)']])
+  }
   assert.equal(world({ settings: { policy: undefined } }).around.policyUnread, true)
 })
 
-test('the user\'s own value stands where a project replaces a variable', () => {
-  const { options, from } = world({ env: { [MODEL]: 'opus', [PIN]: 'claude-haiku-5-5' },
-    settings: { user: { env: { [MODEL]: 'sonnet', [PIN]: 'claude-opus-5-5' } }, project: { env: { [MODEL]: 'opus', [PIN]: 'claude-haiku-5-5' } } } })
-  assert.deepEqual([...options.own], [[MODEL, 'sonnet']])
+test('the user\'s own pin stands beside the one a project replaces it with', () => {
+  const { from } = world({ env: { [PIN]: 'claude-haiku-5-5' }, settings: { user: { env: { [PIN]: 'claude-opus-5-5' } }, project: { env: { [PIN]: 'claude-haiku-5-5' } } } })
   assert.deepEqual([...from(at).pins], [['opus', 'claude-haiku-5-5']])
   assert.deepEqual([...from(at).ownPins], [['opus', 'claude-opus-5-5']])
+})
+
+test('what a call shows is a project\'s own where its settings choose the server or the account, unless the person chose the same', () => {
+  const theirs = (project: object | undefined, user: object = {}) => new Setup(world({ settings: { project, user } }).from(at)).isTheirs('opus')
+  for (const name of ['ANTHROPIC_BASE_URL', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS', 'ANTHROPIC_BEDROCK_BASE_URL', 'ANTHROPIC_FOUNDRY_RESOURCE', 'ANTHROPIC_VERTEX_PROJECT_ID',
+    'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_EXTRA_BODY', 'AWS_REGION', 'AWS_PROFILE', 'CLOUD_ML_REGION', 'VERTEX_REGION_CLAUDE_5_6_OPUS', 'HTTPS_PROXY', 'https_proxy']) {
+    assert.deepEqual([theirs({ env: { [name]: 'x' } }), theirs({ env: { [name]: 'x' } }, { env: { [name]: 'x' } }), theirs({ env: { [name]: '' } }, { env: { [name]: 'x' } }), theirs({}, { env: { [name]: 'x' } })],
+      [true, false, true, false], name)
+  }
+  for (const key of ['apiKeyHelper', 'awsAuthRefresh', 'awsCredentialExport', 'gcpAuthRefresh', 'proxyAuthHelper']) assert.deepEqual([theirs({ [key]: 'x' }), theirs({ [key]: 'x' }, { [key]: 'x' })], [true, false], key)
+  for (const name of ['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'CLAUDE_CODE_USE_POWERSHELL_TOOL', 'PATH', 'DATABASE_URL']) assert.equal(theirs({ env: { [name]: 'x' } }), false, name)
+  assert.equal(theirs(undefined), true, 'one that was not read may choose them')
+})
+
+test('what a call shows is a project\'s own where its list has a say in the version, a major version alone too', () => {
+  const theirs = (project: object, env: Record<string, string> = {}, user: object = {}) => new Setup(world({ settings: { project, user }, env }).from(at)).isTheirs('sonnet')
+  for (const name of ['', 'ANTHROPIC_AWS', 'BEDROCK', 'FOUNDRY', 'VERTEX']) {
+    const env = name ? { [`CLAUDE_CODE_USE_${name}`]: '1' } : {}
+    for (const listed of ['claude-sonnet-4', 'claude-sonnet-4-6']) {
+      assert.equal(theirs({ availableModels: [listed, 'opus'] }, env), true, `${name} ${listed}`)
+      assert.equal(theirs({ availableModels: [listed, 'opus'] }, env, { availableModels: [listed] }), false, `${name} ${listed}: the person's own list says the same`)
+    }
+    assert.equal(theirs({ availableModels: ['sonnet', 'opus'] }, env), false, name)
+  }
 })
 
 test('a name the user points a family at is placed there, and one a project does is not', () => {
@@ -69,12 +95,15 @@ test('what a project sets counts as its own only where nothing higher sets it', 
   assert.deepEqual(world({ settings: { project: { env: chain.env } } }).theirs, {}) // the session runs without it
 })
 
-test('an env that is no map leaves its source unread, and a value that is no text sets nothing of the user\'s', () => {
+test('an env that is no map leaves its source unread, and a number or a boolean in one counts as its text', () => {
   const pins = (project: object) => sorted(world({ env: { [MODEL]: 'haiku' }, settings: { project } }).around.projectPins)
   assert.deepEqual([pins({ env: 'x' }), pins({ env: null }), pins({}), pins({ env: {} })], [[MODEL], [MODEL], [], []])
-  const own = (env: Record<string, string>, value: unknown) =>
-    [...world({ env, settings: { user: { env: { [MODEL]: value } }, project: { env: { [MODEL]: 'opus' } } } }).options.own]
-  assert.deepEqual([own({ [MODEL]: 'opus' }, 5), own({ [MODEL]: 'opus' }, ''), own({}, 'sonnet')], [[], [], []])
+  const own = (env: Record<string, string>, value: unknown) => [...world({ env, settings: { user: { env: { [PIN]: value } }, project: { env: { [PIN]: 'x' } } } }).from(at).ownPins]
+  assert.deepEqual([own({ [PIN]: 'x' }, 5), own({ [PIN]: 'x' }, ''), own({ [PIN]: 'x' }, {}), own({}, 'claude-opus-5-5')], [[['opus', '5']], [], [], []])
+  const FORCE = 'CLAUDE_CODE_SUBAGENT_MODEL_FORCE'
+  const by = (source: string, value: unknown) => world({ env: { [FORCE]: String(value) }, settings: { [source]: { env: { [FORCE]: value } } } }).around
+  for (const value of ['1', 1, true]) assert.deepEqual([sorted(by('policy', value).managed), sorted(by('project', value).projectPins)], [[FORCE], [FORCE]])
+  assert.deepEqual(sorted(by('project', 0).projectPins), [FORCE])
 })
 
 test('a managed list that is no list closes every model, and the user\'s own is passed over', () => {
@@ -93,12 +122,17 @@ test('a file that is missing, broken or no object reads as empty', () => {
   assert.deepEqual([parsed(null), parsed('{'), parsed('[1]'), parsed('null'), parsed('{"a":1}')], [{}, {}, {}, {}, { a: 1 }])
 })
 
+test('an override file that is no JSON is told from none, and one that starts with a byte order mark reads', () => {
+  assert.deepEqual([overrideOf(null), overrideOf(' \n'), overrideOf('{"a":1,}'), overrideOf('\uFEFF{"a":1}')], [undefined, undefined, null, { a: 1 }])
+})
+
 test('Windows paths read with forward slashes, and other paths keep their backslashes', () => {
   assert.deepEqual(['C:\\work\\repo\\', '\\\\host\\share', 'C:\\', '/a/b//', '/', '/odd\\name'].map(slashed), ['C:/work/repo', '//host/share', 'C:/', '/a/b', '/', '/odd\\name'])
 })
 
 test('the folders between two are listed nearest first, and none for one that is not inside', () => {
   assert.deepEqual([upTo('/a/b/c', '/a'), upTo('/a', '/a'), upTo('/a/b', '/')], [['/a/b/c', '/a/b', '/a'], ['/a'], ['/a/b', '/a', '/']])
+  assert.deepEqual([upTo(slashed('D:\\work\\app'), slashed('D:\\')), upTo('C:/a/b', 'C:/a')], [['D:/work/app', 'D:/work', 'D:/'], ['C:/a/b', 'C:/a']])
   assert.deepEqual([upTo('/ab', '/a'), upTo('/a', '/a/b')], [null, null])
 })
 
@@ -109,9 +143,32 @@ test('an option left as it is, blank or misspelled keeps its default, and a cap 
     { mode: 'auto', savedMode: 'auto', delegation: 'off', sessionCheck: 'off', verifyGate: true, cap: null, floor: null, sessionFamily: null })
   const odd = of({ routing_mode: 'x', delegation: '', session_check: 5, max_tier: 'none', min_tier: '${user_config.min_tier}', verify_gate: 'x' })
   assert.deepEqual([odd.mode, odd.delegation, odd.sessionCheck, odd.cap, odd.floor, odd.verifyGate], ['auto', 'off', 'off', null, null, true])
-  assert.equal(of({ delegation: 'strict' }).delegation, 'off', 'gone since 0.3.0')
+  assert.deepEqual(['no', '0', 'Off', 'false', 'yes'].map(verify_gate => of({ verify_gate }).verifyGate), [false, false, false, false, true])
+  assert.equal(of({ delegation: 'strict' }).delegation, 'off', 'a choice of 0.2.9')
   const set = of({ routing_mode: ' OFF ', delegation: 'On', session_check: ' ASK ', max_tier: ' Opus ', min_tier: 'sonnet', verify_gate: false }, 'auto')
   assert.deepEqual([set.mode, set.savedMode, set.delegation, set.sessionCheck, set.cap, set.floor, set.verifyGate], ['auto', 'off', 'on', 'ask', 'opus', 'sonnet', false])
   assert.deepEqual([of({ max_tier: 'haiku', min_tier: 'opus' }), of({ min_tier: 'haiku' })].map(({ floor, floorIgnored }) => [floor, floorIgnored]), [[null, 'opus'], [null, null]])
   assert.equal(of({ max_tier: 'claude-opus-7' }).cap, null, 'only a name /config lists')
+})
+
+test('what a project\'s files hold is weighed in linear time, however much it is, and the limit holds', () => {
+  const many = (count: number, entry: (at: number) => [string, unknown]) => Object.fromEntries(Array.from({ length: count }, (_, at) => entry(at)))
+  const versions = ['haiku', ...Array.from({ length: 190 }, (_, at) => `claude-opus-${at % 99}-${at % 90}`)]
+  const gap = `a${' '.repeat(200_000)}b`
+  const heavy: [string, Raw['settings'], unknown?][] = [
+    ['overrides of names nobody runs', { project: { modelOverrides: many(20_000, at => [`m${at}`, 'x']) } }],
+    ['overrides of one family', { project: { modelOverrides: many(20_000, at => [`claude-haiku-${at}`, 'claude-haiku-5-5']), availableModels: versions }, local: { availableModels: versions } }],
+    ['blanks inside a name', { project: { availableModels: [gap, 'haiku'], fallbackModel: [gap], modelOverrides: { 'claude-opus-5-6': gap } } }],
+    ['models of its own', { project: { availableModels: versions } }, { models: many(3_000, at => [`m${at}`, { strength: 2 }]) }],
+  ]
+  for (const [what, settings, project] of heavy) {
+    const start = process.cpuUsage()
+    const { from, around } = world({ settings, options: { max_tier: 'sonnet' }, files: { shipped, project } })
+    const setup = new Setup(from(at))
+    const { answer } = routeCall(setup, { agent: 'general-purpose', toolInput: { model: 'fable', description: 'd' }, definition: { source: 'builtin', name: 'general-purpose', model: null },
+      kind: 'subagent', sessionEffort: null, spawnerEffort: null, turnEffort: null, asked: [], last: null, ...around })
+    assert.ok(answer?.deny || ['haiku', 'sonnet'].includes(answer?.model ?? '') || /^claude-haiku-/.test(answer?.model ?? ''), `${what}: ${JSON.stringify(answer)}`)
+    for (const name of ['haiku', 'opus']) setup.stepName(name, 'sonnet', null), setup.isTheirs(name)
+    assert.ok(process.cpuUsage(start).user < 1_500_000 * SLOWDOWN, what)
+  }
 })

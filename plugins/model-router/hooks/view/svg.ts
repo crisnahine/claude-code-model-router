@@ -1,5 +1,6 @@
 // The drawings an app shows as pictures. The map keeps its own dark ground, like the plugin's logo, so it reads the same on a light page
 // and a dark one; the small marks use one shade that reads on both. A picture changes only when an agent starts, ends or moves.
+import { folded } from './ladder'
 import type { Bead, Ladder } from './ladder'
 import { modelName, money, styleOf } from './marks'
 import type { State } from './marks'
@@ -7,8 +8,10 @@ import type { State } from './marks'
 const [GROUND, EDGE, RAIL, INK, FAINT, ROUTE, FAILED] = ['#0F1828', '#22304B', '#2C3E60', '#E7EDF6', '#9BA9BD', '#FFB23E', '#FF8088']
 const NEUTRAL = '#8A8F98'
 const ROW = 34
-const [LEFT, RAILS, TALLY] = [16, 116, 26]
+const LEFT = 16
 const COSTS = 62
+const LETTER = 6 // about, of a map's quiet words. A name's letters take 8 at most
+const APART = 14 // what an agent's mark needs beside the next one
 const FACE = 'font-family="ui-sans-serif, -apple-system, system-ui, Segoe UI, sans-serif"'
 
 const safe = (text: string): string => text.replace(/[&<>"']/g, one => `&#${one.charCodeAt(0)};`)
@@ -52,28 +55,41 @@ function wayOf({ at, from, state }: Bead, x: number, y: (row: number) => number)
 /** The ladder as a map, `width` pixels wide. What each model cost joins it once every agent has rested, so that it isn't drawn anew each second. */
 export function mapOf({ rungs, beads }: Ladder, width: number): { source: string; alt: string } {
   const isAtRest = beads.every(({ state }) => state !== 'working')
-  const hasCosts = isAtRest && rungs.some(({ usd }) => usd)
-  const end = width - LEFT - (beads.length ? TALLY : 0) - (hasCosts ? COSTS : 0)
+  const rails = Math.min(width / 2, LEFT + 30 + 8 * Math.max(...rungs.map(({ name }) => modelName(name).length)))
+  const tally = 10 + 8 * Math.max(2, ...rungs.map(({ count }) => String(count).length)) // 8 for each digit
+  const most = width - LEFT - (beads.length ? tally : 0)
+  // In a narrow pane the rails need that room, and the cards under the map have the costs.
+  const hasCosts = isAtRest && rungs.some(({ usd }) => usd) && most - COSTS - rails >= 5 * APART
+  const end = most - (hasCosts ? COSTS : 0)
   const y = (row: number): number => ROW / 2 + 8 + row * ROW
-  const step = Math.min(ROW, (end - RAILS - 12) / Math.max(1, beads.length))
-  const x = (at: number): number => Math.round(RAILS + 4 + step * (at + 0.5))
+  // The newest that fit are drawn. The counts and the text for a reader have them all.
+  const room = end - rails - 12
+  const drawn = beads.slice(-Math.floor(room / APART))
+  const step = Math.min(ROW, room / Math.max(1, drawn.length))
+  const x = (at: number): number => Math.round(rails + 4 + step * (at + 0.5))
   const color = (row: number): string => styleOf(rungs[row]!.name)?.dark ?? FAINT
   const lines = rungs.map(({ name, work, out, count, usd, isShort }, row) => {
     const said = out ?? (beads.length ? undefined : work)
-    const isCrossed = count > 0 || beads.some(({ from }) => from === row)
-    const rail = said && !isCrossed ? `<text x="${RAILS}" y="${y(row) + 4}" font-size="12.5" fill="${FAINT}">${safe(said)}</text>`
-      : `<path d="M${RAILS} ${y(row)}H${end}" stroke="${RAIL}" stroke-width="2" stroke-linecap="round"${out ? ' stroke-dasharray="2 6"' : ''}/>`
-    return `<g${out ? ' opacity=".7"' : ''}>${bars(name, LEFT, y(row) - 6, 'dark')}<text x="${LEFT + 22}" y="${y(row) + 4.5}" font-size="13" font-weight="600" fill="${INK}">${safe(modelName(name))}</text>${rail}</g>`
-      + (count ? `<text x="${end + TALLY}" y="${y(row) + 4.5}" font-size="13" font-weight="600" text-anchor="end" fill="${INK}">${count}</text>` : '')
+    const isCrossed = count > 0 || drawn.some(({ at, from }) => from !== undefined && row >= Math.min(at, from) && row <= Math.max(at, from))
+    const words = said && !isCrossed ? folded(said, Math.floor((width - LEFT - rails) / LETTER)) : []
+    const rail = words.length ? words.map((text, at) => `<text x="${rails}" y="${y(row) + 4 + 14 * (at - (words.length - 1) / 2)}" font-size="12.5" fill="${FAINT}">${safe(text)}</text>`).join('')
+      : `<path d="M${rails} ${y(row)}H${end}" stroke="${RAIL}" stroke-width="2" stroke-linecap="round"${out ? ' stroke-dasharray="2 6"' : ''}/>`
+    return `<g${out ? ' opacity=".7"' : ''}>${bars(name, LEFT, y(row) - 6, 'dark')}<text x="${LEFT + 22}" y="${y(row) + 4.5}" font-size="13" font-weight="600" fill="${INK}">${safe(modelName(name))}</text></g>${rail}`
+      + (count ? `<text x="${end + tally}" y="${y(row) + 4.5}" font-size="13" font-weight="600" text-anchor="end" fill="${INK}">${count}</text>` : '')
       + (hasCosts && usd ? `<text x="${width - LEFT}" y="${y(row) + 4.5}" font-size="12.5" text-anchor="end" fill="${FAINT}">${isShort ? '&gt;' : ''}${money(usd)}</text>` : '')
   })
   const height = rungs.length * ROW + 16
-  const body = beads.map((bead, at) => wayOf(bead, x(at), y)).join('')
-    + beads.map(({ state, at }, column) => `<g transform="translate(${x(column)} ${y(at)})">${shape(state, state === 'failed' ? FAILED : state === 'stopped' ? ROUTE : color(at), GROUND)}</g>`).join('')
-  const told = rungs.map(({ name, count }, row) => {
-    const states = beads.filter(({ at }) => at === row).map(({ state }) => state)
-    return `${modelName(name)}: ${count ? [...new Set(states)].map(state => `${states.filter(one => one === state).length} ${state}`).join(', ') : 'no agent'}`
+  const body = drawn.map((bead, at) => wayOf(bead, x(at), y)).join('')
+    + drawn.map(({ state, at }, column) => `<g transform="translate(${x(column)} ${y(at)})">${shape(state, state === 'failed' ? FAILED : state === 'stopped' ? ROUTE : color(at), GROUND)}</g>`).join('')
+  // What the drawing says, for a reader that can't see it.
+  const told = rungs.map(({ name, work, out, count, usd, isShort }, row) => {
+    const here = beads.filter(({ at }) => at === row)
+    const each = (of: readonly string[]): [string, number][] => [...new Set(of)].map(one => [one, of.filter(other => other === one).length])
+    const facts = count ? [...each(here.map(({ state }) => state)).map(([state, n]) => `${n} ${state}`), ...(count > here.length ? [`${count - here.length} earlier`] : []),
+      ...each(here.flatMap(({ from }) => (from === undefined ? [] : [modelName(rungs[from]!.name)]))).map(([from, n]) => `${n} moved from ${from}`),
+      ...(isAtRest && usd ? [`${isShort ? 'at least ' : ''}${money(usd)}`] : [])] : [out ?? (beads.length ? undefined : work) ?? 'no agent']
+    return `${modelName(name)}: ${facts.join(', ')}`
   })
-  return { alt: `Where the agents ran. ${told.join('. ')}.`,
+  return { alt: `${beads.length ? 'Where the agents ran' : 'The models, the strongest first'}. ${told.join('. ')}.`,
     source: svg(width, height, `${isAtRest ? '' : MOTION}<rect x=".5" y=".5" width="${width - 1}" height="${height - 1}" rx="12" fill="${GROUND}" stroke="${EDGE}"/><g ${FACE}>${lines.join('')}</g>${body}`) }
 }

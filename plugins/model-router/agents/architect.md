@@ -2,7 +2,6 @@
 name: architect
 description: "Plans a cross-module design or finds an unclear root cause. Writes nothing, so not for a task that must make a file."
 model: opus
-effort: high
 tools: Read, Grep, Glob, WebFetch
 color: purple
 ---
@@ -23,4 +22,4 @@ Output a plan with these sections:
 3. Steps: an ordered list. Each step names the files, the change, and how to verify it. Mark which steps are independent and can run in parallel.
 4. Test plan.
 5. Risks and how each is mitigated.
-6. For each step, the `model` and `effort` its Agent call should name, by the work: `haiku` at `medium` for finding, reading and listing; `sonnet` at `medium` for writing and fixing code, figures and documents to a brief that settles the approach; `opus` at `high` for a judgment call with an open approach or no check to run (a design, a review, a rewrite).
+6. For each step, the `model` its Agent call names: `haiku` to find, list or extract what plainly stands in files or pages, or to run checks and report what they print; `sonnet` to write or fix one well-scoped thing to a brief that settles the approach, where a check can show it works; none for a design, a review, a larger build or any step whose faults no check would show. Name for those steps an agent type with no model of its own, such as `general-purpose`, which then runs on the caller's model.

@@ -5,25 +5,37 @@ import type { Dict } from '../hooks/core/text'
 
 export const TAIL = 4 * 1024 * 1024
 const WHOLE = 48 * 1024 * 1024
+const NEAR = 1024 * 1024 // holds most turns
 const OUTPUT = 40_000 // characters of a result that are looked at
+const MESSAGE = /"type":\s*"(?:assistant|user)"/
+const ENDS = /"type":"(?:assistant|user)"|"hookEvent":"SessionStart"/ // what a conversation can end with as a prompt enters: a hook's note after a compaction, too
 
-/** One tool call that answered. */
+/** One tool call. `end` is when it answered, `Infinity` for one still under way. */
 export type Step = { tool: string; input: Dict; at: number; end: number; isError: boolean; output: string; cwd: string }
-export type Log = { startedAt: number; models: string[]; effort: string | null; steps: Step[] }
+export type Log = { startedAt: number; models: string[]; effort: string | null; steps: Step[]; underWay: Step[] }
 
-/** The last `most` bytes of a file as lines, the first of them left out where it is cut; none for a file that can't be read. */
-async function lastLines(path: string, most: number): Promise<string[]> {
+/** The last `most` bytes of a file as lines, the first of them left out where it is cut; null for a file that can't be read. */
+async function lastLines(path: string, most: number): Promise<{ lines: string[]; isCut: boolean } | null> {
   const file = await openFile(path).catch(() => null)
-  if (!file) return []
+  if (!file) return null
   try {
     const { size } = await file.stat()
     const from = Math.max(0, size - most)
     const { buffer, bytesRead } = await file.read(Buffer.alloc(size - from), 0, size - from, from)
-    return buffer.toString('utf8', 0, bytesRead).split('\n').slice(from ? 1 : 0)
+    return { lines: buffer.toString('utf8', 0, bytesRead).split('\n').slice(from ? 1 : 0), isCut: from > 0 }
   } catch {
-    return []
+    return null
   } finally {
     await file.close()
+  }
+}
+
+function rowOf(line: string): Dict | null {
+  try {
+    const row: unknown = JSON.parse(line)
+    return isDict(row) ? row : null
+  } catch {
+    return null
   }
 }
 
@@ -35,18 +47,13 @@ function textIn(content: unknown): string {
 
 /** What the transcript at `path` holds after `since`. */
 export async function logOf(path: unknown, since = 0, most = WHOLE): Promise<Log> {
-  const log: Log = { startedAt: 0, models: [], effort: null, steps: [] }
+  const log: Log = { startedAt: 0, models: [], effort: null, steps: [], underWay: [] }
   if (typeof path !== 'string') return log
-  const open = new Map<string, Omit<Step, 'end' | 'isError' | 'output'>>()
-  for (const line of await lastLines(path, most)) {
+  const open = new Map<string, Step>()
+  for (const line of (await lastLines(path, most))?.lines ?? []) {
     // Most of a transcript's text lies in rows of other kinds.
-    if (!/"type":\s*"(?:assistant|user)"/.test(line)) continue
-    let row: Dict
-    try {
-      row = JSON.parse(line)
-    } catch {
-      continue
-    }
+    const row = MESSAGE.test(line) ? rowOf(line) : null
+    if (!row) continue
     const at = Date.parse(String(row.timestamp))
     if (!isDict(row.message) || !(at > since) || (row.type !== 'assistant' && row.type !== 'user')) continue
     log.startedAt ||= at
@@ -56,10 +63,51 @@ export async function logOf(path: unknown, since = 0, most = WHOLE): Promise<Log
     }
     for (const part of Array.isArray(row.message.content) ? row.message.content : []) {
       if (!isDict(part)) continue
-      if (part.type === 'tool_use') open.set(String(part.id), { tool: String(part.name), input: isDict(part.input) ? part.input : {}, at, cwd: typeof row.cwd === 'string' ? row.cwd : '' })
+      if (part.type === 'tool_use') open.set(String(part.id), { tool: String(part.name), input: isDict(part.input) ? part.input : {}, at, end: Infinity, isError: false, output: '', cwd: typeof row.cwd === 'string' ? row.cwd : '' })
       const call = part.type === 'tool_result' ? open.get(String(part.tool_use_id)) : undefined
-      if (call) log.steps.push({ ...call, end: at, isError: part.is_error === true, output: textIn(part.content) })
+      if (!call) continue
+      log.steps.push({ ...call, end: at, isError: part.is_error === true, output: textIn(part.content) })
+      open.delete(String(part.tool_use_id))
     }
   }
+  log.underWay = [...open.values()]
   return log
+}
+
+/** What hooks told the main conversation, as far as it still holds it. `last` is the message it ends with, `notes` what stands above that,
+ *  the newest first, and `from` where the search ended: at a note that was enough, at a message `known` before, or where the conversation
+ *  or its last compaction starts; null where the transcript can't tell. */
+export type Told = { last: string | null; notes: string[]; from: 'note' | 'known' | 'start' | null }
+
+function toldBy({ lines, isCut }: { lines: string[]; isCut: boolean }, known: string | null, isEnough: (note: string) => boolean): Told {
+  const notes: string[] = []
+  let last: string | null = null
+  let next = '' // the row above, by its uuid
+  for (const line of lines.reverse()) {
+    if (!(last ? line.includes(`"uuid":"${next}"`) : ENDS.test(line))) continue
+    const row = rowOf(line)
+    const { type, content, hookEvent } = isDict(row?.attachment) ? row.attachment : {}
+    if (!row || (last ? row.uuid !== next : row.isSidechain || !(row.type === 'user' || row.type === 'assistant' || hookEvent === 'SessionStart'))) continue
+    if (typeof row.uuid !== 'string') return { last, notes, from: null }
+    last ??= row.uuid
+    if (row.uuid === known) return { last, notes, from: 'known' }
+    if (type === 'hook_additional_context') notes.push([content].flat().join('\n\n'))
+    if (notes.length && isEnough(notes.at(-1)!)) return { last, notes, from: 'note' }
+    if (typeof row.parentUuid !== 'string') return { last, notes, from: 'start' }
+    next = row.parentUuid
+  }
+  return { last, notes, from: last || isCut ? null : 'start' }
+}
+
+/** Goes back through the transcript at `path`, whose rows each name the one before. So a prompt that a rewind, an Esc or another hook took
+ *  out of the conversation isn't found, though the file still holds it, nor is one that Claude hasn't answered yet. */
+export async function toldIn(path: unknown, known: string | null, isEnough: (note: string) => boolean): Promise<Told> {
+  let told: Told = { last: null, notes: [], from: null }
+  for (const most of typeof path === 'string' ? [NEAR, 8 * NEAR, WHOLE] : []) {
+    const part = await lastLines(path as string, most)
+    if (!part) break
+    told = toldBy(part, known, isEnough)
+    if (told.from || !part.isCut) break
+  }
+  return told
 }
