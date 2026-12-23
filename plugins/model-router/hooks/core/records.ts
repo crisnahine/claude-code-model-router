@@ -7,7 +7,8 @@ import type { Earlier } from './types'
 
 const DAY = 86_400_000 // an outage
 const REDO = 30 * 60_000 // a marked redo climbs from a run no older than this
-const KEPT = 40 // runs kept for a redo, and agents followed at once
+const KEPT = 40 // runs kept for a redo
+const OUT = 200 // agents followed at once, of which Claude Code runs 64 unless the person allows more
 // Text the API or Claude Code puts in an error that points at the model itself.
 const MODEL_ERROR = /\b(?:not_found_error|model_not_found|claude_code_version_too_old)\b/
 const UNKNOWN_AGENT = 'not found. Available agents:'
@@ -65,10 +66,10 @@ export type Run = Earlier & { task: string | null } // what a marked redo finds 
 export type Runs = { readonly out: Readonly<Record<string, Run>>; readonly done: Readonly<Record<string, Earlier & { at: number }>> }
 export const NO_RUNS: Runs = { out: {}, done: {} }
 
-const newest = <T>(table: Readonly<Record<string, T>>, key: string, value: T): Record<string, T> =>
-  Object.fromEntries([...Object.entries(table).filter(([other]) => other !== key), [key, value] as const].slice(-KEPT))
+const newest = <T>(table: Readonly<Record<string, T>>, key: string, value: T, most: number): Record<string, T> =>
+  Object.fromEntries([...Object.entries(table).filter(([other]) => other !== key), [key, value] as const].slice(-most))
 
-export const started = (runs: Runs, agentId: string, run: Run): Runs => ({ ...runs, out: newest(runs.out, agentId, run) })
+export const started = (runs: Runs, agentId: string, run: Run): Runs => ({ ...runs, out: newest(runs.out, agentId, run, OUT) })
 
 /** What the agent's last request carried, which is what its run ran at whatever was set on the call. */
 export function requested(runs: Runs, agentId: string, at: Pick<Earlier, 'level' | 'model' | 'effort'>): Runs {
@@ -82,7 +83,7 @@ export function ended(runs: Runs, agentId: string, now: number, answered: boolea
   const { [agentId]: run, ...out } = runs.out
   if (!run || !answered || !run.task || !parseLevel(run.level)) return { ...runs, out }
   const { level, model, effort, noEffort } = run
-  return { out, done: newest(runs.done, run.task, { level, model, effort, ...(noEffort ? { noEffort } : {}), at: now }) }
+  return { out, done: newest(runs.done, run.task, { level, model, effort, ...(noEffort ? { noEffort } : {}), at: now }, KEPT) }
 }
 
 export function lastRun(runs: Runs, task: string | null, now: number): Earlier | null {

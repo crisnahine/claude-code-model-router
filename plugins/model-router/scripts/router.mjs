@@ -1785,6 +1785,7 @@ function notices(setup, theirs, holdsSteps = true) {
 var DAY = 864e5;
 var REDO3 = 30 * 6e4;
 var KEPT = 40;
+var OUT = 200;
 var MODEL_ERROR = /\b(?:not_found_error|model_not_found|claude_code_version_too_old)\b/;
 var UNKNOWN_AGENT = "not found. Available agents:";
 var outAt = (mark, now) => (mark?.until ?? 0) > now;
@@ -1809,8 +1810,8 @@ function ran(marks, name, ranAs, family, now, was = null) {
   return { ...marks, [name]: substituted >= 2 ? around({ ...mark, substituted }, `ran as ${shown2} instead`, now) : { ...mark, substituted } };
 }
 var NO_RUNS = { out: {}, done: {} };
-var newest = (table, key, value) => Object.fromEntries([...Object.entries(table).filter(([other]) => other !== key), [key, value]].slice(-KEPT));
-var started = (runs3, agentId, run) => ({ ...runs3, out: newest(runs3.out, agentId, run) });
+var newest = (table, key, value, most) => Object.fromEntries([...Object.entries(table).filter(([other]) => other !== key), [key, value]].slice(-most));
+var started = (runs3, agentId, run) => ({ ...runs3, out: newest(runs3.out, agentId, run, OUT) });
 function requested(runs3, agentId, at) {
   const run = runs3.out[agentId];
   return run ? { ...runs3, out: { ...runs3.out, [agentId]: { ...run, ...at, noEffort: !isEffort(at.effort) } } } : runs3;
@@ -1819,7 +1820,7 @@ function ended(runs3, agentId, now, answered) {
   const { [agentId]: run, ...out } = runs3.out;
   if (!run || !answered || !run.task || !parseLevel(run.level)) return { ...runs3, out };
   const { level, model, effort, noEffort } = run;
-  return { out, done: newest(runs3.done, run.task, { level, model, effort, ...noEffort ? { noEffort } : {}, at: now }) };
+  return { out, done: newest(runs3.done, run.task, { level, model, effort, ...noEffort ? { noEffort } : {}, at: now }, KEPT) };
 }
 function lastRun(runs3, task, now) {
   const run = task === null ? void 0 : runs3.done[task];

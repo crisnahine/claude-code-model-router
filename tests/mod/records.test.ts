@@ -76,6 +76,12 @@ test('the newest runs are kept, and a task done again takes the newest place', (
   assert.deepEqual([kept.length, kept.at(-1), kept.includes('t3'), kept.includes('t5')], [40, 't10', false, true])
 })
 
+test('each of as many agents as Claude Code runs at once is followed to its end', () => {
+  const all = Array.from({ length: 64 }, (_, i) => i)
+  const out = all.reduce((runs, i) => started(runs, `a${i}`, run({ task: `t${i}` })), NO_RUNS)
+  assert.deepEqual(all.filter(i => !lastRun(ended(out, `a${i}`, NOW, true), `t${i}`, NOW)), [])
+})
+
 test('a run that stayed on one model switched none', () => {
   assert.deepEqual(switched(['claude-opus-5-6', 'claude-opus-5-6']), [])
   assert.deepEqual(switched(['claude-opus-5-6', 'bad name!', null, 'claude-haiku-5-5', 'claude-opus-5-6']), ['claude-opus-5-6', 'claude-haiku-5-5'])
