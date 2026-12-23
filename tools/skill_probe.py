@@ -182,11 +182,9 @@ def run_session(claude: str, port: int, home: str, paths: dict, number: int, lab
     env = session_env(home, config, {"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port}", "ANTHROPIC_API_KEY": "a-local-endpoint-takes-any-key"})
     if not has_node:
         env["PATH"] = without_node(env["PATH"])
-        with open(claude, "rb") as file:
-            is_script = file.read(2) == b"#!" or claude.lower().endswith(".cmd")
-        if is_script or not shutil.which("sh", path=env["PATH"]):
-            print(f"{label}: skipped, since `claude` or `sh` can't start here without Node.js's folder on PATH")
-            return 0
+        if not shutil.which("sh", path=env["PATH"]):
+            print(f"{label}: skipped, since `sh` stands beside Node.js here")
+            return int("CI" in os.environ)  # a skip in CI would pass with guard.sh never run
     argv = [claude, "-p", GO, "--output-format", "json", "--permission-mode", "dontAsk", "--model", "opus", "--allowedTools", "Agent", "Skill",
             "Read", "--strict-mcp-config", "--plugin-dir", paths["copy"], "--plugin-dir", paths["extra"], "--settings", json.dumps(settings)]
     done, timed_out = run_limited(argv, SESSION_TIMEOUT, cwd=paths["work"], env=env)

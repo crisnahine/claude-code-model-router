@@ -179,6 +179,27 @@ class SkillProbe(unittest.TestCase):
             program.chmod(0o755)
             self.assertEqual(skill_probe.without_node(os.pathsep.join([str(node), str(plain), ""])), str(plain))
 
+    def test_the_session_without_node_runs_wherever_sh_is_and_its_skip_fails_in_ci(self):
+        def code(claude: str, has_sh: bool, **ci: str) -> tuple[int, int]:
+            """The session's exit code, and how many commands it started."""
+            with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(skill_probe, "run_limited", ran), \
+                    unittest.mock.patch.object(skill_probe, "without_node", return_value=tmp), \
+                    unittest.mock.patch.dict(os.environ, ci), contextlib.redirect_stdout(io.StringIO()):
+                ran.reset_mock()
+                if not ci:
+                    os.environ.pop("CI", None)
+                if has_sh:
+                    program = Path(tmp, "sh.exe" if os.name == "nt" else "sh")
+                    program.write_text("", encoding="utf-8")
+                    program.chmod(0o755)
+                paths = {name: tmp for name in ("work", "copy", "extra")}
+                return skill_probe.run_session(claude, 9, tmp, paths, 0, "No Node.js", {}, False, []), ran.call_count
+        ran = unittest.mock.Mock(return_value=(subprocess.CompletedProcess([], 0, "", ""), False))
+        for claude in ("claude", r"C:\npm\prefix\claude.CMD"):  # npm's shim on Windows starts claude.exe itself
+            self.assertEqual(code(claude, True, CI="true"), (0, 2), claude)
+        self.assertEqual(code("claude", False), (0, 0))
+        self.assertEqual(code("claude", False, CI="true"), (1, 0))
+
     def test_the_record_of_the_settings_hooks_gives_the_calls_they_saw(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(skill_probe.recorded(tmp), 0)
