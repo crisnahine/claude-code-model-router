@@ -1,7 +1,7 @@
 // What a transcript shows that no hook is told: the models a run went through, and the tools it used, each with its time.
 import { open as openFile } from 'node:fs/promises'
-import { isDict } from '../core/text'
-import type { Dict } from '../core/text'
+import { isDict } from '../hooks/core/text'
+import type { Dict } from '../hooks/core/text'
 
 export const TAIL = 4 * 1024 * 1024
 const WHOLE = 48 * 1024 * 1024

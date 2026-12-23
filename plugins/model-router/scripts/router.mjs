@@ -1,6 +1,6 @@
-// Built from hooks/classic by tools/bundle.sh. Change the source there and build it again.
+// Built from classic by tools/bundle.sh. Change the source there and build it again.
 
-// hooks/classic/main.ts
+// classic/main.ts
 import { homedir } from "node:os";
 import { dirname as dirname5 } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -2003,7 +2003,7 @@ function atStop(book, { mode, verifyGate }, isPaused, now) {
   return { book: { ...book, lines: [], work: checked(book.work, now) }, said: [...book.lines, ASK2] };
 }
 
-// hooks/classic/scene.ts
+// classic/scene.ts
 import { join as join4 } from "node:path";
 
 // hooks/core/setup.ts
@@ -2472,7 +2472,7 @@ function theirsIn({ env, settings }, layers, sets) {
   };
 }
 
-// hooks/classic/agents.ts
+// classic/agents.ts
 import { open, readdir as readdir2, stat as stat2 } from "node:fs/promises";
 import { join as join2 } from "node:path";
 
@@ -2609,7 +2609,7 @@ function definitionOf(agent, offer, files) {
   return first && alike ? { ...first, source, name: leaf } : { ...unseen(agent), source };
 }
 
-// hooks/classic/machine.ts
+// classic/machine.ts
 import { execFile } from "node:child_process";
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
@@ -2778,7 +2778,7 @@ async function readMachine(host2, place) {
   };
 }
 
-// hooks/classic/agents.ts
+// classic/agents.ts
 var HEAD = 24e3;
 var MOST = 500;
 var DEEP = 6;
@@ -2852,7 +2852,7 @@ function finder(host2, place) {
   };
 }
 
-// hooks/classic/store.ts
+// classic/store.ts
 import { mkdir, open as open2, readdir as readdir3, readFile as readFile2, rename, stat as stat3, unlink, writeFile } from "node:fs/promises";
 import { dirname as dirname2, join as join3 } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -2944,7 +2944,7 @@ var Store = class {
   }
 };
 
-// hooks/classic/scene.ts
+// classic/scene.ts
 var OWN = ["scout", "implementer", "verifier", "architect", "reviewer"].map((name) => `model-router:${name}`);
 async function hookOf(host2, input, now) {
   const text2 = (value) => typeof value === "string" && value ? value : null;
@@ -2987,7 +2987,7 @@ var seen = ({ agentId, model, effort }, session) => {
   return { ...session, model: model ?? session.model, effort: effort ?? session.effort };
 };
 
-// hooks/classic/calls.ts
+// classic/calls.ts
 var agentOf = (toolInput) => String(toolInput.subagent_type || "general-purpose");
 async function callOf(hook, found, toolInput) {
   const agent = agentOf(toolInput);
@@ -3124,7 +3124,7 @@ async function afterWorkflow(hook) {
   return { said };
 }
 
-// hooks/classic/runs.ts
+// classic/runs.ts
 import { execFile as execFile2 } from "node:child_process";
 import { readdir as readdir4, realpath as realpath2, stat as stat4 } from "node:fs/promises";
 import { dirname as dirname3, join as join5 } from "node:path";
@@ -3480,7 +3480,7 @@ var NOT_STARTED = [
 var neverRan = (text2) => NOT_STARTED.some((line) => line.test(text2.length > 4e4 ? `${text2.slice(0, 2e4)}
 ${text2.slice(-2e4)}` : text2));
 
-// hooks/classic/log.ts
+// classic/log.ts
 import { open as openFile } from "node:fs/promises";
 var TAIL = 4 * 1024 * 1024;
 var WHOLE = 48 * 1024 * 1024;
@@ -3534,7 +3534,7 @@ async function logOf(path, since = 0, most = WHOLE) {
   return log;
 }
 
-// hooks/classic/runs.ts
+// classic/runs.ts
 var EDITS = ["Edit", "Write", "NotebookEdit"];
 var SHELLS2 = ["Bash", "PowerShell"];
 var LOOKS = ["Read", "Grep", "Glob", "NotebookRead", ...SHELLS2];
@@ -3679,7 +3679,7 @@ function policyText(setup, agents) {
   ].join("\n");
 }
 
-// hooks/classic/skills.ts
+// classic/skills.ts
 import { readdir as readdir5 } from "node:fs/promises";
 import { basename as basename2, dirname as dirname4, join as join6, relative } from "node:path";
 var SKILLS = 2e3;
@@ -3777,7 +3777,7 @@ async function startsSkill(hook, name) {
   return null;
 }
 
-// hooks/classic/turns.ts
+// classic/turns.ts
 var WEEK = 7 * 864e5;
 var ROUTE = "model-router:route";
 var MODLESS = "Model Router runs from settings hooks here, since its mod isn't loaded: your organization may allow only its own mods. Each agent's model and effort, your limits and the check before finishing work as usual. The pane, the session check, the note that hands work to agents and the hold on agents already running need the mod.";
@@ -3864,7 +3864,7 @@ async function onStop(hook) {
   }) };
 }
 
-// hooks/classic/events.ts
+// classic/events.ts
 var MOST3 = 1e4;
 var EVENTS = {
   agent: [beforeAgent, "PreToolUse"],
@@ -3898,7 +3898,7 @@ async function answer2(event, input, host2, now = Date.now()) {
   return written(await run(await hookOf(host2, input, now)), name);
 }
 
-// hooks/classic/main.ts
+// classic/main.ts
 var DEADLINE = 6e3;
 var host = {
   env: process.env,

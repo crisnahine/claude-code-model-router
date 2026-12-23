@@ -1,6 +1,6 @@
 // Each event of the settings hooks: what answers it, and the form Claude Code reads the answer in.
-import { isDict } from '../core/text'
-import type { Dict } from '../core/text'
+import { isDict } from '../hooks/core/text'
+import type { Dict } from '../hooks/core/text'
 import { afterAgent, afterFailure, afterWorkflow, beforeAgent } from './calls'
 import type { Host } from './machine'
 import { agentStarts, agentStops } from './runs'

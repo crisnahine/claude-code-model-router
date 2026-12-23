@@ -14,7 +14,7 @@ SCRIPTS = PLUGIN / "scripts"
 VIEW = sorted((PLUGIN / "hooks" / "view").glob("*.ts"))
 MOD = [PLUGIN / "hooks" / "router.ts", *sorted((PLUGIN / "hooks" / "mod").glob("*.ts")), *VIEW]
 CORE = sorted((PLUGIN / "hooks" / "core").glob("*.ts"))
-CLASSIC = sorted((PLUGIN / "hooks" / "classic").glob("*.ts"))
+CLASSIC = sorted((PLUGIN / "classic").glob("*.ts"))
 
 
 class Shipped(unittest.TestCase):
@@ -214,7 +214,7 @@ class Shipped(unittest.TestCase):
                     self.assertEqual((hook["command"], hook["args"][0], len(hook["args"])), ("sh", "${CLAUDE_PLUGIN_ROOT}/scripts/hook.sh", 2))
                     self.assertGreaterEqual(hook["timeout"], 10)
                     started.append(hook["args"][1])
-        events = (PLUGIN / "hooks" / "classic" / "events.ts").read_text(encoding="utf-8")
+        events = (PLUGIN / "classic" / "events.ts").read_text(encoding="utf-8")
         table = re.search(r"const EVENTS: .*?= \{\n(.*?)\n\}", events, re.S).group(1)
         known = dict(re.findall(r"(\w+): \[\w+, '(\w+)'\]", table))
         self.assertEqual(sorted(started), sorted(known))

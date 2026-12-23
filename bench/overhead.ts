@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path'
 import { play } from '../tests/mod/play.ts'
 
 const PLUGIN = resolve(import.meta.dirname, '../plugins/model-router')
-const { answer } = await import(`${PLUGIN}/hooks/classic/events.ts`)
+const { answer } = await import(`${PLUGIN}/classic/events.ts`)
 const [runs, calls] = process.argv.slice(2).map(Number) as [number, number]
 const top = realpathSync(mkdtempSync(join(tmpdir(), 'mr-overhead-')))
 type Input = Record<string, any>

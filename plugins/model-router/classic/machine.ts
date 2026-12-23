@@ -3,11 +3,11 @@
 import { execFile } from 'node:child_process'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
-import type { Source } from '../core/lists'
-import { isDict } from '../core/text'
-import type { Dict } from '../core/text'
-import { OVERRIDES, parsed, VARIABLES } from '../core/world'
-import type { Raw } from '../core/world'
+import type { Source } from '../hooks/core/lists'
+import { isDict } from '../hooks/core/text'
+import type { Dict } from '../hooks/core/text'
+import { OVERRIDES, parsed, VARIABLES } from '../hooks/core/world'
+import type { Raw } from '../hooks/core/world'
 
 /** The process the hook runs in. */
 export type Host = {

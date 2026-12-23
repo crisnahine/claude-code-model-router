@@ -7,14 +7,14 @@ import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import './load.ts'
-import type { Host, Place } from '../../plugins/model-router/hooks/classic/machine.ts'
+import type { Host, Place } from '../../plugins/model-router/classic/machine.ts'
 
 const HOOKS = '../../plugins/model-router/hooks'
-const { finder } = await import(`${HOOKS}/classic/agents.ts`)
-const { rewritten, routed } = await import(`${HOOKS}/classic/calls.ts`)
-const { answer } = await import(`${HOOKS}/classic/events.ts`)
-const { placeOf, readMachine } = await import(`${HOOKS}/classic/machine.ts`)
-const { Store } = await import(`${HOOKS}/classic/store.ts`)
+const { finder } = await import(`${HOOKS}/../classic/agents.ts`)
+const { rewritten, routed } = await import(`${HOOKS}/../classic/calls.ts`)
+const { answer } = await import(`${HOOKS}/../classic/events.ts`)
+const { placeOf, readMachine } = await import(`${HOOKS}/../classic/machine.ts`)
+const { Store } = await import(`${HOOKS}/../classic/store.ts`)
 const { definitionOf } = await import(`${HOOKS}/core/agents.ts`)
 const { unseen } = await import(`${HOOKS}/core/claude.ts`)
 const { taskOf } = await import(`${HOOKS}/core/call.ts`)

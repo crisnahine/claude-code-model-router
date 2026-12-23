@@ -3,10 +3,10 @@
 import { mkdir, open, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { bookIn } from '../core/book'
-import type { Book } from '../core/book'
-import type { Marks } from '../core/records'
-import { isDict, isPlain } from '../core/text'
+import { bookIn } from '../hooks/core/book'
+import type { Book } from '../hooks/core/book'
+import type { Marks } from '../hooks/core/records'
+import { isDict, isPlain } from '../hooks/core/text'
 
 const WAIT = 1_500 // how long a hook waits for its turn before it goes on without one
 const STALE = 2_000 // a lock this old was left by a hook that was stopped

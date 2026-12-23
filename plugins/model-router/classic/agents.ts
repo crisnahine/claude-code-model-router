@@ -1,11 +1,11 @@
 // The file behind an agent or a skill, found where Claude Code looks for it.
 import { open, readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { definitionOf } from '../core/agents'
-import { unseen } from '../core/claude'
-import { isDict } from '../core/text'
-import type { Definition } from '../core/types'
-import { parsed } from '../core/world'
+import { definitionOf } from '../hooks/core/agents'
+import { unseen } from '../hooks/core/claude'
+import { isDict } from '../hooks/core/text'
+import type { Definition } from '../hooks/core/types'
+import { parsed } from '../hooks/core/world'
 import { isMissing, textOf } from './machine'
 import type { Host, Place } from './machine'
 
