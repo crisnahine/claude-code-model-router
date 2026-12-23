@@ -8,6 +8,13 @@
 
 **If your organization blocks mods, routing there now needs Node.js in place of Python.** Where managed settings set `allowManagedModsOnly`, the plugin's settings hooks run the same router the mod runs, and still pick a model and an effort for each agent. Without Node.js a small script holds subagents to your `max_tier` and `min_tier`, picks nothing, and says so when a session starts.
 
+**On a cloud provider, `haiku` can now run an older model than 0.2.9 gave you.** The plugin no longer keeps a list of model versions. It asks for `haiku`, `sonnet`, `opus` or `fable`, and Claude Code picks the version, so a new model needs no plugin update. On the Anthropic API that is the newest one. Elsewhere [Claude Code's own table](https://code.claude.com/docs/en/model-config.md#model-aliases) decides, and at this release:
+
+- `haiku` runs Haiku 4.5 on Amazon Bedrock, Claude Platform on AWS, Google Cloud and Microsoft Foundry. Except on Bedrock's Mantle endpoint, the 0.2.9 mod asked for Haiku 5.5 there.
+- On Bedrock in the EU and Asia Pacific, `sonnet` runs Sonnet 4.5 and `opus` runs Opus 5.5 until your account lists the 5.6 version under a regional prefix. The 0.2.9 mod moved `sonnet` to Sonnet 5.5 once it saw Sonnet 4.5 run.
+
+To choose the version yourself, set `ANTHROPIC_DEFAULT_HAIKU_MODEL` or `ANTHROPIC_DEFAULT_SONNET_MODEL` under `env` in `~/.claude/settings.json` to a model ID your account can use, or on Foundry to your deployment's name. Model Router follows it, and `max_tier` and `min_tier` go by the model it names. It applies to all of Claude Code: on Bedrock, Google Cloud's Agent Platform and Foundry, the Haiku one also moves background tasks, such as session titles, to Haiku.
+
 - Security fix: a project's `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` could skip your `min_tier`. With no `max_tier`, before the session's model was known, a call to an agent with no file crashed the hook, and the call started. It is now refused.
 - A refusal, a held note or the note after a redo with no step left no longer says "None" where a call's effort or model isn't known.
 

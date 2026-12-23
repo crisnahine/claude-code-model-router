@@ -44,6 +44,16 @@ test('a call goes out on the family\'s alias, on any provider', () => {
   assert.equal(goes({ options: { max_tier: 'sonnet' } }, { model: 'claude-opus-7-1' }), 'sonnet')
 })
 
+test('a cloud provider\'s user picks the version with a pin: the alias still goes out, and the limits go by what the pin runs', () => {
+  for (const name of ['BEDROCK', 'VERTEX', 'FOUNDRY', 'ANTHROPIC_AWS']) {
+    const at = (env: Record<string, string>, options = {}): Case => ({ env: { [`CLAUDE_CODE_USE_${name}`]: '1', ...env }, options })
+    const [haiku, sonnet] = [{ ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-haiku-7-1' }, { ANTHROPIC_DEFAULT_SONNET_MODEL: 'eu.anthropic.claude-sonnet-7-2' }]
+    assert.equal(goes(at(sonnet)), 'sonnet', name)
+    assert.equal(goes(at({ ...haiku, ...sonnet }, { max_tier: 'haiku' }), { model: 'opus' }), 'haiku', name)
+    assert.equal(goes(at({ ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-opus-7-1' }, { max_tier: 'sonnet' }), { model: 'haiku' }), 'sonnet', `${name}: a pin over the cap`)
+  }
+})
+
 test('an ID goes out where the call, the agent\'s file or a rule names it', () => {
   assert.equal(goes({}, { model: 'claude-sonnet-7-2' }), 'claude-sonnet-7-2')
   assert.equal(goes({}, {}, 'claude-haiku-6'), 'claude-haiku-6')
