@@ -1,14 +1,13 @@
 // What the settings, the variables and the override files read from a machine come to, the same for the mod and the settings hooks.
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import './load.ts'
+import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
 import type { Raw } from '../../plugins/model-router/hooks/core/world.ts'
 
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 
-const shipped = JSON.parse(readFileSync(new URL('../../plugins/model-router/config/models.json', import.meta.url), 'utf8'))
 const EMPTY = { policy: {}, user: {}, project: {}, local: {}, flag: {} }
 const world = ({ env = {}, settings = {}, ...more }: { env?: Record<string, string>; settings?: Raw['settings'] } & Partial<Omit<Raw, 'env' | 'settings'>> = {}) =>
   worldOf({ files: { shipped }, options: {}, env: new Map(Object.entries(env)), settings: { ...EMPTY, ...settings }, version: '2.1.357', folder: '/work',

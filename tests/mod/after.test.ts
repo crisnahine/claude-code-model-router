@@ -1,15 +1,14 @@
 // What Claude reads after a call failed on its model, or after an agent was moved outside the user's limits.
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import './load.ts'
+import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
 
 const { idRefused, movedOutside, offerAfter } = await import('../../plugins/model-router/hooks/core/after.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 const { failed } = await import('../../plugins/model-router/hooks/core/records.ts')
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
 
-const shipped = JSON.parse(readFileSync(new URL('../../plugins/model-router/config/models.json', import.meta.url), 'utf8'))
 const NOW = 1_790_000_000_000
 const made = (options: object = {}, env: Record<string, string> = {}, marks = {}) => {
   const world = worldOf({ files: { shipped }, options: { ...options }, env: new Map(Object.entries(env)), settings: { policy: {}, user: {}, project: {}, local: {}, flag: {} },

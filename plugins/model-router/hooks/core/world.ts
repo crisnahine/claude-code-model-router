@@ -52,6 +52,44 @@ export type World = {
 
 const isDict = (value: unknown): value is Dict => !!value && typeof value === 'object' && !Array.isArray(value)
 
+/** A user's and a project's own file of models, levels and rules, in the config folder and in `.claude`. */
+export const OVERRIDES = 'model-router.json'
+/** An override file as an object, {} for one that is missing or isn't one. */
+export function parsed(text: string | null): Dict {
+  try {
+    const found = JSON.parse(text ?? '{}')
+    return isDict(found) ? found : {}
+  } catch {
+    return {}
+  }
+}
+
+/** A path with forward slashes, which Windows reads too, and none at its end. */
+export const slashed = (path: string): string =>
+  (/^(?:[A-Za-z]:|\\\\)/.test(path) ? path.replaceAll('\\', '/') : path).replace(/(?<=[^/:])\/+$/, '')
+/** `folder` and each folder above it up to `top`, or null where it isn't inside. Both as `slashed` writes them. */
+export function upTo(folder: string, top: string): string[] | null {
+  if (folder !== top && !folder.startsWith(top.endsWith('/') ? top : `${top}/`)) return null
+  const found = [folder]
+  while (found.at(-1) !== top) found.push(found.at(-1)!.replace(/\/[^/]+$/, '') || '/')
+  return found
+}
+
+/** Whether only the active AWS profile can tell the region Bedrock runs in. */
+export const needsRegion = (env: ReadonlyMap<string, string>): boolean =>
+  providerOf(env) === 'bedrock' && !env.get('AWS_REGION') && !env.get('AWS_DEFAULT_REGION')
+/** The region a profile sets in an AWS config file, '' for none. */
+export function awsRegion(text: string, profile: string | null): string {
+  const found = new Map<string, string>()
+  let section = ''
+  for (const line of text.split(/\r?\n/).map(line => line.split(/(?:^|\s)[;#]/)[0]!.trimEnd())) {
+    if (line.startsWith('[')) section = line.replace(/^\[profile\s(["']?)([^\s"']+)\1\]$/, '[profile $2]')
+    const region = /^region\s*=\s*(\S+)$/.exec(line)?.[1]
+    if (region) found.set(section, region)
+  }
+  return found.get(`[profile ${profile ?? 'default'}]`) ?? ((profile ?? 'default') === 'default' ? found.get('[default]') : null) ?? ''
+}
+
 /** Whether managed settings, or with none of them the user's own, sign Claude Code in through a Claude apps gateway. */
 function byGateway({ policy, user }: Raw['settings']): boolean {
   if (isDict(policy) && Object.keys(policy).length) {
