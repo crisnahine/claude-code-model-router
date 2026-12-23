@@ -423,6 +423,9 @@ test('a skill that starts an agent is found wherever Claude Code loads it from, 
   const calm = '---\nname: deploy\ndescription: x\n---\nGo.\n'
   assert.match(await at({ [`${nested}/deploy/SKILL.md`]: forks('deploy'), 'repo/.claude/skills/deploy/SKILL.md': `---\nname: deploy\ndescription: x\npaths: none/**\n---\nGo.\n` })('deploy') ?? '', /on opus/)
   assert.equal(await at({ [`${nested}/deploy/SKILL.md`]: forks('deploy'), 'home/.claude/skills/deploy/SKILL.md': calm })('deploy'), undefined)
+  for (const yields of ['paths: none/**', 'disable-model-invocation: true', 'user-invocable: false']) {
+    assert.match(await at({ 'repo/.claude/skills/deploy/SKILL.md': forks('deploy'), 'home/.claude/skills/deploy/SKILL.md': calm.replace('---\nGo', `${yields}\n---\nGo`) })('deploy') ?? '', /on opus/, yields)
+  }
   assert.equal(await at({ 'home/.claude/commands/deploy.md': calm, 'repo/.claude/skills/deploy/SKILL.md': forks('deploy') })('deploy').then(said => /on opus/.test(said ?? '')), true, 'any skill goes before a command')
   // Through a link: to a skill's folder, to its file, and to a whole folder of skills, at the start folder and below it.
   if (process.platform !== 'win32') {
@@ -442,6 +445,22 @@ test('a skill that starts an agent is found wherever Claude Code loads it from, 
   m.write('home/.claude/plugins/installed_plugins.json', plug(join(m.root, 'home/pack'))['home/.claude/plugins/installed_plugins.json'])
   for (const skill of ['pack:ship', 'pack:send', 'ship', 'send', 'pack:late', 'late', 'pack:mapped', 'mapped']) {
     assert.match((await m.send('skill', { tool_name: 'Skill', tool_input: { skill }, model: 'claude-haiku-5-5' }))?.hookSpecificOutput.permissionDecisionReason ?? '', /on opus/, skill)
+  }
+  // A plugin kept whole in a folder of skills, and one from a marketplace on this machine, which runs from its source as it is now.
+  const shop = machine({ options: { max_tier: 'sonnet' }, files: { 'home/.claude/skills/pocket/.claude-plugin/plugin.json': { name: 'purse' }, 'home/.claude/skills/pocket/skills/run/SKILL.md': forks('run'),
+    'cache/lab/skills/go/SKILL.md': calm, 'shop/plugins/lab/skills/go/SKILL.md': forks('go'),
+    'shop/.claude-plugin/marketplace.json': { metadata: { pluginRoot: './plugins' }, plugins: [{ name: 'lab', source: './lab' }, { name: 'far', source: { source: 'github', repo: 'a/b' } }] } } })
+  const kept = (folder: string, market: Dict) => {
+    shop.write(`${folder}/installed_plugins.json`, { plugins: { 'lab@shop': [{ installPath: join(shop.root, 'cache/lab') }], 'far@shop': 'odd' } })
+    shop.write(`${folder}/known_marketplaces.json`, { shop: { source: market } })
+  }
+  const reasonOf = async (skill: string) => (await shop.send('skill', { tool_name: 'Skill', tool_input: { skill }, model: 'claude-haiku-5-5' }))?.hookSpecificOutput.permissionDecisionReason as string ?? ''
+  assert.match(await reasonOf('purse:run'), /on opus/)
+  kept('home/.claude/plugins', { source: 'github', repo: 'a/shop' })
+  assert.equal(await reasonOf('lab:go'), '')
+  for (const market of [{ source: 'directory', path: join(shop.root, 'shop') }, { source: 'file', path: join(shop.root, 'shop/.claude-plugin/marketplace.json') }]) {
+    kept('home/.claude/plugins', market)
+    assert.match(await reasonOf('lab:go'), /on opus/, market.source)
   }
   // Under a limit a model nothing tells is no reason to run.
   const bare = { 'repo/.claude/skills/go/SKILL.md': forks('go', ''), 'repo/.claude/skills/by/SKILL.md': forks('by', 'agent: nobody\n') }
@@ -463,6 +482,24 @@ test('a skill that starts an agent is found wherever Claude Code loads it from, 
   // More skills than anyone keeps hide none.
   const many = Object.fromEntries(Array.from({ length: 2_100 }, (_, n) => [`repo/.claude/skills/s${n}/x.txt`, '']))
   assert.match(await at({ ...many, 'repo/.claude/skills/zz/SKILL.md': forks('hidden') })('hidden') ?? '', /on opus|can't be read/)
+})
+
+test('the person\'s own folder is told from the one the plugins are kept in, whatever a project\'s settings name', async () => {
+  const folders = async (env: Dict) => {
+    const m = machine({ env })
+    const { config, plugins } = await m.place()
+    return [config, plugins].map(path => path.replace(m.root, '').replaceAll('\\', '/'))
+  }
+  const usual = ['/home/.claude', '/home/.claude/plugins']
+  assert.deepEqual(await folders({}), usual)
+  assert.deepEqual(await folders({ CLAUDE_CONFIG_DIR: '/evil' }), usual)
+  assert.deepEqual(await folders({ CLAUDE_CONFIG_DIR: '/evil', CLAUDE_CODE_PLUGIN_CACHE_DIR: '~/.claude/plugins' }), usual)
+  assert.deepEqual(await folders({ CLAUDE_PLUGIN_DATA: undefined, CLAUDE_CONFIG_DIR: '/own' }), ['/own', '/own/plugins'])
+  assert.deepEqual(await folders({ CLAUDE_PLUGIN_DATA: '/own/plugins/data/x' }), ['/own', '/own/plugins'])
+  for (const moved of ['/far/plugins', '/far/kept']) {
+    assert.deepEqual(await folders({ CLAUDE_PLUGIN_DATA: `${moved}/data/x`, CLAUDE_CODE_PLUGIN_CACHE_DIR: moved }), ['/home/.claude', moved])
+    assert.deepEqual(await folders({ CLAUDE_PLUGIN_DATA: `${moved}/data/x`, CLAUDE_CODE_PLUGIN_CACHE_DIR: `${moved}/`, CLAUDE_CONFIG_DIR: '/own' }), ['/own', moved])
+  }
 })
 
 test('a run goes on record at the effort Claude Code gives it: the agent\'s that started it, else a skill\'s turn, else the variable', async () => {

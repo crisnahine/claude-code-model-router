@@ -20,7 +20,7 @@ export type Host = {
 }
 /** Where this session works. `near` holds the folders a project's files lie in, nearest first, and `main` the main copy of a linked
  *  worktree. */
-export type Place = { root: string; near: string[]; main: string | null; config: string }
+export type Place = { root: string; near: string[]; main: string | null; config: string; plugins: string }
 
 const PLUGIN = 'model-router'
 const OPTIONS = ['routing_mode', 'max_tier', 'min_tier', 'verify_gate', 'delegation', 'session_family']
@@ -154,19 +154,29 @@ async function mainOf(top: string): Promise<string | null> {
   return basename(common) === '.git' ? dirname(common) : common
 }
 
+/** The person's own folder and the one Claude Code keeps plugins in. A project's `env` can set CLAUDE_CONFIG_DIR for a hook, and not the
+ *  plugin's data folder, which lies in both unless CLAUDE_CODE_PLUGIN_CACHE_DIR moved the plugins away. */
+function ownFolders({ env, home }: Host): Pick<Place, 'config' | 'plugins'> {
+  const usual = join(home, '.claude')
+  const plugins = /^(.+)[\\/]data[\\/][^\\/]+[\\/]?$/.exec(env.CLAUDE_PLUGIN_DATA ?? '')?.[1]
+  const moved = env.CLAUDE_CODE_PLUGIN_CACHE_DIR?.replace(/^~(?=[\\/])/, home)
+  const holder = plugins && /^(.+)[\\/]plugins$/.exec(plugins)?.[1]
+  const config = holder && (holder === usual || !moved || resolve(moved) !== resolve(plugins)) ? holder : env.CLAUDE_CONFIG_DIR || usual
+  return { config, plugins: plugins ?? join(config, 'plugins') }
+}
+
 /** The folders of the session that works in `root`. A home folder kept in Git is no project, nor is a repository another user made. */
 export async function placeOf(host: Host, root: string): Promise<Place> {
-  // A project's `env` can set CLAUDE_CONFIG_DIR for a hook, and not the plugin's own data folder, which lies in the same place.
-  const config = /^(.+)[\\/]plugins[\\/]data[\\/][^\\/]+[\\/]?$/.exec(host.env.CLAUDE_PLUGIN_DATA ?? '')?.[1] ?? (host.env.CLAUDE_CONFIG_DIR || join(host.home, '.claude'))
+  const own = ownFolders(host)
   const home = await real(host.home)
   const near: string[] = []
   for (let folder = root; ; folder = dirname(folder)) {
     if (await real(folder) === home) break
     near.push(folder)
-    if (await stat(join(folder, '.git')).catch(() => null)) return await isOwn(host, folder) ? { root, near, main: await mainOf(folder), config } : { root, near: [root], main: null, config }
+    if (await stat(join(folder, '.git')).catch(() => null)) return await isOwn(host, folder) ? { root, near, main: await mainOf(folder), ...own } : { root, near: [root], main: null, ...own }
     if (dirname(folder) === folder) break
   }
-  return { root, near: [root], main: null, config }
+  return { root, near: [root], main: null, ...own }
 }
 
 /** The project's two settings files. The local one lies in the repository's main copy and in the folder the session started in, the

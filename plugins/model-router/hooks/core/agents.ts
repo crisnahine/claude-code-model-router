@@ -111,14 +111,17 @@ function headIn(raw: string): string | null | undefined {
   return close < 0 ? undefined : rest.slice(0, close)
 }
 
-/** What a skill's or a command's file says of how it runs. Null is a key it doesn't have, and undefined one this reader can't be sure of. */
-export type Skill = { name: string | null | undefined; forks: boolean; agent: string | null | undefined; model: string | null | undefined; effort: string | null | undefined }
+// A skill with one of these leaves its name to another until a file it waits for is read, or where only a person or only Claude may start it.
+const YIELDS = ['paths', 'disable-model-invocation', 'user-invocable']
+
+/** What a skill's or a command's file says of how it runs, and whether it `yields` its name to another copy at times. Null is a key it doesn't have, and undefined one this reader can't be sure of. */
+export type Skill = { name: string | null | undefined; forks: boolean; yields: boolean; agent: string | null | undefined; model: string | null | undefined; effort: string | null | undefined }
 export function skillIn(text: string): Skill {
   const head = headIn(text)
   const keys = head ? entries(head) : head === undefined ? null : new Map<string, Entry>()
-  if (!keys) return { name: undefined, forks: head === undefined || /fork/i.test(head!), agent: undefined, model: undefined, effort: undefined }
+  if (!keys) return { name: undefined, forks: head === undefined || /fork/i.test(head!), yields: true, agent: undefined, model: undefined, effort: undefined }
   const [name, context] = [keys.get('name'), word(keys.get('context'))]
-  return { name: name ? textOf(name) ?? undefined : null, forks: context === undefined || context?.toLowerCase() === 'fork',
+  return { name: name ? textOf(name) ?? undefined : null, forks: context === undefined || context?.toLowerCase() === 'fork', yields: YIELDS.some(key => keys.has(key)),
     agent: word(keys.get('agent')), model: word(keys.get('model')), effort: word(keys.get('effort')) }
 }
 

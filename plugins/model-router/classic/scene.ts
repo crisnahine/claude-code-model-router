@@ -37,7 +37,7 @@ export async function hookOf(host: Host, input: Dict, now: number): Promise<Hook
   const place = await placeOf(host, host.env.CLAUDE_PROJECT_DIR || text(input.session_root_dir) || text(input.cwd) || process.cwd())
   const level = isDict(input.effort) ? input.effort.level : host.env.CLAUDE_EFFORT
   return {
-    host, input, place, now, store: new Store(host.env.CLAUDE_PLUGIN_DATA || join(place.config, 'plugins/data/model-router'), input.session_id),
+    host, input, place, now, store: new Store(host.env.CLAUDE_PLUGIN_DATA || join(place.plugins, 'data/model-router'), input.session_id),
     agentId: text(input.agent_id), model: text(input.model), effort: isEffort(level) ? level : null,
   }
 }

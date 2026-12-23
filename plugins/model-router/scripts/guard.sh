@@ -10,13 +10,21 @@ nl='
 '
 tab=$(printf '\t')
 
-# The user's Claude folder. A project's settings can set CLAUDE_CONFIG_DIR for a hook, and not CLAUDE_PLUGIN_DATA.
+# The user's Claude folder, and the one Claude Code keeps plugins in. A project's settings can set CLAUDE_CONFIG_DIR for a hook, and not
+# CLAUDE_PLUGIN_DATA, which lies in both unless CLAUDE_CODE_PLUGIN_CACHE_DIR moved the plugins away.
 data=${CLAUDE_PLUGIN_DATA-}
+usual=${HOME-}/.claude
+config=${CLAUDE_CONFIG_DIR:-$usual}
+moved=${CLAUDE_CODE_PLUGIN_CACHE_DIR-}
+case $moved in '~'/*) moved=${HOME-}/${moved#'~'/} ;; esac
 case $data in
-  */plugins/data/*) config=${data%/plugins/data/*} ;;
-  *\\plugins\\data\\*) config=${data%\\plugins\\data\\*} ;;
-  *) config=${CLAUDE_CONFIG_DIR:-${HOME-}/.claude} ;;
+  */data/*) plugins=${data%/data/*} ;;
+  *\\data\\*) plugins=${data%\\data\\*} ;;
+  *) plugins=$config/plugins ;;
 esac
+if [ "$plugins" = "$usual/plugins" ] || [ "$plugins" != "${moved%/}" ]; then
+  case $plugins in */plugins) config=${plugins%/plugins} ;; *\\plugins) config=${plugins%\\plugins} ;; esac
+fi
 
 # The folders a project's files lie in, one to a line: from the start folder up to the repository's root, and the main copy of a
 # linked worktree. The home folder is no project, and its .claude is the user's own.
@@ -149,9 +157,15 @@ case $name in
   *:*)
     plugin=${name%%:*}
     leaf=${name##*:}
-    if [ "$plugin" = model-router ]; then roots=${dir%/*}
-    else roots=$(flat "$config/plugins/installed_plugins.json" | tr ',{}' '\n\n\n' | sed -n 's/.*"installPath" *: *"\([^"]*\)".*/\1/p' | grep "[/\\\\]$plugin[/\\\\]"); fi
     IFS=$nl
+    if [ "$plugin" = model-router ]; then roots=${dir%/*}
+    else
+      # Where it was installed, a skills folder that holds it whole, and a marketplace on this machine, which it runs from as it is now.
+      roots=$(flat "$plugins/installed_plugins.json" | tr ',{}' '\n\n\n' | sed -n 's/.*"installPath" *: *"\([^"]*\)".*/\1/p' | grep "[/\\\\]$plugin[/\\\\]")$nl$config/skills/$plugin
+      for shop in $(flat "$plugins/known_marketplaces.json" | tr ',{}' '\n\n\n' | sed -n 's/.*"installLocation" *: *"\([^"]*\)".*/\1/p'); do
+        roots=$roots$nl$shop/$plugin$nl$shop/plugins/$plugin
+      done
+    fi
     for root in $roots; do files="$files$root/skills/$leaf/SKILL.md$nl$root/commands/$leaf.md$nl"; done ;;
   *)
     IFS=$nl

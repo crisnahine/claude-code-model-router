@@ -61,14 +61,14 @@ const answers = ({ path, skill: { name } }: File, names: readonly string[]): boo
   name === undefined || names.some(one => [basename(dirname(path)), name].some(own => own?.toLowerCase() === one.toLowerCase()))
 
 /** The files Claude Code may run for a name, the likeliest first, or null where a folder of skills can't be read whole. A skill of the
- *  organization's or the person's own runs over a project's and over any command. A project's copies all count: which one holds the name
- *  hangs on what Claude has read. Those below the start folder are looked for where `isWide`. */
+ *  organization's or the person's own runs over a project's and over any command, unless it yields the name. A project's copies all
+ *  count: which one holds the name hangs on what Claude has read. Those below the start folder are looked for where `isWide`. */
 async function filesOf({ host, place }: Hook, name: string, isWide: boolean): Promise<File[] | null> {
   const parts = name.split(':')
   const names = [name, parts.at(-1)!]
   const own = [join(host.managed, '.claude'), place.config]
   const settled = /[\\/:]|^\.\.?$/.test(name) ? [] : await filesAt(own.map(folder => join(folder, 'skills', name, 'SKILL.md')))
-  if (settled.length) return settled.slice(0, 1)
+  if (settled[0] && !settled[0].skill.yields) return settled.slice(0, 1)
 
   const starts = [...place.near, ...(place.main ? [place.main] : [])].map(folder => join(folder, '.claude'))
   const named = parts.length > 1 ? await rootsOf(host, place, parts[0]!) : []

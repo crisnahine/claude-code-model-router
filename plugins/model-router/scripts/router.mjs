@@ -2,7 +2,7 @@
 
 // classic/main.ts
 import { homedir } from "node:os";
-import { dirname as dirname5 } from "node:path";
+import { dirname as dirname6 } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // hooks/core/text.ts
@@ -2474,7 +2474,7 @@ function theirsIn({ env, settings }, layers, sets) {
 
 // classic/agents.ts
 import { open, readdir as readdir2, stat as stat2 } from "node:fs/promises";
-import { join as join2 } from "node:path";
+import { basename as basename2, dirname as dirname2, join as join2 } from "node:path";
 
 // hooks/core/agents.ts
 var OPENER = /^\ufeff?---[^\S\n]*\n/;
@@ -2562,14 +2562,16 @@ function headIn(raw) {
   const close = rest.indexOf("---");
   return close < 0 ? void 0 : rest.slice(0, close);
 }
+var YIELDS = ["paths", "disable-model-invocation", "user-invocable"];
 function skillIn(text2) {
   const head = headIn(text2);
   const keys = head ? entries(head) : head === void 0 ? null : /* @__PURE__ */ new Map();
-  if (!keys) return { name: void 0, forks: head === void 0 || /fork/i.test(head), agent: void 0, model: void 0, effort: void 0 };
+  if (!keys) return { name: void 0, forks: head === void 0 || /fork/i.test(head), yields: true, agent: void 0, model: void 0, effort: void 0 };
   const [name, context] = [keys.get("name"), word(keys.get("context"))];
   return {
     name: name ? textOf(name) ?? void 0 : null,
     forks: context === void 0 || context?.toLowerCase() === "fork",
+    yields: YIELDS.some((key) => keys.has(key)),
     agent: word(keys.get("agent")),
     model: word(keys.get("model")),
     effort: word(keys.get("effort"))
@@ -2715,17 +2717,25 @@ async function mainOf(top) {
   const common = await real(shared);
   return basename(common) === ".git" ? dirname(common) : common;
 }
+function ownFolders({ env, home }) {
+  const usual = join(home, ".claude");
+  const plugins = /^(.+)[\\/]data[\\/][^\\/]+[\\/]?$/.exec(env.CLAUDE_PLUGIN_DATA ?? "")?.[1];
+  const moved = env.CLAUDE_CODE_PLUGIN_CACHE_DIR?.replace(/^~(?=[\\/])/, home);
+  const holder = plugins && /^(.+)[\\/]plugins$/.exec(plugins)?.[1];
+  const config = holder && (holder === usual || !moved || resolve(moved) !== resolve(plugins)) ? holder : env.CLAUDE_CONFIG_DIR || usual;
+  return { config, plugins: plugins ?? join(config, "plugins") };
+}
 async function placeOf(host2, root) {
-  const config = /^(.+)[\\/]plugins[\\/]data[\\/][^\\/]+[\\/]?$/.exec(host2.env.CLAUDE_PLUGIN_DATA ?? "")?.[1] ?? (host2.env.CLAUDE_CONFIG_DIR || join(host2.home, ".claude"));
+  const own2 = ownFolders(host2);
   const home = await real(host2.home);
   const near = [];
   for (let folder = root; ; folder = dirname(folder)) {
     if (await real(folder) === home) break;
     near.push(folder);
-    if (await stat(join(folder, ".git")).catch(() => null)) return await isOwn(host2, folder) ? { root, near, main: await mainOf(folder), config } : { root, near: [root], main: null, config };
+    if (await stat(join(folder, ".git")).catch(() => null)) return await isOwn(host2, folder) ? { root, near, main: await mainOf(folder), ...own2 } : { root, near: [root], main: null, ...own2 };
     if (dirname(folder) === folder) break;
   }
-  return { root, near: [root], main: null, config };
+  return { root, near: [root], main: null, ...own2 };
 }
 async function projectSettings(host2, { root, near, main, config }) {
   const own2 = await real(config);
@@ -2779,6 +2789,7 @@ async function readMachine(host2, place) {
 }
 
 // classic/agents.ts
+var MANIFEST = ".claude-plugin/plugin.json";
 var HEAD = 24e3;
 var MOST = 500;
 var DEEP = 6;
@@ -2807,14 +2818,35 @@ async function filesIn(folder, depth = 0) {
   }));
   return found.includes(null) || found.flat().length > MOST ? null : found.flat();
 }
-async function rootsOf(host2, { config }, plugin) {
+var jsonIn = async (path) => parsed(await textOf2(path).catch(() => null));
+var dictOf = (value) => isDict(value) ? value : {};
+var isPath = (value) => typeof value === "string" && !!value;
+async function sourceOf(market, plugin) {
+  const { source: kind, path } = dictOf(dictOf(market).source);
+  if (!isPath(path) || kind !== "directory" && kind !== "file") return [];
+  const top = kind === "file" ? dirname2(dirname2(path)) : path;
+  const { plugins, metadata } = await jsonIn(kind === "file" ? path : join2(top, ".claude-plugin/marketplace.json"));
+  const base2 = dictOf(metadata).pluginRoot;
+  return (Array.isArray(plugins) ? plugins : []).filter((one) => one?.name === plugin && isPath(one.source)).flatMap(({ source }) => [join2(top, source), ...isPath(base2) ? [join2(top, base2, source)] : []]);
+}
+async function amongSkills(folders) {
+  const listed2 = await Promise.all([...new Set(folders)].map((folder) => readdir2(join2(folder, "skills")).then((names2) => names2.map((name) => join2(folder, "skills", name)), () => [])));
+  const held2 = await Promise.all(listed2.flat().map(async (root) => ({ root, text: await textOf2(join2(root, MANIFEST)).catch(() => null) })));
+  return held2.flatMap(({ root, text: text2 }) => text2 === null ? [] : [{ root, name: String(parsed(text2).name ?? basename2(root)) }]);
+}
+async function rootsOf(host2, { config, plugins, near, main }, plugin) {
   if (plugin === "model-router") return [host2.plugin];
-  const installs = parsed(await textOf2(join2(config, "plugins/installed_plugins.json")).catch(() => null)).plugins;
-  const roots = Object.entries(installs && typeof installs === "object" ? installs : {}).filter(([id]) => plugin === null || id.split("@")[0] === plugin).flatMap(([, copies]) => Array.isArray(copies) ? copies.map((copy) => copy?.installPath) : []);
-  return [...new Set(roots.filter((path) => typeof path === "string" && !!path))];
+  const projects = [...near, ...main ? [main] : []].map((folder) => join2(folder, ".claude"));
+  const [installed, markets, loose] = await Promise.all([jsonIn(join2(plugins, "installed_plugins.json")), jsonIn(join2(plugins, "known_marketplaces.json")), amongSkills([config, ...projects])]);
+  const roots = await Promise.all(Object.entries(dictOf(installed.plugins)).map(async ([id, copies]) => {
+    const [name = "", market = ""] = id.split("@");
+    if (plugin !== null && name !== plugin) return [];
+    return [...Array.isArray(copies) ? copies.map((copy) => copy?.installPath) : [], ...await sourceOf(markets[market], name)];
+  }));
+  return [.../* @__PURE__ */ new Set([...roots.flat().filter(isPath), ...loose.filter(({ name }) => plugin === null || name === plugin).map(({ root }) => root)])];
 }
 async function pluginFiles(root, kind) {
-  const value = parsed(await textOf2(join2(root, ".claude-plugin/plugin.json")).catch(() => null))[kind];
+  const value = (await jsonIn(join2(root, MANIFEST)))[kind];
   const listed2 = isDict(value) ? Object.entries(value).map(([name, one]) => [isDict(one) ? one.source : one, name]) : (Array.isArray(value) ? value : [value]).map((one) => [one]);
   return [{ path: join2(root, kind) }, ...listed2.flatMap(([path, name]) => typeof path === "string" && !path.includes("..") ? [{ path: join2(root, path), ...name ? { name } : {} }] : [])];
 }
@@ -2854,7 +2886,7 @@ function finder(host2, place) {
 
 // classic/store.ts
 import { mkdir, open as open2, readdir as readdir3, readFile as readFile2, rename, stat as stat3, unlink, writeFile } from "node:fs/promises";
-import { dirname as dirname2, join as join3 } from "node:path";
+import { dirname as dirname3, join as join3 } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 var WAIT = 1500;
 var STALE = 2e3;
@@ -2899,7 +2931,7 @@ async function alone(path, task) {
   }
 }
 async function update(path, shape, change) {
-  await mkdir(dirname2(path), { recursive: true, mode: 448 }).catch(() => {
+  await mkdir(dirname3(path), { recursive: true, mode: 448 }).catch(() => {
   });
   return alone(path, async () => {
     const was = shape(await read(path));
@@ -2955,7 +2987,7 @@ async function hookOf(host2, input, now) {
     input,
     place,
     now,
-    store: new Store(host2.env.CLAUDE_PLUGIN_DATA || join4(place.config, "plugins/data/model-router"), input.session_id),
+    store: new Store(host2.env.CLAUDE_PLUGIN_DATA || join4(place.plugins, "data/model-router"), input.session_id),
     agentId: text2(input.agent_id),
     model: text2(input.model),
     effort: isEffort(level) ? level : null
@@ -3127,7 +3159,7 @@ async function afterWorkflow(hook) {
 // classic/runs.ts
 import { execFile as execFile2 } from "node:child_process";
 import { readdir as readdir4, realpath as realpath2, stat as stat4 } from "node:fs/promises";
-import { dirname as dirname3, join as join5 } from "node:path";
+import { dirname as dirname4, join as join5 } from "node:path";
 
 // hooks/core/checks.ts
 var words = (text2) => new Set(text2.trim().split(/\s+/));
@@ -3580,7 +3612,7 @@ var changedIn = (root) => new Promise((done) => {
 });
 async function writtenByOthers({ input }, since) {
   const own2 = String(input.agent_transcript_path);
-  const folder = dirname3(own2);
+  const folder = dirname4(own2);
   const names2 = (await readdir4(folder).catch(() => [])).filter((name) => name.endsWith(".jsonl") && join5(folder, name) !== own2);
   const live = await Promise.all(names2.map(async (name) => ({ path: join5(folder, name), at: await stat4(join5(folder, name)).then(({ mtimeMs }) => mtimeMs, () => 0) })));
   const paths = live.filter(({ at }) => at >= since).sort((a, b) => b.at - a.at).slice(0, SIBLINGS).map(({ path }) => path);
@@ -3681,7 +3713,7 @@ function policyText(setup, agents) {
 
 // classic/skills.ts
 import { readdir as readdir5 } from "node:fs/promises";
-import { basename as basename2, dirname as dirname4, join as join6, relative } from "node:path";
+import { basename as basename3, dirname as dirname5, join as join6, relative } from "node:path";
 var SKILLS = 2e3;
 var FOLDERS = 2e4;
 var DEPENDENCIES = "node_modules";
@@ -3699,7 +3731,7 @@ async function skillFolders(top) {
     const listed2 = await Promise.all(now.map((folder) => readdir5(folder, { withFileTypes: true }).then((entries2) => entries2.filter((one) => one.isDirectory() || one.name === ".claude").map((one) => join6(folder, one.name)), () => [])));
     level = [];
     for (const path of listed2.flat()) {
-      const name = basename2(path);
+      const name = basename3(path);
       if (name === ".claude") found.push(join6(path, "skills"));
       else if (name !== ".git") (name === DEPENDENCIES ? last : level).push(path);
     }
@@ -3711,14 +3743,14 @@ async function skillsIn(folder) {
   const names2 = await readdir5(folder).catch((error) => isMissing(error) ? [] : null);
   return names2 && names2.length <= SKILLS ? [join6(folder, "SKILL.md"), ...names2.map((name) => join6(folder, name, "SKILL.md"))] : null;
 }
-var commandIn = (folder, parts) => /\.md$/i.test(folder) ? basename2(folder).slice(0, -3) === parts.at(-1) ? [folder] : [] : parts.some((part) => /[\\/]|^\.\.?$/.test(part)) ? [] : [`${join6(folder, ...parts)}.md`];
-var answers = ({ path, skill: { name } }, names2) => name === void 0 || names2.some((one) => [basename2(dirname4(path)), name].some((own2) => own2?.toLowerCase() === one.toLowerCase()));
+var commandIn = (folder, parts) => /\.md$/i.test(folder) ? basename3(folder).slice(0, -3) === parts.at(-1) ? [folder] : [] : parts.some((part) => /[\\/]|^\.\.?$/.test(part)) ? [] : [`${join6(folder, ...parts)}.md`];
+var answers = ({ path, skill: { name } }, names2) => name === void 0 || names2.some((one) => [basename3(dirname5(path)), name].some((own2) => own2?.toLowerCase() === one.toLowerCase()));
 async function filesOf({ host: host2, place }, name, isWide) {
   const parts = name.split(":");
   const names2 = [name, parts.at(-1)];
   const own2 = [join6(host2.managed, ".claude"), place.config];
   const settled2 = /[\\/:]|^\.\.?$/.test(name) ? [] : await filesAt(own2.map((folder) => join6(folder, "skills", name, "SKILL.md")));
-  if (settled2.length) return settled2.slice(0, 1);
+  if (settled2[0] && !settled2[0].skill.yields) return settled2.slice(0, 1);
   const starts = [...place.near, ...place.main ? [place.main] : []].map((folder) => join6(folder, ".claude"));
   const named2 = parts.length > 1 ? await rootsOf(host2, place, parts[0]) : [];
   const roots = named2.length ? named2 : await rootsOf(host2, place, null);
@@ -3906,7 +3938,7 @@ var host = {
   uid: process.getuid?.() ?? null,
   managed: managedFolder(process.platform),
   home: homedir(),
-  plugin: dirname5(dirname5(fileURLToPath(import.meta.url)))
+  plugin: dirname6(dirname6(fileURLToPath(import.meta.url)))
 };
 function giveUp(why) {
   process.stderr.write(`Model Router: ${why instanceof Error ? why.stack : why}

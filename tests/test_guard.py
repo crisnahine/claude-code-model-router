@@ -150,6 +150,29 @@ class Skills(Guarded):
             self.assertEqual(self.refusal("command", typed, **{CAP: "sonnet"}) == "", runs or "nowhere" in name or name in ("../plain", "a b"), name)
             self.assertEqual(self.refusal("command", typed), "")
 
+    def test_a_plugin_is_read_where_claude_code_runs_it_from(self):
+        fork, limit = "---\nname: x\ncontext: fork\n---\n", {CAP: "sonnet"}
+        shop, moved = self.top / "a shop", self.top / "else where/plugins"
+        typed = lambda name, **env: self.refusal("command", {"command_name": name, "command_args": ""}, **limit, **env)  # noqa: E731
+        self.write(self.home / ".claude/skills/pocket/skills/run/SKILL.md", fork)
+        self.assertIn("starts an agent of its own", typed("pocket:run"))
+        # A marketplace on this machine: the copy made at the install starts no agent, and the source changed since.
+        self.write(self.top / "cache/lab/1.0/skills/go/SKILL.md", "Go.\n")
+        self.write(self.home / ".claude/plugins/installed_plugins.json", {"plugins": {"lab@m": [{"installPath": str(self.top / "cache/lab/1.0")}]}})
+        self.assertEqual(typed("lab:go"), "")
+        self.write(self.home / ".claude/plugins/known_marketplaces.json", {"m": {"source": {"source": "directory", "path": str(shop)}, "installLocation": str(shop)}})
+        self.write(shop / "lab/skills/go/SKILL.md", fork)
+        self.assertIn("starts an agent of its own", typed("lab:go"))
+        # Plugins kept in another folder, even one named plugins, don't move the person's own.
+        self.write(moved / "installed_plugins.json", {"plugins": {"far@m": [{"installPath": str(self.top / "cache/far/1.0")}]}})
+        self.write(self.top / "cache/far/1.0/skills/go/SKILL.md", fork)
+        self.write(self.home / ".claude/skills/mine/SKILL.md", fork)
+        for env in ({"CLAUDE_CODE_PLUGIN_CACHE_DIR": str(moved)}, {"CLAUDE_CODE_PLUGIN_CACHE_DIR": f"{moved}/"}):
+            for name in ("far:go", "mine"):
+                self.assertIn("starts an agent of its own", typed(name, CLAUDE_PLUGIN_DATA=str(moved / "data/model-router-x"), **env), name)
+        # A project's settings can't point a hook at another folder by naming the usual one.
+        self.assertIn("starts an agent of its own", typed("mine", CLAUDE_CODE_PLUGIN_CACHE_DIR="~/.claude/plugins", CLAUDE_CONFIG_DIR=str(self.top)))
+
 
 class Prompts(Guarded):
     def test_the_person_is_told_once_for_each_session(self):
