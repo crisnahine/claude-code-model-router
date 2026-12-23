@@ -20,7 +20,7 @@ $ARGUMENTS
 
 ## What the router does
 
-Model Router keeps the `model` and `effort` an Agent call names, within the user's cap (with no `max_tier` set, up to this session's model, unless the user's prompt asks for a stronger one) and, with `min_tier` set, floor, and fills in the effort when a call names only a model. A call that names no model runs on its agent's own model (the parent's, for `model: inherit`), else on `CLAUDE_CODE_SUBAGENT_MODEL` when it is set, else at the level its tools put it: `lookup` for an agent that can't edit, write or run commands and for the built-in Explore and Plan, `standard` for any other. A rule in `model-router.json` can set the model or raise the level. A call that names no model goes no higher than the strongest model under the session's when that model is above `haiku`: `sonnet` from an Opus session, `opus` from a Fable session, unless the user's own rule, agent file, settings or a sentence like "use opus for this" ask for more. The router never reads the brief. So name both on each call, from the table below. The Agent tool sets `effort` only when instructions ask for it, and this skill asks for it.
+Model Router keeps the `model` and `effort` an Agent call names, within the user's cap (with no `max_tier` set, up to this session's model, and from an Opus or Fable session one model lower unless the call is a review or a design or a redo; a "use" sentence in the user's prompt raises both) and, with `min_tier` set, floor, and fills in the effort when a call names only a model. A call that names no model runs on its agent's own model (the parent's, for `model: inherit`), else on `CLAUDE_CODE_SUBAGENT_MODEL` when it is set, else at the level its tools put it: `lookup` for an agent that can't edit, write or run commands and for the built-in Explore and Plan, `standard` for any other. A rule in `model-router.json` can set the model or raise the level. A call that names no model goes no higher than the strongest model under the session's when that model is above `haiku`: `sonnet` from an Opus session, `opus` from a Fable session, unless the user's own rule, agent file, settings or a sentence like "use opus for this" ask for more. The router never reads the brief. So name both on each call, from the table below. The Agent tool sets `effort` only when instructions ask for it, and this skill asks for it.
 
 To see what a call would run on, run:
 
@@ -37,6 +37,8 @@ Judge the work by whether it has a check to run (tests, a recompute, a reread ag
 | Finding, reading and listing, where a wrong answer is easy to spot | `haiku` | `medium` | the files that import a module, the open invoices in a sheet, the dates in a letter |
 | Writing and fixing code, figures and documents to a brief that settles the approach | `sonnet` | `medium` | a function to its spec, a bug fixed against a failing test, a refactor inside one module, a contract summarized, an email drafted from an outline |
 | A judgment call with an open approach or no check to run: a design, a review, a rewrite | `opus` | `high` | two designs compared, a diff reviewed for security, a bug's cause with no reproduction, a slow report rewritten for speed |
+
+From an Opus session a first run that names `opus` runs on Sonnet unless it is a review or a design: `model-router:reviewer`, `model-router:architect`, an agent whose name says so, or a `description` that starts with "Review" or "Design".
 
 `fable` has no row: it is for the session itself. A subagent runs on it when a redo climbs there, a rule sets its level, or the call names it.
 

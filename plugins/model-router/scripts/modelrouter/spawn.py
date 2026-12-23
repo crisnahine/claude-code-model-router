@@ -354,10 +354,9 @@ def naming(hook_input: dict, snap: settings.Snapshot, model: str, common: tuple)
 
 
 def first_top(hook_input: dict, snap: settings.Snapshot, model: object = None) -> tuple[str | None, bool, str | None]:
-    """What a first call of the main conversation naming the strongest usable model runs on with the first-run line held
-    (the most a call that names no model gets, which the table's rows end at), whether that is under the session's model
-    (`model`, else the recorded one), and what it runs on as it is (the most a call that names a model gets); Nones when
-    the session's model isn't known. Writes nothing."""
+    """What a first call of the main conversation naming the strongest usable model runs on, whether that is under the
+    session's model (`model`, else the recorded one), and what it runs on when it is a review, which the first-run line
+    doesn't hold; Nones when the session's model isn't known. Writes nothing."""
     reg = snap.registry
     # The recorded model alone: a hook that reads the transcript reads it once.
     recorded = model if reg.family(model) else store.load_entry("sessions", hook_input.get("session_id")).get("model")
@@ -369,13 +368,16 @@ def first_top(hook_input: dict, snap: settings.Snapshot, model: object = None) -
         return None, False, None
     main = {**{k: v for k, v in hook_input.items() if k not in ("agent_id", "transcript_path")}, "parent_model": recorded}
     common = shared(main, snap)
-    call = {"subagent_type": "general-purpose", "model": max(trusted, key=reg.strength), "prompt": "", "description": ""}
-    hook = {**main, "tool_input": call}
-    found = facts(hook, snap, calls.identify(cfg.tool_input(hook)), common)
-    held = router.decide(replace(found, hold_named=True), reg, snap.options)
-    named = router.decide(found, reg, snap.options)
-    top = held["model"] or held["was"]
-    return top, reg.stronger(reg.family(recorded), top), named["model"] or named["was"]
+
+    def runs(description: str) -> str | None:
+        hook = {**main, "tool_input": {"subagent_type": "general-purpose", "model": max(trusted, key=reg.strength),
+                                       "prompt": "", "description": description}}
+        found = facts(hook, snap, calls.identify(cfg.tool_input(hook)), common)
+        decision = router.decide(found, reg, snap.options)
+        return decision["model"] or decision["was"]
+
+    top = runs("")
+    return top, reg.stronger(reg.family(recorded), top), runs("Review")
 
 
 def record(spawned: Spawn, via: str, newest: str | None = None) -> None:

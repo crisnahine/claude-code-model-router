@@ -158,7 +158,7 @@ class AnAliasRunsItsParentsVersion(Sandbox):
 
     def spawned(self, parent: str, named: str = "opus", **policy) -> tuple[str, str]:
         out = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": parent,
-                             "tool_input": {"prompt": "x", "description": "x", "model": named},
+                             "tool_input": {"prompt": "x", "description": "Review x", "model": named},
                              "settings": {"policy": policy}}) or {}
         return out.get("model", named), out.get("reason", "")
 
@@ -341,7 +341,8 @@ class TheProvidersOwnIds(Sandbox):
     def under(self, env: dict, named: str | None, parent: str, policy: dict, version: str, cap: str = "", agent: str = "") -> str:
         """The model a call naming `named` starts on with `env` choosing the provider and `policy` its lists, or "refused"."""
         env = {"AWS_REGION": "", "CLAUDE_PLUGIN_OPTION_MAX_TIER": cap, "AI_AGENT": f"claude-code_{version.replace('.', '-')}_harness", **env}
-        call = {"prompt": "x", "description": "x", **({"model": named} if named else {}), **({"subagent_type": agent} if agent else {})}
+        # A review, so the first-run line doesn't hold a call that names the session's own model.
+        call = {"prompt": "x", "description": "Review x", **({"model": named} if named else {}), **({"subagent_type": agent} if agent else {})}
         with mock.patch.dict(os.environ, env):
             out = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "settings": {"policy": policy}, "parent_model": parent,
                                  "tool_input": call}) or {}

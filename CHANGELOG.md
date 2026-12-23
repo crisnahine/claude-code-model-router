@@ -4,6 +4,11 @@
 
 # Changelog
 
+## Unreleased
+
+- From an Opus session a first run that names Opus now runs on Sonnet unless it is a review or a design, and from a Fable session one that names Fable runs on Opus. The router knows a review or a design by its agent's name or by a `description` that opens or ends as one, such as "Review the diff" or "Security review". This plugin's `reviewer` and `architect`, a teammate and a workflow stage keep the model they name, and a "use opus" sentence in your prompt, your own rule, `min_tier` and a redo still bring Opus back. This takes back part of 0.2.9, where any call that named a model kept it.
+- The table of models the session gets has a row of its own for a review or a design, and its other rows end at the model a first run gets.
+
 ## 0.2.9 - 2026-12-23
 
 This release needs Claude Code 2.1.354 or later. A call that names a model, and this plugin's reviewer and architect, now run on the model they name. The benchmark now asks whether routed cheaper subagents solve tasks as well as all-Opus ones, for less. Without the mod, the limit checks now cover plugins loaded with no install record, skills changed since the start, nested skills and Windows.

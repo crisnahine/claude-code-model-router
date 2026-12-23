@@ -52,6 +52,11 @@ _WORK = ((cfg.Level.lookup, "finding, reading and listing"),
          (cfg.Level.complex, f"{_HARD} ({_SUCH})"))
 
 
+# The last row's two halves where only a review or a design runs on the stronger model, as `router.judges` tells one.
+_OTHER = "an open approach or no check to run"
+_JUDGED = "a review or a design, said first in `description`"
+
+
 def _bound(options: settings.Settings) -> str:
     """What the user limits, in a note's wording: the cap alone, or the cap and the floor."""
     return "limits" if options.floor else "cap"
@@ -70,14 +75,15 @@ def _yours(options: settings.Settings) -> str:
     return "up to this session's model" + (", no weaker than your floor" if options.floor else "")
 
 
-def _rows(reg: Registry, efforts: bool, floor: str | None, top: str | None = None, cap: str | None = None) -> str:
+def _rows(reg: Registry, efforts: bool, floor: str | None, top: str | None = None, cap: str | None = None,
+          named: str | None = None) -> str:
     """One line per kind of work: the level's model as it runs under the floor and cap and no higher than `top`, and its effort
     unless the environment sets every effort; with no cap, the user's own standard level runs above `top`, as the router
-    runs it."""
+    runs it. A review or a design gets a line of its own where `named`, the most it runs on, lifts it above `top`."""
     open_to = [n for n in reg.by_strength() if (not floor or not reg.stronger(floor, n)) and (not cap or not reg.stronger(n, cap))]
     capped = bool(cap)
 
-    def model(level: cfg.Level) -> str | None:
+    def model(level: cfg.Level, top: str | None = top) -> str | None:
         found = ladder.model_for(reg, level)
         found = reg.clamp(found, open_to) if found else None
         lifted = level == cfg.Level.standard and reg.own_standard and not capped
@@ -86,8 +92,12 @@ def _rows(reg: Registry, efforts: bool, floor: str | None, top: str | None = Non
     # Standard work held to a weaker model runs there one effort step up, as the router runs it.
     at = {level: (model(level), ladder.effort_on(reg, level, model(level)) if level == cfg.Level.standard
                   else ladder.effort(reg, level)) for level, _ in _WORK}
-    return "".join(f"- {at[level][0]}{f' at {at[level][1]}' if efforts and at[level][1] else ''}: {what}\n"
-                   for level, what in _WORK if at[level][0])
+    rows = [(*at[level], what) for level, what in _WORK if at[level][0]]
+    judge = model(cfg.Level.complex, named) if named else None
+    if judge and at[cfg.Level.complex][0] and reg.stronger(judge, at[cfg.Level.complex][0]):
+        rows[-1] = (*at[cfg.Level.complex], _OTHER)
+        rows.append((judge, ladder.effort(reg, cfg.Level.complex), _JUDGED))
+    return "".join(f"- {name}{f' at {effort}' if efforts and effort else ''}: {what}\n" for name, effort, what in rows)
 
 
 def _delegating(options: settings.Settings, hook_input: dict) -> bool:
@@ -100,7 +110,7 @@ def _table(options: settings.Settings, reg: Registry, top: str | None = None, li
            named: str | None = None, snap: settings.Snapshot | None = None) -> str:
     """The level rule for Claude, written as facts since the Agent tool sets `effort` only when asked, from the registry
     so a rules file that moves a level moves the note; `top` is the most a call that names no model gets here, `line` whether
-    that is under the session's model, `named` the most a call that names one gets (`spawn.first_top`), and `snap` what says
+    that is under the session's model, `named` the most a review or a design gets (`spawn.first_top`), and `snap` what says
     whether the `unnamed` setting's model is usable."""
     redo = ("A redo after a failed check or a gap in the report keeps its `description` with \"Redo:\" in front "
             "and runs {above}.")
@@ -125,7 +135,7 @@ def _table(options: settings.Settings, reg: Registry, top: str | None = None, li
         return (lead + f" Model Router keeps the `effort` a call names, by the work: {plain}."
                 + ("" if options.subagent_effort else " " + redo.format(above="one effort step higher")))
     held = f"up to {top}" if top else ""
-    called = f"up to {named}" if named else ""
+    called = held
     # With no line under the session's model, an agent file's own model can run above `top`.
     own = held if line else ""
     if options.subagent_model:
@@ -147,7 +157,7 @@ def _table(options: settings.Settings, reg: Registry, top: str | None = None, li
                          f"{called or _within(options)}{fills}. Here every Agent call names both, by the work:\n"), True
     above = ("on a stronger model than the run it redoes" if fixed or options.subagent_effort
              else "above the run it redoes, effort before model")
-    rows = _rows(reg, efforts, options.floor, named, options.cap)
+    rows = _rows(reg, efforts, options.floor, top, options.cap, named)
     return (f"{lead}{rows}A call that names neither runs on {neither}. "
             + redo.format(above=above))
 
