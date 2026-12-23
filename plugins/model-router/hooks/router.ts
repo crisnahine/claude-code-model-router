@@ -50,7 +50,8 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     const done = await next(e)
     await wake($, live)
-    await $.command.register({ name: COMMAND, description: DESCRIPTION, argumentHint: ARGUMENTS, immediate: true }).catch(() => {})
+    // Not `immediate`: Claude reads the answer of a command that ran during its turn.
+    await $.command.register({ name: COMMAND, description: DESCRIPTION, argumentHint: ARGUMENTS }).catch(() => {})
     await opened($, live, e)
     if (live.isInteractive) afterwards($, () => greet($, live, desk))
     return done

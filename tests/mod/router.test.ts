@@ -370,6 +370,12 @@ test('the session check stays away once a prompt came, and asks where none did',
   }
 })
 
+test('the command waits for the turn to end, since Claude reads the answer of one that runs during it', async () => {
+  const { fire, seen } = await play()
+  assert.deepEqual(seen.commands.map(({ name, immediate }) => [name, immediate]), [['model-router', undefined]])
+  assert.equal((await fire('command.run', { command: 'model-router', args: '' })).isTextDisplayOnly, true)
+})
+
 test('the pane names the model the person just switched to', async () => {
   const { engine, fire, state } = await play({ isInteractive: true })
   const shown = async () => { await new Promise(done => setTimeout(done, 30)); return (await state.get('model-router.routes') as any).session.model }

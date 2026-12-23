@@ -231,7 +231,7 @@ It doesn't ask in a resumed session, in one that runs as an agent, or once you h
 
 ## Commands
 
-`/model-router` takes these. The answer is for you alone, and costs no model turn.
+`/model-router` takes these. The answer is for you alone, and costs no model turn. Typed while Claude works, it runs once the turn ends. The buttons in [the pane](#the-routing-pane) work at once.
 
 | Command | What it does |
 | :- | :- |
