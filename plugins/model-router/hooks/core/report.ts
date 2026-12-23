@@ -81,7 +81,7 @@ export function policyText(setup: Setup, agents: readonly Call[]): string {
     '',
     'A model named on a call, by a rule or by the agent stands for the lowest level it runs, and runs at that level\'s effort when nobody chose one. A call that names none '
     + 'runs on its agent\'s own model (the parent\'s, for `inherit`), else on CLAUDE_CODE_SUBAGENT_MODEL when it is set, else at the level its tools put it: lookup for an '
-    + 'agent that can\'t edit, write or run commands and for the built-in Explore and Plan, standard for any other, raised to a rule\'s level.' + unnamedText(setup),
+    + 'agent that can\'t edit, write or run commands and for the built-in Explore, Plan, web-fetch and claude-code-guide, standard for any other, raised to a rule\'s level.' + unnamedText(setup),
     '', '| Level | Model | Effort |', '| :- | :- | :- |', ...rows,
     '', '| A call that names no model, to | Runs on | Effort |', '| :- | :- | :- |',
     ...agents.map(call => {

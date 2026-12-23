@@ -49,8 +49,8 @@ function capped(effort, cap, lock = null) {
 // hooks/core/claude.ts
 var SESSION = "session";
 var CHANGES = ["Edit", "Write", "NotebookEdit", "Bash", "PowerShell", "Monitor"];
-var READERS = ["Explore", "Plan"];
-var HELPERS = ["web-fetch", "claude-code-guide"];
+var READERS = ["Explore", "Plan", "web-fetch", "claude-code-guide"];
+var OWN = { "web-fetch": "haiku", "claude-code-guide": "haiku", "statusline-setup": "sonnet" };
 function readOnly(definition) {
   if (definition.source === "builtin") return READERS.includes(definition.name ?? "");
   const bare = (tools) => tools.map((tool) => strip(tool.split("(")[0]));
@@ -60,7 +60,7 @@ function readOnly(definition) {
   return can.every((tool) => gone.includes(tool));
 }
 var blind = (definition) => !!(definition?.unread || definition?.modelUnread);
-var unseen = (name) => ({ source: "project", name, unread: true, ...HELPERS.includes(name) ? { tools: ["Read", "WebFetch"] } : {} });
+var unseen = (name) => ({ source: "project", name, unread: true });
 var isFork = (agent, definition) => agent === "fork" && (!definition || definition.source === "builtin");
 function placed(reg, model) {
   const found = reg.family(model);
@@ -75,6 +75,12 @@ function runsAs(reg, facts, model) {
   }
   const alias = reg.has(name) || reg.data.aliases.has(name) || name === "default";
   return facts.runs.get(alias ? found : name) ?? found;
+}
+function builtInModel(reg, facts) {
+  const { agent, definition, parent } = facts;
+  if (definition?.source !== "builtin") return void 0;
+  if (agent === "Explore" || agent === "Plan") return agent === "Explore" && parent === "fable" ? null : parent;
+  return OWN[agent] && runsAs(reg, facts, OWN[agent]);
 }
 var unmoved = (facts) => facts.projectMoves.size ? { ...facts, runs: new Map([...facts.runs, ...facts.projectMoves]) } : facts;
 function movedKey(reg, model) {
@@ -100,8 +106,7 @@ function claudeRuns(reg, facts, settings, model) {
     const family = reg.family(name);
     return family ? facts.closed.has(family) : facts.blocked.has(strip(name));
   };
-  const builtin = definition.source === "builtin" && READERS.includes(facts.agent);
-  const order = settings.force ? [variable] : builtin ? [text2(model)] : [pin && !shut(pin) ? pin : null, text2(model), pin, definition.inherits ? SESSION : text2(definition.model), variable];
+  const order = settings.force ? [variable] : builtInModel(reg, facts) !== void 0 ? [text2(model), text2(OWN[facts.agent])] : [pin && !shut(pin) ? pin : null, text2(model), pin, definition.inherits ? SESSION : text2(definition.model), variable];
   const asked = order.find((name) => name) ?? SESSION;
   if (asked === SESSION || !shut(asked)) return runsAs(reg, facts, asked) ?? asked;
   return variable === null || shut(variable) ? SESSION : runsAs(reg, facts, variable) ?? variable;
@@ -691,7 +696,7 @@ function askedOf(facts, reg, settings) {
   const ownModel = definition?.model || null;
   const family = reg.family(ownModel);
   const pinned2 = family && (definition?.source !== "project" || reg.trusted(family)) ? runsAs(reg, facts, ownModel) : null;
-  const special = definition?.source === "builtin" && (agent === "Explore" || agent === "Plan");
+  const builtIn = builtInModel(reg, facts);
   const inherits = !!definition?.inherits;
   const unsure = blind(definition) && !given(toolInput.model);
   const isBuilder = !!pinned2 && agent === `${PLUGIN}:implementer`;
@@ -702,12 +707,11 @@ function askedOf(facts, reg, settings) {
     requested: runsAs(reg, facts, toolInput.model),
     ownModel,
     pinned: pinned2,
-    special,
+    builtIn,
     inherits,
     unsure,
     isBuilder,
-    // Unforced, the variable moves neither Explore and Plan nor an agent that says inherit (sub-agents.md).
-    envDefault: !special && !inherits && !unsure && reg.family(settings.subagentModel) ? runsAs(reg, facts, settings.subagentModel) : null,
+    envDefault: builtIn === void 0 && !inherits && !unsure && reg.family(settings.subagentModel) ? runsAs(reg, facts, settings.subagentModel) : null,
     decided: "effort" in toolInput || !isMoot && !!definition?.effort || envEffort(settings, facts.teammate),
     effort: effort === void 0 ? null : String(effort).toLowerCase()
   };
@@ -791,9 +795,9 @@ function pickFor(facts, reg, settings) {
   const left = (reason, more = {}) => Object.assign(out, { ...more, reason });
   if (isFork(agent, definition)) return left("a fork runs on its conversation's model");
   const asked = askedOf(facts, reg, settings);
-  const { rule, requested: requested2, ownModel, pinned: pinned2, envDefault, special, inherits, isBuilder, decided } = asked;
+  const { rule, requested: requested2, ownModel, pinned: pinned2, envDefault, builtIn, inherits, isBuilder, decided } = asked;
   if (requested2 || pinned2) out.was = requested2 || pinned2;
-  else if (definition && !ownModel && !special) out.was = envDefault || facts.parent;
+  else if (definition && !ownModel) out.was = builtIn === void 0 ? envDefault || facts.parent : builtIn;
   if (settings.mode !== "auto") return left(`routing is ${settings.mode}`);
   if (!usable.length) return nothingUsable(out, facts, reg, settings);
   if (leftAlone(facts, reg)) return left("a rule in model-router.json leaves this agent alone");
@@ -2959,7 +2963,7 @@ var Store = class {
 };
 
 // classic/scene.ts
-var OWN = ["scout", "implementer", "verifier", "architect", "reviewer"].map((name) => `model-router:${name}`);
+var OWN2 = ["scout", "implementer", "verifier", "architect", "reviewer"].map((name) => `model-router:${name}`);
 async function hookOf(host2, input, now) {
   const text2 = (value) => typeof value === "string" && value ? value : null;
   const place = await placeOf(host2, host2.env.CLAUDE_PROJECT_DIR || text2(input.session_root_dir) || text2(input.cwd) || process.cwd());
@@ -3678,7 +3682,7 @@ function policyText(setup, agents) {
   return [
     `Routing: **${options.mode}**. Cap: **${options.cap ?? "none"}**.${floorText(options)} Models in use: ${listed(usable) || "none"}${off.length ? ` (not in use: ${listed(off)})` : ""}. Delegation: **${options.delegation}**.`,
     "",
-    "A model named on a call, by a rule or by the agent stands for the lowest level it runs, and runs at that level's effort when nobody chose one. A call that names none runs on its agent's own model (the parent's, for `inherit`), else on CLAUDE_CODE_SUBAGENT_MODEL when it is set, else at the level its tools put it: lookup for an agent that can't edit, write or run commands and for the built-in Explore and Plan, standard for any other, raised to a rule's level." + unnamedText(setup),
+    "A model named on a call, by a rule or by the agent stands for the lowest level it runs, and runs at that level's effort when nobody chose one. A call that names none runs on its agent's own model (the parent's, for `inherit`), else on CLAUDE_CODE_SUBAGENT_MODEL when it is set, else at the level its tools put it: lookup for an agent that can't edit, write or run commands and for the built-in Explore, Plan, web-fetch and claude-code-guide, standard for any other, raised to a rule's level." + unnamedText(setup),
     "",
     "| Level | Model | Effort |",
     "| :- | :- | :- |",
@@ -3829,8 +3833,8 @@ async function onPrompt(hook) {
   if (found.world.options.mode !== "auto") return null;
   const shown2 = found.session.isOpen ? void 0 : await greeting(hook, found);
   const isReport = REPORT.test(text2);
-  const [scene, checks] = await Promise.all([sceneOf(hook, found, OWN), isReport ? withOwnChecks(hook, found.session) : []]);
-  const said = await tell(hook, (was) => atPrompt(counting(was, checks), scene, { text: text2, isPersons: isPersons(source, text2), isReport }, OWN));
+  const [scene, checks] = await Promise.all([sceneOf(hook, found, OWN2), isReport ? withOwnChecks(hook, found.session) : []]);
+  const said = await tell(hook, (was) => atPrompt(counting(was, checks), scene, { text: text2, isPersons: isPersons(source, text2), isReport }, OWN2));
   return { said, ...shown2 ? { shown: shown2 } : {} };
 }
 async function onModel(hook) {
@@ -3844,8 +3848,8 @@ async function onCommand(hook) {
   if (refused2) return { deny: refused2 };
   if (name !== ROUTE) return null;
   const found = await look(hook);
-  const { around: { define, ...around2 } } = await sceneOf(hook, found, OWN);
-  const calls = [.../* @__PURE__ */ new Set(["general-purpose", ...OWN, ...found.setup.reg.data.rules.keys()])].map((agent) => ({ ...around2, agent, toolInput: { subagent_type: agent, prompt: "", description: "" }, definition: define(agent), kind: "subagent", last: null }));
+  const { around: { define, ...around2 } } = await sceneOf(hook, found, OWN2);
+  const calls = [.../* @__PURE__ */ new Set(["general-purpose", ...OWN2, ...found.setup.reg.data.rules.keys()])].map((agent) => ({ ...around2, agent, toolInput: { subagent_type: agent, prompt: "", description: "" }, definition: define(agent), kind: "subagent", last: null }));
   return { said: [`Model Router's policy here:
 
 ${policyText(found.setup, calls)}`] };

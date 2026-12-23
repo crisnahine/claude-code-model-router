@@ -288,7 +288,7 @@ To choose a model yourself, set it in one of these places. A place higher in the
 | `model` in the agent's own file | An agent you wrote. `inherit` means the model of the conversation that starts it |
 | `CLAUDE_CODE_SUBAGENT_MODEL` | All agents that name no model |
 
-With none of these, an agent that can't edit, write or run commands gets Haiku, and so do the built-in Explore and Plan. Any other gets Sonnet. The router never reads the brief to decide.
+With none of these, an agent that can't edit, write or run commands gets Haiku, and so do the built-in Explore, Plan, web-fetch and claude-code-guide. Any other gets Sonnet. The router never reads the brief to decide.
 
 Your limits and [your organization's lists](#organization-allowlists) hold whatever was picked. If that model is closed or resting, the strongest usable one under it runs, or the next one up where there is none.
 

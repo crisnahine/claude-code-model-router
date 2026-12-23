@@ -1,5 +1,5 @@
 // The model and effort one call gets, before a project's values are weighed (route.ts does that).
-import { blind, claudeRuns, envEffort, isFork, movedText, mover, readOnly, runsAs, SESSION, unmoved } from './claude'
+import { blind, builtInModel, claudeRuns, envEffort, isFork, movedText, mover, readOnly, runsAs, SESSION, unmoved } from './claude'
 import { above, below, capped, DEFAULT_EFFORT, isEffort, LEVELS, oneStep, parseLevel, rank, step } from './levels'
 import type { Level } from './levels'
 import { blank, bounds, boundText, denied, FORCE, keptBy, movedWhy, onSession, outside, pinned as pinnedTo, projectAbove, refused,
@@ -182,7 +182,7 @@ type Asked = {
   ownModel: string | null // what the agent's file names, as written
   pinned: string | null // the family that runs as
   envDefault: string | null // the family CLAUDE_CODE_SUBAGENT_MODEL gives an agent without a model
-  special: boolean // the built-in Explore and Plan have had their own default model in some versions, so theirs isn't assumed
+  builtIn: string | null | undefined // the family a built-in agent has whatever that variable names
   inherits: boolean
   unsure: boolean // a file that may set a model no reader can see: whatever the pick, the call must write it
   isBuilder: boolean // this plugin's agent for standard work, which its file's model stands in for with the router off
@@ -196,16 +196,15 @@ function askedOf(facts: Facts, reg: Registry, settings: Settings): Asked {
   const family = reg.family(ownModel)
   // A project's agent file can't name a model only a project's file ranks: the claim would lift it past every bound.
   const pinned = family && (definition?.source !== 'project' || reg.trusted(family)) ? runsAs(reg, facts, ownModel) : null
-  const special = definition?.source === 'builtin' && (agent === 'Explore' || agent === 'Plan')
+  const builtIn = builtInModel(reg, facts)
   const inherits = !!definition?.inherits
   const unsure = blind(definition) && !given(toolInput.model)
   const isBuilder = !!pinned && agent === `${PLUGIN}:implementer`
   // The builder's effort in its file stands for the standard level's, which a model someone else pins doesn't run.
   const isMoot = isBuilder && !given(toolInput.effort) && (settings.force || (facts.workflow && !!settings.workflowModel))
   const effort = isMoot ? undefined : [toolInput.effort, definition?.effort].find(given)
-  return { rule: reg.data.rules.get(agent) ?? {}, requested: runsAs(reg, facts, toolInput.model), ownModel, pinned, special, inherits, unsure, isBuilder,
-    // Unforced, the variable moves neither Explore and Plan nor an agent that says inherit (sub-agents.md).
-    envDefault: !special && !inherits && !unsure && reg.family(settings.subagentModel) ? runsAs(reg, facts, settings.subagentModel) : null,
+  return { rule: reg.data.rules.get(agent) ?? {}, requested: runsAs(reg, facts, toolInput.model), ownModel, pinned, builtIn, inherits, unsure, isBuilder,
+    envDefault: builtIn === undefined && !inherits && !unsure && reg.family(settings.subagentModel) ? runsAs(reg, facts, settings.subagentModel) : null,
     decided: 'effort' in toolInput || (!isMoot && !!definition?.effort) || envEffort(settings, facts.teammate),
     effort: effort === undefined ? null : String(effort).toLowerCase() }
 }
@@ -306,9 +305,9 @@ export function pickFor(facts: Facts, reg: Registry, settings: Settings): Decisi
   const left = (reason: string, more: Partial<Decision> = {}): Decision => Object.assign(out, { ...more, reason })
   if (isFork(agent, definition)) return left("a fork runs on its conversation's model")
   const asked = askedOf(facts, reg, settings)
-  const { rule, requested, ownModel, pinned, envDefault, special, inherits, isBuilder, decided } = asked
+  const { rule, requested, ownModel, pinned, envDefault, builtIn, inherits, isBuilder, decided } = asked
   if (requested || pinned) out.was = requested || pinned
-  else if (definition && !ownModel && !special) out.was = envDefault || facts.parent
+  else if (definition && !ownModel) out.was = builtIn === undefined ? envDefault || facts.parent : builtIn
   if (settings.mode !== 'auto') return left(`routing is ${settings.mode}`)
   if (!usable.length) return nothingUsable(out, facts, reg, settings)
   if (leftAlone(facts, reg)) return left('a rule in model-router.json leaves this agent alone')

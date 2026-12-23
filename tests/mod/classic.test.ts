@@ -528,6 +528,19 @@ test('the model a skill\'s agent runs on is told as Claude Code picks it', async
   assert.deepEqual([await why({ env: { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' } }), await why({ env: { CLAUDE_CODE_SUBAGENT_MODEL: 'opus' }, session: 'claude-sonnet-5-6' })], [null, 'opus above'])
   assert.equal(await why({ head: 'model: haiku\n', env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-opus-5-6' } }), 'opus above')
   assert.deepEqual([await why({ routing_mode: 'off' }), await why({ max_tier: null })], [null, null])
+  // The built-in Explore and Plan run on the session's model whatever the variable names. Under Fable, Explore may run on Opus.
+  for (const agent of ['Explore', 'Plan']) {
+    assert.deepEqual([await why({ head: `agent: ${agent}\n`, session: 'claude-sonnet-5-6', env: { CLAUDE_CODE_SUBAGENT_MODEL: 'opus' } }), await why({ head: `agent: ${agent}\n` })], [null, 'opus above'], agent)
+  }
+  assert.equal(await why({ head: 'agent: Plan\n', session: 'claude-fable-5-2', max_tier: 'opus' }), 'fable above')
+  assert.match(await why({ head: 'agent: Explore\n', session: 'claude-fable-5-2', max_tier: 'opus' }), /can't be told/)
+})
+
+test('a built-in agent that Claude Code runs on Haiku stays there, whatever the variable for agents with no model names', async () => {
+  const ran = async (subagent_type: string, env: Dict = {}, session = 'claude-opus-5-6') => (await machine({ env }).agent({ subagent_type }, { model: session }))!.hookSpecificOutput.updatedInput.model
+  for (const agent of ['web-fetch', 'claude-code-guide']) assert.deepEqual([await ran(agent), await ran(agent, {}, 'claude-sonnet-5-6'), await ran(agent, { CLAUDE_CODE_SUBAGENT_MODEL: 'opus' })], ['haiku', 'haiku', 'haiku'], agent)
+  assert.deepEqual([await ran('statusline-setup'), await ran('statusline-setup', { CLAUDE_CODE_SUBAGENT_MODEL: 'opus' })], ['sonnet', 'sonnet'])
+  assert.deepEqual([await ran('claude'), await ran('claude', { CLAUDE_CODE_SUBAGENT_MODEL: 'opus' })], ['sonnet', 'opus'], 'one with no model of its own')
 })
 
 test('a session writes under the plugin\'s own data folder alone, keeps no word of a brief or a prompt, and approves no call', async () => {

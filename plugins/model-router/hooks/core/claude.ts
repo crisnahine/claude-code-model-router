@@ -6,8 +6,8 @@ import type { Decision, Definition, Facts, Settings } from './types'
 
 export const SESSION = 'session' // the session's model, where nothing says which that is
 const CHANGES = ['Edit', 'Write', 'NotebookEdit', 'Bash', 'PowerShell', 'Monitor']
-const READERS = ['Explore', 'Plan']
-const HELPERS = ['web-fetch', 'claude-code-guide']
+const READERS = ['Explore', 'Plan', 'web-fetch', 'claude-code-guide'] // the built-in agents that edit no file
+const OWN: Readonly<Record<string, string>> = { 'web-fetch': 'haiku', 'claude-code-guide': 'haiku', 'statusline-setup': 'sonnet' }
 
 /** Whether the agent can change nothing: its tools hold none of CHANGES, or its disallowed tools remove them. */
 export function readOnly(definition: Definition): boolean {
@@ -24,8 +24,7 @@ export function readOnly(definition: Definition): boolean {
 export const blind = (definition: Definition | null): boolean => !!(definition?.unread || definition?.modelUnread)
 
 /** The stand-in for an agent Claude Code may know that no file was found for. */
-export const unseen = (name: string): Definition =>
-  ({ source: 'project', name, unread: true, ...(HELPERS.includes(name) ? { tools: ['Read', 'WebFetch'] } : {}) })
+export const unseen = (name: string): Definition => ({ source: 'project', name, unread: true })
 
 /** A call Claude Code runs as a fork of the conversation: `fork` with no project or user file of that name. */
 export const isFork = (agent: string, definition: Definition | null): boolean =>
@@ -47,6 +46,16 @@ export function runsAs(reg: Registry, facts: Pick<Facts, 'runs'>, model: unknown
   }
   const alias = reg.has(name) || reg.data.aliases.has(name) || name === 'default'
   return facts.runs.get(alias ? found : name) ?? found
+}
+
+/** The model Claude Code gives a built-in agent that CLAUDE_CODE_SUBAGENT_MODEL alone doesn't move, where the call names none (sub-agents.md,
+ *  Built-in subagents); undefined for any other agent. Null where nothing here tells it: under Fable, Explore runs on Opus or stays on Fable
+ *  by how the person connects. */
+export function builtInModel(reg: Registry, facts: Facts): string | null | undefined {
+  const { agent, definition, parent } = facts
+  if (definition?.source !== 'builtin') return undefined
+  if (agent === 'Explore' || agent === 'Plan') return agent === 'Explore' && parent === 'fable' ? null : parent
+  return OWN[agent] && runsAs(reg, facts, OWN[agent])
 }
 
 /** The facts as they stand where a project's settings move no name. */
@@ -84,8 +93,7 @@ export function claudeRuns(reg: Registry, facts: Facts, settings: Settings, mode
     const family = reg.family(name)
     return family ? facts.closed.has(family) : facts.blocked.has(strip(name))
   }
-  const builtin = definition.source === 'builtin' && READERS.includes(facts.agent)
-  const order = settings.force ? [variable] : builtin ? [text(model)]
+  const order = settings.force ? [variable] : builtInModel(reg, facts) !== undefined ? [text(model), text(OWN[facts.agent])]
     : [pin && !shut(pin) ? pin : null, text(model), pin, definition.inherits ? SESSION : text(definition.model), variable]
   const asked = order.find(name => name) ?? SESSION
   if (asked === SESSION || !shut(asked)) return runsAs(reg, facts, asked) ?? asked

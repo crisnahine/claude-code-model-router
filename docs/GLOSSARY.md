@@ -52,7 +52,7 @@ What the project's own words mean. The [guide](GUIDE.md) says how to use each th
 
 **Pin**: a model set outside the call: in an agent's own file, or by an environment variable for many agents at once.
 
-**Read-only agent**: one that can't edit, write or run commands, and the built-in Explore and Plan. A call to one that names no model runs at lookup.
+**Read-only agent**: one that can't edit, write or run commands, and the built-in Explore, Plan, web-fetch and claude-code-guide. A call to one that names no model runs at lookup.
 
 **Recommended setup**: a model, with the lowest effort for it, that suits a session that plans and delegates: Opus or Fable at `medium`, or Sonnet at `high`.
 
