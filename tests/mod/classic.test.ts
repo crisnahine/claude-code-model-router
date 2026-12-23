@@ -1,7 +1,7 @@
 // The router where a company blocks mods: each settings hook, with real files in place of a machine.
 import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
@@ -424,6 +424,17 @@ test('a skill that starts an agent is found wherever Claude Code loads it from, 
   assert.match(await at({ [`${nested}/deploy/SKILL.md`]: forks('deploy'), 'repo/.claude/skills/deploy/SKILL.md': `---\nname: deploy\ndescription: x\npaths: none/**\n---\nGo.\n` })('deploy') ?? '', /on opus/)
   assert.equal(await at({ [`${nested}/deploy/SKILL.md`]: forks('deploy'), 'home/.claude/skills/deploy/SKILL.md': calm })('deploy'), undefined)
   assert.equal(await at({ 'home/.claude/commands/deploy.md': calm, 'repo/.claude/skills/deploy/SKILL.md': forks('deploy') })('deploy').then(said => /on opus/.test(said ?? '')), true, 'any skill goes before a command')
+  // Through a link: to a skill's folder, to its file, and to a whole folder of skills, at the start folder and below it.
+  if (process.platform !== 'win32') {
+    const linked = machine({ files: { 'else/one/SKILL.md': forks('one'), 'else/two.md': forks('two'), 'all/three/SKILL.md': forks('three'), 'repo/.claude/skills/two/x.txt': '', 'repo/apps/web/.claude/x.txt': '' }, options: { max_tier: 'sonnet' } })
+    const link = (to: string, from: string) => symlinkSync(join(linked.root, to), join(linked.root, from))
+    link('else/one', 'repo/.claude/skills/one')
+    link('else/two.md', 'repo/.claude/skills/two/SKILL.md')
+    link('all', 'repo/apps/web/.claude/skills')
+    for (const skill of ['one', 'two', 'three']) {
+      assert.match((await linked.send('skill', { tool_name: 'Skill', tool_input: { skill }, model: 'claude-haiku-5-5' }))?.hookSpecificOutput.permissionDecisionReason ?? '', /on opus/, skill)
+    }
+  }
   // A plugin's, by its full name and by its bare one, by its folder and by its own name.
   const plug = (root: string) => ({ 'home/.claude/plugins/installed_plugins.json': { plugins: { 'pack@shop': [{ installPath: root }] } } })
   const files = { 'home/pack/skills/ship/SKILL.md': forks('send'), 'home/pack/.claude-plugin/plugin.json': { name: 'pack', skills: './more', commands: { mapped: { source: './odd.md' } } }, 'home/pack/odd.md': forks('odd'), 'home/pack/more/late/SKILL.md': forks('late') }
