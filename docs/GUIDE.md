@@ -425,7 +425,7 @@ If your session's own model has a name such as an inference profile's ARN, set `
 
 The router reads `availableModels`, `deniedModels`, `modelOverrides` and `maxEffortLevel`, and never picks a model they close. Where they leave nothing open that fits, the call is refused. The message names the models that are open and what to change.
 
-An organization can also stop the plugin's code from running. `allowManagedModsOnly` blocks its mod, which the next section is about. `allowManagedHooksOnly` and a managed `disableAllHooks` stop its settings hooks as well, so nothing routes and no limit holds.
+An organization can also stop the plugin's code from running. `allowManagedModsOnly` blocks its mod, which the next section is about. A managed `disableAllHooks` stops its settings hooks as well, and so does `allowManagedHooksOnly` where managed settings don't turn the plugin on themselves. Then nothing routes and no limit holds.
 
 ## Where mods are blocked
 
