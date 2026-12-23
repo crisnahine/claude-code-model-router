@@ -11,7 +11,6 @@ export const VARIABLE = 'CLAUDE_CODE_SUBAGENT_MODEL'
 export const WORKFLOW = 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL'
 export const EFFORT = 'CLAUDE_CODE_SUBAGENT_EFFORT'
 export const LEVEL = 'CLAUDE_CODE_EFFORT_LEVEL'
-const SETS = ' (sets '
 
 /** A pin that no call can move: its variable, what it covers, the family it runs on and the setting that moved it there. */
 export type Pin = { name: string; scope: string; named?: string | null; moved?: string; mover?: string }
@@ -159,19 +158,6 @@ export function sessionLine(reg: Registry, facts: Facts, settings: Settings, mod
 }
 
 /** The refusal for project settings files that can't be read, which may run a model outside the limits. */
-export function unreadLine(files: readonly string[], what: string, limited = true, start: string | null = null): string {
-  const moved = files.filter(file => file.includes(SETS))
-  if (moved.length) {
-    const rest = files.filter(file => !moved.includes(file))
-    const line = `the session may have moved into another folder or entered a worktree, and its ${moved.join(' and ')} would then `
-      + "apply to Claude Code but not to this reader, which can't tell a /cd from a cd in a shell, or either from EnterWorktree, "
-      + `so ${what}. Either cd back to the folder the session started in${start ? ` (${start})` : ''} (the user can /cd back, or call `
-      + "ExitWorktree after a worktree), or ask the user to remove those keys from the file, or to let Model Router's mod run (an "
-      + "organization's allowManagedModsOnly stops it), or to set max_tier and min_tier to none in /config."
-    return rest.length ? `${unreadLine(rest, what, limited, start)} Also, ${line}` : line
-  }
-  const names = files.join(' and ')
-  return `this folder's ${names} can't be read, so the router can't tell whether its modelOverrides or the model variables in its `
-    + (limited ? `env run a model outside the max_tier or min_tier the user set, and ${what}. Ask the user to fix the file.`
-      : `env run a model above the session's model, and ${what}. Ask the user to fix the file.`)
-}
+export const unreadLine = (files: readonly string[], what: string, limited = true): string =>
+  `this folder's ${files.join(' and ')} can't be read, so the router can't tell whether its modelOverrides or the model variables in its `
+    + `env run a model ${limited ? 'outside the max_tier or min_tier the user set' : "above the session's model"}, and ${what}. Ask the user to fix the file.`

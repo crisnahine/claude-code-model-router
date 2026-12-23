@@ -40,7 +40,7 @@ export type World = {
   options: Options
   layers: Layers
   theirs: Theirs // what a project's settings set, for the notices
-  around: Pick<Call, 'managed' | 'policyUnread' | 'projectPins' | 'start' | 'unread'>
+  around: Pick<Call, 'managed' | 'policyUnread' | 'projectPins' | 'unread'>
   from: (at: From) => SetupInput
 }
 
@@ -124,7 +124,7 @@ export function worldOf(raw: Raw): World {
     config, options, layers, theirs: theirsIn(raw, layers, sets),
     around: {
       managed: new Set(PINS.filter(name => live(name) && text('policy', name))), policyUnread: !sets.policy,
-      projectPins: new Set(PINS.filter(name => live(name) && byProject(name))), start: null,
+      projectPins: new Set(PINS.filter(name => live(name) && byProject(name))),
       // A modelOverrides entry in one that wasn't read could move a model outside the limits.
       unread: (['project', 'local'] as const).filter(source => !isDict(settings[source])).map(source => `${FILES[source]} (not read)`),
     },

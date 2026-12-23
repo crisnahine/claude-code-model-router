@@ -14,7 +14,7 @@ export function decide(call: Case, replay = true): Decision {
   const { facts, reg, settings } = call
   const limited = !!(settings.cap || settings.floor)
   if (facts.unread.length && settings.mode === 'auto' && !leftAlone(facts, reg)) {
-    return denied(blank(facts), unreadLine(facts.unread, `${facts.agent} can't start`, limited, facts.start))
+    return denied(blank(facts), unreadLine(facts.unread, `${facts.agent} can't start`, limited))
   }
   const named = facts.toolInput.model
   if (given(named) && limited && !runsAs(reg, facts, named) && routed(call)) {

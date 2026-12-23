@@ -17,7 +17,7 @@ const setup = (options: object = {}, model = 'claude-opus-5-6', { switched, user
   new Setup(worldOf({ files: { shipped, user, project }, options: { ...options }, env: new Map(Object.entries(env)), switched, marks: {}, now: NOW,
     settings: { policy: {}, user: {}, project: {}, local: {}, flag: {}, ...settings } }).from({ parent: model, nested: false, sessionModel: model }))
 const call = (agent: string, toolInput: object = {}) => ({ agent, toolInput: { ...toolInput }, definition: definitionOf(agent, { source: 'built-in', description: '' }, []), kind: 'subagent' as const, sessionEffort: null, spawnerEffort: null,
-  turnEffort: null, managed: new Set<string>(), policyUnread: false, projectPins: new Set<string>(), asked: null, last: null, start: null, unread: [] })
+  turnEffort: null, managed: new Set<string>(), policyUnread: false, projectPins: new Set<string>(), asked: null, last: null, unread: [] })
 
 test('a session on Haiku is asked once which model to plan on, with the way to stop the question', () => {
   const made = setup({}, 'claude-haiku-5-5')

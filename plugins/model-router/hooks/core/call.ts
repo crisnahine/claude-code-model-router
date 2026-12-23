@@ -26,7 +26,6 @@ export type Call = {
   projectPins: ReadonlySet<string> // those a project's settings set
   asked: string | null // the strongest model the person's prompts asked for
   last: Earlier | null // the finished run a marked redo repeats
-  start: string | null // the folder the session started in, as plain text
   unread: readonly string[] // project settings files that couldn't be read
 }
 
@@ -143,7 +142,7 @@ function factsOf(setup: Setup, call: Call): Facts {
     turnEffort: call.turnEffort && !nested ? sessionEffort ?? call.turnEffort : null, // the session's level is the turn's, held to any cap
     managed: call.managed, policyUnread: call.policyUnread,
     projectPins: call.projectPins, projectLevels: bound || options.cap ? new Map() : projectLevels(setup),
-    runs: setup.runs(), movedBy: setup.movedBy(), projectMoves: setup.projectMoves(), start: call.start, unread: call.unread,
+    runs: setup.runs(), movedBy: setup.movedBy(), projectMoves: setup.projectMoves(), unread: call.unread,
     earlier: null, onRecord: true, redoes: null, sentBare: null, holdNamed: false,
   }
   // A workflow stage is never redone: its script decides what runs again, and a fan-out needs one model and effort.

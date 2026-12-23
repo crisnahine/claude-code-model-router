@@ -330,7 +330,6 @@ var VARIABLE = "CLAUDE_CODE_SUBAGENT_MODEL";
 var WORKFLOW = "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL";
 var EFFORT = "CLAUDE_CODE_SUBAGENT_EFFORT";
 var LEVEL = "CLAUDE_CODE_EFFORT_LEVEL";
-var SETS = " (sets ";
 function blank(facts) {
   return {
     agent: facts.agent,
@@ -440,16 +439,7 @@ function sessionLine(reg, facts, settings, model) {
   const where = bounds(reg, settings, runsAs(reg, facts, model) || model);
   return where ? `${model}${movedText(reg, facts, model)}, ${where}` : "";
 }
-function unreadLine(files, what, limited = true, start = null) {
-  const moved = files.filter((file) => file.includes(SETS));
-  if (moved.length) {
-    const rest = files.filter((file) => !moved.includes(file));
-    const line = `the session may have moved into another folder or entered a worktree, and its ${moved.join(" and ")} would then apply to Claude Code but not to this reader, which can't tell a /cd from a cd in a shell, or either from EnterWorktree, so ${what}. Either cd back to the folder the session started in${start ? ` (${start})` : ""} (the user can /cd back, or call ExitWorktree after a worktree), or ask the user to remove those keys from the file, or to let Model Router's mod run (an organization's allowManagedModsOnly stops it), or to set max_tier and min_tier to none in /config.`;
-    return rest.length ? `${unreadLine(rest, what, limited, start)} Also, ${line}` : line;
-  }
-  const names2 = files.join(" and ");
-  return `this folder's ${names2} can't be read, so the router can't tell whether its modelOverrides or the model variables in its ` + (limited ? `env run a model outside the max_tier or min_tier the user set, and ${what}. Ask the user to fix the file.` : `env run a model above the session's model, and ${what}. Ask the user to fix the file.`);
-}
+var unreadLine = (files, what, limited = true) => `this folder's ${files.join(" and ")} can't be read, so the router can't tell whether its modelOverrides or the model variables in its env run a model ${limited ? "outside the max_tier or min_tier the user set" : "above the session's model"}, and ${what}. Ask the user to fix the file.`;
 
 // hooks/core/registry.ts
 var Registry = class _Registry {
@@ -1314,7 +1304,7 @@ function decide(call, replay = true) {
   const { facts, reg, settings } = call;
   const limited = !!(settings.cap || settings.floor);
   if (facts.unread.length && settings.mode === "auto" && !leftAlone(facts, reg)) {
-    return denied(blank(facts), unreadLine(facts.unread, `${facts.agent} can't start`, limited, facts.start));
+    return denied(blank(facts), unreadLine(facts.unread, `${facts.agent} can't start`, limited));
   }
   const named2 = facts.toolInput.model;
   if (given(named2) && limited && !runsAs(reg, facts, named2) && routed(call)) {
@@ -1557,7 +1547,6 @@ function factsOf(setup, call) {
     runs: setup.runs(),
     movedBy: setup.movedBy(),
     projectMoves: setup.projectMoves(),
-    start: call.start,
     unread: call.unread,
     earlier: null,
     onRecord: true,
@@ -2445,7 +2434,6 @@ function worldOf(raw) {
       managed: new Set(PINS.filter((name) => live(name) && text2("policy", name))),
       policyUnread: !sets.policy,
       projectPins: new Set(PINS.filter((name) => live(name) && byProject(name))),
-      start: null,
       // A modelOverrides entry in one that wasn't read could move a model outside the limits.
       unread: ["project", "local"].filter((source) => !isDict(settings[source])).map((source) => `${FILES[source]} (not read)`)
     },

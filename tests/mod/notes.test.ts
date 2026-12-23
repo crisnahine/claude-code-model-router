@@ -17,7 +17,7 @@ const setup = (options: object = {}, env: Record<string, string> = {}, sources: 
   parent: 'claude-opus-5-6', nested: false, sessionModel: 'claude-opus-5-6', health: { healthy: () => true },
 })
 const AROUND = { sessionEffort: 'high', spawnerEffort: null, turnEffort: null, managed: new Set<string>(), policyUnread: false, projectPins: new Set<string>(), asked: null,
-  start: null, unread: [], define: () => null }
+  unread: [], define: () => null }
 
 test('an agent is told what a real check is, what to say of an open choice, or only to expect a clear brief', () => {
   assert.match(startNote('general-purpose', true)!, /^A change to code .*For AI models, clear instructions/)

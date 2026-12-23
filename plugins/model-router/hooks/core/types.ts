@@ -68,7 +68,6 @@ export type Facts = {
   runs: ReadonlyMap<string, string> // a name that runs on another family's model
   movedBy: ReadonlyMap<string, string> // the setting that moves each of them
   projectMoves: ReadonlyMap<string, string>
-  start: string | null
   unread: readonly string[] // project settings files no reader could read
 }
 
