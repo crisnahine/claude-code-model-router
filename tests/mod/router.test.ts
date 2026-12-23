@@ -329,6 +329,25 @@ test('a clear starts another conversation: nothing asked for, told or run before
   assert.ok(said(context, 'Here every Agent call names both'))
 })
 
+test('after a clear, an agent whose run starts before its spawn answers keeps its route in the pane', async () => {
+  const { engine, fire, state } = await play({ isInteractive: true })
+  const start = async (id: string) => {
+    await fire('agent.spawn', { tool_use_id: `toolu_${id}`, prompt: id, description: id, subagentType: 'Explore', parentModel: engine.model, background: false, provider: { plugin: 'engine' } }, async () => {
+      engine.agents.push({ id, type: 'Explore', status: 'running', taskStatus: 'running', startTime: 1, description: id })
+      await fire('turn.start', { text: id, turnId: id, agentId: id })
+      await new Promise(done => setTimeout(done, 20)) // the pane lists it by now
+      return { agentId: id }
+    })
+    await new Promise(done => setTimeout(done, 20))
+    return ((await state.get('model-router.board')) as any).agents.find((row: any) => row.id === id).call
+  }
+  assert.equal(await start('before'), 'toolu_before')
+  await fire('session.end', { reason: 'clear', sessionId: 's1', resume: {} })
+  state.held.clear()
+  engine.agents = []
+  assert.equal(await start('after'), 'toolu_after')
+})
+
 test('the day\'s usage holds each call, what it ran on, its tokens and its estimate', async () => {
   const { agent, book, day } = await play()
   await agent({ model: 'haiku' })

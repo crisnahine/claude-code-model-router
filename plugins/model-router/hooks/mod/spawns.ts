@@ -86,7 +86,7 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
     }
     if (agentId) {
       loopOf(live, agentId).agent = call.agent
-      if (id) remember(live.calls, agentId, id)
+      if (id) remember(desk.calls, agentId, id)
       if (live.isInteractive) began(desk, agentId, id || undefined, { name: e.description, type: call.agent, now })
       void edit($, live, book => ({ ...(want ? wanting(book, agentId, want) : book),
         // A stage is never redone, and a fan-out of them would push out the runs that can be.

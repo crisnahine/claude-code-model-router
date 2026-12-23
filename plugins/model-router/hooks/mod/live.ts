@@ -61,7 +61,6 @@ export type Live = {
   named: Map<string, string> // the effort each Agent call names, which its spawn doesn't carry, by tool_use_id
   sent: Map<string, Sent> // by tool_use_id
   waiting: Map<string, (Want | null)[]> // the spawns under way, by the prompt each agent starts with
-  calls: Map<string, string> // the Agent call each agent came from
   loops: Map<string, Loop>
   isInteractive: boolean // a person sees the session, in a terminal or in an app
   runsAsAgent: boolean
@@ -74,7 +73,7 @@ export type Live = {
 }
 
 export const begin = (options: PluginOptions): Live => ({
-  options, seen: nothingSeen(), offers: new Map(), book: NO_BOOK, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), waiting: new Map(), calls: new Map(), loops: new Map(),
+  options, seen: nothingSeen(), offers: new Map(), book: NO_BOOK, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), waiting: new Map(), loops: new Map(),
   isInteractive: false, runsAsAgent: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { isTyped: false, own: null }, count: 0,
 })
 

@@ -45,7 +45,7 @@ function actsOf($: EngineInterface, live: Live, desk: Desk): Acts {
 export const register: Register = (on, options) => {
   const live = begin(options)
   const counter = new Counter()
-  const desk: Desk = { routes: new Map(), calls: live.calls, seen: new Map(), routing: () => switches(live).mode === 'auto', sent: {} }
+  const desk: Desk = { routes: new Map(), calls: new Map(), seen: new Map(), routing: () => switches(live).mode === 'auto', sent: {} }
 
   on('session.start', async ($, e, next) => {
     const done = await next(e)
