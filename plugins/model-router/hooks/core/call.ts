@@ -81,8 +81,9 @@ export function commonOf(setup: Setup, asked: string | null): Pick<Facts, 'paren
   const from = parent ? reg.family(parent) ?? setup.placed(parent, !nested) : nested ? null : main(sessionModel)
   const session = nested ? main(sessionModel) : from
   let { floor } = options
-  // Where the floor's alias runs below it here, the weakest model that runs at or above it stands in.
-  if (floor && reg.stronger(floor, setup.runs().get(floor) ?? floor)) floor = setup.usable().find(n => reg.trusted(n)) ?? floor
+  // Where the user's own settings run the floor's alias below it, the weakest model that runs at or above it stands in. A project's can't
+  // raise the bound that way.
+  if (floor && reg.stronger(floor, setup.runs().get(floor) ?? floor) && !setup.projectMoves().has(floor)) floor = setup.usable().find(n => reg.trusted(n)) ?? floor
   const bound = [asked, floor].reduce((top, other) => (top && other && reg.stronger(other, top) ? other : top), session)
   return { parent: from, session, bound: options.cap ? null : bound, asked }
 }
@@ -155,10 +156,11 @@ export function factsOf(setup: Setup, call: Call): Facts {
     // A redo is no first run, so what it names is weighed as a redo would run it.
     const redoes = { ...found, redoes: parseLevel(earlier.level) }
     // Claude names a model on every call, so the same one named again must not repeat the run.
-    return asksMore(reg, unmarkedRun(setup, redoes), earlier) ? redoes : { ...found, earlier }
+    const named = unmarkedRun(setup, redoes)
+    return named && asksMore(reg, named, earlier) ? redoes : { ...found, earlier }
   }
   const named = unmarkedRun(setup, found)
-  return named.level ? { ...found, earlier: inherited(named), onRecord: false } : found
+  return named?.level ? { ...found, earlier: inherited(named), onRecord: false } : found
 }
 
 const worldOf = (setup: Setup, facts: Facts): World => ({ facts, reg: setup.reg, settings: setup.input.options })
@@ -177,9 +179,10 @@ export function effortAt(setup: Setup, facts: Facts, effort: string | null, mode
   return runsAt(effort, facts, facts.definition, setup.input.options) ?? (model && model === facts.parent ? facts.sessionEffort : null)
 }
 
-/** What the call would run at without its mark; a marked redo with no finished run on record redoes that run. */
-function unmarkedRun(setup: Setup, facts: Facts): Earlier {
+/** What the call would run at without its mark, null where it is refused; a marked redo with no finished run on record redoes that run. */
+function unmarkedRun(setup: Setup, facts: Facts): Earlier | null {
   const plain = decide(worldOf(setup, facts))
+  if (plain.action === 'deny') return null
   const model = plain.model || plain.was
   return { level: plain.level, model, effort: effortAt(setup, facts, plain.effort, model) }
 }

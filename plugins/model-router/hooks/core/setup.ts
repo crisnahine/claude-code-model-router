@@ -170,11 +170,12 @@ export class Setup {
   readonly runs = lazy(() => new Map([...this.moved()].map(([name, [family]]) => [name, family])))
   readonly movedBy = lazy(() => new Map([...this.moved()].map(([name, [, by]]) => [name, by])))
 
-  /** The names in `runs` that a project's settings move. */
-  readonly projectMoves = lazy(() => {
-    if (!this.moved().size) return new Set<string>()
+  /** The names in `runs` that a project's settings move, each with the family it runs on without them. */
+  readonly projectMoves = lazy((): ReadonlyMap<string, string> => {
+    if (!this.moved().size) return new Map()
     const own = this.moves(overridesOf(this.input.layers, THEIRS), this.input.ownPins)
-    return new Set([...this.moved()].filter(([name, [family]]) => own.get(name)?.[0] !== family).map(([name]) => name))
+    const without = (name: string): string => own.get(name)?.[0] ?? this.reg.family(name) ?? name
+    return new Map([...this.moved()].filter(([name, [family]]) => without(name) !== family).map(([name]) => [name, without(name)]))
   })
 
   /** What a `turn.step` hook can name to run family `name` between `cap` and `floor`, or null. Claude Code moves no blocked alias there

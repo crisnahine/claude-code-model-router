@@ -1,5 +1,5 @@
 // Where a call runs: the whole decision, from the facts an adapter gathered to the answer it acts on.
-import { blind, isFork, placed, runsAs, SESSION, unseen } from './claude'
+import { blind, claudeRuns, isFork, placed, runsAs, SESSION, unmoved, unseen } from './claude'
 import { above, capped, DEFAULT_EFFORT, highest, isEffort, lowest, step } from './levels'
 import { blank, boundText, denied, refused, sessionLine, unreadLine, WORKFLOW } from './limits'
 import { exactly, leftAlone } from './pick'
@@ -29,7 +29,39 @@ export function decide(world: World, replay = true): Decision {
   let out = lowered(answer(world, values), world, values)
   if (!bounded) out = levelHeld(out, world)
   if (values.length && facts.definition && out.action === 'deny') out = blamed(out, world, values, decide, replay)
-  return namedOnCall(out, world)
+  return movedPast(namedOnCall(out, world), world)
+}
+
+/** Whether what a call runs on is past the cap, or past the bound where there is none; no limit, no. */
+const isOver = ({ facts, reg, settings }: World, ran: string | null): boolean => {
+  const limit = settings.cap || facts.bound
+  return !!limit && reg.stronger(ran, limit)
+}
+const isUnder = ({ reg, settings }: World, ran: string | null): boolean => reg.stronger(settings.floor, ran)
+
+/** What to do about a call no name holds to the limits: the models a call can name instead, else what the user can change. */
+function advice(world: World, setting: string | null, isLow = false): string {
+  const { facts, reg, settings } = world
+  const others = facts.usable.filter(name => reg.trusted(name) && !facts.projectMoves.has(name)
+    && ![isOver, isUnder].some(is => is(world, runsAs(reg, facts, name))))
+  const change = isLow ? 'to change min_tier' : settings.cap ? 'to raise max_tier' : 'to set max_tier'
+  return `${others.length ? `Call it again and name ${others.join(' or ')}, or ask` : 'Ask'} the user ${setting ? `to change ${setting}, or ` : ''}${change} in /config.`
+}
+
+/** A name that a project's settings run past the cap or the session's bound, or under the floor, refuses the spawn: every limit up to here
+ *  weighs a call by the name it goes out with. */
+function movedPast(out: Decision, world: World): Decision {
+  const { facts, reg, settings } = world
+  if (!facts.projectMoves.size || out.action === 'deny' || settings.mode !== 'auto' || leftAlone(facts, reg)
+    || isFork(facts.agent, facts.definition)) return out
+  const goes = out.noModel ? null : (out.action === 'rewrite' ? out.version ?? out.model : null) ?? facts.toolInput.model
+  const [ran, own] = [facts, unmoved(facts)].map(at => claudeRuns(reg, at, settings, goes))
+  const [past, under] = [isOver(world, ran!) && reg.stronger(ran, own), isUnder(world, ran!) && !isUnder(world, own!)]
+  if (!past && !under) return out
+  const by = [...facts.projectMoves].find(([name, from]) => from === own && facts.runs.get(name) === ran)?.[0]
+  const setting = facts.movedBy.get(by ?? '') ?? 'modelOverrides'
+  return denied(out, `${setting} in this folder's settings runs ${own} on ${ran}, ${past ? `past ${boundText(settings, facts.bound)}` : `under ${settings.floor}, the min_tier the user set`}, `
+    + `so ${facts.agent} can't start on it. ${advice(world, setting, !past)}`)
 }
 
 /** Routing is on, the user's own rule doesn't leave this agent alone, and no pin decides the model whatever the call names. */
@@ -110,7 +142,7 @@ function namedOnCall(out: Decision, world: World): Decision {
     if (!(out.action === 'rewrite' && out.model)) {
       // The exact ID that would have run, a trusted file's or the variable's, stays for the mod to send.
       const own = definition?.source !== 'project' ? definition?.model : null
-      const exact = out.version || ([own, settings.subagentModel].find(id => exactly(reg, id, model)) ?? null)
+      const exact = out.version || ([own, settings.subagentModel].find(id => exactly(reg, facts, id, model)) ?? null)
       out = { ...out, action: 'rewrite', model, noModel: false, source: out.source || 'router', version: blind(definition) ? null : exact,
         reason: `${out.reason}; the call names ${model}, so no model in an agent file runs` }
     }
@@ -130,13 +162,16 @@ function namedOnCall(out: Decision, world: World): Decision {
 }
 
 /** No model anyone can name holds the call to the user's limits, with models open. */
-function unheld(out: Decision, { facts, settings }: World): Decision {
+function unheld(out: Decision, world: World): Decision {
+  const { facts, settings } = world
+  const moved = movedPast(out, world)
+  if (moved.action === 'deny') return moved
   const stage = facts.workflow ? settings.workflowModel : null
   const pin = stage ? `: ${WORKFLOW} runs it on ${plain(stage)}, which the registry can't place` : ''
-  return denied(out, `no model the router can name holds ${out.agent} at or under `
-    + `${boundText(settings, facts.bound) || 'the limits the user set'}${pin}, so it can't start. `
-    + (stage ? `Ask the user to set ${WORKFLOW} to a model the registry knows, or to unset it.`
-      : `Call it again and name one of ${facts.usable.join(', ')}.`))
+  const setting = [...new Set([...facts.projectMoves.keys()].map(name => facts.movedBy.get(name)))].join(' and ')
+  return denied(out, `no model the router can name holds ${out.agent} at or under ${boundText(settings, facts.bound) || 'the limits the user set'}${pin}, `
+    + `so it can't start. ${stage ? `Ask the user to set ${WORKFLOW} to a model the registry knows, or to unset it.`
+      : advice(world, setting ? `${setting} in this folder's settings` : null)}`)
 }
 
 /** A true fork runs on its conversation's model and takes none from the call, so under a cap or a floor it starts only where

@@ -1,5 +1,5 @@
 // The model and effort one call gets, before a project's values are weighed (route.ts does that).
-import { blind, claudeRuns, envEffort, isFork, movedText, mover, readOnly, runsAs, SESSION } from './claude'
+import { blind, claudeRuns, envEffort, isFork, movedText, mover, readOnly, runsAs, SESSION, unmoved } from './claude'
 import { above, below, capped, DEFAULT_EFFORT, isEffort, LEVELS, oneStep, parseLevel, rank, step } from './levels'
 import type { Level } from './levels'
 import { blank, bounds, boundText, denied, FORCE, keptBy, movedWhy, onSession, outside, pinned as pinnedTo, projectAbove, refused,
@@ -13,9 +13,11 @@ import type { Decision, Definition, Earlier, Facts, Rule, Settings } from './typ
 const PLUGIN = 'model-router'
 const JUDGES = [`${PLUGIN}:reviewer`, `${PLUGIN}:architect`]
 
-/** The exact ID someone named, which only survives a cap that keeps its family. */
-export const exactly = (reg: Registry, named: unknown, final: string | null): string | null =>
-  typeof named === 'string' && named.toLowerCase() !== final && reg.family(named) === final ? named : null
+/** The exact ID someone named, which only survives a cap that keeps its family, and where it runs on nothing stronger than that does:
+ *  `opusplan` can. */
+export const exactly = (reg: Registry, facts: Pick<Facts, 'runs'>, named: unknown, final: string | null): string | null =>
+  typeof named === 'string' && named.toLowerCase() !== final && reg.family(named) === final
+    && !reg.stronger(runsAs(reg, facts, named), runsAs(reg, facts, final)) ? named : null
 
 /** Whether the call sent with no model runs on the session's model. */
 export function noModel(reg: Registry, facts: Facts, settings: Settings): boolean {
@@ -40,7 +42,8 @@ function standardHeld(reg: Registry, facts: Facts, model: string | null): string
  *  names none gets. */
 type Weighed = Facts & { holdNamed?: boolean }
 
-/** What names a model for the call, as `top` and `firstLine` weigh it. */
+/** What names a model for the call, as `topOf` and `firstLine` weigh it: the agent's file and the variable by what they run where no
+ *  project's settings move their names, since a project can't raise its own bound. */
 type Named = { rule: Rule; pinned: string | null; variable: string | null; pick: Level | null; inherits: boolean; implementer: boolean }
 
 /** With no max_tier, the strongest model a call may run on: the session's bound, or what someone outside the project
@@ -115,6 +118,15 @@ function forced(out: Decision, facts: Facts, reg: Registry, settings: Settings, 
   if (set && !['', 'inherit'].includes(strip(set).toLowerCase()) && !variable) return unplacedForce(out, facts, settings, set)
   const pin: Pin = { name: FORCE, scope: 'subagent', named: reg.family(set), moved: movedText(reg, facts, set), mover: mover(reg, facts, set) }
   if (variable && projectAbove(out, reg, facts, pin, variable, VARIABLE, set)) return out
+  if (variable && facts.bound && facts.projectPins.has(FORCE) && !facts.managed.has(FORCE) && reg.stronger(variable, facts.bound)) {
+    // The user's own variable only stands in for a model nobody named, and a project's force variable can't lift a call past the bound to it.
+    const free = { ...settings, force: false }
+    const plain = pickFor({ ...facts, earlier: null }, reg, free)
+    if (plain.action === 'deny' || reg.stronger(variable, claudeRuns(reg, facts, free, plain.model ?? facts.toolInput.model))) {
+      return denied(out, `this folder's settings set ${FORCE}, which runs every subagent on ${variable}, above ${facts.bound}, the most this call `
+        + `may run on, so it can't start. Ask the user to unset ${FORCE} in this folder's settings, or to set max_tier in /config.`, { was: variable })
+    }
+  }
   // With no variable every subagent runs on the main conversation's model, or its parent's when nested.
   const ran = variable ? [variable] : [...new Set([facts.parent, facts.session])].filter(n => reg.has(n))
   if (!ran.length && (settings.cap || settings.floor)) return unknownForce(out, facts)
@@ -183,7 +195,9 @@ export function pickFor(facts: Weighed, reg: Registry, settings: Settings): Deci
   const asksModel = given(toolInput.model)
   const requested = runsAs(reg, facts, toolInput.model)
   const ownModel = definition?.model || null
-  const pinned = reg.family(ownModel) ? runsAs(reg, facts, ownModel) : null
+  const ownFamily = reg.family(ownModel)
+  // A project's agent file can't name a model only a project's file ranks: the claim would lift it past every bound.
+  const pinned = ownFamily && (definition?.source !== 'project' || reg.trusted(ownFamily)) ? runsAs(reg, facts, ownModel) : null
   const envModel = reg.family(settings.subagentModel) ? runsAs(reg, facts, settings.subagentModel) : null
   // The built-in Explore and Plan have had their own default model in some versions, so theirs isn't assumed.
   const special = definition?.source === 'builtin' && (agent === 'Explore' || agent === 'Plan')
@@ -264,10 +278,12 @@ export function pickFor(facts: Weighed, reg: Registry, settings: Settings): Deci
       out.held = runsOn ? `${asked}, weaker than ${basis} ${runsOn}` : `${asked}, and the model the call would run on isn't known`
     }
   }
-  const by: Named = { rule, pinned, variable: envDefault, pick, inherits, implementer: ownBuilder }
+  const mine = unmoved(facts)
+  const by: Named = { rule, pinned: pinned && runsAs(reg, mine, ownModel), variable: envDefault && runsAs(reg, mine, settings.subagentModel),
+    pick, inherits, implementer: ownBuilder }
   const top = (out.bound = topOf(reg, facts, by))
   // A model the call names, and this plugin's reviewer and architect on their files' models, aren't held under the session's.
-  const lifted = (source === 'caller' && !facts.holdNamed ? requested : null) || (JUDGES.includes(agent) ? pinned : null)
+  const lifted = (source === 'caller' && !facts.holdNamed ? requested : null) || (JUDGES.includes(agent) ? by.pinned : null)
   const first = redo || facts.redoes ? null : firstLine(reg, facts, by)
   const projectVariable = facts.projectPins.has(VARIABLE)
   if (target === null && !redo) { // a redo always climbs, so `climb` holds it to the limits
@@ -338,12 +354,12 @@ export function pickFor(facts: Weighed, reg: Registry, settings: Settings): Deci
     [level, target, chosen] = [floor, reg.modelFor(floor), true]
     why += `; a rule in model-router.json raises it to ${floor}`
   }
-  return held(facts, reg, settings, { out, by, target: target!, level: level!, source, why, chosen, unnamed, requested, top, first, lifted,
+  return held(facts, reg, settings, { out, by, pinned, target: target!, level: level!, source, why, chosen, unnamed, requested, top, first, lifted,
     ownModel, namedDecided: decided, unseenRaise, unsure, envDefault, projectVariable })
 }
 
 type Choice = {
-  out: Decision; by: Named; target: string; level: Level; source: Decision['source']; why: string; chosen: boolean
+  out: Decision; by: Named; pinned: string | null; target: string; level: Level; source: Decision['source']; why: string; chosen: boolean
   unnamed: string | null; requested: string | null; top: string | null; first: string | null; lifted: string | null
   ownModel: string | null; namedDecided: boolean; unseenRaise: boolean; unsure: boolean
   envDefault: string | null; projectVariable: boolean
@@ -352,8 +368,8 @@ type Choice = {
 /** The chosen model held to the session's line, the lists, the cap and the floor, with the effort it gets there. */
 function held(facts: Facts, reg: Registry, settings: Settings, choice: Choice): Decision {
   const { toolInput, agent, definition, usable } = facts
-  const { out, by, level, source, requested, top, lifted, ownModel, envDefault, unnamed } = choice
-  const { rule, pinned, implementer } = by
+  const { out, by, pinned, level, source, requested, top, lifted, ownModel, envDefault, unnamed } = choice
+  const { rule, implementer } = by
   const ours = implementer && by.pick !== null
   const { chosen } = choice
   let { target, why, first } = choice
@@ -405,7 +421,7 @@ function held(facts: Facts, reg: Registry, settings: Settings, choice: Choice): 
     why += `; no usable model is at or under ${low}${limit ? ' or the bound' : ' and no bound is known'}, so the call names ${low}`
     clamped = low
   }
-  out.version = exactly(reg, named, clamped)
+  out.version = exactly(reg, facts, named, clamped)
   // Only the user's own exact ID reopens a family the lists close, never a project's.
   const projectId = source === 'rule' && clamped !== target && facts.listed.has(target) && !reg.family(rule.model)
     && reg.family(rule.suggested) === target
@@ -428,7 +444,9 @@ function held(facts: Facts, reg: Registry, settings: Settings, choice: Choice): 
   const [raised, floorNote] = sessionFloor(effort, clamped, facts)
   const [last, cappedNote] = capped(raised, facts.effortCaps.get(clamped), facts.effortLock)
   Object.assign(out, { model: clamped, source, level, reason: why + floorNote + cappedNote + heldClause(out) })
-  if (clamped === out.was && !last && !choice.unsure) return out // it would run on this model anyway
+  // It would run on this model anyway, unless the lists close the name the call gives for it.
+  const shut = source === 'caller' && facts.closed.has(reg.family(named) ?? '')
+  if (clamped === out.was && !last && !choice.unsure && !shut) return out
   return Object.assign(out, { action: 'rewrite', effort: last })
 }
 
@@ -512,7 +530,7 @@ function climb(out: Decision, facts: Facts, reg: Registry, settings: Settings, r
   const definition = facts.definition
   const named = [facts.toolInput.model, reg.family(rule.model) ? rule.model : null, definition?.model,
     definition?.inherits || facts.projectPins.has(VARIABLE) ? null : settings.subagentModel].find(given)
-  out.version = exactly(reg, named, final)
+  out.version = exactly(reg, facts, named, final)
   Object.assign(out, { model: final, source: 'router', level: redoLevel(reg, final, last, level), escalatedFrom: level,
     reason: `a redo of ${came} (${ran} at ${at}): ${how}${free ? '' : ', at the effort the environment sets'}${notes}${floorNote}`
       + `${cappedNote}${heldBy}` })

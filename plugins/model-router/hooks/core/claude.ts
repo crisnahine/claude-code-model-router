@@ -49,6 +49,10 @@ export function runsAs(reg: Registry, facts: Pick<Facts, 'runs'>, model: unknown
   return facts.runs.get(alias ? found : name) ?? found
 }
 
+/** The facts as they stand where a project's settings move no name. */
+export const unmoved = <T extends Pick<Facts, 'runs' | 'projectMoves'>>(facts: T): T =>
+  (facts.projectMoves.size ? { ...facts, runs: new Map([...facts.runs, ...facts.projectMoves]) } : facts)
+
 /** The name `runs` keys the move of `model` by: its family for an alias, else the ID. */
 export function movedKey(reg: Registry, model: unknown): string {
   const name = bareName(model)

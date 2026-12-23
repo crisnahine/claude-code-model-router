@@ -187,10 +187,13 @@ test('an agent\'s edit with no check after it is asked about once as the turn en
 test('an agent that ran the program it wrote has checked it, until it changes the program again', async () => {
   const { agent, turn, tool, write, top } = await play()
   const file = { file_path: `${top}/repo/z.py` }
+  // A model's reply stands between two tool calls, so no two share a millisecond.
+  const later = () => new Promise(done => setTimeout(done, 3))
   const writes = async (id: string): Promise<void> => {
+    await later()
     write('repo/z.py', 'print(1)')
     await tool('Write', file, { agentId: id })
-    await new Promise(done => setTimeout(done, 3))
+    await later()
   }
   const runs = (id: string) => tool('Bash', { command: 'python3 z.py' }, { agentId: id })
   assert.deepEqual(await turn(() => agent({}, { work: async (id: string) => { await writes(id); await runs(id) } })), [])
