@@ -416,10 +416,9 @@ def refusal(row: dict) -> str | None:
         return "api_error"
     answer, stderr = str(row.get("answer") or ""), str(row.get("stderr") or "")
     for reason, message in (("limit", _LIMIT_MESSAGE), ("network", _NETWORK_MESSAGE), ("api_error", _ACCOUNT_MESSAGE)):
-        # Claude Code 2.1.337 may put its warning mark, U+2237, in front of the message.
-        if re.match(rf"\s*(?:\u2237\s*)?(?:{message})", answer) or re.search(message, stderr):
+        if re.match(rf"\s*(?:{message})", answer) or re.search(message, stderr):
             return reason
-    # Claude Code 2.1.332 reports a rejected 400 as subtype success, is_error, cost 0, 1 turn; a later turn is real work.
+    # Claude Code 2.1.357 reports a rejected 400 as subtype success, is_error, cost 0, 1 turn; a later turn is real work.
     if (row.get("total_cost_usd") == 0 and isinstance(status, int) and 400 <= status <= 499
             and (row.get("num_turns") or 0) <= 1):
         return "limit" if status in (408, 409) else "api_rejected"  # a timeout or a conflict clears on a retry
@@ -978,7 +977,7 @@ def router_kept(env: dict) -> dict | None:
 
 def agent_types(env: dict) -> dict[str, str]:
     """Each subagent's type by id, from the saved session's subagents/agent-<id>.meta.json (a layout no page documents;
-        Claude Code 2.1.330 writes it), read by the spend split and the `router_silent` check."""
+        seen on Claude Code 2.1.357), read by the spend split and the `router_silent` check."""
     types = {}
     for meta in session_dir(env).glob("*/subagents/agent-*.meta.json"):
         try:
