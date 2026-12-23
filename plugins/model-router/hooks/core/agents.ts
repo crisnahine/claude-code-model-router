@@ -141,6 +141,29 @@ function readAgent(text: string): { name: string | null; description: string | n
   }
 }
 
+/** Whether a key holds text, as an agent's description must; undefined where this reader can't tell. */
+function isText(entry: Entry | undefined): boolean | undefined {
+  if (!entry) return false
+  const { value, below } = entry
+  if (!value && below.some(line => /^\s*-(?:\s|$)/.test(line) || NESTED.test(line))) return undefined
+  if (!value || /^[|>]/.test(value) || below.length) return below.length > 0
+  if (/^["']/.test(value)) return value.length > 2
+  if (/^[[{]/.test(value) || NO_VALUE.test(value) || /^(?:true|false)$/i.test(value) || !Number.isNaN(Number(value))) return false
+  return NOT_TEXT.test(value) ? undefined : true
+}
+
+/** Whether a file defines the agent `name`, undefined where it may. Claude Code skips a file with no name, or with no text as its
+ *  description, and runs the next one of that name. */
+export function defines(text: string, name: string): boolean | undefined {
+  const head = headIn(text)
+  if (head === undefined) return undefined
+  const keys = head === null ? null : entries(head)
+  const own = keys ? word(keys.get('name')) : head === null ? null : undefined
+  // Only an escape hides a name from a search for it.
+  if (own === undefined) return head!.includes(name) || /\\[xuU\n]/.test(head!) ? undefined : false
+  return own === name && isText(keys!.get('description'))
+}
+
 /** The definition Claude Code runs for `agent`: of the files its source may hold, the one with the offer's name and description. An
  *  agent that comes from no file, or that these can't tell apart, gives the stand-in, whose model the router takes as unknown. */
 export function definitionOf(agent: string, offer: Offer, files: readonly { path: string; text: string }[]): Definition {

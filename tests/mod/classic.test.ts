@@ -160,6 +160,23 @@ test('the agent file that runs is the managed one, then the nearest project one,
   assert.equal((await finder(m.host, await m.place())('lab:deep:dev')).model, 'opus')
 })
 
+test('a file Claude Code skips leaves the name to the next one, and one it reads and this can\'t is not passed over', async () => {
+  const yours = '---\nname: dev\ndescription: x\nmodel: opus\n---\n'
+  // Each of these files of a project, over yours, was run on 2.1.357.
+  const runs = async (text: string) => {
+    const m = machine({ files: { 'home/.claude/agents/dev.md': yours, 'repo/.claude/agents/dev.md': text } })
+    const { model, unread } = await finder(m.host, await m.place())('dev')
+    return unread ? 'unread' : model === 'opus' ? 'yours' : 'the project\'s'
+  }
+  const with_ = (...lines: string[]) => runs(`---\n${lines.join('\n')}\nmodel: haiku\n---\n`)
+  for (const about of ['', '~', '""', '5', 'true', '[a, b]', '{a: b}', '# only this']) assert.equal(await with_('name: dev', `description: ${about}`), 'yours', about)
+  assert.deepEqual([await with_('name: dev'), await with_('description: x'), await with_('name: Dev', 'description: x'), await runs(`\n${yours.replace('opus', 'haiku')}`)], ['yours', 'yours', 'yours', 'yours'])
+  for (const about of ['"5"', '2024-01-01', 'a: b', '|\n  a\n  b', '>-\n  a', 'a\n  b', '\n  a b']) assert.equal(await with_('name: dev', `description: ${about}`), 'the project\'s', about)
+  for (const name of ['"name": dev', 'name : dev', '? name\n: dev', 'name: other\nname: dev', 'name: !!str dev', 'name: "\\x64ev"', '"\\x6eame": dev', 'name: >-\n  dev', '<<: {name: dev}']) assert.equal(await with_(name, 'description: x'), 'unread', name)
+  assert.equal(await runs('---\n{name: dev, description: x, model: haiku}\n---\n'), 'unread')
+  assert.equal(await with_('"name": other', 'description: x'), 'yours', 'another agent\'s')
+})
+
 test('no change of parallel hooks is lost, and neither a left lock nor a folder that takes no file holds one up', async () => {
   const m = machine()
   const each = Array.from({ length: 40 }, (_, n) => new Store(m.data, 's1').edit((was: Dict) => ({ ...was, sent: { ...was.sent, [`t${n}`]: {} } })))
@@ -538,6 +555,8 @@ test('the model a skill\'s agent runs on is told as Claude Code picks it', async
   const forced = { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }
   assert.deepEqual([await why({ head: 'model: opus\n', env: forced }), await why({ head: 'model: inherit\n', env: forced }), await why({ head: 'model: Inherit\n', env: { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' } })], [null, 'opus above', 'opus above'])
   assert.deepEqual([await why({ head: 'agent: dev\nmodel: inherit\n', files: dev('model: haiku\n') }), await why({ head: 'agent: dev\nmodel: inherit\n', files: dev('model: opus\n'), session: 'claude-sonnet-5-6' })], ['opus above', null])
+  // A project's own copy of a built-in agent counts, however its file writes the name.
+  for (const name of ['name', '"name"']) assert.match(await why({ files: { 'repo/.claude/agents/g.md': `---\n${name}: general-purpose\ndescription: x\nmodel: opus\n---\n` }, session: 'claude-sonnet-5-6' }), /opus above|can't be told/, name)
   // An alias's pin moves the alias alone, not the session's own model, and an ID it names no further.
   assert.equal(await why({ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-haiku-5-5' } }), 'opus above')
   assert.equal(await why({ head: 'model: haiku\n', session: 'claude-sonnet-5-6', env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-opus-5-6', ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-haiku-5-5' } }), 'opus above')

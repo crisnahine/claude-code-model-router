@@ -1,7 +1,7 @@
 // The file behind an agent or a skill, found where Claude Code looks for it.
 import { open, readdir, stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { definitionOf } from '../hooks/core/agents'
+import { defines, definitionOf } from '../hooks/core/agents'
 import { unseen } from '../hooks/core/claude'
 import { isDict } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
@@ -89,12 +89,6 @@ export async function pluginFiles(root: string, kind: 'agents' | 'skills' | 'com
   return [{ path: join(root, kind) }, ...listed.flatMap(([path, name]) => (typeof path === 'string' && !path.includes('..') ? [{ path: join(root, path), ...(name ? { name } : {}) }] : []))]
 }
 
-/** The name a file gives its agent, or null where this can't tell which it is. */
-const nameIn = (text: string): string | null | undefined => {
-  const line = /^name:[ \t]*(.*?)[ \t]*$/m.exec(text.split('---')[1] ?? '')?.[1]
-  return line === undefined ? undefined : /^(["']?)([\w.:-]+)\1(?:[ \t]+#.*)?$/.exec(line)?.[2] ?? null
-}
-
 /** The definitions Claude Code runs for the agents of one hook, null for its own fork, which has none; each folder is read once. */
 export function finder(host: Host, place: Place): (agent: string) => Promise<Definition | null> {
   const read = new Map<string, Promise<Found[] | null>>()
@@ -119,9 +113,9 @@ export function finder(host: Host, place: Place): (agent: string) => Promise<Def
     for (const [folder, source] of folders) {
       const texts = await textsIn(folder)
       if (!texts) return unseen(agent)
-      const own = texts.filter(({ text }) => nameIn(text) === leaf)
+      const own = texts.filter(({ text }) => defines(text, leaf) !== false)
+      if (own.some(({ text }) => !defines(text, leaf))) return unseen(agent)
       if (own.length) return definitionOf(agent, { source, description: null }, own)
-      if (texts.some(({ text }) => nameIn(text) === null)) return unseen(agent) // it could be this very agent
     }
     if (agent === 'fork') return null
     return BUILT_IN.includes(agent) ? { source: 'builtin', name: agent, model: null, effort: null } : unseen(agent)

@@ -2583,6 +2583,23 @@ function readAgent(text2) {
     }
   };
 }
+function isText(entry) {
+  if (!entry) return false;
+  const { value, below: below2 } = entry;
+  if (!value && below2.some((line) => /^\s*-(?:\s|$)/.test(line) || NESTED.test(line))) return void 0;
+  if (!value || /^[|>]/.test(value) || below2.length) return below2.length > 0;
+  if (/^["']/.test(value)) return value.length > 2;
+  if (/^[[{]/.test(value) || NO_VALUE.test(value) || /^(?:true|false)$/i.test(value) || !Number.isNaN(Number(value))) return false;
+  return NOT_TEXT.test(value) ? void 0 : true;
+}
+function defines(text2, name) {
+  const head = headIn(text2);
+  if (head === void 0) return void 0;
+  const keys = head === null ? null : entries(head);
+  const own2 = keys ? word(keys.get("name")) : head === null ? null : void 0;
+  if (own2 === void 0) return head.includes(name) || /\\[xuU\n]/.test(head) ? void 0 : false;
+  return own2 === name && isText(keys.get("description"));
+}
 function definitionOf(agent, offer, files) {
   const source = SOURCES[offer.source] ?? "user";
   const leaf = agent.split(":").at(-1);
@@ -2837,10 +2854,6 @@ async function pluginFiles(root, kind) {
   const listed2 = isDict(value) ? Object.entries(value).map(([name, one]) => [isDict(one) ? one.source : one, name]) : (Array.isArray(value) ? value : [value]).map((one) => [one]);
   return [{ path: join2(root, kind) }, ...listed2.flatMap(([path, name]) => typeof path === "string" && !path.includes("..") ? [{ path: join2(root, path), ...name ? { name } : {} }] : [])];
 }
-var nameIn = (text2) => {
-  const line = /^name:[ \t]*(.*?)[ \t]*$/m.exec(text2.split("---")[1] ?? "")?.[1];
-  return line === void 0 ? void 0 : /^(["']?)([\w.:-]+)\1(?:[ \t]+#.*)?$/.exec(line)?.[2] ?? null;
-};
 function finder(host2, place) {
   const read2 = /* @__PURE__ */ new Map();
   const textsIn = (folder) => {
@@ -2862,9 +2875,9 @@ function finder(host2, place) {
     for (const [folder, source] of folders) {
       const texts = await textsIn(folder);
       if (!texts) return unseen(agent);
-      const own2 = texts.filter(({ text: text2 }) => nameIn(text2) === leaf);
+      const own2 = texts.filter(({ text: text2 }) => defines(text2, leaf) !== false);
+      if (own2.some(({ text: text2 }) => !defines(text2, leaf))) return unseen(agent);
       if (own2.length) return definitionOf(agent, { source, description: null }, own2);
-      if (texts.some(({ text: text2 }) => nameIn(text2) === null)) return unseen(agent);
     }
     if (agent === "fork") return null;
     return BUILT_IN.includes(agent) ? { source: "builtin", name: agent, model: null, effort: null } : unseen(agent);
