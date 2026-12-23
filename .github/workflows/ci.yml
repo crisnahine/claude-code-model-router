@@ -103,7 +103,7 @@ jobs:
       - name: The shell scripts under dash and BusyBox
         working-directory: tests
         run: |
-          command -v dash busybox || { sudo apt-get update && sudo apt-get install -y dash busybox; }
+          { command -v dash && command -v busybox; } || { sudo apt-get update && sudo apt-get install -y dash busybox; }
           MODEL_ROUTER_SHELLS="dash bash busybox" python3 -m unittest -v test_guard
 
   typecheck:
