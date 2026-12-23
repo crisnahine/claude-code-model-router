@@ -19,7 +19,7 @@ You need:
 - `sh` on your `PATH`. macOS and Linux have it, and on Windows it comes with Git for Windows.
 - Node.js 18 or later on your `PATH`, only where your organization [blocks mods](#where-mods-are-blocked).
 
-Model Router supports only the newest Claude Code, 2.1.357 when this version's checks began. npm's `latest` tag can lag behind, so with npm install `@anthropic-ai/claude-code@next`.
+Model Router supports only the newest Claude Code, 2.1.357 when this version's checks began.
 
 To install it for your user, type this in Claude Code:
 
