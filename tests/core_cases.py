@@ -1,6 +1,7 @@
 """Routing decisions as JSON lines, one call and the Python router's answer each, for tests/mod/parity.ts to repeat through
 the TypeScript core. `python3 tests/core_cases.py COUNT SEED` writes random calls, and with `configs` after them random override files, or with
-`setups` random settings sources, variables, options and a call, or with `health` rows of results."""
+`setups` random settings sources, variables, options and a call, with `health` rows of results, or
+with `prompts` random prompts."""
 import json
 import random
 import sys
@@ -402,6 +403,27 @@ def outages(count, seed):
         yield {"kind": "health", "steps": steps, "want": {"out": out}}
 
 
+WORDS = ["use opus", "Use Opus", "use the sonnet model", "please use haiku", "please, use opus 5.6", "use opus-5-6 agents", "using opus", "with fable", "don't use opus",
+         "never go to haiku", "use claude opus", "use", "opus", "on sonnet", "on opus agents", "via haiku", "fix the bug", "for this", "now", "instead", "and then", "at high",
+         "the", "please", "titan", "use titan", "it's", "a/b", "C:\\x", "user", "use opusplan", "not", "without", "use sonnet for the tests, opus for the rest"]
+MARKS = [" ", " ", " ", " ", " ", ". ", ", ", "? ", "! ", "\n", "\n\n", ".", "...", " `", "` ", "```", "\n```\n", '"', " '", "' ", "\n> ", "\n/", "\n    ", "\t", "~~~", "\x00", "/", "“", "”",
+         "<pasted_content>", "</pasted_content>", "<ide_selection>", "</ide_selection>", "<ide_opened_file>", "<system-reminder>", "</system-reminder>", "<task>", "<bash-input",
+         "</ task-notification >", "\r\n", ";", " - ", "?!"]
+
+
+def prompts(count, seed):
+    """COUNT random prompts, each with the model it asks for and the one it may name."""
+    from modelrouter import request
+    rng = random.Random(seed)
+    base = config.base_config()
+    yield {"kind": "base", "base": base}
+    built_ = [(p, config.build(base, {}, p)) for p in ({}, {"models": {"titan": {"strength": 3}}})]
+    for _ in range(count):
+        project, reg = rng.choice(built_)
+        text = "".join(rng.choice(WORDS if rng.random() < .55 else MARKS) + (" " if rng.random() < .5 else "") for _ in range(rng.randint(1, 9)))
+        yield {"kind": "prompt", "project": project, "text": text, "want": {"asked": request.asked_model(reg, text), "named": request.named_model(reg, text)}}
+
+
 def answered(snap, call, parent, nested):
     """What the mod path answers for one call, with the facts it decided on and the run that goes on record."""
     from unittest import mock
@@ -451,7 +473,7 @@ def seen(snap, ask):
 
 def main(count, seed, kind="calls"):
     if kind != "calls":
-        for line in {"configs": configs, "setups": setups, "health": outages}[kind](count, seed):
+        for line in {"configs": configs, "setups": setups, "health": outages, "prompts": prompts}[kind](count, seed):
             print(json.dumps(line))
         return
     rng, base, failed = random.Random(seed), config.load(), 0

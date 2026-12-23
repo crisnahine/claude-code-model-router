@@ -21,6 +21,7 @@ const { Registry } = await import('../../plugins/model-router/hooks/core/registr
 const { layerOf } = await import('../../plugins/model-router/hooks/core/lists.ts')
 const { routeCall, runOf } = await import('../../plugins/model-router/hooks/core/call.ts')
 const records = await import('../../plugins/model-router/hooks/core/records.ts')
+const { askedModel, namedModel } = await import('../../plugins/model-router/hooks/core/request.ts')
 const { optionsOf, providerOf, Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 
 type Answers = Record<string, unknown>
@@ -99,7 +100,12 @@ function health({ steps }: any): Answers {
   return { out }
 }
 
-const REPLAY: Readonly<Record<string, (raw: any) => Answers>> = { call, config, setup, health }
+function prompt({ project, text }: any): Answers {
+  const { registry } = build(base, {}, project)
+  return { asked: askedModel(registry, text), named: namedModel(registry, text) }
+}
+
+const REPLAY: Readonly<Record<string, (raw: any) => Answers>> = { call, config, setup, health, prompt }
 const [ran, kinds] = [new Map<string, number>(), new Map<string, number>()]
 let wrong = 0
 for await (const line of createInterface({ input: createReadStream(process.argv[2]!) })) {

@@ -66,6 +66,11 @@ class Setups(Replayed):
         self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-2000:])
         self.assertIn(f"{CASES} cases, 0 differ", done.stdout)
 
+    def test_random_prompts_name_the_same_model(self):
+        done = self.replay([json.dumps(line) for line in core_cases.prompts(5 * CASES, 15)])
+        self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-2000:])
+        self.assertIn(f"{5 * CASES} cases, 0 differ", done.stdout)
+
     def test_random_settings_leave_the_same_models_usable(self):
         lines = [json.dumps(line) for line in core_cases.setups(SETUPS, 13)]
         done = self.replay(lines)
