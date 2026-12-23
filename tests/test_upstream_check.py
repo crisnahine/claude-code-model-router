@@ -5,6 +5,7 @@ import http.client
 import http.server
 import io
 import json
+import re
 import sys
 import tempfile
 import threading
@@ -70,6 +71,13 @@ class Parsers(unittest.TestCase):
         self.assertFalse(up.watched(DOCS + "voice.md"))
         for url in up.PLATFORM_PAGES:
             self.assertTrue(up.watched(url), url)
+
+    def test_every_page_the_docs_take_a_fact_from_is_watched(self):
+        # The benchmark's page describes one run on one version. The changelog is read by release.
+        pages = [ROOT / "README.md", *(p for p in (ROOT / "docs").glob("*.md") if p.name != "BENCHMARKS.md")]
+        cited = {url for page in pages for url in re.findall(re.escape(DOCS) + r"[\w/-]+\.md", page.read_text(encoding="utf-8"))}
+        self.assertGreater(len(cited), 20)
+        self.assertEqual({url for url in cited if not up.watched(url)} - {up.CHANGELOG_PAGE}, set())
 
     def test_the_shipped_baseline_lists_the_registry_models(self):
         baseline = json.loads((ROOT / "compat" / "baseline.json").read_text(encoding="utf-8"))
