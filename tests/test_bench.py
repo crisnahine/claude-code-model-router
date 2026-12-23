@@ -991,7 +991,7 @@ class Analysis(unittest.TestCase):
             page = analyze.build_page(analyze.load([self.page_args(tmp)[0]]))
         self.assertIn("Each run starts in a fresh copy of the task's files, outside any repository, with a Claude "
                       "Code config folder of its own inside that copy", page)
-        self.assertIn("in its plugin data folder, inside the run's own config folder", page)
+        self.assertRegex(page, r"The router keeps state \([^)]*\) inside the run's own config folder")
         self.assertIn("- Sessions are saved in the run's own config folder", page)
 
     def test_the_page_says_the_router_names_a_model_for_a_call_that_names_none(self):
@@ -1014,7 +1014,7 @@ class Analysis(unittest.TestCase):
                   dict(base, config="plugin", wall_ms=20000, passed=False, routed=[first, redo, unmarked],
                        agent_calls=[call, dict(call, named_model="opus", named_effort="high"), call],
                        permission_denials=[{"tool": "Bash", "input": "python3 -m unittest"}]),
-                  dict(base, config="plugin", wall_ms=40000, passed=True)]  # no ledger, so no `routed`
+                  dict(base, config="plugin", wall_ms=40000, passed=True)]  # no record, so no `routed`
         # No `wall_ms`: Claude Code's duration_ms alone is not taken as wall time.
         plain = [dict(base, config="defaults", duration_ms=5000, passed=True) for _ in range(2)]
         for r in plain:
@@ -1030,7 +1030,7 @@ class Analysis(unittest.TestCase):
         row = next(line for line in metrics.splitlines() if line.startswith("| bugfix "))
         # Nearest-rank p50 and p90 of 10, 20 and 40 s; cache reads 80 of 100 input tokens.
         self.assertIn("p50 20 s, p90 40 s, cache 80%, Bash denied in 1 of 3, model named on 2 of 4 Agent calls and "
-                      "effort on 1, accuracy by level: standard 1/1 (1 of 3 runs; 2 left out for no spawn, spawns at more than one level or no ledger), escalated 1 of 4 spawns", row)
+                      "effort on 1, accuracy by level: standard 1/1 (1 of 3 runs; 2 left out for no spawn, spawns at more than one level or no record), escalated 1 of 4 spawns", row)
         self.assertIn("latency n/a, cache 80%, Bash denied in 0 of 2, model named on 0 of 0 Agent calls and effort "
                       "on 0, not routed", row)
         self.assertIn("- Runs with a Bash denial, by configuration: `defaults` 0 of 2; `plugin` 1 of 3.", page)
@@ -1109,8 +1109,8 @@ class Analysis(unittest.TestCase):
         self.assertIn("1 router run(s) are set aside, outside the results, because the plugin did not load", page)
         self.assertIn(f"(https://code.claude.com/docs/en/headless). By configuration: `plugin` 1 for ${cost:.2f}. Their "
                       "raw lines", page)
-        self.assertIn("1 router run(s) are set aside, outside the results, because a subagent ran but the router's "
-                      "ledger holds no spawn row", page)
+        self.assertIn("1 router run(s) are set aside, outside the results, because a subagent ran but the router has no "
+                      "call on record", page)
         self.assertIn("because a file of the plugin copy", page)
 
     def test_the_page_says_per_session_model_how_the_runs_were_paid_for(self):
@@ -1169,21 +1169,11 @@ class Analysis(unittest.TestCase):
 FIXTURE = ROOT / "tests" / "fixtures" / "claude-2.1.330-result.json"
 AUTH = {"ANTHROPIC_API_KEY": "sk-test"}  # main refuses to start without a token or a key
 
-# Rows as plugins/model-router/scripts/modelrouter/ledger.py writes them.
-LEDGER = [
-    {"event": "spawn", "via": "mod", "session": "s", "agent": "model-router:implementer", "action": "rewrite",
-     "level": "standard", "model": "sonnet", "was": "opus", "effort": "medium", "source": "caller",
-     "escalated_from": None, "reason": "the call names a model"},
-    {"event": "spawn", "via": "mod", "session": "s", "agent": "model-router:verifier", "action": "rewrite",
-     "level": "complex", "model": "opus", "was": "opus", "effort": "high", "source": "router",
-     "escalated_from": "standard", "reason": "a redo of the run it would get unmarked", "on_record": False},
-    {"event": "usage", "session": "s", "agent_id": "a1", "agent": "model-router:implementer",
-     "models": [], "running": True, "cost_usd": 0.05},
-    {"event": "usage", "session": "s", "agent_id": "a2", "models": [], "running": True, "cost_usd": 0.01},
-    {"event": "usage", "session": "s", "agent_id": "a3", "agent": "workflow-stage", "models": []},  # no estimate
-    {"event": "usage", "session": "s", "agent_id": "a1", "agent": "model-router:implementer",
-     "models": [], "running": True, "cost_usd": 0.07}]  # a1's newer total holds its first turn
-AGENT_TYPES = {"a1": "general-purpose", "a2": "model-router:verifier"}  # the usage row's own type wins
+# What run.router_kept gives for a run in which the router saw two calls and one was a redo.
+KEPT = {"agents": {"model-router:implementer": {"calls": 1, "changed": 1, "levels": {"standard": 1}},
+                   "model-router:verifier": {"calls": 1, "changed": 0, "levels": {"complex": 1}}}, "redos": 1, "told": ["table", "work"]}
+PRICED = {"main": 0.03, "agents": {"a1": 0.07, "a2": 0.01}, "overlap": 0.0}
+AGENT_TYPES = {"a1": "model-router:implementer", "a2": "model-router:verifier"}
 
 
 def stub(tmp: Path, source: str) -> list[str]:
@@ -1407,7 +1397,7 @@ class Recorder(unittest.TestCase):
     facts = {"started_at": "2026-11-23T00:00:00+00:00", "wall_ms": 7000, "exit_code": 0, "stderr": "",
              "grade": {"verdict": "pass", "reason": "solved", "check_hash": "0123456789abcdef"},
              "final_answer": {"reply": "DONE", "files": {}, "removed": [], "omitted": []},
-             "ledger": None, "agent_types": {}, "kept": None}
+             "router": None, "agent_types": {}, "kept": None}
 
     def row(self, result, **facts):
         return run.record(self.task, self.config, self.options, result, {**self.facts, **facts})
@@ -1483,53 +1473,26 @@ class Recorder(unittest.TestCase):
                                 result="API Error: Can't reach the API server"), exit_code=1)
         self.assertEqual((offline["total_cost_usd"], offline["cost_known"]), (0, True))
 
-    def test_ledger_rows_keep_only_json_objects(self):
+    def test_what_the_router_kept_gives_a_row_for_each_call_and_the_redos(self):
+        self.assertEqual(run.routed_calls(KEPT), [{"agent": "model-router:implementer", "level": "standard"},
+                                                  {"agent": "model-router:verifier", "level": "complex"}])
+        # A call the router gave no level, as one on a model outside its registry, still has its row.
+        self.assertEqual(run.routed_calls({"agents": {"x": {"calls": 3, "changed": 0, "levels": {"lookup": 1}}}}),
+                         [{"agent": "x", "level": "lookup"}, {"agent": "x", "level": None}, {"agent": "x", "level": None}])
+        row = self.row({"total_cost_usd": 0.11}, router=KEPT, agent_types=AGENT_TYPES, transcript_spend=PRICED)
+        self.assertEqual(row["agent_costs"], {"model-router:implementer": 0.07, "model-router:verifier": 0.01, "main": 0.03})
+        self.assertEqual((len(row["routed"]), row["redos"], row["router_told"]), (2, 1, ["table", "work"]))
+        row = self.row({}, router=None)
+        self.assertEqual([row[k] for k in ("agent_costs", "routed", "redos", "router_told")], [None] * 4)
+
+    def test_a_run_whose_router_kept_nothing_gives_none(self):
         with tempfile.TemporaryDirectory() as tmp:
-            env = {"CLAUDE_CONFIG_DIR": tmp}
-            ledger = run.plugin_data_dir(env) / "ledger.jsonl"
-            ledger.parent.mkdir(parents=True)
-            ledger.write_text('{"event": "spawn"}\n5\nnull\n[]\n"x"\nnot json\n\n{"event": "usage"}\n',
-                              encoding="utf-8")
-            self.assertEqual(run.ledger_rows(env), [{"event": "spawn"}, {"event": "usage"}])
-
-    def test_a_run_with_no_ledger_gives_none(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            self.assertIsNone(run.ledger_rows({"CLAUDE_CONFIG_DIR": tmp}))
-
-    def test_a_ledger_that_cannot_be_read_gives_none(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            env = {"CLAUDE_CONFIG_DIR": tmp}
-            ledger = run.plugin_data_dir(env) / "ledger.jsonl"
-            ledger.parent.mkdir(parents=True)
-            ledger.write_bytes(b'{"event": "spawn"}\n\xff\xfe\n')
-            self.assertIsNone(run.ledger_rows(env))
-            ledger.write_text('{"event": "spawn"}\n', encoding="utf-8")
-            real = Path.read_text
-
-            def deny(path, *args, **kwargs):
-                if path.name == "ledger.jsonl":
-                    raise PermissionError(13, "denied")
-                return real(path, *args, **kwargs)
-
-            with unittest.mock.patch.object(Path, "read_text", deny):
-                self.assertIsNone(run.ledger_rows(env))
-
-    def test_ledger_rows_give_spend_by_agent_and_spawns(self):
-        self.assertEqual(run.spend_by_agent(LEDGER, AGENT_TYPES, 0.11),
-                         {"model-router:implementer": 0.07, "model-router:verifier": 0.01, "main": 0.03})
-        self.assertNotIn("main", run.spend_by_agent(LEDGER, AGENT_TYPES, None))  # the run's total is unknown
-        self.assertEqual(run.spawns(LEDGER), [
-            {"agent": "model-router:implementer", "level": "standard", "model": "sonnet", "effort": "medium",
-             "source": "caller", "escalated_from": None},
-            {"agent": "model-router:verifier", "level": "complex", "model": "opus", "effort": "high",
-             "source": "router", "escalated_from": "standard", "on_record": False}])
-        # An older router's spawn row keeps a key it didn't log unknown, not None.
-        self.assertNotIn("escalated_from", run.spawns([{"event": "spawn", "agent": "x", "level": "lookup"}])[0])
-        row = self.row({"total_cost_usd": 0.11}, ledger=LEDGER, agent_types=AGENT_TYPES)
-        self.assertEqual(row["agent_costs"]["main"], 0.03)
-        self.assertEqual(len(row["routed"]), 2)
-        row = self.row({}, ledger=None)
-        self.assertEqual((row["agent_costs"], row["routed"]), (None, None))
+            env = {"CLAUDE_CONFIG_DIR": tmp, "CLAUDE_CODE_PROJECT_DIR_NAME": "run"}
+            self.assertIsNone(run.router_kept(env))
+            store = Path(tmp) / "plugins" / "store" / "model-router_inline-1.json"
+            store.parent.mkdir(parents=True)
+            store.write_text(json.dumps({"usage:2026-12-23": {"agents": KEPT["agents"], "redos": {"lookup": 1}}}), encoding="utf-8")
+            self.assertEqual(run.router_kept(env), {**KEPT, "told": []})
 
     def test_the_schedule_is_shuffled_by_its_seed_and_numbers_runs(self):
         tasks, configs = [{"id": "t"}, {"id": "u"}], [{"id": "a"}, {"id": "b"}, {"id": "c"}]
@@ -1710,14 +1673,14 @@ class Runner(unittest.TestCase):
     def test_a_shell_s_eval_variables_do_not_reach_a_run_but_a_configuration_s_own_do(self):
         options = {"model": "sonnet", "budget": 0.5, "claude": ["claude"], "plugin_dir": "/p/model-router",
                    "frozen": shipped_copies("/p/model-router")}
-        shell = {"PATH": "/bin", "EVAL_MODEL_ROUTER_DELEGATION": "off", "eval_other": "x"}
+        shell = {"PATH": "/bin", "EVAL_SOMETHING": "off", "eval_other": "x"}
         for config in run.load_configs():
             _, env = run.command("do it", config, options, shell)
             self.assertEqual(sorted(k for k in env if k.upper().startswith("EVAL_")), [], config["id"])
-        config = {"id": "pinned", "env": {"EVAL_MODEL_ROUTER_DELEGATION": "strict"}}
+        config = {"id": "pinned", "env": {"EVAL_SOMETHING": "strict"}}
         _, env = run.command("do it", config, options, shell)
-        self.assertEqual(sorted(k for k in env if k.upper().startswith("EVAL_")), ["EVAL_MODEL_ROUTER_DELEGATION"])
-        self.assertEqual(env["EVAL_MODEL_ROUTER_DELEGATION"], "strict")
+        self.assertEqual(sorted(k for k in env if k.upper().startswith("EVAL_")), ["EVAL_SOMETHING"])
+        self.assertEqual(env["EVAL_SOMETHING"], "strict")
 
     def test_token_auth_and_test_pipes_still_work(self):
         configs = {c["id"]: c for c in run.load_configs()}
@@ -2518,13 +2481,12 @@ class RoundsFile(unittest.TestCase):
 
     GONE = {"plugin-reworded-plain": ("more than two tool calls", "one chain of steps"),
             "plugin-std-haiku-high": ("standard on Sonnet at medium", "`sonnet` at `medium` for writing",
-                                      "`sonnet` | `medium` |", "settles the approach, at medium effort.",
-                                      "model: sonnet\neffort: medium"),
+                                      "`sonnet` | `medium` |", "model: sonnet\neffort: medium"),
             "plugin-std-sonnet-high": ("standard on Sonnet at medium", "`sonnet` at `medium` for writing",
-                                       "`sonnet` | `medium` |", "settles the approach, at medium effort."),
+                                       "`sonnet` | `medium` |"),
             "plugin-complex-sonnet-high": ("complex and hardest on Opus at high", "`opus` at `high` for a judgment call",
                                            "a rewrite | `opus` | `high` |", "`fable` has no row",
-                                           "start on `opus` at `high`", "Complex and hardest work, at high effort.")}
+                                           "start on `opus` at `high`")}
 
     def readable(self, folder):
         """Each text file of a plugin copy a session could read, apart from the evals, as {path: text}."""
@@ -2553,18 +2515,14 @@ class RoundsFile(unittest.TestCase):
                 architect = self.patched(arm, "agents/architect.md")
                 self.assertIn(f"`{model}` at `{effort}` for {level}", architect)
                 config = json.loads(self.patched(arm, "config/models.json"))
-                if arm.startswith("plugin-std"):
-                    self.assertIn(f"writing and fixing code, figures and documents to a brief that settles the approach"
-                                  f"{',' if model == 'sonnet' else ''} at {effort}", config["models"][model]["use_for"].lower())
-                else:
-                    self.assertIn(f"complex on Sonnet at {effort}", config["$comment"])
-                    self.assertTrue(config["models"][model]["use_for"].startswith("A judgment call"))
+                said = {"plugin-std-haiku-high": "so lookup and standard both run on Haiku, at medium and high,",
+                        "plugin-std-sonnet-high": "standard on Sonnet at high,",
+                        "plugin-complex-sonnet-high": "complex on Sonnet at high"}[arm]
+                self.assertIn(said, config["$comment"])
 
     def test_the_reworded_arm_replaces_the_spawn_advice_with_its_new_wording(self):
-        import ast
-        tree = ast.parse(self.patched("plugin-reworded-plain", "scripts/modelrouter/hooks.py"))
-        note = next(ast.literal_eval(n.value) for n in tree.body
-                    if isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "_DELEGATE" for t in n.targets))
+        source = self.patched("plugin-reworded-plain", "hooks/core/notes.ts")
+        note = re.sub(r"""['"]\n\s*\+ ['"]""", "", source)  # the pieces of a string, joined as the code joins them
         self.assertIn(self.WORDING + " A job in parts gets one agent per part", note)
         self.assertNotIn("more than two tool calls", note)
         self.assertEqual(note.count("This replaces"), 1)
@@ -2572,14 +2530,13 @@ class RoundsFile(unittest.TestCase):
     def test_the_off_arm_sets_delegation_to_off_in_the_manifest_and_settings(self):
         manifest = json.loads(self.patched("plugin-off-plain", ".claude-plugin/plugin.json"))
         self.assertEqual(manifest["userConfig"]["delegation"]["default"], "off")
-        settings_text = self.patched("plugin-off-plain", "scripts/modelrouter/settings.py")
-        self.assertIn('    delegation: str = "off"', settings_text)
-        self.assertIn('delegation=delegation if delegation in ("on", "strict") else "off",', settings_text)
+        self.assertIn("delegation: delegation === 'on' || delegation === 'strict' ? delegation : 'off'",
+                      self.patched("plugin-off-plain", "hooks/core/setup.ts"))
 
     def test_the_reworded_arm_leaves_delegation_at_the_shipped_strict(self):
         manifest = json.loads(self.patched("plugin-reworded-plain", ".claude-plugin/plugin.json"))
         self.assertEqual(manifest["userConfig"]["delegation"]["default"], "strict")
-        self.assertIn('    delegation: str = "strict"', self.patched("plugin-reworded-plain", "scripts/modelrouter/settings.py"))
+        self.assertIn("? delegation : 'strict'", self.patched("plugin-reworded-plain", "hooks/core/setup.ts"))
 
     def test_the_level_arms_change_only_their_level_and_agents(self):
         for arm, level, want in (("plugin-std-haiku-high", "standard", {"needs": 1, "effort": "high"}),
@@ -2606,14 +2563,15 @@ class Prices(unittest.TestCase):
     # The pricing page lists no rate for this one.
     UNLISTED = {"claude-mythos-preview"}
 
-    def test_every_model_still_in_service_and_each_familys_newest_has_a_price(self):
+    def test_every_model_still_in_service_and_each_family_has_a_price(self):
         lifecycle = json.loads((ROOT / "compat" / "baseline.json").read_text(encoding="utf-8"))["lifecycle"]
         missing = [model for model, info in lifecycle.items()
                    if info.get("state") in ("Active", "Deprecated") and model not in self.UNLISTED
                    and run.price(model) is None]
         self.assertEqual(missing, [])
-        for family, model_id in analyze.mrconfig.shipped().newest.items():
-            self.assertIsNotNone(run.price(model_id), family)
+        families = json.loads((run.PLUGIN / "config" / "models.json").read_text(encoding="utf-8"))["models"]
+        for family in families:
+            self.assertTrue([key for key in run.PRICES if key.startswith(f"claude-{family}-")], family)
 
     def test_a_model_id_finds_its_list_price(self):
         self.assertEqual(run.price("claude-opus-4-7")["input"], 5)  # one entry covers Opus 4.x
@@ -2637,19 +2595,10 @@ class Prices(unittest.TestCase):
                                                       "cache_write_1h")), rates, version)
 
     def test_the_plugin_carries_no_price(self):
-        sys.path.insert(0, str(run.PLUGIN / "scripts"))
-        from modelrouter import config as cfg
-        self.assertNotIn("prices", cfg.base_config())
-        self.assertFalse(hasattr(cfg.shipped(), "price"))
+        self.assertNotIn("prices", json.loads((run.PLUGIN / "config" / "models.json").read_text(encoding="utf-8")))
 
 
 class Overhead(unittest.TestCase):
-    def test_a_sandbox_passes_the_python_variables_on_as_they_are_since_the_launchers_dash_i_ignores_them(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            env = overhead.Sandbox(Path(tmp)).env()
-        python = {k: v for k, v in os.environ.items() if k.startswith("PYTHON")}
-        self.assertEqual({k: v for k, v in env.items() if k.startswith("PYTHON")}, python)
-
     def test_percentile_is_the_nearest_rank(self):
         ten = [10.0, 9, 8, 7, 6, 5, 4, 3, 2, 1]
         for samples, share, want in ((ten, 0.5, 5), (ten, 0.95, 10), (ten, 0.1, 1), (ten, 0.11, 2),
@@ -2659,36 +2608,43 @@ class Overhead(unittest.TestCase):
                 self.assertEqual(overhead.percentile(samples, share), want)
         self.assertEqual(ten[0], 10.0)  # sorts a copy
 
-    def test_the_floor_starts_python_with_the_launchers_flags(self):
-        launcher = Path(overhead.LAUNCHER).read_text(encoding="utf-8")
-        flags = set(re.findall(r'"\$py" ((?:-\w+ )*)"\$dir/model-router\.py"', launcher))
-        self.assertEqual(len(flags), 1, flags)
-        self.assertIn(f'"$py" {flags.pop()}-c pass', overhead.FLOOR)
-
     def test_summary_rounds_each_figure_and_keeps_the_labels(self):
         self.assertEqual(overhead.summary([1.26, 1.24, 3.04], command="pre-agent", warm=True),
                          {"command": "pre-agent", "warm": True, "runs": 3, "p50_ms": 1.3, "p95_ms": 3.0, "max_ms": 3.0})
         self.assertEqual(overhead.summary([10.4, 20.6, 30.2, 40.4], digits=0),
                          {"runs": 4, "p50_ms": 21, "p95_ms": 40, "max_ms": 40})
 
-    def test_the_mod_bench_times_the_spawn_path_a_session_runs(self):
-        node = shutil.which("node")
-        hooks = node and subprocess.run([node, "-e", "process.exit(typeof require('node:module').registerHooks === 'function' ? 0 : 1)"],
-                                        capture_output=True, timeout=60).returncode == 0
-        if not hooks:
-            self.skipTest("no node with module.registerHooks (22.15 or later)")
+    @unittest.skipUnless(shutil.which("node") and shutil.which("sh"), "needs Node.js and sh")
+    def test_a_short_run_times_every_settings_hook_and_the_mod_and_finds_what_is_kept_bounded(self):
+        done = subprocess.run([sys.executable, str(ROOT / "bench" / "overhead.py"), "--runs", "1", "--calls", "150", "--json"],
+                              capture_output=True, text=True, timeout=300)
+        if "needs Node.js 22.15 or later" in done.stderr and not registers_hooks():
+            self.skipTest("this Node.js has no module.registerHooks")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        report = json.loads(done.stdout)
+        hooks = json.loads((run.PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+        started = {hook["args"][-1] for groups in hooks.values() for group in groups for hook in group["hooks"]}
+        self.assertEqual({(row["command"], row["phase"]) for row in report["hooks"]},
+                         {(name, phase) for name in started for phase in ("cold", "warm")})
+        self.assertGreater(len(report["mod"]), 3)
+        self.assertGreater(len(report["guard"]), 3)
+        for row in report["state"]:
+            self.assertGreater(row["bytes_after"], 0, row)
+            self.assertIs(row["bounded"], True, row)
+        self.assertGreater(len(report["state"]), 2)
+
+    @unittest.skipUnless(shutil.which("node") and shutil.which("sh"), "needs Node.js and sh")
+    def test_a_hook_timing_leaves_no_sandbox_behind(self):
         with tempfile.TemporaryDirectory() as tmp:
-            rows = overhead.mod_handlers(Path(tmp), 1)
-        self.assertEqual([row.get("skipped") for row in rows], [None, None, None])
+            rows = overhead.hook_latency(Path(tmp), ["prompt"], 1)
+            self.assertEqual([row["phase"] for row in rows], ["cold", "warm"])
+            self.assertEqual(list((Path(tmp) / "hooks").iterdir()), [])
 
 
-    def test_the_scan_row_times_the_agent_stop_scan_over_every_file_the_scan_reads(self):
-        sys.path.insert(0, str(ROOT / "plugins" / "model-router" / "scripts"))
-        from modelrouter import gates
-        row = overhead.disk_scan(2)
-        files = len(gates._scan(ROOT, 0.0, float("inf")))
-        self.assertEqual((row["command"], row["runs"]), (f"agent-stopped scan of this repository ({files} records)", 2))
-        self.assertGreater(files, 0)
+def registers_hooks() -> bool:
+    done = subprocess.run(["node", "-p", "typeof require('node:module').registerHooks"], capture_output=True, text=True, timeout=60)
+    return done.stdout.strip() == "function"
+
 
 FILES_STUB = '''#!/usr/bin/env python3
 import json, sys
@@ -3183,7 +3139,6 @@ if "--plugin-dir" in sys.argv:
     answer += " (had state)" if (data / "state.json").exists() else " (fresh)"
     data.mkdir(parents=True, exist_ok=True)
     (data / "state.json").write_text('{"max_tier": "haiku"}')
-    (data / "ledger.jsonl").write_text("written by the run")
 print(json.dumps({"type": "result", "result": answer, "total_cost_usd": 0.01, "modelUsage": {}}))
 '''
 
@@ -3230,10 +3185,6 @@ class PluginState(unittest.TestCase):
             self.assertNotIn("CLAUDE_CODE_PLUGIN_CACHE_DIR", env)
             # It would strip CLAUDE_CONFIG_DIR from the router's hooks and turn sandbox auto-allow off.
             self.assertNotIn("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", env)
-
-    def test_the_data_folder_is_named_from_the_manifest(self):
-        self.assertEqual(run.plugin_data_dir({"CLAUDE_CONFIG_DIR": "/c"}),
-                         Path("/c/plugins/data/model-router-inline"))
 
 
 SESSION_STUB = '''#!/usr/bin/env python3
@@ -3581,23 +3532,20 @@ import json, os, sys
 from pathlib import Path
 if "--version" in sys.argv:
     print("9.9.9 (stub)"); sys.exit(0)
-data = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "plugins" / "data" / "model-router-inline"
-data.mkdir(parents=True)
-rows = [{"event": "spawn", "via": "mod", "agent": "model-router:implementer", "action": "rewrite",
-         "level": "standard", "model": "sonnet", "was": "opus", "effort": "medium", "source": "caller",
-         "escalated_from": None, "reason": "the call names a model"},
-        {"event": "spawn", "via": "hook", "agent": "model-router:verifier", "action": "keep", "level": "lookup",
-         "model": "haiku", "was": "haiku", "effort": None, "source": "pin", "escalated_from": None, "reason": "x"},
-        {"event": "usage", "agent_id": "a1", "agent": "model-router:implementer", "models": [], "running": True,
-         "cost_usd": 0.05},
-        {"event": "usage", "agent_id": "a2", "models": [], "running": True, "cost_usd": 0.01},
-        {"event": "usage", "agent_id": "a1", "agent": "model-router:implementer", "models": [], "running": True,
-         "cost_usd": 0.07}]
-(data / "ledger.jsonl").write_text("\\n".join(json.dumps(r) for r in rows))
+store = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "plugins" / "store"
+store.mkdir(parents=True)
+(store / "model-router_inline-1.json").write_text(json.dumps({"usage:2026-12-23": {"agents": {
+    "model-router:implementer": {"calls": 1, "changed": 1, "levels": {"standard": 1}},
+    "model-router:verifier": {"calls": 1, "changed": 0, "levels": {"lookup": 1}}}, "redos": {}}}))
 folder = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / os.environ["CLAUDE_CODE_PROJECT_DIR_NAME"]
 sub = folder / "s1" / "subagents"
 sub.mkdir(parents=True)
-(sub / "agent-a2.meta.json").write_text(json.dumps({"agentType": "model-router:verifier"}))
+def spent(path, mid, tokens):
+    path.write_text(json.dumps({"type": "assistant", "message": {"id": mid, "model": "claude-haiku-4-5", "usage": {"output_tokens": tokens}}}))
+spent(folder / "s1.jsonl", "m0", 6000)
+for agent, kind, tokens in (("a1", "implementer", 14000), ("a2", "verifier", 2000)):
+    (sub / f"agent-{agent}.meta.json").write_text(json.dumps({"agentType": f"model-router:{kind}"}))
+    spent(sub / f"agent-{agent}.jsonl", agent, tokens)
 import time
 time.sleep(0.3)  # Claude Code's own duration_ms can leave time out
 Path("ANSWER.json").write_text('{"file": "app/settings.py", "function": "read_retry_limit"}')
@@ -3635,28 +3583,19 @@ class TranscriptSpend(unittest.TestCase):
     def test_the_split_keeps_the_run_total_and_names_each_agent_by_type(self):
         priced = {"main": 5.0, "agents": {"a1": 1.55, "a2": 0.45}}
         types = {"a1": "general-purpose", "a2": "general-purpose"}
-        got = run.spend_by_agent(None, types, 6.6, priced)
+        got = run.spend_by_agent(types, priced)
         # `main` is priced from its own transcript; the run's total stays as reported and the gap is its own figure.
         self.assertEqual(got, {"general-purpose": 2.0, "main": 5.0})
         self.assertAlmostEqual(run.cost_gap(got, 6.6), -0.4)
-        self.assertEqual(run.spend_by_agent(None, types, None, priced)["main"], 5.0)
         self.assertIsNone(run.cost_gap(got, None))
-        # A router run's ledger names the type; the transcript's own price replaces the ledger's figure for that agent.
-        ledger = [{"event": "usage", "agent_id": "a1", "agent": "model-router:implementer", "cost_usd": 9.0}]
-        self.assertEqual(run.spend_by_agent(ledger, types, 6.6, priced),
-                         {"model-router:implementer": 1.55, "general-purpose": 0.45, "main": 5.0})
+        self.assertEqual(run.spend_by_agent({}, priced), {"unknown": 2.0, "main": 5.0})  # no file names their type
 
     def test_parts_that_add_up_to_more_than_the_total_are_kept_and_the_gap_goes_negative(self):
         # The old split clamped main at 0 and hid a pricing gap in it; now main is its own transcript's price.
         priced = {"main": 3.0, "agents": {"a1": 4.0}}
-        got = run.spend_by_agent(None, {"a1": "general-purpose"}, 5.0, priced)
+        got = run.spend_by_agent({"a1": "general-purpose"}, priced)
         self.assertEqual(got, {"general-purpose": 4.0, "main": 3.0})
         self.assertAlmostEqual(run.cost_gap(got, 5.0), -2.0)
-        # With no transcript for main, the rest of the total is main, clamped at 0, and the gap shows what was lost.
-        ledger = [{"event": "usage", "agent_id": "a1", "agent": "x", "cost_usd": 9.0}]
-        short = run.spend_by_agent(ledger, {}, 5.0)
-        self.assertEqual(short, {"x": 9.0, "main": 0.0})
-        self.assertAlmostEqual(run.cost_gap(short, 5.0), -4.0)
         row = Recorder().row({"total_cost_usd": 5.0}, transcript_spend=priced, agent_types={"a1": "general-purpose"})
         self.assertAlmostEqual(row["agent_cost_gap_usd"], -2.0)
         self.assertEqual(row["total_cost_usd"], 5.0)
@@ -3990,17 +3929,13 @@ class AgentCosts(unittest.TestCase):
                                               "main": 0.03})
         self.assertEqual(row["duration_ms"], 1)
         self.assertGreaterEqual(row["wall_ms"], 300)  # the runner's own clock around the claude process
-        self.assertEqual(row["routed"], [
-            {"agent": "model-router:implementer", "level": "standard", "model": "sonnet", "effort": "medium",
-             "source": "caller", "escalated_from": None},
-            {"agent": "model-router:verifier", "level": "lookup", "model": "haiku", "effort": None, "source": "pin",
-             "escalated_from": None}])
+        self.assertEqual(row["routed"], [{"agent": "model-router:implementer", "level": "standard"},
+                                         {"agent": "model-router:verifier", "level": "lookup"}])
 
-
-    def test_the_ledger_is_read_before_the_work_dir_code_runs(self):
+    def test_the_routers_record_is_read_before_the_work_dir_code_runs(self):
         def rewrite(check, work, answer, timeout=120):
-            data = run.plugin_data_dir({"CLAUDE_CONFIG_DIR": str(work.parent / "config")})
-            (data / "ledger.jsonl").write_text('{"event": "usage", "cost_usd": 9}\n', encoding="utf-8")
+            for path in (work.parent / "config" / "plugins" / "store").iterdir():
+                path.write_text("{}", encoding="utf-8")
             return run.Grade("pass", "", "0" * 16)
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -4010,8 +3945,7 @@ class AgentCosts(unittest.TestCase):
             with unittest.mock.patch.dict("os.environ", {"CLAUDE_CONFIG_DIR": str(Path(tmp) / "config")}), \
                     unittest.mock.patch.object(run, "grade", rewrite):
                 row = run.run_one(task, next(c for c in run.load_configs() if c["id"] == "plugin"), options)
-        self.assertEqual(row["agent_costs"], {"model-router:implementer": 0.07, "model-router:verifier": 0.01,
-                                              "main": 0.03})
+        self.assertEqual(len(row["routed"]), 2)
 
 
 class Limits(unittest.TestCase):
@@ -5531,7 +5465,7 @@ class DelegationTasks(unittest.TestCase):
             page = out.read_text(encoding="utf-8")
         metrics = page.split("### Run metrics")[1].split("##")[0]
         cross = next(line for line in metrics.splitlines() if line.startswith("| cross-module "))
-        self.assertIn("accuracy by level: standard 1/1 (1 of 2 runs; 1 left out for no spawn, spawns at more than one level or no ledger)", cross)
+        self.assertIn("accuracy by level: standard 1/1 (1 of 2 runs; 1 left out for no spawn, spawns at more than one level or no record)", cross)
         self.assertNotIn("redo", cross)
         redo = next(line for line in metrics.splitlines() if line.startswith("| redo "))
         self.assertIn("redo 1 of 3 runs, accuracy by level: standard 3/3", redo)  # a run whose spawns all got one level counts
@@ -5682,10 +5616,10 @@ line = {"type": "assistant", "message": {"id": "m1", "model": "claude-haiku-4-5"
 (folder / "s1.jsonl").write_text(json.dumps(line) + "\\n" + json.dumps(line) + "\\n")  # streamed lines repeat a message
 sub = dict(line, message=dict(line["message"], id="m2"))
 (folder / "s1" / "subagents" / "agent-a1.jsonl").write_text(json.dumps(sub) + "\\n")
-if os.environ.get("STUB_LEDGER"):  # the rows the router's hooks write
-    data = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "plugins" / "data" / "model-router-inline"
-    data.mkdir(parents=True, exist_ok=True)
-    (data / "ledger.jsonl").write_text(os.environ["STUB_LEDGER"])
+if os.environ.get("STUB_STORE"):  # what the router's mod keeps
+    store = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "plugins" / "store"
+    store.mkdir(parents=True)
+    (store / "model-router_inline-1.json").write_text(os.environ["STUB_STORE"])
 events = [init,
           {"type": "assistant", "message": {"content": [
               {"type": "tool_use", "id": "t1", "name": "Agent", "input": {"subagent_type": "Explore", "prompt": "x"}},
@@ -6219,14 +6153,6 @@ class Harness(unittest.TestCase):
         self.assertEqual(len({r["batch"] for r in again}), 1)
         self.assertNotEqual(again[0]["batch"], "b1")
 
-    def test_gate_rows_in_the_ledger_are_counted(self):
-        ledger = [{"event": "gate"}, {"event": "spawn"}, {"event": "gate", "kind": "verify"}]
-        row = run.record(Recorder.task, Recorder.config, Recorder.options, {},
-                         dict(Recorder.facts, ledger=ledger))
-        self.assertEqual(row["gate_events"], 2)
-        self.assertEqual(run.record(Recorder.task, Recorder.config, Recorder.options, {},
-                                    Recorder.facts)["gate_events"], 0)
-
 
 class Configurations(unittest.TestCase):
     """The configurations a batch can run, with only the options and agents the plugin has."""
@@ -6300,20 +6226,17 @@ class RunEdges(unittest.TestCase):
         ran = [{"agent": "general-purpose", "named_model": None, "named_effort": None, "ran_on": "claude-sonnet-5"}]
         unseen = [dict(ran[0], ran_on=None)]
         loaded = {"init": {"type": "system", "subtype": "init", "plugins": [{"name": "model-router"}]}}
-        for ledger in (None, [], [LEDGER[2]]):
-            with self.subTest(ledger=ledger):
-                row = Recorder().row({"total_cost_usd": 0.1}, ledger=ledger, agent_calls=ran, **loaded)
-                self.assertEqual((row["plugin_loaded"], row["router_silent"], run.set_aside(row)),
-                                 (True, True, "router_silent"))
+        row = Recorder().row({"total_cost_usd": 0.1}, router=None, agent_calls=ran, **loaded)
+        self.assertEqual((row["plugin_loaded"], row["router_silent"], run.set_aside(row)), (True, True, "router_silent"))
         self.assertIn("router_silent", run.NO_RETRY)
-        routed = Recorder().row({"total_cost_usd": 0.1}, ledger=LEDGER, agent_calls=ran, **loaded)
+        routed = Recorder().row({"total_cost_usd": 0.1}, router=KEPT, agent_calls=ran, **loaded)
         self.assertEqual((routed["router_silent"], run.set_aside(routed)), (False, None))
         # A subagent whose transcript shows it ran, though the stream shows no message from it.
-        hidden = Recorder().row({"total_cost_usd": 0.1}, ledger=None, agent_calls=unseen,
+        hidden = Recorder().row({"total_cost_usd": 0.1}, router=None, agent_calls=unseen,
                                 agent_types={"a1": "general-purpose"}, **loaded)
         self.assertEqual((hidden["router_silent"], run.set_aside(hidden)), (True, "router_silent"))
         # No subagent shown running, or no plugin at all: nothing says the router should have acted.
-        self.assertFalse(Recorder().row({"total_cost_usd": 0.1}, ledger=None, agent_calls=unseen)["router_silent"])
+        self.assertFalse(Recorder().row({"total_cost_usd": 0.1}, router=None, agent_calls=unseen)["router_silent"])
         plain = run.record(Recorder.task, {"id": "defaults"}, Recorder.options,
                            {"total_cost_usd": 0.1}, {**Recorder.facts, "agent_calls": ran})
         self.assertFalse(plain["router_silent"])
@@ -6324,11 +6247,11 @@ class RunEdges(unittest.TestCase):
         loaded = {"init": {"type": "system", "subtype": "init", "plugins": [{"name": "model-router"}]}}
         for facts in ({"agent_calls": [fork]}, {"agent_calls": [dict(fork, ran_on=None)], "agent_types": {"a1": "fork"}}):
             with self.subTest(facts=facts):
-                row = Recorder().row({"total_cost_usd": 0.1}, ledger=[], **facts, **loaded)
+                row = Recorder().row({"total_cost_usd": 0.1}, router=None, **facts, **loaded)
                 self.assertEqual((row["router_silent"], run.set_aside(row)), (False, None))
         for facts in ({"agent_calls": [fork, other]}, {"agent_calls": [fork], "agent_types": {"a2": "general-purpose"}}):
             with self.subTest(facts=facts):
-                self.assertTrue(Recorder().row({"total_cost_usd": 0.1}, ledger=[], **facts, **loaded)["router_silent"])
+                self.assertTrue(Recorder().row({"total_cost_usd": 0.1}, router=None, **facts, **loaded)["router_silent"])
 
     def test_the_cost_lose_rule_is_the_mirror_of_the_win_rule_and_the_docs_say_so(self):
         # Dearer beyond noise: LOSE only once the pass rate's upper bound is below +10 points.

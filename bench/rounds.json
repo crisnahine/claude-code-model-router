@@ -11,14 +11,9 @@
         "new": "\"default\": \"off\","
       },
       {
-        "file": "scripts/modelrouter/settings.py",
-        "old": "    delegation: str = \"strict\"  # delegation: \"strict\", \"on\" or \"off\"",
-        "new": "    delegation: str = \"off\"  # delegation: \"strict\", \"on\" or \"off\""
-      },
-      {
-        "file": "scripts/modelrouter/settings.py",
-        "old": "        delegation=delegation if delegation in (\"on\", \"off\") else \"strict\",",
-        "new": "        delegation=delegation if delegation in (\"on\", \"strict\") else \"off\","
+        "file": "hooks/core/setup.ts",
+        "old": "delegation: delegation === 'on' || delegation === 'off' ? delegation : 'strict'",
+        "new": "delegation: delegation === 'on' || delegation === 'strict' ? delegation : 'off'"
       }
     ],
     "env": {}
@@ -30,9 +25,9 @@
     "prompt": "plain",
     "patch": [
       {
-        "file": "scripts/modelrouter/hooks.py",
-        "old": "This replaces the Agent tool's own advice on when \"\n             \"to spawn: hand to an agent whatever takes more than two tool calls (a search or a read across files, a \"\n             \"change, a long check), and keep here the plan, the briefs, a look at what came back and the answer. A job \"\n             \"that is one chain of steps goes to one agent.",
-        "new": "This replaces the Agent tool's own advice on when to spawn. Hand to an agent work that reads a lot \"\n             \"(a search or a read across many files), a long check, and parts that don't depend on each other. Do \"\n             \"a quick, targeted change here, and keep here a job whose steps share context. An agent starts \"\n             \"without this conversation, and what it spends is billed on top of this session's, so hand it work \"\n             \"only when what it reads or runs would otherwise fill this context. Keep here the plan, the briefs, a \"\n             \"look at what came back and the answer."
+        "file": "hooks/core/notes.ts",
+        "old": "This replaces the Agent tool's own advice on when to spawn: hand to an agent whatever takes more than two tool calls (a search or a read across \"\n  + 'files, a change, a long check), and keep here the plan, the briefs, a look at what came back and the answer. A job that is one chain of steps goes to one agent.",
+        "new": "This replaces the Agent tool's own advice on when to spawn. Hand to an agent work that reads a lot (a search or a read across many files), a long check, and parts that don't depend on each other. Do a quick, targeted change here, and keep here a job whose steps share context. An agent starts without this conversation, and what it spends is billed on top of this session's, so hand it work only when what it reads or runs would otherwise fill this context. Keep here the plan, the briefs, a look at what came back and the answer.\"\n  + '"
       },
       {
         "file": "skills/route/SKILL.md",
@@ -81,16 +76,6 @@
         "new": "so lookup and standard both run on Haiku, at medium and high,"
       },
       {
-        "file": "config/models.json",
-        "old": "\"use_for\": \"Finding, reading and listing at medium effort.\"",
-        "new": "\"use_for\": \"Finding, reading and listing at medium effort; writing and fixing code, figures and documents to a brief that settles the approach at high.\""
-      },
-      {
-        "file": "config/models.json",
-        "old": "Writing and fixing code, figures and documents to a brief that settles the approach, at medium effort.",
-        "new": "Named on a call, or where a redo of a Haiku run lands: no shipped level runs on it."
-      },
-      {
         "file": "agents/architect.md",
         "old": "`sonnet` at `medium` for writing and fixing code",
         "new": "`haiku` at `high` for writing and fixing code"
@@ -122,11 +107,6 @@
         "file": "config/models.json",
         "old": "standard on Sonnet at medium,",
         "new": "standard on Sonnet at high,"
-      },
-      {
-        "file": "config/models.json",
-        "old": "Writing and fixing code, figures and documents to a brief that settles the approach, at medium effort.",
-        "new": "Writing and fixing code, figures and documents to a brief that settles the approach, at high effort."
       },
       {
         "file": "agents/architect.md",
@@ -165,16 +145,6 @@
         "file": "config/models.json",
         "old": "complex and hardest on Opus at high and",
         "new": "complex on Sonnet at high, hardest on Opus at high and"
-      },
-      {
-        "file": "config/models.json",
-        "old": "Writing and fixing code, figures and documents to a brief that settles the approach, at medium effort.",
-        "new": "A judgment call with an open approach or no check to run, such as a design, a review, a rewrite, at high effort; writing and fixing code, figures and documents to a brief that settles the approach, at medium."
-      },
-      {
-        "file": "config/models.json",
-        "old": "Complex and hardest work, at high effort. Complex: a judgment call with an open approach or no check to run, such as a design, a review, a rewrite. Hardest: a level a rule sets, Opus named above high, or a redo the cap holds on Opus.",
-        "new": "The hardest level: a redo of work Sonnet fell short on, or a level a rule raises to it."
       },
       {
         "file": "agents/architect.md",

@@ -8,7 +8,7 @@ import './load.ts'
 const { build } = await import('../../plugins/model-router/hooks/core/config.ts')
 const { layerOf } = await import('../../plugins/model-router/hooks/core/lists.ts')
 const { optionsOf, Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
-const { firstTop, handOff, HANDOFF, notices, refusal, startNote, tableOf } = await import('../../plugins/model-router/hooks/core/notes.ts')
+const { firstTop, handOff, HANDOFF, namedNote, notices, refusal, stagesNote, startNote, tableOf } = await import('../../plugins/model-router/hooks/core/notes.ts')
 
 const config = build(JSON.parse(readFileSync(fileURLToPath(new URL('../../plugins/model-router/config/models.json', import.meta.url).href), 'utf8')), null, null)
 const setup = (options: object = {}, env: Record<string, string> = {}, sources: Record<string, object> = {}) => new Setup({
@@ -70,4 +70,43 @@ test("a project's settings that run a model above max_tier are named, with the f
 test('a model the lists keep Claude Code from running brings no notice', () => {
   const made = setup({ max_tier: 'sonnet' }, {}, { policy: { availableModels: ['haiku', 'sonnet'] } })
   assert.deepEqual(notices(made, { fallback: { models: ['opus'], file: 'x' }, advisor: { model: 'claude-opus-5-6', file: 'x' } }), [])
+})
+
+const lines = (options: object, env: Record<string, string> = {}) => { const made = setup(options, env); return tableOf(made, firstTop(made, AROUND)) }
+
+test('the table keeps to the limits, and says what each does to a call', () => {
+  assert.match(lines({ max_tier: 'sonnet' }), /up to sonnet, .*\n- haiku at medium: .*\n- sonnet at medium: writing.*\n- sonnet at high: a judgment call/)
+  assert.match(lines({ min_tier: 'opus' }), /\n- opus at medium: finding.*\n- opus at medium: writing.*\n- opus at high: .*\n.*within the limits/)
+  assert.match(lines({}, { CLAUDE_CODE_SUBAGENT_EFFORT: 'low' }), /a call that names neither|A redo .* runs on a stronger model than the run it redoes/)
+  assert.match(lines({}, { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' }), /agent's own model.* or CLAUDE_CODE_SUBAGENT_MODEL/)
+})
+
+test('under a variable that sets the effort or the model, the table names only what a call still decides', () => {
+  const fixed = setup({}, { CLAUDE_CODE_EFFORT_LEVEL: 'high' })
+  assert.match(tableOf(fixed, firstTop(fixed, AROUND)), /CLAUDE_CODE_EFFORT_LEVEL sets every subagent's effort, so an `effort` on a call has no effect\. Here every Agent call names a model, by the work:\n- haiku: finding/)
+  assert.match(stagesNote(fixed), /names `model` by the same table/)
+  const forced = { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }
+  const table = lines({}, forced)
+  assert.match(table, /^CLAUDE_CODE_SUBAGENT_MODEL_FORCE runs every subagent on haiku, so a `model` on an Agent call has no effect\./)
+  assert.match(table, /medium for finding, reading and listing and writing and fixing .*; high for a judgment call .*one effort step higher\.$/)
+  assert.doesNotMatch(table, /\n- /)
+  assert.equal(lines({}, { ...forced, CLAUDE_CODE_EFFORT_LEVEL: 'low' }), 'CLAUDE_CODE_SUBAGENT_MODEL_FORCE runs every subagent on haiku, so a `model` on an Agent call has no effect. '
+    + "CLAUDE_CODE_EFFORT_LEVEL sets every subagent's effort, so an `effort` on a call has no effect.")
+  assert.match(lines({}, { CLAUDE_CODE_SUBAGENT_MODEL: 'x y', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }), /on one model, so/)
+})
+
+test('a request that names a model is told how that model runs here', () => {
+  const note = (wanted: string, options: object = {}, { env = {}, sources = {}, session = 'claude-opus-5-6' }: { env?: Record<string, string>; sources?: Record<string, object>; session?: string } = {}) => {
+    const made = setup(options, env, sources)
+    const at = new Setup({ ...made.input, parent: session, sessionModel: session })
+    return namedNote(at, AROUND, wanted, ['model-router:scout'])?.replace(/^.*with model: "\w+" /, '') ?? null
+  }
+  assert.equal(note('opus'), 'runs on it, and Model Router keeps it.')
+  assert.match(note('fable')!, /^runs on opus, the session's model, unless the user writes a sentence like "use fable for this"/)
+  assert.equal(note('opus', { max_tier: 'sonnet' }), 'runs within the cap the user set, sonnet.')
+  assert.equal(note('haiku', { min_tier: 'sonnet' }), 'runs on sonnet, since the user set sonnet as the weakest model allowed.')
+  assert.match(note('fable', {}, { sources: { policy: { deniedModels: ['fable'] } } })!, /^runs on opus/)
+  assert.equal(note('haiku', { max_tier: 'opus' }, { sources: { policy: { deniedModels: ['haiku'] } } }), "runs on sonnet, since haiku isn't available here.")
+  assert.deepEqual([note('opus', { routing_mode: 'off' }), note('opus', {}, { env: { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } }),
+    note('opus', {}, { sources: { policy: { availableModels: [] } } })], [null, null, null])
 })

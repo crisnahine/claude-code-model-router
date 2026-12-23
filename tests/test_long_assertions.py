@@ -10,19 +10,14 @@ HERE = Path(__file__).resolve().parent
 LONG = 40
 # Lower a number when you swap a sentence for a check on a field, a count or a flag. The table and the count must agree.
 ALLOWED = {
-    "test_bench.py": 78,
+    "test_bench.py": 76,
     "test_bench_round.py": 23,
     "test_ci.py": 10,
-    "test_cli_arguments.py": 5,
-    "test_closed_list_invariants.py": 3,
     "test_docs_assets.py": 3,
+    "test_eval_cases.py": 1,
+    "test_guard.py": 1,
     "test_live_tools.py": 2,
-    "test_mod_and_health.py": 2,
-    "test_model_router.py": 138,
-    "test_project_trust.py": 9,
-    "test_standard_level.py": 1,
-    "test_stop_check_commands.py": 16,
-    "test_unnamed_calls.py": 13,
+    "test_shipped.py": 9,
     "test_upstream_check.py": 3,
 }
 

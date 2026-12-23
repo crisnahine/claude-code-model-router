@@ -1,7 +1,7 @@
 // The router where a company blocks mods: each settings hook, with real files in place of a machine.
 import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
@@ -82,6 +82,25 @@ test('managed settings are the main file with the drop-ins over it, and one that
   assert.equal((await read({ 'home/.claude/remote-settings.json': { deniedModels: ['opus'] } })).policy, undefined)
   assert.ok((await read({ 'home/.claude/remote-settings.json': { permissions: {} } })).policy)
   assert.equal((await read({ 'managed/managed-settings.json': { policyHelper: { path: '/x' } } })).policy, undefined)
+})
+
+test('Windows keeps the managed settings in the registry, the machine\'s over the files and the person\'s where nothing else is', { skip: process.platform === 'win32' }, async () => {
+  const PATH = process.env.PATH
+  const policy = async (hives: Dict, files: Dict = {}) => {
+    const m = machine({ files })
+    // reg prints a value on one line, and fails where the key isn't there.
+    const cases = Object.entries(hives).map(([hive, value]) => `${hive}*) printf '\\r\\nHKEY\\r\\n    Settings    REG_SZ    %s\\r\\n\\r\\n' '${typeof value === 'string' ? value : JSON.stringify(value)}';;`)
+    chmodSync(m.write('bin/reg', `#!/bin/sh\ncase "$2" in ${cases.join(' ')} *) exit 1;; esac\n`), 0o755)
+    process.env.PATH = `${join(m.root, 'bin')}:${PATH}`
+    try { return (await readMachine({ ...m.host, platform: 'win32' }, await m.place())).settings.policy } finally { process.env.PATH = PATH }
+  }
+  const file = { 'managed/managed-settings.json': { availableModels: ['haiku'] } }
+  const [machines, persons] = [{ availableModels: ['opus'] }, { availableModels: ['sonnet'] }]
+  assert.deepEqual(await policy({ HKLM: machines, HKCU: persons }, file), machines)
+  assert.deepEqual(await policy({ HKCU: persons }, file), { availableModels: ['haiku'] })
+  assert.deepEqual([await policy({ HKCU: persons }), await policy({})], [persons, {}])
+  assert.equal(await policy({ HKLM: '{broken' }, file), undefined, 'one that can\'t be read leaves the source out')
+  assert.deepEqual(await policy({ HKLM: { ...machines, managedSourcesBehavior: 'merge' } }, file), { availableModels: ['haiku', 'opus'], managedSourcesBehavior: 'merge' })
 })
 
 test('a user\'s or a project\'s file that isn\'t JSON sets nothing, and one that can\'t be opened is unread', { skip: process.getuid?.() === 0 }, async () => {
@@ -189,6 +208,24 @@ test('a call from a subagent is held to that agent\'s model and to the session\'
   const { updatedInput } = (await m.agent({ model: 'opus' }, { agent_id: 'a9', agent_type: 'general-purpose', model: 'claude-haiku-5-5' }))!.hookSpecificOutput
   assert.equal(updatedInput.model, 'sonnet')
   assert.equal(m.session().model, 'claude-sonnet-5-6', 'an agent\'s model is not the session\'s')
+})
+
+test('a named call starts a teammate only with agent teams on, and one that only reads starts at standard', async () => {
+  const [on, named] = [{ CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '1' }, { subagent_type: 'Explore', name: 'scout' }]
+  const model = async (env: Dict, toolInput: Dict, more: Dict = {}) => (await machine({ env }).agent(toolInput, more))?.hookSpecificOutput?.updatedInput?.model ?? null
+  assert.deepEqual([await model(on, named), await model({}, named), await model(on, { ...named, name: ' ' }), await model(on, { ...named, isolation: 'worktree' }), await model(on, named, { agent_id: 'a1' })],
+    ['sonnet', 'haiku', 'haiku', 'haiku', 'haiku'])
+})
+
+test('settings are read as Claude Code reads them: UTF-16 with its mark, a blank file and one past 2 MB as none', async () => {
+  const cap = async (text: string | Buffer) => {
+    const m = machine({ files: { 'home/.claude/settings.json': '' } })
+    writeFileSync(join(m.root, 'home/.claude/settings.json'), text)
+    return (await readMachine(m.host, await m.place())).settings.user
+  }
+  const text = JSON.stringify({ maxEffortLevel: 'low' })
+  assert.deepEqual(await cap(Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')])), { maxEffortLevel: 'low' })
+  assert.deepEqual([await cap(''), await cap(' \n'), await cap(text.padEnd(2_097_153)), await cap(text.padEnd(2_097_152))], [{}, {}, {}, { maxEffortLevel: 'low' }])
 })
 
 test('an agent that changed a file brings the ask for a check once, and a check of its own or of the conversation settles it', async () => {
@@ -424,6 +461,41 @@ test('a run goes on record at the effort Claude Code gives it: the agent\'s that
   assert.equal(await recorded(), 'high', 'the session\'s level holds the turn\'s')
   assert.equal(await recorded({ prompt_id: 'p2' }), 'medium')
   assert.equal(await recorded({ agent_id: 'a1', effort: { level: 'xhigh' } }), 'xhigh')
+})
+
+test('the model a skill\'s agent runs on is told as Claude Code picks it', async () => {
+  const skill = (more = '') => `---\nname: s\ndescription: x\ncontext: fork\n${more}---\nGo.\n`
+  const why = async ({ head = '', session = 'claude-opus-5-6', files = {}, env = {}, max_tier = 'sonnet', ...options }: Dict = {}) => {
+    const m = machine({ files: { 'repo/.claude/skills/s/SKILL.md': skill(head), ...files }, env, options: { ...(max_tier ? { max_tier } : {}), ...options } })
+    const said = (await m.send('skill', { tool_name: 'Skill', tool_input: { skill: 's' }, ...(session ? { model: session } : {}) }))?.hookSpecificOutput
+    return said ? /starts an agent of its own on ([\w. '-]+), (above|below) the/.exec(said.permissionDecisionReason)?.slice(1).join(' ') ?? said.permissionDecisionReason : null
+  }
+  const dev = (more: string) => ({ 'repo/.claude/agents/dev.md': `---\nname: dev\ndescription: x\n${more}---\n` })
+  assert.deepEqual([await why(), await why({ session: 'claude-sonnet-5-6' })], ['opus above', null], 'the session\'s own, where nothing names one')
+  assert.equal(await why({ max_tier: null, min_tier: 'sonnet', head: 'model: haiku\n' }), 'haiku below')
+  assert.equal(await why({ max_tier: null, min_tier: 'opus', session: 'claude-sonnet-5-6' }), 'sonnet below')
+  assert.deepEqual([await why({ head: 'agent: dev\n', files: dev('model: haiku\n') }), await why({ head: 'agent: dev\nmodel: opus\n', files: dev('model: haiku\n') })], [null, 'opus above'], 'the skill\'s model comes first')
+  assert.equal(await why({ head: 'agent: dev\n', files: dev('model: inherit\n'), env: { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' } }), 'opus above')
+  assert.deepEqual([await why({ env: { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' } }), await why({ env: { CLAUDE_CODE_SUBAGENT_MODEL: 'opus' }, session: 'claude-sonnet-5-6' })], [null, 'opus above'])
+  assert.equal(await why({ head: 'model: haiku\n', env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-opus-5-6' } }), 'opus above')
+  assert.deepEqual([await why({ routing_mode: 'off' }), await why({ max_tier: null })], [null, null])
+})
+
+test('a session writes under the plugin\'s own data folder alone, keeps no word of a brief or a prompt, and approves no call', async () => {
+  const m = machine({ files: { 'home/.claude/settings.json': {}, 'repo/.claude/agents/dev.md': '---\nname: dev\ndescription: x\n---\n', 'main.jsonl': '' } })
+  const files = () => readdirSync(m.root, { recursive: true, withFileTypes: true }).filter(file => file.isFile()).map(file => join(file.parentPath, file.name))
+  const others = () => files().filter(path => !path.startsWith(m.data)).map(path => [path, readFileSync(path, 'utf8'), statSync(path).mtimeMs])
+  m.write('agents/agent-a1.jsonl', transcript([['Read', { file_path: 'payroll.md' }, 10, 20, 'payroll']]))
+  const before = others()
+  const toolInput = { subagent_type: 'general-purpose', description: 'Fix it', prompt: 'Migrate the payroll ledger' }
+  const answers = [await m.send('prompt', { prompt: 'Use opus for the payroll ledger' }), await m.agent(toolInput), await m.agent({ ...toolInput, model: 'fable' }), await m.agent({ ...toolInput, subagent_type: 'dev' }),
+    await m.send('started', { agent_id: 'a1', agent_type: 'general-purpose' }), await m.send('answered', report('a1', { tool_input: toolInput })),
+    await m.send('stopped', { agent_id: 'a1', agent_type: 'general-purpose', last_assistant_message: 'The payroll ledger is done.', agent_transcript_path: join(m.root, 'agents/agent-a1.jsonl') }), await m.send('stop', {})]
+  assert.deepEqual(others(), before)
+  const kept = files().filter(path => path.startsWith(m.data))
+  assert.ok(kept.length)
+  for (const path of kept) assert.doesNotMatch(readFileSync(path, 'utf8'), /payroll/i, path)
+  for (const answer of answers) assert.ok([undefined, 'deny'].includes(answer?.hookSpecificOutput?.permissionDecision))
 })
 
 test('an agent starts with its note, and an event no one knows is an error', async () => {

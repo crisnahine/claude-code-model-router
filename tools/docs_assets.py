@@ -293,47 +293,46 @@ def chip_row(x, y, labels, size=12, gap=8):
 def diagram_two_paths() -> str:
     w, h = 920, 540
     out = [frame(w, h), text(32, 42, "Two paths, one router", "ink b", 17),
-           text(32, 66, "Both paths run the same launcher and the same Python runtime, so one router decides "
-                "every spawn.", "mut", 13.5)]
+           text(32, 66, "The mod and the settings hooks run the same TypeScript, so one router decides every spawn.", "mut", 13.5)]
     out.append(card(32, 92, 410, 96, rx=12, cls="faint", sw=0))
     out.append(text(52, 120, "Claude Code engine events", "ink b", 14.5))
-    out.append(chip_row(52, 140, ["agent.spawn", "turn.start", "turn.step", "turn.complete"], 11.5, 6))
+    out.append(chip_row(52, 140, ["agent.spawn", "tool.call", "turn.step", "turn.complete"], 11.5, 6))
     out.append(card(32, 222, 410, 126, rx=12))
     out.append('<rect x="33" y="238" width="4" height="94" rx="2" class="r2"/>')
     out.append(text(52, 252, "The mod: hooks/router.ts", "ink b", 15))
-    out.append(lines(52, 276, ["Primary path. Sets each spawn's model, and its effort",
-                               "on each model request, for teammates and workflow",
+    out.append(lines(52, 276, ["Primary path. Sets each spawn's model, and holds every",
+                               "request of a running agent, for teammates and workflow",
                                "stages too. With a person at the prompt: the status",
                                "line, /model-router and the session check."], "mut", 13, 19))
     out.append(card(478, 92, 410, 256, rx=12, cls="faint", sw=0))
     out.append(text(498, 120, "Settings hooks: hooks/hooks.json", "ink b", 14.5))
     out.append(chip_row(498, 130, ["SessionStart", "UserPromptSubmit", "PreToolUse"], 11.5))
     out.append(chip_row(498, 160, ["UserPromptExpansion", "PostToolUse"], 11.5))
-    out.append(chip_row(498, 190, ["PostToolUseFailure", "SubagentStop"], 11.5))
-    out.append(chip_row(498, 220, ["SubagentStart", "PostModelSwitch", "Stop"], 11.5))
+    out.append(chip_row(498, 190, ["PostToolUseFailure", "SubagentStart"], 11.5))
+    out.append(chip_row(498, 220, ["SubagentStop", "PostModelSwitch", "Stop"], 11.5))
     out.append(card(498, 256, 370, 72, rx=10))
     out.append('<rect x="499" y="268" width="4" height="48" rx="2" class="r4"/>')
-    out.append(lines(516, 278, ["Fallback: PreToolUse rewrites the Agent call where",
-                                "mods don't load, and stands down for each call",
-                                "the mod's tool.call hook marked."], "mut", 12.5, 18))
+    out.append(lines(516, 278, ["Fallback, where mods are blocked: Node.js runs the",
+                                "router from each hook. With no Node.js, guard.sh",
+                                "holds max_tier and min_tier. Beside the mod: nothing."], "mut", 12.5, 18))
     out.append(f'<path d="M237 188V216M232 211L237 216L242 211" {ARROW}/>')
     out.append(f'<path d="M237 348V374H410V398M405 393L410 398L415 393" {ARROW}/>')
     out.append(f'<path d="M683 348V374H510V398M505 393L510 398L515 393" {ARROW}/>')
-    out.append(text(250, 367, "sh model-router.sh mod-*", "mono mut", 11.5))
-    out.append(text(696, 367, "sh model-router.sh <event>", "mono mut", 11.5))
+    out.append(text(250, 367, "hooks/mod", "mono mut", 11.5))
+    out.append(text(696, 367, "scripts/hook.sh", "mono mut", 11.5))
     out.append(card(132, 404, 656, 110, rx=12))
     out.append('<rect x="133" y="420" width="4" height="78" rx="2" class="rt"/>')
-    out.append(text(156, 434, "scripts/modelrouter: one Python runtime, one router", "ink b", 15))
-    out.append(chip_row(156, 450, ["spawn", "router.decide", "ladder", "registry", "calls", "gates"], 11.5))
-    out.append(text(156, 500, "One decision procedure and one state store for both paths.", "mut", 13))
+    out.append(text(156, 434, "hooks/core: one router, in TypeScript", "ink b", 15))
+    out.append(chip_row(156, 450, ["world", "registry", "limits", "pick", "route", "notes", "book"], 11.5))
+    out.append(text(156, 500, "One decision and one set of texts for both paths. scripts/router.mjs is its bundle for Node.js.", "mut", 13))
     title = "Two control paths, one router"
-    label = ("Claude Code engine events, such as agent.spawn, turn.start, turn.step and turn.complete, reach the mod, "
+    label = ("Claude Code engine events, such as agent.spawn, tool.call, turn.step and turn.complete, reach the mod, "
              "hooks/router.ts. With a person at the prompt, the mod also shows the status line, serves /model-router "
              "and runs the session check. Settings hooks in hooks/hooks.json (SessionStart, UserPromptSubmit, "
-             "UserPromptExpansion, PreToolUse, PostToolUse, PostToolUseFailure, SubagentStart, SubagentStop, PostModelSwitch, Stop) do the "
-             "bookkeeping "
-             "and are the fallback. Both run sh model-router.sh, which calls one Python runtime that decides every "
-             "spawn.")
+             "UserPromptExpansion, PreToolUse, PostToolUse, PostToolUseFailure, SubagentStart, SubagentStop, PostModelSwitch, Stop) are the "
+             "fallback where mods are blocked. scripts/hook.sh runs the same router with Node.js, or, with no Node.js, "
+             "scripts/guard.sh, which holds only max_tier and min_tier. Beside the mod they do nothing. Both paths run "
+             "hooks/core, one router that decides every spawn.")
     return svg(w, h, title, label, "".join(out))
 
 

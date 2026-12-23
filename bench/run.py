@@ -30,9 +30,9 @@ from typing import NamedTuple, Optional
 BENCH = Path(__file__).resolve().parent
 ROOT = BENCH.parent
 PLUGIN = ROOT / "plugins" / "model-router"
-sys.path.insert(0, str(PLUGIN / "scripts"))
-from modelrouter.ledger import read as read_ledger  # noqa: E402
+sys.path.insert(0, str(ROOT / "tools"))
 import quality  # noqa: E402
+import record as router_record  # noqa: E402
 import rowfile  # noqa: E402
 ROW_SCHEMA = rowfile.SCHEMA
 CLASSES = ("lookup", "implementation", "bugfix", "cross-module", "security-review", "root-cause", "design", "research",
@@ -43,7 +43,7 @@ CLASSES = ("lookup", "implementation", "bugfix", "cross-module", "security-revie
 CLEARED = ("CLAUDE_CODE_", "CLAUDECODE", "CLAUDE_PLUGIN_", "CLAUDE_PROJECT_DIR")
 KEPT = ("CLAUDE_CODE_USE_",)
 KEPT_EXACT = ("CLAUDE_CODE_OAUTH_TOKEN",)
-# The plugin's settings.PROVIDERS as switch names; other CLAUDE_CODE_USE_* switches pick no provider.
+# The switches that pick a provider; other CLAUDE_CODE_USE_* switches pick no provider.
 PROVIDERS = tuple(f"CLAUDE_CODE_USE_{p}" for p in ("BEDROCK", "VERTEX", "FOUNDRY", "ANTHROPIC_AWS",
                                                     "ANTHROPIC_GOOGLE_CLOUD", "MANTLE"))
 # What an arm runs on or sends. A provider switch keeps them: Bedrock and Vertex take model IDs from the pins.
@@ -79,7 +79,7 @@ VAR_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")  # what sandbox.credentials.env
 AGENT_NAME = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 # The shell's directories can name the checkout, whose tasks hold the reference answers.
 DROPPED = ("PWD", "OLDPWD")
-# The plugin reads EVAL_MODEL_ROUTER_DELEGATION ahead of its delegation option; a configuration's own env still sets it.
+# What an eval or a developer set for one run of their own; a configuration's own env still sets one.
 EVAL = "EVAL_"
 # A configuration's `"prompt": "plain"` sends the brief alone, so a run is told nothing about delegating.
 PLAIN = "{brief}"
@@ -727,12 +727,6 @@ def can_start(spent: float, budget: float, max_total: float) -> bool:
     return spent + 2 * budget <= max_total
 
 
-def plugin_data_dir(env: dict) -> Path:
-    """Where Claude Code keeps the --plugin-dir router's data (health, the ledger):
-    <config>/plugins/data/<id>, the id with anything but letters, digits, _ and - turned into -."""
-    return Path(env["CLAUDE_CONFIG_DIR"]) / "plugins" / "data" / re.sub(r"[^A-Za-z0-9_-]", "-", f"{_plugin_name()}@inline")
-
-
 def session_dir(env: dict) -> Path:
     """The run's transcripts: <config>/projects/<CLAUDE_CODE_PROJECT_DIR_NAME> (https://code.claude.com/docs/en/env-vars)."""
     return Path(env["CLAUDE_CONFIG_DIR"]) / "projects" / env["CLAUDE_CODE_PROJECT_DIR_NAME"]
@@ -972,22 +966,16 @@ def wakeups(folder: Path, ended: float | None = None) -> dict:
     return {"wakeup_wait_ms": round(total * 1000), "wakeups_set": made, "wakeups_cancelled": cancelled}
 
 
-def ledger_rows(env: dict) -> list[dict] | None:
-    """The router's ledger rows for a run, in order, skipping lines that aren't objects; None when it kept no ledger or
-        the file can't be read."""
-    path = plugin_data_dir(env) / "ledger.jsonl"
-    if not path.is_file():
-        return None
-    try:
-        path.read_text(encoding="utf-8")  # read_ledger gives [] for an unreadable file and reads past bad bytes
-    except (OSError, ValueError):
-        return None
-    return read_ledger(path=path)
+def router_kept(env: dict) -> dict | None:
+    """What the router kept of a run: its counts (tools/record.py `usage`) and what it `told` the conversation, None where it
+        counted no call."""
+    kept = router_record.usage(Path(env["CLAUDE_CONFIG_DIR"]))
+    return kept and {**kept, "told": router_record.told(router_record.books(session_dir(env)))}
 
 
 def agent_types(env: dict) -> dict[str, str]:
     """Each subagent's type by id, from the saved session's subagents/agent-<id>.meta.json (a layout no page documents;
-        Claude Code 2.1.330 writes it), read by the ledger spend join and the `router_silent` check."""
+        Claude Code 2.1.330 writes it), read by the spend split and the `router_silent` check."""
     types = {}
     for meta in session_dir(env).glob("*/subagents/agent-*.meta.json"):
         try:
@@ -997,45 +985,29 @@ def agent_types(env: dict) -> dict[str, str]:
     return types
 
 
-def spend_by_agent(ledger: list[dict] | None, types: dict[str, str], total: object,
-                   priced: dict | None = None) -> dict[str, float]:
-    """A run's spend by agent type: each subagent priced from its own transcript (`priced`, from `transcript_spend`),
-        else from the router's newest usage row for it, which holds all its turns and names its type, else the
-        transcripts do. `main` is the main transcript's own price when `priced` has it, else the rest of the run's
-        total (clamped at 0), else absent when the total is unknown. The run's total stays as Claude Code reports it;
-        `cost_gap` says how far the parts are from it."""
-    last: dict[str, tuple[float, object]] = {}
-    for row in ledger or []:
-        if row.get("event") == "usage" and row.get("agent_id") and isinstance(row.get("cost_usd"), (int, float)):
-            last[row["agent_id"]] = (row["cost_usd"], row.get("agent"))
-    for agent_id, usd in ((priced or {}).get("agents") or {}).items():
-        last[agent_id] = (usd, last.get(agent_id, (0.0, None))[1])
+def spend_by_agent(types: dict[str, str], priced: dict) -> dict[str, float]:
+    """A run's spend by agent type: each subagent priced from its own transcript (`priced`, from `transcript_spend`), and
+        `main` the main transcript's own price. The run's total stays as Claude Code reports it; `cost_gap` says how far the
+        parts are from it."""
     spend: dict = {}
-    for agent_id, (usd, agent) in last.items():
-        who = agent if isinstance(agent, str) and agent else types.get(agent_id, "unknown")
+    for agent_id, usd in priced["agents"].items():
+        who = types.get(agent_id, "unknown")
         spend[who] = round(spend.get(who, 0.0) + usd, 6)
-    if priced:
-        spend["main"] = round(priced["main"], 6)
-    elif isinstance(total, (int, float)):
-        spend["main"] = round(max(0.0, total - sum(usd for usd, _ in last.values())), 6)
-    return spend
+    return {**spend, "main": round(priced["main"], 6)}
 
 
 def cost_gap(spend: dict | None, total: object) -> float | None:
     """The run's total minus the sum of its priced parts; negative when the parts add up to more than the total. None
     when either is unknown."""
-    if not spend or "main" not in spend or not isinstance(total, (int, float)) or isinstance(total, bool):
+    if not spend or not isinstance(total, (int, float)) or isinstance(total, bool):
         return None
     return round(total - sum(spend.values()), 6)
 
 
-ROUTED_KEYS = ("agent", "kind", "level", "model", "effort", "source", "escalated_from", "on_record")  # on_record only when false
-
-
-def spawns(ledger: list[dict]) -> list[dict]:
-    """A router run's spawn decisions, in order, leaving out a key the router didn't log so an older router's missing
-        escalated_from reads as unknown rather than as no escalation."""
-    return [{k: row[k] for k in ROUTED_KEYS if k in row} for row in ledger if row.get("event") == "spawn"]
+def routed_calls(kept: dict) -> list[dict]:
+    """A router run's calls, one row each with the agent and the level the router gave it, null where it gave none."""
+    return [{"agent": agent, "level": level} for agent, counts in kept["agents"].items() for level, n in
+            [*counts["levels"].items(), (None, counts["calls"] - sum(counts["levels"].values()))] for _ in range(n)]
 
 
 def _text(value) -> str:
@@ -1217,7 +1189,7 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
     clock, began, timing = time.monotonic(), time.time(), {}
     stdout, stderr, code, wall_ms, result, init, started_agents, calls = "", "interrupted", None, None, {}, {}, {}, []
     workflows: list[dict] = []
-    ledger, types, final, graded, kept, stopped, priced, transcripts = None, {}, None, None, None, None, None, None
+    routed, types, final, graded, kept, stopped, priced, transcripts = None, {}, None, None, None, None, None, None
     spent, extras, woken = None, {}, {}
     stopped_by = None
     # Once claude starts the run costs money, so whatever stops it (a timeout, an interrupt or SIGTERM), the row is still built
@@ -1235,7 +1207,7 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
         if not isinstance(result.get("total_cost_usd"), (int, float)) or result.get("subtype") == "error_during_execution":
             priced = transcript_cost(session_dir(env))
         # Read before grading: the check also runs the code the run left, which could rewrite these files.
-        ledger = ledger_rows(env) if config.get("plugin") else None
+        routed = router_kept(env) if config.get("plugin") else None
         types = agent_types(env)
         spent = transcript_spend(session_dir(env))
         woken = wakeups(session_dir(env), began + timing.get("ended", time.monotonic()) - clock)
@@ -1265,7 +1237,7 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
     row = record(task, config, options, result,
                  {"started_at": started, "wall_ms": wall_ms, "exit_code": code, "stderr": stderr, "stopped_by": stopped_by,
                   "grade": graded._asdict(), "final_answer": final,
-                  "ledger": ledger, "agent_types": types, "transcript_spend": spent, "quality": extras,
+                  "router": routed, "agent_types": types, "transcript_spend": spent, "quality": extras,
                   "kept": kept and str(kept), "init": init, "agents_started": started_agents,
                   "agent_calls": calls, "workflow_calls": workflows,
                   "agent_overrides": sum(bool(c["named_model"] or c["named_effort"]) for c in calls),
@@ -1382,7 +1354,7 @@ def record(task: dict, config: dict, options: dict, result: dict, facts: dict) -
              for field, key in (("cache_read_tokens", "cacheReadInputTokens"),
                                 ("cache_write_tokens", "cacheCreationInputTokens"), ("fresh_input_tokens", "inputTokens"))}
     cost = result.get("total_cost_usd")
-    ledger, code = facts["ledger"], facts["exit_code"]
+    router, code = facts["router"], facts["exit_code"]
     stderr = facts["stderr"][-300:] if code else ""
     unstarted = never_started(facts.get("init") or {}, result, code is not None)
     if unstarted:
@@ -1399,8 +1371,7 @@ def record(task: dict, config: dict, options: dict, result: dict, facts: dict) -
     started, overrides = facts.get("agents_started") or {}, facts.get("agent_overrides") or 0
     # Which credential paid: with both ANTHROPIC_API_KEY and CLAUDE_CODE_OAUTH_TOKEN set, the key does.
     auth = (facts.get("init") or {}).get("apiKeySource")
-    costs = None if ledger is None and not facts.get("transcript_spend") \
-        else spend_by_agent(ledger, facts["agent_types"], cost if known else None, facts.get("transcript_spend"))
+    costs = spend_by_agent(facts["agent_types"], facts["transcript_spend"]) if facts.get("transcript_spend") else None
     return {
         "schema": ROW_SCHEMA, "task": task["id"], "task_revision": task.get("revision", 1), "class": task["class"],
         "shape": task.get("shape", "single"), "config": config["id"],
@@ -1419,13 +1390,13 @@ def record(task: dict, config: dict, options: dict, result: dict, facts: dict) -
         "agent_costs": costs,
         "agent_cost_gap_usd": cost_gap(costs, cost if known else None),
         **(facts.get("quality") or {}),
-        "routed": None if ledger is None else spawns(ledger),
+        "routed": routed_calls(router) if router else None,
         # The router leaves a fork on the session's model, so a fork is no call it should have routed.
         "router_silent": bool(config.get("plugin"))
         and (any(c.get("ran_on") and c.get("agent") != "fork" for c in facts.get("agent_calls") or [])
              or any(kind != "fork" for kind in (facts.get("agent_types") or {}).values()))
-        and not any(r.get("event") == "spawn" for r in ledger or []),
-        "gate_events": sum(r.get("event") == "gate" for r in ledger or []),
+        and not router,
+        "redos": router["redos"] if router else None, "router_told": router["told"] if router else None,
         "exit_code": code, "stopped_by": facts.get("stopped_by"), "subtype": result.get("subtype"),
         "is_error": result.get("is_error"),
         "api_error_status": result.get("api_error_status"), "terminal_reason": result.get("terminal_reason"),
@@ -1473,7 +1444,7 @@ ARM_STOP = ("api_rejected", "plugin_not_loaded", "router_silent")
 # Set-aside reasons a pause can't fix; this many in a row stop the bench.
 NO_RETRY = {"api_error": "the API refused the account", "api_rejected": "the API rejected the request", "no_start": "claude stopped before the session began",
             "plugin_not_loaded": "the plugin did not load",
-            "router_silent": "the router logged no spawn though a subagent ran"}
+            "router_silent": "the router counted no call though a subagent ran"}
 
 
 def retried(reason: str | None) -> str:

@@ -11,7 +11,7 @@ LONG = 40
 # Lower a number when you split a sentence. The count and this table must agree, so the table never lags behind.
 ALLOWED = {
     "README.md": 8,
-    "CONTRIBUTING.md": 2,
+    "CONTRIBUTING.md": 1,
     "docs/ARCHITECTURE.md": 104,
     "docs/BENCHMARKS.md": 64,
     "docs/CLAUDE_CODE_DOCS.md": 43,

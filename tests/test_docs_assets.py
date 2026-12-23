@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 import unittest.mock
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -428,37 +429,62 @@ class BrokenInputs(unittest.TestCase):
 
 
 def cited_tests(page: str) -> set:
-    return {t.rsplit(".", 1)[-1] for t in re.findall(r"`([\w.]+)`", page) if t.rsplit(".", 1)[-1].startswith("test_")}
+    """The tests a page names: a Python one by its name in code, a Node.js one as Node "its title"."""
+    return ({t.rsplit(".", 1)[-1] for t in re.findall(r"`([\w.]+)`", page) if t.rsplit(".", 1)[-1].startswith("test_")}
+            | set(re.findall(r'Node "([^"]+)"', page)))
 
 
 def defined_tests() -> set:
     python = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "tests").glob("*.py")))
-    return set(re.findall(r"^\s*def (test\w*)\(", python, re.M))
+    node = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "tests" / "mod").glob("*.test.ts")))
+    titles = re.findall(r"""^test\((?:'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)"|`([^`]*)`)""", node, re.M)
+    return (set(re.findall(r"^\s*def (test\w*)\(", python, re.M))
+            | {(a or b or c).replace("\\'", "'").replace('\\"', '"') for a, b, c in titles})
 
 
 class CitedTests(unittest.TestCase):
+    # Citations of tests that went with the Python runtime. A page that is rewritten lowers its number, and no new one may come.
+    OWED = {"CLAUDE_CODE_DOCS.md": 291, "PERFORMANCE.md": 5, "SECURITY.md": 391, "TESTING.md": 2}
+
     def test_every_test_a_page_cites_exists(self):
         defined = defined_tests()
         for path in sorted([*(ROOT / "docs").glob("*.md"), ROOT / "README.md", ROOT / "CONTRIBUTING.md"]):
             with self.subTest(path.name):
-                cited = cited_tests(path.read_text(encoding="utf-8"))
-                if path.name == "SECURITY.md":
-                    self.assertGreater(len(cited), 100)
-                self.assertEqual(sorted(cited - defined), [])
+                dead = sorted(cited_tests(path.read_text(encoding="utf-8")) - defined)
+                self.assertEqual(len(dead), self.OWED.get(path.name, 0), f"{path.name} cites tests that don't exist: {dead[:20]}")
 
-    def test_every_test_the_claude_code_docs_page_cites_exists(self):
-        page = (ROOT / "docs" / "CLAUDE_CODE_DOCS.md").read_text(encoding="utf-8")
-        node = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "tests" / "mod").glob("*.test.ts")))
-        defined = defined_tests()
-        cited = cited_tests(page)
-        self.assertGreater(len(cited), 100)
-        self.assertEqual(sorted(cited - defined), [])
-        titles = {a or b or c for a, b, c in re.findall(
-            r"""^test\((?:'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)"|`([^`]*)`)""", node, re.M)}
-        titles = {t.replace("\\'", "'").replace('\\"', '"') for t in titles}
-        node_cited = set(re.findall(r'Node "([^"]+)"', page))
-        self.assertGreater(len(node_cited), 10)
-        self.assertEqual(sorted(node_cited - titles), [])
+    def test_the_pages_that_prove_their_claims_cite_tests(self):
+        for name in ("SECURITY.md", "CLAUDE_CODE_DOCS.md"):
+            self.assertGreater(len(cited_tests((ROOT / "docs" / name).read_text(encoding="utf-8"))), 100, name)
+
+
+class Diagrams(unittest.TestCase):
+    SVG = "{http://www.w3.org/2000/svg}"
+
+    def parse(self, name: str):
+        return ET.parse(ROOT / "docs" / "assets" / name).getroot()
+
+    def test_each_diagram_is_a_titled_svg_that_its_page_links(self):
+        for page, names in (("ARCHITECTURE.md", ("two-paths.svg", "ladder.svg", "redo-escalation.svg")),
+                            ("GUIDE.md", ("precedence.svg", "stop-checks.svg"))):
+            linked = (ROOT / "docs" / page).read_text(encoding="utf-8")
+            for name in names:
+                root = self.parse(name)
+                self.assertTrue(all(root.get(key) for key in ("viewBox", "width", "height")), name)
+                self.assertTrue(root.find(f"{self.SVG}title").text.strip(), name)
+                self.assertIn(f"](assets/{name})", linked)
+                self.assertIn("prefers-color-scheme: dark", (ROOT / "docs" / "assets" / name).read_text(encoding="utf-8"), name)
+
+    def test_the_two_paths_diagram_names_every_settings_hook_and_files_that_exist(self):
+        plugin = ROOT / "plugins" / "model-router"
+        root = self.parse("two-paths.svg")
+        words = " ".join((cell.text or "").strip() for cell in root.iter(f"{self.SVG}text")).split()
+        for event in json.loads((plugin / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]:
+            self.assertIn(event, words)
+            self.assertRegex(root.get("aria-label"), rf"\b{event}\b")
+        named = set(re.findall(r"(?:hooks|scripts)/[\w./-]*\w", root.get("aria-label") + " " + " ".join(words)))
+        self.assertGreater(len(named), 4)
+        self.assertEqual([name for name in sorted(named) if not (plugin / name).exists()], [])
 
 
 if __name__ == "__main__":

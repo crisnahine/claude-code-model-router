@@ -1,5 +1,5 @@
 """The settings hooks' two shell scripts: hook.sh, which starts the router with Node.js, and guard.sh, which holds the user's limits where
-that can't run. Each case runs under every POSIX shell found here."""
+that can't run. Each case runs under every POSIX shell found here, and under each one MODEL_ROUTER_SHELLS names, which then must be here."""
 from __future__ import annotations
 
 import json
@@ -11,11 +11,13 @@ import unittest
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "plugins" / "model-router" / "scripts"
-SHELLS = [found for found in map(shutil.which, ("dash", "bash", "busybox")) if found]
+NAMED = os.environ.get("MODEL_ROUTER_SHELLS", "").split()
+SHELLS = [found or name for name, found in ((name, shutil.which(name)) for name in NAMED or ("dash", "bash", "busybox")) if found or NAMED]
 TOOLS = ("cat", "cp", "find", "grep", "mkdir", "rm", "sed", "sh", "tail", "tr")  # all that guard.sh and hook.sh may start
 NODE = shutil.which("node")
 
 
+@unittest.skipUnless(os.name == "posix", "a tool linked into another folder doesn't start on Windows, where tools/skill_probe.py runs both scripts")
 class Guarded(unittest.TestCase):
     def setUp(self):
         self.top = Path(tempfile.mkdtemp(prefix="guard-")).resolve()

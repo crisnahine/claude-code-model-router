@@ -162,11 +162,12 @@ class PluginVersion(unittest.TestCase):
 
 
 class Workflows(unittest.TestCase):
-    def test_the_type_check_also_runs_the_mod_field_check_on_the_types_it_downloads(self):
-        # No CI job has Claude Code's own types installed, so without this the field check skips everywhere.
-        script = (ROOT / "tests" / "mod" / "typecheck.sh").read_text(encoding="utf-8")
-        self.assertIn('MODEL_ROUTER_MOD_TYPES="$work/claude-code.d.ts" python3 -m unittest test_model_router.ModApiTypes',
-                      script)
+    def test_one_job_checks_the_bundle_and_runs_the_shell_scripts_under_the_shells_linux_uses(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        job = ci[ci.index("\n  scripts:"):ci.index("\n  typecheck:")]
+        self.assertIn("run: sh tools/bundle.sh --check\n", job)
+        self.assertIn('MODEL_ROUTER_SHELLS="dash bash busybox" python3 -m unittest -v test_guard\n', job)
+        self.assertNotRegex(job, r"\bif:|continue-on-error")
 
     def test_the_type_check_installs_its_packages_without_running_their_scripts(self):
         script = (ROOT / "tests" / "mod" / "typecheck.sh").read_text(encoding="utf-8")
@@ -197,7 +198,7 @@ class Workflows(unittest.TestCase):
     def test_validate_runs_the_render_tests_and_the_testing_page_names_the_window(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         job = ci[ci.index("\n  validate:"):ci.index("\n  probe:")]
-        self.assertRegex(job, r"- name: Render tests\n\s+run: claude plugin test plugins/model-router\n\s+- name:")
+        self.assertRegex(job, r"- name: Render tests\n\s+run: claude plugin test plugins/model-router\n")
         self.assertNotRegex(job, r"\bif:|continue-on-error")  # a step or job that may skip or fail quietly
         testing = (ROOT / "docs/TESTING.md").read_text(encoding="utf-8")
         row = next(line for line in testing.splitlines() if line.startswith("| Render tests |"))
@@ -250,11 +251,11 @@ class Workflows(unittest.TestCase):
                 if "process_time() - " in line and "assertLess" in line and "SLOWDOWN" not in line]
         self.assertEqual(bare, [])
 
-    def test_text_read_by_the_plugin_and_the_tools_names_its_encoding(self):
+    def test_text_read_by_the_tools_names_its_encoding(self):
         # Without one, Python on Windows reads with the system's code page, and a UTF-8 file or git's output can fail to decode.
         import ast
         unnamed = []
-        for path in sorted([*(ROOT / "plugins/model-router").rglob("*.py"), *(ROOT / "tools").glob("*.py")]):
+        for path in sorted((ROOT / "tools").glob("*.py")):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 if not isinstance(node, ast.Call):
                     continue
@@ -355,10 +356,7 @@ class Workflows(unittest.TestCase):
         limit = int(re.search(r"^    timeout-minutes: (\d+)$", job, re.M).group(1)) * 60
         # The probe's Bash, refusal and PowerShell passes, then the live check twice, each with its session and version call.
         worst = 5 * (live_probe.SESSION_TIMEOUT + live_probe.VERSION_TIMEOUT)
-        # The skill probe's sessions on Windows, where three shells start the first one again.
-        with unittest.mock.patch.object(skill_probe.os, "name", "nt"):
-            sessions = len(skill_probe.sessions(dict.fromkeys(("work", "far", "copy", "extra", "flag"), "x")))
-        worst += sessions * (skill_probe.SESSION_TIMEOUT + skill_probe.VERSION_TIMEOUT)
+        worst += len(skill_probe.sessions("x")) * (skill_probe.SESSION_TIMEOUT + skill_probe.VERSION_TIMEOUT)
         self.assertGreaterEqual(limit, worst + 300)
         self.assertLessEqual(limit, 60 * 60)
 

@@ -17,11 +17,14 @@ import json
 import os
 import platform
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
+from pathlib import Path
 
 import live_probe
+import record
 from headless import run_limited, session_env, sigterm_exits
 
 PLUGIN = live_probe.PLUGIN
@@ -72,10 +75,10 @@ def last_result(rows: list[dict]) -> dict:
     return next((row for row in reversed(rows) if row.get("type") == "result"), {})
 
 
-def judge(rows: list[dict], ledger: list[dict], transcript: list[dict], returncode: int | None, wrote: bool, shell: str,
+def judge(rows: list[dict], kept: list[dict], transcript: list[dict], returncode: int | None, wrote: bool, shell: str,
           timed_out: bool = False, model: str = "haiku") -> tuple[dict, list[str]]:
-    """The five checks, in print order, from the session's output rows, the plugin's ledger and the transcript, and the
-    agents the session started."""
+    """The five checks, in print order, from the session's output rows, the plugin's record of the conversation and the
+    transcript, and the agents the session started."""
     result = last_result(rows)
     family = "haiku" if "haiku" in model.lower() else "sonnet"  # standard work runs on Sonnet except in a Haiku session
     calls = [call for call in tool_uses(rows, None) if call.get("name") == "Agent"]
@@ -88,12 +91,11 @@ def judge(rows: list[dict], ledger: list[dict], transcript: list[dict], returnco
     # The main session may start more agents, such as a reviewer on a stronger model; the writer is the one checked.
     writers = [parent for parent in ids if any(call.get("name") == shell for call in tool_uses(rows, parent))]
     ran_on = [resolved.get(parent, "none") for parent in writers]
-    notes = [str(row["attachment"].get("content")) for row in transcript
-             if row.get("type") == "attachment" and isinstance(row.get("attachment"), dict)
-             and row["attachment"].get("type") == "hook_additional_context"]
-    told = any(live_probe.TOLD_MAIN in note and OUTPUT in note for note in notes)
-    asked = any(live_probe.ASKED_MAIN in note for note in notes)
-    gates = sorted(str(row.get("kind")) for row in ledger if row.get("event") == "gate")
+    # What a mod adds to a result or a prompt is part of the row that carries it.
+    texts = [json.dumps(row) for row in transcript if "pluginRow" not in row]
+    told = any(live_probe.TOLD_MAIN in text and OUTPUT in text for text in texts)
+    asked = any(live_probe.ASKED_MAIN in text for text in texts)
+    edited = any((book.get("work") or {}).get("edited") for book in kept)
     checks = {
         "the session ended without an error" + (f" (timed out after {SESSION_TIMEOUT} s)" if timed_out else ""):
             returncode == 0 and result.get("subtype") == "success"
@@ -102,8 +104,8 @@ def judge(rows: list[dict], ledger: list[dict], transcript: list[dict], returnco
         f"the agent that wrote the file ran on {family.title()} (resolvedModel {', '.join(ran_on) or 'none'})":
             bool(ran_on) and all(ran.startswith(f"claude-{family}-") for ran in ran_on),
         f"the agent's {shell} wrote {OUTPUT} in the project": wrote and bool(writers),
-        f"the plugin read the shell row (told about {OUTPUT}: {told}, Stop check asked: {asked}, gates {gates})":
-            (told or asked) and bool({"report", "verify"} & set(gates)),
+        f"the plugin saw the write (told about {OUTPUT}: {told}, Stop check asked: {asked}, on its record: {edited})":
+            (told or asked) and edited,
     }
     agents = [f"{call.get('input', {}).get('subagent_type') or 'general-purpose'} on {resolved.get(call.get('id'), 'none')}"
               for call in calls]
@@ -118,6 +120,7 @@ def run(claude: str, args: argparse.Namespace, given: dict) -> int:
     try:
         work = os.path.join(home, "work")
         os.makedirs(os.path.join(work, "notes"))
+        subprocess.run(["git", "init", "-q", work], check=True)  # what a shell changed is read from Git
         for name, text in NOTES.items():
             with open(os.path.join(work, "notes", name), "w", encoding="utf-8", newline="\n") as handle:
                 handle.write(text)
@@ -138,14 +141,14 @@ def run(claude: str, args: argparse.Namespace, given: dict) -> int:
         init = next((row for row in rows if row.get("type") == "system" and row.get("subtype") == "init"), {})
         result = last_result(rows)
         session = str(init.get("session_id") or result.get("session_id") or "")
-        ledger = jsonl(glob.glob(os.path.join(config, "**", "ledger.jsonl"), recursive=True))
+        kept = [book for folder in sorted(Path(config).glob("projects/*")) for book in record.books(folder)]
         transcript = jsonl(glob.glob(os.path.join(config, "projects", "*", f"{glob.escape(session)}.jsonl"))) if session else []
         wrote = os.path.exists(os.path.join(work, OUTPUT))
         version = run_limited([claude, "--version"], VERSION_TIMEOUT, env=env)[0].stdout.strip() or "unknown"
     finally:
         shutil.rmtree(home, ignore_errors=True)
 
-    checks, agents = judge(rows, ledger, transcript, None if timed_out else done.returncode, wrote, shell, timed_out,
+    checks, agents = judge(rows, kept, transcript, None if timed_out else done.returncode, wrote, shell, timed_out,
                            args.model)
     print(f"{'Scripted: ' if args.scripted else ''}{platform.system()} {platform.release()}, Python {platform.python_version()}, "
           f"Claude Code {version}, exit {'timed out' if timed_out else done.returncode}, cost ${result.get('total_cost_usd', '?')}")
@@ -157,7 +160,7 @@ def run(claude: str, args: argparse.Namespace, given: dict) -> int:
         print("PASS" if passed else "FAIL", name)
     if not all(checks.values()):
         print("agent calls:", json.dumps([call.get("input") for call in tool_uses(rows, None) if call.get("name") == "Agent"])[:1500])
-        print("ledger:", json.dumps(ledger)[:2000])
+        print("record:", json.dumps(kept[-1:])[:2000])
         print("result:", json.dumps({key: result.get(key) for key in ("subtype", "is_error", "result", "num_turns")})[:1500])
         print("stderr:", done.stderr[-1500:])
     return 0 if all(checks.values()) else 1

@@ -8,8 +8,6 @@ timeout_seconds: 1800
 allowed_tools: [Agent, Read, Glob, Grep, Write]
 disallowed_tools: [Bash]
 runs: 2
-env:
-  EVAL_MODEL_ROUTER_DELEGATION: strict
 ---
 
 AUDIT.md in this folder describes an audit of the services package. Do the audit and write FINDINGS.md the way it says. When it is written, reply with the number of functions you found.

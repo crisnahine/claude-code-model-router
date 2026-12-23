@@ -20,16 +20,21 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
-sys.path.insert(0, str(ROOT / "plugins" / "model-router" / "scripts"))
 import headless  # noqa: E402
 import live_check  # noqa: E402
 import live_probe  # noqa: E402
+import record  # noqa: E402
 import skill_probe  # noqa: E402
-from modelrouter import hooks  # noqa: E402
-from support import SLOWDOWN, FakeProc, Sandbox  # noqa: E402
+from support import PLUGIN, SLOWDOWN, FakeProc  # noqa: E402
 
 
 _REAL_RUN, _REAL_POPEN = subprocess.run, subprocess.Popen
+
+
+def handoff(name: str) -> int:
+    """One of the counts the mod hands work to agents at (HANDOFF in hooks/core/notes.ts)."""
+    found = re.search(r"HANDOFF = \{([^}]*)\}", (PLUGIN / "hooks" / "core" / "notes.ts").read_text(encoding="utf-8"))
+    return int(re.search(rf"\b{name}: ([\d_]+)", found[1])[1].replace("_", ""))
 
 
 def only_claude(fake, real):
@@ -77,9 +82,8 @@ class ScriptedModel(unittest.TestCase):
         steps = [live_probe.answer(self.body(live_probe.REFUSE, results=n))[1] for n in range(full + 4)]
         self.assertEqual([step.get("name") for step in steps], ["Bash"] * (full + 1) + ["Agent", "Bash", None])
         self.assertEqual([step["input"]["command"] for step in steps[:full]], [live_probe.BIG] * full)
-        self.assertGreater(len(live_probe.BIG), hooks.DELEGATE_EACH)  # each call counts in full, and FULL of them reach the count
-        self.assertEqual(full * hooks.DELEGATE_EACH, hooks.DELEGATE_AFTER)
-        self.assertLess((full - 1) * hooks.DELEGATE_EACH, hooks.DELEGATE_AFTER)
+        self.assertGreater(len(live_probe.BIG), handoff("each"))  # each call counts in full, and FULL of them reach the count
+        self.assertEqual(full * handoff("each"), handoff("after"))
         self.assertIn(live_probe.MARK, steps[full + 1]["input"]["prompt"])
         self.assertEqual(steps[full + 2]["input"]["command"], f"echo {live_probe.AFTER}")
         self.assertEqual(steps[full + 3]["text"], "All done.")
@@ -88,7 +92,7 @@ class ScriptedModel(unittest.TestCase):
         row = re.search(r"^\| Live probe \| `python3 tools/live_probe\.py` \|.*$",
                         (ROOT / "docs" / "TESTING.md").read_text(encoding="utf-8"), re.M).group(0)
         self.assertEqual(re.findall(r"the (\S+) shell calls of ([\d,]+) counted characters", row),
-                         [(str(live_probe.FULL), f"{hooks.DELEGATE_EACH:,}")])
+                         [(str(live_probe.FULL), f"{handoff('each'):,}")])
         _, block, _ = live_probe.answer(self.body(live_probe.REFUSE, tools=[{"name": "Agent"}, {"name": "PowerShell"}]))
         self.assertEqual(block["name"], "PowerShell")
 
@@ -118,34 +122,37 @@ class SkillProbe(unittest.TestCase):
         return {"stream": stream, "tools": [{"name": "Skill"}], "messages": messages}
 
     def test_the_main_conversation_reads_then_calls_each_skill_in_turn_and_a_fork_says_done(self):
-        skill_probe.steps[:] = [("/w/a.txt", "read"), ("light", "haiku"), ("heavy", "refused")]
+        skill_probe.steps[:] = [("/w/a.txt", "read"), ("light", "haiku"), ("agent:fable", "opus")]
         self.addCleanup(skill_probe.steps.clear)
         calls = [skill_probe.answer(self.body(skill_probe.GO, n)) for n in range(4)]
         self.assertEqual([(who, block.get("name"), block.get("input"), stop) for who, block, stop in calls],
                          [("main", "Read", {"file_path": "/w/a.txt"}, "tool_use"),
-                          ("main", "Skill", {"skill": "light"}, "tool_use"), ("main", "Skill", {"skill": "heavy"}, "tool_use"),
+                          ("main", "Skill", {"skill": "light"}, "tool_use"),
+                          ("main", "Agent", {"subagent_type": "general-purpose", "description": "Probe", "model": "fable",
+                                             "prompt": "Say PROBE-FABLE-BODY."}, "tool_use"),
                           ("main", None, None, "end_turn")])
-        self.assertEqual(skill_probe.answer(self.body("Say PROBE-DUAL-NESTED-BODY."))[0], "fork:PROBE-DUAL-NESTED-BODY")
+        self.assertEqual(skill_probe.answer(self.body("Say PROBE-DUAL-NESTED-BODY."))[0], "agent:PROBE-DUAL-NESTED-BODY")
+        # The main conversation's own calls hold an agent's prompt.
+        self.assertEqual(skill_probe.answer(self.body(skill_probe.GO + " Say PROBE-FABLE-BODY."))[0], "main")
         self.assertEqual(skill_probe.answer(self.body(skill_probe.GO, stream=False))[0], "side")
         self.assertEqual(skill_probe.results(self.body("x", 2)), ["r0", "r1"])
 
     def test_each_call_passes_only_on_what_it_must_do(self):
         calls = [("/w/a.txt", "read"), ("light", "haiku"), ("heavy", "refused"), ("simplify", "runs"),
-                 ("probe-extra:near", "haiku"), ("dual", "haiku")]
-        refusal = skill_probe.REFUSED + "no."
+                 ("probe-extra:near", "haiku"), ("agent:fable", "opus")]
+        refusal = skill_probe.REFUSED + ": no."
         rows = [{"who": "main", "results": ["hello", "Done.", refusal, "Launching skill: simplify", "Done.", "Done."]},
-                {"who": "fork:PROBE-LIGHT-BODY", "model": "claude-haiku-4-5"},
-                {"who": "fork:PROBE-NEAR-BODY", "model": "claude-haiku-4-5"},
-                {"who": "fork:PROBE-DUAL-BODY", "model": "claude-haiku-4-5"}]
+                {"who": "agent:PROBE-LIGHT-BODY", "model": "claude-haiku-4-5"},
+                {"who": "agent:PROBE-NEAR-BODY", "model": "claude-haiku-4-5"},
+                {"who": "agent:PROBE-FABLE-BODY", "model": "claude-opus-4-7"}]
         with unittest.mock.patch.object(skill_probe, "seen", rows):
             verdicts = skill_probe.checked(calls)
-        self.assertEqual(len(verdicts), 5)
-        self.assertTrue(all(verdicts.values()))
+        self.assertEqual(list(verdicts.values()), [True] * 5)
         bad = [{"who": "main", "results": ["hello", refusal, "Done.", "Launching skill: simplify", refusal, "Done."]},
-               {"who": "fork:PROBE-LIGHT-BODY", "model": "claude-opus-4-7"},
-               {"who": "fork:PROBE-HEAVY-BODY", "model": "claude-opus-4-7"},
-               {"who": "fork:PROBE-SIMPLIFY-NESTED-BODY", "model": "claude-fable-5-2"},
-               {"who": "fork:PROBE-DUAL-NESTED-BODY", "model": "claude-fable-5-2"}]
+               {"who": "agent:PROBE-LIGHT-BODY", "model": "claude-opus-4-7"},
+               {"who": "agent:PROBE-HEAVY-BODY", "model": "claude-opus-4-7"},
+               {"who": "agent:PROBE-SIMPLIFY-NESTED-BODY", "model": "claude-fable-5-2"},
+               {"who": "agent:PROBE-FABLE-BODY", "model": "claude-fable-5-2"}]
         with unittest.mock.patch.object(skill_probe, "seen", bad):
             self.assertEqual(list(skill_probe.checked(calls).values()), [False] * 5)
 
@@ -153,56 +160,94 @@ class SkillProbe(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             paths = skill_probe.build(os.path.realpath(home), 2)
             copied = json.loads(Path(paths["copy"], "hooks", "hooks.json").read_text(encoding="utf-8"))
-            shipped = json.loads((ROOT / "plugins" / "model-router" / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+            shipped = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))
             self.assertNotIn("modules", copied)
             self.assertEqual(copied["hooks"], shipped["hooks"])
-            self.assertIn(" ", paths["far"])
-            self.assertTrue(Path(paths["far"], ".claude", "skills", "far", "SKILL.md").is_file())
             self.assertTrue(Path(home, "config-1", "skills", "dual", "SKILL.md").is_file())
-            labels = [session[0] for session in skill_probe.sessions(paths)]
-        self.assertEqual(labels[:4], ["Flags", "Setting sources", "Bundled skills off", "Args from env"])
+            for _, _, _, calls in skill_probe.sessions(paths["work"]):
+                for name, _ in calls:  # each skill a session calls is there, but for the bundled one
+                    if not name.startswith(("/", "agent:", "simplify")) and os.sep not in name:
+                        self.assertTrue(any(path.parent.name == name.split(":")[-1] for path in Path(home).rglob("SKILL.md")), name)
 
-    def test_each_shell_gets_the_arguments_quoted_its_own_way(self):
-        args = ["-p", "go", "--add-dir", "C:\\far dir", "it's"]
-        self.assertEqual(skill_probe.started("claude", args, "direct"), ["claude", *args])
-        self.assertEqual(skill_probe.started("claude", args, "cmd"),
-                         'cmd.exe /d /s /c "claude -p go --add-dir "C:\\far dir" it\'s"')
-        with unittest.mock.patch.object(skill_probe.shutil, "which", lambda name: "pwsh" if name == "pwsh" else None):
-            self.assertEqual(skill_probe.started("claude", args, "powershell")[-1],
-                             "& claude '-p' 'go' '--add-dir' 'C:\\far dir' 'it''s'; exit $LASTEXITCODE")
-        with unittest.mock.patch.object(skill_probe, "git_bash", lambda: "bash.exe"):
-            self.assertEqual(skill_probe.started("claude", args, "bash"),
-                             ["bash.exe", "-c", "claude -p go --add-dir 'C:\\far dir' 'it'\"'\"'s'"])
+    def test_the_path_without_node_keeps_every_other_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plain, node = Path(tmp, "plain"), Path(tmp, "node")
+            for folder in (plain, node):
+                folder.mkdir()
+            program = node / ("node.exe" if os.name == "nt" else "node")
+            program.write_text("", encoding="utf-8")
+            program.chmod(0o755)
+            self.assertEqual(skill_probe.without_node(os.pathsep.join([str(node), str(plain), ""])), str(plain))
 
-    def test_the_recording_hook_writes_only_whether_each_launch_reader_held(self):
-        launched = {name: value for name, value in os.environ.items() if name != "MR_SKILL_PROBE_ADDED"}
-        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], env={**launched, **skill_probe.LAUNCHED})
-        self.addCleanup(child.wait)
-        self.addCleanup(child.kill)
-        with tempfile.TemporaryDirectory() as home:
-            out = os.path.join(home, "launch.jsonl")
-            env = {**os.environ, "CLAUDE_PID": str(child.pid), "MR_SKILL_PROBE_ADDED": "settings"}
-            subprocess.run([sys.executable, "-c", skill_probe.RECORD, out, str(ROOT / "plugins" / "model-router" / "scripts")],
-                           env=env, check=True, timeout=60 * SLOWDOWN)
-            with open(out, encoding="utf-8") as file:
-                row = json.loads(file.read())
-        self.assertTrue(all(isinstance(value, bool) for value in row.values()))
-        held = {name for name, value in row.items() if value} - {"splits_agree", "launch_kept"}
-        self.assertEqual(held, {"argv", "options_sure", "hook_got_settings_env"})
-        self.assertEqual(row.get("splits_agree", False), os.name == "nt")
+    def test_the_record_of_the_settings_hooks_gives_the_calls_they_saw(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(skill_probe.recorded(tmp), 0)
+            folder = Path(tmp, "plugins", "data", "model-router-inline", "sessions")
+            folder.mkdir(parents=True)
+            (folder / "s1.json").write_text(json.dumps({"book": {"tally": {"calls": 2}}}), encoding="utf-8")
+            (folder / "s2.json").write_text("{}", encoding="utf-8")
+            self.assertEqual(skill_probe.recorded(tmp), 2)
+
+
+class Record(unittest.TestCase):
+    """What the mod kept of a session, read from the store and the transcript as it writes them."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.config = Path(tmp.name)
+
+    def store(self, name: str, content: object) -> None:
+        path = self.config / "plugins" / "store" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content if isinstance(content, str) else json.dumps(content), encoding="utf-8")
+
+    def test_the_counts_of_every_day_are_added_up(self):
+        day = {"agents": {"a": {"calls": 2, "changed": 1, "levels": {"lookup": 2}}}, "redos": {}}
+        more = {"agents": {"a": {"calls": 1, "changed": 1, "levels": {"complex": 1}}, "b": {"calls": 1}}, "redos": {"lookup": 1}}
+        self.store("model-router_inline-1.json", {"usage:2026-12-22": day, "usage:2026-12-23": more, "health": {"opus": {}}})
+        self.store("another_inline-1.json", {"usage:2026-12-23": day})
+        self.assertEqual(record.usage(self.config), {"agents": {
+            "a": {"calls": 3, "changed": 2, "levels": {"lookup": 2, "complex": 1}}, "b": {"calls": 1, "changed": 0, "levels": {}}}, "redos": 1})
+
+    def test_no_store_one_with_no_day_and_one_that_cant_be_read_give_none(self):
+        self.assertIsNone(record.usage(self.config))
+        self.store("model-router_inline-1.json", {"health": {}})
+        self.assertIsNone(record.usage(self.config))
+        for text in ("oops", "[1]"):
+            self.store("model-router_inline-1.json", text)
+            self.assertIsNone(record.usage(self.config), text)
+
+    def test_the_books_come_from_the_plugins_own_rows_and_the_last_says_what_was_told(self):
+        def row(value, plugin="model-router", key="book"):
+            return {"type": "system", "pluginRow": {"plugin": plugin, "name": "state:kept", "data": {"key": key, "value": value}}}
+        first, last = {"told": {"table": "x"}}, {"told": {"table": "x", "brief": True, "note": True}, "work": {"warned": 5}}
+        rows = [{"type": "user"}, row(first), row({"told": {}}, plugin="other"), row({}, key="other"), 5, row(last)]
+        (self.config / "s1.jsonl").write_text("not json\n" + "\n".join(map(json.dumps, rows)), encoding="utf-8")
+        self.assertEqual(record.books(self.config), [first, last])
+        self.assertEqual([record.told([first]), record.told([first, last]), record.told([])], [["table"], ["table", "brief", "note", "work"], []])
+        self.assertEqual(record.books(self.config / "none"), [])
+
+    def test_the_keys_read_here_are_the_ones_the_mod_writes(self):
+        core, mod = PLUGIN / "hooks" / "core", PLUGIN / "hooks" / "mod"
+        book, usage = (core / "book.ts").read_text(encoding="utf-8"), (core / "usage.ts").read_text(encoding="utf-8")
+        self.assertRegex(book, r"type Told = \{ table\?: string; brief\?: true; note\?: true \}")
+        for key in ("calls", "changed", "levels", "redos", "agents"):
+            self.assertRegex(usage, rf"\n  (?:readonly )?{key}: ")
+        self.assertIn(f"'{record.COUNTS}'", "".join(path.read_text(encoding="utf-8") for path in mod.glob("*.ts")))
 
 
 class RefusalVerdicts(unittest.TestCase):
     """refusal_checks() on the requests a refusing session leaves, and on the smallest change that fails each check."""
 
-    TABLE = f"{live_probe.TABLE} an Agent call names, up to sonnet.\n- haiku at medium: finding\nA \"Redo:\" keeps it."
+    TABLE = f"{live_probe.TABLE} an Agent call names, up to opus.\n" + "\n".join(f"{row}work" for row in live_probe.table_rows())
     TOLD = json.dumps([{"role": "user", "content": [{"type": "tool_result", "content": "x"},
                                                     {"type": "text", "text": f"Model Router: {live_probe.NOTE}\n{TABLE}"}]}])
 
     def request(self, result, who="main", told=""):
         return {"who": who, "result": result, "carried": told, **live_probe.delegation_told(told)}
 
-    def checks(self, back=None, gates=None, agent=True, rows=None, agent_first=False, told=None, table=TABLE):
+    def checks(self, back=None, agent=True, agent_first=False, told=None, kept=("table", "brief", "note")):
         back = ['"' + "x" * 400] * live_probe.FULL + [json.dumps(f"{live_probe.REFUSED}: this one is refused."), "[]", json.dumps(live_probe.AFTER)] \
             if back is None else back
         told = [self.TOLD] if told is None else told
@@ -211,37 +256,27 @@ class RefusalVerdicts(unittest.TestCase):
         started = [self.request(None, "agent")] if agent else []
         live_probe.seen[:] = started + asked if agent_first else asked + started
         self.addCleanup(live_probe.seen.clear)
-        if rows is None:
-            rows = [{"event": "gate", "kind": kind} for kind in (["delegate", "delegate-deny"] if gates is None else gates)]
-            rows += [{"event": "spawn"}] if agent else []
-        return list(live_probe.refusal_checks(rows, table).values())
+        counts = {"agents": {live_probe.AGENT: {"calls": 1}} if agent else {}}
+        return list(live_probe.refusal_checks(counts, list(kept)).values())
 
     def test_a_session_that_was_refused_once_and_went_on_passes_all_eight(self):
         self.assertEqual(self.checks(), [True] * 8)
 
-    def test_a_next_call_that_ran_fails_the_refusal_agent_and_ledger_checks(self):
+    def test_a_next_call_that_ran_fails_the_refusal_and_agent_checks(self):
         back = ['"' + "x" * 400] * (live_probe.FULL + 1) + ["[]", json.dumps(live_probe.AFTER)]
-        self.assertEqual(self.checks(back, gates=["delegate"]), [True, False, False, False, True, True, True, True])
+        self.assertEqual(self.checks(back), [True, False, False, True, True, True, True, True])
 
-    def test_an_agent_that_started_before_the_refusal_fails_the_agent_check(self):
-        self.assertEqual(self.checks(agent_first=True)[3], False)
+    def test_an_agent_that_started_before_the_refusal_or_never_fails_the_agent_check(self):
+        self.assertEqual([self.checks(agent_first=True)[2], self.checks(agent=False)[2]], [False, False])
 
-    def test_the_order_of_the_ledger_rows_does_not_decide_the_agent_check(self):
-        rows = [{"event": "gate", "kind": "delegate"}, {"event": "spawn"}, {"event": "gate", "kind": "delegate-deny"}]
-        self.assertEqual(self.checks(rows=rows)[3], True)
-        self.assertEqual(self.checks(rows=rows, agent_first=True)[3], False)
-        self.assertEqual(self.checks(rows=rows[:1] + rows[2:])[3], False)
-        self.assertEqual(self.checks(rows=rows[:2])[3], False)
-
-    def test_a_call_that_stayed_refused_after_the_agent_fails_the_last_check(self):
+    def test_a_call_that_stayed_refused_after_the_agent_fails_its_check(self):
         refusal = json.dumps(f"{live_probe.REFUSED}: this one is refused.")
-        self.assertEqual(self.checks(['"' + "x" * 400] * 4 + [refusal] * 3)[4], False)
+        self.assertEqual(self.checks(['"' + "x" * 400] * 4 + [refusal] * 3)[3], False)
 
-    def test_no_agent_fails_the_agent_check_and_two_refusals_fail_the_ledger_check(self):
-        self.assertEqual(self.checks(agent=False)[3], False)
-        self.assertEqual(self.checks(gates=["delegate", "delegate-deny", "delegate-deny"])[2], False)
+    def test_a_record_without_the_note_fails_its_check(self):
+        self.assertEqual(self.checks(kept=("table",)), [True] * 4 + [False] + [True] * 3)
 
-    def test_requests_that_never_carry_the_model_table_fail_the_table_check(self):
+    def test_requests_that_never_carry_the_model_table_fail_the_table_checks(self):
         lacking = json.dumps([{"role": "user", "content": [{"type": "text", "text": f"Model Router: {live_probe.NOTE}"}]}])
         self.assertEqual(self.checks(told=[lacking])[5:], [False, True, False])
         self.assertEqual(self.checks(told=[""])[5:], [False, False, False])
@@ -249,26 +284,19 @@ class RefusalVerdicts(unittest.TestCase):
     def test_a_note_given_twice_fails_the_once_checks(self):
         self.assertEqual(self.checks(told=[self.TOLD, self.TOLD + self.TOLD])[5:], [False, False, True])
 
-    def test_a_table_built_for_another_model_fails_only_the_model_check(self):
-        self.assertEqual(self.checks(table=self.TABLE.replace("up to sonnet", "up to haiku"))[5:], [True, True, False])
+    def test_a_table_with_another_model_on_a_line_fails_only_the_last_check(self):
+        self.assertEqual(self.checks(told=[self.TOLD.replace("- opus at", "- sonnet at")])[5:], [True, True, False])
 
 
-class RefusalTexts(Sandbox):
-    def test_the_note_the_mod_gives_under_strict_carries_the_table_and_its_paragraph_once(self):
-        self.options(delegation="strict")
-        note = hooks.HANDLERS["mod-start"]({"session_id": "s1"})["delegate"]["note"]
-        transcript = json.dumps([{"role": "user", "content": [{"type": "text", "text": note}]}])
-        self.assertEqual(live_probe.delegation_told(transcript), {"tables": 1, "notes": 1})
+class ProbeTexts(unittest.TestCase):
+    def test_the_probe_looks_for_the_words_the_router_uses(self):
+        core = "".join((PLUGIN / "hooks" / "core" / name).read_text(encoding="utf-8") for name in ("notes.ts", "work.ts"))
+        for words in (live_probe.TOLD_MAIN, live_probe.ASKED_MAIN, live_probe.EARLY_MAIN, live_probe.REFUSED, live_probe.NOTE,
+                      live_probe.TABLE.replace("`", "\\`")):
+            self.assertIn(words, core)
 
-    def test_the_table_the_probe_builds_is_the_one_in_the_note_for_the_same_model_only(self):
-        self.options(delegation="strict")
-        note = hooks.HANDLERS["mod-start"]({"session_id": "s1", "model": "claude-opus-5-5"})["delegate"]["note"]
-        carried = json.dumps([{"role": "user", "content": [{"type": "tool_result", "content": json.dumps(note)}]}])
-        built = {model: live_probe.table_for(model, dict(os.environ), str(self.data), str(self.project))
-                 for model in ("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2")}
-        self.assertEqual(len(set(built.values())), 3)
-        self.assertEqual({model: live_probe.built_for(carried, table) for model, table in built.items()},
-                         {"claude-opus-5-5": True, "claude-sonnet-5-5": False, "claude-fable-5-2": False})
+    def test_the_table_rows_are_the_shipped_levels(self):
+        self.assertEqual(live_probe.table_rows(), ["- haiku at medium: ", "- sonnet at medium: ", "- opus at high: "])
 
 
 class LiveCheckEvents(unittest.TestCase):
@@ -295,14 +323,13 @@ class LiveCheckVerdicts(unittest.TestCase):
         def call(parent, name, ident):
             return {"type": "assistant", "parent_tool_use_id": parent,
                     "message": {"content": [{"type": "tool_use", "id": ident, "name": name, "input": {}}]}}
-        note = {"type": "attachment", "attachment": {"type": "hook_additional_context",
-                "content": f"{live_probe.TOLD_MAIN}: {live_check.OUTPUT}"}}
+        note = {"type": "user", "message": {"content": [{"type": "text", "text": f"{live_probe.TOLD_MAIN}: {live_check.OUTPUT}"}]}}
         parts = {
             "rows": [call(None, "Agent", "A1"), call("A1", "Bash", "B1"),
                      {"type": "user", "tool_use_result": {"resolvedModel": "claude-haiku-4-5"},
                       "message": {"content": [{"type": "tool_result", "tool_use_id": "A1"}]}},
                      {"type": "result", "subtype": "success", "is_error": False}],
-            "ledger": [{"event": "gate", "kind": "report"}, {"event": "gate", "kind": "verify"}],
+            "kept": [{"work": {}}, {"work": {"edited": 5}}],
             "transcript": [note], "returncode": 0, "wrote": True, "shell": "Bash"}
         return {**parts, **change}
 
@@ -364,12 +391,14 @@ class LiveCheckVerdicts(unittest.TestCase):
         rows = json.loads(json.dumps(self.session()["rows"]).replace('"Bash"', '"Write"'))
         self.assertEqual(self.verdicts(rows=rows)[3], False)
 
-    def test_a_plugin_that_said_nothing_or_logged_no_gate_fails_the_fifth_check(self):
+    def test_a_plugin_that_said_nothing_or_kept_no_edit_fails_the_fifth_check(self):
         self.assertEqual(self.verdicts(transcript=[]), [True, True, True, True, False])
-        self.assertEqual(self.verdicts(ledger=[{"event": "gate", "kind": "other"}])[4], False)
+        self.assertEqual(self.verdicts(kept=[{"work": {"wrote": {}}}])[4], False)
+        on_record = {"type": "system", "pluginRow": {"data": f"{live_probe.TOLD_MAIN}: {live_check.OUTPUT}"}}
+        self.assertEqual(self.verdicts(transcript=[on_record])[4], False)  # its own record tells the conversation nothing
 
     def test_the_stop_check_question_counts_as_the_plugin_reading_the_write(self):
-        asked = {"type": "attachment", "attachment": {"type": "hook_additional_context", "content": live_probe.ASKED_MAIN}}
+        asked = {"type": "user", "message": {"content": live_probe.ASKED_MAIN}}
         self.assertEqual(self.verdicts(transcript=[asked])[4], True)
 
 
@@ -421,7 +450,7 @@ class LiveCheckLimits(unittest.TestCase):
             self.assertTrue(call.kwargs["env"].get("ANTHROPIC_API_KEY") == "k", "ANTHROPIC_API_KEY")
 
     def test_no_call_inherits_an_eval_variable_of_the_developers(self):
-        with unittest.mock.patch.dict(os.environ, {"EVAL_MODEL_ROUTER_DELEGATION": "strict"}):
+        with unittest.mock.patch.dict(os.environ, {"EVAL_SOMETHING": "strict"}):
             _, _, calls, _ = self.go(set())
         self.assertTrue(calls)
         for call in calls:
@@ -478,7 +507,7 @@ class LiveProbeLimits(unittest.TestCase):
         self.assertEqual(killed, [calls[1]])
 
     def test_no_session_inherits_an_eval_variable_of_the_developers(self):
-        with unittest.mock.patch.dict(os.environ, {"EVAL_MODEL_ROUTER_DELEGATION": "strict"}):
+        with unittest.mock.patch.dict(os.environ, {"EVAL_SOMETHING": "strict"}):
             _, _, calls, _ = self.go(set())
         self.assertTrue(calls)
         for call in calls:
@@ -576,29 +605,27 @@ class PlantedEnv(unittest.TestCase):
 class ProbeExit(unittest.TestCase):
     """run_pass with a fake claude that leaves what a passing session leaves, and exits with the given code."""
 
-    # The order and fields of a real 2.1.337 session's rows: the table goes out with the first Agent call.
-    GATES = ("table", "verify-early", "report", "verify")
+    BOOK = {"told": {"table": "x", "brief": True}, "work": {"edited": 1, "warned": 2, "settled": 3, "wrote": {}}}
 
-    def fake(self, code: int, gates=GATES):
+    def fake(self, code: int, book: dict):
         def run(argv, **kwargs):
             if "--version" in argv:
                 return subprocess.CompletedProcess(argv, 0, "2.1.332 (Claude Code)", "")
-            data = Path(kwargs["env"]["CLAUDE_CONFIG_DIR"]) / "plugins" / "data"
-            data.mkdir(parents=True)
-            gate = [{"ts": "2026-12-05T10:00:00+00:00", "event": "gate", "session": "s1", "kind": kind} for kind in gates]
-            rows = gate[:1] + [{"ts": "2026-12-05T10:00:00+00:00", "event": "spawn", "via": "mod", "session": "s1",
-                                "model": "sonnet"}] + gate[1:]
-            (data / "ledger.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
-            for name in self.leftover:
-                (data / name).write_text("", encoding="utf-8")
+            config = Path(kwargs["env"]["CLAUDE_CONFIG_DIR"])
+            for folder in ("plugins/store", "projects/work"):
+                (config / folder).mkdir(parents=True)
+            (config / "plugins" / "store" / "model-router_inline-1.json").write_text(json.dumps(
+                {"usage:2026-12-23": {"agents": {live_probe.AGENT: {"calls": 1, "changed": 1, "levels": self.levels}}}}), encoding="utf-8")
+            (config / "projects" / "work" / "s1.jsonl").write_text(json.dumps({"pluginRow": {
+                "plugin": "model-router", "data": {"key": "book", "value": book}}}) + "\n", encoding="utf-8")
             Path(kwargs["cwd"], "made.txt").write_text("x\n", encoding="utf-8")
             received = {name: name in self.received for name in live_probe.PLANTED}
             Path(kwargs["cwd"]).parent.joinpath("planted.jsonl").write_text(
                 json.dumps({**received, live_probe.CONTROL: True}) + "\n", encoding="utf-8")
-            base = {"model": "x", "effort": None, "asked": False, "told": False, "early": False, "numbered": False,
-                    "hands_out": False, "shells": ["Bash"], "result": None}
+            base = {"model": "x", "effort": None, "asked": False, "told": False, "early": False, "named": False,
+                    "hands_out": False, "shells": ["Bash"], "result": None, "carried": ""}
             live_probe.seen += [
-                {**base, "who": "main", "told": True, "numbered": True, "early": True, "asked": True, "hands_out": True, **self.main},
+                {**base, "who": "main", "told": True, "named": True, "early": True, "asked": True, "hands_out": True, **self.main},
                 {**base, "who": "agent", "model": "claude-sonnet-4-5", "effort": "medium", **self.agent},
                 dict(base, who="agent", model="claude-sonnet-4-5", effort="medium")]
             return subprocess.CompletedProcess(argv, code, "", "")
@@ -607,18 +634,18 @@ class ProbeExit(unittest.TestCase):
     received: tuple = ()
     main: dict = {}
     agent: dict = {}
-    leftover: tuple = ()
+    levels: dict = {"standard": 1}
 
-    def probe(self, code: int, gates=GATES) -> tuple[int, str]:
+    def probe(self, code: int, book: dict = BOOK) -> tuple[int, str]:
         out = io.StringIO()
-        run = self.fake(code, gates)
+        run = self.fake(code, book)
         with unittest.mock.patch.object(live_probe, "run_limited", lambda argv, timeout, **kwargs: (run(argv, **kwargs), False)), \
                 contextlib.redirect_stdout(out):
             return live_probe.run_pass("claude", 1, "Bash"), out.getvalue()
 
-    def test_a_session_that_exits_zero_passes_with_eleven_pass_lines(self):
+    def test_a_session_that_exits_zero_passes_with_ten_pass_lines(self):
         code, out = self.probe(0)
-        self.assertEqual((code, out.count("PASS "), out.count("FAIL ")), (0, 11, 0), out)
+        self.assertEqual((code, out.count("PASS "), out.count("FAIL ")), (0, 10, 0), out)
 
     def test_a_planted_name_a_hook_received_fails_the_probe_and_is_named(self):
         self.received = ("CLAUDE_CONFIG_DIR",)
@@ -626,31 +653,30 @@ class ProbeExit(unittest.TestCase):
         self.assertEqual((code, out.count("FAIL ")), (1, 1), out)
         self.assertIn("names a project's env block set for a hook: ['CLAUDE_CONFIG_DIR']", out)
 
-    def test_the_gate_check_wants_one_table_row_and_one_row_for_each_ask(self):
-        asks = ("verify-early", "report", "verify")
-        for gates, passed in [(self.GATES, True), (("table",) + self.GATES, False), (asks, False)]:
-            code, out = self.probe(0, gates)
-            self.assertEqual((code, "PASS the ledger has a gate row for each ask" in out), (0 if passed else 1, passed), out)
+    def test_the_record_must_say_the_conversation_was_told_each_thing(self):
+        for told, work, passed in [({"table": "x", "brief": True}, {"warned": 2}, True), ({"brief": True}, {"warned": 2}, False),
+                                   ({"table": "x", "brief": True}, {}, False)]:
+            code, out = self.probe(0, {"told": told, "work": work})
+            self.assertEqual((code, "PASS the conversation's record says it was told each thing" in out), (0 if passed else 1, passed), out)
 
     def test_each_weaker_form_of_a_check_fails_it_alone(self):
         for name, change, failed in [
                 ("effort", {"agent": {"effort": "high"}}, "the agent ran on Sonnet at medium"),
                 ("model", {"agent": {"model": "claude-opus-4-5"}}, "the agent ran on Sonnet at medium"),
-                ("numbered", {"main": {"numbered": False}},
-                 "the main conversation was told about the file, with the number of the agent's command"),
-                ("tmp file", {"leftover": ("x.tmp",)}, "no temp file is left in the data folder")]:
+                ("file", {"main": {"named": False}}, "the main conversation was told which file the agent's shell changed"),
+                ("level", {"levels": {"lookup": 1}}, "the plugin's store counts the call at standard")]:
             with self.subTest(name):
                 for key, value in change.items():
                     setattr(self, key, value)
                 try:
                     code, out = self.probe(0)
                 finally:
-                    self.main, self.agent, self.leftover = {}, {}, ()
+                    self.main, self.agent, self.levels = {}, {}, {"standard": 1}
                 self.assertEqual((code, out.count("FAIL "), f"FAIL {failed}" in out), (1, 1, True), out)
 
     def test_a_session_that_exits_nonzero_after_every_check_passed_fails_the_probe(self):
         code, out = self.probe(1)
-        self.assertEqual((code, out.count("PASS ")), (1, 11), out)
+        self.assertEqual((code, out.count("PASS ")), (1, 10), out)
         self.assertIn("FAIL claude exited with code 1", out)
 
     def test_a_failed_pass_names_where_made_txt_was_under_the_removed_home(self):

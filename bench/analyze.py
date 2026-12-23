@@ -25,10 +25,8 @@ BENCH = Path(__file__).resolve().parent
 sys.path.insert(0, str(BENCH))
 import rowfile  # noqa: E402
 import run  # noqa: E402
-sys.path.insert(0, str(run.PLUGIN / "scripts"))
 sys.path.insert(0, str(BENCH.parent / "tools"))
 from docs_pages import HEAD_END, HEAD_START  # noqa: E402
-from modelrouter import config as mrconfig  # noqa: E402
 from overhead import percentile  # noqa: E402
 
 MIN_RUNS = 10  # fewer runs of either of the split pair than this and a class isn't read as saturated
@@ -49,6 +47,7 @@ SPLIT_STRONG, SPLIT_WEAK = "defaults", "haiku-medium"  # the pair a task must sp
 _AT_7FD1 = "0.2.9's routing code at commit `7fd1f317`, where `plugin.json` still read 0.2.8.5"
 PLUGIN_BUILDS = {"681fdbd5003be897": "version 0.2.0 at tag `v0.2.0`", "8a4f859f1282aecc": _AT_7FD1,
                  "b05261623c4066d4": _AT_7FD1}
+LEVELS = ("lookup", "standard", "complex", "hardest", "frontier")  # the router's, weakest first (config/models.json)
 ALL = "all tasks"  # the row whose verdicts pair every task in a table, whatever its class
 
 
@@ -680,17 +679,20 @@ def _metric_text(cell: list[dict], routed: bool) -> str:
         levels[level][0] += ok
         levels[level][1] += 1
     if levels:
-        order = sorted(levels, key=lambda lv: (mrconfig.Level.parse(lv) is None, mrconfig.Level.parse(lv) or mrconfig.Level.lookup))
+        order = sorted(levels, key=lambda lv: LEVELS.index(lv) if lv in LEVELS else len(LEVELS))
         text = ", ".join(f"{lv} {levels[lv][0]}/{levels[lv][1]}" for lv in order)
         parts.append(f"accuracy by level: {text} ({len(first)} of {len(cell)} runs; "
-                     f"{len(cell) - len(first)} left out for no spawn, spawns at more than one level or no ledger)"
+                     f"{len(cell) - len(first)} left out for no spawn, spawns at more than one level or no record)"
                      if len(first) < len(cell) else f"accuracy by level: {text}")
     else:
         parts.append("accuracy by level n/a")
-    spawns = [s for r in known for s in r["routed"] if "escalated_from" in s]
-    # A redo with no run on record climbs from the level it would get unmarked, which never ran.
-    redone = sum(bool(s["escalated_from"]) and s.get("on_record") is not False for s in spawns)
-    parts.append(f"escalated {redone} of {len(spawns)} spawns" if spawns else "escalation n/a")
+    # A row counts its redos, and one written before the router's 0.3.0 has them on each spawn, where a redo with no run on
+    # record climbs from the level it would get unmarked, which never ran.
+    counted = [r for r in known if r.get("redos") is not None]
+    spawns = [s for r in known if r.get("redos") is None for s in r["routed"] if "escalated_from" in s]
+    redone = sum(r["redos"] for r in counted) + sum(bool(s["escalated_from"]) and s.get("on_record") is not False for s in spawns)
+    told = len(spawns) + sum(len(r["routed"]) for r in counted)
+    parts.append(f"escalated {redone} of {told} spawns" if told else "escalation n/a")
     return ", ".join(parts)
 
 
@@ -1091,7 +1093,7 @@ def _notes(results: Results) -> list[str]:
            "no_start": "run(s) are set aside, outside the results, because `claude` stopped before its stream began "
                        "(no `system/init` event and no result), as when the sandbox can't start",
            "router_silent": "router run(s) are set aside, outside the results, because a subagent ran but the "
-                            "router's ledger holds no spawn row, so its hooks never acted",
+                            "router has no call on record, so its hooks never acted",
            "plugin_changed": "router run(s) are set aside, outside the results, because a file of the plugin copy "
                              "they loaded was added, changed or removed during the run"}
     unserved = [row for row in found if row.get("limited_reason") not in own]
@@ -1309,10 +1311,9 @@ def _page(results: Results, summary: list[dict]) -> dict:
         "agent of that type that only ran the check counts too, and work sent back as a message to the same "
         "subagent doesn't. For a router "
         "configuration, accuracy by level is the pass rate of the runs whose spawns all got one level, grouped by "
-        "that level; the cell says how many runs it left out. Escalated counts the spawns whose ledger row names the "
-        "level of a run they redo (`escalated_from`, unless `on_record` is false, since then no run at that level is "
-        "on record), over the spawns whose row says either way. Both "
-        "come from the run's `routed` line, and n/a means no run in the cell has it.", ""]
+        "that level; the cell says how many runs it left out. Escalated counts the spawns the router started above a run "
+        "they redo, over the spawns it says so for. Both come from what the router kept of the run (`routed` and "
+        "`redos`, or in an older row each spawn's `escalated_from`), and n/a means no run in the cell has it.", ""]
     commands = [
         "```bash",
         "python3 bench/run.py --tasks <ids> --configs <ids> --runs <n> --budget <usd> --max-total <usd> "
@@ -1436,9 +1437,8 @@ def _page(results: Results, summary: list[dict]) -> dict:
         "router configuration passes `--plugin-dir`, from a copy of `plugins/model-router` made once when the "
         "batch starts. Each raw line records the hash of the plugin "
         "it loaded in `plugin_hash`, null with no plugin.",
-        "- The router keeps state (model health and its ledger) in its plugin data folder, inside the run's own "
-        "config folder, so every router run starts from an empty one and its data goes when the scratch copy does. "
-        "For a router run the raw line records the count of ledger rows with event `gate` in `gate_events`.",
+        "- The router keeps state (model health and its counts) inside the run's own "
+        "config folder, so every router run starts from an empty one and its data goes when the scratch copy does.",
         "- Sessions are saved in the run's own config folder, as Claude Code saves them by default, so the "
         "router's Stop check can read the transcripts and see a test run, the subagents' included. They go with "
         "the scratch copy. A run that failed or had a denied tool call keeps them in `transcripts/` beside its "

@@ -35,7 +35,10 @@ test('a clock moved back leaves an outage no longer than a day', () => {
 })
 
 test('only an error that points at the model counts', () => {
-  for (const [error, isModel] of [['404 not_found_error', true], ['claude_code_version_too_old', true], ['529 overloaded_error', false],
+  for (const [error, isModel] of [['API Error: 404 not_found_error: model: claude-fable-9', true], ['API Error: 400 Claude Code 2.1.219 does not support this model; version 2.1.255 or newer is required. (claude_code_version_too_old)', true],
+    ["Agent terminated early due to an API error: There's an issue with the selected model (claude-fable-9). It may not exist or you may not have access to it. (error type model_not_found, HTTP 404, request id req_1, model sent to the API: claude-fable-9)", true],
+    ['API Error: 403 permission_error: model: claude-fable-9', false], ['API Error: Rate limit reached', false], ["The user doesn't want to proceed with this tool use", false], ['model User is invalid', false],
+    ["Agent type '404 not_found_error' not found. Available agents: general-purpose, Explore, model_not_found", false], ['404 not_found_error', true], ['claude_code_version_too_old', true], ['529 overloaded_error', false],
     ["Agent type 'model_not_found' not found. Available agents: a, b", false], ['AWS authentication failed: token expired', false]] as const) {
     assert.equal(isModelError(error), isModel, error)
   }

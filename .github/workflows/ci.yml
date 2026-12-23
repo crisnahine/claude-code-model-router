@@ -84,6 +84,25 @@ jobs:
         shell: bash  # the same quoting on every OS; node expands the glob itself
         run: node --experimental-strip-types --test "tests/mod/*.test.ts"
 
+  scripts:
+    # What the settings hooks start: the router's bundle, and the two shell scripts under the shells Linux systems use as sh.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: The bundle is what its source builds to
+        run: sh tools/bundle.sh --check
+      - name: The shell scripts under dash and BusyBox
+        working-directory: tests
+        run: |
+          command -v dash busybox || { sudo apt-get update && sudo apt-get install -y dash busybox; }
+          MODEL_ROUTER_SHELLS="dash bash busybox" python3 -m unittest -v test_guard
+
   typecheck:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -121,22 +140,16 @@ jobs:
         run: claude plugin validate --strict plugins/model-router
       - name: Render tests
         run: claude plugin test plugins/model-router
-      - name: Read every option this version lists as the plugin's table does
-        working-directory: tests
-        # A skip prints "OK (skipped=1)", so only a run that checked the table passes.
-        run: |
-          python3 -m unittest test_launch_environment.ArgumentsReadAsClaudeCodesParserReadsThem.test_every_option_claude_code_lists_is_in_the_table_with_what_it_takes 2>&1 | tee result.txt
-          grep -qx OK result.txt
 
   probe:
-    # The launcher, the mod and the hooks on the real binary, with a local endpoint in place of the model.
+    # The mod, the settings hooks and their scripts on the real binary, with a local endpoint in place of the model.
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         claude-code: ["2.1.354", "2.1.355"]
     runs-on: ${{ matrix.os }}
-    # Five sessions of the live probe and check, each held to 330 s by the tools themselves, seven of the skill probe,
+    # Five sessions of the live probe and check, each held to 330 s by the tools themselves, three of the skill probe,
     # each held to 150 s, and the setup.
     timeout-minutes: 55
     steps:

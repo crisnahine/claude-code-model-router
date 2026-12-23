@@ -13,10 +13,10 @@ body:
     validations:
       required: true
   - type: input
-    id: python
+    id: node
     attributes:
-      label: Python version
-      description: The output of `python3 --version`, or `python --version` if that is the one on your PATH.
+      label: Node.js version
+      description: The output of `node --version`. Needed only where your organization blocks mods, so say "none" where you have no Node.js.
     validations:
       required: true
   - type: input
@@ -29,7 +29,7 @@ body:
   - type: textarea
     id: models
     attributes:
-      label: Output of /model-router:models
+      label: Output of /model-router models
       description: Run it in the session where the problem happened and paste what it prints. It shows file paths, so edit out anything private.
       render: text
     validations:
