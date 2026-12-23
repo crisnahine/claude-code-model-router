@@ -4,7 +4,7 @@
 
 # Glossary
 
-What the project's own words mean. The [guide](GUIDE.md) says how to use each thing, and [ARCHITECTURE.md](ARCHITECTURE.md) where its code is.
+What the project's own words mean, as these pages use them.
 
 ## The plugin
 
@@ -16,57 +16,51 @@ What the project's own words mean. The [guide](GUIDE.md) says how to use each th
 
 **Cap**: the `max_tier` option, the strongest model an agent may run on.
 
-**Clamp**: to move a pick to the strongest usable model at or under it, or to the next one up where there is none.
+**Clamp**: to move a pick that isn't usable to the next usable model up, as far as the session's own, or to the strongest one under it where there is none.
 
-**Delegation**: the main conversation handing work to agents. The router leaves it to Claude, unless the `delegation` option is `on`.
-
-**Delegation note**: with `delegation` at `on`, what Claude reads once in a conversation that has done a lot of work with no agent. It says which work suits an agent, and brings the table when Claude doesn't have it.
+**Delegation note**: with `delegation` at `on`, what Claude reads once in a conversation that has done a lot of reading, editing and running of its own with no agent. It says which work suits an agent.
 
 **Exact ID**: a full model ID, such as `claude-opus-5-6`, in place of an alias.
 
 **Family**: all versions of one model: Haiku, Sonnet, Opus or Fable. The options call it a tier.
 
-**First-run line**: the strongest model a call gets when it names none and is no redo: the strongest usable one below the session's model.
-
 **Floor**: the `min_tier` option, the weakest model an agent may run on. A cap weaker than the floor wins.
 
 **Fork**: an agent that starts with a copy of the conversation and runs on its model. A skill with `context: fork` starts an agent too.
 
+**Guide**: the short text Claude reads in the Agent tool's description, or in a note where mods are blocked. It says which model fits which work.
+
 **Held**: kept inside a limit. A held value of a project's file is one the router didn't apply.
 
-**Ladder**: the levels in order, each with its model and effort. The pane draws the models as one.
+**Ladder**: the levels in order, each with its model and effort. The pane draws the models as one, the strongest on top.
 
-**Level**: how much reasoning a piece of work needs: lookup, standard, complex, hardest or frontier. Each level has a model and an effort.
+**Level**: a model with an effort: lookup, standard, complex, hardest or frontier. A rule can lift an agent to one.
 
 **Limits**: the cap and the floor together.
 
 **Mod**: plugin code that runs inside Claude Code. Model Router's mod does the whole job where Claude Code loads it.
 
-**Model health**: what earlier runs showed of each model: errors, and runs that went to another model.
+**Model health**: what earlier runs showed of each model: whether it was available, and whether Claude Code ran another one in its place.
 
-**Override file**: `model-router.json`, in your `~/.claude` folder or in a project's `.claude` folder. It changes models, levels and rules. A project's file can only raise a call.
+**Override file**: `model-router.json`, in your `~/.claude` folder or in a project's `.claude` folder. It changes models, levels and rules. A project's `model-router.json` can only raise a call.
 
 **Pane**: the view that `/model-router view` opens, with the models and the agents that ran on each.
 
-**Pick**: the model and effort the router chooses for a call.
+**Pick**: the model a call runs on once your rules and limits are applied, and the effort where the router sets one.
 
 **Pin**: a model set outside the call: in an agent's own file, or by an environment variable for many agents at once.
 
-**Read-only agent**: one that can't edit, write or run commands, and the built-in Explore, Plan, web-fetch and claude-code-guide. A call to one that names no model runs at lookup.
-
 **Recommended setup**: a model, with the lowest effort for it, that suits a session that plans and delegates: Opus or Fable at `medium`, or Sonnet at `high`.
 
-**Redo**: a call whose `description` starts with "Redo:". It runs one step above the run it repeats, effort first, then the model.
+**Redo**: a call whose `description` starts with "Redo:". It runs on the session's own model where the run it repeats was on a weaker one, and with more effort where it wasn't.
 
 **Registry**: the models and levels the router knows, from `config/models.json` and the override files.
 
-**Role agent**: one of the plugin's five agents: `scout`, `verifier`, `implementer`, `architect` and `reviewer`. Each has its own model and effort.
+**Role agent**: one of the plugin's five agents: `scout`, `verifier`, `implementer`, `architect` and `reviewer`. Each has its own model.
 
-**Routed around**: left out for a day, after two calls failed on the model or two runs went to another one. Calls go to another model meanwhile.
+**Routed around**, or resting: left out for a day, because two calls in a row failed on a model that isn't available to you, or Claude Code twice ran another one in its place. An overload doesn't count.
 
 **Rule**: an override file's entry for one agent: a `model`, a `level`, or `route: false` to leave the agent alone.
-
-**Session bound**: with no cap set, the strongest model a call may run on: the session's own, or a stronger one you asked for.
 
 **Session check**: the question a new session asks when it runs below the recommended setups. It is off unless the `session_check` option is `ask`.
 
@@ -80,25 +74,23 @@ What the project's own words mean. The [guide](GUIDE.md) says how to use each th
 
 **Step guard**: the part of the mod that holds each request of a running agent to the limits, whatever started the agent.
 
-**Stop check**: the ask Claude gets before it ends a turn when an agent changed files and nothing has checked them since. The `verify_gate` option turns it off.
+**Stop check**: the ask Claude gets before it ends a turn when an agent changed code and no check has run on it since. The `verify_gate` option turns it off.
 
 **Strength**: a model's place in the ranking, from Haiku at 1 to Fable at 4.
 
-**Table**: the list Claude reads of which model and effort fits which kind of work.
+**Teammate**: an agent of an agent team, which works beside the main conversation. It keeps the model it starts on.
 
-**Teammate**: an agent of an agent team, which works beside the main conversation. It starts no lower than standard.
+**Unchecked work**: code an agent changed that no test, type check, linter or review has covered since.
 
-**Unchecked work**: project files an agent changed that no test, type check, linter or review has covered since.
+**Unnamed call**: a call that names no model. It runs on the model in the agent's file, else on `CLAUDE_CODE_SUBAGENT_MODEL`, else on its conversation's. The built-in Explore goes to Haiku, and your `unnamed` setting can put a call on a cheaper model.
 
 **Usable**: inside the limits, open in your model lists (`availableModels` and `deniedModels`), and not routed around.
-
-**Work call**: a tool call of the main conversation that reads, searches, edits, runs a command or fetches a page. These count toward the delegation note.
 
 **Workflow stage**: an agent that a workflow script starts.
 
 ## The benchmark
 
-**Baseline**: a way of running Claude Code without the router, in `bench/configs.json`: `defaults-plain` (no plugin, the brief alone) and `defaults` (no plugin, told to delegate, subagents on the session model). A forced-model arm such as `haiku-high` is a control: the page prints it for reference and it sets no status or rank.
+**Baseline**: a way of running Claude Code without the router, in `bench/configs.json`: `defaults-plain` (no plugin, the brief alone) and `defaults` (no plugin, told to delegate, subagents on the session model). A forced-model arm such as `haiku-medium` is a control: the page prints it for reference and it sets no status or rank.
 
 **Broken run**: a run whose pass check broke, by exiting 2 or failing to start (`run.grade`). It is left out of the tables and counted in a note.
 
@@ -108,7 +100,7 @@ What the project's own words mean. The [guide](GUIDE.md) says how to use each th
 
 **Pass check**: a task's script that grades a run: exit 0 solved, 2 broken, any other exit or a timeout not solved (`run.grade`).
 
-**Rows file**: a results file, one JSON row per run (`bench/rowfile.py`). A file that is not UTF-8, a line that is not a JSON object and a row with a bad field are refused with their file and line. A bad field is a `task` that is missing or not a string, or a `task_revision` that is not an integer.
+**Rows file**: a results file, one JSON row per run (`bench/rowfile.py`). A line that is not JSON and a row of another format are refused with their file and line. `analyze.py` also refuses a row without its run, config, pass or cost, a cost that is not a finite number, and a second row of one run.
 
 **Saturated**: a class where an exact one-sided test at 5% can't tell `haiku-medium` from `defaults`, with 10 or more runs each (`analyze._quality`).
 

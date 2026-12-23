@@ -1,73 +1,113 @@
 <!-- Page head, written by tools/docs_assets.py: edit PAGES in tools/docs_pages.py, then run it. -->
-<p align="center"><a href="README.md">Model Router</a> &nbsp;&middot;&nbsp; <a href="docs/README.md">Documentation</a> &nbsp;&middot;&nbsp; Previous: <a href="docs/ROADMAP.md">Roadmap</a> &nbsp;&middot;&nbsp; Next: <a href="CONTRIBUTING.md">Contributing</a></p>
+<p align="center"><a href="README.md">Model Router</a> &nbsp;&middot;&nbsp; <a href="docs/README.md">Documentation</a> &nbsp;&middot;&nbsp; Previous: <a href="docs/TESTING.md">Testing</a> &nbsp;&middot;&nbsp; Next: <a href="CONTRIBUTING.md">Contributing</a></p>
 <!-- End of page head. -->
 
 # Changelog
 
-## 0.3.0 - 2026-12-23
+## 0.3.0 - 2026-12-24
 
-This release needs Claude Code 2.1.357 or later, and Claude Code 2.1.323 to 2.1.356 refuse to load it. Run `claude update` first. Model Router supports only the newest Claude Code, 2.1.357 when this version's checks began.
+This release needs Claude Code 2.1.355 or later. Versions 2.1.323 to 2.1.354 refuse to load it, so run `claude update` first. Model Router supports the newest Claude Code of each app: 2.1.357 in the terminal and VS Code, and 2.1.355 in the desktop app, when this version's checks began.
 
-Model Router is rebuilt. It no longer needs Python, it follows new model versions by itself, and its view is redrawn for the terminal, the desktop app, VS Code and the phone. What it asks of you:
+Model Router is rebuilt. Claude now chooses each agent's model by a short guide, with the work in view, and the plugin holds that choice to your rules and limits. It no longer needs Python, it follows new model versions by itself, and its view is redrawn.
 
+### What to do
+
+- **You left `max_tier` at `none`?** Agents can cost more now, so set it to the strongest model you want to pay for. An agent nobody named a model for ran on Sonnet, and now runs on your session's own model. A model that Claude or a skill names is no longer held to your session's either: a call that names `fable` runs on Fable.
+- **You want Sonnet back for agents nobody names a model for?** Put `{"unnamed": {"needs": 2, "effort": "medium"}}` in `~/.claude/model-router.json`.
+- **You liked the question about the model as a session starts?** It is off now. `/model-router check on` brings it back.
 - **Your organization blocks mods?** Install Node.js 18 or later on each machine. Routing there needed Python before.
-- **You use `/model-router:usage` or `/model-router:models`?** They are `/model-router usage` and `/model-router models` now. The usage history starts fresh.
-- **You use Claude Code through a cloud provider?** `haiku` can run an older model than 0.2.9 gave you: see [below](#cloud-providers).
-
-### It no longer pushes for agents
-
-Model Router now leaves it to Claude when to start an agent. Until Claude starts one, the plugin says nothing and adds nothing to the conversation. The versions that pushed cost 1.68 times as much as plain Claude Code on the same 18 tasks and took 2.36 times as long, and solved about the same share.
-
-- `delegation` is `off` by default. `on` gives Claude one note in a conversation about which work suits an agent, and refuses nothing. `strict` is gone, with its refusals. A saved `strict` counts as `off`.
-- `session_check` is `off` by default. `/model-router check on` brings the question back.
-- Claude gets the table of models with its first agent's result, never at a prompt.
-- The pane has no hand-off gauge.
+- **You use `/model-router:usage` or `/model-router:models`?** They are `/model-router usage` and `/model-router models` now. The usage history starts fresh. 0.2.9's own files, such as `ledger.jsonl` and `state.json`, stay in `~/.claude/plugins/data/model-router-*/`, and you can delete them.
+- **You use Claude Code through a cloud provider?** `haiku` can run an older model than 0.2.9 gave you: see "Cloud providers".
 
 ### New
 
-- **A view you can read at a glance.** The models are drawn as a ladder with a mark for each agent on the one it runs on, live while it works. Where the router moved an agent, a line shows from where to where, and the reason stands beside it in plain words. In the apps the same view has cards and buttons.
-- **New models without an update.** The plugin keeps no list of model versions. It asks for `haiku`, `sonnet`, `opus` or `fable`, and Claude Code picks the version, the newest one on the Anthropic API.
-- **One command.** `/model-router` says how the routing stands, and with `on`, `off`, `view`, `usage`, `models`, `explain`, `policy` or `check` does the rest.
+- **A guide for choosing the model.** Claude reads it in the Agent tool's own description, where it writes the call. Haiku is for finding things and running checks, and Sonnet for writing one well-scoped thing to a settled brief that a check can test. Everything else stays on your session's model, or in a Fable session goes to Opus where it is routine.
+- **New models without an update.** The plugin asks for `haiku`, `sonnet`, `opus` or `fable`, and Claude Code picks the version.
+- **A view you can read at a glance.** The models are drawn as a ladder with a mark for each agent on the one it runs on, live while it works. Where the router moved an agent, a line shows from where. In the apps the same view has cards and buttons.
+- **One command.** `/model-router` says how the routing stands. With `on`, `off`, `view`, `usage`, `models`, `explain`, `policy` or `check` it does the rest.
+
+### Changed
+
+- **An agent whose call and file name no model runs on your session's model.** From Opus or Fable, 0.2.9 ran it on Sonnet, or on Haiku where the agent only reads. The built-in Explore still runs on Haiku. The `unnamed` setting now covers agents that only read too.
+- **The effort is Claude Code's own.** The router sets one only for a redo, by a rule's `level` or by `unnamed`. The reviewer and the architect name none any more.
+- **A redo goes to your session's model first**, where the run it repeats was on a weaker one. There it gets one more step of effort. 0.2.9 raised the effort of the weaker model first.
+- **It no longer pushes for agents.** `delegation` is `off` by default. It was `strict`, which is gone with its refusals, and a saved `strict` counts as `off`. `on` gives Claude one note in a conversation about which work suits an agent.
+- **The check before a turn ends** asks only about code an agent changed, and for the project's own check. It no longer asks for a review of a document, data or an answer.
+- **Your word stands.** Where you ask for a model in a prompt, a call that names it runs on it, also over your own rule for that agent. "I want opus for the review" counts now too, and not only a sentence that starts with "use". Else your rule's model stands over the one Claude chose.
+- **It keeps each agent call's short description**, such as "Check payroll export", in plain text on your machine, to find the run a redo repeats. 0.2.9 kept only a hash of it. [SECURITY.md](docs/SECURITY.md#the-description-of-an-agent-call) says where and for how long.
+- **A project's files** still raise an agent no higher than your session's model where you set no `max_tier`. While that model isn't known yet, Opus is now the most. A project's settings that can't be read refuse an agent only where you set a limit.
 
 ### Where mods are blocked
 
-Where managed settings set `allowManagedModsOnly`, the plugin's settings hooks run the same router with Node.js, and still pick a model and an effort for each agent. Without Node.js a small script holds agents to your `max_tier` and `min_tier`, picks nothing, and says so at a session's first prompt. The view, the session check and the note about agents need the mod.
+The plugin's settings hooks now run the same router with Node.js, and Claude gets the guide as a note at the first prompt. Without Node.js a small script holds agents to your `max_tier` and `min_tier`, picks nothing, and says so at a session's first prompt. The view, the session check and the note about agents need the mod. The guide has [the full comparison](docs/GUIDE.md#where-mods-are-blocked).
 
-Under a limit, a skill that starts an agent of its own runs there only where its model is known to be inside. That now covers skills in a project's subfolders, in any installed plugin, and those that answer to another name than their folder's. A skill typed before the session's first answer may be refused, since the session's model isn't known yet: send another prompt first. Not covered there: plugins and folders given with `--plugin-dir` or `--add-dir`.
+Under a limit, a skill that starts an agent of its own runs there only where its model is known to be inside. That now covers skills in a project's subfolders and in any installed plugin, and Claude Code's own `/code-review` and `/review`. A skill typed before Claude's first answer may be refused, since the session's model isn't known yet: ask for it in words, or send another prompt first.
 
 ### Cloud providers
 
-[Claude Code's own table](https://code.claude.com/docs/en/model-config.md#model-aliases) decides which version a name runs. At this release:
+[Claude Code's own table](https://code.claude.com/docs/en/model-config#model-aliases) decides which version a name runs. At this release:
 
-- `haiku` runs Haiku 4.5 on Amazon Bedrock, Claude Platform on AWS, Google Cloud and Microsoft Foundry. Except on Bedrock's Mantle endpoint, the 0.2.9 mod asked for Haiku 5.5 there.
+- `haiku` runs Haiku 4.5 on Amazon Bedrock, Claude Platform on AWS, Google Cloud and Microsoft Foundry, and it can on a Claude apps gateway. The router then keeps Explore on your session's model, and the guide doesn't name Haiku. Except on Bedrock's Mantle endpoint and on a Claude apps gateway, the 0.2.9 mod asked for Haiku 5.5 there.
 - On Bedrock in the EU and Asia Pacific, `sonnet` runs Sonnet 4.5 and `opus` runs Opus 5.5 until your account lists the 5.6 version under a regional prefix. The 0.2.9 mod moved `sonnet` to Sonnet 5.5 once it saw Sonnet 4.5 run.
 
-To choose the version yourself, set `ANTHROPIC_DEFAULT_HAIKU_MODEL` or `ANTHROPIC_DEFAULT_SONNET_MODEL` under `env` in `~/.claude/settings.json` to a model ID your account can use, or on Foundry to your deployment's name. Model Router follows it, and `max_tier` and `min_tier` go by the model it names. It applies to all of Claude Code: on Bedrock, Google Cloud's Agent Platform and Foundry, the Haiku one also moves background tasks, such as session titles, to Haiku.
+To choose the version yourself, [set the name's variable](docs/GUIDE.md#third-party-providers).
 
 ### Removed
 
-- The "saved" figure in the view. It priced every agent's tokens at the session model's rates, also for agents the router never moved, and in our benchmark it was far from the real difference. The view shows what the agents cost, by Claude Code's own estimate.
+- The table of models and efforts that Claude read with its first agent. The guide takes its place.
+- The "saved" figure in the view. It priced every agent's tokens at the session model's rates, also for agents the router never moved, so it didn't show what routing saved.
+- The hand-off gauge in the pane.
 - The Python launcher and everything behind it.
 
 ### Fixed
 
-- Security fix: a project's `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` could skip your `min_tier`. With no `max_tier`, before the session's model was known, a call to an agent with no file crashed the hook, and the call started. It is now refused.
-- Security fix: a repository whose settings point a model name past your limits gets a refusal that says what to change.
-- `max_tier` and `min_tier` hold in more places: where managed settings deny the version a model name would run, for an agent file whose `name` is written in another form of YAML, for a skill with `model: inherit`, and for skills in a folder that `.claude/settings.local.json` adds.
-- An agent given with `--agents`, or one of a plugin given with `--plugin-dir`, keeps the model and effort its author chose. The router couldn't find its file and ran it on Sonnet.
-- The built-in `web-fetch` and `claude-code-guide` agents stay on Haiku, as Claude Code runs them. A limit no longer refuses a skill that starts Explore or Plan where the session's model is inside it.
-- With more than 40 agents at once, the first ones lost the record a redo climbs from. 200 are kept now.
+Limits:
+
+- Security: a project's `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` could skip your `min_tier`. It is refused now.
+- Security: a repository whose settings point a model name past your limits gets a refusal that says what to change.
+- Security: that covers a name that says nothing of its model, such as `team-large`. Under a limit no agent runs on one that only a project's settings give, so put the same line in your own settings if you want it.
+- Security: a project's settings can't make a session on a strong model count as a weaker one, which let a fork start past `max_tier`.
+- Limits also hold where managed settings deny the version a model name would run, for a skill with `model: inherit`, for skills in a folder that `.claude/settings.local.json` adds, and for an agent named another way, such as `general_purpose`.
+- They hold again where Claude Code unloads the mod in mid-session: the settings hooks take over.
+- An agent held to another model has its conversation summarized on that model too.
+- `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` decides also where a workflow's script names a model, and `inherit` there counts as unset.
+- Where mods are blocked, managed settings from several sources count as Claude Code applies them, the ones your organization's server sent among them. A `max_tier` given with `--settings` holds.
+- Also there, a project's huge settings, its file names or its variables can't stall the router or hide a setting from it.
+- Also there, a skill is judged by the file Claude Code runs for its name, so a plain one is no longer refused over another that shares its name.
+- Without Node.js, a skill or a command runs under a limit only where its file shows in plain lines that it starts no agent. Any other is refused, with what to do.
+
+Models and effort:
+
+- An agent given with `--agents`, and one of a plugin given with `--plugin-dir`, keep the model and effort their author chose.
+- The built-in `web-fetch` and `claude-code-guide` agents stay on Haiku.
+- Your model lists read as Claude Code reads them. Where one names only versions, such as `claude-sonnet-5-5`, an agent runs on the one that Claude Code picks from them.
+- On Amazon Bedrock, the mod sends no ID from your model lists that names no model there or belongs to another part of the world.
+- An effort cap for an older version no longer lowers agents that run the current one.
+- A gateway's model name in your own model variables is kept where you set no limit.
+- A model that rests after failed calls no longer gets agents refused. A background agent's failed model is noticed too. A project that chose the failing model takes it away from no other project.
+
+Checks of agents' work:
+
+- A check that was refused, never started or found no tests no longer counts as one, and neither does a format check. A run of the changed file or package does.
+- Tests that fail for the agent that changed the code still bring the ask. So do tests whose failure a pipe hides (`npm test | tail`), and tests in the background that the agent never read to the end.
+- What an agent's shell changed is told apart from what Claude or another tool changed meanwhile. Changes under `.github`, and to files Git tracks whose name starts with a dot, no longer go unmentioned.
+- A teammate that waits for a message no longer holds back the ask.
+
+Sessions and usage:
+
+- An agent keeps its effort and its figures through `/clear`, a reload or hundreds of other agents, and usage loses none as a session ends or as several write at once.
+- The pane fits a narrow terminal and a narrow side bar, reads as plain text in screen reader mode, and counts the agents it has no room for.
 - A session started with a prompt, as `claude "fix the tests"`, no longer gets the session check's question in the middle of its first turn.
-- `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` decides each workflow agent's model, also where the script names one. The router took the script's word for it, and gave the agent the effort of the wrong model.
-- A refusal, a held note or the note after a redo with no step left no longer says "None" where a call's effort or model isn't known.
-- The benchmark: the checks of 5 tasks could fail a right answer. They are mended, and all 100 runs of those tasks, in every arm, are graded again from the work they left. Model Router now has 95 of 96 runs solved, 93 before, and Claude Code's defaults 94, 92 before. The verdict stays "no difference shown". [BENCHMARKS.md](docs/BENCHMARKS.md) says what changed in each check and each arm.
+- Large agent files, folders whose links lead back to themselves, or thirty agents started at once no longer hold up a session.
+
+0.3.0 isn't measured yet: [BENCHMARKS.md](docs/BENCHMARKS.md) says where that stands.
 
 ## 0.2.9 - 2026-12-23
 
 This release needs Claude Code 2.1.354 or later. A call that names a model, and this plugin's reviewer and architect, now run on the model they name. The benchmark now asks whether routed cheaper subagents solve tasks as well as all-Opus ones, for less. Without the mod, the limit checks now cover plugins loaded with no install record, skills changed since the start, nested skills and Windows.
 
 - A call that names a model is no longer held under the session's model the first time it runs, and neither are this plugin's `reviewer` and `architect`, which keep their files' Opus. From an Opus session a call that names `opus` runs on Opus. The session's model, `max_tier` and the lists still bound it. A call that names no model still goes no higher than the strongest model under the session's: Sonnet from Opus, Opus from Fable. A project's own skill or workflow script that names a model is lifted too, since the router can't tell it from Claude's call. A project's rule, agent file or `CLAUDE_CODE_SUBAGENT_MODEL` can't push a call that names a model, or the reviewer or architect, below what `max_tier` alone would give. The model tables Claude sees, at session start and in the delegation note, now go up to the model a call that names one gets.
-- The benchmark: 24 tasks, 4 runs each under 5 setups, 480 runs on Claude Code 2.1.351, every session on Opus and told to hand the work to subagents. As it ships, Model Router solved 93 of 96 runs against 92 for Claude Code's defaults (subagents inherit Opus), at 0.88 times the cost and 1.24 times the wall time, and the benchmark's verdict rule finds no difference. A wakeup is Claude Code's `ScheduleWakeup` tool, which resumes the session later. Without the time some runs sat waiting on a wakeup they had set, it took 0.97 times the wall time. Neither the 1.24 nor the 0.97 total is beyond noise. Comparing each task's median run, it was slower on 13 of the 24 tasks (14 without the waits), and the median task ratio was 1.09 (1.22 without), also within noise. It had 12 runs sit on a wakeup against 4 for the defaults. Its runs cancelled none of the wakeups they set, while `plugin-held` runs cancelled 5 of 11 (`plugin-held` is a patched copy of the plugin), so in headless use (`claude -p`) that wait may be part of its wall time. That pattern was found after the fact, so it is only a hint. On the 5 security-review tasks it cost 1.22 times the defaults, beyond noise, since its reviewer runs on Opus. With every subagent on Haiku 90 of 96 were solved, so the tasks mostly don't tell models apart. `docs/BENCHMARKS.md` has every table, and the raw rows are in `bench/results/`.
+- The benchmark: 24 tasks, 4 runs each under 5 setups, 480 runs on Claude Code 2.1.351, every session on Opus and told to hand the work to subagents. As it ships, Model Router solved 93 of 96 runs against 92 for Claude Code's defaults (subagents inherit Opus), at 0.88 times the cost and 1.24 times the wall time, and the benchmark's verdict rule finds no difference. A wakeup is Claude Code's `ScheduleWakeup` tool, which resumes the session later. Without the time some runs sat waiting on a wakeup they had set, it took 0.97 times the wall time. Neither the 1.24 nor the 0.97 total is beyond noise. Comparing each task's median run, it was slower on 13 of the 24 tasks (14 without the waits), and the median task ratio was 1.09 (1.22 without), also within noise. It had 12 runs sit on a wakeup against 4 for the defaults. Its runs cancelled none of the wakeups they set, while `plugin-held` runs cancelled 5 of 11 (`plugin-held` is a patched copy of the plugin), so in headless use (`claude -p`) that wait may be part of its wall time. That pattern was found after the fact, so it is only a hint. On the 5 security-review tasks it cost 1.22 times the defaults, beyond noise, since its reviewer runs on Opus. With every subagent on Haiku 90 of 96 were solved, so the tasks mostly don't tell models apart. The tables and the raw rows are in `docs/BENCHMARKS.md` and `bench/results/` of the tag `v0.2.9`. Corrected with 0.3.0: the checks of 5 tasks could fail a right answer. Graded again, Model Router solved 95 of 96 runs, the defaults 94, and every subagent on Haiku 91.
 - The bench judges a router and a patched copy of it each against the baseline they share, never reports a patched copy as the router itself, and names each plugin build with the arms that loaded it. It adds 15 tasks: research across superseded notices, rules with exceptions, cross-module reviews, multi-layer config, a deadlock, a payments race, a six-service upgrade and inbox and licence work. A kept copy of a run leaves out pipes, sockets, paths too long or too deep for the system, and blanks keys without following links, so one run's files never stop a batch. Each run's plugin copy gets fresh file times and is checked before and after the run. Each row records `wakeup_wait_ms`, the time the run sat idle until a `ScheduleWakeup` it set fired or the time limit stopped the run with it pending. Rows also record `wakeups_set` and `wakeups_cancelled`. `docs/BENCHMARKS.md` gives wall time with and without the waits, each arm's median task ratio and the cancel count. For each ratio it gives a 95% interval and a sign test on the tasks slower.
 - Security fix: the mod's step guard now holds a subagent request where `availableModels` or `deniedModels` blocks the tier it asks for, or `ANTHROPIC_DEFAULT_<FAMILY>_MODEL` runs that tier on a stronger model. The same goes for a list beside `modelOverrides`, where Claude Code judges an alias by the name the override gives. Such a request, a typed `/code-review` included, ran above `max_tier`. It now goes out on a permitted model inside the limits, by full ID where the alias isn't safe, or is answered with one line. The summary that compacts a long fork's conversation is now made on that model too, where it went out on the fork's own. If it can't be made, the fork goes on without it. Where Claude Code's built-in guard for organizations loads, those requests still go out on the fork's own model.
 - A subagent that `max_tier` or `min_tier` holds no longer stops after a compaction with a line that Claude Code moved it to another model. That came when its next request was as long as the one before.

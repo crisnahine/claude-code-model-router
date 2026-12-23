@@ -6,9 +6,9 @@
 
 ## Set up
 
-You need Node.js 22.15 or later, Python 3.9 or later and Claude Code 2.1.357 or later. The plugin is TypeScript and two shell scripts. Python runs only what is around it: the benchmark, the docs tools and their tests. Model Router supports only the newest Claude Code, 2.1.357 when this version's checks began.
+You need Node.js 22.15 or later, Python 3.9 or later and Claude Code 2.1.355 or later. The plugin is TypeScript and two shell scripts. Python runs only what is around it: the benchmark, the maintainer's tools and their tests. Model Router supports the newest Claude Code of each app: 2.1.357 in the terminal and VS Code, and 2.1.355 in the desktop app, when this version's checks began.
 
-Branch from `main`. To try a change in a session, run `claude --plugin-dir ./plugins/model-router`. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) shows where each part is and why it is that way.
+Branch from `main`. To try a change in a session, run `claude --plugin-dir ./plugins/model-router`. The desktop app runs a plugin from a folder under another name, so options you set in a terminal don't count there. Set them in the app. The page [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) shows where each part is and why it is that way.
 
 ## Checks
 
@@ -28,13 +28,14 @@ python3 bench/analyze.py "bench/results/*.jsonl" --out docs/BENCHMARKS.md --chec
 python3 tools/live_probe.py
 python3 tools/live_check.py --scripted
 python3 tools/skill_probe.py
+python3 tools/facts.py
 ```
 
-They call no model and spend nothing. The type check and the bundle need `npm` and the network, and install what they use in a temporary folder. The last three need `claude` on your `PATH`. CI runs all of them, the version check on pull requests only. [docs/TESTING.md](docs/TESTING.md) says what each checks.
+They call no model and spend nothing. The type check and the bundle need `npm` and the network, and install what they use in a temporary folder. The three `claude` commands and the last four need `claude` on your `PATH`, and the facts macOS or Linux. [docs/TESTING.md](docs/TESTING.md) says what each checks, and which of them CI runs where.
 
 - After a change under `hooks/core` or `classic`, run `sh tools/bundle.sh` and commit `scripts/router.mjs` with the change. The settings hooks run that file.
-- After a change to routing or delegation, run the paid [live evals](docs/TESTING.md#live-evals) before a release. CI has no job for them.
-- A change to the table of models also updates the eval cases and their graders. `tests/test_eval_cases.py` and `tests/mod/shipped.test.ts` check the cases with no model call.
+- After a change to routing or delegation, run the paid [live evals](docs/TESTING.md#live-evals) before a release.
+- A change to the table of models, or to the guide Claude chooses a model by, also updates the eval cases and their graders. `tests/test_eval_cases.py` and `tests/mod/shipped.test.ts` check the cases with no model call.
 
 A daily workflow compares Claude Code's releases and docs with `compat/baseline.json`, and opens one issue when something changed. Review it with `/refresh` in this repository, then run `python3 tools/upstream_check.py --baseline compat/baseline.json --write` in the same pull request. Its `newest` job validates and type-checks the plugin against the newest Claude Code. That job opens no issue, so a failed run is the only sign.
 
@@ -47,11 +48,11 @@ A daily workflow compares Claude Code's releases and docs with `compat/baseline.
 
 ## Rules
 
-- The plugin has no runtime dependencies. The mod imports nothing from outside the plugin. The settings hooks need a POSIX `sh`, and Node.js 18 or later for more than the limits.
+- The plugin has no runtime dependencies. The mod imports nothing from outside the plugin but Claude Code's own `claude-code`. The settings hooks need a POSIX `sh`, and Node.js 18 or later for more than the limits. CI runs them on 18.0.0, and the type check refuses an API that Node.js 18 lacks.
 - `hooks/core` decides, and writes what Claude reads. It starts nothing, reads no file and calls no Claude Code function, so the mod (`hooks/mod`) and the settings hooks (`classic`) give the same answer.
 - A failure lets the event go on. A bug may cost routing, never a tool call, an agent or a session. The exceptions are the refusals under `max_tier` or `min_tier`.
-- A claim about Claude Code or a model cites the newest official docs (`code.claude.com/docs`, `platform.claude.com/docs`) or the installed binary. Mark behavior with no primary source as observed, with the Claude Code version it was seen on.
-- `tools/docs_assets.py` writes the diagrams, the badges, the page heads, the cards in `docs/README.md` and the generated parts of the READMEs, the FAQ, the guide and the site. A hand edit there is lost. Change the script, or `PAGES` in `tools/docs_pages.py` for a new page, and run it.
+- A claim about Claude Code or a model cites the newest official docs (`code.claude.com/docs`, `platform.claude.com/docs`) or the installed binary. What none of them says is measured: add a case to `tools/facts.py` and name it where the docs say **measured**, or say there that it was measured by hand, and on which version.
+- `tools/docs_assets.py` writes the diagrams, the badges, the page heads, the cards in `docs/README.md` and the generated parts of the READMEs, this page, the FAQ, the guide and the site. A hand edit there is lost. Change the script, or `PAGES` in `tools/docs_pages.py` for a new page, and run it.
 - A code comment gives a reason the code can't show, in one line, with no ticket number and no history.
 
 ## Commits

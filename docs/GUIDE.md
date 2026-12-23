@@ -4,28 +4,32 @@
 
 # Guide
 
-When Claude starts an agent, Model Router checks which model and effort the agent gets. It fills in what the call leaves out and keeps the agent inside the limits you set.
+How to install Model Router, what you see, and what you can set. The [README](../README.md) says what it is and who needs it.
 
 - New here: [install it](#install-update-and-uninstall), then read [your first session](#your-first-session).
 - Change something: [Configuration](#configuration) lists the settings by task.
 - Something looks wrong: [Fix a surprise](#fix-a-surprise).
-- The rules in full: from [In a session](#in-a-session) on. The [glossary](GLOSSARY.md) explains the words, and [ARCHITECTURE.md](ARCHITECTURE.md) how it works inside.
+- The rules in full: from [Who decides the model](#who-decides-the-model) on. The [glossary](GLOSSARY.md) explains the words.
 
 ## Install, update and uninstall
 
 You need:
 
-- Claude Code 2.1.357 or later. `claude --version` shows yours, and `claude update` updates it.
-- `sh` on your `PATH`. macOS and Linux have it, and on Windows it comes with Git for Windows.
+- Claude Code 2.1.355 or later. In a terminal, `claude --version` shows yours and `claude update` updates it. The desktop app has a copy of its own: type `/status` in the Code tab and read the Claude Code row, and update the app if it is older.
+- `sh` on your `PATH`. macOS and Linux have it. On Windows it comes with Git for Windows, whose recommended setup leaves it off the `PATH`. Run `where.exe sh`, and if that prints no path, add `C:\Program Files\Git\bin` to your `PATH`. Without `sh` no settings hook starts, and [where mods are blocked](#where-mods-are-blocked) nothing holds your limits.
 - Node.js 18 or later on your `PATH`, only where your organization [blocks mods](#where-mods-are-blocked).
 
-Model Router supports only the newest Claude Code, 2.1.357 when this version's checks began.
+Model Router supports the newest Claude Code of each app: 2.1.357 in the terminal and VS Code, and 2.1.355 in the desktop app, when this version's checks began.
 
-To install it for your user, type this in Claude Code:
+To install it for all your projects, run this in Claude Code, in a terminal or in VS Code:
 
 ```text
 /plugin install model-router --marketplace crisnahine/claude-code-model-router
 ```
+
+In a terminal, if you paste it, press `y` to add the marketplace, then Enter on **Install for you**. If you type it out, it installs at once and asks nothing first. VS Code asks whether you trust the marketplace.
+
+In the desktop app, click **+** next to the prompt box and open the [plugin browser](https://code.claude.com/docs/en/plugins/install#install-a-plugin). Add the marketplace `crisnahine/claude-code-model-router` there, then add Model Router from it.
 
 The rest runs in your shell:
 
@@ -34,47 +38,46 @@ The rest runs in your shell:
 | Install it for one project | `claude plugin install model-router --marketplace crisnahine/claude-code-model-router --scope project`, or `--scope local` for you alone |
 | Update it | `claude plugin update model-router@claude-code-model-router` |
 | Turn it off, or on again | `claude plugin disable model-router@claude-code-model-router`, or `enable` |
-| Remove it | `claude plugin uninstall model-router@claude-code-model-router`. `--keep-data` keeps its data folder, and `--scope project` or `local` removes such an install |
+| Remove it | `claude plugin uninstall model-router@claude-code-model-router`. `--keep-data` keeps its data folder, and `--scope project` or `local` removes such an install. The usage history in `~/.claude/plugins/store/` stays: delete its file yourself |
 
 After one of these, run `/reload-plugins` in a session that is already open. To get updates on their own, turn on auto-update for the marketplace in the **Marketplaces** tab of `/plugin`.
 
 ## Your first session
 
-You can work as you did before. Nothing changes until Claude starts an agent. From then on:
+You can work as you did before. The status line and [the pane](#the-routing-pane) open with the session, the pane where your terminal is wide enough. The rest starts with Claude's first agent:
 
-1. **A pane and a line under each agent call.** Both say which model the agent runs on and why. ([In a session](#in-a-session))
-2. **A check at the end of a turn.** When an agent changed files and nothing has tested them since, Claude is asked once to run a check. This is the Stop check. ([The check before a turn ends](#the-check-before-a-turn-ends))
+1. **Claude picks the agent's model**, by the guide below.
+2. **A line under the agent call** says which model it runs on and why. ([In a session](#in-a-session))
+3. **A check at the end of a turn.** When an agent changed code and no check has run on it since, Claude is asked once to run one. This is the Stop check. ([The check before a turn ends](#the-check-before-a-turn-ends))
 
-With its first agent's result, Claude gets this table, and names a model and an effort for each agent after it:
+The guide is a short text that the plugin adds to the description of Claude's Agent tool, so Claude has it in view each time it starts an agent. It says:
 
-| Work | Model | Effort |
-| :- | :- | :- |
-| Finding, reading and listing | Haiku | `medium` |
-| Writing and fixing, to a brief that settles the approach | Sonnet | `medium` |
-| A judgment call with an open approach or no check to run: a design, a review, a rewrite | Opus | `high` |
+| Work | Model |
+| :- | :- |
+| Finding, listing or extracting what plainly stands in files or pages, or running checks and reporting | Haiku |
+| Writing or fixing one well-scoped thing to a brief that settles the approach, where a check can show it works | Sonnet |
+| Everything else: designs, reviews, open research, a cause nobody has found, conclusions drawn from what was read, larger builds, and any work whose faults no check would show | Your session's own model. In a Fable session, Opus gets larger builds and routine designs, reviews and research |
 
-A model Claude names runs no stronger than your session's own. To allow more, write a sentence that starts with "use", such as "Use opus for the review."
+If you, your `CLAUDE.md`, a skill or the agent's file names a model, the guide tells Claude to use that one.
 
-Two commands show what is going on. Neither costs a model turn, and only you see the answer:
-
-- `/model-router` says whether routing is on, your limits, and how many agent calls it changed.
-- `/model-router explain --model opus` says what a call that names Opus would run on, and why.
+To see what is going on, run `/model-router`. [Commands](#commands) lists what else it can tell you.
 
 ## Configuration
 
-Find your task here. Options are set in `/config`, or in VS Code with the **Configure options** gear on the plugin's row in `/plugins`.
+Find your task here. Options are set in `/config`: type the option's name, such as `max_tier`, in the search there. The row shows a longer title. In VS Code, open `/plugins` and choose **Configure options** under **⋯** in the plugin's row. In the desktop app, open **Plugins** in its settings, choose **Model Router** and then **Settings**. What you save there counts in new sessions.
 
 | You want to | Do this |
 | :- | :- |
 | Keep agents off costly models | Set `max_tier`, for example to `sonnet` |
 | Keep agents off Haiku | Set `min_tier` to `sonnet` |
-| Use a stronger model than your session's | Write "Use opus for this." in your prompt, or set `max_tier` to `opus` |
+| Use a certain model for one piece of work | Say so in your prompt: "Use opus for the review." ([More](#asking-for-a-model)) |
 | Have Claude told what agents are good for, on long work | Set `delegation` to `on` |
+| Leave the built-in Explore on the model Claude Code gives it: your session's own, or from Fable mostly Opus | `{"agents": {"Explore": {"route": false}}}` in your [override file](#rules-files) |
 | Skip the check at the end of a turn | Set `verify_gate` to `false` |
 | Be asked when a session starts on a weak setup | Run `/model-router check on` |
-| Fix one agent's model | Add it to your [override file](#rules-files): `{"agents": {"my-agent": {"model": "opus"}}}` |
+| Fix one agent's model | In your override file: `{"agents": {"my-agent": {"model": "opus"}}}` |
 | Leave one agent alone | `{"agents": {"my-agent": {"route": false}}}` in your override file |
-| Keep everyday work on Haiku, for the lowest cost | `{"levels": {"standard": {"needs": 1, "effort": "high"}}}` in your override file |
+| Run an agent on Sonnet when its call names no model | `{"unnamed": {"needs": 2, "effort": "medium"}}` in your override file |
 | Turn routing off for this session | Run `/model-router off`. `/model-router on` turns it back on |
 | Turn routing off everywhere | Set `routing_mode` to `off` |
 | Choose which version `haiku` or `sonnet` runs | See [Third-party providers](#third-party-providers) |
@@ -83,9 +86,9 @@ Find your task here. Options are set in `/config`, or in VS Code with the **Conf
 
 | Option | Values, the default first | What it does |
 | :- | :- | :- |
-| `routing_mode` | `auto`, `off` | `off` leaves every call as it is. Your limits, the notes and the checks stop too |
+| `routing_mode` | `auto`, `off` | `off` leaves every call as it is. Your limits, the guide, the notes and the checks stop too |
 | `max_tier` | `none`, `haiku`, `sonnet`, `opus`, `fable` | The strongest model an agent may run on. A stronger one is lowered to it |
-| `min_tier` | `none`, `sonnet`, `opus`, `fable` | The weakest model an agent may run on. A weaker one is raised to it at the same effort. If `max_tier` is weaker, `max_tier` wins |
+| `min_tier` | `none`, `sonnet`, `opus`, `fable` | The weakest model an agent may run on. A weaker one is raised to it. If `max_tier` is weaker, `max_tier` wins |
 | `verify_gate` | `true`, `false` | [The check before a turn ends](#the-check-before-a-turn-ends), and the notes about unchecked work |
 | `session_check` | `off`, `ask` | [The question](#the-session-check) when a session starts |
 | `delegation` | `off`, `on` | Whether Claude is told what [agents are good for](#delegation) |
@@ -111,24 +114,28 @@ Your override file is `~/.claude/model-router.json`, or `model-router.json` in `
 
 | Key | What it does |
 | :- | :- |
-| `agents.<name>.model` | The model for that agent, when the call names none. Use the name a call uses, such as `model-router:scout` |
-| `agents.<name>.level` | The lowest [level](#the-ladder) the agent runs at. A call below it is raised |
-| `agents.<name>.route` | `false` leaves the agent alone |
-| `levels.<level>.needs` | How strong a model the level needs: 1 is Haiku, 2 Sonnet, 3 Opus, 4 Fable |
+| `agents.<name>.model` | The model for that agent, also when Claude names another. A full ID, such as `claude-opus-5-5`, keeps that version. [Where mods are blocked](#where-mods-are-blocked) the hooks can write only a family's name, so there its usual version runs. Your limits, your own words in a prompt, a [redo](#redo), `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` and, for a workflow stage, `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` come before it. Use the name a call uses, such as `model-router:scout` |
+| `agents.<name>.level` | The lowest [level](#the-ladder) the agent runs at. A call below it gets that level's model and effort. For an agent whose file the router can't find, it counts only where it asks for more than your session has |
+| `agents.<name>.route` | `false` leaves the agent's call alone. With the mod, `max_tier` and `min_tier` still hold its requests. With the settings hooks and Node.js they don't. Without Node.js this key isn't read, and your limits hold |
+| `levels.<level>.needs` | How strong a model the level needs: 1 is Haiku, 2 Sonnet, 3 Opus, 4 Fable. Set for `standard`, it also stands in for `unnamed` when you have none |
 | `levels.<level>.effort` | The level's effort: `low`, `medium`, `high`, `xhigh` or `max` |
 | `models.<name>` | Adds or re-ranks a model, with a `strength` and a `cost`. The name must be one the Agent tool accepts |
-| `unnamed` | `needs` and `effort` for everyday calls that name neither a model nor an effort, in a session on a stronger model. Your own `levels.standard` turns it off |
+| `unnamed` | `needs` and `effort` for a call that names neither a model nor an effort, in a session on a stronger model. Without it, such a call runs on your session's model. It leaves out workflow stages, teammates, and agents that have a model of their own or say `inherit` |
+
+With `unnamed` set, the guide tells Claude to name your session's model for designs, reviews and the like, since leaving it out no longer means that model.
 
 A project can have a `.claude/model-router.json` too, with the same keys except `unnamed`. The nearest one from your start folder up to the repository's root counts. One over 64 KiB is not read.
 
-A project's file can only raise, so a cloned repository can't put its agents on weaker models:
+This file of a project can only raise an agent:
 
-- It raises an agent no higher than your session's model, or than `max_tier` when you set one.
-- Its rule is ignored for an agent that your own file has a `model` or `level` for.
+- It raises an agent no higher than your session's model, or than `max_tier` when you set one. Where Model Router can't tell your session's model, as with some gateways, Opus is the most.
+- Its rule for a model counts only when the call names none. It is ignored for an agent that your own file has a `model` or `level` for.
 - Its `route: false` is ignored.
 - A model it adds is never used while you have a limit set.
 
-`/model-router models` lists what a file had wrong, and what a project asked for and didn't get. To accept a project's rule in full, copy it into your own file.
+A project's other files can put an agent on a weaker model: its agent files, and variables such as `CLAUDE_CODE_SUBAGENT_MODEL` in its settings. `min_tier` holds against both. A call its model lists would lower runs on your session's own model, where that is inside your limits.
+
+`/model-router models` lists what a file had wrong, such as a misspelt key, or a comma too many, which drops the whole file, and what projects asked for in the last 7 days and didn't get. To accept a project's rule in full, copy it into your own file.
 
 ## Fix a surprise
 
@@ -137,20 +144,22 @@ Start with `/model-router explain`, and give it what the call named: `--agent NA
 | What you see | Why, and what to do |
 | :- | :- |
 | Claude starts no agent | That is Claude's own choice. Ask for agents in your prompt, or set [`delegation`](#delegation) to `on` |
-| You asked for Opus and got Sonnet | The sentence has to start with "use" and the model's name: "Use opus for this." [Other wordings don't count](#asking-for-a-stronger-model) |
-| An agent whose file says `opus` runs on Sonnet | From an Opus session, a first run goes [one model under the session's](#a-first-run-goes-under-the-sessions-model). Put the agent's file in `~/.claude/agents`, or add a rule for it |
-| An agent runs on a stronger model than you want | Claude named it, or it is a [redo](#redo). Set `max_tier` |
-| Every agent runs on one model | `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` is set. Unset it |
+| An agent ran on Sonnet or Haiku and you wanted Opus | Claude took the work for something a check can test, or for a search. Say "Use opus for this.", add a rule for the agent, or set `min_tier` |
+| Claude never picks a cheaper model | Claude may have had no work for one, or it has no guide because [there is nothing to choose](#the-guide-claude-reads). `/model-router policy` prints the guide where there is one |
+| A project's rule or agent file names a stronger model than your session's, and the agent doesn't get it | With no `max_tier`, a project raises no agent above your session's model. Set `max_tier` to the model you allow |
+| An agent runs on a stronger model than you want | Claude or the agent's file named it, or it is a [redo](#redo). Set `max_tier` |
+| Every agent runs on one model | `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` is `1`, and the model is in `CLAUDE_CODE_SUBAGENT_MODEL`. Unset both. With the second alone, only agents that nothing names a model for run on it |
 | "… can't start" | The message names the setting that would run the agent outside your limits, or the list that leaves no model open. Change that one, or `max_tier` or `min_tier` |
-| "this folder's … can't be read" | A project's settings file is broken in a way that could hide a model setting. Fix the file |
-| "Model Router stopped this agent before its next request" | Claude Code moved the agent to a model outside your limits, and none inside could take over. Start it again with a model inside them |
-| "Opus is resting after failed calls" | Two calls failed on it, or two runs went to another model. It is tried again after a day, or at once with `/model-router models reset` |
-| Claude keeps going to run a test when it seemed done | An agent changed files that nothing had checked. Set `verify_gate` to `false` to stop it |
-| An agent's shell changed files and no check was asked for | The folder is no Git working copy. Only edits made with file tools are seen there |
+| "this folder's … can't be read" | You set a limit, and a project's settings file that can't be opened could hide a model setting. Make the file readable. Where the mod runs, Claude Code's read of it failed or took too long, so try again first |
+| "Model Router stopped this agent before its next request" | Claude Code moved the agent to a model outside your limits, and none inside could take over. Start it again with a model inside them. With no limit set, a project's `fallbackModel` chain moved it to a model stronger than your session's: look at that chain in the project's settings |
+| "resting after failed calls" | Two calls in a row failed because the model isn't available to you, or Claude Code twice ran another one in its place. It is tried again after a day, or at once with `/model-router models reset` |
+| An agent fails with "Overloaded" | Claude Code had tried again several times by then. The router doesn't rest a model for that, since an overload passes. Set [`fallbackModel`](https://code.claude.com/docs/en/model-config#fallback-model-chains) in Claude Code to the models that take over. [Where mods are blocked](#where-mods-are-blocked), your limits don't hold a model that takes over, so name only ones inside them |
+| Claude keeps going to run a test when it seemed done | An agent changed code that nothing had checked. Set `verify_gate` to `false` to stop it |
+| An agent's shell changed files and no check was asked for | Such changes are found through Git, and [some go unnoticed](#the-check-before-a-turn-ends). Outside a Git working copy all of them do |
 | `haiku` runs an older Haiku | Your cloud provider's alias does that. [Set the version](#third-party-providers) |
 | The pane doesn't show | The terminal is narrower than 144 columns, or you closed it. Run `/model-router view` |
-| `/model-router` isn't a command | The mod isn't loaded. See [Where mods are blocked](#where-mods-are-blocked) |
-| "Model Router is off in this session" | Mods are blocked and Node.js is missing or too old. [Install Node.js 18 or later](#without-nodejs) |
+| `/model-router` runs `/model-router:route`, or Claude answers it as a prompt | The mod isn't loaded. See [Where mods are blocked](#where-mods-are-blocked) |
+| "Model Router is off in this session", or "Model Router's check failed at this prompt" | Mods are blocked and Node.js is missing or too old. [Install Node.js 18 or later](#without-nodejs) |
 | Nothing works in one repository | Its settings [turn the plugin off](#a-repository-can-turn-it-off) |
 | A script can't parse `--json` | `claude -p` puts `model-router: ` before the answer. [Cut it](#in-a-script) |
 
@@ -167,7 +176,7 @@ claude --settings '{"enabledPlugins": {"model-router@claude-code-model-router": 
 
 ## In a session
 
-You see these in a terminal, the desktop app, VS Code and on a phone. They are drawn for you alone: Claude doesn't read them and they cost no tokens. `claude -p` and the Agent SDK show none of them, and routing works there all the same.
+You see these in a terminal, the desktop app and VS Code. They are drawn for you alone: Claude doesn't read them and they cost no tokens. Routing works without them in `claude -p`, in the Agent SDK, and in a session you steer from a phone or claude.ai through Remote Control, whose terminal goes on drawing them. In the desktop app, a WSL session runs no plugin, and an SSH session runs only those installed on the other machine ([where mods run](https://code.claude.com/docs/en/plugins/mods/overview#where-mods-run)).
 
 ### The status line
 
@@ -177,23 +186,42 @@ One line under the prompt:
 ▁▃▅▇ routing on · 2 working · 1 failed · 4 done · $0.633 est.
 ```
 
+An app can cut this line short, so there it starts with what failed: `1 failed · 2 working · $0.633 est. · 4 done`. It says "routing on" only until the first agent, and "routing off" always.
+
+Where the router refuses every call, such as when a variable forces all agents onto a model above your limit, the line says "no agent can start", and the pane says why.
+
 ### The line under an Agent call
 
 ```text
-⏺ Agent(check the exports)
-  ▃ Sonnet 5.6 · from Opus: everyday work · medium effort · 7s · $0.040 est.
+⏺ Explore(find every webhook caller)
+  ▁ Haiku 5.5 · from Opus: it only finds and reads · medium effort · 21s · $0.004 est.
 ```
 
-It gives the model, why, the effort, and once the agent has run, its time and cost. "from Opus" means the call would have run on Opus without the router.
+It gives the model, why, the effort, and once the agent has run, its time and cost. "from Opus" means the call would have run on Opus without the router, or that the agent was moved off Opus after the call. With routing off there is no line.
 
 | Why | What happened |
 | :- | :- |
-| finding and reading, everyday work, work that needs judgment, the hardest work, when the others fall short | The router picked the model of that [level](#the-ladder) |
-| Claude picked it, a rule picks it, the agent's own model | The model was named, and the router kept it |
-| your limit is Opus, your minimum is Sonnet | `max_tier` or `min_tier` moved the call |
-| no stronger than this session | The call was held to [your session's model](#a-first-run-goes-under-the-sessions-model) |
-| a second try, one step up | It is a [redo](#redo) |
-| Opus is resting after failed calls | The router went around a model whose calls failed |
+| Claude picked it | The call named the model |
+| a rule picks it, a rule leaves it alone | A rule in an [override file](#rules-files) sets it or its least [level](#the-ladder), or keeps the router off this agent |
+| the agent's own model | The agent's file names it, or it is one of Claude Code's own agents that has a model |
+| it only finds and reads | The built-in Explore went to Haiku |
+| its conversation's model | It runs on the model of the conversation that started it |
+| Claude Code's own choice | Explore in a Fable session, where `haiku` is an older version. Claude Code runs it on Opus or on Fable, by how you connect |
+| your limit is Opus, your minimum is Sonnet | `max_tier` or `min_tier` moved the call there |
+| not allowed here | `availableModels` or `deniedModels` closes that model |
+| your minimum can't be held here | No model from `min_tier` up is open to this agent |
+| no other model is allowed here | Model lists close every model a call can name, so the call stays as it is |
+| set to another model here | A setting or variable runs that model as another one, which is outside your limits |
+| not used while a limit is set | Only a project's file names that model, so it [never runs under a limit](#rules-files) |
+| a project's file can't raise it higher | A project's rule, agent file or settings asked for a stronger model than [a project may set](#rules-files) |
+| the default for agents | `CLAUDE_CODE_SUBAGENT_MODEL` sets the model of an agent that nothing else names one for |
+| set for every agent | `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` is on. `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` does the same for every workflow agent |
+| its file can't be read here, this folder's settings can't be read | Model Router can't see what the file says, so the call stays as it is |
+| its conversation's model isn't known | Model Router can't place your session's model, as with some gateways. `session_family` tells it |
+| your limits don't know the model Claude named | The call named one Model Router can't place, so it runs on one that is inside your limits |
+| a second try, one step up | It is a [redo](#redo). It can also say "no step left", or what else decided it, such as "your limit is Sonnet" |
+| resting after failed calls | The router went around a model that [wasn't available](#fix-a-surprise) |
+| moved after the call | The call went out for the model after "from", and the agent runs on another one. Claude Code's own `fallbackModel` does that, and so does a limit you set while the agent works |
 
 Each family has one mark and one color: `▁` Haiku, `▃` Sonnet, `▅` Opus, `▇` Fable, and `◆` for any other. A terminal without UTF-8 gets `.`, `o`, `O`, `@` and `?`.
 
@@ -206,28 +234,32 @@ The pane opens when a session starts with you at the prompt. Claude Code shows i
 | Part | Shows |
 | :- | :- |
 | The top | Whether routing is on, your session's model and effort, and your limits |
-| The ladder | A line for each model, the strongest on top, with a mark for each agent on the one it runs on. An agent the router moved hangs from the model it would have had. At the right, the number of agents and their cost |
-| What needs you | Routing being off, or a model that rests after failed calls |
-| The agents | Those at work first, then the newest: state, task, time, cost, model, reason and effort. A click, or Enter, shows the full reason. VS Code and the phone have one **Show details** button for all |
+| The ladder | A line for each model, the strongest on top. Before the first agent it says what work each model gets. Then it has a mark for each agent on the one it runs on. An agent that was moved hangs from the model it would have had. At the right stand the number of agents and their cost |
+| What needs you | Routing being off, no agent being able to start, or a model that rests after failed calls |
+| The agents | Those at work first, then the newest: state, task, time, cost, model, reason and effort. A click, or Enter, shows the full reason. In a low window each agent is one line, and a click shows the rest. The agents come before the ladder there, and a line counts those with no room. VS Code has one **Show details** button for all |
 | Buttons | Turn routing on or off, try a resting model again, and close the pane |
 
-The marks are `●` working, `✓` done, `✗` failed, `■` stopped and `○` waiting.
+In a terminal, click an agent or a button. By keyboard, press Ctrl+X, then Tab until it is marked, then Enter. Shift+Tab goes the other way, and Escape goes back to the prompt.
 
-Costs are Claude Code's own estimates and not your bill. "At least" means one agent's cost isn't known. "No price" means Claude Code has none for that model. The pane lists the last 30 agents.
+The marks are `●` working, `✓` done, `✗` failed, `■` stopped, and `○` waiting, or its end isn't known.
+
+In Claude Code's screen reader mode (`claude --ax-screen-reader`) the pane, the lines and the answers are plain text, with a word for each state, each value of a table after its head, and nothing that moves.
+
+Costs are Claude Code's own estimates and not your bill. "At least" means one agent's cost isn't known. "No price" means Claude Code has none for that model. The pane lists the last 30 agents and each that still works. The counts and the costs take in the earlier ones too. After a resume, a restart of the desktop app or `/clear` the pane starts empty. `/model-router usage` still counts the agents from before.
 
 ### Switch routing for this session
 
-`/model-router off` leaves every call as it is from the next one on, and drops your limits too. `/model-router on` turns it back on, even over a saved `off`. The switch belongs to the conversation: a resume keeps it, and `/clear` drops it. To make it last, set `routing_mode` in `/config`.
+`/model-router off` leaves every call as it is from the next one on, and drops your limits too. `/model-router on` turns it back on, even over a saved `off`. The switch belongs to the conversation: a resume keeps it, a rewind puts back the one that stood there, and `/clear` drops it. To make it last, set `routing_mode` in `/config`.
 
 ### The session check
 
 Planning and handing out work suits Opus or Fable at `medium` effort or higher, or Sonnet at `high` or higher. With `session_check` at `ask`, a new session that starts below that brings one question: which model to run on, and then which effort. `/model-router check on` sets it.
 
-- Your pick runs Claude Code's `/model` and `/effort`. Both become your default for new sessions, except `max`, which lasts for this one.
+- Your pick runs Claude Code's `/model` and `/effort`. In a terminal both become your default for new sessions, except `max`, which lasts for this one. In an app both are for this session only.
 - **Stay on …** changes nothing. It then offers to ask again next session, or never.
 - The question leaves out a model your organization blocks. `max_tier` leaves none out, since it limits only agents.
 
-It doesn't ask in a resumed session, in one that runs as an agent, or once you have sent a prompt. Nothing else in Model Router changes your session's model.
+It doesn't ask in a resumed session, in one that runs as an agent, or once you have sent a prompt. An app starts a session with your first prompt, so there the question mostly doesn't come. Nor does it on Opus, Fable or Sonnet where it can't tell the effort, as with an older version of the model or with `CLAUDE_CODE_EFFORT_LEVEL` at `auto`. Nothing else in Model Router changes your session's model.
 
 ## Commands
 
@@ -238,15 +270,18 @@ It doesn't ask in a resumed session, in one that runs as an agent, or once you h
 | `/model-router` | Routing on or off, your limits, the session's model and effort, and this session's calls |
 | `/model-router on`, `off` | [Switches routing](#switch-routing-for-this-session) for this session |
 | `/model-router view` | Opens or closes [the pane](#the-routing-pane) |
-| `/model-router usage [days]` | Calls, changes, models, tokens and estimated cost for each agent, over 7 days or the number you give. It goes back 180 days |
-| `/model-router models` | Each model: in use, outside your limits, blocked, or resting. Also what an override file has wrong |
+| `/model-router usage [days]` | Calls routed and changed, models and estimated cost for each agent, and tokens for each model, over 7 days or the number you give. It goes back 180 days |
+| `/model-router models` | Each model: open, outside your limits, blocked, or resting. Also what an override file has wrong |
 | `/model-router models reset` | Clears model health, so a resting model is tried again |
 | `/model-router explain` | What one call would run on, and why. Add `--agent NAME`, `--model MODEL` or `--effort EFFORT` |
-| `/model-router policy` | The model and effort of each level, and what each of the plugin's agents gets |
-| `/model-router check on`, `off` | Sets `session_check`. It needs an interactive session |
-| `/model-router:route [task]` | A skill, so it takes a model turn: Claude says which model and effort fit the task, or hands it out. Only you can start it |
+| `/model-router policy` | What an agent runs on when its call names no model, what a rule's level lifts a call to, and the guide Claude reads. With routing off, that every call is left as it is |
+| `/model-router check on`, `off` | Sets `session_check`. It works in a terminal only |
+| `/model-router help` | Lists these commands |
+| `/model-router:route [task]` | A skill, so it takes a model turn: Claude says which model fits the task, or hands it out. Only you can start it |
 
-The effort in the first answer is an estimate until the session's first request. `explain` knows an agent's own model and tools only after that request.
+The effort in the first answer is an estimate until the next request shows it. `explain` counts the model in an agent's own file only once a request has gone out, and says so where it doesn't.
+
+`usage` leaves out two things: a workflow's agent that still works as you quit, and the cost of [a summary the router makes](SECURITY.md#what-it-sends) for an agent held to a limit.
 
 ### In a script
 
@@ -256,11 +291,11 @@ The effort in the first answer is an estimate until the session's first request.
 claude -p "/model-router models --json" | sed '1s/^model-router: //'
 ```
 
-Each answer has a `schema` key: `model-router.usage/2`, `model-router.models/4` or `model-router.explain/1`.
+Each answer has a `schema` key: `model-router.usage/2`, `model-router.models/4` or `model-router.explain/1`. In the first, `calls` counts the calls routed and `routed` those it changed. In the last, `agent_known` is `false` where no request has named the agent yet, as in `claude -p`. A model in its file is then left out of the answer.
 
 ## Delegation
 
-Claude decides on its own when to start an agent, and Model Router leaves that to it. An agent costs its own tokens, and on small work it takes longer than doing the work in place. Early versions of Model Router did push for agents. On 18 benchmark tasks that cost 1.68 times as much as plain Claude Code and took 2.36 times as long, and solved about the same share.
+Claude decides on its own when to start an agent, and Model Router leaves that to it. An agent costs its own tokens, and on small work it takes longer than doing the work in place.
 
 On long work an agent can be worth it, since what it reads stays out of the main conversation. Set `delegation` to `on` to have Claude told so once in a conversation. The note names three kinds of work that suit an agent:
 
@@ -272,114 +307,142 @@ It comes when the main conversation's own reads, searches, edits, shell commands
 
 The note stays away where the session can't start an agent or runs as one itself, with routing off, under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, and [where mods are blocked](#where-mods-are-blocked).
 
-Before 0.3.0 there was a third setting, `strict`, which refused Claude's tool calls until it started an agent. A saved `strict` now counts as `off`.
-
 ## Who decides the model
 
-![Who decides the model, strongest first.](assets/precedence.svg)
+![Who decides the model, strongest first: the force variable, your own words, your rule for the agent, the model the call or the agent's file names, the variable for agents with no model, then the conversation's own model.](assets/precedence.svg)
 
-To choose a model yourself, set it in one of these places. A place higher in the table wins:
+To choose a model yourself, use one of these places. A place higher in the table wins:
 
 | Where | Good for |
 | :- | :- |
-| `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` | Every agent on one model, with no routing. The router sets only the effort |
-| A model on the call | One piece of work. Ask Claude for it in your prompt |
+| `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` set to `1`, with the model in `CLAUDE_CODE_SUBAGENT_MODEL` | Every agent on one model. Nothing is chosen then, and the router sets only the effort of a redo or a rule's level |
+| [Your own words](#asking-for-a-model) in a prompt | One piece of work |
 | `agents.<name>.model` in your [override file](#rules-files) | One agent, everywhere |
-| `model` in the agent's own file | An agent you wrote. `inherit` means the model of the conversation that starts it |
-| `CLAUDE_CODE_SUBAGENT_MODEL` | All agents that name no model |
+| `model` in the agent's own file | An agent you wrote. `inherit` means the model of the conversation that starts it. When Claude names a weaker model for the agent, the file wins. When Claude names a stronger one, Claude wins |
+| `CLAUDE_CODE_SUBAGENT_MODEL` | All agents that name no model, except the built-in ones with a model of their own, such as Explore and Plan |
 
-With none of these, an agent that can't edit, write or run commands gets Haiku, and so do the built-in Explore, Plan, web-fetch and claude-code-guide. Any other gets Sonnet. The router never reads the brief to decide.
+With none of these, Claude picks by [the guide](#the-guide-claude-reads). An agent that nothing names a model for runs on the model of the conversation that started it. The router never reads the brief to decide.
 
-An agent of yours or of a plugin whose file the router can't find, such as one given with `--agents`, keeps the model and effort its author chose. With `max_tier` or `min_tier` set it is held inside them.
+**The built-in Explore** only finds and reads, so it runs on Haiku when its call names no model. It keeps its conversation's model where your settings or a [cloud provider](#third-party-providers) make `haiku` a version older than 5.5, and where Model Router can't tell your session's model. To leave it where Claude Code runs it, use `{"agents": {"Explore": {"route": false}}}`. From a Fable session that is mostly Opus.
 
-Your limits and [your organization's lists](#organization-allowlists) hold whatever was picked. If that model is closed or resting, the strongest usable one under it runs, or the next one up where there is none.
+**Your limits and [your organization's lists](#organization-allowlists)** hold whatever was picked. If that model is closed or resting, the next usable one up runs, as far as your session's own model, or for a closed one as far as the model `CLAUDE_CODE_SUBAGENT_MODEL` names. Where there is none, the strongest one under it runs.
 
 No call can move `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, or `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` for workflow stages. An agent they would run outside your limits is refused, unless your organization's managed settings set them.
 
-A model name the router can't place gets the router's pick under a limit, and is left alone without one.
+An agent whose file the router can't find, such as one given with `--agents`, keeps the model and effort its author chose, also where a project's `model-router.json` has a rule for it. A model name the router can't place is left alone. With `max_tier` or `min_tier` set, both are held inside the limits.
 
-The effort is filled in only when nobody chose one. The call, the agent's file, `CLAUDE_CODE_EFFORT_LEVEL` and `CLAUDE_CODE_SUBAGENT_EFFORT` all count as a choice. [ARCHITECTURE.md](ARCHITECTURE.md#how-a-call-is-decided) has the whole order.
+[ARCHITECTURE.md](ARCHITECTURE.md#how-a-call-is-decided) has the whole order.
 
-### A first run goes under the session's model
+### The guide Claude reads
 
-With no `max_tier`, two bounds keep work off costly models:
+[Your first session](#your-first-session) shows what the guide says, and `/model-router policy` prints it as it stands for you. It is part of the Agent tool's description, so a session carries it from the start. It is about 1,000 characters long. The Workflow tool's description points to it for a script's `agent()` calls.
 
-- **The session bound**: a model named on a call runs no stronger than your session's.
-- **The first-run line**: from Opus or Fable, a call that names no model starts under your session's model.
+The guide follows your settings. It names only models inside your limits and lists that are weaker than your session's own, and it leaves out Haiku where your settings or a cloud provider make `haiku` a version older than 5.5. It isn't there when Claude has nothing to choose:
 
-| Your session | Call names a stronger model | Call names a weaker one | Call names none |
-| :- | :- | :- | :- |
-| Haiku | Haiku | | Haiku |
-| Sonnet | Sonnet | as named | up to Sonnet |
-| Opus | Opus | as named | up to Sonnet |
-| Fable | | as named | up to Opus |
+- routing is off, or only one model is open
+- `CLAUDE_CODE_SUBAGENT_MODEL` is set to anything but `inherit`, or its `FORCE` variable is on. A message says so as the session starts
+- your session runs on the weakest model
 
-Your own choices lift both, each to the model it names: a rule or `levels` in your override file, an agent file in your own folder, `CLAUDE_CODE_SUBAGENT_MODEL` in your shell or settings, `min_tier`, and asking in your prompt.
+When you change the session's model or a limit, or switch the routing off or on, Claude gets the guide as it is then at your next prompt.
 
-A project's rule, agent file or variable lifts neither. Another plugin's agent file lifts only the session bound. This plugin's `architect` and `reviewer` start on Opus in any session, within your limits.
+### Asking for a model
 
-### Asking for a stronger model
+Say which model you want in your own words, and Claude names it on the call. That beats your rule for the agent and the agent's own file. `max_tier` and `min_tier` still hold, and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` still wins.
 
-Write a sentence that starts with "use" and the model's name. After the name may come a version, the word "model" or "agents", and then a comma, the sentence's end, or a word such as "for", "to", "on" or "here".
+The wording matters only where your rule or the agent's file names another model. Anywhere else the router keeps the model Claude names. It takes a model as asked for when your sentence puts work on it:
 
-- It counts: "Use opus for the review.", "Please use the opus model."
-- It doesn't: "using opus", "use opus?", "no, use opus", and anything in quotes, code or pasted text.
+- It counts: "Use opus for the review.", "Run the search on haiku.", "Leave the review to opus.", "Have opus review this.", "Spawn 3 sonnet agents.", "Why not use opus here?"
+- It doesn't: "Don't use opus.", "Stop using haiku.", "Why did this run on haiku?", "Is the reviewer on opus?", and anything in pasted text. If your prompt has pasted text, put the sentence before or after all of it.
 
-If your prompt has pasted text, put the sentence before or after all of it. The strongest model you asked for holds for the rest of the conversation, even if you take it back. `max_tier` still caps it.
+It holds for the rest of the conversation: whenever Claude names that model again, your rules and the agent files give way. `/clear` ends it.
+
+It knows only English sentences, and not every one. If a rule still wins, write it as "Use opus for the review."
+
+### Effort
+
+Model Router leaves the effort to Claude Code. An agent on your session's own model runs at the session's effort, and one on another model at that model's default. The router sets an effort in three cases:
+
+- a [redo](#redo) that needs more
+- a rule's `level`, which brings that level's effort
+- your `unnamed` setting
+
+An effort you chose comes before the last two: on the call, in the agent's file, or in `CLAUDE_CODE_EFFORT_LEVEL` or `CLAUDE_CODE_SUBAGENT_EFFORT`. With one of these variables set, a redo adds no effort step of its own. On your session's own model it can still be lifted to the session's effort where only `CLAUDE_CODE_SUBAGENT_EFFORT` is set. `maxEffortLevel` in your settings caps every effort the router sets.
 
 ## The ladder
 
-| Level | For | Model | Effort |
-| :- | :- | :- | :- |
-| `lookup` | finding and reading | Haiku | `medium` |
-| `standard` | everyday work | Sonnet | `medium` |
-| `complex` | work that needs judgment | Opus | `high` |
-| `hardest` | the hardest work | Opus | `high` |
-| `frontier` | when the others fall short | Fable | `high` |
+A level is a model with an effort. A rule's `level` in your [override file](#rules-files) lifts an agent to one:
 
-A model named on a call gets the effort of its lowest level. A model weaker than its level needs runs one effort step higher, up to `xhigh`: Opus named in a Sonnet session runs on Sonnet at `xhigh`. On your session's own model, an agent gets at least the session's effort. `maxEffortLevel` in your settings caps the effort.
+| Level | Model | Effort |
+| :- | :- | :- |
+| `lookup` | Haiku | `medium` |
+| `standard` | Sonnet | `medium` |
+| `complex` | Opus | `high` |
+| `hardest` | Opus | `high` |
+| `frontier` | Fable | `high` |
+
+An agent that already runs at that level or above stays as it is. On your session's own model, a lifted agent gets at least the session's effort. To change what a level means, set its `needs` or `effort` in your override file.
 
 A new version of a model needs no update here. Calls name `haiku`, `sonnet`, `opus` or `fable`, and Claude Code picks the version.
 
 ## Redo
 
-When a check fails or a report has a gap, Claude sends the call again with "Redo:" in front of its description. The new run goes one step above the last one:
+When a check fails or a report has a gap, Claude sends the call again with "Redo:" in front of its description, and names no model. The new run gets more than the last one:
 
-1. While the last run was below `high` effort, one effort step up.
-2. Then the next stronger model, one effort level below that run's and at least `medium`.
-3. With no stronger model left, more effort, up to `max`.
+1. The last run was on a weaker model than your session's: the redo runs on your session's own model.
+2. It was there already, below `high` effort: one effort step more.
+3. It was there at `high` or above: more effort, up to `max`. Where your `max_tier` is a stronger model, the redo goes to the next stronger one first, one effort level lower.
 
-So work that began on Sonnet at `medium` goes to Sonnet at `high`, then to Opus at `medium`. A redo that names more than that runs as named.
+So in an Opus session at `medium`, work that began on Sonnet goes to Opus at `medium`, then to Opus at `high`. Where a limit keeps agents off your session's model, the strongest model inside it stands in. A redo that names a stronger model than the last run had runs on that one.
 
-The router finds the last run by its agent and description, within 30 minutes in the same session. A redo stays inside your limits. With no `max_tier`, it goes no higher than the session bound. Workflow stages are never redone.
+The router finds the last run by its agent and description, once it has answered and for 30 minutes, in the same session. Where it finds none, the redo climbs from the run the call would get without the mark. A redo goes past your rule for the agent and the model in its file, so to keep agents off a costly model for good, set `max_tier`. When no step is left, Claude is told that the redo ran the same as before. Workflow stages are never redone.
 
 ## The check before a turn ends
 
 ![The check before a turn ends.](assets/stop-checks.svg)
 
-This is the Stop check. When an agent changed a project file and no check started after that, Claude is asked once, before the turn ends, to run one. For work that no command can check, such as a document, it is asked for a review by `model-router:reviewer`. The ask costs one more turn.
+This is the Stop check. When an agent changed code and no check has run on it since, Claude is asked once, before the turn ends, to run the project's own check that covers it. Where none does, a change to security, data, a public API or concurrency goes to `model-router:reviewer`, and for any other Claude tells you that it is unchecked. The ask costs one more turn.
 
-Edits Claude makes itself bring no ask. The ask also waits while other agents still run in the background.
+Code is a file in a programming language, a script, SQL, Terraform, or a `.proto` or GraphQL file. So is a file that says how the project is built:
+
+- `package.json`, `tsconfig.json`, `pyproject.toml`, `setup.cfg`, `requirements.txt`, `Cargo.toml` and `go.mod`
+- `pom.xml`, `.gradle` and `.gradle.kts` files, a `.csproj` and its kin, `composer.json`, `Gemfile` and `Rakefile`
+- `CMakeLists.txt`, `Makefile`, `justfile` and `Dockerfile`
+
+Nothing else brings an ask, such as HTML, CSS, YAML, a document, data or an answer: ask Claude for a review where you want one.
+
+Edits Claude makes itself bring no ask. The ask also waits while other agents still run in the background. A teammate that only waits for a message doesn't hold it back.
 
 These count as a check, in the main conversation or in an agent:
 
 - a test runner, linter or type checker, such as `pytest`, `npm test`, `make check`, `ruff check` or `tsc`
 - a script in the project that is named for a check, such as `run_checks.sh` or `bin/test`
-- running the changed file itself
+- running the changed file itself, or the package it is in
 - a review by an agent with "review" in its name that read something and answered
 
-A check that failed counts, since Claude then knows. These don't count:
+A check that failed counts too, since Claude then knows. One that an agent ran in a worktree of its own covers its work there alone. One in the project's own copy also covers what an agent changed in a worktree of its own, once that agent has ended, since its work is brought in there. So bring the work in before you check. These don't count:
 
-- a check that never started or found no tests
+- a check that failed for the agent that made the change: only its report tells of that
+- a check in the background, until the agent that started it has read the end of its output file and it passed. A notice that the run is over isn't enough
+- a check that was refused, never started or found no tests
 - a dry run, or a command that only lists, prints or builds
+- a format check, such as `prettier --check`
 - a check script outside the project
 - Claude reading the work over
 
+Behind a pipe or before another command, as in `npm test | tail`, the exit code is lost, so Model Router goes by the output. It knows how the common test runners, linters and compilers name a failure. Where the output names none, the check counts as passed. So a failure goes unseen where `tail` cuts the summary off, or where a lint script of your own prints only what it found.
+
 If your project's check isn't recognized, give it a name such as `run_checks.sh`, or run it through `make check` or `npm test`.
 
-**Files changed by a shell command** are found through Git. In a folder that is no Git working copy, they go unnoticed and no check is asked for. Deleted files, files Git ignores, and build or install folders such as `node_modules` and `dist` don't count either.
+**Files changed by a shell command** are found through Git. A file that you, your editor or another session changes while an agent's command runs counts as that agent's. These changes go unnoticed, so they bring no ask:
 
-Claude also reads a line beside an agent's report when the agent's shell changed files, with up to 8 names, and when work comes back unchecked. A `general-purpose` agent starts with a note on what counts as a real check. `verify_gate` set to `false` stops all of this.
+- any in a folder that is no Git working copy
+- what a command changes after it went to the background
+- deleted files, files Git ignores, and build or install folders such as `node_modules` and `dist`
+- a new file or folder whose name starts with a dot, such as `.coverage`, unless it is under `.github`
+- with the mod, those in a worktree that a `WorktreeCreate` hook of yours makes outside the project
+- where mods are blocked, those in a worktree that the agent removed itself, unless it brought its work into the project first
+
+Claude also reads a line beside an agent's report when the agent's shell changed files, with up to 8 names, and when work comes back unchecked. An agent of the types `general-purpose` and `claude` starts with a note on what counts as a real check. `verify_gate` set to `false` stops all of this.
 
 ## Role agents
 
@@ -390,25 +453,29 @@ The plugin brings five agents. Claude picks them when they fit, and you can name
 | `model-router:scout` | finding files, symbols and settings | Haiku | `medium` |
 | `model-router:verifier` | running tests, linters and builds | Haiku | `medium` |
 | `model-router:implementer` | writing code to a settled plan | Sonnet | `medium` |
-| `model-router:architect` | a design, or a cause nobody has found | Opus | `high` |
-| `model-router:reviewer` | risky changes, and work no command can check | Opus | `high` |
+| `model-router:architect` | a design, or a cause nobody has found | Opus | as Claude Code sets it |
+| `model-router:reviewer` | risky changes, and work no command can check | Opus | as Claude Code sets it |
 
 None of them can start agents of its own. Your limits hold for them too.
 
 ## Workflows, teams and forks
 
-- **Workflow stages** are routed like any call. The router raises a stage's effort and never lowers it. `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` decides the model of each one, whatever its script names.
-- **Teammates** keep one model for all their tasks, so one that nothing names a model for starts at the `standard` level or above.
+- **Workflow stages** are held to your rules and limits like any call. The router raises a stage's effort and never lowers it. `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` decides the model of each one, whatever its script names, unless your organization's lists close that model.
+- **Teammates** are routed as they start, and keep that model for all their tasks.
 - **Forks**, and skills with `context: fork`, run on the conversation's model, or the one the skill names. Under a limit, the mod's step guard holds each request they make to it.
 
 ## Third-party providers
 
 On a cloud provider, an alias can run an older version than on the Anthropic API:
 
-- `haiku` runs Haiku 4.5 on Amazon Bedrock, Claude Platform on AWS, Google Cloud and Microsoft Foundry.
+- `haiku` runs Haiku 4.5 on Amazon Bedrock, Claude Platform on AWS, Google Cloud and Microsoft Foundry, and on a Claude apps gateway that offers it.
 - On Bedrock in the EU and Asia Pacific, `sonnet` runs Sonnet 4.5 and `opus` runs Opus 5.5 until your account lists the 5.6 version under a regional prefix.
 
-[Claude Code's table](https://code.claude.com/docs/en/model-config.md#model-aliases) has the current state. To choose the version yourself, set the alias's variable in `~/.claude/settings.json`, to a model ID your account can use or, on Foundry, to your deployment's name:
+[Claude Code's table](https://code.claude.com/docs/en/model-config#model-aliases) has the current state. Haiku 4.5 and Sonnet 4.5 take no effort level, so the effort shown has no effect on them.
+
+On the four cloud providers and on a Claude apps gateway, the guide doesn't name Haiku and Explore keeps your session's model, until the variable below names Haiku 5.5 or later. A deployment's name that leaves out the version doesn't count. The router knows of a gateway only where your own or managed settings name it, with `forceLoginMethod` or `forceLoginGatewayUrl`. On any other it takes `haiku` for the newest. `model-router:scout` and `model-router:verifier` ask for `haiku` all the same.
+
+To choose the version yourself, set the alias's variable in `~/.claude/settings.json`, to a model ID your account can use or, on Foundry, to your deployment's name:
 
 ```json
 {
@@ -421,21 +488,31 @@ On a cloud provider, an alias can run an older version than on the Anthropic API
 
 Model Router follows it, and your limits go by the model it names. The setting applies to all of Claude Code. On Bedrock, Google Cloud's Agent Platform and Foundry, the Haiku one also moves background tasks, such as session titles, to Haiku.
 
-If your session's own model has a name such as an inference profile's ARN, set `session_family` so agents are held to the right model.
+If your session's own model has a name that doesn't say its family, such as an inference profile's ARN, set `session_family`. Without it, Explore stays on your session's model. With `max_tier` or `min_tier` set, an agent that names no model runs on Opus or the nearest model inside them. [Where mods are blocked](#where-mods-are-blocked), set `ANTHROPIC_DEFAULT_OPUS_MODEL` too: without it Claude Code runs `opus` on your session's own model there, so under a limit the router takes another one.
+
+A project's `modelOverrides` or its variable for an alias can run a model under a name the router can't rank, such as a deployment's. With `max_tier` or `min_tier` set, an agent then runs on another model inside them, or on none. If you know which model the name stands for, put the same entry or variable in your own `settings.json`.
 
 ## Organization allowlists
 
-The router reads `availableModels`, `deniedModels`, `modelOverrides` and `maxEffortLevel`, and never picks a model they close. Where they leave nothing open that fits, the call is refused. The message names the models that are open and what to change.
+The router reads `availableModels`, `deniedModels`, `modelOverrides` and `maxEffortLevel`, and never picks a model they close. Where they leave nothing open that fits, the call goes on as Claude Code runs it, and under `max_tier` or `min_tier` it is refused. The message names the models that are open and what to change.
+
+Write a list of versions in the IDs your provider uses. On Amazon Bedrock they carry the prefix of your session's region, such as `us.anthropic.claude-opus-5-6`. On its Mantle endpoint they look like `anthropic.claude-opus-5-6`, and on every other provider like `claude-opus-5-6`. With an ID in another form, Claude Code runs an agent that asks for `opus` on your session's model. On Bedrock, Mantle, Foundry and Google Cloud's Agent Platform it does so too where your `ANTHROPIC_DEFAULT_OPUS_MODEL` names a version the list leaves out.
+
+- On Bedrock and Mantle the mod sends the listed ID in its place in both cases, and on Foundry and Google Cloud's Agent Platform in the second. It doesn't send an entry with a major version alone, such as `claude-opus-5`, so write the minor version too, and the date where the ID has one.
+- Nor does it send an ID that the provider wouldn't take: on Mantle one with a region's prefix, and on Bedrock one for another part of the world, such as `us.` for a session in Europe. The call is then left to Claude Code, and under a limit the family counts as closed.
+- Where only your AWS profile names the region and the session started on a plain ID, the mod can't tell, and sends the listed ID whatever its prefix. Set `AWS_REGION` there.
+- The settings hooks can send no ID, so under a limit they count that family as closed. On Bedrock they do the same where they can't tell the region.
 
 An organization can also stop the plugin's code from running. `allowManagedModsOnly` blocks its mod, which the next section is about. A managed `disableAllHooks` stops its settings hooks as well, and so does `allowManagedHooksOnly` where managed settings don't turn the plugin on themselves. Then nothing routes and no limit holds.
 
 ## Where mods are blocked
 
-Model Router runs as a mod, which is plugin code inside Claude Code. An organization can allow only its own mods, with `allowManagedModsOnly`. The plugin then works from settings hooks, which need Node.js 18 or later on your `PATH`. An administrator can also [install Model Router as the organization's own mod](https://code.claude.com/docs/en/plugins/mods/admin.md#install-your-organizations-mods).
+Model Router runs as a mod, which is plugin code inside Claude Code. An organization can allow only its own mods, with `allowManagedModsOnly`. The plugin then works from settings hooks, which need Node.js 18 or later on your `PATH`. An administrator can also [install Model Router as the organization's own mod](https://code.claude.com/docs/en/plugins/mods/admin#install-your-organizations-mods).
 
 | | Mod | Settings hooks with Node.js | Shell guard, without Node.js |
 | :- | :- | :- | :- |
-| Picks model and effort for each Agent call | yes | yes | no |
+| Tells Claude which model fits which work | yes, in the Agent tool's description | yes, in a note at the first prompt | no |
+| Your rules, for each Agent call | yes | yes | no |
 | Your limits, as an agent starts | yes | yes | yes, by refusing |
 | Your limits, on agents already running | yes | no | no |
 | Redos and the Stop check | yes | yes | no |
@@ -445,36 +522,45 @@ Model Router runs as a mod, which is plugin code inside Claude Code. An organiza
 
 ### With Node.js
 
-At a session's first prompt, at most once a week, you see "Model Router runs from settings hooks here, since its mod isn't loaded". Options in `/config` and your override file work as usual. `/model-router:route` still says what the router would do.
+At a session's first prompt, at most once a week, you see "Model Router runs from settings hooks here, since its mod isn't loaded". Options in `/config` and your override file work as usual, and `/model-router:route` still says what the router would do.
 
-Nothing here can hold an agent once it runs, so under a limit more is refused at the start: a fork, unless your session's model is known to be inside, and a skill with `context: fork`, unless its model is. The message says what to change. If an agent moves outside your limits while it runs, Claude is told with its report.
+**The guide** comes as a note at the first prompt of every session, after a compaction, and when you switch to a model that needs another one. After a `/rewind` to before that note, and in a `claude -p` session on Fable, it comes again with the second prompt.
+
+**Under a limit, more is refused at the start**, since nothing here can hold an agent once it runs. The message says what to change:
+
+- A fork, unless your session's model is known to be inside. A skill with `context: fork`, unless its model is.
+- A skill like that whose file names no model, as the first prompt of a session, a resumed one or a `claude -p` run too. Nothing names the session's model until Claude's first answer, so ask for the skill in words instead.
+- A skill of an MCP server with the name of an installed plugin. Give that server another name.
+
+**What the hooks can't see or hold:**
+
+- A skill from `--plugin-dir` or `--add-dir` runs on whatever model it names. [SECURITY.md](SECURITY.md#only-where-mods-are-blocked) lists the other gaps.
+- An agent named `Explore` from `--agents` or `--add-dir` is taken for the built-in one, which runs on Haiku. To keep its model, put it in a file in `~/.claude/agents`.
+- An agent that moves outside your limits while it runs isn't stopped. Claude is told with its report, or for a teammate at your next prompt at the latest.
+- The Stop check reads only the last 4 MiB of the conversation's transcript, so in a long session it can ask for a check that did run.
+- A conversation forked with `--fork-session` starts without the first one's record: the runs a redo climbs from, the models you asked for and the unchecked work.
+
+**In Claude Code's auto mode**, the hook sets an agent's model and effort after the call was reviewed. Claude Code can then deny the call with "a hook changed this call's input after auto mode reviewed it", and Claude sends it again with both in place ([changed calls](https://code.claude.com/docs/en/hooks#pretooluse-updatedinput-in-auto-mode)). A call that names a model inside your limits and an effort goes out as it is.
 
 ### Without Node.js
 
-The same goes for a Node.js older than 18. At a session's first prompt you see "Model Router is off in this session", with the reason. Nothing is routed. If you set `max_tier` or `min_tier`, the shell guard still holds them:
+At a session's first prompt you see "Model Router is off in this session", with the reason. With a Node.js older than 18 it says that the check failed. Nothing is routed. If you set `max_tier` or `min_tier`, the shell guard still holds them:
 
 - An agent starts only when its call names `haiku`, `sonnet`, `opus` or `fable` inside your limits. Claude is told which names work.
-- Forks, and skills with `context: fork`, are refused. So is a skill Claude calls when no file shows what it does.
+- A fork is refused unless your session's model is inside them. A skill or a command of yours runs only where its file shows in plain lines that it starts no agent. So one with `context: fork` is always refused, and so is one of a plugin from a folder on your machine.
 - An agent is also refused where a setting could move that name to another model, such as `modelOverrides` or an `ANTHROPIC_DEFAULT_*_MODEL` variable.
 
 Install Node.js 18 or later to get routing back. `node --version` shows whether your shell finds it.
 
 With Node.js in place, the shell guard also answers for a single hook that fails or takes longer than 6 seconds.
 
-## What it stores
-
-| Where | What | Kept |
-| :- | :- | :- |
-| The session's transcript | The routing switch, what Claude was told, the runs a redo could climb from with each call's short description, and which files changed | with the transcript |
-| The plugin's own store, under `~/.claude/plugins/` | Model health, each day's calls, tokens and cost estimates, and whether you closed the pane | 180 days for the daily counts |
-| The plugin's data folder, only where mods are blocked | The same record, one file for each session, and model health | 14 days for a session's file |
-
-It stores no prompt and no brief, and opens no network connection of its own. [SECURITY.md](SECURITY.md) has the details.
-
 ## What it can't do
 
-- It doesn't hold these to your limits: a WebSearch request (`CLAUDE_CODE_WEB_SEARCH_MODEL`), the advisor (`advisorModel`), a teammate in a terminal pane of its own, and a session started with `claude --agent`. When a project sets one of the first two above `max_tier`, you get a notice as the session starts.
-- It doesn't try a failed call again. Set `fallbackModel` in Claude Code for that.
+- It doesn't hold these to your limits: a WebSearch request (`CLAUDE_CODE_WEB_SEARCH_MODEL`), the advisor (`advisorModel`), a teammate in a terminal pane of its own, and a session started with `claude --agent`. When a project sets one of the first two above `max_tier`, you get a notice as the session starts. [SECURITY.md](SECURITY.md#known-ways-past-a-limit) has every known way past a limit.
+- It doesn't try a failed call again, and doesn't rest an overloaded model. Set `fallbackModel` in Claude Code for that.
 - It never changes which agent runs and never approves a tool call. If another plugin's hook rewrites the same Agent call, Claude Code doesn't say which one wins.
 - It doesn't run under `claude --bare`, which starts no plugin hooks or mods.
 - It doesn't watch usage credits. On a plan where Fable bills to them, an agent on Fable can stop at Claude Code's consent prompt, and `claude -p` bills without asking. `max_tier` at `opus` keeps agents off Fable.
+- It hasn't run on a real account of Amazon Bedrock, Google Cloud or Microsoft Foundry yet. The [tests](TESTING.md) cover them with stand-ins. Its view was tried on macOS in the real desktop app and VS Code extension, with a local program in place of the model, and in neither on Windows or Linux.
+
+What it stores, and where, is in [SECURITY.md](SECURITY.md#what-it-stores).

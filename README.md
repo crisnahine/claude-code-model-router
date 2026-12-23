@@ -1,10 +1,10 @@
 # Model Router
 
-When Claude Code starts an agent, Model Router checks its model and effort, holds it to the limits you set, and shows you what ran and why. It doesn't make Claude start agents.
+Model Router is a Claude Code plugin. When Claude starts an agent, it helps Claude choose a model that fits the work, holds that choice to limits you set, and shows you what ran and why.
 
 <p align="center">
   <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="28" alt="version 0.3.0"></a>
-  <a href="#requirements"><img src="docs/assets/badge-claude-code.svg" height="28" alt="Claude Code 2.1.357 or later"></a>
+  <a href="#requirements"><img src="docs/assets/badge-claude-code.svg" height="28" alt="Claude Code 2.1.355 or later"></a>
   <a href="#requirements"><img src="docs/assets/badge-node.svg" height="28" alt="Node.js 18 or later, only where mods are blocked"></a>
   <a href="CONTRIBUTING.md"><img src="docs/assets/badge-dependencies.svg" height="28" alt="dependencies: none"></a>
   <a href="LICENSE"><img src="docs/assets/badge-license.svg" height="28" alt="license: Apache-2.0"></a>
@@ -15,121 +15,101 @@ When Claude Code starts an agent, Model Router checks its model and effort, hold
 /plugin install model-router --marketplace crisnahine/claude-code-model-router
 ```
 
-- **Each agent gets a fitting model.** Haiku finds and reads, Sonnet writes and fixes, Opus takes the judgment calls. Claude picks from that table, and the router fills in what a call leaves out.
-- **Your limits hold.** Set the strongest and the weakest model an agent may use. The router checks every agent as it starts and each request it makes.
-- **Weak results climb.** A failed piece of work runs again one step higher: more effort first, then the next model up.
-- **Nothing ends unchecked.** When an agent changed files and no test ran after it, Claude is asked once to run one.
-- **New models need no update.** The router asks for `haiku`, `sonnet`, `opus` or `fable`, and Claude Code picks the version.
+That is for a terminal or VS Code. The guide says how to [install it in the desktop app](docs/GUIDE.md#install-update-and-uninstall). It works as installed and has nothing to set up first. Check the [requirements](#requirements): it needs a current Claude Code.
 
-Model Router is an independent project, not made or endorsed by Anthropic.
+## Is it for you?
 
-## See it work
+An agent is a helper Claude starts for a part of the work: a subagent, a teammate or a workflow stage. When nothing names a model for one, it runs on your session's own. So in an Opus session, a plain file search runs on Opus too.
 
-A pane beside the chat draws the models as a ladder, with a mark for each agent on the one it runs on:
+**It helps if**
+
+- Claude starts agents in your sessions: at your request, or from skills, workflows and agent teams.
+- You work on Opus or Fable and don't want either for every search and test run.
+- You want a firm limit, such as no agent above Sonnet, or none on Haiku.
+- You want to see which agent ran on which model, and what it cost.
+
+**You don't need it if**
+
+- Claude rarely starts an agent for you. The plugin doesn't start any either.
+- You want every agent on one model. Claude Code [does that by itself](https://code.claude.com/docs/en/sub-agents#run-every-subagent-on-one-model).
+- You want another model for the main conversation, or models that aren't Claude's. It deals only with agents, and only with Haiku, Sonnet, Opus and Fable.
+
+## What it does
+
+- **Claude picks, by a short guide.** The plugin adds the guide to the tool Claude starts agents with. Haiku finds things and runs checks. Sonnet writes to a clear brief that a check can test. Everything else stays on your session's model, or in a Fable session goes to Opus where it is routine.
+- **Your limits hold.** You set the strongest and the weakest model an agent may use, and the router holds agents to them as they start and while they run.
+- **A second try gets more.** When Claude sends failed work out again, the new run goes to your session's model, or gets more effort if it was there already.
+- **Agents' code gets a check.** When an agent changed code and no check has run on it since, Claude is asked once to run the project's own.
+
+## What you see
+
+A pane beside the chat draws the models as a ladder, with a mark for each agent on the one it runs on. The figures here are made up:
 
 ```text
-▁▃▅▇ Model Router                                       routing on
+▁▃▅▇ Model Router                                          routing on
 This session: ▅ Opus 5.6, medium effort
 
-▇ Fable   ─────────────────────────────────────────────
-▅ Opus    ───────────┬─────────────────────────────────
-▃ Sonnet  ───────✓───✓─────────────────────────────────  2  $0.079
-▁ Haiku   ───✓─────────────────────────────────────────  1  $0.002
+▇ Fable   ────────────────────────────────────────────────
+▅ Opus    ───┬───────✓────────────────────────────────────  1  $0.412
+▃ Sonnet  ───│───✓────────────────────────────────────────  1  $0.061
+▁ Haiku   ───✓────────────────────────────────────────────  1  $0.004
 
-3 done                                                 $0.081 est.
+3 done                                                    $0.477 est.
 
-✓ check the exports                                   7s    $0.040
-  ▃ Sonnet 5.6 · from Opus: everyday work · medium effort
+✓ review the retry design                            4m 23s    $0.412
+  ▅ Opus 5.6 · its conversation's model · medium effort
 
-✓ count the TODO comments                             7s    $0.040
+✓ fix the flaky webhook test                         1m 37s    $0.061
   ▃ Sonnet 5.6 · Claude picked it · medium effort
 
-✓ find the source files                               7s    $0.002
-  ▁ Haiku 5.5 · finding and reading · medium effort
+✓ find every webhook caller                             21s    $0.004
+  ▁ Haiku 5.5 · from Opus: it only finds and reads · medium effort
 
 Costs are Claude Code's own estimates.
 
-o: turn routing off   x: close
+[ turn routing off ]   [ close ]   Ctrl+X, then Tab to a button
 ```
 
-The desktop app, VS Code and the phone show the same as cards and buttons. Claude reads none of it, so it costs no tokens. The guide says [what each part means](docs/GUIDE.md#in-a-session).
+A line under each agent call says the same in short. The desktop app and VS Code show it all as cards and buttons. Claude reads none of it, so it costs no tokens. The guide says [what each part means](docs/GUIDE.md#in-a-session).
 
 ## Requirements
 
-- Claude Code 2.1.357 or later. `claude --version` shows yours.
-- `sh` on your `PATH`. macOS and Linux have it, and Git for Windows brings it.
-- Node.js 18 or later, only where your organization blocks mods.
+- Claude Code 2.1.355 or later. In a terminal, `claude --version` shows yours and `claude update` updates it. The desktop app has a copy of its own: type `/status` in the Code tab and read the Claude Code row, and update the app if it is older.
+- `sh` on your `PATH`. macOS and Linux have it. On Windows, Git for Windows brings it, and [one more step](docs/GUIDE.md#install-update-and-uninstall) may be needed.
+- Node.js 18 or later, only where your organization blocks mods (plugin code that runs inside Claude Code). [Less works there](docs/GUIDE.md#where-mods-are-blocked): your limits hold as an agent starts, but there is no pane and no `/model-router`.
 
-Model Router supports only the newest Claude Code, 2.1.357 when this version's checks began.
+Model Router supports the newest Claude Code of each app: 2.1.357 in the terminal and VS Code, and 2.1.355 in the desktop app, when this version's checks began.
 
-**Where mods are blocked**, the same router runs from settings hooks with Node.js. It still picks models, holds limits as an agent starts, and asks for checks. The pane, `/model-router` and workflow routing need the mod. Without Node.js there, nothing is routed, and only your limits hold. The guide has [the full comparison](docs/GUIDE.md#where-mods-are-blocked).
+## Change something
 
-## Set it up
-
-It works with no setting changed. To change something, open `/config`:
-
-| Option | Default | What it does |
-| :- | :- | :- |
-| `max_tier` | `none` | The strongest model an agent may run on: `haiku`, `sonnet`, `opus` or `fable` |
-| `min_tier` | `none` | The weakest one: `sonnet`, `opus` or `fable` |
-| `delegation` | `off` | `on` tells Claude once, on long work, what agents are good for |
-| `verify_gate` | `true` | `false` skips the check before a turn ends |
-| `session_check` | `off` | `ask` brings a question when a session starts below a good setup for planning |
-| `routing_mode` | `auto` | `off` leaves every call as it is, and your limits stop too |
-| `session_family` | `none` | Your session's model family, where a gateway's name hides it |
-
-To fix one agent's model, add it to `~/.claude/model-router.json`:
-
-```json
-{"agents": {"code-reviewer": {"model": "opus"}}}
-```
-
-For one piece of work, write a sentence that starts with "use", such as "Use opus for the review." The guide lists [every setting by task](docs/GUIDE.md#configuration) and says [what to do about a surprise](docs/GUIDE.md#fix-a-surprise).
-
-## Commands
-
-| Command | What it shows or does |
+| To | Do this |
 | :- | :- |
-| `/model-router` | Routing on or off, your limits, and this session's calls |
-| `/model-router on`, `off` | Switches routing for this session |
-| `/model-router view` | Opens or closes the pane |
-| `/model-router usage` | What each agent ran on and cost, over 7 days or the number you add |
-| `/model-router models` | Which models are in use, blocked, or resting after failed calls |
-| `/model-router explain --agent NAME` | What a call would run on, and why |
-| `/model-router:route [task]` | Asks Claude which model and effort fit a task |
+| Keep agents off costly models | Set `max_tier` in `/config`, for example to `sonnet` |
+| Keep agents off Haiku | Set `min_tier` to `sonnet` |
+| Pick the model for one piece of work | Say so in your prompt: "Use opus for the review." |
+| Fix one agent's model for good | Add `{"agents": {"code-reviewer": {"model": "opus"}}}` to `~/.claude/model-router.json` |
+| Ask what a call would run on, and why | `/model-router explain --agent code-reviewer` |
+| See what agents ran on and cost in the last 7 days | `/model-router usage` |
+| Turn routing off for this session | `/model-router off` |
 
-All but the last answer without a model turn. The [guide](docs/GUIDE.md#commands) has the rest.
+VS Code and the desktop app keep the options [in another place](docs/GUIDE.md#configuration). The guide has [every option](docs/GUIDE.md#options), [every command](docs/GUIDE.md#commands) and [what to do about a surprise](docs/GUIDE.md#fix-a-surprise).
 
 ## Benchmark
 
-The published round ran 24 tasks 4 times under each of 5 setups, with Claude Code 2.1.351 and the routing of 0.2.9. Every session ran on Opus 5.5 and was told to hand the work to agents. Dollars are Claude Code's list-price estimates.
+0.3.0 isn't measured yet, so nothing here claims that it saves money or does better work. [BENCHMARKS.md](docs/BENCHMARKS.md) says where that stands.
 
-| Setup, 96 runs each | Solved | Cost per solved task | Cost, all runs | Wall time, all runs |
-| :- | :- | :- | :- | :- |
-| Model Router (`plugin`) | 95 of 96 | $1.3141 | $124.84 | 44,255 s |
-| Model Router with first runs held under Opus (`plugin-held`) | 94 of 96 | $0.8675 | $81.54 | 33,571 s |
-| Claude Code's defaults, agents on Opus (`defaults`) | 94 of 96 | $1.5033 | $141.31 | 35,608 s |
-| Every agent on Sonnet at `medium` (`sonnet-medium`) | 92 of 96 | $0.7196 | $66.20 | 25,858 s |
-| Every agent on Haiku at `medium` (`haiku-medium`) | 91 of 96 | $0.4525 | $41.18 | 48,857 s |
+## Limits
 
-Model Router cost 0.88 times what Claude Code's defaults cost, and took 1.24 times the wall time. The held version cost 0.58 times as much and took 0.94 times the wall time. Neither solved clearly more or fewer tasks.
+- Claude makes the choice, and it can choose badly. The plugin doesn't read the brief to correct it. It holds the choice to your rules and limits.
+- It doesn't try a failed call again, and it doesn't step in when a model is overloaded. For that, set `fallbackModel` in Claude Code.
+- A repository's settings can turn the plugin off, and nothing in the plugin can see that. A few of its settings can also pass a limit, such as the model for web searches. [SECURITY.md](docs/SECURITY.md#known-ways-past-a-limit) lists every known way.
 
-**Read it with care.** Most of these tasks are easy enough for every model, so they can't show a loss of quality. A sentence told each session to use agents, which real prompts rarely do. And it was run before this version's rebuild. The checks of 5 tasks had faults, so every run of those tasks was graded again after the round. A new round on harder and more ordinary work is planned. [BENCHMARKS.md](docs/BENCHMARKS.md) has every table, the method and the limits.
+It opens no network connection of its own, and stores no prompt and no brief. What it keeps stays on your machine: [counts, models, costs, names of changed files and each agent call's short description](docs/SECURITY.md#what-it-stores).
 
-## What it can't do
+## More
 
-- It doesn't change the main conversation's model on its own, and never changes which agent runs.
-- It doesn't try a failed call again. After two failures it goes around that model for a day.
-- A repository's settings can turn the plugin off, and nothing in the plugin can see that. Its other settings can raise a call inside your limits, and never pass them. [SECURITY.md](docs/SECURITY.md) lists every known way past a limit.
+[Guide](docs/GUIDE.md) · [Questions](docs/FAQ.md) · [Security](docs/SECURITY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Every page](docs/README.md)
 
-It opens no network connection of its own, and stores no prompt and no brief. It keeps counts, models, costs, the names of changed files and each agent call's short description, all on your machine.
+Found a bug? Open a [GitHub issue](https://github.com/crisnahine/claude-code-model-router/issues), or ask on [Discord](https://discord.gg/6rmDEdFKr).
 
-## Documentation
-
-[Guide](docs/GUIDE.md) · [Questions](docs/FAQ.md) · [Security](docs/SECURITY.md) · [Performance](docs/PERFORMANCE.md) · [Architecture](docs/ARCHITECTURE.md) · [Claude Code docs](docs/CLAUDE_CODE_DOCS.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Every page](docs/README.md)
-
-Found a bug? Open a [GitHub issue](https://github.com/crisnahine/claude-code-model-router/issues).
-
-## License
-
-Apache-2.0. See [LICENSE](LICENSE). Copyright 2026 Cris Nahine.
+Apache-2.0, see [LICENSE](LICENSE). Copyright 2026 Cris Nahine. An independent project, not made or endorsed by Anthropic.
