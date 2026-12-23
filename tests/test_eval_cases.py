@@ -42,10 +42,10 @@ class EvalCases(unittest.TestCase):
     # Runs each grader must fail, then runs it must pass; the right answers are from live runs.
     RUNS = {
         ("route-redo-escalates", "first-redo-stayed-on-haiku"): (
-            [{"trace": trace("claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5")},
-             {"trace": QUOTED_HAIKU + trace("claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5")}],
-            [{"trace": trace("claude-haiku-5-5", "claude-haiku-5-5", "claude-sonnet-5-5")},
-             {"trace": QUOTED_HAIKU + trace("claude-haiku-5-5", "claude-haiku-5-5", "claude-sonnet-5-5")}]),
+            [{"trace": trace("claude-haiku-5-5", "claude-sonnet-5-6", "claude-sonnet-5-6")},
+             {"trace": QUOTED_HAIKU + trace("claude-haiku-5-5", "claude-sonnet-5-6", "claude-sonnet-5-6")}],
+            [{"trace": trace("claude-haiku-5-5", "claude-haiku-5-5", "claude-sonnet-5-6")},
+             {"trace": QUOTED_HAIKU + trace("claude-haiku-5-5", "claude-haiku-5-5", "claude-sonnet-5-6")}]),
         ("route-lookup-subagent", "named-effort-medium"): (
             [{"calls": [agent_call(model="haiku", effort="high")]}], [{"calls": [agent_call(model="haiku", effort="medium")]}]),
         ("route-review-subagent", "named-no-effort"): (
@@ -75,7 +75,7 @@ class EvalCases(unittest.TestCase):
 
     def test_a_call_of_another_tool_never_counts_toward_a_tool_used_grader(self):
         candidates = [{"model": m, "effort": e, "description": d, "subagent_type": t}
-                      for m in ("haiku", "claude-sonnet-5-5", "opus") for e in ("medium", "high")
+                      for m in ("haiku", "claude-sonnet-5-6", "opus") for e in ("medium", "high")
                       for d in ("Redo: x", "x") for t in ("general-purpose", "model-router:reviewer")]
         seen = 0
         for path in sorted((PLUGIN / "evals").glob("*/graders/*.md")):
@@ -99,7 +99,7 @@ class EvalCases(unittest.TestCase):
         calls_made = [{"name": "Agent", "input": {"subagent_type": "general-purpose", "description": description, "model": model, "effort": effort,
                                                   "prompt": "List the files in the current directory."}} for description, model, effort in named]
         graders = {p.stem: grader(p) for p in (case / "graders").glob("*.md")}
-        routed = {"calls": calls_made, "trace": trace(HAIKU, HAIKU, "claude-sonnet-5-5")}
+        routed = {"calls": calls_made, "trace": trace(HAIKU, HAIKU, "claude-sonnet-5-6")}
         self.assertEqual([n for n, g in graders.items() if not passes(g, routed)], [])
         alone = {"calls": calls_made, "trace": trace(*[HAIKU] * 3)}  # each call runs as named
         self.assertEqual([n for n, g in graders.items() if not passes(g, alone)], ["redo-ran-above-haiku"])

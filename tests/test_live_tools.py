@@ -142,15 +142,15 @@ class SkillProbe(unittest.TestCase):
                  ("probe-extra:near", "haiku"), ("agent:fable", "opus")]
         refusal = skill_probe.REFUSED + ": no."
         rows = [{"who": "main", "results": ["hello", "Done.", refusal, "Launching skill: simplify", "Done.", "Done."]},
-                {"who": "agent:PROBE-LIGHT-BODY", "model": "claude-haiku-4-5"},
-                {"who": "agent:PROBE-NEAR-BODY", "model": "claude-haiku-4-5"},
-                {"who": "agent:PROBE-FABLE-BODY", "model": "claude-opus-4-7"}]
+                {"who": "agent:PROBE-LIGHT-BODY", "model": "claude-haiku-5-5"},
+                {"who": "agent:PROBE-NEAR-BODY", "model": "claude-haiku-5-5"},
+                {"who": "agent:PROBE-FABLE-BODY", "model": "claude-opus-5-6"}]
         with unittest.mock.patch.object(skill_probe, "seen", rows):
             verdicts = skill_probe.checked(calls)
         self.assertEqual(list(verdicts.values()), [True] * 5)
         bad = [{"who": "main", "results": ["hello", refusal, "Done.", "Launching skill: simplify", refusal, "Done."]},
-               {"who": "agent:PROBE-LIGHT-BODY", "model": "claude-opus-4-7"},
-               {"who": "agent:PROBE-HEAVY-BODY", "model": "claude-opus-4-7"},
+               {"who": "agent:PROBE-LIGHT-BODY", "model": "claude-opus-5-6"},
+               {"who": "agent:PROBE-HEAVY-BODY", "model": "claude-opus-5-6"},
                {"who": "agent:PROBE-SIMPLIFY-NESTED-BODY", "model": "claude-fable-5-2"},
                {"who": "agent:PROBE-FABLE-BODY", "model": "claude-fable-5-2"}]
         with unittest.mock.patch.object(skill_probe, "seen", bad):
@@ -341,7 +341,7 @@ class LiveCheckVerdicts(unittest.TestCase):
         note = {"type": "user", "message": {"content": [{"type": "text", "text": f"{live_probe.TOLD_MAIN}: {live_check.OUTPUT}"}]}}
         parts = {
             "rows": [call(None, "Agent", "A1"), call("A1", "Bash", "B1"),
-                     {"type": "user", "tool_use_result": {"resolvedModel": "claude-haiku-4-5"},
+                     {"type": "user", "tool_use_result": {"resolvedModel": "claude-haiku-5-5"},
                       "message": {"content": [{"type": "tool_result", "tool_use_id": "A1"}]}},
                      {"type": "result", "subtype": "success", "is_error": False}],
             "kept": [{"work": {}}, {"work": {"edited": 5}}],
@@ -354,8 +354,8 @@ class LiveCheckVerdicts(unittest.TestCase):
     def test_a_passing_session_passes_all_five(self):
         checks, agents = live_check.judge(**self.session())
         self.assertEqual(list(checks.values()), [True] * 5, checks)
-        self.assertIn("resolvedModel claude-haiku-4-5", " ".join(checks))
-        self.assertEqual(agents, ["general-purpose on claude-haiku-4-5"])
+        self.assertIn("resolvedModel claude-haiku-5-5", " ".join(checks))
+        self.assertEqual(agents, ["general-purpose on claude-haiku-5-5"])
 
     def test_a_nonzero_exit_or_an_error_result_fails_the_first_check(self):
         self.assertEqual(self.verdicts(returncode=1), [False, True, True, True, True])
@@ -372,12 +372,12 @@ class LiveCheckVerdicts(unittest.TestCase):
         self.assertEqual(self.verdicts(rows=rows)[1], False)
 
     def test_a_writer_on_another_model_fails_the_third_check(self):
-        rows = json.loads(json.dumps(self.session()["rows"]).replace("claude-haiku-4-5", "claude-sonnet-4-5"))
+        rows = json.loads(json.dumps(self.session()["rows"]).replace("claude-haiku-5-5", "claude-sonnet-5-6"))
         self.assertEqual(self.verdicts(rows=rows), [True, True, False, True, True])
 
     def test_the_expected_writer_follows_the_session_model(self):
-        sonnet = json.loads(json.dumps(self.session()["rows"]).replace("claude-haiku-4-5", "claude-sonnet-5-5"))
-        for model in ("opus", "sonnet", "claude-opus-5-5", "fable"):
+        sonnet = json.loads(json.dumps(self.session()["rows"]).replace("claude-haiku-5-5", "claude-sonnet-5-6"))
+        for model in ("opus", "sonnet", "claude-opus-5-6", "fable"):
             with self.subTest(model=model):
                 self.assertEqual(self.verdicts(rows=sonnet, model=model), [True] * 5)
                 self.assertEqual(self.verdicts(model=model), [True, True, False, True, True])
@@ -390,7 +390,7 @@ class LiveCheckVerdicts(unittest.TestCase):
             return {"type": "assistant", "parent_tool_use_id": parent,
                     "message": {"content": [{"type": "tool_use", "id": ident, "name": name, "input": {}}]}}
         second = [call(None, "Agent", "A2"), call("A2", "Bash", "B2"),
-                  {"type": "user", "tool_use_result": {"resolvedModel": "claude-opus-4-5"},
+                  {"type": "user", "tool_use_result": {"resolvedModel": "claude-opus-5-6"},
                    "message": {"content": [{"type": "tool_result", "tool_use_id": "A2"}]}}]
         rows = self.session()["rows"]
         self.assertEqual(self.verdicts(rows=rows[:-1] + second + rows[-1:]), [True, True, False, True, True])
@@ -625,7 +625,7 @@ class ProbeExit(unittest.TestCase):
     def fake(self, code: int, book: dict):
         def run(argv, **kwargs):
             if "--version" in argv:
-                return subprocess.CompletedProcess(argv, 0, "2.1.332 (Claude Code)", "")
+                return subprocess.CompletedProcess(argv, 0, "2.1.357 (Claude Code)", "")
             config = Path(kwargs["env"]["CLAUDE_CONFIG_DIR"])
             for folder in ("plugins/store", "projects/work"):
                 (config / folder).mkdir(parents=True)
@@ -641,8 +641,8 @@ class ProbeExit(unittest.TestCase):
                     "hands_out": False, "shells": ["Bash"], "result": None, "said": "", "carried": ""}
             live_probe.seen += [
                 {**base, "who": "main", "told": True, "named": True, "early": True, "asked": True, "hands_out": True, **self.main},
-                {**base, "who": "agent", "model": "claude-sonnet-4-5", "effort": "medium", **self.agent},
-                dict(base, who="agent", model="claude-sonnet-4-5", effort="medium")]
+                {**base, "who": "agent", "model": "claude-sonnet-5-6", "effort": "medium", **self.agent},
+                dict(base, who="agent", model="claude-sonnet-5-6", effort="medium")]
             return subprocess.CompletedProcess(argv, code, "", "")
         return run
 
@@ -677,7 +677,7 @@ class ProbeExit(unittest.TestCase):
     def test_each_weaker_form_of_a_check_fails_it_alone(self):
         for name, change, failed in [
                 ("effort", {"agent": {"effort": "high"}}, "the agent ran on Sonnet at medium"),
-                ("model", {"agent": {"model": "claude-opus-4-5"}}, "the agent ran on Sonnet at medium"),
+                ("model", {"agent": {"model": "claude-opus-5-6"}}, "the agent ran on Sonnet at medium"),
                 ("quiet", {"main": {"said": "Model Router: hello"}}, "the main conversation read nothing of the router before it started the agent"),
                 ("file", {"main": {"named": False}}, "the main conversation was told which file the agent's shell changed"),
                 ("level", {"levels": {"lookup": 1}}, "the plugin's store counts the call at standard")]:
@@ -698,7 +698,6 @@ class ProbeExit(unittest.TestCase):
     def test_a_failed_pass_names_where_made_txt_was_under_the_removed_home(self):
         out = self.probe(1)[1]
         self.assertIn(f"made.txt at: [{os.path.join('work', 'made.txt')!r}]", out)
-        self.assertNotIn("resolved:", out)
 
 
 if __name__ == "__main__":

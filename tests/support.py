@@ -77,7 +77,7 @@ class FakeProc:
         self.timeouts.append(timeout)
         if self.kind in self.hangs and (self.stubborn or not self.killed):
             raise subprocess.TimeoutExpired(self.argv, timeout, output=b"partial", stderr=None)
-        return ("2.1.332 (Claude Code)" if self.kind == "version" and not self.killed else ""), ""
+        return ("2.1.357 (Claude Code)" if self.kind == "version" and not self.killed else ""), ""
 
     def kill(self):
         self.killed = True
