@@ -87,17 +87,18 @@ Try the desktop app and the VS Code panel too. The render tests draw the pane fo
 
 ## Latest results
 
-Run by hand on 2026-12-23 at `212f4699`, on macOS 27.2.1 with Python 3.9.6 and Node.js 22.22.3. CI covers Linux and Windows.
+Run on 2026-12-24 at `7082727f`, on macOS 27.2.1 with Python 3.9.6 and Node.js 22.22.3. CI covers Linux and Windows.
 
 | Gate | Result |
 | :- | :- |
-| Unit tests | 758 of 758 pass, with the slowdown at 3. The 54 that check the docs aren't counted: the pages were still being edited |
-| Mod tests | 344 of 344 pass |
-| Bundle, type check, benchmarks page, plugin validate | Pass, the last on Claude Code 2.1.354 and 2.1.355 |
-| Render tests | 7 of 7 pass on both versions |
-| Live probe | 18 of 18 checks pass on both versions, with no PowerShell session, since `pwsh` isn't installed |
-| Skill probe | 17 of 17 pass on both versions |
-| Facts | MEASURE |
+| Unit tests | 607 of 607 pass, with the slowdown at 3 |
+| Mod tests | 722 of 722 pass |
+| Bundle, type check, benchmarks page, plugin validate | Pass, the last on Claude Code 2.1.355 and 2.1.357 |
+| Render tests | 8 of 8 pass on both versions |
+| Live probe | 34 of 34 checks pass on both versions, with no PowerShell session, since `pwsh` isn't installed |
+| Skill probe | 27 of 27 pass on both versions |
+| Facts | 47 of 47 hold on both versions |
 | Live check, scripted | 5 of 5 pass on both versions, with the default shell and with `--shell bash` |
-| By hand | At `ef505d04`, each row above went as described on Claude Code 2.1.355 in a terminal, against the live probe's endpoint. The apps weren't tried |
-| Live check on a real model, live evals | Not run at this commit |
+| By hand, in a terminal | Each row above, each command and each option went as described on 2.1.357, against a scripted endpoint and on a build of the same day. The small faults of display it turned up are fixed since |
+| By hand, in the apps | The view worked in VS Code 1.151.1 with extension 2.1.357, and in the desktop app 19.56994.1, which brings Claude Code 2.1.355. Both ran on macOS, on builds of the same day |
+| Live check on a real model, live evals | Not run on this version |

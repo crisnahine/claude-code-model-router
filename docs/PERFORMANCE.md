@@ -6,8 +6,7 @@
 
 What Model Router costs in time, disk and context. The times and sizes come from `python3 bench/overhead.py`, which needs Node.js 22.15 or later and Git, calls no model and works in throwaway folders. `--json` prints JSON.
 
-<!-- MEASURE before the release: python3 bench/overhead.py, on a quiet machine. Fill in each cell that says MEASURE, the date, commit, machine and load below, and check the sizes. Then delete this line. -->
-Measured on MEASURE at commit `MEASURE`: Apple M3 Pro (11 cores), macOS 27.2.1, Node.js 22.22.3, Claude Code 2.1.357. Each time is the median of 30 runs, and of 200 for the mod's handlers. The one-minute load was MEASURE.
+Measured on 2026-12-24 at commit `7082727f`: Apple M3 Pro (11 cores), macOS 27.2.1, Node.js 22.22.3, Claude Code 2.1.357. Each time is the median of 30 runs, and of 200 for the mod's handlers. The one-minute load was 1.9 as it began and 2.2 as it ended.
 
 None of these is what a person waits in a real session: Claude Code's own part is left out. Nobody has measured that on this version yet.
 
@@ -19,15 +18,15 @@ These are its handlers, timed in Node.js with a stand-in for Claude Code. So the
 
 | Handler | Median, ms |
 | :- | -: |
-| `tool.describe`, for the `Agent` tool, once until a compaction | MEASURE |
-| `prompt.submit`, at a prompt of yours | MEASURE |
-| `agent.spawn`, as an agent starts | MEASURE |
-| `turn.step`, at a request of the main conversation | MEASURE |
-| `turn.step`, at a request of an agent under `max_tier` | MEASURE |
-| `tool.call`, at a Read of the main conversation | MEASURE |
-| `tool.call`, at a shell command of an agent | MEASURE |
+| `tool.describe`, for the `Agent` tool, once until a compaction | 0.09 |
+| `prompt.submit`, at a prompt of yours | 0.07 |
+| `agent.spawn`, as an agent starts | 0.5 |
+| `turn.step`, at a request of the main conversation | 0.002 |
+| `turn.step`, at a request of an agent under `max_tier` | 0.07 |
+| `tool.call`, at a Read of the main conversation | 0.002 |
+| `tool.call`, at a shell command of an agent | 0.05 |
 
-Claude Code still starts the settings hooks beside the mod. Each sees that the mod runs and ends at once, after MEASURE ms. An `Agent` call has four of them.
+Claude Code still starts the settings hooks beside the mod. Each sees that the mod runs and ends at once, after about 4 ms. An `Agent` call has four of them.
 
 Three things take longer, and the script doesn't time them:
 
@@ -39,25 +38,25 @@ The pane reads the agents once a second, only while it is drawn and an agent wor
 
 ## Where mods are blocked
 
-Each settings hook starts `sh` and Node.js, which take MEASURE ms with nothing to run. Cold is a session's first hook, and warm is a later one.
+Each settings hook starts `sh` and Node.js, which take 26 ms with nothing to run. Cold is a session's first hook, and warm is a later one.
 
 | Hook | Cold, ms | Warm, ms |
 | :- | -: | -: |
-| `opened`, at a session's start | MEASURE | MEASURE |
-| `compacted`, after a compaction | MEASURE | MEASURE |
-| `switched`, at a change of model | MEASURE | MEASURE |
-| `prompt`, at each prompt | MEASURE | MEASURE |
-| `command`, at a typed command or skill | MEASURE | MEASURE |
-| `agent`, before an `Agent` call | MEASURE | MEASURE |
-| `skill`, before a `Skill` call | MEASURE | MEASURE |
-| `answered`, after an `Agent` call | MEASURE | MEASURE |
-| `workflow`, after a `Workflow` call | MEASURE | MEASURE |
-| `failed`, after an `Agent` call failed | MEASURE | MEASURE |
-| `started`, as an agent starts | MEASURE | MEASURE |
-| `stopped`, as an agent stops | MEASURE | MEASURE |
-| `stop`, before a turn ends | MEASURE | MEASURE |
+| `opened`, at a session's start | 42 | 43 |
+| `compacted`, after a compaction | 47 | 46 |
+| `switched`, at a change of model | 42 | 42 |
+| `prompt`, at each prompt | 50 | 49 |
+| `command`, at a typed command or skill | 46 | 46 |
+| `agent`, before an `Agent` call | 48 | 49 |
+| `skill`, before a `Skill` call | 46 | 45 |
+| `answered`, after an `Agent` call | 45 | 45 |
+| `workflow`, after a `Workflow` call | 45 | 45 |
+| `failed`, after an `Agent` call failed | 42 | 42 |
+| `started`, as an agent starts | 44 | 44 |
+| `stopped`, as an agent stops | 66 | 66 |
+| `stop`, before a turn ends | 45 | 45 |
 
-So an `Agent` call takes MEASURE ms in all (`agent`, `started`, `stopped`, `answered`), and a turn takes MEASURE ms more (`prompt`, `stop`). An edit, a read or a shell command starts no hook.
+So an `Agent` call takes 204 ms in all (`agent`, `started`, `stopped`, `answered`), and a turn takes 95 ms more (`prompt`, `stop`). An edit, a read or a shell command starts no hook.
 
 Three hooks read transcripts, so their times grow with those:
 
@@ -67,7 +66,7 @@ Three hooks read transcripts, so their times grow with those:
 
 The script times `stopped` and `prompt` on a transcript of 1 MB, and none of the rest.
 
-Node.js gets 6 seconds to answer. After that `guard.sh` answers in its place for `prompt`, `command`, `agent` and `skill`. Without Node.js, `guard.sh` answers alone. The whole hook then takes MEASURE to MEASURE ms, `hook.sh` included.
+Node.js gets 6 seconds to answer. After that `guard.sh` answers in its place for `prompt`, `command`, `agent` and `skill`. Without Node.js, `guard.sh` answers alone. The whole hook then takes 30 to 76 ms, `hook.sh` included.
 
 ## On disk
 

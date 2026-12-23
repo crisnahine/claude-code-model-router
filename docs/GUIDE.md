@@ -236,7 +236,7 @@ The pane opens when a session starts with you at the prompt. Claude Code shows i
 | The top | Whether routing is on, your session's model and effort, and your limits |
 | The ladder | A line for each model, the strongest on top. Before the first agent it says what work each model gets. Then it has a mark for each agent on the one it runs on. An agent that was moved hangs from the model it would have had. At the right stand the number of agents and their cost |
 | What needs you | Routing being off, no agent being able to start, or a model that rests after failed calls |
-| The agents | Those at work first, then the newest: state, task, time, cost, model, reason and effort. A click, or Enter, shows the full reason. In a low window each agent is one line, and a click shows the rest. The agents come before the ladder there, and a line counts those with no room. VS Code has one **Show details** button for all |
+| The agents | Those at work first, then the newest: state, task, time, cost, model, reason and effort. A click, or Enter, shows the full reason. In a low window each agent is one line, and a click shows the rest. The agents come before the ladder there, and the list scrolls, with a line under it that counts the rows out of sight. VS Code has one **Show details** button for all |
 | Buttons | Turn routing on or off, try a resting model again, and close the pane |
 
 In a terminal, click an agent or a button. By keyboard, press Ctrl+X, then Tab until it is marked, then Enter. Shift+Tab goes the other way, and Escape goes back to the prompt.
