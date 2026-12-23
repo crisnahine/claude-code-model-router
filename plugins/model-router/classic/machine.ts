@@ -19,8 +19,8 @@ export type Host = {
   home: string
 }
 /** Where this session works. `near` holds the folders a project's files lie in, nearest first, and `main` the main copy of a linked
- *  worktree. */
-export type Place = { root: string; near: string[]; main: string | null; config: string; plugins: string }
+ *  worktree. `added` holds the folders the person's local settings add, whose skills, commands and agents load too. */
+export type Place = { root: string; near: string[]; main: string | null; added: string[]; config: string; plugins: string }
 
 const PLUGIN = 'model-router'
 const OPTIONS = ['routing_mode', 'max_tier', 'min_tier', 'verify_gate', 'delegation', 'session_family']
@@ -165,23 +165,31 @@ function ownFolders({ env, home }: Host): Pick<Place, 'config' | 'plugins'> {
   return { config, plugins: plugins ?? join(config, 'plugins') }
 }
 
-/** The folders of the session that works in `root`. A home folder kept in Git is no project, nor is a repository another user made. */
+/** The folders of the session that works in `root`. */
 export async function placeOf(host: Host, root: string): Promise<Place> {
-  const own = ownFolders(host)
+  const place = { ...await projectOf(host, root), ...ownFolders(host) }
+  const { local } = await projectSettings(host, place)
+  const listed = isDict(local?.permissions) ? local.permissions.additionalDirectories : null
+  const added = (Array.isArray(listed) ? listed : []).filter(path => typeof path === 'string' && path).map(path => resolve(root, path.replace(/^~(?=[\\/]|$)/, host.home)))
+  return { ...place, added }
+}
+
+/** The project's own folders. A home folder kept in Git is no project, nor is a repository another user made. */
+async function projectOf(host: Host, root: string): Promise<Pick<Place, 'root' | 'near' | 'main'>> {
   const home = await real(host.home)
   const near: string[] = []
   for (let folder = root; ; folder = dirname(folder)) {
     if (await real(folder) === home) break
     near.push(folder)
-    if (await stat(join(folder, '.git')).catch(() => null)) return await isOwn(host, folder) ? { root, near, main: await mainOf(folder), ...own } : { root, near: [root], main: null, ...own }
+    if (await stat(join(folder, '.git')).catch(() => null)) return await isOwn(host, folder) ? { root, near, main: await mainOf(folder) } : { root, near: [root], main: null }
     if (dirname(folder) === folder) break
   }
-  return { root, near: [root], main: null, ...own }
+  return { root, near: [root], main: null }
 }
 
 /** The project's two settings files. The local one lies in the repository's main copy and in the folder the session started in, the
  *  first winning. None is a project's in the person's own config folder. */
-async function projectSettings(host: Host, { root, near, main, config }: Place): Promise<{ project: Dict | null; local: Dict | null }> {
+async function projectSettings(host: Host, { root, near, main, config }: Omit<Place, 'added'>): Promise<{ project: Dict | null; local: Dict | null }> {
   const own = await real(config)
   const top = main ?? near.at(-1)!
   const read = async (folder: string, name: string): Promise<Dict | null> => {

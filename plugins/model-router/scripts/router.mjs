@@ -2730,16 +2730,22 @@ function ownFolders({ env, home }) {
   return { config, plugins: plugins ?? join(config, "plugins") };
 }
 async function placeOf(host2, root) {
-  const own2 = ownFolders(host2);
+  const place = { ...await projectOf(host2, root), ...ownFolders(host2) };
+  const { local } = await projectSettings(host2, place);
+  const listed2 = isDict(local?.permissions) ? local.permissions.additionalDirectories : null;
+  const added = (Array.isArray(listed2) ? listed2 : []).filter((path) => typeof path === "string" && path).map((path) => resolve(root, path.replace(/^~(?=[\\/]|$)/, host2.home)));
+  return { ...place, added };
+}
+async function projectOf(host2, root) {
   const home = await real(host2.home);
   const near = [];
   for (let folder = root; ; folder = dirname(folder)) {
     if (await real(folder) === home) break;
     near.push(folder);
-    if (await stat(join(folder, ".git")).catch(() => null)) return await isOwn(host2, folder) ? { root, near, main: await mainOf(folder), ...own2 } : { root, near: [root], main: null, ...own2 };
+    if (await stat(join(folder, ".git")).catch(() => null)) return await isOwn(host2, folder) ? { root, near, main: await mainOf(folder) } : { root, near: [root], main: null };
     if (dirname(folder) === folder) break;
   }
-  return { root, near: [root], main: null, ...own2 };
+  return { root, near: [root], main: null };
 }
 async function projectSettings(host2, { root, near, main, config }) {
   const own2 = await real(config);
@@ -2865,7 +2871,12 @@ function finder(host2, place) {
     }
     return read2.get(folder);
   };
-  const folders = [[join2(host2.managed, ".claude/agents"), "policySettings"], ...[...place.near, ...place.main ? [place.main] : []].map((folder) => [join2(folder, ".claude/agents"), "projectSettings"]), [join2(place.config, "agents"), "userSettings"]];
+  const folders = [
+    [join2(host2.managed, ".claude/agents"), "policySettings"],
+    ...[...place.near, ...place.main ? [place.main] : []].map((folder) => [join2(folder, ".claude/agents"), "projectSettings"]),
+    ...place.added.map((folder) => [join2(folder, ".claude/agents"), null]),
+    [join2(place.config, "agents"), "userSettings"]
+  ];
   return async (agent) => {
     const [plugin, leaf] = agent.includes(":") ? [agent.split(":")[0], agent.split(":").at(-1)] : [null, agent];
     if (plugin) {
@@ -2876,7 +2887,7 @@ function finder(host2, place) {
       const texts = await textsIn(folder);
       if (!texts) return unseen(agent);
       const own2 = texts.filter(({ text: text2 }) => defines(text2, leaf) !== false);
-      if (own2.some(({ text: text2 }) => !defines(text2, leaf))) return unseen(agent);
+      if (own2.some(({ text: text2 }) => !source || !defines(text2, leaf))) return unseen(agent);
       if (own2.length) return definitionOf(agent, { source, description: null }, own2);
     }
     if (agent === "fork") return null;
@@ -3751,7 +3762,7 @@ async function filesOf({ host: host2, place }, name, isWide) {
   const own2 = [join6(host2.managed, ".claude"), place.config];
   const settled2 = /[\\/:]|^\.\.?$/.test(name) ? [] : await filesAt(own2.map((folder) => join6(folder, "skills", name, "SKILL.md")));
   if (settled2[0] && !settled2[0].skill.yields) return settled2.slice(0, 1);
-  const starts = [...place.near, ...place.main ? [place.main] : []].map((folder) => join6(folder, ".claude"));
+  const starts = [...place.near, ...place.main ? [place.main] : [], ...place.added].map((folder) => join6(folder, ".claude"));
   const named2 = parts.length > 1 ? await rootsOf(host2, place, parts[0]) : [];
   const roots = named2.length ? named2 : await rootsOf(host2, place, null);
   const [below2, pluginSkills, pluginCommands] = await Promise.all([

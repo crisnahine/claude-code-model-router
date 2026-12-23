@@ -247,7 +247,7 @@ The settings hooks see a call before it starts and nothing after. They find skil
 | Way past | What happens |
 | :- | :- |
 | A plugin given for the session, with `--plugin-dir` or `CLAUDE_CODE_PLUGIN_DIRS` | The hooks aren't told of it. Its skill with `context: fork` ran on Fable |
-| A folder given with `--add-dir` | The same for a skill in it |
+| A folder given with `--add-dir` | The same for a skill in it. One listed in `.claude/settings.local.json` is searched |
 | A project's folders past the 20,000th | The search for skills below the start folder ends there. A skill beyond it ran on Fable |
 | A folder reached through a link | The search doesn't follow a link to a folder, while Claude Code does. A skill behind one ran on Fable |
 | A skill file changed since Claude Code read it | The hook reads the new file, while Claude Code runs the old text. Seen for a plugin in a skills folder |

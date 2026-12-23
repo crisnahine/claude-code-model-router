@@ -101,9 +101,10 @@ export function finder(host: Host, place: Place): (agent: string) => Promise<Def
     }
     return read.get(folder)!
   }
-  // Managed files win, then the project's, the nearest folder first, then the person's own (sub-agents.md).
+  // Managed files win, then the project's, the nearest folder first, then the added folders', then the person's own (sub-agents.md).
   const folders = [[join(host.managed, '.claude/agents'), 'policySettings'], ...[...place.near, ...(place.main ? [place.main] : [])]
-    .map(folder => [join(folder, '.claude/agents'), 'projectSettings']), [join(place.config, 'agents'), 'userSettings']] as const
+    .map(folder => [join(folder, '.claude/agents'), 'projectSettings']),
+  ...place.added.map(folder => [join(folder, '.claude/agents'), null]), [join(place.config, 'agents'), 'userSettings']] as const
   return async agent => {
     const [plugin, leaf] = agent.includes(':') ? [agent.split(':')[0]!, agent.split(':').at(-1)!] : [null, agent]
     if (plugin) {
@@ -114,7 +115,8 @@ export function finder(host: Host, place: Place): (agent: string) => Promise<Def
       const texts = await textsIn(folder)
       if (!texts) return unseen(agent)
       const own = texts.filter(({ text }) => defines(text, leaf) !== false)
-      if (own.some(({ text }) => !defines(text, leaf))) return unseen(agent)
+      // Claude Code leaves an added folder out where the person doesn't trust it or Git has tracked the settings, which nothing here tells.
+      if (own.some(({ text }) => !source || !defines(text, leaf))) return unseen(agent)
       if (own.length) return definitionOf(agent, { source, description: null }, own)
     }
     if (agent === 'fork') return null

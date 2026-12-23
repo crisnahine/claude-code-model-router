@@ -422,6 +422,23 @@ test('a skill that starts an agent runs only inside the limits, called or typed,
   assert.match(await m.said('command', { command_name: 'model-router:route' }), /^Model Router's policy here:\n\n[^]*Cap: \*\*sonnet\*\*/)
 })
 
+test('a folder that the person\'s local settings add is searched for skills, commands and agents too', async () => {
+  const forks = (name: string, more: string) => `---\nname: ${name}\ndescription: x\ncontext: fork\n${more}---\nGo.\n`
+  const dev = (model: string) => `---\nname: dev\ndescription: x\nmodel: ${model}\n---\n`
+  const files = { 'other/.claude/skills/far/SKILL.md': forks('far', 'model: opus\n'), 'other/.claude/commands/cmd.md': forks('cmd', 'model: opus\n'), 'other/.claude/agents/dev.md': dev('opus'),
+    'home/.claude/agents/dev.md': dev('haiku'), 'repo/.claude/skills/by-agent/SKILL.md': forks('by-agent', 'agent: dev\n') }
+  const refused = async (path: string | null, at = 'repo', where = 'repo/.claude/settings.local.json') => {
+    const m = machine({ files: { ...files, ...(path ? { [where]: { permissions: { additionalDirectories: [path] } } } : {}) }, options: { max_tier: 'sonnet' }, at })
+    if (path === '<other>') m.write(where, { permissions: { additionalDirectories: [join(m.root, 'other')] } })
+    const why = async (skill: string) => (await m.send('skill', { tool_name: 'Skill', tool_input: { skill }, model: 'claude-sonnet-5-6' }))?.hookSpecificOutput.permissionDecisionReason ?? ''
+    return [/on opus, above/.test(await why('far')), /on opus, above/.test(await why('cmd')), /can't be told/.test(await why('by-agent'))]
+  }
+  for (const path of ['<other>', '../other', '~/../other']) assert.deepEqual(await refused(path), [true, true, true], path)
+  // A path counts from the folder the session started in, also in the file at the top of the repository.
+  assert.deepEqual([await refused('../../other', 'repo/a'), await refused('../other', 'repo/a')], [[true, true, true], [false, false, false]])
+  assert.deepEqual([await refused(null), await refused('../other', 'repo', 'repo/.claude/settings.json')], [[false, false, false], [false, false, false]])
+})
+
 test('a skill that starts an agent is found wherever Claude Code loads it from, and runs under a limit only where its model is known to be inside', async () => {
   const forks = (name: string, more = 'model: opus\n') => `---\nname: ${name}\ndescription: x\ncontext: fork\n${more}---\nGo.\n`
   const at = (files: Dict, options: Dict = { max_tier: 'sonnet' }) => {

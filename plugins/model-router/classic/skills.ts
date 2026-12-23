@@ -71,7 +71,7 @@ async function filesOf({ host, place }: Hook, name: string, isWide: boolean): Pr
   const settled = /[\\/:]|^\.\.?$/.test(name) ? [] : await filesAt(own.map(folder => join(folder, 'skills', name, 'SKILL.md')))
   if (settled[0] && !settled[0].skill.yields) return settled.slice(0, 1)
 
-  const starts = [...place.near, ...(place.main ? [place.main] : [])].map(folder => join(folder, '.claude'))
+  const starts = [...place.near, ...(place.main ? [place.main] : []), ...place.added].map(folder => join(folder, '.claude'))
   const named = parts.length > 1 ? await rootsOf(host, place, parts[0]!) : []
   const roots = named.length ? named : await rootsOf(host, place, null)
   const [below, pluginSkills, pluginCommands] = await Promise.all([isWide ? skillFolders(place.near.at(-1)!) : [],
