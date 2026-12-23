@@ -1,6 +1,9 @@
 // Reading the loosely typed values a call, a settings file or an agent file can hold.
-export const HIDDEN = 'not a plain name' // shown in place of a name that isn't plain
+const HIDDEN = 'not a plain name' // shown in place of a name that isn't plain
 const PLAIN_NAME = /^[A-Za-z0-9._:/@[\]-]{1,100}$/
+
+export type Dict = Record<string, unknown>
+export const isDict = (value: unknown): value is Dict => !!value && typeof value === 'object' && !Array.isArray(value)
 
 export const isPlain = (value: unknown): value is string => typeof value === 'string' && PLAIN_NAME.test(value)
 

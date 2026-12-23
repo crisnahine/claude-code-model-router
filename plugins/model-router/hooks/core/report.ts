@@ -1,7 +1,7 @@
 // What a person or Claude reads about the routing: the status line, the policy and models tables, and a dry run of one call.
 import { routeCall } from './call'
 import type { Call } from './call'
-import type { Config, Held } from './config'
+import type { Config, Dropped } from './config'
 import { capped, LEVELS } from './levels'
 import type { Level } from './levels'
 import { whyOut } from './records'
@@ -132,7 +132,7 @@ function stateOf(setup: Setup, marks: Marks, name: string, now: number): State {
  *  files a newer Model Router wrote. */
 export function modelsData(setup: Setup, { problems, held }: Config, marks: Marks, now: number, asks: Readonly<Record<string, string>>, newer: readonly string[]) {
   const { reg, input: { options } } = setup
-  const rules = Object.entries(asks).sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, reason]): Held => ({ kind: 'rule', name, reason }))
+  const rules = Object.entries(asks).sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, reason]): Dropped => ({ kind: 'rule', name, reason }))
   return {
     schema: 'model-router.models/4', cap: options.cap, floor: options.floor, floor_ignored: options.floorIgnored, strongest_in_use: strongest(reg, setup.usable()),
     models: reg.byStrength().map(name => {

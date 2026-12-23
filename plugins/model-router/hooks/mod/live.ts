@@ -7,7 +7,7 @@ import type { Book, Said, Scene, Want } from '../core/book'
 import type { Call } from '../core/call'
 import { healthOf, settled } from '../core/records'
 import type { Marks } from '../core/records'
-import type { Held } from '../core/steps'
+import type { Hold } from '../core/steps'
 import { Setup, switchesOf } from '../core/setup'
 import type { Definition } from '../core/types'
 import type { Spent } from '../core/usage'
@@ -45,7 +45,7 @@ export type Loop = {
   wrote: Set<string> // the files its shell changed
   spent: Spent | null // what it had used at its last stop
   isCounted: boolean
-  held: Held | undefined // what its last request was held to; undefined for one this mod saw no request of
+  held: Hold | undefined // what its last request was held to; undefined for one this mod saw no request of
   heldUsage: ModelUsage | null // the tokens of this turn's held requests
   summaries: (ModelUsage & { model: string }) | null // the tokens of the summaries made for it here
   failed: number | null // summaries that failed in a row, null before the first

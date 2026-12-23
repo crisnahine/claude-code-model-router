@@ -11,7 +11,8 @@ import { healthOf } from './records'
 import type { Marks } from './records'
 import { optionsOf } from './setup'
 import type { Options, SetupInput } from './setup'
-import { strip } from './text'
+import { isDict, strip } from './text'
+import type { Dict } from './text'
 
 const SEARCH = 'CLAUDE_CODE_WEB_SEARCH_MODEL'
 const FAMILIES = ['HAIKU', 'SONNET', 'OPUS', 'FABLE'] // those Claude Code reads an ANTHROPIC_DEFAULT_<FAMILY>_MODEL for
@@ -22,7 +23,6 @@ const PINS = [FORCE, VARIABLE, WORKFLOW, EFFORT, LEVEL]
 export const VARIABLES: readonly string[] = [...PINS, SEARCH, ...FAMILIES.map(pinOf), 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS']
 const FILES = { project: '.claude/settings.json', local: '.claude/settings.local.json' } as const
 
-type Dict = Record<string, unknown>
 export type Raw = {
   files: { shipped: unknown; user?: unknown; project?: unknown } // models.json and the two model-router.json files
   options: Readonly<Dict> // as the user set them in /config
@@ -44,7 +44,6 @@ export type World = {
   from: (at: From) => SetupInput
 }
 
-const isDict = (value: unknown): value is Dict => !!value && typeof value === 'object' && !Array.isArray(value)
 
 /** A user's and a project's own file of models, levels and rules, in the config folder and in `.claude`. */
 export const OVERRIDES = 'model-router.json'

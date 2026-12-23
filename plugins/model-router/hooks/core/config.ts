@@ -3,25 +3,24 @@
 import { DEFAULT_EFFORT, EFFORTS, highest, isEffort, LEVELS, parseLevel, rank, step } from './levels'
 import type { Level, LevelSpec } from './levels'
 import { Registry } from './registry'
-import { isPlain } from './text'
+import { isDict, isPlain } from './text'
 import type { Model, Rule } from './types'
 
-export const SCHEMA = 1 // the shape of models.json and model-router.json
+const SCHEMA = 1 // the shape of models.json and model-router.json
 export const USER_FILE = 'your model-router.json'
 export const PROJECT_FILE = "the project's model-router.json"
 
 /** Something a project's file asked for that the registry does not apply, and why. */
-export type Held = { kind: 'level' | 'model' | 'rule'; name: string; reason: string }
+export type Dropped = { kind: 'level' | 'model' | 'rule'; name: string; reason: string }
 export type Config = {
   registry: Registry
   problems: string[] // keys an override file had wrong, dropped
-  held: Held[]
+  held: Dropped[]
   session: Map<string, string> // family: its lowest effort for a recommended main session
 }
 
 // A Map, since a file's own keys can be `__proto__` or `constructor`.
 type Dict = Map<string, unknown>
-const isDict = (value: unknown): boolean => !!value && typeof value === 'object' && !Array.isArray(value)
 const dict = (value: unknown): Dict => (value instanceof Map ? value : new Map(isDict(value) ? Object.entries(value as object) : []))
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 
@@ -94,7 +93,7 @@ function clean(file: unknown, source: string, problems: string[], project = fals
 
 /** A project's levels with what asks for less than the shipped or user's value taken out, so a cloned repository can't
  *  lower a level the user relies on. */
-function raisesOnly(project: Specs<LevelEntry>, own: Dict, held: Held[]): Specs<LevelEntry> {
+function raisesOnly(project: Specs<LevelEntry>, own: Dict, held: Dropped[]): Specs<LevelEntry> {
   const order = (effort: unknown): number => (isEffort(effort) ? step(effort) : -1)
   return new Map([...project].map(([name, spec]) => {
     const kept = { ...spec }
@@ -142,7 +141,7 @@ function levelsOf(raw: Dict, problems: string[]): Map<Level, LevelSpec> {
   }))
 }
 
-function rulesOf(own: Dict, project: Specs<RuleEntry>, held: Held[]): Map<string, Rule> {
+function rulesOf(own: Dict, project: Specs<RuleEntry>, held: Dropped[]): Map<string, Rule> {
   const rules = new Map<string, Rule>()
   for (const [name, value] of own) {
     if (!isDict(value)) continue
@@ -198,7 +197,7 @@ export const isNewer = (file: unknown): boolean => {
 
 export function build(shipped: unknown, user: unknown = {}, project: unknown = {}): Config {
   const problems: string[] = []
-  const held: Held[] = []
+  const held: Dropped[] = []
   const base = dict(shipped)
   const [baseModels, baseLevels] = [dict(base.get('models')), dict(base.get('levels'))]
   const mine = clean(user, USER_FILE, problems)

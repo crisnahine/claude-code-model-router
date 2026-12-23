@@ -3,13 +3,13 @@
 import { above, capped, DEFAULT_EFFORT, EFFORTS, isEffort, step } from './levels'
 import type { Setup } from './setup'
 
-export const HEADER = 'Model Router' // the question's chip takes 12 characters at most
-export const AGAIN = 'Ask again next session'
-export const NEVER = "Don't ask again (/model-router check on brings this back)"
+const HEADER = 'Model Router' // the question's chip takes 12 characters at most
+const AGAIN = 'Ask again next session'
+const NEVER = "Don't ask again (/model-router check on brings this back)"
 
 /** One answer to a question: what picking it switches, the line to show once that is done, and the question it leads to. */
-export type Choice = { label: string; family?: string; model?: string; effort?: string; check?: 'off'; done?: string; then?: Step }
-export type Step = { question: string; header: string; options: Choice[] }
+export type Option = { label: string; family?: string; model?: string; effort?: string; check?: 'off'; done?: string; then?: Question }
+export type Question = { question: string; header: string; options: Option[] }
 /** What the main conversation runs on. */
 export type Running = { model: string; effort: string | null; recommended: boolean }
 
@@ -54,14 +54,14 @@ function effortsFor(setup: Setup, family: string): string[] {
   return EFFORTS.filter(effort => step(effort) >= step(floor) && step(effort) <= step(cap) && (!fixed || effort === fixed))
 }
 
-type Offer = Omit<Choice, 'label'> & { family: string; efforts: string[] }
+type Offer = Omit<Option, 'label'> & { family: string; efforts: string[] }
 
 /** The choice of `name` with the question about its effort, or null when it can't run here at a recommended one. */
 function offer(setup: Setup, current: string, name: string, flag: string | null): Offer | null {
   const efforts = effortsFor(setup, name)
   if (!efforts.length || !setup.permitted().has(name)) return null
   const runs = startEffort(setup, name, flag)
-  const picks = efforts.map((effort, i): Choice => ({
+  const picks = efforts.map((effort, i): Option => ({
     label: effort + remarks(!i && 'Recommended', effort === DEFAULT_EFFORT && "Claude Code's default", effort === 'max' && 'this session only'),
     done: `This session is now on ${named(name, effort)}.`,
     ...(effort !== runs ? { effort } : {}),
@@ -78,19 +78,19 @@ function offer(setup: Setup, current: string, name: string, flag: string | null)
 /** The question for a session that starts on `model` at `effort`, below the recommended setups; null to ask nothing. `locked`:
  *  managed settings own the option, so it doesn't offer to turn itself off. max_tier caps subagents and not the session, so it
  *  leaves nothing out here. */
-export function question(setup: Setup, model: string, effort: string | null, { flag = null, locked = false }: { flag?: string | null; locked?: boolean } = {}): Step | null {
+export function question(setup: Setup, model: string, effort: string | null, { flag = null, locked = false }: { flag?: string | null; locked?: boolean } = {}): Question | null {
   const { reg, input: { config } } = setup
   const now = running(setup, model, effort)
   if (!now || now.recommended) return null
   const offers = [...config.session.keys()].map(name => offer(setup, now.model, name, flag)).filter(found => found !== null)
   if (!offers.length) return null
   const strongest = reg.strongest(offers.map(found => found.family))
-  const options = offers.map(({ efforts, ...choice }, i): Choice => {
+  const options = offers.map(({ efforts, ...choice }, i): Option => {
     const floor = config.session.get(choice.family)!
     return { ...choice, label: titled(choice.family) + remarks(!i ? 'Recommended' : choice.family === strongest && 'the strongest model',
       above(floor, DEFAULT_EFFORT) && `at ${floor} effort${efforts.length > 1 ? ' or higher' : ''}`) }
   })
-  const again: Step = { question: 'Ask about this again?', header: HEADER, options: [{ label: AGAIN }, { label: NEVER, check: 'off' }] }
+  const again: Question = { question: 'Ask about this again?', header: HEADER, options: [{ label: AGAIN }, { label: NEVER, check: 'off' }] }
   return {
     question: `Model Router works best with a strong session to plan and delegate. This session is on ${named(now.model, now.effort)}. Which model should it run on?`,
     header: HEADER, options: [...options, { label: `Stay on ${named(now.model, now.effort)}`, ...(locked ? {} : { then: again }) }],

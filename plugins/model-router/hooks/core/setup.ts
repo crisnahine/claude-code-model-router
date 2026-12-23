@@ -13,7 +13,8 @@ const THEIRS: readonly Source[] = ['project', 'local']
 export type Options = Settings & { savedMode: string; delegation: string; sessionCheck: string; sessionFamily: string | null
   verifyGate: boolean; agentTeams: boolean; floorIgnored: string | null }
 
-const chosen = (options: Readonly<Record<string, unknown>>, name: string): string | null => strip(String(options[name] ?? '')).toLowerCase() || null
+/** An option as the user set it, null where it is empty. */
+export const chosen = (options: Readonly<Record<string, unknown>>, name: string): string | null => strip(String(options[name] ?? '')).toLowerCase() || null
 
 /** The options that take no model, which need nothing read to be known. `switched` is this session's own routing switch. */
 export function switchesOf(options: Readonly<Record<string, unknown>>, switched: string | null = null):

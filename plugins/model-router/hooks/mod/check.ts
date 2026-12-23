@@ -2,7 +2,7 @@
 import type { EngineInterface } from 'claude-code'
 import { isEffort } from '../core/levels'
 import { question, startEffort } from '../core/session'
-import type { Choice, Step } from '../core/session'
+import type { Option, Question } from '../core/session'
 import type { Setup } from '../core/setup'
 import { isPlain } from '../core/text'
 import { look, switches, toast } from './live'
@@ -49,7 +49,7 @@ export async function setCheck($: EngineInterface, value: 'ask' | 'off'): Promis
 
 /** Asks `step` and each question its pick leads to: the choices picked, or null for a dismissal or an answer that is no label, so a
  *  half-answered question switches nothing. */
-async function walk($: EngineInterface, { question, header, options }: Step): Promise<Choice[] | null> {
+async function walk($: EngineInterface, { question, header, options }: Question): Promise<Option[] | null> {
   const picked = await $.ui.ask(question, { options: options.map(choice => choice.label), header }).catch(() => null)
   const choice = options.find(found => found.label === picked)
   if (!choice?.then) return choice ? [choice] : null
@@ -58,9 +58,9 @@ async function walk($: EngineInterface, { question, header, options }: Step): Pr
 }
 
 /** Runs what was picked, and gives the line that says so; null where there is nothing to say. */
-async function apply($: EngineInterface, familyOf: (model: string) => string | null, picks: readonly Choice[]): Promise<string | null> {
+async function apply($: EngineInterface, familyOf: (model: string) => string | null, picks: readonly Option[]): Promise<string | null> {
   if (picks.some(choice => choice.check === 'off')) return setCheck($, 'off')
-  const { family, model, effort, done } = Object.assign({}, ...picks) as Partial<Choice>
+  const { family, model, effort, done } = Object.assign({}, ...picks) as Partial<Option>
   if (!family || (!model && !effort)) return null
   const current = (): Promise<string | null> => $.session.model().catch(() => null)
   const was = await current()

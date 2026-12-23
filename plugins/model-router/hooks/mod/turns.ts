@@ -88,11 +88,11 @@ export function mainStep($: EngineInterface, live: Live, { effort: sent, message
   live.count = messageCount
 }
 
-type Step = TurnStepInput & { agentId: string }
+type AgentStep = TurnStepInput & { agentId: string }
 type Sends = (e: TurnStepInput) => AsyncGenerator<any, TurnStepResult, unknown>
 
 /** A request of an agent, held to the limits and to the effort its call was given. */
-export async function* agentStep($: EngineInterface, live: Live, e: Step, next: Sends): AsyncGenerator<any, TurnStepResult, unknown> {
+export async function* agentStep($: EngineInterface, live: Live, e: AgentStep, next: Sends): AsyncGenerator<any, TurnStepResult, unknown> {
   const held = await holdRequest($, live, e)
   if (held && 'answer' in held) return yield* answered(e, held.answer)
   const loop = loopOf(live, e.agentId)

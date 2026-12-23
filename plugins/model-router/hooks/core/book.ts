@@ -9,7 +9,8 @@ import type { Tally } from './report'
 import { askedModel, namedModel } from './request'
 import type { Registry } from './registry'
 import type { Options, Setup } from './setup'
-import { isPlain } from './text'
+import { isDict, isPlain } from './text'
+import type { Dict } from './text'
 import { ASK, checked, EARLY, isUnchecked, isUnwarned, NO_WORK, warned } from './work'
 import type { Work } from './work'
 
@@ -35,15 +36,13 @@ const LINES = 8 // lines kept for the main conversation
 const LINE = 2_000
 const WANTS = 200
 
-type Dict = Record<string, unknown>
-const isDict = (value: unknown): value is Dict => !!value && typeof value === 'object' && !Array.isArray(value)
 const count = (value: unknown): number => (Number.isSafeInteger(value) && (value as number) > 0 ? (value as number) : 0)
 const numbers = (value: unknown): Record<string, number> =>
   Object.fromEntries(Object.entries(isDict(value) ? value : {}).filter((entry): entry is [string, number] => Number.isFinite(entry[1])))
 const time = (raw: Dict, key: string): object => (Number.isFinite(raw[key]) ? { [key]: raw[key] } : {})
 const dicts = (value: unknown): Record<string, any> => Object.fromEntries(Object.entries(isDict(value) ? value : {}).filter(([, one]) => isDict(one)))
 
-export const isWant = (value: unknown): value is Want => isDict(value) && isEffort(value.effort) && typeof value.raiseOnly === 'boolean'
+const isWant = (value: unknown): value is Want => isDict(value) && isEffort(value.effort) && typeof value.raiseOnly === 'boolean'
 
 /** The record as it was kept, each part only in the shape it was written in: it lies in the transcript, which anything can edit. */
 export function bookIn(raw: unknown): Book {
@@ -89,7 +88,7 @@ export const unread = (book: Book, before: Book): Book =>
   book.lines.reduce(later, { ...book, told: before.told, lines: before.lines, work: { ...book.work, warned: before.work.warned ?? 0 } })
 
 /** A short mark of a text, which another text doesn't share. */
-export function markOf(text: string): string {
+function markOf(text: string): string {
   let [a, b] = [0xdeadbeef, 0x41c6ce57]
   for (let at = 0; at < text.length; at++) {
     a = Math.imul(a ^ text.charCodeAt(at), 2654435761)

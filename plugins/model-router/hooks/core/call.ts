@@ -2,16 +2,15 @@
 import { isFork, runsAt, sendsNone } from './claude'
 import { bare, familyIn, version } from './ids'
 import { above, DEFAULT_EFFORT, isEffort, parseLevel } from './levels'
+import { MODES } from './lists'
 import type { Lists, Source } from './lists'
-import type { World } from './project'
+import type { Case } from './project'
 import type { Registry } from './registry'
 import { decide } from './route'
 import type { Setup } from './setup'
 import { strip } from './text'
 import type { Decision, Definition, Earlier, Facts } from './types'
 
-const PLUGIN = 'model-router'
-const MODES = ['best', 'opusplan', 'default'] // aliases with no family of their own
 const REDO = /^\s*redo:/i
 
 export type Call = {
@@ -32,7 +31,7 @@ export type Call = {
 }
 
 /** Whether the description starts with "Redo:", the mark in the one field Claude doesn't rewrite when it resends a brief. */
-export const markedRedo = (toolInput: Call['toolInput']): boolean => REDO.test(String(toolInput.description ?? ''))
+const markedRedo = (toolInput: Call['toolInput']): boolean => REDO.test(String(toolInput.description ?? ''))
 
 /** What names the work a call does, whatever its prompt says: its agent and its description without the redo mark; null with no
  *  description. */
@@ -75,7 +74,7 @@ function onlyFamily(reg: Registry, lists: Lists): string | null {
 
 /** What every call of one conversation has in common: the parent's family, the main session's, and with no cap the most a call may
  *  run on, which is the session's model or a stronger one the person's prompt named or the floor sets. */
-export function commonOf(setup: Setup, asked: string | null): Pick<Facts, 'parent' | 'session' | 'bound' | 'asked'> {
+function commonOf(setup: Setup, asked: string | null): Pick<Facts, 'parent' | 'session' | 'bound' | 'asked'> {
   const { reg, lists, input: { parent, nested, sessionModel, options } } = setup
   const main = (model: string | null): string | null => (model ? reg.family(model) : onlyFamily(reg, lists)) ?? setup.placed(model, true)
   const from = parent ? reg.family(parent) ?? setup.placed(parent, !nested) : nested ? null : main(sessionModel)
@@ -115,7 +114,7 @@ function projectLevels(setup: Setup): Map<string, readonly [string | null, strin
   }))
 }
 
-export function factsOf(setup: Setup, call: Call): Facts {
+function factsOf(setup: Setup, call: Call): Facts {
   const { reg, lists, input: { nested, options } } = setup
   const { agent, toolInput } = call
   const workflow = call.kind === 'workflow'
@@ -145,7 +144,7 @@ export function factsOf(setup: Setup, call: Call): Facts {
     managed: call.managed, policyUnread: call.policyUnread,
     projectPins: call.projectPins, projectLevels: bound || options.cap ? new Map() : projectLevels(setup),
     runs: setup.runs(), movedBy: setup.movedBy(), projectMoves: setup.projectMoves(), start: call.start, unread: call.unread,
-    earlier: null, onRecord: true, redoes: null, sentBare: null,
+    earlier: null, onRecord: true, redoes: null, sentBare: null, holdNamed: false,
   }
   // A workflow stage is never redone: its script decides what runs again, and a fan-out needs one model and effort.
   if (workflow || !markedRedo(toolInput)) return found
@@ -163,7 +162,7 @@ export function factsOf(setup: Setup, call: Call): Facts {
   return named?.level ? { ...found, earlier: inherited(named), onRecord: false } : found
 }
 
-const worldOf = (setup: Setup, facts: Facts): World => ({ facts, reg: setup.reg, settings: setup.input.options })
+const caseOf = (setup: Setup, facts: Facts): Case => ({ facts, reg: setup.reg, settings: setup.input.options })
 
 /** What a redo names for itself asks for more than the run it redoes: a stronger model, or the same at more effort on one that
  *  takes effort. */
@@ -175,13 +174,13 @@ function asksMore(reg: Registry, named: Earlier, earlier: Earlier): boolean {
 }
 
 /** The effort a call runs at as far as the router can tell, else the session's level on the session's own model. */
-export function effortAt(setup: Setup, facts: Facts, effort: string | null, model: string | null): string | null {
+function effortAt(setup: Setup, facts: Facts, effort: string | null, model: string | null): string | null {
   return runsAt(effort, facts, facts.definition, setup.input.options) ?? (model && model === facts.parent ? facts.sessionEffort : null)
 }
 
 /** What the call would run at without its mark, null where it is refused; a marked redo with no finished run on record redoes that run. */
 function unmarkedRun(setup: Setup, facts: Facts): Earlier | null {
-  const plain = decide(worldOf(setup, facts))
+  const plain = decide(caseOf(setup, facts))
   if (plain.action === 'deny') return null
   const model = plain.model || plain.was
   return { level: plain.level, model, effort: effortAt(setup, facts, plain.effort, model) }
@@ -199,7 +198,7 @@ export type Routed = { facts: Facts; decision: Decision; sent: string | null; an
 
 export function routeCall(setup: Setup, call: Call): Routed {
   const facts = factsOf(setup, call)
-  const decision = decide(worldOf(setup, facts))
+  const decision = decide(caseOf(setup, facts))
   if (decision.action === 'deny') return { facts, decision, sent: null, answer: { deny: decision.reason ?? '', effort: null } }
   const { action, model: picked, version: named } = decision
   // Where the lists name only versions of the family, its alias can't go out. A call left on the version it names keeps it.

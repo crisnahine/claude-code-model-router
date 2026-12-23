@@ -2,13 +2,13 @@
 import { bare, claudeForm, compare, familyIn, formOf, version } from './ids'
 import { EFFORTS, highest, isEffort, lowest } from './levels'
 import type { Registry } from './registry'
-import { strip } from './text'
+import { isDict, strip } from './text'
 
 export type Source = 'policy' | 'user' | 'project' | 'local' | 'flag'
 /** Settings precedence, highest first (https://code.claude.com/docs/en/settings.md#settings-precedence). */
 export const PRECEDENCE: readonly Source[] = ['policy', 'flag', 'local', 'project', 'user']
 const JOINED: readonly Source[] = ['user', 'project', 'local', 'flag'] // the order Claude Code joins their lists in
-const MODES = ['best', 'opusplan', 'default'] // aliases with no family of their own
+export const MODES = ['best', 'opusplan', 'default'] // aliases with no family of their own
 const [ENTRIES, CHARS] = [200, 200]
 // effortLevel and lockedEffortLevel take no "max".
 const LEVELS_OF = { maxEffortLevel: EFFORTS, effortLevel: EFFORTS.slice(0, 4), lockedEffortLevel: EFFORTS.slice(0, 4) } as const
@@ -25,7 +25,6 @@ export type Layer = {
 } & Partial<Record<EffortKey, string>>
 export type Layers = Partial<Record<Source, Layer>>
 
-const isDict = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const strings = (raw: unknown[]): string[] => raw.filter((e): e is string => typeof e === 'string').map(strip)
 /** An allow list cut to the cap: fewer entries allow less, so a cut is the safe direction. */
 const cut = (raw: unknown[]): string[] => strings(raw).filter(e => e && e.length <= CHARS).slice(0, ENTRIES)

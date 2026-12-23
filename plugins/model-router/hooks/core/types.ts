@@ -62,6 +62,7 @@ export type Facts = {
   bound: string | null // with no max_tier, the most a call may run on
   session: string | null // the main session's model
   asked: string | null // the strongest model the person's prompt asked for
+  holdNamed: boolean // a model the call names is held to the first-run line too, for the most that a call which names none gets
   sentBare: boolean | null
   projectLevels: ReadonlyMap<string, readonly [string | null, string | null]>
   runs: ReadonlyMap<string, string> // a name that runs on another family's model

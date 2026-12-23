@@ -46,7 +46,7 @@ function forAgent(day: Day, agent: string, change: (was: AgentDay) => Partial<Ag
   return { ...day, agents: { ...day.agents, [key]: { ...was, ...change(was) } } }
 }
 
-export type Called = { agent: string; level: Level | null; changed: boolean; redoes?: Level | null; held?: string | null }
+type Called = { agent: string; level: Level | null; changed: boolean; redoes?: Level | null; held?: string | null }
 
 /** One call the router saw. */
 export function called(day: Day, { agent, level, changed, redoes, held }: Called): Day {

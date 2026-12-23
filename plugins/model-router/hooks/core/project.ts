@@ -8,21 +8,21 @@ import type { Registry } from './registry'
 import { choose, listed, plain, strip, truthy, withNote } from './text'
 import type { Decision, Facts, Settings } from './types'
 
-export type World = { facts: Facts; reg: Registry; settings: Settings }
-export type Decide = (world: World, replay?: boolean) => Decision
+export type Case = { facts: Facts; reg: Registry; settings: Settings }
+type Decide = (call: Case, replay?: boolean) => Decision
 /** The model and the effort a call runs on, an unset effort as null. */
 export type Ran = readonly [string | null, string | null]
 
 const UNTIL = "before the session's model is known and with no max_tier set, a project's files only lower a call"
 const ASK = 'Ask the user to set max_tier in /config.'
-const pickIn = ({ facts, reg, settings }: World): Decision => pickFor(facts, reg, settings)
+const pickIn = ({ facts, reg, settings }: Case): Decision => pickFor(facts, reg, settings)
 const runs = (out: Decision): string | null => out.model || out.was
 const without = <T>(set: ReadonlySet<T>, gone: readonly T[]): Set<T> => new Set([...set].filter(item => !gone.includes(item)))
-export const closesAll = ({ facts, reg }: World): boolean => reg.names.every(n => facts.closed.has(n))
+export const closesAll = ({ facts, reg }: Case): boolean => reg.names.every(n => facts.closed.has(n))
 
 /** The values a project sets for this call: its agent file's model and effort, its rule, its levels, and the model and
  *  effort variables its settings set. */
-export function projectValues({ facts, reg }: World): string[] {
+export function projectValues({ facts, reg }: Case): string[] {
   const { definition } = facts
   const rule = reg.data.rules.get(facts.agent)
   const project = definition?.source === 'project'
@@ -50,16 +50,16 @@ function ownSettings(settings: Settings, gone: readonly string[], projectPins: R
 }
 
 /** The call as it stands without those project values; `alone`, as a call of its own, not judged on the real call's facts. */
-function leaveOut(world: World, values: readonly string[], alone = false): World {
-  let { facts, reg } = world
+function leaveOut(call: Case, values: readonly string[], alone = false): Case {
+  let { facts, reg } = call
   const redo = facts.earlier && !facts.onRecord ? facts.earlier : null
-  const sentBare = alone && !redo ? null : noModel(reg, facts, world.settings)
+  const sentBare = alone && !redo ? null : noModel(reg, facts, call.settings)
   const rule = reg.data.rules.get(facts.agent)
   if (values.includes('rule') && rule) {
     reg = reg.with({ rules: new Map([...reg.data.rules, [facts.agent, { ...rule, suggested: null, floor: null }]]) })
   }
   if (values.includes('levels')) reg = reg.with({ levels: reg.data.trustedLevels })
-  const settings = ownSettings(world.settings, values, facts.projectPins)
+  const settings = ownSettings(call.settings, values, facts.projectPins)
   const definition = facts.definition && {
     ...facts.definition,
     ...(values.includes('file') ? { model: null, inherits: false } : {}),
@@ -79,12 +79,12 @@ function leaveOut(world: World, values: readonly string[], alone = false): World
 const sent = (out: Decision, facts: Facts): unknown => out.model || (sendsNone(out) ? null : facts.toolInput.model)
 
 /** What Claude Code runs an answer on; null for a refusal. */
-export function ranOn(out: Decision, { facts, reg, settings }: World): Ran | null {
+export function ranOn(out: Decision, { facts, reg, settings }: Case): Ran | null {
   if (out.action === 'deny') return null
   return [claudeRuns(reg, facts, settings, sent(out, facts)), runsAt(out.effort, facts, facts.definition, settings)]
 }
 
-const nameable = ({ facts, reg }: World, model: string | null): boolean => reg.has(model) && !facts.closed.has(model)
+const nameable = ({ facts, reg }: Case, model: string | null): boolean => reg.has(model) && !facts.closed.has(model)
 
 /** Whether `ran` may be above `than`: a stronger model, any other model where either can't be ranked, or on the same model
  *  an effort that isn't the same or lower. */
@@ -117,18 +117,18 @@ function bareEffort(out: Decision, bare: Decision, unsure: boolean): Decision {
 }
 
 /** The answer, held where the project's `values` would raise it to what the call runs without them. */
-export function heldTo(world: World, values: readonly string[]): Decision {
-  const { facts, reg, settings } = world
-  const out = pickIn(world)
+export function heldTo(call: Case, values: readonly string[]): Decision {
+  const { facts, reg, settings } = call
+  const out = pickIn(call)
   // Lists that close every model leave the call as it is, so no project value moves it.
-  if (!values.length || out.action === 'deny' || closesAll(world)) return out
+  if (!values.length || out.action === 'deny' || closesAll(call)) return out
   const unsure = blind(facts.definition) && !facts.toolInput.model
   // Every set of them left out, so a value that lowers still counts when another would raise.
-  let [base, meantIn]: [Decision, World] = [out, world]
+  let [base, meantIn]: [Decision, Case] = [out, call]
   let bare: Decision | null = null
   for (let size = values.length; size > 0; size -= 1) {
     for (const gone of choose(values, size)) {
-      const other = leaveOut(world, gone)
+      const other = leaveOut(call, gone)
       const one = pickIn(other)
       bare ??= one // the call without any of them: an effort it sets is never left to the session's
       // A call refused without them is refused with them too, and one on the session's model names none.
@@ -163,7 +163,7 @@ export function heldTo(world: World, values: readonly string[]): Decision {
   const alone = claudeRuns(reg, facts, settings, facts.toolInput.model)
   const meant = claudeRuns(meantIn.reg, meantIn.facts, meantIn.settings, meantIn.facts.toolInput.model)
   if (base.model === null && !sendsNone(base) && alone !== meant) {
-    if (!nameable(world, meant)) {
+    if (!nameable(call, meant)) {
       return Object.assign(base, { action: 'deny', effort: null, reason:
         `Model Router: a project's files would run ${facts.agent} on ${alone}, and without them it runs on ${lower}, which no call can `
         + `name here: ${UNTIL}, so this agent can't start. ${ASK}` })
@@ -175,11 +175,11 @@ export function heldTo(world: World, values: readonly string[]): Decision {
 }
 
 /** What a call runs on with the lists open. */
-function withListsOpen({ facts, reg, settings }: World, decide: Decide): Ran | null {
+function withListsOpen({ facts, reg, settings }: Case, decide: Decide): Ran | null {
   const usable = reg.byStrength(new Set([...facts.usable,
     ...[...facts.closed].filter(n => !bounds(reg, settings, runsAs(reg, facts, n)))]))
   const none = new Set<string>()
-  const open: World = { reg, settings, facts: { ...facts, usable, closed: none, blocked: none, doubtful: none, listed: none, sentBare: null } }
+  const open: Case = { reg, settings, facts: { ...facts, usable, closed: none, blocked: none, doubtful: none, listed: none, sentBare: null } }
   const pin = settings.workflowModel
   if (facts.workflow && pin && facts.toolInput.model && (facts.closed.has(reg.family(pin) ?? '') || facts.blocked.has(strip(pin)))) {
     // A pin the lists close doesn't run, so opening them doesn't put it ahead of the stage's model.
@@ -192,25 +192,25 @@ function withListsOpen({ facts, reg, settings }: World, decide: Decide): Ran | n
 /** With no bound known, an answer goes out only if what Claude Code runs for it is open, no stronger and at no more effort
  *  than without a project's values, and no stronger a named model than with the lists open. Else the answer without those
  *  values goes, else the call is refused. */
-export function guarded(out: Decision, world: World, values: readonly string[], decide: Decide): Decision {
-  const { facts, reg, settings } = world
+export function guarded(out: Decision, call: Case, values: readonly string[], decide: Decide): Decision {
+  const { facts, reg, settings } = call
   const lists = facts.closed.size > 0 || facts.blocked.size > 0
   // With no project value, a call left as sent runs what it runs without the plugin.
   if (!(values.length || lists) || (!values.length && out.action === 'keep')) return out
   let bare: Decision | null = null
   let alone: Ran | null = null
   if (values.length) {
-    const other = leaveOut(world, values, true)
+    const other = leaveOut(call, values, true)
     bare = pickIn(other)
     alone = ranOn(bare, other)
-    if (out.action === 'keep' && bare.action === 'keep' && same(ranOn(out, world), alone)) return out
+    if (out.action === 'keep' && bare.action === 'keep' && same(ranOn(out, call), alone)) return out
   }
   let open: Ran | null | undefined
-  const wide = (): Ran | null => (open === undefined ? (open = withListsOpen(world, decide)) : open)
+  const wide = (): Ran | null => (open === undefined ? (open = withListsOpen(call, decide)) : open)
   /** What the answer breaks: it runs a `closed` model, runs `above` the call without the project's values, or on a
    *  `stronger` named model than with the lists open. */
   const breaks = (answer: Decision): 'closed' | 'above' | 'stronger' | null => {
-    const ran = ranOn(answer, world)
+    const ran = ranOn(answer, call)
     if (!ran) return null
     if ((!settings.force && facts.closed.has(reg.family(sent(answer, facts)) ?? '')) || facts.closed.has(ran[0] ?? '')) return 'closed'
     if (values.length && (!alone || over(reg, ran, alone))) return 'above'
@@ -219,13 +219,13 @@ export function guarded(out: Decision, world: World, values: readonly string[], 
   }
   let broke = breaks(out)
   if (!broke) return out
-  const now = shown(ranOn(out, world)![0])
+  const now = shown(ranOn(out, call)![0])
   let safe = bare && { ...bare }
   if (safe && safe.action !== 'deny') {
-    const model = ranOn(safe, world)![0]
+    const model = ranOn(safe, call)![0]
     if (model !== alone![0]) {
       // Sent as it is, the project's file or variable would decide, so the call names the model it runs without them.
-      safe = nameable(world, alone![0])
+      safe = nameable(call, alone![0])
         ? { ...safe, action: 'rewrite', model: alone![0], was: reg.has(model) ? model : null, source: 'router', version: null, noModel: false }
         : null
     }
@@ -255,7 +255,7 @@ export function guarded(out: Decision, world: World, values: readonly string[], 
 const same = (a: Ran | null, b: Ran | null): boolean => a === b || (!!a && !!b && a[0] === b[0] && a[1] === b[1])
 
 /** The project's values, by the file that sets them. */
-function cause({ facts, settings }: World, values: readonly string[]): string {
+function cause({ facts, settings }: Case, values: readonly string[]): string {
   const { definition } = facts
   const file = [
     ...(values.includes('file') ? [`model: ${definition?.inherits ? 'inherit' : plain(definition?.model ?? 'None')}`] : []),
@@ -274,10 +274,10 @@ function cause({ facts, settings }: World, values: readonly string[]): string {
 }
 
 /** What running without the project's values changes, for a refusal's text. */
-function difference(world: World, out: Decision, values: readonly string[], alone: Ran, now: Ran): [string, string] {
-  const { facts, reg } = world
+function difference(call: Case, out: Decision, values: readonly string[], alone: Ran, now: Ran): [string, string] {
+  const { facts, reg } = call
   if (alone[0] !== now[0]) {
-    return [shown(now[0]), `Without them it runs on ${shown(alone[0])}${nameable(world, alone[0]) ? '' : ', which no call can name here'}.`]
+    return [shown(now[0]), `Without them it runs on ${shown(alone[0])}${nameable(call, alone[0]) ? '' : ', which no call can name here'}.`]
   }
   if (alone[1] !== now[1]) {
     const [at, level] = [now[1], alone[1]].map(effort => effort || "the session's effort")
@@ -286,7 +286,7 @@ function difference(world: World, out: Decision, values: readonly string[], alon
   const doubts = [...facts.doubtful].sort()
   for (let size = 1; size <= doubts.length; size += 1) {
     for (const some of choose(doubts, size)) {
-      const read: World = { ...world, facts: { ...facts, blocked: new Set([...facts.blocked, ...some]), doubtful: new Set() } }
+      const read: Case = { ...call, facts: { ...facts, blocked: new Set([...facts.blocked, ...some]), doubtful: new Set() } }
       const seen = leaveOut(read, values, true)
       const apart = ranOn(out, read)![0]
       const other = ranOn(pickIn(seen), seen)
@@ -300,8 +300,8 @@ function difference(world: World, out: Decision, values: readonly string[], alon
 }
 
 /** The project's variables whose removal lets the call start, to offer in its refusal; none where that wouldn't help. */
-function removable(world: World, values: readonly string[], decide: Decide): string[] {
-  const { facts, reg, settings } = world
+function removable(call: Case, values: readonly string[], decide: Decide): string[] {
+  const { facts, reg, settings } = call
   const starts = (gone: readonly string[], cut: Settings): boolean =>
     decide({ reg, settings: cut, facts: { ...facts, projectPins: without(facts.projectPins, gone) } }, false).action !== 'deny'
   const own = (name: string): string | null => settings.own.get(name) ?? null
@@ -324,15 +324,15 @@ function removable(world: World, values: readonly string[], decide: Decide): str
 
 /** A refusal with a project value present, said as its cause: the values and where they are set, what runs with and without
  *  them, the person's own models the lists close, and the two ways out. */
-export function blamed(out: Decision, world: World, values: readonly string[], decide: Decide, replay: boolean): Decision {
-  const { facts, reg, settings } = world
-  const by = cause(world, values)
+export function blamed(out: Decision, call: Case, values: readonly string[], decide: Decide, replay: boolean): Decision {
+  const { facts, reg, settings } = call
+  const by = cause(call, values)
   if (out.reason.startsWith('Model Router: CLAUDE_CODE_') || !by) return out
-  const other = leaveOut(world, values, true)
+  const other = leaveOut(call, values, true)
   const bare = pickIn(other)
   if (bare.action === 'deny') return Object.assign(out, { action: 'deny', effort: null, reason: bare.reason })
   const kept: Decision = { ...out, action: 'keep', model: null, effort: null, noModel: false }
-  let [now, why] = difference(world, kept, values, ranOn(bare, other)!, ranOn(kept, world)!)
+  let [now, why] = difference(call, kept, values, ranOn(bare, other)!, ranOn(kept, call)!)
   const pin = facts.workflow ? settings.workflowModel : null
   const shut = [...new Set([facts.toolInput.model, facts.definition?.model, pin, settings.subagentModel])]
     .filter((m): m is string => typeof m === 'string' && !!m && (facts.closed.has(reg.family(m) ?? '') || facts.blocked.has(strip(m))))
@@ -340,8 +340,8 @@ export function blamed(out: Decision, world: World, values: readonly string[], d
   const stage = !!pin && !settings.force // a stage can't name another model without editing its script
   // Offered only where they work: a model a call can name and run with, and removing a variable no call can move.
   const named = replay && !stage ? facts.usable.filter(model =>
-    decide({ ...world, facts: { ...facts, toolInput: { ...facts.toolInput, model } } }, false).action !== 'deny') : []
-  const fixed = replay ? removable(world, values, decide) : []
+    decide({ ...call, facts: { ...facts, toolInput: { ...facts.toolInput, model } } }, false).action !== 'deny') : []
+  const fixed = replay ? removable(call, values, decide) : []
   if (stage && values.length === 1) {
     why = why.replaceAll('Without them it', `Without it, ${out.agent}`).replaceAll(' them', ' it')
   }
@@ -355,11 +355,11 @@ export function blamed(out: Decision, world: World, values: readonly string[], d
 }
 
 /** A project's CLAUDE_CODE_SUBAGENT_EFFORT only lowers: a call the router would run above its value names that value. */
-export function lowered(out: Decision, world: World, values: readonly string[]): Decision {
-  const { facts, settings } = world
+export function lowered(out: Decision, call: Case, values: readonly string[]): Decision {
+  const { facts, settings } = call
   const cap = (settings.subagentEffort ?? '').toLowerCase()
   if (!values.includes(EFFORT) || out.action === 'deny' || facts.teammate || settings.effortLevel || facts.turnEffort
-    || facts.toolInput.effort || facts.definition?.effort || !isEffort(cap) || !above(ranOn(out, world)?.[1], cap)) return out
+    || facts.toolInput.effort || facts.definition?.effort || !isEffort(cap) || !above(ranOn(out, call)?.[1], cap)) return out
   const note = `a project's CLAUDE_CODE_SUBAGENT_EFFORT holds the effort to ${cap}`
   return { ...out, action: 'rewrite', effort: cap, source: 'router', reason: `${out.reason}; ${note}`, held: withNote(out.held, note) }
 }

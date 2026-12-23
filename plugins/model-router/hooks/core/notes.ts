@@ -38,7 +38,7 @@ export function startNote(agent: string, verifyGate: boolean): string | null {
 const named = (value: string | null | undefined, instead: string): string => (isPlain(value) ? value : instead)
 const callFor = (around: Around, agent: string, toolInput: Call['toolInput']): Call =>
   ({ ...around, agent, toolInput, definition: around.define(agent), kind: 'subagent', last: null })
-const ranOn = ({ model, was }: Decision): string | null => model || was
+const runsOn = ({ model, was }: Decision): string | null => model || was
 
 /** The most a first call of the main conversation that names no model runs on, whether that is under the session's model, and the most
  *  one that names a model runs on. */
@@ -48,9 +48,8 @@ export function firstTop(setup: Setup, around: Around): Top {
   const strongest = reg.family(parent) ? reg.strongest(setup.usable().filter(n => reg.trusted(n))) : null
   if (!strongest) return { top: null, line: false, named: null }
   const call = routeCall(setup, callFor(around, 'general-purpose', { subagent_type: 'general-purpose', model: strongest, prompt: '', description: '' }))
-  const facts = { ...call.facts, holdNamed: true }
-  const top = ranOn(decide({ facts, reg, settings: options }))
-  return { top, line: reg.stronger(reg.family(parent), top), named: ranOn(call.decision) }
+  const top = runsOn(decide({ facts: { ...call.facts, holdNamed: true }, reg, settings: options }))
+  return { top, line: reg.stronger(reg.family(parent), top), named: runsOn(call.decision) }
 }
 
 /** One line per kind of work: its level's model as it runs under the limits and no higher than `most`, and its effort. */
@@ -142,7 +141,7 @@ export function namedNote(setup: Setup, around: Around, wanted: string, others: 
     [agent, routeCall(setup, callFor(around, agent, { subagent_type: agent, model: wanted, prompt: '', description: '' }))] as const))
   const plain = routed.get('general-purpose')!
   const { parent, bound: most } = plain.facts
-  const [final, clamped] = [ranOn(plain.decision), reg.clamp(wanted, setup.usable())]
+  const [final, clamped] = [runsOn(plain.decision), reg.clamp(wanted, setup.usable())]
   const under = "the strongest model under the session's" // where a first run goes
   const unless = `unless the user writes a sentence like "use ${wanted} for this"`
   let runs = `runs on ${final}, since ${wanted} isn't available here`
@@ -152,7 +151,7 @@ export function namedNote(setup: Setup, around: Around, wanted: string, others: 
       : parent && reg.stronger(parent, final) ? under : "the most the user's own settings allow it"
     const apart = new Map<string, string[]>()
     for (const [agent, found] of [...routed].sort(([a], [b]) => (a < b ? -1 : 1))) {
-      const model = ranOn(found.decision)
+      const model = runsOn(found.decision)
       if (model && model !== final) apart.set(model, [...apart.get(model) ?? [], agent])
     }
     runs = [`runs on ${final}, ${what}, ${unless}`, ...[...apart].map(([model, agents]) => `For ${listed(agents)} it runs on ${model}`)].join('. ')
@@ -164,9 +163,9 @@ export function namedNote(setup: Setup, around: Around, wanted: string, others: 
 }
 
 /** What the person is told as a session opens: a variable or a project's setting that moves subagents past what the router holds.
- *  `theirs` is what a project's settings set, with the file that sets each. */
+ *  `theirs` is what a project's settings set, with the file that sets each. `holdsSteps`: running agents' requests are held too. */
 export type Theirs = { fallback?: { models: readonly string[]; file: string }; advisor?: { model: string; file: string }; webSearch?: { model: string; file: string } }
-export function notices(setup: Setup, theirs: Theirs): string[] {
+export function notices(setup: Setup, theirs: Theirs, holdsSteps = true): string[] {
   const { reg, lists, input: { options: { cap, floor, force, subagentModel, workflowModel } } } = setup
   const found: string[] = []
   const yours = cap ? `within your ${bound(floor)}` : `up to this session's model${floor ? ', no weaker than your floor' : ''}`
@@ -197,7 +196,7 @@ export function notices(setup: Setup, theirs: Theirs): string[] {
   const chain = fallback?.models.filter(model => above(model, true)) ?? []
   if (chain.length) {
     found.push(`The fallbackModel chain in ${fallback!.file} holds ${chain.map(model => named(model, 'a model')).join(', ')}, above the max_tier you set (${cap}): a subagent `
-      + "whose model is overloaded can move to it. The router's step guard holds that request to your limits. Lower or remove those entries, or raise max_tier.")
+      + `whose model is overloaded can move to it. ${holdsSteps ? "The router's step guard holds that request to your limits. " : ''}Lower or remove those entries, or raise max_tier.`)
   }
   if (advisor && above(advisor.model)) {
     found.push(`The advisorModel in this project's ${advisor.file} is ${named(advisor.model, 'a model')}, above the max_tier you set (${cap}): a subagent consults it, `

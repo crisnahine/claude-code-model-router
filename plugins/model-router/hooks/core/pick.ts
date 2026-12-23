@@ -29,7 +29,7 @@ export function noModel(reg: Registry, facts: Facts, settings: Settings): boolea
 export const leftAlone = (facts: Facts, reg: Registry): boolean =>
   reg.data.rules.get(facts.agent)?.route === false && facts.definition?.source !== 'project'
 
-const ranAt = (done: Earlier): string => (isEffort(done.effort) ? done.effort : DEFAULT_EFFORT)
+const effortOf = (done: Earlier): string => (isEffort(done.effort) ? done.effort : DEFAULT_EFFORT)
 const heldClause = (out: Decision): string => (out.held ? `; ${out.held}` : '')
 
 /** `model`, or the session's when `model` is the shipped standard level's and stronger. */
@@ -37,10 +37,6 @@ function standardHeld(reg: Registry, facts: Facts, model: string | null): string
   return !reg.data.ownStandard && model === reg.trustedModel('standard') && reg.has(facts.session) && reg.stronger(model, facts.session)
     ? facts.session : model
 }
-
-/** The facts of a call, where `holdNamed` also holds a model the call names to the first-run line, for the most that a call which
- *  names none gets. */
-type Weighed = Facts & { holdNamed?: boolean }
 
 /** What names a model for the call, as `topOf` and `firstLine` weigh it: the agent's file and the variable by what they run where no
  *  project's settings move their names, since a project can't raise its own bound. */
@@ -111,8 +107,8 @@ function nothingUsable(out: Decision, facts: Facts, reg: Registry, settings: Set
 type Redo = { done: Earlier; level: Level; free: boolean; keeps: boolean }
 
 /** Under the force variable no call moves the model, so only effort is left to set. */
-function forced(out: Decision, facts: Facts, reg: Registry, settings: Settings, variable: string | null, named: string | null,
-                decided: boolean, redo: Redo | null): Decision {
+function forced(out: Decision, facts: Facts, reg: Registry, settings: Settings, { effort: named, decided }: Asked, redo: Redo | null): Decision {
+  const variable = reg.family(settings.subagentModel) ? runsAs(reg, facts, settings.subagentModel) : null
   const model = variable || facts.parent
   const set = settings.subagentModel
   if (set && !['', 'inherit'].includes(strip(set).toLowerCase()) && !variable) return unplacedForce(out, facts, settings, set)
@@ -140,7 +136,7 @@ function forced(out: Decision, facts: Facts, reg: Registry, settings: Settings, 
   let effort = decided || given(facts.toolInput.model) || !level ? null : reg.effort(level)
   let said = ''
   if (redo) {
-    const before = ranAt(redo.done)
+    const before = effortOf(redo.done)
     effort = redo.done.noEffort ? null : redo.free ? oneStep(before) : redo.keeps ? before : null
     const gains = above(capped(effort, facts.effortCaps.get(model ?? ''), facts.effortLock)[0], before)
     level = redoLevel(reg, model, effort, redo.level)
@@ -153,8 +149,7 @@ function forced(out: Decision, facts: Facts, reg: Registry, settings: Settings, 
 
 /** A workflow pin decides a stage that names no model, and refuses one it would run outside the limits; null where the
  *  call goes on to the usual choice. */
-function workflowPin(out: Decision, facts: Facts, reg: Registry, settings: Settings, requested: string | null, named: string | null,
-                     decided: boolean): Decision | null {
+function workflowPin(out: Decision, facts: Facts, reg: Registry, settings: Settings, { effort: named, decided }: Asked): Decision | null {
   const set = facts.workflow ? settings.workflowModel : null
   if (!set) return null
   const family = reg.family(set)
@@ -184,196 +179,208 @@ function workflowPin(out: Decision, facts: Facts, reg: Registry, settings: Setti
   return pinnedTo(out, pin, model, level, decided || !level ? null : reg.effort(level), facts, '', got)
 }
 
-/** Where a call runs and at what effort, weighing no project value against what the call would get without it. */
-export function pickFor(facts: Weighed, reg: Registry, settings: Settings): Decision {
-  const { toolInput, agent, definition, usable } = facts
-  const out = blank(facts)
-  if (isFork(agent, definition)) {
-    out.reason = "a fork runs on its conversation's model"
-    return out
-  }
-  const asksModel = given(toolInput.model)
-  const requested = runsAs(reg, facts, toolInput.model)
-  const ownModel = definition?.model || null
-  const ownFamily = reg.family(ownModel)
-  // A project's agent file can't name a model only a project's file ranks: the claim would lift it past every bound.
-  const pinned = ownFamily && (definition?.source !== 'project' || reg.trusted(ownFamily)) ? runsAs(reg, facts, ownModel) : null
-  const envModel = reg.family(settings.subagentModel) ? runsAs(reg, facts, settings.subagentModel) : null
-  // The built-in Explore and Plan have had their own default model in some versions, so theirs isn't assumed.
-  const special = definition?.source === 'builtin' && (agent === 'Explore' || agent === 'Plan')
-  const inherits = !!definition?.inherits
-  // A file that may set a model no reader can see: whatever the pick, the call must write it.
-  const unsure = blind(definition) && !asksModel
-  // Unforced, the variable moves neither Explore and Plan nor an agent that says inherit (sub-agents.md).
-  const envDefault = special || inherits || unsure ? null : envModel
-  if (requested || pinned) out.was = requested || pinned
-  else if (definition && !ownModel && !special) out.was = envDefault || facts.parent
-
-  if (settings.mode !== 'auto') {
-    out.reason = `routing is ${settings.mode}`
-    return out
-  }
-  if (!usable.length) return nothingUsable(out, facts, reg, settings)
-  const rule: Rule = reg.data.rules.get(agent) ?? {}
-  if (leftAlone(facts, reg)) {
-    out.reason = 'a rule in model-router.json leaves this agent alone'
-    return out
-  }
-  const chose = (file: Definition | null): boolean => 'effort' in toolInput || !!file?.effort || envEffort(settings, facts.teammate)
-  let decided = chose(definition)
-  const saidEffort = [toolInput.effort, definition?.effort].find(given)
-  let namedEffort = saidEffort === undefined ? null : String(saidEffort).toLowerCase()
-  const done = facts.earlier
-  const doneLevel = done ? parseLevel(done.level) : null
-  const redo: Redo | null = done && doneLevel && reg.family(done.model)
-    ? { done, level: doneLevel, free: !envEffort(settings, facts.teammate),
-      // A call's effort beats CLAUDE_CODE_SUBAGENT_EFFORT, so a redo left on its model can keep the effort it redoes.
-      keeps: !!(settings.subagentEffort && !settings.effortLevel && !facts.teammate) } : null
-  const ownBuilder = !!pinned && agent === `${PLUGIN}:implementer`
-  if (ownBuilder && !given(toolInput.effort) && (settings.force || (facts.workflow && settings.workflowModel))) {
-    // Its file's effort stands for the standard level's, which a pinned model doesn't run.
-    namedEffort = null
-    decided = chose(null)
-  }
-  if (settings.force) return forced(out, facts, reg, settings, envModel, namedEffort, decided, redo)
-  if (asksModel) {
-    const stopped = workflowPin(out, facts, reg, settings, requested, namedEffort, decided)
-    if (stopped) return stopped
-    if (!requested) {
-      return Object.assign(out, { was: null, reason: `the call names a model outside the registry (${plain(toolInput.model)})` })
-    }
-  } else {
-    const pin = workflowPin(out, facts, reg, settings, requested, namedEffort, decided)
-    if (pin) return pin
-  }
-
-  const floor = rule.level || rule.floor || null
-  // A call nothing names a model for gets a level from what its agent can do, never from its brief.
-  const reads = !!definition && readOnly(definition)
-  const ruleModel = reg.family(rule.model) ? runsAs(reg, facts, rule.model) : null
-  // This plugin's agent for standard work runs at the standard level; its file is what runs with the router off.
-  const pick: Level | null = definition && !requested && (!ownModel || ownBuilder) && !inherits && !envDefault && !ruleModel
-    ? (facts.teammate || !reads ? 'standard' : 'lookup') : null
-  const ours = ownBuilder && pick !== null
-  let target: string | null = null
-  let source: Decision['source'] = null
-  let why = ''
-  let chosen = false // the router picked the model, nobody named it
-  let unseenRaise = false // a project's floor moved a call whose inherited model and effort nobody can see
-  if (requested && !redo) [target, source, why] = [requested, 'caller', 'the call names a model']
-  else if (ruleModel) [target, source, why] = [ruleModel, 'rule', "a rule in model-router.json sets this agent's model"]
-  else if (reg.family(rule.suggested)) {
-    // A project's model applies only when it isn't weaker than what the call would run on without it.
-    const suggested = runsAs(reg, facts, rule.suggested)!
-    const base = (ours ? null : pinned) || (pick ? reg.clamp(reg.modelFor(pick) ?? '', usable) : out.was)
-    const runsOn = ownBuilder || pick === 'standard' ? standardHeld(reg, facts, base) : base
-    const basis = pinned && !ours ? "the agent's own model" : pick ? `the ${pick} level's`
-      : envDefault && runsOn === envDefault ? 'the CLAUDE_CODE_SUBAGENT_MODEL default' : "the parent's model"
-    const asked = `a project rule names ${suggested} for ${agent}`
-    if (!reg.trusted(suggested)) out.held = `${asked}, a model only that file vouches for`
-    else if (reg.clamp(suggested, usable) === runsOn) { /* it runs on it anyway, and applying it would reset the effort */ }
-    else if (runsOn && !reg.stronger(runsOn, suggested)) {
-      [target, source, why] = [suggested, 'rule', "a rule in model-router.json sets this agent's model"]
-    } else {
-      out.held = runsOn ? `${asked}, weaker than ${basis} ${runsOn}` : `${asked}, and the model the call would run on isn't known`
-    }
-  }
-  const mine = unmoved(facts)
-  const by: Named = { rule, pinned: pinned && runsAs(reg, mine, ownModel), variable: envDefault && runsAs(reg, mine, settings.subagentModel),
-    pick, inherits, implementer: ownBuilder }
-  const top = (out.bound = topOf(reg, facts, by))
-  // A model the call names, and this plugin's reviewer and architect on their files' models, aren't held under the session's.
-  const lifted = (source === 'caller' && !facts.holdNamed ? requested : null) || (JUDGES.includes(agent) ? by.pinned : null)
-  const first = redo || facts.redoes ? null : firstLine(reg, facts, by)
-  const projectVariable = facts.projectPins.has(VARIABLE)
-  if (target === null && !redo) { // a redo always climbs, so `climb` holds it to the limits
-    if (!definition) why = "this agent's definition wasn't found, so it is left alone"
-    else if (ownModel && !pinned) {
-      why = `the agent names a model outside the registry (${plain(ownModel)})`
-      if (facts.blocked.has(strip(ownModel))) {
-        why += `, which availableModels and deniedModels block, so it runs on ${shown(claudeRuns(reg, facts, settings, null))}`
-      }
-    } else if (pinned && !ours) [target, source, why] = [pinned, 'pin', 'the agent names its own model']
-    else if (envDefault) {
-      why = `${VARIABLE} sets the model for agents without one`
-      const where = bounds(reg, settings, envDefault)
-      if (where && facts.managed.has(VARIABLE)) why += `, ${where}, and managed settings set it, so it is kept`
-      else if (where || facts.closed.has(envDefault)
-        || (projectVariable && [top, first].some(n => n && reg.stronger(envDefault, n)))) {
-        [target, source] = [envDefault, 'router'] // a call's model outranks the variable, so the router can move it
-      }
-    }
-  }
-  let level = reg.rung(target || out.was, namedEffort)
-  if (target === null && why) return Object.assign(out, { level, reason: why + heldClause(out) })
-  if (redo) return climb(out, facts, reg, settings, redo, heldClause(out), top, rule)
-  const unnamed = target === null && pick === 'standard' && !(decided || facts.teammate || facts.workflow || (floor && lower(pick, floor)))
-    ? unnamedModel(reg, facts) : null
-  if (target === null && pick) {
-    [level, source, chosen] = [pick, ours ? 'pin' : 'router', true]
-    why = ours ? 'the agent runs at the standard level'
-      : definition!.unread && !reads
-        ? `no model is named, and no file for this agent could be read here, so it counts as one that can change files: ${pick}`
-        : `no model is named, and this agent ${reads ? 'only reads' : 'can change files'}: ${pick}`
-    if (facts.teammate && reads) {
-      why = 'no model is named, and a teammate starts no lower than standard, since its model is fixed for all its tasks'
-    }
-    if (floor && lower(pick, floor)) {
-      [level, source] = [floor, 'rule']
-      why += `; a rule in model-router.json raises it to ${floor}`
-    }
-    target = unnamed || reg.modelFor(level)
-  } else if (target === null) {
-    // The agent inherits: the parent's model, held and raised like any agent's own.
-    const runsOn = out.was
-    const lifts = !!floor && floorLifts(reg, rule, floor, level, runsOn, usable)
-    if (floor && !lifts && !rule.level && lower(level, floor)) {
-      out.held = withNote(out.held, `a project rule raises ${agent} to ${floor}, ${runsOn
-        ? `whose model here is no stronger than the parent's ${runsOn}` : "and the model the call would run on isn't known"}`)
-    }
-    const standard = reg.modelFor('standard')
-    if (lifts) {
-      [level, target, source, chosen] = [floor, reg.modelFor(floor), 'rule', true]
-      why = `a rule in model-router.json raises this agent to ${floor}`
-      unseenRaise = runsOn === null && !rule.level && facts.sessionEffort === null
-    } else if (facts.teammate && runsOn && reg.stronger(standardHeld(reg, facts, standard), runsOn)) {
-      [level, target, source, chosen] = ['standard', standard, 'router', true]
-      why = `a teammate starts no lower than ${target}, since its model is fixed for all its tasks`
-    } else if (runsOn && reg.clamp(runsOn, usable) !== runsOn) {
-      // Inherit names no level, so the model the cap leaves runs at its own level.
-      level = reg.rung(reg.clamp(runsOn, usable), namedEffort);
-      [target, source, why] = [runsOn, 'router', `the agent's definition says inherit, and the parent's ${runsOn}`]
-    } else if (runsOn && first && reg.stronger(runsOn, first)) {
-      [target, source, why] = [runsOn, 'router', `the agent's definition says inherit, the parent's ${runsOn}`]
-    } else {
-      return Object.assign(out, { level, reason: `the agent's definition says inherit, so it runs on ${runsOn
-        ? `the parent's model, ${runsOn}` : "Claude Code's own choice"}${heldClause(out)}` })
-    }
-  } else if (floor && (lower(level, floor) || reg.stronger(reg.modelFor(floor), target))) {
-    // A named model keeps its rung from the ladder without a project's file, which may still raise the floor's model.
-    [level, target, chosen] = [floor, reg.modelFor(floor), true]
-    why += `; a rule in model-router.json raises it to ${floor}`
-  }
-  return held(facts, reg, settings, { out, by, pinned, target: target!, level: level!, source, why, chosen, unnamed, requested, top, first, lifted,
-    ownModel, namedDecided: decided, unseenRaise, unsure, envDefault, projectVariable })
+/** What a call and its agent say for themselves, before any of it is weighed. */
+type Asked = {
+  rule: Rule
+  requested: string | null // the family the call names, as it runs here
+  ownModel: string | null // what the agent's file names, as written
+  pinned: string | null // the family that runs as
+  envDefault: string | null // the family CLAUDE_CODE_SUBAGENT_MODEL gives an agent without a model
+  special: boolean // the built-in Explore and Plan have had their own default model in some versions, so theirs isn't assumed
+  inherits: boolean
+  unsure: boolean // a file that may set a model no reader can see: whatever the pick, the call must write it
+  isBuilder: boolean // this plugin's agent for standard work, which its file's model stands in for with the router off
+  decided: boolean // someone chose the effort
+  effort: string | null // the effort the call or the agent's file names
 }
 
-type Choice = {
-  out: Decision; by: Named; pinned: string | null; target: string; level: Level; source: Decision['source']; why: string; chosen: boolean
-  unnamed: string | null; requested: string | null; top: string | null; first: string | null; lifted: string | null
-  ownModel: string | null; namedDecided: boolean; unseenRaise: boolean; unsure: boolean
-  envDefault: string | null; projectVariable: boolean
+function askedOf(facts: Facts, reg: Registry, settings: Settings): Asked {
+  const { toolInput, agent, definition } = facts
+  const ownModel = definition?.model || null
+  const family = reg.family(ownModel)
+  // A project's agent file can't name a model only a project's file ranks: the claim would lift it past every bound.
+  const pinned = family && (definition?.source !== 'project' || reg.trusted(family)) ? runsAs(reg, facts, ownModel) : null
+  const special = definition?.source === 'builtin' && (agent === 'Explore' || agent === 'Plan')
+  const inherits = !!definition?.inherits
+  const unsure = blind(definition) && !given(toolInput.model)
+  const isBuilder = !!pinned && agent === `${PLUGIN}:implementer`
+  // The builder's effort in its file stands for the standard level's, which a model someone else pins doesn't run.
+  const isMoot = isBuilder && !given(toolInput.effort) && (settings.force || (facts.workflow && !!settings.workflowModel))
+  const effort = isMoot ? undefined : [toolInput.effort, definition?.effort].find(given)
+  return { rule: reg.data.rules.get(agent) ?? {}, requested: runsAs(reg, facts, toolInput.model), ownModel, pinned, special, inherits, unsure, isBuilder,
+    // Unforced, the variable moves neither Explore and Plan nor an agent that says inherit (sub-agents.md).
+    envDefault: !special && !inherits && !unsure && reg.family(settings.subagentModel) ? runsAs(reg, facts, settings.subagentModel) : null,
+    decided: 'effort' in toolInput || (!isMoot && !!definition?.effort) || envEffort(settings, facts.teammate),
+    effort: effort === undefined ? null : String(effort).toLowerCase() }
+}
+
+/** The run a marked redo climbs from, and whether it may set an effort of its own. */
+function redoOf({ earlier: done, teammate }: Facts, reg: Registry, settings: Settings): Redo | null {
+  const level = done && parseLevel(done.level)
+  if (!level || !reg.family(done.model)) return null
+  return { done, level, free: !envEffort(settings, teammate),
+    // A call's effort beats CLAUDE_CODE_SUBAGENT_EFFORT, so a redo left on its model can keep the effort it redoes.
+    keeps: !!(settings.subagentEffort && !settings.effortLevel && !teammate) }
+}
+
+/** A model to run on, who chose it and why. `chosen`: the router picked it and nobody named it. */
+type Start = { target: string; level: Level; source: Decision['source']; why: string; chosen: boolean }
+const BY_RULE = "a rule in model-router.json sets this agent's model"
+
+/** The model a project's rule names, where it isn't weaker than what the call would run on without it; else why not, or null where it
+ *  changes nothing. */
+function suggested(facts: Facts, reg: Registry, { rule, pinned, envDefault, isBuilder }: Asked, pick: Level | null, was: string | null): { model: string } | { held: string } | null {
+  if (!reg.family(rule.suggested)) return null
+  const model = runsAs(reg, facts, rule.suggested)!
+  const own = isBuilder && pick !== null ? null : pinned
+  const base = own || (pick ? reg.clamp(reg.modelFor(pick) ?? '', facts.usable) : was)
+  const runsOn = isBuilder || pick === 'standard' ? standardHeld(reg, facts, base) : base
+  const asked = `a project rule names ${model} for ${facts.agent}`
+  if (!reg.trusted(model)) return { held: `${asked}, a model only that file vouches for` }
+  if (reg.clamp(model, facts.usable) === runsOn) return null // applying it would only reset the effort
+  if (!runsOn) return { held: `${asked}, and the model the call would run on isn't known` }
+  if (!reg.stronger(runsOn, model)) return { model }
+  const basis = own ? "the agent's own model" : pick ? `the ${pick} level's`
+    : envDefault && runsOn === envDefault ? 'the CLAUDE_CODE_SUBAGENT_MODEL default' : "the parent's model"
+  return { held: `${asked}, weaker than ${basis} ${runsOn}` }
+}
+
+/** The start of a call that names no model for an agent whose file names none: the level its tools put it at, or a rule's higher one. */
+function unnamedStart(facts: Facts, reg: Registry, { decided, isBuilder }: Asked, pick: Level, floor: Level | null): Start & { unnamed: string | null } {
+  const { definition, teammate, workflow } = facts
+  const reads = !!definition && readOnly(definition)
+  const isRaised = !!floor && lower(pick, floor)
+  const level = isRaised ? floor : pick
+  const unnamed = pick === 'standard' && !(decided || teammate || workflow || isRaised) ? unnamedModel(reg, facts) : null
+  const why = teammate && reads ? 'no model is named, and a teammate starts no lower than standard, since its model is fixed for all its tasks'
+    : isBuilder ? 'the agent runs at the standard level'
+      : definition!.unread && !reads ? `no model is named, and no file for this agent could be read here, so it counts as one that can change files: ${pick}`
+        : `no model is named, and this agent ${reads ? 'only reads' : 'can change files'}: ${pick}`
+  return { target: (unnamed || reg.modelFor(level))!, level, source: isRaised ? 'rule' : isBuilder ? 'pin' : 'router', chosen: true, unnamed,
+    why: isRaised ? `${why}; a rule in model-router.json raises it to ${floor}` : why }
+}
+
+/** The start of a call whose agent inherits: the parent's model, held and raised like any agent's own. Null leaves it on that model;
+ *  `held` says which raise of a project's it didn't take. */
+function inheritedStart(facts: Facts, reg: Registry, { rule, effort }: Asked, runsOn: string | null, level: Level | null, floor: Level | null, first: string | null):
+  { start: Start | null; held?: string } {
+  const { usable, agent, teammate } = facts
+  if (floor && floorLifts(reg, rule, floor, level, runsOn, usable)) {
+    return { start: { target: reg.modelFor(floor)!, level: floor, source: 'rule', chosen: true, why: `a rule in model-router.json raises this agent to ${floor}` } }
+  }
+  const held = floor && !rule.level && lower(level, floor) ? `a project rule raises ${agent} to ${floor}, ${runsOn
+    ? `whose model here is no stronger than the parent's ${runsOn}` : "and the model the call would run on isn't known"}` : undefined
+  const standard = reg.modelFor('standard')!
+  const on = `the agent's definition says inherit`
+  let start: Start | null = null
+  if (runsOn && teammate && reg.stronger(standardHeld(reg, facts, standard), runsOn)) {
+    start = { target: standard, level: 'standard', source: 'router', chosen: true, why: `a teammate starts no lower than ${standard}, since its model is fixed for all its tasks` }
+  } else if (runsOn && reg.clamp(runsOn, usable) !== runsOn) {
+    // Inherit names no level, so the model the cap leaves runs at its own level.
+    start = { target: runsOn, level: reg.rung(reg.clamp(runsOn, usable), effort)!, source: 'router', chosen: false, why: `${on}, and the parent's ${runsOn}` }
+  } else if (runsOn && first && reg.stronger(runsOn, first)) {
+    start = { target: runsOn, level: level!, source: 'router', chosen: false, why: `${on}, the parent's ${runsOn}` }
+  }
+  return { start, ...(held ? { held } : {}) }
+}
+
+/** What an agent's file or the subagent variable makes of a call that names no model: the model to weigh, or why the call is left alone.
+ *  Null where neither names one. */
+function namedElsewhere(facts: Facts, reg: Registry, settings: Settings, { ownModel, pinned, envDefault }: Asked, isOurs: boolean, limits: readonly (string | null)[]):
+  Pick<Start, 'target' | 'source' | 'why'> | string | null {
+  if (!facts.definition) return "this agent's definition wasn't found, so it is left alone"
+  if (ownModel && !pinned) {
+    return `the agent names a model outside the registry (${plain(ownModel)})${facts.blocked.has(strip(ownModel))
+      ? `, which availableModels and deniedModels block, so it runs on ${shown(claudeRuns(reg, facts, settings, null))}` : ''}`
+  }
+  if (pinned && !isOurs) return { target: pinned, source: 'pin', why: 'the agent names its own model' }
+  if (!envDefault) return null
+  const why = `${VARIABLE} sets the model for agents without one`
+  const where = bounds(reg, settings, envDefault)
+  if (where && facts.managed.has(VARIABLE)) return `${why}, ${where}, and managed settings set it, so it is kept`
+  const isPast = facts.projectPins.has(VARIABLE) && limits.some(limit => limit && reg.stronger(envDefault, limit))
+  // A call's model outranks the variable, so the router can move it.
+  return where || facts.closed.has(envDefault) || isPast ? { target: envDefault, source: 'router', why } : why
+}
+
+/** Where a call runs and at what effort, weighing no project value against what the call would get without it. */
+export function pickFor(facts: Facts, reg: Registry, settings: Settings): Decision {
+  const { toolInput, agent, definition, usable } = facts
+  const out = blank(facts)
+  const left = (reason: string, more: Partial<Decision> = {}): Decision => Object.assign(out, { ...more, reason })
+  if (isFork(agent, definition)) return left("a fork runs on its conversation's model")
+  const asked = askedOf(facts, reg, settings)
+  const { rule, requested, ownModel, pinned, envDefault, special, inherits, isBuilder, decided } = asked
+  if (requested || pinned) out.was = requested || pinned
+  else if (definition && !ownModel && !special) out.was = envDefault || facts.parent
+  if (settings.mode !== 'auto') return left(`routing is ${settings.mode}`)
+  if (!usable.length) return nothingUsable(out, facts, reg, settings)
+  if (leftAlone(facts, reg)) return left('a rule in model-router.json leaves this agent alone')
+
+  const redo = redoOf(facts, reg, settings)
+  if (settings.force) return forced(out, facts, reg, settings, asked, redo)
+  const pin = workflowPin(out, facts, reg, settings, asked)
+  if (pin) return pin
+  if (given(toolInput.model) && !requested) return left(`the call names a model outside the registry (${plain(toolInput.model)})`, { was: null })
+
+  // A call nothing names a model for gets a level from what its agent can do, never from its brief.
+  const ruleModel = reg.family(rule.model) ? runsAs(reg, facts, rule.model) : null
+  const pick: Level | null = definition && !requested && (!ownModel || isBuilder) && !inherits && !envDefault && !ruleModel
+    ? (facts.teammate || !readOnly(definition) ? 'standard' : 'lookup') : null
+  const isOurs = isBuilder && pick !== null
+  const mine = unmoved(facts)
+  const by: Named = { rule, pinned: pinned && runsAs(reg, mine, ownModel), variable: envDefault && runsAs(reg, mine, settings.subagentModel),
+    pick, inherits, implementer: isBuilder }
+  const top = (out.bound = topOf(reg, facts, by))
+  const first = redo || facts.redoes ? null : firstLine(reg, facts, by)
+
+  let named: Pick<Start, 'target' | 'source' | 'why'> | string | null = null
+  if (requested && !redo) named = { target: requested, source: 'caller', why: 'the call names a model' }
+  else if (ruleModel) named = { target: ruleModel, source: 'rule', why: BY_RULE }
+  else {
+    const found = suggested(facts, reg, asked, pick, out.was)
+    if (found && 'held' in found) out.held = found.held
+    // A redo always climbs, so `climb` holds it to the limits.
+    named = found && 'model' in found ? { target: found.model, source: 'rule', why: BY_RULE }
+      : redo ? null : namedElsewhere(facts, reg, settings, asked, isOurs, [top, first])
+  }
+  const level = reg.rung((typeof named === 'object' && named?.target) || out.was, asked.effort)
+  if (typeof named === 'string') return left(named + heldClause(out), { level })
+  if (redo) return climb(out, facts, reg, settings, redo, heldClause(out), top, rule)
+
+  const floor = rule.level || rule.floor || null
+  // A model the call names, and this plugin's reviewer and architect on their files' models, aren't held under the session's.
+  const lifted = (named?.source === 'caller' && !facts.holdNamed ? requested : null) || (JUDGES.includes(agent) ? by.pinned : null)
+  const holds = { ...asked, out, by, top, first, lifted, unnamed: null, isUnseen: false }
+  if (named) {
+    // A named model keeps its rung from the ladder without a project's file, which may still raise the floor's model.
+    const isRaised = !!floor && (lower(level, floor) || reg.stronger(reg.modelFor(floor), named.target))
+    return held(facts, reg, settings, isRaised ? { ...holds, ...named, target: reg.modelFor(floor)!, level: floor, chosen: true, why: `${named.why}; a rule in model-router.json raises it to ${floor}` }
+      : { ...holds, ...named, level: level!, chosen: false })
+  }
+  if (pick) return held(facts, reg, settings, { ...holds, ...unnamedStart(facts, reg, asked, pick, floor) })
+  const { start, held: raise } = inheritedStart(facts, reg, asked, out.was, level, floor, first)
+  if (raise) out.held = withNote(out.held, raise)
+  if (start) {
+    // A project's floor moved a call whose inherited model and effort nobody can see.
+    return held(facts, reg, settings, { ...holds, ...start, isUnseen: start.source === 'rule' && out.was === null && !rule.level && facts.sessionEffort === null })
+  }
+  return left(`the agent's definition says inherit, so it runs on ${out.was ? `the parent's model, ${out.was}` : "Claude Code's own choice"}${heldClause(out)}`, { level })
+}
+
+/** A start with what else weighs on it: the bounds, and what the call and its agent asked for. */
+type Weighed = Asked & Start & {
+  out: Decision; by: Named; top: string | null; first: string | null; lifted: string | null
+  unnamed: string | null; isUnseen: boolean
 }
 
 /** The chosen model held to the session's line, the lists, the cap and the floor, with the effort it gets there. */
-function held(facts: Facts, reg: Registry, settings: Settings, choice: Choice): Decision {
+function held(facts: Facts, reg: Registry, settings: Settings, start: Weighed): Decision {
   const { toolInput, agent, definition, usable } = facts
-  const { out, by, pinned, level, source, requested, top, lifted, ownModel, envDefault, unnamed } = choice
-  const { rule, implementer } = by
-  const ours = implementer && by.pick !== null
-  const { chosen } = choice
-  let { target, why, first } = choice
-  if (((source === 'router' && chosen && level === 'standard') || (source === 'pin' && implementer))
+  const { out, rule, pinned, level, source, chosen, requested, top, lifted, ownModel, envDefault, unnamed, isBuilder } = start
+  const isOurs = isBuilder && start.by.pick !== null
+  let { target, why, first } = start
+  if (((source === 'router' && chosen && level === 'standard') || (source === 'pin' && isBuilder))
     && standardHeld(reg, facts, target) !== target) {
     why += `; standard work runs no stronger than the session's ${facts.session}`
     target = facts.session!
@@ -384,7 +391,7 @@ function held(facts: Facts, reg: Registry, settings: Settings, choice: Choice): 
       why += `; ${target} is held to ${top}: with no max_tier set, a model a call names runs no stronger than the session's unless `
         + "the user's prompt named it"
     } else {
-      const asks = chosen && (source === 'router' || (ours && source === 'pin'))
+      const asks = chosen && (source === 'router' || (isOurs && source === 'pin'))
         ? `a project's model-router.json sets the ${level} level to ${target}`
         : source === 'pin' ? `a project's agent file names ${target} for ${agent}`
           : target === envDefault && source === 'router' && !chosen ? `a project's settings set ${VARIABLE} to ${target}`
@@ -408,8 +415,8 @@ function held(facts: Facts, reg: Registry, settings: Settings, choice: Choice): 
   // With nothing usable at or under it (or the floor), the next usable model up runs only inside a known bound.
   const low = settings.floor && reg.stronger(settings.floor, target) ? settings.floor : target
   // The implementer's own effort is standard's on the model its file names, so it gets standard's on the model it runs on.
-  const standardEffort = implementer && !('effort' in toolInput) && !settings.effortLevel
-  const decided = choice.namedDecided || choice.unseenRaise
+  const standardEffort = isBuilder && !('effort' in toolInput) && !settings.effortLevel
+  const decided = start.decided || start.isUnseen
   if (reg.trusted(target) && reg.stronger(clamped, low) && ((limit && reg.stronger(clamped, limit)) || !(limit || settings.cap))) {
     if (facts.closed.has(low)) {
       if (!(limit || settings.cap) && noModel(reg, facts, settings)) {
@@ -433,7 +440,7 @@ function held(facts: Facts, reg: Registry, settings: Settings, choice: Choice): 
   if (limit && reg.trusted(target) && reg.stronger(clamped, target)) {
     const setters = new Map<string | null, string>([
       [definition?.source !== 'project' ? pinned : null, "the user's own agent file"],
-      [reg.family(rule.model), "the user's own rule"], [choice.projectVariable ? null : envDefault, VARIABLE]])
+      [reg.family(rule.model), "the user's own rule"], [facts.projectPins.has(VARIABLE) ? null : envDefault, VARIABLE]])
     const setter = limit === facts.bound ? undefined : setters.get(limit)
     why += `, inside the bound, ${limit}${setter ? `, which ${setter} sets` : ''}`
   }
@@ -446,7 +453,7 @@ function held(facts: Facts, reg: Registry, settings: Settings, choice: Choice): 
   Object.assign(out, { model: clamped, source, level, reason: why + floorNote + cappedNote + heldClause(out) })
   // It would run on this model anyway, unless the lists close the name the call gives for it.
   const shut = source === 'caller' && facts.closed.has(reg.family(named) ?? '')
-  if (clamped === out.was && !last && !choice.unsure && !shut) return out
+  if (clamped === out.was && !last && !start.unsure && !shut) return out
   return Object.assign(out, { action: 'rewrite', effort: last })
 }
 
@@ -456,7 +463,7 @@ function climb(out: Decision, facts: Facts, reg: Registry, settings: Settings, r
                rule: Rule): Decision {
   const { done, level, free, keeps } = redo
   const ran = reg.family(done.model)!
-  const before = ranAt(done)
+  const before = effortOf(done)
   const up = oneStep(before)!
   // A run that sent no effort was on a model that takes none, so only a stronger model is a step up.
   const gains = free && !done.noEffort && above(capped(up, facts.effortCaps.get(ran), facts.effortLock)[0], before)

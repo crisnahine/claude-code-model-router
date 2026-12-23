@@ -12,9 +12,9 @@ const NOWHERE = `Model Router: no model runs at or under max_tier here, since ${
   + 'setting or max_tier in /config.'
 
 /** The model to send a request on, or the text that answers it with no request; null leaves it as it is. */
-export type Held = { model: string } | { answer: string } | null
+export type Hold = { model: string } | { answer: string } | null
 /** One request: its model, that of the agent's first request, what a hold sent before, and whether the last request got no answer. */
-export type Step = { model: string; first: string | null; sent: string | null; again: boolean }
+export type Request = { model: string; first: string | null; sent: string | null; again: boolean }
 
 const movedText = (model: string, bySession: boolean): string => {
   const name = isPlain(model) ? model : 'another model'
@@ -25,7 +25,7 @@ const movedText = (model: string, bySession: boolean): string => {
 
 /** The hold for one request. Under a user limit each is held; with none, only one Claude Code moved off the agent's first model to one
  *  stronger than the session's, along a fallback chain a project's settings set. */
-export function holdStep(setup: Setup, { layers, theirs, around }: World, step: Step): Held {
+export function holdStep(setup: Setup, { layers, theirs, around }: World, step: Request): Hold {
   const { reg, input: { options, sessionModel } } = setup
   const placed = (model: string | null): string | null => {
     const family = reg.family(model)
@@ -82,7 +82,7 @@ export function holdStep(setup: Setup, { layers, theirs, around }: World, step: 
 
 const TIERS = ['haiku', 'sonnet', 'opus', 'fable']
 /** The hold by the request's own name alone, for when nothing else can be read: a name inside the limits, or one that makes it so. */
-export function closedStep(model: string, cap: string | null, floor: string | null): Held {
+export function closedStep(model: string, cap: string | null, floor: string | null): Hold {
   const [most, least] = [TIERS.indexOf(cap ?? ''), TIERS.indexOf(floor ?? '')]
   const name = model.toLowerCase().replace('mythos', 'fable')
   const at = TIERS.findIndex(tier => name.includes(tier))
