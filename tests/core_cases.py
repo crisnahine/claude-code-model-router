@@ -357,7 +357,7 @@ def setups(count, seed):
                 health=SimpleNamespace(healthy=lambda n: n not in down, has_alias=lambda n: n in older, alias_older=lambda n, _: older[n],
                                        alias_behind=lambda n, _: n in behind))
             want = {**seen(snap, ask), "call": answered(snap, call, parent, nested), "learned": taught(snap, *ask["learn"]), "notes": None if nested else noted(snap, call, parent, ask["wanted"]),
-                    "session": checked(snap, ask), "report": reported(snap, down, behind)}
+                    "after": after(snap, call, parent, nested, ask), "session": checked(snap, ask), "report": reported(snap, down, behind)}
         yield {"kind": "setup", "user": user, "project": project, "options": options, "env": pairs(env), "own": [], "sources": raw, "read": bool(raw), "declared": pairs(declared),
                "claudeCode": list(claude), "parent": parent, "nested": nested, "sessionModel": session, "gateway": gateway, "switched": switched,
                "health": {"down": down, "older": older, "behind": behind}, "pins": pairs(pins),
@@ -500,6 +500,25 @@ def answered(snap, call, parent, nested):
     return {"facts": {**told(facts), "toolInput": call["toolInput"]}, "decision": answer(decision), "sent": record.call_args[0][2],
             "answer": {"effort": None, **said} if said or reply else None,
             "run": {"level": plain(decision["level"]), "model": model, "effort": spawn.effort_at(decision["effort"], model, facts, snap)}}
+
+
+def after(snap, call, parent, nested, ask):
+    """What Claude reads after the call failed on its model, and after an agent ran on several."""
+    from types import SimpleNamespace
+    from unittest import mock
+    from modelrouter import calls, health, hooks, settings, transcript
+    hook = {"session_id": "s1", "tool_input": {"subagent_type": call["agent"], **call["toolInput"]}, "kind": call["kind"], "agent_id": "a1" if nested else None,
+            "session_effort": call["sessionEffort"], "effort": {"level": call["spawnerEffort"]}, "managed_pins": call["managed"],
+            "project_pins": call["projectPins"], "policy_unread": call["policyUnread"], "agent_type": call["agent"], **({"parent_model": parent} if parent else {})}
+    said = lambda out: out and out["hookSpecificOutput"]["additionalContext"]  # noqa: E731
+    returned = SimpleNamespace(note=calls.ROUTED_AROUND if ask["later"] else calls.MODEL_FAILED, route=None, asked=ask["wanted"])
+    # The offers come from the models usable here: the hook also listed one whose name a setting moves outside the limits.
+    rows = SimpleNamespace(models=lambda: ask["ids"][:2], replied=lambda: ask["ids"][2:])
+    with mock.patch.object(settings, "Snapshot", lambda *_: snap), mock.patch.object(hooks, "_outcome", lambda *_, **__: SimpleNamespace(key="k")), \
+            mock.patch.object(hooks, "_settled"), mock.patch.object(hooks.mod, "moved", lambda *_: False), mock.patch.object(calls, "returned", lambda *_: returned), \
+            mock.patch.object(health, "load", lambda *_: snap.health), \
+            mock.patch.object(type(snap.registry), "available", lambda *_, **__: snap.usable), mock.patch.object(transcript, "rows", lambda *_: rows):
+        return {"offer": said(hooks.agent_failed(hook)), "moved": hooks._switched(hook, snap, None)}
 
 
 def seen(snap, ask):

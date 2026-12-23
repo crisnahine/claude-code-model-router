@@ -281,7 +281,9 @@ export class Setup {
   /** The family of a model the registry can't place, as the user's own settings declare it; for the session's own model (`session`)
    *  the session_family option stands in. */
   placed(model: string | null, session = false): string | null {
-    return (model ? this.input.declared.get(bare(model)) : null) ?? (session ? this.input.options.sessionFamily : null)
+    const { declared } = this.input
+    // Two families can share a deployment, one of them with [1m].
+    return (model ? declared.get(strip(model).toLowerCase()) ?? declared.get(bare(model)) : null) ?? (session ? this.input.options.sessionFamily : null)
   }
 
   /** The family of the conversation's model, a model the user's or managed modelOverrides or the user's pin names too. */

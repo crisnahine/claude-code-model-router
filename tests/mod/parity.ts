@@ -15,6 +15,7 @@ registerHooks({
     }
   },
 })
+const after = await import('../../plugins/model-router/hooks/core/after.ts')
 const { decide, forkHeld, needsModel } = await import('../../plugins/model-router/hooks/core/route.ts')
 const { build, isNewer } = await import('../../plugins/model-router/hooks/core/config.ts')
 const { Registry } = await import('../../plugins/model-router/hooks/core/registry.ts')
@@ -86,6 +87,8 @@ function setup({ user, project, options, env, own, sources, read, declared, clau
     ...(health.down.includes(n) ? { until: 2e6, why: 'it failed' } : {}) }]))
   const shown = report.modelsData(made, built, shownMarks, 1e6, {}, [])
   return {
+    after: { offer: after.offerAfter(made, { ...call, managed: new Set(call.managed), projectPins: new Set(call.projectPins) }, ask.wanted, ask.later),
+      moved: after.movedOutside(made, call.agent, ask.ids) },
     session: started,
     report: { strongest: shown.strongest_in_use, models: shown.models.map(m => [m.model, m.last_ran_as, m.status, m.detail]),
       levels: LEVELS.map(level => report.atLevel(made, level)).map(({ model, effort, held }) => [model, held ? `${effort} (${held})` : effort]) },
