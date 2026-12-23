@@ -106,15 +106,15 @@ The published round ran 24 tasks 4 times under each of 5 setups, with Claude Cod
 
 | Setup, 96 runs each | Solved | Cost per solved task | Cost, all runs | Wall time, all runs |
 | :- | :- | :- | :- | :- |
-| Model Router (`plugin`) | 93 of 96 | $1.3423 | $124.84 | 44,255 s |
-| Model Router with first runs held under Opus (`plugin-held`) | 91 of 96 | $0.8961 | $81.54 | 33,571 s |
-| Claude Code's defaults, agents on Opus (`defaults`) | 92 of 96 | $1.5359 | $141.31 | 35,608 s |
-| Every agent on Sonnet at `medium` (`sonnet-medium`) | 89 of 96 | $0.7438 | $66.20 | 25,858 s |
-| Every agent on Haiku at `medium` (`haiku-medium`) | 90 of 96 | $0.4576 | $41.18 | 48,857 s |
+| Model Router (`plugin`) | 95 of 96 | $1.3141 | $124.84 | 44,255 s |
+| Model Router with first runs held under Opus (`plugin-held`) | 94 of 96 | $0.8675 | $81.54 | 33,571 s |
+| Claude Code's defaults, agents on Opus (`defaults`) | 94 of 96 | $1.5033 | $141.31 | 35,608 s |
+| Every agent on Sonnet at `medium` (`sonnet-medium`) | 92 of 96 | $0.7196 | $66.20 | 25,858 s |
+| Every agent on Haiku at `medium` (`haiku-medium`) | 91 of 96 | $0.4525 | $41.18 | 48,857 s |
 
 Model Router cost 0.88 times what Claude Code's defaults cost, and took 1.24 times the wall time. The held version cost 0.58 times as much and took 0.94 times the wall time. Neither solved clearly more or fewer tasks.
 
-**Read it with care.** Most of these tasks are easy enough for every model, so they can't show a loss of quality. A sentence told each session to use agents, which real prompts rarely do. And it was run before this version's rebuild. A new round on harder and more ordinary work is planned. [BENCHMARKS.md](docs/BENCHMARKS.md) has every table, the method and the limits.
+**Read it with care.** Most of these tasks are easy enough for every model, so they can't show a loss of quality. A sentence told each session to use agents, which real prompts rarely do. And it was run before this version's rebuild. The checks of 5 tasks had faults, so every run of those tasks was graded again after the round. A new round on harder and more ordinary work is planned. [BENCHMARKS.md](docs/BENCHMARKS.md) has every table, the method and the limits.
 
 ## What it can't do
 

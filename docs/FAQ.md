@@ -30,7 +30,7 @@ Claude sends the call again with "Redo:" in front of its description, and the ne
 
 Trust the check, since an agent's report is only a claim. When an agent changed files and nothing has checked them, Claude is asked once before the turn ends to run the tests, type check or linter. For work no command can check, such as a document, it is asked for a review by `model-router:reviewer`, which runs on Opus. A failed check brings a redo one step higher. The files an agent's shell commands change are found through Git, so outside a Git working copy they go unnoticed and no check is asked for ([guide](GUIDE.md#the-check-before-a-turn-ends)). To keep agents off Haiku, set `min_tier` to `sonnet`.
 
-In the published [benchmark](BENCHMARKS.md), Model Router solved 93 of 96 runs and Claude Code's defaults solved 92, at 0.88 times the cost and 1.24 times the wall time. With every agent on Haiku it was 90. So those tasks were too easy to show a loss of quality, and a new round on harder and more ordinary work is planned.
+In the published [benchmark](BENCHMARKS.md), Model Router solved 95 of 96 runs and Claude Code's defaults solved 94, at 0.88 times the cost and 1.24 times the wall time. With every agent on Haiku it was 91. So those tasks were too easy to show a loss of quality, and a new round on harder and more ordinary work is planned.
 
 ## Does it cost anything?
 

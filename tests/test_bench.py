@@ -653,6 +653,33 @@ class Analysis(unittest.TestCase):
                       "timeout); `plugin` 1 of 2 (1 by the budget cap).", page)
         self.assertIn("A run the harness stopped, by the timeout or by the budget cap", page)
 
+    def test_the_page_says_which_checks_were_mended_after_the_runs_and_each_arms_solved_runs_before_and_now(self):
+        def again(task, config, was, now, revision=1, **extra):
+            row = full_row(task=task, config=config, passed=now, **extra)
+            return dict(row, graded_before={"grade": dict(row["grade"], check_hash="0" * 16), "passed": was, "task_revision": revision})
+        stopped = again("review-billing-change", "plugin", False, False, stopped_by="timeout")
+        stopped["grade"] = dict(stopped["grade"], verdict="fail", reason="stopped" + rowfile.STOPPED_PASSES)
+        data = [again("review-billing-change", "defaults", False, True), again("review-dispatch-change", "defaults", True, False),
+                again("review-seeded-diff", "defaults", True, True, revision=2), full_row(task="lookup-todo-count", config="defaults"),
+                again("review-billing-change", "plugin", False, True), stopped]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "a.jsonl"
+            write_rows(path, data)
+            page = analyze.build_page(analyze.load([path]))
+            write_rows(path, data[3:4])
+            self.assertNotIn("graded_before", analyze.build_page(analyze.load([path])))
+        said = next(line for line in page.splitlines() if "graded_before" in line)
+        why = {t["id"]: t["revisions"] for t in run.load_tasks() if "revisions" in t}
+        self.assertEqual(said, (
+            "**The checks of 3 tasks had faults and were mended after these runs.** All 5 runs of those tasks, in every arm, were "
+            "then graded again from the work they left, and none was run again. `review-billing-change` and `review-dispatch-change`: "
+            f"{why['review-billing-change']['2']}. `review-seeded-diff`: {why['review-seeded-diff']['3']}. The list of real defects a "
+            "review may name this way was made with the stored answers in view. Solved before and now: `defaults` 3 and 3 "
+            "(2 changed), `plugin` 0 and 1 (1 changed). 1 run went from solved to failed. Each raw line keeps its first grade in "
+            "`graded_before`."))
+        halted = next(line for line in page.splitlines() if line.startswith("- Runs the harness stopped, by"))
+        self.assertTrue(halted.endswith("files of 1 of them, on `review-billing-change`, pass the check; by this rule those runs stay failed."))
+
     def test_a_baseline_whose_stopped_runs_decide_the_verdict_gets_no_verdict(self):
         # Half the baseline's runs hit the cap: as failures they make the dearer router the cheaper per solved task.
         theirs = spread("defaults", "lookup", 6, 12, 0.20)

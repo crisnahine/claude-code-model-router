@@ -56,6 +56,7 @@ To choose the version yourself, set `ANTHROPIC_DEFAULT_HAIKU_MODEL` or `ANTHROPI
 - A session started with a prompt, as `claude "fix the tests"`, no longer gets the session check's question in the middle of its first turn.
 - `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` decides each workflow agent's model, also where the script names one. The router took the script's word for it, and gave the agent the effort of the wrong model.
 - A refusal, a held note or the note after a redo with no step left no longer says "None" where a call's effort or model isn't known.
+- The benchmark: the checks of 5 tasks could fail a right answer. They are mended, and all 100 runs of those tasks, in every arm, are graded again from the work they left. Model Router now has 95 of 96 runs solved, 93 before, and Claude Code's defaults 94, 92 before. The verdict stays "no difference shown". [BENCHMARKS.md](docs/BENCHMARKS.md) says what changed in each check and each arm.
 
 ## 0.2.9 - 2026-12-23
 

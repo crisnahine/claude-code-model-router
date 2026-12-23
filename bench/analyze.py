@@ -1149,11 +1149,14 @@ def _notes(results: Results) -> list[str]:
     if caps:
         lines.append("- Budget cap of a run (`--budget`, recorded as `budget_usd`): " + "; ".join(
             f"${cap:.2f} in {n} run{'s' * (n != 1)}" for cap, n in sorted(caps.items())) + ".")
+    passing = [r for r in rows if r.get("stopped_by") and rowfile.STOPPED_PASSES in str((r.get("grade") or {}).get("reason"))]
     lines.append("- Runs the harness stopped, by configuration: " + "; ".join(
         f"`{c}` {sum(bool(r.get('stopped_by')) for r in group)} of {len(group)}"
         + (f" ({_stops(group)})" if any(r.get("stopped_by") for r in group) else "")
         for c, group in sorted(by_config.items())) + ". They count as failed whatever their files held, so a "
-        "budget or timeout set too low shows here (`stopped_by`).")
+        "budget or timeout set too low shows here (`stopped_by`)." + (
+            f" Grading again showed that the files of {len(passing)} of them, on {_names(sorted({r['task'] for r in passing}))}, "
+            "pass the check; by this rule those runs stay failed." if passing else ""))
     lines.append("- Runs with a Bash denial, by configuration: " + "; ".join(
         "`{}` {} of {}".format(c, *bash_denials(group)) for c, group in sorted(by_config.items())) + ".")
     lines.append(_cache_line(by_config))
@@ -1227,6 +1230,47 @@ def _builds_text(rows: list[dict], patched: frozenset[str]) -> str:
                    + (f" with the `patch` from {'its entry' if len(users[h]) == 1 else 'their entries'} in "
                       "`bench/configs.json`" if set(users[h]) <= patched else "")
                    + f" (`plugin_hash` `{h}`)." for h in builds)
+
+
+def _names(ids) -> str:
+    """Ids as code, with commas and an `and` before the last."""
+    ids = [f"`{i}`" for i in ids]
+    return " and ".join([", ".join(ids[:-1]), ids[-1]] if len(ids) > 1 else ids)
+
+
+def _regraded(results: Results) -> str | None:
+    """What the page says of the runs regrade.py graded again: which checks were mended after them and what changed in
+    each (its task.json's `revisions`), and each arm's solved runs before and now."""
+    again = [r for r in results.rows if r.get("graded_before")]
+    if not again:
+        return None
+    mended = {t["id"]: t for t in results.tasks if any(r["task"] == t["id"] for r in again)}
+    shared: dict[str, list[str]] = {}  # a change and the tasks it was made to
+    for name, task in mended.items():
+        since = min(r["graded_before"]["task_revision"] for r in again if r["task"] == name)
+        for n, text in sorted(task.get("revisions", {}).items(), key=lambda item: int(item[0])):
+            for change in text.split("; ") if int(n) > since else []:
+                shared.setdefault(change, []).append(name)
+    changes: dict[tuple, list[str]] = {}
+    for change, names in shared.items():
+        changes.setdefault(tuple(names), []).append(change)
+    listed = any("ALSO_REAL" in (t["dir"] / "check.py").read_text(encoding="utf-8") for t in mended.values())
+    arms, lost = [], 0
+    for config in sorted({r["config"] for r in results.rows}):
+        verdicts = [(bool((r.get("graded_before") or r)["passed"]), bool(r["passed"])) for r in results.rows if r["config"] == config]
+        arms.append(f"`{config}` {sum(was for was, _ in verdicts)} and {sum(now for _, now in verdicts)} "
+                    f"({sum(was != now for was, now in verdicts)} changed)")
+        lost += sum(was and not now for was, now in verdicts)
+    several = len(mended) != 1
+    return " ".join([
+        f"**The check{'s' * several} of {len(mended)} task{'s' * several} had faults and {'were' if several else 'was'} mended "
+        f"after these runs.** All {len(again)} runs of {'those tasks' if several else 'that task'}, in every arm, were then graded again "
+        "from the work they left, and none was run again.",
+        *[f"{_names(names)}: {'; '.join(texts)}." for names, texts in changes.items()],
+        *(["The list of real defects a review may name this way was made with the stored answers in view."] if listed else []),
+        f"Solved before and now: {', '.join(arms)}.",
+        f"{lost or 'No'} run{'s' * (lost > 1)} went from solved to failed.",
+        "Each raw line keeps its first grade in `graded_before`."])
 
 
 def _page(results: Results, summary: list[dict]) -> dict:
@@ -1362,6 +1406,7 @@ def _page(results: Results, summary: list[dict]) -> dict:
         "Claim nothing from them beyond what the raw data shows."
         if summary and all(row["status"] == "REFUSED" for row in summary) else
         "Claim \"cheaper\" only against a baseline the router has a WIN against, and link its raw data.",
+        *(["", regraded] if (regraded := _regraded(results)) else []),
         *(["", f"{saturated} of {len(summary)} rows below are saturated ({sum(bool(r['quality']['saturated']) for r in every)} "
               f"of {len(every)} `{ALL}` rows): on their tasks the cheapest forced baseline, `{SPLIT_WEAK}` (every subagent "
               f"on Haiku), wasn't shown to solve fewer runs than `{SPLIT_STRONG}` (subagents on the session model), so "
