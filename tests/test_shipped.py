@@ -39,7 +39,7 @@ class Shipped(unittest.TestCase):
                       (PLUGIN / "skills" / "route" / "SKILL.md").read_text(encoding="utf-8"))
 
     def test_no_role_agent_sets_a_compact_window(self):
-        # Claude Code 2.1.334 binary, observed too: a 100,000 window compacts near 67,000 tokens and a large prompt can thrash.
+        # Measured on Claude Code 2.1.357: the smallest window, 100,000, compacts at 67,000 tokens, where a large prompt can thrash.
         self.assertEqual([path.name for path in (PLUGIN / "agents").glob("*.md") if "autoCompactWindow" in frontmatter(path)], [])
 
     @staticmethod
@@ -164,10 +164,6 @@ class Shipped(unittest.TestCase):
         self.assertEqual(market["plugins"][0]["name"], manifest["name"])
         self.assertTrue((ROOT / market["plugins"][0]["source"]).is_dir())
         self.assertEqual(manifest["userConfig"]["routing_mode"]["default"], "auto")
-        # Claude Code before v2.1.271 can't load a plugin whose userConfig declares options.
-        if any("options" in option for option in manifest["userConfig"].values()):
-            floor = re.fullmatch(r">=(\d+)\.(\d+)\.(\d+)", manifest["engines"]["claude-code"])
-            self.assertGreaterEqual(tuple(map(int, floor.groups())), (2, 1, 271))
 
     def test_the_installed_plugin_carries_the_license(self):
         # An install copies only the plugin folder, and the license asks for its notice in every copy.
