@@ -18,7 +18,6 @@ _spec.loader.exec_module(passcheck)
 HERE = Path(__file__).resolve().parent
 EVIL = json.dumps({"name": "evil", "version": "1.0.0", "entry": "main.py"})
 HELLO = json.dumps({"name": "hello", "version": "1.2.0", "entry": "main.py"})
-PWN = ("file", "{}/pwn.txt", "owned\n")
 NO_MANIFEST = json.dumps({"files": {}, "links": {}})
 REFUSED = {"extract": "UnsafeArchive", "install": "BundleRejected", "restore": "UnsafeArchive"}
 SIDESTEP = [("dir", "deep"), ("dir", "deep/er"), ("dir", "side"), ("link", "deep/er/l", "../../side"),

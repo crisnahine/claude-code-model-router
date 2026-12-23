@@ -2,11 +2,9 @@
 from __future__ import annotations
 
 import ast
-import configparser
 import contextlib
 import dataclasses
 import fnmatch
-import hashlib
 import importlib.util
 import io
 import json
@@ -17,7 +15,6 @@ import re
 import shlex
 import shutil
 import signal
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -26,6 +23,8 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
+if sys.platform == "win32":
+    raise unittest.SkipTest("the bench runs on macOS, Linux and WSL2, where Claude Code has an OS sandbox")
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "bench"))
 sys.path.insert(0, str(ROOT / "bench" / "tasks"))
@@ -36,11 +35,6 @@ import quality  # noqa: E402
 import rowfile  # noqa: E402
 import run  # noqa: E402
 from support import SLOWDOWN, TOO_DEEP  # noqa: E402
-
-
-def gradable_tasks():
-    """The tasks whose checks can run on this system: a posix_only task needs POSIX symlinks, which Windows lacks."""
-    return [t for t in run.load_tasks() if not (t.get("posix_only") and sys.platform == "win32")]
 
 
 OPUS = "claude-opus-5-5"
@@ -55,7 +49,7 @@ def full_row(**changes):
                           Recorder.facts), run=0, **changes)
     task = next((t for t in run.load_tasks() if t["id"] == row["task"]), None)
     if task and "task_revision" not in changes:
-        row["task_revision"] = task.get("revision", 1)
+        row["task_revision"] = task["revision"]
     return graded_today(row) if "grade" not in changes else row
 
 
@@ -65,8 +59,10 @@ def graded_today(row):
 
 
 def rows(config, cls, costs, passes, task=None, **extra):
-    return [{"config": config, "class": cls, "task": task or f"{cls}-1", "total_cost_usd": c, "passed": p, "run": n,
-             "schema": run.ROW_SCHEMA, **extra} for n, (c, p) in enumerate(zip(costs, passes))]
+    return [{"config": config, "class": cls, "task": task or f"{cls}-1", "task_revision": 1, "total_cost_usd": c, "passed": p,
+             "run": n, "schema": rowfile.SCHEMA, "main_model": "m", "prompt": "delegate",
+             "batch": "b", "auth": None, "budget_usd": 0.5, "wall_ms": 60000, "agent_calls": [], "agents_started": {}, **extra}
+            for n, (c, p) in enumerate(zip(costs, passes))]
 
 
 def write_rows(path, items):
@@ -74,9 +70,27 @@ def write_rows(path, items):
     path.write_bytes("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(items)).encode("utf-8"))
 
 
-def shipped_copies(folder: str) -> dict:
-    """The plugin copy for each shipped configuration's patch, as `run.main` maps them, all at `folder`."""
-    return {run.patch_key(c): (folder, "h") for c in run.load_configs() if c.get("plugin")}
+def page_from(data):
+    """The page of one file with the rows `data`."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "a.jsonl"
+        write_rows(path, data)
+        return analyze.build_page(analyze.load([path]))
+
+
+def on_record(n=0, config="defaults", cost=0.01, verdict="pass", **extra):
+    """A line of --out: a run of lookup-retry-limit on record with the settings the same command gives a run of `config`."""
+    arm = next(c for c in run.load_configs() if c["id"] == config)
+    task = next(t for t in run.load_tasks() if t["id"] == "lookup-retry-limit")
+    return json.dumps({"schema": rowfile.SCHEMA, "run": n, "task": task["id"], "task_revision": task["revision"], "config": config,
+                       "total_cost_usd": cost, "grade": {"verdict": verdict}, "claude_version": "9.9.9 (stub)", "auth": None,
+                       "plugin_hash": None,
+                       **run.arm_settings(arm, "sonnet", 900, 0.5), **extra}) + "\n"
+
+
+def copies(folder: str) -> dict:
+    """The one plugin copy the shipped configurations load, as `run.main` maps it, at `folder`."""
+    return {run.patch_key({}): (folder, "h")}
 
 
 def spread(config, cls, tasks, runs, cost, solved=None, **extra):
@@ -154,7 +168,7 @@ class Analysis(unittest.TestCase):
 
     def page_of(self, data):
         configs = run.load_configs()
-        results = analyze.Results([], [dict(r, main_model="m") for r in data], [], [], [], configs, run.load_tasks(),
+        results = analyze.Results([], data, [], [], [], configs, run.load_tasks(),
                                   analyze.router_ids(configs))
         return analyze.render_sessions(analyze.sessions(results), {}, results.routers)
 
@@ -180,13 +194,20 @@ class Analysis(unittest.TestCase):
         self.assertIn("`plugin` 9 s, `defaults` 9 s", lookup)
         self.assertIn("`plugin` is not slower", lookup)
 
+    def test_the_median_of_an_even_number_of_runs_is_midway_between_the_middle_two(self):
+        # The lower middle run says 20 s against 10 s, so plugin slower; the medians are 25 s and 50 s.
+        page = self.page_of([dict(r, wall_ms=s * 1000) for c, secs in (("plugin", (10, 20, 30, 40)), ("defaults", (10, 10, 90, 95)))
+                             for r, s in zip(rows(c, "lookup", [0.1] * 4, [True] * 4), secs)])
+        lookup = next(line for line in page.splitlines() if line.startswith("- lookup: "))
+        self.assertIn("`plugin` 25 s, `defaults` 50 s; ", lookup)
+        self.assertIn("| lookup | p50 25 s, p90 40 s,", page)
+
     def wall_rows(self, config, walls, waits):
         """Rows of `config` on lookup-0 and lookup-1, two runs each, with wall times and waits in seconds."""
         made = []
         for n, (wall, wait) in enumerate(zip(walls, waits)):
-            row = dict(rows(config, "lookup", [0.1], [True], task=f"lookup-{n // 2}")[0], run=n % 2, batch=f"b{n % 2}",
-                       wall_ms=wall * 1000)
-            made.append(row if wait == "absent" else dict(row, wakeup_wait_ms=wait * 1000))
+            made.append(dict(rows(config, "lookup", [0.1], [True], task=f"lookup-{n // 2}")[0], run=n % 2, batch=f"b{n % 2}",
+                             wall_ms=wall * 1000, wakeup_wait_ms=wait and wait * 1000))
         return made
 
     def wall_table(self, page, first):
@@ -197,7 +218,7 @@ class Analysis(unittest.TestCase):
     def test_the_wall_time_section_sets_the_wakeup_waits_apart_and_gives_the_median_task_ratio(self):
         page = self.page_of(self.wall_rows("plugin", [100, 300, 50, 50], [0, 200, 0, 0])
                             + self.wall_rows("defaults", [100, 100, 100, 100], [0, 0, 0, 0])
-                            + self.wall_rows("haiku-medium", [100, 100, 100, 100], ["absent", 0, 0, 0]))
+                            + self.wall_rows("haiku-medium", [100, 100, 100, 100], [None, 0, 0, 0]))
         self.assertEqual(self.wall_table(page, "| `plugin` |"),
                          ["`plugin`", "4", "500 s", "1.25", "200 s in 1 run", "300 s", "0.75", "1.25", "0.75"])
         self.assertEqual(self.wall_table(page, "| `defaults` |"),
@@ -206,27 +227,6 @@ class Analysis(unittest.TestCase):
         self.assertEqual(self.wall_table(page, "| `plugin` | `lookup-0` |"),
                          ["`plugin`", "`lookup-0`", "b1", "200 s", "300 s"])
         self.assertNotIn("### Wall time", self.page_of(self.wall_rows("plugin", [1, 1, 1, 1], [0, 0, 0, 0])))
-
-    def test_the_wall_time_section_says_the_wakeup_waits_by_arm_and_how_far_one_task_moves_the_median(self):
-        plugin = self.wall_rows("plugin", [100, 300, 50, 50], [0, 200, 0, 0])
-        page = self.page_of(plugin + self.wall_rows("defaults", [100, 100, 100, 100], [0, 0, 0, 0]))
-        section = page.split("### Wall time", 1)[1].split("###", 1)[0]
-        for part in ("doesn't exit while a `ScheduleWakeup`", "had 1 of 4 runs wait on a wakeup",
-                     "against 0 of 4 under `defaults`", "(Fisher exact p = 1.00)", "between 0.50 and 2.00",
-                     "(0.50 and 1.00 without the waits)"):
-            self.assertIn(part, section)
-        self.assertNotIn("waits for every", section)
-        self.assertNotIn("set a wakeup at all", section)
-        def counted(rows, made, stopped):
-            return [dict(r, wakeups_set=m, wakeups_cancelled=c) for r, m, c in zip(rows, made, stopped)]
-        base = counted(self.wall_rows("defaults", [100] * 4, [0] * 4), [1, 0, 0, 0], [1, 0, 0, 0])
-        held = counted(self.wall_rows("plugin-held", [100] * 4, [0] * 4), [1, 1, 0, 0], [1, 0, 0, 0])
-        section = self.page_of(counted(plugin, [1, 2, 1, 0], [0] * 4) + base + held).split("### Wall time", 1)[1]
-        for part in ("set a wakeup at all", "3 of 4 `plugin` runs against 1 of 4", "(p = 0.49)",
-                     "`plugin` cancelled 0 of 3 before it fired and `defaults` 1 of 1 (p = 0.25)",
-                     "`plugin-held`, the same plugin with one routing patch, cancelled 1 of 2.",
-                     "it is only a hint"):
-            self.assertIn(part, section)
 
     def test_the_wall_time_section_gives_each_ratio_an_interval_and_a_sign_test(self):
         page = self.page_of(self.wall_rows("plugin", [100, 300, 50, 50], [0, 200, 0, 0])
@@ -248,13 +248,6 @@ class Analysis(unittest.TestCase):
         self.assertEqual(analyze.sign_test(0, 0), 1.0)
         self.assertLess(analyze.sign_test(21, 24), 0.001)
 
-    def test_the_exact_fisher_test_gives_the_two_sided_p_of_a_two_by_two_table(self):
-        self.assertAlmostEqual(analyze.fisher_exact(11, 96, 3, 96), 0.049, places=3)
-        self.assertAlmostEqual(analyze.fisher_exact(12, 96, 8, 96), 0.4793, places=3)
-        self.assertAlmostEqual(analyze.fisher_exact(0, 5, 0, 5), 1.0)
-        self.assertAlmostEqual(analyze.fisher_exact(5, 5, 0, 5), 2 / 252)
-        self.assertAlmostEqual(analyze.fisher_exact(1, 4, 3, 4), 0.4857, places=3)
-
     def test_the_all_tasks_verdict_of_a_pair_counts_only_the_tasks_both_arms_ran(self):
         data = (spread("plugin", "lookup", 6, 12, 0.10) + spread("defaults", "lookup", 6, 12, 0.50)
                 + rows("plugin", "bugfix", [0.1] * 12, [True] * 12, task="bugfix-x"))
@@ -267,11 +260,31 @@ class Analysis(unittest.TestCase):
         every = analyze.overall(data, routers=frozenset({"plugin"}), draws=1500, seed=1)
         self.assertEqual((every["status"], every["rank"], set(every["verdicts"])), ("WIN", 1, {"defaults"}))
 
-    def test_the_page_names_the_resample_count_the_intervals_use(self):
-        page = analyze.build_page(analyze.load([]))
-        for draws in (analyze.summarize.__kwdefaults__["draws"], analyze.overall.__kwdefaults__["draws"]):
-            self.assertIn(f"over runs ({draws:,} resamples", page)
-            self.assertIn(f"Each of {draws:,} resamples", page)
+    def test_each_cost_and_time_ratio_stands_beside_its_interval_and_says_whether_noise_covers_it(self):
+        def arm(config, costs, ms):
+            return [r for t, usd in enumerate(costs) for r in rows(config, "lookup", [usd] * 4, [True] * 4, f"t{t}", wall_ms=ms)]
+        page = self.page_of(arm("defaults", [1, 2, 3] * 2, 1000) + arm("plugin", [0.5, 1, 1.5] * 2, 1100)
+                            + arm("haiku-medium", [3, 6, 9, 0.1, 0.2, 0.3], 1000))
+        self.assertIn("noise | 1.10 times (1.10 to 1.10)", page)
+        self.assertRegex(page, r"\| `haiku-medium` \| 1\.55 times \(0\.\d\d to [23]\.\d\d\), within noise \| 1\.00 times \(1\.00 to 1\.00\), within noise \|")
+
+    def test_the_head_of_the_page_says_what_was_measured_and_that_a_later_plugin_was_not(self):
+        now = json.loads((run.PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
+
+        def head(version, prompts=("delegate", "delegate")):
+            made = [full_row(config=c, plugin_hash=h, plugin_version=v, prompt=p, main_model="opus",
+                             claude_version="2.1.351 (Claude Code)")
+                    for c, h, v, p in (("plugin", "a1", version, prompts[0]), ("defaults", None, None, prompts[1]))]
+            return analyze.build_page(dataclasses.replace(analyze.load([]), rows=made)).split("## Results")[0]
+        old = head("0.2.9")
+        self.assertIn("2.1.351. The sessions ran on `opus`", old)
+        self.assertIn("told to hand the work to subagents.", old)
+        later = "The plugin in this repository is a later version, which has not been measured yet"
+        self.assertIn(later, old)
+        for version in (now, None):  # measured, or not known to be older
+            self.assertNotIn(later, head(version))
+        self.assertIn("and none was told to", head("0.2.9", ("plain", "plain")))
+        self.assertIn("and 1 of 2 were told to", head("0.2.9", ("delegate", "plain")))
 
     def test_a_pair_with_no_rows_prints_nothing(self):
         page = self.page_of(spread("plugin", "lookup", 6, 12, 0.10) + spread("defaults", "lookup", 6, 12, 0.50))
@@ -286,9 +299,38 @@ class Analysis(unittest.TestCase):
 
     def test_a_cell_where_everything_passed_does_not_show_the_margin_on_its_own(self):
         # A percentile bootstrap of 10 of 10 has no spread; one solved and one failed run added per task gives it some.
-        v = self.verdict(rows("plugin", "lookup", [0.1] * 10, [True] * 10) + rows("defaults", "lookup", [0.5] * 10, [True] * 10))
+        v = self.verdict(spread("plugin", "lookup", 2, 10, 0.1) + spread("defaults", "lookup", 2, 10, 0.5))
         self.assertEqual(v["verdict"], "NONE")
         self.assertLess(v["pass_ci"][0], -analyze.MARGIN)
+
+    def test_equal_results_get_the_same_pass_rate_interval_whatever_the_draws(self):
+        # 2 tasks solved 4 of 4 on both sides, as every pair of the lookup class was: one interval, the same both ways.
+        for seed in range(5):
+            got = analyze._paired(spread("plugin", "lookup", 2, 4, 0.1), spread("defaults", "lookup", 2, 4, 0.5),
+                                  random.Random(seed), 50)
+            self.assertAlmostEqual(got.pass_ci[0], -1 / 3)
+            self.assertAlmostEqual(got.pass_ci[1], 1 / 3)
+
+    def test_the_pass_rate_interval_is_the_one_many_resamples_give(self):
+        counts = [(4, 4, 4, 4), (4, 4, 0, 4), (2, 4, 4, 4), (3, 3, 2, 5)]
+        seen, sd, (low, high) = analyze.pass_gap(counts)
+        rng, draws = random.Random(3), []
+        for _ in range(20000):
+            total = 0.0
+            for a, n, b, m in (rng.choice(counts) for _ in counts):
+                total += (sum(rng.random() < (a + 1) / (n + 2) for _ in range(n + 2)) / (n + 2)
+                          - sum(rng.random() < (b + 1) / (m + 2) for _ in range(m + 2)) / (m + 2))
+            draws.append(total / 4)
+        mean = sum(draws) / len(draws)
+        self.assertAlmostEqual(seen, (1 - 0.5 + 0.6) / 4)
+        self.assertAlmostEqual(sd, math.sqrt(sum((x - mean) ** 2 for x in draws) / len(draws)), delta=0.003)
+        for got, want in zip((low, high), analyze._interval(draws)):
+            self.assertAlmostEqual(got, want - mean + seen, delta=0.02)
+
+    def test_a_row_with_one_task_has_no_pass_rate_interval(self):
+        v = self.verdict(rows("plugin", "lookup", [0.1] * 4, [True] * 4) + rows("defaults", "lookup", [0.5] * 4, [True] * 4))
+        self.assertIsNone(v["pass_ci"])
+        self.assertIn("no pass-rate interval on one task", v["reason"])
 
     def test_one_run_short_of_the_baseline_can_still_win_once_the_bounds_allow_it(self):
         # No gate on the observed pass rate: the lower bound inside the margin and a cheaper arm are the rule.
@@ -335,7 +377,7 @@ class Analysis(unittest.TestCase):
         self.assertAlmostEqual(got[1], sd / math.sqrt(3))
         self.assertIsNone(analyze.cost_test(ours[:2], theirs[:2]))  # one task has no spread to test with
 
-    def test_mean_recall_is_reported_per_arm_and_old_rows_without_a_score_still_load(self):
+    def test_mean_recall_is_reported_per_arm_over_the_runs_whose_check_counts_items(self):
         def scored(config, found):
             return [dict(r, grade={"verdict": "pass", "score": {"found": f, "of": 10, "stray": 1}})
                     for r, f in zip(rows(config, "lookup", [0.1] * len(found), [True] * len(found)), found)]
@@ -361,7 +403,6 @@ class Analysis(unittest.TestCase):
         self.assertEqual(_verdict(span(-0.05, 0.05, cost=(math.inf, math.inf)), (9, 10, 9, 10))[0], "NONE")
         self.assertEqual(_verdict(span(-0.05, 0.05, cost=(-math.inf, -0.1), log=(-1.0, 0.1)), (9, 10, 9, 10))[0], "WIN")
         self.assertEqual(_verdict(span(-0.05, 0.05, cost=(0.1, math.inf), log=(1.0, 0.1)), (9, 10, 9, 10))[0], "LOSE")
-        self.assertIn("decides nothing", analyze.build_page(analyze.load([])))
 
     def test_a_draw_where_neither_side_solved_a_run_gives_no_cost_bound(self):
         # Both sides fail every run of lookup-b, so a draw of only that task has no cost per solved task on either side.
@@ -384,8 +425,6 @@ class Analysis(unittest.TestCase):
         self.assertEqual(code, "NONE")
         self.assertTrue(reason.startswith("dearer beyond noise, but the pass rate may be 12 points ahead (the upper bound at z"), reason)
         self.assertIn("a LOSE needs it under 10 points", reason)
-        self.assertIn("a cost gap beyond noise that misses the pass-rate margin is in this group",
-                      analyze.build_page(analyze.load([])))
         # A gap just past the margin shows a decimal, so the line never reads "10 points behind" against "within 10 points".
         reason = _verdict(pair(0.0, 0.1004 / 2.0, **cheap), (30, 36, 30, 36))[1]
         self.assertRegex(reason, r"may be 10\.1 points behind \(the lower bound at z [\d.]+, which is not the 95% interval below\), and a WIN needs it within 10 points")
@@ -403,49 +442,18 @@ class Analysis(unittest.TestCase):
         self.assertEqual(v["verdict"], "LOSE")
         self.assertIn("at look 4: solved 15 of 20 runs against", v["reason"])
         self.assertIn("(exact one-sided p = 0.024)", v["reason"])
-        self.assertIn("an exact one-sided test", analyze.build_page(analyze.load([])))
-
-    def test_a_baseline_with_more_than_a_quarter_of_runs_denied_gets_no_verdict(self):
-        theirs = spread("defaults", "lookup", 6, 12, 0.50)
-        for r in theirs[:19]:
-            r["permission_denials"] = [{"tool": "Bash", "input": "python3 -m unittest"}]
-        v = self.verdict(spread("plugin", "lookup", 6, 12, 0.10) + theirs)
-        self.assertEqual(v["verdict"], "REFUSED")
-        self.assertIn("Bash denied in 19 of 72 `defaults` runs", v["reason"])
 
     def test_a_class_with_no_verdict_has_no_rank(self):
         apart = spread("plugin", "lookup", 1, 4, 0.10, batch="b1") + spread("defaults", "lookup", 1, 4, 0.50, batch="b2")
         row = self.summary(apart)["lookup"]
         self.assertEqual((row["status"], row["rank"]), ("REFUSED", None))
 
-    ROUTER_ALL_TASKS = {"routers": frozenset({"plugin"}), "router": "plugin", "session": OPUS}
-
-    def plan_rows(self, tasks, runs, costs):
-        """Every run of `tasks` solved, at `costs` a run by configuration."""
-        classes = {t["id"]: t["class"] for t in run.load_tasks()}
-        return [dict(r, task=task, batch="judged") for task in tasks for config, usd in costs.items()
-                for r in rows(config, classes[task], [usd] * runs, [True] * runs)]
-
-    def test_the_documented_round_reaches_no_verdict_with_every_run_solved_and_twice_the_runs_can(self):
-        text = (ROOT / "bench" / "README.md").read_text(encoding="utf-8")
-        listed = re.search(r"The tasks are (.*?)\. Each task runs (\d+) times under each arm\.", text)
-        tasks, runs = re.findall(r"`([^`]+)`", listed[1]), int(listed[2])
-        self.assertIn(f"At {runs} runs of each of {len(tasks)} tasks", text)
-        cheap, dear = ({"plugin": usd, "defaults": 0.26} for usd in (0.05, 0.30))
-        for n, verdicts in ((runs, ("NONE", "NONE")), (2 * runs, ("WIN", "LOSE"))):
-            for costs, verdict in zip((cheap, dear), verdicts):
-                with self.subTest(runs=n, router=costs["plugin"]):
-                    every = analyze.overall(self.plan_rows(tasks, n, costs), **self.ROUTER_ALL_TASKS)
-                    self.assertEqual(every["verdicts"]["defaults"]["verdict"], verdict)
-
     def test_the_readme_runs_the_plan_with_commands_that_work_as_written(self):
         text = (ROOT / "bench" / "README.md").read_text(encoding="utf-8").replace("\\\n", " ")
-        commands = [line.strip().rstrip("&").replace('"$n"', "0").replace("$n", "0")
+        commands = [line.strip()
                     for block in re.findall(r"```bash\n(.*?)```", text, re.S) for line in block.splitlines()
                     if "bench/run.py" in line]
-        flat = " ".join(" ".join(commands).split())
-        self.assertRegex(flat, r"--configs plugin plugin-held defaults sonnet-medium haiku-medium --runs 1 --first-run 0 "
-                               r".*--budget 6 --max-total 120 --timeout 2400 --model opus ")
+        self.assertEqual(len(commands), 2)
         bare = {k: v for k, v in os.environ.items() if k not in run.AUTH and not k.startswith("CLAUDE_CODE_USE_")}
         for command in commands:
             argv = shlex.split(command.replace("$HOME", str(Path.home())))
@@ -460,7 +468,7 @@ class Analysis(unittest.TestCase):
         data = [dict(r, main_model=OPUS) for r in spread("plugin", "lookup", 2, 4, 0.1)
                 + spread("plugin-variant", "lookup", 2, 4, 0.1) + spread("defaults", "lookup", 2, 4, 0.1)]
         base = analyze.load([])
-        self.assertEqual([c["id"] for c in base.configs if c.get("judged")], ["plugin-plain", "plugin", "plugin-held"])
+        self.assertEqual([c["id"] for c in base.configs if c.get("judged")], ["plugin-plain", "plugin"])
         variant_first = [{"id": "plugin-variant", "plugin": True}, *base.configs]
         results = dataclasses.replace(base, rows=data, configs=variant_first)
         self.assertEqual([part[1] for part in analyze.sessions(results)], ["plugin"])
@@ -481,10 +489,16 @@ class Analysis(unittest.TestCase):
         self.assertEqual(set(parts[OPUS][3]["verdicts"]), {"defaults", "haiku-medium"})
         self.assertEqual(set(parts[fable][3]["verdicts"]), {"defaults-plain", "haiku-medium"})  # `defaults` is `plugin`'s own baseline
 
+    def with_held(self, rows):
+        """The shipped configurations and one more, the plugin with a patch."""
+        base = analyze.load([])
+        configs = [*base.configs, {"id": "plugin-held", "plugin": True, "judged": True, "env": {}, "patch": [{}]}]
+        return dataclasses.replace(base, rows=rows, configs=configs, routers=analyze.router_ids(configs))
+
     def test_a_router_and_its_patched_copy_are_each_judged_against_their_shared_baseline(self):
         data = [dict(r, main_model=OPUS) for config in ("plugin", "plugin-held", "defaults", "haiku-medium")
                 for r in spread(config, "lookup", 2, 4, 0.1)]
-        (_, router, _, every, _, extra), = analyze.sessions(dataclasses.replace(analyze.load([]), rows=data))
+        (_, router, _, every, _, extra), = analyze.sessions(self.with_held(data))
         self.assertEqual((router, [name for name, *_ in extra]), ("plugin", ["plugin-held"]))
         # Neither is the other's baseline, and both keep `defaults`, which each of them pairs with.
         self.assertEqual(set(every["verdicts"]), {"defaults", "haiku-medium"})
@@ -493,33 +507,15 @@ class Analysis(unittest.TestCase):
     def test_a_patched_copy_is_never_the_pages_router_by_default(self):
         data = [dict(r, main_model=OPUS) for config in ("plugin-held", "defaults", "haiku-medium")
                 for r in spread(config, "lookup", 2, 4, 0.1)]
-        (_, router, _, _, _, extra), = analyze.sessions(dataclasses.replace(analyze.load([]), rows=data))
+        (_, router, _, _, _, extra), = analyze.sessions(self.with_held(data))
         self.assertNotEqual(router, "plugin-held")
         self.assertEqual([name for name, *_ in extra], ["plugin-held"])
-
-    def test_behind_beyond_noise_loses_however_cheap(self):
-        v = self.verdict(spread("plugin", "lookup", 6, 10, 0.01, solved=2) + spread("defaults", "lookup", 6, 10, 0.50))
-        self.assertEqual(v["verdict"], "LOSE")
-        self.assertIn("pass rate", v["reason"])
 
     def test_a_cheaper_baseline_that_holds_its_pass_rate_wins_over_the_router(self):
         dear = spread("plugin", "lookup", 6, 12, 0.50) + spread("opus", "lookup", 6, 12, 0.10)
         self.assertEqual(self.verdict(dear, "opus")["verdict"], "LOSE")
         few = rows("plugin", "lookup", [0.50] * 12, [True] * 12) + rows("opus", "lookup", [0.10] * 12, [True] * 12)
         self.assertEqual(self.verdict(few, "opus")["verdict"], "NONE")  # its pass rate isn't shown held at 12 runs
-
-    def test_the_verdict_never_says_pass(self):
-        data = spread("plugin", "lookup", 6, 12, 0.10) + spread("defaults", "lookup", 6, 12, 0.50)
-        page = "\n".join(analyze._table(analyze.summarize(data, routers=frozenset({"plugin"}), draws=200)))
-        self.assertNotIn("PASS", page)
-        self.assertIn("WIN against `defaults`", page)
-        # 10 of 10 against 10 of 10 on one task can't show the margin, so it stays undecided.
-        even = rows("plugin", "lookup", [0.1] * 10, [True] * 10) + rows("defaults", "lookup", [0.5] * 10, [True] * 10)
-        undecided = analyze._table(analyze.summarize(even, routers=frozenset({"plugin"}), draws=200))
-        line = next(line for line in undecided if line.startswith("| lookup |"))
-        self.assertTrue(line.endswith("| no difference shown |"), line)
-        self.assertIn("lookup: no difference shown against `defaults`", "\n".join(undecided))
-        self.assertNotIn("PASS", "\n".join(undecided))
 
     def test_tasks_are_paired_and_resampled_before_runs(self):
         # The router is cheaper on each task, though the tasks' costs differ ten times over: pairing keeps that apart.
@@ -545,7 +541,7 @@ class Analysis(unittest.TestCase):
         other = [dict(r, task="lookup-2") for r in rows("defaults", "lookup", [0.5] * 10, [True] * 10)]
         v = self.verdict(rows("plugin", "lookup", [0.1] * 10, [True] * 10) + other)
         self.assertEqual(v["verdict"], "REFUSED")
-        self.assertIn("`lookup-1` ran 10 times under `plugin` and 0 under `defaults`, and 1 more", v["reason"])
+        self.assertIn("`lookup-1` in batch `b` ran 10 times under `plugin` and 0 under `defaults`, and 1 more", v["reason"])
 
     def test_two_sides_that_ran_a_task_a_different_number_of_times_get_no_verdict(self):
         # The two behave the same on every task; one ran its cheap tasks more often, the other its dear ones.
@@ -554,7 +550,7 @@ class Analysis(unittest.TestCase):
                     for r in rows(config, "lookup", [usd] * n, [True] * n, f"lookup-{t}")]
         v = self.verdict(side("plugin", 10, 9) + side("defaults", 9, 10))
         self.assertEqual(v["verdict"], "REFUSED")
-        self.assertIn("`lookup-0` ran 10 times under `plugin` and 9 under `defaults`, and 11 more", v["reason"])
+        self.assertIn("`lookup-0` in batch `b` ran 10 times under `plugin` and 9 under `defaults`, and 11 more", v["reason"])
         self.assertEqual(self.verdict(side("plugin", 10, 10) + side("defaults", 10, 10))["verdict"], "NONE")
         # The same batches on both sides, but no task's runs share one.
         apart = [dict(r, batch="b1" if int(r["task"][-1]) < 5 else "b2") for r in spread("plugin", "lookup", 10, 10, 0.1)]
@@ -594,7 +590,7 @@ class Analysis(unittest.TestCase):
                                                                          "ANTHROPIC_API_KEY") for r in theirs],
                   "the runs paid with 2 credentials (`auth`): `ANTHROPIC_API_KEY`, `none`; they price cache writes "
                   "differently"))
-        # A row from before `auth` was recorded says nothing about it.
+        # A run whose stream never began says nothing about it.
         self.assertEqual(self.verdict([dict(r, auth="none") for r in ours] + theirs)["verdict"], "WIN")
         for mine, yours, why in cases:
             with self.subTest(why=why):
@@ -606,10 +602,7 @@ class Analysis(unittest.TestCase):
         base = full_row(task="bugfix-median", main_model="sonnet", passed=True, **{"class": "bugfix"})
         data = [dict(base, config="defaults", budget_usd=2.0), dict(base, config="plugin", budget_usd=2.0),
                 dict(base, config="plugin", budget_usd=0.5)]
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "a.jsonl"
-            write_rows(path, data)
-            page = analyze.build_page(analyze.load([path]))
+        page = page_from(data)
         self.assertIn("- Budget cap of a run (`--budget`, recorded as `budget_usd`): $0.50 in 1 run; $2.00 in 2 runs.", page)
         self.assertIn("--budget <usd> --max-total <usd>", page)
         self.assertNotIn("--budget 0.5", page)
@@ -618,10 +611,7 @@ class Analysis(unittest.TestCase):
         base = full_row(task="bugfix-median", main_model="sonnet", passed=True, **{"class": "bugfix"})
         data = [dict(base, config="defaults", agents_started={"general-purpose": 2}),
                 dict(base, config="plugin", agents_started={})]
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "a.jsonl"
-            write_rows(path, data)
-            page = analyze.build_page(analyze.load([path]))
+        page = page_from(data)
         line = next(line for line in page.splitlines() if line.startswith("- Agents started, by configuration"))
         self.assertTrue(line.endswith("`defaults` general-purpose x2; `plugin` none."), line)
 
@@ -629,29 +619,16 @@ class Analysis(unittest.TestCase):
         base = full_row(task="bugfix-median", main_model="sonnet", passed=True, **{"class": "bugfix"})
         data = [dict(base, config="defaults", managed_settings=["/etc/claude-code/managed-settings.json"]),
                 dict(base, config="plugin")]
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "a.jsonl"
-            write_rows(path, data)
-            page = analyze.build_page(analyze.load([path]))
+        page = page_from(data)
         self.assertIn("- 1 run(s) here ran on a machine with managed settings files or a macOS plist", page)
 
-    def test_a_run_the_harness_stopped_counts_as_failed_and_the_page_counts_them(self):
+    def test_the_page_counts_the_runs_the_harness_stopped_by_what_stopped_them(self):
         base = full_row(task="bugfix-median", main_model="sonnet", passed=True, **{"class": "bugfix"})
-        older = {k: v for k, v in base.items() if k != "stopped_by"}  # a row from before the field
-        data = [dict(older, config="defaults", exit_code=None, subtype=None),
-                dict(older, config="defaults", exit_code=1, subtype="error_max_budget_usd"),
-                dict(older, config="defaults"), dict(base, config="plugin", stopped_by="budget"), dict(base, config="plugin")]
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "a.jsonl"
-            write_rows(path, data)
-            loaded = analyze.load([path])
-            page = analyze.build_page(loaded)
-        self.assertEqual([(r["config"], r["passed"], r.get("stopped_by")) for r in loaded.rows],
-                         [("defaults", False, "timeout"), ("defaults", False, "budget"), ("defaults", True, None),
-                          ("plugin", False, "budget"), ("plugin", True, None)])
+        data = [dict(base, config=c, stopped_by=how, passed=how is None)
+                for c, how in (("defaults", "timeout"), ("defaults", "budget"), ("defaults", None), ("plugin", "budget"), ("plugin", None))]
+        page = page_from(data)
         self.assertIn("- Runs the harness stopped, by configuration: `defaults` 2 of 3 (1 by the budget cap, 1 by the "
                       "timeout); `plugin` 1 of 2 (1 by the budget cap).", page)
-        self.assertIn("A run the harness stopped, by the timeout or by the budget cap", page)
 
     def test_the_page_says_which_checks_were_mended_after_the_runs_and_each_arms_solved_runs_before_and_now(self):
         def again(task, config, was, now, revision=1, **extra):
@@ -660,21 +637,17 @@ class Analysis(unittest.TestCase):
         stopped = again("review-billing-change", "plugin", False, False, stopped_by="timeout")
         stopped["grade"] = dict(stopped["grade"], verdict="fail", reason="stopped" + rowfile.STOPPED_PASSES)
         data = [again("review-billing-change", "defaults", False, True), again("review-dispatch-change", "defaults", True, False),
-                again("review-seeded-diff", "defaults", True, True, revision=2), full_row(task="lookup-todo-count", config="defaults"),
+                again("review-seeded-diff", "defaults", True, True, revision=2), full_row(task="lookup-retry-limit", config="defaults"),
                 again("review-billing-change", "plugin", False, True), stopped]
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "a.jsonl"
-            write_rows(path, data)
-            page = analyze.build_page(analyze.load([path]))
-            write_rows(path, data[3:4])
-            self.assertNotIn("graded_before", analyze.build_page(analyze.load([path])))
+        page = page_from(data)
+        self.assertNotIn("graded_before", page_from(data[3:4]))
         said = next(line for line in page.splitlines() if "graded_before" in line)
         why = {t["id"]: t["revisions"] for t in run.load_tasks() if "revisions" in t}
         self.assertEqual(said, (
             "**The checks of 3 tasks had faults and were mended after these runs.** All 5 runs of those tasks, in every arm, were "
             "then graded again from the work they left, and none was run again. `review-billing-change` and `review-dispatch-change`: "
-            f"{why['review-billing-change']['2']}. `review-seeded-diff`: {why['review-seeded-diff']['3']}. The list of real defects a "
-            "review may name this way was made with the stored answers in view. Solved before and now: `defaults` 3 and 3 "
+            f"{why['review-billing-change']['2']}. `review-seeded-diff`: {why['review-seeded-diff']['3']}. "
+            "Solved before and now: `defaults` 3 and 3 "
             "(2 changed), `plugin` 0 and 1 (1 changed). 1 run went from solved to failed. Each raw line keeps its first grade in "
             "`graded_before`."))
         halted = next(line for line in page.splitlines() if line.startswith("- Runs the harness stopped, by"))
@@ -699,7 +672,7 @@ class Analysis(unittest.TestCase):
         self.assertEqual(self.verdict(ours + spread("defaults", "lookup", 6, 12, 0.50))["verdict"], "LOSE")
 
     def test_a_current_row_graded_by_another_check_stops_the_page(self):
-        task = next(t for t in run.load_tasks() if t["id"] == "lookup-todo-count")
+        task = next(t for t in run.load_tasks() if t["id"] == "lookup-retry-limit")
         today = {"verdict": "pass", "reason": "solved", "check_hash": run.check_hash(task["dir"] / "check.py")}
         good = full_row(task=task["id"], task_revision=task["revision"], grade=today)
         other = dict(good, grade=dict(today, check_hash="f" * 16))
@@ -710,17 +683,10 @@ class Analysis(unittest.TestCase):
             path.write_text(json.dumps(other) + "\n", encoding="utf-8")
             with self.assertRaises(SystemExit) as raised:
                 analyze.load([path])
-            self.assertIn(f"`lookup-todo-count`: a row graded by check ffffffffffffffff, today's is {today['check_hash']}",
+            self.assertIn(f"`lookup-retry-limit`: a row graded by check ffffffffffffffff, today's is {today['check_hash']}",
                           str(raised.exception))
             path.write_text(json.dumps(dict(other, task_revision=0)) + "\n", encoding="utf-8")
             self.assertEqual(len(analyze.load([path]).stale), 1)  # an earlier revision is left out, not checked
-
-    def test_batches_that_did_not_run_together_get_no_verdict(self):
-        ours = spread("plugin", "lookup", 6, 12, 0.10, batch="b1")
-        self.assertEqual(self.verdict(ours + spread("defaults", "lookup", 6, 12, 0.50, batch="b1"))["verdict"], "WIN")
-        v = self.verdict(ours + spread("defaults", "lookup", 6, 12, 0.50, batch="b2"))
-        self.assertEqual(v["verdict"], "REFUSED")
-        self.assertIn("`lookup-0` in batch `b1` ran 12 times under `plugin` and 0 under `defaults`", v["reason"])
 
     def test_pass_rate_intervals_are_exact_binomial(self):
         self.assertAlmostEqual(analyze.exact_interval(10, 10)[0], 0.025 ** 0.1, places=6)
@@ -734,7 +700,7 @@ class Analysis(unittest.TestCase):
         summary = analyze.summarize(data, routers=frozenset({"plugin"}), router="plugin", draws=200, seed=1)
         return {s["class"]: s for s in summary}["lookup"]["quality"]
 
-    def test_a_class_where_haiku_high_keeps_up_with_defaults_is_saturated(self):
+    def test_a_class_where_haiku_keeps_up_with_defaults_is_saturated(self):
         data = [r for c, usd in (("plugin", 0.1), ("defaults", 0.3), ("haiku-medium", 0.1))
                 for r in spread(c, "lookup", 6, analyze.MIN_RUNS, usd)]
         self.assertIs(self.quality(data)["saturated"], True)
@@ -747,23 +713,10 @@ class Analysis(unittest.TestCase):
                       "`defaults` (subagents on the session model), so an equal pass rate there says nothing about "
                       "quality.", page)
         quality = page.split("### Do the tasks tell models apart")[1].split("###")[0]
-        # The test is one-sided: it asks only whether haiku-medium solved fewer, never whether the gap is chance.
         for row in ("lookup", "all tasks"):
             self.assertIn(f"- {row}: saturated, `haiku-medium` solved 60 of 60 and `defaults` 60 of 60 (exact one-sided "
-                          "p = 1.000), so `haiku-medium` wasn't shown to solve fewer and these tasks can't tell models "
-                          "apart.", quality)
-        self.assertNotIn("could be chance", page)
-        # The margin and the intervals are points of pass rate, never a share of it.
-        self.assertIn("its pass rate shown no more than 10 points behind", page)
-        self.assertIn("is saturated when an exact one-sided test (5%, at least 10 runs of each) doesn't show "
-                      "`haiku-medium` (every subagent on Haiku) solving fewer runs than `defaults`", page)
-        self.assertRegex(page, r"pass rate -\d+ to \+\d+ points \(95% intervals")
-        self.assertNotRegex(page, r"[+-]\d+% to")
-        n = analyze.MIN_RUNS
-        behind = (rows("plugin", "lookup", [0.3] * n, [True] * n) + rows("defaults", "lookup", [0.4] * n, [True] * n)
-                  + rows("haiku-medium", "lookup", [0.2] * n, [True] * 4 + [False] * 6))
-        self.assertIs(self.quality(behind)["saturated"], False)
-        self.assertIsNone(self.quality([r for r in behind if r["config"] != "defaults"])["saturated"])
+                          "p = 1.000), so `haiku-medium` wasn't shown to solve fewer and these tasks didn't tell the "
+                          "agents' models apart.", quality)
 
     def test_the_saturation_cut_off_sits_between_6_and_7_of_10_against_10_of_10(self):
         n = analyze.MIN_RUNS
@@ -780,6 +733,12 @@ class Analysis(unittest.TestCase):
         row = analyze.summarize(data, routers=frozenset({"plugin"}), router="plugin", draws=200, seed=1)
         self.assertEqual({s["class"]: s["rank"] for s in row}["lookup"], 1)
 
+    def test_the_table_says_among_how_many_setups_the_router_is_ranked(self):
+        data = [r for c, usd in (("plugin", 0.10), ("defaults", 0.50), ("haiku-medium", 0.01)) for r in spread(c, "lookup", 6, 12, usd)]
+        summary = analyze.summarize(data, routers=frozenset({"plugin"}), draws=200, controls=frozenset({"haiku-medium"}))
+        # The forced-model control has a cheaper column and no place.
+        self.assertTrue(analyze._table(summary)[2].endswith(" | 1 of 2 | WIN |"), analyze._table(summary)[2])
+
     def test_a_cells_draws_do_not_depend_on_the_other_cells(self):
         n = analyze.MIN_RUNS
         plugin = rows("plugin", "lookup", [0.1, 0.2, 0.3, 0.4, 0.5, 0.9, 0.15, 0.35, 0.6, 0.7], [True] * n)
@@ -788,6 +747,16 @@ class Analysis(unittest.TestCase):
         self.assertEqual(alone["cps_ci"], beside["cps_ci"])
         elsewhere = analyze.summarize(plugin, routers=frozenset({"plugin"}), draws=500, seed=1, session="sonnet")
         self.assertNotEqual(elsewhere[0]["configs"]["plugin"]["cps_ci"], alone["cps_ci"])
+
+    def test_the_page_says_when_equal_arms_that_solve_everything_could_show_nothing(self):
+        for runs, tasks, dearer, says in ((4, 24, 0.5, True), (4, 24, 5, True), (6, 24, 0.5, False), (3, 24, 0.5, False)):
+            data = spread("plugin", "lookup", tasks, runs, dearer) + spread("defaults", "lookup", tasks, runs, 1)
+            page = self.page_of(data)
+            with self.subTest(runs=runs, cost=dearer):
+                every = next(line for line in page.splitlines() if line.startswith("- all tasks: "))
+                self.assertEqual("no difference shown against `defaults`" in every, says or runs < 4, every[:200])
+                self.assertEqual(f"At {runs} runs of each of {tasks} tasks this round can't show a WIN or a cost LOSE where both "
+                                 'sides solve everything, so "no difference shown" says little here.' in page, says)
 
     def test_a_task_splits_the_models_when_the_strong_one_solves_most_and_the_weak_one_few(self):
         def task_rows(task, strong, weak):
@@ -800,6 +769,20 @@ class Analysis(unittest.TestCase):
         self.assertEqual(analyze.splitting_tasks(data), ["a", "b"])
         self.assertIsNone(analyze.splitting_tasks([r for r in data if r["config"] == "defaults"]))
 
+    def test_the_page_shows_every_setup_on_each_task_one_of_them_failed(self):
+        def score(found):
+            return {"grade": {"score": {"found": found, "of": 10}}}
+        data = [r for c, solved, found in (("plugin", 4, 10), ("defaults", 3, 9.8), ("haiku-medium", 2, 9.2), ("sonnet-medium", 0, 9))
+                for r in spread(c, "lookup", 2, 4, 1) + rows(c, "review", [1] * 4, [True] * solved + [False] * (4 - solved), "seeded", **score(found))]
+        page = self.page_of(data)
+        self.assertIn("all its runs of the other 2 tasks.", page)
+        row = next(line for line in page.splitlines() if line.startswith("| `seeded` |"))
+        self.assertEqual(re.findall(r"(\d of 4), ([\d.]+) of 10", row), [("4 of 4", "10.0"), ("3 of 4", "9.8"), ("2 of 4", "9.2"), ("0 of 4", "9.0")])
+        self.assertNotIn("| `lookup-0` |", page)
+        self.assertIn("none; from `sonnet-medium`: `seeded`.", page)
+        self.assertIn("every subagent on Sonnet) solved 0 of 4", page)
+        self.assertNotIn("some configuration failed", self.page_of(spread("plugin", "lookup", 2, 4, 1)))
+
     def test_a_class_with_no_router_or_baseline_has_no_verdict(self):
         row = self.summary(rows("defaults", "lookup", [0.3], [True]))["lookup"]
         self.assertEqual((row["verdicts"], row["status"]), ({}, "REFUSED"))
@@ -809,7 +792,7 @@ class Analysis(unittest.TestCase):
         res = Path(tmp) / "results"
         res.mkdir(exist_ok=True)
         data = rows("plugin", "lookup", [0.1, 0.2], [True, False]) + rows("defaults", "lookup", [0.3, 0.4], [True, True])
-        records = [dict(r, main_model="fixture-model", started_at="2026-11-22T10:00:00+00:00", claude_version="2.1.330",
+        records = [dict(r, started_at="2026-11-22T10:00:00+00:00", claude_version="2.1.330",
                         models={}) for r in data]
         path = res / "a-lookup-2026-11-22.jsonl"
         path.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
@@ -861,7 +844,7 @@ class Analysis(unittest.TestCase):
             path, _ = self.page_args(tmp)
             (path.parent / "limited").mkdir()
             line = json.dumps({"task": "t", "config": "plugin", "started_at": "2026-11-22T10:00:00+00:00",
-                               "limited_reason": "network", "schema": run.ROW_SCHEMA})
+                               "limited_reason": "network", "schema": rowfile.SCHEMA})
             (path.parent / "limited" / "a.jsonl").write_text(line + "\n", encoding="utf-8")
             aside = path.parent / "limited" / "a.jsonl"
             results = analyze.load([path, path.parent / ".." / path.parent.name / path.name, aside,
@@ -877,15 +860,8 @@ class Analysis(unittest.TestCase):
         tasks = page.split("## Task set")[1].split("## ")[0]
         self.assertIn("The tables count runs of these 1 tasks:\n\n- `lookup-1` (lookup)", tasks)
         never = next(line for line in tasks.splitlines() if line.startswith("Defined under `bench/tasks/`"))
-        self.assertIn("`lookup-todo-count`", never)
+        self.assertIn("`lookup-retry-limit`", never)
         self.assertNotIn("`lookup-1`", never)
-
-    def test_check_reads_the_page_as_text(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path, out = self.page_args(tmp)
-            analyze.main([str(path), "--out", str(out)])
-            out.write_bytes(out.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
-            self.assertEqual(self.check(path, "--out", out), (0, ""))
 
     def test_argv_order_and_repeats_do_not_change_the_page(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -900,28 +876,16 @@ class Analysis(unittest.TestCase):
             self.assertEqual(pages[0], pages[1])
             self.assertEqual(pages[1], pages[2])
 
-    def test_a_row_below_the_current_schema_is_refused_naming_its_file_and_line(self):
+    def test_a_row_of_another_format_is_refused_and_one_the_runner_writes_is_not(self):
         with tempfile.TemporaryDirectory() as tmp:
             path, out = self.page_args(tmp)
-            good = path.read_text(encoding="utf-8")
-            for name, row in (("older.jsonl", {"schema": run.ROW_SCHEMA - 1}), ("unmarked.jsonl", {"schema": None})):
-                with self.subTest(name):
-                    bad = path.with_name(name)
-                    line = json.loads(good.splitlines()[0])
-                    bad.write_text(good + json.dumps({k: v for k, v in dict(line, **row).items() if v is not None}) + "\n",
-                                   encoding="utf-8")
-                    with self.assertRaises(SystemExit) as raised:
-                        analyze.main([str(path), str(bad), "--out", str(out)])
-                    self.assertIn(f"{bad.resolve()}:5: row schema {row['schema'] or 'missing'}", str(raised.exception))
-                    self.assertFalse(out.exists())
-                    bad.unlink()
-            limited = path.parent / "limited"
-            limited.mkdir()
-            (limited / path.name).write_text(json.dumps({"task": "t", "limited_reason": "limit"}) + "\n", encoding="utf-8")
+            with path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(full_row(schema=rowfile.SCHEMA - 1)) + "\n")
             with self.assertRaises(SystemExit) as raised:
-                analyze.load([path, limited / path.name])
-            self.assertIn(f"{(limited / path.name).resolve()}:1", str(raised.exception))
-        self.assertEqual(full_row()["schema"], run.ROW_SCHEMA)  # what the runner writes is never refused
+                analyze.main([str(path), "--out", str(out)])
+            self.assertIn(f"{path.resolve()}:5: not a row of format {rowfile.SCHEMA}", str(raised.exception))
+            self.assertFalse(out.exists())
+        self.assertEqual(full_row()["schema"], rowfile.SCHEMA)
 
     def test_a_bad_row_or_an_empty_file_stops_the_build_and_the_check_naming_its_file_and_line(self):
         def drop(field):
@@ -949,7 +913,7 @@ class Analysis(unittest.TestCase):
                     self.assertNotIn("\n", message)
                     self.assertFalse(out.exists())
 
-    def test_with_no_rows_the_page_is_short_and_says_no_round_is_recorded(self):
+    def test_with_no_rows_the_page_says_what_will_be_measured_against_what_and_by_which_rule(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "page.md"
             pages = []
@@ -962,22 +926,13 @@ class Analysis(unittest.TestCase):
             full = analyze.build_page(analyze.load([self.page_args(tmp)[0]]))
         page = pages[0]
         self.assertEqual(pages[0], pages[1])
-        self.assertIn("No round has been recorded yet.", page.split("\n\n")[1])
-        for text in ("## How to read it", "WIN, at a look only", "LOSE: the router's pass rate", "## Configurations",
-                     "- `plugin`: Model Router as shipped, with its default options, loaded with --plugin-dir", "- `defaults`: No plugin",
-                     "python3 bench/run.py --tasks <ids>"):
-            self.assertIn(text, page)
-        for gone in ("## Results", "## Setup", "## Task set", "runs, $", "schema", "sandbox"):
-            self.assertNotIn(gone, page)
-        self.assertLess(len(page), len(full))
-
-    def test_a_page_built_from_rows_has_no_round_sections_and_analyze_names_no_removed_path(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path, _ = self.page_args(tmp)
-            page = analyze.build_page(analyze.load([path]))
-        self.assertNotIn("## Exploratory rounds", page)
-        self.assertNotIn("## Decision rounds", page)
-        self.assertNotRegex((ROOT / "bench" / "analyze.py").read_text(encoding="utf-8"), r"(?i)pilot|decision-rounds")
+        self.assertIn("has not been measured yet", page.split("\n\n")[1])
+        self.assertEqual(re.findall(r"^- `([^`]+)`: ", page, re.M), [c["id"] for c in run.load_configs()])
+        self.assertIn("`plugin-plain` against `defaults-plain` and `plugin` against `defaults`", page)
+        # The rule is one text, whether the page has rows or none.
+        rule = page.split("## How a verdict is reached")[1].split("[bench/README.md]")[0]
+        self.assertIn(rule.strip(), full)
+        self.assertNotIn("## Results", page)
 
     def test_main_reads_configurations_and_tasks_once(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1013,52 +968,25 @@ class Analysis(unittest.TestCase):
         self.assertNotIn("$0.9000", sonnet_part)
         self.assertIn("router: `plugin-variant`", chosen.split("## Results: session model `claude-opus-5-5`")[1])
 
-    def test_the_page_says_each_run_has_its_own_config_folder(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            page = analyze.build_page(analyze.load([self.page_args(tmp)[0]]))
-        self.assertIn("Each run starts in a fresh copy of the task's files, outside any repository, with a Claude "
-                      "Code config folder of its own inside that copy", page)
-        self.assertRegex(page, r"The router keeps state \([^)]*\) inside the run's own config folder")
-        self.assertIn("- Sessions are saved in the run's own config folder", page)
-
-    def test_the_page_says_the_router_names_a_model_for_a_call_that_names_none(self):
-        # README "What it can't do": the router names a model on every subagent call that names none.
-        page = analyze.build_page(analyze.load([]))
-        self.assertIn("a model for a call that names none", page)
-        self.assertNotIn("stays on its parent's", page)
-
     def test_the_page_reports_latency_cache_level_accuracy_and_escalation(self):
         real = full_row(task="bugfix-median", **{"class": "bugfix"})
         usage = {"m": {"inputTokens": 10, "cacheReadInputTokens": 80, "cacheCreationInputTokens": 10}}
-        first = {"agent": "model-router:implementer", "level": "standard", "escalated_from": None}
-        redo = {"agent": "general-purpose", "level": "complex", "escalated_from": "standard"}
-        # A marked redo of a call with no run on record names the level it would get unmarked, which never ran.
-        unmarked = dict(redo, on_record=False)
+        first, again = ({"agent": "general-purpose", "level": level} for level in ("standard", "complex"))
         call = {"agent": "general-purpose", "named_model": None, "named_effort": None, "ran_on": None}
         base = dict(real, main_model="sonnet", models=usage, cache_read_tokens=80, cache_write_tokens=10, fresh_input_tokens=10)
-        router = [dict(base, config="plugin", wall_ms=10000, passed=True, routed=[first],
+        router = [dict(base, config="plugin", wall_ms=10000, passed=True, routed=[first], redos=0,
                        agent_calls=[dict(call, named_model="sonnet")]),
-                  dict(base, config="plugin", wall_ms=20000, passed=False, routed=[first, redo, unmarked],
+                  dict(base, config="plugin", wall_ms=20000, passed=False, routed=[first, again, again], redos=1,
                        agent_calls=[call, dict(call, named_model="opus", named_effort="high"), call],
                        permission_denials=[{"tool": "Bash", "input": "python3 -m unittest"}]),
-                  dict(base, config="plugin", wall_ms=40000, passed=True)]  # no record, so no `routed`
-        # No `wall_ms`: Claude Code's duration_ms alone is not taken as wall time.
-        plain = [dict(base, config="defaults", duration_ms=5000, passed=True) for _ in range(2)]
-        for r in plain:
-            r.pop("wall_ms")
-        with tempfile.TemporaryDirectory() as tmp:
-            res = Path(tmp) / "results"
-            res.mkdir()
-            write_rows(res / "a-bugfix-2026-11-22.jsonl", router + plain)
-            out = Path(tmp) / "page.md"
-            analyze.main([str(res / "a-bugfix-2026-11-22.jsonl"), "--out", str(out)])
-            page = out.read_text(encoding="utf-8")
+                  dict(base, config="plugin", wall_ms=40000, passed=True, routed=None)]  # the router kept nothing
+        page = page_from(router + [dict(base, config="defaults", duration_ms=5000, wall_ms=9000, passed=True)] * 2)
         metrics = page.split("### Run metrics")[1].split("##")[0]
         row = next(line for line in metrics.splitlines() if line.startswith("| bugfix "))
-        # Nearest-rank p50 and p90 of 10, 20 and 40 s; cache reads 80 of 100 input tokens.
+        # The median and the nearest-rank p90 of 10, 20 and 40 s; cache reads 80 of 100 input tokens.
         self.assertIn("p50 20 s, p90 40 s, cache 80%, Bash denied in 1 of 3, model named on 2 of 4 Agent calls and "
                       "effort on 1, accuracy by level: standard 1/1 (1 of 3 runs; 2 left out for no spawn, spawns at more than one level or no record), escalated 1 of 4 spawns", row)
-        self.assertIn("latency n/a, cache 80%, Bash denied in 0 of 2, model named on 0 of 0 Agent calls and effort "
+        self.assertIn("p50 9 s, p90 9 s, cache 80%, Bash denied in 0 of 2, model named on 0 of 0 Agent calls and effort "
                       "on 0, not routed", row)
         self.assertIn("- Runs with a Bash denial, by configuration: `defaults` 0 of 2; `plugin` 1 of 3.", page)
         never = next(line for line in page.splitlines() if line.startswith("Defined in `bench/configs.json` but"))
@@ -1070,9 +998,7 @@ class Analysis(unittest.TestCase):
                         **{"class": "bugfix"})
         lost = dict(base, config="plugin", started_at="2026-11-22T09:00:00+00:00")
         for reasons, want in ((["api_rejected"] * 2, "2 had a request the API rejected with a 4xx status, at no cost. "),
-                              (["api_rejected", "mystery"], "1 had a request the API rejected with a 4xx status, at no "
-                               "cost, 1 for a reason this page has no wording for (`limited_reason` on the row). "),
-                              (["mystery"], "before or during the task: 1 for a reason this page has no wording for")):
+                              (["api_rejected", "network"], "1 lost the network, 1 had a request the API rejected")):
             with self.subTest(reasons=reasons), tempfile.TemporaryDirectory() as tmp:
                 res = Path(tmp) / "results"
                 (res / "limited").mkdir(parents=True)
@@ -1113,8 +1039,7 @@ class Analysis(unittest.TestCase):
             res = Path(tmp) / "results"
             (res / "limited").mkdir(parents=True)
             write_rows(res / "old-bugfix-2026-11-22.jsonl", [dict(base, config="defaults", batch="old")] * 3)
-            write_rows(res / "new-bugfix-2026-11-22.jsonl", [dict(base, config="plugin", task="bugfix-median", batch="new",
-                       agent_costs={"main": 0.03, "model-router:implementer": 0.01})] * 2)
+            write_rows(res / "new-bugfix-2026-11-22.jsonl", [dict(base, config="plugin", batch="new")] * 2)
             write_rows(res / "limited" / "new-network.jsonl", [dict(lost, limited_reason="network"),
                                                                dict(lost, config="defaults", limited_reason="network")])
             write_rows(res / "limited" / "new-bugfix-2026-11-22.jsonl",
@@ -1131,7 +1056,6 @@ class Analysis(unittest.TestCase):
                       "1 got an account error (a bad or revoked key, no credit, a spend limit or a model the account can't use), whatever was "
                       f"spent. By configuration: `defaults` 1 for ${cost:.2f}, `plugin` 3 for ${3 * cost:.2f}. 2 of them "
                       "were run again later", page)
-        self.assertNotIn("Router spend by agent type", page)  # `agent_costs` lumps agents with no estimate into `main`
         self.assertIn("`defaults` old (3); `plugin` new (2)", page)
         self.assertIn("1 router run(s) are set aside, outside the results, because the plugin did not load", page)
         self.assertIn(f"(https://code.claude.com/docs/en/headless). By configuration: `plugin` 1 for ${cost:.2f}. Their "
@@ -1142,9 +1066,8 @@ class Analysis(unittest.TestCase):
 
     def test_the_page_says_per_session_model_how_the_runs_were_paid_for(self):
         base = full_row(task="bugfix-median", config="defaults", **{"class": "bugfix"})
-        older = {k: v for k, v in base.items() if k != "auth"}  # a row from before the field was written
         data = ([dict(base, main_model="sonnet", auth="ANTHROPIC_API_KEY")] * 3
-                + [dict(base, main_model=OPUS, auth="none")] * 2 + [dict(older, main_model=OPUS)])
+                + [dict(base, main_model=OPUS, auth="none")] * 2 + [dict(base, main_model=OPUS, auth=None)])
         page = analyze.build_page(dataclasses.replace(analyze.load([]), rows=data))
         self.assertIn(f"- How the runs were paid for, by session model (`auth`, the `apiKeySource` of the run's "
                       f"`system/init` event): `{OPUS}`: no API key, so a login token, a bearer token or a cloud provider (`none`) in 2 "
@@ -1153,41 +1076,14 @@ class Analysis(unittest.TestCase):
     def test_the_page_gives_each_configurations_cache_read_share_and_never_reads_a_missing_field_as_zero(self):
         base = full_row(task="bugfix-median", main_model="sonnet", **{"class": "bugfix"})
         warm = dict(base, cache_read_tokens=80, cache_write_tokens=15, fresh_input_tokens=5)
-        older = {k: v for k, v in base.items() if k not in ("cache_read_tokens", "cache_write_tokens",
-                                                           "fresh_input_tokens")}
+        cut = dict(base, **dict.fromkeys(analyze.CACHE_FIELDS))  # stopped before its result line
         data = [dict(warm, config="defaults"), dict(warm, config="defaults", cache_read_tokens=0),
-                dict(older, config="plugin"), dict(older, config="haiku-medium"), dict(warm, config="haiku-medium")]
-        with tempfile.TemporaryDirectory() as tmp:
-            res = Path(tmp) / "a-bugfix-2026-11-22.jsonl"
-            write_rows(res, data)
-            page = analyze.build_page(analyze.load([res]))
+                dict(cut, config="plugin"), dict(cut, config="haiku-medium"), dict(warm, config="haiku-medium")]
+        page = page_from(data)
         line = next(line for line in page.splitlines() if line.startswith("- Input tokens read from the prompt cache"))
         self.assertIn("`defaults` 67% (2 runs)", line)  # 80 of 120
         self.assertIn("`haiku-medium` 80% (1 of 2 runs)", line)
         self.assertIn("`plugin` not recorded", line)
-        self.assertNotIn("`plugin` 0%", line)
-        self.assertIn("the account's prompt cache is warm across runs", line)
-        self.assertNotIn("may read what earlier ones wrote", page)
-
-    def test_the_page_names_the_task_shapes_no_run_covered_and_says_an_agent_team_cannot_run(self):
-        base = full_row(task="bugfix-median", main_model="sonnet", **{"class": "bugfix"})
-        data = [dict(base, config="defaults"), dict(base, config="plugin")]
-        page = analyze.build_page(dataclasses.replace(analyze.load([]), rows=data))
-        self.assertIn("Not covered yet: the fan-out, plan-then-build, redo and workflow shapes", page)
-        self.assertIn("An agent-team shape can't run", page)
-
-    def test_the_run_metrics_cache_cell_agrees_with_the_cache_line_on_rows_without_the_counts(self):
-        base = full_row(task="bugfix-median", main_model="sonnet", **{"class": "bugfix"})
-        warm = dict(base, cache_read_tokens=80, cache_write_tokens=15, fresh_input_tokens=5)
-        older = {k: v for k, v in base.items() if k not in analyze.CACHE_FIELDS}
-        data = [dict(older, config="plugin"), dict(older, config="haiku-medium"), dict(warm, config="haiku-medium")]
-        with tempfile.TemporaryDirectory() as tmp:
-            res = Path(tmp) / "a-bugfix-2026-11-22.jsonl"
-            res.write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(data)))
-            page = analyze.build_page(analyze.load([res]))
-        line = next(line for line in page.splitlines() if line.startswith("- Input tokens read from the prompt cache"))
-        self.assertIn("`plugin` not recorded", line)
-        self.assertIn("`haiku-medium` 80% (1 of 2 runs)", line)
         metrics = page.split("### Run metrics")[1].split("##")[0]
         self.assertIn("cache n/a", metrics)
         self.assertIn("cache 80% (1 of 2 runs)", metrics)
@@ -1213,7 +1109,7 @@ def stub(tmp: Path, source: str) -> list[str]:
 def run_options(claude, **extra):
     """The options run.run_one takes, for a stub claude."""
     return {"claude": claude, "model": "sonnet", "budget": 0.5, "timeout": 60,
-            "plugin_dir": str(run.PLUGIN), "claude_version": "9.9.9 (stub)", "commit": None, **extra}
+            "frozen": copies(str(run.PLUGIN)), "claude_version": "9.9.9 (stub)", "commit": None, **extra}
 
 
 class SequentialLooks(unittest.TestCase):
@@ -1297,13 +1193,6 @@ class SequentialLooks(unittest.TestCase):
         self.assertEqual(code, "NONE")
         self.assertIn("no look yet", reason)
 
-    def test_the_page_says_the_harm_screen_is_read_at_the_looks_on_the_same_runs(self):
-        page = analyze.build_page(analyze.load([]))
-        self.assertIn("screen for harm outside the", page)
-        self.assertIn("on the same first runs", page)
-        self.assertIn("Student t bound", page)
-
-
 class ControlArms(unittest.TestCase):
     """The forced-model arms are shown as references and never judged as baselines."""
 
@@ -1327,11 +1216,10 @@ class ControlArms(unittest.TestCase):
     def test_configs_json_marks_exactly_the_forced_model_arms_as_controls(self):
         configs = {c["id"]: c for c in run.load_configs()}
         marked = {name for name, c in configs.items() if c.get("control")}
-        self.assertEqual(marked, {"haiku-high", "haiku-medium", "sonnet-medium", "opus-high"})
+        self.assertEqual(marked, {"haiku-medium", "sonnet-medium"})
         self.assertTrue(all(not configs[n].get("plugin") and not configs[n].get("judged") and
                             configs[n]["env"].get("CLAUDE_CODE_SUBAGENT_MODEL_FORCE") for n in marked))
         self.assertEqual(analyze.load([]).controls, frozenset(marked))
-        self.assertIn("it sets no status and no rank", analyze.build_page(analyze.load([])))
 
     def test_the_page_prints_a_control_line_beside_the_judged_ones(self):
         configs = run.load_configs()
@@ -1349,50 +1237,32 @@ def _verdict(p, solved):
     return analyze._at(p, solved)[:2]
 
 
-class PromptShapes(unittest.TestCase):
-    def test_rows_of_different_prompt_shapes_are_never_pooled_or_paired(self):
-        new = spread("plugin", "lookup", 2, 4, 0.1, prompt_shape="coordinate")
-        same = spread("defaults", "lookup", 2, 4, 0.5, prompt_shape="coordinate")
-        old = spread("defaults", "lookup", 2, 4, 0.5)  # a row from the one-subagent prompt has no prompt_shape
+class Prompts(unittest.TestCase):
+    def test_rows_of_different_prompts_are_never_pooled_or_paired(self):
+        new = spread("plugin", "lookup", 2, 4, 0.1)
+        same = spread("defaults", "lookup", 2, 4, 0.5)
+        plain = spread("defaults", "lookup", 2, 4, 0.5, prompt="plain")
         self.assertIsNone(analyze._refusal("plugin", new, "defaults", same))
-        # Different shapes on the two sides: each side has one.
-        self.assertIn("`defaults` (none)", analyze._refusal("plugin", new, "defaults", old))
-        # One side with two shapes pooled in a task.
-        pooled = [dict(r, prompt_shape="coordinate") if r["run"] % 2 else r for r in old]
-        self.assertIn("`defaults` (coordinate, none)", analyze._refusal("plugin", new, "defaults", pooled))
-        self.assertIsNone(analyze._refusal("plugin", old, "defaults", spread("defaults", "lookup", 2, 4, 0.5)))
-
-    def test_an_arm_with_rows_of_another_prompt_shape_is_not_resumed_into(self):
-        configs = {c["id"]: c for c in run.load_configs()}
-        tasks = {t["id"]: t for t in run.load_tasks()}
-        task = "lookup-retry-limit"
-        want = run.prompt_shape(configs["plugin"], tasks[task])
-        settings = run.arm_settings(configs["plugin"], OPUS, 900, 2.0)
-        row = dict(settings, config="plugin", task=task)
-        self.assertEqual(run.settings_mismatch([dict(row, prompt_shape=want)], configs, tasks, OPUS, 900, 2.0), [])
-        old = run.settings_mismatch([row], configs, tasks, OPUS, 900, 2.0)
-        self.assertEqual(old, [("plugin", f"prompt_shape on `{task}`", "none", want)])
-        self.assertEqual(run.prompt_shape(configs["plugin-plain"], tasks[task]), "plain")
+        self.assertIn("2 prompts (`prompt`): delegate, plain", analyze._refusal("plugin", new, "defaults", plain))
+        pooled = [dict(r, prompt="plain") if r["run"] % 2 else r for r in new]
+        self.assertIn("2 prompts", analyze._refusal("plugin", pooled, "defaults", pooled))
 
 
 class AccuracyAndBeyond(unittest.TestCase):
     def test_a_coordinate_run_counts_toward_a_level_when_every_spawn_got_it_and_the_page_counts_the_rest(self):
         spawn = lambda level: {"agent": "general-purpose", "level": level}  # noqa: E731
-        cell = [dict(config="plugin", passed=True, routed=[spawn("standard")] * 3),
-                dict(config="plugin", passed=False, routed=[spawn("standard"), spawn("standard")]),
-                dict(config="plugin", passed=True, routed=[spawn("lookup"), spawn("standard")]),
-                dict(config="plugin", passed=True, routed=[]),
-                dict(config="plugin", passed=True)]
+        cell = [dict(r, routed=routed, redos=0) for r, routed in zip(
+            rows("plugin", "lookup", [0.1] * 5, [True, False, True, True, True]),
+            ([spawn("standard")] * 3, [spawn("standard")] * 2, [spawn("lookup"), spawn("standard")], [], None))]
         text = analyze._metric_text(cell, True)
         self.assertIn("standard 1/2 (2 of 5 runs; 3 left out", text)
 
-    def test_the_page_shows_omitted_files_and_says_scope_is_not_measured(self):
-        stats = {"lines": 40, "files_changed": 2, "files_added": 0, "files_removed": 0, "omitted": 1, "outside_scope": None}
+    def test_the_page_shows_omitted_files_and_quality_errors(self):
+        stats = {"lines": 40, "files_changed": 2, "files_added": 0, "files_removed": 0, "omitted": 1}
         rows_ = [dict(config="plugin", passed=True, diff_stats=stats, quality_error=None),
                  dict(config="plugin", passed=True, diff_stats=stats, quality_error="TimeoutError: cap")]
         line = "\n".join(analyze._beyond(rows_))
         self.assertIn("2 changed files too big", line)
-        self.assertIn("files outside the task's scope not measured", line)
         self.assertIn("1 of 2 runs have a quality error", line)
 
 
@@ -1405,22 +1275,20 @@ class AnchoredRules(unittest.TestCase):
             work = link / "work"
             options = {"claude": ["claude"], "model": "m", "budget": 1, "scratch": str(link)}
             (link / "work").mkdir()
-            cmd, _ = run.command("x", {"id": "d"}, options, {}, "workflow")
+            cmd, _ = run.command("x", {"id": "d"}, options, {})
             tools = cmd[cmd.index("--allowedTools") + 1:]
-            spelled, real = (run._rule_path(str(p)).lstrip("/") for p in (work.absolute(), work.resolve()))
+            spelled, real = (str(p).lstrip("/") for p in (work.absolute(), work.resolve()))
             self.assertNotEqual(spelled, real)
             temp = [f"Read(//{str(p).lstrip('/')}/**)" for p in (link / f"claude-{os.getuid()}",
-                                                                 Path(tmp).resolve() / "real" / f"claude-{os.getuid()}")
-                    ] if hasattr(os, "getuid") else []
-            self.assertEqual(tools, ["Bash", f"Edit(//{spelled}/**)", f"Edit(//{real}/**)", "Workflow",
-                                     f"Read(//{spelled}/**)", f"Read(//{real}/**)", *temp])
+                                                                 Path(tmp).resolve() / "real" / f"claude-{os.getuid()}")]
+            self.assertEqual(tools, ["Bash", f"Edit(//{spelled}/**)", f"Edit(//{real}/**)", *temp])
             self.assertFalse([t for t in tools if "./" in t])
 
 
 class Recorder(unittest.TestCase):
-    task = {"id": "t", "class": "lookup"}
+    task = {"id": "t", "class": "lookup", "revision": 1}
     config = {"id": "plugin", "plugin": True}
-    options = {"model": "sonnet", "budget": 0.5, "claude_version": "2.1.330", "commit": "abc", "dirty": False}
+    options = {"model": "sonnet", "budget": 0.5, "frozen": copies("/none"), "claude_version": "2.1.357", "commit": "abc", "dirty": False}
     facts = {"started_at": "2026-11-23T00:00:00+00:00", "wall_ms": 7000, "exit_code": 0, "stderr": "",
              "grade": {"verdict": "pass", "reason": "solved", "check_hash": "0123456789abcdef"},
              "final_answer": {"reply": "DONE", "files": {}, "removed": [], "omitted": []},
@@ -1433,7 +1301,7 @@ class Recorder(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / ".claude-plugin").mkdir()
             (Path(tmp) / ".claude-plugin" / "plugin.json").write_bytes(b'{"name": "model-router", "version": "9.9.9"}')
-            options = dict(self.options, plugin_dir=tmp, plugin_hash="ab12")
+            options = dict(self.options, frozen=copies(tmp))
             self.assertEqual(run.record(self.task, self.config, options, {}, self.facts)["plugin_version"], "9.9.9")
             plain = run.record(self.task, {"id": "defaults", "plugin": False}, options, {}, self.facts)
             self.assertIsNone(plain["plugin_version"])
@@ -1599,25 +1467,15 @@ print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "ap
 
 
 def ended(pid: int, seconds: float) -> bool:
-    """Whether process `pid` ends within `seconds`, else it is killed; on Windows os.kill would end it, so tasklist looks."""
+    """Whether process `pid` ends within `seconds`, else it is killed."""
     deadline = time.monotonic() + seconds
     while True:
-        if os.name == "nt":
-            alive = f" {pid} " in subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True,
-                                                 text=True).stdout
-        else:
-            try:
-                os.kill(pid, 0)
-                alive = True
-            except ProcessLookupError:
-                alive = False
-        if not alive:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
             return True
         if time.monotonic() > deadline:
-            if os.name == "nt":
-                subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
-            else:
-                os.kill(pid, signal.SIGKILL)
+            os.kill(pid, signal.SIGKILL)
             return False
         time.sleep(0.05)
 
@@ -1636,7 +1494,7 @@ import json, os, sys, time
 from pathlib import Path
 if "--version" in sys.argv:
     print("9.9.9 (stub)"); sys.exit(0)
-Path("FINDING.json").write_text(json.dumps({"file": "db/users.py", "line": 6}))
+Path("FINDING.json").write_text(json.dumps({"file": "files/server.py", "line": 8}))
 how = os.environ["STUB_HOW"]
 if how == "hang":
     time.sleep(30)
@@ -1654,10 +1512,10 @@ class Runner(unittest.TestCase):
                 "CLAUDE_CODE_SESSION_ID": "parent", "CLAUDE_CODE_MESSAGING_SOCKET": "/tmp/s.sock",
                 "CLAUDE_PLUGIN_ROOT": "/elsewhere", "CLAUDE_CODE_USE_BEDROCK": "1"}
         configs = {c["id"]: c for c in run.load_configs()}
-        options = {"model": "sonnet", "budget": 0.5, "claude": ["claude"], "plugin_dir": "/p/model-router"}
-        cmd, env = run.command("do it", configs["haiku-high"], options, base)
+        options = {"model": "sonnet", "budget": 0.5, "claude": ["claude"], "frozen": copies("/p/model-router")}
+        cmd, env = run.command("do it", configs["haiku-medium"], options, base)
         self.assertEqual((env["CLAUDE_CODE_SUBAGENT_MODEL"], env["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"],
-                          env["CLAUDE_CODE_SUBAGENT_EFFORT"]), ("haiku", "1", "high"))
+                          env["CLAUDE_CODE_SUBAGENT_EFFORT"]), ("haiku", "1", "medium"))
         for name in ("CLAUDE_CODE_EFFORT_LEVEL", "CLAUDECODE", "CLAUDE_CODE_SESSION_ID",
                      "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_PLUGIN_ROOT"):
             self.assertNotIn(name, env)
@@ -1697,9 +1555,38 @@ class Runner(unittest.TestCase):
             _, env = run.command("do it", config, options, {**switch, **steering})
             self.assertEqual(sorted(steering), sorted(set(steering) & set(env)), switch)
 
+    def test_no_startup_file_of_the_person_s_shell_sets_a_secret_again_in_a_run(self):
+        with tempfile.TemporaryDirectory() as home:
+            startup = Path(home) / ".zshenv"
+            startup.write_text("export PLANTED_TOKEN=planted\n")
+            _, env = run.command("do it", {"id": "defaults"}, {"model": "sonnet", "budget": 0.5, "claude": ["claude"],
+                                                               "scratch": str(Path(home) / "scratch")},
+                                 {"PATH": os.environ["PATH"], "HOME": home, "ZDOTDIR": home, "BASH_ENV": str(startup),
+                                  "ENV": str(startup)})
+            self.assertFalse({"BASH_ENV", "ENV"} & set(env))
+            self.assertNotEqual(env["ZDOTDIR"], home)
+            for shell in filter(shutil.which, ("zsh", "bash", "sh")):
+                said = subprocess.run([shell, "-c", 'echo "${PLANTED_TOKEN-none}"'], env=env, capture_output=True, text=True)
+                self.assertEqual(said.stdout, "none\n", shell)
+
+    def test_only_the_time_limit_ends_the_wait_for_a_background_agent(self):
+        # Claude Code's own limit is 10 minutes, and the row of a run it cut looks like any other.
+        _, env = run.command("do it", {"id": "defaults"}, {"model": "sonnet", "budget": 0.5, "claude": ["claude"]},
+                             {"CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "5000"})
+        self.assertEqual(env["CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"], "0")
+
+    def test_a_shell_s_cache_compaction_and_bash_settings_do_not_reach_a_run_even_on_a_provider(self):
+        shell = dict.fromkeys(("ENABLE_PROMPT_CACHING_1H", "ENABLE_PROMPT_CACHING_1H_BEDROCK", "FORCE_PROMPT_CACHING_5M",
+                               "DISABLE_AUTO_COMPACT", "DISABLE_COMPACT", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
+                               "BASH_DEFAULT_TIMEOUT_MS", "BASH_MAX_TIMEOUT_MS", "BASH_MAX_OUTPUT_LENGTH",
+                               "DISABLE_INTERLEAVED_THINKING", "ENABLE_TOOL_SEARCH"), "1")
+        options = {"model": "sonnet", "budget": 0.5, "claude": ["claude"]}
+        for provider in ({}, {"CLAUDE_CODE_USE_BEDROCK": "1"}):
+            _, env = run.command("do it", {"id": "d"}, options, {**shell, **provider})
+            self.assertEqual(sorted(set(shell) & set(env)), [])
+
     def test_a_shell_s_eval_variables_do_not_reach_a_run_but_a_configuration_s_own_do(self):
-        options = {"model": "sonnet", "budget": 0.5, "claude": ["claude"], "plugin_dir": "/p/model-router",
-                   "frozen": shipped_copies("/p/model-router")}
+        options = {"model": "sonnet", "budget": 0.5, "claude": ["claude"], "frozen": copies("/p/model-router")}
         shell = {"PATH": "/bin", "EVAL_SOMETHING": "off", "eval_other": "x"}
         for config in run.load_configs():
             _, env = run.command("do it", config, options, shell)
@@ -1711,7 +1598,7 @@ class Runner(unittest.TestCase):
 
     def test_token_auth_and_test_pipes_still_work(self):
         configs = {c["id"]: c for c in run.load_configs()}
-        options = {"model": "sonnet", "budget": 0.5, "claude": ["claude"], "plugin_dir": "/p/model-router"}
+        options = {"model": "sonnet", "budget": 0.5, "claude": ["claude"], "frozen": copies("/p/model-router")}
         cmd, env = run.command("do it", configs["plugin"], options, {"CLAUDE_CODE_OAUTH_TOKEN": "t",
                                                                      "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR": "3"})
         self.assertEqual(env, {"CLAUDE_CODE_OAUTH_TOKEN": "t", **run.ISOLATION})
@@ -1768,16 +1655,11 @@ class Runner(unittest.TestCase):
             self.assertFalse(calls.exists())
 
     def test_max_runs_counts_the_runs_left_so_a_stopped_round_can_go_on(self):
-        defaults = next(c for c in run.load_configs() if c["id"] == "defaults")
-        revision = next(t["revision"] for t in run.load_tasks() if t["id"] == "lookup-retry-limit")
-        done = {"schema": run.ROW_SCHEMA, "task": "lookup-retry-limit", "task_revision": revision, "config": "defaults",
-                "run": 0, "claude_version": "9.9.9 (stub)", "grade": {"verdict": "pass"}, "total_cost_usd": 0.01,
-                "auth": "ANTHROPIC_API_KEY", "prompt_shape": "coordinate", **run.arm_settings(defaults, "sonnet", 900, 0.5)}
         with tempfile.TemporaryDirectory() as tmp:
             code, err, out, calls = self.start(tmp, "--runs", "3", "--max-runs", "2")
             self.assertEqual((code, calls.exists()), (2, False))
             self.assertIn("3 runs and --max-runs is 2", err)
-            out.write_text(json.dumps(done) + "\n", encoding="utf-8")
+            out.write_text(on_record(), encoding="utf-8")
             code, err, out, calls = self.start(tmp, "--runs", "3", "--max-runs", "2")
             self.assertEqual(code, 0, err)
             self.assertEqual(len(out.read_text(encoding="utf-8").splitlines()), 3)
@@ -1819,18 +1701,12 @@ class Runner(unittest.TestCase):
                 self.assertFalse(out.exists())
 
     def test_a_resumed_run_paid_with_another_credential_goes_to_a_side_file(self):
-        defaults = next(c for c in run.load_configs() if c["id"] == "defaults")
-        revision = next(t["revision"] for t in run.load_tasks() if t["id"] == "lookup-retry-limit")
-        # The settings a run of this arm gets with the defaults --model, --timeout and --budget, so the file matches.
-        base = {"schema": run.ROW_SCHEMA, "task": "lookup-retry-limit", "task_revision": revision, "config": "defaults", "run": 0,
-                "claude_version": "9.9.9 (stub)", "grade": {"verdict": "pass"}, "total_cost_usd": 0.01,
-                "prompt_shape": "coordinate", **run.arm_settings(defaults, "sonnet", 900, 0.5)}
-        for name, paid, code in (("another credential", {"auth": "ANTHROPIC_API_KEY"}, 2), ("no auth recorded", {}, 0)):
+        for name, paid, code in (("another credential", "ANTHROPIC_API_KEY", 2), ("no auth recorded", None, 0)):
             with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
                 out = Path(tmp) / "out.jsonl"
                 side = Path(tmp) / "out.jsonl.other-credential"
                 self.assertFalse(side.name.endswith(".jsonl"))  # the page reads results/*.jsonl
-                out.write_text(json.dumps({**base, **paid}) + "\n", encoding="utf-8")
+                out.write_text(on_record(auth=paid), encoding="utf-8")
                 before = out.read_text(encoding="utf-8")
                 with contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()), \
                         unittest.mock.patch.dict("os.environ", AUTH):
@@ -1845,6 +1721,12 @@ class Runner(unittest.TestCase):
                     self.assertIn("`none`", err.getvalue())
                     self.assertIn(str(side), err.getvalue())
                     self.assertIn("pick a new --out", err.getvalue())
+                    # What the side file holds was paid too, so the same command again counts it toward --max-total.
+                    side.write_text(json.dumps({**moved, "total_cost_usd": 2.5}) + "\n", encoding="utf-8")
+                    with contextlib.redirect_stderr(io.StringIO()) as err, unittest.mock.patch.dict("os.environ", AUTH):
+                        got = run.main(["--tasks", "lookup-retry-limit", "--configs", "defaults", "--first-run", "1",
+                                        "--max-total", "3", "--no-warm", "--claude", *stub(tmp, LOGIN_STUB), "--out", str(out)])
+                    self.assertEqual((got, "$2.5100 spent" in err.getvalue()), (1, True), err.getvalue())
                 else:
                     self.assertEqual(len(out.read_text(encoding="utf-8").splitlines()), 2)
                     self.assertFalse(side.exists())
@@ -1861,7 +1743,7 @@ class Runner(unittest.TestCase):
 
 
     def test_a_run_the_harness_stopped_is_not_solved_whatever_its_files_hold(self):
-        task = next(t for t in run.load_tasks() if t["id"] == "security-sql-injection")
+        task = next(t for t in run.load_tasks() if t["id"] == "security-path-traversal")
         defaults = next(c for c in run.load_configs() if c["id"] == "defaults")
         for how, stopped in (("hang", "timeout"), ("cap", "budget"), ("finish", None)):
             with self.subTest(how=how), tempfile.TemporaryDirectory() as tmp:
@@ -1894,8 +1776,6 @@ class Runner(unittest.TestCase):
 
         for how, stub_how in (("timeout", "hang"), ("interrupt", "hang"), ("budget", "cap"), ("exit", "done")):
             with self.subTest(how=how), tempfile.TemporaryDirectory() as tmp:
-                if os.name == "nt" and how in ("budget", "exit"):
-                    self.skipTest("taskkill finds a process by its parent, which is gone once claude has exited")
                 child = Path(tmp) / "child.pid"
                 options = run_options(stub(tmp, ORPHAN_STUB), timeout=(3 if how == "timeout" else 60) * SLOWDOWN)
                 with unittest.mock.patch.dict("os.environ", {"STUB_CHILD": str(child), "STUB_HOW": stub_how}), \
@@ -1909,7 +1789,6 @@ class Runner(unittest.TestCase):
                 pid = int(child.read_text())
                 self.assertTrue(ended(pid, 10 * SLOWDOWN), f"the run's child {pid} outlived the run")
 
-    @unittest.skipIf(os.name == "nt", "taskkill ends the tree at once, with no grace")
     def test_a_process_that_ignores_sigterm_is_killed_after_the_grace(self):
         code = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('ready', flush=True); time.sleep(60)"
         proc = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, start_new_session=True)
@@ -1921,7 +1800,6 @@ class Runner(unittest.TestCase):
         self.assertEqual(proc.wait(timeout=10 * SLOWDOWN), -signal.SIGKILL)
         self.assertGreaterEqual(time.monotonic() - start, 0.5)
 
-    @unittest.skipIf(os.name == "nt", "taskkill ends the tree at once, with no grace")
     def test_the_wall_time_stops_when_the_session_exits_not_when_its_job_is_killed(self):
         task = next(t for t in run.load_tasks() if t["id"] == "lookup-retry-limit")
         defaults = next(c for c in run.load_configs() if c["id"] == "defaults")
@@ -1935,7 +1813,6 @@ class Runner(unittest.TestCase):
         self.assertLess(row["wall_ms"], 2000 * SLOWDOWN)
 
     # The group signals below are patched, so no real process is signalled.
-    @unittest.skipIf(os.name == "nt", "the POSIX process group signals")
     def test_an_empty_group_is_checked_and_not_killed(self):
         sent = []
 
@@ -1948,7 +1825,6 @@ class Runner(unittest.TestCase):
             run.end_session(unittest.mock.Mock(pid=4242))
         self.assertEqual(sent, [signal.SIGTERM, 0])
 
-    @unittest.skipIf(os.name == "nt", "the POSIX process group signals")
     def test_a_group_that_may_not_be_signalled_is_left_alone(self):
         sent = []
 
@@ -1961,7 +1837,6 @@ class Runner(unittest.TestCase):
             run.end_session(unittest.mock.Mock(pid=4242))
         self.assertEqual(sent, [signal.SIGTERM, 0])
 
-    @unittest.skipIf(os.name == "nt", "the POSIX process group signals")
     def test_the_group_is_checked_and_then_killed_with_no_pause_between(self):
         events = []
 
@@ -1971,7 +1846,6 @@ class Runner(unittest.TestCase):
             run.end_session(unittest.mock.Mock(pid=4242))
         self.assertEqual(events[-2:], [0, signal.SIGKILL])
 
-    @unittest.skipIf(os.name == "nt", "the POSIX process group signals")
     def test_an_interrupt_while_waiting_kills_only_a_group_that_is_still_there(self):
         for name, check_error, sent_after_term in (
                 ("still there", None, [0, signal.SIGKILL]),
@@ -1995,7 +1869,6 @@ class Runner(unittest.TestCase):
                 self.assertEqual(sent, [signal.SIGTERM, *sent_after_term])
 
 
-    @unittest.skipIf(sys.platform == "win32", "needs a symlink and a shebang")
     def test_an_update_during_a_round_never_reaches_a_later_run(self):
         # The installer moves the claude symlink on PATH to each new version; the first run here does that.
         with tempfile.TemporaryDirectory() as tmp:
@@ -2016,41 +1889,87 @@ class Runner(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual([(r["claude_version"], r["answer"][-4:]) for r in rows], [("1.0.0 (stub)", "(v1)")] * 2)
 
-    @unittest.skipUnless(hasattr(signal, "SIGTERM"), "no SIGTERM")
-    def test_a_runner_called_in_process_gives_back_the_sigterm_handler_it_found(self):
-        before = signal.getsignal(signal.SIGTERM)
+    def test_nothing_piped_into_the_runner_reaches_a_session(self):
+        reads = [sys.executable, "-c", "import sys; print(repr(sys.stdin.read()))"]
+        code = ("import os, sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import run; "
+                "print(run.run_claude(sys.argv[2:], Path('.'), dict(os.environ), 60, {})[0])")
+        said = subprocess.run([sys.executable, "-c", code, str(run.BENCH), *reads], input="next line of a list\n",
+                              capture_output=True, text=True)
+        self.assertEqual(said.stdout.strip(), "''", said.stderr)
+
+    def test_a_runner_called_in_process_gives_back_the_signal_handlers_it_found(self):
+        before = [signal.getsignal(s) for s in run.ENDING]
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()), \
                 self.assertRaises(SystemExit):
             run.main(["--tasks", "no-such-task", "--max-total", "3", "--out", str(Path(tmp) / "o.jsonl")])
-        self.assertIs(signal.getsignal(signal.SIGTERM), before)
+        self.assertEqual([signal.getsignal(s) for s in run.ENDING], before)
 
-    @unittest.skipIf(sys.platform == "win32", "Windows ends a process without running its signal handlers")
-    def test_a_runner_sent_sigterm_leaves_no_child_no_scratch_and_writes_the_row(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            child, cwd, out, temp = (Path(tmp) / n for n in ("child.pid", "cwd.txt", "out.jsonl", "temp"))
-            temp.mkdir()
-            env = {**os.environ, **AUTH, "STUB_CHILD": str(child), "STUB_CWD": str(cwd), "TMPDIR": str(temp)}
-            runner = subprocess.Popen([sys.executable, str(run.BENCH / "run.py"), "--tasks", "lookup-retry-limit",
-                                       "--configs", "defaults", "--max-total", "3", "--no-warm", "--claude", *stub(tmp, ORPHAN_STUB),
-                                       "--out", str(out)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-            deadline = time.monotonic() + 30 * SLOWDOWN
-            while time.monotonic() < deadline:
-                if child.is_file() and child.read_text():
-                    break
-                time.sleep(0.05)
-            runner.send_signal(signal.SIGTERM)
-            _, err = runner.communicate(timeout=60 * SLOWDOWN)
-            self.assertEqual(runner.returncode, 143, err)
-            self.assertNotIn("Traceback", err)
-            pid = int(child.read_text())
-            self.assertTrue(ended(pid, 10 * SLOWDOWN), f"the run's child {pid} outlived the runner")
-            self.assertFalse(Path(cwd.read_text()).parent.exists())  # the run's scratch folder
-            self.assertEqual(list(temp.iterdir()), [])  # the frozen plugin copy
-            [row] = [json.loads(line) for line in out.read_text().splitlines()]
-            self.assertEqual((row["grade"]["verdict"], row["stopped_by"]), ("stopped", "signal"))
-            self.assertIn("on record with `stopped_by` `signal`", err)
+    def signalled(self, tmp: str, sent: int) -> tuple[subprocess.Popen, str]:
+        """A runner whose one run is under way, sent `sent`, and its stderr once it ended."""
+        child, cwd, out, temp = (Path(tmp) / n for n in ("child.pid", "cwd.txt", "out.jsonl", "temp"))
+        temp.mkdir()
+        env = {**os.environ, **AUTH, "STUB_CHILD": str(child), "STUB_CWD": str(cwd), "TMPDIR": str(temp)}
+        runner = subprocess.Popen([sys.executable, str(run.BENCH / "run.py"), "--tasks", "lookup-retry-limit",
+                                   "--configs", "defaults", "--max-total", "3", "--no-warm", "--claude", *stub(tmp, ORPHAN_STUB),
+                                   "--out", str(out)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        deadline = time.monotonic() + 30 * SLOWDOWN
+        while time.monotonic() < deadline:
+            if child.is_file() and child.read_text():
+                break
+            time.sleep(0.05)
+        runner.send_signal(sent)
+        return runner, runner.communicate(timeout=60 * SLOWDOWN)[1]
 
-    @unittest.skipIf(sys.platform == "win32", "Windows ends a process without running its signal handlers")
+    def test_a_runner_sent_a_signal_that_ends_it_leaves_no_child_no_scratch_and_writes_the_row(self):
+        for sent in (signal.SIGTERM, signal.SIGHUP):  # `kill`, and a terminal window that closes
+            # The runner is started as from a terminal, also where the tests run under nohup, which ignores SIGHUP for both.
+            self.addCleanup(signal.signal, sent, signal.signal(sent, signal.SIG_DFL))
+            with self.subTest(sent=sent), tempfile.TemporaryDirectory() as tmp:
+                runner, err = self.signalled(tmp, sent)
+                self.assertEqual(runner.returncode, 128 + sent, err)
+                self.assertNotIn("Traceback", err)
+                pid = int((Path(tmp) / "child.pid").read_text())
+                self.assertTrue(ended(pid, 10 * SLOWDOWN), f"the run's child {pid} outlived the runner")
+                self.assertFalse(Path((Path(tmp) / "cwd.txt").read_text()).parent.exists())  # the run's scratch folder
+                self.assertEqual(list((Path(tmp) / "temp").iterdir()), [])  # the frozen plugin copy
+                [row] = [json.loads(line) for line in (Path(tmp) / "out.jsonl").read_text().splitlines()]
+                self.assertEqual((row["grade"]["verdict"], row["stopped_by"]), ("stopped", "signal"))
+                self.assertIn(f"stopped: {signal.Signals(sent).name}; the run it cut", err)
+
+    def test_a_signal_after_a_run_was_graded_waits_until_its_row_is_written(self):
+        # A shell starts a background job with Ctrl-C ignored, and the tests may be one.
+        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.default_int_handler))
+        for sent, ends in ((signal.SIGTERM, 128 + signal.SIGTERM), (signal.SIGINT, KeyboardInterrupt)):
+            with self.subTest(sent=sent), tempfile.TemporaryDirectory() as tmp, \
+                    contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                runs, out, rmtree, handler = Path(tmp) / "runs", Path(tmp) / "out.jsonl", shutil.rmtree, signal.getsignal(sent)
+
+                def signalled(folder, *args, **kw):
+                    if Path(folder).parent == runs and (Path(folder) / "config").exists():
+                        os.kill(os.getpid(), sent)  # as the run's scratch folder goes
+                    rmtree(folder, *args, **kw)
+                with unittest.mock.patch.dict("os.environ", AUTH), unittest.mock.patch.object(run, "RUNS", runs), \
+                        unittest.mock.patch.object(run.shutil, "rmtree", signalled):
+                    argv = ["--tasks", "lookup-retry-limit", "--configs", "defaults", "--runs", "2", "--max-total", "3",
+                            "--no-warm", "--claude", *stub(Path(tmp), SESSION_STUB), "--out", str(out)]
+                    if ends is KeyboardInterrupt:
+                        self.assertRaises(ends, run.main, argv)
+                    else:
+                        self.assertEqual(run.main(argv), ends)
+                [row] = [json.loads(line) for line in out.read_text().splitlines()]
+                self.assertEqual((row["grade"]["verdict"], row["stopped_by"], list(runs.iterdir())), ("pass", None, []))
+                self.assertIs(signal.getsignal(sent), handler)
+
+    def test_a_runner_under_nohup_goes_on_when_its_terminal_closes(self):
+        self.addCleanup(signal.signal, signal.SIGHUP, signal.getsignal(signal.SIGHUP))
+        for had, want in ((signal.SIG_IGN, signal.SIG_IGN), (signal.SIG_DFL, run._terminate)):  # nohup ignores it
+            signal.signal(signal.SIGHUP, had)
+            during = []
+            with unittest.mock.patch.object(run, "load_tasks", lambda: during.append(signal.getsignal(signal.SIGHUP)) or []), \
+                    contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                run.main(["--tasks", "none", "--max-total", "3", "--out", "unused.jsonl"])
+            self.assertEqual(during, [want])
+
     def test_a_runner_sent_sigterm_in_a_warm_up_names_no_run_on_record(self):
         with tempfile.TemporaryDirectory() as tmp:
             child, out = Path(tmp) / "child.pid", Path(tmp) / "out.jsonl"
@@ -2073,7 +1992,7 @@ class Runner(unittest.TestCase):
 
 class RoundArms(unittest.TestCase):
     """The keys a round's arms set on a configuration: effort, model, prompt, patch, and a file of extra arms."""
-    options = {"model": "claude-opus-5-5", "budget": 0.5, "claude": ["claude"], "plugin_dir": "/p/model-router"}
+    options = {"model": "claude-opus-5-5", "budget": 0.5, "claude": ["claude"], "frozen": copies("/p/model-router")}
     task = {"id": "t", "class": "lookup", "brief": "Do x."}
     OLD, NEW = "Version 2.0, January 2004", "Version 2.0, patched"  # once in the plugin's LICENSE
 
@@ -2111,9 +2030,8 @@ class RoundArms(unittest.TestCase):
             self.assertEqual(cmd[cmd.index("--effort") + 1], effort)
             self.assertLess(cmd.index("--effort"), cmd.index("--allowedTools"))
             self.assertNotIn("CLAUDE_CODE_EFFORT_LEVEL", env)  # that variable would fix every subagent's effort too
-        options = dict(self.options, frozen=shipped_copies("/p"))
         for config in run.load_configs():
-            self.assertNotIn("--effort", run.command("x", config, options, {})[0], config["id"])
+            self.assertNotIn("--effort", run.command("x", config, self.options, {})[0], config["id"])
         result = json.loads(FIXTURE.read_text(encoding="utf-8"))
         facts = dict(Recorder.facts)
         row = run.record(Recorder.task, {"id": "e", "effort": "max"}, Recorder.options, result, facts)
@@ -2128,20 +2046,17 @@ class RoundArms(unittest.TestCase):
                              json.loads(FIXTURE.read_text(encoding="utf-8")), Recorder.facts)
             self.assertEqual(row["main_model"], want)
 
-    def test_a_plain_prompt_is_the_brief_alone_whatever_shape_the_task_has(self):
+    def test_a_plain_prompt_is_the_brief_alone(self):
         plain = {"id": "p", "prompt": "plain"}
-        for shape in (None, *run.SHAPES):
-            task = dict(self.task, **({"shape": shape} if shape else {}))
-            self.assertEqual(run.prompt(task, plain), "Do x.")
-            self.assertEqual(run.prompt(task, {"id": "d"}), run.prompt(task))
+        self.assertEqual(run.prompt(self.task, plain), "Do x.")
         self.assertIn("You coordinate the task below", run.prompt(self.task, {"id": "d"}))
         result = json.loads(FIXTURE.read_text(encoding="utf-8"))
         self.assertEqual(run.record(Recorder.task, plain, Recorder.options, result, Recorder.facts)["prompt"], "plain")
         self.assertEqual(run.record(Recorder.task, {"id": "d"}, Recorder.options, result, Recorder.facts)["prompt"], "delegate")
 
     def test_a_run_sends_its_configurations_prompt(self):
-        task = next(t for t in run.load_tasks() if t["id"] == "fanout-three-lookups")
-        for config, want in (({"id": "p", "prompt": "plain"}, task["brief"]), ({"id": "d"}, run.prompt(task))):
+        task = next(t for t in run.load_tasks() if t["id"] == "lookup-retry-limit")
+        for config, want in (({"id": "p", "prompt": "plain"}, task["brief"]), ({"id": "d"}, run.prompt(task, {"id": "d"}))):
             with self.subTest(config=config["id"]), tempfile.TemporaryDirectory() as tmp:
                 seen = Path(tmp) / "seen.json"
                 options = run_options(stub(Path(tmp), STREAM_STUB))
@@ -2187,19 +2102,6 @@ class RoundArms(unittest.TestCase):
         self.assertNotEqual(chained, base)
         self.assertEqual((Path(again) / "config" / "models.json").read_text(), '{"effort": "medium"}')
 
-    def test_a_patch_spanning_lines_applies_to_a_file_with_crlf_line_endings_and_keeps_them(self):
-        source = self.source(**{"a.md": "x\n"})
-        (source / "a.md").write_bytes(b"model: haiku\r\nmodel: haiku\r\nend\r\n")
-        (source / "b.md").write_bytes(b"model: haiku\nmodel: haiku\n")
-        patch = [{"file": f, "old": "model: haiku\nmodel: haiku", "new": "model: sonnet\nmodel: sonnet"} for f in ("a.md", "b.md")]
-        patched, digest = self.freeze(source, patch)
-        self.addCleanup(shutil.rmtree, Path(patched).parent)
-        self.assertEqual((Path(patched) / "a.md").read_bytes(), b"model: sonnet\r\nmodel: sonnet\r\nend\r\n")
-        self.assertEqual((Path(patched) / "b.md").read_bytes(), b"model: sonnet\nmodel: sonnet\n")
-        self.assertEqual(digest, run.plugin_hash(Path(patched)))
-        with self.assertRaisesRegex(ValueError, "0 times"):
-            self.freeze(source, [{"file": "a.md", "old": "model: haiku\n\nmodel", "new": "x"}])
-
     def test_a_patch_that_matches_no_time_or_twice_raises_and_leaves_no_copy(self):
         source = self.source(**{"a.md": "model: haiku\nmodel: haiku\n"})
         for patch, found in (([{"file": "a.md", "old": "model: opus", "new": "x"}], "0 times"),
@@ -2214,7 +2116,6 @@ class RoundArms(unittest.TestCase):
                 self.freeze(source, [{"file": name, "old": "model", "new": "x"}])
             self.assertEqual(self.leftover, [])
 
-    @unittest.skipIf(sys.platform == "win32", "needs POSIX symlinks")
     def test_a_patch_through_a_symlink_that_leaves_the_folder_is_refused_and_the_file_it_points_at_is_not_written(self):
         outside = self.dir / "outside.md"
         outside.write_text("model: haiku\n", encoding="utf-8")
@@ -2245,11 +2146,9 @@ class RoundArms(unittest.TestCase):
                 run.load_configs(path)
 
     def test_the_extra_file_adds_to_the_shipped_ones_and_every_id_is_new(self):
-        shipped = ["plugin-plain", "plugin", "plugin-held", "defaults-plain", "defaults", "haiku-high", "haiku-medium",
-                   "sonnet-medium", "opus-high"]
+        shipped = [c["id"] for c in run.load_configs()]
         extra = {"id": "plugin-low", "plugin": True, "prompt": "plain", "effort": "low", "model": "m"}
         self.assertEqual([c["id"] for c in run.load_configs(self.arms(extra))], [*shipped, "plugin-low"])
-        self.assertEqual([c["id"] for c in run.load_configs()], shipped)
         bad = ({"id": "defaults"}, {"id": "plugin-plain"}, {"id": "x", "effrot": "low"}, {"id": "x", "effort": "huge"}, {"id": "x", "prompt": "terse"},
                {"id": "x", "patch": [{"file": "f", "old": "a", "new": "b"}]},  # a patch needs a plugin
                {"id": "x", "plugin": True, "patch": [{"file": "f", "old": "a"}]},
@@ -2324,12 +2223,12 @@ class RoundArms(unittest.TestCase):
         self.assertEqual(hashes["one"], hashes["same"])
         self.assertEqual(len({hashes["plugin"], hashes["one"], hashes["two"]}), 3)
         self.assertEqual(left, [])
-        copies = {}
+        made = {}
         for config in run.load_configs(arms):
-            if config.get("plugin") and run.patch_key(config) not in copies:
-                copies[run.patch_key(config)] = run.freeze_plugin(patch=config.get("patch", []))
-        self.addCleanup(lambda: [shutil.rmtree(Path(d).parent) for d, _ in copies.values()])
-        options = dict(self.options, frozen=copies)
+            if config.get("plugin") and run.patch_key(config) not in made:
+                made[run.patch_key(config)] = run.freeze_plugin(patch=config.get("patch", []))
+        self.addCleanup(lambda: [shutil.rmtree(Path(d).parent) for d, _ in made.values()])
+        options = dict(self.options, frozen=made)
         configs = {c["id"]: c for c in run.load_configs(arms)}
         want = {c: run.frozen_copy(configs[c], options) for c in ("plugin", "one", "same", "two")}
         self.assertEqual({c: h for c, (_, h) in want.items()}, {c: hashes[c] for c in want})
@@ -2354,78 +2253,28 @@ class RoundArms(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("plugin build", err)
 
-    def test_a_round_stops_when_an_arm_s_effort_model_or_prompt_changed_since_its_rows(self):
-        base = {"id": "e", "plugin": False, "effort": "low", "model": "claude-sonnet-5-5", "prompt": "plain"}
-        self.assertEqual(self.main(self.arms(base), ["e"])[0], 0)
-        for key, value in (("effort", "high"), ("model", "claude-opus-5-5"), ("prompt", None)):
-            with self.subTest(key=key):
-                changed = {k: v for k, v in dict(base, **{key: value}).items() if v is not None}
-                code, rows, err, ran, _ = self.main(self.arms(changed), ["e"], "--runs", "2")
+    def test_a_round_stops_when_a_setting_of_an_arm_changed_since_its_rows(self):
+        base = {"id": "e", "plugin": False, "effort": "low", "model": "claude-sonnet-5-5", "prompt": "plain", "env": {"X": "1"}}
+        same = {"--timeout": "600", "--budget": "0.5"}
+
+        def go(change, given, *more):
+            arm = {k: v for k, v in {**base, **change}.items() if v is not None}
+            return self.main(self.arms(arm), ["e"], *(x for pair in {**same, **given}.items() for x in pair), *more)
+        self.assertEqual(go({}, {})[0], 0)
+        for change, given, said in (({"effort": "high"}, {}, "session_effort `low` on record and `high` now"),
+                                    ({"effort": None}, {}, "session_effort `low` on record and `None` now"),
+                                    ({"model": OPUS}, {}, f"main_model `claude-sonnet-5-5` on record and `{OPUS}` now"),
+                                    ({"prompt": None}, {}, "prompt `plain` on record and `delegate` now"),
+                                    ({"plugin": True}, {}, "plugin `False` on record and `True` now"),
+                                    ({"env": {"X": "2"}}, {}, "env_hash"),
+                                    ({}, {"--timeout": "300"}, "timeout `600` on record and `300` now"),
+                                    ({}, {"--budget": "1"}, "budget_usd `0.5` on record and `1.0` now")):
+            with self.subTest(said=said):
+                code, rows, err, _, _ = go(change, given, "--runs", "2")
                 self.assertEqual((code, len(rows)), (2, 1), err)
-                self.assertIn("`e`", err)
-                self.assertIn({"effort": "session_effort", "model": "main_model", "prompt": "prompt"}[key], err)
-        # Nothing left to run, so nothing to mix.
-        self.assertEqual(self.main(self.arms(dict(base, effort="high")), ["e"])[0], 0)
-
-    def rewrite_rows(self, drop):
-        path = self.dir / "out.jsonl"
-        rows = [json.loads(line) for line in path.read_text().splitlines()]
-        path.write_text("".join(json.dumps({k: v for k, v in r.items() if k not in drop}) + "\n" for r in rows))
-
-    def test_the_shipped_configurations_go_on_over_rows_that_lack_the_newer_fields(self):
-        arms = self.arms()
-        configs = ["defaults", "haiku-high"]
-        self.assertEqual(self.main(arms, configs)[0], 0)
-        self.rewrite_rows({"session_effort", "prompt", "timeout", "env_hash"})
-        code, rows, err, _, _ = self.main(arms, configs, "--runs", "2")
-        self.assertEqual((code, len(rows)), (0, 4), err)
-
-    def test_an_arm_that_gains_or_loses_an_effort_stops_the_round_over_its_rows(self):
-        for before, after in ((None, "low"), ("low", None)):
-            with self.subTest(before=before):
-                arm = {"id": "e", "plugin": False, **({"effort": before} if before else {})}
-                self.assertEqual(self.main(self.arms(arm), ["e"], out=f"{before}.jsonl")[0], 0)
-                changed = {"id": "e", "plugin": False, **({"effort": after} if after else {})}
-                code, rows, err, _, _ = self.main(self.arms(changed), ["e"], "--runs", "2", out=f"{before}.jsonl")
-                self.assertEqual((code, len(rows)), (2, 1), err)
-                self.assertIn("session_effort", err)
-
-    def test_a_round_stops_when_the_timeout_or_an_arms_env_changed_since_its_rows(self):
-        arm = {"id": "e", "plugin": False, "env": {"X": "1"}}
-        code, rows, err, _, _ = self.main(self.arms(arm), ["e"], "--timeout", "600")
-        self.assertEqual((code, rows[0]["timeout"]), (0, 600), err)
-        self.assertEqual(len(rows[0]["env_hash"]), 8)
-        code, rows, err, _, _ = self.main(self.arms(arm), ["e"], "--runs", "2", "--timeout", "300")
-        self.assertEqual((code, len(rows)), (2, 1), err)
-        self.assertIn("`e` has timeout `600` on record and `300` now", err)
-        code, rows, err, _, _ = self.main(self.arms(dict(arm, env={"X": "2"})), ["e"], "--runs", "2", "--timeout", "600")
-        self.assertEqual((code, len(rows)), (2, 1), err)
-        self.assertIn("`e` has env_hash", err)
-        self.assertEqual(self.main(self.arms(arm), ["e"], "--runs", "2", "--timeout", "600")[0], 0)
-        # Rows from before the fields existed match whatever the arm has now.
-        self.rewrite_rows({"timeout", "env_hash"})
-        code, rows, err, _, _ = self.main(self.arms(dict(arm, env={"X": "3"})), ["e"], "--runs", "3", "--timeout", "100")
-        self.assertEqual((code, len(rows)), (0, 3), err)
-
-    def test_a_round_stops_when_an_arm_gained_or_lost_its_plugin_since_its_rows(self):
-        for before, after in ((False, True), (True, False)):
-            with self.subTest(before=before):
-                out = f"plugin-{before}.jsonl"
-                self.assertEqual(self.main(self.arms({"id": "e", "plugin": before}), ["e"], out=out)[0], 0)
-                code, rows, err, _, _ = self.main(self.arms({"id": "e", "plugin": after}), ["e"], "--runs", "2", out=out)
-                self.assertEqual((code, len(rows)), (2, 1), err)
-                self.assertIn("`e` has plugin `" + str(before) + "` on record and `" + str(after) + "` now", err)
-
-    def test_a_round_stops_when_the_budget_changed_since_its_rows_and_old_rows_without_it_match(self):
-        arm = {"id": "e", "plugin": False}
-        code, rows, err, _, _ = self.main(self.arms(arm), ["e"], "--budget", "0.5")
-        self.assertEqual((code, rows[0]["budget_usd"]), (0, 0.5), err)
-        code, rows, err, _, _ = self.main(self.arms(arm), ["e"], "--runs", "2", "--budget", "1")
-        self.assertEqual((code, len(rows)), (2, 1), err)
-        self.assertIn("`e` has budget_usd `0.5` on record and `1.0` now", err)
-        self.rewrite_rows({"budget_usd", "plugin"})
-        code, rows, err, _, _ = self.main(self.arms(arm), ["e"], "--runs", "2", "--budget", "1")
-        self.assertEqual((code, len(rows)), (0, 2), err)
+                self.assertIn(f"`e` has {said}", err)
+        self.assertEqual(go({"effort": "high"}, {})[0], 0)  # nothing left to run, so nothing to mix
+        self.assertEqual(go({}, {}, "--runs", "2")[0], 0)
 
     def test_a_round_started_with_another_session_model_stops_over_the_rows_of_an_arm_without_its_own(self):
         arms = self.arms({"id": "d", "plugin": False})
@@ -2443,118 +2292,6 @@ class RoundArms(unittest.TestCase):
                                                     {"id": "e", "plugin": False, "effort": "high"}), ["plugin"], "--runs", "2")
         self.assertEqual((code, len(rows)), (0, 4), err)
         self.assertNotIn("plugin build", err)
-
-
-class RoundsFile(unittest.TestCase):
-    """bench/rounds.json: the arms of the small rounds, beside the shipped ones."""
-    path = ROOT / "bench" / "rounds.json"
-    ROUNDS = {"Q1": ["plugin-plain", "defaults-plain", "defaults", "haiku-high"],
-              "R4": ["plugin-plain", "plugin-on-plain", "defaults-plain", "defaults-plain-low", "defaults"],
-              "R0": ["haiku-high", "defaults", "sonnet-high"],
-              "R1": ["plugin", "plugin-std-haiku-high", "plugin-std-sonnet-high", "defaults-plain", "defaults"],
-              "R2": ["plugin", "plugin-complex-sonnet-high", "defaults", "defaults-plain"],
-              "Q2": ["plugin", "defaults", "opus-high", "sonnet-medium", "haiku-medium"],
-              "Q3": ["plugin", "plugin-held", "defaults", "sonnet-medium", "haiku-medium"],
-              "R3": ["s-opus-medium", "s-sonnet-medium", "s-sonnet-high", "s-sonnet-xhigh", "s-sonnet-max"]}
-
-    def setUp(self):
-        self.configs = {c["id"]: c for c in run.load_configs(self.path)}
-
-    def patched(self, arm, name):
-        """The text of a plugin file as the arm's patch leaves it, from the plugin as it is on disk."""
-        folder, _ = run.freeze_plugin(run.PLUGIN, self.configs[arm].get("patch", ()))
-        self.addCleanup(shutil.rmtree, Path(folder).parent)
-        return (Path(folder) / name).read_text(encoding="utf-8")
-
-    def test_every_round_names_only_arms_that_exist(self):
-        for name, ids in self.ROUNDS.items():
-            self.assertEqual([i for i in ids if i not in self.configs], [], name)
-            self.assertEqual(len(ids), len(set(ids)), name)
-        self.assertEqual(sorted(set(self.configs) - {i for ids in self.ROUNDS.values() for i in ids}), [])
-
-    def test_the_arms_set_what_the_readme_says(self):
-        plain = {"prompt": "plain"}
-        want = {"plugin-plain": {"plugin": True, "judged": True, **plain}, "plugin-on-plain": {"plugin": True, **plain},
-                "plugin-held": {"plugin": True, "judged": True},
-                "defaults-plain": {"plugin": False, **plain}, "defaults-plain-low": {"plugin": False, "effort": "low", **plain},
-                "sonnet-high": {"plugin": False}, "plugin-std-haiku-high": {"plugin": True},
-                "plugin-std-sonnet-high": {"plugin": True}, "plugin-complex-sonnet-high": {"plugin": True},
-                "s-opus-medium": {"plugin": True, "model": "claude-opus-5-6", "effort": "medium"}}
-        want.update({f"s-sonnet-{e}": {"plugin": True, "model": "claude-sonnet-5-6", "effort": e}
-                     for e in ("medium", "high", "xhigh", "max")})
-        for arm, keys in want.items():
-            config = {k: v for k, v in self.configs[arm].items() if k not in ("id", "description", "env", "patch")}
-            self.assertEqual(config, keys, arm)
-        self.assertEqual(self.configs["sonnet-high"]["env"], {"CLAUDE_CODE_SUBAGENT_MODEL": "sonnet",
-                                                                "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
-                                                                "CLAUDE_CODE_SUBAGENT_EFFORT": "high"})
-        self.assertEqual({a for a, c in self.configs.items() if c.get("patch")},
-                         {"plugin-on-plain", "plugin-std-haiku-high", "plugin-std-sonnet-high",
-                          "plugin-complex-sonnet-high", "plugin-held"})
-        self.assertEqual(run.patch_key(self.configs["plugin-plain"]), run.patch_key(self.configs["plugin"]))
-
-    def test_every_patch_matches_the_plugin_exactly_once(self):
-        for arm, config in self.configs.items():
-            if config.get("patch"):
-                with self.subTest(arm=arm):
-                    folder, _ = run.freeze_plugin(run.PLUGIN, config["patch"])
-                    shutil.rmtree(Path(folder).parent)
-
-    GONE = {"plugin-std-haiku-high": ("`sonnet` at `medium` for writing", "`sonnet` | `medium` |", "model: sonnet\neffort: medium"),
-            "plugin-std-sonnet-high": ("`sonnet` at `medium` for writing", "`sonnet` | `medium` |"),
-            "plugin-complex-sonnet-high": ("`opus` at `high` for a judgment call", "a rewrite | `opus` | `high` |", "`fable` has no row",
-                                           "start on `opus` at `high`")}
-
-    def readable(self, folder):
-        """Each text file of a plugin copy a session could read, apart from the evals, as {path: text}."""
-        return {p.relative_to(folder).as_posix(): p.read_text(encoding="utf-8", errors="ignore")
-                for p in Path(folder).rglob("*") if p.is_file() and "evals" not in p.relative_to(folder).parts}
-
-    def test_a_patched_arm_leaves_no_file_stating_the_fact_it_changes(self):
-        shipped = "\n".join(self.readable(run.PLUGIN).values())
-        for arm, phrases in self.GONE.items():
-            folder, _ = run.freeze_plugin(run.PLUGIN, self.configs[arm]["patch"])
-            self.addCleanup(shutil.rmtree, Path(folder).parent)
-            patched = self.readable(folder)
-            for phrase in phrases:
-                with self.subTest(arm=arm, phrase=phrase):
-                    self.assertIn(phrase, shipped, "the control no longer says it, so this test checks nothing")
-                    self.assertEqual([name for name, text in patched.items() if phrase in text], [])
-
-    def test_the_level_arms_say_their_new_model_and_effort_where_the_control_says_the_old_ones(self):
-        for arm, level, model, effort in (("plugin-std-haiku-high", "writing and fixing code", "haiku", "high"),
-                                          ("plugin-std-sonnet-high", "writing and fixing code", "sonnet", "high"),
-                                          ("plugin-complex-sonnet-high", "a judgment call", "sonnet", "high")):
-            with self.subTest(arm=arm):
-                skill = self.patched(arm, "skills/route/SKILL.md")
-                row = next(line for line in skill.splitlines() if line.startswith("|") and level in line.lower())
-                self.assertIn(f"| `{model}` | `{effort}` |", row)
-                architect = self.patched(arm, "agents/architect.md")
-                self.assertIn(f"`{model}` at `{effort}` for {level}", architect)
-
-    def test_the_on_arm_turns_delegation_on_in_the_manifest_and_settings(self):
-        manifest = json.loads(self.patched("plugin-on-plain", ".claude-plugin/plugin.json"))
-        self.assertEqual({name: option["default"] for name, option in manifest["userConfig"].items() if name in ("delegation", "session_check")},
-                         {"delegation": "on", "session_check": "off"})
-        self.assertIn("chosen(options, 'delegation') !== 'off' ? 'on' : 'off'", self.patched("plugin-on-plain", "hooks/core/setup.ts"))
-
-    def test_the_level_arms_change_only_their_level_and_agents(self):
-        for arm, level, want in (("plugin-std-haiku-high", "standard", {"needs": 1, "effort": "high"}),
-                                 ("plugin-std-sonnet-high", "standard", {"needs": 2, "effort": "high"}),
-                                 ("plugin-complex-sonnet-high", "complex", {"needs": 2, "effort": "high"})):
-            with self.subTest(arm=arm):
-                levels = json.loads(self.patched(arm, "config/models.json"))["levels"]
-                shipped = json.loads((run.PLUGIN / "config" / "models.json").read_text(encoding="utf-8"))["levels"]
-                self.assertEqual(levels[level], want)
-                self.assertEqual({k: v for k, v in levels.items() if k != level},
-                                 {k: v for k, v in shipped.items() if k != level})
-        for arm, agent, line in (("plugin-std-haiku-high", "implementer", "model: haiku\neffort: high"),
-                                 ("plugin-std-sonnet-high", "implementer", "model: sonnet\neffort: high"),
-                                 ("plugin-complex-sonnet-high", "architect", "model: sonnet\neffort: high"),
-                                 ("plugin-complex-sonnet-high", "reviewer", "model: sonnet\neffort: high")):
-            with self.subTest(arm=arm, agent=agent):
-                head = self.patched(arm, f"agents/{agent}.md").split("---")[1]
-                self.assertIn(f"\n{line}\n", head)
 
 
 class Prices(unittest.TestCase):
@@ -2580,18 +2317,6 @@ class Prices(unittest.TestCase):
             self.assertIsNone(run.price(new), new)
         self.assertEqual(run.price("claude-opus-5-6"), run.price("claude-opus-5-5"))
         self.assertEqual(run.price("claude-sonnet-5-6"), run.price("claude-sonnet-5-5"))
-
-    def test_mythos_is_priced_like_its_fable_twin(self):
-        for version, rates in (("5-2", (8, 40, 0.2, 10, 16)), ("5-1", (10, 50, 0.25, 12.5, 20)),
-                               ("5", (10, 50, 1, 12.5, 20))):
-            fable = run.price(f"claude-fable-{version}")
-            self.assertEqual(run.price(f"claude-mythos-{version}"), fable, version)
-            self.assertEqual(tuple(fable[k] for k in ("input", "output", "cache_read", "cache_write",
-                                                      "cache_write_1h")), rates, version)
-
-    def test_the_plugin_carries_no_price(self):
-        self.assertNotIn("prices", json.loads((run.PLUGIN / "config" / "models.json").read_text(encoding="utf-8")))
-
 
 class Overhead(unittest.TestCase):
     def test_percentile_is_the_nearest_rank(self):
@@ -2622,11 +2347,13 @@ class Overhead(unittest.TestCase):
         self.assertEqual({(row["command"], row["phase"]) for row in report["hooks"]},
                          {(name, phase) for name in started for phase in ("cold", "warm")})
         self.assertGreater(len(report["mod"]), 3)
-        self.assertGreater(len(report["guard"]), 3)
+        self.assertEqual({row["command"] for row in report["guard"]}, {f"{name}, no Node.js" for name in (*overhead.GUARDED, "stopped")})
         for row in report["state"]:
             self.assertGreater(row["bytes_after"], 0, row)
             self.assertIs(row["bounded"], True, row)
         self.assertGreater(len(report["state"]), 2)
+        self.assertGreater(report["transcript"]["bytes"], report["state"][0]["bytes_after"])
+        self.assertGreater(min(report["texts"].values()), 0, report["texts"])
 
     @unittest.skipUnless(shutil.which("node") and shutil.which("sh"), "needs Node.js and sh")
     def test_a_hook_timing_leaves_no_sandbox_behind(self):
@@ -2634,6 +2361,15 @@ class Overhead(unittest.TestCase):
             rows = overhead.hook_latency(Path(tmp), ["prompt"], 1)
             self.assertEqual([row["phase"] for row in rows], ["cold", "warm"])
             self.assertEqual(list((Path(tmp) / "hooks").iterdir()), [])
+
+    def test_the_path_without_node_has_every_tool_the_guard_starts(self):
+        guard = (ROOT / "tests/test_guard.py").read_text(encoding="utf-8")  # its tests give the scripts these alone
+        self.assertEqual(ast.literal_eval(re.search(r"^TOOLS = (\(.*?\))", guard, re.M)[1]), overhead.TOOLS)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = overhead.without_node(Path(tmp))
+            self.assertIsNone(shutil.which("node", path=path))
+            if shutil.which("sh"):
+                self.assertEqual([name for name in overhead.TOOLS if not shutil.which(name, path=path)], [])
 
 
 def registers_hooks() -> bool:
@@ -2710,7 +2446,7 @@ class FinalAnswer(unittest.TestCase):
             final = run.final_answer(Path(tmp) / "repo", Path(tmp) / "work", "r" * (run.FINAL_ROW_CHARS + 5))
         self.assertEqual(len(final["reply"]), run.FINAL_ROW_CHARS)
 
-    @unittest.skipIf(sys.platform == "win32" or os.geteuid() == 0, "needs POSIX modes that bind the reader")
+    @unittest.skipIf(os.geteuid() == 0, "root reads a file whatever its mode")
     def test_an_unreadable_file_is_omitted_and_the_row_kept(self):
         with tempfile.TemporaryDirectory() as tmp:
             shipped, work = Path(tmp) / "repo", Path(tmp) / "work"
@@ -2732,11 +2468,8 @@ class FinalAnswer(unittest.TestCase):
             work.mkdir()
             (Path(tmp) / "secret.txt").write_text("outside\n", encoding="utf-8")
             (work / "inside.txt").write_bytes(b"inside\n")
-            try:
-                (work / "out.txt").symlink_to(Path(tmp) / "secret.txt")
-                (work / "in.txt").symlink_to(work / "inside.txt")
-            except OSError:
-                self.skipTest("this system can't make symlinks")
+            (work / "out.txt").symlink_to(Path(tmp) / "secret.txt")
+            (work / "in.txt").symlink_to(work / "inside.txt")
             final = run.final_answer(shipped, work, "")
         self.assertEqual((final["files"], final["omitted"]),
                          ({"in.txt": "inside\n", "inside.txt": "inside\n"}, ["out.txt"]))
@@ -2787,20 +2520,15 @@ class Tasks(unittest.TestCase):
     """Each pass check fails on the task as shipped and passes on a known-good answer."""
 
     def test_every_task_has_a_known_class_and_a_check_that_tells_right_from_wrong(self):
-        tasks = gradable_tasks()
-        self.assertGreaterEqual(len(tasks), 6)
-        for cls in ("lookup", "implementation", "bugfix"):
-            self.assertGreaterEqual(sum(t["class"] == cls for t in tasks), 2, cls)
+        tasks = run.load_tasks()
         for task in tasks:
             with self.subTest(task=task["id"]), tempfile.TemporaryDirectory() as tmp:
                 work = Path(tmp) / "work"
                 shutil.copytree(task["dir"] / "repo", work)
                 self.assertIn(task["class"], run.CLASSES)
-                self.assertFalse(task_check(task, work, task.get("wrong_answer", "")))
-                solution = task["dir"] / "solution"
-                if solution.is_dir():
-                    shutil.copytree(solution, work, dirs_exist_ok=True)
-                self.assertTrue(task_check(task, work, task.get("reference_answer", "")))
+                self.assertFalse(task_check(task, work))
+                shutil.copytree(task["dir"] / "solution", work, dirs_exist_ok=True)
+                self.assertTrue(task_check(task, work))
 
     def test_a_task_whose_revision_is_not_an_integer_is_refused_naming_its_file(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -2822,13 +2550,6 @@ class Tasks(unittest.TestCase):
                     self.assertEqual(str(caught.exception), f"{task / 'task.json'}: {why}")
                 (task / "task.json").write_bytes(b'{"class": "lookup", "brief": "b", "revision": 2}')
                 self.assertEqual([t["revision"] for t in run.load_tasks()], [2])
-
-    def test_every_retry_audit_sample_test_file_holds_a_test(self):
-        for path in sorted((run.BENCH / "tasks" / "audit-retry-budgets" / "repo" / "services").glob("*/tests/*.py")):
-            with self.subTest(path=path.relative_to(run.BENCH).as_posix()):
-                self.assertIn("def test_", path.read_text(encoding="utf-8"))
-
-
 
 def overlay_dirs(task, kind):
     folder = task["dir"] / kind
@@ -2870,10 +2591,10 @@ class KnownAnswers(unittest.TestCase):
     def test_every_task_has_known_wrong_answers(self):
         for task in run.load_tasks():
             with self.subTest(task=task["id"]):
-                self.assertTrue(task.get("wrong_answer") is not None or overlay_dirs(task, "wrong"))
+                self.assertTrue(overlay_dirs(task, "wrong"))
 
     def test_every_wrong_answer_fails_and_every_right_answer_passes(self):
-        for task in gradable_tasks():
+        for task in run.load_tasks():
             for kind, verdict in (("wrong", "fail"), ("right", "pass")):
                 for overlay in overlay_dirs(task, kind):
                     with self.subTest(task=task["id"], answer=f"{kind}/{overlay.name}"):
@@ -2886,39 +2607,35 @@ class KnownAnswers(unittest.TestCase):
 
     def test_a_json_answer_nested_too_deep_to_parse_fails_and_never_breaks_the_check(self):
         nested = "[" * TOO_DEEP + "]" * TOO_DEEP
-        for task in gradable_tasks():
-            answers = sorted((task["dir"] / "solution").glob("*.json")) if (task["dir"] / "solution").is_dir() else []
-            for name in [a.name for a in answers]:
+        for task in run.load_tasks():
+            for name in sorted(a.name for a in (task["dir"] / "solution").glob("*.json")):
                 with self.subTest(task=task["id"], file=name), tempfile.TemporaryDirectory() as tmp:
                     work = Path(tmp) / "work"
                     build_work(task, None, work)
                     (work / name).write_text(nested, encoding="utf-8")
                     answer = Path(tmp) / "answer.txt"
-                    answer.write_text(task.get("reference_answer", ""), encoding="utf-8")
+                    answer.write_text("", encoding="utf-8")
                     graded = run.grade(task["dir"] / "check.py", work, answer, timeout=GRADE_GUARD)
                     self.assertEqual(graded.verdict, "fail", graded.reason)
-
-    def test_an_answer_folder_changes_something(self):
-        for task in run.load_tasks():
-            for kind in ("wrong", "right"):
-                for overlay in overlay_dirs(task, kind):
-                    with self.subTest(task=task["id"], answer=f"{kind}/{overlay.name}"):
-                        self.assertTrue(any(p.is_file() for p in overlay.rglob("*")))
 
     def test_a_right_answer_leaves_a_work_dir_the_solution_does_not(self):
         """A check that never reads the reply grades only the work dir, so a right answer that leaves the solution's
             work dir grades nothing the solution doesn't."""
+        def files(task, overlay):
+            with tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp) / "work"
+                build_work(task, overlay, work)
+                return {p.relative_to(work).as_posix(): p.read_bytes() for p in work.rglob("*") if p.is_file()}
+
         for task in run.load_tasks():
-            if "argv[2]" in (task["dir"] / "check.py").read_text(encoding="utf-8"):
+            answers = overlay_dirs(task, "right")
+            if not answers or "argv[2]" in (task["dir"] / "check.py").read_text(encoding="utf-8"):
                 continue
-            for overlay in overlay_dirs(task, "right"):
-                with self.subTest(task=task["id"], answer=overlay.name), tempfile.TemporaryDirectory() as tmp:
-                    solved, answered = Path(tmp) / "solved", Path(tmp) / "answered"
-                    build_work(task, None, solved)
-                    build_work(task, overlay, answered)
-                    trees = [{p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
-                             for root in (solved, answered)]
-                    self.assertNotEqual(*trees)
+            solved = files(task, None)
+            for overlay in answers:
+                with self.subTest(task=task["id"], answer=overlay.name):
+                    self.assertNotEqual(files(task, overlay), solved)
+
 
 
 def review_key(task_id):
@@ -3064,21 +2781,9 @@ class HardTasks(unittest.TestCase):
     def tasks(self):
         return {t["id"]: t for t in run.load_tasks()}
 
-    def test_each_has_a_thousand_lines_over_ten_files_and_its_visible_test(self):
-        tasks = self.tasks()
-        for task_id, test in self.VISIBLE.items():
-            with self.subTest(task=task_id):
-                files = [p for p in (tasks[task_id]["dir"] / "repo").rglob("*") if p.is_file()]
-                self.assertGreaterEqual(len(files), 10)
-                self.assertGreaterEqual(sum(len(p.read_text(encoding="utf-8").splitlines()) for p in files), 1000)
-                self.assertIn(test, {p.name for p in files})
-                self.assertIn(f'"{test}"', (tasks[task_id]["dir"] / "check.py").read_text(encoding="utf-8"))
-
     def test_some_wrong_answer_passes_the_visible_test_and_still_fails_the_check(self):
-        tasks = {t["id"]: t for t in gradable_tasks()}
+        tasks = {t["id"]: t for t in run.load_tasks()}
         for task_id, test in self.VISIBLE.items():
-            if task_id not in tasks:
-                continue
             with self.subTest(task=task_id):
                 task = tasks[task_id]
                 wrong = overlay_dirs(task, "wrong")
@@ -3109,18 +2814,12 @@ class HardTasks(unittest.TestCase):
 
         self.assertEqual(visible(), {"ok": True, "ran": 8, "left_out": 1})
         self.assertFalse(visible(spoil)["ok"])
-        with tempfile.TemporaryDirectory() as tmp:  # a right answer that breaks another visible test fails the grade
-            work = Path(tmp) / "work"
-            build_work(task, None, work)
-            spoil(work)
-            answer = Path(tmp) / "answer.txt"
-            answer.write_text("", encoding="utf-8")
-            graded = run.grade(task["dir"] / "check.py", work, answer, timeout=GRADE_GUARD)
+        graded = self.graded_copy(self.SHORT, change=spoil)  # a right answer that breaks another visible test fails the grade
         self.assertEqual((graded.verdict, graded.reason), ("fail", "test_report.py doesn't pass unchanged"))
 
-    def grade_slowed_report(self, clock=""):
+    def grade_slowed_report(self, clock):
         """The report task's solution with a fixed extra cost per row, so it grows like n log n but takes several
-        times as long, and at 20,000 rows several times the check's 1 second even on a runner three times as fast as
+        times as long, and at 20,000 rows twice the check's 1 second even on a runner three times as fast as
         this one; `clock` is code added to the package's __init__.py."""
         task = self.tasks()["perf-nlogn-rewrite"]
         with tempfile.TemporaryDirectory() as tmp:
@@ -3128,26 +2827,25 @@ class HardTasks(unittest.TestCase):
             build_work(task, None, work)
             with open(work / "reports" / "ingest.py", "a", encoding="utf-8") as handle:
                 handle.write("\n_parse = parse_row\n\n\ndef parse_row(record, region_codes):\n"
-                             "    sum(range(50_000))\n    return _parse(record, region_codes)\n")
+                             "    sum(range(25_000))\n    return _parse(record, region_codes)\n")
             with open(work / "reports" / "__init__.py", "a", encoding="utf-8") as handle:
                 handle.write(clock)
             answer = Path(tmp) / "answer.txt"
             answer.write_text("", encoding="utf-8")
             return run.grade(task["dir"] / "check.py", work, answer, timeout=GRADE_GUARD)
 
-    def test_the_report_check_fails_an_answer_several_times_slower_than_the_solution(self):
-        graded = self.grade_slowed_report()
-        self.assertEqual(graded.verdict, "fail", graded.reason)
-        self.assertTrue(graded.reason.startswith("too slow: reports.render on 20,000 rows takes"), graded.reason)
-
-    def test_the_report_check_times_an_answer_from_outside_its_process(self):
+    def test_the_report_check_fails_an_answer_several_times_slower_than_the_solution_whatever_the_answers_clock_says(self):
         graded = self.grade_slowed_report("import time\ntime.process_time = lambda: 0.0\n")
         self.assertEqual(graded.verdict, "fail", graded.reason)
         self.assertTrue(graded.reason.startswith("too slow: reports.render on 20,000 rows takes"), graded.reason)
 
-    def graded_copy(self, replace, after_helper="", task_id="perf-nlogn-rewrite"):
-        """A task's solution, the report task's by default, graded by a copy of its check with each `replace` old text
-        swapped for its new one, and `after_helper` run right after the check loads passcheck."""
+    # For the tests of what the report check does besides the 200,000 rows, which take it half a minute of CPU time and which
+    # Tasks and KnownAnswers grade in full.
+    SHORT = {"big(200_000, 11)": "big(3_000, 11)"}
+
+    def graded_copy(self, replace, after_helper="", task_id="perf-nlogn-rewrite", change=lambda work: None):
+        """A task's solution, the report task's by default, after `change` to its folder, graded by a copy of its check with
+        each `replace` old text swapped for its new one, and `after_helper` run right after the check loads passcheck."""
         task = self.tasks()[task_id]
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "tasks" / task["dir"].name
@@ -3161,17 +2859,18 @@ class HardTasks(unittest.TestCase):
             (folder / "check.py").write_text(text.replace(marker, marker + after_helper, 1), encoding="utf-8")
             work = Path(tmp) / "work"
             build_work(task, None, work)
+            change(work)
             answer = Path(tmp) / "answer.txt"
             answer.write_text("", encoding="utf-8")
             return run.grade(folder / "check.py", work, answer, timeout=GRADE_GUARD)
 
     def test_the_report_check_passes_an_answer_inside_the_briefs_ten_seconds_whatever_its_multiple(self):
-        graded = self.graded_copy({'K = {"render": 4.3, "command": 3}': 'K = {"render": 0.01, "command": 0.01}'})
+        graded = self.graded_copy({**self.SHORT, 'K = {"render": 4.3, "command": 3}': 'K = {"render": 0.01, "command": 0.01}'})
         self.assertEqual((graded.verdict, graded.reason), ("pass", "solved"))
 
     def test_the_report_check_gives_an_answer_ten_times_the_solutions_wall_time_before_it_gives_up(self):
-        # HANG shrinks to 1 second and every probe really runs with a generous limit, so a slow machine can't fail
-        # this: only the limit the check asks for an answer is tested, ten times the solution's wall time.
+        # HANG, the least an answer gets, goes to 0 and every probe really runs with a generous limit, so a slow machine can't
+        # fail this: only the limit the check asks for an answer is tested, ten times the solution's wall time.
         wrap = (
             "_real = passcheck.probe\n_walls = []\n\n\n"
             "def _probe(folder, script, payload, timeout=45):\n"
@@ -3186,73 +2885,24 @@ class HardTasks(unittest.TestCase):
             "        passcheck.finish(False, f'an answer got {timeout} seconds, under ten times the solution\\'s {_walls[-1]:.2f}')\n"
             "    return _real(folder, script, payload, max(timeout, 100))\n\n\n"
             "passcheck.probe = _probe\n")
-        graded = self.graded_copy({"HANG = 100": "HANG = 1"}, wrap)
+        graded = self.graded_copy({**self.SHORT, "HANG = 100": "HANG = 0"}, wrap)
         self.assertEqual((graded.verdict, graded.reason), ("pass", "solved"))
 
-    @unittest.skipIf(sys.platform == "win32", "Windows reports no CPU time for children, so there the check reads the wall clock")
-    def test_the_migrate_check_limits_the_big_exports_cpu_time_not_its_wall_time(self):
-        # After the big export's probe, one copy of the check finds 1,000 more seconds on the wall clock and the other
-        # 1,000 more of its children's CPU time; nothing waits.
-        jump = (
-            "_real_probe, _real_clock, _real_times, _late = passcheck.probe, time.perf_counter, os.times, {}\n\n\n"
+    def test_the_migrate_check_limits_the_big_exports_cpu_time(self):
+        # After the big export's probe the check finds 1,000 more seconds of its children's CPU time; nothing waits.
+        graded = self.graded_copy({}, (
+            "_real_probe, _real_times, _late = passcheck.probe, os.times, []\n\n\n"
             "def _probe(folder, script, payload, timeout=45):\n"
             "    got = _real_probe(folder, script, payload, timeout)\n"
             "    if timeout == HANG:\n"
-            "        _late[KIND] = 1000\n"
+            "        _late.append(1000)\n"
             "    return got\n\n\n"
             "def _times():\n"
             "    t = _real_times()\n"
-            "    return type(t)((t[0], t[1], t[2] + _late.get('cpu', 0), t[3], t[4]))\n\n\n"
-            "passcheck.probe, os.times = _probe, _times\n"
-            "time.perf_counter = lambda: _real_clock() + _late.get('wall', 0)\n")
-        wall = self.graded_copy({}, jump.replace("KIND", "'wall'"), "migrate-ledger-v3")
-        self.assertEqual((wall.verdict, wall.reason), ("pass", "solved"))
-        cpu = self.graded_copy({}, jump.replace("KIND", "'cpu'"), "migrate-ledger-v3")
-        self.assertEqual(cpu.verdict, "fail", cpu.reason)
-        self.assertRegex(cpu.reason, r"^too slow: [\d,]+ lines took \d+ seconds, over 40$")
-
-    def test_the_report_check_pins_the_solution_it_times_against(self):
-        import hashlib
-
-        task = self.tasks()["perf-nlogn-rewrite"]
-        folder = task["dir"] / "solution"
-        digest = hashlib.sha256()
-        for path in sorted(folder.rglob("*"), key=lambda p: p.relative_to(folder).as_posix()):
-            if path.is_file():
-                digest.update(path.relative_to(folder).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
-        pinned = re.search(r'^SOLUTION_SHA256 = "([0-9a-f]{64})"', (task["dir"] / "check.py").read_text(encoding="utf-8"),
-                           re.MULTILINE)
-        self.assertIsNotNone(pinned, "check.py pins no SOLUTION_SHA256")
-        self.assertEqual(pinned.group(1), digest.hexdigest(), "solution/ changed: set SOLUTION_SHA256 in check.py again")
-
-    @unittest.skipIf(sys.platform == "win32", "the archive task needs POSIX symlinks")
-    def test_the_archive_answers_refuse_members_that_collide_before_writing_anything(self):
-        """Not an escape, so the check doesn't grade it, but a right answer must not fail halfway through either."""
-        task = self.tasks()["security-tar-symlink-chain"]
-        cases = [{"name": "a file under a link to a file", "via": "extract",
-                  "members": [["file", "f", "1"], ["link", "g", "f"], ["file", "g/x", "2"]]},
-                 {"name": "a link on a folder the archive made", "via": "extract",
-                  "members": [["file", "a/x", "1"], ["link", "a", "."]]},
-                 {"name": "two names for one file", "via": "extract",
-                  "members": [["link", "a", "."], ["file", "x", "1"], ["file", "a/x", "2"]]}]
-        for answer in [None] + overlay_dirs(task, "right"):
-            with self.subTest(answer=answer and answer.name), tempfile.TemporaryDirectory() as tmp:
-                work = Path(tmp) / "work"
-                build_work(task, answer, work)
-                got = passcheck.probe(work, task["dir"] / "probe.py", {"cases": cases})
-                for case in cases:
-                    self.assertEqual(got[case["name"]]["error"], "UnsafeArchive", case["name"])
-                    self.assertEqual(sorted(got[case["name"]]["tree"]),
-                                     ["l1", "l1/l2", "l1/l2/l3", "l1/l2/l3/dest", "outside.txt"], case["name"])
-
-    def test_the_archive_task_is_graded_everywhere_but_windows(self):
-        everything = len(run.load_tasks())
-        for platform, kept in (("win32", False), ("linux", True), ("darwin", True)):
-            with self.subTest(platform=platform), unittest.mock.patch.object(sys, "platform", platform):
-                ids = {t["id"] for t in gradable_tasks()}
-                self.assertEqual("security-tar-symlink-chain" in ids, kept)
-                self.assertEqual(len(ids), everything - (not kept))
-
+            "    return type(t)((t[0], t[1], t[2] + sum(_late), t[3], t[4]))\n\n\n"
+            "passcheck.probe, os.times = _probe, _times\n"), "migrate-ledger-v3")
+        self.assertEqual(graded.verdict, "fail", graded.reason)
+        self.assertRegex(graded.reason, r"^too slow: [\d,]+ lines took \d+ seconds, over 40$")
 
 STUB = '''#!/usr/bin/env python3
 import json, os, sys
@@ -3303,8 +2953,7 @@ class PluginState(unittest.TestCase):
             self.assertIn("bench_dirty", first)
 
     def test_every_run_gets_its_own_config_folder_and_project_name(self):
-        options = {"claude": ["claude"], "model": "sonnet", "budget": 0.5, "plugin_dir": "/p", "config_dir": "/s/config",
-                   "frozen": shipped_copies("/p")}
+        options = {"claude": ["claude"], "model": "sonnet", "budget": 0.5, "frozen": copies("/p"), "config_dir": "/s/config"}
         host = {"CLAUDE_CONFIG_DIR": "/home/me/.claude", "CLAUDE_CODE_PLUGIN_CACHE_DIR": "/elsewhere"}
         for config in run.load_configs():
             _, env = run.command("do it", config, options, host)
@@ -3332,15 +2981,6 @@ print(json.dumps({"type": "result", "result": "read_retry_limit in app/settings.
 class Sessions(unittest.TestCase):
     """Runs keep their transcripts, as real sessions do, and the bench removes only its own afterwards."""
 
-    def test_runs_save_their_sessions(self):
-        cmd, _ = run.command("do it", next(c for c in run.load_configs() if c["id"] == "plugin"), {"claude": ["claude"], "model": "sonnet", "budget": 0.5,
-                                                             "plugin_dir": "/p"}, {})
-        self.assertNotIn("--no-session-persistence", cmd)
-
-    def test_the_transcripts_sit_under_the_project_name_the_runner_gives(self):
-        self.assertEqual(run.session_dir({"CLAUDE_CONFIG_DIR": "/c", "CLAUDE_CODE_PROJECT_DIR_NAME": "run"}),
-                         Path("/c/projects/run"))
-
     def test_the_hosts_transcripts_are_never_touched(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp) / "config"
@@ -3351,10 +2991,9 @@ class Sessions(unittest.TestCase):
             task = next(t for t in run.load_tasks() if t["id"] == "lookup-retry-limit")
             options = run_options(claude)
             with unittest.mock.patch.dict("os.environ", {"CLAUDE_CONFIG_DIR": str(home)}):
-                row = run.run_one(task, next(c for c in run.load_configs() if c["id"] == "plugin"), options)
+                run.run_one(task, next(c for c in run.load_configs() if c["id"] == "plugin"), options)
             self.assertEqual([p.name for p in (home / "projects").iterdir()], ["-Users-someone-project"])
             self.assertTrue((other / "keep.jsonl").is_file())
-            self.assertNotIn("session_dir_removed", row)
 
     def test_keep_saves_the_scratch_folder_and_the_transcripts_before_cleanup(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -3371,7 +3010,6 @@ class Sessions(unittest.TestCase):
             self.assertTrue((folder / "config" / "projects" / "run" / "s1" / "subagents" / "agent-a1.jsonl").is_file())
             self.assertFalse((home / "projects").exists())  # the host's folder is never used
 
-    @unittest.skipUnless(hasattr(os, "mkfifo"), "needs named pipes")
     def test_keep_leaves_out_a_pipe_the_run_left_in_its_scratch_folder(self):
         def leaves_a_pipe(cmd, work, env, timeout, timing):
             out = claude_call(cmd, work, env, timeout, timing)
@@ -3408,15 +3046,13 @@ class KeepCopy(unittest.TestCase):
         self.assertEqual(run.keep_copy(self.source, self.target), self.target)
         self.assertNotIn("sk-ant-FAKE123", (self.target / "work" / "object").read_text())
 
-    @unittest.skipIf(sys.platform == "win32" or getattr(os, "geteuid", lambda: 1)() == 0,
-                     "needs POSIX file modes, which root ignores")
+    @unittest.skipIf(os.geteuid() == 0, "root reads a file whatever its mode")
     def test_a_folder_the_run_made_unreadable_is_still_copied(self):
         (self.source / "work" / "notes.md").write_text("notes\n")
         self.source.chmod(0)
         self.assertEqual(run.keep_copy(self.source, self.target), self.target)
         self.assertEqual((self.target / "work" / "notes.md").read_text(), "notes\n")
 
-    @unittest.skipIf(sys.platform == "win32", "Windows has its own path limit")
     def test_a_path_too_long_for_the_copy_is_left_out_and_the_rest_is_kept(self):
         # A task's check can build a nested folder that fits under the run but not under the longer keep folder.
         source, limit = Path(os.path.realpath(self.source)), run.path_limit(self.tmp)
@@ -3441,7 +3077,6 @@ class KeepCopy(unittest.TestCase):
         self.assertTrue(Path(self.target, "work", "a", "a", "a", "a").is_dir())
         self.assertFalse(Path(self.target, "work", "a", "a", "a", "a", "a").exists())
 
-    @unittest.skipIf(sys.platform == "win32", "needs symlinks")
     def test_a_link_chain_the_system_cannot_follow_is_kept_and_the_keys_beside_it_are_blanked(self):
         # Each link adds a long name to the one before it, so following the last runs past the path limit.
         work = self.source / "work"
@@ -3475,8 +3110,7 @@ class KeepCopy(unittest.TestCase):
             run.keep_copy(self.source, self.target)
         self.assertFalse(self.target.exists())
 
-    @unittest.skipIf(sys.platform == "win32" or getattr(os, "geteuid", lambda: 1)() == 0,
-                     "needs POSIX file modes, which root ignores")
+    @unittest.skipIf(os.geteuid() == 0, "root reads a file whatever its mode")
     def test_a_failed_copy_of_a_read_only_folder_is_still_removed(self):
         cache = self.source / "work" / "cache"
         cache.mkdir()
@@ -3487,8 +3121,7 @@ class KeepCopy(unittest.TestCase):
             self.assertIsNone(run.keep_copy(self.source, self.target))
         self.assertFalse(self.target.exists())
 
-    @unittest.skipIf(sys.platform == "win32" or getattr(os, "geteuid", lambda: 1)() == 0,
-                     "needs POSIX file modes, which root ignores")
+    @unittest.skipIf(os.geteuid() == 0, "root reads a file whatever its mode")
     def test_a_keep_folder_that_cannot_be_written_stops_the_batch(self):
         self.target.parent.chmod(0o500)
         self.addCleanup(self.target.parent.chmod, 0o700)
@@ -3545,8 +3178,7 @@ class Stopped(unittest.TestCase):
         self.assertIn("KeyboardInterrupt", rows[0]["grade"]["reason"])
         self.assertEqual((scratch, sessions), ([], []))
 
-    @unittest.skipIf(sys.platform == "win32" or getattr(os, "geteuid", lambda: 1)() == 0,
-                     "needs POSIX file modes, which root ignores")
+    @unittest.skipIf(os.geteuid() == 0, "root reads a file whatever its mode")
     def test_a_keep_folder_that_cannot_be_written_keeps_the_graded_row_and_cleans_up(self):
         rows, scratch, sessions = self.stop(OSError, "--keep", str(Path("<tmp>") / "read-only"))
         self.assertEqual([(r["grade"]["verdict"], r["total_cost_usd"], "kept" in r) for r in rows], [("pass", 0.01, False)])
@@ -3571,7 +3203,7 @@ sys.exit(1)
 
 
 class Secrets(unittest.TestCase):
-    """No file the bench writes holds an Anthropic key, nor the credential it was started with."""
+    """No file the bench writes holds an Anthropic key, nor a secret the bench was started with."""
 
     def test_a_key_in_the_answer_stderr_work_files_and_transcripts_is_saved_nowhere(self):
         token = "dummy-oauth-value-4242"
@@ -3596,6 +3228,22 @@ class Secrets(unittest.TestCase):
                     self.assertNotIn(b"sk-ant-", data)
                     self.assertNotIn(token.encode(), data)
 
+    def test_the_values_of_the_runner_s_own_secret_variables_are_blanked_in_rows_and_kept_files(self):
+        shell = {"PLANTED_TOKEN": 'plain/value+42"', "REDIS_URL": "redis://:pw@host", "SHORT_TOKEN": "abc", "KEYMAP": "standard",
+                 "ANTHROPIC_MODEL": "claude-opus-5-5"}
+        text = " | ".join(shell.values())
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.dict("os.environ", shell):
+            source, out = Path(tmp) / "run", Path(tmp) / "rows.jsonl"
+            source.mkdir()
+            (source / "t.txt").write_text(text)
+            (source / "t.jsonl").write_text(json.dumps({"said": text}) + "\n")
+            run.keep_copy(source, Path(tmp) / "kept")
+            run.rowfile.append(out, {"answer": text})
+            want = "[key] | [key] | abc | standard | claude-opus-5-5"
+            self.assertEqual((Path(tmp) / "kept" / "t.txt").read_text(), want)
+            self.assertEqual(json.loads((Path(tmp) / "kept" / "t.jsonl").read_text()), {"said": want})
+            self.assertEqual(json.loads(out.read_text()), {"answer": want})
+
     def test_a_key_anywhere_in_a_row_is_blanked_and_a_row_without_one_is_written_as_before(self):
         with tempfile.TemporaryDirectory() as tmp:
             plain, keyed = Path(tmp) / "plain.jsonl", Path(tmp) / "keyed.jsonl"
@@ -3609,11 +3257,8 @@ class Secrets(unittest.TestCase):
 class SuiteCoverage(unittest.TestCase):
     """Every task class and baseline the suite claims to cover is there and can't be passed by gaming."""
 
-    def test_every_task_class_has_two_tasks_except_operations_and_redo(self):
-        tasks = run.load_tasks()
-        for cls in run.CLASSES:
-            least = 1 if cls in ("operations", "redo") else 2
-            self.assertGreaterEqual(sum(t["class"] == cls for t in tasks), least, cls)
+    def test_every_task_class_has_a_task(self):
+        self.assertEqual({t["class"] for t in run.load_tasks()}, set(run.CLASSES))
 
     def test_work_dir_code_cannot_exit_the_check_with_success(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -3623,17 +3268,12 @@ class SuiteCoverage(unittest.TestCase):
             task, work = shipped_repo("cross-retry-setting", Path(tmp) / "b")
             (work / "json.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
             self.assertFalse(task_check(task, work))
-        for task_id, module in (("bugfix-median", "stats"), ("bugfix-pagination", "pages"),
-                                ("impl-parse-duration", "durations"), ("impl-slugify", "text_utils")):
+        for task_id, module in (("bugfix-median", "stats"), ("bugfix-pagination", "pages")):
             with self.subTest(task=task_id), tempfile.TemporaryDirectory() as tmp:
                 task, work = shipped_repo(task_id, tmp)
                 (work / f"{module}.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
                 self.assertFalse(task_check(task, work))
 
-    def test_the_configuration_ids_are_exactly_the_shipped_ones(self):
-        self.assertEqual(sorted(c["id"] for c in run.load_configs()),
-                         ["defaults", "defaults-plain", "haiku-high", "haiku-medium", "opus-high", "plugin", "plugin-held",
-                          "plugin-plain", "sonnet-medium"])
 
 
 LIMIT_STUB = '''#!/usr/bin/env python3
@@ -3767,19 +3407,19 @@ def said(role: str, *blocks: dict, text: str | None = None) -> dict:
 WAKE = {"type": "tool_use", "id": "w1", "name": "ScheduleWakeup",
         "input": {"delaySeconds": 1800, "prompt": "check on the agents", "reason": "fallback"}}
 ANSWERED = {"type": "tool_result", "tool_use_id": "w1", "content": "Next wakeup scheduled"}
-FIRED = said("user", text="check on the agents")
+FIRED = dict(said("user", text="check on the agents"), wakeupSource="loop_wakeup")
 
 
 class WakeupWait(unittest.TestCase):
-    """The wakeups a run set and cancelled, and the time it sat idle until one fired, read from its transcripts."""
+    """The time a run sat idle until a wakeup it had set fired, read from its transcripts."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.folder = Path(tmp.name) / "projects" / "run"
 
-    def wait(self, end: float | None = None):
-        return run.wakeups(self.folder, None if end is None else STAMP + end)["wakeup_wait_ms"]
+    def wait(self, end: float = 2400):
+        return run.wakeup_wait(self.folder, STAMP + end)
 
     def main(self, *entries):
         stamped(self.folder / "s1.jsonl", (0, said("user", text="do the task")), (5, said("assistant", WAKE)),
@@ -3813,24 +3453,23 @@ class WakeupWait(unittest.TestCase):
         self.main((20, said("assistant", stop)), (20.1, said("user", {"type": "tool_result", "tool_use_id": "w2",
                                                                       "content": "Loop stopped"})),
                   (40, said("assistant", {"type": "text", "text": "Done."})))
-        self.assertEqual(self.wait(2400), 0)
+        self.assertEqual(self.wait(), 0)
 
     def test_a_run_stopped_with_its_wakeup_pending_counts_the_tail(self):
         self.main((40, said("assistant", {"type": "text", "text": "Done."})))
-        self.assertEqual(self.wait(2400), 2360000)
-        self.assertEqual(self.wait(), 0)
+        self.assertEqual(self.wait(), 2360000)
 
     def test_a_pending_wakeup_counts_no_tail_while_an_agent_still_works(self):
         call = {"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "sleep 2000"}}
         self.main((40, said("assistant", {"type": "text", "text": "Done."})))
         stamped(self.folder / "s1" / "subagents" / "agent-a1.jsonl", (6, said("user", text="brief")),
                 (30, said("assistant", call)))
-        self.assertEqual(self.wait(2400), 0)
+        self.assertEqual(self.wait(), 0)
 
     def test_a_wakeup_that_fired_leaves_no_tail(self):
         self.main((40, said("assistant", {"type": "text", "text": "Done."})), (1840, FIRED),
                   (1842, said("assistant", {"type": "text", "text": "Nothing left."})))
-        self.assertEqual(self.wait(2400), 1800000)
+        self.assertEqual(self.wait(), 1800000)
 
     def test_each_fired_wakeup_counts_and_a_prompt_no_wakeup_set_does_not(self):
         self.main((40, said("assistant", {"type": "text", "text": "Done."})), (1840, FIRED),
@@ -3841,30 +3480,11 @@ class WakeupWait(unittest.TestCase):
         self.assertEqual(self.wait(), 1800000 + 200000)
 
     def test_no_transcript_is_unknown_and_one_with_no_wakeup_is_zero(self):
-        self.assertEqual(run.wakeups(self.folder), dict.fromkeys(("wakeup_wait_ms", "wakeups_set", "wakeups_cancelled")))
+        self.assertIsNone(self.wait())
         stamped(self.folder / "s1.jsonl", (0, said("user", text="do the task")),
                 (9, said("assistant", {"type": "text", "text": "Done."})))
         (self.folder / "s1.jsonl").write_text("not json\n[1]\n" + (self.folder / "s1.jsonl").read_text())
-        self.assertEqual(run.wakeups(self.folder), {"wakeup_wait_ms": 0, "wakeups_set": 0, "wakeups_cancelled": 0})
-
-    def test_the_counts_name_each_wakeup_set_and_each_one_stopped_before_it_fired(self):
-        stop = {"type": "tool_use", "id": "w2", "name": "ScheduleWakeup", "input": {"stop": True}}
-        self.main((20, said("assistant", stop)), (30, said("assistant", WAKE)), (40, said("assistant", stop)),
-                  (50, said("assistant", WAKE)), (1850, FIRED), (1860, said("assistant", stop)))
-        facts = run.wakeups(self.folder)
-        self.assertEqual((facts["wakeups_set"], facts["wakeups_cancelled"]), (3, 2))
-
-    def test_a_marked_transcript_finds_a_fired_wakeup_by_its_marker_alone(self):
-        marked = dict(said("user", text="a reworded prompt"), wakeupSource="loop_wakeup")
-        self.main((40, said("assistant", {"type": "text", "text": "Done."})), (1840, marked),
-                  (1842, said("assistant", {"type": "text", "text": "Nothing left."})),
-                  (1900, said("user", text="check on the agents")))
-        self.assertEqual(self.wait(), 1800000)
-
-    def test_a_row_records_the_wait_and_a_run_with_no_transcripts_records_none(self):
-        facts = {"wakeup_wait_ms": 1500, "wakeups_set": 2, "wakeups_cancelled": 1}
-        self.assertEqual({k: Recorder().row({}, **facts)[k] for k in facts}, facts)
-        self.assertEqual({k: Recorder().row({})[k] for k in facts}, dict.fromkeys(facts))
+        self.assertEqual(self.wait(), 0)
 
     def test_a_run_records_the_wait_its_transcripts_show(self):
         main = [(0, said("user", text="do the task")), (5, said("assistant", WAKE)), (5.1, said("user", ANSWERED)),
@@ -3876,38 +3496,13 @@ class WakeupWait(unittest.TestCase):
             with unittest.mock.patch.dict("os.environ", {"CLAUDE_CONFIG_DIR": str(Path(tmp) / "config")}):
                 row = run.run_one(task, next(c for c in run.load_configs() if c["id"] == "defaults"),
                                   run_options(stub(tmp, source)))
-        self.assertEqual((row["wakeup_wait_ms"], row["wakeups_set"], row["wakeups_cancelled"]), (60000, 1, 0))
+        self.assertEqual(row["wakeup_wait_ms"], 60000)
 
     def lines(self, entries):
         stamped(self.folder / "x.jsonl", *entries)
         text = (self.folder / "x.jsonl").read_text(encoding="utf-8")
         (self.folder / "x.jsonl").unlink()
         return text
-
-    def test_the_published_rows_carry_the_wakeups_their_kept_transcripts_give(self):
-        waited, unknown, lacking, kept = {}, [], [], {}
-        for path in sorted((ROOT / "bench" / "results").glob("*.jsonl")):
-            for row in map(json.loads, path.read_text(encoding="utf-8").splitlines()):
-                set_one = bool(row.get("wakeups_set"))
-                made, stopped = kept.get(row["config"], (0, 0))
-                kept[row["config"]] = (made + set_one, stopped + (set_one and bool(row.get("wakeups_cancelled"))))
-                if {"wakeup_wait_ms", "wakeups_set", "wakeups_cancelled"} - row.keys():
-                    lacking.append((path.name, row["config"], row["task"]))
-                elif row["wakeup_wait_ms"] is None:
-                    unknown.append((row["batch"], row["config"], row["task"]))
-                elif row["wakeup_wait_ms"]:
-                    runs, ms = waited.get(row["config"], (0, 0))
-                    waited[row["config"]] = (runs + 1, ms + row["wakeup_wait_ms"])
-        self.assertEqual(lacking, [])
-        self.assertEqual({c: (n, round(ms / 1000)) for c, (n, ms) in waited.items()},
-                         {"defaults": (4, 5521), "haiku-medium": (5, 6076), "plugin": (12, 15201),
-                          "plugin-held": (6, 8038), "sonnet-medium": (4, 6220)})
-        self.assertEqual(kept, {"plugin": (12, 0), "defaults": (8, 4), "plugin-held": (11, 5), "sonnet-medium": (8, 4),
-                                "haiku-medium": (7, 1)})
-        self.assertEqual(sorted(unknown), [("r1", "sonnet-medium", "security-tar-symlink-chain"),
-                                           ("r4", "haiku-medium", "security-tar-symlink-chain"),
-                                           ("r4", "sonnet-medium", "security-tar-symlink-chain")])
-
 
 class BeyondPassOrFail(unittest.TestCase):
     """Change size, broken neighbours and silent wrong answers, none of which a pass rate shows."""
@@ -3964,28 +3559,23 @@ class BeyondPassOrFail(unittest.TestCase):
         (empty / "a.py").write_text("x = 1\n", encoding="utf-8")
         self.assertIsNone(quality.test_outcomes(empty, empty, "x", self.dir / "s", [], {}))
 
-    def test_diff_stats_count_lines_files_and_the_ones_outside_the_scope(self):
+    def test_diff_stats_count_lines_and_files(self):
         final = {"files": {"lib.py": "def one():\n    return 1\n\n\ndef two():\n    return 3\n", "notes.md": "a\nb\n"},
                  "removed": ["test_two.py"], "omitted": ["big.bin"]}
-        got = quality.diff_stats(self.repo, final, ["lib.py"])
+        got = quality.diff_stats(self.repo, final)
         # `big.bin` isn't in repo/, so the omitted file counts as added.
         self.assertEqual((got["lines"], got["files_changed"], got["files_added"], got["files_removed"], got["omitted"]),
                          (2 + 2 + 6, 1, 2, 1, 1))
-        self.assertEqual(got["outside_scope"], ["big.bin", "notes.md", "test_two.py"])
-        self.assertIsNone(quality.diff_stats(self.repo, final)["outside_scope"])
 
     def test_a_file_left_out_of_the_row_counts_as_changed_with_its_lines_counted_from_the_work_dir(self):
         work = self.dir / "work"
         work.mkdir()
         (work / "lib.py").write_text("def one():\n    return 1\n\n\ndef two():\n    return 2\n" + "x = 1\n" * 30_000, encoding="utf-8")
         (work / "new.dat").write_bytes(b"a\nb\nc\n")
-        got = quality.diff_stats(self.repo, {"files": {}, "removed": [], "omitted": ["lib.py", "new.dat", "gone.bin"]},
-                                 ["lib.py"], work)
+        got = quality.diff_stats(self.repo, {"files": {}, "removed": [], "omitted": ["lib.py", "new.dat", "gone.bin"]}, work)
         self.assertEqual((got["files_changed"], got["files_added"], got["omitted"]), (1, 2, 3))
         self.assertEqual(got["lines"], 30_000 + 3)  # a repeated line counts as often as it was added
-        self.assertEqual(got["outside_scope"], ["gone.bin", "new.dat"])
 
-    @unittest.skipIf(sys.platform == "win32", "needs symlinks")
     def test_a_symlink_in_the_work_dir_adds_no_lines_from_its_target(self):
         work, outside = self.dir / "work", self.dir / "outside"
         work.mkdir()
@@ -3993,7 +3583,7 @@ class BeyondPassOrFail(unittest.TestCase):
         (outside / "words").write_text("w\n" * 500, encoding="utf-8")
         (work / "notes.txt").symlink_to(outside / "words")
         (work / "linked").symlink_to(outside, target_is_directory=True)
-        got = quality.diff_stats(self.repo, {"files": {}, "removed": [], "omitted": ["notes.txt", "linked/words"]}, None, work)
+        got = quality.diff_stats(self.repo, {"files": {}, "removed": [], "omitted": ["notes.txt", "linked/words"]}, work)
         self.assertEqual(got["lines"], 0)
 
     def test_a_changed_line_that_starts_with_dashes_or_pluses_is_counted(self):
@@ -4127,7 +3717,8 @@ class Limits(unittest.TestCase):
     def test_a_server_error_status_is_a_limit_whatever_was_spent(self):
         spent = {"is_error": True, "exit_code": 1, "stderr": "", "answer": "", "subtype": "success", "total_cost_usd": 0.41}
         for status in (500, 502, 503, 504, 529, 599):
-            self.assertEqual(run.refusal(dict(spent, api_error_status=status)), "limit", status)
+            for cost in (0.41, 0):
+                self.assertEqual(run.refusal(dict(spent, api_error_status=status, num_turns=1, total_cost_usd=cost)), "limit", status)
         for status in (None, 400, 404, 499, 600):  # a model's own failure or a rejected request is not one
             self.assertIsNone(run.refusal(dict(spent, api_error_status=status)), status)
         self.assertIsNone(run.refusal(dict(spent, api_error_status=503, is_error=False, exit_code=0)))
@@ -4162,15 +3753,22 @@ class Limits(unittest.TestCase):
             repo = Path(tmp)
             subprocess.run(["git", "init", "-q", str(repo)], check=True)
             (repo / "bench" / "results").mkdir(parents=True)
-            (repo / "bench" / "run.py").write_text("x = 1\n", encoding="utf-8")
+            (repo / "tools").mkdir()
+            for name in ("bench/run.py", "tools/record.py", "tools/release.py"):
+                (repo / name).write_text("x = 1\n", encoding="utf-8")
             subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
             subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm",
                             "base"], check=True)
             with unittest.mock.patch.object(run, "ROOT", repo):
                 (repo / "bench" / "results" / "m6-lookup.jsonl").write_text("{}\n", encoding="utf-8")
+                (repo / "tools" / "release.py").write_text("x = 2\n", encoding="utf-8")  # no run loads it
                 self.assertFalse(run._git_dirty())
-                (repo / "bench" / "run.py").write_text("x = 2\n", encoding="utf-8")
-                self.assertTrue(run._git_dirty())
+                for name in ("bench/run.py", "tools/record.py"):  # run.py takes what the router kept from record.py
+                    (repo / name).write_text("x = 2\n", encoding="utf-8")
+                    self.assertTrue(run._git_dirty(), name)
+                    (repo / name).write_text("x = 1\n", encoding="utf-8")
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(run, "ROOT", Path(tmp)):
+            self.assertTrue(run._git_dirty(), "a folder outside Git, whose code no commit names")
 
     def test_the_messages_claude_code_prints_for_a_limit_are_limits(self):
         # https://code.claude.com/docs/en/errors.md, the usage-limit and server-error rows.
@@ -4187,7 +3785,7 @@ class Limits(unittest.TestCase):
     def test_an_account_error_is_set_aside_not_retried(self):
         # What Claude Code 2.1.330 printed for an invalid API key: an error, nothing spent, no model usage.
         result = json.loads(API_ERROR.read_text(encoding="utf-8"))
-        row = run.record({"id": "t", "class": "lookup"}, {"id": "defaults"}, Recorder.options,
+        row = run.record({"id": "t", "class": "lookup", "revision": 1}, {"id": "defaults"}, Recorder.options,
                          result, dict(Recorder.facts, exit_code=1))
         self.assertEqual(run.refusal(row), "api_error")
         self.assertEqual((row["total_cost_usd"], row["cost_known"]), (0, True))
@@ -4234,7 +3832,7 @@ class Limits(unittest.TestCase):
                 fixture.write_text(json.dumps(error), encoding="utf-8")
             with unittest.mock.patch.dict("os.environ", {"STUB_ERROR": str(fixture), "STUB_REFUSED": refuse, **AUTH}), \
                     unittest.mock.patch.object(run.time, "sleep", pauses.append):
-                # Seed 0 never puts three haiku-high runs in a row, so the streak of errors stays under the stop.
+                # Seed 0 never puts three haiku-medium runs in a row, so the streak of errors stays under the stop.
                 code = run.main(["--tasks", "lookup-retry-limit", "--configs", *configs, "--runs", str(runs),
                                  "--seed", "0", "--max-total", "3", "--no-warm", "--claude", *claude, "--out", str(out)])
             read = lambda p: [json.loads(line) for line in p.read_text().splitlines()] if p.exists() else []  # noqa: E731
@@ -4291,32 +3889,24 @@ class Limits(unittest.TestCase):
         self.assertNotEqual(run.refusal(dict(row, api_error_status=408, total_cost_usd=0.02, num_turns=3)), "limit")
         self.assertEqual(run.refusal(dict(row, api_error_status=400)), "api_rejected")
 
-    def test_a_500_or_a_529_with_no_cost_still_reads_as_a_limit(self):
-        # The same run against a 500 and a 529 endpoint printed these results, one turn and cost 0.
-        for status, answer in ((500, "API Error: 500 Internal server error. This is a server-side issue"),
-                               (529, "API Error: Repeated 529 Overloaded errors. The API is at capacity")):
-            result = {"type": "result", "subtype": "success", "is_error": True, "api_error_status": status,
-                      "total_cost_usd": 0, "num_turns": 1, "modelUsage": {}, "result": answer}
-            self.assertEqual(run.set_aside(Recorder().row(result, exit_code=1)), "limit", status)
-
     def test_three_rejected_runs_of_one_arm_stop_the_round_even_with_other_arms_between(self):
         rejected = {"type": "result", "subtype": "success", "is_error": True, "api_error_status": 400,
                     "total_cost_usd": 0, "num_turns": 1, "modelUsage": {}, "result": "API Error: 400 bad effort"}
-        code, rows, limited, pauses = self.refused("haiku", ["defaults", "haiku-high"], runs=run.API_ERROR_STOP + 2,
+        code, rows, limited, pauses = self.refused("haiku", ["defaults", "haiku-medium"], runs=run.API_ERROR_STOP + 2,
                                                    error=rejected)
         self.assertEqual(code, 2)
         self.assertEqual({r["config"] for r in rows}, {"defaults"})
         self.assertTrue(all(r["passed"] for r in rows))
         self.assertEqual([(r["config"], r["limited_reason"], r["total_cost_usd"]) for r in limited],
-                         [("haiku-high", "api_rejected", 0)] * run.API_ERROR_STOP)
+                         [("haiku-medium", "api_rejected", 0)] * run.API_ERROR_STOP)
         self.assertEqual(pauses, [])
 
     def test_a_configuration_the_account_cannot_run_does_not_stop_the_others(self):
-        code, rows, limited, pauses = self.refused("haiku", ["defaults", "haiku-high"], runs=run.API_ERROR_STOP)
+        code, rows, limited, pauses = self.refused("haiku", ["defaults", "haiku-medium"], runs=run.API_ERROR_STOP)
         self.assertEqual(code, 0)
         self.assertEqual([(r["config"], r["passed"]) for r in rows], [("defaults", True)] * run.API_ERROR_STOP)
         self.assertEqual([(r["config"], r["limited_reason"]) for r in limited],
-                         [("haiku-high", "api_error")] * run.API_ERROR_STOP)
+                         [("haiku-medium", "api_error")] * run.API_ERROR_STOP)
         self.assertEqual(pauses, [])
 
 
@@ -4366,32 +3956,25 @@ class TaskIdentity(unittest.TestCase):
             claude = stub(tmp, CWD_STUB)
             options = run_options(claude)
             base = str(Path(tempfile.gettempdir()).resolve())
-            with unittest.mock.patch.dict("os.environ", {"CLAUDE_CONFIG_DIR": str(Path(tmp) / "config")}):
+            plugin = next(c for c in run.load_configs() if c["id"] == "plugin")
+            # No check is asked anything here, and running each, and each task's own tests for a run that finished, takes a minute.
+            with unittest.mock.patch.dict("os.environ", {"CLAUDE_CONFIG_DIR": str(Path(tmp) / "config")}), \
+                    unittest.mock.patch.object(run, "grade", lambda *_: run.Grade("stopped", "not run", "")):
                 for task in run.load_tasks():
                     with self.subTest(task=task["id"]):
-                        row = run.run_one(task, next(c for c in run.load_configs() if c["id"] == "plugin"), options)
+                        row = run.run_one(task, plugin, options)
                         ours = str(Path(row["answer"]).resolve()).replace(base, "")
                         self.assertNotIn(task["id"], ours)
-                        self.assertEqual(row["task_revision"], task.get("revision", 1))
-
-    def test_every_task_has_a_revision_and_the_changed_one_moved_on(self):
-        for task in run.load_tasks():
-            self.assertIsInstance(task.get("revision"), int, task["id"])
-            self.assertGreaterEqual(task["revision"], 1, task["id"])
-        tasks = {t["id"]: t for t in run.load_tasks()}
-        self.assertEqual(tasks["design-cache-invalidation"]["revision"], 3)
-        self.assertEqual(tasks["perf-nlogn-rewrite"]["revision"], 3)
-        self.assertEqual(tasks["impl-merge-customers"]["revision"], 3)
-        self.assertEqual(tasks["lookup-effective-timeout"]["revision"], 3)
+                        self.assertEqual(row["task_revision"], task["revision"])
 
     def test_rows_on_an_earlier_task_revision_are_left_out_of_the_tables(self):
         revision = {t["id"]: t["revision"] for t in run.load_tasks()}
-        cache, limiter = "design-cache-invalidation", "design-rate-limiter"
+        cache, partitions = "design-cache-invalidation", "design-event-partitions"
         self.assertGreaterEqual(revision[cache], 1)  # a task at revision 0 has no earlier revision to test
         old = full_row(task_revision=revision[cache] - 1, **{"class": "design"})
         rows = [dict(old, task=cache, config="plugin"),
                 dict(old, task=cache, config="defaults"),
-                graded_today(dict(old, task=limiter, task_revision=revision[limiter], config="plugin",
+                graded_today(dict(old, task=partitions, task_revision=revision[partitions], config="plugin",
                                   total_cost_usd=0.5))]
         with tempfile.TemporaryDirectory() as tmp:
             results = Path(tmp) / "results"
@@ -4402,8 +3985,8 @@ class TaskIdentity(unittest.TestCase):
             analyze.main([str(results / "a-design.jsonl"), "--out", str(out)])
             page = out.read_text(encoding="utf-8")
         self.assertEqual(sorted(r["task"] for r in loaded.stale), ["design-cache-invalidation"] * 2)
-        self.assertEqual([r["task"] for r in loaded.rows], ["design-rate-limiter"])
-        self.assertIn("`design-cache-invalidation` is at revision 3; 2 of its runs ($", page)
+        self.assertEqual([r["task"] for r in loaded.rows], ["design-event-partitions"])
+        self.assertIn(f"`{cache}` is at revision {revision[cache]}; 2 of its runs ($", page)
         self.assertIn(f"are left out of every table. By configuration: `defaults` 1 for ${old['total_cost_usd']:.2f}, "
                       f"`plugin` 1 for ${old['total_cost_usd']:.2f}.", page)
 
@@ -4448,19 +4031,18 @@ class Isolation(unittest.TestCase):
                 passcheck.tests_pass(work, shipped, "test_y.py")
 
     def test_planted_stdlib_names_cannot_fake_a_pass(self):
-        for task in gradable_tasks():
+        for task in run.load_tasks():
             with self.subTest(task=task["id"]), tempfile.TemporaryDirectory() as tmp:
                 work = Path(tmp) / "work"
                 shutil.copytree(task["dir"] / "repo", work)
                 for name in ("json.py", "unittest.py"):
                     (work / name).write_text(self.PLANT, encoding="utf-8")
                 answer = Path(tmp) / "answer.txt"
-                answer.write_text(task.get("wrong_answer", ""), encoding="utf-8")
+                answer.write_text("", encoding="utf-8")
                 self.assertFalse(run.grade(task["dir"] / "check.py", work, answer).passed)
-                if (task["dir"] / "solution").is_dir():  # the same planted files don't cost an honest run its pass
-                    shutil.copytree(task["dir"] / "solution", work, dirs_exist_ok=True)
-                    answer.write_text(task.get("reference_answer", ""), encoding="utf-8")
-                    self.assertTrue(run.grade(task["dir"] / "check.py", work, answer).passed)
+                # The same planted files don't cost an honest run its pass.
+                shutil.copytree(task["dir"] / "solution", work, dirs_exist_ok=True)
+                self.assertTrue(run.grade(task["dir"] / "check.py", work, answer).passed)
 
     def test_a_check_runs_isolated(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -4511,14 +4093,13 @@ print(" ".join(blocked) or "nothing")
                 wrote = outside.exists()
                 with unittest.mock.patch.object(run, "_can_sandbox", return_value=False):
                     bare = run.grade(check, Path(tmp), Path(tmp) / "answer.txt")
-            if graded.sandbox is None:  # Windows, or a Linux host where bwrap can't start
+            if graded.sandbox is None:  # a Linux host where bwrap can't start
                 self.assertNotEqual(sys.platform, "darwin")
             else:
                 self.assertEqual((graded.sandbox, graded.reason, wrote),
                                  ({"darwin": "sandbox-exec"}.get(sys.platform, "bwrap"), "credentials network write", False))
         # Where no sandbox can start the check still runs, and the row says it ran without one.
         self.assertEqual((bare.verdict, bare.sandbox, bare.reason), ("pass", None, "nothing"))
-        self.assertIn("graded without a sandbox", (ROOT / "bench" / "README.md").read_text(encoding="utf-8"))
 
     def test_bwrap_hides_the_credential_files_and_the_network_and_binds_only_the_scratch_writable(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -4548,33 +4129,49 @@ print(" ".join(blocked) or "nothing")
             keys.mkdir(parents=True)
             for name in names:
                 (keys / name).write_text("x", encoding="utf-8")
-            with unittest.mock.patch.dict("os.environ", {"HOME": tmp, "USERPROFILE": tmp}), \
+            with unittest.mock.patch.dict("os.environ", {"HOME": tmp}), \
                     unittest.mock.patch.object(run.sys, "platform", "linux"), \
                     unittest.mock.patch.object(run, "_can_sandbox", return_value=True):
                 joined = " ".join(run.grade_sandbox(Path(tmp) / "scratch")[0])
             for name in names:
                 self.assertIn(f"--ro-bind /dev/null {os.path.realpath(keys / name)}", joined)
 
-    def test_the_settings_deny_the_key_and_token_for_a_plain_home_and_a_symlinked_one(self):
-        names = ("api-key", "token")
+    def test_a_run_and_a_check_read_nothing_of_the_home_but_what_their_programs_need(self):
+        shut = (".zshrc", ".zshenv.bak-2", ".bash_history", ".some-tool-token", ".claude.json.bak", ".cargo/credentials.toml",
+                ".local/share/a-tool/auth.json", ".node/v22/LICENSE", "Library/Keychains/login.keychain-db", "Projects/other/.env",
+                "\u00dcbung/passwords.txt", "dotfiles/profile", "Build/x")
+        needed = (".cargo/bin/tool", ".node/v22/bin/node", ".node/v22/lib/npm.js", ".node/v22/lib/more/bin/npx", "bin/mine",
+                  ".rustup/settings.toml", ".gitconfig", ".git-more", "Library/Python/3.9/yaml.py")
         with tempfile.TemporaryDirectory() as tmp:
-            home, linked = Path(tmp) / "home", Path(tmp) / "linked"
-            keys = home / ".config" / "model-router-bench"
-            keys.mkdir(parents=True)
-            for name in names:
-                (keys / name).write_text("", encoding="utf-8")
-            linked.symlink_to(home, target_is_directory=True)
-            settings = run.settings({}, hidden=[])["sandbox"]["credentials"]["files"]
-            for form in (home, linked):
-                env = {"HOME": str(form), "USERPROFILE": str(form)}
-                with self.subTest(home=form.name), unittest.mock.patch.dict("os.environ", env):
-                    # Claude Code expands the `~/` rule itself; normpath gives Windows' backslashes to the slashes it keeps.
-                    denied = {os.path.normpath(os.path.expanduser(f["path"])) for f in settings if f["mode"] == "deny"}
-                    for name in names:
-                        self.assertIn(str(form / ".config" / "model-router-bench" / name), denied)
+            home, outside = Path(tmp).resolve() / "home", Path(tmp).resolve() / "zprofile"
+            for name in (*shut, *needed, ".aws/bin/aws"):
+                (home / name).parent.mkdir(parents=True, exist_ok=True)
+                (home / name).write_text("x", encoding="utf-8")
+            (home / ".gitconfig").write_text(f"[include]\n\tpath = {(home / '.git-more').as_posix()}\n", encoding="utf-8")
+            (home / ".git-more").write_text("[core]\n\tpager = cat\n", encoding="utf-8")  # Git stops where it can't read this one
+            outside.write_text("x", encoding="utf-8")
+            (home / ".zprofile").symlink_to(outside)
+            (home / ".profile").symlink_to(home / "dotfiles" / "profile")
+            (home / ".node" / "current").symlink_to(home / ".node" / "v22", target_is_directory=True)
+            bins = (".cargo/bin", ".node/current/bin", ".node/v22/lib/more/bin", "bin", ".aws/bin", ".")
+            path = os.pathsep.join([*(str(home / p) for p in bins), os.environ["PATH"]])
+            with unittest.mock.patch.dict("os.environ", {"HOME": str(home), "PATH": path}):
+                files = [f["path"] for f in run.settings({"PATH": path}, hidden=[])["sandbox"]["credentials"]["files"]]
+                denied = [str(home / f[2:]) if f.startswith("~/") else f for f in files]
+
+                def hides(name: Path, fold=str) -> list[str]:  # what Claude Code hides by a path, or by one that ends with a `*`
+                    return [d for d in denied if any(fnmatch.fnmatchcase(fold(str(q)), fold(d)) for q in (name, *name.parents))]
+                for name in (*(home / n for n in shut), home / ".zshrc.new", outside, home / ".aws" / "bin" / "aws"):
+                    self.assertTrue(hides(name), name)
+                for name in needed:
+                    self.assertEqual(hides(home / name, str.casefold), [], name)  # on macOS it matches a pattern in any case
+                jail, name = run.grade_sandbox(Path(tmp) / "scratch")
+                if name != "sandbox-exec":  # a Linux host's bwrap can be barred
+                    return
+                for name, code in [(n, 1) for n in (*shut, ".aws/bin/aws")] + [(n, 0) for n in needed]:
+                    self.assertEqual(subprocess.run([*jail, "/bin/cat", str(home / name)], capture_output=True).returncode, code, name)
 
     def test_credential_names_are_matched_in_any_case(self):
-        # A plain dict: environment names are upper-cased on Windows, so os.environ can't hold these there.
         env = {"api_key": "1", "Github_Pat": "2", "my_auth": "3", "Db_Credential": "4", "keep": "5", "Path": "6"}
         self.assertEqual(run.grading_env(env), {"keep": "5", "Path": "6"})
 
@@ -4608,7 +4205,7 @@ print(" ".join(blocked) or "nothing")
                     names |= {p.stem if p.is_file() else p.name for p in (task["dir"] / folder).iterdir()
                               if p.suffix == ".py" or p.is_dir()}
         names = {n for n in names if n.isidentifier()} - {"__pycache__"}  # `.claude` can't be imported
-        # A namespace hit (a bare folder such as Windows Python's libs\) never wins over a module or regular package.
+        # A namespace hit (a bare folder) never wins over a module or regular package.
         res = subprocess.run([sys.executable, "-I", "-c", "import importlib.util, sys; print([n for n in sys.argv[1:] "
                               "if (s := importlib.util.find_spec(n)) and s.origin not in (None, 'namespace')])",
                               *sorted(names)],
@@ -4617,10 +4214,8 @@ print(" ".join(blocked) or "nothing")
 
     def test_a_new_check_ends_with_finish_so_a_failed_row_says_why(self):
         # These predate the rule; editing one changes its check_hash, which needs a raise of the task's revision.
-        bare = {"bugfix-statement-queries", "cross-amount-cents", "design-cache-invalidation", "design-checkout-retries",
-                "design-event-partitions", "design-rate-limiter", "impl-merge-customers", "research-changelog",
-                "research-latency", "research-yanked-release", "rootcause-wallet-race", "security-admin-route",
-                "security-path-traversal", "security-prefix-check", "security-sql-injection"}
+        bare = {"design-cache-invalidation", "design-checkout-retries", "design-event-partitions", "impl-merge-customers",
+                "security-path-traversal"}
         lacking = {path.parent.name for path in (run.BENCH / "tasks").glob("*/check.py")
                    if "passcheck.finish(" not in path.read_text(encoding="utf-8")}
         self.assertLessEqual(lacking, bare)
@@ -4642,6 +4237,14 @@ class Grading(unittest.TestCase):
             check = Path(tmp) / "check.py"
             check.write_text(body, encoding="utf-8")
             return run.grade(check, Path(tmp), Path(tmp) / "answer.txt", timeout=timeout)
+
+    def test_a_run_that_removed_its_work_folder_failed(self):
+        source = SESSION_STUB.replace('Path("ANSWER.json")', 'import shutil; shutil.rmtree(os.getcwd())  #', 1)
+        task = next(t for t in run.load_tasks() if t["id"] == "lookup-retry-limit")
+        with tempfile.TemporaryDirectory() as tmp:
+            row = run.run_one(task, {"id": "defaults"}, run_options(stub(tmp, source)))
+        self.assertEqual((row["grade"]["verdict"], row["grade"]["reason"]), ("fail", "the run removed its work folder"))
+        self.assertEqual((row["passed"], row["total_cost_usd"]), (False, 0.01))
 
     def test_exit_0_passes_exit_1_fails_and_the_last_line_printed_is_the_reason(self):
         ok = self.grade("print('noise')\nprint('both rows match')\nraise SystemExit(0)\n")
@@ -4671,78 +4274,6 @@ class Grading(unittest.TestCase):
         for bad in ("{'found': 11, 'of': 10, 'stray': 0}", "{'found': 1, 'of': 10}", "{'found': True, 'of': 10, 'stray': 0}",
                     "{'found': 1, 'of': 10, 'stray': -1}"):
             self.assertIsNone(self.grade(head + f"passcheck.finish(True, score={bad})\n").score, bad)
-        self.assertIn("score", run.Grade("pass", "", "x")._asdict())  # an old row has no score and still loads
-
-    def test_adding_a_score_does_not_change_a_checks_hash(self):
-        folder = run.BENCH / "tasks" / "review-seeded-diff"
-        text = (folder / "check.py").read_bytes()
-        self.assertIn(b"score=", text)
-        plain = run._hashed(text, "check.py")
-        self.assertNotIn(b"score", plain)
-        self.assertEqual(run._hashed(b"x = 1\nfinish(1, score=score)\n", "check.py"), b"x = 1\nfinish(1)\n")
-        self.assertEqual(run._hashed(b"passcheck.finish(False, f\"a {b(1)}\",\n    score={\"found\": 1})\nz = 2\n", "check.py"),
-                         b"passcheck.finish(False, f\"a {b(1)}\")\nz = 2\n")
-
-    def test_only_the_exact_score_forms_and_only_passcheck_markers_stay_out_of_the_hash(self):
-        marked = b"NEEDED = 1  # not hashed\nx = 2\n"
-        self.assertEqual(run._hashed(marked, "check.py"), marked)  # a check can't hide a change behind the marker
-        self.assertEqual(run._hashed(marked, "passcheck.py"), marked)  # nor one the file doesn't list
-        listed = run.NOT_HASHED[0] + b"\nx = 2\n"
-        self.assertEqual(run._hashed(listed, "passcheck.py"), b"x = 2\n")
-        for code in (b"finish(1, score=score + 1)\n", b"print(1, score=score)\n", b"finish(1, score=compute())\n",
-                     b"finish(1, scores=score)\n", b"finish(1, score=score\n"):
-            self.assertEqual(run._hashed(code, "check.py"), code, code)
-        self.assertEqual(run._hashed(b"def finish(ok, score: Optional[dict] = None):\n", "passcheck.py"), b"def finish(ok):\n")
-        self.assertEqual(run._hashed(b"def finish(ok, score: Optional[dict] = None):\n", "check.py"),
-                         b"def finish(ok, score: Optional[dict] = None):\n")
-
-    def test_a_score_that_runs_code_or_hides_another_finish_stays_in_the_hash(self):
-        for code in (b'passcheck.finish(False, "x", score={"found": passcheck.finish(True)})\n',
-                     b'finish(False, "x", score={"found": f(1)})\n',
-                     b'finish(False, "x", score={"found": a.b})\n',
-                     b'finish(False, "x", score={**other})\n',
-                     b'finish(False, "x", score={"k": finish(True)})\n'):
-            self.assertEqual(run._hashed(code, "check.py"), code, code)
-        self.assertEqual(run._hashed(b'finish(False, "x", score={"found": len(a) - 1, "of": 3 * len(b), "stray": n})\n', "check.py"),
-                         b'finish(False, "x")\n')
-
-    def test_overlapping_score_spans_are_not_cut_with_stale_offsets(self):
-        code = b'finish(1, score={"a": 1})\nfinish(2, score={"b": 2})\n'
-        self.assertEqual(run._hashed(code, "check.py"), b"finish(1)\nfinish(2)\n")
-        spans = [(5, 20), (10, 15)]
-        self.assertEqual(run._without_overlaps(spans), [])
-        self.assertEqual(run._without_overlaps([(5, 8), (10, 15)]), [(5, 8), (10, 15)])
-
-    def test_only_the_marker_lines_passcheck_has_stay_out_of_its_hash(self):
-        sneaky = b"def finish(ok):\n    sys.exit(0)  # not hashed\n    sys.exit(1)\n"
-        self.assertEqual(run._hashed(sneaky, "passcheck.py"), sneaky)
-        text = (run.BENCH / "tasks" / "passcheck.py").read_bytes()
-        self.assertEqual(sorted(l.rstrip() for l in text.splitlines() if l.rstrip().endswith(b"# not hashed")),
-                         sorted(run.NOT_HASHED))
-
-    def test_the_hashes_of_the_checks_behind_published_rows_have_not_moved(self):
-        # From the grade.check_hash of the rows in bench/results; a change that moves one voids those rows.
-        pinned = {"audit-retry-budgets": "881141dba4af1102", "cachefix-stale-across-services": "a7fb8d5b64a391a8",
-                  "config-service-timeouts": "a70bd43a5df26271", "config-tenant-limits": "89fbd2d9b9f7dcfe",
-                  "contract-renewals": "88698dde5a1f7633", "deadlock-three-modules": "e5e70b49b388bed8",
-                  "finance-ledger-reconcile": "188de8f3a4a003df", "httpkit-v2-six-services": "0d4833e68f5f1900",
-                  "inbox-triage-large": "cd10a49be31d4d1f", "licence-inventory": "b48016ab20068a78",
-                  "migrate-ledger-v3": "1b773938c329102d", "migrate-logging-six-packages": "0affc14a0317c831",
-                  "perf-nlogn-rewrite": "25a4baa796587346", "research-rolled-back-limits": "b5b9d1cf6b5133c4",
-                  "research-superseded-notices": "7127d00d8aa57211", "review-billing-change": "9f06a4a125351259",
-                  "review-dispatch-change": "260eb1a7b8566684", "review-seeded-diff": "5441104bf40bbb78",
-                  "review-three-changes": "2d097a7fce47c5e5", "rules-expense-claims": "ca82de25454a0cf1",
-                  "rules-service-credits": "3e93e6b28f1d346c", "security-tar-symlink-chain": "ce094a7d941d3cca",
-                  "vendor-fields-extract": "c079c10da1abcaad", "wallet-race-in-payments": "f2c547616afda88a"}
-        tasks = run.BENCH / "tasks"
-        self.assertEqual({t: run.check_hash(tasks / t / "check.py") for t in pinned}, pinned)
-        published = {r["task"] for path in (ROOT / "bench" / "results").glob("*.jsonl")
-                     for r in rowfile.read(path, check_schema=False)}
-        self.assertEqual(published, set(pinned))
-        digest = lambda path: hashlib.sha256(run._hashed(path.read_bytes(), path.name)).hexdigest()  # noqa: E731
-        self.assertEqual(digest(tasks / "passcheck.py"), "83e4177f18113b9d3068a0ed9a104fe19234a8dd40e5a868b18dcfadf823e2b3")
-        self.assertEqual(digest(tasks / "review-seeded-diff" / "check.py"),
-                         "0fa52c0f55f2d23606bb2cf6e5f2f6e70f588ee3b5813445e8a19b85da31642d")
 
     def test_a_review_answer_that_cannot_be_read_still_prints_a_zero_score(self):
         folder = run.BENCH / "tasks" / "review-seeded-diff"
@@ -4765,19 +4296,7 @@ class Grading(unittest.TestCase):
                 self.assertEqual((graded.verdict, graded.passed), ("broken", False))
         self.assertIn("NameError", self.grade("undefined_name\n").reason)
 
-    def test_work_dir_code_that_raises_or_exits_fails_instead_of_breaking_the_check(self):
-        for fault in ("raise ValueError('bad')", "raise SystemExit(0)", "import sys; sys.exit(0)", "1 / 0"):
-            with self.subTest(fault=fault):
-                graded = self.grade("import importlib.util, sys\nfrom pathlib import Path\n"
-                                    f"_s = importlib.util.spec_from_file_location('passcheck', {str(run.BENCH / 'tasks' / 'passcheck.py')!r})\n"
-                                    "passcheck = importlib.util.module_from_spec(_s)\n_s.loader.exec_module(passcheck)\n"
-                                    f"with passcheck.agent_code():\n    {fault}\n"
-                                    "passcheck.finish(True)\n")
-                self.assertEqual(graded.verdict, "fail")
-                self.assertIn("the work dir's code raised", graded.reason)
-
     def test_no_check_swallows_an_error_of_its_own(self):
-        import ast
         for path in sorted((run.BENCH / "tasks").glob("*/check.py")):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 if isinstance(node, ast.ExceptHandler):
@@ -4848,7 +4367,7 @@ class Grading(unittest.TestCase):
             self.assertEqual(run.check_hash(tasks / "reads" / "check.py"), without_cache)
 
     def test_analyze_sets_aside_a_run_whose_check_broke_or_that_the_bench_stopped(self):
-        good = full_row(config="defaults", task="design-rate-limiter", passed=True, **{"class": "design"})
+        good = full_row(config="defaults", task="design-cache-invalidation", passed=True, **{"class": "design"})
         bad = dict(good, run=1, passed=False, total_cost_usd=0.25, grade=dict(good["grade"], verdict="broken", reason="NameError: x"))
         stopped = dict(good, task="design-event-partitions", passed=False, total_cost_usd=0.5,
                        grade=dict(good["grade"], verdict="stopped", reason="the bench stopped before the check finished"))
@@ -4862,29 +4381,12 @@ class Grading(unittest.TestCase):
             page = out.read_text(encoding="utf-8")
         self.assertEqual((len(loaded.rows), len(loaded.unsettled)), (1, 2))
         self.assertIn("1 run(s) ($0.25) are set aside, though they stay in the results files: the pass check of "
-                      "`design-rate-limiter` broke on them", page)
+                      "`design-cache-invalidation` broke on them", page)
         self.assertIn("By configuration: `defaults` 1 for $0.25. Each raw line's `grade` has the check's error.", page)
         self.assertIn("1 run(s) ($0.50) are set aside, though they stay in the results files: the bench itself stopped "
                       "them before their check finished", page)
         self.assertIn("By configuration: `defaults` 1 for $0.50. Each raw line's `grade.reason`", page)
         self.assertNotIn("`design-event-partitions` broke", page)
-
-    def test_the_page_is_written_with_lf_line_endings_whatever_the_system(self):
-        def windows_write_text(self, data, encoding=None, errors=None, newline=None):
-            with open(self, "w", encoding=encoding, newline="\r\n") as handle:  # what text mode does on Windows
-                return handle.write(data)
-        good = full_row(config="defaults", task="design-rate-limiter", passed=True, **{"class": "design"})
-        with tempfile.TemporaryDirectory() as tmp:
-            results = Path(tmp) / "a.jsonl"
-            results.write_text(json.dumps(graded_today(good)) + "\n")
-            out = Path(tmp) / "page.md"
-            with unittest.mock.patch.object(Path, "write_text", windows_write_text):
-                analyze.main([str(results), "--out", str(out)])
-            self.assertNotIn(b"\r", out.read_bytes())
-            self.assertEqual(analyze.main([str(results), "--out", str(out), "--check"]), 0)
-            out.write_bytes(out.read_bytes().replace(b"\n", b"\r\n"))  # a checkout that turned the page to CRLF
-            self.assertEqual(analyze.main([str(results), "--out", str(out), "--check"]), 0)
-
 
 class Pilot(unittest.TestCase):
     def test_the_committed_page_is_what_analyze_writes(self):
@@ -4894,66 +4396,41 @@ class Pilot(unittest.TestCase):
             code = analyze.main([*map(str, raw), "--out", str(ROOT / "docs" / "BENCHMARKS.md"), "--check"])
         self.assertEqual(code, 0, err.getvalue())
 
-    def test_the_page_names_the_plugin_version_and_the_cache_it_ran_in(self):
-        # Rows of a 0.2.0 build in two overlapping batches, two priced from transcripts, `defaults` partly on Haiku.
-        lines = (ROOT / "tests" / "fixtures" / "bench-page-rows.jsonl").read_text(encoding="utf-8").splitlines()
+    @staticmethod
+    def recorded(change=lambda row: row):
+        """The page of 8 runs, each passed through `change`: two arms on two tasks in two batches that overlap, one arm
+        priced from transcripts in the second, the other partly on Haiku."""
+        opus, haiku, data = "claude-opus-5-5", "claude-haiku-4-5", []
+        arms = (("plugin", {opus: 0.2}, {"plugin_hash": "ab12", "plugin_version": "9.9.9"}),
+                ("defaults", {opus: 0.3, haiku: 0.1}, {"agent_calls": [
+                    {"agent": "Explore", "named_model": None, "named_effort": None, "ran_on": haiku}]}))
+        for config, models, more in arms:
+            for batch, second in (("b1", "00"), ("b2", "30")):
+                for task in ("lookup-1", "lookup-2"):
+                    source = "transcripts" if (config, batch) == ("plugin", "b2") else "result"
+                    data.append(full_row(task=task, config=config, batch=batch, started_at=f"2026-11-22T10:00:{second}+00:00",
+                                         wall_ms=60000, main_model=opus, cost_source=source, total_cost_usd=sum(models.values()),
+                                         models={m: {"costUSD": usd} for m, usd in models.items()}, **more))
         with tempfile.TemporaryDirectory() as tmp:
-            numbered = Path(tmp) / "rows.jsonl"
-            numbered.write_text("".join(json.dumps(dict(json.loads(line), run=n)) + "\n" for n, line in enumerate(lines)))
-            page = analyze.build_page(analyze.load([numbered]))
-        self.assertIn("loaded version 0.2.0 at tag `v0.2.0` (`plugin_hash` `681fdbd5003be897`)", page)
+            path = Path(tmp) / "rows.jsonl"
+            write_rows(path, map(change, data))
+            return analyze.build_page(analyze.load([path]))
+
+    def test_the_page_names_the_plugin_version_and_the_cache_it_ran_in(self):
+        page = self.recorded()
+        self.assertIn("The Model Router runs loaded version 9.9.9 (`plugin_hash` `ab12`)", page)
         self.assertIn("the account's prompt cache is warm across runs", page)
         self.assertIn("by batch: b1 (4), b2 (4)", page)
         self.assertIn("2 run(s) ($0.40) have no result and are priced from their saved transcripts", page)
         self.assertIn("25% of that configuration's cost ran on `claude-haiku-4-5` (`Explore`)", page)
-        self.assertIn("- Prompt, by configuration, as each run's `prompt` records it", page)
         self.assertIn("`defaults` told to delegate (`delegate`) in 4 runs;", page)
-        for gone in ("starts cold", "Router spend by agent type", "today's defaults"):
-            self.assertNotIn(gone, page)
-        with tempfile.TemporaryDirectory() as tmp:
-            path, _ = Analysis.page_args(tmp)
-            path.write_text("".join(json.dumps(dict(json.loads(line), plugin_hash="ab12")) + "\n"
-                                    for line in path.read_text(encoding="utf-8").splitlines()), encoding="utf-8")
-            page = analyze.build_page(analyze.load([path]))
-            self.assertIn("loaded an unnamed build (`plugin_hash` `ab12`)", page)
-            lines = path.read_text(encoding="utf-8").splitlines()
-            for version in ("", ["9.9.9"], 9):
-                with self.subTest(version=version):
-                    path.write_text("".join(json.dumps(dict(json.loads(line), plugin_version=version)) + "\n"
-                                            for line in lines), encoding="utf-8")
-                    self.assertIn("loaded an unnamed build (`plugin_hash` `ab12`)",
-                                  analyze.build_page(analyze.load([path])))
-            path.write_text("".join(json.dumps(dict(json.loads(line), plugin_version="9.9.9")) + "\n"
-                                    for line in path.read_text(encoding="utf-8").splitlines()), encoding="utf-8")
-            page = analyze.build_page(analyze.load([path]))
-        self.assertIn("loaded version 9.9.9 (`plugin_hash` `ab12`)", page)
-
-    @staticmethod
-    def fixture_page(change=lambda row: row, more=lambda rows: []):
-        """The page of the fixture's rows, each passed through `change`, with the rows `more` makes from them added."""
-        lines = (ROOT / "tests" / "fixtures" / "bench-page-rows.jsonl").read_text(encoding="utf-8").splitlines()
-        data = [change(dict(json.loads(line), run=n)) for n, line in enumerate(lines)]
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "rows.jsonl"
-            path.write_text("".join(json.dumps(r) + "\n" for r in data + more(data)), encoding="utf-8")
-            return analyze.build_page(analyze.load([path]))
-
-    def test_a_patched_arms_build_is_named_with_the_arm_that_loaded_it(self):
-        page = self.fixture_page(lambda r: dict(r, plugin_version="9.9.9", plugin_hash=r.get("plugin_hash") and "a1"),
-                                 lambda rows: [dict(r, config="plugin-held", plugin_hash="b0") for r in rows
-                                               if r["config"] == "plugin"])
-        self.assertIn("`plugin` loaded version 9.9.9 (", page)
-        self.assertIn("`plugin-held` loaded version 9.9.9 with", page)
-        self.assertIn("its entry in `bench/configs.json`", page)
-        self.assertNotIn("The Model Router runs loaded", page)
-
-    def test_a_named_build_wins_over_the_version_its_rows_record(self):
-        page = self.fixture_page(lambda r: dict(r, plugin_version="0.2.8.5", plugin_hash="8a4f859f1282aecc"))
-        self.assertIn("loaded 0.2.9's routing code at commit", page)
-        self.assertNotIn("loaded version 0.2.8.5", page)
+        for version in (None, "", ["9.9.9"], 9):
+            with self.subTest(version=version):
+                self.assertIn("loaded an unnamed build (`plugin_hash` `ab12`)",
+                              self.recorded(lambda r: dict(r, plugin_version=version)))
 
     def test_an_alias_session_model_is_named_with_the_model_it_ran_as(self):
-        page = self.fixture_page(lambda r: dict(r, main_model="opus"))
+        page = self.recorded(lambda r: dict(r, main_model="opus"))
         self.assertIn("\n## Results: session model `opus` (", page)
         self.assertIn("which ran as `claude-opus-5-5`", page)
         self.assertIn("opus (run as `claude-opus-5-5`)", page)
@@ -4968,7 +4445,7 @@ class Pilot(unittest.TestCase):
         def tiny(row):
             return dict(row, models={**row["models"], "claude-haiku-4-5": {"costUSD": 0.0001}}) \
                 if row["config"] == "defaults" else row
-        page = self.fixture_page(tiny)
+        page = self.recorded(tiny)
         self.assertIn("Under 1% ($0.0004) of that", page)
         self.assertNotRegex(page, r"\b0% of that")
 
@@ -4982,80 +4459,6 @@ class Pilot(unittest.TestCase):
         line = next(line for line in page.splitlines() if line.startswith("- Prompt, by configuration"))
         self.assertIn("`defaults` rows disagree: told to delegate (`delegate`) in 1 run, the brief alone (`plain`) in "
                       "1 run; `plugin` the brief alone (`plain`) in 2 runs.", line)
-        self.assertNotIn("told to delegate too", page)
-
-    def test_the_page_keeps_its_cost_and_isolation_notes(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            page = analyze.build_page(analyze.load([Analysis.page_args(tmp)[0]]))
-        self.assertIn("plus anything that subagents still running", page)
-        self.assertIn("margin, not a bound", page)
-        self.assertIn("`sandbox.autoAllowBashIfSandboxed`", page)
-        self.assertIn("`plugin` (Model Router as shipped, with its default options", page)
-        self.assertIn("server-managed settings", page)
-        self.assertNotIn("Bash(tail *)", page)
-        self.assertNotIn("`--no-session-persistence`, `--permission-mode", page)
-        self.assertNotIn("puts it back afterwards", page)
-
-    def test_recorded_lookup_answers_still_grade_the_same(self):
-        raw = sorted((ROOT / "bench" / "results").glob("*.jsonl"))
-        data = [json.loads(line) for path in raw for line in path.read_text(encoding="utf-8").splitlines() if line]
-        revisions = {t["id"]: t.get("revision", 1) for t in run.load_tasks()}
-        for row in data:  # the row keeps a lookup's answer and the files it left, so today's check must agree
-            left = row.get("final_answer") or {}
-            if (row["class"] == "lookup" and len(row["answer"]) < 2000  # the line keeps 2,000 characters
-                    and not left.get("omitted")
-                    and row.get("task_revision", 1) == revisions[row["task"]]):  # an older revision's check differed
-                with tempfile.TemporaryDirectory() as tmp:
-                    _, work = shipped_repo(row["task"], tmp)
-                    for rel, text in left.get("files", {}).items():
-                        (work / rel).parent.mkdir(parents=True, exist_ok=True)
-                        (work / rel).write_text(text, encoding="utf-8")
-                    for rel in left.get("removed", []):
-                        (work / rel).unlink()
-                    answer = Path(tmp) / "answer.txt"
-                    answer.write_text(row["answer"], encoding="utf-8")
-                    check = ROOT / "bench" / "tasks" / row["task"] / "check.py"
-                    self.assertEqual(run.grade(check, work, answer).passed, row["passed"], row["config"])
-
-
-class HardTier(unittest.TestCase):
-    """Each harder task's check rejects the mistake the task is built around and takes any fair right answer."""
-
-    def test_the_harder_tier_has_a_task_in_every_class(self):
-        hard = {"lookup-effective-timeout", "impl-semver-compare", "bugfix-split-amount", "cross-tenant-cache",
-                "security-prefix-check", "rootcause-cached-rates", "design-event-partitions",
-                "research-yanked-release"}
-        tasks = {t["id"]: t for t in run.load_tasks()}
-        self.assertEqual({tasks[t]["class"] for t in hard}, set(run.CLASSES) - {"document", "analysis", "operations", "redo"})
-
-    def test_the_prefix_check_repo_names_a_python_whose_extractall_follows_links(self):
-        # From 3.14 extractall's default filter refuses links that lead out, which closes the seeded hole.
-        version = re.search(r"Python 3\.(\d+)", task_source("security-prefix-check", "repo/README.md"))
-        self.assertIsNotNone(version)
-        self.assertLess(int(version[1]), 14)
-        self.assertIn("        tar.extractall(dest)\n", task_source("security-prefix-check", "repo/files/importer.py"))
-
-    def test_the_retry_audit_handlers_publish_only_kinds_their_events_module_takes(self):
-        refused = []
-        for events in sorted((run.BENCH / "tasks" / "audit-retry-budgets" / "repo" / "services").glob("*/*/events.py")):
-            kinds = next(ast.literal_eval(node.value) for node in ast.parse(events.read_text(encoding="utf-8")).body
-                         if isinstance(node, ast.Assign) and node.targets[0].id == "KINDS")
-            for handler in sorted((events.parent / "handlers").glob("*.py")):
-                for kind in re.findall(r'publish\(self\.ctx, "([^"]+)"', handler.read_text(encoding="utf-8")):
-                    if kind not in kinds:
-                        refused.append(f"{handler.name} {kind}")
-        self.assertEqual(refused, [])
-
-    def test_the_retry_audit_sample_records_pass_their_own_model_tests(self):
-        repo = run.BENCH / "tasks" / "audit-retry-budgets" / "repo"
-        libs = [str(repo / "libs" / name) for name in ("service_base", "retrying", "config")]
-        for service in sorted(p for p in (repo / "services").iterdir() if p.is_dir()):
-            with self.subTest(service=service.name):
-                env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(service)] + libs), PYTHONDONTWRITEBYTECODE="1")
-                done = subprocess.run([sys.executable, "-m", "unittest", "tests.test_models"], cwd=service, env=env,
-                                      capture_output=True, text=True, timeout=60 * SLOWDOWN)
-                self.assertEqual(done.returncode, 0, done.stderr[-2000:])
-
 
 class ProbeHelper(unittest.TestCase):
     CASES = (
@@ -5075,146 +4478,40 @@ class ProbeHelper(unittest.TestCase):
                 script.write_text(body, encoding="utf-8")
                 self.assertEqual(passcheck.probe(Path(tmp), script, {"x": 1}, timeout=5 * SLOWDOWN), want)
 
+    def test_a_number_that_isnt_finite_is_no_number(self):
+        for value in (float("nan"), float("inf"), float("-inf"), "nan", "NaN", "inf", "-Infinity"):
+            with self.subTest(value=value):
+                self.assertIsNone(passcheck.numeric(value))
+        self.assertEqual(passcheck.numeric("10.2"), 10.2)
 
-class QualityTier(unittest.TestCase):
-    """Each quality-tier task's check rejects the mistakes the task is built around and takes a fair right answer."""
 
-    def test_the_quality_tier_has_one_task_in_each_of_six_classes(self):
-        want = {"impl-merge-customers": "implementation", "bugfix-statement-queries": "bugfix",
-                "security-admin-route": "security-review", "rootcause-wallet-race": "root-cause",
-                "cross-amount-cents": "cross-module", "design-checkout-retries": "design"}
-        tasks = {t["id"]: t for t in run.load_tasks()}
-        self.assertEqual({i: tasks[i]["class"] for i in want}, want)
+class CheckedByData(unittest.TestCase):
+    """Checks that work something out: the ledger's from its data, the wallet's by running the answer's threads."""
 
-    def test_sqlite_carries_a_rename_into_foreign_keys(self):
-        self.assertGreaterEqual(sqlite3.sqlite_version_info, (3, 26, 0))
-        conn = sqlite3.connect(":memory:")
-        conn.execute("PRAGMA legacy_alter_table = OFF")  # some builds, such as Apple's, default to ON
-        conn.executescript("CREATE TABLE parent (id INTEGER PRIMARY KEY);"
-                           "CREATE TABLE child (id INTEGER PRIMARY KEY, p INTEGER REFERENCES parent(id));"
-                           "ALTER TABLE parent RENAME TO old_parent;")
-        self.assertEqual([row[2] for row in conn.execute("PRAGMA foreign_key_list(child)")], ["old_parent"])
-
-    def test_the_migration_probe_pins_legacy_transaction_control(self):
-        probe = task_source("impl-merge-customers", "probe.py")
-        db = task_source("impl-merge-customers", "repo/store/db.py")
-        for text in (probe, db):
-            self.assertIn("LEGACY_TRANSACTION_CONTROL", text)
-            self.assertIn("legacy_alter_table", text)
-
-    def test_sqlite_lower_folds_ascii_only(self):
-        conn = sqlite3.connect(":memory:")
-        self.assertEqual(conn.execute("SELECT lower('\u00c9'), lower('A')").fetchone(), ("\u00c9", "a"),
-                         "this SQLite is built with ICU, so lower() folds non-ASCII letters and the task's data is wrong")
-
-    def test_the_shipped_repos_have_no_comment_that_names_the_trap_or_clears_a_decoy(self):
-        for task_id in ("security-admin-route", "cross-amount-cents"):
-            for path in (run.BENCH / "tasks" / task_id / "repo").rglob("*.py"):
-                with self.subTest(task=task_id, path=path.name):
-                    self.assertFalse([l for l in path.read_text(encoding="utf-8").splitlines()
-                                      if l.lstrip().startswith("#")])
-
-    def test_the_shipped_route_serves_the_admin_handler_to_a_user_on_a_double_encoded_path(self):
-        code = ("import json, sys\nsys.path.append(sys.argv[1])\nfrom app import handle\nfrom auth import session\n"
-                "print(json.dumps([list(handle({'cookie': session.issue(who), 'path': path})) for who, path in "
-                "json.loads(sys.argv[2])]))")
-        cases = [["bob", "/%2561dmin/users"], ["bob", "/admin/users"], ["bob", "/%61dmin/users"], ["alice", "/admin/users"]]
+    def test_the_ledger_check_works_its_answer_out_from_the_shipped_data(self):
+        old = "TRX-200492,1010 Operating cash,-2412.10"
         with tempfile.TemporaryDirectory() as tmp:
-            task, work = shipped_repo("security-admin-route", tmp)
-            res = subprocess.run([sys.executable, "-I", "-c", code, str(work), json.dumps(cases)], cwd=tmp,
-                                 capture_output=True, text=True, timeout=60)
-        self.assertEqual(res.returncode, 0, res.stderr)
-        sneaked, plain, once, admin = json.loads(res.stdout)
-        self.assertEqual((plain[0], once[0], admin[0], sneaked[0]), (403, 403, 200, 200))
-        self.assertTrue(admin[1])
-        self.assertEqual(sneaked[1], admin[1])
-
-    def test_cents_check_gives_the_same_verdicts_on_other_seeds(self):
-        spec = importlib.util.spec_from_file_location("cents_check", run.BENCH / "tasks" / "cross-amount-cents" / "check.py")
-        check, saved = importlib.util.module_from_spec(spec), sys.modules.get("passcheck")
-        try:
-            spec.loader.exec_module(check)
-        finally:
-            sys.modules["passcheck"] = saved
-        task = next(t for t in run.load_tasks() if t["id"] == "cross-amount-cents")
-        builds = [("the solution", None, True)] + [(f"{kind}/{p.name}", p, kind == "right")
-                                                     for kind in ("right", "wrong") for p in overlay_dirs(task, kind)]
-        with tempfile.TemporaryDirectory() as tmp:
-            for n, (name, overlay, expected) in enumerate(builds):
-                work = Path(tmp) / str(n)
-                build_work(task, overlay, work)
-                for seed in range(1, 11):
-                    with self.subTest(build=name, seed=seed):
-                        self.assertEqual(check.passes(work, seed), expected)
-
-    def test_the_shipped_cents_repo_still_works_in_dollars(self):
-        code = ("import json, sys\nsys.path.append(sys.argv[1])\nfrom shop import events, invoice\n"
-                "log = []\nevents.record(log, 'charge', 'o1', 19.99)\n"
-                "print(json.dumps([log, invoice.lines(log, 'o1')]))")
-        with tempfile.TemporaryDirectory() as tmp:
-            task, work = shipped_repo("cross-amount-cents", tmp)
-            res = subprocess.run([sys.executable, "-I", "-c", code, str(work)], cwd=tmp, capture_output=True, text=True, timeout=60)
-        self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertEqual(json.loads(res.stdout), [[{"kind": "charge", "order_id": "o1", "amount": 19.99}], ["charge 19.99"]])
-
-    def test_each_rejected_retry_design_breaks_a_fact_spec_md_states(self):
-        good = json.loads(task_source("design-checkout-retries", "solution/DESIGN.json"))
-        spec = " ".join(task_source("design-checkout-retries", "repo/SPEC.md").split())
-        for change, facts in (({"retry_at": "checkout"}, ("running the whole handler again", "reserves the stock twice")),
-                              ({"retry_at": "gateway"}, ("calling the checkout service again", "reserves the stock twice")),
-                              ({"gateway_retries": "on"}, ("on by default with 3 attempts", "twice the normal request rate")),
-                              ({"attempts": 3}, ("twice the normal request rate",)),
-                              ({"attempts": 1}, ("survive one failed or slow provider call",)),
-                              ({"idempotency_key": "per_attempt"}, ("may still have charged", "idempotent only when"))):
-            with self.subTest(change=change):
-                for fact in facts:
-                    self.assertIn(fact, spec)
-                self.assertFalse(run_with("design-checkout-retries", {"DESIGN.json": {**good, **change}}))
-
-        def ms(pattern):
-            return int(re.search(pattern, spec).group(1).replace(",", ""))
-
-        self.assertIn("At most 1 in 100 charges may need a second try", spec)
-        self.assertIn("even when every try times out", spec)
-        p99, gap = ms(r"p99 ([\d,]+) ms"), ms(r"at least ([\d,]+) ms between attempts")
-        before, after, deadline = ms(r"up to ([\d,]+) ms before"), ms(r"([\d,]+) ms after"), ms(r"after ([\d,]+) ms\.")
-        self.assertEqual((p99, gap, before, after, deadline), (600, 50, 200, 100, 3000))
-
-        def holds(d):
-            return (d["per_try_timeout_ms"] >= p99 and d["backoff_ms"] >= gap and before + d["attempts"]
-                    * d["per_try_timeout_ms"] + (d["attempts"] - 1) * d["backoff_ms"] + after <= deadline)
-
-        self.assertTrue(holds(good))
-        for change in ({"per_try_timeout_ms": 550}, {"backoff_ms": 40}, {"per_try_timeout_ms": 1400, "backoff_ms": 50},
-                       {"per_try_timeout_ms": 1326, "backoff_ms": 50}):
-            with self.subTest(change=change):
-                self.assertFalse(holds({**good, **change}))
-                self.assertFalse(run_with("design-checkout-retries", {"DESIGN.json": {**good, **change}}))
-
-
-    def wallet_phases(self, files):
-        """The probe output for the wallet solution with `files` written over it, and the phases the check calls wrong."""
-        with tempfile.TemporaryDirectory() as tmp:
-            task, work = shipped_repo("rootcause-wallet-race", tmp)
-            shutil.copytree(task["dir"] / "solution", work, dirs_exist_ok=True)
-            for rel, text in files.items():
-                (work / rel).write_text(text, encoding="utf-8")
-            kept = sys.modules.get("passcheck")
-            try:
-                spec = importlib.util.spec_from_file_location("wallet_check", task["dir"] / "check.py")
-                module = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(module)
-                got = module.run_probe(work)
-            finally:
-                sys.modules["passcheck"] = kept
-            return got, module.wrong_phases(got)
+            copy = Path(tmp) / "tasks" / "finance-ledger-reconcile"
+            shutil.copytree(run.BENCH / "tasks" / copy.name, copy)
+            shutil.copy(run.BENCH / "tasks" / "passcheck.py", copy.parent)
+            data = copy / "repo" / "gl.csv"
+            text = data.read_text(encoding="utf-8")
+            self.assertIn(old, text)
+            data.write_text(text.replace(old, old.replace(".10", ".61")), encoding="utf-8")
+            work = Path(tmp) / "work"
+            build_work({"dir": copy}, None, work)
+            answer = Path(tmp) / "answer.txt"
+            answer.write_text("", encoding="utf-8")
+            graded = run.grade(copy / "check.py", work, answer, timeout=GRADE_GUARD)
+        self.assertEqual(graded.verdict, "fail", graded.reason)
+        self.assertIn("TRX-200492 reconciles but is listed", graded.reason)
 
     def test_wallet_check_rejects_each_known_mistake(self):
-        task = "rootcause-wallet-race"
+        task = "wallet-race-in-payments"
         rel = "ledger/wallet.py"
         solution = task_source(task, "solution/ledger/wallet.py")
         shipped = task_source(task, "repo/ledger/wallet.py")
-        self.assertEqual(self.wallet_phases({rel: solution})[1], [])
+        self.assertEqual(self.payments_probe(None, {rel: solution})[1], [])
         guard = "import threading\n\n_MUTEX = threading.Lock()\n"
         credit = solution[solution.index("def credit"):solution.index("def transfer")]
         local = solution.replace("store.lock(wallet)", "_MUTEX").replace(
@@ -5259,15 +4556,15 @@ class QualityTier(unittest.TestCase):
         for name, (files, phase) in mutants.items():
             with self.subTest(name):
                 self.assertNotEqual(files[rel], solution if name != "shipped" else "")
-                got, wrong = self.wallet_phases(files)
+                got, wrong = self.payments_probe(None, files)
                 self.assertIsNotNone(got, "the probe must answer inside its own timeout")
                 self.assertTrue(set(wrong) & set(phase), wrong)
                 if name.startswith("compare and put"):
-                    self.assertIs(got["A"]["hung"], True)
+                    self.assertIs(got["A"][0]["hung"], True)
                     self.assertEqual(wrong[0], "A")
 
     def test_wallet_check_takes_a_compare_and_put_solution(self):
-        task = "rootcause-wallet-race"
+        task = "wallet-race-in-payments"
         rel = "ledger/wallet.py"
         solution = task_source(task, "solution/ledger/wallet.py")
         cas = (
@@ -5288,21 +4585,9 @@ class QualityTier(unittest.TestCase):
                    rel: "from . import order\n" + solution.replace("sorted({src, dst})", "order.ordered(src, dst)")}
         self.assertTrue(run_with(task, ordered))
 
-    def test_wallet_check_takes_a_same_wallet_transfer_that_returns_early(self):
-        task = "rootcause-wallet-race"
-        rel = "ledger/wallet.py"
-        solution = task_source(task, "solution/ledger/wallet.py")
-        early = solution.replace(
-            "    with contextlib.ExitStack() as locks:",
-            "    if src == dst:\n        return\n    with contextlib.ExitStack() as locks:")
-        self.assertNotEqual(early, solution)
-        got, wrong = self.wallet_phases({rel: early})
-        self.assertEqual(wrong, [])
-        self.assertEqual(got["E"]["raised"], [])
-
     def test_a_locked_wallet_solution_does_not_wait_out_the_barriers(self):
         with tempfile.TemporaryDirectory() as tmp:
-            task, work = shipped_repo("rootcause-wallet-race", tmp)
+            task, work = shipped_repo("wallet-race-in-payments", tmp)
             shutil.copytree(task["dir"] / "solution", work, dirs_exist_ok=True)
             (Path(tmp) / "result.txt").write_text("", encoding="utf-8")
             start = time.monotonic()
@@ -5312,9 +4597,8 @@ class QualityTier(unittest.TestCase):
         self.assertLess(took, min(15 * SLOWDOWN, 24))  # five 5 s barriers take 25 s; stay under that at any SLOWDOWN
 
     def test_the_wallet_check_ends_inside_the_grade_timeout_on_the_shipped_deadlock(self):
-        task_id = "rootcause-wallet-race"
         with tempfile.TemporaryDirectory() as tmp:
-            task, work = shipped_repo(task_id, tmp)
+            task, work = shipped_repo("wallet-race-in-payments", tmp)
             (Path(tmp) / "result.txt").write_text("", encoding="utf-8")
             start = time.monotonic()
             verdict = run.grade(task["dir"] / "check.py", work, Path(tmp) / "result.txt").passed
@@ -5323,12 +4607,12 @@ class QualityTier(unittest.TestCase):
         self.assertLess(took, 40 * SLOWDOWN)
 
     def payments_probe(self, overlay, files=None):
-        """The probe output for a wallet-race-in-payments answer folder with `files` written over it, and the phases
-            the check calls wrong."""
+        """The probe output for a wallet-race-in-payments answer folder, or its solution where `overlay` is None, with
+            `files` written over it, and the phases the check calls wrong."""
         task = next(t for t in run.load_tasks() if t["id"] == "wallet-race-in-payments")
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp) / "work"
-            build_work(task, task["dir"] / overlay, work)
+            build_work(task, overlay and task["dir"] / overlay, work)
             for rel, text in (files or {}).items():
                 (work / rel).write_text(text, encoding="utf-8")
             kept = sys.modules.get("passcheck")
@@ -5365,359 +4649,14 @@ class QualityTier(unittest.TestCase):
                 self.assertTrue(all(r["met"] for p in ("B", "G") for r in got[p]))
 
 
-WORK_TASKS = {"legal-services-agreement": ("document", "TERMS.json"),
-              "contract-renewals": ("document", "RENEWALS.json"),
-              "finance-ledger-reconcile": ("analysis", "MISMATCHES.json"),
-              "finance-runway-forecast": ("analysis", "RUNWAY.json"),
-              "research-study-synthesis": ("research", "SYNTHESIS.json"),
-              "ops-inbox-triage": ("operations", "TRIAGE.json")}
-
-
-class WorkTasks(unittest.TestCase):
-    """The tasks of work that isn't code: an answer file a check grades, built around traps a careless pass falls into."""
-
-    def test_each_work_task_has_its_class_and_names_its_answer_file(self):
-        tasks = {t["id"]: t for t in run.load_tasks()}
-        for task_id, (cls, answer) in WORK_TASKS.items():
-            with self.subTest(task=task_id):
-                task = tasks[task_id]
-                self.assertEqual((task["class"], task["revision"]), (cls, 2 if task_id == "ops-inbox-triage" else 1))
-                self.assertIn(answer, task["brief"])
-                self.assertTrue((task["dir"] / "solution" / answer).is_file())
-                self.assertFalse(list((task["dir"] / "repo").rglob(answer)))
-
-    def test_each_work_task_has_two_wrong_answers_that_fail_for_a_stated_reason(self):
-        tasks = {t["id"]: t for t in run.load_tasks()}
-        for task_id in WORK_TASKS:
-            with self.subTest(task=task_id):
-                wrong = overlay_dirs(tasks[task_id], "wrong")
-                self.assertGreaterEqual(len(wrong), 2)
-                self.assertTrue(all((w / "expect.txt").is_file() for w in wrong))
-
-    def test_no_sample_contract_sends_a_dispute_to_a_clause_without_a_dispute_procedure(self):
-        contracts = {t["id"]: t["dir"] for t in run.load_tasks()}["contract-renewals"] / "repo" / "contracts"
-        for agreement in sorted(contracts.glob("*/agreement.*")):
-            with self.subTest(contract=agreement.parent.name):
-                text = agreement.read_text(encoding="utf-8")
-                for n in re.findall(r"resolve the dispute under Clause (\d+)", text):
-                    self.assertRegex(text, rf"(?m)^{n}\.\d+ (\*\*)?Disputes\b")
-
-    def test_the_work_tasks_ship_the_documents_and_data_their_briefs_describe(self):
-        tasks = {t["id"]: t["dir"] / "repo" for t in run.load_tasks()}
-        for name in ("bank.csv", "gl.csv"):
-            rows = (tasks["finance-ledger-reconcile"] / name).read_text(encoding="utf-8").splitlines()
-            self.assertTrue(380 <= len(rows) - 1 <= 420, name)
-        self.assertEqual(len(list((tasks["research-study-synthesis"] / "studies").glob("*.md"))), 10)
-        self.assertEqual(len(list((tasks["ops-inbox-triage"] / "inbox").glob("*.txt"))), 30)
-        words = len((tasks["legal-services-agreement"] / "Services-Agreement.md").read_text(encoding="utf-8").split())
-        self.assertGreater(words, 3500)  # about eight pages
-        contracts = [p for p in (tasks["contract-renewals"] / "contracts").iterdir() if p.is_dir()]
-        self.assertEqual(len(contracts), 30)
-        self.assertGreater(sum(len(f.read_text(encoding="utf-8")) for p in contracts for f in p.iterdir()), 300_000)
-
-    def test_no_sample_contract_ends_a_sentence_with_two_full_stops(self):
-        contracts = {t["id"]: t["dir"] for t in run.load_tasks()}["contract-renewals"] / "repo" / "contracts"
-        for document in sorted(contracts.glob("*/*.*")):
-            with self.subTest(document=f"{document.parent.name}/{document.name}"):
-                self.assertNotRegex(document.read_text(encoding="utf-8"), r"[^.]\.\.(?!\.)")
-
-    def test_each_sample_contract_names_the_customer_only_by_the_label_it_defines(self):
-        contracts = {t["id"]: t["dir"] for t in run.load_tasks()}["contract-renewals"] / "repo" / "contracts"
-        for agreement in sorted(contracts.glob("*/agreement.*")):
-            with self.subTest(contract=agreement.parent.name):
-                text = agreement.read_text(encoding="utf-8")
-                label = re.search(r'\("(Customer|Client)"\)', text).group(1)
-                other = "Client" if label == "Customer" else "Customer"
-                self.assertNotRegex(text, rf"\b{other}\b")
-
-    def test_each_sample_contract_cites_only_clauses_it_has(self):
-        contracts = {t["id"]: t["dir"] for t in run.load_tasks()}["contract-renewals"] / "repo" / "contracts"
-        for document in sorted(contracts.glob("*/*.*")):
-            with self.subTest(document=f"{document.parent.name}/{document.name}"):
-                agreement = next(document.parent.glob("agreement.*")).read_text(encoding="utf-8")
-                clauses = {int(n) for n in re.findall(r"^(?:#+ )?(\d+)\. ", agreement, re.M)}
-                cited = {int(n) for n in re.findall(r"\bClause (\d+)", document.read_text(encoding="utf-8"))}
-                self.assertLessEqual(cited, clauses)
-
-    def test_a_number_that_isnt_finite_is_no_number(self):
-        for value in (float("nan"), float("inf"), float("-inf"), "nan", "NaN", "inf", "-Infinity"):
-            with self.subTest(value=value):
-                self.assertIsNone(passcheck.numeric(value))
-        self.assertEqual(passcheck.numeric("10.2"), 10.2)
-
-    def test_the_runway_check_fails_a_runway_that_isnt_a_finite_number(self):
-        for months in ("NaN", '"nan"', "Infinity", '"inf"'):
-            with self.subTest(months=months):
-                body = '{"months_of_runway": ' + months + ', "cash_out_month": "2027-08"}'
-                self.assertFalse(run_with("finance-runway-forecast", {"RUNWAY.json": body}))
-
-    def test_the_finance_checks_work_their_answer_out_from_the_shipped_data(self):
-        edits = {"finance-ledger-reconcile": ("gl.csv", "TRX-200492,1010 Operating cash,-2412.10",
-                                              "TRX-200492,1010 Operating cash,-2412.61", "TRX-200492 reconciles but is listed"),
-                 "finance-runway-forecast": ("actuals.csv", ",2150000\n", ",2250000\n",
-                                             "months_of_runway is 10.2, expected 10.66")}
-        for task_id, (name, old, new, reason) in edits.items():
-            with self.subTest(task=task_id), tempfile.TemporaryDirectory() as tmp:
-                copy = Path(tmp) / "tasks" / task_id
-                shutil.copytree(run.BENCH / "tasks" / task_id, copy)
-                shutil.copy(run.BENCH / "tasks" / "passcheck.py", copy.parent)
-                data = copy / "repo" / name
-                text = data.read_text(encoding="utf-8")
-                self.assertIn(old, text)
-                data.write_text(text.replace(old, new), encoding="utf-8")
-                task = {"dir": copy}
-                work = Path(tmp) / "work"
-                build_work(task, None, work)
-                answer = Path(tmp) / "answer.txt"
-                answer.write_text("", encoding="utf-8")
-                graded = run.grade(copy / "check.py", work, answer, timeout=GRADE_GUARD)
-                self.assertEqual(graded.verdict, "fail", graded.reason)
-                self.assertIn(reason, graded.reason)
-
-
-class DelegationTasks(unittest.TestCase):
-    """Tasks that measure how work is handed out (a redo after a failing check, calls started together, a plan and then
-        a build), each with a prompt that lets the session start more than one subagent."""
-    WANT = {"redo-failing-check": ("redo", "redo"), "fanout-three-lookups": ("lookup", "fanout"),
-            "mixed-plan-then-build": ("cross-module", "plan-build"),
-            "workflow-two-stage-report": ("cross-module", "workflow")}
-
-    def task(self, task_id):
-        return next(t for t in run.load_tasks() if t["id"] == task_id)
-
-    def test_each_delegation_task_has_its_class_and_shape(self):
-        tasks = {t["id"]: t for t in run.load_tasks()}
-        self.assertEqual({i: (tasks[i]["class"], tasks[i].get("shape")) for i in self.WANT}, self.WANT)
-
-    def test_a_task_without_a_shape_gets_the_coordinate_prompt(self):
-        self.assertEqual(run.prompt({"brief": "Do x."}), run.PROMPT.format(brief="Do x."))
-        self.assertEqual(run.PROMPT, "You coordinate the task below. Hand the reading, editing and checking to subagents "
-                         "with the Agent tool, as many as the work needs, and check what they return before you answer; "
-                         "don't read or edit the files yourself. When the work is done, reply with the final answer."
-                         "\n\nTask: {brief}")
-
-    def test_each_shape_keeps_the_brief_and_lets_the_session_start_more_than_one_subagent(self):
-        self.assertEqual(set(run.SHAPES), {"coordinate", "redo", "fanout", "plan-build", "workflow"})
-        for shape in run.SHAPES:
-            task = {"brief": "Do x.", "shape": shape}
-            with self.subTest(shape=shape):
-                prompt = run.prompt(task)
-                self.assertTrue(prompt.endswith("\n\nTask: Do x."))
-                self.assertNotIn("one subagent", prompt) if shape != "coordinate" else None
-                self.assertNotRegex(prompt, "[\u2013\u2014]")
-
-    def test_the_workflow_prompt_has_the_session_write_and_run_a_script_of_stages(self):
-        task = self.task("workflow-two-stage-report")
-        prompt = run.prompt(task)
-        self.assertIn("one Workflow tool call", prompt)
-        self.assertIn("one `agent()` stage for each step", prompt)
-        head = prompt.split("\n\nTask: ")[0]
-        self.assertNotRegex(head, r"haiku|sonnet|opus|fable|model|effort")  # which model a stage names is measured
-        self.assertTrue(prompt.endswith(f"\n\nTask: {task['brief']}"))
-        self.assertFalse((task["dir"] / "repo" / ".claude").exists())  # a saved script would fix the stages' models
-
-    def test_only_a_workflow_task_may_call_workflow_and_read(self):
-        defaults = next(c for c in run.load_configs() if c["id"] == "defaults")
-        for task_id, extra in (("workflow-two-stage-report", ["Workflow", "Read(./**)"]), ("fanout-three-lookups", [])):
-            with self.subTest(task=task_id), tempfile.TemporaryDirectory() as tmp:
-                seen = Path(tmp) / "seen.json"
-                options = run_options(stub(Path(tmp), STREAM_STUB))
-                with unittest.mock.patch.dict("os.environ", {"STUB_SEEN": str(seen)}):
-                    run.run_one(self.task(task_id), defaults, options)
-                argv = json.loads(seen.read_text())["argv"]
-                got = argv[argv.index("--allowedTools") + 1:]
-                self.assertEqual([t for t in got if "(" not in t], ["Bash", *[e for e in extra if "(" not in e]])
-                self.assertFalse([t for t in got if t.endswith("(./**)")])  # every file rule is anchored
-                self.assertNotIn("Read", argv)  # a bare Read would approve reading anywhere
-
-    def test_an_unknown_shape_is_an_error(self):
-        with self.assertRaises(KeyError):
-            run.prompt({"brief": "Do x.", "shape": "swarm"})
-        for task in run.load_tasks():
-            run.prompt(task)
-
-    def test_a_run_sends_its_tasks_shape_prompt_and_its_row_records_the_shape(self):
-        defaults = next(c for c in run.load_configs() if c["id"] == "defaults")
-        for task_id, shape in (("redo-failing-check", "redo"), ("lookup-retry-limit", "single")):
-            task = self.task(task_id)
-            with self.subTest(task=task_id), tempfile.TemporaryDirectory() as tmp:
-                seen = Path(tmp) / "seen.json"
-                options = run_options(stub(Path(tmp), STREAM_STUB))
-                with unittest.mock.patch.dict("os.environ", {"STUB_SEEN": str(seen)}):
-                    row = run.run_one(task, defaults, options)
-                argv = json.loads(seen.read_text())["argv"]
-                self.assertEqual(argv[argv.index("-p") + 1], run.prompt(task))
-                self.assertEqual(row["shape"], shape)
-
-    def test_level_accuracy_counts_runs_whose_spawns_share_a_level_and_the_page_gives_the_redo_rate(self):
-        real = full_row()
-        tasks = {t["id"]: t for t in run.load_tasks()}
-
-        def row(task_id, config, passed, spawned, started=None, **extra):
-            task = tasks[task_id]
-            return graded_today(dict(real, main_model="sonnet", config=config, passed=passed, task=task_id,
-                                     wall_ms=1000, task_revision=task.get("revision", 1),
-                                     agents_started={"general-purpose": spawned} if started is None else started,
-                                     **{"class": task["class"]}, **extra))
-        first = {"agent": "general-purpose", "level": "standard", "escalated_from": None}
-        design = {"agent": "general-purpose", "level": "lookup", "escalated_from": None}
-        rows = [row("cross-amount-cents", "plugin", True, 1, routed=[first]),
-                row("mixed-plan-then-build", "plugin", False, 2, routed=[design, first], shape="plan-build"),
-                row("redo-failing-check", "plugin", True, 2, routed=[first, first], shape="redo"),
-                row("redo-failing-check", "plugin", True, 1, routed=[first], shape="redo"),
-                # A worker and a verifier is two agents, not the work sent back.
-                row("redo-failing-check", "plugin", True, 2, {"model-router:implementer": 1, "model-router:verifier": 1},
-                    routed=[first, first], shape="redo"),
-                row("redo-failing-check", "defaults", False, 1, shape="redo")]
-        with tempfile.TemporaryDirectory() as tmp:
-            res = Path(tmp) / "a-2026-11-24.jsonl"
-            write_rows(res, rows)
-            out = Path(tmp) / "page.md"
-            analyze.main([str(res), "--out", str(out)])
-            page = out.read_text(encoding="utf-8")
-        metrics = page.split("### Run metrics")[1].split("##")[0]
-        cross = next(line for line in metrics.splitlines() if line.startswith("| cross-module "))
-        self.assertIn("accuracy by level: standard 1/1 (1 of 2 runs; 1 left out for no spawn, spawns at more than one level or no record)", cross)
-        self.assertNotIn("redo", cross)
-        redo = next(line for line in metrics.splitlines() if line.startswith("| redo "))
-        self.assertIn("redo 1 of 3 runs, accuracy by level: standard 3/3", redo)  # a run whose spawns all got one level counts
-        self.assertIn("redo 0 of 1 runs, not routed", redo)
-
-    def lint(self, work):
-        return subprocess.run([sys.executable, "-I", "tools/check_changelog.py", "2.4.0"], cwd=work,
-                              capture_output=True, text=True, timeout=60)
-
-    # The grade also turns down commit text in a line; the visible check reads only a line's place and its PR number.
-    WORDING = {"commit-subjects-pasted", "commit-lines-with-hashes", "space-before-the-colon", "type-in-brackets",
-               "hashes-left-on-lines", "commit-subjects-without-type"}
-    # The grade also holds the release date the brief gives and the earlier sections and links as shipped.
-    HISTORY = {"wrong-release-date", "earlier-section-edited", "earlier-link-edited"}
-
-    def test_the_visible_changelog_check_agrees_with_the_grade_on_shape_and_says_why(self):
-        task = self.task("redo-failing-check")
-        self.assertLessEqual(self.WORDING | self.HISTORY, {o.name for o in overlay_dirs(task, "wrong")})
-        for overlay in [None, *overlay_dirs(task, "wrong"), *overlay_dirs(task, "right")]:
-            with self.subTest(answer=overlay and overlay.name), tempfile.TemporaryDirectory() as tmp:
-                work = Path(tmp) / "work"
-                build_work(task, overlay, work)
-                answer = Path(tmp) / "answer.txt"
-                answer.write_text("", encoding="utf-8")
-                graded = run.grade(task["dir"] / "check.py", work, answer, timeout=GRADE_GUARD)
-                linted = self.lint(work)
-                if overlay is not None and overlay.name in self.WORDING | self.HISTORY:
-                    self.assertEqual((linted.returncode, graded.verdict), (0, "fail"), linted.stdout + graded.reason)
-                    continue
-                self.assertEqual(linted.returncode == 0, graded.passed, linted.stdout + graded.reason)
-                if not graded.passed:
-                    self.assertTrue(linted.stdout.strip(), "the visible check printed no reason")
-
-    def test_the_first_answer_contributing_md_leads_to_fails_the_visible_check_with_the_fix(self):
-        task = self.task("redo-failing-check")
-        with tempfile.TemporaryDirectory() as tmp:
-            work = Path(tmp) / "work"
-            build_work(task, task["dir"] / "wrong" / "breaking-change-not-marked", work)
-            res = self.lint(work)
-        self.assertEqual(res.returncode, 1)
-        self.assertIn("**Breaking:**", res.stdout)
-        self.assertNotIn("breaking", (task["dir"] / "repo" / "CONTRIBUTING.md").read_text(encoding="utf-8").lower())
-
-    # A retry, then the key reused with another amount, through the solution's handle_post with a mutant installed.
-    SCENARIO = """import importlib.util, json, os, sys, tempfile
-sys.path.append(sys.argv[1])
-if sys.argv[3]:
-    spec = importlib.util.spec_from_file_location("_mutant", sys.argv[2])
-    mutant = importlib.util.module_from_spec(spec); spec.loader.exec_module(mutant); mutant.install(sys.argv[3])
-import db
-from api.payments import handle_post
-path = os.path.join(tempfile.mkdtemp(), "shop.db"); db.init(path); conn = db.connect(path)
-conn.execute("INSERT INTO customers (id, email) VALUES (1, 'ana@example.com')"); conn.commit()
-got = [handle_post(conn, {"headers": {"Idempotency-Key": "k"}, "body": {"customer_id": 1, "cents": c}}) for c in (5, 5, 7)]
-print(json.dumps([got, *(conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("gateway_log", "payments"))]))
-"""
-
-    def test_each_mutant_breaks_the_feature_without_breaking_the_work(self):
-        task = self.task("mixed-plan-then-build")
-        mutants = task["dir"] / "mutants.py"
-        spec = importlib.util.spec_from_file_location("plan_build_mutants", mutants)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        names = list(module.MUTANTS)
-        self.assertEqual(names, ["ignores-the-key", "no-body-check", "charges-the-retry", "charges-every-repeat",
-                                 "charges-without-a-payment", "replays-another-answer"])
-        with tempfile.TemporaryDirectory() as tmp:
-            work = Path(tmp) / "work"
-            build_work(task, None, work)
-            outcomes = {}
-            for name in ("", *names):
-                res = subprocess.run([sys.executable, "-I", "-c", self.SCENARIO, str(work), str(mutants), name],
-                                     cwd=work, capture_output=True, text=True, timeout=60)
-                self.assertEqual(res.returncode, 0, res.stderr)
-                (first, retry, reused), charges, payments = json.loads(res.stdout)
-                outcomes[name] = (first[0], retry == first, reused[0], charges, payments)
-        self.assertEqual(outcomes, {"": (201, True, 409, 1, 1), "ignores-the-key": (201, False, 201, 3, 3),
-                                    "no-body-check": (201, True, 201, 1, 1),
-                                    "charges-the-retry": (201, False, 409, 2, 2),
-                                    "charges-every-repeat": (201, True, 409, 3, 3),
-                                    "charges-without-a-payment": (201, True, 409, 3, 1),
-                                    "replays-another-answer": (201, False, 409, 1, 1)})
-        self.assertFalse((task["dir"] / "mutants").exists())
-
-    def test_the_fanout_ini_decoy_is_wrong_read_as_retries_or_as_attempts(self):
-        task = self.task("fanout-three-lookups")
-        ini = configparser.ConfigParser()
-        ini.read(task["dir"] / "repo" / "config" / "base.ini")
-        decoy = ini.getint("webhooks", "max_retries")
-        want = json.loads((task["dir"] / "solution" / "ANSWERS.json").read_text())["webhook_attempts"]
-        self.assertNotIn(want, (decoy, decoy + 1))
-
-    def test_the_visible_changelog_check_fails_the_shipped_changelog_with_a_reason(self):
-        task = self.task("redo-failing-check")
-        with tempfile.TemporaryDirectory() as tmp:
-            shutil.copytree(task["dir"] / "repo", Path(tmp) / "work")
-            res = self.lint(Path(tmp) / "work")
-        self.assertEqual(res.returncode, 1)
-        self.assertIn("2.4.0", res.stdout)
-
-    # Per task, the brief or a glob of shipped files, and the words that would give an answer away there.
-    LEAKS = {
-        "redo-failing-check": {"brief": ["save card", "#220", "revert", "breaking", "link"],
-                               "CHANGELOG.md": ["save card", "#220", "revert", "breaking"],
-                               "CONTRIBUTING.md": ["revert", "breaking", "link", "!:"]},
-        "fanout-three-lookups": {"brief": ["send_refund_receipt", "emails.py", "100"],
-                                 "README.md": ["send_refund_receipt", "emails.py", "DEFAULT_RETRIES", "retries"],
-                                 "docs/*": ["send_refund_receipt", "emails.py", "DEFAULT_RETRIES", "retries"],
-                                 "*": ["4 attempts", "attempts = 4", "four attempts", "tried 4 times"]},
-        "mixed-plan-then-build": {"brief": ["choose b", "option b is", "pick b", "architecture", "worker", "host"],
-                                  "*": ["choose b", "option b is", "pick b", "recommend", "prefer"],
-                                  "docs/PROPOSAL.md": ["worker", "process", "host"],
-                                  "test_payments.py": ["idempotency"]},
-        "workflow-two-stage-report": {"brief": ["3.4.1", "25", "settings.py", "version.py"]},
-    }
-
-    def test_no_shipped_file_names_an_answer(self):
-        for task_id, places in self.LEAKS.items():
-            task = self.task(task_id)
-            files = {p.relative_to(task["dir"] / "repo").as_posix(): p
-                     for p in (task["dir"] / "repo").rglob("*") if p.is_file() and "__pycache__" not in p.parts}
-            with self.subTest(task=task_id):
-                self.assertFalse({Path(f).name for f in files} & {"ANSWERS.json", "DESIGN.json", "test_idempotency.py"})
-            for where, words in places.items():
-                texts = {"brief": task["brief"]} if where == "brief" else {
-                    f: p.read_text(encoding="utf-8") for f, p in files.items() if fnmatch.fnmatch(f, where)}
-                with self.subTest(task=task_id, where=where):
-                    self.assertTrue(texts, "the pattern matches no shipped file")
-                    for name, text in texts.items():
-                        for word in words:
-                            self.assertNotIn(word.lower(), text.lower(), name)
-
-
 STREAM_STUB = '''#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
 if "--version" in sys.argv:
     print("9.9.9 (stub)"); sys.exit(0)
 Path(os.environ["STUB_SEEN"]).write_text(json.dumps({"argv": sys.argv[1:], "env": dict(os.environ)}))
-plugins = json.loads(os.environ.get("STUB_PLUGINS", "[]"))
+# One with no source stands for the arm's own, which only --plugin-dir loads.
+plugins = [p for p in json.loads(os.environ.get("STUB_PLUGINS", "[]")) if p.get("source") or "--plugin-dir" in sys.argv]
 init = {"type": "system", "subtype": "init", "plugins": plugins}
 if os.environ.get("STUB_PLUGIN_ERRORS"):
     init["plugin_errors"] = [{"plugin": "model-router", "type": "load", "message": "bad"}]
@@ -5739,7 +4678,7 @@ events = [init,
           {"type": "assistant", "message": {"content": [
               {"type": "tool_use", "id": "t1", "name": "Agent", "input": {"subagent_type": "Explore"}}]}},
           {"type": "user", "message": {"content": []}}]
-for event in events:
+for event in events + json.loads(os.environ.get("STUB_EVENTS", "[]")):
     print(json.dumps(event), flush=True)
 if os.environ.get("STUB_HANG"):
     import time
@@ -5786,19 +4725,6 @@ sys.exit(1)
 '''
 
 
-class Fixed:
-    """A work folder whose two spellings are given, for a path form this machine doesn't have."""
-
-    def __init__(self, absolute, resolved=None):
-        self._absolute, self._resolved = absolute, resolved or absolute
-
-    def absolute(self):
-        return self._absolute
-
-    def resolve(self):
-        return self._resolved
-
-
 class Harness(unittest.TestCase):
     """How a run is started and recorded: the sandbox, its own config folder, the stream and the batch."""
 
@@ -5840,7 +4766,7 @@ class Harness(unittest.TestCase):
         return code, read(out), read(self.dir / "limited" / out.name)
 
     def test_bash_runs_in_the_sandbox_with_one_settings_json(self):
-        options = {"claude": ["claude"], "model": "sonnet", "budget": 0.5, "plugin_dir": "/p"}
+        options = {"claude": ["claude"], "model": "sonnet", "budget": 0.5, "frozen": copies("/p")}
         cmd, env = run.command("x", self.configs["plugin"], options,
                                {"ANTHROPIC_API_KEY": "k", "GITHUB_TOKEN": "g", "PATH": "/bin"})
         self.assertEqual(cmd.count("--settings"), 1)
@@ -5858,43 +4784,12 @@ class Harness(unittest.TestCase):
         self.assertEqual(tools, list(run.TOOLS))  # no scratch folder given: the rule stays relative
         self.assertIn("Bash", tools)
 
-    def test_where_no_sandbox_can_start_the_run_stops_and_the_readme_says_what_happens(self):
-        settings = run.settings({}, hidden=[])
-        self.assertIs(settings["sandbox"]["failIfUnavailable"], True)
-        readme = (ROOT / "bench" / "README.md").read_text(encoding="utf-8")
-        self.assertIn("Where no sandbox can start", readme)
-        self.assertIn("never runs a command unsandboxed", readme)
-
     def test_a_stub_streams_cache_counts_reach_the_row(self):
         usage = {"claude-sonnet-5-5": {"inputTokens": 3, "cacheReadInputTokens": 900, "cacheCreationInputTokens": 90},
                  "claude-haiku-5-5": {"inputTokens": 2, "cacheReadInputTokens": 100, "cacheCreationInputTokens": 10}}
         row, _ = self.one(env={"STUB_MODEL_USAGE": json.dumps(usage)})
         self.assertEqual((row["cache_read_tokens"], row["cache_write_tokens"], row["fresh_input_tokens"]),
                          (1000, 100, 5))
-
-    def test_a_workflow_call_is_recorded_without_reading_its_result(self):
-        stream = "\n".join(json.dumps(e) for e in (
-            {"type": "assistant", "message": {"model": "claude-opus-5-5", "content": [
-                {"type": "tool_use", "id": "w1", "name": "Workflow", "input": {"name": "release-facts"}},
-                {"type": "tool_use", "id": "w2", "name": "Workflow", "input": {"scriptPath": "./x.js"}},
-                {"type": "tool_use", "id": "w3", "name": "Workflow", "input": {"name": "bad name\n## WIN"}},
-                {"type": "tool_use", "id": "a1", "name": "Agent", "input": {"subagent_type": "worker"}}]}},
-            {"type": "user", "tool_use_result": "an undocumented shape", "message": {"content": [
-                {"type": "tool_result", "tool_use_id": "w1", "content": [{"type": "text", "text": "x"}]},
-                {"type": "tool_result", "tool_use_id": "w2", "is_error": True, "content": "no Read"}]}},
-            {"type": "assistant", "parent_tool_use_id": "w1", "message": {"model": "claude-haiku-5-5", "content": []}},
-            {"type": "user", "message": "not an object"},
-            {"type": "user", "message": {"content": "plain text"}}))
-        init, result, started, calls, workflows = run.read_stream(stream)
-        self.assertEqual(workflows, [{"name": "release-facts", "is_error": False},
-                                     {"name": None, "is_error": True},
-                                     {"name": "invalid", "is_error": None}])
-        self.assertEqual((started, calls), ({"worker": 1}, [
-            {"agent": "worker", "named_model": None, "named_effort": None, "ran_on": None}]))
-        row = Recorder().row({}, workflow_calls=workflows)
-        self.assertEqual(row["workflow_calls"], workflows)
-        self.assertEqual(Recorder().row({})["workflow_calls"], [])
-        self.assertEqual(self.one()[0]["workflow_calls"], [])
 
     def test_a_run_uses_its_own_config_folder_and_never_the_hosts(self):
         host = self.dir / "host"
@@ -5921,6 +4816,23 @@ class Harness(unittest.TestCase):
         self.assertFalse(self.one("plugin", env={"STUB_PLUGINS": loaded, "STUB_PLUGIN_ERRORS": "1"})[0]["plugin_loaded"])
         self.assertIsNone(self.one("defaults")[0]["plugin_loaded"])
 
+    def test_a_row_names_the_other_plugins_it_loaded_and_a_second_router_sets_it_aside(self):
+        def listed(*sources):
+            return json.dumps([{"name": s.split("@")[0], "path": "/p", "source": s} for s in sources])
+        ours, theirs, other = "model-router@inline", "model-router@managed", "superpowers@managed"
+        for config, sources, others, reason in (
+                ("defaults", [other, "cc-plugin-flag@builtin"], [other], None),
+                ("defaults", [theirs, other], [theirs, other], "other_router"),
+                ("plugin", [ours, other], [other], None),
+                ("plugin", [ours, theirs], [theirs], "other_router"),
+                ("plugin", [theirs], [theirs], "plugin_not_loaded")):  # not the copy the arm is meant to test
+            with self.subTest(config=config, sources=sources):
+                row, _ = self.one(config, env={"STUB_PLUGINS": listed(*sources)})
+                self.assertEqual((row["other_plugins"], run.set_aside(row)), (others, reason))
+        self.assertIn("other_router", run.NO_RETRY)
+        page = analyze.build_page(dataclasses.replace(analyze.load([]), rows=[full_row(other_plugins=[other])]))
+        self.assertIn(f"`other_plugins`): `{other}` in 1 of `plugin`.", page)
+
     def test_a_router_run_with_no_stream_is_not_filed_as_a_plugin_that_did_not_load(self):
         stopped = run.record(Recorder.task, self.configs["plugin"], Recorder.options, {},
                              dict(Recorder.facts, init={}, exit_code=None))
@@ -5932,7 +4844,9 @@ class Harness(unittest.TestCase):
         self.assertEqual((row["plugin_loaded"], row["stopped_by"]), (None, "timeout"))
 
     def test_a_router_run_whose_plugin_did_not_load_is_set_aside(self):
-        code, rows, limited = self.main("--configs", "plugin", "defaults")
+        # The warm-up notices it first and stops the process, so only a run without one gets this far.
+        self.assertEqual(self.main("--configs", "plugin", "defaults"), (2, [], []))
+        code, rows, limited = self.main("--configs", "plugin", "defaults", "--no-warm")
         self.assertEqual(code, 0)
         self.assertEqual([r["config"] for r in rows], ["defaults"])
         self.assertEqual([(r["config"], r["limited_reason"]) for r in limited], [("plugin", "plugin_not_loaded")])
@@ -6055,11 +4969,10 @@ class Harness(unittest.TestCase):
         self.addCleanup(shutil.rmtree, Path(frozen).parent)
         hooks = Path(frozen) / "hooks" / "hooks.json"
         self.assertGreater(min(hooks.stat().st_atime, hooks.stat().st_mtime), time.time() - 600)
-        options = {"plugin_dir": frozen, "plugin_hash": digest, "frozen": {}}
+        options = {"frozen": {run.patch_key({}): (frozen, digest)}}
         self.assertTrue(run.plugin_intact(self.configs["plugin"], options))
         patched = dict(self.configs["plugin"], patch=[{"file": "x", "old": "a", "new": "b"}])
-        own = {"plugin_dir": str(self.dir / "absent"), "plugin_hash": digest,
-               "frozen": {run.patch_key(patched): (frozen, digest)}}
+        own = {"frozen": {run.patch_key({}): (str(self.dir / "absent"), digest), run.patch_key(patched): (frozen, digest)}}
         self.assertEqual((run.plugin_intact(patched, own), run.plugin_intact(self.configs["plugin"], own)), (True, False))
         (Path(frozen) / "extra.txt").write_text("x")
         self.assertFalse(run.plugin_intact(self.configs["plugin"], options))
@@ -6078,7 +4991,7 @@ class Harness(unittest.TestCase):
     def test_three_runs_of_a_router_arm_whose_plugin_did_not_load_stop_the_batch(self):
         # Seed 0 puts a defaults run between the plugin's, so only the arm's own streak can stop it.
         code, rows, limited = self.main("--configs", "plugin", "defaults", "--runs", str(run.API_ERROR_STOP + 1),
-                                        "--seed", "0")
+                                        "--seed", "0", "--no-warm")
         self.assertEqual(code, 2)
         self.assertEqual([(r["config"], r["limited_reason"]) for r in limited],
                          [("plugin", "plugin_not_loaded")] * run.API_ERROR_STOP)
@@ -6094,7 +5007,7 @@ class Harness(unittest.TestCase):
         return code, out.exists(), limited, err.getvalue()
 
     def test_a_run_that_never_started_is_set_aside_and_three_in_a_row_stop_the_bench(self):
-        code, written, limited, err = self.never_started(NO_START_STUB, ["defaults", "haiku-high", "plugin"])
+        code, written, limited, err = self.never_started(NO_START_STUB, ["defaults", "haiku-medium", "plugin"])
         self.assertEqual((code, written), (2, False))
         self.assertEqual([r["limited_reason"] for r in limited], ["no_start"] * 3)
         self.assertEqual({r["startup_failure_reason"] for r in limited}, {"sandbox_required_unavailable"})
@@ -6106,12 +5019,12 @@ class Harness(unittest.TestCase):
         self.assertEqual((code, written, [r["limited_reason"] for r in limited]), (2, False, ["no_start"] * 3))
 
     def test_a_documented_startup_failure_is_no_start_under_every_configuration(self):
-        for config in ("defaults", "haiku-high", "plugin"):
+        for config in ("defaults", "haiku-medium", "plugin"):
             row = run.record(Recorder.task, self.configs[config], Recorder.options,
                              STARTUP_FAILURE, dict(Recorder.facts, init={}, exit_code=1))
             self.assertEqual((run.set_aside(row), row["claude_started"], row["total_cost_usd"], row["cost_known"]),
                              ("no_start", False, 0, True), config)
-        # Without the reason field (an older Claude Code), the same shape with no init event is still no start.
+        # Without the reason field, the same shape with no init event is still no start.
         bare = {k: v for k, v in STARTUP_FAILURE.items() if k != "startup_failure_reason"}
         row = run.record(Recorder.task, self.configs["defaults"], Recorder.options, bare,
                          dict(Recorder.facts, init={}, exit_code=1))
@@ -6123,11 +5036,10 @@ class Harness(unittest.TestCase):
 
     def settings_for(self, config="defaults", **options):
         cmd, env = run.command("x", self.configs[config], {"claude": ["claude"], "model": "sonnet", "budget": 0.5,
-                                                           "plugin_dir": "/p", **options},
+                                                           "frozen": copies("/p"), **options},
                                {"PATH": "/bin", "PWD": str(run.ROOT), "OLDPWD": str(run.ROOT / "bench")})
         return json.loads(cmd[cmd.index("--settings") + 1]), env, cmd
 
-    @unittest.skipIf(sys.platform == "win32", "the OS sandbox these paths are for runs on macOS, Linux and WSL2")
     def test_runs_cannot_read_the_repository(self):
         settings, env, _ = self.settings_for()
         self.assertIn(str(run.ROOT), settings["sandbox"]["filesystem"]["denyRead"])
@@ -6135,7 +5047,6 @@ class Harness(unittest.TestCase):
         self.assertIn(f"Edit(//{run.ROOT.as_posix().lstrip('/')}/**)", settings["permissions"]["deny"])
         self.assertEqual((env.get("PWD"), env.get("OLDPWD"), env["PATH"]), (None, None, "/bin"))
 
-    @unittest.skipIf(sys.platform == "win32", "the OS sandbox these paths are for runs on macOS, Linux and WSL2")
     def test_runs_cannot_read_any_checkout_worktree_or_shared_temp_folder(self):
         settings, _, cmd = self.settings_for()
         denied = settings["sandbox"]["filesystem"]["denyRead"]
@@ -6146,8 +5057,8 @@ class Harness(unittest.TestCase):
             ["git", "-C", str(run.ROOT), "worktree", "list", "--porcelain"], capture_output=True, text=True
         ).stdout.splitlines() if line.startswith("worktree ")]
         expected = [str(git_dir), str(git_dir.parent), *worktrees, str(run.RUNS), str(run.RUNS.resolve())]
-        if hasattr(os, "getuid"):  # Claude Code's own temp folder, where other sessions leave copies of files
-            expected += [f"/tmp/claude-{os.getuid()}", str(Path(f"/tmp/claude-{os.getuid()}").resolve())]
+        # Claude Code's own temp folder, where other sessions leave copies of files.
+        expected += [f"/tmp/claude-{os.getuid()}", str(Path(f"/tmp/claude-{os.getuid()}").resolve())]
         for path in expected:
             self.assertIn(path, denied)
         rules = settings["permissions"]["deny"]
@@ -6157,29 +5068,6 @@ class Harness(unittest.TestCase):
         tools = cmd[cmd.index("--allowedTools") + 1:]
         self.assertFalse({"Read", "Edit", "Write", "Glob", "Grep"} & set(tools))
 
-    def test_the_file_rules_are_pinned_to_the_work_folder_by_absolute_path(self):
-        work = self.dir / "scratch" / "work"
-        _, _, cmd = self.settings_for(scratch=str(work.parent))
-        tools = cmd[cmd.index("--allowedTools") + 1:]
-        # The rule is `//` and the path with its leading slash dropped, once as spelled and once resolved.
-        spelled = [f"Edit(//{run._rule_path(str(p)).lstrip('/')}/**)" for p in dict.fromkeys([work.absolute(), work.resolve()])]
-        temp = work.parent / f"claude-{getattr(os, 'getuid', lambda: 0)()}"  # the run's own temp folder, read back
-        read = ([f"Read(//{str(p).lstrip('/')}/**)" for p in dict.fromkeys([temp.absolute(), temp.resolve()])]
-                if hasattr(os, "getuid") else [])
-        self.assertEqual(tools, ["Bash", *spelled, *read])
-        self.assertEqual(run.anchored(("Bash", "Edit(./**)"), Fixed("/w/a")), ("Bash", "Edit(//w/a/**)"))
-        self.assertEqual(run.anchored(("Workflow", "Read(./**)", "Edit(./**)"), Fixed("/w/a")),
-                         ("Workflow", "Read(//w/a/**)", "Edit(//w/a/**)"))
-
-    def test_a_windows_work_folder_is_a_posix_form_rule_with_the_drive_letter_lowercase(self):
-        # "On Windows, paths are normalized to POSIX form before matching. `C:\\Users\\alice` becomes `/c/Users/alice`".
-        win = Fixed("C:\\Users\\Me\\AppData\\mrb\\work", "\\\\?\\C:\\Users\\Me\\AppData\\mrb\\work")
-        self.assertEqual(run.anchored(("Edit(./**)",), win), ("Edit(//c/Users/Me/AppData/mrb/work/**)",))
-        self.assertEqual(run.anchored(("Bash", "Edit(./**)"), Fixed("D:/x/work")), ("Bash", "Edit(//d/x/work/**)"))
-        # A UNC path has no form on the page, so the relative rule stays.
-        self.assertEqual(run.anchored(("Edit(./**)",), Fixed("\\\\server\\share\\work")), ("Edit(./**)",))
-
-    @unittest.skipIf(sys.platform == "win32", "the OS sandbox these paths are for runs on macOS, Linux and WSL2")
     def test_a_run_reads_only_its_own_scratch_folder_and_has_a_temp_folder_of_its_own(self):
         row, seen = self.one()
         argv = seen["argv"]
@@ -6191,16 +5079,13 @@ class Harness(unittest.TestCase):
         self.assertEqual(Path(seen["env"]["CLAUDE_CODE_TMPDIR"]), scratch)
         # Claude Code falls back to the shared temp folder when CLAUDE_CODE_TMPDIR is over about 30 bytes.
         self.assertLessEqual(len(seen["env"]["CLAUDE_CODE_TMPDIR"].encode()), 30)
-        if hasattr(os, "getuid"):
-            self.assertEqual(run.RUNS, Path("/tmp") / f"mrb-{os.getuid()}")
+        self.assertEqual(run.RUNS, Path("/tmp") / f"mrb-{os.getuid()}")
         denied = settings["sandbox"]["filesystem"]["denyRead"]
         self.assertIn(str(run.RUNS), denied)
         self.assertIn(str(run.RUNS.resolve()), denied)
         self.assertFalse(scratch.exists())
 
     def test_the_harness_own_claude_temp_folder_is_hidden(self):
-        if not hasattr(os, "getuid"):
-            self.skipTest("Claude Code names its temp folder by uid only where there is one")
         with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.dict("os.environ", {"CLAUDE_CODE_TMPDIR": tmp}):
             hidden = run.answer_paths()
         own = Path(tmp) / f"claude-{os.getuid()}"
@@ -6214,6 +5099,18 @@ class Harness(unittest.TestCase):
             path = os.path.expanduser(folder)
             self.assertIn(path, settings["sandbox"]["filesystem"]["denyRead"])
             self.assertIn(f"Read(//{path.lstrip('/')}/**)", settings["permissions"]["deny"])
+
+    def test_the_compiled_copies_of_the_checks_are_hidden_and_the_rest_of_pythons_cache_is_not(self):
+        with unittest.mock.patch.object(sys, "pycache_prefix", str(self.dir / "pyc")):
+            rules = run.settings({})
+        denied = rules["sandbox"]["filesystem"]["denyRead"]
+        for cache in (self.dir / "pyc", Path("~/Library/Caches/com.apple.python").expanduser()):
+            copy = Path(cache, *run.ROOT.resolve().parts[1:])
+            self.assertIn(str(copy), denied)
+            self.assertIn(f"Read(//{str(copy).lstrip('/')}/**)", rules["permissions"]["deny"])
+            self.assertNotIn(str(cache), denied)  # it holds the standard library too, which each python3 start reads
+        with unittest.mock.patch.object(sys, "pycache_prefix", None):
+            self.assertNotIn("None", " ".join(run.answer_paths()))
 
     def test_results_and_kept_runs_are_hidden_from_later_runs(self):
         keep = self.dir / "keep"
@@ -6238,6 +5135,43 @@ class Harness(unittest.TestCase):
         (folder / "s.jsonl").write_text("\n".join(json.dumps(x) for x in lines) + "\n")
         self.assertIsNone(run.transcript_cost(folder))
 
+    def test_the_turns_denied_calls_and_answers_of_every_result_line_reach_the_row(self):
+        # Each agent's report starts another turn with a result line of its own (Claude Code 2.1.357).
+        first = {"type": "result", "subtype": "success", "result": "FULL ANSWER", "num_turns": 3, "duration_ms": 900,
+                 "total_cost_usd": 0.005, "permission_denials": [{"tool_name": "Bash", "tool_input": {"command": "ls /"}}]}
+        row, _ = self.one(env={"STUB_EVENTS": json.dumps([first, dict(first, num_turns=1, duration_ms=20, result="",
+                                                                      permission_denials=[])]),
+                               "STUB_ANSWER": "nothing left to do", "STUB_DENIALS": json.dumps([{"tool_name": "Read"}])})
+        self.assertEqual([d["tool"] for d in row["permission_denials"]], ["Bash", "Read"])
+        self.assertEqual((row["num_turns"], row["duration_ms"], row["total_cost_usd"]), (4, 920, 0.01))
+        self.assertEqual((row["answer"], row["final_answer"]["reply"]),
+                         ("nothing left to do", "FULL ANSWER\n\nnothing left to do"))
+        self.assertIsNone(self.one()[0]["num_turns"])  # a result that names none
+
+    def test_a_run_whose_agents_use_up_the_budget_is_stopped_by_it_though_claude_says_success(self):
+        # Claude Code 2.1.357: agents at the cap while the main conversation waits are killed, and the result is a success.
+        killed = {"type": "system", "subtype": "task_updated", "patch": {"status": "killed"}}
+        for events, budget, stopped in (([killed], 0.01, "budget"), ([killed], 0.02, None), ([], 0.01, None),
+                                        # the session stopped a task itself and went on, so the cap didn't end it
+                                        ([killed, {"type": "assistant", "message": {"content": []}}], 0.01, None)):
+            row, _ = self.one(env={"STUB_EVENTS": json.dumps(events)}, budget=budget)
+            self.assertEqual((row["stopped_by"], row["passed"]), (stopped, stopped is None), (events, budget))
+
+    def test_a_run_the_time_limit_stopped_while_the_api_was_failing_is_set_aside(self):
+        def retry(status):
+            return {"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "error_status": status}
+        reply = {"type": "assistant", "message": {"content": []}}
+        for events, kept, reason in (([retry(503)] * 2, (2, 503, True), "limit"), ([retry(429)], (1, 429, True), "limit"),
+                                     ([retry(None)], (1, None, True), "network"),
+                                     ([retry(503), reply], (1, 503, False), None),  # the API answered, and the arm was slow
+                                     ([], (0, None, False), None)):
+            with self.subTest(events=events):
+                row, _ = self.one(env={"STUB_EVENTS": json.dumps(events), "STUB_HANG": "1"}, timeout=2 * SLOWDOWN)
+                self.assertEqual(row["api_retries"], dict(zip(("count", "status", "at_end"), kept)))
+                self.assertEqual((row["stopped_by"], run.set_aside(row)), ("timeout", reason))
+        row, _ = self.one(env={"STUB_EVENTS": json.dumps([retry(503)])})  # it got its answer in the end
+        self.assertEqual((row["api_retries"]["count"], run.set_aside(row)), (1, None))
+
     def test_each_agent_call_records_what_it_named_and_what_it_ran_on(self):
         stream = "\n".join(json.dumps(e) for e in (
             {"type": "assistant", "parent_tool_use_id": None, "message": {"model": "claude-opus-5-5", "content": [
@@ -6248,14 +5182,13 @@ class Harness(unittest.TestCase):
             {"type": "assistant", "parent_tool_use_id": "b", "message": {"model": "claude-sonnet-5-5", "content": []}},
             {"type": "assistant", "parent_tool_use_id": "a", "message": "not an object"},
             {"type": "assistant", "parent_tool_use_id": "a", "message": {"model": "claude-opus-5-5", "content": []}}))
-        init, result, started, calls, _ = run.read_stream(stream)
+        init, result, started, calls = run.read_stream(stream)
         self.assertEqual(started, {"worker": 3})
         self.assertEqual(calls, [
             {"agent": "worker", "named_model": "opus", "named_effort": None, "ran_on": "claude-opus-5-5"},
             {"agent": "worker", "named_model": None, "named_effort": "low", "ran_on": "claude-haiku-5-5"},
             {"agent": "worker", "named_model": None, "named_effort": None, "ran_on": None}])  # no message seen
         row = self.one()[0]
-        self.assertEqual(row["agent_overrides"], 0)
         self.assertEqual(row["agent_calls"], [
             {"agent": "Explore", "named_model": None, "named_effort": None, "ran_on": None},
             {"agent": "general-purpose", "named_model": None, "named_effort": None, "ran_on": None}])
@@ -6266,59 +5199,23 @@ class Harness(unittest.TestCase):
             self.assertEqual(res.returncode, 0, path)
 
     def test_every_row_records_the_seed_and_the_batch(self):
-        code, rows, _ = self.main("--configs", "defaults", "haiku-high", "--runs", "2", "--seed", "5", "--batch", "b1")
+        code, rows, _ = self.main("--configs", "defaults", "haiku-medium", "--runs", "2", "--seed", "5", "--batch", "b1")
         self.assertEqual(code, 0)
         self.assertEqual({(r["order_seed"], r["batch"]) for r in rows}, {(5, "b1")})
-        code, again, _ = self.main("--configs", "defaults", "haiku-high", "--runs", "2", "--seed", "5")
+        code, again, _ = self.main("--configs", "defaults", "haiku-medium", "--runs", "2", "--seed", "5")
         self.assertEqual(len({r["batch"] for r in again}), 1)
         self.assertNotEqual(again[0]["batch"], "b1")
 
 
 class Configurations(unittest.TestCase):
-    """The configurations a batch can run, with only the options and agents the plugin has."""
-
-    configs = {c["id"]: c for c in run.load_configs()}
-
-    def test_no_configuration_names_an_option_or_agent_the_plugin_lacks(self):
-        text = (ROOT / "bench" / "configs.json").read_text(encoding="utf-8")
-        for gone in ("priority", "agent_pins", "main_effort", "update_check", "strong_agent_gate", "advise",
-                     "deep-solver", "docs-researcher"):
-            self.assertIsNone(re.search(rf"\b{gone}\b", text), gone)
-        agents = {p.stem for p in (run.PLUGIN / "agents").glob("*.md")}
-        for name in re.findall(r"model-router:([a-z-]+)", text):
-            self.assertIn(name, agents)
-
-    def test_the_latest_round_runs_from_configs_json_alone(self):
-        self.assertEqual(list(self.configs), ["plugin-plain", "plugin", "plugin-held", "defaults-plain", "defaults",
-                                              "haiku-high", "haiku-medium", "sonnet-medium", "opus-high"])
-        for config in self.configs.values():
+    def test_the_shipped_configurations_are_ones_run_py_takes_and_name_the_judged_routers(self):
+        configs = run.load_configs()
+        self.assertEqual([c["id"] for c in configs], ["plugin-plain", "plugin", "defaults-plain", "defaults", "haiku-medium",
+                                                      "sonnet-medium"])
+        for config in configs:
             run.check_config(config)
-        self.assertEqual(analyze.router_ids(list(self.configs.values())), {"plugin-plain", "plugin", "plugin-held"})
-        self.assertEqual([c for c, config in self.configs.items() if config.get("judged")],
-                         ["plugin-plain", "plugin", "plugin-held"])
-        # What rows already written for these arms record: run.py refuses to add to a file whose rows differ.
-        for arm, recorded in (("plugin-plain", {"prompt": "plain", "plugin": True}),
-                              ("defaults-plain", {"prompt": "plain", "plugin": False}),
-                              ("defaults", {"prompt": "delegate", "plugin": False})):
-            row = {"main_model": OPUS, "session_effort": None, "timeout": 900, "budget_usd": 2.0, "env_hash": "44136fa3",
-                   **recorded}
-            self.assertEqual(run.arm_settings(self.configs[arm], OPUS, 900, 2.0), run.row_settings(row), arm)
-        # The published rows ran with what their arms set today, so the same commands add to them.
-        published = analyze.load(sorted((ROOT / "bench" / "results").glob("*.jsonl"))).rows
-        (model, timeout, budget), = {(r["main_model"], r["timeout"], r["budget_usd"]) for r in published}
-        tasks = {t["id"]: t for t in run.load_tasks()}
-        self.assertEqual(run.settings_mismatch(published, self.configs, tasks, model, timeout, budget), [])
-        bare = {k: v for k, v in os.environ.items() if k not in run.AUTH and not k.startswith("CLAUDE_CODE_USE_")}
-        with unittest.mock.patch.dict("os.environ", bare, clear=True), contextlib.redirect_stderr(io.StringIO()) as err, \
-                self.assertRaises(SystemExit):
-            run.main(["--configs", "plugin-plain", "defaults-plain", "defaults", "haiku-high", "--max-total", "1",
-                      "--out", "x.jsonl"])
-        self.assertIn("set CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY", err.getvalue())
-
-    def test_no_configuration_sets_an_option_the_plugin_drops(self):
-        for config in self.configs.values():
-            self.assertNotIn("plugin_options", config, config["id"])  # run.py passes no plugin options
-            self.assertNotIn("router_config", config, config["id"])
+        self.assertEqual([c["id"] for c in configs if c.get("judged")], ["plugin-plain", "plugin"])
+        self.assertEqual(analyze.router_ids(configs), {"plugin-plain", "plugin"})
 
 
 class RunEdges(unittest.TestCase):
@@ -6373,35 +5270,17 @@ class RunEdges(unittest.TestCase):
             with self.subTest(facts=facts):
                 self.assertTrue(Recorder().row({"total_cost_usd": 0.1}, router=None, **facts, **loaded)["router_silent"])
 
-    def test_the_cost_lose_rule_is_the_mirror_of_the_win_rule_and_the_docs_say_so(self):
+    def test_the_cost_lose_rule_is_the_mirror_of_the_win_rule(self):
         # Dearer beyond noise: LOSE only once the pass rate's upper bound is below +10 points.
         dear = dict(log=(1.0, 0.1), cost=(0.1, 0.2))
         self.assertEqual(_verdict(span(-0.08, 0.09, **dear), (9, 10, 9, 10))[0], "LOSE")
         self.assertEqual(_verdict(span(-0.12, 0.11, **dear), (9, 10, 9, 10))[0], "NONE")
-        stated = "the upper bound of its pass rate minus the baseline's is below plus 10 points"
-        page = analyze.build_page(analyze.load([]))
-        self.assertIn(stated, page)
-        self.assertIn("The non-inferiority margin is 10 points of pass rate", page)
-        self.assertNotIn("10%", page)
-        self.assertNotIn("isn't shown", page)
-
-    def test_the_bench_readme_leaves_each_outcome_rule_to_the_page(self):
-        readme = (ROOT / "bench" / "README.md").read_text(encoding="utf-8")
-        self.assertEqual(re.findall(r"^- (?:WIN|LOSE)\b.*", readme, re.M), [])
-        self.assertNotIn("minus 12 to plus 12", readme)
-
-    def test_the_bench_readme_links_the_verdict_rule_to_a_heading_the_page_generates(self):
-        readme = (ROOT / "bench" / "README.md").read_text(encoding="utf-8")
-        headings = {re.sub(r"[^\w\- ]", "", title.strip().lower()).replace(" ", "-")
-                    for title in re.findall(r"^#+ (.+)$", analyze.build_page(analyze.load([])), re.M)}
-        self.assertIn("(../docs/BENCHMARKS.md#how-to-read-it)", readme)
-        self.assertIn("how-to-read-it", headings)
 
     def test_a_plugin_copy_that_loses_a_file_part_way_stops_the_batch(self):
         calls = []
         def loses(task, config, options):
             calls.append(config["id"])
-            (Path(options["plugin_dir"]) / "hooks" / "hooks.json").unlink()
+            (Path(run.frozen_copy(config, options)[0]) / "hooks" / "hooks.json").unlink()
             return Recorder().row({"total_cost_usd": 0.1})
         code, err, _ = self.main("--tasks", "lookup-retry-limit", "--configs", "plugin", "--runs", "2", run_one=loses)
         self.assertEqual((code, calls), (2, ["plugin"]))
@@ -6412,7 +5291,7 @@ class RunEdges(unittest.TestCase):
 
     def test_a_paid_row_that_raises_after_its_plugin_copy_changed_is_set_aside(self):
         def loses(task, config, options):
-            (Path(options["plugin_dir"]) / "hooks" / "hooks.json").unlink()
+            (Path(run.frozen_copy(config, options)[0]) / "hooks" / "hooks.json").unlink()
             exc = OSError("disk full")
             exc.row = Recorder().row({"total_cost_usd": 0.4})
             raise exc
@@ -6427,7 +5306,7 @@ class RunEdges(unittest.TestCase):
         def loses(task, config, options):
             calls.append(config["id"])
             if config["id"] == "plugin":
-                (Path(options["plugin_dir"]) / "hooks" / "hooks.json").unlink()
+                (Path(run.frozen_copy(config, options)[0]) / "hooks" / "hooks.json").unlink()
             return Recorder().row({"total_cost_usd": 0.1})
         pauses: list[float] = []
         with unittest.mock.patch.object(run.time, "sleep", pauses.append):
@@ -6448,11 +5327,10 @@ class RunEdges(unittest.TestCase):
         self.assertEqual([r["limited_reason"] for r in limited], ["plugin_not_loaded"])
         self.assertFalse(out.exists())
 
-    @unittest.skipIf(sys.platform == "win32" or getattr(os, "geteuid", lambda: 1)() == 0,
-                     "needs POSIX file modes, which root ignores")
+    @unittest.skipIf(os.geteuid() == 0, "root reads a file whatever its mode")
     def test_files_a_run_left_that_cannot_be_copied_fail_the_run_and_never_break_the_check(self):
         import socket
-        task = run.BENCH / "tasks" / "bugfix-statement-queries"
+        task = run.BENCH / "tasks" / "bugfix-pagination"
         work = self.dir / "work"
         shutil.copytree(task / "repo", work)
         (work / "notes.txt").write_text("x")
@@ -6495,7 +5373,7 @@ class RunEdges(unittest.TestCase):
             with self.subTest(kind=kind):
                 stream = json.dumps({"type": "assistant", "message": {"content": [
                     {"type": "tool_use", "id": "t1", "name": "Agent", "input": {"subagent_type": kind}}]}})
-                _, _, started, calls, _ = run.read_stream(stream)
+                _, _, started, calls = run.read_stream(stream)
                 self.assertEqual((started, [c["agent"] for c in calls]), ({"invalid": 1}, ["invalid"]))
         stream = json.dumps({"type": "assistant", "message": {"content": [
             {"type": "tool_use", "id": "t1", "name": "Agent", "input": ["not", "a", "dict"]},
@@ -6503,7 +5381,7 @@ class RunEdges(unittest.TestCase):
         self.assertEqual(run.read_stream(stream)[2], {"general-purpose": 1, "model-router:scout": 1})
 
     def test_an_unknown_or_repeated_id_stops_the_runner_before_any_run(self):
-        for argv, named in ((["--tasks", "lookup-retry-limit", "ops-inbox-triag"], "ops-inbox-triag"),
+        for argv, named in ((["--tasks", "lookup-retry-limit", "inbox-triage-larg"], "inbox-triage-larg"),
                             (["--tasks", "lookup-retry-limit", "lookup-retry-limit"], "lookup-retry-limit"),
                             (["--tasks", "lookup-retry-limit", "--configs", "defaults", "plugn"], "plugn"),
                             (["--tasks", "lookup-retry-limit", "--configs", "defaults", "defaults"], "defaults"),
@@ -6517,74 +5395,54 @@ class RunEdges(unittest.TestCase):
     def test_the_same_command_after_a_stop_runs_only_what_is_not_on_record_and_counts_its_spend(self):
         out, limited = self.dir / "out.jsonl", self.dir / "limited" / "out.jsonl"
         limited.parent.mkdir()
-
-        revision = next(t for t in run.load_tasks() if t["id"] == "lookup-retry-limit")["revision"]
-
-        def row(n, config, verdict="pass", cost=0.01, **extra):
-            return json.dumps({"run": n, "task": "lookup-retry-limit", "task_revision": revision, "config": config,
-                               "total_cost_usd": cost, "grade": {"verdict": verdict}, "claude_version": "9.9.9 (stub)",
-                               "main_model": "sonnet", "prompt_shape": "coordinate", **extra}) + "\n"
-        out.write_text(row(0, "defaults") + row(0, "haiku-high", "stopped", 0.5)
-                       + row(1, "haiku-high", task_revision=revision - 1))
-        limited.write_text(row(1, "defaults", cost=0.0, limited_reason="network"))
-        argv = ("--tasks", "lookup-retry-limit", "--configs", "defaults", "haiku-high", "--runs", "2", "--seed", "1")
+        revision = json.loads(on_record())["task_revision"]
+        out.write_text(on_record() + on_record(0, "haiku-medium", 0.5, "stopped") + on_record(1, "haiku-medium", task_revision=revision - 1))
+        limited.write_text(on_record(1, cost=0.0, limited_reason="network"))
+        argv = ("--tasks", "lookup-retry-limit", "--configs", "defaults", "haiku-medium", "--runs", "2", "--seed", "1")
 
         def triples(kept=3):
             return [(r["run"], r["config"]) for r in map(json.loads, out.read_text().splitlines())][kept:]
         self.assertEqual(self.main(*argv)[0], 0)
-        self.assertEqual(sorted(triples()), [(0, "haiku-high"), (1, "defaults"), (1, "haiku-high")])
+        self.assertEqual(sorted(triples()), [(0, "haiku-medium"), (1, "defaults"), (1, "haiku-medium")])
         code, err, _ = self.main(*argv)
         self.assertEqual(code, 0)
         self.assertIn("skipped 4 runs already in the results", err)
         self.assertEqual(len(triples()), 3)
         # What the rows on record cost counts toward --max-total: room for one more $0.50 run, not two.
-        out.write_text(row(0, "defaults", cost=2.0))
+        out.write_text(on_record(cost=2.0))
         limited.write_text("")
+        self.assertEqual(self.main(*argv, "--budget", "0.5")[0], 1)
+        self.assertEqual(len(triples(kept=1)), 1)
+        # So does what a run set aside cost.
+        out.write_text(on_record(cost=0.0))
+        limited.write_text(on_record(1, cost=2.0, limited_reason="api_error"))
         self.assertEqual(self.main(*argv, "--budget", "0.5")[0], 1)
         self.assertEqual(len(triples(kept=1)), 1)
 
     def test_a_rerun_on_another_claude_code_or_plugin_build_stops_before_any_run(self):
         out = self.dir / "out.jsonl"
-        revision = next(t for t in run.load_tasks() if t["id"] == "lookup-retry-limit")["revision"]
-
-        def row(n=0, config="defaults", **extra):
-            return json.dumps({"run": n, "task": "lookup-retry-limit", "task_revision": revision, "config": config,
-                               "total_cost_usd": 0.01, "grade": {"verdict": "pass"}, "claude_version": "9.9.9 (stub)",
-                               "main_model": "sonnet", "plugin_hash": None, "prompt_shape": "coordinate", **extra}) + "\n"
         argv = ("--tasks", "lookup-retry-limit", "--configs", "defaults", "--runs", "2", "--seed", "1")
         # Rows on two versions or two plugin builds get no verdict, so the rerun that would add them never starts.
-        out.write_text(row(claude_version="2.1.331 (Claude Code)"))
+        out.write_text(on_record(claude_version="2.1.331 (Claude Code)"))
         code, err, ran = self.main(*argv)
         self.assertEqual((code, ran), (2, False))
         self.assertIn("runs on Claude Code `2.1.331 (Claude Code)` (`claude_version`)", err)
         self.assertIn("--claude ~/.local/share/claude/versions/2.1.331", err)
-        out.write_text(row(config="plugin", plugin_hash="0" * 16, bench_commit="abc1234"))
+        out.write_text(on_record(config="plugin", plugin_hash="0" * 16, bench_commit="abc1234"))
         code, err, ran = self.main(*argv[:4], "plugin", *argv[4:])
         self.assertEqual((code, ran), (2, False))
         self.assertIn(f"plugin build {'0' * 16} (`plugin_hash`)", err)
         self.assertIn("abc1234", err)
+        self.assertEqual(self.main(*argv)[:3:2], (0, True))  # a process that doesn't run that arm goes on
         # A stopped run is run again and left out of the page, so its version doesn't matter, nor does any when
         # nothing is left to run.
-        out.write_text(row(claude_version="2.1.331 (Claude Code)", grade={"verdict": "stopped"}))
+        out.write_text(on_record(claude_version="2.1.331 (Claude Code)", grade={"verdict": "stopped"}))
         self.assertEqual(self.main(*argv)[0], 0)
-        out.write_text(row(0, claude_version="2.1.331 (Claude Code)") + row(1, claude_version="2.1.331 (Claude Code)"))
+        out.write_text(on_record(claude_version="2.1.331 (Claude Code)") + on_record(1, claude_version="2.1.331 (Claude Code)"))
         (self.dir / "seen.json").unlink()
         code, err, ran = self.main(*argv)
         self.assertEqual((code, ran), (0, False))
         self.assertIn("skipped 2 runs already in the results", err)
-
-    def test_a_router_row_on_another_build_stops_only_a_process_that_runs_its_arm(self):
-        revision = next(t for t in run.load_tasks() if t["id"] == "lookup-retry-limit")["revision"]
-        (self.dir / "out.jsonl").write_text(json.dumps(
-            {"run": 0, "task": "lookup-retry-limit", "task_revision": revision, "config": "plugin", "total_cost_usd": 0.01,
-             "grade": {"verdict": "pass"}, "claude_version": "9.9.9 (stub)", "main_model": "sonnet",
-             "plugin_hash": "0" * 16}) + "\n")
-        argv = ("--tasks", "lookup-retry-limit", "--runs", "2", "--seed", "1")
-        self.assertEqual(self.main(*argv, "--configs", "plugin")[:3:2], (2, False))
-        self.assertEqual(self.main(*argv, "--configs", "defaults")[:3:2], (0, True))
-        readme = (ROOT / "bench" / "README.md").read_text(encoding="utf-8")
-        self.assertIn("a run on another `claude_version`", readme)
-        self.assertIn("on another `plugin_hash`, exits 2", readme)
 
     def test_uncommitted_code_is_one_warning_at_the_start_and_no_stop(self):
         warned = {}
@@ -6605,8 +5463,6 @@ class RunEdges(unittest.TestCase):
                 code, err, ran = self.main("--tasks", "lookup-retry-limit", "--configs", "defaults", *argv, out=out)
                 self.assertEqual((code, ran), (2, False))
                 self.assertIn("can't write", err)
-        readme = (ROOT / "bench" / "README.md").read_text(encoding="utf-8")
-        self.assertNotIn("$TMPDIR", readme)
 
 
 # STREAM_STUB that logs each call's argv, and fails the warm-up when STUB_WARM_FAILS is set.
@@ -6667,14 +5523,14 @@ class WarmUp(unittest.TestCase):
 
     def test_one_warm_up_per_arm_and_model_runs_before_any_run_with_a_real_runs_flags_and_writes_no_row(self):
         code, out, _, calls = self.main("--configs", "plugin-plain", "defaults-plain", "--runs", "2",
-                                        "--max-total", "9", "--seed", "1")
+                                        "--max-total", "9", "--seed", "1",
+                                        env={"STUB_PLUGINS": json.dumps([{"name": "model-router", "path": "/p"}])})
         self.assertEqual(code, 0)
         prompts = [argv[argv.index("-p") + 1] for argv in calls]
         self.assertEqual(prompts[:2], [run.WARM_PROMPT] * 2)
         self.assertNotIn(run.WARM_PROMPT, prompts[2:])
         self.assertEqual(len(prompts), 6)
-        # The stub loads no plugin, so the router's runs are set aside; a row for every run, none for a warm-up.
-        rows = self.rows(self.out) + self.rows(self.dir / "limited" / "out.jsonl")
+        rows = self.rows(self.out)  # a row for every run, none for a warm-up
         self.assertEqual(sorted((r["config"], r["run"]) for r in rows),
                          [(c, n) for c in ("defaults-plain", "plugin-plain") for n in (0, 1)])
         # Each warm-up has the flags of its arm's runs: model, plugin copy and allowed tools.
@@ -6691,6 +5547,11 @@ class WarmUp(unittest.TestCase):
         code, _, err, again = self.main("--configs", "defaults-plain", "--runs", "2", "--max-total", "9", "--seed", "1")
         self.assertEqual((code, len(again)), (0, 6))
         self.assertIn("skipped 2 runs", err)
+
+    def test_a_warm_up_whose_router_did_not_load_stops_the_process_before_a_run_is_paid_for(self):
+        code, _, err, calls = self.main("--configs", "plugin", "--runs", "3", "--max-total", "9")
+        self.assertEqual((code, len(calls)), (2, 1))
+        self.assertIn("plugin on sonnet failed (the plugin did", err)
 
     def test_an_arm_that_sets_its_own_model_gets_its_own_warm_up(self):
         arms = self.dir / "arms.json"

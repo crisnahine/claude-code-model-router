@@ -271,8 +271,8 @@ def narrative(rng, c):
     return " ".join([first] + rng.shuffled(SENTENCES)[:6])
 
 
-def doc(rng, title, parts, floor=4300):
-    return fill(rng, "\n\n".join([f"# {title}"] + parts), floor)
+def doc(rng, title, parts):
+    return fill(rng, "\n\n".join([f"# {title}"] + parts))
 
 
 MIXED = [

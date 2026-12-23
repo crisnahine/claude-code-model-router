@@ -11,7 +11,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from depthgen import fill, prose, put_json, reset  # noqa: E402
+from depthgen import fill, put_json, reset  # noqa: E402
 from fixturegen import Rng, write  # noqa: E402
 
 D = dt.date.fromisoformat
@@ -122,20 +122,20 @@ def notice_with(region, start_day, n):
 CASES = []
 
 
-def case(plan, region, cause, detected, minutes, claim=None, claim_after=None, wide=False, doc=False, maint=None,
-         published_after=0, customer=None):
-    """claim: an ISO date; or claim_after: (n) the claim is filed on the nth business day after the clock start."""
+def case(plan, region, cause, detected, minutes, claim_after, wide=False, doc=False, maint=None,
+         published_after=0):
+    """The claim is filed on the `claim_after`th business day after the clock start."""
     start = ts(detected)
     end = start + dt.timedelta(minutes=minutes)
     pub_day = end.date() if not published_after else nth_business_day(region, end.date(), published_after)
     clock = pub_day if published_after > 2 else end.date()
-    filed = D(claim) if claim else nth_business_day(region, clock, claim_after)
+    filed = nth_business_day(region, clock, claim_after)
     entry = dict(plan=plan, region=region, cause=cause, region_wide=wide, doc_defect=doc, detected=detected,
                  restored=end.strftime("%Y-%m-%d %H:%M"), maintenance=None, report_published=pub_day.isoformat(),
                  claim_filed=filed.isoformat())
     if maint:
         notice_n, window = maint
-        notified = notice_with(region, start.date(), notice_n) if isinstance(notice_n, int) else D(notice_n)
+        notified = notice_with(region, start.date(), notice_n)
         entry["maintenance"] = {"notified": notified.isoformat(), "window_minutes": window}
     CASES.append(entry)
 
@@ -234,27 +234,8 @@ NAMES = ["Alderfield Retail", "Brackenridge Labs", "Cinderwick Foods", "Dovemoor
          "Lowmoor Dairy"]
 
 
-FILLER_FORBID = ["business day", "holiday"]
-
-
-def doc(rng, title, parts, floor=4300):
-    return fill(rng, "\n\n".join([f"# {title}"] + parts), floor)
-
-
-MIXED = [
-    "These pages are kept by the support operations team. If a page here and what a person told you differ, the page "
-    "wins, and the person should be asked to fix the page. Send corrections to the team's queue.",
-    "A credit is applied to the customer's next invoice by the billing team. Support does not apply credits by hand, "
-    "and a credit is never paid out in cash. A credit that is larger than the next invoice carries over.",
-    "Each claim is looked at by one person, who writes the result into the case file. The person who looks at a claim "
-    "does not look at the same customer's next claim, so that two people see every account over a year.",
-    "The case files in this folder are exports from the support system. The notes in them are written by the people "
-    "who handled the incident and are kept as they were written. The fields above the notes are what the system holds.",
-    "Times are written as a date and a time on a 24 hour clock, in the local time of the region of the service. "
-    "Dates are written year, month, day. The system holds times to the minute and no finer.",
-    "Customers can see their credits on the billing page. A credit shows as a line with the case number next to it. "
-    "Questions about a line go to the billing team and not to the people who decided the case.",
-]
+def doc(rng, title, parts):
+    return fill(rng, "\n\n".join([f"# {title}"] + parts))
 
 
 def build():

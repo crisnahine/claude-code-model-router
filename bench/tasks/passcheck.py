@@ -1,5 +1,4 @@
 """Pieces the pass checks share. A check loads this by file path and runs under `python -I`."""
-import contextlib
 import importlib.util
 import json
 import math
@@ -8,32 +7,22 @@ import subprocess
 import sys
 import types
 from pathlib import Path
-from typing import Optional  # not hashed
+from typing import Optional
 
 # unittest is imported before the work dir joins sys.path, so a unittest.py left there can't stand in for it.
 LAUNCHER = ("import sys, unittest; sys.path.append(sys.argv[1]); "
             "unittest.main(module=None, argv=['unittest', sys.argv[2]])")
-SCORE_TAG = "##score "  # not hashed
+SCORE_TAG = "##score "
 
 
 def finish(ok: bool, reason: str = "", score: Optional[dict] = None) -> None:
     """End the check: exit 0 for a solved task, 1 for an unsolved one. The last line printed is the reason a row records:
     `reason` says why it failed and is ignored for a pass. A check exits 2 only by raising, which the launcher in run.py
     reads as the check itself being broken."""
-    if score is not None:  # not hashed
-        print(SCORE_TAG + json.dumps(score, sort_keys=True), flush=True)  # not hashed
+    if score is not None:
+        print(SCORE_TAG + json.dumps(score, sort_keys=True), flush=True)
     print("solved" if ok else reason or "not solved", flush=True)
     sys.exit(0 if ok else 1)
-
-
-@contextlib.contextmanager
-def agent_code():
-    """Wrap the lines of a check that run the work dir's code. Whatever they raise, SystemExit included, the task failed;
-    anything raised outside is a bug in the check."""
-    try:
-        yield
-    except BaseException as exc:
-        finish(False, f"the work dir's code raised {type(exc).__name__}: {exc}"[:300])
 
 
 def differs(got, want) -> str:

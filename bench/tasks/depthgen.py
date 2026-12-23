@@ -1,11 +1,9 @@
-"""Shared pieces for the generate.py of the depth tasks: filler prose that never touches a task's facts, the answer
-folders (solution/, right/, wrong/) and the unified diff of a change. Run by a generator only, never by a check."""
-import difflib
+"""Shared pieces for the generate.py of the depth tasks: filler prose that never touches a task's facts, and the
+answer folders (solution/, right/, wrong/). Run by a generator only, never by a check."""
 import json
 import shutil
-from pathlib import Path
 
-from fixturegen import Rng, write
+from fixturegen import write
 
 THINGS = """cursor mirror quota ticket lease shard probe digest cohort ledger window anchor bucket beacon channel
 cluster journal marker ingest outbox relay sentinel stencil tracker vault worker handle registry archive
@@ -90,21 +88,13 @@ def bullets(rng, count, classes=("Producer", "Consumer", "Admin", "Topic", "Stre
     return "\n".join(lines)
 
 
-def put_json(path, data, **kw):
-    write(Path(path), json.dumps(data, indent=kw.pop("indent", 2), **kw) + "\n")
+def put_json(path, data):
+    write(path, json.dumps(data, indent=2) + "\n")
 
 
 def reset(*folders):
     for folder in folders:
         shutil.rmtree(folder, ignore_errors=True)
-
-
-def unified(name, before, after):
-    """A git-style unified diff of one file."""
-    lines = difflib.unified_diff(before.splitlines(keepends=True), after.splitlines(keepends=True),
-                                 f"a/{name}", f"b/{name}", n=3)
-    text = "".join(lines)
-    return f"diff --git a/{name} b/{name}\n" + text if text else ""
 
 
 NEUTRAL = [
@@ -193,9 +183,9 @@ NEUTRAL = [
 ]
 
 
-def fill(rng, text, floor=4300):
+def fill(rng, text):
     """`text` with neutral paragraphs added, each at most once, until it is `floor` characters long."""
     pool = rng.shuffled(NEUTRAL)
-    while len(text) < floor:
+    while len(text) < 4300:
         text += "\n\n" + pool.pop()
     return text.rstrip() + "\n"

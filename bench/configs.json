@@ -1,7 +1,7 @@
 [
   {
     "id": "plugin-plain",
-    "description": "Model Router as shipped, with its default options, loaded with --plugin-dir from a copy frozen at the start of the batch, and the brief sent as it is, with no instruction to delegate: what a user gets",
+    "description": "Model Router as shipped, sent the task alone: what a user gets",
     "plugin": true,
     "judged": true,
     "prompt": "plain",
@@ -9,62 +9,27 @@
   },
   {
     "id": "plugin",
-    "description": "Model Router as shipped, with its default options, loaded with --plugin-dir from a copy frozen at the start of the batch",
+    "description": "Model Router as shipped, told to hand the work to subagents",
     "plugin": true,
     "judged": true,
     "env": {}
   },
   {
-    "id": "plugin-held",
-    "description": "Model Router with its default options and a patch that holds every first run under the session's model: a call that names a model, and the plugin's reviewer and architect, run no higher than the strongest model under the session's, and the table of models the session gets ends there",
-    "plugin": true,
-    "judged": true,
-    "env": {},
-    "patch": [
-      {
-        "file": "hooks/core/pick.ts",
-        "old": "  const lifted = (named?.source === 'caller' && !facts.holdNamed ? requested : null) || (JUDGES.includes(agent) ? by.pinned : null)",
-        "new": "  const lifted: string | null = null"
-      },
-      {
-        "file": "hooks/core/notes.ts",
-        "old": "${rows(setup, !fixed, held.named)}",
-        "new": "${rows(setup, !fixed, held.top)}"
-      },
-      {
-        "file": "hooks/core/notes.ts",
-        "old": "held.named ? `up to ${held.named}`",
-        "new": "held.top ? `up to ${held.top}`"
-      }
-    ]
-  },
-  {
     "id": "defaults-plain",
-    "description": "No plugin and the brief sent as it is: Claude Code's own defaults, told nothing about delegating",
+    "description": "No plugin, sent the task alone: what a user gets without Model Router",
     "plugin": false,
     "prompt": "plain",
     "env": {}
   },
   {
     "id": "defaults",
-    "description": "No plugin, told to delegate: subagents inherit the session model at its default effort",
+    "description": "No plugin, told to hand the work to subagents, which inherit the session's model",
     "plugin": false,
     "env": {}
   },
   {
-    "id": "haiku-high",
-    "description": "No plugin: every subagent on haiku at high effort (CLAUDE_CODE_SUBAGENT_MODEL=haiku, CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1, CLAUDE_CODE_SUBAGENT_EFFORT=high)",
-    "plugin": false,
-    "control": true,
-    "env": {
-      "CLAUDE_CODE_SUBAGENT_MODEL": "haiku",
-      "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
-      "CLAUDE_CODE_SUBAGENT_EFFORT": "high"
-    }
-  },
-  {
     "id": "haiku-medium",
-    "description": "No plugin: every subagent on haiku at medium effort, the model and effort the router picks for lookup work (CLAUDE_CODE_SUBAGENT_MODEL=haiku, CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1, CLAUDE_CODE_SUBAGENT_EFFORT=medium)",
+    "description": "No plugin, told to hand the work to subagents, every one forced to Haiku at medium effort",
     "plugin": false,
     "control": true,
     "env": {
@@ -75,24 +40,13 @@
   },
   {
     "id": "sonnet-medium",
-    "description": "No plugin: every subagent on sonnet at medium effort, the model and effort the router picks for standard work (CLAUDE_CODE_SUBAGENT_MODEL=sonnet, CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1, CLAUDE_CODE_SUBAGENT_EFFORT=medium)",
+    "description": "No plugin, told to hand the work to subagents, every one forced to Sonnet at medium effort",
     "plugin": false,
     "control": true,
     "env": {
       "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet",
       "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
       "CLAUDE_CODE_SUBAGENT_EFFORT": "medium"
-    }
-  },
-  {
-    "id": "opus-high",
-    "description": "No plugin: every subagent on opus at high effort, the model and effort the router picks for complex work (CLAUDE_CODE_SUBAGENT_MODEL=opus, CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1, CLAUDE_CODE_SUBAGENT_EFFORT=high)",
-    "plugin": false,
-    "control": true,
-    "env": {
-      "CLAUDE_CODE_SUBAGENT_MODEL": "opus",
-      "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
-      "CLAUDE_CODE_SUBAGENT_EFFORT": "high"
     }
   }
 ]

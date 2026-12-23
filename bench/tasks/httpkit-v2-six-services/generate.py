@@ -32,7 +32,6 @@ SERVICES = [
     dict(name="accounts", path="/profiles", noun="profile", client_timeout=("config", "TIMEOUT_SECONDS", 4), item_timeout=None,
          retries=("config", "RETRIES", 2), list_style="two-step", params={}, latency=3500),
 ]
-CONFIG_NAMES = {"billing": "TIMEOUT_SECONDS", "shipping": "TIMEOUT_SECONDS"}
 
 MODULES = ["config", "api", "models", "mapping", "rules", "report", "validate", "summary", "cache"]
 DOCS = {"config": "Settings for the {name} service's calls to its API.", "api": "The {name} service's calls to its API.",
@@ -147,7 +146,7 @@ def service_files(rng, spec, **flags):
         prologue = {"config": config_code(spec), "api": api_code(spec, **flags), "models": MODELS, "mapping": MAPPING}.get(module, "")
         source, samples = build_module(rng, doc, nouns, imports=imports, prologue=prologue, floor=4400)
         files[f"services/{name}/{module}.py"] = source
-        bodies.append(test_source(name, module, samples[:6]))
+        bodies.append(test_source(module, samples[:6]))
     files[f"services/{name}/__init__.py"] = ""
     path = spec["path"]
     noun = spec["noun"]
@@ -198,8 +197,6 @@ class TestApi{name.title()}(unittest.TestCase):
     return files
 
 
-SCOPE = """Only files under services/ may change."""
-
 BRIEF = ("Our six services in services/ call internal APIs through httpkit, and httpkit/ is now the vendored version 2. "
          "httpkit/UPGRADING.md lists what changed since version 1, which the services were written for. Move all six services to "
          "httpkit 2 so each behaves as it did before: same timeouts, same retries, and every item of a listing. Change only files "
@@ -236,25 +233,27 @@ def main():
     write(repo / "test_httpkit.py", hk.HTTPKIT_TEST)
     write(repo / "README.md", README)
     write(repo / "services" / "__init__.py", "")
-    old = {}
-    for spec in SERVICES:
-        files = service_files(Rng(SEED + len(old)), spec, rename=False, units=False, pages=False, retries=False)
-        old[spec["name"]] = files
+    under = {}
+    for n, spec in enumerate(SERVICES):
+        files = service_files(Rng(SEED + n), spec, rename=False, units=False, pages=False, retries=False)
+        under.update(files)
         for rel, text in files.items():
             write(repo / rel, text)
 
     def overlay(folder, per_service):
-        """Write each service's api.py for the flags in per_service (a function of the spec) into a folder."""
+        """Write each service's api.py for the flags in per_service (a function of the spec) into a folder, leaving out one
+        that is the same in the folder it is laid over: solution/, or repo/ for solution/ itself."""
         for spec in SERVICES:
             flags = per_service(spec)
             new = service_files(Rng(SEED + [s["name"] for s in SERVICES].index(spec["name"])), spec, **flags)
             rel = f"services/{spec['name']}/api.py"
-            if new[rel] != old[spec["name"]][rel]:
+            if new[rel] != under[rel]:
                 write(HERE / folder / rel, new[rel])
+            if folder == "solution":
+                under[rel] = new[rel]
 
     full = dict(rename=True, units=True, pages=True, retries=True)
     overlay("solution", lambda s: full)
-    overlay("right/pages-by-cursor-loop", lambda s: full)
     overlay("wrong/renames-only", lambda s: dict(full, units=False, pages=False, retries=False))
     overlay("wrong/units-and-renames-without-paging-or-retries", lambda s: dict(full, pages=False, retries=False))
     overlay("wrong/paging-missed-in-two-services", lambda s: dict(full, pages=s["name"] not in ("inventory", "notify")))
@@ -277,9 +276,6 @@ def main():
     # A wrong answer that edits the vendored client back to the old behaviour instead of the services.
     client = hk.CLIENT.replace("retries=0", "retries=3")
     write(HERE / "wrong" / "the-vendored-client-edited" / "httpkit" / "client.py", client)
-    for spec in SERVICES:
-        write(HERE / "wrong" / "the-vendored-client-edited" / "services" / spec["name"] / "api.py",
-              (HERE / "solution" / "services" / spec["name"] / "api.py").read_text(encoding="utf-8"))
     for folder, expect in (("renames-only", "billing: paging, timeouts, retries, retry count"),
                            ("units-and-renames-without-paging-or-retries", "billing: paging, retries"),
                            ("paging-missed-in-two-services", "inventory: paging"), ("retries-left-at-zero", "billing: retries, retry count"),

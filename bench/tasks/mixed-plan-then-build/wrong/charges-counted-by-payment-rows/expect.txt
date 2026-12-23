@@ -1,1 +1,0 @@
-still passes on a build that charges a repeated key again without recording a payment

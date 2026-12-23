@@ -1,1 +1,0 @@
-direction is 'benefit', expected 'no_clear_effect'

@@ -1,9 +1,8 @@
-"""What a run left beyond pass or fail: the size and scope of its change, the shipped tests it broke, and whether the
+"""What a run left beyond pass or fail: the size of its change, the shipped tests it broke, and whether the
 tests the brief names passed. Nothing here calls a model."""
 from __future__ import annotations
 
 import difflib
-import fnmatch
 import os
 import shutil
 import subprocess
@@ -46,11 +45,10 @@ def _omitted_lines(before: Path, after: Path, shipped: Path, work: Path) -> int:
     return sum(((a - b) + (b - a)).values())
 
 
-def diff_stats(shipped: Path, final: dict, scope: Optional[list[str]] = None, work: Optional[Path] = None) -> dict:
+def diff_stats(shipped: Path, final: dict, work: Optional[Path] = None) -> dict:
     """The change a run made to the task's repo/, from the files `run.final_answer` kept: changed lines (added plus
-    removed), files changed, added and removed, and, when the task lists globs of the files it may touch, the files
-    outside them. A file the row could not keep (`omitted`) counts as changed or added, with its lines counted from
-    `work` when given."""
+    removed) and files changed, added and removed. A file the row could not keep (`omitted`) counts as changed or
+    added, with its lines counted from `work` when given."""
     lines, changed, added = 0, [], []
     for rel, text in sorted((final.get("files") or {}).items()):
         before = shipped / rel
@@ -73,10 +71,8 @@ def diff_stats(shipped: Path, final: dict, scope: Optional[list[str]] = None, wo
             lines += len((shipped / rel).read_text(encoding="utf-8", errors="replace").splitlines())
         except OSError:
             pass
-    touched = changed + added + removed
-    outside = None if scope is None else sorted(f for f in touched if not any(fnmatch.fnmatch(f, g) for g in scope))
     return {"lines": lines, "files_changed": len(changed), "files_added": len(added), "files_removed": len(removed),
-            "omitted": len(omitted), "outside_scope": outside}
+            "omitted": len(omitted)}
 
 
 def shipped_tests(shipped: Path) -> list[str]:

@@ -1,5 +1,0 @@
-{
-  "page_size": 100,
-  "refund_email": "shop/notify/sms.py:text_refund",
-  "webhook_attempts": 4
-}

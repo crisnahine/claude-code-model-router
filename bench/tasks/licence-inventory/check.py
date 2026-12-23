@@ -2,7 +2,6 @@
 the licence it ships, and lists exactly the packages our policy does not allow. The score is the packages with both right
 out of 50; a stray is a listed package that doesn't exist or a package wrongly listed as not allowed."""
 import importlib.util
-import json
 import sys
 from pathlib import Path
 

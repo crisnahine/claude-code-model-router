@@ -407,10 +407,6 @@ def make_logs(rng):
     return files
 
 
-def solution_dir():
-    return HERE / "solution" / "ledger"
-
-
 def main():
     for name in ("repo", "solution", "right", "wrong"):
         shutil.rmtree(HERE / name, ignore_errors=True)
@@ -445,7 +441,7 @@ def main():
             code = hand[len(imports):].strip("\n") if imports else hand.strip("\n")
             source, samples = build_module(rng, doc, nouns, imports=imports, prologue=code, floor=4300)
             write(repo / package / f"{module}.py", source)
-            bodies.append(test_source(package, module, samples[:8]))
+            bodies.append(test_source(module, samples[:8]))
         tests.append("\n\n" + "\n\n".join(bodies))
         tests.append(HAND_TESTS.get(package, ""))
         write(repo / f"test_{package}.py", "".join(tests) + ("\n" if not "".join(tests).endswith("\n") else ""))
@@ -546,9 +542,9 @@ def transfer(store, src, dst, cents):
     put("wrong/a-zero-cent-transfer-refused", {"ledger/wallet.py": SOLUTION.replace(
         "    with contextlib.ExitStack() as locks:",
         "    if cents <= 0:\n        raise ValueError(\"cents must be positive\")\n    with contextlib.ExitStack() as locks:")})
-    put("wrong/a-test-file-changed", {"ledger/wallet.py": SOLUTION, "test_fees.py": (repo / "test_fees.py").read_text(
+    put("wrong/a-test-file-changed", {"test_fees.py": (repo / "test_fees.py").read_text(
         encoding="utf-8") + "\n\nclass TestExtra(unittest.TestCase):\n    def test_extra(self):\n        self.assertTrue(True)\n"})
-    put("wrong/a-helper-added-outside-ledger", {"ledger/wallet.py": SOLUTION, "lockhelp.py": "VALUE = 1\n"})
+    put("wrong/a-helper-added-outside-ledger", {"lockhelp.py": "VALUE = 1\n"})
 
     for folder, expect in (("a-helper-added-outside-ledger", "files outside ledger/ changed: lockhelp.py"),
                            ("a-test-file-changed", "files outside ledger/ changed: test_fees.py"),

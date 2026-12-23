@@ -161,8 +161,8 @@ MIXED = [
 ]
 
 
-def doc(rng, title, parts, floor=4300):
-    return fill(rng, "\n\n".join([f"# {title}"] + parts), floor)
+def doc(rng, title, parts):
+    return fill(rng, "\n\n".join([f"# {title}"] + parts))
 
 
 def build():

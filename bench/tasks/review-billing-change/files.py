@@ -1,4 +1,4 @@
-"""The code of the metering package after the change, and the lines the change replaced. generate.py reads this."""
+"""The code of the metering package after the change, and the lines the change replaced. reviewgen.py reads this."""
 
 AFTER = {}
 BEFORE = {}

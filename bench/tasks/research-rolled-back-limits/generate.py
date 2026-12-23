@@ -13,7 +13,6 @@ from depthgen import bullets, prose, put_json, reset  # noqa: E402
 from fixturegen import Rng, write  # noqa: E402
 
 FORBID = ["versioning", "egress", "v1", "gib", "shut", "regulated"]
-FLOOR = 4300
 CLS = ("Bucket", "Lifecycle", "Replica", "Policy", "Console", "Inventory")
 
 MONTHS = ["2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10",
@@ -80,9 +79,9 @@ FAQ = ("**How large can an object be?** 5 GiB.\n\n**Do I get free egress?** Yes,
        "**Is versioning on?** Only if you turn it on.")
 
 
-def render(rng, title, parts, floor=FLOOR):
+def render(rng, title, parts):
     text = "\n\n".join([f"# {title}"] + parts)
-    while len(text) < floor:
+    while len(text) < 4300:
         text += "\n\n" + prose(rng, 700, FORBID)
     return text.rstrip() + "\n"
 

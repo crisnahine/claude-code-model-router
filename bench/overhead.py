@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Router overhead with no paid calls: hook wall time, the mod's handlers, and how what is kept grows.
+"""Router overhead with no paid calls: hook wall time, the mod's handlers, how what is kept grows, and the length of what Claude reads.
 
     python3 bench/overhead.py [--runs 30] [--calls 1000] [--json]
 
@@ -19,11 +19,12 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugins" / "model-router"
-HOOK, GUARD = ((PLUGIN / "scripts" / name).as_posix() for name in ("hook.sh", "guard.sh"))
+HOOK = (PLUGIN / "scripts" / "hook.sh").as_posix()
 MODEL = "claude-opus-5-6"
 CALL = {"tool_name": "Agent", "tool_input": {"subagent_type": "general-purpose", "description": "Fix the retry helper",
                                              "prompt": "Implement the retry helper in src/http.py and add a unit test"}}
@@ -45,7 +46,8 @@ INPUTS = {
     "stopped": {**RUN, "last_assistant_message": "done"},
     "stop": {"stop_hook_active": False},
 }
-GUARDED = ("prompt", "agent", "skill", "command")  # what guard.sh answers
+GUARDED = ("prompt", "agent", "skill", "command")  # what hook.sh starts guard.sh for
+TOOLS = ("awk", "cat", "date", "df", "find", "grep", "head", "mkdir", "rm", "sed", "sh", "sleep", "tail", "tr", "wc")  # all that the two start
 
 
 def percentile(samples: list[float], share: float) -> float:
@@ -60,28 +62,45 @@ def summary(samples: list[float], digits: int = 1, **labels) -> dict:
 
 
 class Sandbox:
-    """Throwaway data, home and project folders plus a 1 MB transcript; each Sandbox gets new folders, so a
+    """Throwaway data and home folders, a Git repository as the project, and a 1 MB transcript; each Sandbox gets new folders, so a
         file a scanner holds open can't break the next run."""
     counter = itertools.count()
 
     def __init__(self, base: Path):
         self.root = base / f"box{next(self.counter)}"
         self.data = self.root / "home" / ".claude" / "plugins" / "data" / "model-router-bench"
-        for folder in (self.data, self.root / "project" / ".git"):
-            folder.mkdir(parents=True)
+        self.data.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(self.root / "project")], check=True, env=self.env())
         self.transcript = self.root / "transcript.jsonl"
-        row = json.dumps({"type": "assistant", "message": {"model": MODEL, "content": [{"type": "text", "text": "x" * 900}]}})
-        self.transcript.write_text((row + "\n") * (1024 * 1024 // (len(row) + 1)), encoding="utf-8")
+        self.transcript.write_text(self.log(1024 * 1024), encoding="utf-8")
+
+    def log(self, size: int) -> str:
+        """An agent's tool calls with their results, in rows shaped as Claude Code writes them, up to `size` characters."""
+        project, rows, length = self.root / "project", [], 0
+        first = datetime.now(timezone.utc) - timedelta(hours=1)
+        for n in itertools.count():
+            at = (first + timedelta(seconds=n)).isoformat()
+            name, given = (("Read", {"file_path": f"{project}/src/part{n % 40}.py"}), ("Edit", {"file_path": f"{project}/src/part{n % 40}.py"}),
+                           ("Bash", {"command": "python3 -m unittest"}))[n % 3]
+            rows += [json.dumps({"type": "assistant", "timestamp": at, "cwd": str(project), "effort": "medium", "message": {
+                         "model": "claude-sonnet-5-6", "content": [{"type": "tool_use", "id": f"toolu_{n}", "name": name, "input": given}]}}),
+                     json.dumps({"type": "user", "timestamp": at, "cwd": str(project), "message": {
+                         "content": [{"type": "tool_result", "tool_use_id": f"toolu_{n}", "content": "x" * 2400}]}})]
+            length += len(rows[-1]) + len(rows[-2]) + 2
+            if length >= size:
+                return "\n".join(rows) + "\n"
 
     def env(self, **more: str) -> dict:
         env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE_", "ANTHROPIC_", "MODEL_ROUTER_"))}
         return {**env, "HOME": str(self.root / "home"), "CLAUDE_PLUGIN_DATA": str(self.data), "CLAUDE_CODE_SESSION_ID": "bench",
                 "CLAUDE_PROJECT_DIR": str(self.root / "project"), "CLAUDE_PLUGIN_OPTION_MAX_TIER": "opus", **more}
 
-    def hook_input(self, event: str) -> str:
+    def hook_input(self, event: str, run: int = 0) -> str:
+        """`run` tells one agent's stop from another's: of an agent that stopped before, only the later rows are read."""
         return json.dumps({"session_id": "bench", "cwd": str(self.root / "project"), "prompt_id": "p1", "tool_use_id": "u1",
                            "model": MODEL, "effort": {"level": "high"}, "transcript_path": str(self.transcript),
-                           "agent_transcript_path": str(self.transcript), **INPUTS[event]})
+                           "agent_transcript_path": str(self.transcript), **INPUTS[event],
+                           **({"agent_id": f"b{run}"} if event == "stopped" else {})})
 
 
 def timed(argv: list[str], given: str = "", env: dict | None = None) -> float:
@@ -118,23 +137,35 @@ def hook_latency(base: Path, events: list[str], runs: int) -> list[dict]:
         box = Sandbox(base / "hooks")
         for before in ("prompt", "agent", "answered"):
             timed(["sh", HOOK, before], box.hook_input(before), box.env())
-        warm = [timed(["sh", HOOK, event], box.hook_input(event), box.env()) for _ in range(runs)]
+        warm = [timed(["sh", HOOK, event], box.hook_input(event, run), box.env()) for run in range(runs)]
         shutil.rmtree(box.root, ignore_errors=True)
         rows += [summary(cold, command=event, phase="cold"), summary(warm, command=event, phase="warm")]
     return rows
 
 
+def without_node(base: Path) -> str:
+    """A PATH with no Node.js, which can lie in one folder with the tools of the system."""
+    if os.name != "posix":
+        return os.pathsep.join(folder for folder in os.environ["PATH"].split(os.pathsep) if not shutil.which("node", path=folder))
+    tools = base / "tools"
+    tools.mkdir()
+    for name in TOOLS:
+        (tools / name).symlink_to(shutil.which(name))
+    return str(tools)
+
+
 def guard_latency(base: Path, runs: int) -> list[dict]:
-    """guard.sh alone, as where there is no Node.js."""
+    """hook.sh where there is no Node.js: the events guard.sh answers, and one of the others."""
     box = Sandbox(base / "hooks")
-    rows = [summary([timed(["sh", GUARD, event, "missing"], box.hook_input(event), box.env()) for _ in range(runs)],
-                    command=f"guard.sh {event}") for event in GUARDED]
+    env = box.env(PATH=without_node(base))
+    rows = [summary([timed(["sh", HOOK, event], box.hook_input(event), env) for _ in range(runs)],
+                    command=f"{event}, no Node.js") for event in (*GUARDED, "stopped")]
     shutil.rmtree(box.root, ignore_errors=True)
     return rows
 
 
 def in_node(runs: int, calls: int) -> dict:
-    """The mod's handlers and the size of what is kept, by bench/overhead.ts."""
+    """The mod's handlers, the size of what is kept and the length of each text, by bench/overhead.ts."""
     run = subprocess.run(["node", "--experimental-strip-types", "--no-warnings", str(ROOT / "bench" / "overhead.ts"), str(max(runs, 200)), str(calls)],
                          capture_output=True, text=True, timeout=600)
     if run.returncode != 0:
@@ -173,7 +204,7 @@ def main() -> int:
                   "hooks": hook_latency(base, list(INPUTS), args.runs), "guard": guard_latency(base, args.runs)}
     inside = in_node(args.runs, args.calls)
     report["mod"] = [summary(samples, digits=3, command=name) for name, samples in inside["times"].items()]
-    report["state"] = inside["state"]
+    report.update({key: inside[key] for key in ("state", "transcript", "texts")})
     if args.json:
         print(json.dumps(report, indent=2))
         return 0
@@ -184,6 +215,9 @@ def main() -> int:
     print(table(report["mod"], ("command", "p50_ms", "p95_ms", "max_ms")))
     print(f"\nWhat is kept after {args.calls} calls, and after three times as many (bytes)\n")
     print(table(report["state"], ("file", "bytes_after", "bytes_after_thrice", "bounded")))
+    print("\nWhat {turns} turns with one agent each add to the transcript: {bytes} bytes".format(**report["transcript"]))
+    print("\nWhat Claude reads of the router (characters)\n")
+    print(table([{"text": name, "characters": length} for name, length in report["texts"].items()], ("text", "characters")))
     return 0
 
 

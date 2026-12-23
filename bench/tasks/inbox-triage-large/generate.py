@@ -31,7 +31,6 @@ AREAS = {
              ("Backups", ["restore points", "snapshots"])],
     "security": [("Audit log", ["activity history", "change log"]), ("Access reviews", ["permission audit", "role review"])],
 }
-QUEUES = list(AREAS)
 SECURITY_SYMPTOMS = ["a sign-in from a place we do not recognise", "records that belong to another customer are visible"]
 SYMPTOMS = ["the page will not load", "a number on the page looks wrong", "an error message appears and nothing is saved",
             "a feature we used last week is gone", "it works for me but not for my colleague", "it is much slower than before",
@@ -147,7 +146,7 @@ def ticket_rows(rng):
     return rows
 
 
-def render_ticket(rng, row, when, n):
+def render_ticket(rng, row, when):
     first, last = rng.pick(FIRST), rng.pick(LAST)
     org = rng.pick(ORGS)
     plan = rng.pick(PLANS)
@@ -215,7 +214,7 @@ def main():
         day += dt.timedelta(days=1)
     for n, row in enumerate(rows):
         when = days[n // 3]
-        text = render_ticket(rng, row, when, n)
+        text = render_ticket(rng, row, when)
         write(HERE / "repo" / "inbox" / f"{when:%Y-%m-%d}" / f"{row['id']}.txt", text)
     table = ["| Queue | Areas (and their other names) |", "| --- | --- |"]
     for queue, items in AREAS.items():

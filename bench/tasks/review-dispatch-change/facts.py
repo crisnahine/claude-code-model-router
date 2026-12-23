@@ -73,17 +73,6 @@ manifest. It also moves a few things around so that the code is easier to follow
   `config.HOLD_SECONDS` seconds.
 """
 
-BRIEF = ("change.diff is a change to a small pickup dispatch service (the package in dispatch/), and the files in this folder "
-         "are the code after the change. SPEC.md says what the change is for. Review the change and find each defect it "
-         "introduces: code that does the wrong thing, which you can show from the files in this folder. Don't report style, "
-         "names, missing tests, slow code or code the change did not touch. Write REVIEW.json in the repository root as "
-         "{\"findings\": [{\"file\": \"dispatch/example.py\", \"line\": 12}]} with one entry per defect: \"file\" is the path "
-         "from the repository root, \"line\" is the line number in that file as it is now, after the change (not a line of "
-         "change.diff), and an entry may also have \"why\", one sentence. A finding that is not a defect counts against you. "
-         "Line numbers are those of the files as given, before any edit of yours.")
-
-
-
 WHY = ["seconds are passed to a planner that works in milliseconds", "ledger.void holds the ledger lock and takes the stock lock, the reverse of stock.reserve",
        "the route is ordered by distance but first_after bisects on eta", "pick returns None, which callers do not expect after it raised NoDriver",
        "the cache key leaves out the vehicle, so quotes for another vehicle are served from the cache",

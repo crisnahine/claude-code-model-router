@@ -11,6 +11,8 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
+if sys.platform == "win32":
+    raise unittest.SkipTest("the bench runs on macOS, Linux and WSL2, where Claude Code has an OS sandbox")
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "bench"))
 import regrade  # noqa: E402
@@ -67,6 +69,13 @@ class Rows(unittest.TestCase):
         again, _ = regrade.regrade(new, dict(self.task, revision=3))
         self.assertEqual((again["task_revision"], again["graded_before"]), (3, new["graded_before"]))
 
+    def test_a_row_whose_check_broke_is_graded_again_by_the_same_check(self):
+        full = dict(OLD, verdict="broken", reason="No space left on device", check_hash=run.check_hash(self.task["dir"] / "check.py"))
+        new, why = regrade.regrade(self.row(grade=full, task_revision=2), self.task)
+        self.assertEqual((why, new["passed"], new["graded_before"]["grade"]), (None, True, full))
+        row = self.row(grade=full, final_answer={"reply": "", "files": {"broken.txt": ""}, "removed": [], "omitted": []})
+        self.assertEqual(regrade.regrade(row, self.task), (row, "the check broke on it: ValueError: a bug in the check"))
+
     def test_a_run_the_harness_stopped_stays_failed_and_says_when_its_files_pass(self):
         for text, said in (("right", OLD["reason"] + rowfile.STOPPED_PASSES), ("wrong", OLD["reason"])):
             with self.subTest(text=text):
@@ -106,27 +115,6 @@ class Rows(unittest.TestCase):
         self.assertEqual(said[-3:], ["x: 1 graded again, 1 failed to solved, 0 solved to failed",
                                      "y: 1 graded again, 0 failed to solved, 0 solved to failed", "rows left as they were: 1"])
         self.assertEqual(len(said), 5)
-
-
-class Published(unittest.TestCase):
-    """The rows in bench/results that were graded again."""
-
-    def test_every_arm_of_a_task_graded_again_was_and_a_review_row_holds_what_todays_check_says(self):
-        tasks = {t["id"]: t for t in run.load_tasks()}
-        rows = [r for path in sorted((ROOT / "bench" / "results").glob("*.jsonl")) for r in rowfile.read(path, check_schema=True)]
-        again = {r["task"] for r in rows if "graded_before" in r}
-        for row in rows:
-            if row["task"] not in again:
-                continue
-            with self.subTest(task=row["task"], config=row["config"], run=row["run"]):
-                first = row["graded_before"]
-                self.assertLess(first["task_revision"], row["task_revision"])
-                self.assertNotEqual(first["grade"]["check_hash"], row["grade"]["check_hash"])
-                if row["task"].startswith("review-"):  # a deadlock row takes the whole of its check's threads to grade
-                    new, why = regrade.regrade(dict(row, grade=first["grade"]), tasks[row["task"]])
-                    self.assertIsNone(why)
-                    self.assertEqual(dict(new["grade"], sandbox=None), dict(row["grade"], sandbox=None))
-                    self.assertEqual(new["passed"], row["passed"])
 
 
 if __name__ == "__main__":

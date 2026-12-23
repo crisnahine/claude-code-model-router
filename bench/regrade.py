@@ -1,4 +1,5 @@
-"""Grade the rows of a task again with today's check, from the work each row kept, after a change to the check alone.
+"""Grade the rows of a task again with today's check, from the work each row kept, after a change to the check alone
+or when the check broke for a cause that has passed, such as a full disk.
 A task whose brief or repo/ changed needs new runs: its rows answered another question.
 
   python3 bench/regrade.py bench/results/*.jsonl --tasks review-three-changes,deadlock-three-modules
@@ -42,7 +43,7 @@ def regrade(row: dict, task: dict) -> tuple[dict, str | None]:
     """The row with today's grade and its first one under `graded_before`, or the row as it was and why. A run the
     harness stopped stays failed, as run.py has it, and its reason then says when its files pass the check."""
     check = task["dir"] / "check.py"
-    if (row.get("grade") or {}).get("check_hash") == run.check_hash(check):
+    if row["grade"]["check_hash"] == run.check_hash(check) and row["grade"]["verdict"] != "broken":
         return row, None
     if row["grade"]["verdict"] == "stopped":
         return row, "the bench stopped the run before its check finished"
@@ -70,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
     names = args.tasks.split(",")
     if unknown := [name for name in names if name not in tasks]:
         parser.error(f"no such task: {', '.join(unknown)}")
-    files = {path: rowfile.read(path, check_schema=True) for path in args.results}
+    files = {path: rowfile.read(path) for path in args.results}
     arms, left = Counter(), 0
     for path, rows in files.items():
         after = []

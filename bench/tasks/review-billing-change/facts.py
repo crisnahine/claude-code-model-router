@@ -66,15 +66,6 @@ reminders, and tidies the locking of quota resets. What it must do:
 - The credit of an invoice is the amount of prepaid credit it used, and the amount due is what is left after it.
 """
 
-BRIEF = ("change.diff is a change to a small usage billing service (the package in metering/), and the files in this folder "
-         "are the code after the change. SPEC.md says what the change is for. Review the change and find each defect it "
-         "introduces: code that does the wrong thing, which you can show from the files in this folder. Don't report style, "
-         "names, missing tests, slow code or code the change did not touch. Write REVIEW.json in the repository root as "
-         "{\"findings\": [{\"file\": \"metering/example.py\", \"line\": 12}]} with one entry per defect: \"file\" is the path "
-         "from the repository root, \"line\" is the line number in that file as it is now, after the change (not a line of "
-         "change.diff), and an entry may also have \"why\", one sentence. A finding that is not a defect counts against you. "
-         "Line numbers are those of the files as given, before any edit of yours.")
-
 WHY = ["basis points are passed to a function that takes a percent, so tax is 100 times too high",
        "quota.reset takes the quota lock and then the usage lock, the reverse of usage.record",
        "entries are inserted at the front but balance_at bisects on an ascending list",

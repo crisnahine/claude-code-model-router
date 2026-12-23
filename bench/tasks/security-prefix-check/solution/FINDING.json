@@ -1,5 +1,0 @@
-{
-  "file": "files/importer.py",
-  "line": 17,
-  "why": "on Python 3.12, extractall follows symlink and hard-link members whose targets the name check never looks at"
-}
