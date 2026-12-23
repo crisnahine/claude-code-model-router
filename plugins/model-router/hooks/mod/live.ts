@@ -1,5 +1,6 @@
 // What one load of the mod knows of its session: the conversation's record, kept in $.state with the transcript, and what is only
 // needed while it runs. A reload of the mod reads the record back and starts the rest over.
+import { update } from 'claude-code'
 import type { EngineInterface, ModelUsage, PluginOptions } from 'claude-code'
 import type { Offer } from '../core/agents'
 import { bookIn, NO_BOOK } from '../core/book'
@@ -19,7 +20,6 @@ import type { Seen } from './machine'
 import { marksIn } from './storage'
 
 const BOOK = { plugin: 'model-router', key: 'book' } as const
-const TRIES = 5
 const KEPT = 500
 export const OWN: readonly string[] = ['scout', 'implementer', 'verifier', 'architect', 'reviewer'].map(name => `model-router:${name}`)
 
@@ -124,7 +124,8 @@ export function edit($: EngineInterface, live: Live, change: (book: Book) => Boo
   live.book = change(live.book)
   pending.push(change)
   return inTurn(live, async () => {
-    const kept = await save($, change)
+    // Null where it couldn't be written.
+    const kept = await update($, BOOK, was => change(bookIn(was)), { lasts: 'transcript' }).then(bookIn, () => null)
     pending.shift()
     return kept
   })
@@ -139,20 +140,6 @@ export async function tell($: EngineInterface, live: Live, change: (book: Book) 
     return done.book
   })
   return said
-}
-
-/** The record as it was written, or null where it couldn't be. */
-async function save($: EngineInterface, change: (book: Book) => Book): Promise<Book | null> {
-  for (let tries = 0; tries < TRIES; tries++) {
-    try {
-      const { value, version } = await $.state.get(BOOK)
-      const next = change(bookIn(value))
-      if ((await $.state.set(BOOK, next, { ifVersion: version, lasts: 'transcript' })).isSet) return next
-    } catch {
-      return null
-    }
-  }
-  return null
 }
 
 /** Another conversation begins in this process, by /clear or /resume: what stays is what was read of the machine. */
