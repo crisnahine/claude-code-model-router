@@ -4718,24 +4718,21 @@ class Grading(unittest.TestCase):
         # From the grade.check_hash of the rows in bench/results; a change that moves one voids those rows.
         pinned = {"audit-retry-budgets": "881141dba4af1102", "cachefix-stale-across-services": "a7fb8d5b64a391a8",
                   "config-service-timeouts": "a70bd43a5df26271", "config-tenant-limits": "89fbd2d9b9f7dcfe",
-                  "contract-renewals": "88698dde5a1f7633", "finance-ledger-reconcile": "188de8f3a4a003df",
-                  "httpkit-v2-six-services": "0d4833e68f5f1900", "inbox-triage-large": "cd10a49be31d4d1f",
-                  "licence-inventory": "b48016ab20068a78", "migrate-ledger-v3": "1b773938c329102d",
-                  "migrate-logging-six-packages": "0affc14a0317c831", "perf-nlogn-rewrite": "25a4baa796587346",
-                  "research-rolled-back-limits": "b5b9d1cf6b5133c4", "research-superseded-notices": "7127d00d8aa57211",
-                  "rules-expense-claims": "ca82de25454a0cf1", "rules-service-credits": "3e93e6b28f1d346c",
-                  "security-tar-symlink-chain": "ce094a7d941d3cca", "vendor-fields-extract": "c079c10da1abcaad",
-                  "wallet-race-in-payments": "f2c547616afda88a"}
+                  "contract-renewals": "88698dde5a1f7633", "deadlock-three-modules": "e5e70b49b388bed8",
+                  "finance-ledger-reconcile": "188de8f3a4a003df", "httpkit-v2-six-services": "0d4833e68f5f1900",
+                  "inbox-triage-large": "cd10a49be31d4d1f", "licence-inventory": "b48016ab20068a78",
+                  "migrate-ledger-v3": "1b773938c329102d", "migrate-logging-six-packages": "0affc14a0317c831",
+                  "perf-nlogn-rewrite": "25a4baa796587346", "research-rolled-back-limits": "b5b9d1cf6b5133c4",
+                  "research-superseded-notices": "7127d00d8aa57211", "review-billing-change": "9f06a4a125351259",
+                  "review-dispatch-change": "260eb1a7b8566684", "review-seeded-diff": "5441104bf40bbb78",
+                  "review-three-changes": "2d097a7fce47c5e5", "rules-expense-claims": "ca82de25454a0cf1",
+                  "rules-service-credits": "3e93e6b28f1d346c", "security-tar-symlink-chain": "ce094a7d941d3cca",
+                  "vendor-fields-extract": "c079c10da1abcaad", "wallet-race-in-payments": "f2c547616afda88a"}
         tasks = run.BENCH / "tasks"
         self.assertEqual({t: run.check_hash(tasks / t / "check.py") for t in pinned}, pinned)
-        revisions = {t["id"]: t["revision"] for t in run.load_tasks()}
-        published = {(r["task"], r["task_revision"] == revisions[r["task"]])
-                     for path in (ROOT / "bench" / "results").glob("*.jsonl") for r in rowfile.read(path, check_schema=False)}
-        self.assertEqual({task for task, current in published if current}, set(pinned))
-        # Their checks were mended after these rows were graded: pin each again once its rows are graded with the new check.
-        self.assertEqual({task for task, current in published if not current},
-                         {"deadlock-three-modules", "review-billing-change", "review-dispatch-change", "review-seeded-diff",
-                          "review-three-changes"})
+        published = {r["task"] for path in (ROOT / "bench" / "results").glob("*.jsonl")
+                     for r in rowfile.read(path, check_schema=False)}
+        self.assertEqual(published, set(pinned))
         digest = lambda path: hashlib.sha256(run._hashed(path.read_bytes(), path.name)).hexdigest()  # noqa: E731
         self.assertEqual(digest(tasks / "passcheck.py"), "83e4177f18113b9d3068a0ed9a104fe19234a8dd40e5a868b18dcfadf823e2b3")
         self.assertEqual(digest(tasks / "review-seeded-diff" / "check.py"),

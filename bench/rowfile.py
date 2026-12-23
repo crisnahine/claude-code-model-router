@@ -9,7 +9,8 @@ from pathlib import Path
 
 SCHEMA = 3  # a row's schema says which harness wrote it; a reader that checks refuses a row below this
 
-
+# What regrade.py adds to the reason of a run the harness stopped, which stays failed whatever its files hold.
+STOPPED_PASSES = ", though its files pass the check"
 KEY = re.compile(r"sk-ant-[A-Za-z0-9_-]+")
 
 
