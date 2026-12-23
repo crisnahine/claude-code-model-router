@@ -1,0 +1,146 @@
+// What the agents did, added up by day: how often each was called and changed, what it ran on, its tokens and its estimated cost.
+import { EFFORTS, isEffort, LEVELS } from './levels'
+import type { Level } from './levels'
+import { plain } from './text'
+
+type Counts = Readonly<Record<string, number>>
+type AgentDay = {
+  calls: number
+  changed: number // calls whose model or effort the router wrote
+  levels: Counts
+  efforts: Counts // the effort each run's last request carried
+  ranOn: Counts
+  priced: number // runs Claude Code gave an estimate for
+  usd: number
+}
+export type Day = {
+  agents: Readonly<Record<string, AgentDay>>
+  runs: Counts // by model
+  tokens: Counts
+  redos: Counts // by the level each climbed from
+  errors: number
+  held: Readonly<Record<string, string>> // what a project's rule asked for an agent and didn't get, and why
+  noPrice: readonly string[] // agents priced at another model's rates
+  noEstimate: readonly string[]
+  plan: boolean // a session was on a subscription
+}
+export const NO_DAY: Day = { agents: {}, runs: {}, tokens: {}, redos: {}, errors: 0, held: {}, noPrice: [], noEstimate: [], plan: false }
+
+const NO_AGENT: AgentDay = { calls: 0, changed: 0, levels: {}, efforts: {}, ranOn: {}, priced: 0, usd: 0 }
+const NAMES = 100 // agents or models kept for one day: their names come from files a repository can ship
+const OTHERS = 'others'
+const UNREPORTED = 'not reported'
+
+const at = <T>(table: Readonly<Record<string, T>>, key: string): T | undefined => (Object.hasOwn(table, key) ? table[key] : undefined)
+const keyIn = (table: object, name: string): string => (Object.hasOwn(table, name) || Object.keys(table).length < NAMES ? name : OTHERS)
+function plus(table: Counts, name: string | null | undefined, more = 1): Counts {
+  if (!name) return table
+  const key = keyIn(table, name)
+  return { ...table, [key]: (at(table, key) ?? 0) + more }
+}
+const withName = (names: readonly string[], name: string): readonly string[] => (names.includes(name) || names.length >= NAMES ? names : [...names, name])
+
+function forAgent(day: Day, agent: string, change: (was: AgentDay) => Partial<AgentDay>): Day {
+  const key = keyIn(day.agents, plain(agent))
+  const was = at(day.agents, key) ?? NO_AGENT
+  return { ...day, agents: { ...day.agents, [key]: { ...was, ...change(was) } } }
+}
+
+export type Called = { agent: string; level: Level | null; changed: boolean; redoes?: Level | null; held?: string | null }
+
+/** One call the router saw. */
+export function called(day: Day, { agent, level, changed, redoes, held }: Called): Day {
+  const next = forAgent(day, agent, was => ({ calls: was.calls + 1, changed: was.changed + Number(changed), levels: plus(was.levels, level) }))
+  return { ...next, redos: plus(day.redos, redoes), held: held ? { ...day.held, [keyIn(day.held, plain(agent))]: held } : day.held }
+}
+
+/** One agent's first stop, with the model and the effort its last request carried. */
+export function finished(day: Day, agent: string, model: string | null, effort: string | null): Day {
+  const ran = model ? plain(model) : UNREPORTED
+  const next = forAgent(day, agent, was => ({ ranOn: plus(was.ranOn, ran), efforts: plus(was.efforts, isEffort(effort) ? effort : 'unset') }))
+  return { ...next, runs: plus(day.runs, ran) }
+}
+
+/** An agent's figures so far, as Claude Code counts them: all its tokens by model, and its estimate in dollars. */
+export type Spent = { tokens: Counts; usd: number | null; noPrice: boolean; plan: boolean }
+
+/** What an agent used since `before`, its last figures on record. */
+export function spent(day: Day, agent: string, now: Spent, before: Spent | null): Day {
+  const tokens = Object.entries(now.tokens).reduce((all, [model, count]) =>
+    plus(all, plain(model), Math.max(0, count - ((before && at(before.tokens, model)) ?? 0))), day.tokens)
+  const name = plain(agent)
+  if (now.usd === null) return { ...day, tokens, noEstimate: withName(day.noEstimate, name) }
+  const [usd, isFirst] = [Math.max(0, now.usd - (before?.usd ?? 0)), (before?.usd ?? null) === null]
+  const next = forAgent(day, agent, was => ({ usd: was.usd + usd, priced: was.priced + Number(isFirst) }))
+  return { ...next, tokens, noPrice: now.noPrice ? withName(day.noPrice, name) : day.noPrice, plan: day.plan || now.plan }
+}
+
+export const failedOnce = (day: Day): Day => ({ ...day, errors: day.errors + 1 })
+
+const summed = (a: Counts, b: Counts): Counts => Object.entries(b).reduce((all, [name, count]) => plus(all, name, count), a)
+const both = (a: readonly string[], b: readonly string[]): readonly string[] => [...new Set([...a, ...b])]
+
+function joined(a: Day, b: Day): Day {
+  const { agents } = Object.entries(b.agents).reduce((all, [name, more]) => forAgent(all, name, was => ({
+    calls: was.calls + more.calls, changed: was.changed + more.changed, priced: was.priced + more.priced, usd: was.usd + more.usd,
+    levels: summed(was.levels, more.levels), efforts: summed(was.efforts, more.efforts), ranOn: summed(was.ranOn, more.ranOn) })), a)
+  return { agents, runs: summed(a.runs, b.runs), tokens: summed(a.tokens, b.tokens), redos: summed(a.redos, b.redos), errors: a.errors + b.errors,
+    held: { ...a.held, ...b.held }, noPrice: both(a.noPrice, b.noPrice), noEstimate: both(a.noEstimate, b.noEstimate), plan: a.plan || b.plan }
+}
+
+/** Several days as one, oldest first. */
+export const together = (days: readonly Day[]): Day => days.reduce(joined, NO_DAY)
+
+type Rows = readonly (readonly [string, number])[]
+const ordered = (table: Counts, order: readonly string[] = []): Rows =>
+  Object.entries(table).sort(([a], [b]) => order.indexOf(a) - order.indexOf(b) || (a < b ? -1 : 1))
+const EFFORT_ORDER = [...EFFORTS, 'unset']
+
+/** The `model-router.usage/2` shape. A new key keeps the version; removing or renaming one raises it. */
+export function usageData(days: number, since: string | null, day: Day) {
+  const agents = Object.entries(day.agents).sort(([, a], [, b]) => b.calls - a.calls)
+  const rows = agents.filter(([, a]) => a.priced).sort(([, a], [, b]) => b.usd - a.usd).map(([agent, a]) => ({ agent, runs: a.priced, usd: a.usd }))
+  const redos = ordered(day.redos, LEVELS)
+  return {
+    schema: 'model-router.usage/2', days, ...(since ? { since } : {}),
+    agents: agents.map(([agent, a]) => ({ agent, calls: a.calls, routed: a.changed, levels: Object.fromEntries(ordered(a.levels, LEVELS)),
+      ran_on: Object.fromEntries(ordered(a.ranOn)), efforts: Object.fromEntries(ordered(a.efforts, EFFORT_ORDER)) })),
+    ...(redos.length ? { redos: Object.fromEntries(redos) } : {}),
+    models: [...both(Object.keys(day.runs), Object.keys(day.tokens))].sort()
+      .map(model => ({ model, runs: at(day.runs, model) ?? 0, run_tokens: at(day.tokens, model) ?? null })),
+    model_errors: day.errors,
+    spend: { total_usd: rows.reduce((sum, row) => sum + row.usd, 0), rows, unknown_price: [...day.noPrice].sort(),
+      no_estimate: day.noEstimate.filter(name => !at(day.agents, name)?.priced).sort(), subscription: day.plan },
+  }
+}
+
+/** Two decimals, or three for spend that two would round to nothing. */
+function dollars(usd: number): string {
+  if (usd > 0 && usd < 0.005) return usd < 0.001 ? '<$0.001' : `$${usd.toFixed(3)}`
+  return `$${usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+const times = (table: Counts): string => Object.entries(table).map(([name, count]) => `${name} x${count}`).join(', ') || '-'
+
+export function usageText(days: number, since: string | null, day: Day): string {
+  const { agents, redos, models, model_errors: errors, spend } = usageData(days, since, day)
+  if (!agents.length) return `No activity recorded in the last ${days} days.`
+  const lines = [`Subagent usage, last ${days} days${since ? ` (the record starts ${since})` : ''}`, '',
+    '| Agent | Calls | Changed by router | Levels | Effort | Ran on |', '| :- | -: | -: | :- | :- | :- |',
+    ...agents.map(a => `| ${a.agent} | ${a.calls} | ${a.routed} | ${times(a.levels)} | ${times(a.efforts)} | ${times(a.ran_on)} |`)]
+  if (redos) {
+    lines.push('', `Redos by the level they climbed from: ${times(redos)}. A level that keeps coming back can be raised under \`levels\` in ~/.claude/model-router.json.`)
+  }
+  if (models.length) {
+    lines.push('', '| Model | Agent runs | Subagent tokens |', '| :- | -: | -: |',
+      ...models.map(m => `| ${m.model} | ${m.runs} | ${m.run_tokens?.toLocaleString('en-US') ?? '-'} |`))
+  }
+  if (errors) lines.push('', `Agent calls that failed with a model error: ${errors}.`)
+  if (spend.rows.length) {
+    lines.push('', `Subagent spend, Claude Code's estimate and not the bill: ${dollars(spend.total_usd)}`)
+    if (spend.subscription) lines.push("A session in this window was on a subscription: usage inside the plan isn't billed in dollars.")
+    lines.push('', '| Agent | Runs | USD |', '| :- | -: | -: |', ...spend.rows.map(row => `| ${row.agent} | ${row.runs} | ${dollars(row.usd).replace('$', '')} |`))
+    if (spend.unknown_price.length) lines.push('', `Claude Code priced a model with no known price at another model's rates for: ${spend.unknown_price.join(', ')}.`)
+  }
+  if (spend.no_estimate.length) lines.push('', `Claude Code gives no estimate for these agents, such as workflow agents: ${spend.no_estimate.join(', ')}.`)
+  return [...lines, '', "The session's own cost and plan usage are in /usage."].join('\n')
+}

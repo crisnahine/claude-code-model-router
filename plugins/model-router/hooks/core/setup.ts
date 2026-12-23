@@ -8,7 +8,7 @@ import { strip, truthy } from './text'
 import type { Settings } from './types'
 
 const UNKNOWN = 'unknown' // several providers on at once: only aliases are sent, and none counts as moving
-const ALIAS_ONLY = ['mantle', 'gateway'] // no page says which full IDs these serve, so none is sent
+export const ALIAS_ONLY: readonly string[] = ['mantle', 'gateway'] // no page says which full IDs these serve, so none is sent
 const PROVIDERS = ['bedrock', 'vertex', 'foundry', 'anthropic_aws', 'anthropic_google_cloud', 'mantle']
 const REGIONAL = ['eu', 'apac', 'jp', 'au'] // the Bedrock prefixes under which an alias can keep an older model
 const REGION = /^[a-z]+(-[a-z]+)+-\d+$/
@@ -135,7 +135,7 @@ export class Setup {
   readonly maybeLater = lazy(() => new Map([...this.asksLater()].filter(([name, id]) => this.lists.permitsAlias(name, id, this.near))))
 
   /** Those whose alias runs that later model: as its last run here showed, else on a Claude Code and in a region known to. */
-  private readonly later = lazy(() => new Map([...this.maybeLater()].filter(([name, id]) => {
+  readonly later = lazy(() => new Map([...this.maybeLater()].filter(([name, id]) => {
     const ran = this.input.health.ranOlder(name)
     if (ran !== null) return !ran
     // A known Claude Code also runs it where a list blocks the older model.

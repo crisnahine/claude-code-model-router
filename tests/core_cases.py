@@ -325,7 +325,8 @@ def setups(count, seed):
             drawn = replace(drawn, agent="model-router:implementer", definition={**(drawn.definition or {}), "source": "plugin"}) if chance(.6) else drawn
         profile, switched = one(["", "eu-west-1", "us-east-1"]), one([None, None, None, "off", "auto"])
         ask = {"ids": rng.sample([*IDS, *OWN_IDS], 5), "given": one([None, *OWN_IDS, *IDS, "my-deployment", "team-opus-prod"]), "later": chance(.5),
-               "cap": one([None, *names]), "floor": one([None, None, *names]), "learn": [one(names), one([*IDS, *OWN_IDS])], "wanted": one(names)}
+               "cap": one([None, *names]), "floor": one([None, None, *names]), "learn": [one(names), one([*IDS, *OWN_IDS])], "wanted": one(names),
+               "flag": one([None, None, *EFFORTS]), "locked": chance(.2), "models": rng.sample([*names, *IDS, *OWN_IDS, "gpt-5"], 3)}
         call = {"agent": drawn.agent, "toolInput": dict(drawn.tool_input), "definition": renamed(drawn.definition),
                 "kind": one(["subagent"] * 8 + ["workflow", "teammate"]), "sessionEffort": drawn.session_effort,
                 "spawnerEffort": rng.choice(EFFORTS) if nested and chance(.3) else None, "turnEffort": drawn.turn_effort, "managed": plain(drawn.managed), "policyUnread": drawn.policy_unread,
@@ -355,7 +356,8 @@ def setups(count, seed):
                     region.get("AWS_REGION") or region.get("AWS_DEFAULT_REGION")) else "", declared=declared,
                 health=SimpleNamespace(healthy=lambda n: n not in down, has_alias=lambda n: n in older, alias_older=lambda n, _: older[n],
                                        alias_behind=lambda n, _: n in behind))
-            want = {**seen(snap, ask), "call": answered(snap, call, parent, nested), "learned": taught(snap, *ask["learn"]), "notes": None if nested else noted(snap, call, parent, ask["wanted"])}
+            want = {**seen(snap, ask), "call": answered(snap, call, parent, nested), "learned": taught(snap, *ask["learn"]), "notes": None if nested else noted(snap, call, parent, ask["wanted"]),
+                    "session": checked(snap, ask), "report": reported(snap, down, behind)}
         yield {"kind": "setup", "user": user, "project": project, "options": options, "env": pairs(env), "own": [], "sources": raw, "read": bool(raw), "declared": pairs(declared),
                "claudeCode": list(claude), "parent": parent, "nested": nested, "sessionModel": session, "gateway": gateway, "switched": switched,
                "health": {"down": down, "older": older, "behind": behind}, "pins": pairs(pins),
@@ -383,6 +385,41 @@ def noted(snap, call, parent, wanted):
     finally:
         snap.__dict__.clear()
         snap.__dict__.update(was)
+
+
+def reported(snap, down, ran):
+    """The policy table's rows and each model's state, with the models in `ran` as the ones an agent last ran on."""
+    from unittest import mock
+    from modelrouter import report
+    table = snap.health
+    table.last_ran_as, table.why_routed_around = (lambda n: n if n in ran else None), (lambda n: "it failed" if n in down else None)
+    snap.__dict__.update(effort_lock=snap.allowed.locked_effort())
+    with mock.patch.object(report, "_held_back", lambda *_: []), mock.patch.object(report, "lock_rows", lambda: []), \
+            mock.patch.object(report.store, "set_aside", lambda: []), mock.patch.object(report.store, "newer_files", lambda: []):
+        levels = [[pick.model, report._effort(snap, pick)] for pick in map(snap.pick, LEVELS)]
+        models = report.models_data(snap)
+    return {"levels": levels, "strongest": models["strongest_in_use"], "models": [[m["model"], m["last_ran_as"], m["status"], m["detail"]] for m in models["models"]]}
+
+
+def checked(snap, ask):
+    """The session check for a session that starts on each of several models, and the effort it is taken to run at."""
+    from unittest import mock
+    from modelrouter import registry, session
+    out, newest_id = [], registry.Registry.newest_id
+    given = {"hook_input", "registry", "project", "read", "sends_ids", "allowed", "claude_code", "_where", "_listed_at", "_profile_region", "declared", "health"}
+    for model in ask["models"]:
+        # The conversation is the one the question is about.
+        own = object.__new__(type(snap))
+        own.__dict__.update({k: v for k, v in snap.__dict__.items() if k in given}, hook_input={"parent_model": model}, session_model=model, session_id="s1",
+                            options=replace(snap.options, mode="auto", session_check="ask"), effort_lock=snap.allowed.locked_effort())
+        # The mod names a version in the provider's own form as a call does; the check here never did.
+        with mock.patch.object(session, "_argv", lambda *_: []), mock.patch.object(session, "_effort_flag", lambda *_: ask["flag"]), \
+                mock.patch.object(session.store, "load_entry", lambda *_: {}), mock.patch.object(session.store, "mutate_entry") as marked, \
+                mock.patch.object(registry.Registry, "newest_id", lambda self, *a: newest_id(self, *a[:4], model)):
+            question, entry = session.check(own, model, ask["locked"]), {}
+        marked.call_args[0][2](entry)
+        out.append({"running": entry.get("estimate"), "old": session.older(own, model), "ask": question or None})
+    return out
 
 
 def taught(snap, name, ran_as):

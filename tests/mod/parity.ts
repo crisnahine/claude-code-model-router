@@ -23,6 +23,9 @@ const { routeCall, runOf } = await import('../../plugins/model-router/hooks/core
 const notes = await import('../../plugins/model-router/hooks/core/notes.ts')
 const records = await import('../../plugins/model-router/hooks/core/records.ts')
 const { askedModel, namedModel } = await import('../../plugins/model-router/hooks/core/request.ts')
+const report = await import('../../plugins/model-router/hooks/core/report.ts')
+const { LEVELS } = await import('../../plugins/model-router/hooks/core/levels.ts')
+const session = await import('../../plugins/model-router/hooks/core/session.ts')
 const { optionsOf, providerOf, Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 
 type Answers = Record<string, unknown>
@@ -74,7 +77,18 @@ function setup({ user, project, options, env, own, sources, read, declared, clau
   const define = () => definition // as the Python's own lookup is stood in for
   const top = notes.firstTop(made, { ...around, define })
   const strict = settings.delegation === 'strict'
+  const started = ask.models.map((model: string) => {
+    const own = new Setup({ ...made.input, parent: model, nested: false, sessionModel: model })
+    const running = session.running(own, model, session.startEffort(own, model, ask.flag, false))
+    return { running, old: session.isOld(own, model), ask: running && session.question(own, model, running.effort, ask) }
+  })
+  const shownMarks = Object.fromEntries([...names, ...health.down].map(n => [n, { ...(health.behind.includes(n) ? { ranAs: n } : {}),
+    ...(health.down.includes(n) ? { until: 2e6, why: 'it failed' } : {}) }]))
+  const shown = report.modelsData(made, built, shownMarks, 1e6, {}, [])
   return {
+    session: started,
+    report: { strongest: shown.strongest_in_use, models: shown.models.map(m => [m.model, m.last_ran_as, m.status, m.detail]),
+      levels: LEVELS.map(level => report.atLevel(made, level)).map(({ model, effort, held }) => [model, held ? `${effort} (${held})` : effort]) },
     notes: nested ? null : { top: [top.top, top.line, top.judged], table: notes.tableOf(made, top), stages: notes.stagesNote(made),
       handOff: [[false, true], [true, true], [false, false], [true, false]].map(([acted, whole]) => notes.handOff(made, top, acted!, whole!)),
       refusal: strict ? [notes.refusal(false), notes.refusal(true)] : [null, null], named: notes.namedNote(made, { ...around, define }, ask.wanted, AGENTS) },
