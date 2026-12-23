@@ -8,7 +8,7 @@ Model Router decides which model and effort each agent of a Claude Code session 
 
 ## Two paths, one router
 
-![Two paths, one router. Where Claude Code loads mods, hooks/router.ts hears its events. Where it doesn't, the settings hooks run scripts/router.mjs with Node.js. Both use the same decision code, hooks/core. Without Node.js, guard.sh holds the limits alone.](assets/two-paths.svg)
+![Two paths, one router. Where Claude Code loads mods, hooks/router.ts hears its events. Where it doesn't, the settings hooks run scripts/router.mjs with Node.js. Both use the same decision code, hooks/core. Where Node.js is missing or fails, guard.sh holds the limits alone.](assets/two-paths.svg)
 
 Claude Code can run a plugin's code as a mod, inside its own process, or as settings hooks, one command for each event. An organization can block mods, so the plugin ships both. `hooks/hooks.json` registers them side by side.
 

@@ -15,11 +15,11 @@ When Claude starts an agent, Model Router checks which model and effort the agen
 
 You need:
 
-- Claude Code 2.1.356 or later. `claude --version` shows yours, and `claude update` updates it.
+- Claude Code 2.1.357 or later. `claude --version` shows yours, and `claude update` updates it.
 - `sh` on your `PATH`. macOS and Linux have it, and on Windows it comes with Git for Windows.
 - Node.js 18 or later on your `PATH`, only where your organization [blocks mods](#where-mods-are-blocked).
 
-Model Router supports Claude Code 2.1.357 and 2.1.356, the two newest releases when this version's checks began. npm's `latest` tag can lag behind, so with npm install `@anthropic-ai/claude-code@next`.
+Model Router supports only the newest Claude Code, 2.1.357 when this version's checks began. npm's `latest` tag can lag behind, so with npm install `@anthropic-ai/claude-code@next`.
 
 To install it for your user, type this in Claude Code:
 

@@ -6,7 +6,7 @@
 
 ## 0.3.0 - 2026-12-23
 
-This release needs Claude Code 2.1.356 or later. Model Router supports Claude Code 2.1.357 and 2.1.356, the two newest releases when this version's checks began.
+This release needs Claude Code 2.1.357 or later, and Claude Code 2.1.323 to 2.1.356 refuse to load it. Run `claude update` first. Model Router supports only the newest Claude Code, 2.1.357 when this version's checks began.
 
 Model Router is rebuilt. It no longer needs Python, it follows new model versions by itself, and its view is redrawn for the terminal, the desktop app, VS Code and the phone. What it asks of you:
 

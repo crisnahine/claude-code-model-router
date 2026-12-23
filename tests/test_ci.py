@@ -15,8 +15,8 @@ CHECK = ROOT / "tools" / "plugin_version.py"
 MANIFEST = Path("plugins/model-router/.claude-plugin/plugin.json")
 
 
-def window() -> list:
-    """The two Claude Code versions the plugin supports, older first."""
+def supported() -> str:
+    """The one Claude Code version the plugin supports."""
     return json.loads((ROOT / "compat" / "baseline.json").read_text(encoding="utf-8"))["supported_claude_code"]
 
 
@@ -190,30 +190,22 @@ class Workflows(unittest.TestCase):
         cells = re.findall(r'- os: (\S+)\n\s+python: "([\d.]+)"', ci)
         self.assertIn(("ubuntu-latest", "3.15"), cells)
 
-    def test_validate_runs_on_both_versions_of_the_window(self):
+    def test_validate_and_the_probes_run_the_supported_version(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        matrix = re.findall(r'"([^"]+)"', re.search(r"claude-code: \[([^\]]*)\]", ci[:ci.index("\n  probe:")]).group(1))
-        self.assertEqual(matrix, window())
+        self.assertEqual(re.findall(r'^  SUPPORTED: "([^"]+)"', ci, re.M), [supported()])
+        # An expression, since PowerShell, the Windows runners' own shell, doesn't read $SUPPORTED.
+        self.assertEqual(set(re.findall(r"claude-code@(.+)", ci)), {"${{ env.SUPPORTED }}", "${{ steps.claude.outputs.version }}"})
+        self.assertIn('version="$SUPPORTED"', ci[ci.index("\n  probe:"):ci.index("\n  live:")])
 
-    def test_validate_runs_the_render_tests_and_the_testing_page_names_the_window(self):
+    def test_validate_runs_the_render_tests_and_the_testing_page_names_the_version(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         job = ci[ci.index("\n  validate:"):ci.index("\n  probe:")]
         self.assertRegex(job, r"- name: Render tests\n\s+run: claude plugin test plugins/model-router\n")
         self.assertNotRegex(job, r"\bif:|continue-on-error")  # a step or job that may skip or fail quietly
         testing = (ROOT / "docs/TESTING.md").read_text(encoding="utf-8")
         row = next(line for line in testing.splitlines() if line.startswith("| Render tests |"))
-        self.assertIn(f"on Claude Code {window()[0]} and {window()[1]} ", row)
+        self.assertIn(f"on Claude Code {supported()} ", row)
         self.assertIn("in CI's `validate` job", row)
-
-    def test_the_probe_runs_on_both_versions_of_the_window(self):
-        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        job = ci[ci.index("\n  probe:"):ci.index("\n  live:")]
-        matrix = re.findall(r'"([^"]+)"', re.search(r"claude-code: \[([^\]]*)\]", job).group(1))
-        self.assertEqual(matrix, window())
-
-    def test_the_live_job_runs_on_the_newest_version_of_the_window(self):
-        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        self.assertIn(f"claude-code@{window()[1]}\n", ci[ci.index("\n  live:"):])
 
     def test_a_test_that_runs_an_eval_fixture_skips_off_posix(self):
         # CI runs these files on Windows, where the `python3` a fixture calls may not be there.
@@ -398,8 +390,8 @@ class Workflows(unittest.TestCase):
         self.assertIn('python3 tools/plugin_version.py "origin/$BASE"', ci)
 
 
-class SupportWindow(unittest.TestCase):
-    """The plugin supports the newest Claude Code release and the one before it, named once in compat/baseline.json."""
+class SupportedVersion(unittest.TestCase):
+    """The plugin supports only the newest Claude Code release, named once in compat/baseline.json."""
 
     PAGES = ("README.md", "plugins/model-router/README.md", "docs/GUIDE.md", "CONTRIBUTING.md", "site/index.html", "site/llms.txt",
              "docs/FAQ.md", "docs/assets/badge-claude-code.svg")
@@ -407,42 +399,25 @@ class SupportWindow(unittest.TestCase):
     def read(self, path: str) -> str:
         return (ROOT / path).read_text(encoding="utf-8")
 
-    def test_the_window_is_two_published_versions_oldest_first(self):
-        older, newer = window()
-        key = lambda v: tuple(int(n) for n in v.split("."))
-        self.assertRegex(older, r"^\d+\.\d+\.\d+$")
-        self.assertRegex(newer, r"^\d+\.\d+\.\d+$")
-        self.assertLess(key(older), key(newer))
-
-    def test_the_manifest_floor_is_the_older_version(self):
+    def test_the_manifest_floor_is_the_supported_version(self):
         manifest = json.loads(self.read("plugins/model-router/.claude-plugin/plugin.json"))
-        self.assertEqual(manifest["engines"]["claude-code"], ">=" + window()[0])
+        self.assertRegex(supported(), r"^\d+\.\d+\.\d+$")
+        self.assertEqual(manifest["engines"]["claude-code"], ">=" + supported())
 
-    def test_every_page_that_names_a_floor_names_the_older_version(self):
-        older = window()[0]
+    def test_every_page_that_names_a_floor_names_the_supported_version(self):
         for path in self.PAGES:
-            text = self.read(path)
             with self.subTest(path=path):
-                self.assertEqual(set(re.findall(r"(\d+\.\d+\.\d+) or later", text)), {older})
+                self.assertEqual(set(re.findall(r"(\d+\.\d+\.\d+) or later", self.read(path))), {supported()})
 
-    def test_the_pages_that_state_requirements_name_both_versions(self):
-        older, newer = window()
-        sentence = f"supports Claude Code {newer} and {older}, the two newest releases when this version's checks began"
+    def test_the_pages_that_state_requirements_name_the_supported_version(self):
+        sentence = f"supports only the newest Claude Code, {supported()} when this version's checks began"
         for path in ("README.md", "plugins/model-router/README.md", "docs/GUIDE.md", "CONTRIBUTING.md", "site/index.html"):
             with self.subTest(path=path):
                 self.assertIn(sentence, self.read(path))
 
-    def test_the_testing_page_and_the_docs_table_name_the_window(self):
-        older, newer = window()
-        self.assertIn(f"on Claude Code {older} and {newer}", self.read("docs/TESTING.md"))
-        self.assertIn(f"requires Claude Code {older} or later", self.read("docs/CLAUDE_CODE_DOCS.md"))
-
-    def test_no_page_names_a_claude_code_version_below_the_window_as_supported(self):
-        older = tuple(int(n) for n in window()[0].split("."))
-        for path in self.PAGES:
-            for found in re.findall(r"[Ss]upports [^.\n]{0,120}?(\d+\.\d+\.\d+)", self.read(path)):
-                with self.subTest(path=path, version=found):
-                    self.assertGreaterEqual(tuple(int(n) for n in found.split(".")), older)
+    def test_the_testing_page_and_the_docs_table_name_the_supported_version(self):
+        self.assertIn(f"on Claude Code {supported()}", self.read("docs/TESTING.md"))
+        self.assertIn(f"requires Claude Code {supported()} or later", self.read("docs/CLAUDE_CODE_DOCS.md"))
 
     def test_the_release_steps_give_the_command_that_sorts_published_versions(self):
         for path in ("docs/RELEASING.md", ".claude/skills/refresh/SKILL.md"):
@@ -453,9 +428,8 @@ class SupportWindow(unittest.TestCase):
                 self.assertIn("whatever its tag", text)
         self.assertIn("supported_claude_code", self.read("docs/RELEASING.md").split("4. ", 1)[1].split("5. ", 1)[0])
 
-    def test_the_baseline_records_the_newer_window_version(self):
-        baseline = json.loads(self.read("compat/baseline.json"))
-        self.assertEqual(baseline["claude_code_version"], window()[1])
+    def test_the_supported_version_is_the_one_last_reviewed(self):
+        self.assertEqual(json.loads(self.read("compat/baseline.json"))["claude_code_version"], supported())
 
     def test_the_refresh_skill_may_run_the_command_it_names(self):
         self.assertIn("Bash(npm view:*)", self.read(".claude/skills/refresh/SKILL.md").split("---", 2)[1])

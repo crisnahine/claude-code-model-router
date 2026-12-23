@@ -13,7 +13,7 @@ Every change passes these gates before it is merged. Run each from the repositor
 | Bundle | `sh tools/bundle.sh --check` | `scripts/router.mjs` is what `classic/` builds to |
 | Type check | `sh tests/mod/typecheck.sh` | The mod, the settings hooks and their tests against Claude Code's published mod types, pinned to a commit |
 | Plugin validate | `claude plugin validate --strict .` and `claude plugin validate --strict plugins/model-router` | The marketplace and the plugin, with warnings as errors, on both supported versions |
-| Render tests | `claude plugin test plugins/model-router` | The line under an Agent call, the pane, the status line, the agent rows and the command's answer, drawn by Claude Code's own test kit on Claude Code 2.1.356 and 2.1.357 in CI's `validate` job |
+| Render tests | `claude plugin test plugins/model-router` | The line under an Agent call, the pane, the status line, the agent rows and the command's answer, drawn by Claude Code's own test kit on Claude Code 2.1.357 in CI's `validate` job |
 | Version | `python3 tools/plugin_version.py origin/main` | A change to the plugin sets a new version |
 | Docs | `python3 tools/docs_assets.py --check` | Every generated file and block is current |
 | Benchmarks page | `python3 bench/analyze.py "bench/results/*.jsonl" --out docs/BENCHMARKS.md --check` | `docs/BENCHMARKS.md` matches `bench/results/` |
@@ -22,7 +22,7 @@ Every change passes these gates before it is merged. Run each from the repositor
 | Live check | `python3 tools/live_check.py --scripted` | One session hands a small job to an agent: 5 checks that the agent starts, runs on the right model and writes the file, and that the plugin saw the write. `--shell bash` or `--shell powershell` picks the shell |
 | Live evals | see [below](#live-evals) | Claude names the model and effort the table gives, and hands work over when it should. Paid, and run by hand |
 
-The probes and the scripted check run the `claude` on your `PATH` against a local endpoint that plays the model. They call no model, spend nothing and use throwaway folders. CI runs them on the three systems with 2.1.356 and 2.1.357, and once a week with the newest published version. Each prints one `PASS` or `FAIL` line per check, and the exit code says whether all passed.
+The probes and the scripted check run the `claude` on your `PATH` against a local endpoint that plays the model. They call no model, spend nothing and use throwaway folders. CI runs them on the three systems with 2.1.357, and once a week with the newest published version. Each prints one `PASS` or `FAIL` line per check, and the exit code says whether all passed.
 
 Every CI job has a time limit, 15 minutes for most and 90 for the unit tests, and the CI `probe` job has 55 minutes.
 

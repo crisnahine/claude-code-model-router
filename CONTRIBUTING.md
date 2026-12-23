@@ -6,7 +6,7 @@
 
 ## Set up
 
-You need Node.js 22.15 or later, Python 3.9 or later and Claude Code 2.1.356 or later. The plugin is TypeScript and two shell scripts. Python runs only what is around it: the benchmark, the docs tools and their tests. Model Router supports Claude Code 2.1.357 and 2.1.356, the two newest releases when this version's checks began.
+You need Node.js 22.15 or later, Python 3.9 or later and Claude Code 2.1.357 or later. The plugin is TypeScript and two shell scripts. Python runs only what is around it: the benchmark, the docs tools and their tests. Model Router supports only the newest Claude Code, 2.1.357 when this version's checks began.
 
 Branch from `main`. To try a change in a session, run `claude --plugin-dir ./plugins/model-router`. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) shows where each part is and why it is that way.
 

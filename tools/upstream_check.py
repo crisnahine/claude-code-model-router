@@ -205,7 +205,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.write:
         baseline = snapshot(live)
         if args.baseline.exists():
-            # The window is set by hand when a release moves it; a review does not move it.
+            # The supported version is set by hand for a release; a review does not move it.
             try:
                 old = json.loads(args.baseline.read_text(encoding="utf-8"))
                 kept, reviewed = old.get("supported_claude_code"), old.get("claude_code_version")

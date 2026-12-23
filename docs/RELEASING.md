@@ -9,24 +9,24 @@ Work the steps in order, and tick each one only once it is checked.
 1. Set the version in `plugins/model-router/.claude-plugin/plugin.json`, the one manifest that holds it. Installs keep their cached copy until the version changes, so never reuse one. CI's `version` job fails a pull request that does.
 2. Add a section headed `## <version> - <date>` to `CHANGELOG.md`, dated the release day, that says what the release is. The next step stops without it.
 3. Run `python3 tools/docs_assets.py`. It writes the version, the date and the Claude Code floor into the badges, the READMEs, the FAQ, the guide and the site.
-4. Move the support window to the newest Claude Code release and the one before it. Read them just before step 6 starts, and keep that pair until the release is out. Every published version counts, whatever its tag. This prints the two, older first:
+4. Move to the newest Claude Code release, the only one the plugin supports. Read it just before step 6 starts, and keep it until the release is out. Every published version counts, whatever its tag:
 
    ```bash
-   npm view @anthropic-ai/claude-code versions --json | node -e 'const v=[].concat(JSON.parse(require("fs").readFileSync(0,"utf8"))).filter(s=>/^\d+\.\d+\.\d+$/.test(s)).sort((a,b)=>{const x=a.split("."),y=b.split(".");for(let i=0;i<3;i++)if(x[i]-y[i])return x[i]-y[i];return 0});console.log(v.slice(-2).join(" "))'
+   npm view @anthropic-ai/claude-code versions --json | node -e 'const v=[].concat(JSON.parse(require("fs").readFileSync(0,"utf8"))).filter(s=>/^\d+\.\d+\.\d+$/.test(s)).sort((a,b)=>{const x=a.split("."),y=b.split(".");for(let i=0;i<3;i++)if(x[i]-y[i])return x[i]-y[i];return 0});console.log(v[v.length-1])'
    ```
 
-   The pair goes in these places. `tests/test_ci.py` checks them against the baseline:
-   - `supported_claude_code` in `compat/baseline.json`, older first.
-   - The `claude-code` matrix of the `validate` and `probe` jobs in `ci.yml`, and the newer one in the `live` job's `claude-code@` pin.
-   - The older one as the `engines` floor in `plugin.json`. Then run step 3 again.
-   - The line `Model Router supports Claude Code <newer> and <older>, the two newest releases when this version's checks began.` in `README.md`, the plugin's README, `docs/GUIDE.md`, `CONTRIBUTING.md` and `site/index.html`.
+   It goes in these places, which `tests/test_ci.py` checks against the baseline:
+   - `supported_claude_code` in `compat/baseline.json`.
+   - `SUPPORTED` at the top of `ci.yml`.
+   - The `engines` floor in `plugin.json`. Then run step 3 again.
+   - The line `Model Router supports only the newest Claude Code, <version> when this version's checks began.` in `README.md`, the plugin's README, `docs/GUIDE.md`, `CONTRIBUTING.md` and `site/index.html`.
    - The render tests row of `docs/TESTING.md` and the `engines` row of `docs/CLAUDE_CODE_DOCS.md`.
 
    No test checks these two:
-   - The versions that refuse to load the plugin, `2.1.323 to <floor less one>`, in `docs/FAQ.md`. Run step 3 again after it.
+   - The versions that refuse to load the plugin, `2.1.323 to <the release before it>`, in `docs/FAQ.md`. Run step 3 again after it.
    - The floor, that range and the support line in the new section of `CHANGELOG.md`.
 
-   Then review what the newer version changed. Run `python3 tools/upstream_check.py --baseline compat/baseline.json`, read the changelog entry and each page it lists, and run it again with `--write`. That leaves `supported_claude_code` as it is.
+   Then review what the version changed. Run `python3 tools/upstream_check.py --baseline compat/baseline.json`, read the changelog entry and each page it lists, and run it again with `--write`. That leaves `supported_claude_code` as it is.
 5. Update what else went stale:
    - The pages and skill files. `git grep -nF <old version>` finds the lines that name the old version or floor. The changelog and the test fixtures keep theirs.
    - `docs/PERFORMANCE.md`, when the hooks, the scripts, the notes or the stored state changed. Measure again with `python3 bench/overhead.py`, which is free. `docs/SECURITY.md` says what is stored.

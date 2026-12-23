@@ -313,8 +313,8 @@ def diagram_two_paths() -> str:
     out.append(card(498, 256, 370, 72, rx=10))
     out.append('<rect x="499" y="268" width="4" height="48" rx="2" class="r4"/>')
     out.append(lines(516, 278, ["Fallback, where mods are blocked: Node.js runs the",
-                                "router from each hook. With no Node.js, guard.sh",
-                                "holds max_tier and min_tier. Beside the mod: nothing."], "mut", 12.5, 18))
+                                "router from each hook. If it can't, guard.sh holds",
+                                "max_tier and min_tier. Beside the mod: nothing."], "mut", 12.5, 18))
     out.append(f'<path d="M237 188V216M232 211L237 216L242 211" {ARROW}/>')
     out.append(f'<path d="M237 348V374H410V398M405 393L410 398L415 393" {ARROW}/>')
     out.append(f'<path d="M683 348V374H510V398M505 393L510 398L515 393" {ARROW}/>')
@@ -330,7 +330,7 @@ def diagram_two_paths() -> str:
              "hooks/router.ts. With a person at the prompt, the mod also shows the status line, serves /model-router "
              "and runs the session check. Settings hooks in hooks/hooks.json (SessionStart, UserPromptSubmit, "
              "UserPromptExpansion, PreToolUse, PostToolUse, PostToolUseFailure, SubagentStart, SubagentStop, PostModelSwitch, Stop) are the "
-             "fallback where mods are blocked. scripts/hook.sh runs the same router with Node.js, or, with no Node.js, "
+             "fallback where mods are blocked. scripts/hook.sh runs the same router with Node.js, or, where Node.js is missing or fails, "
              "scripts/guard.sh, which holds only max_tier and min_tier. Beside the mod they do nothing. Both paths run "
              "hooks/core, one router that decides every spawn.")
     return svg(w, h, title, label, "".join(out))

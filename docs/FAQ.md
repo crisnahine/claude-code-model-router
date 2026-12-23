@@ -8,7 +8,7 @@ Short answers about the Claude Code plugin with the id `model-router`. The [guid
 
 ## What is Model Router?
 
-Model Router is a Claude Code plugin that sets the model and effort of each agent Claude starts. It keeps what Claude names inside your limits and fills in what a call leaves out. It runs a second try one step higher, and goes around a model whose calls fail. It also pushes long work to agents, and asks for a check on what they changed. It is free and open source under Apache-2.0, an independent project by Cris Nahine that Anthropic neither made nor endorses. It needs Claude Code 2.1.356 or later ([install it](GUIDE.md#install-update-and-uninstall)).
+Model Router is a Claude Code plugin that sets the model and effort of each agent Claude starts. It keeps what Claude names inside your limits and fills in what a call leaves out. It runs a second try one step higher, and goes around a model whose calls fail. It also pushes long work to agents, and asks for a check on what they changed. It is free and open source under Apache-2.0, an independent project by Cris Nahine that Anthropic neither made nor endorses. It needs Claude Code 2.1.357 or later ([install it](GUIDE.md#install-update-and-uninstall)).
 
 ## Does it pick the model, or does Claude?
 
@@ -54,7 +54,7 @@ The plugin then works from settings hooks, which need Node.js 18 or later on you
 
 ## What happens on an older Claude Code?
 
-Update it first, with `claude update`. Versions 2.1.323 to 2.1.355 refuse to load the plugin from its GitHub marketplace. Older ones don't check the version, and the plugin isn't supported there.
+Update it first, with `claude update`. The `stable` update channel is about a week behind, and `claude install latest` leaves it. With Homebrew, use the `claude-code@latest` cask. Versions 2.1.323 to 2.1.356 refuse to load the plugin from its GitHub marketplace. Older ones don't check the version, and the plugin isn't supported there.
 
 ## What about a skill that forks, or a settings file it can't read?
 

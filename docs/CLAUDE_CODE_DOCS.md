@@ -4,7 +4,7 @@
 
 # Built on the Claude Code docs
 
-This page is for whoever changes the plugin or checks it against a new release of Claude Code. It lists what the plugin relies on in Claude Code, where that is written, what the plugin does with it, and which test proves the plugin's side. The plugin requires Claude Code 2.1.356 or later.
+This page is for whoever changes the plugin or checks it against a new release of Claude Code. It lists what the plugin relies on in Claude Code, where that is written, what the plugin does with it, and which test proves the plugin's side. The plugin requires Claude Code 2.1.357 or later.
 
 The [glossary](GLOSSARY.md) has the plugin's words, [ARCHITECTURE.md](ARCHITECTURE.md) shows how the parts work together, and [SECURITY.md](SECURITY.md) has the full rules on limits and trust.
 
@@ -19,7 +19,7 @@ A test here proves what the plugin does. Most of them run the plugin against a s
 
 | Watch | What it does | Test |
 | :- | :- | :- |
-| `tools/live_probe.py` | Runs real sessions with the mod. An agent starts on Sonnet at medium, the Stop check asks, and strict delegation refuses and then lets go | `test_the_probe_runs_on_both_versions_of_the_window`, `test_the_live_probe_runs_on_all_three_systems`, `test_each_weaker_form_of_a_check_fails_it_alone` |
+| `tools/live_probe.py` | Runs real sessions with the mod. An agent starts on Sonnet at medium, the Stop check asks, and strict delegation refuses and then lets go | `test_validate_and_the_probes_run_the_supported_version`, `test_the_live_probe_runs_on_all_three_systems`, `test_each_weaker_form_of_a_check_fails_it_alone` |
 | `tools/skill_probe.py` | Runs real sessions with the settings hooks and with the shell guard. A cap holds an agent and refuses skills that would pass it | `test_the_probe_job_runs_the_skill_probe_on_every_system`, `test_each_call_passes_only_on_what_it_must_do` |
 | `tools/upstream_check.py` | Compares releases, docs pages, aliases and retirements with the last reviewed state each day | `test_the_pages_routing_rests_on_are_watched`, `test_a_watched_page_whose_text_changed_is_pending`, `test_aliases_and_families` |
 
@@ -167,9 +167,9 @@ Only the mod sees these. [ARCHITECTURE.md](ARCHITECTURE.md#one-agent-call-throug
 
 | Claude Code | The plugin | Test |
 | :- | :- | :- |
-| `engines` names the versions a plugin runs on ([manifest](https://code.claude.com/docs/en/plugins/manifest-reference.md#fields)) | Asks for `>=2.1.356`, the older of the two versions CI runs | `test_the_manifest_floor_is_the_older_version`, `test_the_window_is_two_published_versions_oldest_first` |
+| `engines` names the versions a plugin runs on ([manifest](https://code.claude.com/docs/en/plugins/manifest-reference.md#fields)) | Asks for `>=2.1.357`, the version CI runs | `test_the_manifest_floor_is_the_supported_version` |
 | `userConfig` declares a plugin's options ([user configuration](https://code.claude.com/docs/en/plugins/manifest-reference.md#user-configuration)) | Its seven options have the defaults and choices the code takes | Node "each option's default and choices are those the router takes". `test_manifest_and_marketplace` |
-| `claude plugin validate --strict` fails on a warning ([plugin validate](https://code.claude.com/docs/en/plugins/cli-reference.md#plugin-validate)) | Passes it on both versions in CI | `test_validate_runs_on_both_versions_of_the_window` |
+| `claude plugin validate --strict` fails on a warning ([plugin validate](https://code.claude.com/docs/en/plugins/cli-reference.md#plugin-validate)) | Passes it in CI | `test_validate_and_the_probes_run_the_supported_version` |
 | You get a new copy only when the version changes ([release a version](https://code.claude.com/docs/en/plugins/host-marketplace.md#release-a-new-version)) | CI fails a change to the plugin that keeps its version | `test_a_change_with_the_base_version_fails`, `test_the_version_job_runs_the_version_check` |
 | Claude Code publishes its mod API types ([types](https://code.claude.com/docs/en/plugins/mods/create.md#get-type-definitions-for-your-version)) | CI checks the code against one fixed copy of them | `test_the_type_check_installs_its_packages_without_running_their_scripts` |
 

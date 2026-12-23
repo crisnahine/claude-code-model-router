@@ -156,10 +156,10 @@ class Command(unittest.TestCase):
         self.assertIn("- 2.1.331 (November 23, 2026)", self.run_check("--json-out", str(self.changes)))
         self.assertIs(self.pending(), True)
 
-    def test_a_write_keeps_the_supported_versions(self):
-        self.baseline.write_text(json.dumps({"supported_claude_code": ["2.1.329", "2.1.331"]}), encoding="utf-8")
+    def test_a_write_keeps_the_supported_version(self):
+        self.baseline.write_text(json.dumps({"supported_claude_code": "2.1.329"}), encoding="utf-8")
         self.run_check("--write")
-        self.assertEqual(json.loads(self.baseline.read_text(encoding="utf-8"))["supported_claude_code"], ["2.1.329", "2.1.331"])
+        self.assertEqual(json.loads(self.baseline.read_text(encoding="utf-8"))["supported_claude_code"], "2.1.329")
 
     def test_a_write_over_a_reviewed_version_that_is_not_text_writes_the_newest(self):
         self.baseline.write_text(json.dumps({"claude_code_version": 5}), encoding="utf-8")

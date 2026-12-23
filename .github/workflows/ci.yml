@@ -22,6 +22,9 @@ concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  SUPPORTED: "2.1.357"  # the one Claude Code version the plugin supports (compat/baseline.json)
+
 jobs:
   version:
     # Installs keep their cached copy until the version string changes.
@@ -118,11 +121,6 @@ jobs:
         run: sh tests/mod/typecheck.sh
 
   validate:
-    strategy:
-      fail-fast: false
-      matrix:
-        # The two versions the plugin supports: the one before the newest release, and the newest (compat/baseline.json).
-        claude-code: ["2.1.356", "2.1.357"]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -133,7 +131,7 @@ jobs:
         with:
           node-version: "22"
       - name: Install Claude Code
-        run: npm install -g @anthropic-ai/claude-code@${{ matrix.claude-code }}
+        run: npm install -g @anthropic-ai/claude-code@${{ env.SUPPORTED }}
       - name: Validate marketplace
         run: claude plugin validate --strict .
       - name: Validate plugin
@@ -147,7 +145,6 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        claude-code: ["2.1.356", "2.1.357"]
     runs-on: ${{ matrix.os }}
     # Five sessions of the live probe and check, each held to 330 s by the tools themselves, three of the skill probe,
     # each held to 150 s, and the setup.
@@ -167,13 +164,12 @@ jobs:
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
-          PINNED: ${{ matrix.claude-code }}
         run: |
           # The weekly run probes the highest published version, whatever npm tags it.
           if [ "$EVENT" = schedule ]; then
             version=$(npm view @anthropic-ai/claude-code versions --json | node -e 'const v=[].concat(JSON.parse(require("fs").readFileSync(0,"utf8"))).filter(s=>/^\d+\.\d+\.\d+$/.test(s)).sort((a,b)=>{const x=a.split("."),y=b.split(".");for(let i=0;i<3;i++)if(x[i]-y[i])return x[i]-y[i];return 0});console.log(v[v.length-1])')
           else
-            version="$PINNED"
+            version="$SUPPORTED"
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Install Claude Code
@@ -205,7 +201,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install Claude Code
-        run: npm install -g @anthropic-ai/claude-code@2.1.357
+        run: npm install -g @anthropic-ai/claude-code@${{ env.SUPPORTED }}
       - name: Live check, PowerShell
         timeout-minutes: 6
         env:

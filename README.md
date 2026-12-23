@@ -4,7 +4,7 @@ A Claude Code plugin that runs each agent on the model its work needs, inside th
 
 <p align="center">
   <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="28" alt="version 0.3.0"></a>
-  <a href="#requirements"><img src="docs/assets/badge-claude-code.svg" height="28" alt="Claude Code 2.1.356 or later"></a>
+  <a href="#requirements"><img src="docs/assets/badge-claude-code.svg" height="28" alt="Claude Code 2.1.357 or later"></a>
   <a href="#requirements"><img src="docs/assets/badge-node.svg" height="28" alt="Node.js 18 or later, only where mods are blocked"></a>
   <a href="CONTRIBUTING.md"><img src="docs/assets/badge-dependencies.svg" height="28" alt="dependencies: none"></a>
   <a href="LICENSE"><img src="docs/assets/badge-license.svg" height="28" alt="license: Apache-2.0"></a>
@@ -58,11 +58,11 @@ The desktop app, VS Code and the phone show the same as cards and buttons. Claud
 
 ## Requirements
 
-- Claude Code 2.1.356 or later. `claude --version` shows yours.
+- Claude Code 2.1.357 or later. `claude --version` shows yours.
 - `sh` on your `PATH`. macOS and Linux have it, and Git for Windows brings it.
 - Node.js 18 or later, only where your organization blocks mods.
 
-Model Router supports Claude Code 2.1.357 and 2.1.356, the two newest releases when this version's checks began.
+Model Router supports only the newest Claude Code, 2.1.357 when this version's checks began.
 
 **Where mods are blocked**, the same router runs from settings hooks with Node.js. It still picks models, holds limits as an agent starts, and asks for checks. The pane, `/model-router`, the hand-off to agents and workflow routing need the mod. Without Node.js there, nothing is routed, and only your limits hold. The guide has [the full comparison](docs/GUIDE.md#where-mods-are-blocked).
 

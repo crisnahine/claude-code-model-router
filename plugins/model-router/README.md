@@ -6,7 +6,7 @@ A Claude Code plugin that sets the model and effort of each agent Claude starts,
 /plugin install model-router --marketplace crisnahine/claude-code-model-router
 ```
 
-**What it needs.** Claude Code 2.1.356 or later, and `sh` on your `PATH`, which Git for Windows brings on Windows. Where your organization blocks mods, it also needs Node.js 18 or later on your `PATH`. Without Node.js there, it routes nothing and only holds `max_tier` and `min_tier`. Model Router supports Claude Code 2.1.357 and 2.1.356, the two newest releases when this version's checks began.
+**What it needs.** Claude Code 2.1.357 or later, and `sh` on your `PATH`, which Git for Windows brings on Windows. Where your organization blocks mods, it also needs Node.js 18 or later on your `PATH`. Without Node.js there, it routes nothing and only holds `max_tier` and `min_tier`. Model Router supports only the newest Claude Code, 2.1.357 when this version's checks began.
 
 **What you set.** In `/config`, with the default in brackets: `routing_mode` (`auto`), `max_tier` (`none`), `min_tier` (`none`), `verify_gate` (`true`), `session_check` (`ask`), `delegation` (`strict`) and `session_family` (`none`). Under `strict`, Claude's own tool calls are refused after a lot of work in one turn, until it starts an agent. Set `delegation` to `on` or `off` to stop that.
 
