@@ -718,6 +718,18 @@ class AnAgentThePluginDoesNotFind(Files):
                 options = settings.Settings(cap="sonnet", force=True, subagent_model=variable)
                 self.assertEqual(router.needs_model(facts, options, self.reg), needs)
 
+    def test_a_projects_force_variable_is_refused_under_a_floor_before_the_sessions_model_is_known(self):
+        """The hook crashed on this call, which let it start below the floor."""
+        self.options(max_tier="none", min_tier="opus")
+        (self.project / ".claude").mkdir(parents=True, exist_ok=True)
+        (self.project / ".claude" / "settings.json").write_text(
+            json.dumps({"env": {"CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}}), encoding="utf-8")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}):
+            out = hooks.pre_agent({**self.call("nobody-knows", BUILD), "session_id": "new", "cwd": str(self.project)})
+        out = out["hookSpecificOutput"]
+        self.assertEqual(out["permissionDecision"], "deny")
+        self.assertIn("this folder's settings set CLAUDE_CODE_SUBAGENT_MODEL_FORCE", out["permissionDecisionReason"])
+
 
 class TheReadBudget(Files):
     def test_a_normal_folder_is_read_inside_the_default_budget(self):
@@ -2066,7 +2078,7 @@ class TheForceVariableAloneRunsTheSessionsModel(Files):
 
     def test_a_session_below_the_floor_is_refused_naming_the_variable(self):
         self.session_on("claude-sonnet-5-5")
-        self.options(min_tier="opus")
+        self.options(max_tier="none", min_tier="opus")
         self.force(False)
         spec, mod = self.answers("claude-sonnet-5-5")
         self.assertEqual(self.refused(spec, mod), (True, True))

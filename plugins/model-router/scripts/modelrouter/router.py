@@ -96,7 +96,7 @@ def decide(facts: Facts, reg: Registry, settings: Settings, replay: bool = True)
     values = [] if facts.bound or settings.cap else _project_values(facts, reg)
     out = _lowered(_answer(facts, reg, settings, values), facts, reg, settings, values)
     out = out if facts.bound or settings.cap else _level_held(out, facts, reg, settings)
-    out = _blamed(out, facts, reg, settings, values, replay) if values and out["action"] == "deny" else out
+    out = _blamed(out, facts, reg, settings, values, replay) if values and facts.definition and out["action"] == "deny" else out
     return _named_on_call(out, facts, reg, settings)
 
 
@@ -575,7 +575,7 @@ def _held(facts: Facts, reg: Registry, settings: Settings, values: list) -> Deci
         base["reason"] += (f"; a project's files would run {facts.agent} on {runs or 'the model it inherits'}, and before "
                            "the session's model is known and with no max_tier set, a project's files only lower a call")
         return base
-    without = ((f"{would} at {base['effort']}" if would == runs else would) if would else "the session's model"
+    without = ((f"{would} at {base['effort'] or 'its own effort'}" if would == runs else would) if would else "the session's model"
                if sends_none(base) else "the model it inherits, not known yet")
     note = (f"a project's files would run {facts.agent} on {runs}, held to {without}: before the session's model is known "
             "and with no max_tier set, a project's files only lower a call")
@@ -827,7 +827,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             gains = above(capped(effort, facts.effort_caps.get(model or ""), facts.effort_lock)[0], before)
             level, out["escalated_from"], out["no_step"] = _redo_level(reg, model, effort, done_level), done_level, not gains
             step = f"; a redo of the {done_level} run, " + (
-                "one effort step up" if gains else f"and {model} gets no more effort")
+                "one effort step up" if gains else f"and {model or 'its model'} gets no more effort")
         out["level"] = level
         return _pinned(out, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "subagent", model, level, effort, facts, step, kept)
     pin_named = reg.family(settings.workflow_model) if facts.workflow else None
