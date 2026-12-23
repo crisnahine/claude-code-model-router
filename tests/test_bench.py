@@ -2479,8 +2479,8 @@ class RoundsFile(unittest.TestCase):
                 "defaults-plain": {"plugin": False, **plain}, "defaults-plain-low": {"plugin": False, "effort": "low", **plain},
                 "sonnet-high": {"plugin": False}, "plugin-std-haiku-high": {"plugin": True},
                 "plugin-std-sonnet-high": {"plugin": True}, "plugin-complex-sonnet-high": {"plugin": True},
-                "s-opus-medium": {"plugin": True, "model": "claude-opus-5-5", "effort": "medium"}}
-        want.update({f"s-sonnet-{e}": {"plugin": True, "model": "claude-sonnet-5-5", "effort": e}
+                "s-opus-medium": {"plugin": True, "model": "claude-opus-5-6", "effort": "medium"}}
+        want.update({f"s-sonnet-{e}": {"plugin": True, "model": "claude-sonnet-5-6", "effort": e}
                      for e in ("medium", "high", "xhigh", "max")})
         for arm, keys in want.items():
             config = {k: v for k, v in self.configs[arm].items() if k not in ("id", "description", "env", "patch")}

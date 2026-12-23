@@ -94,7 +94,7 @@ Smoke-test two `plugin` runs in a folder outside `bench/results/`, so the page n
 
 ```bash
 python3 bench/run.py --tasks rootcause-cart --configs plugin --runs 2 --seed 1 --batch smoke-1 --budget 1 \
-    --max-total 4 --model claude-opus-5-5 --out "$HOME/mrb-smoke/smoke.jsonl" --keep "$HOME/mrb-smoke/keep"
+    --max-total 4 --model claude-opus-5-6 --out "$HOME/mrb-smoke/smoke.jsonl" --keep "$HOME/mrb-smoke/keep"
 ```
 
 ### The published round
