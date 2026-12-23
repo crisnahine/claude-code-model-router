@@ -6,9 +6,9 @@
 
 ## Set up
 
-You need Node 22.15 or later, Python 3.9 or later and Claude Code 2.1.354 or later. The plugin is TypeScript and two shell scripts. Python runs only what is around it: the benchmark, the docs tools and their tests. The type check and the bundle also need `npm` and the network, and install what they use in a temporary folder. Model Router supports Claude Code 2.1.355 and 2.1.354, the two newest releases when this version's checks began.
+You need Node.js 22.15 or later, Python 3.9 or later and Claude Code 2.1.356 or later. The plugin is TypeScript and two shell scripts. Python runs only what is around it: the benchmark, the docs tools and their tests. Model Router supports Claude Code 2.1.357 and 2.1.356, the two newest releases when this version's checks began.
 
-Branch from `main`. To try a change in a session, run `claude --plugin-dir ./plugins/model-router`. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the design.
+Branch from `main`. To try a change in a session, run `claude --plugin-dir ./plugins/model-router`. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) shows where each part is and why it is that way.
 
 ## Checks
 
@@ -30,33 +30,33 @@ python3 tools/live_check.py --scripted
 python3 tools/skill_probe.py
 ```
 
-CI runs all of them, the version check on pull requests only. The unit tests include the docs and benchmarks-page checks. The last three run sessions against a local endpoint that plays the model, so they need `claude` on `PATH` and spend nothing. The live probe runs two sessions, three on Windows or where `pwsh` is installed, the scripted live check runs one, and the skill probe runs three with the mod left out. [docs/TESTING.md](docs/TESTING.md) says what each checks.
+They call no model and spend nothing. The type check and the bundle need `npm` and the network, and install what they use in a temporary folder. The last three need `claude` on your `PATH`. CI runs all of them, the version check on pull requests only. [docs/TESTING.md](docs/TESTING.md) says what each checks.
 
-- A change to routing also runs the paid live evals: `claude plugin eval plugins/model-router --trust-plugin --scaffold --allow-tools Write Edit Bash --no-publish --ablation none --runs 1`. Run them by hand before a release. CI has no job for them. Granting `Bash` runs every command in Claude Code's sandbox, which native Windows lacks, so run them on macOS, or on Linux or WSL2 with `bubblewrap` and `socat` installed.
-- The settings hooks run `plugins/model-router/scripts/router.mjs`, a bundle. After a change under `hooks/core` or `classic`, run `sh tools/bundle.sh` and commit it with the change.
-- The tests check each eval case offline (`tests/test_eval_cases.py`, `tests/mod/shipped.test.ts`): the delegation note pairs the model and effort its `expected_outcome` names, a call naming them runs on them, a grader checks each, and each grader that reads an answer or the order of runs fails a known wrong one. A change to the note's table updates the cases and their graders in the same commit.
-- The eval cases run on the plugin's defaults, `delegation: strict` among them: `claude plugin eval` passes no `CLAUDE_PLUGIN_OPTION_*` variable from your shell. It does pass most `CLAUDE_CODE_*` and `ANTHROPIC_*` variables, so run the evals from a shell that exports no model or effort variable, such as `CLAUDE_CODE_SUBAGENT_MODEL`, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL`, `CLAUDE_CODE_EFFORT_LEVEL`, `ANTHROPIC_MODEL` or an `ANTHROPIC_DEFAULT_<FAMILY>_MODEL`.
-- A daily workflow compares upstream Claude Code with `compat/baseline.json` and opens or updates one issue when something changed. Review it with `/refresh` in this repository, then run `python3 tools/upstream_check.py --baseline compat/baseline.json --write` in the same pull request. The same workflow's `newest` job runs each day too: it installs the newest Claude Code, runs both `claude plugin validate --strict` commands and type-checks the mod against the newest published types. It opens no issue, so a failed run is the signal.
+- After a change under `hooks/core` or `classic`, run `sh tools/bundle.sh` and commit `scripts/router.mjs` with the change. The settings hooks run that file.
+- After a change to routing or delegation, run the paid [live evals](docs/TESTING.md#live-evals) before a release. CI has no job for them.
+- A change to the table of models also updates the eval cases and their graders. `tests/test_eval_cases.py` and `tests/mod/shipped.test.ts` check the cases with no model call.
+
+A daily workflow compares Claude Code's releases and docs with `compat/baseline.json`, and opens one issue when something changed. Review it with `/refresh` in this repository, then run `python3 tools/upstream_check.py --baseline compat/baseline.json --write` in the same pull request. Its `newest` job validates and type-checks the plugin against the newest Claude Code. That job opens no issue, so a failed run is the only sign.
 
 ## What a change must include
 
 - Its tests, and an update to every page it makes wrong, in the same commit.
-- A term in [docs/GLOSSARY.md](docs/GLOSSARY.md) for a new module or concept.
+- An entry in [docs/GLOSSARY.md](docs/GLOSSARY.md) for a word the docs use that a reader wouldn't know.
 - A new version in `plugin.json` when it touches `plugins/model-router/` (its `README.md` aside). Installs keep their cached copy until the version changes, and CI's `version` job fails a reused one.
-- A new `schema` version for any shape it breaks: `config/models.json` or a `model-router.json` override, a state file, or a `--json` output. The old shape stays readable. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) says what breaks a shape.
+- A new schema version for a shape it breaks. The old shape stays readable. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#compatibility) lists the shapes and what breaks each.
 
 ## Rules
 
-- The plugin has no runtime dependencies. The mod imports nothing from outside it, and the settings hooks need only a POSIX `sh` and, for more than the limits, Node.js 18 or later.
-- `hooks/core` decides and writes what Claude reads. It starts nothing, reads no file and calls no Claude Code function, so the mod (`hooks/mod`) and the settings hooks (`classic`) give the same answer.
-- Every hook fails open: a bug may cost routing, never a tool call, a spawn or a session. The exceptions are the refusals under a `max_tier` or a `min_tier`.
-- A claim about Claude Code or a model cites the newest official docs (`code.claude.com/docs`, `platform.claude.com/docs`) or the installed binary. Behavior with no primary source is marked as observed, with the Claude Code version it was seen on.
-- `tools/docs_assets.py` writes the diagrams, badges, page heads, the docs index cards, the Claude Code floor in the READMEs, FAQ and guide, and the site's generated parts, so hand edits there are lost. Change the script or `PAGES` in `tools/docs_pages.py` (a new docs page needs a row), run it, and keep `--check` passing.
+- The plugin has no runtime dependencies. The mod imports nothing from outside the plugin. The settings hooks need a POSIX `sh`, and Node.js 18 or later for more than the limits.
+- `hooks/core` decides, and writes what Claude reads. It starts nothing, reads no file and calls no Claude Code function, so the mod (`hooks/mod`) and the settings hooks (`classic`) give the same answer.
+- A failure lets the event go on. A bug may cost routing, never a tool call, an agent or a session. The exceptions are the refusals under `max_tier` or `min_tier`.
+- A claim about Claude Code or a model cites the newest official docs (`code.claude.com/docs`, `platform.claude.com/docs`) or the installed binary. Mark behavior with no primary source as observed, with the Claude Code version it was seen on.
+- `tools/docs_assets.py` writes the diagrams, the badges, the page heads, the cards in `docs/README.md` and the generated parts of the READMEs, the FAQ, the guide and the site. A hand edit there is lost. Change the script, or `PAGES` in `tools/docs_pages.py` for a new page, and run it.
 - A code comment gives a reason the code can't show, in one line, with no ticket number and no history.
 
 ## Commits
 
-- One problem per commit. The subject is a plain sentence naming the change, with no type prefix. The body says what was wrong, why, and what the change does about it.
+- One problem per commit. The subject is a plain sentence that names the change, with no type prefix. The body says what was wrong, why, and what the change does about it.
 - No AI or tool attribution in commits, pull requests or files.
 - Never force-push `main`.
 

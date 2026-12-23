@@ -87,7 +87,7 @@ async function apply($: EngineInterface, familyOf: (model: string) => string | n
 }
 
 /** Asks in a session that starts now, at most once: not in one that was resumed, nor in one that runs as an agent, whose model whoever
- *  started it chose. A question after the first turn began would land in the middle of work. */
+ *  started it chose. A question after the first prompt would land in the middle of work. */
 export async function askAtStart($: EngineInterface, live: Live, desk: Pick<Desk, 'asking'>): Promise<void> {
   const { mode, sessionCheck } = switches(live)
   if (mode !== 'auto' || sessionCheck === 'off' || live.runsAsAgent) return
@@ -98,8 +98,9 @@ export async function askAtStart($: EngineInterface, live: Live, desk: Pick<Desk
   if (!model) return
   const { effort, flag } = startsAt(live, setup, model)
   const step = question(setup, model, effort, { flag, locked })
-  if (!step || live.hasTurned) return
+  if (!step) return
   await $.store.set(ASKED, id).catch(() => {})
+  if (live.hasPrompt) return
   const [now, best] = [setup.reg.family(model), step.options[0]?.family]
   if (now && best) desk.asking = { question: step.question, now, best }
   const picks = await walk($, step)

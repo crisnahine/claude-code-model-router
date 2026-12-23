@@ -8,14 +8,12 @@ import type { Counter } from './delegation'
 import { remember, sceneOf, switches, tell, toast, wake } from './live'
 import type { Live } from './live'
 import { afterAgent, afterWorkflow } from './results'
-import { routeFacts } from './status'
 
 const WORK: readonly string[] = ['Read', 'Grep', 'Glob', ...EDITS, ...SHELLS, 'WebFetch', 'WebSearch']
 // A shell command that runs code or writes a file. A false match, such as `grep make src`, only gives the conversation more room.
 const RUNS = /<<|(?<![\w./-])(?:python[\d.]*|py|node|deno|bun|ruby|perl|php|java|go|cargo|make|npm|npx|pnpm|yarn|pytest|jest|vitest|rspec|tox|dotnet|tee)(?![\w./-])|\bsed\s+-i\b|\bgit\s+apply\b/
 // The built-in agent that reads a page for a conversation with no WebFetch tool of its own: that read is the conversation's work too.
 export const FETCHER = 'web-fetch'
-export const ROUTE = 'model-router:route'
 // For the person alone: a refusal's own text is for the model.
 const OFF = 'Model Router refused a tool call: this conversation did a lot of work with no agent. To stop refusals, press Esc to end the turn, then set Delegation to on or off in /config.'
 
@@ -63,7 +61,6 @@ async function beside($: EngineInterface, live: Live, counter: Counter, e: Call,
   return [
     ...(agent ? await afterAgent($, live, { id: e.tool_use_id, agent, isMain }, done) : []),
     ...(e.tool === 'Workflow' && isMain ? await afterWorkflow($, live, done) : []),
-    ...(e.tool === 'Skill' && e.skill === ROUTE ? [await routeFacts($, live)] : []),
     ...(isWork ? await afterWork($, live, counter, e, done.text) : own && counter.paid() ? [LIFTED] : []),
   ]
 }

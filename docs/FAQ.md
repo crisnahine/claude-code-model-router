@@ -8,7 +8,7 @@ Short answers about the Claude Code plugin with the id `model-router`. The [guid
 
 ## What is Model Router?
 
-Model Router is a Claude Code plugin that sets the model and effort of each agent Claude starts. It keeps what Claude names inside your limits and fills in what a call leaves out. It runs a second try one step higher, and goes around a model whose calls fail. It also pushes long work to agents, and asks for a check on what they changed. It is free and open source under Apache-2.0, an independent project by Cris Nahine that Anthropic neither made nor endorses. It needs Claude Code 2.1.354 or later ([install it](GUIDE.md#install-update-and-uninstall)).
+Model Router is a Claude Code plugin that sets the model and effort of each agent Claude starts. It keeps what Claude names inside your limits and fills in what a call leaves out. It runs a second try one step higher, and goes around a model whose calls fail. It also pushes long work to agents, and asks for a check on what they changed. It is free and open source under Apache-2.0, an independent project by Cris Nahine that Anthropic neither made nor endorses. It needs Claude Code 2.1.356 or later ([install it](GUIDE.md#install-update-and-uninstall)).
 
 ## Does it pick the model, or does Claude?
 
@@ -28,9 +28,9 @@ Claude sends the call again with "Redo:" in front of its description, and the ne
 
 ## Can I trust work a cheaper model did?
 
-Trust the check, since an agent's report is only a claim. When an agent changed files and nothing has checked them, Claude is asked once before the turn ends to run the tests, type check or linter. For work no command can check, such as a document, it is asked for a review by `model-router:reviewer`, which runs on Opus. A failed check brings a redo one step higher. The files an agent's shell commands change are found through Git, so outside a Git working copy they go unnoticed and no check is asked for ([guide](GUIDE.md#the-check-before-a-turn-ends)). To keep agents off Haiku, set `min_tier` to `sonnet`. [TESTING.md](TESTING.md) has the measured results.
+Trust the check, since an agent's report is only a claim. When an agent changed files and nothing has checked them, Claude is asked once before the turn ends to run the tests, type check or linter. For work no command can check, such as a document, it is asked for a review by `model-router:reviewer`, which runs on Opus. A failed check brings a redo one step higher. The files an agent's shell commands change are found through Git, so outside a Git working copy they go unnoticed and no check is asked for ([guide](GUIDE.md#the-check-before-a-turn-ends)). To keep agents off Haiku, set `min_tier` to `sonnet`.
 
-The [benchmark](BENCHMARKS.md) asks this from an Opus session, on 24 tasks run 4 times each. Model Router solved 93 of 96 runs at 0.88 times the cost and 1.24 times the wall time of Claude Code's defaults, whose subagents inherit Opus and solved 92, and the rule shows no difference. A wakeup is Claude Code's `ScheduleWakeup` tool, which resumes the session later. Without the time some runs sat waiting on a wakeup they had set, it took 0.97 times the wall time. Neither the 1.24 nor the 0.97 total is beyond noise. Comparing each task's median run, it was slower on 13 of the 24 tasks (14 without the waits), and the median task ratio was 1.09 (1.22 without), also within noise. It had 12 runs sit on a wakeup against 4 for the defaults. Its runs cancelled none of the wakeups they set, while `plugin-held` runs cancelled 5 of 11, so in headless use (`claude -p`) that wait may be part of its wall time. That pattern was found after the fact, so it is only a hint. On the 5 security-review tasks, where its reviewer runs on Opus, it cost 1.22 times the defaults, beyond noise. A patched build that holds every first run under Opus, run only in the benchmark, cost 0.58 times as much and solved 91, but the rule gives it no WIN: its pass rate could be 15 points behind. These tasks mostly don't tell models apart: with every subagent on Haiku, 90 were solved.
+In the published [benchmark](BENCHMARKS.md), Model Router solved 93 of 96 runs and Claude Code's defaults solved 92, at 0.88 times the cost and 1.24 times the wall time. With every agent on Haiku it was 90. So those tasks were too easy to show a loss of quality, and a new round on harder and more ordinary work is planned.
 
 ## Does it cost anything?
 
@@ -54,7 +54,7 @@ The plugin then works from settings hooks, which need Node.js 18 or later on you
 
 ## What happens on an older Claude Code?
 
-Update it first, with `claude update`. Versions 2.1.323 to 2.1.353 refuse to load the plugin from its GitHub marketplace. Older ones don't check the version, and the plugin isn't supported there.
+Update it first, with `claude update`. Versions 2.1.323 to 2.1.355 refuse to load the plugin from its GitHub marketplace. Older ones don't check the version, and the plugin isn't supported there.
 
 ## What about a skill that forks, or a settings file it can't read?
 

@@ -71,11 +71,6 @@
         "new": "model: haiku\neffort: high"
       },
       {
-        "file": "config/models.json",
-        "old": "so lookup runs on Haiku at medium, standard on Sonnet at medium,",
-        "new": "so lookup and standard both run on Haiku, at medium and high,"
-      },
-      {
         "file": "agents/architect.md",
         "old": "`sonnet` at `medium` for writing and fixing code",
         "new": "`haiku` at `high` for writing and fixing code"
@@ -102,11 +97,6 @@
         "file": "agents/implementer.md",
         "old": "model: sonnet\neffort: medium",
         "new": "model: sonnet\neffort: high"
-      },
-      {
-        "file": "config/models.json",
-        "old": "standard on Sonnet at medium,",
-        "new": "standard on Sonnet at high,"
       },
       {
         "file": "agents/architect.md",
@@ -140,11 +130,6 @@
         "file": "agents/reviewer.md",
         "old": "model: opus\neffort: high",
         "new": "model: sonnet\neffort: high"
-      },
-      {
-        "file": "config/models.json",
-        "old": "complex and hardest on Opus at high and",
-        "new": "complex on Sonnet at high, hardest on Opus at high and"
       },
       {
         "file": "agents/architect.md",

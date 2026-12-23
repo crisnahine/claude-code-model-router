@@ -4,7 +4,7 @@
 
 # Built on the Claude Code docs
 
-This page is for whoever changes the plugin or checks it against a new release of Claude Code. It lists what the plugin relies on in Claude Code, where that is written, what the plugin does with it, and which test proves the plugin's side. The plugin requires Claude Code 2.1.354 or later.
+This page is for whoever changes the plugin or checks it against a new release of Claude Code. It lists what the plugin relies on in Claude Code, where that is written, what the plugin does with it, and which test proves the plugin's side. The plugin requires Claude Code 2.1.356 or later.
 
 The [glossary](GLOSSARY.md) has the plugin's words, [ARCHITECTURE.md](ARCHITECTURE.md) shows how the parts work together, and [SECURITY.md](SECURITY.md) has the full rules on limits and trust.
 
@@ -167,7 +167,7 @@ Only the mod sees these. [ARCHITECTURE.md](ARCHITECTURE.md#one-agent-call-throug
 
 | Claude Code | The plugin | Test |
 | :- | :- | :- |
-| `engines` names the versions a plugin runs on ([manifest](https://code.claude.com/docs/en/plugins/manifest-reference.md#fields)) | Asks for `>=2.1.354`, the older of the two versions CI runs | `test_the_manifest_floor_is_the_older_version`, `test_the_window_is_two_published_versions_oldest_first` |
+| `engines` names the versions a plugin runs on ([manifest](https://code.claude.com/docs/en/plugins/manifest-reference.md#fields)) | Asks for `>=2.1.356`, the older of the two versions CI runs | `test_the_manifest_floor_is_the_older_version`, `test_the_window_is_two_published_versions_oldest_first` |
 | `userConfig` declares a plugin's options ([user configuration](https://code.claude.com/docs/en/plugins/manifest-reference.md#user-configuration)) | Its seven options have the defaults and choices the code takes | Node "each option's default and choices are those the router takes". `test_manifest_and_marketplace` |
 | `claude plugin validate --strict` fails on a warning ([plugin validate](https://code.claude.com/docs/en/plugins/cli-reference.md#plugin-validate)) | Passes it on both versions in CI | `test_validate_runs_on_both_versions_of_the_window` |
 | You get a new copy only when the version changes ([release a version](https://code.claude.com/docs/en/plugins/host-marketplace.md#release-a-new-version)) | CI fails a change to the plugin that keeps its version | `test_a_change_with_the_base_version_fails`, `test_the_version_job_runs_the_version_check` |

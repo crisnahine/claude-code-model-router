@@ -46,7 +46,7 @@ test('nothing is asked on a recommended setup, or where the check or routing is 
   assert.equal(await quiet({ options: { routing_mode: 'off' } }), 0)
   assert.equal(await quiet({}, ({ $ }) => { $.session.turns = async () => 3 }), 0, 'resumed')
   assert.equal(await quiet({}, ({ live }) => { live.runsAsAgent = true }), 0)
-  assert.equal(await quiet({}, ({ live }) => { live.hasTurned = true }), 0, 'started with a prompt')
+  assert.equal(await quiet({}, ({ live }) => { live.hasPrompt = true }), 0, 'started with a prompt')
   assert.equal(await quiet({ model: null }), 0)
   assert.equal(await quiet({}), 1)
 })

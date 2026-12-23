@@ -194,14 +194,6 @@ class DocsAssets(unittest.TestCase):
         levels = ", ".join(f"{lv} on {m} at {e}" for lv, m, e, *_ in docs_assets.LADDER)
         self.assertIn(f"\n- Levels: {levels}. ", self.build(texts=texts)["site/llms.txt"])
 
-    def test_the_faq_gives_the_hook_times_the_performance_page_measured(self):
-        rows = re.findall(r"(?m)^\| `[a-z-]+`, [^|]+\| (\d+) \| (\d+) \|$", (ROOT / "docs/PERFORMANCE.md").read_text(encoding="utf-8"))
-        old, new = ([int(row[i]) for row in rows] for i in (0, 1))
-        self.assertEqual(len(rows), 16)
-        faq = (ROOT / "docs/FAQ.md").read_text(encoding="utf-8")
-        self.assertIn(f"{min(new)} to {max(new)} ms on Python 3.13", faq)
-        self.assertIn(f"{min(old)} to {max(old)} ms on Apple's Python 3.9.6", faq)
-
     def test_the_readme_site_and_llms_index_give_the_results_totals(self):
         # These summaries are written by hand, so nothing but this holds them to bench/results.
         totals: dict = {}
@@ -226,74 +218,41 @@ class DocsAssets(unittest.TestCase):
                 for ratio in (cost / base_cost, wall / base_wall):
                     self.assertTrue(f"{ratio:.2f} times" in texts[name], f"{name} lacks {ratio:.2f} times ({router} against {baseline})")
 
-    def test_the_pages_give_the_wall_time_without_wakeup_waits_and_the_median_task_ratio(self):
+    def test_the_bench_page_gives_the_wall_time_without_wakeup_waits_and_the_median_task_ratio(self):
         rows = analyze.load(sorted((ROOT / "bench" / "results").glob("*.jsonl"))).rows
         tasks = sorted({r["task"] for r in rows})
 
         def seconds(row, bare):
             return (row["wall_ms"] - ((row["wakeup_wait_ms"] or 0) if bare else 0)) / 1000
 
-        def summed(config):
-            return sum(seconds(r, True) for r in rows if r["config"] == config)
+        def summed(config, bare=True):
+            return sum(seconds(r, bare) for r in rows if r["config"] == config)
 
-        def ratios(config, bare):
+        def ratios(bare):
             def mid(arm, task):
                 return statistics.median(seconds(r, bare) for r in rows if r["config"] == arm and r["task"] == task)
-            return [mid(config, t) / mid("defaults", t) for t in tasks]
-
-        def by_task(config, bare):
-            return statistics.median(ratios(config, bare))
+            return [mid("plugin", t) / mid("defaults", t) for t in tasks]
 
         def spread(bare):
-            every = ratios("plugin", bare)
+            every = ratios(bare)
             lone = [statistics.median(every[:i] + every[i + 1:]) for i in range(len(every))]
-            return f"the {by_task('plugin', bare):.2f} to between {min(lone):.2f} and {max(lone):.2f}"
+            return f"the {statistics.median(every):.2f} to between {min(lone):.2f} and {max(lone):.2f}"
 
         def count(config, key):
             return sum(bool(r[key]) for r in rows if r["config"] == config)
 
-        names = ("README.md", "site/index.html", "site/llms.txt", "docs/FAQ.md", "bench/README.md", "CHANGELOG.md")
-        texts = {name: (ROOT / name).read_text(encoding="utf-8") for name in names}
-        waited = count("plugin", "wakeup_wait_ms"), count("defaults", "wakeup_wait_ms")
-        held_set = count("plugin-held", "wakeups_set")
-        held_stopped = count("plugin-held", "wakeups_cancelled")
-
-        def verb(name):
-            return "cancel" if name == "site/llms.txt" else "cancelled"
-
-        def held(name):
-            return "<code>plugin-held</code>" if name == "site/index.html" else "`plugin-held`"
-
-        # The pages say the plugin's runs cancelled none of the wakeups they set.
         self.assertEqual(count("plugin", "wakeups_cancelled"), 0)
         self.assertGreater(count("plugin", "wakeups_set"), 0)
-        slower = [sum(x > 1 for x in ratios("plugin", bare)) for bare in (False, True)]
-        whole = sum(r["wall_ms"] for r in rows if r["config"] == "plugin") / sum(
-            r["wall_ms"] for r in rows if r["config"] == "defaults")
-        wanted = {name: [f"{summed('plugin') / summed('defaults'):.2f} times",
-                         f"Neither the {whole:.2f} nor the {summed('plugin') / summed('defaults'):.2f} total is beyond noise",
-                         "which resumes the session later",
-                         f"slower on {slower[0]} of the {len(tasks)} tasks ({slower[1]} without the waits)",
-                         f"{by_task('plugin', False):.2f} ({by_task('plugin', True):.2f} without)",
-                         f"had {waited[0]} runs sit on a wakeup against {waited[1]} for",
-                         "so it is only a hint", f"{held(name)} runs {verb(name)} {held_stopped} of {held_set}"]
-                  for name in names}
-        for name in names:
-            if name == "site/llms.txt":
-                wanted[name][5] = f"has {waited[0]} runs that sit on a wakeup against {waited[1]} for"
-                wanted[name].append("cancel none of the wakeups they set")
-            else:
-                wanted[name].append("cancelled none of the wakeups they set")
-        for name in ("README.md", "site/index.html"):
-            wanted[name].append(f"{summed('plugin-held') / summed('defaults'):.2f} times without the wakeup waits, both "
-                                "within noise")
-            wanted[name] += [f"{by_task('plugin-held', bare):.2f}" for bare in (False, True)]
-        for name in ("README.md", "site/index.html", "site/llms.txt", "bench/README.md"):
-            wanted[name] += [spread(False), spread(True)]
-        wanted["site/index.html"] += [f"{summed(c):,.0f} s" for c in ("plugin", "defaults")]
-        for name, figures in wanted.items():
-            for figure in figures:
-                self.assertTrue(figure in texts[name], f"{name}: {figure}")
+        slower = [sum(x > 1 for x in ratios(bare)) for bare in (False, True)]
+        whole, bare = (summed("plugin", kind) / summed("defaults", kind) for kind in (False, True))
+        page = (ROOT / "bench" / "README.md").read_text(encoding="utf-8")
+        for figure in (f"{bare:.2f} times", f"Neither the {whole:.2f} nor the {bare:.2f} total is beyond noise", "which resumes the session later",
+                       f"slower on {slower[0]} of the {len(tasks)} tasks ({slower[1]} without the waits)",
+                       f"{statistics.median(ratios(False)):.2f} ({statistics.median(ratios(True)):.2f} without)",
+                       f"had {count('plugin', 'wakeup_wait_ms')} runs sit on a wakeup against {count('defaults', 'wakeup_wait_ms')} for",
+                       f"`plugin-held` runs cancelled {count('plugin-held', 'wakeups_cancelled')} of {count('plugin-held', 'wakeups_set')}",
+                       "cancelled none of the wakeups they set", "so it is only a hint", spread(False), spread(True)):
+            self.assertIn(figure, page)
 
     def test_every_structured_data_reference_names_a_node(self):
         graph = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>',
@@ -443,15 +402,12 @@ def defined_tests() -> set:
 
 
 class CitedTests(unittest.TestCase):
-    # Citations of tests that went with the Python runtime. A page that is rewritten lowers its number, and no new one may come.
-    OWED = {"PERFORMANCE.md": 5, "TESTING.md": 2}
-
     def test_every_test_a_page_cites_exists(self):
         defined = defined_tests()
         for path in sorted([*(ROOT / "docs").glob("*.md"), ROOT / "README.md", ROOT / "CONTRIBUTING.md"]):
             with self.subTest(path.name):
                 dead = sorted(cited_tests(path.read_text(encoding="utf-8")) - defined)
-                self.assertEqual(len(dead), self.OWED.get(path.name, 0), f"{path.name} cites tests that don't exist: {dead[:20]}")
+                self.assertEqual(dead, [], f"{path.name} cites tests that don't exist")
 
     def test_the_pages_that_prove_their_claims_cite_tests(self):
         for name in ("SECURITY.md", "CLAUDE_CODE_DOCS.md"):

@@ -85,6 +85,7 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e))
 
   on('prompt.submit', async ($, e, next) => {
+    live.hasPrompt = true
     await wake($, live)
     const { said, before } = await beforePrompt($, live, e)
     const done = await next(said.length ? { ...e, context: [...(e.context ?? []), ...said] } : e)
@@ -154,6 +155,12 @@ export const register: Register = (on, options) => {
     isResting = true
     const done = await next(e)
     if (e.reason === 'answer') await afterTurn($, live)
+    refresh($, live, desk)
+    return done
+  }).catch(($, e, next) => next(e))
+
+  on('classic.PostModelSwitch', async ($, e, next) => {
+    const done = await next(e)
     refresh($, live, desk)
     return done
   }).catch(($, e, next) => next(e))

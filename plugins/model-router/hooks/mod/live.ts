@@ -65,7 +65,7 @@ export type Live = {
   loops: Map<string, Loop>
   isInteractive: boolean // a person sees the session, in a terminal or in an app
   runsAsAgent: boolean
-  hasTurned: boolean // the main conversation's first turn started
+  hasPrompt: boolean // the conversation got its first prompt, or began a turn
   hasRefused: boolean // the person was told how to turn the refusals off
   heardStop: boolean // `classic.Stop` was heard in this turn, which Claude Code passes over in some setups
   logo: string | null // the effort Claude Code's logo names, which --effort or a saved level set
@@ -76,7 +76,7 @@ export type Live = {
 
 export const begin = (options: PluginOptions): Live => ({
   options, seen: nothingSeen(), offers: new Map(), book: NO_BOOK, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), waiting: new Map(), calls: new Map(), loops: new Map(),
-  isInteractive: false, runsAsAgent: false, hasTurned: false, hasRefused: false, heardStop: false, logo: null, effort: null, turn: { isTyped: false, own: null }, count: 0,
+  isInteractive: false, runsAsAgent: false, hasPrompt: false, hasRefused: false, heardStop: false, logo: null, effort: null, turn: { isTyped: false, own: null }, count: 0,
 })
 
 /** A line for the person alone, where the session can show one. Never throws. */
@@ -161,7 +161,7 @@ async function save($: EngineInterface, change: (book: Book) => Book): Promise<B
 
 /** Another conversation begins in this process, by /clear or /resume: what stays is what was read of the machine. */
 export function forgetSession(live: Live): void {
-  Object.assign(live, { ...begin(live.options), loading: undefined, hasTurned: true, seen: live.seen, offers: live.offers, saving: live.saving, isInteractive: live.isInteractive, runsAsAgent: live.runsAsAgent, logo: live.logo })
+  Object.assign(live, { ...begin(live.options), loading: undefined, hasPrompt: true, seen: live.seen, offers: live.offers, saving: live.saving, isInteractive: live.isInteractive, runsAsAgent: live.runsAsAgent, logo: live.logo })
 }
 
 export type Look = { world: World; setup: Setup; marks: Marks; now: number }

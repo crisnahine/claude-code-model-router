@@ -138,7 +138,7 @@ def with_cards(current: str, pages: list = PAGES) -> str:
 BADGES = [
     ("version", "version", None),
     ("claude-code", "claude code", None),
-    ("python", "python", "3.9 or later"),
+    ("node", "node.js", "only where mods are blocked"),
     ("dependencies", "dependencies", "none"),
     ("license", "license", "Apache-2.0"),
     ("discord", "discord", "join the chat"),
@@ -378,8 +378,7 @@ def diagram_precedence() -> str:
     out.append(lines(652, ey + 54, ["From the level of the model 2, 3,", "4 or 6 gives, unless the call, the",
                                     "agent or one of these sets it:"], "mut", 13, 19))
     out.append(lines(652, ey + 117, ["CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_SUBAGENT_EFFORT"], "mono ink", 11.5, 18))
-    out.append(text(32, 476, "A workflow agent whose script names no model runs on CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL "
-                    "when it is set.", "mut", 13))
+    out.append(text(32, 476, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL, when it is set, decides the model of every workflow agent.", "mut", 13))
     out.append(text(32, 496, "Example: a call that names sonnet and no effort runs on Sonnet at medium. A rule's level "
                     "raises a model below it.", "mut", 13))
     title = "Who decides the model: the order of authority"
@@ -390,9 +389,7 @@ def diagram_precedence() -> str:
              "no weaker than min_tier and allowed by your settings, else the strongest usable model under it runs, or the next one up when "
              "nothing under it is usable. A project's rule can only raise a call. A redo climbs past a rule's model, the "
              "agent's own, CLAUDE_CODE_SUBAGENT_MODEL and a call's model that asks for no more than the run it redoes. "
-             "A workflow agent whose script names no "
-             "model runs on "
-             "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL when it is set. Effort is filled in from the model's level when the "
+             "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL, when it is set, decides the model of every workflow agent. Effort is filled in from the model's level when the "
              "call, a rule, the agent or its tools name the model, unless the call, the agent, CLAUDE_CODE_EFFORT_LEVEL or "
              "CLAUDE_CODE_SUBAGENT_EFFORT sets it.")
     return svg(w, h, title, label, "".join(out))

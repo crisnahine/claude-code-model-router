@@ -2480,12 +2480,9 @@ class RoundsFile(unittest.TestCase):
                     shutil.rmtree(Path(folder).parent)
 
     GONE = {"plugin-reworded-plain": ("more than two tool calls", "one chain of steps"),
-            "plugin-std-haiku-high": ("standard on Sonnet at medium", "`sonnet` at `medium` for writing",
-                                      "`sonnet` | `medium` |", "model: sonnet\neffort: medium"),
-            "plugin-std-sonnet-high": ("standard on Sonnet at medium", "`sonnet` at `medium` for writing",
-                                       "`sonnet` | `medium` |"),
-            "plugin-complex-sonnet-high": ("complex and hardest on Opus at high", "`opus` at `high` for a judgment call",
-                                           "a rewrite | `opus` | `high` |", "`fable` has no row",
+            "plugin-std-haiku-high": ("`sonnet` at `medium` for writing", "`sonnet` | `medium` |", "model: sonnet\neffort: medium"),
+            "plugin-std-sonnet-high": ("`sonnet` at `medium` for writing", "`sonnet` | `medium` |"),
+            "plugin-complex-sonnet-high": ("`opus` at `high` for a judgment call", "a rewrite | `opus` | `high` |", "`fable` has no row",
                                            "start on `opus` at `high`")}
 
     def readable(self, folder):
@@ -2514,11 +2511,6 @@ class RoundsFile(unittest.TestCase):
                 self.assertIn(f"| `{model}` | `{effort}` |", row)
                 architect = self.patched(arm, "agents/architect.md")
                 self.assertIn(f"`{model}` at `{effort}` for {level}", architect)
-                config = json.loads(self.patched(arm, "config/models.json"))
-                said = {"plugin-std-haiku-high": "so lookup and standard both run on Haiku, at medium and high,",
-                        "plugin-std-sonnet-high": "standard on Sonnet at high,",
-                        "plugin-complex-sonnet-high": "complex on Sonnet at high"}[arm]
-                self.assertIn(said, config["$comment"])
 
     def test_the_reworded_arm_replaces_the_spawn_advice_with_its_new_wording(self):
         source = self.patched("plugin-reworded-plain", "hooks/core/notes.ts")

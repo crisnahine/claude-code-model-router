@@ -4,7 +4,7 @@
 
 # Model Router documentation
 
-Every page about Model Router, the Claude Code plugin that routes subagents: Claude names each one's model and effort, and the plugin holds them to your cap, fills in what is missing and runs a redo one step higher. New here? Start with the [README](../README.md) and the [questions](FAQ.md).
+Model Router is a Claude Code plugin that runs each agent on the model and effort that fit its work, inside the limits you set. New here? Start with the [README](../README.md) and the [questions](FAQ.md).
 
 <!-- Cards, written by tools/docs_assets.py from PAGES in tools/docs_pages.py. -->
 <table>

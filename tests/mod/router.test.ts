@@ -357,6 +357,33 @@ test('the day\'s usage holds each call, what it ran on, its tokens and its estim
   assert.equal(agents['general-purpose'].usd.toFixed(2), '0.02')
 })
 
+test('the session check stays away once a prompt came, and asks where none did', async () => {
+  for (const [isPrompted, asked] of [[true, 0], [false, 1]] as const) {
+    const { fire, prompt, seen, top } = await play({ model: 'claude-haiku-5-5', begin: false })
+    const started = fire('session.start', { cwd: `${top}/repo`, surface: 'terminal', isInteractive: true })
+    if (isPrompted) void prompt('hello')
+    await started
+    await new Promise(done => setTimeout(done, 60))
+    assert.equal(seen.asked.length, asked)
+  }
+})
+
+test('the pane names the model the person just switched to', async () => {
+  const { engine, fire, state } = await play({ isInteractive: true })
+  const shown = async () => { await new Promise(done => setTimeout(done, 30)); return (await state.get('model-router.routes') as any).session.model }
+  assert.match(await shown(), /opus/)
+  engine.model = 'claude-sonnet-5-6'
+  await fire('classic.PostModelSwitch', { hook_event_name: 'PostModelSwitch', to_model: 'claude-sonnet-5-6' })
+  assert.match(await shown(), /sonnet/)
+})
+
+test('the route skill reads the policy, also with routing off', async () => {
+  for (const mode of ['auto', 'off']) {
+    const { prompt } = await play({ options: { routing_mode: mode } })
+    assert.ok(said(await prompt('/model-router:route', { command: { name: 'model-router:route' } }), `Routing: **${mode}**`))
+  }
+})
+
 test('the settings hooks are told to stand aside, and the person reads what moves agents past the router', async () => {
   const { seen } = await play({ env: { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: 'haiku' } })
   assert.equal(seen.env.MODEL_ROUTER_MOD, '4242')

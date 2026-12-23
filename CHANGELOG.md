@@ -4,7 +4,9 @@
 
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2026-12-23
+
+This release needs Claude Code 2.1.356 or later. Model Router supports Claude Code 2.1.357 and 2.1.356, the two newest releases when this version's checks began.
 
 Model Router is rebuilt. It no longer needs Python, it follows new model versions by itself, and its view is redrawn for the terminal, the desktop app, VS Code and the phone. What it asks of you:
 
@@ -42,6 +44,7 @@ To choose the version yourself, set `ANTHROPIC_DEFAULT_HAIKU_MODEL` or `ANTHROPI
 
 - Security fix: a project's `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` could skip your `min_tier`. With no `max_tier`, before the session's model was known, a call to an agent with no file crashed the hook, and the call started. It is now refused.
 - Security fix: a repository whose settings point a model name past your limits gets a refusal that says what to change.
+- A session started with a prompt, as `claude "fix the tests"`, no longer gets the session check's question in the middle of its first turn.
 - `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` decides each workflow agent's model, also where the script names one. The router took the script's word for it, and gave the agent the effort of the wrong model.
 - A refusal, a held note or the note after a redo with no step left no longer says "None" where a call's effort or model isn't known.
 

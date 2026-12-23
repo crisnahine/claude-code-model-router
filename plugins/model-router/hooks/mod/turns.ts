@@ -14,8 +14,8 @@ import { answered, holdRequest, requestDone } from './requests'
 import { firstWant } from './spawns'
 import { routeFacts } from './status'
 import { sweep } from './storage'
-import { ROUTE } from './tools'
 
+const ROUTE = 'model-router:route'
 const PERSONS: readonly string[] = ['composer', 'bridge', 'sdk']
 
 /** Whether an app draws the session, which says of itself that it is not interactive. */
@@ -37,7 +37,8 @@ export async function opened($: EngineInterface, live: Live, { isInteractive }: 
 /** What Claude reads beside a prompt that enters the main conversation, and the record as it was before that was said. */
 export async function beforePrompt($: EngineInterface, live: Live, { text, origin, command }: PromptSubmitInput): Promise<{ said: string[]; before?: Book }> {
   await load($, live)
-  if (switches(live).mode !== 'auto') return { said: [] }
+  const policy = command?.name === ROUTE ? [await routeFacts($, live)] : []
+  if (switches(live).mode !== 'auto') return { said: policy }
   const isPersons = PERSONS.includes(origin.kind)
   if (command) {
     // The command's own text is what Claude reads, or nothing at all, as for /cost.
@@ -45,7 +46,7 @@ export async function beforePrompt($: EngineInterface, live: Live, { text, origi
     if (command.name === 'compact') void edit($, live, compacted)
     const { reg } = (await look($, live)).setup
     if (isPersons) void edit($, live, book => asking(book, reg, text))
-    return { said: command.name === ROUTE ? [await routeFacts($, live)] : [] }
+    return { said: policy }
   }
   const scene = await sceneOf($, live, OWN)
   let before: Book | undefined
@@ -64,7 +65,7 @@ export function notRead($: EngineInterface, live: Live, before: Book): void {
 /** The main conversation's turn begins. */
 export async function mainTurn($: EngineInterface, live: Live, counter: Counter): Promise<void> {
   counter.restart()
-  live.hasTurned = true
+  live.hasPrompt = true
   live.heardStop = false
   live.turn = { isTyped: live.turn.isTyped, own: null }
   await load($, live)

@@ -9,15 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 LONG = 40
 # The CHANGELOG is left out: its entries are written once and stay as they were.
 # Lower a number when you split a sentence. The count and this table must agree, so the table never lags behind.
-ALLOWED = {
-    "README.md": 8,
-    "CONTRIBUTING.md": 1,
-    "docs/BENCHMARKS.md": 64,
-    "docs/PERFORMANCE.md": 2,
-    "docs/RELEASING.md": 2,
-    "docs/ROADMAP.md": 2,
-    "docs/TESTING.md": 12,
-}
+ALLOWED = {"docs/BENCHMARKS.md": 64}
 
 
 def cells(row: str) -> list[str]:
