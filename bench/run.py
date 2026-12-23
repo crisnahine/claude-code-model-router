@@ -63,6 +63,8 @@ SANDBOX = {"enabled": True, "autoAllowBashIfSandboxed": True, "allowUnsandboxedC
 CREDENTIAL_FILES = ("~/.ssh", "~/.aws", "~/.azure", "~/.config/gcloud", "~/.config/gh", "~/.docker", "~/.gnupg",
                     "~/.kube", "~/.netrc", "~/.npmrc", "~/.pypirc", "~/.git-credentials", "~/.claude", "~/.claude.json",
                     "~/.config/model-router-bench/api-key", "~/.config/model-router-bench/token")
+# Folders of this machine that can hold a copy of this repository, whose tasks come with their answers, or an older round's kept work.
+COPIES = ("~/.config/model-router-bench", "~/.claude/plugins", "~/.cache")
 # Where Claude Code reads managed settings from (https://code.claude.com/docs/en/managed-settings.md).
 MANAGED_SETTINGS = ("/Library/Application Support/ClaudeCode/managed-settings.json",
                     "/Library/Application Support/ClaudeCode/managed-settings.d",
@@ -288,6 +290,7 @@ def answer_paths(*extra: str | None) -> list[str]:
         found.append(Path("/tmp") / f"claude-{os.getuid()}")
         if os.environ.get("CLAUDE_CODE_TMPDIR"):
             found.append(Path(os.environ["CLAUDE_CODE_TMPDIR"]) / f"claude-{os.getuid()}")
+    found += [Path(p).expanduser() for p in COPIES]
     found += [Path(p) for p in extra if p]
     return list(dict.fromkeys(str(q) for p in found for q in (p.absolute(), p.resolve())))
 

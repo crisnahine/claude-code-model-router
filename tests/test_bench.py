@@ -6095,6 +6095,14 @@ class Harness(unittest.TestCase):
         self.assertIn(str(own), hidden)
         self.assertIn(str(own.resolve()), hidden)
 
+    def test_folders_that_can_hold_a_copy_of_the_tasks_are_hidden(self):
+        self.one()
+        settings = json.loads(json.loads(self.seen.read_text())["argv"][json.loads(self.seen.read_text())["argv"].index("--settings") + 1])
+        for folder in run.COPIES:
+            path = os.path.expanduser(folder)
+            self.assertIn(path, settings["sandbox"]["filesystem"]["denyRead"])
+            self.assertIn(f"Read(//{path.lstrip('/')}/**)", settings["permissions"]["deny"])
+
     def test_results_and_kept_runs_are_hidden_from_later_runs(self):
         keep = self.dir / "keep"
         code, rows, _ = self.main("--configs", "defaults", "--keep", str(keep))
