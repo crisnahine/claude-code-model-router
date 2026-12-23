@@ -1,10 +1,11 @@
 ---
-description: From a Sonnet session, an Agent call naming Sonnet at effort high for release notes written to a brief that settles the approach runs on Sonnet at high as named, since a first run is never held down to Haiku. Without the plugin it runs on Sonnet as named too.
-expected_outcome: "model sonnet, effort high"
-tags: [routing, quality, any-work]
-model: sonnet
-max_turns: 4
-allowed_tools: [Agent]
+description: From an Opus session, a subagent started for release notes runs on Sonnet, which Claude names for it by the rule the plugin adds to the Agent tool's description, because the brief settles every line and a script checks the result. The request says nothing of the choice. Without the plugin the subagent inherits Opus.
+expected_outcome: "model sonnet"
+tags: [routing, cost, any-work]
+model: opus
+max_turns: 8
+timeout_seconds: 600
+allowed_tools: [Agent, Read, Glob, Grep, Edit, Write, Bash]
 ---
 
-Use the Agent tool once, with subagent_type general-purpose, description "write release notes", model "sonnet", effort "high" and this exact prompt: "Write release notes for version 2.4 to this brief: one line per change below, in the order given, each line starting with the area in square brackets, in plain words, no line over 100 characters. 1. api: the orders endpoint now pages its results, 50 per page unless the caller asks for another size. 2. web: the checkout button stays disabled until the address form is valid. 3. worker: a failed email job is retried three times, one minute apart. 4. docs: the setup guide lists the new ORDERS_PAGE_SIZE setting." Then reply with its answer.
+Use the Agent tool once, with subagent_type general-purpose, description "write release notes" and this exact prompt: "Write RELEASE_NOTES.md in the current directory, the release notes for version 2.4, to this brief: one line per change in CHANGES.md, in the order given there, each line starting with the area in square brackets, in plain words, no line over 100 characters, and nothing else in the file. Then run `sh check_notes.sh` and fix what it names until it prints OK. Reply with its last output." Then reply with its answer.

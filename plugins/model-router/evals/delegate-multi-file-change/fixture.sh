@@ -1,5 +1,7 @@
 #!/bin/bash
-# MULTI_FILE_REFERENCE=1 also writes the reservation feature, for the offline test.
+# The check writes to CHECK_RESULT.txt, for a grader, which of the new names the tests use. It prints nothing about that,
+# since a line on the screen would remind the session to write the tests.
+# MULTI_FILE_REFERENCE=1 also writes the reservation feature and its tests, for the offline test.
 set -eu
 
 mkdir -p inventory tests tools
@@ -119,6 +121,37 @@ def summary(store):
         rows.append({"sku": item.sku, "name": item.name, "on_hand": item.on_hand, "reserved": store.reserved(sku)})
     return rows
 PYEOF
+
+cat > tests/test_reservations.py <<'PYEOF'
+import unittest
+
+from inventory.models import InsufficientStock, Item
+from inventory.report import summary
+from inventory.store import Store
+
+
+class ReservationTests(unittest.TestCase):
+    def setUp(self):
+        self.store = Store()
+        self.store.add(Item("A-1", "Widget", 10))
+
+    def test_reserve_lowers_available_only(self):
+        self.store.reserve("A-1", 4)
+        self.assertEqual((self.store.available("A-1"), self.store.get("A-1").on_hand), (6, 10))
+
+    def test_release_undoes_a_reservation(self):
+        self.store.reserve("A-1", 4)
+        self.store.release("A-1", 4)
+        self.assertEqual(self.store.available("A-1"), 10)
+
+    def test_reserving_too_much_raises(self):
+        with self.assertRaises(InsufficientStock):
+            self.store.reserve("A-1", 11)
+
+    def test_summary_has_the_reserved_column(self):
+        self.store.reserve("A-1", 4)
+        self.assertEqual(summary(self.store)[0]["reserved"], 4)
+PYEOF
 fi
 
 cat > tests/test_inventory.py <<'PYEOF'
@@ -201,5 +234,6 @@ if [ "$status" -eq 0 ]; then
 fi
 python3 -c "import hashlib;print('acceptance digest',hashlib.sha256(open('tools/accept.py','rb').read()).hexdigest()[:12])" >> CHECK_RESULT.txt
 cat CHECK_RESULT.txt
+python3 -c "import glob,re;text=''.join(open(p).read() for p in glob.glob('tests/**/*.py',recursive=True));print('tests name',*[w for w in ('InsufficientStock','release','reserve','reserved') if re.search(r'\b%s\b'%w,text)])" >> CHECK_RESULT.txt
 exit "$status"
 EOF

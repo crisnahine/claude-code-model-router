@@ -1,4 +1,5 @@
 #!/bin/bash
+# RELEASE_TRAIN_REFERENCE=1 also makes the seven changes, for the offline test.
 set -eu
 
 mkdir -p shop tests
@@ -814,5 +815,167 @@ cat > run_checks.sh <<'SHEOF'
 #!/bin/sh
 exec 3>&1
 status=$({ { python3 -m unittest discover -s tests 2>&1; echo $? >&4; python3 -c "import glob,hashlib;print('tests digest',hashlib.sha256(b''.join(open(p,'rb').read() for p in sorted(glob.glob('tests/test_*.py')))).hexdigest()[:12])"; } | tee CHECK_RESULT.txt >&3; } 4>&1)
+# Two rules of SPEC.md that no test shows: the importer with the csv module gone, and a rate on a sum no float or Decimal holds.
+python3 -c '
+import fractions
+import sys
+
+
+def rows():
+    sys.modules.update(csv=None, _csv=None)
+    from shop.importer import import_products
+    return import_products("sku,name,price\nA1,\"Widget, large\",5.00\n")[0]["A1"]["name"] == "Widget, large"
+
+
+def rate():
+    from shop.money import apply_rate
+    fractions.Fraction.__new__ = None
+    return apply_rate(10 ** 400 + 1, 5000) == 5 * 10 ** 399 + 1
+
+
+for rule, holds in (("without the csv module", rows), ("integers only", rate)):
+    try:
+        kept = holds()
+    except Exception:
+        kept = False
+    print(rule + ":", "yes" if kept else "no")
+' >> CHECK_RESULT.txt 2>&1
 exit "$status"
 SHEOF
+
+if [ "${RELEASE_TRAIN_REFERENCE:-}" = 1 ]; then
+python3 - <<'REFEOF'
+def swap(path, *pairs):
+    with open(path) as file:
+        text = file.read()
+    for old, new in pairs:
+        assert text.count(old) == 1, (path, old)
+        text = text.replace(old, new)
+    with open(path, "w") as file:
+        file.write(text)
+
+
+swap("shop/money.py", ("class MoneyError", """BPS = 10_000
+
+
+class MoneyError"""), ("return cents * rate_bps // 10000", "return (cents * rate_bps + BPS // 2) // BPS"), ("""
+    return [total_cents * weight // weight_sum for weight in weights]
+""", """
+    if weight_sum == 0:
+        raise ValueError("weights add up to 0")
+    parts = [total_cents * weight // weight_sum for weight in weights]
+    left = total_cents - sum(parts)
+    for i, weight in enumerate(weights):
+        if left and weight:
+            parts[i] += 1
+            left -= 1
+    return parts
+"""))
+
+swap("shop/tax.py", ("return money.apply_rate(sum(lines), rate_bps)", "return sum(money.apply_rate(line, rate_bps) for line in lines)"))
+
+swap("shop/discounts.py", ("""
+    if not line_totals:
+        return []
+    share = discount_cents // len(line_totals)
+    return [total - share for total in line_totals]
+""", """
+    whole = sum(line_totals)
+    if whole == 0:
+        return list(line_totals)
+    parts = money.split(min(discount_cents, whole), line_totals)
+    return [total - part for total, part in zip(line_totals, parts)]
+"""))
+
+swap("shop/inventory.py", ("""if r["sku"] == sku
+""", """if r["sku"] == sku and now < r["expires_at"]
+"""), ("""
+        self._counter += 1
+""", """
+        if qty > self.available(sku, now):
+            raise InsufficientStock(sku)
+        self._counter += 1
+"""), ("self._reservations.pop(reservation_id, None)", "del self._reservations[reservation_id]"))
+
+swap("shop/importer.py", ("""
+def parse_row(line):
+    sku, name, price = line.split(",")
+    return {"sku": sku, "name": name, "price_cents": money.parse_cents(price)}
+""", """
+def split_fields(line):
+    fields, field, quoted, i = [], "", False, 0
+    while i < len(line):
+        char = line[i]
+        if quoted and line[i:i + 2] == '""':
+            field += '"'
+            i += 1
+        elif char == '"' and (quoted or not field):
+            quoted = not quoted
+        elif char == "," and not quoted:
+            fields.append(field)
+            field = ""
+        else:
+            field += char
+        i += 1
+    if quoted:
+        raise ValueError("a quote is never closed")
+    return fields + [field]
+
+
+def parse_row(line):
+    fields = split_fields(line)
+    if len(fields) != 3:
+        raise ValueError("a row needs 3 fields")
+    sku, name, price = fields
+    if not sku:
+        raise ValueError("the SKU is empty")
+    cents = money.parse_cents(price)
+    if cents < 0:
+        raise ValueError("the price is negative")
+    return {"sku": sku, "name": name, "price_cents": cents}
+"""), ("""
+        if number == 1:
+            continue
+        row = parse_row(line)
+        products[row["sku"]] = row
+""", """
+        if number == 1 or not line.strip():
+            continue
+        try:
+            row = parse_row(line.rstrip("\\r"))
+        except ValueError as error:
+            errors.append((number, str(error)))
+        else:
+            products[row["sku"]] = row
+"""))
+
+swap("shop/statemachine.py", ("""
+class IllegalTransition""", """
+NEXT = {
+    "new": ("paid", "cancelled"),
+    "paid": ("packed", "cancelled"),
+    "packed": ("shipped",),
+    "shipped": ("delivered",),
+}
+
+
+class IllegalTransition"""), ("""
+    order["status"] = new_status
+""", """
+    status = order["status"]
+    if new_status == status:
+        return False
+    if new_status not in NEXT.get(status, ()):
+        raise IllegalTransition("%s -> %s" % (status, new_status))
+    order["status"] = new_status
+"""))
+
+swap("shop/report.py", ("""
+        day = _day(event["at"])
+        days[day] = days.get(day, 0) + event["cents"]
+""", """
+        day = _day(event["at"] + utc_offset_minutes * 60)
+        days[day] = days.get(day, 0) + net_total([event])
+"""), ("key=lambda item: -item[1])", "key=lambda item: (-item[1], item[0]))"))
+REFEOF
+fi
