@@ -2558,7 +2558,7 @@ class RoundsFile(unittest.TestCase):
 
 
 class Prices(unittest.TestCase):
-    """bench/prices.json, from https://platform.claude.com/docs/en/about-claude/pricing.md (checked 2026-11-27)."""
+    """bench/prices.json, from https://platform.claude.com/docs/en/about-claude/pricing.md (checked 2026-12-23)."""
 
     # The pricing page lists no rate for this one.
     UNLISTED = {"claude-mythos-preview"}
@@ -2574,15 +2574,10 @@ class Prices(unittest.TestCase):
             self.assertTrue([key for key in run.PRICES if key.startswith(f"claude-{family}-")], family)
 
     def test_a_model_id_finds_its_list_price(self):
-        self.assertEqual(run.price("claude-opus-4-7")["input"], 5)  # one entry covers Opus 4.x
-        self.assertEqual(run.price("claude-opus-4-1-20250805"),  # except 4.1, at its own list price
-                         {"input": 15, "output": 75, "cache_read": 1.5, "cache_write": 18.75, "cache_write_1h": 30})
-        for opus_4 in ("claude-opus-4-0", "claude-opus-4-20250514"):  # Opus 4 lists at the same price as 4.1
-            self.assertEqual(run.price(opus_4), run.price("claude-opus-4-1"), opus_4)
         self.assertEqual(run.price("claude-haiku-4-5-20251001")["input"], 1)
-        self.assertEqual(run.price("claude-sonnet-4-20250514"), run.price("claude-sonnet-4-5"))  # the first of its family
-        self.assertEqual(run.price("claude-opus-5-5[1m]")["input"], 4)
-        self.assertIsNone(run.price("claude-opus-5-7"))  # a new version is never priced as its neighbour
+        self.assertEqual(run.price("claude-opus-5-6[1m]")["input"], 4)
+        for new in ("claude-opus-5-7", "claude-opus-4-9"):  # a new version is never priced as its neighbour
+            self.assertIsNone(run.price(new), new)
         self.assertEqual(run.price("claude-opus-5-6"), run.price("claude-opus-5-5"))
         self.assertEqual(run.price("claude-sonnet-5-6"), run.price("claude-sonnet-5-5"))
 

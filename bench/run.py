@@ -795,11 +795,7 @@ PRICES = json.loads((BENCH / "prices.json").read_text(encoding="utf-8"))
 def price(model_id: str) -> dict | None:
     """List prices for a full model ID, or None for a version the table doesn't list, since a near match never counts:
         a new version is often priced differently."""
-    model_id = re.sub(r"-\d{8}$", "", (model_id or "").lower().split("[")[0])
-    if model_id in PRICES:
-        return PRICES[model_id]
-    families = [k for k in PRICES if k.endswith("-*") and model_id.startswith(k[:-1])]
-    return PRICES[max(families, key=len)] if families else None
+    return PRICES.get(re.sub(r"-\d{8}$", "", (model_id or "").lower().split("[")[0]))
 
 
 def list_cost(model_id: str, tokens: dict) -> float | None:
