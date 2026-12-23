@@ -37,6 +37,12 @@ class CoreParity(Sandbox):
         self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-2000:])
         self.assertIn(f"{CASES} decisions, 0 differ", done.stdout)
 
+    def test_random_override_files_build_the_same_registry(self):
+        lines = [json.dumps(line) for line in core_cases.configs(CASES, 12)]
+        done = self.replay(lines)
+        self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-2000:])
+        self.assertIn(f"{CASES} decisions, 0 differ", done.stdout)
+
     def test_the_replay_reports_an_answer_that_differs(self):
         line = json.loads(self.cases(1, 11)[0])
         line["want"]["reason"] += "."

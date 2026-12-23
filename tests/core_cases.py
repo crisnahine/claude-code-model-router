@@ -1,5 +1,5 @@
 """Routing decisions as JSON lines, one call and the Python router's answer each, for tests/mod/parity.ts to repeat through
-the TypeScript core. `python3 tests/core_cases.py COUNT SEED` writes random calls; `record` wraps the router to write real ones."""
+the TypeScript core. `python3 tests/core_cases.py COUNT SEED` writes random calls, and with `configs` after them random override files."""
 import json
 import random
 import sys
@@ -47,14 +47,18 @@ def world(facts, reg, settings):
     out["definition"] = d and {"modelUnread" if k == "model_unread" else k: plain(v) for k, v in d.items()}
     e = facts.earlier
     out["earlier"] = e and {"noEffort" if k == "no_effort" else k: plain(v) for k, v in e.items()}
+    return {"facts": out, "settings": {new: plain(getattr(settings, old)) for old, new in SETTINGS.items()}, "reg": registry(reg)}
+
+
+def registry(reg):
     spec = lambda s: s and {"needs": s.needs, "effort": s.effort}  # noqa: E731
     levels = lambda table: [[str(k), spec(v)] for k, v in table.items()]  # noqa: E731
-    return {"facts": out, "settings": {new: plain(getattr(settings, old)) for old, new in SETTINGS.items()}, "reg": {
+    return {
         "models": [[n, {"name": n, "strength": m.strength, "cost": m.cost, "project": m.project, "twins": list(m.twins)}]
                    for n, m in reg.models.items()],
         "levels": levels(reg.levels), "trustedLevels": levels(reg.trusted_levels), "aliases": pairs(reg.aliases),
         "rules": [[n, {k: plain(getattr(r, k)) for k in ("model", "level", "route", "floor", "suggested")}] for n, r in reg.rules.items()],
-        "unnamed": spec(reg.unnamed), "ownStandard": bool(reg.own_standard)}}
+        "unnamed": spec(reg.unnamed), "ownStandard": bool(reg.own_standard)}
 
 
 def answer(out):
@@ -65,6 +69,36 @@ def case(facts, reg, settings):
     given = world(facts, reg, settings)
     return {**given, "want": answer(router.decide(facts, reg, settings)), "fork": answer(router.fork_held(facts, reg, settings)),
             "needs": router.needs_model(facts, settings, reg)}
+
+
+def files(rng):
+    """A user's and a project's override file, with well-formed, wrong and hostile values."""
+    one = rng.choice
+    names = ["haiku", "Sonnet", "opus", "fable", "titan", "son", "my opus x", "gpt-5", "__proto__", "constructor", "bad name!", ""]
+    number = lambda: one([0, 1, 1.5, 2, 2.5, 3, 4, 5, 12.25, -1, True, "2", None, 1e400])  # noqa: E731
+    effort = lambda: one([*EFFORTS, *EFFORTS, None, "turbo", 3, ["high"]])  # noqa: E731
+    some = lambda fields: {k: make() for k, make in fields.items() if rng.random() < .6}  # noqa: E731
+    odd = lambda good: good() if rng.random() < .93 else one([None, [], "x", 5, True, {}])  # noqa: E731
+    model = lambda: odd(lambda: some({"strength": number, "cost": number}))  # noqa: E731
+    level = lambda: odd(lambda: some({"needs": number, "effort": effort}))  # noqa: E731
+    rule = lambda: odd(lambda: some({"model": lambda: one(["opus", "claude-opus-5-6", "gpt-5", "bad name!", "", None, 5]),  # noqa: E731
+                                     "level": lambda: one([*map(str, LEVELS), "x", None, 2]), "route": lambda: one([True, False, None, "no"])}))
+    table = lambda keys, make: lambda: odd(lambda: {k: make() for k in rng.sample(keys, rng.randint(0, 3))})  # noqa: E731
+    sections = {"models": table(names, model), "levels": table([*map(str, LEVELS), "Standard", "__proto__"], level),
+                "agents": table(["worker", "model-router:implementer", "Explore", "bad name!", "constructor"], rule)}
+    extra = {"unnamed": level, "routing_mode": lambda: "off", "schema": lambda: one([1, 2, "2", True])}
+    out = [{k: make() for k, make in {**sections, **extra}.items() if rng.random() < .45} for _ in range(2)]
+    return [f if rng.random() < .97 else one([[], None, 3]) for f in out]
+
+
+def built(base, user, project):
+    """What `config.build` makes of the files, as core/config.ts reports it."""
+    reg = config.build(base, user, project)
+    return {"reg": registry(reg), "problems": list(reg.problems), "held": [[h.kind, h.name, h.reason] for h in reg.held],
+            "newer": [config._newer(f) if isinstance(f, dict) else False for f in (user, project)],
+            "newest": pairs(reg.newest), "olderAliases": [[k, pairs(v)] for k, v in reg.older_aliases.items()],
+            "laterAliases": pairs(reg.later_aliases), "laterFrom": list(reg.later_from), "blockedAliases": pairs(reg.blocked_aliases),
+            "session": pairs(reg.session)}
 
 
 def draw(rng, base):
@@ -156,7 +190,44 @@ def draw(rng, base):
                                           (".claude/settings.json", ".claude/settings.local.json (sets ANTHROPIC_MODEL)")]), ())), reg, settings
 
 
-def main(count, seed):
+def damaged(rng, shipped):
+    """The shipped table with a few entries wrong. Left out, as only the TypeScript handles them well: an empty twin name or
+    twins that are no list, and an older alias that is no text."""
+    base = json.loads(json.dumps(shipped))
+    for _ in range(rng.randint(1, 3)):
+        name = rng.choice(["haiku", "sonnet", "opus", "fable"])
+        rng.choice([lambda: base["models"].pop(name, None), lambda: base["models"].update({name: {"cost": 1}}),
+                    lambda: base["models"].update({name: {"strength": 4, "twins": rng.choice([[5, "Twin"], ["twin"]])}}),
+                    lambda: base["levels"].pop(rng.choice([str(level) for level in LEVELS]), None),
+                    lambda: base["levels"].update(standard={"needs": "2", "effort": "turbo"}),
+                    lambda: base["aliases"].update(best=rng.choice([5, "missing", "haiku"])),
+                    lambda: base.update(blocked_aliases={name: rng.choice(["x", ["a", 5]]), "missing": ["a"]}),
+                    lambda: base.update(older_aliases={"$note": {"opus": "x"}, "bedrock": rng.choice([5, {"opus": "a"}])}),
+                    lambda: base.update(agents={"worker": rng.choice([5, {"level": "complex", "route": False}])}),
+                    lambda: base.update(models=rng.choice([None, []]))])()
+        if not isinstance(base["models"], dict):
+            break
+    return base
+
+
+def configs(count, seed):
+    """The shipped table first, then COUNT pairs of override files, each with the registry the Python builds from it."""
+    rng, shipped = random.Random(seed), config.base_config()
+    base = shipped
+    yield {"base": base}
+    for n in range(count):
+        if n % 20 == 19:  # a damaged shipped file now and then, which must build the same too
+            base = damaged(rng, shipped) if base is shipped else shipped
+            yield {"base": base}
+        user, project = files(rng)
+        yield {"user": user, "project": project, "built": built(base, user, project)}
+
+
+def main(count, seed, kind="calls"):
+    if kind == "configs":
+        for line in configs(count, seed):
+            print(json.dumps(line))
+        return
     rng, base, failed = random.Random(seed), config.load(), 0
     for _ in range(count):
         try:
@@ -168,4 +239,4 @@ def main(count, seed):
 
 
 if __name__ == "__main__":
-    main(int(sys.argv[1]), int(sys.argv[2]))
+    main(int(sys.argv[1]), int(sys.argv[2]), *sys.argv[3:])

@@ -525,7 +525,7 @@ def _raises_only(project: dict, shipped: dict, held: list[Held]) -> None:
         if "effort" in spec and spec["effort"] != effort and _effort_rank(spec["effort"]) < _effort_rank(effort or DEFAULT_EFFORT):
             why = (f"is below {effort}" if effort
                    else f"is below Claude Code's default {DEFAULT_EFFORT}, which your file leaves this level at")
-            held.append(Held("level", name, f"effort {spec.pop('effort')} {why}"))
+            held.append(Held("level", name, f"effort {spec.pop('effort') or 'unset'} {why}"))
 
 
 def _newer(file: dict) -> bool:

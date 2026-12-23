@@ -2,8 +2,10 @@
 export const HIDDEN = 'not a plain name' // shown in place of a name that isn't plain
 const PLAIN_NAME = /^[A-Za-z0-9._:/@[\]-]{1,100}$/
 
+export const isPlain = (value: unknown): value is string => typeof value === 'string' && PLAIN_NAME.test(value)
+
 /** `value` when it is a short plain name, else HIDDEN: an agent file can come with a repository. */
-export const plain = (value: unknown): string => (typeof value === 'string' && PLAIN_NAME.test(value) ? value : HIDDEN)
+export const plain = (value: unknown): string => (isPlain(value) ? value : HIDDEN)
 
 /** Whether a value sets anything: not absent, empty, zero or false. */
 export const given = (value: unknown): boolean => !!value
