@@ -1,6 +1,7 @@
 // What agents changed in the project and whether anything has checked it since, with the lines that say so. Nothing here does I/O.
 
 const KEPT = 100 // files a tool wrote, whose times tell them from a shell's
+const TICK = 20 // ms a file's time can lie before the clock's: Linux stamps a write with the time of its last timer tick
 const SHOWN = 8 // file names in one line
 const PLAIN_PATH = /^[\w.@+-][\w.@+/ -]{0,199}$/ // a file name is text an agent or a script chose
 /** Folders a build or an install fills, which are no one's work. */
@@ -22,7 +23,7 @@ export function wrote(work: Work, path: string, mtime: number, now: number, byAg
 
 /** The project files that changed after `since` and hold no file tool's write: an agent's shell changed them. */
 export const byShell = (work: Work, files: readonly { path: string; mtime: number }[], since: number): string[] =>
-  files.filter(({ path, mtime }) => mtime >= since && work.wrote[path] !== mtime && !NOT_WORK.test(path)).map(({ path }) => path).sort()
+  files.filter(({ path, mtime }) => mtime >= since - TICK && work.wrote[path] !== mtime && !NOT_WORK.test(path)).map(({ path }) => path).sort()
 
 /** The files a file tool wrote since the last check. */
 export const unsettled = (work: Work): string[] => Object.entries(work.wrote).filter(([, mtime]) => mtime > (work.settled ?? 0)).map(([path]) => path)

@@ -28,9 +28,9 @@ test('the line beside a report is said once for a batch of edits', () => {
 
 test("a file that changed while an agent's shell ran and holds no tool's write is the shell's", () => {
   const work = wrote(wrote(NO_WORK, 'src/a.ts', 50, 50, true), 'src/b.ts', 51, 51, false)
-  const files = [{ path: 'src/b.ts', mtime: 51 }, { path: 'src/a.ts', mtime: 60 }, { path: 'old.ts', mtime: 9 }, { path: 'new.ts', mtime: 40 },
+  const files = [{ path: 'src/b.ts', mtime: 51 }, { path: 'src/a.ts', mtime: 60 }, { path: 'old.ts', mtime: 9 }, { path: 'new.ts', mtime: 40 }, { path: 'on-the-last-tick.ts', mtime: 36 },
     { path: 'node_modules/x/i.js', mtime: 60 }, { path: '.cache/x', mtime: 60 }, { path: 'web/dist/a.js', mtime: 60 }, { path: 'distance.ts', mtime: 60 }]
-  assert.deepEqual(byShell(work, files, 40), ['distance.ts', 'new.ts', 'src/a.ts'])
+  assert.deepEqual(byShell(work, files, 40), ['distance.ts', 'new.ts', 'on-the-last-tick.ts', 'src/a.ts'])
 })
 
 test('only the newest writes are kept', () => {
