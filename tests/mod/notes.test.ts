@@ -14,7 +14,7 @@ const config = build(JSON.parse(readFileSync(fileURLToPath(new URL('../../plugin
 const setup = (options: object = {}, env: Record<string, string> = {}, sources: Record<string, object> = {}) => new Setup({
   config, options: optionsOf(config.registry, { ...options }, new Map(Object.entries(env)), new Map()), pins: new Map(), ownPins: new Map(),
   layers: Object.fromEntries(Object.entries(sources).map(([source, raw]) => [source, layerOf(raw, source === 'policy')])), declared: new Map(),
-  parent: 'claude-opus-5-6', nested: false, sessionModel: 'claude-opus-5-6', health: { healthy: () => true },
+  parent: 'claude-opus-5-6', nested: false, sessionModel: 'claude-opus-5-6', health: { healthy: () => true, ranAs: () => null },
 })
 const AROUND = { sessionEffort: 'high', spawnerEffort: null, turnEffort: null, managed: new Set<string>(), policyUnread: false, projectPins: new Set<string>(), asked: null,
   unread: [], define: () => null }

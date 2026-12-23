@@ -46,8 +46,8 @@ export function optionsOf(reg: Registry, options: Readonly<Record<string, unknow
   }
 }
 
-/** What earlier runs showed: whether calls to a family still reach it. */
-export type Health = { healthy(name: string): boolean }
+/** What earlier runs showed: whether calls to a family still reach it, and the model ID one last ran as. */
+export type Health = { healthy(name: string): boolean; ranAs(name: string): string | null }
 
 export type SetupInput = {
   config: Config
@@ -180,8 +180,8 @@ export class Setup {
   })
 
   /** What a `turn.step` hook can name to run family `name` between `cap` and `floor`, or null. Claude Code moves no blocked alias there
-   *  and drops a name the lists block, so where they may block the alias it is an ID they permit: a listed one, else one modelOverrides
-   *  names, else what that runs as. */
+   *  and drops a name the lists block, so where they may block the alias it is an ID they permit: a listed one, else the newest of those
+   *  modelOverrides names, the parent's own and the one the family last ran as, else what modelOverrides runs one as. */
   stepName(name: string, cap: string | null, floor: string | null): string | null {
     const { reg, lists } = this
     if (!this.permitted().has(name)) return null
@@ -194,9 +194,10 @@ export class Setup {
     }
     const listed = lists.versionsOf(name, this.near)
     if (!listed.length && fits(pin || name) && lists.permitsStep(name)) return name
-    const mapped = pin ? [] : [...ids].filter(([id]) => familyIn(reg, id) === name)
-      .sort(([a], [b]) => compare(version(b, name), version(a, name)))
-    return [...listed, ...mapped.map(([id]) => id).filter(id => lists.permits(name, id))].find(fits)
+    const newest = (a: string, b: string): number => compare(version(b, name), version(a, name))
+    const mapped = pin ? [] : [...ids].filter(([id]) => familyIn(reg, id) === name).sort(([a], [b]) => newest(a, b))
+    const known = [this.parents().get(name), this.input.health.ranAs(name)].filter((id): id is string => familyIn(reg, id) === name && !!version(id, name).length)
+    return [...listed, ...[...mapped.map(([id]) => id), ...known].filter(id => lists.permits(name, id)).sort(newest)].find(fits)
       ?? mapped.find(([id, to]) => fits(to) && lists.permitsTarget(name, id, to))?.[1] ?? null
   }
 }

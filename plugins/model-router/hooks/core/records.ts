@@ -25,7 +25,7 @@ export type Marks = Readonly<Record<string, Mark>>
 
 const outAt = (mark: Mark | undefined, now: number): boolean => (mark?.until ?? 0) > now
 
-export const healthOf = (marks: Marks, now: number): Health => ({ healthy: name => !outAt(marks[name], now) })
+export const healthOf = (marks: Marks, now: number): Health => ({ healthy: name => !outAt(marks[name], now), ranAs: name => marks[name]?.ranAs ?? null })
 
 /** The record with each outage at most a day long, which a clock moved back would stretch. */
 export const settled = (marks: Marks, now: number): Marks => Object.fromEntries(Object.entries(marks).map(([name, mark]) =>

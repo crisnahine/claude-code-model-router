@@ -154,18 +154,19 @@ export class Lists {
     return ids.every(id => (id.toLowerCase().includes('claude-') ? !this.denies(name, id.toLowerCase()) : !whole.includes(bare(id))))
   }
 
-  /** Whether a `turn.step` hook can name family `name`'s alias, for all anyone can tell without its version. Claude Code moves no alias
-   *  there. It checks the name the user's own pin or modelOverrides gives, so each one an override gives must pass. Beside a managed list
-   *  such a name counts only where a listed family's name stands alone in it (measured on 2.1.354 and 2.1.355). */
+  /** Whether a `turn.step` hook can name family `name`'s alias, whichever version it runs: Claude Code moves no alias there, and drops one
+   *  whose version the lists block. So a deny entry for any version of the family rules it out, and each name modelOverrides gives must
+   *  pass. Beside a managed list, one that managed settings give passes whatever it is, and any other only where a listed family's name
+   *  stands alone in it (measured on 2.1.357). */
   permitsStep(name: string): boolean {
     const pin = this.pins.get(name)
     if (pin) return this.takes(name, pin)
     const isOpen = this.allow === null || this.entriesOf(name).some(e => !version(e, name).length)
-    const mapped = [...this.ids].filter(([id]) => familyIn(this.reg, id) === name)
-    if (!mapped.length) return isOpen
+    if (!isOpen || (this.deny ?? []).some(e => !MODES.includes(bare(e)) && familyIn(this.reg, e) === name)) return false
+    const { allow, ids: own } = this.layers.policy ?? {}
     const families = this.effective().map(bare)
-    const shows = (to: string): boolean => !this.layers.policy?.allow || to.toLowerCase().split(/[^a-z0-9]+/).some(word => families.includes(word))
-    return mapped.every(([id, to]) => (this.names(to) || (isOpen && shows(to))) && this.undenied(name, id, to))
+    const shows = (id: string, to: string): boolean => !allow || !!own?.has(id) || to.toLowerCase().split(/[^a-z0-9]+/).some(word => families.includes(word))
+    return [...this.ids].every(([id, to]) => familyIn(this.reg, id) !== name || ((this.names(to) || shows(id, to)) && this.undenied(name, id, to)))
   }
 
   /** Past an entry and a hyphen, `prefix` takes any ID, else only the entry's dated one. */

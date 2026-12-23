@@ -259,18 +259,19 @@ var Lists = class {
     const whole = (this.deny ?? []).map(bareName);
     return ids.every((id) => id.toLowerCase().includes("claude-") ? !this.denies(name, id.toLowerCase()) : !whole.includes(bareName(id)));
   }
-  /** Whether a `turn.step` hook can name family `name`'s alias, for all anyone can tell without its version. Claude Code moves no alias
-   *  there. It checks the name the user's own pin or modelOverrides gives, so each one an override gives must pass. Beside a managed list
-   *  such a name counts only where a listed family's name stands alone in it (measured on 2.1.354 and 2.1.355). */
+  /** Whether a `turn.step` hook can name family `name`'s alias, whichever version it runs: Claude Code moves no alias there, and drops one
+   *  whose version the lists block. So a deny entry for any version of the family rules it out, and each name modelOverrides gives must
+   *  pass. Beside a managed list, one that managed settings give passes whatever it is, and any other only where a listed family's name
+   *  stands alone in it (measured on 2.1.357). */
   permitsStep(name) {
     const pin = this.pins.get(name);
     if (pin) return this.takes(name, pin);
     const isOpen = this.allow === null || this.entriesOf(name).some((e) => !version(e, name).length);
-    const mapped = [...this.ids].filter(([id]) => familyIn(this.reg, id) === name);
-    if (!mapped.length) return isOpen;
+    if (!isOpen || (this.deny ?? []).some((e) => !MODES.includes(bareName(e)) && familyIn(this.reg, e) === name)) return false;
+    const { allow, ids: own2 } = this.layers.policy ?? {};
     const families = this.effective().map(bareName);
-    const shows = (to) => !this.layers.policy?.allow || to.toLowerCase().split(/[^a-z0-9]+/).some((word2) => families.includes(word2));
-    return mapped.every(([id, to]) => (this.names(to) || isOpen && shows(to)) && this.undenied(name, id, to));
+    const shows = (id, to) => !allow || !!own2?.has(id) || to.toLowerCase().split(/[^a-z0-9]+/).some((word2) => families.includes(word2));
+    return [...this.ids].every(([id, to]) => familyIn(this.reg, id) !== name || (this.names(to) || shows(id, to)) && this.undenied(name, id, to));
   }
   /** Past an entry and a hyphen, `prefix` takes any ID, else only the entry's dated one. */
   matches(name, entry, asked, prefix) {
@@ -1783,7 +1784,7 @@ var KEPT = 40;
 var MODEL_ERROR = /\b(?:not_found_error|model_not_found|claude_code_version_too_old)\b/;
 var UNKNOWN_AGENT = "not found. Available agents:";
 var outAt = (mark, now) => (mark?.until ?? 0) > now;
-var healthOf = (marks, now) => ({ healthy: (name) => !outAt(marks[name], now) });
+var healthOf = (marks, now) => ({ healthy: (name) => !outAt(marks[name], now), ranAs: (name) => marks[name]?.ranAs ?? null });
 var settled = (marks, now) => Object.fromEntries(Object.entries(marks).map(([name, mark]) => [name, (mark.until ?? 0) > now + DAY ? { ...mark, until: now + DAY } : mark]));
 var around = (mark, why, now) => outAt(mark, now) ? mark : { ...mark, until: now + DAY, why };
 var isModelError = (error) => !error.includes(UNKNOWN_AGENT) && MODEL_ERROR.test(error);
@@ -2127,8 +2128,8 @@ var Setup = class {
     return new Map([...this.moved()].filter(([name, [family]]) => without2(name) !== family).map(([name]) => [name, without2(name)]));
   });
   /** What a `turn.step` hook can name to run family `name` between `cap` and `floor`, or null. Claude Code moves no blocked alias there
-   *  and drops a name the lists block, so where they may block the alias it is an ID they permit: a listed one, else one modelOverrides
-   *  names, else what that runs as. */
+   *  and drops a name the lists block, so where they may block the alias it is an ID they permit: a listed one, else the newest of those
+   *  modelOverrides names, the parent's own and the one the family last ran as, else what modelOverrides runs one as. */
   stepName(name, cap, floor) {
     const { reg, lists } = this;
     if (!this.permitted().has(name)) return null;
@@ -2141,8 +2142,10 @@ var Setup = class {
     };
     const listed2 = lists.versionsOf(name, this.near);
     if (!listed2.length && fits(pin || name) && lists.permitsStep(name)) return name;
-    const mapped = pin ? [] : [...ids].filter(([id]) => familyIn(reg, id) === name).sort(([a], [b]) => compare(version(b, name), version(a, name)));
-    return [...listed2, ...mapped.map(([id]) => id).filter((id) => lists.permits(name, id))].find(fits) ?? mapped.find(([id, to]) => fits(to) && lists.permitsTarget(name, id, to))?.[1] ?? null;
+    const newest2 = (a, b) => compare(version(b, name), version(a, name));
+    const mapped = pin ? [] : [...ids].filter(([id]) => familyIn(reg, id) === name).sort(([a], [b]) => newest2(a, b));
+    const known = [this.parents().get(name), this.input.health.ranAs(name)].filter((id) => familyIn(reg, id) === name && !!version(id, name).length);
+    return [...listed2, ...[...mapped.map(([id]) => id), ...known].filter((id) => lists.permits(name, id)).sort(newest2)].find(fits) ?? mapped.find(([id, to]) => fits(to) && lists.permitsTarget(name, id, to))?.[1] ?? null;
   }
 };
 

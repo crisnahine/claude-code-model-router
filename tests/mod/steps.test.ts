@@ -11,12 +11,12 @@ const { closedStep, holdStep } = await import('../../plugins/model-router/hooks/
 
 const EMPTY = { policy: {}, user: {}, project: {}, local: {}, flag: {} }
 const [HAIKU, SONNET, OPUS, FABLE] = ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-fable-5-2'] as const
-type Case = { project?: object; cap?: string; floor?: string; family?: string; session?: string | null; settings?: Raw['settings']; env?: Record<string, string> }
+type Case = { project?: object; cap?: string; floor?: string; family?: string; session?: string | null; settings?: Raw['settings']; env?: Record<string, string>; marks?: Raw['marks'] }
 type Asked = { model: string; first?: string | null; sent?: string | null; again?: boolean }
 
-function held({ project, cap, floor, family, session = OPUS, settings = {}, env = {} }: Case, { model, first = null, sent = null, again = false }: Asked) {
+function held({ project, cap, floor, family, session = OPUS, settings = {}, env = {}, marks = {} }: Case, { model, first = null, sent = null, again = false }: Asked) {
   const options = { max_tier: cap, min_tier: floor, session_family: family }
-  const world = worldOf({ files: { shipped, project }, options, env: new Map(Object.entries(env)), settings: { ...EMPTY, ...settings }, marks: {}, now: 1 })
+  const world = worldOf({ files: { shipped, project }, options, env: new Map(Object.entries(env)), settings: { ...EMPTY, ...settings }, marks, now: 1 })
   return holdStep(new Setup(world.from({ parent: session, nested: false, sessionModel: session })), world, { model, first, sent, again })
 }
 /** The model a request goes out on, `null` where it is left, `'stopped'` where it is answered. */
@@ -71,6 +71,26 @@ test('the name sent is one the lists permit, and with none the agent stops only 
   const none = held({ cap: 'sonnet', ...listed('opus') }, { model: OPUS })
   assert.match((none as { answer: string }).answer, /^Model Router: no model runs at or under max_tier/)
   assert.equal(goes({ floor: 'opus', ...listed('haiku') }, HAIKU), null)
+})
+
+test('an alias goes out only where no deny entry names a version it may run, since Claude Code drops a blocked one and keeps the model over the cap', () => {
+  const at = (deniedModels: string[], more: Case = {}) => goes({ cap: 'sonnet', ...more, settings: { policy: { deniedModels } } }, OPUS)
+  const ranAs = (id: string): Case => ({ marks: { sonnet: { ranAs: id } } })
+  assert.deepEqual([at([SONNET]), at(['opus', 'best']), at(['haiku', SONNET])], ['haiku', 'sonnet', 'stopped'])
+  assert.equal(at([SONNET], ranAs('claude-sonnet-5-5')), 'claude-sonnet-5-5', 'the one the family last ran as')
+  assert.equal(at([SONNET], ranAs(SONNET)), 'haiku')
+  assert.equal(at([SONNET], ranAs('not a plain name')), 'haiku')
+  assert.equal(at(['claude-sonnet-5-5'], { session: SONNET }), SONNET, 'the session\'s own')
+})
+
+test('an override in managed settings passes beside a managed list whatever it names, and one in the user\'s only where a listed family\'s name stands in it', () => {
+  const at = (availableModels: string[], own: object, user: object = {}) => goes({ cap: 'sonnet', settings: { policy: { availableModels, modelOverrides: own }, user: { modelOverrides: user } } }, OPUS)
+  const families = ['opus', 'sonnet']
+  for (const to of ['deploy-7', 'corpsonnetx', 'corp-haiku-x']) assert.deepEqual([at(families, { [SONNET]: to }), at(families, {}, { [SONNET]: to })], ['sonnet', SONNET], to)
+  assert.deepEqual([at(families, {}, { [SONNET]: 'corp-sonnet-x' }), at(families, { 'claude-sonnet-5-5': 'deploy-7' }, { [SONNET]: 'deploy-8' })], ['sonnet', SONNET])
+  assert.equal(at(families, { [SONNET]: 'corp-opus-x' }), 'stopped', 'a stronger family\'s')
+  // A list that names the target alone leaves the family's other versions blocked, one of which the alias may run.
+  assert.equal(at(['opus', 'deploy-5'], { 'claude-sonnet-5-5': 'deploy-5' }), 'deploy-5')
 })
 
 test('a name sent is judged by every override it could match, whichever way the version is spelled', () => {
