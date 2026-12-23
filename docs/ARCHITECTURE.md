@@ -163,6 +163,8 @@ Sessions and hooks write at the same time. The mod writes with a version and tri
 
 **A failure lets the event go on.** Each handler in `router.ts` has a `.catch` that passes the event on as it came, so a bug costs routing and never a session. The exceptions hold the limits. A failed `turn.step` still holds a request by its model's name, and a failed compaction is skipped under a limit.
 
+**No hook sets `onFailure: "block"`.** Claude Code offers it to stop a call when its hook fails. It can't be set for a limit alone, so a computer without `sh` would refuse every agent, also with no limit set and where the mod runs. `guard.sh` stands in for the router instead.
+
 **A project's settings that can't be read refuse the start.** They could run a model name on another model, so a guess could pass the user's limits.
 
 **Every call gets a model written on it.** Once a limit or the session's model is known, a call that names none gets one. Claude Code runs the call's model before any agent file's, so the limit holds even where the router misread the file.

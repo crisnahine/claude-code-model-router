@@ -33,7 +33,7 @@ export type Hook = {
 }
 export async function hookOf(host: Host, input: Dict, now: number): Promise<Hook> {
   const text = (value: unknown): string | null => (typeof value === 'string' && value ? value : null)
-  const place = await placeOf(host, host.env.CLAUDE_PROJECT_DIR || text(input.session_root_dir) || text(input.cwd) || process.cwd())
+  const place = await placeOf(host, host.env.CLAUDE_PROJECT_DIR || text(input.cwd) || process.cwd())
   const level = isDict(input.effort) ? input.effort.level : host.env.CLAUDE_EFFORT
   return {
     host, input, place, now, store: new Store(host.env.CLAUDE_PLUGIN_DATA || join(place.plugins, 'data/model-router'), input.session_id),

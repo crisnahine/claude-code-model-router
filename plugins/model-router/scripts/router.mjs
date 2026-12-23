@@ -2991,7 +2991,7 @@ var Store = class {
 var OWN2 = ["scout", "implementer", "verifier", "architect", "reviewer"].map((name) => `model-router:${name}`);
 async function hookOf(host2, input, now) {
   const text2 = (value) => typeof value === "string" && value ? value : null;
-  const place = await placeOf(host2, host2.env.CLAUDE_PROJECT_DIR || text2(input.session_root_dir) || text2(input.cwd) || process.cwd());
+  const place = await placeOf(host2, host2.env.CLAUDE_PROJECT_DIR || text2(input.cwd) || process.cwd());
   const level = isDict(input.effort) ? input.effort.level : host2.env.CLAUDE_EFFORT;
   return {
     host: host2,
