@@ -10,7 +10,7 @@ import type { Answered } from './results'
 
 export const EDITS: readonly string[] = ['Edit', 'Write', 'NotebookEdit']
 export const SHELLS: readonly string[] = ['Bash', 'PowerShell']
-const LOOKS: readonly string[] = ['Read', 'Grep', 'Glob', 'NotebookRead', ...SHELLS]
+const LOOKS: readonly string[] = ['Read', 'Grep', 'Glob', ...SHELLS]
 const MOST = 200 // changed files looked at after one shell call
 
 type Ran = { tool: string; agentId?: string; isReadOnly?: boolean; command?: unknown; file_path?: unknown; notebook_path?: unknown }

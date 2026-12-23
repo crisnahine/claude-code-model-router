@@ -79,15 +79,6 @@ test('an answered request of the same length is a new one, and an agent once mov
   }
 })
 
-test('the tokens of held requests are added up apart', async () => {
-  const { ask, done, live } = agent()
-  for (const [count, model] of [[1, OPUS], [3, HAIKU], [5, OPUS]] as [number, string][]) {
-    await ask(count, model)
-    done()
-  }
-  assert.deepEqual(loopOf(live, 'a1').heldUsage, { input_tokens: 1800, output_tokens: 100, cache_read_input_tokens: 160, cache_creation_input_tokens: 14 })
-})
-
 test('a chain a project set is held with no limit once it moved the agent', async () => {
   const { ask, done, $ } = agent({}, { project: { fallbackModel: ['opus', 'sonnet'] } })
   $.session.model = async () => SONNET

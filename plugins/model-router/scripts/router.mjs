@@ -3548,7 +3548,7 @@ async function logOf(path, since = 0, most = WHOLE) {
 // classic/runs.ts
 var EDITS = ["Edit", "Write", "NotebookEdit"];
 var SHELLS2 = ["Bash", "PowerShell"];
-var LOOKS = ["Read", "Grep", "Glob", "NotebookRead", ...SHELLS2];
+var LOOKS = ["Read", "Grep", "Glob", ...SHELLS2];
 var READS = /^\s*(?:cat|head|tail|ls|pwd|wc|grep|rg|git\s+(?:status|diff|log|show))\b[^>;&|`$]*$/;
 var MOST2 = 200;
 var SIBLINGS = 20;

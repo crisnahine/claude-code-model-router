@@ -20,7 +20,7 @@ import type { End } from './store'
 
 const EDITS = ['Edit', 'Write', 'NotebookEdit']
 const SHELLS = ['Bash', 'PowerShell']
-const LOOKS = ['Read', 'Grep', 'Glob', 'NotebookRead', ...SHELLS]
+const LOOKS = ['Read', 'Grep', 'Glob', ...SHELLS]
 const READS = /^\s*(?:cat|head|tail|ls|pwd|wc|grep|rg|git\s+(?:status|diff|log|show))\b[^>;&|`$]*$/ // a command that surely changes nothing
 const MOST = 200 // changed files looked at after one run
 const SIBLINGS = 20 // other agents' transcripts looked at
