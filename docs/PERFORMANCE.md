@@ -25,7 +25,7 @@ Three things take longer, and the script doesn't time them:
 
 - The mod waits up to two seconds for Claude Code's settings. A source that misses that is read without waiting from then on.
 - With `verify_gate` on, the result of an agent's shell command waits until the mod knows which files changed in the Git working copy, and it looks at up to 200 of them. A command Claude Code marks as read-only skips this.
-- Under a limit, the mod asks for the summary itself when an agent it holds to another model runs out of room. That request takes the place of Claude Code's own.
+- Under a limit, the mod asks for the summary itself when a request of an agent it holds to another model was too long. That request takes the place of Claude Code's own.
 
 The pane reads the agents once a second, only while it is drawn and an agent works.
 

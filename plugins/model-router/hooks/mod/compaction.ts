@@ -1,11 +1,11 @@
-// Claude Code sends the request that compacts an agent's conversation on the agent's own model, and no `turn.step` hook hears it. So
-// where an agent's requests are held, its summary is made here, on the model they go out on.
+// No `turn.step` hook hears the request that compacts an agent's conversation. Claude Code sends it on the model of the agent's last
+// answer, so on a held one. After a request that was too long it sends it on the agent's own model, and before the first request there
+// is no other. So under a limit the summary after the one is made here, and the other waits for the first request.
 import type { EngineInterface, SessionCompactInput, SessionCompactResult, SessionMessage } from 'claude-code'
 import { loopOf, toast } from './live'
 import type { Live, Loop } from './live'
 import { added, hold } from './requests'
 
-const TRIES = 3 // summaries of one agent that may fail in a row before no more are asked for in its turn
 const TIMEOUT = 600_000 // a provider ends a request at ten minutes
 const FILES = 20 // the files a summary names
 
@@ -84,7 +84,6 @@ ${summary}
   'The messages after this one are the latest of that conversation, kept as they were. The summary was written without them, so something it calls undone may be done in them. Go on with the work from there, without asking the user anything and without mentioning the summary.'].join('\n')
 }
 
-
 /** The compaction of an agent's conversation with its summary made on `model`, or why there is none. `from` sends the agent's own request
  *  again with the prompt after it, as Claude Code's own compaction does. Never throws. */
 async function compactOn($: EngineInterface, loop: Loop, { agentId, messages, instructions }: SessionCompactInput & { agentId: string }, model: string): Promise<SessionCompactResult | string> {
@@ -122,22 +121,24 @@ export const notCompacted = (why: string): string =>
   `Model Router did not compact this agent's conversation, since Claude Code would do it on a model outside max_tier or min_tier and no summary could be made inside them: ${why}.`
 
 /** Compacts an agent's conversation. One this mod saw no request of, as a fork that starts long or after a reload of the mod, is judged
- *  by the model it is listed on. */
+ *  by the model it is listed on. A skip ends the agent. */
 export async function compactAgent($: EngineInterface, live: Live, e: SessionCompactInput & { agentId: string },
   next: (e: SessionCompactInput) => Promise<SessionCompactResult>): Promise<SessionCompactResult> {
   const loop = loopOf(live, e.agentId)
-  const held = loop.held === undefined ? await hold($, live, { model: await modelOf($, e.agentId), first: null, sent: null, again: false }) : loop.held
+  const isUnseen = loop.held === undefined
+  const held = isUnseen ? await hold($, live, { model: await modelOf($, e.agentId), first: null, sent: null, again: false }) : loop.held
   if (!held) return next(e)
   // Nothing waits on a precomputed one: the summary is made when it is needed.
   if (e.trigger === 'precompute') return { skip: notCompacted('it is made when the conversation is full') }
-  const [failed, before] = [loop.failed ?? 0, loop.summaries]
-  const made = 'answer' in held ? 'no model inside them can be named' : failed >= TRIES ? `${TRIES} summaries in a row failed` : await compactOn($, loop, e, held.model)
+  // Left as it is, the next request goes out on the held model, and a summary it still needs is made there.
+  if (isUnseen) return { messages: e.messages }
+  if (loop.count === null) return next(e)
+  const made = 'answer' in held ? 'no model inside them can be named' : await compactOn($, loop, e, held.model)
   if (typeof made !== 'string') {
-    Object.assign(loop, { failed: null, count: null })
+    loop.count = null
     return made
   }
   const text = notCompacted(made)
-  if (loop.failed === null) toast($, text)
-  loop.failed = failed + Number(loop.summaries !== before) // one Claude Code never sent is no try
+  toast($, text)
   return { skip: text }
 }

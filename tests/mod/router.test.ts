@@ -400,7 +400,8 @@ test('the settings hooks are told to stand aside, and the person reads what move
 
 test('an agent\'s compaction that breaks down is skipped under a limit, not made on a model outside it', async () => {
   const compact = async (options: object) => {
-    const { fire } = await play({ options })
+    const { fire, step } = await play({ options })
+    await step({ agentId: 'a1' }, { usage: null }) // too long, so it got no answer
     return fire('session.compact', { agentId: 'a1', trigger: 'auto', messages: null }, async () => 'compacted')
   }
   assert.match((await compact({ max_tier: 'haiku' })).skip, /did not compact this agent's conversation.*the plugin failed\.$/)

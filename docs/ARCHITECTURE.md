@@ -78,7 +78,7 @@ Core starts nothing, reads no file and calls no Claude Code function. Each path 
 2. **The agent is about to start** (`agent.spawn`, `spawns.ts`). `look` reads the settings, the options and model health. `routeCall` decides. The mod then sets the model, adds the start note to the brief, or refuses the call with a reason for Claude.
 3. **Its turn starts** (`turn.start`). The first request can go out before the start has returned the agent's ID. The effort is then found by the prompt the agent starts with.
 4. **Each request goes out** (`turn.step`, `requests.ts`). The step guard holds its model to the limits, and the effort is set here, since a start can't set one.
-5. **Its conversation is compacted** (`session.compact`, `compaction.ts`). No `turn.step` hears the request that makes the summary. Where the agent's requests are held to another model, the mod makes the summary itself on that model.
+5. **Its conversation is compacted** (`session.compact`, `compaction.ts`). No `turn.step` hears the request that makes the summary. Claude Code sends it on the model of the agent's last answer, which was held. After a request that was too long it takes the agent's own model, so the mod makes that summary itself, on the held one. Before an agent's first request the mod leaves the conversation as it is, and that request goes out held.
 6. **Its turn ends** (`turn.complete`, `ends.ts`). The mod records the usage, and the model and effort of the last request, which a redo climbs from.
 7. **The call returns** (`results.ts`). A model error counts against the model's health and brings Claude the offer of another one. The main conversation gets the lines that wait for it, such as the one on unchecked work.
 
@@ -198,7 +198,7 @@ An override file with a newer `schema` is read as far as this release understand
 
 ## What the plugin never does
 
-- It makes no network call of its own. The mod asks Claude Code for one kind of model request, the summary for a held agent.
+- It makes no network call of its own. The mod asks Claude Code for one kind of model request, the summary for a held agent whose request was too long.
 - It approves no tool call. No hook answers `permissionDecision: "allow"`.
 - It changes nothing of an Agent call but the model and the effort, and adds the start note after the brief.
 - It writes no setting but its own `session_check`, when the person asks for that. `/model` and `/effort` run only for a setup the person picks.

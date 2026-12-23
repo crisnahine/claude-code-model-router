@@ -61,10 +61,7 @@ export function added(total: ModelUsage | null, more: ModelUsage): ModelUsage {
 /** An agent's request is over. */
 export function requestDone(live: Live, agentId: string, done: Pick<TurnStepResult, 'usage' | 'stopReason'> | undefined): void {
   const loop = loopOf(live, agentId)
-  if (!done?.usage) {
-    loop.failed = null // a full conversation gets no answer either, and only a summary can save it
-    return
-  }
+  if (!done?.usage) return
   if (loop.held) loop.heldUsage = added(loop.heldUsage, done.usage)
   // Only a request that got no answer, or a refusal, is sent again: after a compaction a new one can be as long as this one.
   if (done.stopReason !== 'refusal') loop.count = null

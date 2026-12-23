@@ -110,7 +110,7 @@ test('with routing off nothing is held, and nothing stands for the next compacti
   await compact()
   assert.equal(seen.own.length, 1)
   live.book = { ...live.book, switched: null }
-  assert.ok((await compact()).messages[0].text)
+  assert.deepEqual((await compact()).messages, exchanges(4), 'its next request is held first')
 })
 
 test('where the machine can\'t be read a limit holds by the request\'s own name', async () => {
@@ -128,7 +128,7 @@ test('an answered request reads as the model\'s whole reply', () => {
   assert.deepEqual(steps.next(), { done: true, value: { turnId: 't', index: 2, answer: 'Stopped.', toolUses: [], stopReason: 'end_turn', usage: null } })
 })
 
-test('a held agent is compacted on the model its requests go out on', async () => {
+test('a held agent whose request was too long is compacted on the model its requests go out on', async () => {
   const { ask, compact, seen, live } = agent(undefined, { policy: { availableModels: [OPUS, 'claude-sonnet-5-5'] } })
   await ask(9)
   const messages = exchanges(4)
@@ -142,6 +142,7 @@ test('a held agent is compacted on the model its requests go out on', async () =
   assert.match(summary.text, /The task and its state/)
   assert.doesNotMatch(summary.text, /notes|<summary>/)
   assert.deepEqual(kept, messages.slice(6))
+  await ask(9)
   await compact(messages)
   assert.deepEqual(loopOf(live, 'a1').summaries, { model: 'claude-claude-sonnet-5-5-5-6', input_tokens: 1800, output_tokens: 100, cache_read_input_tokens: 160, cache_creation_input_tokens: 14 })
 })
@@ -155,14 +156,23 @@ test('a compaction inside the limits, or with none, is Claude Code\'s own', asyn
   }
 })
 
+test('once a held agent got an answer, the summary is Claude Code\'s own, which it makes on that answer\'s model', async () => {
+  const { ask, done, compact, seen } = agent()
+  await ask(9)
+  done()
+  await compact()
+  assert.deepEqual([seen.own.length, seen.asked.length], [1, 0])
+})
+
 test('an agent no request was seen of is judged by the model it is listed on, else the session\'s', async () => {
   const listed = agent()
   listed.on.agents = [{ id: 'a1', model: HAIKU }]
   await listed.compact()
   assert.equal(listed.seen.own.length, 1)
   const unlisted = agent()
-  await unlisted.compact()
-  assert.equal(unlisted.seen.asked[0].model, 'sonnet')
+  // Nothing of it can be read before its first request, as for a fork of a full conversation, and a skip would end it.
+  assert.deepEqual((await unlisted.compact()).messages, exchanges(4))
+  assert.deepEqual([unlisted.seen.asked, unlisted.seen.own], [[], []])
   assert.deepEqual(await unlisted.ask(9), { model: 'sonnet' })
 })
 
@@ -195,7 +205,7 @@ test('a conversation too long to send is summarized up to its middle', async () 
   }
 })
 
-test('a summary that can\'t be made skips the compaction and tells the person why, once', async () => {
+test('a summary that can\'t be made skips the compaction and tells the person why', async () => {
   const empty = (): object => ({ isAnswered: false, reason: 'empty-reply', usage: TOKENS })
   const cases: [RegExp, (its: ReturnType<typeof agent>) => void][] = [
     [/529/, ({ on }) => { on.complete = failing(529) }], [/no response/, ({ on }) => { on.complete = failing(null) }],
@@ -211,7 +221,6 @@ test('a summary that can\'t be made skips the compaction and tells the person wh
     const done = await its.compact()
     assert.match(done.skip, why)
     assert.match(done.skip, /^Model Router [^\n]*max_tier[^\n]*$/)
-    await its.compact()
     assert.deepEqual([its.seen.toasts, its.seen.own], [[done.skip], []])
   }
 })
@@ -221,37 +230,13 @@ test('one exchange, a limit no model fits and a precomputed compaction ask for n
   await one.ask(9)
   assert.match((await one.compact(exchanges(1))).skip, /exchange/)
   const none = agent(undefined, { policy: { availableModels: ['opus'] } })
+  await none.ask(9)
   assert.match((await none.compact()).skip, /no model/)
   const early = agent()
   await early.ask(9)
   assert.match((await early.compact(exchanges(4), { trigger: 'precompute' })).skip, /when the conversation is full/)
   assert.deepEqual(early.seen.toasts, [])
   for (const { seen } of [one, none, early]) assert.deepEqual([seen.asked, seen.own], [[], []])
-})
-
-test('three failed summaries in a row end the tries, until one works or a request gets no answer', async () => {
-  const { ask, done, compact, on, seen } = agent()
-  const tries = async (): Promise<number> => {
-    const before = seen.asked.length
-    on.complete = failing(529)
-    for (let i = 0; i < 5; i++) await compact()
-    return seen.asked.length - before
-  }
-  await ask(9)
-  assert.equal(await tries(), 3)
-  done()
-  assert.equal(await tries(), 0, 'an answered request changes nothing')
-  done(null, null)
-  on.complete = failing(529)
-  await compact()
-  on.complete = reply()
-  assert.ok((await compact()).messages)
-  assert.equal(await tries(), 3, 'one that works starts the count over')
-  done(null, null)
-  on.complete = () => { throw new Error('never sent') }
-  for (let i = 0; i < 5; i++) assert.match((await compact()).skip, /refused/)
-  on.complete = reply()
-  assert.ok((await compact()).messages, 'a summary Claude Code never sent is no try')
 })
 
 test('after a compaction a request of the same length is a new one', async () => {
@@ -275,5 +260,6 @@ test('a summary holds no reminder tag, and names the files and the transcript', 
   assert.doesNotMatch(text, /\/work\/f3\.ts/, 'its row is kept')
   assert.match(text, /\/home\/p\/s1\/subagents\/agent-a1\.jsonl/)
   on.files = []
+  await ask(9)
   assert.doesNotMatch((await compact(messages)).messages[0].text, /jsonl/)
 })

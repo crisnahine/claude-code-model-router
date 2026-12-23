@@ -115,7 +115,7 @@ The pane also shows it, from memory. If descriptions may hold sensitive words, t
 ## What it sends
 
 - **No connection of its own.** No shipped file holds a way to open one, and the manifest asks for no network. Test: `test_nothing_shipped_opens_a_connection`.
-- **One kind of model request, through Claude Code.** Under a limit, the mod makes the summary of an agent's full conversation itself when the agent's requests are held to another model. It goes to the provider and account your session uses. Tests: Node "a held agent is compacted on the model its requests go out on". Node "a compaction inside the limits, or with none, is Claude Code's own".
+- **One kind of model request, through Claude Code.** Under a limit, the mod makes the summary of an agent's conversation itself when a request was too long and the agent's requests are held to another model. It goes to the provider and account your session uses. Tests: Node "a held agent whose request was too long is compacted on the model its requests go out on". Node "a compaction inside the limits, or with none, is Claude Code's own". Node "once a held agent got an answer, the summary is Claude Code's own, which it makes on that answer's model".
 - **Notes to Claude**, which go to your model provider with the conversation. [PERFORMANCE.md](PERFORMANCE.md#in-context) lists each with its size.
 
 ## Whom the router trusts
@@ -193,7 +193,7 @@ The mod and the settings hooks share one decision. A test sends 6,000 random cal
 | A workflow stage | At its start and at each request | **Measured** |
 | A model nobody can place | Counts as the strongest under `max_tier`. Under `min_tier` alone it is left | Node "a model nothing places counts as the strongest under a cap, and is left under a floor alone" |
 | A `fallbackModel` chain | Only an entry inside the limits is used, else the agent stops | Node "a request sent again or moved off the first model takes a chain model inside the limits, else the agent stops" |
-| The summary of a full conversation | Made on a model inside, or not at all | Node "a summary that can't be made skips the compaction and tells the person why, once". Node "an agent's compaction that breaks down is skipped under a limit, not made on a model outside it" |
+| The summary of a full conversation | Made on a model inside, or not at all | Node "a summary that can't be made skips the compaction and tells the person why". Node "an agent's compaction that breaks down is skipped under a limit, not made on a model outside it" |
 | A failure of the router itself | The limit holds by the request's own model name | Node "where the machine can't be read a limit holds by the request's own name". Node "an agent with a user limit and a broken machine still goes out inside it, and any other call goes on as it came". Node "with nothing read, a request is held by its own name" |
 
 `availableModels` can leave no model inside your limits. Then an agent over `max_tier` stops, and one under `min_tier` goes on: Node "the name sent is one the lists permit, and with none the agent stops only over the cap".
@@ -238,7 +238,7 @@ It refuses whatever it can't tell is inside, and says how to go on.
 | A deployment name you gave to a family | The router takes your word that `my-deployment` is Sonnet | Node "a name the user points a family at is placed there, and one a project does is not" |
 | Settings that move a family onto one that is moved itself, or an exact ID to a model below `min_tier` | The call can land outside. The random check leaves both out as known gaps | **Untested** |
 
-Where Claude Code loads its built-in guard, a user's mod doesn't hear of a compaction ([hooks that don't run](https://code.claude.com/docs/en/plugins/mods/admin.md#know-which-hooks-of-a-users-mod-dont-run)). It loads with managed settings, or with a Team or Enterprise login. The summary of a held agent then goes out on the agent's own model (**untested**).
+Where Claude Code loads its built-in guard, a user's mod doesn't hear of a compaction ([hooks that don't run](https://code.claude.com/docs/en/plugins/mods/admin.md#know-which-hooks-of-a-users-mod-dont-run)). It loads with managed settings, or with a Team or Enterprise login. The summary of a held agent is then Claude Code's own. It goes out on the model of the agent's last answer, or on the agent's own model after a prompt that was too long and before its first request (**measured** without the guard).
 
 ### Only where mods are blocked
 

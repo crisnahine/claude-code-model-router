@@ -34,7 +34,7 @@ In the published [benchmark](BENCHMARKS.md), Model Router solved 95 of 96 runs a
 
 ## Does it cost anything?
 
-The plugin is free and makes no model call of its own, with one exception: under a limit, it makes the summary of an agent that ran out of room, in place of Claude Code's. The agents Claude starts bill to your plan or API account as usual. The check before a turn ends costs one more turn when it asks. [PERFORMANCE.md](PERFORMANCE.md) has the time the plugin takes, and [BENCHMARKS.md](BENCHMARKS.md) holds the cost and quality results.
+The plugin is free and makes no model call of its own, with one exception: under a limit, it can make the summary of an agent whose request was too long, in place of Claude Code's. The agents Claude starts bill to your plan or API account as usual. The check before a turn ends costs one more turn when it asks. [PERFORMANCE.md](PERFORMANCE.md) has the time the plugin takes, and [BENCHMARKS.md](BENCHMARKS.md) holds the cost and quality results.
 
 ## What does it add to the context?
 

@@ -48,7 +48,6 @@ export type Loop = {
   held: Hold | undefined // what its last request was held to; undefined for one this mod saw no request of
   heldUsage: ModelUsage | null // the tokens of this turn's held requests
   summaries: (ModelUsage & { model: string }) | null // the tokens of the summaries made for it here
-  failed: number | null // summaries that failed in a row, null before the first
 }
 export type Live = {
   options: PluginOptions
@@ -92,7 +91,7 @@ export function remember<V>(map: Map<string, V>, key: string, value: V): V {
 }
 
 export const loopOf = (live: Live, agentId: string): Loop => live.loops.get(agentId) ?? remember(live.loops, agentId, {
-  agent: null, first: null, models: [], effort: null, count: null, sent: null, startedAt: 0, hasRead: false, wrote: new Set(), spent: null, isCounted: false, held: undefined, heldUsage: null, summaries: null, failed: null,
+  agent: null, first: null, models: [], effort: null, count: null, sent: null, startedAt: 0, hasRead: false, wrote: new Set(), spent: null, isCounted: false, held: undefined, heldUsage: null, summaries: null,
 })
 
 /** This session's options that need nothing read. */
