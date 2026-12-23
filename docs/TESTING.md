@@ -12,7 +12,7 @@ Every change passes these gates before it is merged. Run each from the repositor
 | Mod tests | `node --experimental-strip-types --test "tests/mod/*.test.ts"` | The router's decisions, the mod, the drawings and the settings hooks, with a stand-in for Claude Code. CI: Node.js 22 on the three systems |
 | Bundle | `sh tools/bundle.sh --check` | `scripts/router.mjs` is what `classic/` builds to |
 | Type check | `sh tests/mod/typecheck.sh` | The mod, the settings hooks and their tests against Claude Code's published mod types, pinned to a commit |
-| Plugin validate | `claude plugin validate --strict .` and `claude plugin validate --strict plugins/model-router` | The marketplace and the plugin, with warnings as errors, on both supported versions |
+| Plugin validate | `claude plugin validate --strict .` and `claude plugin validate --strict plugins/model-router` | The marketplace and the plugin, with warnings as errors |
 | Render tests | `claude plugin test plugins/model-router` | The line under an Agent call, the pane, the status line, the agent rows and the command's answer, drawn by Claude Code's own test kit on Claude Code 2.1.357 in CI's `validate` job |
 | Version | `python3 tools/plugin_version.py origin/main` | A change to the plugin sets a new version |
 | Docs | `python3 tools/docs_assets.py --check` | Every generated file and block is current |

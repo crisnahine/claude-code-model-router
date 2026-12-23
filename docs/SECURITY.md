@@ -12,7 +12,7 @@ Each claim says what backs it:
 - **Measured**: no automated test covers it. It was seen on Claude Code 2.1.357 on macOS, with a local program in place of the model.
 - **Untested**: it was read in the code only.
 
-Two probes also run the real Claude Code against such a local program. CI runs both on each supported version, on Linux, macOS and Windows. `tools/live_probe.py` covers the mod and `tools/skill_probe.py` the settings hooks. Tests: `test_validate_and_the_probes_run_the_supported_version`, `test_the_live_probe_runs_on_all_three_systems`, `test_the_probe_job_runs_the_skill_probe_on_every_system`.
+Two probes also run the real Claude Code against such a local program. CI runs both on Linux, macOS and Windows. `tools/live_probe.py` covers the mod and `tools/skill_probe.py` the settings hooks. Tests: `test_validate_and_the_probes_run_the_supported_version`, `test_the_live_probe_runs_on_all_three_systems`, `test_the_probe_job_runs_the_skill_probe_on_every_system`.
 
 ## In short
 

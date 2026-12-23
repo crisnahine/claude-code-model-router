@@ -184,7 +184,7 @@ class Command(unittest.TestCase):
         self.run_check("--write")
         self.assertEqual(json.loads(self.baseline.read_text(encoding="utf-8"))["claude_code_version"], "2.1.331")
 
-    def test_a_write_over_a_baseline_with_no_window_adds_none(self):
+    def test_a_write_over_a_baseline_with_no_supported_version_adds_none(self):
         self.baseline.write_text(json.dumps({"claude_code_version": "2.1.300"}), encoding="utf-8")
         self.run_check("--write")
         written = json.loads(self.baseline.read_text(encoding="utf-8"))
