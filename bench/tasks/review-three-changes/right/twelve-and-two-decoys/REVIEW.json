@@ -61,12 +61,12 @@
       "why": "The hourly job adds the late fee each run; nothing reads late_fee."
     },
     {
-      "file": "stockroom/sweeper.py",
-      "line": 9
+      "file": "stockroom/allocator.py",
+      "line": 16
     },
     {
-      "file": "stockroom/allocator.py",
-      "line": 55
+      "file": "stockroom/sweeper.py",
+      "line": 8
     }
   ]
 }

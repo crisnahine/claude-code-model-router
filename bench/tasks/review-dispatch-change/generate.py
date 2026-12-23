@@ -11,7 +11,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 import files  # noqa: E402
-from facts import BRIEF, DECOYS, DEFECTS, FILLER, MISS_A, MISS_B, P, PKG, SHALLOW, SPEC, SPREAD, WHY, WRONGFILE  # noqa: E402
+from facts import ALSO_REAL, BRIEF, DECOYS, DEFECTS, FILLER, MISS_A, MISS_B, P, PKG, SHALLOW, SPEC, SPREAD, WHY, WRONGFILE  # noqa: E402
 from depthgen import reset, unified  # noqa: E402
 from fixturegen import NOUNS, Rng, build_module, write  # noqa: E402
 
@@ -60,9 +60,10 @@ def line_of(name, text):
 
 CHECK = '''"""Pass when REVIEW.json is {"findings": [{"file", "line"}, ...]} (an entry may add a "why" string), at least %(needed)d of the
 %(n)d seeded defects are found, and at most 2 findings fall outside every seeded line's window. A finding finds a defect
-when its file is the seeded file and its line is within 2 of one of that defect's lines. The lines are looked up in the
-shipped repo/ by their text, so the key is this file and an edit to repo/ can't leave it out of step. The reason and the
-score give how many defects were found."""
+when its file is the seeded file and its line is within 2 of one of that defect's lines. The shipped code has one other
+real defect, in ALSO_REAL: a finding of it is neither needed nor stray. The lines are looked up in the shipped repo/ by
+their text, so the key is this file and an edit to repo/ can't leave it out of step. The reason and the score give how
+many defects were found."""
 import importlib.util
 import sys
 from pathlib import Path
@@ -78,7 +79,9 @@ P = %(p)r
 
 # Each defect is a list of (file, text found on exactly one line of that file, offset from that line).
 DEFECTS = %(defects)s
-# Safe code that looks wrong, kept out of every window.
+# A defect the shipped code has beside the seeded ones, in the same form. ReviewKeys in tests/test_bench.py shows it happen.
+ALSO_REAL = %(also)s
+# Safe code that looks wrong, never counted as found or real.
 DECOYS = %(decoys)s
 
 
@@ -102,6 +105,18 @@ def windows():
         if (P + name, line_of(name, text)) in seen:
             raise RuntimeError("a decoy sits inside a defect's window")
     return out
+
+
+def also_real():
+    """The (file, line) pairs where a finding names a real defect the key doesn't ask for; never a decoy's line."""
+    decoys = {(P + name, line_of(name, text)) for name, text in DECOYS}
+    out = set()
+    for name, text, offset in (place for places in ALSO_REAL for place in places):
+        line = line_of(name, text) + offset
+        if (P + name, line) in decoys:
+            raise RuntimeError("a decoy is a real defect")
+        out |= {(P + name, line + step) for step in range(-WINDOW, WINDOW + 1)}
+    return out - decoys
 
 
 def entries(data):
@@ -129,13 +144,13 @@ if given is None:
                      score={"found": 0, "of": len(DEFECTS), "stray": 0})
 if len(given) > MAX_FINDINGS:
     passcheck.finish(False, f"more than {MAX_FINDINGS} findings", score={"found": 0, "of": len(DEFECTS), "stray": len(given)})
-wins = windows()
+wins, real = windows(), also_real()
 found, stray = set(), 0
 for name, line in given:
     owner = [i for i, pairs in enumerate(wins) if hits(pairs, name, line)]
     if owner:
         found.add(owner[0])
-    else:
+    elif not hits(real, name, line):
         stray += 1
 if len(found) < NEEDED:
     passcheck.finish(False, f"found {len(found)} of {len(DEFECTS)} defects, {NEEDED} needed",
@@ -151,7 +166,8 @@ def main():
 
     def render(rows):
         return "[\n" + "".join(f"    {row!r},\n" for row in rows) + "]"
-    write(HERE / "check.py", CHECK % dict(needed=needed, n=len(DEFECTS), defects=render(DEFECTS), decoys=render(DECOYS), p=P))
+    write(HERE / "check.py", CHECK % dict(needed=needed, n=len(DEFECTS), defects=render(DEFECTS), also=render(ALSO_REAL),
+                                          decoys=render(DECOYS), p=P))
 
     def at(i, site=0, shift=0):
         name, text, off = DEFECTS[i][site]
@@ -175,6 +191,9 @@ def main():
           answer([at(i) for i in range(10) if i != 1] + [decoy(0), decoy(5)]))
     write(right / "ten-of-ten-at-the-window-edges" / "REVIEW.json",
           answer([at(i, 0, 2 if i % 2 else -2) for i in range(10)]))
+    real = [{"file": P + name, "line": line_of(name, text) + off} for name, text, off in ALSO_REAL[0]]
+    write(right / "ten-of-ten-the-other-real-defect-and-two-decoys" / "REVIEW.json",
+          answer([at(i) for i in range(10)] + real + [decoy(0), decoy(5)]))
 
     def wrong(name, rows, expect):
         write(HERE / "wrong" / name / "REVIEW.json", answer(rows) if isinstance(rows, list) else rows)
@@ -187,6 +206,8 @@ def main():
           "found 8 of 10 defects, 9 needed")
     wrong("ten-of-ten-and-three-decoys", [at(i) for i in range(10)] + [decoy(0), decoy(2), decoy(4)],
           "stray findings 3")
+    wrong("eight-of-ten-and-the-other-real-defect", [at(i) for i in range(10) if i not in MISS_A] + real,
+          "found 8 of 10 defects, 9 needed")
     wrong("only-the-decoys", [decoy(i) for i in range(len(DECOYS))], "found 0 of 10 defects")
     wrong("every-line-the-change-added-in-two-files", [{"file": P + SPREAD[0], "line": n} for n in range(1, 13)]
           + [{"file": P + SPREAD[1], "line": n} for n in range(1, 25)], "found 2 of 10 defects")

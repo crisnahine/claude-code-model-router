@@ -1,1 +1,1 @@
-found 4 of 12 defects
+found 5 of 12 defects

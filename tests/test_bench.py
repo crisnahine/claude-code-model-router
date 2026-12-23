@@ -2899,6 +2899,139 @@ class KnownAnswers(unittest.TestCase):
                     self.assertNotEqual(*trees)
 
 
+def review_key(task_id):
+    """A review check's tables and functions, without the lines that grade an answer."""
+    path = run.BENCH / "tasks" / task_id / "check.py"
+    names = {"__file__": str(path), "__name__": "key"}
+    exec(compile(path.read_text(encoding="utf-8").split("\ndata = passcheck.answer(")[0], str(path), "exec"), names)
+    return names
+
+
+class ReviewKeys(unittest.TestCase):
+    """A review's key lists the real defects its shipped code has beside the seeded ones, so naming one isn't a stray
+    finding. Each is made to happen here on the shipped code, by the order of ALSO_REAL in the task's check."""
+
+    STOCK = """
+import threading
+from stockroom import allocator, credit_notes, invoicing, late_fees, purchasing, receiving, stock_cache, sweeper
+from stockroom.errors import Refused
+from stockroom.feeds import aldermere_prices
+from stockroom.payments import Processor
+from stockroom.store import Store
+from stockroom.suppliers import Supplier
+s, NOW, LATER = Store(), 10**12, 10**12 + 40 * 24 * 60 * 60 * 1000
+s.add_sku("a", 50, 1000), s.add_customer("c")
+BOSS = {"name": "bo", "role": "approver"}
+class Meet:
+    '''A lock, or a table with a lookup, that two threads must both have come to before either gets it.'''
+    def __init__(self, under): self.under, self.both = under, threading.Barrier(2, timeout=20)
+    def __enter__(self): self.both.wait(); return self.under.__enter__()
+    def __exit__(self, *exc): return self.under.__exit__(*exc)
+    def get(self, key): self.both.wait(); return self.under.get(key)
+def together(*calls):
+    raised = []
+    def one(call):
+        try: call()
+        except Exception as exc: raised.append(type(exc).__name__)
+    threads = [threading.Thread(target=one, args=(call,)) for call in calls]
+    [t.start() for t in threads], [t.join(30) for t in threads]
+    return raised
+def paid(*lines):
+    [s.record_shipment("c", *line) for line in lines]
+    inv, processor = invoicing.issue(s, "c", NOW), Processor()
+    return invoicing.pay(s, processor, inv["id"], "4" * 16, NOW), processor
+"""
+    # (the shipped code's modules and what the proofs share, [(what goes wrong, code that sets `got`, got as shipped)])
+    PROOFS = {
+        "review-three-changes": (STOCK, [
+            ("5 units held once are given back twice, by a sweep and a cancel", """
+res = allocator.reserve(s, "O", [("a", 5)], NOW)[0]
+s._sku_locks["a"] = Meet(s._sku_locks["a"])
+together(lambda: sweeper.sweep(s, LATER), lambda: allocator.release(s, res["id"]))
+got = s.skus["a"]["reserved"]""", -5),
+            ("two sweeps of one backorder: one of them dies", """
+s.shipments["a"] = {"leaves_at": LATER - 1, "qty": 60}
+allocator.reserve(s, "O", [("a", 60)], NOW)
+s.shipments = Meet(s.shipments)
+got = together(lambda: sweeper.sweep_backorders(s, LATER), lambda: sweeper.sweep_backorders(s, LATER))""", ["ValueError"]),
+            ("one unit of `a` was billed and is paid back twice, on two notes and within one", """
+inv, processor = paid(("a", 1, 1000), ("b", 1, 1000))
+notes = [credit_notes.issue(s, processor, inv["id"], [("a", 1)], NOW)["goods"] for _ in range(2)]
+got = [sum(notes), credit_notes.returned_goods(inv, [("a", 1), ("a", 1)])]""", [2000, 2000]),
+            ("units billed at 500 and at 3000 come back at 500 each", """
+inv, processor = paid(("a", 1, 500), ("a", 1, 3000))
+got = credit_notes.returned_goods(inv, [("a", 2)])""", 1000),
+            ("a fee added while the card is charged is on a paid invoice and was never charged", """
+class Slow(Processor):
+    def charge(self, *args, **kwargs):
+        charge = super().charge(*args, **kwargs)
+        late_fees.apply(s, LATER)  # the hourly job, on its own thread
+        return charge
+s.record_shipment("c", "a", 1, 1000)
+processor, inv = Slow(), invoicing.issue(s, "c", NOW)
+invoicing.pay(s, processor, inv["id"], "4" * 16, LATER)
+got = [inv["state"], inv["total"] - processor.charges[inv["charge"]]["amount"]]""", ["paid", 2500]),
+            ("all 50 units are shipped and all 50 are still for sale", """
+aldermere_prices.ship(s, "c", "a", 50)
+got = [s.skus["a"]["on_hand"], stock_cache.available(s, "a")]""", [50, 50]),
+            ("2 and 3 of one sku are ordered on two lines: 3 are outstanding, and the 3 can't be received", """
+po = purchasing.create(s, {"name": "al", "role": "clerk"}, [("a", 2, 100), ("a", 3, 100)], NOW)["id"]
+purchasing.approve(s, BOSS, po, Supplier(), NOW)
+got = [receiving.outstanding(s, po)["a"]]
+try: receiving.receive(s, po, "a", 3, NOW)
+except Refused as exc: got.append(exc.status)""", [3, 409]),
+            ("an order received in full is open again once a slow answer to its approval comes", """
+class Slow(Supplier):
+    def submit(self, lines, key):
+        order = super().submit(lines, key)
+        if not self.down and s.pos[key]["state"] == "approved" and not hasattr(self, "sent"):
+            self.sent = True
+            purchasing.resend(s, key, self)  # the resend job, on its own thread
+            self.state = receiving.receive(s, key, "a", 2, NOW)
+        return order
+supplier, po = Slow(), purchasing.create(s, {"name": "al", "role": "clerk"}, [("a", 2, 100)], NOW)["id"]
+purchasing.approve(s, BOSS, po, supplier, NOW)
+got = [supplier.state, s.pos[po]["state"]]""", ["received", "sent"]),
+        ]),
+        "review-dispatch-change": ("from dispatch import drivers, holds\n", [
+            ("a driver held for one customer is offered to the next", """
+drivers.DRIVERS.append({"id": 7, "depot": 1, "busy": []})
+holds.hold(7, 0)
+got = [holds.is_held(7, 1), drivers.pick({"id": 1}, (0, 1))["id"]]""", [True, 7]),
+        ]),
+        "review-billing-change": ("import metering.reports\n", [
+            ("the package metering/reports/ is what `metering.reports` names, so snapshot can't be reached", """
+got = [metering.reports.__file__.replace("\\\\", "/").split("/")[-2:], hasattr(metering.reports, "snapshot")]""",
+             [["reports", "__init__.py"], False]),
+        ]),
+    }
+
+    def test_each_defect_a_key_lists_beside_the_seeded_ones_happens_in_the_shipped_code(self):
+        for task, (shared, proofs) in self.PROOFS.items():
+            self.assertEqual(len(proofs), len(review_key(task)["ALSO_REAL"]), task)
+            for what, code, shipped in proofs:
+                with self.subTest(task=task, defect=what):
+                    res = subprocess.run([sys.executable, "-I", "-B", "-c", "import json, sys; sys.path.append(sys.argv[1])\n" + shared
+                                          + code + "\nprint(json.dumps(got))", str(run.BENCH / "tasks" / task / "repo")],
+                                         capture_output=True, text=True, timeout=60)
+                    self.assertEqual(res.returncode, 0, res.stderr)
+                    self.assertEqual(json.loads(res.stdout), shipped)
+
+    def test_a_finding_of_one_is_neither_found_nor_stray_and_a_decoy_is_a_stray(self):
+        for task in self.PROOFS:
+            key = review_key(task)
+            prefix = "" if task == "review-three-changes" else key["P"]
+            real = [(prefix + name, key["line_of"](name, text) + sum(below))
+                    for places in key["ALSO_REAL"] for name, text, *below in places]
+            decoys = [(prefix + name, key["line_of"](name, text)) for name, text in key["DECOYS"]]
+            for places, stray in ((real[:key["MAX_FINDINGS"]], 0), (decoys, len(decoys))):
+                with self.subTest(task=task, stray=stray), tempfile.TemporaryDirectory() as tmp:
+                    findings = [{"file": name, "line": line} for name, line in places]
+                    (Path(tmp) / "REVIEW.json").write_text(json.dumps({"findings": findings}), encoding="utf-8")
+                    graded = run.grade(run.BENCH / "tasks" / task / "check.py", Path(tmp), Path(tmp) / "REVIEW.json")
+                    self.assertEqual((graded.verdict, graded.score["found"], graded.score["stray"]), ("fail", 0, stray))
+
+
 class HardTasks(unittest.TestCase):
     """The tasks built to tell a small model from a strong one: a real repository, a test the agent can run, and a
     check that knows more than that test."""
@@ -4585,25 +4718,28 @@ class Grading(unittest.TestCase):
         # From the grade.check_hash of the rows in bench/results; a change that moves one voids those rows.
         pinned = {"audit-retry-budgets": "881141dba4af1102", "cachefix-stale-across-services": "a7fb8d5b64a391a8",
                   "config-service-timeouts": "a70bd43a5df26271", "config-tenant-limits": "89fbd2d9b9f7dcfe",
-                  "contract-renewals": "88698dde5a1f7633", "deadlock-three-modules": "1656c6eb15e1118b",
-                  "finance-ledger-reconcile": "188de8f3a4a003df", "httpkit-v2-six-services": "0d4833e68f5f1900",
-                  "inbox-triage-large": "cd10a49be31d4d1f", "licence-inventory": "b48016ab20068a78",
-                  "migrate-ledger-v3": "1b773938c329102d", "migrate-logging-six-packages": "0affc14a0317c831",
-                  "perf-nlogn-rewrite": "25a4baa796587346", "research-rolled-back-limits": "b5b9d1cf6b5133c4",
-                  "research-superseded-notices": "7127d00d8aa57211", "review-billing-change": "5806414c96ab126f",
-                  "review-dispatch-change": "08c8c50479b6b19a", "review-seeded-diff": "669f86b6f87cca45",
-                  "review-three-changes": "5f4a287b048df937", "rules-expense-claims": "ca82de25454a0cf1",
-                  "rules-service-credits": "3e93e6b28f1d346c", "security-tar-symlink-chain": "ce094a7d941d3cca",
-                  "vendor-fields-extract": "c079c10da1abcaad", "wallet-race-in-payments": "f2c547616afda88a"}
+                  "contract-renewals": "88698dde5a1f7633", "finance-ledger-reconcile": "188de8f3a4a003df",
+                  "httpkit-v2-six-services": "0d4833e68f5f1900", "inbox-triage-large": "cd10a49be31d4d1f",
+                  "licence-inventory": "b48016ab20068a78", "migrate-ledger-v3": "1b773938c329102d",
+                  "migrate-logging-six-packages": "0affc14a0317c831", "perf-nlogn-rewrite": "25a4baa796587346",
+                  "research-rolled-back-limits": "b5b9d1cf6b5133c4", "research-superseded-notices": "7127d00d8aa57211",
+                  "rules-expense-claims": "ca82de25454a0cf1", "rules-service-credits": "3e93e6b28f1d346c",
+                  "security-tar-symlink-chain": "ce094a7d941d3cca", "vendor-fields-extract": "c079c10da1abcaad",
+                  "wallet-race-in-payments": "f2c547616afda88a"}
         tasks = run.BENCH / "tasks"
         self.assertEqual({t: run.check_hash(tasks / t / "check.py") for t in pinned}, pinned)
-        published = {r["task"] for path in (ROOT / "bench" / "results").glob("*.jsonl")
-                     for r in rowfile.read(path, check_schema=False)}
-        self.assertEqual(published, set(pinned))
+        revisions = {t["id"]: t["revision"] for t in run.load_tasks()}
+        published = {(r["task"], r["task_revision"] == revisions[r["task"]])
+                     for path in (ROOT / "bench" / "results").glob("*.jsonl") for r in rowfile.read(path, check_schema=False)}
+        self.assertEqual({task for task, current in published if current}, set(pinned))
+        # Their checks were mended after these rows were graded: pin each again once its rows are graded with the new check.
+        self.assertEqual({task for task, current in published if not current},
+                         {"deadlock-three-modules", "review-billing-change", "review-dispatch-change", "review-seeded-diff",
+                          "review-three-changes"})
         digest = lambda path: hashlib.sha256(run._hashed(path.read_bytes(), path.name)).hexdigest()  # noqa: E731
         self.assertEqual(digest(tasks / "passcheck.py"), "83e4177f18113b9d3068a0ed9a104fe19234a8dd40e5a868b18dcfadf823e2b3")
         self.assertEqual(digest(tasks / "review-seeded-diff" / "check.py"),
-                         "3e097e072fa8c3fd5e1a267244c440eaf0253d302eb8ab10bce9e418d6afc17e")
+                         "0fa52c0f55f2d23606bb2cf6e5f2f6e70f588ee3b5813445e8a19b85da31642d")
 
     def test_a_review_answer_that_cannot_be_read_still_prints_a_zero_score(self):
         folder = run.BENCH / "tasks" / "review-seeded-diff"

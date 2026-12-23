@@ -29,7 +29,9 @@ DEFECTS = [
     [("orders.py", 'store.events[order["event_id"]]["sold"] -= order["qty"]', 0), ("orders.py", "                _expire(store, order)", 0)],
     # The decorator checks the order in the path; the ticket moved is any ticket id from the body, held by anyone.
     [("api.py", "def transfer_ticket(", -1), ("api.py", "ticket = transfers.transfer(self.store, ticket_id, to, now)", 0),
-     ("transfers.py", "def transfer(store, ticket_id, to, now):", 0), ("transfers.py", "ticket = store.tickets.get(ticket_id)", 0)],
+     ("api.py", "if type(ticket_id) is not int or type(to) is not str", 0),
+     ("transfers.py", "def transfer(store, ticket_id, to, now):", 0), ("transfers.py", "ticket = store.tickets.get(ticket_id)", 0),
+     ("transfers.py", 'raise Refused(404, "no such ticket")', 0)],
     # created_at is a millisecond time two orders can share; pages.page keeps only keys above the cursor, so the
     # second order of a tie at a page edge is never shown.
     [("orders.py", 'rows, cursor = pages.page(mine, key=lambda order: order["created_at"]', 0)],

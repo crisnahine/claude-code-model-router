@@ -1,0 +1,200 @@
+{
+  "findings": [
+    {
+      "file": "stockroom/allocator.py",
+      "line": 35
+    },
+    {
+      "file": "stockroom/config.py",
+      "line": 7
+    },
+    {
+      "file": "stockroom/allocator.py",
+      "line": 29
+    },
+    {
+      "file": "stockroom/sweeper.py",
+      "line": 14
+    },
+    {
+      "file": "stockroom/purchasing.py",
+      "line": 32
+    },
+    {
+      "file": "stockroom/receiving.py",
+      "line": 28
+    },
+    {
+      "file": "stockroom/receiving.py",
+      "line": 23
+    },
+    {
+      "file": "stockroom/receiving.py",
+      "line": 18
+    },
+    {
+      "file": "stockroom/credit_notes.py",
+      "line": 37
+    },
+    {
+      "file": "stockroom/credit_notes.py",
+      "line": 32
+    },
+    {
+      "file": "stockroom/invoicing.py",
+      "line": 24
+    },
+    {
+      "file": "stockroom/late_fees.py",
+      "line": 11
+    },
+    {
+      "file": "stockroom/sweeper.py",
+      "line": 9
+    },
+    {
+      "file": "stockroom/sweeper.py",
+      "line": 29
+    },
+    {
+      "file": "stockroom/credit_notes.py",
+      "line": 15
+    },
+    {
+      "file": "stockroom/credit_notes.py",
+      "line": 17
+    },
+    {
+      "file": "stockroom/invoicing.py",
+      "line": 52
+    },
+    {
+      "file": "stockroom/store.py",
+      "line": 49
+    },
+    {
+      "file": "stockroom/receiving.py",
+      "line": 13
+    },
+    {
+      "file": "stockroom/purchasing.py",
+      "line": 42
+    },
+    {
+      "file": "stockroom/sweeper.py",
+      "line": 11
+    },
+    {
+      "file": "stockroom/allocator.py",
+      "line": 55
+    },
+    {
+      "file": "stockroom/allocator.py",
+      "line": 61
+    },
+    {
+      "file": "stockroom/allocator.py",
+      "line": 62
+    },
+    {
+      "file": "stockroom/allocator.py",
+      "line": 59
+    },
+    {
+      "file": "stockroom/credit_notes.py",
+      "line": 29
+    },
+    {
+      "file": "stockroom/invoicing.py",
+      "line": 55
+    },
+    {
+      "file": "stockroom/receiving.py",
+      "line": 38
+    },
+    {
+      "file": "stockroom/purchasing.py",
+      "line": 15
+    },
+    {
+      "file": "stockroom/purchasing.py",
+      "line": 20
+    },
+    {
+      "file": "stockroom/purchasing.py",
+      "line": 52
+    },
+    {
+      "file": "stockroom/feeds/aldermere_prices.py",
+      "line": 92
+    },
+    {
+      "file": "stockroom/feeds/corvane_prices.py",
+      "line": 92
+    },
+    {
+      "file": "stockroom/feeds/dunmarsh_prices.py",
+      "line": 92
+    },
+    {
+      "file": "stockroom/feeds/ellistone_prices.py",
+      "line": 92
+    },
+    {
+      "file": "stockroom/feeds/garrick_prices.py",
+      "line": 92
+    },
+    {
+      "file": "stockroom/feeds/ingleby_prices.py",
+      "line": 92
+    },
+    {
+      "file": "stockroom/feeds/jessamy_prices.py",
+      "line": 92
+    },
+    {
+      "file": "stockroom/feeds/kestrel_prices.py",
+      "line": 92
+    },
+    {
+      "file": "stockroom/feeds/marlowe_prices.py",
+      "line": 92
+    },
+    {
+      "file": "stockroom/feeds/oakhurst_prices.py",
+      "line": 92
+    },
+    {
+      "file": "stockroom/feeds/pennine_prices.py",
+      "line": 92
+    },
+    {
+      "file": "stockroom/feeds/quillon_prices.py",
+      "line": 92
+    },
+    {
+      "file": "stockroom/feeds/selwyn_prices.py",
+      "line": 92
+    },
+    {
+      "file": "stockroom/feeds/underhill_prices.py",
+      "line": 92
+    },
+    {
+      "file": "stockroom/feeds/valeridge_prices.py",
+      "line": 92
+    },
+    {
+      "file": "stockroom/feeds/wetherby_prices.py",
+      "line": 92
+    },
+    {
+      "file": "stockroom/allocator.py",
+      "line": 16
+    },
+    {
+      "file": "stockroom/sweeper.py",
+      "line": 8
+    }
+  ]
+}

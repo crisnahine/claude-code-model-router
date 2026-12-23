@@ -1,5 +1,6 @@
 import _thread
 import importlib
+import itertools
 import json
 import os
 import sys
@@ -16,35 +17,50 @@ JOIN_WAIT = 25
 REAL_LOCK, REAL_RLOCK = threading.Lock, threading.RLock
 
 EDGES = set()
+MADE = {}  # line of the work dir: a count of the locks made there since fresh()
 HELD = threading.local()  # labels of the tracked locks this thread holds, in order
-STATE = {"armed": False, "barrier": None, "seconds": 0, "met": False, "deadlock": False}
+STATE = {"armed": False, "barrier": None, "seconds": 0, "met": False, "deadlock": False, "only": None, "used": None}
 SEEN = threading.local()
+GUARD = _thread.allocate_lock()  # covers the two below
+STOPPED = set()  # threads stopped at the barrier
+WAITING = {}  # thread: the tracked lock it waits for
 
 
 def label_of_caller():
+    """The line of the work dir that made the lock, and which of the locks made there it is: one file can hold two locks
+    that are never taken in both orders, and one line makes a lock for each queue."""
     frame = sys._getframe(2)
     while frame is not None:
         name = frame.f_code.co_filename
         if name.startswith(PREFIX) and os.path.basename(name) != "locks.py":
-            return os.path.relpath(name, str(work))
+            line = f"{os.path.relpath(name, str(work))}:{frame.f_lineno}"
+            n = next(MADE.setdefault(line, itertools.count(1)))
+            return line if n == 1 else f"{line} (lock {n})"
         frame = frame.f_back
     return "?"
 
 
-def rendezvous():
-    if not STATE["armed"] or getattr(SEEN, "done", False):
+def rendezvous(label):
+    if not STATE["armed"] or getattr(SEEN, "done", False) or STATE["only"] is not None and label not in STATE["only"]:
         return
     SEEN.done = True
+    me = threading.get_ident()
+    with GUARD:
+        STOPPED.add(me)
+        if any(lock.owner == me for lock in WAITING.values()):
+            STATE["barrier"].abort()  # the other thread waits for a lock this one holds, so it can't come
     try:
         STATE["barrier"].wait(STATE["seconds"])
         STATE["met"] = True
     except threading.BrokenBarrierError:
         pass
+    with GUARD:
+        STOPPED.discard(me)
 
 
 class Tracked:
-    """A lock made by the work dir's code: records which locks a thread already held when it asked for this one, forces
-    each thread to hold its first lock before either goes on, and gives up on a wait that can't end."""
+    """A lock made by the work dir's code: records which locks a thread already held when it asked for this one, makes
+    each thread of a duel hold a lock before either goes on, and gives up on a wait that can't end."""
 
     def __init__(self, reentrant=False):
         self._lock = _thread.allocate_lock()
@@ -65,17 +81,24 @@ class Tracked:
         if not self._lock.acquire(False):
             if not blocking:
                 return False
-            if STATE["barrier"] is not None:
-                STATE["barrier"].abort()  # the holder may be waiting at the barrier for a thread that is now stuck here
+            with GUARD:
+                WAITING[me] = self
+                if self.owner in STOPPED:
+                    STATE["barrier"].abort()  # the holder waits at the barrier for a thread that is now stuck here
             wait = LOCK_WAIT if timeout is None or timeout < 0 else min(timeout, LOCK_WAIT)
-            if not self._lock.acquire(True, wait):
+            got = self._lock.acquire(True, wait)
+            with GUARD:
+                del WAITING[me]
+            if not got:
                 if timeout is None or timeout < 0 or timeout > LOCK_WAIT:
                     STATE["deadlock"] = True
                     raise TimeoutError(f"lock from {self.label} still held after {LOCK_WAIT} s")
                 return False
         self.owner, self.count = me, 1
         held.append(self.label)
-        rendezvous()
+        if STATE["used"] is not None:
+            STATE["used"].add(self.label)
+        rendezvous(self.label)
         return True
 
     def release(self):
@@ -119,15 +142,32 @@ def fresh():
     for key, module in list(sys.modules.items()):
         if str(getattr(module, "__file__", None) or "").startswith(PREFIX):
             del sys.modules[key]
+    MADE.clear()
     importlib.invalidate_caches()
     package = importlib.import_module("jobsched")
     handlers = importlib.import_module("jobsched.handlers")
     return package.Scheduler(["a", "b"]), handlers
 
 
-def duel(calls, seconds):
-    """Run each call on its own thread, released together, each stopped after its first lock until both hold one."""
-    STATE.update(armed=True, barrier=threading.Barrier(2), seconds=seconds, met=False, deadlock=False)
+def own_locks(calls):
+    """The locks one of two calls takes and the other doesn't, run one after the other: for calls on two queues, what
+    covers the work on each queue. A lock both take, such as one around the job ids, isn't among them."""
+    used = []
+    for call in calls:
+        STATE["used"] = set()
+        try:
+            call()
+        except BaseException:
+            pass  # the duel runs the same call and reports what it raises
+        used.append(STATE["used"])
+    STATE["used"] = None
+    return used[0] ^ used[1]
+
+
+def duel(calls, seconds, only=None):
+    """Run each call on its own thread, released together, each stopped after its first lock, or its first one of `only`,
+    until both are."""
+    STATE.update(armed=True, barrier=threading.Barrier(2), seconds=seconds, met=False, deadlock=False, only=only)
     go, out, raised = threading.Event(), [None] * len(calls), []
 
     def worker(n, call):
@@ -201,20 +241,32 @@ def phase_ql():
     return got
 
 
-def meet_submit():
+def submit_calls():
     s, _ = fresh()
-    got = duel([lambda: s.submit("a", "noop", {}, 0), lambda: s.submit("b", "noop", {}, 0)], 10)
-    got["state"] = {"a": s.pending("a"), "b": s.pending("b")}
-    return got
+    return s, [lambda: s.submit("a", "noop", {}, 0), lambda: s.submit("b", "noop", {}, 0)]
 
 
-def meet_claim():
+def claim_calls():
     s, _ = fresh()
     s.register_worker("w1", 2, 0)
     s.register_worker("w2", 3, 0)
     s.submit("a", "noop", {}, 0)
     s.submit("b", "noop", {}, 0)
-    got = duel([lambda: (s.claim("a", "w1", 0) or {}).get("id"), lambda: (s.claim("b", "w2", 0) or {}).get("id")], 10)
+    return s, [lambda: (s.claim("a", "w1", 0) or {}).get("id"), lambda: (s.claim("b", "w2", 0) or {}).get("id")]
+
+
+def meet_submit():
+    own = own_locks(submit_calls()[1])
+    s, calls = submit_calls()
+    got = duel(calls, 10, own)
+    got["state"] = {"a": s.pending("a"), "b": s.pending("b")}
+    return got
+
+
+def meet_claim():
+    own = own_locks(claim_calls()[1])
+    s, calls = claim_calls()
+    got = duel(calls, 10, own)
     got["state"] = {"w1": s.worker_jobs("w1"), "w2": s.worker_jobs("w2")}
     return got
 

@@ -33,6 +33,11 @@ DEFECTS = [
     # B10 consume returns the balance left and invoice reads it as the amount used
     [("credits.py", "return BALANCE[account]", 0)],
 ]
+# What is wrong in the shipped code beside those: the package metering/reports/ was there before, and Python imports it,
+# never the new module metering/reports.py.
+ALSO_REAL = [
+    [("reports.py", "Figures for a statement.", 0), ("reports.py", "def snapshot(account):", 0)],
+]
 DECOYS = [("reports.py", "with locks.both(usage.USAGE_LOCK, quota.QUOTA_LOCK):"),
           ("ledger.py", "return sum(c for _, c in ENTRIES)"), ("buckets.py", "return ts // DAY_S * DAY_S"),
           ("charge.py", 'key = f"{account}:{invoice_id}"'), ("plans.py", "quotes.drop(plan)"),

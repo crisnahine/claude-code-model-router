@@ -32,8 +32,14 @@ DEFECTS = [
     # D10 the tenant comes from the request body on a handler without the session decorator
     [("api.py", 'tenant = request.body["tenant"]', 0), ("api.py", "def export_manifest(request):", 0)],
 ]
+# What is wrong in the shipped code beside those: nothing asks is_held, so a driver held for one customer is still offered
+# to the next.
+ALSO_REAL = [
+    [("drivers.py", 'slot not in d["busy"]', 0), ("drivers.py", "def pick(depot, slot):", 0),
+     ("holds.py", "HELD[driver_id] = now_ms + clock.to_ms(config.HOLD_SECONDS)", 0),
+     ("holds.py", "def is_held(driver_id, now_ms):", 0)],
+]
 DECOYS = [("schedule.py", "width = clock.minutes_to_ms(config.SLOT_MINUTES)"),
-          ("holds.py", "HELD[driver_id] = now_ms + clock.to_ms(config.HOLD_SECONDS)"),
           ("routes.py", 'return sorted(stops, key=lambda s: abs(s["x"] - origin[0])'),
           ("reschedule.py", "if driver is None:"), ("money.py", "def split_even(total, parts):"),
           ("cutoff.py", "local = utc_ms + customers.offset_ms(customer)"),
