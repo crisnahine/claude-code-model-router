@@ -1882,11 +1882,13 @@ function namedModel(reg, prompt) {
 var KEPT2 = 100;
 var SHOWN = 8;
 var PLAIN_PATH = /^[\w.@+-][\w.@+/ -]{0,199}$/;
+var NOT_WORK = /(?:^|\/)(?:node_modules|__pycache__|venv|target|dist|build|vendor|\.[^/]*[^./][^/]*)(?:\/|$)/i;
 var NO_WORK = { wrote: {} };
 function wrote(work, path, mtime, now, byAgent) {
   const kept2 = Object.fromEntries([...Object.entries(work.wrote).filter(([other]) => other !== path), [path, mtime]].slice(-KEPT2));
   return { ...work, wrote: kept2, ...byAgent ? { edited: now } : {} };
 }
+var isWork = (path) => !NOT_WORK.test(path);
 var unsettled = (work) => Object.entries(work.wrote).filter(([, mtime]) => mtime > (work.settled ?? 0)).map(([path]) => path);
 var edited = (work, now) => ({ ...work, edited: Math.max(work.edited ?? 0, now) });
 var checked = (work, startedAt) => ({ ...work, settled: Math.max(work.settled ?? 0, startedAt) });
@@ -3596,7 +3598,7 @@ async function checksIn({ host: host2, input }, { steps }, root, writes, work) {
 }
 var changedIn = (root) => new Promise((done) => {
   const args = ["-c", "core.fsmonitor=false", "-C", root, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"];
-  execFile2("git", args, { timeout: 4e3, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } }, (error, out) => done(error ? [] : out.split("\0").filter((row) => row && !row.slice(0, 2).includes("D")).map((row) => row.slice(3)).slice(0, MOST2)));
+  execFile2("git", args, { timeout: 4e3, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } }, (error, out) => done(error ? [] : out.split("\0").filter((row) => row && !row.slice(0, 2).includes("D")).map((row) => row.slice(3)).filter(isWork).slice(0, MOST2)));
 });
 async function writtenByOthers({ input }, since) {
   const own2 = String(input.agent_transcript_path);

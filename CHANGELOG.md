@@ -20,7 +20,7 @@ Model Router is rebuilt. It no longer needs Python, it follows new model version
 
 ### Where mods are blocked
 
-Where managed settings set `allowManagedModsOnly`, the plugin's settings hooks run the same router with Node.js, and still pick a model and an effort for each agent. Without Node.js a small script holds agents to your `max_tier` and `min_tier`, picks nothing, and says so when a session starts. The view, the session check and the note that hands work to agents need the mod.
+Where managed settings set `allowManagedModsOnly`, the plugin's settings hooks run the same router with Node.js, and still pick a model and an effort for each agent. Without Node.js a small script holds agents to your `max_tier` and `min_tier`, picks nothing, and says so at a session's first prompt. The view, the session check and the note that hands work to agents need the mod.
 
 Under a limit, a skill that starts an agent of its own runs there only where its model is known to be inside. That now covers skills in a project's subfolders, in any installed plugin, and those that answer to another name than their folder's. A skill typed before the session's first answer may be refused, since the session's model isn't known yet: send another prompt first. Not covered there: plugins and folders given with `--plugin-dir` or `--add-dir`.
 

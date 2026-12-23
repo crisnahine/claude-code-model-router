@@ -287,6 +287,7 @@ test('what an agent\'s shell changed is named beside its report, and what a file
   at('repo/by-shell.ts', 150)
   at('repo/by-tool.ts', 250)
   at('repo/by-sibling.ts', 160)
+  at('repo/dist/built.js', 170)
   at('repo/before.ts', -5000)
   m.write('agents/agent-b.jsonl', transcript([['Write', { file_path: join(repo, 'by-sibling.ts') }, 120, 161]]))
   await stops(m, 'a1', [['Bash', { command: 'sh make.sh' }, 100, 300], ['Write', { file_path: join(repo, 'by-tool.ts') }, 220, 251]])

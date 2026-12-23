@@ -21,9 +21,11 @@ export function wrote(work: Work, path: string, mtime: number, now: number, byAg
   return { ...work, wrote: kept, ...(byAgent ? { edited: now } : {}) }
 }
 
+export const isWork = (path: string): boolean => !NOT_WORK.test(path)
+
 /** The project files that changed after `since` and hold no file tool's write: an agent's shell changed them. */
 export const byShell = (work: Work, files: readonly { path: string; mtime: number }[], since: number): string[] =>
-  files.filter(({ path, mtime }) => mtime >= since - TICK && work.wrote[path] !== mtime && !NOT_WORK.test(path)).map(({ path }) => path).sort()
+  files.filter(({ path, mtime }) => mtime >= since - TICK && work.wrote[path] !== mtime && isWork(path)).map(({ path }) => path).sort()
 
 /** The files a file tool wrote since the last check. */
 export const unsettled = (work: Work): string[] => Object.entries(work.wrote).filter(([, mtime]) => mtime > (work.settled ?? 0)).map(([path]) => path)

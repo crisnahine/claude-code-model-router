@@ -8,7 +8,7 @@ import type { Book } from '../hooks/core/book'
 import { neverRan, runsCheck } from '../hooks/core/checks'
 import { startNote } from '../hooks/core/notes'
 import { ended, requested } from '../hooks/core/records'
-import { checked, edited, isReviewer, shellNote, unsettled, wrote } from '../hooks/core/work'
+import { checked, edited, isReviewer, isWork, shellNote, unsettled, wrote } from '../hooks/core/work'
 import type { Work } from '../hooks/core/work'
 import { slashed } from '../hooks/core/world'
 import { logOf, TAIL } from './log'
@@ -70,11 +70,11 @@ async function checksIn({ host, input }: Hook, { steps }: Log, root: string, wri
   return found.flat()
 }
 
-/** Git's list of the changed files under `root`; none where that is no working copy. */
+/** Git's list of the changed files under `root`, without those a build or an install made; none where that is no working copy. */
 const changedIn = (root: string): Promise<string[]> => new Promise(done => {
   const args = ['-c', 'core.fsmonitor=false', '-C', root, 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']
   execFile('git', args, { timeout: 4_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }, (error, out) =>
-    done(error ? [] : out.split('\0').filter(row => row && !row.slice(0, 2).includes('D')).map(row => row.slice(3)).slice(0, MOST)))
+    done(error ? [] : out.split('\0').filter(row => row && !row.slice(0, 2).includes('D')).map(row => row.slice(3)).filter(isWork).slice(0, MOST)))
 })
 
 /** The files the main conversation's and other agents' file tools wrote since `since`. */
