@@ -5,29 +5,44 @@
   "hooks": {
     "SessionStart": [
       {
-        "matcher": "startup|resume|clear|compact|fork",
+        "matcher": "compact",
         "hooks": [
           {
             "type": "command",
             "command": "sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh",
-              "session-start"
+              "${CLAUDE_PLUGIN_ROOT}/scripts/hook.sh",
+              "compacted"
             ],
             "timeout": 10
           }
         ]
       }
     ],
-    "PostModelSwitch": [
+    "UserPromptSubmit": [
       {
         "hooks": [
           {
             "type": "command",
             "command": "sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh",
-              "model-switch"
+              "${CLAUDE_PLUGIN_ROOT}/scripts/hook.sh",
+              "prompt"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptExpansion": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/hook.sh",
+              "command"
             ],
             "timeout": 10
           }
@@ -42,8 +57,8 @@
             "type": "command",
             "command": "sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh",
-              "pre-agent"
+              "${CLAUDE_PLUGIN_ROOT}/scripts/hook.sh",
+              "agent"
             ],
             "timeout": 10
           }
@@ -56,22 +71,8 @@
             "type": "command",
             "command": "sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh",
-              "pre-skill"
-            ],
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "matcher": "SubagentHandback",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "sh",
-            "args": [
-              "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh",
-              "handing-back"
+              "${CLAUDE_PLUGIN_ROOT}/scripts/hook.sh",
+              "skill"
             ],
             "timeout": 10
           }
@@ -86,10 +87,10 @@
             "type": "command",
             "command": "sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh",
-              "post-agent"
+              "${CLAUDE_PLUGIN_ROOT}/scripts/hook.sh",
+              "answered"
             ],
-            "timeout": 15
+            "timeout": 10
           }
         ]
       },
@@ -100,67 +101,8 @@
             "type": "command",
             "command": "sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh",
-              "post-workflow"
-            ],
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "matcher": "Edit|Write|NotebookEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "sh",
-            "args": [
-              "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh",
-              "post-edit"
-            ],
-            "timeout": 10
-          }
-        ]
-      }
-    ],
-    "UserPromptSubmit": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "sh",
-            "args": [
-              "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh",
-              "user-prompt"
-            ],
-            "timeout": 8
-          }
-        ]
-      }
-    ],
-    "UserPromptExpansion": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "sh",
-            "args": [
-              "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh",
-              "user-prompt"
-            ],
-            "timeout": 8
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "sh",
-            "args": [
-              "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh",
-              "stop"
+              "${CLAUDE_PLUGIN_ROOT}/scripts/hook.sh",
+              "workflow"
             ],
             "timeout": 10
           }
@@ -175,8 +117,8 @@
             "type": "command",
             "command": "sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh",
-              "agent-failed"
+              "${CLAUDE_PLUGIN_ROOT}/scripts/hook.sh",
+              "failed"
             ],
             "timeout": 10
           }
@@ -185,14 +127,13 @@
     ],
     "SubagentStart": [
       {
-        "matcher": ".",
         "hooks": [
           {
             "type": "command",
             "command": "sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh",
-              "agent-started"
+              "${CLAUDE_PLUGIN_ROOT}/scripts/hook.sh",
+              "started"
             ],
             "timeout": 10
           }
@@ -201,16 +142,30 @@
     ],
     "SubagentStop": [
       {
-        "matcher": ".",
         "hooks": [
           {
             "type": "command",
             "command": "sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh",
-              "agent-stopped"
+              "${CLAUDE_PLUGIN_ROOT}/scripts/hook.sh",
+              "stopped"
             ],
             "timeout": 20
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/hook.sh",
+              "stop"
+            ],
+            "timeout": 10
           }
         ]
       }
