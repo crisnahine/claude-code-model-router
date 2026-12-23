@@ -132,7 +132,7 @@ export class Setup {
     : [...this.input.config.laterAliases].filter(([name]) => !this.pin(name))))
 
   /** Those whose later model the lists let the alias run. */
-  private readonly maybeLater = lazy(() => new Map([...this.asksLater()].filter(([name, id]) => this.lists.permitsAlias(name, id, this.near))))
+  readonly maybeLater = lazy(() => new Map([...this.asksLater()].filter(([name, id]) => this.lists.permitsAlias(name, id, this.near))))
 
   /** Those whose alias runs that later model: as its last run here showed, else on a Claude Code and in a region known to. */
   private readonly later = lazy(() => new Map([...this.maybeLater()].filter(([name, id]) => {
@@ -152,7 +152,7 @@ export class Setup {
 
   /** The family of the parent conversation's model and that model, where it names a version: a subagent naming that family's alias
    *  runs on it (sub-agents.md). */
-  private readonly parents = lazy((): ReadonlyMap<string, string> => {
+  readonly parents = lazy((): ReadonlyMap<string, string> => {
     const versioned = (model: string | null): ReadonlyMap<string, string> => {
       const id = strip(model ?? '').toLowerCase()
       const family = familyIn(this.reg, id)

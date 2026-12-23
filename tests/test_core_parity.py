@@ -61,6 +61,11 @@ class OverrideFiles(Replayed):
 
 @unittest.skipUnless(TYPED, "needs a node that runs TypeScript")
 class Setups(Replayed):
+    def test_random_results_leave_the_same_health_record(self):
+        done = self.replay([json.dumps(line) for line in core_cases.outages(CASES, 14)])
+        self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-2000:])
+        self.assertIn(f"{CASES} cases, 0 differ", done.stdout)
+
     def test_random_settings_leave_the_same_models_usable(self):
         lines = [json.dumps(line) for line in core_cases.setups(SETUPS, 13)]
         done = self.replay(lines)

@@ -20,6 +20,7 @@ const { build, isNewer } = await import('../../plugins/model-router/hooks/core/c
 const { Registry } = await import('../../plugins/model-router/hooks/core/registry.ts')
 const { layerOf } = await import('../../plugins/model-router/hooks/core/lists.ts')
 const { routeCall, runOf } = await import('../../plugins/model-router/hooks/core/call.ts')
+const records = await import('../../plugins/model-router/hooks/core/records.ts')
 const { optionsOf, providerOf, Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 
 type Answers = Record<string, unknown>
@@ -61,7 +62,14 @@ function setup({ user, project, options, env, own, sources, read, declared, clau
   const names: string[] = built.registry.names
   const each = (check: (name: string, id: string) => unknown): unknown => ask.ids.flatMap((id: string) => names.map(name => check(name, id)))
   const routed = routeCall(made, { ...call, managed: new Set(call.managed), projectPins: new Set(call.projectPins) })
+  // What a run of an alias teaches, from marks that say the same as `health`.
+  const place = { where: 'w', listed: 'l' }
+  const marks = Object.fromEntries(names.map(n => [n, { ...(n in health.older ? { alias: { older: health.older[n], where: 'w', at: 1e6 } } : {}),
+    ...(health.behind.includes(n) ? { behind: { l: 1e6 } } : {}) }]))
+  const taught = records.learned(marks, made, ask.learn[0], ask.learn[1], 1e6 + 5, place)[ask.learn[0]] ?? {}
   return {
+    learned: { ...(taught.alias?.at === 1e6 + 5 ? { alias: taught.alias.older } : {}),
+      ...(taught.behind !== (marks[ask.learn[0]] as { behind?: object })?.behind ? { behind: 'l' in (taught.behind ?? {}) } : {}) },
     call: { ...routed, facts: Object.fromEntries(Object.entries(routed.facts).map(([key, value]) => [key, plain(value)])), run: runOf(made, routed) },
     options: { ...settings, own: sorted(settings.own) }, allow: lists.allow, deny: lists.deny, exact: lists.exact, ids: sorted(lists.ids), locked: lists.lockedEffort,
     open: plain(lists.permitted()), permits: each((n, id) => lists.permits(n, id)), permitsId: each((n, id) => lists.permitsId(n, id)),
@@ -79,7 +87,19 @@ function setup({ user, project, options, env, own, sources, read, declared, clau
   }
 }
 
-const REPLAY: Readonly<Record<string, (raw: any) => Answers>> = { call, config, setup }
+/** The model health record after each of a row of results. */
+function health({ steps }: any): Answers {
+  let marks: any = {}
+  const out = steps.map(({ do: act, name, now, ...step }: any) => {
+    if (act === 'failed') marks = records.failed(marks, name, step.error, now, step.isId)
+    if (act === 'ran') marks = records.ran(marks, name, step.ranAs, step.family, now, step.was)
+    const seen = records.healthOf(marks, now, { where: 'w', listed: 'l' })
+    return ['haiku', 'opus', 'claude-opus-5-6'].map(n => [seen.healthy(n), records.whyOut(marks, n, now), marks[n]?.fails ?? 0, marks[n]?.ranAs ?? null])
+  })
+  return { out }
+}
+
+const REPLAY: Readonly<Record<string, (raw: any) => Answers>> = { call, config, setup, health }
 const [ran, kinds] = [new Map<string, number>(), new Map<string, number>()]
 let wrong = 0
 for await (const line of createInterface({ input: createReadStream(process.argv[2]!) })) {

@@ -29,10 +29,24 @@ test('a model is read however YAML may write one word', () => {
 test('a model this reader cannot be sure of is marked and never guessed', () => {
   for (const body of ['model: >-\n  opus', 'model: [opus]', 'model: *name', 'model: &name opus', 'model: opus: x', 'model: yes', 'model: 5',
     'model: opus\nmodel: haiku', 'color: "red\nmodel: opus', 'color: "red\nmodel: opus\nend"\nskills: a', 'model:\n  opus', '\tmodel: opus',
-    'color: a: b\nmodel: opus # why', 'model: @opus', 'stray text\nmodel: opus']) {
+    'color: a: b\nmodel: opus # why', 'model: @opus', 'stray text\nmodel: opus', 'color: @red\nmodel: opus', 'color: red\n  a: b\nmodel: opus',
+    'color: red\n- a\nmodel: opus', 'color: a: b\nskills: >-\n  a\nmodel: opus', 'color: a: b\nskills: a\n  b\nmodel: opus',
+    'skills:\n  - a\n  b\nmodel: opus', 'skills:\n    - a\n  - b\nmodel: opus', 'skills:\n  - a\n b\nmodel: opus', '  model: opus']) {
     const found = read(body)
     assert.deepEqual([blind(found), found.model ?? null], [true, null], body)
   }
+})
+
+test('a list or a block of text under another key leaves the model readable', () => {
+  for (const body of ['skills:\n  - a\n  - b\nmodel: opus', 'skills:\n- a\n- b\nmodel: opus', 'hooks:\n  - matcher: x\n    run: y\nmodel: opus',
+    'hooks:\n  Stop:\n    - run: y\nmodel: opus', 'color: |\n  a: b\nmodel: opus', 'color: red\n  and blue\nmodel: opus', '# note\n\nmodel: opus', 'color: a: b\nmodel: opus'])
+    assert.equal(read(body).model, 'opus', body)
+})
+
+test('a file with no end to its frontmatter gives nothing', () => {
+  const text = '---\ndescription: Reads code\nmodel: opus\n'
+  const found = definitionOf('lab:scout', { ...PROJECT, source: 'plugin' }, [{ path: '/lab/agents/scout.md', text }])
+  assert.deepEqual([found.model, blind(found)], [null, false]) // Claude Code loads the agent, with no field of the file
 })
 
 test('a colon in the description, which Claude Code reads on a second try, leaves the model readable', () => {
@@ -64,7 +78,8 @@ test('a built-in needs no file, and a plugin agent goes by its file name too', (
 
 test('tools it cannot read count as every tool, so an agent is taken as read-only only when its file says so', () => {
   for (const [body, only] of [['tools: Read, Grep', true], ['tools:\n  - Read\n  - "Grep" # both', true], ['tools:\n- Read', true], ['tools: [Read,', false],
-    ['tools: Read\n  Edit', false], ['tools: Read, Edit', false], ['color: red', false], ['disallowedTools: Edit, Write, NotebookEdit, Bash, PowerShell, Monitor', true],
+    ['tools: Read\n  Edit', false], ['tools:\n  Read\n  Grep', false], ['tools: Read, no', false], ['tools: Read, 5', false], ['tools: true', false],
+    ['tools:\n  - Read\n  - [Edit]', false], ['tools: []', false], ["tools: 'Read, Grep'", true], ['tools: Agent(a, b), Read', true], ['tools: Read, Edit', false], ['color: red', false], ['disallowedTools: Edit, Write, NotebookEdit, Bash, PowerShell, Monitor', true],
     ['tools: Read\nmemory: user', false], ['tools: "*"', false]] as const) {
     assert.equal(readOnly(read(body)), only, body)
   }

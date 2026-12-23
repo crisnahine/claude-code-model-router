@@ -1,6 +1,6 @@
 """Routing decisions as JSON lines, one call and the Python router's answer each, for tests/mod/parity.ts to repeat through
 the TypeScript core. `python3 tests/core_cases.py COUNT SEED` writes random calls, and with `configs` after them random override files, or with
-`setups` random settings sources, variables and options."""
+`setups` random settings sources, variables, options and a call, or with `health` rows of results."""
 import json
 import random
 import sys
@@ -324,7 +324,7 @@ def setups(count, seed):
             drawn = replace(drawn, agent="model-router:implementer", definition={**(drawn.definition or {}), "source": "plugin"}) if chance(.6) else drawn
         profile, switched = one(["", "eu-west-1", "us-east-1"]), one([None, None, None, "off", "auto"])
         ask = {"ids": rng.sample([*IDS, *OWN_IDS], 5), "given": one([None, *OWN_IDS, *IDS, "my-deployment", "team-opus-prod"]), "later": chance(.5),
-               "cap": one([None, *names]), "floor": one([None, None, *names])}
+               "cap": one([None, *names]), "floor": one([None, None, *names]), "learn": [one(names), one([*IDS, *OWN_IDS])]}
         call = {"agent": drawn.agent, "toolInput": dict(drawn.tool_input), "definition": renamed(drawn.definition),
                 "kind": one(["subagent"] * 8 + ["workflow", "teammate"]), "sessionEffort": drawn.session_effort,
                 "spawnerEffort": rng.choice(EFFORTS) if nested and chance(.3) else None, "turnEffort": drawn.turn_effort, "managed": plain(drawn.managed), "policyUnread": drawn.policy_unread,
@@ -354,13 +354,52 @@ def setups(count, seed):
                     region.get("AWS_REGION") or region.get("AWS_DEFAULT_REGION")) else "", declared=declared,
                 health=SimpleNamespace(healthy=lambda n: n not in down, has_alias=lambda n: n in older, alias_older=lambda n, _: older[n],
                                        alias_behind=lambda n, _: n in behind))
-            want = {**seen(snap, ask), "call": answered(snap, call, parent, nested)}
+            want = {**seen(snap, ask), "call": answered(snap, call, parent, nested), "learned": taught(snap, *ask["learn"])}
         yield {"kind": "setup", "user": user, "project": project, "options": options, "env": pairs(env), "own": [], "sources": raw, "read": bool(raw), "declared": pairs(declared),
                "claudeCode": list(claude), "parent": parent, "nested": nested, "sessionModel": session, "gateway": gateway, "switched": switched,
                "health": {"down": down, "older": older, "behind": behind}, "pins": pairs(pins),
                "ownPins": [*([n, v] for n, v in pins.items() if n not in replaced), *map(list, shell.items())],
                "region": {"prefix": region.get("ANTHROPIC_BEDROCK_REGION_PREFIX", ""), "names": [region.get("AWS_REGION", ""), region.get("AWS_DEFAULT_REGION", "")],
                           "profile": snap._profile_region}, "ask": ask, "call": call, "want": want}
+
+
+def taught(snap, name, ran_as):
+    from unittest import mock
+    from modelrouter import health
+    with mock.patch.object(health, "saw_alias") as alias, mock.patch.object(health, "saw_behind") as behind:
+        snap.learn(name, ran_as)
+    return {key: seen.call_args[0][1] for key, seen in (("alias", alias), ("behind", behind)) if seen.called}
+
+
+def outages(count, seed):
+    """COUNT rows of results, each with what the model health record says after every one of them."""
+    from unittest import mock
+    from modelrouter import health, store
+    rng, one = random.Random(seed), random.Random(seed).choice
+    errors = ["not_found_error: model: x", "API Error: 529 overloaded", "code model_not_found", "Google Cloud authentication failed for x",
+              "AWS authentication failed: enable this model", "AWS authentication failed: expired", "Agent type 'x' not found. Available agents: not_found_error", ""]
+    names = ["haiku", "opus", "claude-opus-5-6"]
+    for _ in range(count):
+        state, now, steps, out = {}, 1_000_000, [], []
+        for _ in range(rng.randint(1, 9)):
+            now += one([1, 60, 3600, 86399, 86400, 86401, -5000])
+            name, error = one(names), one(errors)
+            step = {"do": "failed", "error": error, "isId": name == "claude-opus-5-6"} if rng.random() < .55 else \
+                {"do": "ran", "ranAs": one([*IDS, "bad name!"]), "family": one(["haiku", "opus", "sonnet"]), "was": one([None, "haiku", "sonnet"])}
+            with mock.patch.object(store, "update_state", lambda change: change(state)), mock.patch.object(store, "load_state", lambda: state), \
+                    mock.patch.object(store, "now", lambda: now):
+                counts = health.is_refusal(error) if step.get("isId") else health.is_model_error(error)
+                if step["do"] == "ran":
+                    health.ran(name, config.plain(step["ranAs"], config.HIDDEN), step["family"], False, untouched=step["was"])
+                elif counts:
+                    health.failed(name, error, newest=step["isId"])
+                table = health.load()
+                out.append([[table.healthy(n), table.why_routed_around(n), int(table._info(n).get("fail") or 0), table._info(n).get("last_model")] for n in names])
+            if step["do"] == "ran" or counts:
+                steps.append({**step, "name": name, "now": now * 1000})
+            else:
+                out.pop()
+        yield {"kind": "health", "steps": steps, "want": {"out": out}}
 
 
 def answered(snap, call, parent, nested):
@@ -412,7 +451,7 @@ def seen(snap, ask):
 
 def main(count, seed, kind="calls"):
     if kind != "calls":
-        for line in {"configs": configs, "setups": setups}[kind](count, seed):
+        for line in {"configs": configs, "setups": setups, "health": outages}[kind](count, seed):
             print(json.dumps(line))
         return
     rng, base, failed = random.Random(seed), config.load(), 0
