@@ -1,6 +1,6 @@
 // What one request of a subagent goes out on. A fork, a skill or a fallback starts with no `agent.spawn`, and Claude Code can move an
 // agent to another model mid-run, so each request is held to the user's limits on its own.
-import { bare, fullId } from './ids'
+import { bare, undated } from './ids'
 import { VARIABLE, WORKFLOW } from './limits'
 import { PRECEDENCE } from './lists'
 import type { Setup } from './setup'
@@ -51,7 +51,7 @@ export function holdStep(setup: Setup, { layers, theirs, around }: World, step: 
     if (!family) return null
     // A variable moves the alias alone, and an override the one ID it names.
     const id = bare(model)
-    const names = [strip(model ?? '').toLowerCase(), id, fullId(id), reg.data.aliases.get(id)]
+    const names = [strip(model ?? '').toLowerCase(), id, undated(id), reg.data.aliases.get(id)]
     const ran = names.map(name => setup.runs().get(name ?? '')).find(found => found) ?? family
     if (fits(ran)) return null
     const inside = tiers.filter(fits)

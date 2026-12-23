@@ -16,7 +16,7 @@ type Asked = { model: string; first?: string | null; sent?: string | null; again
 
 function held({ project, cap, floor, family, session = OPUS, settings = {}, env = {} }: Case, { model, first = null, sent = null, again = false }: Asked) {
   const options = { max_tier: cap, min_tier: floor, session_family: family }
-  const world = worldOf({ files: { shipped, project }, options, env: new Map(Object.entries(env)), settings: { ...EMPTY, ...settings }, version: '2.1.357', folder: '/work', marks: {}, now: 1 })
+  const world = worldOf({ files: { shipped, project }, options, env: new Map(Object.entries(env)), settings: { ...EMPTY, ...settings }, marks: {}, now: 1 })
   return holdStep(new Setup(world.from({ parent: session, nested: false, sessionModel: session })), world, { model, first, sent, again })
 }
 /** The model a request goes out on, `null` where it is left, `'stopped'` where it is answered. */
@@ -52,7 +52,7 @@ test('a model nothing places counts as the strongest under a cap, and is left un
 test('an override moves the one ID it names, and a variable the alias alone', () => {
   const stronger = { settings: { user: { modelOverrides: { 'claude-haiku-4-5-20251001': OPUS, 'claude-sonnet-5-5': OPUS } } } }
   assert.equal(goes({ cap: 'sonnet', ...stronger }, SONNET), null)
-  assert.equal(goes({ cap: 'haiku', ...stronger }, 'claude-haiku-4-5'), 'haiku')
+  assert.equal(goes({ cap: 'haiku', ...stronger }, 'claude-haiku-4-5'), 'stopped', 'the alias may run the version that override moves')
   assert.equal(goes({ cap: 'haiku', ...stronger }, HAIKU), null)
   const weaker = { settings: { user: { modelOverrides: { [OPUS]: HAIKU } } } }
   assert.equal(goes({ floor: 'sonnet', ...weaker }, OPUS), 'sonnet')
@@ -71,6 +71,18 @@ test('the name sent is one the lists permit, and with none the agent stops only 
   const none = held({ cap: 'sonnet', ...listed('opus') }, { model: OPUS })
   assert.match((none as { answer: string }).answer, /^Model Router: no model runs at or under max_tier/)
   assert.equal(goes({ floor: 'opus', ...listed('haiku') }, HAIKU), null)
+})
+
+test('a name sent is judged by every override it could match, whichever way the version is spelled', () => {
+  const at = (availableModels: string[], modelOverrides: object, cap = 'haiku') => goes({ cap, settings: { policy: { availableModels }, user: { modelOverrides } } }, OPUS)
+  assert.equal(at(['claude-haiku-4-5'], { 'claude-haiku-4-5-20251001': OPUS }), 'stopped')
+  assert.equal(at(['claude-haiku-4-5-20251001'], { 'claude-haiku-4-5': OPUS }), 'stopped')
+  assert.equal(at(['us.anthropic.claude-haiku-4-5-20251001-v1:0'], { 'claude-haiku-4-5-20251001': OPUS }), 'stopped')
+  assert.equal(at(['claude-haiku-4-5', 'claude-haiku-5-5'], { 'claude-haiku-5-5': OPUS }), 'claude-haiku-4-5')
+  assert.equal(at(['claude-haiku-4-5', 'claude-haiku-5-5'], { 'claude-haiku-4-5-20251001': OPUS }), HAIKU)
+  assert.equal(at(['haiku'], { 'claude-haiku-4-5-20251001': OPUS }), 'stopped')
+  assert.equal(at(['haiku'], { 'claude-haiku-4-5-20251001': 'team-prod' }), 'claude-haiku-4-5-20251001', 'no family\'s name stands in what a managed list checks')
+  assert.equal(at(['my-haiku-prod'], { [HAIKU]: 'my-haiku-prod', 'claude-haiku-4-5-20251001': OPUS }), 'my-haiku-prod')
 })
 
 test('a model managed settings pinned stays, and one the user or a project pinned does not', () => {

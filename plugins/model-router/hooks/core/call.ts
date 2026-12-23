@@ -90,7 +90,7 @@ export function commonOf(setup: Setup, asked: string | null): Pick<Facts, 'paren
 /** The usable models, plus the family of the exact ID that will run when only the lists close it and they permit the ID (a Mythos
  *  ID for Fable, which Claude Code runs as named), and the families the lists close for what runs. */
 function usableFor(setup: Setup, { agent, toolInput, definition }: Call): { usable: readonly string[]; closed: Set<string> } {
-  const { reg, lists, input: { options: { cap, floor, subagentModel }, health } } = setup
+  const { reg, lists, input: { options: { cap, floor, subagentModel } } } = setup
   const ruled = reg.data.rules.get(agent)?.model
   const named = toolInput.model || (reg.family(ruled) ? ruled : null) || definition?.model || subagentModel
   const family = reg.family(named)
@@ -99,7 +99,7 @@ function usableFor(setup: Setup, { agent, toolInput, definition }: Call): { usab
   if (!family || !closed.has(family) || id.toLowerCase() === family || !lists.permits(family, id)) return { usable: setup.usable(), closed }
   closed.delete(family)
   const ran = setup.runs().get(strip(id).toLowerCase()) ?? setup.runs().get(family) ?? family
-  const fits = !(cap && reg.stronger(ran, cap)) && !(floor && reg.stronger(floor, ran)) && health.healthy(id)
+  const fits = !(cap && reg.stronger(ran, cap)) && !(floor && reg.stronger(floor, ran))
   return { usable: fits ? reg.byStrength([...setup.usable(), family]) : setup.usable(), closed }
 }
 
@@ -108,7 +108,7 @@ function projectLevels(setup: Setup): Map<string, readonly [string | null, strin
   const { reg, lists } = setup
   const theirs: readonly Source[] = ['project', 'local']
   return new Map(reg.names.flatMap(name => {
-    const id = setup.runsAs(name, { spawned: true })
+    const id = setup.runsAs(name)
     const [all, own] = [lists.savedEffort(name, id), lists.savedEffort(name, id, theirs)]
     return all === own ? [] : [[name, [all, own]] as const]
   }))
@@ -124,7 +124,7 @@ export function factsOf(setup: Setup, call: Call): Facts {
   const own = toolInput.model || definition?.model // a version it names is the one its family's cap is for
   const exact = typeof own === 'string' && version(own, reg.family(own) ?? '').length ? familyIn(reg, own) : null
   const caps = reg.names.flatMap(name => {
-    const cap = lists.effortCap(name, name === exact ? own as string : setup.runsAs(name, { spawned: true }))
+    const cap = lists.effortCap(name, name === exact ? own as string : setup.runsAs(name))
     return cap ? [[name, cap] as const] : []
   })
   const sessionEffort = !nested && isEffort(call.sessionEffort) ? call.sessionEffort : null
@@ -141,7 +141,7 @@ export function factsOf(setup: Setup, call: Call): Facts {
     teammate: call.kind === 'teammate', workflow, sessionEffort, effortCaps: new Map(caps), effortLock: lists.lockedEffort,
     spawnerEffort: nested && isEffort(call.spawnerEffort) && call.kind !== 'teammate' ? call.spawnerEffort : null,
     turnEffort: call.turnEffort && !nested ? sessionEffort ?? call.turnEffort : null, // the session's level is the turn's, held to any cap
-    lagging: setup.lagging(), unsure: setup.unsure(), heldOut: setup.heldOut(), managed: call.managed, policyUnread: call.policyUnread,
+    managed: call.managed, policyUnread: call.policyUnread,
     projectPins: call.projectPins, projectLevels: bound || options.cap ? new Map() : projectLevels(setup),
     runs: setup.runs(), movedBy: setup.movedBy(), projectMoves: setup.projectMoves(), start: call.start, unread: call.unread,
     earlier: null, onRecord: true, redoes: null, sentBare: null,
@@ -198,35 +198,27 @@ export function routeCall(setup: Setup, call: Call): Routed {
   const facts = factsOf(setup, call)
   const decision = decide(worldOf(setup, facts))
   if (decision.action === 'deny') return { facts, decision, sent: null, answer: { deny: decision.reason ?? '', effort: null } }
-  const newest = newestFor(setup, decision, facts)
-  const sent = exactId(setup, decision) ?? wideId(setup, decision) ?? newest
+  const { action, model: picked, version: named } = decision
+  // Where the lists name only versions of the family, its alias can't go out. A call left on the version it names keeps it.
+  const listed = picked && !(named && action !== 'rewrite') ? setup.listedId(picked) : null
+  const sent = exactId(setup, decision) ?? wideId(setup, decision) ?? listed
   const dropModel = !!call.toolInput.model && sendsNone(decision)
   const note = redoNote(decision)
-  if (decision.action !== 'rewrite' && !newest && !dropModel) return { facts, decision, sent, answer: note ? { effort: null, note } : null }
-  const model = sent ?? decision.model
+  if (action !== 'rewrite' && !listed && !dropModel) return { facts, decision, sent, answer: note ? { effort: null, note } : null }
+  const model = sent ?? picked
   return { facts, decision, sent, answer: { effort: decision.effort, ...(model ? { model } : {}), ...(dropModel ? { dropModel } : {}), ...(note ? { note } : {}) } }
 }
 
-/** The exact model the caller, the agent or the user's rule named, which a rewrite keeps in place of its family's alias, since an
- *  alias can run an older model and drops a [1m] variant. */
-function exactId({ lists, input: { health } }: Setup, { action, model, version: id }: Decision): string | null {
+/** The exact model the caller, the agent or the user's rule named, which a rewrite keeps in place of its family's alias. */
+function exactId({ lists }: Setup, { action, model, version: id }: Decision): string | null {
   // Only the lists count: Claude Code maps a named ID through modelOverrides whether it is sent or left alone.
-  return action === 'rewrite' && id && lists.permits(model ?? '', id) && health.healthy(id) ? id : null
+  return action === 'rewrite' && id && lists.permits(model ?? '', id) ? id : null
 }
 
 /** The parent's own [1m] model when the pick is its family, so a written alias doesn't take the 1M window away. */
-function wideId({ reg, lists, input: { parent, health } }: Setup, { action, model }: Decision): string | null {
+function wideId({ reg, lists, input: { parent } }: Setup, { action, model }: Decision): string | null {
   if (action !== 'rewrite' || !model || !parent?.toLowerCase().endsWith('[1m]') || reg.family(parent) !== model) return null
-  return lists.permits(model, parent) && health.healthy(parent) ? parent : null
-}
-
-/** The newest full ID to send in place of the family's alias where that lags. This plugin's implementer runs on its file's family by
- *  the router's choice, and a full ID the agent's file or CLAUDE_CODE_SUBAGENT_MODEL names never ran on the alias. */
-function newestFor(setup: Setup, decision: Decision, { toolInput, definition }: Facts): string | null {
-  const { model, was, agent } = decision
-  if (!model || (decision.version && (decision.action !== 'rewrite' || exactId(setup, decision)))) return null
-  const asked = String(definition?.model || setup.input.options.subagentModel)
-  return setup.newestId(model, model === was && (!!toolInput.model || (agent !== `${PLUGIN}:implementer` && !version(asked, model).length)))
+  return lists.permits(model, parent) ? parent : null
 }
 
 /** What Claude reads after a redo that had no step left, so it doesn't send the same call again expecting more. */

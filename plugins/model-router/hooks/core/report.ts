@@ -66,8 +66,8 @@ function unnamedText(setup: Setup): string {
 export function atLevel(setup: Setup, level: Level): { model: string | null; effort: string | null; held: string } {
   const { reg, lists } = setup
   const [own, usable] = [reg.modelFor(level), setup.usable()]
-  const model = own && usable.length ? reg.pastLag(reg.clamp(own, usable), usable, setup.lagging()) : null
-  const cap = lists.effortCap(model, setup.runsAs(model, { spawned: true }))
+  const model = own && usable.length ? reg.clamp(own, usable) : null
+  const cap = lists.effortCap(model, setup.runsAs(model))
   const [effort, held] = capped(reg.effortOn(level, model), cap, lists.lockedEffort)
   return { model, effort, held: held.replace('; ', '') }
 }

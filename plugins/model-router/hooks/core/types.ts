@@ -17,7 +17,6 @@ export type Settings = {
   workflowModel: string | null // CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL
   effortLevel: string | null // CLAUDE_CODE_EFFORT_LEVEL
   own: ReadonlyMap<string, string> // those of the variables above that the person's user settings set
-  provider: string | null // null is the Anthropic API
 }
 
 export type Definition = {
@@ -57,9 +56,6 @@ export type Facts = {
   turnEffort: string | null
   effortCaps: ReadonlyMap<string, string> // maxEffortLevel per registry model
   effortLock: string | null // lockedEffortLevel
-  lagging: ReadonlySet<string> // families whose alias runs an older model here
-  unsure: ReadonlySet<string> // families whose alias may run an older or a later model
-  heldOut: ReadonlySet<string> // those of `closed` whose call would run past the cap
   managed: ReadonlySet<string> // the model variables managed settings set
   policyUnread: boolean
   projectPins: ReadonlySet<string> // the model and effort variables a project's settings set

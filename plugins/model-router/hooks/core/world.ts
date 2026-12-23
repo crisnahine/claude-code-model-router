@@ -8,9 +8,9 @@ import { layerOf, PRECEDENCE } from './lists'
 import type { Layers, Source } from './lists'
 import type { Theirs } from './notes'
 import { healthOf } from './records'
-import type { Marks, Place } from './records'
-import { optionsOf, providerOf } from './setup'
-import type { Health, Options, SetupInput } from './setup'
+import type { Marks } from './records'
+import { optionsOf } from './setup'
+import type { Options, SetupInput } from './setup'
 import { strip } from './text'
 
 const SEARCH = 'CLAUDE_CODE_WEB_SEARCH_MODEL'
@@ -19,9 +19,7 @@ const pinOf = (family: string): string => `ANTHROPIC_DEFAULT_${family.toUpperCas
 /** The variables whose source counts: one managed settings set stands even outside the user's limits, and a project's only lowers a call. */
 const PINS = [FORCE, VARIABLE, WORKFLOW, EFFORT, LEVEL]
 /** Every variable the router reads. */
-export const VARIABLES: readonly string[] = [...PINS, SEARCH, ...FAMILIES.map(pinOf), 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS',
-  ...['BEDROCK', 'VERTEX', 'FOUNDRY', 'ANTHROPIC_AWS', 'ANTHROPIC_GOOGLE_CLOUD', 'MANTLE'].map(name => `CLAUDE_CODE_USE_${name}`),
-  'ANTHROPIC_BEDROCK_REGION_PREFIX', 'AWS_REGION', 'AWS_DEFAULT_REGION', 'AWS_PROFILE']
+export const VARIABLES: readonly string[] = [...PINS, SEARCH, ...FAMILIES.map(pinOf), 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS']
 const FILES = { project: '.claude/settings.json', local: '.claude/settings.local.json' } as const
 
 type Dict = Record<string, unknown>
@@ -31,9 +29,6 @@ export type Raw = {
   env: ReadonlyMap<string, string>
   settings: Partial<Record<Source, unknown>> // each settings source that could be read
   anyCase?: boolean // Windows reads a variable's name in any case
-  version: string // Claude Code's
-  awsRegion?: string // the region the active AWS profile sets
-  folder: string // where the session started
   switched?: string | null // this session's routing switch
   marks: Marks
   now: number
@@ -44,10 +39,8 @@ export type World = {
   config: Config
   options: Options
   layers: Layers
-  place: Place // what a mark about an alias holds for
   theirs: Theirs // what a project's settings set, for the notices
   around: Pick<Call, 'managed' | 'policyUnread' | 'projectPins' | 'start' | 'unread'>
-  health: (marks: Marks, now: number) => Health
   from: (at: From) => SetupInput
 }
 
@@ -76,30 +69,6 @@ export function upTo(folder: string, top: string): string[] | null {
   return found
 }
 
-/** Whether only the active AWS profile can tell the region Bedrock runs in. */
-export const needsRegion = (env: ReadonlyMap<string, string>): boolean =>
-  providerOf(env) === 'bedrock' && !env.get('AWS_REGION') && !env.get('AWS_DEFAULT_REGION')
-/** The region a profile sets in an AWS config file, '' for none. */
-export function awsRegion(text: string, profile: string | null): string {
-  const found = new Map<string, string>()
-  let section = ''
-  for (const line of text.split(/\r?\n/).map(line => line.split(/(?:^|\s)[;#]/)[0]!.trimEnd())) {
-    if (line.startsWith('[')) section = line.replace(/^\[profile\s(["']?)([^\s"']+)\1\]$/, '[profile $2]')
-    const region = /^region\s*=\s*(\S+)$/.exec(line)?.[1]
-    if (region) found.set(section, region)
-  }
-  return found.get(`[profile ${profile ?? 'default'}]`) ?? ((profile ?? 'default') === 'default' ? found.get('[default]') : null) ?? ''
-}
-
-/** Whether managed settings, or with none of them the user's own, sign Claude Code in through a Claude apps gateway. */
-function byGateway({ policy, user }: Raw['settings']): boolean {
-  if (isDict(policy) && Object.keys(policy).length) {
-    const url = policy.forceLoginGatewayUrl
-    return policy.forceLoginMethod === 'gateway' || (typeof url === 'string' && !!strip(url))
-  }
-  return isDict(user) && user.forceLoginMethod === 'gateway'
-}
-
 export function worldOf(raw: Raw): World {
   const { env, settings, now } = raw
   const config = build(raw.files.shipped, raw.files.user, raw.files.project)
@@ -123,8 +92,7 @@ export function worldOf(raw: Raw): World {
     const value = text('user', name)
     return value ? [[name, value] as const] : []
   }))
-  const provider = providerOf(env, byGateway(settings))
-  const options = optionsOf(config.registry, raw.options, env, own, provider, raw.switched ?? null)
+  const options = optionsOf(config.registry, raw.options, env, own, raw.switched ?? null)
   const layers: Layers = Object.fromEntries(PRECEDENCE.filter(source => isDict(settings[source]))
     .map(source => [source, layerOf(settings[source], source === 'policy')]))
 
@@ -153,25 +121,15 @@ export function worldOf(raw: Raw): World {
     declare(mine, family)
   }
 
-  const [prefix, ...names] = ['ANTHROPIC_BEDROCK_REGION_PREFIX', 'AWS_REGION', 'AWS_DEFAULT_REGION'].map(name => env.get(name) ?? '') as [string, ...string[]]
-  const region = { prefix, names, profile: provider === 'bedrock' && !names.some(name => name) ? raw.awsRegion ?? '' : '' }
-  const claudeCode = (/^\d+\.\d+\.\d+/.exec(raw.version)?.[0] ?? '').split('.').filter(part => part).map(Number)
-  const where = [claudeCode.join('.'), region.profile, prefix, ...names, env.get('AWS_PROFILE') ?? ''].join('|')
-  const place = { where, listed: `${where}|${raw.folder}` }
-
-  const health = (marks: Marks, at: number): Health => healthOf(marks, at, place)
   return {
-    config, options, layers, place, health, theirs: theirsIn(raw, layers, sets),
+    config, options, layers, theirs: theirsIn(raw, layers, sets),
     around: {
       managed: new Set(PINS.filter(name => live(name) && text('policy', name))), policyUnread: !sets.policy,
       projectPins: new Set(PINS.filter(name => live(name) && byProject(name))), start: null,
       // A modelOverrides entry in one that wasn't read could move a model outside the limits.
       unread: (['project', 'local'] as const).filter(source => !isDict(settings[source])).map(source => `${FILES[source]} (not read)`),
     },
-    from: at => ({
-      config, options, layers, read: PRECEDENCE.every(source => isDict(settings[source])), pins, ownPins, declared, region, claudeCode, ...at,
-      health: health(raw.marks, now),
-    }),
+    from: at => ({ config, options, layers, pins, ownPins, declared, ...at, health: healthOf(raw.marks, now) }),
   }
 }
 

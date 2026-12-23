@@ -1,5 +1,5 @@
 // The model and effort one call gets, before a project's values are weighed (route.ts does that).
-import { blind, claudeRuns, envEffort, exploreUnderFable, isFork, movedText, mover, readOnly, runsAs, SESSION } from './claude'
+import { blind, claudeRuns, envEffort, isFork, movedText, mover, readOnly, runsAs, SESSION } from './claude'
 import { above, below, capped, DEFAULT_EFFORT, isEffort, LEVELS, oneStep, parseLevel, rank, step } from './levels'
 import type { Level } from './levels'
 import { blank, bounds, boundText, denied, FORCE, keptBy, movedWhy, onSession, outside, pinned as pinnedTo, projectAbove, refused,
@@ -85,7 +85,7 @@ const redoLevel = (reg: Registry, model: string | null, effort: string | null, d
 
 /** Nothing usable: say which limit leaves nothing, or leave the call alone where the lists close every model. */
 function nothingUsable(out: Decision, facts: Facts, reg: Registry, settings: Settings): Decision {
-  if (reg.names.every(n => facts.closed.has(n) && !facts.heldOut.has(n))) {
+  if (reg.names.every(n => facts.closed.has(n))) {
     out.reason = 'availableModels and deniedModels leave no registry model open here, so the call is left as it is'
     return out
   }
@@ -339,13 +339,13 @@ export function pickFor(facts: Weighed, reg: Registry, settings: Settings): Deci
     why += `; a rule in model-router.json raises it to ${floor}`
   }
   return held(facts, reg, settings, { out, by, target: target!, level: level!, source, why, chosen, unnamed, requested, top, first, lifted,
-    ownModel, namedDecided: decided, unseenRaise, unsure, special, envDefault, projectVariable })
+    ownModel, namedDecided: decided, unseenRaise, unsure, envDefault, projectVariable })
 }
 
 type Choice = {
   out: Decision; by: Named; target: string; level: Level; source: Decision['source']; why: string; chosen: boolean
   unnamed: string | null; requested: string | null; top: string | null; first: string | null; lifted: string | null
-  ownModel: string | null; namedDecided: boolean; unseenRaise: boolean; unsure: boolean; special: boolean
+  ownModel: string | null; namedDecided: boolean; unseenRaise: boolean; unsure: boolean
   envDefault: string | null; projectVariable: boolean
 }
 
@@ -355,7 +355,8 @@ function held(facts: Facts, reg: Registry, settings: Settings, choice: Choice): 
   const { out, by, level, source, requested, top, lifted, ownModel, envDefault, unnamed } = choice
   const { rule, pinned, implementer } = by
   const ours = implementer && by.pick !== null
-  let { target, why, chosen, first } = choice
+  const { chosen } = choice
+  let { target, why, first } = choice
   if (((source === 'router' && chosen && level === 'standard') || (source === 'pin' && implementer))
     && standardHeld(reg, facts, target) !== target) {
     why += `; standard work runs no stronger than the session's ${facts.session}`
@@ -381,8 +382,8 @@ function held(facts: Facts, reg: Registry, settings: Settings, choice: Choice): 
     first = null // only a project's raise the bounds leave above that model is held to the line
   }
   if (first && reg.trusted(target) && reg.stronger(reg.clamp(target, usable), first)) {
-    why += `; a first run goes no higher than ${first}, the strongest model under the session's ${facts.session}`;
-    [target, chosen] = [first, true]
+    why += `; a first run goes no higher than ${first}, the strongest model under the session's ${facts.session}`
+    target = first
   }
   const named = source === 'caller' ? toolInput.model : source === 'pin' ? ownModel : source === 'rule' ? rule.model : null
   let clamped = reg.clamp(target, usable)
@@ -404,24 +405,7 @@ function held(facts: Facts, reg: Registry, settings: Settings, choice: Choice): 
     why += `; no usable model is at or under ${low}${limit ? ' or the bound' : ' and no bound is known'}, so the call names ${low}`
     clamped = low
   }
-  const within = limit ? usable.filter(n => !reg.stronger(n, limit)) : usable
-  // The router picks the stand-in for a family that isn't usable; for one under the floor the user's floor is the pick.
-  chosen = chosen || clamped !== low
-  let final = chosen ? reg.pastLag(clamped, within, facts.lagging) : clamped
-  // The call stays on the model it would have run on where none under the bound is current, or where a file nobody here can
-  // read may name an alias no run has placed yet.
-  const unmoved = !(envDefault || ownModel || !definition)
-  // A call naming a family the lists close runs on the conversation's model, unless the variable is set.
-  const closedCall = source === 'caller' && facts.closed.has(target) && !settings.subagentModel
-  let stays = closedCall ? facts.near : out.was || (unmoved ? facts.near : null)
-  if (choice.special && stays && !closedCall && !out.was) {
-    const ran = exploreUnderFable(reg, facts, settings, { name: agent, ...definition }, stays, SESSION)
-    stays = ran && ran !== SESSION && !facts.closed.has(ran) ? ran : stays
-  }
-  if (stays && !closedCall && !usable.includes(stays)) stays = reg.clamp(stays, usable)
-  if (chosen && (facts.lagging.has(final) || (facts.unsure.has(final) && blind(definition))) && stays && usable.includes(stays)
-    && reg.stronger(stays, final) && !(top && reg.stronger(stays, top))) final = stays
-  out.version = exactly(reg, named, final)
+  out.version = exactly(reg, named, clamped)
   // Only the user's own exact ID reopens a family the lists close, never a project's.
   const projectId = source === 'rule' && clamped !== target && facts.listed.has(target) && !reg.family(rule.model)
     && reg.family(rule.suggested) === target
@@ -437,15 +421,14 @@ function held(facts: Facts, reg: Registry, settings: Settings, choice: Choice): 
     const setter = limit === facts.bound ? undefined : setters.get(limit)
     why += `, inside the bound, ${limit}${setter ? `, which ${setter} sets` : ''}`
   }
-  if (final !== clamped) why += `; ${clamped}'s alias ${facts.lagging.has(clamped) ? 'runs' : 'may run'} an older model here`
   // Effort is set whenever nobody chose it: on current models it is the cheaper lever for quality.
-  let effort = standardEffort ? reg.effortOn('standard', final) : decided ? null
-    : unnamed && final === unnamed ? reg.data.unnamed!.effort : reg.effortOn(level, final)
-  if (standardEffort && final === pinned && effort === (definition?.effort ?? null)) effort = null // its own file already runs it there
-  const [raised, floorNote] = sessionFloor(effort, final, facts)
-  const [last, cappedNote] = capped(raised, facts.effortCaps.get(final), facts.effortLock)
-  Object.assign(out, { model: final, source, level, reason: why + floorNote + cappedNote + heldClause(out) })
-  if (final === out.was && !last && !choice.unsure) return out // it would run on this model anyway
+  let effort = standardEffort ? reg.effortOn('standard', clamped) : decided ? null
+    : unnamed && clamped === unnamed ? reg.data.unnamed!.effort : reg.effortOn(level, clamped)
+  if (standardEffort && clamped === pinned && effort === (definition?.effort ?? null)) effort = null // its own file already runs it there
+  const [raised, floorNote] = sessionFloor(effort, clamped, facts)
+  const [last, cappedNote] = capped(raised, facts.effortCaps.get(clamped), facts.effortLock)
+  Object.assign(out, { model: clamped, source, level, reason: why + floorNote + cappedNote + heldClause(out) })
+  if (clamped === out.was && !last && !choice.unsure) return out // it would run on this model anyway
   return Object.assign(out, { action: 'rewrite', effort: last })
 }
 
@@ -520,13 +503,7 @@ function climb(out: Decision, facts: Facts, reg: Registry, settings: Settings, r
       }
     }
   }
-  let notes = movedWhy(reg, settings, model, moved || final, facts.closed) + fallback + bounded
-  const current = reg.pastLag(final, usable, facts.lagging)
-  if (model !== ran && current !== final) {
-    // The next model is the router's own pick, so it passes over a family whose alias runs an older model.
-    notes += `; ${final}'s alias runs an older model here`
-    final = current
-  }
+  const notes = movedWhy(reg, settings, model, moved || final, facts.closed) + fallback + bounded
   const kept = keeps && final === ran && !done.noEffort ? before : null
   const [raised, floorNote] = sessionFloor(free ? effort : kept, final, facts)
   const [last, cappedNote] = capped(raised, facts.effortCaps.get(final), facts.effortLock)

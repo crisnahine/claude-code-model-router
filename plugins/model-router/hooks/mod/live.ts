@@ -5,7 +5,7 @@ import type { Offer } from '../core/agents'
 import { bookIn, delegates, NO_BOOK } from '../core/book'
 import type { Book, Said, Scene, Want } from '../core/book'
 import type { Call } from '../core/call'
-import { settled } from '../core/records'
+import { healthOf, settled } from '../core/records'
 import type { Marks } from '../core/records'
 import type { Held } from '../core/steps'
 import { Setup, switchesOf } from '../core/setup'
@@ -27,7 +27,6 @@ export const OWN: readonly string[] = ['scout', 'implementer', 'verifier', 'arch
 export type Sent = {
   call: Call
   asked: string | null // the family it was meant to run on
-  sent: string | null // the model the router wrote on the call
   was: string | null
   version: string | null // the exact model the caller or the agent named, whose failure says nothing of its family
   isMoved: boolean // another mod changed the model after this one
@@ -177,8 +176,7 @@ export async function look($: EngineInterface, live: Live, { parent, isNested = 
 }
 
 /** The setup with another record of what earlier runs showed. */
-export const withMarks = ({ world, setup }: Look, marks: Marks, now: number): Setup =>
-  new Setup({ ...setup.input, health: world.health(marks, now) })
+export const withMarks = ({ setup }: Look, marks: Marks, now: number): Setup => new Setup({ ...setup.input, health: healthOf(marks, now) })
 
 /** What any call has, whatever it asks for. `spawner` is the effort of the subagent it comes from. */
 export const aroundOf = (live: Live, world: World, spawner: string | null = null): Omit<Call, 'agent' | 'toolInput' | 'definition' | 'kind' | 'last'> => ({

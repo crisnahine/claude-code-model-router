@@ -8,11 +8,6 @@ const TYPE = /^[\w:-]{1,80}$/ // a plugin's agents are `plugin:agent`
 export const swapped = (models: readonly string[]): string =>
   `Model Router: this agent switched models mid-run (${models[0]} to ${models.at(-1)}), so its result needs a check before it is relied on.`
 
-/** The provider refused the full ID that went out in place of the family's alias. */
-export const idRefused = (sent: string, asked: string): string =>
-  `${sent} isn't available here. The '${asked}' alias runs from now on, as Claude Code resolves it for this provider; the same agent `
-  + 'call re-issued unchanged uses it.'
-
 /** Another model for a call that failed on `asked`, or null where none would run it. `setup` holds the health with this failure in it. */
 export function offerAfter(setup: Setup, call: Call, asked: string, isRoutedAround: boolean): string | null {
   const { reg, input: { options } } = setup

@@ -4,15 +4,14 @@ import { test } from 'node:test'
 import './load.ts'
 import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
 
-const { idRefused, movedOutside, offerAfter, swapped } = await import('../../plugins/model-router/hooks/core/after.ts')
+const { movedOutside, offerAfter, swapped } = await import('../../plugins/model-router/hooks/core/after.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 const { failed } = await import('../../plugins/model-router/hooks/core/records.ts')
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
 
 const NOW = 1_790_000_000_000
 const made = (options: object = {}, env: Record<string, string> = {}, marks = {}, user: object = {}) => {
-  const world = worldOf({ files: { shipped, user }, options: { ...options }, env: new Map(Object.entries(env)), settings: { policy: {}, user: {}, project: {}, local: {}, flag: {} },
-    version: '2.1.357', folder: '/work', marks, now: NOW })
+  const world = worldOf({ files: { shipped, user }, options: { ...options }, env: new Map(Object.entries(env)), settings: { policy: {}, user: {}, project: {}, local: {}, flag: {} }, marks, now: NOW })
   return { world, setup: new Setup(world.from({ parent: 'claude-opus-5-6', nested: false, sessionModel: 'claude-opus-5-6' })) }
 }
 const offered = (asked: string, options: object = {}, env: Record<string, string> = {}, isAround = false, user: object = {}) => {
@@ -32,10 +31,6 @@ test('nothing is offered where the limits or a variable leave no other model', (
   assert.equal(offered('haiku', { max_tier: 'haiku' }), null)
   assert.equal(offered('sonnet', {}, { CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }), null)
   assert.equal(offered('opus', {}, { CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }), null, 'a named model moves nothing')
-})
-
-test('a refused full ID names the alias that runs from now on', () => {
-  assert.match(idRefused('claude-sonnet-5-6', 'sonnet'), /^claude-sonnet-5-6 isn't available here\. The 'sonnet' alias runs from now on/)
 })
 
 test('an agent moved outside the limits is named once, on the last such model', () => {

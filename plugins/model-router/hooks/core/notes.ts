@@ -190,7 +190,7 @@ export function notices(setup: Setup, theirs: Theirs): string[] {
     if (!ran || !reg.stronger(ran, cap)) return false
     if (!family) return true
     if (!setup.permitted().has(family)) return false
-    const id = setup.runsAs(model, { sent: false })
+    const id = setup.runsAs(model)
     return !id || (moves && model.trim().toLowerCase() === family) || lists.permits(family, id)
   }
   const { fallback, advisor, webSearch } = theirs

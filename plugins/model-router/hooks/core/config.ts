@@ -16,11 +16,6 @@ export type Config = {
   registry: Registry
   problems: string[] // keys an override file had wrong, dropped
   held: Held[]
-  newest: Map<string, string>
-  olderAliases: Map<string, Map<string, string>> // provider: family: the ID its alias runs
-  laterAliases: Map<string, string> // family: the ID its alias runs from `laterFrom` on
-  laterFrom: number[]
-  blockedAliases: Map<string, string[]> // family: the IDs a blocked alias moves to
   session: Map<string, string> // family: its lowest effort for a recommended main session
 }
 
@@ -29,8 +24,6 @@ type Dict = Map<string, unknown>
 const isDict = (value: unknown): boolean => !!value && typeof value === 'object' && !Array.isArray(value)
 const dict = (value: unknown): Dict => (value instanceof Map ? value : new Map(isDict(value) ? Object.entries(value as object) : []))
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
-const texts = (table: Dict, keep = (_: string): boolean => true): Map<string, string> =>
-  new Map([...table].filter((entry): entry is [string, string] => typeof entry[1] === 'string' && keep(entry[0])))
 
 function merge(base: Dict, over: Dict): Dict {
   const out = new Map(base)
@@ -232,8 +225,6 @@ export function build(shipped: unknown, user: unknown = {}, project: unknown = {
   const mineStandard = mine.levels.get('standard')
   const unnamed = unnamedOf(dict(user).get('unnamed'), levelsOf(baseLevels, []).get('standard')!, trustedLevels.get('standard')!,
     levels.get('standard')!, !!mineStandard && Object.keys(mineStandard).length > 0, raised.get('standard'), models, problems)
-  const later = dict(base.get('later_aliases'))
-  const known = (name: string): boolean => models.has(name)
   const agents = merge(dict(base.get('agents')), new Map([...mine.agents].map(([name, rule]) => [name, dict(rule)])))
   const registry = new Registry({ models, levels, trustedLevels, aliases, rules: rulesOf(agents, theirs.agents, held), unnamed,
     ownStandard: mineStandard?.needs !== undefined })
@@ -242,15 +233,6 @@ export function build(shipped: unknown, user: unknown = {}, project: unknown = {
       problems.push(`${USER_FILE}: agents.${name}.model ${isPlain(model) ? model : 'a value'} names no model, ignored`)
     }
   }
-  return {
-    registry, problems, held,
-    newest: texts(dict(base.get('newest')), name => !name.startsWith('$')),
-    olderAliases: new Map([...dict(base.get('older_aliases'))].filter(([name, table]) => !name.startsWith('$') && isDict(table))
-      .map(([name, table]) => [name, texts(dict(table))])),
-    laterAliases: texts(later, known),
-    laterFrom: String(later.get('from') ?? '').split('.').filter(part => /^\d+$/.test(part)).map(Number),
-    blockedAliases: new Map([...dict(base.get('blocked_aliases'))].filter(([name, ids]) => known(name) && Array.isArray(ids))
-      .map(([name, ids]) => [name, (ids as unknown[]).filter((id): id is string => typeof id === 'string')])),
-    session: new Map([...texts(dict(base.get('session')), known)].filter(([, effort]) => isEffort(effort))),
-  }
+  const session = [...dict(base.get('session'))].filter((entry): entry is [string, string] => models.has(entry[0]) && isEffort(entry[1]))
+  return { registry, problems, held, session: new Map(session) }
 }

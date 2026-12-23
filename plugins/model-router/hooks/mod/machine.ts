@@ -3,7 +3,7 @@
 import type { EngineInterface } from 'claude-code'
 import { PRECEDENCE } from '../core/lists'
 import type { Source } from '../core/lists'
-import { awsRegion, needsRegion, OVERRIDES, parsed, slashed, upTo } from '../core/world'
+import { OVERRIDES, parsed, slashed, upTo } from '../core/world'
 import type { Raw } from '../core/world'
 
 const SETTINGS_MS = 2000
@@ -19,7 +19,6 @@ export type Seen = {
   files: Map<string, { stamp: string; text: string }>
   folders?: { root: string; near: string[]; main: string | null }
   shipped?: unknown
-  version?: string
 }
 export const nothingSeen = (): Seen => ({ settings: {}, out: new Map(), slow: new Set(), files: new Map() })
 
@@ -67,16 +66,6 @@ async function variables($: EngineInterface): Promise<ReadonlyMap<string, string
     ANTHROPIC_DEFAULT_OPUS_MODEL: $.env.get('ANTHROPIC_DEFAULT_OPUS_MODEL'),
     ANTHROPIC_DEFAULT_FABLE_MODEL: $.env.get('ANTHROPIC_DEFAULT_FABLE_MODEL'),
     CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: $.env.get('CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS'),
-    CLAUDE_CODE_USE_BEDROCK: $.env.get('CLAUDE_CODE_USE_BEDROCK'),
-    CLAUDE_CODE_USE_VERTEX: $.env.get('CLAUDE_CODE_USE_VERTEX'),
-    CLAUDE_CODE_USE_FOUNDRY: $.env.get('CLAUDE_CODE_USE_FOUNDRY'),
-    CLAUDE_CODE_USE_ANTHROPIC_AWS: $.env.get('CLAUDE_CODE_USE_ANTHROPIC_AWS'),
-    CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD: $.env.get('CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD'),
-    CLAUDE_CODE_USE_MANTLE: $.env.get('CLAUDE_CODE_USE_MANTLE'),
-    ANTHROPIC_BEDROCK_REGION_PREFIX: $.env.get('ANTHROPIC_BEDROCK_REGION_PREFIX'),
-    AWS_REGION: $.env.get('AWS_REGION'),
-    AWS_DEFAULT_REGION: $.env.get('AWS_DEFAULT_REGION'),
-    AWS_PROFILE: $.env.get('AWS_PROFILE'),
   }).map(async ([name, value]) => [name, await value.catch(() => undefined)] as const)
   return new Map((await Promise.all(read)).flatMap(([name, value]) => (value ? [[name, value] as const] : [])))
 }
@@ -149,13 +138,9 @@ async function overrides($: EngineInterface, seen: Seen, { home, config }: { hom
 
 /** Everything the router decides by that lies outside the conversation. */
 export async function readMachine($: EngineInterface, seen: Seen, options: Raw['options']): Promise<Omit<Raw, 'marks' | 'now' | 'switched'>> {
-  const [env, where, info, folder] = await Promise.all([variables($), homes($), $.session.info(), $.session.root(), readSettings($, seen)])
-  seen.version ??= (await $.session.version().catch(() => ({ version: '' }))).version
+  const [env, where, info] = await Promise.all([variables($), homes($), $.session.info(), readSettings($, seen)])
   seen.shipped ??= JSON.parse(await $.fs.read(`${$.plugin.root}/config/models.json`))
-  const profile = needsRegion(env) ? await $.env.get('AWS_CONFIG_FILE') || `${where.home}/.aws/config` : null
   return {
     files: { shipped: seen.shipped, ...await overrides($, seen, where) }, options, env, settings: { ...seen.settings }, anyCase: info.platform === 'windows',
-    version: seen.version, folder: slashed(folder),
-    ...(profile ? { awsRegion: awsRegion(await textOf($, seen, profile) ?? '', env.get('AWS_PROFILE') ?? null) } : {}),
   }
 }

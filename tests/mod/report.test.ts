@@ -14,7 +14,7 @@ const { definitionOf } = await import('../../plugins/model-router/hooks/core/age
 const NOW = 1_790_000_000_000
 type More = { switched?: string; user?: object; project?: object; env?: Record<string, string>; settings?: Raw['settings'] }
 const setup = (options: object = {}, model = 'claude-opus-5-6', { switched, user, project, env = {}, settings = {} }: More = {}) =>
-  new Setup(worldOf({ files: { shipped, user, project }, options: { ...options }, env: new Map(Object.entries(env)), switched, version: '2.1.357', folder: '/work', marks: {}, now: NOW,
+  new Setup(worldOf({ files: { shipped, user, project }, options: { ...options }, env: new Map(Object.entries(env)), switched, marks: {}, now: NOW,
     settings: { policy: {}, user: {}, project: {}, local: {}, flag: {}, ...settings } }).from({ parent: model, nested: false, sessionModel: model }))
 const call = (agent: string, toolInput: object = {}) => ({ agent, toolInput: { ...toolInput }, definition: definitionOf(agent, { source: 'built-in', description: '' }, []), kind: 'subagent' as const, sessionEffort: null, spawnerEffort: null,
   turnEffort: null, managed: new Set<string>(), policyUnread: false, projectPins: new Set<string>(), asked: null, last: null, start: null, unread: [] })

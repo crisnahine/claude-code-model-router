@@ -1,5 +1,4 @@
-// What the person is told as a session opens, and what an agent is told as it starts. The tables and the hand-off texts are compared
-// with random setups (parity.ts); these are the parts that need a project's own settings.
+// What the person is told as a session opens, and what an agent is told as it starts.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
@@ -13,10 +12,9 @@ const { firstTop, handOff, HANDOFF, notices, refusal, startNote, tableOf } = awa
 
 const config = build(JSON.parse(readFileSync(fileURLToPath(new URL('../../plugins/model-router/config/models.json', import.meta.url).href), 'utf8')), null, null)
 const setup = (options: object = {}, env: Record<string, string> = {}, sources: Record<string, object> = {}) => new Setup({
-  config, options: optionsOf(config.registry, { ...options }, new Map(Object.entries(env)), new Map(), null), read: true, pins: new Map(), ownPins: new Map(),
+  config, options: optionsOf(config.registry, { ...options }, new Map(Object.entries(env)), new Map()), pins: new Map(), ownPins: new Map(),
   layers: Object.fromEntries(Object.entries(sources).map(([source, raw]) => [source, layerOf(raw, source === 'policy')])), declared: new Map(),
-  region: { prefix: '', names: [], profile: '' }, claudeCode: [2, 1, 357], parent: 'claude-opus-5-6', nested: false, sessionModel: 'claude-opus-5-6',
-  health: { healthy: () => true, ranOlder: () => null, ranBehind: () => false },
+  parent: 'claude-opus-5-6', nested: false, sessionModel: 'claude-opus-5-6', health: { healthy: () => true },
 })
 const AROUND = { sessionEffort: 'high', spawnerEffort: null, turnEffort: null, managed: new Set<string>(), policyUnread: false, projectPins: new Set<string>(), asked: null,
   start: null, unread: [], define: () => null }

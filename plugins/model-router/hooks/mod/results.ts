@@ -1,8 +1,8 @@
 // An Agent or a Workflow call answered: what it shows of the models, and what Claude reads beside it.
 import type { EngineInterface } from 'claude-code'
-import { idRefused, offerAfter, swapped } from '../core/after'
+import { offerAfter, swapped } from '../core/after'
 import { atResult } from '../core/book'
-import { failed, isModelError, isRefusal, learned, ran, switched } from '../core/records'
+import { failed, isModelError, ran, switched } from '../core/records'
 import { failedOnce } from '../core/usage'
 import { look, sceneOf, tell, withMarks } from './live'
 import type { Live, Sent } from './live'
@@ -15,16 +15,9 @@ const recordOf = (done: Answered): Record_ => (done.result && typeof done.result
 
 /** A call that failed on its model: the health it leaves, and another model for it. */
 async function afterFailure($: EngineInterface, live: Live, sent: Sent, error: string): Promise<string[]> {
-  const { asked, sent: id, version, isMoved, call } = sent
-  if (!asked || isMoved) return []
+  const { asked, version, isMoved, call } = sent
+  if (!asked || isMoved || !isModelError(error)) return []
   const now = Date.now()
-  if (id && id.toLowerCase() !== asked && !version && isRefusal(error)) {
-    // The full ID that stood in for the alias was refused: the alias runs until the ID is tried again.
-    void count($, now, failedOnce)
-    await mark($, marks => failed(marks, id, error, now, true))
-    return [idRefused(id, asked)]
-  }
-  if (!isModelError(error)) return []
   void count($, now, failedOnce)
   if (version) return []
   const marks = await mark($, before => failed(before, asked, error, now))
@@ -34,17 +27,12 @@ async function afterFailure($: EngineInterface, live: Live, sent: Sent, error: s
 }
 
 /** What the model an agent runs on shows of the one it was meant for. */
-async function judge($: EngineInterface, live: Live, { asked, sent, was, version, isMoved, call }: Sent, ranAs: string): Promise<void> {
+async function judge($: EngineInterface, live: Live, { asked, was, isMoved }: Sent, ranAs: string): Promise<void> {
   if (!asked || isMoved) return
   const { world, setup, now } = await look($, live)
   const family = setup.reg.family(ranAs, false)
   if (!family || world.options.force) return
-  const name = sent ?? call.toolInput.model
-  const isAlias = !version && family === asked && typeof name === 'string' && name.toLowerCase() === asked
-  await mark($, marks => {
-    const next = ran(marks, asked, ranAs, family, now, was)
-    return isAlias ? learned(next, setup, asked, ranAs, now, world.place) : next
-  })
+  await mark($, marks => ran(marks, asked, ranAs, family, now, was))
 }
 
 /** What Claude reads beside an Agent call's answer. `isMain`: the call is the main conversation's. */

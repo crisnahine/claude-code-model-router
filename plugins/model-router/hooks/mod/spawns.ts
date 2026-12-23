@@ -76,7 +76,7 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
     // A workflow's id is shared by all of its agents, so it can't tell one call from another.
     const id = e.workflow ? '' : e.tool_use_id
     if (id) {
-      const sent: Sent = { call, asked: run.model ?? null, sent: routed.sent ?? (isChanged ? decision.model : null), was: decision.was,
+      const sent: Sent = { call, asked: run.model ?? null, was: decision.was,
         version: versionOf(setup, routed, run.model ?? null), isMoved: isMovedOn(setup, next.trace, model), ...(answer?.note ? { note: answer.note } : {}) }
       remember(live.sent, id, sent)
       remember(desk.routes, id, { ...(run.model ? { model: run.model } : {}), ...(decision.was ? { was: decision.was } : {}),

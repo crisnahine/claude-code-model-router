@@ -5,7 +5,6 @@ import { bareName, given, strip } from './text'
 import type { Decision, Definition, Facts, Settings } from './types'
 
 export const SESSION = 'session' // the session's model, where nothing says which that is
-const UNKNOWN = 'unknown' // several providers on at once
 const CHANGES = ['Edit', 'Write', 'NotebookEdit', 'Bash', 'PowerShell', 'Monitor']
 const READERS = ['Explore', 'Plan']
 const HELPERS = ['web-fetch', 'claude-code-guide']
@@ -87,15 +86,6 @@ export function claudeRuns(reg: Registry, facts: Facts, settings: Settings, mode
   const asked = order.find(name => name) ?? SESSION
   if (asked === SESSION || !shut(asked)) return runsAs(reg, facts, asked) ?? asked
   return variable === null || shut(variable) ? SESSION : runsAs(reg, facts, variable) ?? variable
-}
-
-/** Where the built-in Explore goes when `ran` says the session's model and that is Fable: Opus on the Anthropic API path,
- *  the session's on a third-party provider, and null where the provider isn't known. */
-export function exploreUnderFable(reg: Registry, facts: Facts, settings: Settings, definition: Definition,
-                                  parent: string | null, ran: string): string | null {
-  if (ran !== SESSION || definition.source !== 'builtin' || definition.name !== 'Explore' || reg.family(parent) !== 'fable') return ran
-  if (settings.provider === null) return runsAs(reg, facts, 'opus') ?? ran
-  return settings.provider === UNKNOWN ? null : ran
 }
 
 /** The effort a call runs at as far as anyone here can tell, in Claude Code's order; null when none is set. */

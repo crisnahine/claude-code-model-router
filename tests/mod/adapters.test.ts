@@ -49,16 +49,6 @@ test('a settings source that fails counts as unread, and a file is read again on
   assert.deepEqual((await readMachine($, seen, {})).files.user, { agents: { scout: { model: 'haiku' } } })
 })
 
-test('the AWS profile\'s region is read only where Bedrock takes it from there', async () => {
-  const files = { 'home/.aws/config': '[default]\nregion = us-east-1\n[profile eu]\nregion=eu-west-1 # near\n' }
-  const region = async (env: Record<string, string>) => (await readMachine(host({ files, env }).$, nothingSeen(), {})).awsRegion
-  assert.equal(await region({ CLAUDE_CODE_USE_BEDROCK: '1' }), 'us-east-1')
-  assert.equal(await region({ CLAUDE_CODE_USE_BEDROCK: '1', AWS_PROFILE: 'eu' }), 'eu-west-1')
-  assert.equal(await region({ CLAUDE_CODE_USE_BEDROCK: '1', AWS_PROFILE: 'none' }), '')
-  assert.equal(await region({ CLAUDE_CODE_USE_BEDROCK: '1', AWS_REGION: 'us-west-2' }), undefined)
-  assert.equal(await region({}), undefined)
-})
-
 test('an agent\'s file is the one its offer says', async () => {
   const { $, top, write } = host({ at: 'repo/pkg', files: {
     'repo/.claude/agents/deep/one.md': agent('one', 'model: opus\n'), 'repo/pkg/.claude/agents/two.md': agent('two', 'model: haiku\n'),
@@ -213,8 +203,7 @@ test('Windows paths and variable names are read as Windows writes them', async (
   assert.deepEqual(await foldersOf($, nothingSeen(), ''), { root: 'C:/link/a', near: ['C:/work/repo/a', 'C:/work/repo'], main: 'C:/work/main' })
   $.vcs.detect = async () => ({ root: 'C:\\work\\repo', mainRoot: 'C:\\work\\repo' })
   assert.equal((await foldersOf($, nothingSeen(), '')).main, null, 'the main copy itself')
-  const { anyCase, folder } = await readMachine($, nothingSeen(), {})
-  assert.deepEqual([anyCase, folder], [true, 'C:/link/a'])
+  assert.equal((await readMachine($, nothingSeen(), {})).anyCase, true)
   assert.equal((await readMachine(host().$, nothingSeen(), {})).anyCase, false)
   $.session.root = async () => 'C:\\Users\\me'
   $.vcs.detect = async () => null

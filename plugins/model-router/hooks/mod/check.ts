@@ -13,7 +13,7 @@ const ASKED = 'checked-session' // the last session that was asked, since a relo
 const EFFORT_SKIPPED = "Model Router could not read this session's model, so it did not set the effort. Check /model and /effort."
 const UNCONFIRMED = "Model Router could not read this session's model, so it could not confirm the change. Check /model and /effort."
 
-/** Keeps the effort Claude Code's logo names, as in "Sonnet 5.6 with high effort": it does where --effort or a saved level sets one,
+/** Keeps the effort Claude Code's logo names after the model, as in "with high effort": it does where --effort or a saved level sets one,
  *  and nothing else shows --effort before the first request. */
 export function noteLogo(live: Live, { model, agent, isLive }: { model: string; agent: string | null; isLive: boolean }): void {
   const named = / with (\w+) effort$/.exec(model)?.[1]
@@ -22,7 +22,7 @@ export function noteLogo(live: Live, { model, agent, isLive }: { model: string; 
 
 /** The effort the main conversation starts at on `model`, and as `flag` one that --effort set, which holds on any model. */
 export function startsAt(live: Live, setup: Setup, model: string): { effort: string | null; flag: string | null } {
-  const usual = startEffort(setup, model, null, false)
+  const usual = startEffort(setup, model)
   return { effort: live.logo ?? usual, flag: live.logo === usual ? null : live.logo }
 }
 
@@ -78,7 +78,7 @@ async function apply($: EngineInterface, familyOf: (model: string) => string | n
     now = await current()
     if (now === null) continue
     // A switch the allowlist or a declined consent refused: an effort set now would be saved for the old model.
-    if (familyOf(now) !== family || (command === 'model' && now === was && now !== model)) {
+    if (familyOf(now) !== family) {
       return `This session stays on ${isPlain(now) ? now : 'its model'}: Claude Code did not switch it.`
     }
   }

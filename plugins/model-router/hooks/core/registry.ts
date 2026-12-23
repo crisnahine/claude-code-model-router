@@ -79,12 +79,6 @@ export class Registry {
     return trusted.filter(n => this.strength(n) <= this.strength(name)).at(-1) ?? trusted[0]!
   }
 
-  /** `name`, or the next stronger usable model when its alias runs an older version here. */
-  pastLag(name: string, usable: readonly string[], lagging: ReadonlySet<string>): string {
-    if (!lagging.has(name)) return name
-    return this.byStrength(usable).find(n => this.trusted(n) && this.stronger(n, name)) ?? name
-  }
-
   /** The cheapest model strong enough for `needs`, else the strongest; never one a repository added. */
   select(needs: number, from: readonly string[] = this.byStrength()): string | null {
     const usable = from.filter(n => this.trusted(n))
