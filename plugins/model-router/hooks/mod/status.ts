@@ -2,33 +2,44 @@
 import type { EngineInterface } from 'claude-code'
 import type { Call } from '../core/call'
 import type { Around } from '../core/notes'
-import { policyText, statusLine } from '../core/report'
+import { policyText } from '../core/report'
 import { running } from '../core/session'
 import type { Running } from '../core/session'
 import type { Setup } from '../core/setup'
+import { statusParts } from '../view/facts'
+import type { Board } from '../view/ladder'
+import { textOf } from '../view/marks'
+import { rungsOf } from '../view/why'
+import { publish } from './board'
+import type { Desk } from './board'
 import { startsAt } from './check'
 import { look, OWN, sceneOf } from './live'
 import type { Live } from './live'
-import { publish } from './view'
-import type { Desk } from './view'
 
-const SHOWN = 50 // the newest calls the view gets
-
-export type Standing = { setup: Setup; line: string; running: Running | null; isSeen: boolean }
+export type Standing = { setup: Setup; running: Running | null; isSeen: boolean; rungs: ReturnType<typeof rungsOf> }
 /** The routing and the main conversation's setup as they stand. `isSeen`: a request showed the effort, which is an estimate before. */
 export async function standingOf($: EngineInterface, live: Live): Promise<Standing> {
-  const { setup } = await look($, live)
+  const { setup, marks, now } = await look($, live)
   const { options, sessionModel: model } = setup.input
   const isSeen = live.count > 0
   const effort = isSeen || !model ? live.effort : startsAt(live, setup, model).effort
-  return { setup, line: statusLine(options, options.mode !== options.savedMode, live.book.tally), running: model ? running(setup, model, effort) : null, isSeen }
+  return { setup, running: model ? running(setup, model, effort) : null, isSeen, rungs: rungsOf(setup, marks, now) }
+}
+
+/** An app shows one line of a plugin's under its prompt. A terminal shows the same as a warning, so there the line is drawn instead. */
+async function pin($: EngineInterface, desk: Desk, board: Board | undefined): Promise<void> {
+  const surfaces = await $.session.surfaces()
+  const text = board && surfaces.length && !surfaces.includes('terminal') ? textOf(statusParts(board, 'app')) : undefined
+  if (text === desk.pinned) return
+  $.ui.status(text)
+  desk.pinned = text
 }
 
 async function draw($: EngineInterface, live: Live, desk: Desk): Promise<void> {
-  const { setup, line, running } = await standingOf($, live)
-  $.ui.status(line)
+  const { setup, running, rungs } = await standingOf($, live)
   const { cap, floor } = setup.input.options
-  await publish($, desk, { cap, floor, session: { model: running?.model ?? null, effort: running?.effort ?? null }, routes: [...desk.routes].slice(-SHOWN) })
+  const board = await publish($, desk, { cap, floor, session: { model: running?.model ?? null, effort: running?.effort ?? null }, rungs })
+  await pin($, desk, board)
 }
 
 async function drawAll($: EngineInterface, live: Live, desk: Desk): Promise<void> {

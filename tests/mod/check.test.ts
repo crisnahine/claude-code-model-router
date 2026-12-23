@@ -15,7 +15,7 @@ async function open({ options = {}, settings, logo, ...more }: Setting = {}, cha
   const live = begin(options)
   if (logo) noteLogo(live, { model: logo, agent: null, isLive: true })
   change({ $, live, did })
-  await askAtStart($, live)
+  await askAtStart($, live, {})
   return { $, live, did, store }
 }
 
@@ -53,10 +53,10 @@ test('nothing is asked on a recommended setup, or where the check or routing is 
 
 test('a session is asked once, also where the mod loads again', async () => {
   const { $, did } = await open()
-  await askAtStart($, begin({}))
+  await askAtStart($, begin({}), {})
   assert.equal(did.asked.length, 1)
   $.session.id = async () => 's2'
-  await askAtStart($, begin({}))
+  await askAtStart($, begin({}), {})
   assert.equal(did.asked.length, 2)
 })
 

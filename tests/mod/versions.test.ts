@@ -13,13 +13,11 @@ const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
 
 const PLUGIN = resolve(import.meta.dirname, '../../plugins/model-router')
-// The display is being rebuilt with no price table: until then its own names a version for each price.
-const LATER = 'hooks/mod/view.ts'
 
 test('no file of the plugin names a version of a model', () => {
   const named = ['hooks', 'config', 'skills', 'agents'].flatMap(folder => readdirSync(join(PLUGIN, folder), { recursive: true, withFileTypes: true })
     .filter(file => file.isFile() && !file.name.endsWith('.test.ts')).map(file => join(file.parentPath, file.name).slice(PLUGIN.length + 1).replaceAll('\\', '/')))
-    .filter(path => path !== LATER && /claude-(?:haiku|sonnet|opus|fable|mythos)-\d/.test(readFileSync(join(PLUGIN, path), 'utf8')))
+    .filter(path => /claude-(?:haiku|sonnet|opus|fable|mythos)-\d/.test(readFileSync(join(PLUGIN, path), 'utf8')))
   assert.deepEqual(named, [])
 })
 

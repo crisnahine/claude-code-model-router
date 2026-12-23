@@ -1,63 +1,148 @@
 import { expect, test } from 'claude-code/testing'
 
-// Run with `claude plugin test plugins/model-router`: Claude Code loads the mod and draws each surface's tree.
-const ROUTES = { routes: { toolu_01: { model: 'sonnet', was: 'opus', effort: 'medium', level: 'standard' } } }
+// Run with `claude plugin test plugins/model-router`: Claude Code loads the mod and draws each surface's tree, and refuses one it can't draw.
 const SURFACES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
+const NOW = 1_800_000_000_000
+const RUNGS = [{ name: 'haiku', work: 'finding and reading' }, { name: 'sonnet', work: 'everyday work' }, { name: 'opus', work: 'work that needs judgment' }, { name: 'fable', work: 'when the others fall short' }]
+const ROUTES = {
+  session: { model: 'opus', effort: 'medium' }, rungs: RUNGS,
+  routes: {
+    t1: { model: 'sonnet', was: 'opus', effort: 'medium', why: 'everyday work', reason: 'no model is named: standard.', ran: 'claude-sonnet-5-5', ms: 97_000, usd: 0.061 },
+    t2: { model: 'haiku', effort: 'medium', why: 'finding and reading' },
+  },
+}
+const FAILED = { id: 'a1', name: 'write the parser', status: 'failed', call: 't1', model: 'claude-sonnet-5-5', effort: 'medium', usd: 0.061, ms: 97_000 }
+const DONE = { ...FAILED, status: 'completed' }
+const WORKING = { id: 'a2', name: 'find the callers', status: 'running', call: 't2', model: 'claude-haiku-5-5', started: NOW - 9000, doing: 'Reading src', usd: 0.002 }
+const LIMIT = { strict: true, moved: 46_200, bar: 100_000, lifted: false }
+const BOARD = { model: 'claude-opus-5-5', routing: true, delegation: LIMIT, now: NOW, agents: [FAILED, WORKING] }
+const OFF = { model: 'claude-opus-5-5', routing: false, agents: [DONE] }
+const PANE = {
+  plugin: 'model-router', component: 'Pane', requestId: 'model-router',
+  props: { title: 'Model Router', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
+} as const
+const EMPTY = 'No agent has started yet. When Claude starts one, it runs on the model that fits its work.'
 
-test('the line under an Agent call draws on every surface', async ($, on) => {
-  on('state.get', (_, e) => ({ value: { value: e.key === 'routes' ? ROUTES : undefined, version: 1 } }))
-  on('ui.render', ($, e) => $.ui.resolve(e).Text({ children: 'Agent(find the call sites)' }))
+/** What $.state holds for the drawings, and the timers they ask for. */
+function holding(on: any, state: Record<string, unknown>): { ms: number }[] {
+  const timers: { ms: number }[] = []
+  on('state.get', (_: unknown, e: { key: string }) => ({ value: { value: state[e.key], version: 1 } }))
+  on('state.set', (_: unknown, e: { key: string; value: unknown }) => { state[e.key] = e.value; return { value: { isSet: true, version: 2 } } })
+  on('clock.after', (_: unknown, e: { ms: number }) => { timers.push(e); return { value: undefined } })
+  return timers
+}
+const wordsOf = async (ui: any): Promise<string> => (await ui.find({ type: 'Box' }))?.text ?? ''
+
+test('the line under an Agent call says where it ran, why, for how long and at what cost', async ($, on) => {
+  holding(on, { routes: ROUTES })
+  on('ui.render', ($, e) => $.ui.resolve(e).Text({ children: 'Agent(write the parser)' }))
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({
       plugin: 'model-router', component: 'ToolUse', surface,
-      props: { tool_use_id: 'toolu_01', tool: 'Agent', input: {}, isRunning: true, isErrored: false, isInterrupted: false },
+      props: { tool_use_id: 't1', tool: 'Agent', input: {}, isRunning: false, isErrored: false, isInterrupted: false },
     })
-    const line = await ui.find({ type: 'Text', text: /Sonnet/ })
-    expect(line?.text).toBe(surface === 'terminal' ? '  ▅ Opus → ▃ Sonnet · medium · standard' : '  ● Opus → ● Sonnet · medium · standard')
+    expect((await ui.find({ type: 'Text', text: /Sonnet/ }))?.text).toBe(`${surface === 'terminal' ? '▃ ' : ''}Sonnet 5.5 · from Opus: everyday work · medium effort · 1m 37s · $0.061 est.`)
     await ui.unmount()
   }
 })
 
-const SONNET = { model: 'claude-sonnet-5-5', input: 1_000_000, output: 100_000, cache_read: 0, cache_write: 0 }
-const BOARD = {
-  model: 'claude-opus-5-5', routing: true, delegation: { strict: true, moved: 46200, bar: 100000, lifted: false },
-  agents: [
-    { id: 'a1', name: 'write the parser', status: 'running', call: 'toolu_01', model: 'claude-sonnet-5-5', effort: 'medium', usd: 3, tokens: [SONNET] },
-    { id: 'a2', name: 'review the diff', status: 'failed', model: 'claude-opus-5-5', effort: 'high' },
-  ],
-}
-const PANE = {
-  plugin: 'model-router', component: 'Pane', requestId: 'model-router',
-  props: { title: 'Model Router', isFocused: false, bodyColumns: 48, placement: 'dock', scroll: { offset: 0, bodyRows: 36 }, view: {} },
-} as const
-
-test('the pane draws the agents, the count and the saving on every surface', async ($, on) => {
-  on('state.get', (_, e) => ({ value: { value: e.key === 'routes' ? ROUTES : e.key === 'board' ? BOARD : undefined, version: 1 } }))
+test('the pane with agents at work draws on every surface, and asks for one beat of the clock', async ($, on) => {
+  const timers = holding(on, { routes: ROUTES, board: BOARD })
   for (const surface of SURFACES) {
+    timers.splice(0)
     const ui = await $.ui.mount({ ...PANE, surface })
-    const terminal = surface === 'terminal'
-    expect((await ui.find({ type: 'Text', text: /write the parser/ }))?.text)
-      .toMatch(terminal ? /^● write the parser +running {2}\$3\.00$/ : /^● write the parser · running · \$3\.00$/)
-    expect((await ui.find({ type: 'Text', text: /Sonnet 5\.5/ }))?.text)
-      .toBe(terminal ? '  ▅ Opus → ▃ Sonnet 5.5 · medium · standard' : '  ● Opus → ● Sonnet 5.5 · medium · standard')
-    expect((await ui.find({ type: 'Text', text: /review the diff/ }))?.text).toMatch(terminal ? /^✗ review the diff +failed$/ : /^✗ review the diff · failed$/)
-    expect((await ui.find({ type: 'Text', text: /less than on/ }))?.text).toBe(`$3.00 less than on the session's ${terminal ? '▅' : '●'} Opus 5.5`)
-    // A terminal draws the count in characters; the other surfaces get their own progress element, with its label and text.
-    const whole = (await ui.find({ type: 'Box' }))?.text ?? ''
-    expect(/█+░+ +46%/.test(whole)).toBe(terminal)
-    expect(whole.includes("The main session's own work 46,200 of 100,000 characters before a refusal")).toBe(!terminal)
-    expect(whole.split('before a refusal').length).toBe(2)
-    expect(whole.split('46,200 of 100,000').length).toBe(2)
+    const words = await wordsOf(ui)
+    for (const word of ['1 working', '1 failed', '$0.063', 'write the parser', '1m 37s', 'find the callers', '9s', 'Opus 5.5', 'from Opus: everyday work', '46% of the hand-off limit', "Costs are Claude Code's own estimates."]) expect(words).toContain(word)
+    expect(timers.filter(({ ms }) => ms === 1000).length).toBeLessThanOrEqual(1)
+    expect((await ui.findAll({ type: surface === 'terminal' ? 'Client' : 'Svg' })).length).toBe(surface === 'terminal' ? 1 : 5)
     await ui.unmount()
   }
 })
 
-test('a pane with nothing to show says so on every surface', async ($, on) => {
-  on('state.get', () => ({ value: { value: undefined, version: 0 } }))
+test('the pane once all have rested, with nothing yet, with routing off, with a model that rests and one it does not know', async ($, on) => {
+  const state: Record<string, unknown> = {}
+  const timers = holding(on, state)
+  const resting = { ...ROUTES, cap: 'opus', rungs: [RUNGS[0], { name: 'sonnet', out: 'resting after failed calls', retry: true }, RUNGS[2], { name: 'fable', out: 'above your limit' }] }
+  const odd = { id: 'a3', name: 'port the parser', status: 'completed', model: 'claude-nova-7-1', usd: 3, unpriced: true, ms: 1000 }
+  const cases: [object | undefined, object | undefined, string[]][] = [
+    [ROUTES, { ...BOARD, now: undefined, agents: [DONE] }, ['1 done', '$0.061']],
+    [undefined, undefined, [EMPTY]],
+    [ROUTES, { ...BOARD, now: undefined, agents: [] }, [EMPTY]],
+    [ROUTES, OFF, ['Routing is off: each agent runs on the model Claude or the agent itself picks.']],
+    [resting, { ...BOARD, now: undefined, agents: [DONE] }, ['Sonnet rests after failed calls, so other models take the work.', 'limit']],
+    [ROUTES, { ...BOARD, now: undefined, agents: [odd, DONE] }, ['Nova 7.1', 'no price', 'at least $0.061']],
+    [ROUTES, { ...BOARD, now: undefined, delegation: { ...LIMIT, moved: 100_001 }, agents: [] }, ['Claude has to hand work to an agent before it goes on.']],
+  ]
   for (const surface of SURFACES) {
+    for (const [routes, board, words] of cases) {
+      Object.assign(state, { routes, board })
+      const ui = await $.ui.mount({ ...PANE, surface })
+      for (const word of words) expect(await wordsOf(ui)).toContain(word)
+      const [route, retry] = [await ui.find({ type: 'Button', key: 'route' }), await ui.find({ type: 'Button', key: 'retry' })]
+      expect(route?.text?.toLowerCase()).toBe(board === OFF ? 'turn routing on' : 'turn routing off')
+      expect(!!retry).toBe(routes === resting)
+      await ui.unmount()
+    }
+  }
+  expect(timers.filter(({ ms }) => ms === 1000)).toEqual([])
+})
+
+test('a press opens what more there is to say of an agent, on every surface', async ($, on) => {
+  const state: Record<string, unknown> = { routes: ROUTES, board: BOARD }
+  holding(on, state)
+  for (const surface of SURFACES) {
+    state.unfolded = undefined
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect((await ui.find({ type: 'Text', text: /No agent/ }))?.text).toBe('No agent has run in this session yet.')
-    expect((await ui.find({ type: 'Text', text: /No estimate/ }))?.text).toBe('No estimate: no agent has run yet.')
+    expect(await wordsOf(ui)).not.toContain('Now: Reading src')
+    await ui.press({ key: surface === 'terminal' || surface === 'desktop' ? 'agent-a2' : 'details' })
+    await ui.redraw()
+    expect(await wordsOf(ui)).toContain('Now: Reading src')
+    await ui.unmount()
+  }
+})
+
+test('the pane draws in 40 columns, in 6 rows, and in ASCII', async ($, on) => {
+  holding(on, { routes: { ...ROUTES, plain: true }, board: BOARD })
+  for (const [bodyColumns, bodyRows] of [[40, 40], [40, 6], [100, 6]] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal', props: { ...PANE.props, bodyColumns, scroll: { offset: 0, bodyRows } } })
+    const words = await wordsOf(ui)
+    for (const word of ['1 working', '1 failed', 'write the parser', 'find the callers']) expect(words).toContain(word)
+    expect(words).toMatch(/^[\x20-\x7e\n]*$/)
+    await ui.unmount()
+  }
+})
+
+test('the ladder moves while an agent works, and stands still under reduced motion', async ($, on) => {
+  holding(on, { routes: ROUTES, board: BOARD })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const ladder = async (): Promise<string> => (await ui.find({ type: 'Box', in: 'ladder' }))?.text ?? ''
+  const first = await ladder()
+  expect(first).toContain('▃ Sonnet')
+  await ui.advance(170)
+  expect(await ladder()).not.toBe(first)
+  await ui.setMotionReduced(true)
+  const still = await ladder()
+  await ui.advance(800)
+  expect(await ladder()).toBe(still)
+  expect(still).not.toContain('━')
+  await ui.unmount()
+})
+
+test('the status line, an agent\'s row and an answer draw', async ($, on) => {
+  holding(on, { routes: ROUTES, board: BOARD })
+  let label = ''
+  on('ui.render', ($, e: any) => { label = e.props.label; return $.ui.resolve(e).Text({ children: label ?? '' }) })
+  const line = await $.ui.mount({ plugin: 'model-router', component: 'StatusLine', surface: 'terminal', props: { text: null, isManaged: false, isWorking: false, maxRows: 3, columns: 100 } as any })
+  expect(await wordsOf(line)).toContain('▁▃▅▇ routing on · 1 working · 1 failed · $0.063 est.')
+  await line.unmount()
+  const row = await $.ui.mount({ plugin: 'model-router', component: 'AgentRow', surface: 'terminal', props: { id: 'a2', type: 'Explore', status: 'running', description: 'find the callers',
+    label: 'find the callers', model: 'claude-haiku-5-5', startTime: NOW, rowIds: ['a2'], columns: 100, isHidden: false } as any })
+  expect(label).toBe('▁ Haiku 5.5 · find the callers')
+  await row.unmount()
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ plugin: 'model-router', component: 'CommandOutput', surface, props: { command: 'model-router', args: 'models', text: 'model-router: **Routing is on**.\n\n| Model | Status |\n| :- | :- |\n| opus | in use |', isErrored: false } as any })
+    expect((await ui.find({ type: surface === 'terminal' ? 'Text' : 'Markdown', text: /Routing is on/ }))?.text).toContain('Routing is on')
+    if (surface === 'terminal') expect((await ui.find({ type: 'Text', text: /Opus/ }))?.text).toBe('▅ Opus')
     await ui.unmount()
   }
 })

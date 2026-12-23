@@ -1,7 +1,7 @@
 // The count of the main conversation's own tool calls, which brings the note that hands its work to agents and, under delegation:
 // strict, the refusals after it. $ and events never enter it, and a handler that awaits between two reads of it reads it again.
 import { HANDOFF } from '../core/notes'
-import type { Gauge } from './view'
+import type { Gauge } from './board'
 
 // Rounds of refusals with no agent started before they stop, so a setup that hides the Agent call's failure can't hold a turn shut.
 const ROUNDS = 5

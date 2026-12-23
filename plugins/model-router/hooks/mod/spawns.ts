@@ -8,11 +8,12 @@ import { startNote } from '../core/notes'
 import { lastRun, started } from '../core/records'
 import type { Setup } from '../core/setup'
 import { called } from '../core/usage'
+import { whyOf } from '../view/why'
+import { began } from './board'
+import type { Desk } from './board'
 import { definitionsOf, edit, look, remember, aroundOf, loopOf, OWN } from './live'
 import type { Live, Sent } from './live'
 import { count } from './storage'
-import type { Desk } from './view'
-import { began } from './view'
 
 type Spawned = AgentSpawnResult | { deny: string }
 type Next = ((e: AgentSpawnInput) => Promise<Spawned>) & { trace: readonly { plugin: string; received: { model?: string } }[] }
@@ -51,7 +52,7 @@ async function callOf($: EngineInterface, live: Live, e: AgentSpawnInput): Promi
  *  a hook sends, so both go through as they are, and each request of theirs is held on its own. */
 export async function spawn($: EngineInterface, live: Live, desk: Desk, e: AgentSpawnInput, next: Next): Promise<Spawned> {
   if (e.fork || e.resume) return next(e)
-  const { call, found: { world, setup, now } } = await callOf($, live, e)
+  const { call, found: { world, setup, marks, now } } = await callOf($, live, e)
   if (world.options.mode !== 'auto') return next(e)
   const routed = routeCall(setup, call)
   const { decision, answer } = routed
@@ -79,13 +80,14 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
       const sent: Sent = { call, asked: run.model ?? null, was: decision.was,
         version: versionOf(setup, routed, run.model ?? null), isMoved: isMovedOn(setup, next.trace, model), ...(answer?.note ? { note: answer.note } : {}) }
       remember(live.sent, id, sent)
+      const why = whyOf(setup, decision, marks, now)
       remember(desk.routes, id, { ...(run.model ? { model: run.model } : {}), ...(decision.was ? { was: decision.was } : {}),
-        ...(run.effort ? { effort: run.effort } : {}), ...(decision.level ? { level: decision.level } : {}) })
+        ...(run.effort ? { effort: run.effort } : {}), ...(why ? { why } : {}), reason: decision.reason })
     }
     if (agentId) {
       loopOf(live, agentId).agent = call.agent
       if (id) remember(live.calls, agentId, id)
-      if (live.isInteractive) began(desk, agentId, id || undefined, e.description)
+      if (live.isInteractive) began(desk, agentId, id || undefined, { name: e.description, type: call.agent, now })
       void edit($, live, book => ({ ...(want ? wanting(book, agentId, want) : book),
         // A stage is never redone, and a fan-out of them would push out the runs that can be.
         runs: e.workflow ? book.runs : started(book.runs, agentId, { ...run, task: taskOf(call.agent, call.toolInput) }) }))

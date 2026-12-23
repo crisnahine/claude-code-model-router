@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import './load.ts'
 import { host, person } from './host.ts'
-import type { Desk } from '../../plugins/model-router/hooks/mod/view.ts'
+import type { Desk } from '../../plugins/model-router/hooks/mod/board.ts'
 
 const { ARGUMENTS, runCommand } = await import('../../plugins/model-router/hooks/mod/command.ts')
 const { refresh, routeFacts } = await import('../../plugins/model-router/hooks/mod/status.ts')
@@ -29,10 +29,9 @@ const settled = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 
 
 test('with no words it says what the routing is and what the session runs on', async () => {
   const { run, live } = session({ options: { max_tier: 'opus' } })
-  assert.equal(await run(), 'auto · cap opus · 0 calls\nsession: opus at medium, estimated before the first request\n'
-    + 'Switch it off for this session with /model-router off, or for good with Routing mode in /config.')
+  assert.match(await run(), /^\*\*Routing is on\*\*\. .*, no higher than \*\*opus\*\*\.\n\nThis session runs on \*\*opus\*\* at medium effort, estimated before the first request\.\nSo far: 0 agent calls\.\n/)
   Object.assign(live, { effort: 'low', count: 4 })
-  assert.match(await run('  '), /\nsession: opus at low \(below the recommended setups\)\n/)
+  assert.match(await run('  '), /\nThis session runs on \*\*opus\*\* at low effort, below the recommended setups\.\n/)
 })
 
 test('on and off switch this session, kept with the conversation, and say whether it lasts', async () => {
@@ -40,9 +39,9 @@ test('on and off switch this session, kept with the conversation, and say whethe
   assert.deepEqual(await runCommand($, live, desk, 'OFF'), { text: 'Routing is off for this session. To keep it off, set Routing mode in /config.', isSwitched: true })
   await live.saving
   assert.equal(bookIn((await $.state.get({ key: 'book' })).value).switched, 'off')
-  assert.match(await run(), /^off \(this session\)\n/)
+  assert.match(await run(), /^\*\*Routing is off\*\* for this session\.\n/)
   assert.equal(await run('on'), 'Routing is on, as Routing mode in /config sets it.')
-  assert.match(await run(), /^auto · 0 calls\n/)
+  assert.match(await run(), /^\*\*Routing is on\*\*\. /)
   assert.equal(await session({ options: { routing_mode: 'off' } }).run('on'), 'Routing is on for this session. To keep it on, set Routing mode in /config.')
 })
 
@@ -51,12 +50,12 @@ test('check on and off write the option, and view opens the view', async () => {
   assert.match(await run('check off'), /^Session check is off\./)
   assert.match(await run('Check ON'), /^Session check is on:/)
   assert.deepEqual(did.set, ['off', 'ask'])
-  assert.match(await run('view'), /^Model Router view opened\./)
+  assert.match(await run('view'), /^The view is open\. `\/model-router view` closes it\.$/)
 })
 
 test('words it does not take get the list of those it does', async () => {
   const { run, did } = session()
-  for (const words of ['help', 'check', 'check maybe', 'on now', 'policy --json']) assert.match(await run(words), /^Takes one of these/, words)
+  for (const words of ['help', 'check', 'check maybe', 'on now', 'policy --json']) assert.match(await run(words), /^`\/model-router` alone says how the routing stands\./, words)
   for (const word of ARGUMENTS.slice(1, -1).split(' | ')) assert.ok((await run('help')).includes(word), word)
   assert.deepEqual(did.set, [])
 })
@@ -68,12 +67,12 @@ test('usage adds up the days asked for, and says when the record starts inside t
   const day = (agent: string) => finished(called(NO_DAY, { agent, level: 'lookup', changed: true }), agent, 'claude-haiku-5-5', 'medium')
   await store.set(dayOf(now), day('Explore'))
   await store.set(dayOf(now - 6 * DAY), day('Explore'))
-  assert.match(await run('usage'), /^Subagent usage, last 7 days\n[^]*\| Explore \| 2 \| 2 \| lookup x2 \| medium x2 \| claude-haiku-5-5 x2 \|/)
-  assert.match(await run('usage 3'), /^Subagent usage, last 3 days\n[^]*\| Explore \| 1 \|/)
+  assert.match(await run('usage'), /^\*\*Agents over the last 7 days\*\*\n[^]*\| Explore \| 2 \| 2 \| claude-haiku-5-5 x2 \| - \|/)
+  assert.match(await run('usage 3'), /^\*\*Agents over the last 3 days\*\*\n[^]*\| Explore \| 1 \|/)
   await store.set(dayOf(now - 9 * DAY), day('Plan'))
-  assert.match(await run('usage 9'), /^Subagent usage, last 9 days\n/, 'the record is older than the days asked for')
-  assert.match(await run('usage 30'), new RegExp(`last 30 days \\(the record starts ${dayOf(now - 9 * DAY).slice(6)}\\)[^]*\\| Plan \\| 1 \\|`))
-  assert.match(await run('usage 0 weeks'), /last 7 days\n[^]*Ignored 0 weeks: usage takes only a number of days and --json\.$/)
+  assert.match(await run('usage 9'), /^\*\*Agents over the last 9 days\*\*\n/, 'the record is older than the days asked for')
+  assert.match(await run('usage 30'), new RegExp(`last 30 days\\*\\* \\(the record starts ${dayOf(now - 9 * DAY).slice(6)}\\)[^]*\\| Plan \\| 1 \\|`))
+  assert.match(await run('usage 0 weeks'), /last 7 days\*\*\n[^]*Ignored 0 weeks: usage takes only a number of days and --json\.$/)
   const data = JSON.parse(await run('usage --json 30'))
   assert.deepEqual([data.schema, data.days, data.agents.length], ['model-router.usage/2', 30, 2])
 })
@@ -82,7 +81,7 @@ test('models shows what each last ran as, and reset clears it and names what is 
   const { run, store } = session()
   assert.match(await run('models reset'), /^Nothing to clear: no earlier run has shown anything about a model\.\n\nCap: /)
   await store.set('health', { haiku: { ranAs: 'claude-haiku-5-5' } })
-  assert.match(await run('models'), /\| haiku \| claude-haiku-5-5 \| working \|/)
+  assert.match(await run('models'), /\| haiku \| claude-haiku-5-5 \| in use \|/)
   assert.match(await run('models reset'), /^Cleared what earlier runs showed about each model\. No model was routed around\.\n[^]*\| haiku \| - \| not used yet \|/)
   const out = { fails: 2, until: Date.now() + DAY / 2, why: 'not_found_error' }
   await store.set('health', { opus: out, 'claude-opus-5-6': out })
@@ -128,36 +127,50 @@ test("the policy has the level table and what an unnamed call to each of the plu
   assert.match(text, /\| lab:one \| haiku \|/)
 })
 
-test('the status line and the routes are drawn after the hook, once for all that asked meanwhile', async () => {
-  const { $, live, desk, did } = session({ options: { max_tier: 'opus' } })
-  for (let at = 0; at < 60; at++) desk.routes.set(`toolu_${at}`, { model: 'sonnet', level: 'standard' })
-  live.book = { ...live.book, tally: { calls: 60, changed: 2, redos: 0 } }
+test('the routes and an app\'s line are drawn after the hook, once for all that asked meanwhile, and a terminal gets no line', async () => {
+  const { $, live, desk, did, store } = session({ options: { max_tier: 'opus' } })
+  await store.set('health', { sonnet: { fails: 2, until: Date.now() + DAY / 2, why: 'not_found_error' } })
+  $.session.surfaces = async () => ['desktop']
+  for (let at = 0; at < 60; at++) desk.routes.set(`toolu_${at}`, { model: 'sonnet' })
   refresh($, live, desk)
   refresh($, live, desk)
   assert.deepEqual(did.lines, [])
   await settled()
-  assert.deepEqual(did.lines, ['auto · cap opus · 60 calls · 2 changed'])
+  assert.deepEqual(did.lines, ['routing on'])
   const { value } = await $.state.get({ key: 'routes' })
   assert.deepEqual([value.cap, value.session, Object.keys(value.routes).length], ['opus', { model: 'opus', effort: 'medium' }, 50])
+  assert.deepEqual(value.rungs, [{ name: 'haiku', work: 'finding and reading' }, { name: 'sonnet', out: 'resting after failed calls', retry: true },
+    { name: 'opus', work: 'work that needs judgment' }, { name: 'fable', out: 'above your limit' }])
   assert.ok(value.routes.toolu_59 && !value.routes.toolu_9)
+  desk.routing = () => false
+  refresh($, live, desk)
+  await settled()
+  assert.deepEqual(did.lines, ['routing on', 'routing off'])
+  $.session.surfaces = async () => ['terminal', 'mobile']
+  refresh($, live, desk)
+  await settled()
+  assert.deepEqual(did.lines, ['routing on', 'routing off', undefined], 'the terminal draws its own')
   live.isInteractive = false
-  refresh($, live, desk)
-  await settled()
-  assert.equal(did.lines.length, 1)
-})
-
-test('a change while the status is drawn draws it once more, and a failure leaves the next one to run', async () => {
-  const { $, live, desk, did } = session()
-  const status = $.ui.status
-  $.ui.status = (line: string) => { status(line); if (did.lines.length === 1) refresh($, live, desk) }
-  refresh($, live, desk)
-  await settled()
-  assert.equal(did.lines.length, 2)
-  $.ui.status = () => { throw new Error('no line here') }
-  refresh($, live, desk)
-  await settled()
-  $.ui.status = status
+  $.session.surfaces = async () => ['desktop']
   refresh($, live, desk)
   await settled()
   assert.equal(did.lines.length, 3)
+})
+
+test('a change while the status is drawn draws it once more, and a failure leaves the next one to run', async () => {
+  const { $, live, desk } = session()
+  let reads = 0
+  $.agent.list = async () => { if (++reads === 1) refresh($, live, desk); return [] }
+  refresh($, live, desk)
+  await settled()
+  assert.equal(reads, 2)
+  const model = $.session.model
+  $.session.model = async () => { throw new Error('no model here') }
+  refresh($, live, desk)
+  await settled()
+  $.session.model = model
+  const before = reads
+  refresh($, live, desk)
+  await settled()
+  assert.equal(reads, before + 1)
 })

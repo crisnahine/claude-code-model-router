@@ -1,4 +1,4 @@
-// What the person reads: the session check's question, the status line, the policy, a dry run and the models table.
+// What the person reads: the session check's question, how the routing stands, the policy, a dry run and the models table.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import './load.ts'
@@ -7,7 +7,7 @@ import type { Raw } from '../../plugins/model-router/hooks/core/world.ts'
 
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
-const { atLevel, explainData, explainText, modelsData, modelsText, policyText, statusLine, statusText, switchedText } = await import('../../plugins/model-router/hooks/core/report.ts')
+const { atLevel, explainData, explainText, modelsData, modelsText, policyText, statusText, switchedText } = await import('../../plugins/model-router/hooks/core/report.ts')
 const { question, running, startEffort } = await import('../../plugins/model-router/hooks/core/session.ts')
 const { definitionOf } = await import('../../plugins/model-router/hooks/core/agents.ts')
 
@@ -37,16 +37,17 @@ test('a session on a recommended setup, or on a model no family places, is asked
   assert.deepEqual(running(setup(), 'claude-opus-5-5', 'high'), { model: 'opus', effort: 'high', recommended: !question(setup(), 'claude-opus-5-5', 'high') })
 })
 
-test('the status line counts every call, and says what was changed and redone only when something was', () => {
+test('how the routing stands: the limits, what the session runs on, and the calls, with what was changed and tried again only where something was', () => {
   const { options } = setup({ max_tier: 'opus', min_tier: 'sonnet' }).input
-  assert.equal(statusLine(options, false, { calls: 1, changed: 0, redos: 0 }), 'auto · cap opus · floor sonnet · 1 call')
-  assert.equal(statusLine(options, true, { calls: 3, changed: 2, redos: 1 }), 'auto (this session) · cap opus · floor sonnet · 3 calls · 2 changed · 1 redo')
-  assert.equal(statusLine(setup({ routing_mode: 'off' }).input.options, false, { calls: 3, changed: 2, redos: 1 }), 'off')
-  assert.equal(statusText('auto · 0 calls', options, { model: 'sonnet', effort: 'medium', recommended: false }, false),
-    'auto · 0 calls\nsession: sonnet at medium (below the recommended setups), estimated before the first request\n'
-    + 'Switch it off for this session with /model-router off, or for good with Routing mode in /config.')
-  assert.equal(statusText('off', setup({ routing_mode: 'off' }).input.options, { model: 'opus', effort: null, recommended: true }, true),
-    'off\nsession: opus\nSwitch it on for this session with /model-router on, or for good with Routing mode in /config.')
+  const session = { model: 'sonnet', effort: 'medium', recommended: false }
+  assert.equal(statusText(options, { calls: 1, changed: 0, redos: 0 }, session, false),
+    '**Routing is on**. Each agent runs on the model that fits its work, no higher than **opus** and no lower than **sonnet**.\n\n'
+    + 'This session runs on **sonnet** at medium effort, estimated before the first request, below the recommended setups.\nSo far: 1 agent call.\n\n'
+    + '`/model-router off` turns it off for this session, and Routing mode in `/config` for good. `/model-router help` lists the rest.')
+  assert.match(statusText(options, { calls: 3, changed: 2, redos: 1 }, null, true), /\n\nSo far: 3 agent calls, 2 changed, 1 second try\.\n/)
+  assert.match(statusText(options, { calls: 3, changed: 2, redos: 2 }, null, true), /, 2 second tries\.\n/)
+  const off = statusText(setup({}, undefined, { switched: 'off' }).input.options, { calls: 0, changed: 0, redos: 0 }, { model: 'opus', effort: null, recommended: true }, true)
+  assert.match(off, /^\*\*Routing is off\*\* for this session\.\n\nThis session runs on \*\*opus\*\*\.\nSo far: 0 agent calls\.\n\n`\/model-router on` turns it on /)
 })
 
 test('a switch says whether it lasts', () => {

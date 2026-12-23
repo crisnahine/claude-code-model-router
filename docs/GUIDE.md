@@ -16,7 +16,7 @@ It needs Claude Code 2.1.354 or later, `sh` and Python 3.9 or later as `python3`
 
 ## Commands
 
-- `/model-router` prints the [status line](#the-status-line), the session's model and effort once known (an estimate before its first request), and how to switch. `/model-router off` and `on` [switch routing for this session](#switch-routing-for-this-session), and `/model-router check off` and `on` set `session_check`. `/model-router view` closes or opens [the routing pane](#the-routing-pane), which opens when a session starts. It answers with no model turn, and its reply is for you only.
+- `/model-router` says whether routing is on and under which limits, the session's model and effort (an estimate before its first request), this session's agent calls with how many the router changed, and how to switch. `/model-router off` and `on` [switch routing for this session](#switch-routing-for-this-session), and `/model-router check off` and `on` set `session_check`. `/model-router view` closes or opens [the routing pane](#the-routing-pane), which opens when a session starts. It answers with no model turn, and its reply is for you only.
 - `/model-router:route [task]` shows the mode, cap, floor, ladder and role agents, and Claude uses them to say which model and effort fit the task, or to delegate it. Only you can run it: Claude doesn't load it on its own.
 - `/model-router:models [reset]` shows, per model, what it last ran as and whether it is working, unused, above your cap, below your floor, not permitted or routed around, and what your rules files had wrong or a project's file didn't get. `reset` clears the model health record first.
 - `/model-router:usage [days]` shows, over `days` (default 7), calls per agent with how many the router changed, their levels and models, redos and model errors, and, where the mod runs, tokens per model and Claude Code's cost estimate, which isn't your bill. Once an agent has stopped, an effort column shows the effort its last request carried where the mod runs, else the one Claude Code reports. A variable or a skill can set it apart from the router's. A forked skill's run counts there too, so the column can add up to more than the calls. Calls still running count at the effort the router set on that agent's newest calls, so where its calls finish out of order the split is approximate. The words after `/model-router:models` and `/model-router:usage` are read as plain text, so a quote, `$(` or `;` in them runs nothing, and a word the command doesn't take is named as ignored.
@@ -57,55 +57,60 @@ Where your rule sets an agent's `level` or `model`, a project's rule for it is i
 
 ## In a session
 
-Where the mod runs and a person is at the prompt, Model Router adds the status line, a line under each Agent call, the routing pane, the `/model-router` command and the session check. None of them runs under `claude -p` or the Agent SDK, and where Claude Code can't show one, it is absent and routing goes on.
+Where a person sees the session, in a terminal, the desktop app, VS Code or on a phone, Model Router adds the status line, a line under each Agent call, the routing pane, the `/model-router` command and the session check. None of them runs under `claude -p` or the Agent SDK with no app attached, and where Claude Code can't show one, it is absent and routing goes on. All of it is drawn for the person: none of it reaches Claude or costs tokens.
 
 ### The status line
 
-One line under the prompt, after the plugin's name:
+One line under the prompt, below your own status line:
 
-| Part | Shows |
-| :- | :- |
-| `auto` or `off` | `routing_mode`, or this session's switch, marked `(this session)` while it overrides the saved option. With routing off the line is that alone |
-| `mod` or `fallback` | The path that routed this session's latest call |
-| `cap opus` | `max_tier`, when set |
-| `floor sonnet` | `min_tier`, when set |
-| `14 calls` | This session's subagent, teammate and workflow agent calls, from the ledger |
-| `5 changed` | The ones whose model or effort the router set; shown once there is one |
-| `2 redos` | The ones that ran as redos; shown once there is one |
+```text
+▁▃▅▇ routing on · 2 working · 1 failed · 4 done · $0.633 est.
+```
 
-It refreshes when the session starts, after each spawn, after each main-loop turn and after a switch.
+It says whether routing is on, how many agents are in each state, and what they cost by Claude Code's estimate. From 75% of the [hand-off limit](#delegation) it adds how near Claude is to it. An app shows it as the plugin's own line.
 
 ### The line under an Agent call
 
 Each Agent call that Claude Code draws as its own row gets one line under it:
 
 ```text
-⏺ Agent(find the call sites)
-  ▅ Opus → ▃ Sonnet · medium · standard
+⏺ Agent(check the exports)
+  ▃ Sonnet 5.6 · from Opus: everyday work · medium effort · 7s · $0.040 est.
 ```
 
-It names the model the call runs on, then the effort and the [level](#the-ladder). When the router put the call on another family, the model it left comes first, dimmed, with an arrow. For a call that named no model, that is the model it would run on without the router: the agent file's model, else `CLAUDE_CODE_SUBAGENT_MODEL`, else the model of the conversation that started it.
+It names the model the call runs on, then why, and the effort. `from Opus` is there when the router put the call on another family. For a call that named no model, that is the model it would run on without the router: the agent file's model, else `CLAUDE_CODE_SUBAGENT_MODEL`, else the model of the conversation that started it. The version, the time and the cost join once the agent has run. An agent whose model Claude Code has no price for reads `no price`.
 
-Each family has one mark and one color, the same in the line and the pane, and its name always sits beside them: `▁` Haiku, `▃` Sonnet, `▅` Opus, `▇` Fable. The colors come from your theme. A terminal with no UTF-8 locale, a Linux console, and a Windows console outside Windows Terminal get `.`, `o`, `O` and `@`, and `->` for the arrow. The desktop app, VS Code and mobile get a dot in the family's color.
+| Why | The router |
+| :- | :- |
+| `finding and reading`, `everyday work`, `work that needs judgment`, `the hardest work`, `when the others fall short` | took the model for that [level](#the-ladder) of work |
+| `Claude picked it`, `a rule picks it`, `the agent's own model` | kept a model named on the call, in your rules or in the agent's file |
+| `your limit is Opus`, `your minimum is Sonnet` | held the call to `max_tier` or `min_tier` |
+| `no stronger than this session` | held a call under [the session's model](#a-first-run-goes-under-the-sessions-model) |
+| `a second try, one step up` | climbed for a [redo](#redo) |
+| `Opus is resting after failed calls` | went around a model whose calls failed |
 
-The line shows once the runtime has recorded the call, a moment after it starts. When Claude Code folds several background agents into one row, it draws that row itself and the line is absent. The pane lists those agents.
+Each family has one mark and one color, the same everywhere, and its name always sits beside them: `▁` Haiku, `▃` Sonnet, `▅` Opus, `▇` Fable, and `◆` for a family the plugin doesn't know. The colors come from your theme. A terminal with no UTF-8 locale, a Linux console, and a Windows console outside Windows Terminal get `.`, `o`, `O`, `@` and `?`, and plain ASCII for the rest. The desktop app and VS Code draw the mark as a small picture.
+
+When Claude Code folds several background agents into one row, it draws that row itself and the line is absent. The pane lists those agents, and Claude Code's own list of agents names the model each runs on.
 
 ### The routing pane
 
-The pane opens when Claude Code starts a session with a person at the prompt, with `claude --resume` too. Claude Code shows a pane a plugin opens on its own only in a terminal of 144 columns or more, or 110 once you have opened that pane yourself. Below that the pane waits until you widen the terminal or run `/model-router view`. A pane you open shows at any width: beside the conversation in a fullscreen terminal of 110 columns or more, else above the prompt, with the count and the saving on one line each and the newest agents under them. `/model-router view` closes the pane when it shows and opens it when it doesn't. Once you close it, by the command or by hand, new sessions in every project start without it until you open it again with `/model-router view`. A `/clear`, `/resume` or `/branch` leaves the pane as it is.
+The pane opens when Claude Code starts a session with a person at the prompt, with `claude --resume` too. Claude Code shows a pane a plugin opens on its own only in a terminal of 144 columns or more, or 110 once you have opened that pane yourself. Below that the pane waits until you widen the terminal or run `/model-router view`. `/model-router view` closes the pane when it shows and opens it when it doesn't. Once you close it, by the command, its button or by hand, new sessions in every project start without it until you open it again with `/model-router view`. A `/clear`, `/resume` or `/branch` leaves the pane as it is.
 
 | Part | Shows |
 | :- | :- |
-| First line | Routing `auto` or `off`, `max_tier` and `min_tier` when set, and the session's model and effort |
-| `AGENTS` | Each agent this session started: its state as a mark and a word (running, done, failed, stopped, idle or ended), its task, its model with the one it left, its effort, its level and its cost |
-| `DELEGATION` | Under `strict`, the characters the main session's own work moved since it last started an agent, against the count that brings a [refusal](#delegation). It also says when work is being refused and when refusals are off. With routing off, or while the main session can't start an agent, no refusal can come, and it shows no count |
-| `SAVED` | What the agents cost, less what their tokens list at on the session's model |
+| The top | Whether routing is on, the session's model and effort, and `max_tier` as the limit and `min_tier` as the minimum when set |
+| The ladder | A line for each model, the strongest on top. Each agent has a mark on the model it runs on, in the order they started, and one the router moved hangs from the model its call would have run on. At the right, how many agents ran on each model and what they cost. Before the first agent it says what each model is for. A model that is not in use says why |
+| What needs you | Routing being off, and a model that rests after failed calls |
+| The agents | Those at work first, then the newest: the state, the task, the time and the cost, then the model, why, and the effort. A click, or Enter on it, shows what the agent is doing, the router's full reason, the agent's type and its context size. VS Code and the phone have one `Show details` button for all |
+| The hand-off limit | Under `strict`, how far the main session's own work is toward the count that brings a [refusal](#delegation), with a warning from 75%. It also says when Claude has to hand work over now, and when refusals are paused. With routing off, or while the main session can't start an agent, no refusal can come, and it is absent |
+| Buttons | Turn routing off or on for this session, try a resting model again, which clears what earlier runs showed of every model as `/model-router models reset` does, and close the pane |
 
-The cost of an agent is Claude Code's own estimate, the figure `/model-router:usage` shows. Claude Code prices tokens at list price unless your organization's managed settings set a [`modelPricing`](https://code.claude.com/docs/en/settings-reference#modelpricing) table, or a host application that embeds Claude Code supplies one. An agent with no cost above zero shows none.
+A state always has a shape and a word or a count beside its color: `●` working, `✓` done, `✗` failed, `■` stopped, `○` waiting, or ended in a way Claude Code didn't tell. In a pane of fewer than 16 rows the ladder gives way to one line for each agent.
 
-The saving prices each agent's tokens at the session model's list price, from a table of list prices in the plugin, and takes the agents' cost from that. An agent on the session's own model saves nothing, and every agent on a cheaper model counts, also one that would run there without the router, such as one whose agent file names `haiku`. An agent still running with no cost yet, one Claude Code has no price for, and one with no cost or no tokens are left out, and the pane counts each kind. The pane gives no saving when the session's model has no list price in the table, such as a new version, a gateway's model or Haiku 5.5, which is priced by request size, and says so. It gives none either when Claude Code prices an agent below its tokens at list price, as a `modelPricing` discount does, since the two sides would be at different prices. It can miss a discount on Haiku 5.5's long prompts, which it counts at the short-prompt rates. It also misses a table that discounts only the session's model while no agent ran on it, and then it still shows a saving. A cost above list price, such as one with a web search or under a `modelPricing` markup, counts in full, so the saving reads low. It is an estimate: a subscription is not billed per token.
+The cost of an agent is Claude Code's own estimate, the figure `/model-router usage` shows, and not your bill: a subscription is not billed per token. The plugin has no prices of its own. A sum that leaves an agent out, since its cost isn't known or was made at another model's rates, reads `at least`.
 
-Claude Code stops listing an agent soon after it ends, so the pane keeps its own list of up to 30 agents. An agent that ended while the pane was closed, with no finished turn, reads `ended`. The pane refreshes after each spawn and each main-loop turn, and every 2 seconds while it shows. A pane that is closed or waits for room reads no agent list.
+Claude Code stops listing an agent soon after it ends, so the pane keeps its own list of up to 30 agents. The pane is drawn again when what it shows changes, and once a second only while it shows and an agent works. A light runs along the ladder to each agent at work, and stands still when you ask for reduced motion or look at another window.
 
 ### Switch routing for this session
 
@@ -115,7 +120,7 @@ Claude Code stops listing an agent soon after it ends, so the pane keeps its own
 
 The recommended setups for the session that plans and delegates are in `config/models.json` under `session`, as each model's lowest effort: Opus at `medium`, Fable at `medium` and Sonnet at `high`, each up to `max`. A model left out, such as Haiku, is never recommended, and neither is an older version of a family: an older full ID, or an alias the provider runs an older model under, as `sonnet` on Bedrock. Picking that family again moves to its newest model. On Amazon Bedrock's Mantle endpoint, when it is the only provider on, the bare `sonnet` alias is the newest Sonnet it serves, so a session on it at `high` or higher is not asked, and an older full ID still counts as older.
 
-When a new interactive session starts below these, with `routing_mode` at `auto` and `session_check` at `ask`, Model Router asks once, after the session has started. A session that runs as an agent is not asked, since whoever started it chose its model:
+When a new interactive session starts below these, with `routing_mode` at `auto` and `session_check` at `ask`, Model Router asks once, after the session has started, with the way from this session's model to the recommended one drawn over the question. A session that runs as an agent is not asked, since whoever started it chose its model:
 
 1. "Model Router works best with a strong session to plan and delegate. This session is on Sonnet at medium. Which model should it run on?" The options are each recommended model usable here, in the order Opus, Fable, Sonnet, then `Stay on Sonnet at medium`. The first carries `(Recommended)`, the strongest, when it isn't first, `(the strongest model)`, and Sonnet `(at high effort or higher)`. A model that `availableModels` or `deniedModels` blocks is left out, and so is one that `maxEffortLevel` or `CLAUDE_CODE_EFFORT_LEVEL` holds below its lowest recommended effort. `max_tier` caps subagents, not the session, so it leaves none out.
 2. After a model: "Which effort for Opus? Claude Code keeps this model and effort as your default for new sessions." The efforts run from the lowest recommended one, marked `(Recommended)`, up to `max (this session only)`, held to `maxEffortLevel`, and `medium` says `Claude Code's default`. A model with one effort left, as under `CLAUDE_CODE_EFFORT_LEVEL`, which `/effort` can't override, is offered at that effort with no second step.
@@ -123,7 +128,7 @@ When a new interactive session starts below these, with `routing_mode` at `auto`
 
 Picking a setup runs Claude Code's own `/model` when the model differs, then `/effort` when the effort differs, and one line says where the session is now, as "This session is now on Opus at medium." If Claude Code doesn't switch the model, for example under an allowlist, the line says the session stayed and no effort is set, since Claude Code saves effort per model. If it switches the model but doesn't run `/effort`, the line says so. A pick with no model change always runs `/effort`. When a pick has a model change, the mod reads the session's model before `/model` and after it, and if either read fails it does not run `/effort` and one line says it could not read the model. A failed read after the last command shows one line that the change could not be confirmed. A dismissal, text typed under the dialog's own rows, or Stay changes nothing.
 
-It asks at most once per session, a plugin reload included, and never once the conversation has a prompt in it: a prompt given at launch, or typed before the question shows, keeps it away. Before the first request the session's effort is an estimate: `CLAUDE_CODE_EFFORT_LEVEL` (under `auto` or `unset`, the API's default for the model, `medium` on Opus 5.5 and later, Sonnet 5.6 and Haiku 5.5 and `high` on the others, or Claude Code's default lowered to `maxEffortLevel` where that sets a cap, or to an organization's per-role effort limit, which a hook can't read), then a `--effort` flag at launch (`ultracode` reads as `xhigh`), then the settings files as Claude Code reads them (a model's own level before a top-level `effortLevel`), then Claude Code's default for the model, `medium` on Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.2 and their later versions, `xhigh` on Opus 4.7 and `high` on the other models in Claude Code's effort table, held to `maxEffortLevel`. A model missing from that table, such as Sonnet 4.5 or Haiku 4.5, takes no effort, so a session on it has none. A session on an alias that runs an older model on its provider, such as `haiku` on Amazon Bedrock, is estimated as that older model. Where the session's command line can't be read, the estimate goes without the flag, and it never sees an organization's default effort. From the first request on, the main loop's own effort is read, and `/model-router` shows it, as `session: opus at medium` or `session: sonnet at medium (below the recommended setups)`.
+It asks at most once per session, a plugin reload included, and never once the conversation has a prompt in it: a prompt given at launch, or typed before the question shows, keeps it away. Before the first request the session's effort is an estimate: `CLAUDE_CODE_EFFORT_LEVEL` (under `auto` or `unset`, the API's default for the model, `medium` on Opus 5.5 and later, Sonnet 5.6 and Haiku 5.5 and `high` on the others, or Claude Code's default lowered to `maxEffortLevel` where that sets a cap, or to an organization's per-role effort limit, which a hook can't read), then a `--effort` flag at launch (`ultracode` reads as `xhigh`), then the settings files as Claude Code reads them (a model's own level before a top-level `effortLevel`), then Claude Code's default for the model, `medium` on Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.2 and their later versions, `xhigh` on Opus 4.7 and `high` on the other models in Claude Code's effort table, held to `maxEffortLevel`. A model missing from that table, such as Sonnet 4.5 or Haiku 4.5, takes no effort, so a session on it has none. A session on an alias that runs an older model on its provider, such as `haiku` on Amazon Bedrock, is estimated as that older model. Where the session's command line can't be read, the estimate goes without the flag, and it never sees an organization's default effort. From the first request on, the main loop's own effort is read, and `/model-router` shows it, as "This session runs on opus at medium effort."
 
 ## Delegation
 

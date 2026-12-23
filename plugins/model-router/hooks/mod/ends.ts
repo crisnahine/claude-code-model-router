@@ -7,15 +7,17 @@ import { ended, requested } from '../core/records'
 import { finished, spent } from '../core/usage'
 import type { Spent } from '../core/usage'
 import { checked, isReviewer, shellNote } from '../core/work'
+import { noted } from './board'
+import type { Desk } from './board'
 import { edit, look, loopOf, switches } from './live'
 import type { Live, Loop } from './live'
 import { ranAt } from './spawns'
 import { count } from './storage'
-import type { Desk } from './view'
-import { noted } from './view'
 
 type Used = ModelUsage & { model: string }
 type End = TurnCompleteInput & { agentId: string }
+/** How a run that ended so stands in Claude Code's own list. */
+const STATUS = { answer: 'completed', aborted: 'killed', refusal: 'failed', error: 'failed' } as const
 
 const total = (used: ModelUsage): number => used.input_tokens + used.output_tokens + used.cache_read_input_tokens + used.cache_creation_input_tokens
 /** Claude Code's own figures for one agent, all its turns together, with the summaries this mod had made for it. */
@@ -80,7 +82,7 @@ export async function runEnded($: EngineInterface, live: Live, desk: Desk, e: En
     loop.summaries = null
     record($, loop, name, now, model, effort, turn)
   }
-  noted(desk, e.agentId, agent && { figures: { models: used, cost: agent.cost }, ran: { model, effort } }, e.reason === 'answer')
+  noted(desk, e.agentId, { status: STATUS[e.reason], now, cost: agent?.cost, model, effort })
 
   const answered = e.reason === 'answer'
   const oneModel = new Set(loop.models.map(one => reg.family(one) ?? one)).size <= 1

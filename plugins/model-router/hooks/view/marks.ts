@@ -1,0 +1,109 @@
+// The words, marks and colors every drawing shares, so that a model or a state looks the same wherever it is shown.
+// Nothing here holds a model's version or price: a version shown is read from the name of the model that ran.
+
+// `bars` draws in a terminal, `plain` in one where only ASCII is sure to draw, `app` everywhere else.
+export type Look = 'bars' | 'plain' | 'app'
+export type Part = { text: string; color?: string; dim?: true; strong?: true }
+
+// One color and one mark per family. The name always sits beside them. The hexes are for an app's
+// drawings, which no theme color reaches: `mid` reads on a light page and a dark one, `dark` on the map's own dark ground.
+export type Family = 'haiku' | 'sonnet' | 'opus' | 'fable'
+type Style = { name: string; color: string; bar: string; plain: string; bars: number; mid: string; dark: string }
+const FAMILIES: Readonly<Record<Family, Style>> = {
+  haiku: { name: 'Haiku', color: 'planMode', bar: '▁', plain: '.', bars: 1, mid: '#1F9A84', dark: '#23A48C' },
+  sonnet: { name: 'Sonnet', color: 'suggestion', bar: '▃', plain: 'o', bars: 2, mid: '#6B7CF5', dark: '#7E90FA' },
+  opus: { name: 'Opus', color: 'claude', bar: '▅', plain: 'O', bars: 3, mid: '#D06A45', dark: '#D97757' },
+  fable: { name: 'Fable', color: 'autoAccept', bar: '▇', plain: '@', bars: 4, mid: '#9A5FF0', dark: '#A872F5' },
+}
+export const ORDER = Object.keys(FAMILIES) as Family[]
+export const ROUTE = 'warning' // the way from the model a call would have run on to the one it runs on
+
+export type State = 'working' | 'done' | 'failed' | 'stopped' | 'waiting' | 'ended'
+const STATES: Readonly<Record<State, { mark: string; plain: string; color?: string }>> = {
+  working: { mark: '●', plain: '*' },
+  done: { mark: '✓', plain: 'v' },
+  failed: { mark: '✗', plain: 'x', color: 'error' },
+  stopped: { mark: '■', plain: '#', color: 'warning' },
+  waiting: { mark: '○', plain: 'o' },
+  ended: { mark: '○', plain: 'o' },
+}
+
+export function stateOf(status: string): State {
+  if (status === 'completed') return 'done'
+  if (status === 'failed') return 'failed'
+  if (status === 'killed') return 'stopped'
+  if (status === 'ended') return 'ended'
+  return status === 'idle' || status === 'waiting' ? 'waiting' : 'working'
+}
+
+export const stateMark = (state: State, look: Look): string => STATES[state][look === 'plain' ? 'plain' : 'mark']
+export const stateColor = (state: State): string | undefined => STATES[state].color
+
+// A model's name can come from a repository's settings, so only a short plain one is drawn.
+const PLAIN_NAME = /^[A-Za-z0-9._:/@[\]-]{1,100}$/
+const WORD = /^[a-z]{1,12}$/
+export const plainName = (value: unknown): string | undefined => typeof value === 'string' && PLAIN_NAME.test(value) ? value : undefined
+export const word = (value: unknown): string | undefined => typeof value === 'string' && WORD.test(value) ? value : undefined
+// A task's name is the model's own text: one line of it, with no control character, and no bidi or zero-width one to reorder or hide it.
+export const tidy = (text: string, most = 120): string => text.replace(/\p{Cf}+/gu, '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim().slice(0, most)
+
+const titled = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1)
+const bare = (model: string): string => (model.toLowerCase().split('[')[0] ?? '').replace(/-\d{8}$/, '')
+
+export function familyOf(model: string | undefined): Family | undefined {
+  const name = (model ?? '').toLowerCase()
+  return name.includes('mythos') ? 'fable' : ORDER.find(family => name.includes(family))
+}
+export const styleOf = (model: string | undefined): Style | undefined => {
+  const family = familyOf(model)
+  return family && FAMILIES[family]
+}
+
+/** The family and its version for a full ID, the family alone for an alias, the same for a family not known here, and any other name as it was given. */
+export function modelName(model: string): string {
+  const id = bare(model)
+  const known = id.includes('mythos') ? 'Mythos' : styleOf(model)?.name
+  const name = known ?? /^claude-([a-z]{2,20})(?:-\d{1,2}){0,2}$/.exec(id)?.[1] ?? (WORD.test(id) ? id : undefined)
+  if (!name) return model
+  const version = /-(\d{1,2})(?:-(\d{1,2}))?$/.exec(id)
+  return titled(name) + (version ? ` ${version[1]}${version[2] ? `.${version[2]}` : ''}` : '')
+}
+
+export const modelMark = (model: string | undefined, look: Look): string => {
+  const style = styleOf(model)
+  return style ? (look === 'plain' ? style.plain : style.bar) : look === 'plain' ? '?' : '◆'
+}
+
+/** A model's mark and name. Only the terminal's marks are characters: an app draws its own beside the name. */
+export function chip(model: string, look: Look, dim = false): Part[] {
+  const color = styleOf(model)?.color
+  const tint = { ...(color ? { color } : {}), ...(dim ? { dim: true as const } : {}) }
+  return [...(look === 'app' ? [] : [{ text: `${modelMark(model, look)} `, ...tint }]), { text: modelName(model), ...tint }]
+}
+
+/** The four marks in order, weakest first: the plugin's own sign. */
+export const sign = (look: Look): Part[] => ORDER.map(family => ({ text: modelMark(family, look), color: FAMILIES[family].color }))
+
+export const dot = (look: Look): Part => ({ text: look === 'plain' ? ' - ' : ' · ', dim: true })
+export const joined = (groups: readonly (readonly Part[])[], look: Look): Part[] =>
+  groups.filter(group => group.length).flatMap((group, at) => (at ? [dot(look), ...group] : [...group]))
+export const size = (parts: readonly Part[]): number => parts.reduce((sum, part) => sum + part.text.length, 0)
+export const textOf = (parts: readonly Part[]): string => parts.map(part => part.text).join('')
+
+export function money(usd: number): string {
+  if (usd > 0 && usd < 0.001) return '<$0.001'
+  return `$${usd.toFixed(usd >= 1 ? 2 : 3)}`
+}
+
+export function lasted(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000))
+  const [minutes, hours] = [Math.floor(seconds / 60), Math.floor(seconds / 3600)]
+  if (hours) return `${hours}h ${minutes % 60}m`
+  return minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`
+}
+
+/** "870", "21.5k", "1.2M". */
+export function short(count: number): string {
+  if (count < 1000) return String(Math.round(count))
+  return count < 999_950 ? `${(count / 1000).toFixed(1)}k` : `${(count / 1e6).toFixed(1)}M`
+}

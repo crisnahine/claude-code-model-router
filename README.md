@@ -78,39 +78,42 @@ Per-agent rules go in `~/.claude/model-router.json`, or in a project's `.claude/
 
 ## See the routing
 
-Where the mod runs, a line under each Agent call names the model the call runs on, its effort and its level. When the router moved the call, the line starts with the model it left:
+A line under each Agent call says which model it runs on, which one the router moved it from and why, and once it has run, for how long and at what cost:
 
 ```text
-⏺ Agent(find the call sites)
-  ▅ Opus → ▃ Sonnet · medium · standard
+⏺ Agent(check the exports)
+  ▃ Sonnet 5.6 · from Opus: everyday work · medium effort · 7s · $0.040 est.
 ```
 
-A pane opens when a session with a person at the prompt starts, unless you closed it. In a narrow terminal it waits until you widen it or run `/model-router view`, which closes the pane or opens it again ([guide](docs/GUIDE.md#the-routing-pane)). It lists the session's agents, how far the main session is from a `strict` refusal, and what the agents cost against the same tokens on the session's model, as an estimate at list price:
+A pane opens when a session with a person at the prompt starts, unless you closed it. In a narrow terminal it waits until you widen it or run `/model-router view`, which closes the pane or opens it again ([guide](docs/GUIDE.md#the-routing-pane)). It draws the models as a ladder, with a mark for each agent on the one it ran on. Under it are the agents, what they cost by Claude Code's own estimate, and how near Claude is to having to hand work to an agent:
 
 ```text
-Routing auto · session ▅ Opus 5.5 at medium
+▁▃▅▇ Model Router                                       routing on
+This session: ▅ Opus 5.6, medium effort
 
-AGENTS  3 · 1 failed
-✓ find the call sites              done  $0.122
-  ▅ Opus → ▃ Sonnet 5.5 · medium · standard
-✓ write the parser                 done  $0.122
-  ▃ Sonnet 5.5 · medium · standard
-✗ review the diff                        failed
-  ▇ Fable → ▃ Sonnet 5.5 · high · frontier
-Each cost is Claude Code's estimate.
+▇ Fable   ─────────────────────────────────────────────
+▅ Opus    ───────────┬─────────────────────────────────
+▃ Sonnet  ───────✓───✓─────────────────────────────────  2  $0.079
+▁ Haiku   ───✓─────────────────────────────────────────  1  $0.002
 
-DELEGATION  strict
-███████████████████░░░░░░░░░░░░░░░░░░░░░  48%
-48,000 of 100,000 characters before a refusal
+3 done                                                 $0.081 est.
 
-SAVED  estimate against list price
-$0.244 less than on the session's ▅ Opus 5.5
-2 agents cost $0.244.
-On Opus 5.5 their tokens list at $0.488.
-Left out: 1 with no cost or tokens.
+✓ check the exports                                   7s    $0.040
+  ▃ Sonnet 5.6 · from Opus: everyday work · medium effort
+
+✓ count the TODO comments                             7s    $0.040
+  ▃ Sonnet 5.6 · Claude picked it · medium effort
+
+✓ find the source files                               7s    $0.002
+  ▁ Haiku 5.5 · finding and reading · medium effort
+
+Claude's own work  ━━━━━━━─────────  46% of the hand-off limit
+Costs are Claude Code's own estimates.
+
+o: turn routing off   x: close
 ```
 
-Each family has one color and one mark, with its name beside them. [The guide](docs/GUIDE.md#the-line-under-an-agent-call) says where each number comes from.
+The desktop app, VS Code and the phone get the same facts as a drawn map, cards and buttons. Each family has one color and one mark, with its name beside them. [The guide](docs/GUIDE.md#in-a-session) says what each part shows.
 
 Its five agents are `model-router:scout` and `verifier` on Haiku at `medium`, `implementer` at the standard level, Sonnet at `medium` as shipped, and `architect` and `reviewer` on Opus at `high`, which start on Opus from an Opus session.
 

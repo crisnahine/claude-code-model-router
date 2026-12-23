@@ -63,7 +63,7 @@ export type Live = {
   waiting: Map<string, (Want | null)[]> // the spawns under way, by the prompt each agent starts with
   calls: Map<string, string> // the Agent call each agent came from
   loops: Map<string, Loop>
-  isInteractive: boolean
+  isInteractive: boolean // a person sees the session, in a terminal or in an app
   runsAsAgent: boolean
   hasTurned: boolean // the main conversation's first turn started
   hasRefused: boolean // the person was told how to turn the refusals off

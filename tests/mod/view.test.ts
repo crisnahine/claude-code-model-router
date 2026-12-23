@@ -1,561 +1,531 @@
-import { test } from 'node:test'
+// What a person sees of the routing, and the data it is drawn from. hooks/view.test.ts draws the same on each surface with Claude Code's
+// own elements.
 import assert from 'node:assert/strict'
-import { LEAST, PANE, PRICES, TIERED, began, boardOf, chip, closedByHand, drawPane, drawRow, familyOf, forget, modelName, money, noted, openAtStart, paneLines,
-  publish, rowParts, saved, snapshot, toggle } from '../../plugins/model-router/hooks/mod/view.ts'
-import type { Desk, Given, Line, Part } from '../../plugins/model-router/hooks/mod/view.ts'
+import { test } from 'node:test'
+import './load.ts'
+import type { Desk, Given } from '../../plugins/model-router/hooks/mod/board.ts'
+import type { Shown } from '../../plugins/model-router/hooks/view/facts.ts'
+import type { Agent, Board, Routes } from '../../plugins/model-router/hooks/view/ladder.ts'
+import type { Look, Part } from '../../plugins/model-router/hooks/view/marks.ts'
 
-const text = (parts: readonly Part[]): string => parts.map(part => part.text).join('')
-const flat = (lines: readonly Line[]): string[] => lines.map(line => Array.isArray(line) ? text(line) : `[${line.value}/${line.max}] ${line.text}`)
-const SONNET = { input: 1_000_000, output: 100_000, cache_read: 0, cache_write: 0, model: 'claude-sonnet-5-5' }
-const agent = (id: string, more: object = {}) => ({ id, name: `task ${id}`, status: 'completed', ...more })
+const { again, began, boardOf, closedByHand, forget, noted, openAtStart, PANE, publish, shut, snapshot, toggle, unfold, woke } = await import('../../plugins/model-router/hooks/mod/board.ts')
+const { terminalAnswer } = await import('../../plugins/model-router/hooks/view/answers.ts')
+const { appPane } = await import('../../plugins/model-router/hooks/view/app.ts')
+const { drawAnswer, drawCall, drawPane, drawQuestion, drawStatus, labelled } = await import('../../plugins/model-router/hooks/view/draw.ts')
+const { climbLines, counts, handOff, inOrder, moreOf, notices, sessionParts, statusParts, total } = await import('../../plugins/model-router/hooks/view/facts.ts')
+const { ladderLines, ladderOf } = await import('../../plugins/model-router/hooks/view/ladder.ts')
+const { chip, familyOf, lasted, modelName, money, sign, stateMark, textOf, tidy } = await import('../../plugins/model-router/hooks/view/marks.ts')
+const { default: Moving } = await import('../../plugins/model-router/hooks/view/motion.ts')
+const { callParts } = await import('../../plugins/model-router/hooks/view/parts.ts')
+const { mapOf, modelIcon, stateIcon } = await import('../../plugins/model-router/hooks/view/svg.ts')
+const { terminalPane } = await import('../../plugins/model-router/hooks/view/terminal.ts')
+const { whyOf } = await import('../../plugins/model-router/hooks/view/why.ts')
 
-// What a surface builds from the constructors: the tree as plain objects, and every string in it top to bottom.
-function kit() {
-  const make = (type: string) => (props: Record<string, unknown>) => ({ type, props })
-  return { Box: make('Box'), Text: make('Text'), Progress: make('Progress') }
+const NOW = 1_800_000_000_000
+const ASCII = /^[\x20-\x7e]*$/
+const FAMILIES = ['haiku', 'sonnet', 'opus', 'fable']
+const RUNGS = [{ name: 'haiku', work: 'finding and reading' }, { name: 'sonnet', work: 'everyday work' }, { name: 'opus', work: 'work that needs judgment' }, { name: 'fable', work: 'when the others fall short' }]
+const VIEW: Routes = {
+  session: { model: 'opus', effort: 'medium' }, rungs: RUNGS,
+  routes: {
+    t1: { model: 'haiku', effort: 'medium', why: 'finding and reading', reason: 'no model is named, and this agent only reads: lookup.' },
+    t2: { model: 'sonnet', was: 'opus', effort: 'medium', why: 'everyday work' },
+    t3: { model: 'opus', was: 'sonnet', effort: 'high', why: 'a second try, one step up' },
+  },
 }
-function strings(node: any): string[] {
+const agent = (id: string, more: Partial<Agent> = {}): Agent => ({ id, name: `task ${id}`, status: 'completed', ...more })
+const DONE = agent('a1', { name: 'map the module', call: 't1', model: 'claude-haiku-5-5', usd: 0.004, ms: 21_000 })
+const FAILED = agent('a2', { name: 'fix the flaky test', call: 't2', model: 'claude-sonnet-5-5', status: 'failed', usd: 0.061, ms: 97_000 })
+const WORKING = agent('a3', { name: 'fix it again', call: 't3', model: 'claude-opus-5-5', status: 'running', usd: 0.2, started: NOW - 151_000, doing: 'Reading the fixtures', type: 'general-purpose', tokens: 21_900 })
+const LIMIT = { strict: true, moved: 46_200, bar: 100_000, lifted: false }
+const BOARD: Board = { model: 'claude-opus-5-5', routing: true, delegation: LIMIT, now: NOW, agents: [DONE, FAILED, WORKING] }
+const none = async (): Promise<void> => {}
+const shown = (more: Partial<Shown> = {}): Shown => ({ view: VIEW, board: BOARD, look: 'bars', acts: { route: none, retry: none, close: none, unfold: none }, ...more })
+const lines = (parts: readonly (readonly Part[])[]): string[] => parts.map(textOf)
+
+// What a surface builds from the constructors: the tree as plain objects.
+type Node = { type: string; props: Record<string, any> }
+const kit = (): any => Object.fromEntries(['Box', 'Text', 'Button', 'Svg', 'Client', 'Markdown'].map(type => [type, (props: object): Node => ({ type, props: props as Record<string, any> })]))
+const below = (node: any): any[] => (Array.isArray(node) ? node : node?.props ? [node.props.children].flat() : []).filter(Boolean)
+const all = (node: any, type: string): Node[] => [...(node?.type === type ? [node] : []), ...below(node).flatMap(one => all(one, type))]
+/** Every line of text, and the words of every button and picture, top to bottom. */
+function said(node: any): string[] {
   if (typeof node === 'string') return [node]
-  if (Array.isArray(node)) return node.flatMap(strings)
-  if (!node || typeof node !== 'object') return []
-  if (node.type === 'Progress') return [`progress ${node.props.value}/${node.props.max} ${node.props.valueText}`]
-  if (node.type === 'Text' && Array.isArray(node.props.children)) return [node.props.children.flatMap(strings).join('')]
-  return strings(node.props?.children)
+  if (node?.type === 'Text') return [below(node).flatMap(said).join('')]
+  if (node?.type === 'Client') return lines(ladderLines(node.props.props.ladder, node.props.props.width, node.props.props.look))
+  if (node?.type === 'Markdown') return [node.props.text]
+  return [...(node?.props?.label ? [`[${node.props.label}]`] : []), ...(node?.props?.alt ? [`(${node.props.alt})`] : []), ...below(node).flatMap(said)]
 }
-function engine(state: Record<string, unknown> = {}, more: { agents?: object[]; panes?: object[]; env?: Record<string, string>; platform?: string;
-  store?: Record<string, unknown> } = {}) {
-  const done = { sets: [] as [string, any][], opened: [] as any[], closed: [] as any[], ticks: [] as (() => void)[], cancelled: 0, lists: 0 }
-  const panes: any[] = more.panes ?? []
-  const store = more.store ?? {}
+const inTerminal = (more: Partial<Shown> = {}, columns = 100, rows = 40): string[] => said(terminalPane(kit(), shown(more), columns, rows))
+const inApp = (more: Partial<Shown> = {}, surface: 'desktop' | 'vscode' | 'mobile' = 'desktop'): string[] => said(appPane(kit(), shown({ look: 'app', ...more }), surface, 52))
+
+test('each family has its own mark and color, and its name beside them', () => {
+  assert.deepEqual(FAMILIES.map(model => textOf(chip(model, 'bars'))), ['▁ Haiku', '▃ Sonnet', '▅ Opus', '▇ Fable'])
+  assert.deepEqual(FAMILIES.map(model => textOf(chip(model, 'plain'))), ['. Haiku', 'o Sonnet', 'O Opus', '@ Fable'])
+  assert.equal(new Set(FAMILIES.map(model => chip(model, 'bars')[0]!.color)).size, 4)
+  assert.equal(textOf(sign('bars')), '▁▃▅▇')
+  assert.equal(new Set(FAMILIES.map(modelIcon)).size, 4)
+  assert.deepEqual(chip('opus', 'app').map(part => part.text), ['Opus'], 'an app draws the mark as a picture')
+})
+
+test('a model reads as its family and version, and one of a family not known here just as well', () => {
+  assert.deepEqual(['claude-sonnet-5-5', 'claude-haiku-4-5-20251001', 'claude-opus-5-5[1m]', 'opus', 'claude-mythos-5-2', 'claude-fable-5', 'claude-nova-7-1', 'nova'].map(modelName),
+    ['Sonnet 5.5', 'Haiku 4.5', 'Opus 5.5', 'Opus', 'Mythos 5.2', 'Fable 5', 'Nova 7.1', 'Nova'])
+  assert.equal(familyOf('claude-mythos-5-2'), 'fable')
+  assert.deepEqual(['bars', 'plain', 'app'].map(look => textOf(chip('my-gateway/model:v2', look as Look))), ['◆ my-gateway/model:v2', '? my-gateway/model:v2', 'my-gateway/model:v2'])
+})
+
+test('a state has a word and a shape of its own, in color or without', () => {
+  const states = ['working', 'done', 'failed', 'stopped', 'waiting'] as const
+  for (const look of ['bars', 'plain'] as const) assert.equal(new Set(states.map(state => stateMark(state, look))).size, 5, look)
+  assert.equal(new Set(states.map(state => stateIcon(state, 'opus').replace(/#\w{6}/g, ''))).size, 5)
+  for (const state of states) assert.match(stateMark(state, 'plain'), ASCII)
+})
+
+test('figures are short: money, time', () => {
+  assert.deepEqual([0.0004, 0.0421, 0.5, 1, 12.345].map(money), ['<$0.001', '$0.042', '$0.500', '$1.00', '$12.35'])
+  assert.deepEqual([-5, 900, 59_600, 97_000, 3_720_000].map(lasted), ['0s', '1s', '1m 0s', '1m 37s', '1h 2m'])
+})
+
+test('the line under a call: where it runs, where from and why, then for how long and at what cost', () => {
+  const moved = { model: 'sonnet', was: 'opus', effort: 'medium', why: 'everyday work' }
+  assert.equal(textOf(callParts(moved, 'bars')), '▃ Sonnet · from Opus: everyday work · medium effort')
+  assert.equal(textOf(callParts(moved, 'plain')), 'o Sonnet - from Opus: everyday work - medium effort')
+  const ran = { ...moved, ran: 'claude-sonnet-5-5', ms: 97_000, usd: 0.0612 }
+  assert.equal(textOf(callParts(ran, 'bars')), '▃ Sonnet 5.5 · from Opus: everyday work · medium effort · 1m 37s · $0.061 est.')
+  assert.equal(textOf(callParts({ ...ran, unpriced: true }, 'bars')).split(' · ').at(-1), 'no price')
+  assert.equal(textOf(callParts({ ...ran, usd: undefined }, 'bars')).split(' · ').at(-1), '1m 37s', 'a cost not known is not made up')
+  assert.equal(textOf(callParts({ model: 'claude-sonnet-5-5', was: 'sonnet' }, 'bars')), '▃ Sonnet 5.5', 'another version of the family is no move')
+  assert.deepEqual([callParts(undefined, 'bars'), callParts({ effort: 'high' }, 'bars')], [[], []])
+})
+
+function engine(state: Record<string, unknown> = {}, { agents = [], panes = [], env = {}, platform = 'macos', store = {} }: { agents?: object[]; panes?: { id: string; isPlaced: boolean }[]
+  env?: Record<string, string>; platform?: string; store?: Record<string, unknown> } = {}) {
+  const did = { sets: [] as [string, any][], opened: 0, closed: 0, lists: 0, timers: [] as (() => void)[] }
   const $: any = {
     state: {
-      get: async (ref: { key: string }) => ({ value: state[ref.key], version: 1 }),
-      set: async (ref: { key: string }, value: unknown) => { state[ref.key] = value; done.sets.push([ref.key, value]); return { isSet: true, version: 1 } },
+      get: async ({ key }: { key: string }) => ({ value: state[key], version: 1 }),
+      set: async ({ key }: { key: string }, value: unknown) => { state[key] = value; did.sets.push([key, value]) },
     },
     ui: {
-      resolve: () => kit(),
-      panes: async () => panes,
-      open: async (args: { id: string }) => {
-        done.opened.push(args)
-        panes.splice(0, panes.length, { id: args.id, isPlaced: true })
-        return { isPlaced: true }
-      },
-      close: async (args: { id: string }) => { done.closed.push(args); panes.splice(0) },
+      resolve: kit, panes: async () => panes, close: async () => { did.closed++; panes.splice(0) },
+      open: async ({ id }: { id: string }) => { did.opened++; panes.splice(0, panes.length, { id, isPlaced: true }); return { isPlaced: true } },
     },
-    agent: { list: async () => { done.lists++; return more.agents ?? [] } },
-    session: { model: async () => 'claude-opus-5-5', info: async () => ({ platform: more.platform ?? 'macos' }) },
-    env: { get: async (name: string) => more.env?.[name] },
-    store: {
-      get: async (key: string) => store[key],
-      set: async (key: string, value: unknown) => { store[key] = value },
-      delete: async (key: string) => { delete store[key] },
-    },
-    clock: { every: (_ms: number, fn: () => void) => { done.ticks.push(fn); return { cancel: () => { done.cancelled++ } } } },
+    agent: { list: async () => { did.lists++; return agents } },
+    session: { model: async () => 'claude-opus-5-5', info: async () => ({ platform }) },
+    env: { get: async (name: string) => env[name] },
+    store: { get: async (key: string) => store[key], set: async (key: string, value: unknown) => { store[key] = value }, delete: async (key: string) => { delete store[key] } },
+    clock: { after: (_: number, run: () => void) => { did.timers.push(run); return { cancel: () => { did.timers.splice(did.timers.indexOf(run), 1) } } } },
   }
-  return { $, done, state, store }
+  return { $, did, state, store }
 }
-const desk = (calls: [string, string][] = []): Desk => ({ routes: new Map(), calls: new Map(calls), seen: new Map(), gauge: () => undefined, routing: () => true, sent: {} })
-const shown = ({ cap = null, floor = null, session = {}, routes = {} }: { cap?: string | null; floor?: string | null; session?: object; routes?: Record<string, object> } = {}): Given =>
-  ({ cap, floor, session: { model: null, effort: null, ...session }, routes: Object.entries(routes) })
-const toolUse = (id: string, surface = 'terminal'): any => ({ surface, props: { tool_use_id: id, tool: 'Agent', isRunning: true } })
+const settled = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 5))
+const ROW: any = { type: 'Text', props: { children: 'Agent(map the module)' } }
 
-test('each family has its own mark and color, and the name beside them', () => {
-  const chips = ['haiku', 'sonnet', 'opus', 'fable'].map(model => chip(model, 'bars'))
-  assert.deepEqual(chips.map(one => one.text), ['▁ Haiku', '▃ Sonnet', '▅ Opus', '▇ Fable'])
-  assert.equal(new Set(chips.map(one => one.color)).size, 4)
-  assert.deepEqual(['haiku', 'sonnet', 'opus', 'fable'].map(model => chip(model, 'plain').text), ['. Haiku', 'o Sonnet', 'O Opus', '@ Fable'])
-  for (const one of ['haiku', 'sonnet', 'opus', 'fable']) assert.match(chip(one, 'plain').text, /^[\x20-\x7e]+$/)
-  assert.equal(chip('opus', 'dots').text, '● Opus')
-  assert.equal(chip('claude-opus-5-5', 'bars').color, chip('opus', 'plain').color)
-})
-
-test('a model reads as its family and version, and one of no family as it was named', () => {
-  assert.deepEqual(['claude-sonnet-5-5', 'claude-haiku-4-5-20251001', 'claude-opus-5-5[1m]', 'opus', 'claude-mythos-5-2', 'claude-fable-5'].map(modelName),
-    ['Sonnet 5.5', 'Haiku 4.5', 'Opus 5.5', 'Opus', 'Mythos 5.2', 'Fable 5'])
-  assert.equal(familyOf('claude-mythos-5-2'), 'fable')
-  assert.deepEqual(chip('my-gateway-model', 'bars'), { text: '◆ my-gateway-model' })
-  assert.equal(chip('my-gateway-model', 'plain').text, '? my-gateway-model')
-})
-
-test('the row names the model, the effort and the level for an agent on each family', () => {
-  for (const [model, mark] of [['haiku', '▁ Haiku'], ['sonnet', '▃ Sonnet'], ['opus', '▅ Opus'], ['fable', '▇ Fable']]) {
-    assert.equal(text(rowParts({ model, was: model, effort: 'medium', level: 'standard' }, 'bars')), `  ${mark} · medium · standard`)
+test('the line stands under its call on every surface, and a call with no route is left as it was', async () => {
+  const { $ } = engine({ routes: VIEW })
+  const use = (id: string, surface: string): any => ({ surface, props: { tool_use_id: id } })
+  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile']) {
+    const drawn: any = await drawCall($, use('t2', surface), ROW)
+    assert.equal(said(drawn).at(-1), `${surface === 'terminal' ? '▃ ' : ''}Sonnet · from Opus: everyday work · medium effort`)
+    assert.equal(all(drawn, 'Svg').length, surface === 'desktop' || surface === 'vscode' ? 1 : 0)
+    assert.deepEqual([drawn.props.borderStyle, drawn.props.backgroundColor], [undefined, undefined], 'a phone draws one quiet line')
+    assert.equal(await drawCall($, use('t9', surface), ROW), ROW)
   }
-  assert.equal(text(rowParts({ model: 'sonnet' }, 'bars')), '  ▃ Sonnet')
 })
 
-test('a moved call shows the model it left, dimmed, and the one it runs on', () => {
-  const parts = rowParts({ model: 'sonnet', was: 'opus', effort: 'medium', level: 'standard' }, 'bars')
-  assert.equal(text(parts), '  ▅ Opus → ▃ Sonnet · medium · standard')
-  assert.deepEqual(parts.find(part => part.text === '▅ Opus'), { text: '▅ Opus', color: 'claude', dim: true })
-  assert.deepEqual(parts.find(part => part.text === '▃ Sonnet'), { text: '▃ Sonnet', color: 'suggestion' })
-  assert.equal(text(rowParts({ model: 'sonnet', was: 'opus', effort: 'medium', level: 'standard' }, 'plain')), '  O Opus -> o Sonnet | medium | standard')
-  // A newer version of the same family is no move.
-  assert.equal(text(rowParts({ model: 'claude-sonnet-5-5', was: 'sonnet' }, 'bars')), '  ▃ Sonnet 5.5')
+test('the ladder: a rung for each model, a bead for each agent on the one it ran on, and the way from the one its call would have run on', () => {
+  const drawn = lines(ladderLines(ladderOf(VIEW, BOARD.agents), 60, 'bars'))
+  assert.deepEqual(drawn, [
+    '▇ Fable   ───────────────────────────────────────           ',
+    '▅ Opus    ───────┬───●───────────────────────────  1  $0.200',
+    '▃ Sonnet  ───────✗───┴───────────────────────────  1  $0.061',
+    '▁ Haiku   ───✓───────────────────────────────────  1  $0.004'])
+  const plain = lines(ladderLines(ladderOf(VIEW, BOARD.agents), 60, 'plain'))
+  assert.ok(plain.every(line => ASCII.test(line)), plain.join('\n'))
+  assert.match(plain[1]!, /^O Opus {4}-------\+---\*-/)
+  const far = lines(ladderLines(ladderOf({ ...VIEW, routes: { t1: { model: 'haiku', was: 'fable' } } }, [DONE]), 60, 'bars'))
+  assert.deepEqual(far.map(line => line[13]), ['┬', '│', '│', '✓'])
 })
 
-test('a call with no route draws nothing', () => {
-  assert.deepEqual(rowParts(undefined, 'bars'), [])
-  assert.deepEqual(rowParts({ effort: 'high', level: 'complex' }, 'bars'), [])
+test('a ladder with no agent says what each model is for, and one that is out says why', () => {
+  assert.deepEqual(lines(ladderLines(ladderOf(VIEW, []), 60, 'bars')).map(line => line.trimEnd()),
+    ['▇ Fable   when the others fall short', '▅ Opus    work that needs judgment', '▃ Sonnet  everyday work', '▁ Haiku   finding and reading'])
+  const capped = { ...VIEW, rungs: [...RUNGS.slice(0, 3), { name: 'fable', out: 'above your limit' }] }
+  assert.match(lines(ladderLines(ladderOf(capped, BOARD.agents), 60, 'bars'))[0]!, /^▇ Fable   above your limit/)
 })
 
-test('the row hook puts the line under the call and leaves a call with no route as it was', async () => {
-  const { $ } = engine({ routes: { routes: { toolu_01: { model: 'sonnet', was: 'opus', effort: 'medium', level: 'standard' } } } })
-  const node = { type: 'Text', props: { children: 'Agent(write the parser)' } }
-  const drawn: any = await drawRow($, toolUse('toolu_01'), node as any)
-  assert.equal(drawn.type, 'Box')
-  assert.equal(drawn.props.borderStyle, undefined) // no border and no fill: mobile draws one quiet line
-  assert.equal(drawn.props.backgroundColor, undefined)
-  assert.deepEqual(strings(drawn), ['Agent(write the parser)', '  ▅ Opus → ▃ Sonnet · medium · standard'])
-  assert.equal(await drawRow($, toolUse('toolu_02'), node as any), node)
-  assert.deepEqual(strings(await drawRow($, toolUse('toolu_01', 'mobile'), node as any))[1], '  ● Opus → ● Sonnet · medium · standard')
-  const plain = engine({ routes: { plain: true, routes: { toolu_01: { model: 'haiku' } } } })
-  assert.deepEqual(strings(await drawRow(plain.$, toolUse('toolu_01'), node as any)), ['Agent(write the parser)', '  . Haiku'])
-})
-
-test('the row hook answers the call alone when the state cannot be read', async () => {
-  const { $ } = engine()
-  $.state.get = async () => { throw new Error('no state') }
-  const node = { type: 'Text', props: { children: 'Agent' } }
-  assert.equal(await drawRow($, toolUse('toolu_01'), node as any), node)
-})
-
-test('money keeps three places under a dollar and two from there', () => {
-  assert.deepEqual([0, 0.0004, 0.0421, 0.5, 1, 12.345].map(money), ['$0.000', '<$0.001', '$0.042', '$0.500', '$1.00', '$12.35'])
-})
-
-test('the saving is the agents tokens at the session models list price less what they cost', () => {
-  const sum = saved([agent('a', { usd: 3, tokens: [SONNET] })], 'claude-opus-5-5')
-  assert.deepEqual(sum, { agents: 1, cost: 3, would: 6, left: { running: 0, unpriced: 0, none: 0 } }) // 1M input at $4 and 100k output at $20
-  const cached = { input: 0, output: 0, cache_read: 1_000_000, cache_write: 1_000_000, cache_write_1h: 400_000, model: 'claude-sonnet-5-5' }
-  assert.equal(saved([agent('a', { usd: 3.2, tokens: [cached] })], 'claude-opus-5-5[1m]')?.would, 0.2 + 0.6 * 5 + 0.4 * 8)
-})
-
-test('an agent on the sessions own model saves nothing, and one still running, with no price or with no cost is left out', () => {
-  const own = { ...SONNET, model: 'claude-opus-5-5-20260101' }
-  const sum = saved([agent('a', { usd: 6, tokens: [own] }), agent('b'), agent('c', { usd: 1, unpriced: true, tokens: [SONNET], status: 'running' }),
-    agent('d', { status: 'running' }), agent('e', { status: 'waiting' })], 'claude-opus-5-5')
-  assert.deepEqual(sum, { agents: 1, cost: 6, would: 6, left: { running: 1, unpriced: 1, none: 2 } })
-  const lines = flat(paneLines(VIEW, { ...BOARD_NOW, agents: [...BOARD_NOW.agents, agent('a4', { status: 'running' }), agent('a5', { usd: 1, unpriced: true })] }, 100, 'bars'))
-  assert.ok(lines.includes('Left out: 1 running, 1 with no known price, 1 with no cost or tokens.'), lines.join('\n'))
-})
-
-// The figures Claude Code 2.1.351 and 2.1.352 gave the mod for one agent of 100,000 input and 10,000 output tokens on Sonnet 5.5.
-const PROBED = { input: 100_000, output: 10_000, cache_read: 0, cache_write: 0, model: 'claude-sonnet-5-5' }
-
-test('no saving is shown once Claude Code prices an agent below its tokens at list price, as a modelPricing table does', () => {
-  const at = (usd: number, tokens: object[] = [PROBED]) => [agent('a', { usd, tokens }), agent('b', { usd: 0.3, tokens: [PROBED] })]
-  assert.equal(saved(at(0.3), 'claude-opus-5-5')?.would, 1.2)
-  for (const usd of [0.15, 0.298]) assert.equal(saved(at(usd), 'claude-opus-5-5'), undefined, String(usd)) // a 0.5 multiplier, and past rounding
-  // A web search adds $0.01 to the figure, and a row above list can't be told from one, so both keep the saving.
-  for (const usd of [0.2995, 0.31, 3]) assert.equal(saved(at(usd), 'claude-opus-5-5')?.agents, 2, String(usd))
-  // Haiku 5.5 lists at least at its rates on short prompts; a model with no price says nothing either way.
-  const haiku = { ...PROBED, model: 'claude-haiku-5-5' }
-  assert.equal(saved(at(0.015, [haiku]), 'claude-opus-5-5')?.agents, 2)
-  assert.equal(saved(at(0.0075, [haiku]), 'claude-opus-5-5'), undefined)
-  assert.equal(saved(at(0.001, [haiku, { ...PROBED, model: 'my-gateway-model' }]), 'claude-opus-5-5')?.agents, 2)
-  assert.equal(saved([agent('a', { usd: 0.01, unpriced: true, tokens: [PROBED] })], 'claude-opus-5-5'), undefined)
-  const board = { ...BOARD_NOW, agents: [...BOARD_NOW.agents, agent('a4', { usd: 0.15, tokens: [PROBED] })] }
-  const lines = flat(paneLines(VIEW, board, 100, 'bars'))
-  assert.ok(lines.includes('No estimate: Claude Code prices an agent below list price, as a managed modelPricing table does.'), lines.join('\n'))
-  assert.ok(lines.includes("Each cost is Claude Code's estimate."))
-  assert.ok(!lines.some(line => line.includes('less than on')), lines.join('\n'))
-  assert.ok(flat(paneLines(VIEW, board, 74, 'bars', 9)).includes('SAVED  no estimate: costs are below list price'))
-  assert.deepEqual(Object.keys(LEAST), [...TIERED])
-})
-
-test('no estimate is made for a session model with no list price', () => {
-  const agents = [agent('a', { usd: 3, tokens: [SONNET] })]
-  for (const model of [undefined, 'opus', 'claude-opus-5-7', 'claude-haiku-5-5', 'my-gateway-model']) {
-    assert.equal(saved(agents, model), undefined, String(model))
+test('a ladder keeps to its width, whatever stands on it', () => {
+  const many = Array.from({ length: 40 }, (_, at) => agent(`m${at}`, { model: FAMILIES[at % 4]!, call: at % 3 ? 't2' : 't3', usd: 1, ms: 1 }))
+  for (const width of [20, 36, 44, 60, 120]) for (const agents of [[], BOARD.agents, many]) for (const look of ['bars', 'plain'] as const) {
+    for (const line of lines(ladderLines(ladderOf(VIEW, agents), width, look, 3))) assert.ok(line.length <= width, `${width}: ${line}`)
   }
-  assert.equal(saved([], 'claude-opus-5-5'), undefined)
-  assert.equal(saved(agents, 'claude-opus-4-7')?.would, 5 + 2.5) // a family key prices the versions with none of their own
-  assert.deepEqual(saved(agents, 'claude-opus-5-6'), saved(agents, 'claude-opus-5-5')) // Opus 5.6 lists at Opus 5.5's prices
-  assert.ok(!TIERED.some(model => model in PRICES))
 })
 
-const VIEW = { cap: 'opus', floor: 'haiku', session: { model: 'opus', effort: 'high' }, routes: {
-  t1: { model: 'sonnet', was: 'opus', effort: 'medium', level: 'standard' }, t2: { model: 'haiku', was: 'haiku', effort: 'low', level: 'lookup' },
-  t3: { model: 'opus', was: 'opus', effort: 'high', level: 'complex' } } }
-const BOARD_NOW = { model: 'claude-opus-5-5', routing: true, delegation: { strict: true, moved: 46200, bar: 100000, lifted: false }, agents: [
-  // Each cost is its tokens at list price, as Claude Code gives it with no modelPricing table.
-  agent('a1', { name: 'write the parser', status: 'running', call: 't1', model: 'claude-sonnet-5-5', effort: 'medium', usd: 0.042,
-    tokens: [{ ...SONNET, input: 14_000, output: 1_400 }] }),
-  agent('a2', { name: 'find the call sites', call: 't2', model: 'claude-haiku-4-5', effort: 'low', usd: 0.003,
-    tokens: [{ ...SONNET, input: 2_000, output: 200, model: 'claude-haiku-4-5' }] }),
-  agent('a3', { name: 'review the diff', status: 'failed', call: 't3', model: 'claude-opus-5-5', effort: 'high' })] }
-
-test('the pane lists the cap, the floor, the session, each agent, the delegation count and the saving', () => {
-  const lines = flat(paneLines(VIEW, BOARD_NOW, 100, 'bars'))
-  assert.equal(lines[0], 'Routing auto · cap ▅ Opus · floor ▁ Haiku · session ▅ Opus 5.5 at high')
-  assert.equal(lines[2], 'AGENTS  3 · 1 running · 1 failed')
-  assert.equal(lines[6], "Each cost is Claude Code's estimate.")
-  assert.match(lines[3], /^● running +write the parser +▅ Opus → ▃ Sonnet 5\.5 · medium · standard +\$0\.042$/)
-  assert.match(lines[4], /^✓ done +find the call sites +▁ Haiku 4\.5 · low · lookup +\$0\.003$/)
-  assert.match(lines[5], /^✗ failed +review the diff +▅ Opus 5\.5 · high · complex +$/)
-  assert.ok(lines.includes('DELEGATION  strict'))
-  assert.ok(lines.includes('[46200/100000] 46,200 of 100,000 characters before a refusal'))
-  assert.ok(lines.includes('SAVED  estimate against list price'))
-  assert.ok(lines.includes("$0.051 less than on the session's ▅ Opus 5.5"), lines.join('\n'))
-  assert.ok(lines.includes('2 agents cost $0.045.') && lines.includes('On Opus 5.5 their tokens list at $0.096.'))
-  assert.ok(lines.includes('Left out: 1 with no cost or tokens.'), lines.join('\n'))
-  for (const line of lines) assert.ok(line.length <= 100, line)
+test('an agent on a model that is on no rung stands on one of its own, and its cost at another model\'s rates is not counted', () => {
+  const odd = [agent('n1', { model: 'claude-nova-7-1', usd: 5, unpriced: true, ms: 1 }), DONE]
+  const { rungs, beads } = ladderOf(VIEW, odd)
+  assert.deepEqual([rungs.at(-1)!.name, rungs.at(-1)!.count, rungs.at(-1)!.usd, beads[0]!.at], ['other', 1, 0, 4])
+  assert.equal(total(odd), 'at least $0.004')
+  assert.equal(ladderOf({ ...VIEW, rungs: [...RUNGS, { name: 'nova' }] }, odd).rungs[0]!.count, 1)
+  assert.ok(inApp({ board: { ...BOARD, agents: odd } }).includes('no price'))
 })
 
-test('a failed agent is marked by a word and a mark, never by color alone', () => {
-  const failed = paneLines(VIEW, BOARD_NOW, 100, 'bars')[5] as Part[]
-  assert.deepEqual(failed.slice(0, 3).map(part => [part.text.trim(), part.color]), [['✗', 'error'], ['', undefined], ['failed', 'error']])
-  assert.match(flat(paneLines(VIEW, BOARD_NOW, 100, 'plain'))[5], /^x failed/)
+test('the light runs along the rail of an agent at work, and stands still where less motion is asked for or the window is not looked at', () => {
+  const props = { ladder: ladderOf(VIEW, BOARD.agents), width: 60, look: 'bars' as const }
+  const surface: any = { elements: kit(), isWindowFocused: true, isMotionReduced: false, every: (_: number, beat: () => void) => { surface.beat = beat }, setState: (state: number) => { surface.state = state } }
+  const frame = (): string => said(Moving(props, surface)).join('\n')
+  const first = frame()
+  surface.beat()
+  assert.notEqual(frame(), first)
+  assert.equal(frame().replaceAll('━', '─'), first.replaceAll('━', '─'))
+  surface.isWindowFocused = false
+  const seen = surface.state
+  surface.beat()
+  assert.equal(surface.state, seen)
+  surface.isMotionReduced = true
+  assert.equal(frame(), lines(ladderLines(props.ladder, 60, 'bars')).join('\n'))
 })
 
-test('a narrow pane stacks each agent on two lines and keeps every line inside it', () => {
-  for (const width of [46, 62, 78]) {
-    const lines = flat(paneLines(VIEW, BOARD_NOW, width, 'bars'))
-    const at = lines.findIndex(line => /^● write the parser +running {2}\$0\.042$/.test(line))
-    assert.ok(at > 0, lines.join('\n'))
-    assert.equal(lines[at].length, width)
-    assert.equal(lines[at + 1], '  ▅ Opus → ▃ Sonnet 5.5 · medium · standard')
-    // A sentence wraps on the surface; a row of the list has to fit.
-    for (const line of lines) assert.ok(line.length <= width || /^\[|\.$/.test(line), `${width}: ${line}`)
+test('an app\'s map says in words what it shows, moves only while an agent works, and is the same picture until one starts, ends or moves', () => {
+  const map = (agents: Agent[], view = VIEW) => mapOf(ladderOf(view, agents), 420)
+  assert.equal(map(BOARD.agents).alt, 'Where the agents ran. Fable: no agent. Opus: 1 working. Sonnet: 1 failed. Haiku: 1 done.')
+  assert.match(map(BOARD.agents).source, /prefers-reduced-motion:reduce/)
+  assert.doesNotMatch(map([DONE, FAILED]).source, /animation/)
+  assert.equal(map([DONE, { ...WORKING, usd: 9 }]).source, map([DONE, WORKING]).source)
+  assert.match(map([DONE, FAILED]).source, /\$0\.061/)
+  const odd = map([agent('x', { model: 'a"b<c' })], { ...VIEW, rungs: [{ name: 'a"b<c' }] })
+  assert.doesNotMatch(odd.source, /a"b|b<c/)
+  assert.ok(mapOf(ladderOf(VIEW, Array.from({ length: 30 }, (_, at) => agent(`${at}`, { call: 't2', model: 'sonnet' }))), 640).source.length < 131_072)
+})
+
+test('the pane in a terminal: the count, the ladder, each agent with what it runs on and why, the hand-off limit and the buttons', () => {
+  const drawn = inTerminal()
+  assert.deepEqual(drawn.slice(0, 3), ['▁▃▅▇ Model Router', 'routing on', 'This session: ▅ Opus 5.5, medium effort'])
+  for (const line of ['1 working · 1 failed · 1 done', '$0.265 est.', '● fix it again', '▅ Opus 5.5 · from Sonnet: a second try, one step up · high effort', '✗ fix the flaky test',
+    'failed   1m 37s    $0.061', "Claude's own work  ━━━━━━━─────────  46% of the hand-off limit", "Costs are Claude Code's own estimates.", '[turn routing off]', '[close]']) assert.ok(drawn.includes(line), `${line}\n\n${drawn.join('\n')}`)
+  assert.ok(drawn.indexOf('● fix it again') < drawn.indexOf('✗ fix the flaky test'), 'those at work come first')
+  assert.deepEqual(all(terminalPane(kit(), shown({ board: { ...BOARD, now: undefined } })), 'Client'), [], 'nothing moves once all have rested')
+})
+
+test('the pane in an app: the same facts, with the map as a picture and a card for each agent', () => {
+  for (const surface of ['desktop', 'vscode', 'mobile'] as const) {
+    const drawn = inApp({}, surface)
+    for (const line of ['1 working · 1 failed · 1 done', '$0.265', 'This session: Opus 5.5, medium effort', '[Turn routing off]', 'fix it again', '2m 31s', 'failed',
+      'Opus 5.5 · from Sonnet: a second try, one step up · high\u00a0effort', '46% of the hand-off limit', "Costs are Claude Code's own estimates."]) assert.ok(drawn.includes(line), `${surface}: ${line}\n\n${drawn.join('\n')}`)
+    assert.equal(drawn.filter(line => line.startsWith('(Where the agents ran.')).length, 1)
+    assert.equal(drawn.includes('[Show details]'), surface !== 'desktop', 'the desktop app presses the card itself')
   }
-  // Narrower than its longest line, a line wraps on the surface; every agent is still there.
-  const docked = flat(paneLines(VIEW, BOARD_NOW, 40, 'bars'))
-  const at = docked.findIndex(line => /^● write the parser +running {2}\$0\.042$/.test(line))
-  assert.deepEqual(docked.slice(at + 1, at + 3), ['  ▅ Opus → ▃ Sonnet 5.5', '  medium · standard'])
-  assert.ok(docked.some(line => /^✗ review the diff +failed$/.test(line)))
-  const plain = flat(paneLines(VIEW, BOARD_NOW, 60, 'plain'))
-  for (const line of plain) assert.match(line, /^[\x20-\x7e]*$/)
+  assert.equal(all(appPane(kit(), shown({ look: 'app' }), 'desktop'), 'Button').filter(({ props }) => props.key.startsWith('agent-')).length, 3)
 })
 
-test('a pane with no data says so and makes no number up', () => {
-  const lines = flat(paneLines(undefined, undefined, 80, 'bars'))
-  assert.deepEqual(lines, ['Routing auto', '', 'AGENTS  0', 'No agent has run in this session yet.', '', 'DELEGATION  not in force',
-    'This session is not asked to hand work to agents.', '', 'SAVED  estimate against list price', 'No estimate: no agent has run yet.', '',
-    '/model-router view closes this'])
-  assert.ok(!lines.some(line => line.includes('$')))
-  const unpriced = flat(paneLines(VIEW, { ...BOARD_NOW, model: 'claude-opus-5-7' }, 80, 'bars'))
-  assert.ok(unpriced.includes("No estimate: the session's model has no list price here."))
+test('an agent unfolds to what it is doing, the full reason and its size', () => {
+  assert.deepEqual(moreOf(WORKING, shown()), ['Now: Reading the fixtures', 'general-purpose, 21.9k tokens in use'])
+  assert.deepEqual(moreOf(DONE, shown()), ['No model is named, and this agent only reads: lookup.'])
+  const has = (unfolded: string, drawn: (more: Partial<Shown>) => string[]): boolean[] => ['Now: Reading the fixtures', 'No model is named, and this agent only reads: lookup.'].map(line => drawn({ unfolded }).includes(line))
+  assert.deepEqual([has('a3', inTerminal), has('a1', inApp), has('all', inApp), has('zz', inTerminal)], [[true, false], [false, true], [true, true], [false, false]])
 })
 
-test('the delegation lines say when work is refused, when refusals are off, and when nothing is refused', () => {
-  const said = (delegation: object) => flat(paneLines(VIEW, { ...BOARD_NOW, delegation } as any, 80, 'bars')).join('\n')
-  assert.match(said({ strict: true, moved: 100000, bar: 100000, lifted: false }), /Refusing the main session's own work until it starts an agent\./)
-  assert.match(said({ strict: true, moved: 300000, bar: 100000, lifted: true }), /Refusals are off until an agent starts or the turn ends\./)
-  assert.match(said({ strict: false, moved: 10, bar: 100000, lifted: false }), /DELEGATION  on\nA note asks for agents\. No call is refused\./)
-})
-
-test('with routing off or no agent able to start, the board carries no delegation count', () => {
-  const gauge = () => ({ strict: true, moved: 5, bar: 10, lifted: false })
-  for (const [routing, agentless, kept] of [[true, false, true], [undefined, undefined, true], [false, false, false], [true, true, false]] as const) {
-    const board = boardOf([], { calls: new Map(), seen: new Map(), gauge, routing: () => routing, agentless }, 'claude-opus-5-5', undefined)
-    assert.equal('delegation' in board, kept, `${routing} ${agentless}`)
+test('a pane with no agent yet says what will happen, and makes no number up', () => {
+  for (const drawn of [inTerminal({ board: { agents: [] } }), inTerminal({ view: undefined, board: undefined }), inTerminal({ view: undefined, board: undefined }, 40, 6), inApp({ board: { agents: [] } }), inApp({ view: undefined, board: undefined })]) {
+    assert.ok(drawn.includes('No agent has started yet. When Claude starts one, it runs on the model that fits its work.'), drawn.join('\n'))
+    assert.doesNotMatch(drawn.join('\n'), /\$|%|undefined|null|NaN/)
   }
-  const off = flat(paneLines(VIEW, { ...BOARD_NOW, routing: false }, 80, 'bars'))
-  assert.ok(off.includes('DELEGATION  not in force') && !off.some(line => line.includes('before a refusal')), off.join('\n'))
 })
 
-test('a long session shows its newest agents and counts the rest', () => {
-  const agents = Array.from({ length: 20 }, (_, at) => agent(`a${at}`))
-  const lines = flat(paneLines(VIEW, { agents }, 100, 'bars', 30))
-  assert.ok(lines.includes('3 earlier agents not shown'))
-  assert.ok(lines.some(line => line.includes('task a19')) && !lines.some(line => line.includes('task a2 ')))
+test('with routing off the pane says so and offers to turn it on', () => {
+  const off = { board: { ...BOARD, routing: false, delegation: undefined } }
+  const said = 'Routing is off: each agent runs on the model Claude or the agent itself picks.'
+  assert.ok(inTerminal(off).includes('routing off') && inTerminal(off).includes('[turn routing on]') && inTerminal(off).includes(said))
+  assert.ok(inApp(off).includes('[Turn routing on]') && inApp(off).includes(said))
+  for (const drawn of [inTerminal(off), inApp(off)]) assert.ok(drawn.indexOf(said) < drawn.findIndex(line => line.endsWith('fix it again')), 'over the agents, where it is seen')
 })
 
-test('the pane hook draws the lines, and a meter where the surface is no terminal', async () => {
-  const { $ } = engine({ routes: VIEW, board: BOARD_NOW })
-  const pane = (surface: string, bodyColumns: number): any => ({ surface, props: { title: 'Model Router', bodyColumns } })
-  const wide = strings(await drawPane($, pane('terminal', 110)))
-  assert.equal(wide[0], 'Routing auto · cap ▅ Opus · floor ▁ Haiku · session ▅ Opus 5.5 at high')
-  assert.ok(wide.some(line => /^█+░+ {2}46,200 of 100,000 characters before a refusal$/.test(line)), wide.join('\n'))
-  const narrow = strings(await drawPane($, pane('terminal', 48)))
-  assert.ok(narrow.some(line => /^█{18}░{22}  46%$/.test(line)), narrow.join('\n'))
-  const desktop = strings(await drawPane($, pane('desktop', 60)))
-  assert.ok(desktop.includes('progress 46200/100000 46,200 of 100,000 characters before a refusal'))
-  assert.ok(desktop.includes('● write the parser · running · $0.042') && !desktop.join('').includes('▅'))
-  assert.equal(desktop.filter(line => line.includes('46,200 of 100,000')).length, 1)
-  assert.equal(strings(await drawPane(engine().$, pane('terminal', 80)))[3], 'No agent has run in this session yet.')
+test('a model that rests after failed calls is named, with a button that tries it again', async () => {
+  let tried = 0
+  const view = { ...VIEW, rungs: [...RUNGS.slice(0, 2), { name: 'opus', out: 'resting after failed calls', retry: true as const }, RUNGS[3]!] }
+  assert.deepEqual(notices(shown({ view })), ['Opus rests after failed calls, so other models take the work.'])
+  const acts = { ...shown().acts, retry: async () => { tried++ } }
+  for (const tree of [terminalPane(kit(), shown({ view, acts })), appPane(kit(), shown({ view, acts, look: 'app' }), 'desktop')]) await all(tree, 'Button').find(({ props }) => props.key === 'retry')!.props.onPress()
+  assert.equal(tried, 2)
+  assert.ok(inTerminal({ view }).includes('[retry Opus]') && inApp({ view }).includes('[Retry Opus]'))
 })
 
-const LISTED = (id: string, more: object = {}) => ({ id, description: `task ${id}`, type: 'general-purpose', status: 'running', label: id, startTime: 1,
-  model: 'claude-sonnet-5-5', tokenCount: 0, ...more })
-
-test('the board joins each agent to its call and carries what Claude Code keeps for it', () => {
-  const usage = [{ model: 'claude-sonnet-5-5', input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 30, cache_creation_input_tokens: 40,
-    ephemeral_1h_input_tokens: 5 }]
-  const board = boardOf([LISTED('b', { startTime: 2, cost: { usd: 0.5 }, usage, lastRequest: { model: 'claude-haiku-4-5', effort: 'low' } }),
-    LISTED('a', { status: 'failed', cost: { usd: 1, hasUnknownPrice: true }, effort: 'high' })] as any,
-  { calls: new Map([['b', 't2']]), seen: new Map(), gauge: () => ({ strict: true, moved: 5, bar: 10, lifted: false }), routing: () => false }, 'claude-opus-5-5',
-  { agents: [agent('a', { call: 't1' })] })
-  assert.deepEqual(board, { model: 'claude-opus-5-5', routing: false, agents: [
-    { id: 'a', name: 'task a', status: 'failed', call: 't1', model: 'claude-sonnet-5-5', effort: 'high', usd: 1, unpriced: true },
-    { id: 'b', name: 'task b', status: 'running', call: 't2', model: 'claude-haiku-4-5', effort: 'low', usd: 0.5,
-      tokens: [{ model: 'claude-sonnet-5-5', input: 10, output: 20, cache_read: 30, cache_write: 40, cache_write_1h: 5 }] }] })
+test('a pane of 6 rows is the count and one line for each agent, and a narrow one drops what is done before what needs the person', () => {
+  const short = inTerminal({}, 100, 6)
+  assert.equal(short[0], '▁▃▅▇ 1 working · 1 failed · 1 done · $0.265 est.')
+  assert.ok(!short.some(line => line.startsWith('[')), 'no buttons')
+  assert.ok(short.includes('✗ fix the flaky test'))
+  assert.equal(inTerminal({}, 40, 6)[0], '▁▃▅▇ 1 working · 1 failed')
+  assert.ok(inTerminal({}, 40, 12).includes('[turn routing off]'))
+  assert.ok(inTerminal({ board: { ...BOARD, delegation: { ...LIMIT, moved: 82_000 } } }, 40, 6).some(line => /^Hand-off limit .*82%$/.test(line)), 'near the limit it is shown even there')
 })
 
-test('publishing writes the routes once per change and lists agents only while the pane is open', async () => {
-  const { $, done } = engine()
-  const mine = desk()
-  const t1 = { model: 'sonnet', was: 'opus', level: 'standard' }
-  await publish($, mine, shown({ cap: 'opus', routes: { t1 } }))
-  await publish($, mine, shown({ cap: 'opus', routes: { t1 } }))
-  assert.deepEqual(done.sets, [['routes', { cap: 'opus', routes: { t1 } }]])
-  assert.equal(done.lists, 0)
-  await publish($, mine, shown({ cap: 'opus', routes: { t1, t2: { model: 'haiku' } } }))
-  assert.deepEqual(done.sets[1], ['routes', { cap: 'opus', routes: { t1, t2: { model: 'haiku' } } }])
-})
-
-test('a terminal with no UTF-8 locale or no Unicode face is drawn in ASCII', async () => {
-  const plain = async (env: Record<string, string>, platform?: string) => {
-    const { $, done } = engine({}, { env, platform })
-    await publish($, desk(), shown())
-    return done.sets[0][1].plain === true
+test('where only ASCII is sure to draw, every line is ASCII', () => {
+  const near = { ...BOARD, delegation: { ...LIMIT, moved: 90_000 } }
+  for (const [columns, rows] of [[100, 40], [40, 40], [40, 6]] as const) for (const board of [BOARD, near, { ...BOARD, agents: [] }]) {
+    for (const line of inTerminal({ look: 'plain', board }, columns, rows)) assert.match(line, ASCII)
   }
-  assert.deepEqual(await Promise.all([plain({}), plain({ LANG: 'en_US.UTF-8' }), plain({ LANG: 'C' }), plain({ LC_ALL: 'POSIX', LANG: 'en_US.UTF-8' }),
-    plain({ TERM: 'linux', LANG: 'en_US.UTF-8' }), plain({ TERM: 'dumb' }), plain({}, 'windows'), plain({ WT_SESSION: '1' }, 'windows')]),
-  [false, false, true, true, true, true, true, false])
+  assert.match(textOf(statusParts(BOARD, 'plain')), ASCII)
 })
 
-test('the view command opens the pane with the agents read, keeps it fresh, and closes it when it is open', async () => {
-  const { $, done, state, store } = engine({}, { agents: [LISTED('a')], store: { 'view-closed': true } })
-  const mine = desk([['a', 't1']])
-  assert.equal(await toggle($, mine), 'Model Router view opened. Run /model-router view again to close it.')
-  assert.deepEqual(store, {})
-  assert.deepEqual(done.opened, [{ id: PANE, title: 'Model Router' }])
-  assert.equal((state.board as any).agents[0].call, 't1')
-  assert.equal(done.ticks.length, 1)
-  done.ticks[0]()
-  await new Promise(resolve => setTimeout(resolve, 5))
-  assert.equal(done.lists, 2)
-  await publish($, mine, shown())
-  assert.equal(done.lists, 3)
-  assert.equal(await toggle($, mine), 'Model Router view closed. New sessions start without it until you run /model-router view again.')
-  assert.deepEqual([done.closed, done.cancelled, mine.open, store], [[{ id: PANE }], 1, false, { 'view-closed': true }])
-  await publish($, mine, shown())
-  assert.equal(done.lists, 3)
+test('the hand-off limit: a share of the way, a warning near it, and words where no share is left', () => {
+  const at = (more: object) => handOff({ ...BOARD, delegation: { ...LIMIT, ...more } })
+  assert.deepEqual([at({}), at({ moved: 74_999 }), at({ moved: 75_000 })], [{ percent: 46, isNear: false }, { percent: 74, isNear: false }, { percent: 75, isNear: true }])
+  assert.deepEqual(at({ moved: 100_001 }), { said: 'Claude has to hand work to an agent before it goes on.', isNear: true })
+  assert.deepEqual(at({ lifted: true }), { said: 'The hand-off limit is paused until an agent starts.', isNear: false })
+  assert.deepEqual([at({ strict: false }), at({ bar: undefined }), handOff(undefined)], [undefined, undefined, undefined])
 })
 
-test('a board and routes written just before a clear switched the session are written again in the new one', async () => {
-  const { $, done, state } = engine({}, { panes: [{ id: PANE, isPlaced: true }] })
-  const mine = desk()
-  const raw = shown({ cap: 'opus' })
-  forget(mine)
-  await publish($, mine, raw)
-  const wrote = done.sets.map(([key]) => key)
-  // Claude Code keeps these values per session, so the new session id starts with none.
-  for (const key of Object.keys(state)) delete state[key]
-  await publish($, mine, raw)
-  await publish($, mine, raw)
-  assert.deepEqual([wrote, done.sets.slice(2).map(([key]) => key)], [['routes', 'board'], ['routes', 'board']])
+test('the status line: whether routing is on, how the agents stand, the estimate, and the limit once it is near', () => {
+  const say = (more: Partial<Board> = {}): string => textOf(statusParts({ ...BOARD, ...more }, 'bars'))
+  assert.equal(say(), 'routing on · 1 working · 1 failed · 1 done · $0.265 est.')
+  assert.equal(say({ agents: [] }), 'routing on')
+  assert.equal(say({ agents: [], routing: false, delegation: undefined }), 'routing off')
+  assert.match(say({ delegation: { ...LIMIT, moved: 82_000 } }), / · 82% of the hand-off limit$/)
+  assert.match(say({ delegation: { ...LIMIT, moved: 200_000 } }), / · hand-off due$/)
 })
 
-test('the timer stops itself once the pane is gone, and a mod that reloads under an open pane takes it up again', async () => {
-  const { $, done } = engine({}, { panes: [{ id: PANE, isPlaced: true }] })
-  const mine = desk()
-  await publish($, mine, shown())
-  assert.deepEqual([mine.open, done.ticks.length, done.lists], [true, 1, 1])
-  ;(await $.ui.panes()).splice(0)
-  done.ticks[0]()
-  await new Promise(resolve => setTimeout(resolve, 5))
-  assert.deepEqual([mine.open, done.cancelled, done.lists], [false, 1, 1])
+test('the status line stands under the person\'s own, and gives way where there is no row for it', async () => {
+  const { $ } = engine({ routes: VIEW, board: BOARD })
+  const draw = async (text: string | undefined, maxRows: number) => said(await drawStatus($, { surface: 'terminal', props: { text, maxRows } } as any, { type: 'Text', props: { children: 'mine' } } as any))
+  const own = '▁▃▅▇ routing on · 1 working · 1 failed · 1 done · $0.265 est.'
+  assert.deepEqual([await draw(undefined, 2), await draw('mine', 2), await draw('mine', 1)], [[own], ['mine', own], ['mine']])
+  assert.deepEqual(said(await drawStatus(engine().$, { surface: 'terminal', props: { maxRows: 2 } } as any, ROW)), ['Agent(map the module)'])
 })
 
-test('a new session opens the pane unless the person closed it, and a pane closed by hand stays closed', async () => {
-  const shut = engine({}, { store: { 'view-closed': true } })
-  await openAtStart(shut.$, desk())
-  assert.deepEqual([shut.done.opened, shut.done.ticks, shut.done.lists], [[], [], 0])
-  const { $, done, store } = engine({}, { agents: [LISTED('a')] })
-  const mine = desk()
-  await openAtStart($, mine)
-  assert.deepEqual([done.opened, done.ticks.length, done.lists, mine.open], [[{ id: PANE, title: 'Model Router' }], 1, 1, true])
-  await closedByHand($, mine)
-  assert.deepEqual([done.cancelled, mine.open, store], [1, false, { 'view-closed': true }])
-  await openAtStart($, desk())
-  assert.deepEqual([done.opened.length, done.ticks.length], [1, 1])
+test('Claude Code\'s own list of agents names the model each runs on', async () => {
+  const { $ } = engine({ routes: VIEW })
+  const label = (model: unknown, surface = 'terminal') => labelled($, { surface, props: { model, label: 'fix it' } } as any)
+  assert.deepEqual([await label('claude-sonnet-5-5'), await label('claude-sonnet-5-5', 'desktop'), await label('odd\u001b[2J'), await label(undefined)], ['▃ Sonnet 5.5 · fix it', 'Sonnet 5.5 · fix it', 'fix it', 'fix it'])
 })
 
-test('a pane a new session opens on a narrow terminal reads no agent list until it is drawn', async () => {
-  const { $, done } = engine({}, { agents: [LISTED('a')] })
-  const panes: any[] = await $.ui.panes()
-  $.ui.open = async (args: { id: string }) => {
-    done.opened.push(args)
-    panes.splice(0, panes.length, { id: args.id, isPlaced: false })
-    return { isPlaced: false, reason: 'the terminal is under 144 columns' }
-  }
-  const mine = desk()
-  await openAtStart($, mine)
-  done.ticks[0]()
-  await new Promise(resolve => setTimeout(resolve, 5))
-  assert.deepEqual([done.opened.length, mine.open, done.lists], [1, true, 0])
-  panes[0].isPlaced = true
-  done.ticks[0]()
-  await new Promise(resolve => setTimeout(resolve, 5))
-  assert.equal(done.lists, 1)
+test('an answer is drawn from its Markdown: bold, code, models and tables, with no marks left over', () => {
+  const text = 'This session runs on **opus**.\nSo far: **3 calls**.\n\n| Agent | Ran on | Cost |\n| :- | :- | -: |\n| Explore | claude-haiku-5-5 x2, sonnet | $0.02 |\n\n- `off` turns it off'
+  assert.deepEqual(said(terminalAnswer(kit(), text, 'bars', 80)), ['▁▃▅▇ Model Router', 'This session runs on ▅ Opus.', 'So far: 3 calls.', 'Agent', 'Ran on', 'Cost', 'Explore', '▁ Haiku 5.5 x2, ▃ Sonnet', '$0.02', '·', 'off turns it off'])
+  assert.ok(said(terminalAnswer(kit(), text, 'plain', 80)).every(line => ASCII.test(line)))
+  const wide = `| A | B |\n| - | - |\n| ${'word '.repeat(30)}| b |`
+  const columns = all(terminalAnswer(kit(), wide, 'bars', 40), 'Box').filter(({ props }) => props.width).slice(0, 2).map(({ props }) => props.width)
+  assert.ok(columns[0] + columns[1] + 2 <= 40, columns.join())
 })
 
-test("the view command says when Claude Code couldn't save the person's choice, and only when the choice changes", async () => {
-  const { $, store } = engine({}, { panes: [{ id: PANE, isPlaced: true }] })
-  $.store.set = async () => { throw new Error('store busy') }
-  $.store.delete = async () => { throw new Error('store busy') }
-  assert.equal(await toggle($, desk()), "Model Router view closed. New sessions still open it, since Claude Code couldn't save that.")
-  assert.equal(await toggle($, desk()), 'Model Router view opened. Run /model-router view again to close it.')
-  store['view-closed'] = true
-  assert.equal(await toggle($, desk()), 'Model Router view closed. New sessions start without it until you run /model-router view again.')
-  assert.equal(await toggle($, desk()),
-    "Model Router view opened. Run /model-router view again to close it. New sessions still start without it, since Claude Code couldn't save that.")
+test('an app draws an answer with its own Markdown, line for line, and JSON or an error stays as Claude Code draws it', async () => {
+  const { $ } = engine({ routes: VIEW })
+  const draw = (text: string, surface = 'desktop', isErrored = false) => drawAnswer($, { surface, props: { text, isErrored } } as any)
+  assert.deepEqual(said(await draw('model-router: one\ntwo\n\n| a |\n| - |')), ['one  \ntwo\n\n| a |\n| - |'])
+  assert.equal(said(await draw('model-router: one', 'terminal'))[0], '▁▃▅▇ Model Router')
+  assert.deepEqual([await draw('model-router: {"a": 1}'), await draw('model-router: broke', 'terminal', true)], [undefined, undefined])
 })
 
-test('a pane that waits undrawn lists no agents, and the view command draws it in place of closing it', async () => {
-  const { $, done } = engine({}, { panes: [{ id: PANE, isPlaced: false }] })
-  const mine = desk()
-  await publish($, mine, shown())
-  done.ticks[0]()
-  await new Promise(resolve => setTimeout(resolve, 5))
-  assert.deepEqual([mine.open, done.lists, done.cancelled], [true, 0, 0])
-  assert.equal(await toggle($, mine), 'Model Router view opened. Run /model-router view again to close it.')
-  assert.deepEqual([done.opened, done.closed, done.lists], [[{ id: PANE, title: 'Model Router' }], [], 1])
-})
-
-test('a surface that cannot open a pane says so, and a failed list leaves the last board up', async () => {
-  const { $, done } = engine({ board: { agents: [] } })
-  $.agent.list = async () => { throw new Error('no list') }
-  await snapshot($, desk())
-  assert.deepEqual(done.sets, [])
-  $.ui.open = async () => { throw new Error('no panes here') }
-  assert.equal(await toggle($, desk()), 'Model Router view cannot open here.')
-})
-
-test('an agent Claude Code no longer lists stays on the board as it was last seen', () => {
-  const mine = desk([['a', 't1']])
-  began(mine, 'a', 't1', 'write the parser')
-  began(mine, 'b', 't2', 'review the diff')
-  began(mine, 'c', undefined, '')
-  noted(mine, 'a', { figures: { models: [{ model: 'claude-sonnet-5-5', input_tokens: 10, output_tokens: 20 }], cost: { usd: 0.5 } },
-    ran: { model: 'claude-sonnet-5-5', effort: 'medium' } }, true)
-  noted(mine, 'zz', { ran: { model: 'x' } }, true) // one this mod never saw start
-  const first = boardOf([LISTED('b', { status: 'failed' })] as any, mine, undefined, undefined)
-  assert.deepEqual(first.agents.map(one => [one.id, one.name, one.status, one.call, one.usd]),
-    [['a', 'write the parser', 'completed', 't1', 0.5], ['b', 'task b', 'failed', 't2', undefined], ['c', 'c', 'ended', undefined, undefined]])
-  const later = boardOf([], mine, undefined, undefined)
-  assert.deepEqual(later.agents.map(one => one.status), ['completed', 'failed', 'ended'])
-  // A reloaded mod has seen nothing, and the last board fills it in.
-  const reloaded = boardOf([], desk(), undefined, later)
-  assert.deepEqual(reloaded.agents, later.agents)
-  forget(mine)
-  assert.deepEqual(boardOf([], mine, undefined, undefined).agents, [])
-})
-
-test('after a clear, an agent of the old conversation Claude Code still lists is left out unless it runs', () => {
-  const mine = desk()
-  const list = (...rows: [string, string][]) => boardOf(rows.map(([id, status]) => LISTED(id, { status })) as any, mine, undefined, undefined)
-    .agents.map(one => [one.id, one.status])
-  began(mine, 'a', 't1', 'write the parser')
-  began(mine, 'b', 't2', 'review the diff')
-  list(['a', 'completed'], ['b', 'running'])
-  forget(mine)
-  assert.deepEqual(list(['a', 'completed'], ['b', 'running']), [['b', 'running']])
-  // The last board of the old conversation, written as the clear came, brings none of them back either.
-  assert.deepEqual(boardOf([], mine, undefined, { agents: [agent('a')] }).agents.map(one => one.id), ['b'])
-  began(mine, 'c', 't3', 'find the call sites')
-  assert.deepEqual(list(['a', 'failed'], ['b', 'completed'], ['c', 'completed']), [['b', 'completed'], ['c', 'completed']])
-  // One resumed in the new conversation is that conversation's from then on.
-  assert.deepEqual(list(['a', 'running'], ['c', 'completed']).at(-1), ['a', 'running'])
-  assert.deepEqual(list(['a', 'completed']).at(-1), ['a', 'completed'])
-  forget(mine)
-  assert.deepEqual(list(['a', 'completed'], ['b', 'completed'], ['c', 'completed']), [])
-})
-
-test('the agents remembered from cleared conversations are bounded, newest kept', () => {
-  const mine = desk()
-  for (let round = 0; round < 50; round++) {
-    for (let at = 0; at < 30; at++) began(mine, `r${round}-${at}`, undefined, 'task')
-    forget(mine)
-  }
-  assert.ok(mine.old!.size <= 100, String(mine.old!.size))
-  assert.deepEqual([mine.old!.has('r49-0'), mine.old!.has('r48-0'), mine.old!.has('r0-0')], [true, true, false])
+test('the session check shows the climb from this session\'s model to the recommended one, over its own question alone', async () => {
+  const asking = { question: 'Which model?', now: 'haiku', best: 'opus' }
+  assert.deepEqual(lines(climbLines(FAMILIES, asking, 'bars')), ['▇ Fable   ─────', '▅ Opus    ──▲──  recommended', '▃ Sonnet  ──│──', '▁ Haiku   ──●──  this session now'])
+  assert.deepEqual(lines(climbLines(FAMILIES, { ...asking, now: 'fable' }, 'plain'))[1], 'O Opus    --v--  recommended')
+  assert.deepEqual(lines(climbLines(FAMILIES, asking, 'app')), ['Haiku now · Opus recommended'])
+  assert.deepEqual(climbLines(FAMILIES, { ...asking, now: 'opus' }, 'bars'), [])
+  const { $ } = engine({ routes: VIEW })
+  const ask = (question: string): any => ({ surface: 'terminal', props: { questions: [{ question }] } })
+  assert.equal(said(await drawQuestion($, ask('Which model?'), asking, ROW)).at(-1), 'Agent(map the module)')
+  assert.equal(await drawQuestion($, ask('Another?'), asking, ROW), ROW)
+  assert.equal(await drawQuestion($, ask('Which model?'), undefined, ROW), ROW)
 })
 
 test('a model switched since the last request is shown without the old model\'s effort', () => {
-  const first = (model: string, session: object) => flat(paneLines({ session, routes: {} } as any, { agents: [], model }, 100, 'bars'))[0]
-  assert.equal(first('claude-fable-5-2', { model: 'opus', effort: 'medium' }), 'Routing auto · session ▇ Fable 5.2')
-  assert.equal(first('claude-opus-5-5', { model: 'opus', effort: 'medium' }), 'Routing auto · session ▅ Opus 5.5 at medium')
-  assert.equal(first('my-gateway-model', { model: 'gateway', effort: 'medium' }), 'Routing auto · session ◆ my-gateway-model at medium')
+  const says = (model: string, session?: { model: string; effort: string }): string => textOf(sessionParts(shown({ view: { ...VIEW, session }, board: { ...BOARD, model } })))
+  assert.equal(says('claude-fable-5-2', { model: 'opus', effort: 'medium' }), 'This session: ▇ Fable 5.2')
+  assert.equal(says('claude-opus-5-5', { model: 'opus', effort: 'medium' }), 'This session: ▅ Opus 5.5, medium effort')
+  assert.equal(textOf(sessionParts(shown({ view: { ...VIEW, cap: 'opus', floor: 'sonnet' } }))), 'This session: ▅ Opus 5.5, medium effort · limit ▅ Opus · minimum ▃ Sonnet')
 })
 
-test('the list of agents kept is bounded', () => {
+test('agents are counted by state, those that may need the person first, and listed with those at work on top', () => {
+  assert.deepEqual(counts(BOARD.agents).map(({ state, count }) => `${count} ${state}`), ['1 working', '1 failed', '1 done'])
+  assert.deepEqual(inOrder(BOARD.agents).map(({ id }) => id), ['a3', 'a2', 'a1'])
+  assert.deepEqual([total([]), total([agent('x', { ms: 5 })]), total([DONE, agent('x', { ms: 5 })]), total([DONE, agent('x', { status: 'running' })])], ['', '', 'at least $0.004', '$0.004'])
+})
+
+test('why a call runs where it does, in a few words', () => {
+  const reg = { stronger: (a: string, b: string) => FAMILIES.indexOf(a) > FAMILIES.indexOf(b) }
+  const why = (decision: object, options: { cap?: string; floor?: string } = {}, marks: object = {}) => whyOf({ reg, input: { options } } as any, decision as any, marks as any, NOW)
+  assert.equal(why({ was: 'opus', model: 'sonnet', level: 'standard', source: 'router' }), 'everyday work')
+  assert.equal(why({ was: 'fable', model: 'opus', source: 'caller' }, { cap: 'opus' }), 'your limit is Opus')
+  assert.equal(why({ was: 'haiku', model: 'sonnet', source: 'caller' }, { floor: 'sonnet' }), 'your minimum is Sonnet')
+  assert.equal(why({ was: 'opus', model: 'sonnet', source: 'caller' }, {}, { opus: { until: NOW + 1, fails: 2, why: 'x' } }), 'Opus is resting after failed calls')
+  assert.equal(why({ was: 'fable', model: 'opus', source: 'caller' }), 'no stronger than this session')
+  assert.equal(why({ was: 'sonnet', model: 'opus', source: 'caller', escalatedFrom: {} }), 'a second try, one step up')
+  assert.deepEqual(['caller', 'rule', 'pin'].map(source => why({ model: 'opus', source })), ['Claude picked it', 'a rule picks it', "the agent's own model"])
+  assert.equal(why({ model: 'opus' }), undefined)
+})
+
+const desk = (calls: [string, string][] = []): Desk => ({ routes: new Map(), calls: new Map(calls), seen: new Map(), gauge: () => undefined, routing: () => true, sent: {} })
+const given = (more: Partial<Given> = {}): Given => ({ cap: null, floor: null, session: { model: null, effort: null }, rungs: [], ...more })
+const LISTED = (id: string, more: object = {}): any => ({ id, type: 'general-purpose', status: 'running', description: `task ${id}`, startTime: 1, model: 'claude-sonnet-5-5', ...more })
+const start = (mine: Desk, id: string, call?: string, name = `task ${id}`): void => began(mine, id, call, { name, type: 'general-purpose', now: NOW })
+
+test('the board joins each agent to its call and carries what Claude Code keeps for it', () => {
+  const mine = { ...desk([['b', 't2']]), gauge: () => LIMIT, routing: () => false }
+  const board = boardOf([LISTED('b', { startTime: 2, cost: { usd: 0.5 }, label: 'Reading', tokenCount: 70, lastRequest: { model: 'claude-haiku-4-5', effort: 'low' } }),
+    LISTED('a', { status: 'failed', cost: { usd: 1, hasUnknownPrice: true }, effort: 'high' })], mine, 'claude-opus-5-5', { agents: [agent('a', { call: 't1' })] }, NOW)
+  assert.deepEqual(board, { model: 'claude-opus-5-5', routing: false, now: NOW, agents: [
+    { id: 'a', name: 'task a', status: 'failed', call: 't1', started: 1, type: 'general-purpose', model: 'claude-sonnet-5-5', effort: 'high', usd: 1, unpriced: true },
+    { id: 'b', name: 'task b', status: 'running', call: 't2', started: 2, type: 'general-purpose', doing: 'Reading', model: 'claude-haiku-4-5', effort: 'low', usd: 0.5, tokens: 70 }] })
+})
+
+test('with routing off or no agent able to start, the board carries no hand-off count', () => {
+  const at = (more: object) => boardOf([], { ...desk(), gauge: () => LIMIT, ...more }, undefined, undefined, NOW).delegation
+  assert.deepEqual([at({}), at({ routing: () => false }), at({ agentless: true })], [LIMIT, undefined, undefined])
+})
+
+test('what a run came to is kept for the pane and for the line under its call', () => {
+  const mine = desk([['a', 't1']])
+  mine.routes.set('t1', { model: 'sonnet' })
+  start(mine, 'a', 't1')
+  noted(mine, 'a', { status: 'completed', now: NOW + 7000, cost: { usd: 0.03 }, model: 'claude-sonnet-5-5', effort: 'medium' })
+  noted(mine, 'zz', { status: 'completed', now: NOW }) // one this mod never saw start
+  assert.deepEqual(mine.routes.get('t1'), { model: 'sonnet', ran: 'claude-sonnet-5-5', effort: 'medium', ms: 7000, usd: 0.03 })
+  // Claude Code lists it as running for a moment more, then no longer.
+  assert.deepEqual(boardOf([LISTED('a')], mine, undefined, undefined, NOW).agents.map(one => [one.status, one.ms]), [['completed', 7000]])
+  const board = boardOf([], mine, undefined, undefined, NOW)
+  assert.deepEqual([board.now, board.agents[0]!.status, board.agents[0]!.usd], [undefined, 'completed', 0.03])
+  woke(mine, 'a', NOW + 60_000)
+  assert.deepEqual(boardOf([LISTED('a')], mine, undefined, undefined, NOW + 61_000).agents.map(one => [one.status, one.ms, one.started]), [['running', undefined, NOW + 60_000]])
+})
+
+test('a cost Claude Code no longer has when the run ends is not taken from a figure read on the way', () => {
   const mine = desk()
-  for (let at = 0; at < 40; at++) began(mine, `a${at}`, undefined, `task ${at}`)
-  assert.deepEqual([mine.seen.size, mine.seen.has('a9'), mine.seen.has('a10')], [30, false, true])
+  start(mine, 'a')
+  boardOf([LISTED('a', { cost: { usd: 0.01 } })], mine, undefined, undefined, NOW)
+  noted(mine, 'a', { status: 'completed', now: NOW + 1 })
+  assert.equal(mine.seen.get('a')!.usd, undefined)
 })
 
-test('a narrow pane with few rows keeps its newest agents and the cost note inside its rows', () => {
-  const many = [...Array(8).keys()].map(i => agent(`a${i}`, { status: i % 3 ? 'completed' : 'failed', usd: 0.1, call: `t${i}` }))
-  const routes = (was: string) => ({ routes: Object.fromEntries(many.map((_, i) => [`t${i}`, { model: 'claude-sonnet-5-5', was, effort: 'medium', level: 'standard' }])) })
-  for (const [view, agents, rows] of [[routes('opus'), many, 12], [routes('claude-opus-5-5'), many.slice(0, 6), 20]] as const) {
-    const lines = flat(paneLines(view, { agents: [...agents], model: 'claude-opus-5-5' }, 46, 'bars', rows))
-    assert.ok(lines.length <= rows, lines.join('\n'))
-    assert.equal(lines.at(-1), "Each cost is Claude Code's estimate.")
-    assert.ok(lines.some(line => line.includes(`task ${agents.at(-1)!.id}`)), lines.join('\n'))
+test('an agent Claude Code no longer lists stays as it was last seen, also where the mod loads again', () => {
+  const mine = desk()
+  for (const id of ['a', 'b']) start(mine, id)
+  noted(mine, 'a', { status: 'completed', now: NOW })
+  const last = boardOf([], mine, undefined, undefined, NOW)
+  assert.deepEqual(last.agents.map(one => one.status), ['completed', 'ended'])
+  assert.deepEqual(boardOf([], desk(), undefined, last, NOW).agents, last.agents)
+  const loaded = desk()
+  start(loaded, 'new', 't9')
+  assert.deepEqual(boardOf([LISTED('new', { startTime: 9 })], loaded, undefined, last, NOW).agents.map(one => one.id), ['a', 'b', 'new'])
+})
+
+test('after a clear, an agent of the old conversation is left out unless it still runs', () => {
+  const mine = desk()
+  const list = (...rows: [string, string][]) => boardOf(rows.map(([id, status]) => LISTED(id, { status })), mine, undefined, { agents: [agent('a')] }, NOW).agents.map(one => one.id)
+  for (const id of ['a', 'b']) start(mine, id)
+  forget(mine)
+  assert.deepEqual(list(['a', 'completed'], ['b', 'running']), ['b'])
+  start(mine, 'c')
+  assert.deepEqual(list(['a', 'completed'], ['b', 'completed'], ['c', 'completed']), ['b', 'c'])
+})
+
+test('the lists kept are bounded, the newest kept', () => {
+  const mine = desk()
+  for (let round = 0; round < 6; round++) {
+    for (let at = 0; at < 40; at++) start(mine, `r${round}-${at}`)
+    assert.deepEqual([mine.seen.size, mine.seen.has(`r${round}-39`), mine.seen.has(`r${round}-0`)], [30, true, false])
+    forget(mine)
+  }
+  assert.deepEqual([mine.old!.size, mine.old!.has('r5-39'), mine.old!.has('r0-39')], [100, true, false])
+})
+
+test('nothing is written, so nothing is drawn again, until something changed', async () => {
+  const { $, did, state } = engine()
+  const mine = desk()
+  mine.routes.set('t1', { model: 'sonnet' })
+  await publish($, mine, given({ cap: 'opus' }))
+  await publish($, mine, given({ cap: 'opus' }))
+  assert.deepEqual(did.sets.map(([key]) => key), ['routes', 'board'])
+  mine.routes.set('t2', { model: 'haiku' })
+  await publish($, mine, given({ cap: 'opus' }))
+  assert.deepEqual(did.sets.map(([key]) => key), ['routes', 'board', 'routes'])
+  // Claude Code keeps these values per session, so one that a clear begins starts with none.
+  for (const key of Object.keys(state)) delete state[key]
+  await publish($, mine, given({ cap: 'opus' }))
+  assert.equal(did.sets.length, 5)
+})
+
+test('a mod that loads again keeps why each call went where it did', async () => {
+  const { $, state } = engine({ routes: { rungs: [], routes: { t1: { model: 'sonnet', why: 'everyday work' } } } })
+  await publish($, desk(), given())
+  assert.deepEqual((state.routes as Routes).routes, { t1: { model: 'sonnet', why: 'everyday work' } })
+  const cleared = desk()
+  forget(cleared)
+  await publish($, cleared, given())
+  assert.deepEqual((state.routes as Routes).routes, {})
+})
+
+test('the clock runs only while the pane is drawn with an agent at work, one beat at a time', async () => {
+  const { $, did } = engine({ routes: VIEW, board: BOARD }, { agents: [LISTED('a')] })
+  const mine = desk()
+  const draw = (): Promise<unknown> => drawPane($, { surface: 'terminal', props: {} } as any, shown().acts, () => again($, mine))
+  await draw()
+  await draw()
+  assert.equal(did.timers.length, 1)
+  did.timers.splice(0)[0]!()
+  await settled()
+  assert.deepEqual([did.lists, did.timers.length], [1, 0], 'the beat reads the agents, and only a drawing asks for the next')
+  const rested = engine({ routes: VIEW, board: { ...BOARD, now: undefined } })
+  await drawPane(rested.$, { surface: 'desktop', props: {} } as any, shown().acts, () => again(rested.$, mine))
+  assert.equal(rested.did.timers.length, 0)
+})
+
+test('a new session opens the pane unless the person closed it, by its button, by hand or by the command', async () => {
+  for (const close of [closedByHand, shut, toggle]) {
+    const { $, did, store } = engine()
+    await openAtStart($, desk())
+    await close($, desk())
+    await openAtStart($, desk())
+    assert.deepEqual([did.opened, store], [1, { 'view-closed': true }])
+    assert.equal(await toggle($, desk()), close === closedByHand ? 'The view is closed, and new sessions start without it. `/model-router view` opens it again.' : 'The view is open. `/model-router view` closes it.')
   }
 })
 
-test('an agent a reloaded mod saw start goes after the last board, and a full list drops the oldest', () => {
-  for (const kept of [3, 30]) {
-    const mine = desk()
-    began(mine, 'new', 't9', 'newest task')
-    const prior = { agents: [...Array(kept).keys()].map(at => agent(`p${at}`)) }
-    const board = boardOf([LISTED('new', { startTime: 9 })] as any, mine, undefined, prior)
-    assert.deepEqual([board.agents.length, board.agents[0].id, board.agents.at(-1)!.id, board.agents.at(-1)!.call],
-      [Math.min(kept + 1, 30), kept === 30 ? 'p1' : 'p0', 'new', 't9'])
+test('the view command says when the pane waits for room, when it can\'t open, and when the choice was not kept', async () => {
+  const waits = engine({}, { panes: [{ id: PANE, isPlaced: false }] })
+  waits.$.ui.open = async () => ({ isPlaced: false, reason: 'the terminal is under 144 columns' })
+  assert.equal(await toggle(waits.$, desk()), 'The view is open and waits for room to draw: the terminal is under 144 columns')
+  const { $, did } = engine({ board: BOARD }, { panes: [{ id: PANE, isPlaced: true }] })
+  $.store.set = async () => { throw new Error('store busy') }
+  assert.equal(await toggle($, desk()), "The view is closed. New sessions still open it, since Claude Code couldn't save that.")
+  $.ui.open = async () => { throw new Error('no panes here') }
+  assert.equal(await toggle($, desk()), "The view can't open here.")
+  $.agent.list = async () => { throw new Error('no list') }
+  assert.equal(await snapshot($, desk()), undefined)
+  assert.deepEqual(did.sets, [], 'the last board stays up')
+})
+
+test('a press unfolds an agent, and another folds it', async () => {
+  const { $, state } = engine()
+  for (const [id, open] of [['a1', 'a1'], ['a2', 'a2'], ['a2', null], ['all', 'all']] as const) {
+    await unfold($, id)
+    assert.deepEqual(state.unfolded, { id: open })
   }
 })
 
-test('an agent with no cost above zero shows no cost', () => {
-  const lines = flat(paneLines(VIEW, { agents: [agent('a', { usd: 0, status: 'failed' })] }, 46, 'bars'))
-  assert.ok(lines.some(line => /^✗ task a +failed$/.test(line) && line.length === 46), lines.join('\n'))
-  assert.ok(!lines.some(line => line.includes('$')))
-})
-
-test('a pane with few rows leads with the count and the saving, then the agents that fit', () => {
-  const lines = flat(paneLines(VIEW, BOARD_NOW, 74, 'bars', 9))
-  assert.deepEqual(lines.slice(0, 5), ['Routing auto · cap ▅ Opus · floor ▁ Haiku · session ▅ Opus 5.5 at high',
-    'DELEGATION  strict  ███████░░░░░░░░░ 46% of 100,000 characters',
-    'SAVED  $0.051 less than on ▅ Opus 5.5 · estimate against list price',
-    "AGENTS  3 · 1 running · 1 failed · costs are Claude Code's estimates", '1 earlier agent not shown'])
-  assert.equal(lines.length, 9)
-  assert.match(lines[7], /^✗ review the diff +failed$/)
-  for (const line of lines) assert.ok(line.length <= 74, line)
-  const docked = flat(paneLines(VIEW, BOARD_NOW, 46, 'bars', 20))
-  assert.deepEqual(docked.slice(2, 6), ['DELEGATION  strict', '███████░░░░░░░░░ 46% of 100,000 characters', "SAVED  $0.051 less than on ▅ Opus 5.5", 'estimate against list price'])
-  assert.equal(docked.at(-1), "Each cost is Claude Code's estimate.")
-  assert.ok(docked.length <= 20)
-  for (const model of ['claude-haiku-5-5', 'my-gateway-model']) {
-    const tiered = flat(paneLines(VIEW, { ...BOARD_NOW, model }, 74, 'bars', 9))
-    assert.ok(tiered.includes("SAVED  no estimate: no list price for the session's model"), tiered.join('\n'))
-    const full = flat(paneLines(VIEW, { ...BOARD_NOW, model, agents: [] }, 80, 'bars'))
-    assert.ok(full.includes("No estimate: the session's model has no list price here."), full.join('\n'))
+test('a terminal with no UTF-8 locale or no Unicode face is drawn in ASCII', async () => {
+  const plain = async (env: Record<string, string>, platform?: string): Promise<boolean> => {
+    const { $, state } = engine({}, { env, platform })
+    await publish($, desk(), given())
+    return (state.routes as Routes).plain === true
   }
-  const empty = flat(paneLines(undefined, undefined, 74, 'bars', 11))
-  assert.deepEqual(empty, ['Routing auto', 'DELEGATION  not in force', 'This session is not asked to hand work to agents.', 'SAVED  no estimate yet',
-    'AGENTS  0', 'No agent has run in this session yet.'])
+  assert.deepEqual(await Promise.all([plain({}), plain({ LANG: 'en_US.UTF-8' }), plain({ LANG: 'C' }), plain({ LC_ALL: 'POSIX', LANG: 'en_US.UTF-8' }), plain({ TERM: 'linux', LANG: 'en_US.UTF-8' }),
+    plain({ TERM: 'dumb' }), plain({}, 'windows'), plain({ WT_SESSION: '1' }, 'windows')]), [false, false, true, true, true, true, true, false])
 })
 
-test('a long task name is cut with three dots so the state and the cost stay on the line', () => {
-  const lines = flat(paneLines(VIEW, { agents: [agent('a', { name: 'rewrite the settings reader so that it follows symlinks', usd: 1.5 })] }, 46, 'bars'))
-  assert.ok(lines.includes('✓ rewrite the settings reader s... done  $1.50'), lines.join('\n'))
-})
-
-test('a model name that is no short plain name is not drawn, and a task name is drawn on one line', async () => {
-  const { $, done } = engine()
+test('only a short plain model name is drawn, and a task\'s name as one clean line', async () => {
+  const { $, state } = engine()
   const odd = 'claude-opus\u001b[31m rm -rf'
-  await publish($, desk(), shown({ cap: odd, session: { model: odd, effort: 'HIGH!' }, routes: {
-    t1: { model: odd, was: 'opus', effort: 'medium\n', level: 'standard' }, t2: { model: 'my-gateway/model:v2', effort: 'low' } } }))
-  assert.deepEqual(done.sets[0][1], { routes: { t1: { was: 'opus', level: 'standard' }, t2: { model: 'my-gateway/model:v2', effort: 'low' } } })
   const mine = desk()
-  began(mine, 'a', undefined, 'first line\nsecond\u001b[2J line')
-  const board = boardOf([LISTED('b', { model: odd, description: 'tab\there', effort: 7 })] as any, mine, undefined, undefined)
-  assert.deepEqual(board.agents.map(one => [one.name, one.model, one.effort]), [['first line second [2J line', undefined, undefined], ['tab here', undefined, undefined]])
+  mine.routes.set('t1', { model: odd, was: 'opus', effort: 'medium\n', reason: 'one\ntwo' })
+  mine.routes.set('t2', { model: 'my-gateway/model:v2', effort: 'low' })
+  await publish($, mine, given({ cap: odd, session: { model: odd, effort: 'HIGH!' }, rungs: [{ name: odd }, { name: 'opus' }] }))
+  assert.deepEqual(state.routes, { rungs: [{ name: 'opus' }], routes: { t1: { was: 'opus', reason: 'one two' }, t2: { model: 'my-gateway/model:v2', effort: 'low' } } })
+  start(mine, 'a', undefined, 'first line\nsecond\u001b[2J line')
   // Bidi and zero-width characters could reorder or hide part of a row on a terminal that honors them.
-  began(mine, 'c', undefined, 'fix \u202Eredli\u2066f\u2069 the\u200B\u200Dparser\uFEFF')
-  assert.equal(mine.seen.get('c')?.name, 'fix redlif theparser')
+  start(mine, 'c', undefined, 'fix \u202Eredli\u2066f\u2069 the\u200B\u200Dparser\uFEFF')
+  const { agents } = boardOf([LISTED('b', { model: odd, description: 'tab\there', effort: 7 })], mine, undefined, undefined, NOW)
+  assert.deepEqual(agents.map(one => [one.name, one.model, one.effort]), [['first line second [2J line', undefined, undefined], ['fix redlif theparser', undefined, undefined], ['tab here', undefined, undefined]])
+  assert.equal(tidy('x'.repeat(500)).length, 120)
 })

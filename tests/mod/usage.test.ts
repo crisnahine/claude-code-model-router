@@ -55,20 +55,20 @@ test('the busiest agent comes first, the dearest first in the spend, and levels 
 test('the table says what was counted and what it left out', () => {
   let day = failedOnce(spent(finished(called(NO_DAY, { agent: 'a', level: 'standard', changed: true, redoes: 'lookup' }), 'a', null, null), 'a', figures(null, { m: 1234567 }), null))
   const text = usageText(7, '2026-12-20', day)
-  assert.match(text, /^Subagent usage, last 7 days \(the record starts 2026-12-20\)\n/)
-  assert.match(text, /\| a \| 1 \| 1 \| standard x1 \| unset x1 \| not reported x1 \|/)
-  assert.match(text, /Redos by the level they climbed from: lookup x1\. /)
+  assert.match(text, /^\*\*Agents over the last 7 days\*\* \(the record starts 2026-12-20\)\n/)
+  assert.match(text, /\| a \| 1 \| 1 \| not reported x1 \| - \|/)
+  assert.match(text, /Second tries, by the level they climbed from: lookup x1\. /)
   assert.match(text, /\| m \| 0 \| 1,234,567 \|\n\| not reported \| 1 \| - \|/)
   assert.match(text, /failed with a model error: 1\.\n\nClaude Code gives no estimate for these agents, such as workflow agents: a\./)
-  assert.doesNotMatch(text, /spend|subscription/)
+  assert.doesNotMatch(text, /in all|subscription/)
   assert.equal(usageText(7, null, NO_DAY), 'No activity recorded in the last 7 days.')
   day = spent(day, 'a', figures(2, {}, { noPrice: true, plan: true }), null)
-  assert.match(usageText(7, null, day), /the bill: \$2\.00\nA session in this window was on a subscription.*\n\n\| Agent \| Runs \| USD \|\n.*\n\| a \| 1 \| 2\.00 \|\n\nClaude Code priced a model with no known price at another model's rates for: a\./)
-  assert.doesNotMatch(usageText(7, null, calls('a')), /Redos|model error|\| Model \|/)
+  assert.match(usageText(7, null, day), /\| a \| 1 \| 1 \| not reported x1 \| \$2\.00 \|\n[^]*\n\*\*\$2\.00 in all\*\*, by Claude Code's own estimate and not the bill\.\nA session in this window was on a subscription.*\n\nClaude Code priced a model with no known price at another model's rates for: a\./)
+  assert.doesNotMatch(usageText(7, null, calls('a')), /Second tries|model error|\| Model \|/)
 })
 
 test('small spend keeps the digits that show it, and none reads as none', () => {
-  const total = (usd: number) => /not the bill: (\S+)/.exec(usageText(7, null, spent(calls('a'), 'a', figures(usd), null)))![1]
+  const total = (usd: number) => /\*\*(\S+) in all/.exec(usageText(7, null, spent(calls('a'), 'a', figures(usd), null)))![1]
   assert.deepEqual([0, 0.0009, 0.001, 0.0049, 0.005, 1234.5].map(total), ['$0.00', '<$0.001', '$0.001', '$0.005', '$0.01', '$1,234.50'])
 })
 

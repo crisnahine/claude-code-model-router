@@ -1,4 +1,4 @@
-// What a person or Claude reads about the routing: the status line, the policy and models tables, and a dry run of one call.
+// What a person or Claude reads about the routing: how it stands, the policy and models tables, and a dry run of one call.
 import { routeCall } from './call'
 import type { Call } from './call'
 import type { Config, Dropped } from './config'
@@ -16,22 +16,18 @@ export type Tally = { calls: number; changed: number; redos: number }
 
 const many = (count: number, what: string): string => `${count} ${what}${count === 1 ? '' : 's'}`
 
-/** Under 100 characters, since Claude Code puts the plugin's name before it. Every call counts, changed or not: agents that ran
- *  beside a zero read as a plugin that slept. */
-export function statusLine({ mode, cap, floor }: Options, isSwitched: boolean, { calls, changed, redos }: Tally): string {
-  const state = `${mode}${isSwitched ? ' (this session)' : ''}`
-  if (mode === 'off') return state
-  return [state, cap && `cap ${cap}`, floor && `floor ${floor}`, many(calls, 'call'), changed && `${changed} changed`, redos && many(redos, 'redo')]
-    .filter(part => !!part).join(' · ')
-}
-
 /** The answer to a bare /model-router. `isSeen`: a request showed what the session runs on, where before it is an estimate. */
-export function statusText(line: string, { mode }: Options, running: Running | null, isSeen: boolean): string {
-  const other = mode === 'auto' ? 'off' : 'on'
-  const session = running && `session: ${running.model}${running.effort ? ` at ${running.effort}` : ''}`
-    + `${running.recommended ? '' : ' (below the recommended setups)'}${isSeen ? '' : ', estimated before the first request'}`
-  return [line, session, `Switch it ${other} for this session with /model-router ${other}, or for good with Routing mode in /config.`]
-    .filter(part => !!part).join('\n')
+export function statusText({ mode, savedMode, cap, floor }: Options, { calls, changed, redos }: Tally, running: Running | null, isSeen: boolean): string {
+  const [state, other] = mode === 'auto' ? ['on', 'off'] : ['off', 'on']
+  const limits = [cap && `no higher than **${cap}**`, floor && `no lower than **${floor}**`].filter(part => !!part).join(' and ')
+  const counts = [many(calls, 'agent call'), changed && `${changed} changed`, redos && (redos === 1 ? '1 second try' : `${redos} second tries`)].filter(part => !!part).join(', ')
+  const session = running && `This session runs on **${running.model}**${running.effort ? ` at ${running.effort} effort` : ''}${isSeen ? '' : ', estimated before the first request'}`
+    + `${running.recommended ? '.' : ', below the recommended setups.'}\n`
+  return [
+    `**Routing is ${state}**${mode === savedMode ? '' : ' for this session'}.${mode === 'auto' ? ` Each agent runs on the model that fits its work${limits ? `, ${limits}` : ''}.` : ''}`,
+    `${session ?? ''}So far: ${counts}.`,
+    `\`/model-router ${other}\` turns it ${other} for this session, and Routing mode in \`/config\` for good. \`/model-router help\` lists the rest.`,
+  ].join('\n\n')
 }
 
 /** What a /model-router on or off did, and whether it lasts. */
@@ -116,7 +112,8 @@ export function explainText(setup: Setup, call: Call): string {
 }
 
 type State = readonly [status: string, detail: string]
-function stateOf(setup: Setup, marks: Marks, name: string, now: number): State {
+/** What a model does here: in use or not, and why. */
+export function stateOf(setup: Setup, marks: Marks, name: string, now: number): State {
   const { reg, input: { options: { cap, floor } } } = setup
   const why = whyOut(marks, name, now)
   if (cap && reg.stronger(name, cap)) return ['above_cap', 'above your cap']
@@ -125,7 +122,7 @@ function stateOf(setup: Setup, marks: Marks, name: string, now: number): State {
   if (floor && !reg.trusted(name)) return ['project_model_under_floor', 'added by this project, so not used while a floor is set']
   if (!setup.permitted().has(name)) return ['not_permitted', 'not permitted by the availableModels or deniedModels setting']
   if (why) return ['routed_around', `routed around until retried (${why})`]
-  return marks[name]?.ranAs ? ['working', 'working'] : ['not_used', 'not used yet']
+  return marks[name]?.ranAs ? ['working', 'in use'] : ['not_used', 'not used yet']
 }
 
 /** The `model-router.models/4` shape. `asks`: what a project's rules asked for lately and didn't get, by agent. `newer`: the override

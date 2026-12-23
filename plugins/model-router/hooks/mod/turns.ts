@@ -18,9 +18,14 @@ import { ROUTE } from './tools'
 
 const PERSONS: readonly string[] = ['composer', 'bridge', 'sdk']
 
+/** Whether an app draws the session, which says of itself that it is not interactive. */
+async function isDrawn($: EngineInterface): Promise<boolean> {
+  return (await $.session.surfaces()).length > 0
+}
+
 /** The session opens: what the person is told of it, and the mark that keeps the settings hooks from doing this mod's work. */
 export async function opened($: EngineInterface, live: Live, { isInteractive }: SessionStartInput): Promise<void> {
-  live.isInteractive = isInteractive
+  live.isInteractive ||= isInteractive || await isDrawn($).catch(() => false)
   await $.process.hookEnv().then(({ CLAUDE_PID }) => $.env.set('MODEL_ROUTER_MOD', CLAUDE_PID ?? '')).catch(() => {})
   live.runsAsAgent = await $.session.info().then(({ agentType }) => !!agentType, () => false)
   await takeStock($, live)

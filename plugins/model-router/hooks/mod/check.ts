@@ -5,6 +5,7 @@ import { question, startEffort } from '../core/session'
 import type { Option, Question } from '../core/session'
 import type { Setup } from '../core/setup'
 import { isPlain } from '../core/text'
+import type { Desk } from './board'
 import { look, switches, toast } from './live'
 import type { Live } from './live'
 
@@ -87,7 +88,7 @@ async function apply($: EngineInterface, familyOf: (model: string) => string | n
 
 /** Asks in a session that starts now, at most once: not in one that was resumed, nor in one that runs as an agent, whose model whoever
  *  started it chose. A question after the first turn began would land in the middle of work. */
-export async function askAtStart($: EngineInterface, live: Live): Promise<void> {
+export async function askAtStart($: EngineInterface, live: Live, desk: Pick<Desk, 'asking'>): Promise<void> {
   const { mode, sessionCheck } = switches(live)
   if (mode !== 'auto' || sessionCheck === 'off' || live.runsAsAgent) return
   const [turns, id, asked] = await Promise.all([$.session.turns(), $.session.id(), $.store.get(ASKED).catch(() => null)])
@@ -99,7 +100,10 @@ export async function askAtStart($: EngineInterface, live: Live): Promise<void> 
   const step = question(setup, model, effort, { flag, locked })
   if (!step || live.hasTurned) return
   await $.store.set(ASKED, id).catch(() => {})
+  const [now, best] = [setup.reg.family(model), step.options[0]?.family]
+  if (now && best) desk.asking = { question: step.question, now, best }
   const picks = await walk($, step)
+  desk.asking = undefined
   const said = picks && await apply($, name => setup.reg.family(name), picks)
   if (said) toast($, said)
 }
