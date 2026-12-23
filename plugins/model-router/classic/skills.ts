@@ -56,8 +56,7 @@ async function skillsIn(folder: string): Promise<string[] | null> {
 const commandIn = (folder: string, parts: readonly string[]): string[] =>
   (/\.md$/i.test(folder) ? (basename(folder).slice(0, -3) === parts.at(-1) ? [folder] : []) : parts.some(part => /[\\/]|^\.\.?$/.test(part)) ? [] : [`${join(folder, ...parts)}.md`])
 
-/** Whether a skill answers to one of the names: by its folder or by its own name. One that can't be read may, where its file holds the name
- *  or hides text. */
+/** Whether a skill answers to one of the names: by its folder or by its own name. One whose name can't be read may answer to any. */
 const answers = ({ path, skill: { name } }: File, names: readonly string[]): boolean =>
   name === undefined || names.some(one => [basename(dirname(path)), name].some(own => own?.toLowerCase() === one.toLowerCase()))
 
