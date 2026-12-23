@@ -6,16 +6,42 @@
 
 ## Unreleased
 
-**If your organization blocks mods, routing there now needs Node.js in place of Python.** Where managed settings set `allowManagedModsOnly`, the plugin's settings hooks run the same router the mod runs, and still pick a model and an effort for each agent. Without Node.js a small script holds subagents to your `max_tier` and `min_tier`, picks nothing, and says so when a session starts.
+Model Router is rebuilt. It no longer needs Python, it follows new model versions by itself, and its view is redrawn for the terminal, the desktop app, VS Code and the phone. What it asks of you:
 
-**On a cloud provider, `haiku` can now run an older model than 0.2.9 gave you.** The plugin no longer keeps a list of model versions. It asks for `haiku`, `sonnet`, `opus` or `fable`, and Claude Code picks the version, so a new model needs no plugin update. On the Anthropic API that is the newest one. Elsewhere [Claude Code's own table](https://code.claude.com/docs/en/model-config.md#model-aliases) decides, and at this release:
+- **Your organization blocks mods?** Install Node.js 18 or later on each machine. Routing there needed Python before.
+- **You use `/model-router:usage` or `/model-router:models`?** They are `/model-router usage` and `/model-router models` now. The usage history starts fresh.
+- **You use Claude Code through a cloud provider?** `haiku` can run an older model than 0.2.9 gave you: see [below](#cloud-providers).
+
+### New
+
+- **A view you can read at a glance.** The models are drawn as a ladder with a mark for each agent on the one it runs on, live while it works. Where the router moved an agent, a line shows from where to where, and the reason stands beside it in plain words. In the apps the same view has cards and buttons.
+- **New models without an update.** The plugin keeps no list of model versions. It asks for `haiku`, `sonnet`, `opus` or `fable`, and Claude Code picks the version, the newest one on the Anthropic API.
+- **One command.** `/model-router` says how the routing stands, and with `on`, `off`, `view`, `usage`, `models`, `explain`, `policy` or `check` does the rest.
+
+### Where mods are blocked
+
+Where managed settings set `allowManagedModsOnly`, the plugin's settings hooks run the same router with Node.js, and still pick a model and an effort for each agent. Without Node.js a small script holds agents to your `max_tier` and `min_tier`, picks nothing, and says so when a session starts. The view, the session check and the note that hands work to agents need the mod.
+
+Under a limit, a skill that starts an agent of its own runs there only where its model is known to be inside. That now covers skills in a project's subfolders, in any installed plugin, and those that answer to another name than their folder's. A skill typed before the session's first answer may be refused, since the session's model isn't known yet: send another prompt first. Not covered there: plugins and folders given with `--plugin-dir` or `--add-dir`.
+
+### Cloud providers
+
+[Claude Code's own table](https://code.claude.com/docs/en/model-config.md#model-aliases) decides which version a name runs. At this release:
 
 - `haiku` runs Haiku 4.5 on Amazon Bedrock, Claude Platform on AWS, Google Cloud and Microsoft Foundry. Except on Bedrock's Mantle endpoint, the 0.2.9 mod asked for Haiku 5.5 there.
 - On Bedrock in the EU and Asia Pacific, `sonnet` runs Sonnet 4.5 and `opus` runs Opus 5.5 until your account lists the 5.6 version under a regional prefix. The 0.2.9 mod moved `sonnet` to Sonnet 5.5 once it saw Sonnet 4.5 run.
 
 To choose the version yourself, set `ANTHROPIC_DEFAULT_HAIKU_MODEL` or `ANTHROPIC_DEFAULT_SONNET_MODEL` under `env` in `~/.claude/settings.json` to a model ID your account can use, or on Foundry to your deployment's name. Model Router follows it, and `max_tier` and `min_tier` go by the model it names. It applies to all of Claude Code: on Bedrock, Google Cloud's Agent Platform and Foundry, the Haiku one also moves background tasks, such as session titles, to Haiku.
 
+### Removed
+
+- The "saved" figure in the view. It priced every agent's tokens at the session model's rates, also for agents the router never moved, and in our benchmark it was far from the real difference. The view shows what the agents cost, by Claude Code's own estimate.
+- The Python launcher and everything behind it.
+
+### Fixed
+
 - Security fix: a project's `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` could skip your `min_tier`. With no `max_tier`, before the session's model was known, a call to an agent with no file crashed the hook, and the call started. It is now refused.
+- Security fix: a repository whose settings point a model name past your limits gets a refusal that says what to change.
 - A refusal, a held note or the note after a redo with no step left no longer says "None" where a call's effort or model isn't known.
 
 ## 0.2.9 - 2026-12-23
