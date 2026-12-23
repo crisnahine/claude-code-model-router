@@ -24,6 +24,8 @@ async function session(setting: Parameters<typeof play>[0] = {}): Promise<Sessio
 
 const spawn = (p: Session, n: number): Promise<Input> => p.fire('agent.spawn', { tool_use_id: `u${n}`, prompt: `do part ${n}`, description: `part ${n}`,
   subagentType: 'general-purpose', parentModel: p.engine.model, background: false, fork: false }, async sent => ({ ...sent, agentId: `s${n}` }))
+/** Fired by itself: `play`'s own `tool` waits a millisecond before and after each call. */
+const call = (p: Session, n: number, input: Input): Promise<Input> => p.fire('tool.call', { tool_use_id: `t${n}`, ...input }, async () => ({ result: {}, text: 'ok' }))
 const capped = { options: { max_tier: 'opus' } }
 const handlers: [string, Parameters<typeof play>[0], (p: Session, n: number) => Promise<unknown>][] = [
   ['tool.describe, of the Agent tool', {}, p => p.described('Agent')],
@@ -31,8 +33,8 @@ const handlers: [string, Parameters<typeof play>[0], (p: Session, n: number) => 
   ['agent.spawn, an agent starts', {}, spawn],
   ['turn.step, a request of the main conversation', {}, p => p.step({})],
   ['turn.step, a request of an agent under max_tier', capped, p => p.step({ agentId: 's0' })],
-  ['tool.call, a Read of the main conversation', {}, p => p.tool('Read', { file_path: '/x' })],
-  ['tool.call, a Bash of an agent', {}, p => p.tool('Bash', { command: 'make part' }, { agentId: 's0' })],
+  ['tool.call, a Read of the main conversation', {}, (p, n) => call(p, n, { tool: 'Read', file_path: '/x' })],
+  ['tool.call, a Bash of an agent', {}, (p, n) => call(p, n, { tool: 'Bash', command: 'make part', agentId: 's0' })],
 ]
 const times: Record<string, number[]> = {}
 for (const [name, setting, run] of handlers) {
