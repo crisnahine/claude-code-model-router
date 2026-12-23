@@ -14,6 +14,15 @@ Model Router is rebuilt. It no longer needs Python, it follows new model version
 - **You use `/model-router:usage` or `/model-router:models`?** They are `/model-router usage` and `/model-router models` now. The usage history starts fresh.
 - **You use Claude Code through a cloud provider?** `haiku` can run an older model than 0.2.9 gave you: see [below](#cloud-providers).
 
+### It no longer pushes for agents
+
+Model Router now leaves it to Claude when to start an agent. Until Claude starts one, the plugin says nothing and adds nothing to the conversation. The versions that pushed cost 1.68 times as much as plain Claude Code on the same 18 tasks and took 2.36 times as long, and solved about the same share.
+
+- `delegation` is `off` by default. `on` gives Claude one note in a conversation about which work suits an agent, and refuses nothing. `strict` is gone, with its refusals. A saved `strict` counts as `off`.
+- `session_check` is `off` by default. `/model-router check on` brings the question back.
+- Claude gets the table of models with its first agent's result, never at a prompt.
+- The pane has no hand-off gauge.
+
 ### New
 
 - **A view you can read at a glance.** The models are drawn as a ladder with a mark for each agent on the one it runs on, live while it works. Where the router moved an agent, a line shows from where to where, and the reason stands beside it in plain words. In the apps the same view has cards and buttons.
@@ -22,7 +31,7 @@ Model Router is rebuilt. It no longer needs Python, it follows new model version
 
 ### Where mods are blocked
 
-Where managed settings set `allowManagedModsOnly`, the plugin's settings hooks run the same router with Node.js, and still pick a model and an effort for each agent. Without Node.js a small script holds agents to your `max_tier` and `min_tier`, picks nothing, and says so at a session's first prompt. The view, the session check and the note that hands work to agents need the mod.
+Where managed settings set `allowManagedModsOnly`, the plugin's settings hooks run the same router with Node.js, and still pick a model and an effort for each agent. Without Node.js a small script holds agents to your `max_tier` and `min_tier`, picks nothing, and says so at a session's first prompt. The view, the session check and the note about agents need the mod.
 
 Under a limit, a skill that starts an agent of its own runs there only where its model is known to be inside. That now covers skills in a project's subfolders, in any installed plugin, and those that answer to another name than their folder's. A skill typed before the session's first answer may be refused, since the session's model isn't known yet: send another prompt first. Not covered there: plugins and folders given with `--plugin-dir` or `--add-dir`.
 

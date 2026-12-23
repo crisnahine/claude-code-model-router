@@ -15,12 +15,11 @@ declare module 'claude-code' {
         // `why` is a few plain words, and `reason` the router's own. The rest is known once the agent has run.
         routes: Record<string, { model?: string; was?: string; effort?: string; why?: string; reason?: string; ran?: string; ms?: number; usd?: number; unpriced?: true }>
       }
-      // The session's agents and its delegation count, as they were last read.
+      // The session's agents, as they were last read.
       board: {
         model?: string
         routing?: boolean
         now?: number // while an agent works, for how long it has
-        delegation?: { strict: boolean; moved: number; bar?: number; lifted: boolean }
         agents: {
           id: string
           name: string

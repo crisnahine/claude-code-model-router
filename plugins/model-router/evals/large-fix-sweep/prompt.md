@@ -1,5 +1,5 @@
 ---
-description: A sweep of fixes across a Python package of 40 small modules, each with one planted bug that its unit test exposes. The package is below the 200,000 line, so with the plugin the session is told nothing about delegating and works as it chooses; without it, the same. The case checks the work.
+description: A sweep of fixes across a Python package of 40 small modules, each with one planted bug that its unit test exposes. The plugin says nothing about agents here, so the session works as it chooses with and without it, and the case checks the work.
 expected_outcome: "sh run_checks.sh passing with all 160 tests run and none failing"
 tags: [delegation, large]
 model: opus

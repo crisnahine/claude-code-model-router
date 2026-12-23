@@ -54,7 +54,7 @@ test('each option\'s default and choices are those the router takes', () => {
   const [none, set] = [world().options, world(defaults).options]
   assert.deepEqual(set, none, 'what /config shows as the default is what an unset option does')
   const models = Object.keys(shipped.models)
-  const choices = { routing_mode: ['auto', 'off'], max_tier: ['none', ...models], min_tier: ['none', ...models.slice(1)], session_check: ['ask', 'off'], delegation: ['strict', 'on', 'off'], session_family: ['none', ...models] }
+  const choices = { routing_mode: ['auto', 'off'], max_tier: ['none', ...models], min_tier: ['none', ...models.slice(1)], session_check: ['off', 'ask'], delegation: ['off', 'on'], session_family: ['none', ...models] }
   assert.deepEqual(Object.keys(fields).sort(), [...Object.keys(choices), 'verify_gate'].sort())
   for (const [name, options] of Object.entries(choices)) {
     assert.deepEqual(fields[name]!.options, options, name)

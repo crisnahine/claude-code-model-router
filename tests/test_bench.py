@@ -2422,18 +2422,13 @@ class RoundsFile(unittest.TestCase):
     """bench/rounds.json: the arms of the small rounds, beside the shipped ones."""
     path = ROOT / "bench" / "rounds.json"
     ROUNDS = {"Q1": ["plugin-plain", "defaults-plain", "defaults", "haiku-high"],
-              "R4": ["plugin-plain", "plugin-off-plain", "plugin-reworded-plain", "defaults-plain", "defaults-plain-low", "defaults"],
+              "R4": ["plugin-plain", "plugin-on-plain", "defaults-plain", "defaults-plain-low", "defaults"],
               "R0": ["haiku-high", "defaults", "sonnet-high"],
               "R1": ["plugin", "plugin-std-haiku-high", "plugin-std-sonnet-high", "defaults-plain", "defaults"],
               "R2": ["plugin", "plugin-complex-sonnet-high", "defaults", "defaults-plain"],
               "Q2": ["plugin", "defaults", "opus-high", "sonnet-medium", "haiku-medium"],
               "Q3": ["plugin", "plugin-held", "defaults", "sonnet-medium", "haiku-medium"],
               "R3": ["s-opus-medium", "s-sonnet-medium", "s-sonnet-high", "s-sonnet-xhigh", "s-sonnet-max"]}
-    WORDING = ("This replaces the Agent tool's own advice on when to spawn. Hand to an agent work that reads a lot (a search "
-               "or a read across many files), a long check, and parts that don't depend on each other. Do a quick, targeted "
-               "change here, and keep here a job whose steps share context. An agent starts without this conversation, and "
-               "what it spends is billed on top of this session's, so hand it work only when what it reads or runs would "
-               "otherwise fill this context. Keep here the plan, the briefs, a look at what came back and the answer.")
 
     def setUp(self):
         self.configs = {c["id"]: c for c in run.load_configs(self.path)}
@@ -2452,9 +2447,8 @@ class RoundsFile(unittest.TestCase):
 
     def test_the_arms_set_what_the_readme_says(self):
         plain = {"prompt": "plain"}
-        want = {"plugin-plain": {"plugin": True, "judged": True, **plain}, "plugin-off-plain": {"plugin": True, **plain},
+        want = {"plugin-plain": {"plugin": True, "judged": True, **plain}, "plugin-on-plain": {"plugin": True, **plain},
                 "plugin-held": {"plugin": True, "judged": True},
-                "plugin-reworded-plain": {"plugin": True, **plain},
                 "defaults-plain": {"plugin": False, **plain}, "defaults-plain-low": {"plugin": False, "effort": "low", **plain},
                 "sonnet-high": {"plugin": False}, "plugin-std-haiku-high": {"plugin": True},
                 "plugin-std-sonnet-high": {"plugin": True}, "plugin-complex-sonnet-high": {"plugin": True},
@@ -2468,7 +2462,7 @@ class RoundsFile(unittest.TestCase):
                                                                 "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
                                                                 "CLAUDE_CODE_SUBAGENT_EFFORT": "high"})
         self.assertEqual({a for a, c in self.configs.items() if c.get("patch")},
-                         {"plugin-off-plain", "plugin-reworded-plain", "plugin-std-haiku-high", "plugin-std-sonnet-high",
+                         {"plugin-on-plain", "plugin-std-haiku-high", "plugin-std-sonnet-high",
                           "plugin-complex-sonnet-high", "plugin-held"})
         self.assertEqual(run.patch_key(self.configs["plugin-plain"]), run.patch_key(self.configs["plugin"]))
 
@@ -2479,8 +2473,7 @@ class RoundsFile(unittest.TestCase):
                     folder, _ = run.freeze_plugin(run.PLUGIN, config["patch"])
                     shutil.rmtree(Path(folder).parent)
 
-    GONE = {"plugin-reworded-plain": ("more than two tool calls", "one chain of steps"),
-            "plugin-std-haiku-high": ("`sonnet` at `medium` for writing", "`sonnet` | `medium` |", "model: sonnet\neffort: medium"),
+    GONE = {"plugin-std-haiku-high": ("`sonnet` at `medium` for writing", "`sonnet` | `medium` |", "model: sonnet\neffort: medium"),
             "plugin-std-sonnet-high": ("`sonnet` at `medium` for writing", "`sonnet` | `medium` |"),
             "plugin-complex-sonnet-high": ("`opus` at `high` for a judgment call", "a rewrite | `opus` | `high` |", "`fable` has no row",
                                            "start on `opus` at `high`")}
@@ -2512,23 +2505,11 @@ class RoundsFile(unittest.TestCase):
                 architect = self.patched(arm, "agents/architect.md")
                 self.assertIn(f"`{model}` at `{effort}` for {level}", architect)
 
-    def test_the_reworded_arm_replaces_the_spawn_advice_with_its_new_wording(self):
-        source = self.patched("plugin-reworded-plain", "hooks/core/notes.ts")
-        note = re.sub(r"""['"]\n\s*\+ ['"]""", "", source)  # the pieces of a string, joined as the code joins them
-        self.assertIn(self.WORDING + " A job in parts gets one agent per part", note)
-        self.assertNotIn("more than two tool calls", note)
-        self.assertEqual(note.count("This replaces"), 1)
-
-    def test_the_off_arm_sets_delegation_to_off_in_the_manifest_and_settings(self):
-        manifest = json.loads(self.patched("plugin-off-plain", ".claude-plugin/plugin.json"))
-        self.assertEqual(manifest["userConfig"]["delegation"]["default"], "off")
-        self.assertIn("delegation: delegation === 'on' || delegation === 'strict' ? delegation : 'off'",
-                      self.patched("plugin-off-plain", "hooks/core/setup.ts"))
-
-    def test_the_reworded_arm_leaves_delegation_at_the_shipped_strict(self):
-        manifest = json.loads(self.patched("plugin-reworded-plain", ".claude-plugin/plugin.json"))
-        self.assertEqual(manifest["userConfig"]["delegation"]["default"], "strict")
-        self.assertIn("? delegation : 'strict'", self.patched("plugin-reworded-plain", "hooks/core/setup.ts"))
+    def test_the_on_arm_turns_delegation_on_in_the_manifest_and_settings(self):
+        manifest = json.loads(self.patched("plugin-on-plain", ".claude-plugin/plugin.json"))
+        self.assertEqual({name: option["default"] for name, option in manifest["userConfig"].items() if name in ("delegation", "session_check")},
+                         {"delegation": "on", "session_check": "off"})
+        self.assertIn("chosen(options, 'delegation') !== 'off' ? 'on' : 'off'", self.patched("plugin-on-plain", "hooks/core/setup.ts"))
 
     def test_the_level_arms_change_only_their_level_and_agents(self):
         for arm, level, want in (("plugin-std-haiku-high", "standard", {"needs": 1, "effort": "high"}),

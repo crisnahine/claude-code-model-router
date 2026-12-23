@@ -138,8 +138,8 @@ Below `high`, a redo gets one more step of effort on the same model. From `high`
 
 `notes.ts` and `work.ts` hold the texts, and `book.ts` says when each is due, so Claude reads the same on both paths:
 
-- **The table** of models by kind of work comes with the first Agent or Workflow result, or with the first prompt where the session isn't told to delegate. It comes again after a compaction or a change of the session's model.
-- **The delegation note** comes when the main conversation has moved 100,000 characters with no agent started, or 200,000 once it edited a file or ran code. Under `strict`, `delegation.ts` then refuses its work calls. Only the mod does this.
+- **The table** of models by kind of work comes with the first Agent or Workflow result, and never at a prompt. A session that starts no agent isn't told anything. It comes again after a compaction or a change of the session's model.
+- **The delegation note** comes once, with `delegation` at `on`, when the main conversation has moved 100,000 characters in a turn with no agent started, or 200,000 once it edited a file or ran code. Only the mod counts them.
 - **Unchecked work** brings a line beside the agent's report, and the Stop check before the turn ends. The mod learns of changes from tool calls and file times, the Node.js path from the agent's transcript, Git and file times. The main conversation's own edits bring no ask.
 
 ## Where state is kept
@@ -179,7 +179,7 @@ Sessions and hooks write at the same time. The mod writes with a version and tri
 
 **Model health gives way.** A model that failed twice is routed around for a day. Where that would leave no usable model, the filter is dropped. A failure of an exact version someone named doesn't count, since it says nothing of the alias.
 
-**The refusals under `delegation: strict` end by themselves.** They stop when an agent starts, when an Agent call fails, or after 5 rounds. A session that can't start an agent must still be able to work.
+**The router doesn't push for agents.** Versions up to 0.2.8 did. On the same 18 tasks they cost 1.68 times as much as plain Claude Code and took 2.36 times as long, and solved 58 of 59 runs against 54 of 56. Claude Code's own advice to a session is to start none when in doubt. So the default adds nothing until an agent starts, and `delegation: on` is one note that refuses nothing.
 
 **`classic` is outside `hooks`.** `claude plugin validate` types every file under `hooks` as mod code, and the Node.js entry isn't that.
 

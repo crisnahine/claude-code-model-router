@@ -18,9 +18,9 @@ What the project's own words mean. The [guide](GUIDE.md) says how to use each th
 
 **Clamp**: to move a pick to the strongest usable model at or under it, or to the next one up where there is none.
 
-**Delegation**: the main conversation handing work to agents. The `delegation` option sets how hard the router pushes for it: `strict`, `on` or `off`.
+**Delegation**: the main conversation handing work to agents. The router leaves it to Claude, unless the `delegation` option is `on`.
 
-**Delegation note**: what Claude reads once the main conversation has done a lot of work with no agent. It says to hand work over, and brings the table when Claude doesn't have it. Under `strict`, work calls are refused after it.
+**Delegation note**: with `delegation` at `on`, what Claude reads once in a conversation that has done a lot of work with no agent. It says which work suits an agent, and brings the table when Claude doesn't have it.
 
 **Exact ID**: a full model ID, such as `claude-opus-5-6`, in place of an alias.
 
@@ -68,7 +68,7 @@ What the project's own words mean. The [guide](GUIDE.md) says how to use each th
 
 **Session bound**: with no cap set, the strongest model a call may run on: the session's own, or a stronger one you asked for.
 
-**Session check**: the question a new session asks when it runs below the recommended setups. The `session_check` option turns it off.
+**Session check**: the question a new session asks when it runs below the recommended setups. It is off unless the `session_check` option is `ask`.
 
 **Session's model**: the model the main conversation runs on.
 

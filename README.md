@@ -1,6 +1,6 @@
 # Model Router
 
-A Claude Code plugin that runs each agent on the model its work needs, inside the limits you set.
+When Claude Code starts an agent, Model Router checks its model and effort, holds it to the limits you set, and shows you what ran and why. It doesn't make Claude start agents.
 
 <p align="center">
   <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="28" alt="version 0.3.0"></a>
@@ -17,7 +17,6 @@ A Claude Code plugin that runs each agent on the model its work needs, inside th
 
 - **Each agent gets a fitting model.** Haiku finds and reads, Sonnet writes and fixes, Opus takes the judgment calls. Claude picks from that table, and the router fills in what a call leaves out.
 - **Your limits hold.** Set the strongest and the weakest model an agent may use. The router checks every agent as it starts and each request it makes.
-- **Long work goes to agents.** When Claude does a lot itself in one turn, it is told to hand the work over, and its next tool call waits until it does. You can turn that down or off.
 - **Weak results climb.** A failed piece of work runs again one step higher: more effort first, then the next model up.
 - **Nothing ends unchecked.** When an agent changed files and no test ran after it, Claude is asked once to run one.
 - **New models need no update.** The router asks for `haiku`, `sonnet`, `opus` or `fable`, and Claude Code picks the version.
@@ -48,7 +47,6 @@ This session: ▅ Opus 5.6, medium effort
 ✓ find the source files                               7s    $0.002
   ▁ Haiku 5.5 · finding and reading · medium effort
 
-Claude's own work  ━━━━━━━─────────  46% of the hand-off limit
 Costs are Claude Code's own estimates.
 
 o: turn routing off   x: close
@@ -64,7 +62,7 @@ The desktop app, VS Code and the phone show the same as cards and buttons. Claud
 
 Model Router supports only the newest Claude Code, 2.1.357 when this version's checks began.
 
-**Where mods are blocked**, the same router runs from settings hooks with Node.js. It still picks models, holds limits as an agent starts, and asks for checks. The pane, `/model-router`, the hand-off to agents and workflow routing need the mod. Without Node.js there, nothing is routed, and only your limits hold. The guide has [the full comparison](docs/GUIDE.md#where-mods-are-blocked).
+**Where mods are blocked**, the same router runs from settings hooks with Node.js. It still picks models, holds limits as an agent starts, and asks for checks. The pane, `/model-router` and workflow routing need the mod. Without Node.js there, nothing is routed, and only your limits hold. The guide has [the full comparison](docs/GUIDE.md#where-mods-are-blocked).
 
 ## Set it up
 
@@ -74,9 +72,9 @@ It works with no setting changed. To change something, open `/config`:
 | :- | :- | :- |
 | `max_tier` | `none` | The strongest model an agent may run on: `haiku`, `sonnet`, `opus` or `fable` |
 | `min_tier` | `none` | The weakest one: `sonnet`, `opus` or `fable` |
-| `delegation` | `strict` | `on` advises Claude to use agents and refuses nothing. `off` leaves it alone |
+| `delegation` | `off` | `on` tells Claude once, on long work, what agents are good for |
 | `verify_gate` | `true` | `false` skips the check before a turn ends |
-| `session_check` | `ask` | `off` stops the question when a session starts below a good setup for planning |
+| `session_check` | `off` | `ask` brings a question when a session starts below a good setup for planning |
 | `routing_mode` | `auto` | `off` leaves every call as it is, and your limits stop too |
 | `session_family` | `none` | Your session's model family, where a gateway's name hides it |
 

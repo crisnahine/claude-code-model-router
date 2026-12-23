@@ -1947,7 +1947,6 @@ function markOf(text2) {
   }
   return `${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}`;
 }
-var delegates = ({ mode, delegation, force }, runsAsAgent) => mode === "auto" && delegation !== "off" && !force && !runsAsAgent;
 function waiting(book, { setup, now }, isBack) {
   const { verifyGate } = setup.input.options;
   const early = isBack && verifyGate && isUnwarned(book.work) && !Object.keys(book.runs.out).length;
@@ -1961,19 +1960,13 @@ function owedTable(book, { setup, around: around2 }) {
 ${stagesNote(setup)}` : table] };
 }
 function atPrompt(before, scene, { text: text2, isPersons: isPersons2, isReport }, others) {
-  const { setup, around: around2, delegates: delegates2 } = scene;
+  const { setup, around: around2 } = scene;
   const { reg, input: { options } } = setup;
   if (options.mode !== "auto") return { book: before, said: [] };
-  let { book, said } = waiting(isPersons2 ? asking(before, reg, text2) : before, scene, isReport);
-  const { asked } = book;
+  const { book, said } = waiting(isPersons2 ? asking(before, reg, text2) : before, scene, isReport);
   const named2 = isPersons2 ? namedModel(reg, text2) : null;
-  const note = named2 && namedNote(setup, { ...around2, asked }, named2, others);
-  if (note) said = [...said, note];
-  if (delegates2) return { book, said };
-  const table = owedTable(book, { ...scene, around: { ...around2, asked } });
-  said = [...said, ...table.said];
-  if (!book.told.brief) said = [...said, BRIEF];
-  return { book: { ...table.book, told: { ...table.book.told, brief: true } }, said };
+  const note = named2 && namedNote(setup, { ...around2, asked: book.asked }, named2, others);
+  return { book, said: note ? [...said, note] : said };
 }
 function atResult(before, scene, { agent, isBack }) {
   if (scene.setup.input.options.mode !== "auto") return { book: before, said: [] };
@@ -2000,12 +1993,11 @@ var chosen = (options, name) => strip(String(options[name] ?? "")).toLowerCase()
 function switchesOf(options, switched2 = null) {
   const mode = (value) => value === "auto" || value === "off" ? value : null;
   const savedMode = mode(chosen(options, "routing_mode")) ?? "auto";
-  const delegation = chosen(options, "delegation");
   return {
     mode: mode(switched2) ?? savedMode,
     savedMode,
-    delegation: delegation === "on" || delegation === "off" ? delegation : "strict",
-    sessionCheck: chosen(options, "session_check") === "off" ? "off" : "ask",
+    delegation: chosen(options, "delegation") === "on" ? "on" : "off",
+    sessionCheck: chosen(options, "session_check") === "ask" ? "ask" : "off",
     verifyGate: !["false", "0", "no", "off"].includes(chosen(options, "verify_gate") ?? "")
   };
 }
@@ -2997,9 +2989,9 @@ var aroundOf = ({ input, agentId, effort }, { world, session }) => ({
   ...world.around
 });
 async function sceneOf(hook, found, names2 = []) {
-  const { setup, world, define } = found;
+  const { setup, define } = found;
   const known = new Map(await Promise.all([.../* @__PURE__ */ new Set(["general-purpose", ...names2, ...setup.reg.data.rules.keys()])].map(async (name) => [name, await define(name)])));
-  return { setup, now: hook.now, around: { ...aroundOf(hook, found), define: (name) => known.get(name) ?? null }, delegates: delegates(world.options, !hook.agentId && !!hook.input.agent_type) };
+  return { setup, now: hook.now, around: { ...aroundOf(hook, found), define: (name) => known.get(name) ?? null } };
 }
 var seen = ({ agentId, model, effort }, session) => {
   if (agentId || (!model || model === session.model) && (!effort || effort === session.effort)) return session;
@@ -3799,7 +3791,7 @@ async function startsSkill(hook, name) {
 // classic/turns.ts
 var WEEK = 7 * 864e5;
 var ROUTE = "model-router:route";
-var MODLESS = "Model Router runs from settings hooks here, since its mod isn't loaded: your organization may allow only its own mods. Each agent's model and effort, your limits and the check before finishing work as usual. The pane, the session check, the note that hands work to agents and the hold on agents already running need the mod.";
+var MODLESS = "Model Router runs from settings hooks here, since its mod isn't loaded: your organization may allow only its own mods. Each agent's model and effort, your limits and the check before finishing work as usual. The pane, the session check, the note about agents and the hold on agents already running need the mod.";
 var DELIVERED = /^\s*Another Claude session sent a message:\s*<(?:teammate|cross-session)-message/;
 var MACHINE = /^\s*<(?:task-notification|command-[\w-]+|bash-[\w-]+|local-command-[\w-]+|system-reminder)(?![\w-])/;
 var REPORT = /^\s*<task-notification(?![\w-])/;
@@ -3861,12 +3853,8 @@ async function onSkill(hook) {
   return refused2 ? { deny: refused2 } : null;
 }
 async function onCompact(hook) {
-  const found = await look(hook);
-  const scene = await sceneOf(hook, found);
-  return { said: await tell(hook, (was) => {
-    const book = compacted(was.book);
-    return scene.delegates ? { book, said: [] } : atPrompt(book, scene, { text: "", isPersons: false, isReport: false }, []);
-  }) };
+  await hook.store.edit((was) => ({ ...seen(hook, was), isOpen: true, book: compacted(was.book) }));
+  return null;
 }
 async function onStop(hook) {
   const { input: { stop_hook_active, background_tasks }, agentId } = hook;

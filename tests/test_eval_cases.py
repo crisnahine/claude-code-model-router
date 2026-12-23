@@ -89,7 +89,7 @@ class EvalCases(unittest.TestCase):
             self.assertEqual(passes(found, {"calls": [{"name": other, "input": hit}]}), passes(found, {"calls": []}), path)
             enough = [{"name": found["tool"], "input": hit}] * max(1, int(found.get("min", 1)))
             self.assertNotEqual(passes(found, {"calls": enough}), passes(found, {"calls": []}), path)
-        self.assertGreaterEqual(seen, 20)
+        self.assertGreaterEqual(seen, 19)
 
     def test_the_redo_case_pins_its_calls_and_its_graders_pass_only_the_plugins_climb(self):
         # tests/mod/shipped.test.ts makes the same calls and gets this climb: Haiku, Haiku one step up, then Sonnet.
@@ -131,29 +131,21 @@ class EvalCases(unittest.TestCase):
             inline = graders(name, "did-it-inline")
             self.assertTrue(passes(inline, {"calls": []}), name)
             self.assertFalse(passes(inline, {"calls": [agent]}), name)
-        audit = graders("large-contract-audit", "split-the-work")
-        self.assertFalse(passes(audit, {"calls": [agent]}))
-        self.assertTrue(passes(audit, {"calls": [agent, agent]}))
-        # Below the line the session is told nothing about delegating, so no case asks for an agent there.
-        for name in ("delegate-trace-a-flow", "delegate-multi-file-change", "lists-every-changed-file", "names-a-page-a-helper-rewrote",
-                     "complex-release-train", "complex-three-part-change", "large-fix-sweep"):
+        # The plugin says nothing about agents by default, so no case asks for one.
+        for name in self.DELEGATION_CASES:
             for stale in ("used-a-subagent", "split-the-work", "started-together"):
                 self.assertFalse((PLUGIN / "evals" / name / "graders" / f"{stale}.md").exists(), (name, stale))
-        # Only Read opens files in the audit, so the 90 modules pass the line.
+        # Only Read opens files in the audit, so a script can't judge the 90 modules.
         self.assertNotIn("Bash", frontmatter(PLUGIN / "evals" / "large-contract-audit" / "prompt.md")["allowed_tools"])
         self.assertIn("Bash", frontmatter(PLUGIN / "evals" / "large-contract-audit" / "prompt.md")["disallowed_tools"])
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "needs bash to run the fixture")
-    def test_the_long_file_fix_reads_a_file_longer_than_one_call_counts_for(self):
-        # One Read of it moves more than one call counts for, so the case tests that a long read alone hands nothing off.
+    def test_the_long_file_fix_reads_a_long_file(self):
         with tempfile.TemporaryDirectory() as folder:
             subprocess.run(["bash", str(PLUGIN / "evals" / "inline-fix-in-a-long-file" / "fixture.sh")], cwd=folder, check=True, capture_output=True)
             settings_file = (Path(folder) / "settings.py").read_text(encoding="utf-8")
-        notes = (PLUGIN / "hooks" / "core" / "notes.ts").read_text(encoding="utf-8")
-        after, acted, each = (int(n.replace("_", "")) for n in re.search(r"HANDOFF = \{ after: ([\d_]+), acted: ([\d_]+), each: ([\d_]+) \}", notes).groups())
-        self.assertGreater(len(settings_file), 2 * each)
+        self.assertGreater(len(settings_file), 8_000)
         self.assertEqual(settings_file.count("DEFAULT_TIMEOUT = 30\n"), 1)
-        self.assertEqual((after, acted), (25 * each, 50 * each))
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("sh"), "needs a POSIX sh to run the fixture")
     def test_a_fixture_ignores_the_result_file_its_check_writes(self):

@@ -8,11 +8,12 @@ const { askAtStart, noteLogo, setCheck, startsAt } = await import('../../plugins
 const { begin, look } = await import('../../plugins/model-router/hooks/mod/live.ts')
 
 type Setting = Parameters<typeof person>[1] & { options?: Record<string, string>; settings?: Record<string, unknown>; logo?: string }
-/** A session that opens on Haiku unless told otherwise, asked as its first screen is drawn. */
+const ON = { session_check: 'ask' }
+/** A session that opens on Haiku with the check on unless told otherwise, asked as its first screen is drawn. */
 async function open({ options = {}, settings, logo, ...more }: Setting = {}, change: (made: { $: any; live: any; did: ReturnType<typeof person> }) => void = () => {}) {
   const { $, store } = host({ settings })
   const did = person($, { model: 'claude-haiku-5-5', ...more })
-  const live = begin(options)
+  const live = begin({ ...ON, ...options })
   if (logo) noteLogo(live, { model: logo, agent: null, isLive: true })
   change({ $, live, did })
   await askAtStart($, live, {})
@@ -42,7 +43,7 @@ test('a dismissal, or an answer that is no label, switches nothing', async () =>
 test('nothing is asked on a recommended setup, or where the check or routing is off, or the session is no new one of the person', async () => {
   const quiet = async (setting: Setting, change?: Parameters<typeof open>[1]) => (await open(setting, change)).did.asked.length
   assert.equal(await quiet({ model: 'claude-opus-5-6' }), 0)
-  assert.equal(await quiet({ options: { session_check: ' OFF ' } }), 0)
+  for (const session_check of ['', ' OFF ']) assert.equal(await quiet({ options: { session_check } }), 0)
   assert.equal(await quiet({ options: { routing_mode: 'off' } }), 0)
   assert.equal(await quiet({}, ({ $ }) => { $.session.turns = async () => 3 }), 0, 'resumed')
   assert.equal(await quiet({}, ({ live }) => { live.runsAsAgent = true }), 0)
@@ -53,10 +54,10 @@ test('nothing is asked on a recommended setup, or where the check or routing is 
 
 test('a session is asked once, also where the mod loads again', async () => {
   const { $, did } = await open()
-  await askAtStart($, begin({}), {})
+  await askAtStart($, begin(ON), {})
   assert.equal(did.asked.length, 1)
   $.session.id = async () => 's2'
-  await askAtStart($, begin({}), {})
+  await askAtStart($, begin(ON), {})
   assert.equal(did.asked.length, 2)
 })
 
@@ -73,7 +74,7 @@ test('the effort --effort set is read off the logo, and an effort it would run a
 })
 
 test('only the logo of the main conversation counts, and one that names no effort takes back the last', () => {
-  const live = begin({})
+  const live = begin(ON)
   noteLogo(live, { model: 'Opus 5.6 with xhigh effort', agent: null, isLive: true })
   noteLogo(live, { model: 'Opus 5.6 with low effort', agent: null, isLive: false })
   noteLogo(live, { model: 'Opus 5.6 with low effort', agent: 'scout', isLive: true })

@@ -2,7 +2,7 @@
   "name": "model-router",
   "displayName": "Model Router",
   "version": "0.3.0",
-  "description": "Runs each agent on the model its work needs, inside the limits you set. By default, Claude's own tool calls wait after a lot of work in one turn until it starts an agent; set delegation to on or off to stop that.",
+  "description": "Runs each agent Claude starts on the model its work needs, inside the limits you set, and shows what ran, why and at what cost.",
   "author": {
     "name": "Cris Nahine",
     "url": "https://github.com/crisnahine"
@@ -28,7 +28,7 @@
     "routing_mode": {
       "type": "string",
       "title": "Routing mode",
-      "description": "auto: Claude names the model and effort of each agent, and the router keeps them inside your limits and fills in what a call leaves out. off: every call is left as it is. Your limits, the notes, the refusals and the checks stop too.",
+      "description": "auto: Claude names the model and effort of each agent, and the router keeps them inside your limits and fills in what a call leaves out. off: every call is left as it is. Your limits, the notes and the checks stop too.",
       "default": "auto",
       "options": [
         "auto",
@@ -70,21 +70,20 @@
       "type": "string",
       "title": "Session check",
       "description": "ask: a new session on a model or effort below what suits planning and handing out work (Opus or Fable at medium or higher, Sonnet at high or higher) brings one question with better setups. Your pick runs /model and /effort, and both become your default for new sessions, except max. off: never asks.",
-      "default": "ask",
+      "default": "off",
       "options": [
-        "ask",
-        "off"
+        "off",
+        "ask"
       ]
     },
     "delegation": {
       "type": "string",
       "title": "Delegation",
-      "description": "How hard Claude is pushed to hand work to agents. strict: once its own tool calls in one turn have moved 100,000 characters, or 200,000 after it edited a file or ran code, it gets a note to start an agent, and further tool calls are refused until it does. One call counts for 4,000 at most. The refusals also end when an Agent call fails, or after 5 rounds. on: the note once per session, and no refusal. off: neither. It needs the plugin's mod.",
-      "default": "strict",
+      "description": "Whether Claude is told what agents are good for. off: Model Router says nothing until Claude starts an agent itself. on: once Claude's own tool calls in one turn have moved 100,000 characters, or 200,000 after it edited a file or ran code, it gets one note about handing over long reading, independent parts and a fresh review. One call counts for 4,000 at most, and nothing is refused. It needs the plugin's mod.",
+      "default": "off",
       "options": [
-        "strict",
-        "on",
-        "off"
+        "off",
+        "on"
       ]
     },
     "session_family": {

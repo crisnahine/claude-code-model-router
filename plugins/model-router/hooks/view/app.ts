@@ -1,6 +1,6 @@
 // The pane in the desktop app, VS Code and the phone: the count, the map, what needs the person, and a card for each agent.
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
-import { ALL, counts, countPart, ESTIMATES, handOff, inOrder, isOff, isUnfolded, moreOf, NO_AGENTS, notices, resting, sessionParts, timeOf, total } from './facts'
+import { ALL, counts, countPart, ESTIMATES, inOrder, isOff, isUnfolded, moreOf, NO_AGENTS, notices, resting, sessionParts, timeOf, total } from './facts'
 import type { Shown } from './facts'
 import { ladderOf, modelOf, routeOf } from './ladder'
 import type { Agent } from './ladder'
@@ -55,19 +55,6 @@ function cards(kit: Kit, agents: readonly Agent[], shown: Shown, surface: Surfac
   ] })
 }
 
-function handOffMeter(kit: Kit, { board }: Shown): RenderElement[] {
-  const now = handOff(board)
-  if (!now) return []
-  const tint = now.isNear ? { color: 'warning' } : { dimColor: true }
-  if ('said' in now) return [kit.Text({ size: 'footnote', ...tint, wrap: 'wrap', children: now.said })]
-  return [kit.Box({ flexDirection: 'column', rowGap: TIGHT, children: [
-    kit.Box({ justifyContent: 'space-between', children: [
-      kit.Text({ size: 'footnote', dimColor: true, children: "Claude's own work" }), kit.Text({ size: 'footnote', tabular: true, ...tint, children: `${now.percent}% of the hand-off limit` }),
-    ] }),
-    kit.Box({ width: '100%', height: 0.3, backgroundColor: 'promptBorder', children: kit.Box({ width: `${now.percent}%`, height: 0.3, backgroundColor: now.isNear ? 'warning' : 'suggestion' }) }),
-  ] })]
-}
-
 export function appPane(kit: Kit, shown: Shown, surface: Surface, columns = 48): RenderElement {
   const { view, board } = shown
   const agents = board?.agents ?? []
@@ -92,7 +79,6 @@ export function appPane(kit: Kit, shown: Shown, surface: Surface, columns = 48):
       kit.Box({ flexDirection: 'column', flexShrink: 1, children: said.map(text => kit.Text({ wrap: 'wrap', children: text })) }),
       ...(rests.length ? [kit.Button({ key: 'retry', label: `Retry ${rests.join(', ')}`, onPress: shown.acts.retry })] : []),
     ] })] : []),
-    ...handOffMeter(kit, shown),
     ...(agents.length ? [cards(kit, agents, shown, surface)]
       : isOff(shown) ? [] : [kit.Text({ dimColor: true, wrap: 'wrap', children: NO_AGENTS })]),
     ...(spent ? [kit.Text({ size: 'caption', dimColor: true, children: ESTIMATES })] : []),

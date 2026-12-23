@@ -274,7 +274,6 @@ Most rows above stay open here too. The first four close for a skill Claude call
 
 ## What else it refuses
 
-- With the mod and `delegation` at `strict`, the main conversation's own tool calls, once it did a lot of work with no agent. That ends by itself. Tests: Node "strict: a conversation that keeps the work gets the note, then a refusal, until an agent starts". Node "strict: the refusals end after five rounds or a failed Agent call, and Claude is told so once". Node "nothing is refused while no agent can start, with delegation on, or with routing off".
 - An agent whose model your lists close with none left to use. Node "a list that can't be trusted closes every model where managed settings hold it, and else counts as unset".
 
 It never answers a call with an approval, so your permission rules apply as without it. Test: `test_no_call_is_approved_and_the_core_reads_nothing_itself`.

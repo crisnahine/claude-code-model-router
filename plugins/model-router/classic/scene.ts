@@ -1,6 +1,5 @@
 // One hook: what Claude Code told it, and this machine and conversation as they stand for it.
 import { join } from 'node:path'
-import { delegates } from '../hooks/core/book'
 import type { Scene } from '../hooks/core/book'
 import type { Call } from '../hooks/core/call'
 import { isEffort } from '../hooks/core/levels'
@@ -64,9 +63,9 @@ export const aroundOf = ({ input, agentId, effort }: Hook, { world, session }: L
 
 /** The main conversation as it stands, for what it is told. */
 export async function sceneOf(hook: Hook, found: Look, names: readonly string[] = []): Promise<Scene> {
-  const { setup, world, define } = found
+  const { setup, define } = found
   const known = new Map(await Promise.all([...new Set(['general-purpose', ...names, ...setup.reg.data.rules.keys()])].map(async name => [name, await define(name)] as const)))
-  return { setup, now: hook.now, around: { ...aroundOf(hook, found), define: name => known.get(name) ?? null }, delegates: delegates(world.options, !hook.agentId && !!hook.input.agent_type) }
+  return { setup, now: hook.now, around: { ...aroundOf(hook, found), define: name => known.get(name) ?? null } }
 }
 
 /** The main conversation's model and effort, as far as this hook tells them. */

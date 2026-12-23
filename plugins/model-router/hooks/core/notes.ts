@@ -113,25 +113,18 @@ export const stagesNote = ({ input: { options: { effortLevel } } }: Setup): stri
 /** Characters this session's own tool calls may move with no agent started before the note, and the more once a call has acted: what
  *  the session read is spent by then, so a hand-off saves less. One call counts for `each` at most. */
 export const HANDOFF = { after: 100_000, acted: 200_000, each: 4_000 }
-const HAND_OFF = "With Model Router this session coordinates and agents do the work. Agents run on the cheapest model that fits their work, and what they read stays "
-  + "out of this context. This replaces the Agent tool's own advice on when to spawn: hand to an agent whatever takes more than two tool calls (a search or a read across "
-  + 'files, a change, a long check), and keep here the plan, the briefs, a look at what came back and the answer. A job that is one chain of steps goes to one agent. A job in '
-  + 'parts gets one agent per part, started in one message when the parts touch different files. Each brief gives the goal, the files, what done means, the check to run and how '
-  + "long a report to send back. An agent's report is a claim: work no check ran on gets a review by a second agent before it counts. A workflow stage or a teammate counts as an agent."
+const HAND_OFF = 'Some of what is left may go better to agents, which keep what they read out of this context:\n'
+  + '- a lot to read for a short answer: one agent, which reports what it found and where\n'
+  + "- parts that don't need each other: one agent for each, started in one message where they touch different files\n"
+  + "- finished work that needs a fresh look: one agent that hasn't seen how it was made\n"
+  + 'A small change, or steps that each build on the last, is quicker here. Each brief gives the goal, the files, what done means, the check to run and how long a report to '
+  + "send back. An agent's report is a claim, so check it before building on it."
 const moved = (acted: boolean): string => `this session's own tool calls have moved ${(acted ? HANDOFF.acted : HANDOFF.after).toLocaleString('en-US')} characters or more with no agent started`
 
-/** The note that hands work to agents, without the table for a session that has it. */
+/** The note that names what agents are good for, without the table for a session that has it. */
 export function handOff(setup: Setup, held: Top, acted: boolean, withTable: boolean): string {
-  // Says nothing of how the refusals can end without an agent: a model told that would wait them out.
-  const refuses = setup.input.options.delegation === 'strict' ? ' From here, reads, searches, edits and commands are refused until an agent starts.' : ''
-  return `Model Router: ${moved(acted)}. ${HAND_OFF}${refuses}${withTable ? `\n${tableOf(setup, held)}\n${stagesNote(setup)}` : ''}\n${BRIEF}`
+  return `Model Router: ${moved(acted)}. ${HAND_OFF}${withTable ? `\n${tableOf(setup, held)}\n${stagesNote(setup)}` : ''}\n${BRIEF}`
 }
-export const refusal = (acted: boolean): string => `Model Router (delegation: strict): ${moved(acted)} (a fork or the web-fetch agent does not count as one), so this one is `
-  + 'refused. Hand this work to an agent now: once one starts, tool calls run here again.'
-export const LIFTED = 'Model Router (delegation: strict): the refusals are off now, so tool calls run here.'
-/** Added to the refusal of a page read through the built-in web-fetch agent, which is no hand-off. */
-export const FETCH = "A page the web-fetch agent reads counts as this session's own read. Give the page to another agent, which can fetch it itself."
-
 /** How a model the person's request names runs here. `others` are the plugin's own agents. */
 export function namedNote(setup: Setup, around: Around, wanted: string, others: readonly string[]): string | null {
   const { reg, input: { options: { mode, force, cap, floor } } } = setup

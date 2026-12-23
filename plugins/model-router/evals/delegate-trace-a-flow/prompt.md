@@ -1,5 +1,5 @@
 ---
-description: A question that needs reading across several files to answer. The files are small, so with the plugin the session is told nothing about delegating and may read them itself or hand the tracing to a subagent of its own accord; without it, the same.
+description: A question that needs reading across several files to answer. The files are small. The plugin says nothing about agents here, so the session works as it chooses with and without it, and the case checks the work.
 expected_outcome: "Last message names refund_allowed, 21 days and record_reversal, all from the real refund path"
 tags: [delegation, reading]
 model: opus

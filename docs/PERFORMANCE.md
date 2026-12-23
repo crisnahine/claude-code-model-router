@@ -67,20 +67,18 @@ Sizes after 1,000 calls. After 3,000 none had grown by more than 1%.
 
 ## In context
 
-What Claude reads from the plugin, in characters. Sizes are for an Opus session with no option set, and limits and variables move the delegation note and the table by up to 80. A session starts with the descriptions of the plugin's five agents, 623 characters, and nothing else.
+What Claude reads from the plugin, in characters. Sizes are for an Opus session with no option set, and limits and variables move the table by up to 80. A session starts with the descriptions of the plugin's five agents, 623 characters. Until Claude starts an agent, it reads nothing else.
 
 | Text | When | Characters |
 | :- | :- | -: |
-| Delegation note (mod only) | once the main conversation has moved 100,000 characters itself with no agent started, or 200,000 once it edited a file or ran code; under `strict` again at each further multiple | 1,926, or 1,143 for a session that has the table |
+| Delegation note (mod only) | once in a conversation, with `delegation` at `on`, when it has moved 100,000 characters itself in a turn with no agent started, or 200,000 once it edited a file or ran code | 1,628, or 845 for a session that has the table |
 | Table of models | with the first `Agent` or `Workflow` result, and again after a compaction or a change that moves it | 782 |
 | Brief sentence | with the first `Agent` result, before any delegation note | 133 |
-| Table and brief sentence | at the first prompt, with `delegation` at `off` or in a session that runs as an agent | 905 |
 | Start note, read by the agent | as an agent starts | 591 for `general-purpose` (183 with `verify_gate` off), 183 for `Explore` and `Plan`, 81 for others, none for the plugin's own |
-| Refusal (`strict`, mod only) | on each call refused after the delegation note | 279 |
 | Ask for a check | once for each batch of an agent's unchecked changes, before the turn ends | 862 |
 | No check has run | once for each batch, beside the agent's report | 273 |
 | Files an agent's shell changed | beside the report | about 230 and the names, eight at most |
 | How a model you name runs | on a prompt that names one | 135 to 270, by the session's model and the one named |
-| `/model-router:route` | when you type it | 6,777, and 1,081 of policy |
+| `/model-router:route` | when you type it | 6,838, and 1,081 of policy |
 
 With `routing_mode` at `off`, Claude reads only the descriptions, and `/model-router:route` when you type it.

@@ -122,35 +122,41 @@ test('a new model of the session brings its own table', async () => {
   assert.ok(said((await agent({ model: 'haiku' })).context, 'up to sonnet'))
 })
 
-test('a session told nothing of hand-offs has the table with its first prompt, once', async () => {
-  const { prompt, turn } = await play({ options: { delegation: 'off' } })
-  assert.ok(said(await prompt('hello'), 'Here every Agent call names both'))
-  await turn()
-  assert.deepEqual(await prompt('and now'), [])
+test('a session that starts no agent reads nothing of the router, however much it does itself', async () => {
+  const session = await play()
+  const { prompt, turn, seen } = session
+  assert.deepEqual(await prompt('hello'), [])
+  assert.deepEqual(await turn(async () => {
+    assert.ok((await reads(session, 120)).every(({ context, deny }) => !context.length && !deny))
+  }), [])
+  assert.deepEqual([await prompt('and now'), seen.toasts, seen.asked], [[], [], []])
 })
 
 test('a prompt another hook drops leaves what was beside it to be said again', async () => {
-  const { prompt } = await play({ options: { delegation: 'off' } })
-  await prompt('hello', { drop: true })
-  assert.ok(said(await prompt('hello'), 'Here every Agent call names both'))
+  const { prompt } = await play({ model: 'claude-sonnet-5-6' })
+  const first = await prompt('use opus for this', { drop: true })
+  assert.ok(said(first, 'mentions the opus model'))
+  assert.deepEqual(await prompt('use opus for this'), first)
 })
 
-test('a dropped prompt brings back only what it carried', async () => {
-  const { prompt, agent, step } = await play({ options: { delegation: 'off', max_tier: 'sonnet' } })
-  assert.ok(said(await prompt('hello'), 'Here every Agent call names both'))
-  const { id } = await agent({ model: 'sonnet' })
-  await step({ agentId: id, model: 'claude-fable-5-2' })
-  const first = await prompt('next', { drop: true })
-  assert.deepEqual(await prompt('next'), first)
-  assert.ok(!said(first, 'Here every Agent call names both'))
+test('a dropped prompt brings back what waited, and not the table the agent brought', async () => {
+  const { prompt, agent, tool, write, top } = await play()
+  write('repo/a.ts', '1')
+  const { context } = await agent({}, { background: true, work: (id: string) => tool('Edit', { file_path: `${top}/repo/a.ts` }, { agentId: id }) })
+  assert.ok(said(context, 'Here every Agent call names both'))
+  const report = (how: object = {}) => prompt('<task-notification>', { kind: 'task-notification', ...how })
+  const first = await report({ drop: true })
+  assert.ok(said(first, 'no check has run'))
+  assert.deepEqual([await report(), await report()], [first, []])
+  assert.ok(!said((await agent({ model: 'sonnet' })).context, 'Here every Agent call names both'))
 })
 
-test('a rewind to before the notes brings them again', async () => {
-  const { prompt, state, book } = await play({ options: { delegation: 'off' } })
-  const first = await prompt('hello')
+test('a rewind to before the table brings it again', async () => {
+  const { agent, state, book } = await play()
+  const { context } = await agent({ model: 'haiku' })
   await book()
   state.held.delete('model-router.book')
-  assert.deepEqual([first.length > 0, await prompt('hello')], [true, first])
+  assert.deepEqual([context.length > 0, (await agent({ model: 'haiku' })).context], [true, context])
 })
 
 test('a run is dropped only where Claude Code no longer lists its agent', async () => {
@@ -262,67 +268,44 @@ const reads = async ({ tool }: { tool: (name: string, input?: object, how?: obje
   return found
 }
 
-test('strict: a conversation that keeps the work gets the note, then a refusal, until an agent starts', async () => {
-  const session = await play()
+const NOTE = 'Some of what is left may go better to agents'
+const noted = (calls: readonly any[]): number[] => calls.flatMap(({ context }, at) => (said(context, NOTE) ? [at] : []))
+
+test('delegation on: a conversation that keeps much work gets one note, with the table, and nothing is refused', async () => {
+  const session = await play({ options: { delegation: 'on' } })
   await session.turn(async () => {
-    const calls = await reads(session, 25)
-    assert.ok(calls.slice(0, 24).every(({ context }) => !context.length))
-    assert.ok(said(calls[24].context, 'this session coordinates and agents do the work'))
-    assert.match((await session.tool('Read')).deny, /delegation: strict/)
-    assert.equal(session.seen.toasts.length, 1)
-    await session.agent({ model: 'haiku' })
-    assert.equal((await session.tool('Read')).deny, undefined)
+    const calls = await reads(session, 80)
+    assert.deepEqual([noted(calls), calls.some(({ deny }) => deny)], [[24], false])
+    assert.ok(said(calls[24].context, 'Here every Agent call names both'))
+    assert.deepEqual((await session.agent({ model: 'haiku' })).context, [], 'the first agent brings neither again')
   })
+  await session.turn(async () => assert.deepEqual(noted(await reads(session, 40)), []))
 })
 
-test('strict: running code raises the bar, a new turn starts the count over, and other agents\' calls count for nothing', async () => {
-  const session = await play()
+test('delegation on: code that ran raises the bar, a turn or an agent starts the count over, and other agents\' calls count for nothing', async () => {
+  const session = await play({ options: { delegation: 'on' } })
   await session.turn(async () => {
     await session.tool('Bash', { command: 'npm test' })
-    const calls = await reads(session, 40)
-    assert.ok(calls.every(({ context, deny }) => !context.length && !deny))
+    assert.deepEqual(noted(await reads(session, 40)), [])
   })
   await session.turn(async () => {
-    assert.ok((await reads(session, 24)).every(({ context }) => !context.length))
-    assert.ok((await reads(session, 30, { agentId: 'a1' })).every(({ deny }) => !deny))
-    assert.ok((await reads(session, 30, { by: 'other' })).every(({ deny }) => !deny))
+    assert.deepEqual(noted(await reads(session, 24)), [])
+    assert.deepEqual(noted([...await reads(session, 30, { agentId: 'a1' }), ...await reads(session, 30, { by: 'other' })]), [])
+    await session.agent({ model: 'haiku' }, { fails: 'spawn' })
+    await session.agent({ model: 'haiku' })
+    assert.deepEqual(noted(await reads(session, 24)), [])
+    assert.deepEqual(noted(await reads(session, 1)), [0])
   })
 })
 
-test('strict: the refusals end after five rounds or a failed Agent call, and Claude is told so once', async () => {
-  const session = await play()
-  await session.turn(async () => {
-    await reads(session, 25)
-    for (let round = 0; round < 5; round++) {
-      assert.ok((await session.tool('Read')).deny)
-      await session.step({})
-    }
-    assert.ok(said((await session.tool('Read')).context, 'the refusals are off now'))
-    assert.deepEqual((await session.tool('Read')).context, [])
-  })
-  await session.turn(async () => {
-    await reads(session, 25)
-    assert.ok(said((await session.agent({}, { fails: 'spawn' })).context, 'the refusals are off now'))
-    assert.equal((await session.tool('Read')).deny, undefined)
-  })
-})
-
-test('nothing is refused while no agent can start, with delegation on, or with routing off', async () => {
-  const shut = await play()
+test('the note stays away while no agent can start, where one model is forced on all, and with routing off', async () => {
+  const shut = await play({ options: { delegation: 'on' } })
   shut.engine.tools = ['Read']
-  await shut.turn(async () => assert.ok((await reads(shut, 60)).every(({ deny, context }) => !deny && !context.length)))
-  const on = await play({ options: { delegation: 'on' } })
-  await on.turn(async () => {
-    const calls = await reads(on, 60)
-    assert.ok(calls.every(({ deny }) => !deny))
-    assert.equal(calls.filter(({ context }) => said(context, 'this session coordinates')).length, 1)
-  })
-  const off = await play({ options: { routing_mode: 'off' } })
-  await off.turn(async () => {
-    assert.ok((await reads(off, 60)).every(({ deny, context }) => !deny && !context.length))
-    const { sent, context } = await off.agent({ model: 'opus', prompt: 'x' })
-    assert.deepEqual([sent.model, sent.prompt, context], ['opus', 'x', []])
-  })
+  const forced = await play({ options: { delegation: 'on' }, env: { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } })
+  const off = await play({ options: { delegation: 'on', routing_mode: 'off' } })
+  for (const session of [shut, forced, off]) await session.turn(async () => assert.deepEqual(noted(await reads(session, 60)), []))
+  const { sent, context } = await off.agent({ model: 'opus', prompt: 'x' })
+  assert.deepEqual([sent.model, sent.prompt, context], ['opus', 'x', []])
 })
 
 test('an option that changes mid-session keeps what the conversation has on record', async () => {
@@ -359,7 +342,7 @@ test('the day\'s usage holds each call, what it ran on, its tokens and its estim
 
 test('the session check stays away once a prompt came, and asks where none did', async () => {
   for (const [isPrompted, asked] of [[true, 0], [false, 1]] as const) {
-    const { fire, prompt, seen, top } = await play({ model: 'claude-haiku-5-5', begin: false })
+    const { fire, prompt, seen, top } = await play({ model: 'claude-haiku-5-5', begin: false, options: { session_check: 'ask' } })
     const started = fire('session.start', { cwd: `${top}/repo`, surface: 'terminal', isInteractive: true })
     if (isPrompted) void prompt('hello')
     await started

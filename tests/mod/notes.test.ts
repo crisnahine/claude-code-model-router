@@ -8,7 +8,7 @@ import './load.ts'
 const { build } = await import('../../plugins/model-router/hooks/core/config.ts')
 const { layerOf } = await import('../../plugins/model-router/hooks/core/lists.ts')
 const { optionsOf, Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
-const { firstTop, handOff, HANDOFF, namedNote, notices, refusal, stagesNote, startNote, tableOf } = await import('../../plugins/model-router/hooks/core/notes.ts')
+const { firstTop, handOff, HANDOFF, namedNote, notices, stagesNote, startNote, tableOf } = await import('../../plugins/model-router/hooks/core/notes.ts')
 
 const config = build(JSON.parse(readFileSync(fileURLToPath(new URL('../../plugins/model-router/config/models.json', import.meta.url).href), 'utf8')), null, null)
 const setup = (options: object = {}, env: Record<string, string> = {}, sources: Record<string, object> = {}) => new Setup({
@@ -33,14 +33,14 @@ test('the shipped table sends lookups to Haiku, writing to Sonnet and judgment c
   assert.match(table, /up to opus, .*\n- haiku at medium: finding.*\n- sonnet at medium: writing.*\n- opus at high: a judgment call.*\nA call that names neither .*, up to sonnet\./)
 })
 
-test('the hand-off note carries the table once, and the refusal names the bar in force', () => {
+test('the hand-off note carries the table once, and names the bar in force', () => {
   const made = setup()
   const top = firstTop(made, AROUND)
   assert.equal(handOff(made, top, false, true).includes(tableOf(made, top)), true)
   assert.equal(handOff(made, top, false, false).includes('Here every Agent call'), false)
-  assert.match(refusal(true), /moved 200,000 characters/)
+  assert.match(handOff(made, top, true, false), /moved 200,000 characters/)
   assert.deepEqual(HANDOFF, { after: 100_000, acted: 200_000, each: 4_000 })
-  assert.match(handOff(setup({ delegation: 'on' }), top, false, false), /counts as an agent\.\nAn agent knows/)
+  assert.match(handOff(setup({ delegation: 'on' }), top, false, false), /before building on it\.\nAn agent knows/)
 })
 
 test("a session with nothing set and nothing of a project's opens without a word", () => {

@@ -14,14 +14,13 @@ const ROUTES = {
 const FAILED = { id: 'a1', name: 'write the parser', status: 'failed', call: 't1', model: 'claude-sonnet-5-5', effort: 'medium', usd: 0.061, ms: 97_000 }
 const DONE = { ...FAILED, status: 'completed' }
 const WORKING = { id: 'a2', name: 'find the callers', status: 'running', call: 't2', model: 'claude-haiku-5-5', started: NOW - 9000, doing: 'Reading src', usd: 0.002 }
-const LIMIT = { strict: true, moved: 46_200, bar: 100_000, lifted: false }
-const BOARD = { model: 'claude-opus-5-5', routing: true, delegation: LIMIT, now: NOW, agents: [FAILED, WORKING] }
+const BOARD = { model: 'claude-opus-5-5', routing: true, now: NOW, agents: [FAILED, WORKING] }
 const OFF = { model: 'claude-opus-5-5', routing: false, agents: [DONE] }
 const PANE = {
   plugin: 'model-router', component: 'Pane', requestId: 'model-router',
   props: { title: 'Model Router', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
 } as const
-const EMPTY = 'No agent has started yet. When Claude starts one, it runs on the model that fits its work.'
+const EMPTY = 'No agent has started, so there is nothing to route. When Claude starts one, it runs on the model that fits its work.'
 
 /** What $.state holds for the drawings, and the timers they ask for. */
 function holding(on: any, state: Record<string, unknown>): { ms: number }[] {
@@ -52,7 +51,7 @@ test('the pane with agents at work draws on every surface, and asks for one beat
     timers.splice(0)
     const ui = await $.ui.mount({ ...PANE, surface })
     const words = await wordsOf(ui)
-    for (const word of ['1 working', '1 failed', '$0.063', 'write the parser', '1m 37s', 'find the callers', '9s', 'Opus 5.5', 'from Opus: everyday work', '46% of the hand-off limit', "Costs are Claude Code's own estimates."]) expect(words).toContain(word)
+    for (const word of ['1 working', '1 failed', '$0.063', 'write the parser', '1m 37s', 'find the callers', '9s', 'Opus 5.5', 'from Opus: everyday work', "Costs are Claude Code's own estimates."]) expect(words).toContain(word)
     expect(timers.filter(({ ms }) => ms === 1000).length).toBeLessThanOrEqual(1)
     expect((await ui.findAll({ type: surface === 'terminal' ? 'Client' : 'Svg' })).length).toBe(surface === 'terminal' ? 1 : 5)
     await ui.unmount()
@@ -71,7 +70,6 @@ test('the pane once all have rested, with nothing yet, with routing off, with a 
     [ROUTES, OFF, ['Routing is off: each agent runs on the model Claude or the agent itself picks.']],
     [resting, { ...BOARD, now: undefined, agents: [DONE] }, ['Sonnet rests after failed calls, so other models take the work.', 'limit']],
     [ROUTES, { ...BOARD, now: undefined, agents: [odd, DONE] }, ['Nova 7.1', 'no price', 'at least $0.061']],
-    [ROUTES, { ...BOARD, now: undefined, delegation: { ...LIMIT, moved: 100_001 }, agents: [] }, ['Claude has to hand work to an agent before it goes on.']],
   ]
   for (const surface of SURFACES) {
     for (const [routes, board, words] of cases) {

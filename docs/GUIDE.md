@@ -40,14 +40,12 @@ After one of these, run `/reload-plugins` in a session that is already open. To 
 
 ## Your first session
 
-You can work as you did before. With no setting changed, this is what you will see:
+You can work as you did before. Nothing changes until Claude starts an agent. From then on:
 
-1. **A question at the start**, when your session's model or effort is below what suits planning and handing out work. Pick a setup, or stay on yours. ([The session check](#the-session-check))
-2. **A pane and a line under each agent call.** Both say which model the agent runs on and why. ([In a session](#in-a-session))
-3. **Work going to agents.** Once Claude has read, searched or edited a lot in one turn by itself, its next tool call is refused until it starts an agent. ([Delegation](#delegation))
-4. **A check at the end of a turn.** When an agent changed files and nothing has tested them since, Claude is asked once to run a check. This is the Stop check. ([The check before a turn ends](#the-check-before-a-turn-ends))
+1. **A pane and a line under each agent call.** Both say which model the agent runs on and why. ([In a session](#in-a-session))
+2. **A check at the end of a turn.** When an agent changed files and nothing has tested them since, Claude is asked once to run a check. This is the Stop check. ([The check before a turn ends](#the-check-before-a-turn-ends))
 
-Claude names a model and an effort for each agent from this table:
+With its first agent's result, Claude gets this table, and names a model and an effort for each agent after it:
 
 | Work | Model | Effort |
 | :- | :- | :- |
@@ -71,10 +69,9 @@ Find your task here. Options are set in `/config`, or in VS Code with the **Conf
 | Keep agents off costly models | Set `max_tier`, for example to `sonnet` |
 | Keep agents off Haiku | Set `min_tier` to `sonnet` |
 | Use a stronger model than your session's | Write "Use opus for this." in your prompt, or set `max_tier` to `opus` |
-| Stop the refusals, and keep the advice to use agents | Set `delegation` to `on` |
-| Let Claude do the work itself | Set `delegation` to `off` |
+| Have Claude told what agents are good for, on long work | Set `delegation` to `on` |
 | Skip the check at the end of a turn | Set `verify_gate` to `false` |
-| Stop the question when a session starts | Run `/model-router check off` |
+| Be asked when a session starts on a weak setup | Run `/model-router check on` |
 | Fix one agent's model | Add it to your [override file](#rules-files): `{"agents": {"my-agent": {"model": "opus"}}}` |
 | Leave one agent alone | `{"agents": {"my-agent": {"route": false}}}` in your override file |
 | Keep everyday work on Haiku, for the lowest cost | `{"levels": {"standard": {"needs": 1, "effort": "high"}}}` in your override file |
@@ -86,12 +83,12 @@ Find your task here. Options are set in `/config`, or in VS Code with the **Conf
 
 | Option | Values, the default first | What it does |
 | :- | :- | :- |
-| `routing_mode` | `auto`, `off` | `off` leaves every call as it is. Your limits, the notes, the refusals and the checks stop too |
+| `routing_mode` | `auto`, `off` | `off` leaves every call as it is. Your limits, the notes and the checks stop too |
 | `max_tier` | `none`, `haiku`, `sonnet`, `opus`, `fable` | The strongest model an agent may run on. A stronger one is lowered to it |
 | `min_tier` | `none`, `sonnet`, `opus`, `fable` | The weakest model an agent may run on. A weaker one is raised to it at the same effort. If `max_tier` is weaker, `max_tier` wins |
 | `verify_gate` | `true`, `false` | [The check before a turn ends](#the-check-before-a-turn-ends), and the notes about unchecked work |
-| `session_check` | `ask`, `off` | [The question](#the-session-check) when a session starts |
-| `delegation` | `strict`, `on`, `off` | How hard Claude is pushed to [hand work to agents](#delegation) |
+| `session_check` | `off`, `ask` | [The question](#the-session-check) when a session starts |
+| `delegation` | `off`, `on` | Whether Claude is told what [agents are good for](#delegation) |
 | `session_family` | `none`, `haiku`, `sonnet`, `opus`, `fable` | The family of your session's model, when its name is a gateway's or a cloud ID that Model Router can't place |
 
 A project's settings can't set these options.
@@ -139,7 +136,7 @@ Start with `/model-router explain`, and give it what the call named: `--agent NA
 
 | What you see | Why, and what to do |
 | :- | :- |
-| "Model Router refused a tool call: this conversation did a lot of work with no agent" | [Delegation](#delegation) is `strict`. Press Esc to end the turn, then set `delegation` to `on` or `off` |
+| Claude starts no agent | That is Claude's own choice. Ask for agents in your prompt, or set [`delegation`](#delegation) to `on` |
 | You asked for Opus and got Sonnet | The sentence has to start with "use" and the model's name: "Use opus for this." [Other wordings don't count](#asking-for-a-stronger-model) |
 | An agent whose file says `opus` runs on Sonnet | From an Opus session, a first run goes [one model under the session's](#a-first-run-goes-under-the-sessions-model). Put the agent's file in `~/.claude/agents`, or add a rule for it |
 | An agent runs on a stronger model than you want | Claude named it, or it is a [redo](#redo). Set `max_tier` |
@@ -180,8 +177,6 @@ One line under the prompt:
 ▁▃▅▇ routing on · 2 working · 1 failed · 4 done · $0.633 est.
 ```
 
-From 75% of the [hand-off limit](#delegation) on, it also says how near Claude is to it.
-
 ### The line under an Agent call
 
 ```text
@@ -214,7 +209,6 @@ The pane opens when a session starts with you at the prompt. Claude Code shows i
 | The ladder | A line for each model, the strongest on top, with a mark for each agent on the one it runs on. An agent the router moved hangs from the model it would have had. At the right, the number of agents and their cost |
 | What needs you | Routing being off, or a model that rests after failed calls |
 | The agents | Those at work first, then the newest: state, task, time, cost, model, reason and effort. A click, or Enter, shows the full reason. VS Code and the phone have one **Show details** button for all |
-| The hand-off limit | Under `strict`, how near Claude is to a [refusal](#delegation) |
 | Buttons | Turn routing on or off, try a resting model again, and close the pane |
 
 The marks are `●` working, `✓` done, `✗` failed, `■` stopped and `○` waiting.
@@ -227,10 +221,10 @@ Costs are Claude Code's own estimates and not your bill. "At least" means one ag
 
 ### The session check
 
-Planning and handing out work suits Opus or Fable at `medium` effort or higher, or Sonnet at `high` or higher. When a new session starts below that, Model Router asks once which model to run on, and then which effort.
+Planning and handing out work suits Opus or Fable at `medium` effort or higher, or Sonnet at `high` or higher. With `session_check` at `ask`, a new session that starts below that brings one question: which model to run on, and then which effort. `/model-router check on` sets it.
 
 - Your pick runs Claude Code's `/model` and `/effort`. Both become your default for new sessions, except `max`, which lasts for this one.
-- **Stay on …** changes nothing. It then offers to ask again next session, or never. `/model-router check on` brings the question back.
+- **Stay on …** changes nothing. It then offers to ask again next session, or never.
 - The question leaves out a model your organization blocks. `max_tier` leaves none out, since it limits only agents.
 
 It doesn't ask in a resumed session, in one that runs as an agent, or once you have sent a prompt. Nothing else in Model Router changes your session's model.
@@ -266,27 +260,19 @@ Each answer has a `schema` key: `model-router.usage/2`, `model-router.models/4` 
 
 ## Delegation
 
-What Claude reads and writes itself fills its context, and goes out again with each request. So Model Router pushes long work to agents.
+Claude decides on its own when to start an agent, and Model Router leaves that to it. An agent costs its own tokens, and on small work it takes longer than doing the work in place. Early versions of Model Router did push for agents. On 18 benchmark tasks that cost 1.68 times as much as plain Claude Code and took 2.36 times as long, and solved about the same share.
 
-It counts the characters that the main conversation's own tool calls send and get back in one turn: reads, searches, edits, shell commands and web fetches. One call counts for 4,000 at most. The limit is 100,000 characters, or 200,000 once Claude has edited a file or run code. The pane calls it the hand-off limit. There:
+On long work an agent can be worth it, since what it reads stays out of the main conversation. Set `delegation` to `on` to have Claude told so once in a conversation. The note names three kinds of work that suit an agent:
 
-| `delegation` | What happens |
-| :- | :- |
-| `strict` | Claude gets the delegation note, which says to hand the work over. Further tool calls are refused until it starts an agent |
-| `on` | Claude gets the note, once per session. Nothing is refused |
-| `off` | Nothing. Claude has the [table of models](#your-first-session) from your first prompt on |
+- a lot to read for a short answer
+- parts that don't need each other
+- finished work that needs a fresh look
 
-Under `strict` and `on`, the table comes with the note, or with the first agent's result if that is earlier. So the first agent of a session may start with no model named, and gets the router's pick.
+It comes when the main conversation's own reads, searches, edits, shell commands and web fetches have moved 100,000 characters in one turn, or 200,000 once Claude has edited a file or run code. One call counts for 4,000 at most. The count starts again when an agent starts and at each new turn. Nothing is ever refused for it.
 
-The count starts again when an agent starts and at each new turn. A fork, and the built-in agent that fetches web pages, don't count as an agent.
+The note stays away where the session can't start an agent or runs as one itself, with routing off, under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, and [where mods are blocked](#where-mods-are-blocked).
 
-Refusals also end when an Agent call fails, or after 5 rounds of them. There are none:
-
-- where the session can't start an agent, or runs as one itself
-- with routing off, or under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`
-- [where mods are blocked](#where-mods-are-blocked)
-
-A refusal stands even if you told Claude to do the work itself. Set `delegation` to `off` for that.
+Before 0.3.0 there was a third setting, `strict`, which refused Claude's tool calls until it started an agent. A saved `strict` now counts as `off`.
 
 ## Who decides the model
 
@@ -452,7 +438,7 @@ Model Router runs as a mod, which is plugin code inside Claude Code. An organiza
 | Your limits, on agents already running | yes | no | no |
 | Redos and the Stop check | yes | yes | no |
 | Workflow stages | yes | no | no |
-| The delegation note and refusals | yes | no | no |
+| The delegation note | yes | no | no |
 | `/model-router`, status line, pane, session check | yes | no | no |
 
 ### With Node.js

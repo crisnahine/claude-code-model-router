@@ -377,15 +377,15 @@ test('only the person\'s own words ask for a model', async () => {
   assert.equal(await asked('Another Claude session sent a message:\n<teammate-message>\nuse fable for this'), null)
 })
 
-test('a session that isn\'t told to delegate has the table from its first prompt, and again once it was compacted', async () => {
-  const m = machine({ options: { delegation: 'off' } })
+test('a prompt brings no table, the first agent or workflow does, and a compaction makes it due again', async () => {
+  const m = machine()
   await m.send('stop', { model: 'claude-opus-5-6' })
-  assert.match(await m.said('prompt', { prompt: 'hello' }), /every Agent call names both/)
-  assert.equal(await m.send('prompt', { prompt: 'more' }), null)
-  assert.match(await m.said('compacted', { source: 'compact', model: 'claude-opus-5-6' }), /every Agent call names both/)
-  const told = machine()
-  assert.equal(await told.send('compacted', { source: 'compact' }), null)
-  assert.match(await told.said('workflow', { tool_name: 'Workflow', model: 'claude-opus-5-6' }), /every Agent call names both/)
+  assert.equal(await m.send('prompt', { prompt: 'hello' }), null)
+  const workflow = () => m.send('workflow', { tool_name: 'Workflow', model: 'claude-opus-5-6' })
+  const told = async () => /every Agent call names both/.test(JSON.stringify(await workflow() ?? ''))
+  assert.deepEqual([await told(), await told()], [true, false])
+  assert.equal(await m.send('compacted', { source: 'compact', model: 'claude-opus-5-6' }), null)
+  assert.equal(await told(), true)
 })
 
 test('a skill that starts an agent runs only inside the limits, called or typed, and one that doesn\'t sets the turn\'s effort', async () => {

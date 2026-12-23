@@ -15,7 +15,6 @@ const SHOWN = 50 // the newest calls a drawing gets
 const KEPT_AGENTS = 30
 const KEPT_OLD = 100
 
-export type Gauge = NonNullable<Board['delegation']>
 type Listed = Awaited<ReturnType<EngineInterface['agent']['list']>>[number]
 /** What the session check asks about: the model the session is on, and the one it recommends. */
 export type Asking = { question: string; now: string; best: string }
@@ -24,13 +23,11 @@ export type Desk = {
   routes: Map<string, Route> // where the session's calls went, by tool_use_id
   calls: Map<string, string> // the Agent call each agent came from
   seen: Map<string, Agent>
-  gauge: () => Gauge | undefined
   routing: () => boolean | undefined
   sent: Record<string, string> // what $.state last took, as text
   plain?: boolean
   cleared?: boolean // the conversation was cleared, so the last board is another conversation's
   old?: Set<string> // the agents of cleared conversations, which Claude Code lists for a while after they end
-  agentless?: boolean // the main session can't start an agent, so no refusal can come
   drawing?: 'once' | 'again' // the status is being drawn, and is drawn once more after that
   asking?: Asking // the session check's question, while it stands
   pinned?: string // the line under an app's prompt
@@ -99,7 +96,7 @@ export function forget(desk: Desk): void {
 
 /** The session's agents, oldest first: the ones Claude Code lists now over the ones this mod saw start, and over `prior`, the last
  *  board, which outlives a reload of the mod. */
-export function boardOf(agents: readonly Listed[], desk: Pick<Desk, 'calls' | 'gauge' | 'routing' | 'seen' | 'agentless' | 'old'>, model: string | undefined,
+export function boardOf(agents: readonly Listed[], desk: Pick<Desk, 'calls' | 'routing' | 'seen' | 'old'>, model: string | undefined,
   prior: Board | undefined, now: number): Board {
   const earlier = (prior?.agents ?? []).filter(row => !desk.seen.has(row.id) && !desk.old?.has(row.id))
   if (earlier.length) {
@@ -124,10 +121,7 @@ export function boardOf(agents: readonly Listed[], desk: Pick<Desk, 'calls' | 'g
   // One that left the list while it ran has ended, and how is not known.
   const rows = [...desk.seen.values()].map(row => live.has(row.id) || !isWorking(row) ? row : { ...row, status: 'ended' })
   const routing = desk.routing()
-  // With routing off, or no agent able to start, no call is refused, so there is no count to show.
-  const gauge = routing === false || desk.agentless ? undefined : desk.gauge()
-  return { ...(model ? { model } : {}), ...(routing === undefined ? {} : { routing }), ...(rows.some(isWorking) ? { now } : {}),
-    ...(gauge ? { delegation: gauge } : {}), agents: rows }
+  return { ...(model ? { model } : {}), ...(routing === undefined ? {} : { routing }), ...(rows.some(isWorking) ? { now } : {}), agents: rows }
 }
 
 /** Whether only ASCII is sure to draw: a console with no Unicode face, or a locale that is not UTF-8. */

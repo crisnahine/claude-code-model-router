@@ -20,7 +20,7 @@ Three things can do that. A model named on a call runs no stronger than your ses
 
 ## Does it make Claude use subagents?
 
-Yes, once Claude has done a lot of work itself in one turn. After about 100,000 characters of its own reads, searches, edits and commands, or 200,000 once it has edited a file or run code, Claude gets a note to hand the work over. Under the default `delegation` of `strict`, its next tool calls are refused until it starts an agent. Set `delegation` to `on` in `/config` to keep the note without refusals, or to `off` for neither. In a short session that never reaches the limit, the plugin only routes the agents Claude starts on its own ([guide](GUIDE.md#delegation)).
+No. Claude decides when to start an agent, and in many sessions it starts none. The plugin then does nothing and costs nothing. Agents mostly come from slash commands and skills, such as a code review, or from your own request. Set `delegation` to `on` in `/config` to have Claude told once, on long work, what agents are good for ([guide](GUIDE.md#delegation)).
 
 ## What happens when a subagent gets it wrong?
 
@@ -38,7 +38,7 @@ The plugin is free and makes no model call of its own, with one exception: under
 
 ## What does it add to the context?
 
-A session starts with the short descriptions of its five agents and nothing else. Claude gets the table of models with its first agent's result, and the delegation note if it reaches the limit on its own work. With `delegation` at `off`, the table comes with your first prompt. Agents start with a sentence or a short note, and Claude reads a line now and then, such as when work comes back unchecked. The status line, the pane and the answers of `/model-router` never reach Claude. [PERFORMANCE.md](PERFORMANCE.md) has the size of each text.
+A session starts with the short descriptions of its five agents and nothing else. Claude gets the table of models with its first agent's result, so a session with no agent carries none of it. Agents start with a sentence or a short note, and Claude reads a line now and then, such as when work comes back unchecked. The status line, the pane and the answers of `/model-router` never reach Claude. [PERFORMANCE.md](PERFORMANCE.md) has the size of each text.
 
 ## Does anything leave my machine?
 
@@ -50,7 +50,7 @@ It asks for `haiku`, `sonnet`, `opus` or `fable`, and Claude Code picks the vers
 
 ## What if my organization blocks mods?
 
-The plugin then works from settings hooks, which need Node.js 18 or later on your `PATH`. They still set each agent's model and effort, hold your limits as an agent starts, run redos and ask for the check. You lose `/model-router`, the status line, the pane, the session check, the push to use agents, and the routing of workflow stages. Without Node.js nothing is routed, and your first prompt brings a message that says so. A `max_tier` or `min_tier` you set still holds: an agent starts only when its call names a model inside it ([guide](GUIDE.md#where-mods-are-blocked)).
+The plugin then works from settings hooks, which need Node.js 18 or later on your `PATH`. They still set each agent's model and effort, hold your limits as an agent starts, run redos and ask for the check. You lose `/model-router`, the status line, the pane, the session check, the note about agents, and the routing of workflow stages. Without Node.js nothing is routed, and your first prompt brings a message that says so. A `max_tier` or `min_tier` you set still holds: an agent starts only when its call names a model inside it ([guide](GUIDE.md#where-mods-are-blocked)).
 
 ## What happens on an older Claude Code?
 
@@ -66,7 +66,7 @@ Yes. A project's `.claude/settings.json` or `.claude/settings.local.json` can se
 
 ## How do I turn it off?
 
-For this session, run `/model-router off`. For every session, set `routing_mode` to `off` in `/config`. Both also stop your limits, the refusals and the checks. To drop one part, set `delegation` to `on` or `off`, or `verify_gate` to `false`. To leave one agent alone, give it `"route": false` in `~/.claude/model-router.json`. To unload the plugin, run `claude plugin disable model-router@claude-code-model-router` in your shell ([guide](GUIDE.md#configuration)).
+For this session, run `/model-router off`. For every session, set `routing_mode` to `off` in `/config`. Both also stop your limits and the checks. To drop the checks alone, set `verify_gate` to `false`. To leave one agent alone, give it `"route": false` in `~/.claude/model-router.json`. To unload the plugin, run `claude plugin disable model-router@claude-code-model-router` in your shell ([guide](GUIDE.md#configuration)).
 
 ## How do I see what it did?
 
@@ -74,4 +74,4 @@ A line under each agent call names the model, why, and the effort. The pane show
 
 ## Does it change the main conversation's model?
 
-Only when you pick one. A new session that starts below Opus or Fable at `medium` effort, or Sonnet at `high`, brings one question before your first prompt. Your pick runs Claude Code's `/model` and `/effort`, which also become your default for new sessions. `/model-router check off` stops the question ([guide](GUIDE.md#the-session-check)).
+Only when you ask for it. After `/model-router check on`, a new session that starts below Opus or Fable at `medium` effort, or Sonnet at `high`, brings one question before your first prompt. Your pick runs Claude Code's `/model` and `/effort`, which also become your default for new sessions ([guide](GUIDE.md#the-session-check)).

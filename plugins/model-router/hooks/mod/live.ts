@@ -2,7 +2,7 @@
 // needed while it runs. A reload of the mod reads the record back and starts the rest over.
 import type { EngineInterface, ModelUsage, PluginOptions } from 'claude-code'
 import type { Offer } from '../core/agents'
-import { bookIn, delegates, NO_BOOK } from '../core/book'
+import { bookIn, NO_BOOK } from '../core/book'
 import type { Book, Said, Scene, Want } from '../core/book'
 import type { Call } from '../core/call'
 import { healthOf, settled } from '../core/records'
@@ -66,7 +66,6 @@ export type Live = {
   isInteractive: boolean // a person sees the session, in a terminal or in an app
   runsAsAgent: boolean
   hasPrompt: boolean // the conversation got its first prompt, or began a turn
-  hasRefused: boolean // the person was told how to turn the refusals off
   heardStop: boolean // `classic.Stop` was heard in this turn, which Claude Code passes over in some setups
   logo: string | null // the effort Claude Code's logo names, which --effort or a saved level set
   effort: string | null // the main conversation's, from its latest request
@@ -76,7 +75,7 @@ export type Live = {
 
 export const begin = (options: PluginOptions): Live => ({
   options, seen: nothingSeen(), offers: new Map(), book: NO_BOOK, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), waiting: new Map(), calls: new Map(), loops: new Map(),
-  isInteractive: false, runsAsAgent: false, hasPrompt: false, hasRefused: false, heardStop: false, logo: null, effort: null, turn: { isTyped: false, own: null }, count: 0,
+  isInteractive: false, runsAsAgent: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { isTyped: false, own: null }, count: 0,
 })
 
 /** A line for the person alone, where the session can show one. Never throws. */
@@ -194,5 +193,5 @@ export async function definitionsOf($: EngineInterface, live: Live, names: reado
 export async function sceneOf($: EngineInterface, live: Live, names: readonly string[] = []): Promise<Scene & Look> {
   const found = await look($, live)
   const known = await definitionsOf($, live, ['general-purpose', ...names, ...found.setup.reg.data.rules.keys()])
-  return { ...found, around: { ...aroundOf(live, found.world), define: name => known.get(name) ?? null }, delegates: delegates(found.world.options, live.runsAsAgent) }
+  return { ...found, around: { ...aroundOf(live, found.world), define: name => known.get(name) ?? null } }
 }

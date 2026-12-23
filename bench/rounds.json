@@ -1,38 +1,19 @@
 [
   {
-    "id": "plugin-off-plain",
-    "description": "Model Router with `delegation` off and the brief sent as it is, with no instruction to delegate",
+    "id": "plugin-on-plain",
+    "description": "Model Router with `delegation` on and the brief sent as it is, with no instruction to delegate",
     "plugin": true,
     "prompt": "plain",
     "patch": [
-      {
-        "file": ".claude-plugin/plugin.json",
-        "old": "\"default\": \"strict\",",
-        "new": "\"default\": \"off\","
-      },
       {
         "file": "hooks/core/setup.ts",
-        "old": "delegation: delegation === 'on' || delegation === 'off' ? delegation : 'strict'",
-        "new": "delegation: delegation === 'on' || delegation === 'strict' ? delegation : 'off'"
-      }
-    ],
-    "env": {}
-  },
-  {
-    "id": "plugin-reworded-plain",
-    "description": "Model Router with delegation at strict and the delegation note's spawn advice reworded: hand over reading, long checks and independent parts, do a quick change in the session",
-    "plugin": true,
-    "prompt": "plain",
-    "patch": [
-      {
-        "file": "hooks/core/notes.ts",
-        "old": "This replaces the Agent tool's own advice on when to spawn: hand to an agent whatever takes more than two tool calls (a search or a read across \"\n  + 'files, a change, a long check), and keep here the plan, the briefs, a look at what came back and the answer. A job that is one chain of steps goes to one agent.",
-        "new": "This replaces the Agent tool's own advice on when to spawn. Hand to an agent work that reads a lot (a search or a read across many files), a long check, and parts that don't depend on each other. Do a quick, targeted change here, and keep here a job whose steps share context. An agent starts without this conversation, and what it spends is billed on top of this session's, so hand it work only when what it reads or runs would otherwise fill this context. Keep here the plan, the briefs, a look at what came back and the answer.\"\n  + '"
+        "old": "chosen(options, 'delegation') === 'on'",
+        "new": "chosen(options, 'delegation') !== 'off'"
       },
       {
-        "file": "skills/route/SKILL.md",
-        "old": "Hand off whatever takes more than two tool calls (a search or a read across files, a change, a long check), and keep the plan, the briefs and the answer. One agent takes a job that is one chain of steps.",
-        "new": "Hand off work that reads a lot (a search or a read across many files), a long check, and parts that don't depend on each other. Do a quick, targeted change here, and keep here a job whose steps share context. Keep the plan, the briefs and the answer."
+        "file": ".claude-plugin/plugin.json",
+        "old": "\"default\": \"off\",\n      \"options\": [\n        \"off\",\n        \"on\"\n      ]",
+        "new": "\"default\": \"on\",\n      \"options\": [\n        \"off\",\n        \"on\"\n      ]"
       }
     ],
     "env": {}

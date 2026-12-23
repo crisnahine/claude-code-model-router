@@ -1,6 +1,6 @@
 // The pane in a terminal: the sign and the count, the ladder, the agents, and what the person can do. The list scrolls and the rest stays.
 import type { Elements, RenderElement } from 'claude-code'
-import { countPart, counts, ESTIMATES, handOff, inOrder, isOff, isUnfolded, moreOf, NO_AGENTS, notices, resting, runParts, sessionParts, timeOf, total } from './facts'
+import { countPart, counts, ESTIMATES, inOrder, isOff, isUnfolded, moreOf, NO_AGENTS, notices, resting, runParts, sessionParts, timeOf, total } from './facts'
 import type { Shown } from './facts'
 import { ladderLines, ladderOf, modelOf, routeOf } from './ladder'
 import type { Agent } from './ladder'
@@ -12,7 +12,7 @@ type Kit = Elements['terminal']
 
 const SHORT = 16 // with fewer rows than this, the pane is the count and one line for each agent
 const LEAST = 9 // with fewer than this, it has no buttons
-const FIXED = 15 // the rows of everything but the ladder, the notices and the list
+const FIXED = 14 // the rows of everything but the ladder, the notices and the list
 const NARROW = 52
 // The list's cards keep a column at their left for the pointer's bar, and the list one at its right for the scrollbar; the rest lines up with both.
 const [LEFT, BAR, RIGHT] = [2, 1, 3]
@@ -58,18 +58,6 @@ function agentRow(kit: Kit, agent: Agent, shown: Shown, width: number): RenderEl
   return ends(kit, [markPart(agent, shown), { text: agent.name }], [...runs, room, ...(width < NARROW ? [] : [{ text: '  ' }, ...figures(agent, shown.board?.now, false)])])
 }
 
-function handOffLine(kit: Kit, { board, look }: Shown, width: number): RenderElement[] {
-  const now = handOff(board)
-  if (!now) return []
-  const tint = now.isNear ? { color: 'warning' } : {}
-  if ('said' in now) return [line(kit, [{ text: now.said, ...tint, ...(now.isNear ? {} : { dim: true }) }], 'wrap')]
-  const [label, share] = width < NARROW ? ['Hand-off limit  ', `  ${now.percent}%`] : ["Claude's own work  ", `  ${now.percent}% of the hand-off limit`]
-  const cells = Math.max(6, Math.min(16, width - label.length - share.length))
-  const full = Math.round(cells * now.percent / 100)
-  const [on, off] = look === 'plain' ? ['=', '-'] : ['━', '─']
-  return [line(kit, [{ text: label, dim: true }, { text: on.repeat(full), ...tint }, { text: off.repeat(cells - full), color: 'subtle' }, { text: share, ...tint, ...(now.isNear ? {} : { dim: true }) }])]
-}
-
 function buttons(kit: Kit, shown: Shown): RenderElement {
   const { acts } = shown
   const rests = resting(shown)
@@ -110,13 +98,12 @@ export function terminalPane(kit: Kit, shown: Shown, columns = 80, rows = 40): R
     const head = [...title, ...(agents.length ? heads.find(parts => size(title) + size(parts) <= width) ?? heads.at(-1)! : [name])]
     const list = listOf(kit, shown, agentRow, { paddingLeft: LEFT, rowGap: 0 }, width)
     const [hasRoom, isFull] = [size(head) + 2 + size(state) <= width, rows < LEAST]
-    return page(kit, [ends(kit, head, hasRoom || isOff(shown) ? state : []), list ?? quiet(kit, NO_AGENTS), ...(handOff(board)?.isNear ? handOffLine(kit, shown, width) : []),
+    return page(kit, [ends(kit, head, hasRoom || isOff(shown) ? state : []), list ?? quiet(kit, NO_AGENTS),
       ...(isFull ? [] : [...said, buttons(kit, shown)])], list, 0)
   }
   const ladder = ladderOf(view, agents)
   const hasRoom = agents.length * 3 + ladder.rungs.length + (said.length && said.length + 1) + FIXED <= rows
   const list = listOf(kit, shown, agentCard, { paddingLeft: LEFT - BAR, rowGap: hasRoom ? 1 : 0 }, width)
-  const foot = [...handOffLine(kit, shown, width), ...(spent ? [quiet(kit, ESTIMATES)] : [])]
   const column = (children: RenderElement[]): RenderElement => kit.Box({ flexDirection: 'column', children })
   return page(kit, [
     column([ends(kit, [...title, name], state), line(kit, sessionParts(shown))]),
@@ -124,7 +111,7 @@ export function terminalPane(kit: Kit, shown: Shown, columns = 80, rows = 40): R
       : kit.Client({ key: 'ladder', module: './motion.ts', props: { ladder, width, look }, width, height: ladder.rungs.length }),
     ...(said.length ? [column(said)] : []),
     ...(list ? [ends(kit, countParts(agents, shown), sums), list] : isOff(shown) ? [] : [quiet(kit, NO_AGENTS)]),
-    ...(foot.length ? [column(foot)] : []),
+    ...(spent ? [quiet(kit, ESTIMATES)] : []),
     buttons(kit, shown),
   ], list, 1)
 }

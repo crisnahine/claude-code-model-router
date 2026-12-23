@@ -1,6 +1,6 @@
 // The main conversation's prompts and turns, and each agent's requests.
 import type { ClassicResultOf, EngineInterface, PromptSubmitInput, SessionStartInput, TurnStartInput, TurnStepInput, TurnStepResult } from 'claude-code'
-import { asking, atPrompt, atStop, compacted, heldEffort, unread } from '../core/book'
+import { asking, atPrompt, atStop, compacted, delegates, heldEffort, unread } from '../core/book'
 import type { Book } from '../core/book'
 import { isEffort } from '../core/levels'
 import { notices } from '../core/notes'
@@ -70,8 +70,7 @@ export async function mainTurn($: EngineInterface, live: Live, counter: Counter)
   live.turn = { isTyped: live.turn.isTyped, own: null }
   await load($, live)
   void dropGone($, live)
-  const { delegates, world } = await sceneOf($, live)
-  counter.mode = !delegates ? 'off' : world.options.delegation === 'strict' ? 'strict' : 'on'
+  counter.isOn = delegates((await look($, live)).world.options, live.runsAsAgent)
 }
 
 export function agentTurn($: EngineInterface, live: Live, agentId: string, { text }: TurnStartInput): void {

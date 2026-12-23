@@ -14,7 +14,7 @@ import type { Session } from './store'
 const WEEK = 7 * 86_400_000
 const ROUTE = 'model-router:route'
 const MODLESS = "Model Router runs from settings hooks here, since its mod isn't loaded: your organization may allow only its own mods. Each agent's model and effort, your limits and the check "
-  + 'before finishing work as usual. The pane, the session check, the note that hands work to agents and the hold on agents already running need the mod.'
+  + 'before finishing work as usual. The pane, the session check, the note about agents and the hold on agents already running need the mod.'
 
 // Text Claude Code writes itself or delivers for another session comes as a prompt too.
 const DELIVERED = /^\s*Another Claude session sent a message:\s*<(?:teammate|cross-session)-message/
@@ -91,14 +91,10 @@ export async function onSkill(hook: Hook): Promise<Answer> {
   return refused ? { deny: refused } : null
 }
 
-/** The conversation lost its earlier messages. A session that isn't told to delegate gets its table again at once. */
+/** The conversation lost its earlier messages, and what it was told with them. */
 export async function onCompact(hook: Hook): Promise<Answer> {
-  const found = await look(hook)
-  const scene = await sceneOf(hook, found)
-  return { said: await tell(hook, was => {
-    const book = compacted(was.book)
-    return scene.delegates ? { book, said: [] } : atPrompt(book, scene, { text: '', isPersons: false, isReport: false }, [])
-  }) }
+  await hook.store.edit(was => ({ ...seen(hook, was), isOpen: true, book: compacted(was.book) }))
+  return null
 }
 
 /** Claude is about to finish: what its agents changed gets a check first. */

@@ -57,7 +57,7 @@ test('a switch says whether it lasts', () => {
 
 test('the policy names each level, what an unnamed call to an agent runs on, and what is not in use', () => {
   const text = policyText(setup({ max_tier: 'opus' }), [call('general-purpose'), call('Explore'), call('odd | name')])
-  assert.match(text, /^Routing: \*\*auto\*\*\. Cap: \*\*opus\*\*\. Models in use: haiku, sonnet and opus \(not in use: fable\)\. Delegation: \*\*strict\*\*\./)
+  assert.match(text, /^Routing: \*\*auto\*\*\. Cap: \*\*opus\*\*\. Models in use: haiku, sonnet and opus \(not in use: fable\)\. Delegation: \*\*off\*\*\./)
   assert.match(text, /\| lookup \| haiku \| medium \|\n\| standard \| sonnet \| medium \|\n\| complex \| opus \| high \|/)
   assert.match(text, /\| general-purpose \| sonnet \| medium \|\n\| Explore \| haiku \| medium \|\n\| not a plain name \|.*$/)
   assert.match(policyText(setup(), []), /Cap: \*\*none\*\*\. Models in use: haiku, sonnet, opus and fable\. Delegation/)

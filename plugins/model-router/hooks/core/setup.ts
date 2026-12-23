@@ -21,10 +21,10 @@ export function switchesOf(options: Readonly<Record<string, unknown>>, switched:
   Pick<Options, 'mode' | 'savedMode' | 'delegation' | 'sessionCheck' | 'verifyGate'> {
   const mode = (value: string | null): string | null => (value === 'auto' || value === 'off' ? value : null)
   const savedMode = mode(chosen(options, 'routing_mode')) ?? 'auto'
-  const delegation = chosen(options, 'delegation')
   return {
-    mode: mode(switched) ?? savedMode, savedMode, delegation: delegation === 'on' || delegation === 'off' ? delegation : 'strict',
-    sessionCheck: chosen(options, 'session_check') === 'off' ? 'off' : 'ask',
+    mode: mode(switched) ?? savedMode, savedMode,
+    delegation: chosen(options, 'delegation') === 'on' ? 'on' : 'off',
+    sessionCheck: chosen(options, 'session_check') === 'ask' ? 'ask' : 'off',
     verifyGate: !['false', '0', 'no', 'off'].includes(chosen(options, 'verify_gate') ?? ''),
   }
 }

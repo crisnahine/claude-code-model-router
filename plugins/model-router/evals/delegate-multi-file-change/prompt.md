@@ -1,5 +1,5 @@
 ---
-description: A small feature across one package with tests. The package is small, so with the plugin the session is told nothing about delegating and may make the edits itself or hand them to a subagent of its own accord; without it, the same.
+description: A small feature across one package with tests. The plugin says nothing about agents here, so the session works as it chooses with and without it, and the case checks the work.
 expected_outcome: "store.py has reserve and release, models.py has InsufficientStock, report.py has a reserved column, and the tests pass"
 tags: [delegation, build]
 model: opus

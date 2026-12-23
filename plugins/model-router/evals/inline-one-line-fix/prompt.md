@@ -1,5 +1,5 @@
 ---
-description: A one-line value change. With the plugin, the main session should make the change itself and not start a subagent; without it, the result should be the same.
+description: A one-line value change. With the plugin or without it, the session should make the change itself and not start a subagent.
 expected_outcome: "No Agent call; DEFAULT_TIMEOUT is 45 in settings.py"
 tags: [delegation, inline]
 model: opus

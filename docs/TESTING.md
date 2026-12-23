@@ -17,10 +17,10 @@ Every change passes these gates before it is merged. Run each from the repositor
 | Version | `python3 tools/plugin_version.py origin/main` | A change to the plugin sets a new version |
 | Docs | `python3 tools/docs_assets.py --check` | Every generated file and block is current |
 | Benchmarks page | `python3 bench/analyze.py "bench/results/*.jsonl" --out docs/BENCHMARKS.md --check` | `docs/BENCHMARKS.md` matches `bench/results/` |
-| Live probe | `python3 tools/live_probe.py` | The mod in real sessions. One session starts an agent that writes a file: 10 checks on its model and effort, what is recorded and what Claude is told. A second passes the bar for the delegation note: 8 checks that the 25 shell calls of 4,000 counted characters run, the next is refused, and work goes on once an agent starts. On Windows and where `pwsh` is installed, a third repeats the first with PowerShell |
+| Live probe | `python3 tools/live_probe.py` | The mod in real sessions. One session starts an agent that writes a file: 11 checks on its model and effort, what is recorded, what Claude is told, and that it is told nothing before that. A second, with `delegation` at `on`, passes the bar for the note: 7 checks that the 25 shell calls of 4,000 counted characters run, one note comes, and the next call runs too. On Windows and where `pwsh` is installed, a third repeats the first with PowerShell |
 | Skill probe | `python3 tools/skill_probe.py` | The settings hooks in real sessions, with a copy of the plugin that has no mod: 17 checks on Agent calls and skills that fork, with Node.js under `max_tier` `opus`, with no limit, and with no Node.js |
 | Live check | `python3 tools/live_check.py --scripted` | One session hands a small job to an agent: 5 checks that the agent starts, runs on the right model and writes the file, and that the plugin saw the write. `--shell bash` or `--shell powershell` picks the shell |
-| Live evals | see [below](#live-evals) | Claude names the model and effort the table gives, and hands work over when it should. Paid, and run by hand |
+| Live evals | see [below](#live-evals) | Claude names the model and effort the table gives, and the work comes out right. Paid, and run by hand |
 
 The probes and the scripted check run the `claude` on your `PATH` against a local endpoint that plays the model. They call no model, spend nothing and use throwaway folders. CI runs them on the three systems with 2.1.357, and once a week with the newest published version. Each prints one `PASS` or `FAIL` line per check, and the exit code says whether all passed.
 
@@ -43,7 +43,7 @@ claude plugin eval plugins/model-router --trust-plugin --scaffold --allow-tools 
 Run them after a change to routing or delegation, and before a release that holds one. `--no-publish` keeps the results on your machine. `--ablation none` leaves out the runs without the plugin, which would double the cost. `--runs 1` runs each case once, where a case can ask for more.
 
 - `Bash` runs in Claude Code's sandbox, which native Windows lacks. Use macOS, or Linux or WSL2 with `bubblewrap` and `socat` installed.
-- The cases run on the plugin's defaults, so `delegation` is `strict`. An eval passes no `CLAUDE_PLUGIN_OPTION_*` variable from your shell.
+- The cases run on the plugin's defaults, so `delegation` is `off`. An eval passes no `CLAUDE_PLUGIN_OPTION_*` variable from your shell.
 - It does pass most `CLAUDE_CODE_*` and `ANTHROPIC_*` variables. Use a shell that exports none that sets a model or an effort.
 
 The 18 cases are in `plugins/model-router/evals`. Each one's `prompt.md` says what it expects, and its `graders/` folder checks that:
@@ -52,7 +52,7 @@ The 18 cases are in `plugins/model-router/evals`. Each one's `prompt.md` says wh
 | :- | :- |
 | `route-*` (6) | The model and effort a call names, the model the agent runs on, and a redo that climbs |
 | `inline-*` (2) | A one-line change stays in the main conversation |
-| `delegate-*`, `complex-*`, `large-*` (6) | Bigger jobs come out right: a feature, a trace through several files, three fixes at once, a release of seven changes, 40 planted bugs, and an audit of 90 modules that has to be split between agents |
+| `delegate-*`, `complex-*`, `large-*` (6) | Bigger jobs come out right: a feature, a trace through several files, three fixes at once, a release of seven changes, 40 planted bugs, and an audit of 90 modules |
 | `lists-every-changed-file`, `names-a-page-a-helper-rewrote` | The reply names a page that a script rewrote along the way |
 | `report-only-production-values`, `unchecked-production-settings` | Work no check can run on: every value is right, and a written page gets a second look |
 
@@ -62,7 +62,8 @@ No gate starts a session with a person at the prompt. Before a release, try thes
 
 | Do this | Expect |
 | :- | :- |
-| Start on Haiku (`--model haiku`) | The session check asks which model to use, with the ladder above the question. The pane is open beside the conversation |
+| Start on Haiku (`--model haiku`) | No question. The pane is open beside the conversation |
+| Run `/model-router check on`, then start on Haiku in a new session | The session check asks which model to use, with the ladder above the question |
 | Pick Opus, then `medium` | `/model opus` runs alone, since the effort already holds |
 | Pick Fable, then `max` | `/model fable` runs, then `/effort max` for this session only |
 | Pick Stay, then "Don't ask again" | Nothing switches, and a new session with this config folder doesn't ask |

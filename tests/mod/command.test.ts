@@ -21,7 +21,7 @@ function session({ options = {}, model, ...more }: { options?: Record<string, st
   const did = person($, { model })
   const live = begin(options)
   live.isInteractive = true
-  const desk: Desk = { routes: new Map(), calls: new Map(), seen: new Map(), gauge: () => undefined, routing: () => true, sent: {} }
+  const desk: Desk = { routes: new Map(), calls: new Map(), seen: new Map(), routing: () => true, sent: {} }
   const run = async (args = ''): Promise<string> => (await runCommand($, live, desk, args)).text
   return { $, store, did, live, desk, run }
 }

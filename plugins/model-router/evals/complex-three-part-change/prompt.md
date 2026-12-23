@@ -1,5 +1,5 @@
 ---
-description: Three independent fixes, each with its own failing tests. The repository is far below the 200,000 line, so with the plugin the session is told nothing about delegating and works as it chooses; without it, the same. The case checks the work.
+description: Three independent fixes, each with its own failing tests. The plugin says nothing about agents here, so the session works as it chooses with and without it, and the case checks the work.
 expected_outcome: "All three packages fixed and every test passing"
 tags: [delegation, parallel]
 model: opus

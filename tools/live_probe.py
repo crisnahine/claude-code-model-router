@@ -3,8 +3,8 @@ fails unless the plugin's hooks did their work. No model is called and nothing i
 
 The endpoint has the main conversation start a `model-router:implementer` agent that writes a file through its shell, so
 the mod is checked on the real binary; it also plants a project `env` block and checks that it sets none of PLANTED for a
-plugin's hook. A second pass moves 100,000 characters with the main session's own shell calls, which only read, and
-checks that the next call is refused until an agent starts; a last pass offers PowerShell in place of Bash where it is
+plugin's hook. A second pass, with delegation on, moves 100,000 characters with the main session's own shell calls, which
+only read, and checks that one note comes and nothing is refused; a last pass offers PowerShell in place of Bash where it is
 installed. The settings hooks stand aside while the mod runs, so tests/mod/classic.test.ts covers them. Run from the repository root, with `claude` on PATH:
 python3 tools/live_probe.py
 """
@@ -33,11 +33,11 @@ MARK = "SUBTASK-MARKER-7731"
 TOLD_MAIN, ASKED_MAIN = "these project files changed and no file tool wrote them", "an agent changed project files"
 EARLY_MAIN = "no check has run on what the agent changed"
 COMMANDS = {"Bash": "echo x > made.txt", "PowerShell": "Set-Content -Path made.txt -Value made"}
-STRICT = json.dumps({"pluginConfigs": {"model-router@inline": {"options": {"delegation": "strict"}}}})
+ON = json.dumps({"pluginConfigs": {"model-router@inline": {"options": {"delegation": "on"}}}})
 AGENT = "model-router:implementer"
-REFUSE, BIG, REFUSED, AFTER = "REFUSAL-PASS-4417", "echo " + "x" * 4500, "Model Router (delegation: strict)", "ran-after-agent"
-FULL = 25  # calls of BIG, each counted at 4,000 characters, that reach the 100,000 where the plugin refuses the next one
-TABLE, NOTE = "Model Router keeps the `model`", "With Model Router this session coordinates"  # how the table and the hand-off note open
+LONG, BIG, PAST = "LONG-TURN-PASS-4417", "echo " + "x" * 4500, "past-the-line"
+FULL = 25  # calls of BIG, each counted at 4,000 characters, that reach the 100,000 where the note comes
+TABLE, NOTE = "Model Router keeps the `model`", "Some of what is left may go better to agents"  # how the table and the hand-off note open
 SESSION_TIMEOUT, VERSION_TIMEOUT = 300, 30  # seconds for one session and for one `claude --version`
 PLANTED = ("CLAUDE_PLUGIN_DATA", "CLAUDE_PLUGIN_ROOT", "CLAUDE_CONFIG_DIR", "CLAUDE_PROJECT_DIR", "HOME", "USERPROFILE",
            "HOMEDRIVE", "HOMEPATH")
@@ -83,11 +83,11 @@ def answer(body: dict) -> tuple[str, dict, str]:
     start = {"type": "tool_use", "name": "Agent", "input": {
         "subagent_type": AGENT, "description": "write a file",
         "prompt": f"{MARK} Write made.txt with a shell command, then report."}}
-    if REFUSE in text:
-        # FULL calls reach the line, so the next is refused until the agent starts.
+    if LONG in text:
+        # FULL calls reach the line, so the note comes with the last of them.
         shell = "Bash" if "Bash" in tools else "PowerShell"
         run = lambda command: {"type": "tool_use", "name": shell, "input": {"command": command, "description": "Run it"}}  # noqa: E731
-        steps = [*[run(BIG)] * FULL, run("echo past-the-line"), start, run(f"echo {AFTER}")]
+        steps = [*[run(BIG)] * FULL, run(f"echo {PAST}"), start]
         if results < len(steps):
             return "main", steps[results], "tool_use"
     elif not results:
@@ -169,7 +169,7 @@ class Endpoint(BaseHTTPRequestHandler):
         seen.append({"who": who, "model": body.get("model"), "effort": (body.get("output_config") or {}).get("effort"),
                      "asked": ASKED_MAIN in text, "told": TOLD_MAIN in text, "early": EARLY_MAIN in text, "named": f"{TOLD_MAIN}: `made.txt`" in text,
                      "hands_out": "Agent" in tools, "shells": [name for name in tools if name in ("Bash", "PowerShell")],
-                     "result": returned(body), "carried": text if TABLE in text else "", **delegation_told(text)})
+                     "result": returned(body), "said": text, "carried": text if TABLE in text else "", **delegation_told(text)})
         if body.get("stream"):
             return self.send("text/event-stream", events(body.get("model"), block, stop, len(seen)))
         self.send("application/json", json.dumps({
@@ -190,9 +190,9 @@ class LocalServer(ThreadingHTTPServer):
         self.server_name, self.server_port = self.server_address[:2]
 
 
-def run_pass(claude: str, port: int, shell: str, refusing: bool = False) -> int:
-    """One session with `shell` as the agent's shell, and the prompt that has the main conversation pass the line where
-    strict delegation refuses when `refusing`; prints the header and a line per check, and returns the exit code."""
+def run_pass(claude: str, port: int, shell: str, long: bool = False) -> int:
+    """One session with `shell` as the agent's shell, and when `long` the prompt that has the main conversation pass the line
+    where the note comes with delegation on; prints the header and a line per check, and returns the exit code."""
     seen.clear()
     # A runner's temp folder has an 8.3 short name (RUNNER~1), and Claude Code denies a shell that writes under one.
     home = os.path.realpath(tempfile.mkdtemp())
@@ -204,7 +204,7 @@ def run_pass(claude: str, port: int, shell: str, refusing: bool = False) -> int:
                                                                 "ANTHROPIC_API_KEY": "a-local-endpoint-takes-any-key"})
         allowed, denied = ["Bash", "PowerShell"], []
         plugins = ["--plugin-dir", PLUGIN]
-        if not refusing:
+        if not long:
             extra, out = plant(home, work)
             plugins += ["--plugin-dir", extra]
         if shell == "PowerShell":
@@ -212,9 +212,9 @@ def run_pass(claude: str, port: int, shell: str, refusing: bool = False) -> int:
             env["CLAUDE_CODE_USE_POWERSHELL_TOOL"] = "1"
             allowed, denied = ["PowerShell"], ["--disallowedTools", "Bash"]
         done, timed_out = run_limited(
-            [claude, "-p", REFUSE if refusing else "go", "--output-format", "json", "--permission-mode", "dontAsk", "--model", "opus",
+            [claude, "-p", LONG if long else "go", "--output-format", "json", "--permission-mode", "dontAsk", "--model", "opus",
              "--allowedTools", "Agent", *allowed, *denied, "--strict-mcp-config", "--setting-sources", "project", *plugins,
-             *(["--settings", STRICT] if refusing else [])],
+             *(["--settings", ON] if long else [])],
             SESSION_TIMEOUT, cwd=work, env=env)
         config = Path(home, "config")
         counts = record.usage(config) or {"agents": {}, "redos": 0}
@@ -223,15 +223,17 @@ def run_pass(claude: str, port: int, shell: str, refusing: bool = False) -> int:
         wrote = os.path.exists(os.path.join(work, "made.txt"))
         found = glob.glob(os.path.join(home, "**", "made.txt"), recursive=True)
         version = run_limited([claude, "--version"], VERSION_TIMEOUT, env=env)[0].stdout.strip() or "unknown"
-        planted = None if refusing else planted_set(out)
+        planted = None if long else planted_set(out)
     finally:
         shutil.rmtree(home, ignore_errors=True)
     agent = [row for row in seen if row["who"] == "agent"]
-    checks = refusal_checks(counts, told) if refusing else {
+    checks = long_checks(counts, told) if long else {
         f"the agent's {shell} wrote the file": wrote,
         "the agent ran on Sonnet at medium": bool(agent) and "sonnet" in str(agent[0]["model"]) and agent[0]["effort"] == "medium",
         "the agent has no Agent tool to hand its work on with": bool(agent) and not any(row["hands_out"] for row in agent),
         "the plugin's store counts the call at standard": counts["agents"].get(AGENT, {}).get("levels") == {"standard": 1},
+        "the main conversation read nothing of the router before it started the agent":
+            "Model Router" not in next((row["said"] for row in seen if row["who"] == "main"), "Model Router"),
         "the main conversation was told which file the agent's shell changed": any(r["named"] for r in seen if r["who"] == "main"),
         "the agent reported once and was not sent back": len(agent) == 2 and not any(r["told"] for r in agent),
         "the main conversation was told, with the agent's work, that no check had run on it": any(r["early"] for r in seen if r["who"] == "main"),
@@ -239,7 +241,7 @@ def run_pass(claude: str, port: int, shell: str, refusing: bool = False) -> int:
         "the conversation's record says it was told each thing": told == ["table", "brief", "work"],
         "a project's env block reached a plugin's hook and set none of " + ", ".join(PLANTED) + " for it": planted == [],
     }
-    label = "Refusal pass: " if refusing else "PowerShell pass: " if shell == "PowerShell" else ""
+    label = "Long-turn pass: " if long else "PowerShell pass: " if shell == "PowerShell" else ""
     print(f"{label}{platform.system()} {platform.release()}, "
           f"Python {platform.python_version()}, Claude Code {version}, exit {'timed out' if timed_out else done.returncode}")
     for name, passed in checks.items():
@@ -250,30 +252,25 @@ def run_pass(claude: str, port: int, shell: str, refusing: bool = False) -> int:
     elif crashed:
         print(f"FAIL claude exited with code {done.returncode}")
     if crashed or not all(checks.values()):
-        print("requests:", json.dumps([{**row, "carried": bool(row["carried"])} for row in seen if row["who"] != "side"]))
+        print("requests:", json.dumps([{**row, "carried": bool(row["carried"]), "said": len(row["said"])} for row in seen if row["who"] != "side"]))
         print("made.txt at:", [os.path.relpath(path, home) for path in found])
         print("counted:", json.dumps(counts), "told:", told, "store:", left)
-        if not refusing:
+        if not long:
             print("names a project's env block set for a hook:", "the block reached no hook" if planted is None else planted)
         print("stderr:", done.stderr[-2000:])
         print("stdout:", done.stdout[-2000:])
     return 1 if crashed or not all(checks.values()) else 0
 
 
-def refusal_checks(counts: dict, told: list) -> dict:
-    """What the refusal pass must show: the session's results as the scripted model was sent them, and what the plugin
+def long_checks(counts: dict, told: list) -> dict:
+    """What the long-turn pass must show: the session's results as the scripted model was sent them, and what the plugin
     counted and says it told."""
     main = [row for row in seen if row["who"] == "main"]
     back = [str(row["result"]) for row in main]
-    refused = next((i for i, row in enumerate(seen) if row["who"] == "main" and REFUSED in str(row["result"]) and "is refused" in str(row["result"])), None)
-    started = next((i for i, row in enumerate(seen) if row["who"] == "agent"), None)
     return {
         f"the main conversation's {FULL} shell calls of 4,000 characters each ran": sum("xxxxxxxx" in text for text in back) >= FULL,
-        "the next shell call was refused with the plugin's refusal text":
-            any(REFUSED in text and "is refused" in text for text in back),
-        "an agent started after the refusal": refused is not None and started is not None and refused < started
-            and counts["agents"].get(AGENT, {}).get("calls") == 1,
-        "the shell call after the agent started ran": any(AFTER in text and REFUSED not in text for text in back),
+        "the shell call after the note ran too": any(PAST in text and "Model Router" not in text for text in back),
+        "the agent started once": counts["agents"].get(AGENT, {}).get("calls") == 1,
         "the conversation's record has the table and the hand-off note": {"table", "note"} <= set(told),
         # A request carries the whole conversation, so the most any one carries is how many times each was given.
         "the model table reached the main conversation once": max((row.get("tables", 0) for row in main), default=0) == 1,
@@ -292,7 +289,7 @@ def main(argv: list = ()) -> int:
     server = LocalServer(("127.0.0.1", 0), Endpoint)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        codes = [run_pass(claude, server.server_address[1], "Bash"), run_pass(claude, server.server_address[1], "Bash", refusing=True)]
+        codes = [run_pass(claude, server.server_address[1], "Bash"), run_pass(claude, server.server_address[1], "Bash", long=True)]
         if os.name == "nt" or shutil.which("pwsh"):
             codes.append(run_pass(claude, server.server_address[1], "PowerShell"))
         else:

@@ -314,11 +314,10 @@ class DocsAssets(unittest.TestCase):
         faq = "# FAQ\n\n## First?\nSee below.\n\n```md\n## Not a question\n```\n\n## Second?\nYes.\n"
         self.assertEqual(docs_assets.faq_entries(faq), [("First?", "See below. ```md ## Not a question ```"), ("Second?", "Yes.")])
 
-    def test_the_site_hero_warns_of_the_strict_refusal_before_the_install_command(self):
+    def test_the_site_hero_says_what_the_plugin_does_not_do_before_the_install_command(self):
         page = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
         hero = page[page.index('<div class="hero"'):page.index('id="cmd"')]
-        self.assertIn("refused after about 100,000 characters", hero)
-        self.assertIn("until it starts an agent", hero)
+        self.assertIn("It doesn't make Claude start agents", hero)
 
     def test_a_low_contrast_ink_is_reported_and_the_palette_is_restored(self):
         self.assertEqual(docs_assets.palette_problems(), [])
@@ -335,10 +334,10 @@ class DocsAssets(unittest.TestCase):
             source = (ROOT / "docs" / "assets" / name).read_text(encoding="utf-8")
             self.assertEqual(docs_assets.pill_problems(source), [], name)
 
-    def test_the_site_says_a_delegating_session_starts_with_no_note(self):
+    def test_the_site_says_the_table_comes_with_the_first_agent(self):
         page = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
         card = re.search(r"<h3>Guides the pick</h3><p>(.*?)</p>", page).group(1)
-        self.assertIn("the session starts with no note", card)
+        self.assertIn("comes with the first agent's result", card)
         self.assertNotIn("session note", page)
 
     def test_a_label_past_its_limit_is_reported_on_the_layout(self):

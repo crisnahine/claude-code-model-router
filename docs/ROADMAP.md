@@ -14,7 +14,6 @@ What isn't done yet.
 - Route a call where the session's model is unknown and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` is set with no `CLAUDE_CODE_SUBAGENT_MODEL`. It goes through as it is and runs on the session's model.
 - Make the table and the calls agree in a Haiku session whose override file moves `standard` to a stronger model. The table names that model for everyday work. A call that names it is held to Haiku, and only a call that names no model runs on it.
 - Count a call that names Haiku at `high` above lookup. It runs as named, and `/model-router usage` shows it as a lookup.
-- Widen the per-call count once a round shows a one-line fix in a long file still stays inline. Each call counts at most 4,000 characters toward the 100,000 line, so a session that reads a large task in under 25 calls gets no delegation note.
 - Three levers for delegated work have no measurement yet. One is Haiku at `medium` for standard work in cost-first setups, the cheapest in a small experiment, and slower than a session with no plugin. The others are a cap on long stress-test loops inside agents, and Sonnet for the hard task classes only.
 
 ## Where mods are blocked

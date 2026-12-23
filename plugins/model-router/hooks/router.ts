@@ -14,7 +14,7 @@ import type { Live } from './mod/live'
 import { answered, closedRequest, isLimited } from './mod/requests'
 import { spawn } from './mod/spawns'
 import { refresh } from './mod/status'
-import { canStartAgent, FETCHER, isOwn, toolCall } from './mod/tools'
+import { FETCHER, isOwn, toolCall } from './mod/tools'
 import { afterTurn, agentStep, agentTurn, beforePrompt, beforeStop, mainStep, mainTurn, notRead, opened } from './mod/turns'
 import { drawAnswer, drawCall, drawPane, drawQuestion, drawStatus, labelled } from './view/draw'
 import type { Acts } from './view/facts'
@@ -26,15 +26,10 @@ function afterwards($: EngineInterface, task: () => Promise<unknown>): void {
   } catch {}
 }
 
-/** The pane shows no count toward a refusal while the main conversation can't start an agent, since none can come. */
-async function seeAgents($: EngineInterface, desk: Desk): Promise<void> {
-  desk.agentless = !await canStartAgent($)
-}
-
 /** What a person at the prompt gets as the session opens: the status line, the view and the session check. */
 async function greet($: EngineInterface, live: Live, desk: Desk): Promise<void> {
   refresh($, live, desk)
-  await Promise.all([seeAgents($, desk), askAtStart($, live, desk), openAtStart($, desk)])
+  await Promise.all([askAtStart($, live, desk), openAtStart($, desk)])
 }
 
 /** What the pane's buttons do. Each is drawn again by what it changed. */
@@ -50,8 +45,7 @@ function actsOf($: EngineInterface, live: Live, desk: Desk): Acts {
 export const register: Register = (on, options) => {
   const live = begin(options)
   const counter = new Counter()
-  let isResting = false // a turn of the main conversation ended and none has started since
-  const desk: Desk = { routes: new Map(), calls: live.calls, seen: new Map(), gauge: () => counter.gauge(isResting), routing: () => switches(live).mode === 'auto', sent: {} }
+  const desk: Desk = { routes: new Map(), calls: live.calls, seen: new Map(), routing: () => switches(live).mode === 'auto', sent: {} }
 
   on('session.start', async ($, e, next) => {
     const done = await next(e)
@@ -98,21 +92,15 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  on('tool.call', ($, e, next) => {
-    const agent = e.tool === 'Agent' ? (e as { subagent_type?: string }).subagent_type : undefined
-    // A fork runs on the session's own model, so it is no hand-off, and neither is a page read or another mod's call.
-    const isHandOff = e.tool === 'Agent' && isOwn(e.agentId, next) && agent !== 'fork' && agent !== FETCHER
-    return counter.holding(isHandOff, e.tool_use_id, () => toolCall($, live, counter, e, next))
-  }).catch(($, e, next) => next(e))
+  on('tool.call', ($, e, next) => toolCall($, live, counter, e, next)).catch(($, e, next) => next(e))
 
-  on('agent.spawn', ($, e, next) => {
-    const isHandOff = !e.fork && isOwn(e.parentAgentId, next) && e.subagentType !== FETCHER
-    return counter.spawning(isHandOff, e.tool_use_id || (e.workflow ? 'workflow' : ''), async () => {
-      await wake($, live)
-      const done = await spawn($, live, desk, e, next)
-      refresh($, live, desk)
-      return done
-    })
+  on('agent.spawn', async ($, e, next) => {
+    await wake($, live)
+    const done = await spawn($, live, desk, e, next)
+    // A fork runs on the session's own model, so it is no hand-off, and neither is a page read or another mod's call.
+    if (done?.deny === undefined && !e.fork && isOwn(e.parentAgentId, next) && e.subagentType !== FETCHER) counter.restart()
+    refresh($, live, desk)
+    return done
   }).catch(($, e, next) => next(e))
 
   on('turn.start', async ($, e, next) => {
@@ -122,8 +110,6 @@ export const register: Register = (on, options) => {
       woke(desk, e.agentId, Date.now())
       refresh($, live, desk)
     } else {
-      isResting = false
-      if (live.isInteractive) afterwards($, () => seeAgents($, desk))
       await mainTurn($, live, counter)
     }
     return next(e)
@@ -132,7 +118,6 @@ export const register: Register = (on, options) => {
   on('turn.step', async function* ($, e, next) {
     const { agentId } = e
     if (agentId === undefined) {
-      counter.stepped()
       mainStep($, live, e)
       return yield* next(e)
     }
@@ -152,7 +137,6 @@ export const register: Register = (on, options) => {
       refresh($, live, desk)
       return next(e)
     }
-    isResting = true
     const done = await next(e)
     if (e.reason === 'answer') await afterTurn($, live)
     refresh($, live, desk)

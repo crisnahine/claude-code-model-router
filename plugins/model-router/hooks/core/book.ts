@@ -1,7 +1,7 @@
 // What one conversation has on record, and what Claude reads in it as each thing happens. Nothing here does I/O: each function gives
 // the record as it stands after.
 import { above, isEffort } from './levels'
-import { BRIEF, FIRST_AGENT, firstTop, handOff, namedNote, stagesNote, tableOf } from './notes'
+import { FIRST_AGENT, firstTop, handOff, namedNote, stagesNote, tableOf } from './notes'
 import type { Around } from './notes'
 import { NO_RUNS } from './records'
 import type { Runs } from './records'
@@ -85,7 +85,7 @@ export const compacted = (book: Book): Book => ({ ...book, told: book.told.note 
 
 /** The prompt that carried what `before` still had to say was kept out, so all of that waits again. */
 export const unread = (book: Book, before: Book): Book =>
-  book.lines.reduce(later, { ...book, told: before.told, lines: before.lines, work: { ...book.work, warned: before.work.warned ?? 0 } })
+  book.lines.reduce(later, { ...book, lines: before.lines, work: { ...book.work, warned: before.work.warned ?? 0 } })
 
 /** A short mark of a text, which another text doesn't share. */
 function markOf(text: string): string {
@@ -97,13 +97,13 @@ function markOf(text: string): string {
   return `${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}`
 }
 
-/** Whether the session is told to hand its work to agents: not where one model is forced on all of them, nor in a session that runs as
- *  an agent (`--agent`, or a teammate in a pane of its own), which has that agent's job. */
-export const delegates = ({ mode, delegation, force }: Options, runsAsAgent: boolean): boolean => mode === 'auto' && delegation !== 'off' && !force && !runsAsAgent
+/** Whether the session gets the note about handing work to agents: not where one model is forced on all of them, nor in a session that
+ *  runs as an agent (`--agent`, or a teammate in a pane of its own), which has that agent's job. */
+export const delegates = ({ mode, delegation, force }: Options, runsAsAgent: boolean): boolean => mode === 'auto' && delegation === 'on' && !force && !runsAsAgent
 
 export type Said = { book: Book; said: string[] }
 /** The main conversation as it stands. `around` names the model it asked for as of now. */
-export type Scene = { setup: Setup; around: Around; now: number; delegates: boolean }
+export type Scene = { setup: Setup; around: Around; now: number }
 
 /** What waits to be said, and with an agent's work back and no agent still out, that nothing has checked it. */
 function waiting(book: Book, { setup, now }: Scene, isBack: boolean): Said {
@@ -121,22 +121,16 @@ function owedTable(book: Book, { setup, around }: Scene): Said {
 }
 
 export type Prompt = { text: string; isPersons: boolean; isReport: boolean }
-/** A prompt enters the main conversation: the person's own, an agent's report (`isReport`), or another's. A session that isn't told to
- *  delegate has the table from its first. */
+/** A prompt enters the main conversation: the person's own, an agent's report (`isReport`), or another's. The table waits for the first
+ *  agent, so a session that starts none reads nothing of the router's. */
 export function atPrompt(before: Book, scene: Scene, { text, isPersons, isReport }: Prompt, others: readonly string[]): Said {
-  const { setup, around, delegates } = scene
+  const { setup, around } = scene
   const { reg, input: { options } } = setup
   if (options.mode !== 'auto') return { book: before, said: [] }
-  let { book, said } = waiting(isPersons ? asking(before, reg, text) : before, scene, isReport)
-  const { asked } = book
+  const { book, said } = waiting(isPersons ? asking(before, reg, text) : before, scene, isReport)
   const named = isPersons ? namedModel(reg, text) : null
-  const note = named && namedNote(setup, { ...around, asked }, named, others)
-  if (note) said = [...said, note]
-  if (delegates) return { book, said }
-  const table = owedTable(book, { ...scene, around: { ...around, asked } })
-  said = [...said, ...table.said]
-  if (!book.told.brief) said = [...said, BRIEF]
-  return { book: { ...table.book, told: { ...table.book.told, brief: true } }, said }
+  const note = named && namedNote(setup, { ...around, asked: book.asked }, named, others)
+  return { book, said: note ? [...said, note] : said }
 }
 
 /** An Agent or a Workflow call of the main conversation answered. `isBack`: the agent's work came back with it. */
@@ -153,9 +147,9 @@ export function atResult(before: Book, scene: Scene, { agent, isBack }: { agent:
   return { book: table.book, said: [...said, ...table.said] }
 }
 
-/** The note that hands the session's work to agents, or null where it had its one and no refusal follows. */
+/** The note about handing work to agents, once in a conversation. */
 export function atHandOff(book: Book, { setup, around }: Scene, acted: boolean): Said {
-  if (book.told.note && setup.input.options.delegation !== 'strict') return { book, said: [] }
+  if (book.told.note) return { book, said: [] }
   const held = firstTop(setup, around)
   const mark = markOf(tableOf(setup, held))
   return { book: { ...book, told: { table: mark, brief: true, note: true } }, said: [handOff(setup, held, acted, book.told.table !== mark)] }

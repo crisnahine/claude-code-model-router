@@ -37,7 +37,7 @@ The policy above lists the role agents' own models. A call that names no `model`
 
 ## How to split the work
 
-- Hand off whatever takes more than two tool calls (a search or a read across files, a change, a long check), and keep the plan, the briefs and the answer. One agent takes a job that is one chain of steps. A job in parts gets one agent per part.
+- Hand off work that reads a lot for a short answer, parts that don't need each other, and finished work that needs a fresh look. A small change, or steps that each build on the last, is quicker in the session itself, which keeps the plan, the briefs and the answer. A job in parts gets one agent per part.
 - Split into independent pieces and start them in one message so they run in parallel, when they don't touch the same files.
 - Where no check can show a wrong result, start on `opus` at `high`: a wrong result from a cheaper run can pass unseen.
 - On long work, have each agent write its result to a file and reply with the path and a short summary, so the result survives a long conversation. The next agent or the reviewer reads it from that path.

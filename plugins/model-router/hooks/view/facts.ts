@@ -10,13 +10,12 @@ import { effortPart, whyParts } from './parts'
 export type Acts = { route: () => Promise<unknown>; retry: () => Promise<unknown>; close: () => Promise<unknown>; unfold: (id: string) => Promise<unknown> }
 export type Shown = { view?: Routes; board?: Board; unfolded?: string | null; look: Look; acts: Acts }
 
-export const NO_AGENTS = 'No agent has started yet. When Claude starts one, it runs on the model that fits its work.'
+export const NO_AGENTS = 'No agent has started, so there is nothing to route. When Claude starts one, it runs on the model that fits its work.'
 const IS_OFF = 'Routing is off: each agent runs on the model Claude or the agent itself picks.'
 export const ESTIMATES = "Costs are Claude Code's own estimates."
 
 export const isOff = ({ board }: Shown): boolean => board?.routing === false
 
-const NEAR = 75 // the share of the hand-off limit from which it is worth a warning
 const SHOWN: readonly State[] = ['working', 'failed', 'stopped', 'waiting', 'done', 'ended']
 /** How many agents stand in each state, those that may need the person first. */
 export function counts(agents: readonly Agent[]): { state: State; count: number }[] {
@@ -77,17 +76,6 @@ export function moreOf(agent: Agent, { view }: Shown): string[] {
   return [agent.doing && `Now: ${agent.doing}`, reason && `${reason.charAt(0).toUpperCase()}${reason.slice(1).replace(/\.+$/, '')}.`, facts].filter(line => !!line) as string[]
 }
 
-/** How near Claude is to the point where it has to hand work to an agent: a share of the way there, or what to say where none is
- *  left. Undefined where no such limit runs. */
-export function handOff(board: Board | undefined): { percent: number; isNear: boolean } | { said: string; isNear: boolean } | undefined {
-  const gauge = board?.delegation
-  if (!gauge?.strict || gauge.bar === undefined) return undefined
-  if (gauge.lifted) return { said: 'The hand-off limit is paused until an agent starts.', isNear: false }
-  if (gauge.moved >= gauge.bar) return { said: 'Claude has to hand work to an agent before it goes on.', isNear: true }
-  const percent = Math.floor(100 * gauge.moved / gauge.bar)
-  return { percent, isNear: percent >= NEAR }
-}
-
 /** The way from the model a session is on to the one recommended for it: the ladder in a terminal, one line in an app. */
 export function climbLines(rungs: readonly string[], { now, best }: Asking, look: Look): Part[][] {
   if (now === best) return []
@@ -106,12 +94,12 @@ export function climbLines(rungs: readonly string[], { now, best }: Asking, look
 
 /** How the routing and its agents stand, in one line. */
 export function statusParts(board: Board, look: Look): Part[] {
-  const [agents, spent, limit] = [board.agents, total(board.agents), handOff(board)]
+  const [agents, spent] = [board.agents, total(board.agents)]
   const off = board.routing === false
   return joined([
     [{ text: off ? 'routing off' : 'routing on', ...(off ? { color: 'warning' } : { dim: true as const }) }],
     ...counts(agents).filter(({ state }) => state !== 'ended').map(({ state, count }) => countPart(state, count)),
-    spent ? [{ text: `${spent} est.`, dim: true }] : [], limit?.isNear ? [{ text: 'percent' in limit ? `${limit.percent}% of the hand-off limit` : 'hand-off due', color: 'warning' }] : [],
+    spent ? [{ text: `${spent} est.`, dim: true }] : [],
   ], look)
 }
 
