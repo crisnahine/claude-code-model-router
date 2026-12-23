@@ -92,7 +92,7 @@ function setup({ user, project, options, env, own, sources, read, declared, clau
     session: started,
     report: { strongest: shown.strongest_in_use, models: shown.models.map(m => [m.model, m.last_ran_as, m.status, m.detail]),
       levels: LEVELS.map(level => report.atLevel(made, level)).map(({ model, effort, held }) => [model, held ? `${effort} (${held})` : effort]) },
-    notes: nested ? null : { top: [top.top, top.line, top.judged], table: notes.tableOf(made, top), stages: notes.stagesNote(made),
+    notes: nested ? null : { top: [top.top, top.line, top.named], table: notes.tableOf(made, top), stages: notes.stagesNote(made),
       handOff: [[false, true], [true, true], [false, false], [true, false]].map(([acted, whole]) => notes.handOff(made, top, acted!, whole!)),
       refusal: strict ? [notes.refusal(false), notes.refusal(true)] : [null, null], named: notes.namedNote(made, { ...around, define }, ask.wanted, AGENTS) },
     learned: { ...(taught.alias?.at === 1e6 + 5 ? { alias: taught.alias.older } : {}),

@@ -190,7 +190,7 @@ class StatusView(Sandbox):
         self.assertEqual(self.view(None), {"routes": {}})
 
     def test_each_call_has_its_model_effort_and_level_under_its_id(self):
-        self.spawn("toolu_01", model="fable", description="Review the docs")
+        self.spawn("toolu_01", model="fable")
         self.spawn("toolu_02", model="haiku", effort="medium", prompt="list the docs")
         routes = self.view()["routes"]
         self.assertEqual(sorted(routes), ["toolu_01", "toolu_02"])

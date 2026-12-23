@@ -12,16 +12,6 @@ import type { Decision, Definition, Earlier, Facts, Rule, Settings } from './typ
 
 const PLUGIN = 'model-router'
 const JUDGES = [`${PLUGIN}:reviewer`, `${PLUGIN}:architect`]
-const JUDGE_AGENT = /(?<![a-z])(?:review|audit|architect|design(?:er)?(?![a-z])|plan(?:ner)?(?![a-z]))/i
-const JUDGE_TASK = new RegExp('^[^\\p{L}\\p{N}_]*(?:re-?)?(?:review|audit|design|architect|plan)(?:n?ing)?(?![\\p{L}\\p{N}_])'
-  + '|(?<![\\p{L}\\p{N}_])(?:review|audit)(?:\\s+(?:of|for)(?![\\p{L}\\p{N}_])|\\s*[:(]|[^\\p{L}\\p{N}_]*$)', 'iu')
-
-/** Whether a call's work is a review or a design, by its agent's own name or by how its description opens or ends:
- *  "Review the diff" and "Security review" are, "Fix review findings" isn't. */
-export function judges(agent: unknown, description: unknown): boolean {
-  const name = String(agent || '').split(':').at(-1)!
-  return JUDGE_AGENT.test(name) || (typeof description === 'string' && JUDGE_TASK.test(description))
-}
 
 /** The exact ID someone named, which only survives a cap that keeps its family. */
 export const exactly = (reg: Registry, named: unknown, final: string | null): string | null =>
@@ -45,6 +35,10 @@ function standardHeld(reg: Registry, facts: Facts, model: string | null): string
   return !reg.data.ownStandard && model === reg.trustedModel('standard') && reg.has(facts.session) && reg.stronger(model, facts.session)
     ? facts.session : model
 }
+
+/** The facts of a call, where `holdNamed` also holds a model the call names to the first-run line, for the most that a call which
+ *  names none gets. */
+type Weighed = Facts & { holdNamed?: boolean }
 
 /** What names a model for the call, as `top` and `firstLine` weigh it. */
 type Named = { rule: Rule; pinned: string | null; variable: string | null; pick: Level | null; inherits: boolean; implementer: boolean }
@@ -179,7 +173,7 @@ function workflowPin(out: Decision, facts: Facts, reg: Registry, settings: Setti
 }
 
 /** Where a call runs and at what effort, weighing no project value against what the call would get without it. */
-export function pickFor(facts: Facts, reg: Registry, settings: Settings): Decision {
+export function pickFor(facts: Weighed, reg: Registry, settings: Settings): Decision {
   const { toolInput, agent, definition, usable } = facts
   const out = blank(facts)
   if (isFork(agent, definition)) {
@@ -272,12 +266,9 @@ export function pickFor(facts: Facts, reg: Registry, settings: Settings): Decisi
   }
   const by: Named = { rule, pinned, variable: envDefault, pick, inherits, implementer: ownBuilder }
   const top = (out.bound = topOf(reg, facts, by))
-  // Not held under the session's model: the model a call names for a review, a design, a teammate or a workflow stage, or
-  // one no stronger than the line, and this plugin's reviewer and architect on their files' models.
-  let first = redo || facts.redoes ? null : firstLine(reg, facts, by)
-  const free = facts.teammate || facts.workflow || judges(agent, toolInput.description)
-    || (!!first && !!requested && !reg.stronger(requested, first))
-  const lifted = (source === 'caller' && free ? requested : null) || (JUDGES.includes(agent) ? pinned : null)
+  // A model the call names, and this plugin's reviewer and architect on their files' models, aren't held under the session's.
+  const lifted = (source === 'caller' && !facts.holdNamed ? requested : null) || (JUDGES.includes(agent) ? pinned : null)
+  const first = redo || facts.redoes ? null : firstLine(reg, facts, by)
   const projectVariable = facts.projectPins.has(VARIABLE)
   if (target === null && !redo) { // a redo always climbs, so `climb` holds it to the limits
     if (!definition) why = "this agent's definition wasn't found, so it is left alone"
@@ -390,8 +381,7 @@ function held(facts: Facts, reg: Registry, settings: Settings, choice: Choice): 
     first = null // only a project's raise the bounds leave above that model is held to the line
   }
   if (first && reg.trusted(target) && reg.stronger(reg.clamp(target, usable), first)) {
-    why += `; a first run goes no higher than ${first}, the strongest model under the session's ${facts.session}`
-    if (source === 'caller') why += `, unless it is a review or a design or the user's prompt asks for ${requested}`;
+    why += `; a first run goes no higher than ${first}, the strongest model under the session's ${facts.session}`;
     [target, chosen] = [first, true]
   }
   const named = source === 'caller' ? toolInput.model : source === 'pin' ? ownModel : source === 'rule' ? rule.model : null

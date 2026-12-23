@@ -131,7 +131,7 @@ def draw(rng, base):
         d.update(some(.08, lambda: {"memory": "project"}, {}))
         d.update(some(.08, lambda: one([{"unread": True}, {"model_unread": True}]), {}))
     definition = None if rng.random() < .05 else {"name": agent, "source": one(["workflow", "teammate"]), "model": None} if rng.random() < .03 else d
-    call = {"prompt": "x", "description": one(["Fix the bug", "Review the diff", "Security review", "Design the API", "Fix review notes"])}
+    call = {"prompt": "x", "description": "Fix the bug"}
     call.update(some(.45, lambda: {"model": one(ids)}, {}))
     call.update(some(.15, lambda: {"effort": effort()}, {}))
 

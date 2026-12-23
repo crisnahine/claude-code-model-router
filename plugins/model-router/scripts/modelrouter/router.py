@@ -2,7 +2,6 @@
 user's cap and what is usable; reads no state and never changes the agent."""
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field, replace
 from itertools import combinations
 from typing import Literal, Mapping, Optional, TypedDict
@@ -12,10 +11,6 @@ from .config import DEFAULT_EFFORT, EFFORTS, HIDDEN, PLUGIN_NAME, Level, plain
 from .registry import Registry, Rule
 from .settings import SETS, UNKNOWN, Settings, truthy
 
-
-_JUDGE_AGENT = re.compile(r"(?<![a-z])(?:review|audit|architect|design(?:er)?(?![a-z])|plan(?:ner)?(?![a-z]))", re.I)
-_JUDGE_TASK = re.compile(r"^\W*(?:re-?)?(?:review|audit|design|architect|plan)(?:n?ing)?\b"
-                         r"|\b(?:review|audit)(?:\s+(?:of|for)\b|\s*[:(]|\W*$)", re.I)
 
 Action = Literal["keep", "rewrite", "deny"]
 Source = Literal["caller", "rule", "pin", "router"]
@@ -70,6 +65,7 @@ class Facts:
     project_pins: frozenset = frozenset()  # the model and effort variables a project's settings set and managed ones don't
     bound: str | None = None  # with no max_tier, the session's model, or a stronger one the person named or min_tier sets
     session: str | None = None  # the main session's model, None when not known
+    hold_named: bool = False  # hold a model the call names to the first-run line too, which `spawn.first_top` asks for
     asked: str | None = None  # the strongest model the person's prompt asked for this session (`spawn.named`)
     sent_bare: bool | None = None  # with a project's values left out: `_no_model` of the real call
     # (level, level without the project's files) for each model a project's effortLevel sets the session's level on
@@ -167,13 +163,6 @@ def placed(reg: Registry, model: object) -> str | None:
         return found
     trusted = [n for n in reg.models if reg.models[n].trusted]
     return reg.family("opus") if name == "opusplan" else max(trusted, key=reg.strength, default=None)
-
-
-def judges(agent: object, description: object) -> bool:
-    """Whether a call's work is a review or a design, by its agent's own name or by how its description opens or ends:
-    "Review the diff" and "Security review" are, "Fix review findings" isn't."""
-    name = str(agent or "").rsplit(":", 1)[-1]
-    return bool(_JUDGE_AGENT.search(name) or isinstance(description, str) and _JUDGE_TASK.search(description))
 
 
 def is_fork(agent: str, definition: dict | None) -> bool:
@@ -909,13 +898,10 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             out["held"] = (f"{asked}, weaker than {basis} {runs_on}" if runs_on
                            else f"{asked}, and the model the call would run on isn't known")
     top = out["bound"] = _top(reg, facts, rule, pinned, env_default, pick, inherits, implementer)
-    # Not held under the session's model: the model a call names for a review, a design, a teammate or a workflow stage,
-    # and this plugin's reviewer and architect on their files' models.
-    named_work = facts.teammate or facts.workflow or judges(agent, tool_input.get("description"))
-    first = None if redo or facts.redoes else _first(reg, facts, rule, pinned, env_default, pick, inherits)
-    at_line = first and requested and not reg.stronger(requested, first)  # it names no more than the line allows
-    lifted = ((requested if source == "caller" and (named_work or at_line) else None)
+    # A model the call names, and this plugin's reviewer and architect on their files' models, aren't held under the session's.
+    lifted = ((requested if source == "caller" and not facts.hold_named else None)
               or (pinned if agent in (f"{PLUGIN_NAME}:reviewer", f"{PLUGIN_NAME}:architect") else None))
+    first = None if redo or facts.redoes else _first(reg, facts, rule, pinned, env_default, pick, inherits)
     project_var = "CLAUDE_CODE_SUBAGENT_MODEL" in facts.project_pins
     if target is None and not redo:  # a redo always climbs, so `_redo` holds it to the cap and the floor
         if definition is None:
@@ -1010,8 +996,6 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         first = None  # only a project's raise the bounds leave above that model is held to the line
     if first and reg.models[target].trusted and reg.stronger(reg.clamp(target, usable), first):
         why += f"; a first run goes no higher than {first}, the strongest model under the session's {facts.session}"
-        if source == "caller":
-            why += f", unless it is a review or a design or the user's prompt asks for {requested}"
         target, chosen = first, True
     named = (tool_input.get("model") if source == "caller" else own_model if source == "pin"
              else rule.model if source == "rule" else None)

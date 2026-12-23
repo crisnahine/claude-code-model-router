@@ -1,10 +1,10 @@
 // What Claude and the person are told: the table of models by kind of work, the hand-off notes, and how a model a prompt names runs.
 import { routeCall } from './call'
-import type { Call, Routed } from './call'
-import type { Level } from './levels'
+import type { Call } from './call'
+import { decide } from './route'
 import type { Setup } from './setup'
 import { isPlain, listed } from './text'
-import type { Definition } from './types'
+import type { Decision, Definition } from './types'
 
 /** What a call has whatever it asks for, and the definition of each agent. */
 export type Around = Omit<Call, 'agent' | 'toolInput' | 'definition' | 'kind' | 'last'> & { define: (agent: string) => Definition | null }
@@ -22,9 +22,6 @@ const WORK = {
 } as const
 type Kind = keyof typeof WORK
 const KINDS = Object.keys(WORK) as Kind[]
-// The last row's two halves where only a review or a design runs on the stronger model.
-const OTHER = 'an open approach or no check to run'
-const JUDGED = 'a review or a design, said first in `description`'
 
 const CHECK = 'A change to code that can be run, built or type-checked counts as done only once a real check that exercises it has run and passed: the '
   + "project's tests, type checker or build, or the changed command itself. A syntax-only check, or a check command that failed to start, is not such a check. "
@@ -41,40 +38,34 @@ export function startNote(agent: string, verifyGate: boolean): string | null {
 const named = (value: string | null | undefined, instead: string): string => (isPlain(value) ? value : instead)
 const callFor = (around: Around, agent: string, toolInput: Call['toolInput']): Call =>
   ({ ...around, agent, toolInput, definition: around.define(agent), kind: 'subagent', last: null })
-const ranOn = ({ decision }: Routed): string | null => decision.model || decision.was
+const ranOn = ({ model, was }: Decision): string | null => model || was
 
-/** The most a first call of the main conversation runs on, whether that is under the session's model, and the most a review or a
- *  design runs on, which the first-run line doesn't hold. */
-export type Top = { top: string | null; line: boolean; judged: string | null }
+/** The most a first call of the main conversation that names no model runs on, whether that is under the session's model, and the most
+ *  one that names a model runs on. */
+export type Top = { top: string | null; line: boolean; named: string | null }
 export function firstTop(setup: Setup, around: Around): Top {
-  const { reg, input: { parent } } = setup
+  const { reg, input: { parent, options } } = setup
   const strongest = reg.family(parent) ? reg.strongest(setup.usable().filter(n => reg.trusted(n))) : null
-  if (!strongest) return { top: null, line: false, judged: null }
-  const runs = (description: string): string | null =>
-    ranOn(routeCall(setup, callFor(around, 'general-purpose', { subagent_type: 'general-purpose', model: strongest, prompt: '', description })))
-  const top = runs('')
-  return { top, line: reg.stronger(reg.family(parent), top), judged: runs('Review') }
+  if (!strongest) return { top: null, line: false, named: null }
+  const call = routeCall(setup, callFor(around, 'general-purpose', { subagent_type: 'general-purpose', model: strongest, prompt: '', description: '' }))
+  const facts = { ...call.facts, holdNamed: true }
+  const top = ranOn(decide({ facts, reg, settings: options }))
+  return { top, line: reg.stronger(reg.family(parent), top), named: ranOn(call.decision) }
 }
 
-/** One line per kind of work: its level's model as it runs under the limits and no higher than `top`, and its effort. A review or a
- *  design gets a line of its own where it runs on a stronger model. */
-function rows({ reg, input: { options: { cap, floor } } }: Setup, efforts: boolean, { top, judged }: Top): string {
+/** One line per kind of work: its level's model as it runs under the limits and no higher than `most`, and its effort. */
+function rows({ reg, input: { options: { cap, floor } } }: Setup, efforts: boolean, most: string | null): string {
   const open = reg.byStrength().filter(n => !(floor && reg.stronger(floor, n)) && !(cap && reg.stronger(n, cap)))
-  const model = (level: Level, most: string | null): string | null => {
+  return KINDS.flatMap(level => {
     const own = reg.modelFor(level)
     const found = own && reg.clamp(own, open)
-    // With no cap, the user's own standard level runs above `top`, as the router runs it.
+    // With no cap, the user's own standard level runs above `most`, as the router runs it.
     const lifted = level === 'standard' && reg.data.ownStandard && !cap
-    return most && reg.stronger(found, most) && !lifted ? most : found
-  }
-  const line = (name: string, effort: string | null, what: string): string => `- ${name}${efforts && effort ? ` at ${effort}` : ''}: ${what}\n`
-  const judge = judged ? model('complex', judged) : null
-  return KINDS.flatMap(level => {
-    const name = model(level, top)
+    const name = most && reg.stronger(found, most) && !lifted ? most : found
     if (!name) return []
     // Standard work held to a weaker model runs there one effort step up.
     const effort = level === 'standard' ? reg.effortOn(level, name) : reg.effort(level)
-    return level === 'complex' && judge && reg.stronger(judge, name) ? [line(name, effort, OTHER), line(judge, effort, JUDGED)] : [line(name, effort, WORK[level])]
+    return `- ${name}${efforts && effort ? ` at ${effort}` : ''}: ${WORK[level]}\n`
   }).join('')
 }
 
@@ -100,7 +91,7 @@ export function tableOf(setup: Setup, held: Top): string {
       + (subagentEffort ? '' : ` ${REDO}one effort step higher.`)
   }
   const upTo = held.top ? `up to ${held.top}` : ''
-  const within = upTo || (cap ? `within the user's ${bound(floor)}` : "up to this session's model")
+  const within = held.named ? `up to ${held.named}` : cap ? `within the user's ${bound(floor)}` : "up to this session's model"
   // With no line under the session's model, an agent file's own model can run above `top`.
   const own = held.line ? upTo : ''
   let neither = `its agent's own model, else at the level its tools put it${own ? `, ${own}` : cap || floor ? `, within the ${bound(floor)}` : ''}`
@@ -113,7 +104,7 @@ export function tableOf(setup: Setup, held: Top): string {
   const lead = fixed ? `Model Router keeps the \`model\` an Agent call names, ${within}. ${fixed} Here every Agent call names a model, by the work:\n`
     : `Model Router keeps the \`model\` and \`effort\` an Agent call names, ${within}${subagentEffort ? '' : ', and fills in `effort` when a call names only a model'}. `
       + 'Here every Agent call names both, by the work:\n'
-  return `${lead}${rows(setup, !fixed, held)}A call that names neither runs on ${neither}. ${REDO}`
+  return `${lead}${rows(setup, !fixed, held.named)}A call that names neither runs on ${neither}. ${REDO}`
     + `${fixed || subagentEffort ? 'on a stronger model than the run it redoes' : 'above the run it redoes, effort before model'}.`
 }
 
@@ -151,7 +142,7 @@ export function namedNote(setup: Setup, around: Around, wanted: string, others: 
     [agent, routeCall(setup, callFor(around, agent, { subagent_type: agent, model: wanted, prompt: '', description: '' }))] as const))
   const plain = routed.get('general-purpose')!
   const { parent, bound: most } = plain.facts
-  const [final, clamped] = [ranOn(plain), reg.clamp(wanted, setup.usable())]
+  const [final, clamped] = [ranOn(plain.decision), reg.clamp(wanted, setup.usable())]
   const under = "the strongest model under the session's" // where a first run goes
   const unless = `unless the user writes a sentence like "use ${wanted} for this"`
   let runs = `runs on ${final}, since ${wanted} isn't available here`
@@ -161,7 +152,7 @@ export function namedNote(setup: Setup, around: Around, wanted: string, others: 
       : parent && reg.stronger(parent, final) ? under : "the most the user's own settings allow it"
     const apart = new Map<string, string[]>()
     for (const [agent, found] of [...routed].sort(([a], [b]) => (a < b ? -1 : 1))) {
-      const model = ranOn(found)
+      const model = ranOn(found.decision)
       if (model && model !== final) apart.set(model, [...apart.get(model) ?? [], agent])
     }
     runs = [`runs on ${final}, ${what}, ${unless}`, ...[...apart].map(([model, agents]) => `For ${listed(agents)} it runs on ${model}`)].join('. ')

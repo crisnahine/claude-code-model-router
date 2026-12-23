@@ -40,8 +40,7 @@ class Versions(Sandbox):
     def sent(self, named: str | None, parent: str = FABLE, layers: dict | None = None, agent: str | None = None,
              **fields) -> str:
         """The model an Agent call naming `named` starts on, as the mod passes it on."""
-        # A review, so the first-run line doesn't hold a call that names the session's own model.
-        call = {"prompt": "x", "description": "Review x", **({"model": named} if named else {}), **({"subagent_type": agent} if agent else {})}
+        call = {"prompt": "x", "description": "x", **({"model": named} if named else {}), **({"subagent_type": agent} if agent else {})}
         out = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": parent, "settings": layers or {},
                              "tool_input": call, **fields}) or {}
         return out.get("model", named)
@@ -1252,7 +1251,7 @@ class WhatABlockedAliasRuns(Versions):
             for parent, family in ((names[1], "sonnet"), (names[2], "opus")):
                 with self.subTest(env=env, family=family), self.on("2.1.355", {**env, **pins, "CLAUDE_PLUGIN_OPTION_MAX_TIER": family}):
                     said = lambda named, **sent: modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": parent, "settings": layers,
-                                                                "tool_input": {"prompt": "x", "description": "Review x", "model": named}, **sent})
+                                                                "tool_input": {"prompt": "x", "description": "x", "model": named}, **sent})
                     self.assertEqual(said(family, session_family=family)["model"], family)
                     self.assertEqual(said("haiku", session_family=family)["model"], "haiku")
                     self.assertEqual(said("fable", session_family=family)["model"], family)

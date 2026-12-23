@@ -29,10 +29,10 @@ test('an agent is told what a real check is, what to say of an open choice, or o
   assert.deepEqual([startNote('model-router:scout', true), startNote('', true)], [null, null])
 })
 
-test('the shipped table sends lookups to Haiku, writing to Sonnet and reviews to Opus from an Opus session', () => {
+test('the shipped table sends lookups to Haiku, writing to Sonnet and judgment calls to Opus from an Opus session', () => {
   const [made] = [setup()]
   const table = tableOf(made, firstTop(made, AROUND))
-  assert.match(table, /up to sonnet, .*\n- haiku at medium: finding.*\n- sonnet at medium: writing.*\n- sonnet at high: an open approach.*\n- opus at high: a review or a design/)
+  assert.match(table, /up to opus, .*\n- haiku at medium: finding.*\n- sonnet at medium: writing.*\n- opus at high: a judgment call.*\nA call that names neither .*, up to sonnet\./)
 })
 
 test('the hand-off note carries the table once, and the refusal names the bar in force', () => {

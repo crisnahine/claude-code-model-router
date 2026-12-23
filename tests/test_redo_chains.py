@@ -336,11 +336,13 @@ class RedoChainCases(Sandbox):
                          ["haiku@high", "haiku@xhigh", "sonnet@high"])
 
     def test_a_first_run_goes_under_the_sessions_model_and_its_redo_climbs_from_there(self):
-        # A first run that names the session's model goes under it, and a redo that names it again runs on it.
+        # A first run names the session's model and gets it, and a redo naming nothing climbs, effort first.
         self.assertEqual(self.chain(Setup("opus"), *[("opus", "high")] * 4),
-                         ["sonnet@high", "opus@high", "opus@xhigh", "opus@max"])
-        self.assertEqual(self.chain(Setup("opus"), ("opus", None), ("opus", None)), ["sonnet@xhigh", "opus@high"])
-        # A first run that names none goes under it too, and its redo climbs from there.
+                         ["opus@high", "opus@xhigh", "opus@max", "opus@max="])
+        self.assertEqual(self.chain(Setup("opus"), ("opus", None), ("opus", None)), ["opus@high", "opus@xhigh"])
+        self.assertEqual(self.chain(Setup("opus"), ("opus", "high"), *[(None, None)] * 2),
+                         ["opus@high", "opus@xhigh", "opus@max"])
+        # A first run that names none goes under the session's model, and its redo climbs from there.
         self.assertEqual(self.chain(Setup("opus"), (None, None), (None, None)), ["sonnet@medium", "sonnet@high"])
         self.assertEqual(self.chain(Setup("opus"), ("sonnet", "medium"), (None, None)), ["sonnet@medium", "sonnet@high"])
         # A Sonnet session has no line, which would be Haiku, the weakest model.

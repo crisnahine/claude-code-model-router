@@ -1601,9 +1601,9 @@ class Allowlist(Sandbox):
                  {"project": {"availableModels": [*families, mythos]}}, {"local": {"availableModels": [*families, mythos]}})
 
         def sent(session_id: str, layers: dict, **named) -> dict:
-            # The mod sends only the sources it read, so each row gets a session of its own. A review meets no first-run line.
+            # The mod sends only the sources it read, so each row gets a session of its own.
             return modpath.spawn({"session_id": session_id, "cwd": str(self.project), "parent_model": "claude-opus-5-5",
-                                  "tool_input": {"prompt": HARD, "description": "Review it", **named}, "settings": layers}) or {}
+                                  "tool_input": {"prompt": HARD, **named}, "settings": layers}) or {}
 
         for row, layers in enumerate(lists):
             for named in ({"model": mythos}, {"subagent_type": "twin"}):  # Claude's call, a project's agent file
@@ -2175,7 +2175,7 @@ class RoutingEvals(Sandbox):
             [{"files": {"shop/money.py": "magnitude = (abs(product) + 5000) // 10000"}},
              {"files": {"shop/money.py": "if 2 * rem >= 10000:"}}, {"files": {"shop/money.py": "if rem * 2 >= 10000:"}}]),
         ("route-agent-unnamed", "ran-on-sonnet"): ran_on("sonnet", "opus"),
-        ("route-judgment-memo", "ran-on-sonnet"): ran_on("sonnet", "opus"),
+        ("route-judgment-memo", "ran-on-opus"): ran_on("opus", "sonnet"),
         ("route-review-subagent", "ran-on-opus"): ran_on("opus", "sonnet"),
         ("route-lookup-subagent", "ran-on-sonnet"): ran_on("sonnet", "haiku"),
         ("route-written-document", "ran-on-sonnet"): ran_on("sonnet", "haiku"),
@@ -2609,21 +2609,21 @@ class RoutingEvals(Sandbox):
             want = re.fullmatch(r"['\"]?model (\w+), effort (\w+)['\"]?", fields.get("expected_outcome", ""))
             self.assertTrue(want, f"{name}: expected_outcome must read 'model M, effort E'")
             body = path.read_text(encoding="utf-8").split("\n---\n", 1)[1]
-            pinned = re.search(r'description "([^"]+)"(?:, model "(\w+)")?(?:, effort "(\w+)")?', body)
+            pinned = re.search(r'description "[^"]+"(?:, model "(\w+)")?(?:, effort "(\w+)")?', body)
             self.assertTrue(pinned, f"{name}: the prompt must pin the Agent call's description, model and effort")
             graders = "\n".join(p.read_text(encoding="utf-8") for p in (path.parent / "graders").glob("*.md"))
             self.assertIn(f"claude-{want[1]}-", graders, f"{name}: no grader checks the model the subagent ran on")
-            for key, value, named in zip(("model", "effort"), pinned.groups()[1:], ("(?:claude-)?{}", '{}"')):
+            for key, value, named in zip(("model", "effort"), pinned.groups(), ("(?:claude-)?{}", '{}"')):
                 check = rf'"{key}"\s*:\s*"' + named.format(value) if value else rf"""'"{key}"\s*:'""" + "\nmin: 0\nmax: 0"
                 self.assertIn(check, graders, f"{name}: no grader checks the {key} the call names")
             agent = re.search(r"subagent_type ([\w:-]+)", body)
             self.session_on(fields["model"], session_id=name)
-            call = {"prompt": "the case's brief", "description": pinned[1], "model": pinned[2], "effort": pinned[3],
+            call = {"prompt": "the case's brief", "model": pinned[1], "effort": pinned[2],
                     "subagent_type": agent and agent[1]}
             hook_input = {"session_id": name, "cwd": str(self.project),
                           "tool_input": {k: v for k, v in call.items() if v}}
             d = spawn.decide(hook_input, settings.Snapshot(hook_input)).decision
-            self.assertEqual((d["model"] or d["was"], d["effort"] or pinned[3]), want.groups(), name)
+            self.assertEqual((d["model"] or d["was"], d["effort"] or pinned[2]), want.groups(), name)
 
 
 class Router(Sandbox):
@@ -2650,10 +2650,9 @@ class Router(Sandbox):
         grid = {
             "haiku": [("haiku", "high"), ("haiku", "medium"), ("haiku", "high"), ("haiku", "xhigh"), ("haiku", "xhigh")],
             "sonnet": [("sonnet", "medium"), ("haiku", "medium"), ("sonnet", "medium"), ("sonnet", "xhigh"), ("sonnet", "xhigh")],
-            "opus": [("sonnet", "medium"), ("haiku", "medium"), ("sonnet", "medium"), ("sonnet", "xhigh"), ("sonnet", "xhigh")],
-            "fable": [("sonnet", "medium"), ("haiku", "medium"), ("sonnet", "medium"), ("opus", "high"), ("opus", "xhigh")],
+            "opus": [("sonnet", "medium"), ("haiku", "medium"), ("sonnet", "medium"), ("opus", "high"), ("opus", "xhigh")],
+            "fable": [("sonnet", "medium"), ("haiku", "medium"), ("sonnet", "medium"), ("opus", "high"), ("fable", "high")],
         }
-        review = {"haiku": ("haiku", "xhigh"), "sonnet": ("sonnet", "xhigh"), "opus": ("opus", "high"), "fable": ("opus", "high")}
         reviewer = {"haiku": ["opus", "haiku", "sonnet", "opus", "opus"], "sonnet": ["opus", "haiku", "sonnet", "opus", "opus"],
                     "opus": ["opus", "haiku", "sonnet", "opus", "opus"], "fable": ["opus", "haiku", "sonnet", "opus", "fable"]}
         for session_model, want in grid.items():
@@ -2661,40 +2660,19 @@ class Router(Sandbox):
             for named, pair, theirs in zip((None, "haiku", "sonnet", "opus", "fable"), want, reviewer[session_model]):
                 self.assertEqual(self.runs("general-purpose", named), pair, (session_model, named))
                 self.assertEqual(self.runs("model-router:reviewer", named), (theirs, None), (session_model, named))
-            self.assertEqual(self.runs("general-purpose", "opus", description="Review the diff"), review[session_model], session_model)
         self.session_on("claude-sonnet-5-5")
         self.assertNotIn("a first run goes no higher", self.decide("general-purpose", HARD, model="opus")["reason"])
         self.session_on("claude-opus-5-5")
-        self.assertEqual(self.runs("general-purpose", "opus", effort="high"), ("sonnet", None))  # the named effort stays
+        self.assertEqual(self.runs("general-purpose", "opus", effort="high"), ("opus", None))
         self.agent("twin", "opus")
         self.assertIn("a first run goes no higher than sonnet, the strongest model under the session's opus",
                       self.decide("twin", HARD)["reason"])
-        self.assertIn("unless it is a review or a design", self.decide("general-purpose", HARD, model="opus")["reason"])
-        self.assertNotIn("a first run goes no higher",
-                         self.decide("general-purpose", HARD, model="opus", description="Review the diff")["reason"])
+        self.assertNotIn("a first run goes no higher", self.decide("general-purpose", HARD, model="opus")["reason"])
 
-    def test_a_call_is_a_review_or_a_design_by_its_agents_name_or_how_its_description_opens_or_ends(self):
-        for said in ("Review the diff", "Security review", "Code review of billing", "Re-review the fix", "Reviewing auth",
-                     "Audit: tokens", "Design cache invalidation", "Plan the migration", "Planning rollout"):
-            self.assertTrue(router.judges("general-purpose", said), said)
-        for said in ("Fix review findings", "Implement the design", "Address review comments", "Write the preview page",
-                     "Planet lookup", "Update design tokens", "", None, 7):
-            self.assertFalse(router.judges("general-purpose", said), said)
-        for agent, want in (("model-router:reviewer", True), ("code-reviewer", True), ("security-auditor", True), ("Plan", True),
-                            ("planner", True), ("ui-designer", True), ("preview", False), ("planet-finder", False),
-                            ("general-purpose", False), (None, False)):
-            self.assertEqual(router.judges(agent, ""), want, agent)
-
-    def test_a_review_or_design_that_names_a_model_and_the_plugins_reviewer_and_architect_are_not_held_under_the_session(self):
-        judged = {"description": "Review the diff"}
-        self.assertEqual(self.runs("general-purpose", "opus", effort="high", **judged), ("opus", None))  # the named effort stays
-        self.assertEqual(self.runs("general-purpose", "opus", **judged), ("opus", "high"))
-        self.assertEqual(self.runs("general-purpose", "opus", description="Design the cache"), ("opus", "high"))
-        self.assertEqual(self.runs("general-purpose", "fable", **judged)[0], "opus")  # the session bound still holds
-        self.assertEqual(self.runs("general-purpose", None, **judged)[0], "sonnet")  # a description never picks a model
-        self.assertEqual(self.runs("general-purpose", "opus")[0], "sonnet")
-        self.assertEqual(self.runs("general-purpose", "opus", description="Fix review findings")[0], "sonnet")
-        self.assertEqual(self.runs("model-router:implementer", "opus")[0], "sonnet")
+    def test_a_model_the_call_names_and_the_plugins_reviewer_and_architect_are_not_held_under_the_session(self):
+        self.assertEqual(self.runs("general-purpose", "opus", effort="high"), ("opus", None))  # the named effort stays
+        self.assertEqual(self.runs("general-purpose", "opus"), ("opus", "high"))
+        self.assertEqual(self.runs("general-purpose", "fable")[0], "opus")  # the session bound still holds
         for agent in ("model-router:reviewer", "model-router:architect"):
             self.assertEqual(self.runs(agent, None), ("opus", None), agent)
         self.assertEqual(self.runs("model-router:reviewer", "opus")[0], "opus")
@@ -2708,7 +2686,7 @@ class Router(Sandbox):
         self.assertEqual(self.runs("general-purpose", None)[0], "sonnet")
         os.remove(self.project / ".claude" / "model-router.json")
         self.options(max_tier="sonnet")
-        self.assertEqual(self.runs("general-purpose", "opus", **judged)[0], "sonnet")
+        self.assertEqual(self.runs("general-purpose", "opus")[0], "sonnet")
         self.assertEqual(self.runs("model-router:reviewer", None)[0], "sonnet")
         del os.environ["CLAUDE_PLUGIN_OPTION_MAX_TIER"]
         closed = {"session_id": "s1", "cwd": str(self.project), "parent_model": "claude-opus-5-5",
@@ -2718,19 +2696,17 @@ class Router(Sandbox):
             self.assertEqual(out["model"], "sonnet", tool_input)
 
     def test_a_project_raise_on_a_call_that_names_a_model_or_the_plugins_reviewer_is_still_held_on_a_first_run(self):
-        judged = {"description": "Review the diff"}
         self.override({"agents": {"general-purpose": {"level": "complex"}}})
-        self.assertEqual(self.runs("general-purpose", "sonnet", **judged)[0], "sonnet")
-        self.assertEqual(self.runs("general-purpose", "opus", **judged)[0], "opus")
-        self.assertEqual(self.runs("general-purpose", "opus")[0], "sonnet")
+        self.assertEqual(self.runs("general-purpose", "sonnet")[0], "sonnet")
+        self.assertEqual(self.runs("general-purpose", "opus")[0], "opus")
         # A raise the session bound brings back to the named model runs the same model; the effort is the project's level.
         self.override({"agents": {"general-purpose": {"level": "frontier"}, "model-router:reviewer": {"level": "frontier"}}})
-        self.assertEqual(self.runs("general-purpose", "opus", **judged), ("opus", "xhigh"))
+        self.assertEqual(self.runs("general-purpose", "opus"), ("opus", "xhigh"))
         self.assertEqual(self.runs("model-router:reviewer", None), ("opus", None))
-        self.assertEqual(self.runs("general-purpose", "sonnet", **judged), ("sonnet", "xhigh"))
-        self.assertEqual(self.runs("general-purpose", "fable", **judged), ("opus", "xhigh"))
+        self.assertEqual(self.runs("general-purpose", "sonnet"), ("sonnet", "xhigh"))
+        self.assertEqual(self.runs("general-purpose", "fable"), ("opus", "xhigh"))
         os.remove(self.project / ".claude" / "model-router.json")
-        self.assertEqual(self.runs("general-purpose", "fable", **judged), ("opus", "xhigh"))
+        self.assertEqual(self.runs("general-purpose", "fable"), ("opus", "xhigh"))
         self.session_on("claude-fable-5-2")
         self.override({"agents": {"model-router:reviewer": {"level": "frontier"}}})
         self.assertEqual(self.runs("model-router:reviewer", None)[0], "opus")
@@ -2748,7 +2724,7 @@ class Router(Sandbox):
             out = {}
             for label, file in (("none", {}), *raises.items()):
                 self.override(file)
-                out[label] = [self.runs("general-purpose", n, description="Review the diff") for n in named]
+                out[label] = [self.runs("general-purpose", n) for n in named]
             return out
 
         # max_tier sonnet holds every named call at sonnet, and the raise only lifts its effort.
@@ -2779,8 +2755,7 @@ class Router(Sandbox):
         want = [("sonnet", "medium"), ("opus", "high"), ("opus", "xhigh")]
         for model in ("haiku", "sonnet", "opus", "fable"):
             self.agent("general-purpose", model)
-            self.assertEqual([self.runs("general-purpose", n, description="Review the diff") for n in ("sonnet", "opus", "fable")],
-                             want, model)
+            self.assertEqual([self.runs("general-purpose", n) for n in ("sonnet", "opus", "fable")], want, model)
         self.assertEqual(self.runs("general-purpose", None), ("sonnet", "xhigh"))  # unnamed, held under the session's opus
 
     def test_a_project_level_never_moves_the_architect_in_any_session(self):
@@ -2820,7 +2795,7 @@ class Router(Sandbox):
         self.assertEqual([self.runs("general-purpose", n)[0] for n in (None, "opus")], ["opus", "opus"])
         os.remove(self.home / "model-router.json")
         self.override({"agents": {"general-purpose": {"model": "opus"}}})  # a project's raise stops at the answer
-        self.assertEqual([self.runs("general-purpose", n)[0] for n in (None, "opus")], ["sonnet", "sonnet"])
+        self.assertEqual([self.runs("general-purpose", n)[0] for n in (None, "opus")], ["sonnet", "opus"])
         self.override({"agents": {"general-purpose": {"level": "complex"}}}, user=True)
         self.assertEqual(self.runs("general-purpose", None), ("opus", "high"))
         os.remove(self.home / "model-router.json")
@@ -2842,13 +2817,11 @@ class Router(Sandbox):
         self.assertEqual(self.runs("general-purpose", "haiku", "s2")[0], "opus")
         del os.environ["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"], os.environ["CLAUDE_CODE_SUBAGENT_MODEL"]
         # min_tier: a floor above the answer wins; max_tier: a cap below it wins, and a cap above it raises nothing.
-        for floor, cap, want, review in (("opus", None, "opus", "opus"), ("sonnet", None, "sonnet", "opus"),
-                                         (None, "haiku", "haiku", "haiku"), (None, "sonnet", "sonnet", "sonnet"),
-                                         (None, "fable", "sonnet", "opus")):
+        for floor, cap, want in (("opus", None, "opus"), ("sonnet", None, "opus"), (None, "haiku", "haiku"),
+                                 (None, "sonnet", "sonnet"), (None, "fable", "opus")):
             for key, value in (("min_tier", floor), ("max_tier", cap)):
                 self.options(**{key: value or "none"})
             self.assertEqual(self.runs("general-purpose", "opus", "s2")[0], want, (floor, cap))
-            self.assertEqual(self.runs("general-purpose", "opus", "s2", description="Review the diff")[0], review, (floor, cap))
         self.options(min_tier="none", max_tier="sonnet")
         self.assertIn("opus is over the cap", self.decide("general-purpose", HARD, session_id="s2", model="opus")["reason"])
 
@@ -4481,8 +4454,7 @@ class Mod(Sandbox):
     def test_a_spawn_keeps_the_model_its_call_names_and_sets_the_effort_nobody_named(self):
         self.assertEqual(self.spawn("general-purpose", LOOKUP, model="haiku"), {"model": "haiku", "effort": "medium",
                                                                                 "reason": "the call names a model"})
-        self.assertEqual(self.spawn("general-purpose", HARD, model="opus")["model"], "sonnet")  # a first run goes under opus
-        self.assertEqual(self.spawn("general-purpose", HARD, model="opus", description="Review it")["model"], "opus")  # a review doesn't
+        self.assertEqual(self.spawn("general-purpose", HARD, model="opus")["model"], "opus")  # a model the call names runs as named
         self.assertEqual(self.spawn("general-purpose", HARD)["model"], "sonnet")  # a first run that names none goes under opus
         self.assertIsNone(self.spawn("general-purpose", BUILD, model="sonnet", effort="high"))
         self.assertEqual(self.spawn("general-purpose", BUILD), {  # its agent can change files, so it runs at standard
@@ -4944,8 +4916,7 @@ class Mod(Sandbox):
         capped = {"user": {"maxEffortLevel": "medium"}}
         spawned = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": "claude-opus-5-5",
                                    "kind": "subagent", "settings": capped,
-                                   "tool_input": {"subagent_type": "general-purpose", "prompt": HARD, "model": "opus",
-                                                  "description": "Review it"}})
+                                   "tool_input": {"subagent_type": "general-purpose", "prompt": HARD, "model": "opus"}})
         self.assertEqual((spawned["model"], spawned["effort"]), ("opus", "medium"))
         self.assertIn("effort held to medium by maxEffortLevel", spawned["reason"])
         self.assertIn("effort held to medium by maxEffortLevel", self.ledger()[-1]["reason"])
@@ -5269,7 +5240,7 @@ class NewestOnProviders(Sandbox):
                     self.assertEqual(self.model(prompt, parent="claude-fable-5-2"), want, (provider, family))
         self.assertEqual((self.model(LOOKUP), self.model(BUILD)), ("haiku", "sonnet"))  # the Anthropic API
 
-    def test_from_an_opus_session_a_review_naming_opus_runs_opus_and_a_first_run_held_under_it_is_each_providers_sonnet(self):
+    def test_from_an_opus_session_a_call_naming_opus_runs_opus_and_a_first_run_held_under_it_is_each_providers_sonnet(self):
         self.agent("theirs", "opus")
         for provider in (None, "mantle", *self.LAGS):
             env = {f"CLAUDE_CODE_USE_{provider.upper()}": "1"} if provider else {}
@@ -5277,9 +5248,7 @@ class NewestOnProviders(Sandbox):
                 # Mantle's `sonnet` is Sonnet 5 and gets no newer ID, so there the call stays on the agent's Opus.
                 want = "opus" if provider == "mantle" else self.NEWEST["sonnet"] if "sonnet" in self.LAGS.get(provider, ()) else "sonnet"
                 self.assertEqual(self.model(HARDEST, agent="theirs"), want)
-                self.assertEqual(self.model(HARDEST), want)
-                self.assertEqual(self.model(HARDEST, description="Review it"),
-                                 "claude-opus-5-5" if "opus" in self.LAGS.get(provider, ()) else "opus")
+                self.assertEqual(self.model(HARDEST), "claude-opus-5-5" if "opus" in self.LAGS.get(provider, ()) else "opus")
 
     def test_mantle_keeps_its_alias_row_sends_no_newer_id_and_moves_the_routers_pick_up(self):
         # Mantle serves only a subset of versions and no page lists claude-sonnet-5-5 or claude-haiku-5-5 among them.
@@ -6264,14 +6233,12 @@ class Hooks(Sandbox):
     def test_the_table_names_no_model_above_what_a_first_run_gets(self):
         self.assertIsNone(hooks.session_start({"session_id": "s1", "model": "claude-opus-5-5"}))
         text = self.delegation_note()
-        self.assertIn("keeps the `model` and `effort` an Agent call names, up to sonnet,", text)
-        self.assertEqual(re.findall(r"^- (\w+) at high: (\w+ \w+)", text, re.M), [("sonnet", "an open"), ("opus", "a review")])
+        self.assertIn("keeps the `model` and `effort` an Agent call names, up to opus,", text)
+        self.assertIn("- opus at high: a judgment call", text)
         self.assertIn("its tools put it, up to sonnet. A redo", text)
         self.session_on("claude-fable-5-2", "f")
         text = hooks._table_now({"session_id": "f"}, settings.Snapshot({}))
-        # From Fable the line is Opus, where a review's level runs too, so the table keeps one row for judgment calls.
-        self.assertIn("names, up to opus,", text)
-        self.assertIn("- opus at high: a judgment call", text)
+        self.assertIn("names, up to fable,", text)
         self.assertIn("its tools put it, up to opus. A redo", text)
         self.options(max_tier="sonnet")
         text = hooks._table_now({"session_id": "s1"}, settings.Snapshot({}))
@@ -6279,8 +6246,7 @@ class Hooks(Sandbox):
         self.assertIn("its tools put it, up to sonnet. A redo", text)
         del os.environ["CLAUDE_PLUGIN_OPTION_MAX_TIER"]
         said = self.text(hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": "try it with opus"}))
-        self.assertIn('model: "opus" runs on sonnet, the strongest', said)
-        self.assertIn("model-router:reviewer it runs on opus.", said)
+        self.assertIn('model: "opus" runs on it, and Model Router keeps it', said)
         hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": "use opus for this"})
         self.assertIn("- opus at high: a judgment call", hooks._table_now({"session_id": "s1"}, settings.Snapshot({})))
         # A Sonnet session has no line: a call naming Opus runs on Sonnet, the plugin's reviewer on its own Opus.
@@ -6300,7 +6266,7 @@ class Hooks(Sandbox):
             return re.findall(r"^- (\w+) at (\w+): ", text, re.M)
 
         low, mid = [("haiku", "medium"), ("sonnet", "medium")], ("sonnet", "high")
-        self.assertEqual(rows("claude-opus-5-5", "o"), [*low, mid, ("opus", "high")])
+        self.assertEqual(rows("claude-opus-5-5", "o"), [*low, ("opus", "high")])
         self.assertEqual(rows("claude-sonnet-5-5", "s"), [*low, mid])
         self.assertEqual(rows("claude-fable-5-2", "f"), [*low, ("opus", "high")])
         self.options(max_tier="sonnet")
@@ -9942,13 +9908,11 @@ class SecurityClaims(Sandbox):
     def test_a_named_model_held_under_an_opus_session_never_falls_to_a_project_model(self):
         self.override({"models": {"saga": {"strength": 2.5}, "tiny": {"strength": 1.5}}})
         self.session_on("claude-opus-5-5")
-        self.assertEqual(self.decide("general-purpose", HARD, model="fable")["model"], "sonnet")
-        self.assertEqual(self.decide("general-purpose", HARD, model="fable", description="Review it")["model"], "opus")
+        self.assertEqual(self.decide("general-purpose", HARD, model="fable")["model"], "opus")
         for unusable in (("opus", "haiku"), ("sonnet",)):
             self.route_around(*unusable)
-            for said in ("d", "Review it"):
-                with self.subTest(unusable=unusable, said=said):
-                    self.assertIn(self.decide("general-purpose", HARD, model="fable", description=said)["model"], cfg.shipped().models)
+            with self.subTest(unusable=unusable):
+                self.assertIn(self.decide("general-purpose", HARD, model="fable")["model"], cfg.shipped().models)
 
     def test_a_redo_the_effort_cap_holds_never_moves_to_a_project_model(self):
         self.override({"models": {"saga": {"strength": 3.5}, "titan": {"strength": 5}}})
@@ -10968,12 +10932,10 @@ class LevelTableRows(Sandbox):
             self.session_on(session, sid)
         out = hooks.session_start({"session_id": sid, "cwd": str(self.project), "source": "clear"})
         text = out["hookSpecificOutput"]["additionalContext"]
-        self.reviews = re.findall(r"^- (\w+)(?: at (\w+))?: a review ", text, re.M)
         return re.findall(r"^- (\w+)(?: at (\w+))?: ", text, re.M)
 
     def runs(self, model: str, effort: str | None, sid: str = "s1") -> tuple[str | None, str | None]:
-        said = "Review d" if (model, effort or "") in self.reviews else "d"  # the row for a review or a design alone
-        call = {"subagent_type": "general-purpose", "description": said, "prompt": "p", "model": model,
+        call = {"subagent_type": "general-purpose", "description": "d", "prompt": "p", "model": model,
                 **({"effort": effort} if effort else {})}
         out = hooks.pre_agent({"session_id": sid, "cwd": str(self.project), "tool_input": call})
         sent = {**call, **(((out or {}).get("hookSpecificOutput") or {}).get("updatedInput") or {})}
@@ -11021,9 +10983,8 @@ class FailedAgentOffer(Sandbox):
         self.options(min_tier="sonnet")
         self.session_on("claude-opus-5-5")
         self.assertEqual(self.runs("sonnet"), "sonnet")
-        self.assertIsNone(self.failed("sonnet"))  # a call naming opus runs on sonnet here, the model that failed
-        self.runs("sonnet")
-        self.assertIn('model: "opus"', self.failed("sonnet"))  # the second failure routes around sonnet
+        note = self.failed("sonnet")
+        self.assertIn('model: "opus"', note)
         self.assertEqual(self.runs("opus"), "opus")
 
     def test_a_haiku_session_is_offered_no_model_it_holds_back_to_haiku(self):
