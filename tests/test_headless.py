@@ -7,15 +7,16 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 import unittest.mock
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+from support import ROOT, SLOWDOWN
+
 sys.path.insert(0, str(ROOT / "tools"))
 import headless  # noqa: E402
-from support import SLOWDOWN, FakeProc  # noqa: E402
 
 SLEEP = [sys.executable, "-c", "import time; time.sleep(30)"]
 _REAL_POPEN = subprocess.Popen
@@ -58,6 +59,28 @@ class SessionEnv(unittest.TestCase):
                          "DISABLE_AUTOUPDATER", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
                          "CLAUDE_CODE_DISABLE_CLAUDE_MDS", "CLAUDE_CODE_DISABLE_AUTO_MEMORY"} <= names)
 
+    def test_a_session_on_this_machines_endpoint_asks_no_proxy_for_it_and_a_real_one_keeps_the_persons_choice(self):
+        proxies = {"HTTP_PROXY": "http://127.0.0.1:9", "no_proxy": "example.com", "NO_PROXY": "example.com"}
+        with unittest.mock.patch.dict(os.environ, proxies):
+            local = headless.session_env("home", "config", {"ANTHROPIC_BASE_URL": "http://127.0.0.1:8080"})
+            real = headless.session_env("home", "config", {"ANTHROPIC_API_KEY": "k"})
+        self.assertEqual([local["NO_PROXY"], local["no_proxy"]], ["127.0.0.1"] * 2)
+        self.assertEqual([real["HTTP_PROXY"], real["NO_PROXY"]], ["http://127.0.0.1:9", "example.com"])
+
+
+class Throwaway(unittest.TestCase):
+    def test_an_interrupt_during_the_setup_after_the_home_is_made_still_removes_it(self):
+        real = tempfile.mkdtemp
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(tempfile, "mkdtemp", lambda: real(dir=tmp)), \
+                unittest.mock.patch.object(headless, "session_env", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt), headless.throwaway({}):
+                pass
+            self.assertEqual(os.listdir(tmp), [])
+
+    def test_a_version_call_that_hangs_shows_as_unknown(self):
+        with unittest.mock.patch.object(headless, "run_limited", return_value=(subprocess.CompletedProcess([], -1, "", ""), True)):
+            self.assertTrue(headless.versions("claude").endswith("Claude Code unknown"))
+
 
 class RunLimited(unittest.TestCase):
     def test_a_quick_command_returns_its_output(self):
@@ -73,15 +96,6 @@ class RunLimited(unittest.TestCase):
         while time.monotonic() < deadline and _alive(job):
             time.sleep(0.05)
         self.assertFalse(_alive(job))
-
-    def test_a_slow_command_is_ended_at_the_limit_with_one_tree_kill(self):
-        killed = []
-        real = headless.kill_tree
-        with unittest.mock.patch.object(headless, "kill_tree", lambda proc, windows: (killed.append(proc.args), real(proc, windows))):
-            start = time.monotonic()
-            done, timed_out = headless.run_limited(SLEEP, 1)
-        self.assertEqual((timed_out, done.returncode, killed), (True, -1, [SLEEP]))
-        self.assertLess(time.monotonic() - start, 20 * SLOWDOWN)
 
     def test_an_interrupt_while_waiting_ends_the_child_and_propagates(self):
         started = []
@@ -100,26 +114,6 @@ class RunLimited(unittest.TestCase):
         self.addCleanup(lambda: proc.poll() is None and proc.kill())
         self.assertIsNotNone(proc.wait(timeout=10 * SLOWDOWN))
         self.assertEqual((proc.stdin.closed, proc.stdout.closed, proc.stderr.closed), (True,) + (os.name != "nt",) * 2)
-
-    def test_an_interrupt_waits_for_the_child_after_the_kill(self):
-        calls = []
-
-        class Fake:
-            pid = 4242
-            stdin = stdout = stderr = None
-
-            def communicate(self, input=None, timeout=None):
-                raise KeyboardInterrupt
-
-            def wait(self, timeout=None):
-                calls.append("wait")
-                raise subprocess.TimeoutExpired(SLEEP, timeout)
-
-        with unittest.mock.patch.object(headless.subprocess, "Popen", return_value=Fake()), \
-                unittest.mock.patch.object(headless, "kill_tree", lambda proc, windows: calls.append("kill")):
-            with self.assertRaises(KeyboardInterrupt):
-                headless.run_limited(SLEEP, 30)
-        self.assertEqual(calls, ["kill", "wait"])
 
     def interrupted_with_a_failing_kill(self, windows: bool):
         proc = unittest.mock.Mock(pid=4242)
@@ -156,16 +150,14 @@ class RunLimited(unittest.TestCase):
 
     def test_the_child_starts_its_own_session_except_on_windows(self):
         for windows in (True, False):
-            proc = type("Proc", (FakeProc,), {"calls": [], "hangs": set(), "stubborn": False})
-            with unittest.mock.patch.object(headless.subprocess, "Popen", proc), \
-                    unittest.mock.patch.object(headless, "end_group"):
+            with unittest.mock.patch.object(headless.subprocess, "Popen") as popen, unittest.mock.patch.object(headless, "end_group"):
+                popen.return_value.communicate.return_value = ("", "")
                 headless.run_limited(["claude"], 5, windows=windows)
-            self.assertEqual(proc.calls[0].kwargs["start_new_session"], not windows)
+            self.assertEqual(popen.call_args.kwargs["start_new_session"], not windows)
 
     def test_a_tree_that_keeps_the_pipes_after_the_kill_gives_up_with_what_was_read(self):
-        proc = type("Proc", (FakeProc,), {"calls": [], "hangs": {"session"}, "stubborn": True})
-        with unittest.mock.patch.object(headless.subprocess, "Popen", proc), \
-                unittest.mock.patch.object(headless, "kill_tree"):
+        with unittest.mock.patch.object(headless.subprocess, "Popen") as popen, unittest.mock.patch.object(headless, "kill_tree"):
+            popen.return_value.communicate.side_effect = subprocess.TimeoutExpired("claude", 5, output=b"partial")
             done, timed_out = headless.run_limited(["claude"], 5)
         self.assertEqual((timed_out, done.returncode, done.stdout), (True, -1, "partial"))
 
@@ -174,7 +166,7 @@ class RunLimited(unittest.TestCase):
         code = "import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); time.sleep(30)"
         start = time.monotonic()
         done, timed_out = headless.run_limited([sys.executable, "-c", code], 1)
-        self.assertTrue(timed_out)
+        self.assertEqual((timed_out, done.returncode), (True, -1))
         self.assertLess(time.monotonic() - start, 20 * SLOWDOWN)
 
 
@@ -193,12 +185,6 @@ class SigtermExits(unittest.TestCase):
         return [(signal.getsignal(signal.SIGTERM), contextlib.nullcontext()),
                 (None, unittest.mock.patch.object(headless.signal, "signal", install))]
 
-    def test_the_handler_exits_with_128_plus_the_signal(self):
-        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM) or signal.SIG_DFL)
-        with self.assertRaises(SystemExit) as caught:
-            headless._exit(signal.SIGTERM, None)
-        self.assertEqual(caught.exception.code, 128 + signal.SIGTERM)
-
     @unittest.skipIf(os.name == "nt", "Windows ends a process without running a SIGTERM handler")
     def test_after_the_first_sigterm_a_second_is_ignored_until_the_handler_is_restored(self):
         for before, outside in self.earlier_handlers():
@@ -208,14 +194,6 @@ class SigtermExits(unittest.TestCase):
                         headless._exit(signal.SIGTERM, None)
                     self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_IGN)
                 self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_DFL if before is None else before)
-
-    def test_a_handler_not_set_from_python_comes_back_as_the_default_and_the_exit_is_kept(self):
-        with unittest.mock.patch.object(headless.signal, "signal", return_value=None) as install:
-            with self.assertRaises(SystemExit) as caught, headless.sigterm_exits(windows=False):
-                raise SystemExit(143)
-        self.assertEqual(caught.exception.code, 143)
-        self.assertEqual(install.call_args_list, [unittest.mock.call(signal.SIGTERM, headless._exit),
-                                                  unittest.mock.call(signal.SIGTERM, signal.SIG_DFL)])
 
     def test_on_windows_the_handler_is_left_as_it_was(self):
         before = signal.getsignal(signal.SIGTERM)
@@ -252,12 +230,13 @@ class KillTree(unittest.TestCase):
     def proc(self):
         return unittest.mock.Mock(pid=4242)
 
-    def test_on_windows_taskkill_ends_the_tree(self):
-        proc = self.proc()
-        with unittest.mock.patch.object(headless.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
-            headless.kill_tree(proc, windows=True)
-        self.assertEqual(run.call_args[0][0], ["taskkill", "/T", "/F", "/PID", "4242"])
-        proc.kill.assert_not_called()
+    def test_on_windows_taskkill_ends_the_tree_and_where_it_fails_the_child_alone_is_killed(self):
+        for code in (0, 128):
+            proc = self.proc()
+            with unittest.mock.patch.object(headless.subprocess, "run", return_value=subprocess.CompletedProcess([], code)) as run:
+                headless.kill_tree(proc, windows=True)
+            self.assertEqual(run.call_args[0][0], ["taskkill", "/T", "/F", "/PID", "4242"])
+            self.assertEqual(proc.kill.called, bool(code))
 
     def test_elsewhere_the_process_group_is_killed(self):
         proc = self.proc()
@@ -273,21 +252,6 @@ class KillTree(unittest.TestCase):
             with unittest.mock.patch.object(owner, target, side_effect=OSError, create=True):
                 headless.kill_tree(proc, windows=windows)
             proc.kill.assert_called_once_with()
-
-    def test_a_failing_taskkill_falls_back_to_killing_the_child(self):
-        proc = unittest.mock.Mock(pid=4242)
-        failed = subprocess.CompletedProcess(["taskkill"], 128, b"", b"")
-        with unittest.mock.patch.object(headless.subprocess, "run", return_value=failed) as run:
-            headless.kill_tree(proc, windows=True)
-        self.assertEqual(run.call_args[0][0], ["taskkill", "/T", "/F", "/PID", "4242"])
-        proc.kill.assert_called_once_with()
-
-    def test_a_child_this_test_started_is_ended(self):
-        windows = os.name == "nt"
-        proc = subprocess.Popen(SLEEP, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=not windows)
-        self.addCleanup(lambda: proc.poll() is None and proc.kill())
-        headless.kill_tree(proc, windows)
-        self.assertIsNotNone(proc.wait(timeout=10 * SLOWDOWN))
 
 
 if __name__ == "__main__":

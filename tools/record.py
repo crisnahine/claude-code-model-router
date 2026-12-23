@@ -14,16 +14,17 @@ def _dict(value: object) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def _rows(path: Path) -> list[dict]:
-    rows = []
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+def rows(text: str) -> list[dict]:
+    """The objects of a file with one JSON value on a line. The last line can be cut short, where the session was ended."""
+    found = []
+    for line in text.splitlines():
         try:
             row = json.loads(line)
         except ValueError:
             continue
         if isinstance(row, dict):
-            rows.append(row)
-    return rows
+            found.append(row)
+    return found
 
 
 def usage(config: Path) -> dict | None:
@@ -49,11 +50,11 @@ def usage(config: Path) -> dict | None:
             "redos": sum(sum(_dict(day.get("redos")).values()) for day in days)}
 
 
-def books(folder: Path) -> list[dict]:
-    """The conversation's record at each time the mod wrote it, oldest first, from the transcripts in a project's folder."""
+def books(config: Path) -> list[dict]:
+    """The conversation's record at each time the mod wrote it, oldest first, from the session's transcript."""
     kept = []
-    for path in sorted(folder.glob("*.jsonl")) if folder.is_dir() else []:
-        for row in _rows(path):
+    for path in sorted(config.glob("projects/*/*.jsonl")):
+        for row in rows(path.read_text(encoding="utf-8", errors="replace")):
             row = _dict(row.get("pluginRow"))
             data = _dict(row.get("data"))
             if row.get("plugin") == "model-router" and data.get("key") == "book":
@@ -62,8 +63,6 @@ def books(folder: Path) -> list[dict]:
 
 
 def told(kept: list[dict]) -> list[str]:
-    """What the conversation was told, by its last book: the `table` of models, the `brief` note, the hand-off `note`, and
-    that nothing had checked an agent's `work`."""
+    """What the conversation was told, by its last book: the hand-off `note`, and that nothing had checked an agent's `work`."""
     last = kept[-1] if kept else {}
-    return [name for name in ("table", "brief", "note") if _dict(last.get("told")).get(name)] + (
-        ["work"] if _dict(last.get("work")).get("warned") else [])
+    return (["note"] if last.get("isNoted") is True else []) + (["work"] if _dict(last.get("work")).get("warned") else [])

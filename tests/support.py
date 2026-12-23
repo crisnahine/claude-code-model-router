@@ -4,14 +4,11 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugins" / "model-router"
-FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
-HAIKU = "claude-haiku-5-5"
 # Multiplies every limit on how long work may take, for a loaded machine; docs/TESTING.md says how to set it.
 SLOWDOWN = max(1.0, float(os.environ.get("MODEL_ROUTER_TEST_SLOWDOWN") or 1))
 # Brackets deep enough that json.loads raises RecursionError on every supported Python: 3.9 stops near 1000, 3.13 near 10000
@@ -24,10 +21,8 @@ def frontmatter(path: Path) -> dict:
     assert match, f"{path} has no frontmatter"
     fields = {}
     for line in match.group(1).splitlines():
-        if ":" in line and not line.startswith(" "):
-            key, value = line.split(":", 1)
-            value = value.strip()
-            fields[key.strip()] = json.loads(value) if value.startswith('"') else value
+        key, value = line.split(": ", 1)
+        fields[key] = json.loads(value) if value.startswith('"') else value
     return fields
 
 
@@ -37,7 +32,7 @@ def grader(path: Path) -> dict:
 
 
 def passes(found: dict, run: dict) -> bool:
-    """Whether `claude plugin eval` passes `run` (its calls as {"name", "input"}, files, last message and trace) on this grader.
+    """Whether `claude plugin eval` passes `run` (its calls as {"name", "input"}, files, the paths it created, last message and trace) on this grader.
 
     Patterns run with Python `re`, the eval's engine is JavaScript. CRLF is folded to LF under `m`, where JavaScript's `$` stops before a CR;
     `\\w`, `\\d` and `\\b` on non-ASCII text still differ, as do `.` (JavaScript's stops at a line or paragraph
@@ -50,6 +45,8 @@ def passes(found: dict, run: dict) -> bool:
     target = found["target"]
     if target.startswith("{"):  # a file the run wrote: { source: file, path: P }
         text = run.get("files", {}).get(re.search(r"path: ([^ ,}]+)", target).group(1), "")
+    elif target == "files":  # the paths the run created, one per line
+        text = "\n".join(run.get("created", []))
     else:
         text = run.get(target, "")
     flags = (re.I if "i" in found.get("flags", "") else 0) | (re.M if "m" in found.get("flags", "") else 0)
@@ -61,23 +58,7 @@ def passes(found: dict, run: dict) -> bool:
     return bool(hit) != (found.get("match") == "not_contains")
 
 
-class FakeProc:
-    """A Popen that hangs where `hangs` says: a hung call raises TimeoutExpired until it is killed (or forever)."""
-    calls: list = []
-    hangs: set = set()
-    stubborn = False
-
-    def __init__(self, argv, **kwargs):
-        self.argv, self.kwargs, self.pid, self.returncode, self.killed = argv, kwargs, 4242, 0, False
-        self.kind = "version" if "--version" in argv else "session"
-        self.timeouts = []
-        self.calls.append(self)
-
-    def communicate(self, input=None, timeout=None):
-        self.timeouts.append(timeout)
-        if self.kind in self.hangs and (self.stubborn or not self.killed):
-            raise subprocess.TimeoutExpired(self.argv, timeout, output=b"partial", stderr=None)
-        return ("2.1.357 (Claude Code)" if self.kind == "version" and not self.killed else ""), ""
-
-    def kill(self):
-        self.killed = True
+def trace(*models: str) -> str:
+    """A session's trace as an eval run writes it, one JSON message per line, with one Agent result per model."""
+    return "".join(json.dumps({"type": "user", "tool_use_result": {"resolvedModel": m}}, separators=(",", ":")) + "\n"
+                   for m in models)

@@ -16,9 +16,7 @@ body:
     id: node
     attributes:
       label: Node.js version
-      description: The output of `node --version`. Needed only where your organization blocks mods, so say "none" where you have no Node.js.
-    validations:
-      required: true
+      description: Only where your organization blocks mods. The output of `node --version`, or "none".
   - type: input
     id: os
     attributes:
@@ -30,7 +28,7 @@ body:
     id: models
     attributes:
       label: Output of /model-router models
-      description: Run it in the session where the problem happened and paste what it prints. It shows file paths, so edit out anything private.
+      description: Run it in the session where the problem happened and paste what it prints, or say that the command isn't there. It shows file paths, so edit out anything private.
       render: text
     validations:
       required: true

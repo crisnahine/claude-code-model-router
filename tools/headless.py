@@ -1,11 +1,16 @@
-"""What the live probe and the live check share to start a headless Claude Code session: its environment and a time
-limit that ends the whole process tree."""
+"""What the live tools share to start a headless Claude Code session: a home that is thrown away, its environment and a time limit
+that ends the whole process tree."""
 from __future__ import annotations
 
 import contextlib
 import os
+import platform
+import shutil
 import signal
 import subprocess
+import tempfile
+
+VERSION_TIMEOUT = 30  # seconds for one `claude --version`
 
 
 def session_env(home: str, config: str, given: dict) -> dict:
@@ -15,7 +20,28 @@ def session_env(home: str, config: str, given: dict) -> dict:
     env.update(given, HOME=home, USERPROFILE=home, CLAUDE_CONFIG_DIR=config,
                CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_TELEMETRY="1", DISABLE_AUTOUPDATER="1",
                CLAUDE_CODE_DISABLE_CLAUDE_MDS="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")
+    if "//127.0.0.1" in given.get("ANTHROPIC_BASE_URL", ""):
+        env.update(NO_PROXY="127.0.0.1", no_proxy="127.0.0.1")  # else the person's proxy gets its requests
     return env
+
+
+@contextlib.contextmanager
+def throwaway(given: dict):
+    """A home that is gone afterwards, a project in it, and the environment of a session there with `given` added."""
+    # A runner's temp folder has an 8.3 short name (RUNNER~1), and Claude Code denies a shell that writes under one.
+    home = os.path.realpath(tempfile.mkdtemp())
+    try:
+        work = os.path.join(home, "work")
+        subprocess.run(["git", "init", "-q", work], check=True)  # what a shell changed is read from Git
+        yield home, work, session_env(home, os.path.join(home, "config"), given)
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
+def versions(claude: str) -> str:
+    """The system, the Python and the Claude Code a tool runs on, for the head of its output."""
+    said = run_limited([claude, "--version"], VERSION_TIMEOUT)[0].stdout.strip()
+    return f"{platform.system()} {platform.release()}, Python {platform.python_version()}, Claude Code {said or 'unknown'}"
 
 
 def _text(value) -> str:

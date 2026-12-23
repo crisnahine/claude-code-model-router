@@ -4,7 +4,8 @@ called and nothing is spent.
 
 Under `max_tier` opus the model starts an agent that names Fable, then calls skills that fork: one on Haiku, one on Fable, a
 `--plugin-dir` plugin's, a personal one that holds its name over a nested one, and the bundled `simplify`. A second session
-sets no limit, and a third has no Node.js on PATH, where guard.sh holds the limit alone. Run from the repository root, with
+sets no limit, a third has no Node.js on PATH, where guard.sh holds the limit alone, and a fourth runs above its limit, where
+the bundled skills that fork are refused. Run from the repository root, with
 `claude` on PATH: python3 tools/skill_probe.py
 """
 from __future__ import annotations
@@ -12,22 +13,18 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import platform
 import re
 import shutil
 import sys
-import tempfile
-import threading
-from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
-from headless import run_limited, session_env, sigterm_exits
-from live_probe import PLUGIN, LocalServer, events
+from headless import run_limited, session_env, sigterm_exits, throwaway, versions
+from live_probe import PLUGIN, LocalEndpoint, events, results, says, serving, session, start, verdict
 
 GO = "SKILL-PROBE-GO"
 REFUSED = "Model Router"
-SESSION_TIMEOUT, VERSION_TIMEOUT = 120, 30  # seconds for one session and for one `claude --version`
-LIMIT = {"pluginConfigs": {"model-router@inline": {"options": {"max_tier": "opus"}}}}
+SESSION_TIMEOUT = 120  # seconds for one session
+LIMIT, LOW = ({"pluginConfigs": {"model-router@inline": {"options": {"max_tier": model}}}} for model in ("opus", "sonnet"))
 READ = "apps/web/index.txt"  # reading it loads the nested skills beside it
 seen: list = []
 steps: list = []
@@ -39,70 +36,29 @@ def fork(mark: str, model: str) -> str:
 
 def tool_use(name: str, outcome: str) -> dict:
     """The call for one step: a file to read, `agent:MODEL` for an agent that names that model, or a skill."""
-    if outcome == "read":
-        return {"name": "Read", "input": {"file_path": name}}
     if name.startswith("agent:"):
         model = name.split(":")[1]
-        return {"name": "Agent", "input": {"subagent_type": "general-purpose", "description": "Probe", "model": model,
-                                           "prompt": f"Say PROBE-{model.upper()}-BODY."}}
-    return {"name": "Skill", "input": {"skill": name}}
+        call = start("general-purpose", f"Say PROBE-{model.upper()}-BODY.")
+        return {**call, "input": {**call["input"], "model": model}}
+    if outcome == "read":
+        return {"type": "tool_use", "name": "Read", "input": {"file_path": name}}
+    return {"type": "tool_use", "name": "Skill", "input": {"skill": name}}
 
 
-def answer(body: dict) -> tuple[str, dict, str]:
+def answer(body: dict) -> tuple[str, dict]:
     """Who is asking, and the model's next message for it: the main conversation makes the call of each of `steps` in turn."""
-    messages = body.get("messages") or [{}]
-    text = json.dumps(messages)
-    is_main = GO in json.dumps(messages[0])  # its own calls hold an agent's prompt too
-    agent = None if is_main else re.search(r"Say (PROBE-[A-Z-]+-BODY)", text)
-    if agent:
-        return "agent:" + agent[1], {"type": "text", "text": "Done."}, "end_turn"
-    if not body.get("stream") or not is_main:
-        return "side", {"type": "text", "text": "ok"}, "end_turn"
-    done = text.count('"tool_result"')
-    if done < len(steps):
-        return "main", {"type": "tool_use", **tool_use(*steps[done])}, "tool_use"
-    return "main", {"type": "text", "text": "All done."}, "end_turn"
+    if GO not in json.dumps(body["messages"][0]):  # the main conversation's own calls hold an agent's prompt too
+        return "agent:" + re.search(r"Say (PROBE-[A-Z-]+-BODY)", json.dumps(body["messages"]))[1], says("Done.")
+    done = len(results(body))
+    return "main", tool_use(*steps[done]) if done < len(steps) else says("All done.")
 
 
-def results(body: dict) -> list:
-    """The text of each tool result in a request, in order."""
-    found = []
-    for message in body.get("messages") or []:
-        for part in message.get("content") if isinstance(message, dict) and isinstance(message.get("content"), list) else []:
-            if isinstance(part, dict) and part.get("type") == "tool_result":
-                content = part.get("content")
-                found.append(content if isinstance(content, str) else json.dumps(content))
-    return found
-
-
-class Endpoint(BaseHTTPRequestHandler):
-    def log_message(self, *args: object) -> None:
-        pass
-
-    def do_GET(self) -> None:
-        self.send_response(404)
-        self.end_headers()
-
+class Endpoint(LocalEndpoint):
     def do_POST(self) -> None:
-        try:
-            body = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)))
-        except ValueError:
-            body = {}
-        if "/messages" not in self.path or "count_tokens" in self.path:
-            return self.send("application/json", b'{"input_tokens": 1}')
-        who, block, stop = answer(body)
-        seen.append({"who": who, "model": body.get("model"), "results": results(body) if who == "main" else []})
-        if body.get("stream"):
-            return self.send("text/event-stream", events(body.get("model"), block, stop, len(seen)))
-        self.send("application/json", json.dumps({
-            "id": "msg_1", "type": "message", "role": "assistant", "model": body.get("model"), "content": [block],
-            "stop_reason": stop, "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}}).encode())
-
-    def send(self, kind: str, data: bytes) -> None:
-        self.send_response(200)
-        self.send_header("content-type", kind)
-        self.end_headers()
-        self.wfile.write(data)
+        body = self.body()
+        who, block = answer(body)
+        seen.append({"who": who, "model": body["model"], "results": results(body) if who == "main" else []})
+        self.send(events(body["model"], block, len(seen)))
 
 
 def build(home: str, count: int) -> dict:
@@ -139,6 +95,7 @@ def sessions(work: str) -> list:
                                   ("dual", "haiku"), ("simplify", "runs")]),
         ("No limit", {}, True, [("heavy", "fable")]),
         ("No Node.js", LIMIT, False, [("agent:fable", "refused"), ("agent:opus", "opus"), ("light", "refused"), ("simplify", "refused")]),
+        ("Above the limit", LOW, True, [("code-review", "refused"), ("review", "refused"), ("light", "haiku"), ("simplify", "runs")]),
     ]
 
 
@@ -156,7 +113,7 @@ def checked(calls: list) -> dict:
             continue
         result = back[n] if n < len(back) else None
         mark = f"agent:PROBE-{name.split(':')[-1].upper()}-"
-        ran = [str(row["model"]) for row in seen if row["who"].startswith(mark)]
+        ran = [row["model"] for row in seen if row["who"].startswith(mark)]
         refused = result is not None and REFUSED in result
         if outcome == "refused":
             lines[f"{name} was refused by the router"] = refused and not ran
@@ -169,44 +126,28 @@ def checked(calls: list) -> dict:
 
 def recorded(config: str) -> int:
     """The Agent calls the settings hooks have on record for the config folder's session."""
-    books = [json.loads(path.read_text(encoding="utf-8")).get("book") or {}
-             for path in Path(config).glob("plugins/data/model-router*/sessions/*.json")]
-    return sum((book.get("tally") or {}).get("calls", 0) for book in books)
+    return sum(json.loads(path.read_text(encoding="utf-8")).get("book", {}).get("tally", {}).get("calls", 0)
+               for path in Path(config).glob("plugins/data/model-router*/sessions/*.json"))
 
 
-def run_session(claude: str, port: int, home: str, paths: dict, number: int, label: str, settings: dict, has_node: bool, calls: list) -> int:
-    """One session in its own config folder; prints a line per check and returns the exit code."""
+def run_session(claude: str, given: dict, home: str, paths: dict, number: int, label: str, settings: dict, has_node: bool, calls: list) -> int:
+    """One session in its own config folder; returns the exit code."""
     seen.clear()
     steps[:] = calls
     config = os.path.join(home, f"config-{number}")
-    env = session_env(home, config, {"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port}", "ANTHROPIC_API_KEY": "a-local-endpoint-takes-any-key"})
+    env = session_env(home, config, given)
     if not has_node:
         env["PATH"] = without_node(env["PATH"])
         if not shutil.which("sh", path=env["PATH"]):
             print(f"{label}: skipped, since `sh` stands beside Node.js here")
             return int("CI" in os.environ)  # a skip in CI would pass with guard.sh never run
-    argv = [claude, "-p", GO, "--output-format", "json", "--permission-mode", "dontAsk", "--model", "opus", "--allowedTools", "Agent", "Skill",
-            "Read", "--strict-mcp-config", "--plugin-dir", paths["copy"], "--plugin-dir", paths["extra"], "--settings", json.dumps(settings)]
+    argv = session(claude, GO, "--allowedTools", "Agent", "Skill", "Read", "--plugin-dir", paths["copy"], "--plugin-dir", paths["extra"],
+                   "--settings", json.dumps(settings))
     done, timed_out = run_limited(argv, SESSION_TIMEOUT, cwd=paths["work"], env=env)
-    version = run_limited([claude, "--version"], VERSION_TIMEOUT, env=env)[0].stdout.strip() or "unknown"
     wanted = sum(name.startswith("agent:") for name, _ in calls) if has_node else 0
     lines = {**checked(calls), f"the settings hooks have {wanted} Agent call(s) on record": recorded(config) == wanted,
              "no mod kept anything": not list(Path(config).glob("plugins/store/model-router*"))}
-    print(f"{label}: {platform.system()} {platform.release()}, Python {platform.python_version()}, Claude Code {version}, "
-          f"exit {'timed out' if timed_out else done.returncode}")
-    for name, passed in lines.items():
-        print("PASS" if passed else "FAIL", name)
-    failed = timed_out or done.returncode != 0 or not all(lines.values())
-    if timed_out:
-        print(f"FAIL claude did not finish within {SESSION_TIMEOUT} s")
-    elif done.returncode != 0:
-        print(f"FAIL claude exited with code {done.returncode}")
-    if failed:
-        print("tool results:", json.dumps(max((row["results"] for row in seen if row["who"] == "main"), key=len, default=[]))[:3000])
-        print("requests:", json.dumps([{key: row[key] for key in ("who", "model")} for row in seen]))
-        print("stderr:", done.stderr[-2000:])
-        print("stdout:", done.stdout[-2000:])
-    return 1 if failed else 0
+    return verdict(label, done, timed_out, lines, "requests: " + json.dumps(seen)[:5000])
 
 
 def main(argv: list = ()) -> int:
@@ -215,17 +156,10 @@ def main(argv: list = ()) -> int:
     if not claude:
         print("claude is not on PATH")
         return 2
-    server = LocalServer(("127.0.0.1", 0), Endpoint)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    # A runner's temp folder has an 8.3 short name (RUNNER~1), and Claude Code denies a shell that writes under one.
-    home = os.path.realpath(tempfile.mkdtemp())
-    try:
+    print(versions(claude))
+    with serving(Endpoint) as given, throwaway(given) as (home, _, _):
         paths = build(home, len(sessions("")))
-        codes = [run_session(claude, server.server_address[1], home, paths, number, *session)
-                 for number, session in enumerate(sessions(paths["work"]))]
-    finally:
-        server.shutdown()
-        shutil.rmtree(home, ignore_errors=True)
+        codes = [run_session(claude, given, home, paths, number, *session) for number, session in enumerate(sessions(paths["work"]))]
     return 1 if any(codes) else 0
 
 
