@@ -6,6 +6,7 @@ import { basename, dirname, join, relative } from 'node:path'
 import { skillIn } from '../hooks/core/agents'
 import type { Skill } from '../hooks/core/agents'
 import { routeCall } from '../hooks/core/call'
+import { blind } from '../hooks/core/claude'
 import { isEffort } from '../hooks/core/levels'
 import { headOf, pluginFiles, rootsOf } from './agents'
 import { isMissing } from './machine'
@@ -86,19 +87,21 @@ async function filesOf({ host, place }: Hook, name: string, isWide: boolean): Pr
 
 const HOW = 'max_tier or min_tier in /config'
 
-/** Why the agent a skill starts can't run, or null where it runs inside the limits. */
+/** Why the agent a skill starts can't run, or null where it runs inside the limits. With `model: inherit` it runs on the conversation's
+ *  model as a fork does, whatever the agent's file or a forced variable names (sub-agents.md, Run every subagent on one model). */
 async function outside(hook: Hook, found: Look, { path, skill: { agent, model } }: File): Promise<string | null> {
   const { setup } = found
   const { reg, input: { options: { cap, floor } } } = setup
-  const type = agent ?? 'general-purpose'
-  const toolInput = { subagent_type: type, prompt: '', description: '', ...(model ? { model } : {}) }
-  const definition = await found.define(type)
-  const { answer, decision: { was } } = routeCall(setup, { agent: type, toolInput, definition, kind: 'subagent', ...aroundOf(hook, found), last: null })
-  const ran = was && (setup.runs().get(was) ?? was)
+  const isParents = model?.toLowerCase() === 'inherit'
+  const type = isParents ? 'fork' : agent ?? 'general-purpose'
+  const toolInput = { subagent_type: type, prompt: '', description: '', ...(model && !isParents ? { model } : {}) }
+  const definition = isParents ? null : await found.define(type)
+  const { answer, decision, facts } = routeCall(setup, { agent: type, toolInput, definition, kind: 'subagent', ...aroundOf(hook, found), last: null })
+  const ran = isParents ? facts.parent : decision.was
   const under = relative(hook.place.near.at(-1)!, path)
   const file = under.startsWith('..') ? path : under
   const change = `Another \`model\` in ${/^[\w@.:/\\ -]{1,200}$/.test(file) ? file : "the skill's file"} lets it, or ${HOW}.`
-  const isHidden = agent === undefined || model === undefined || (!model && !!(definition?.unread || definition?.modelUnread))
+  const isHidden = model === undefined || (!isParents && (agent === undefined || (!model && blind(definition))))
   if (isHidden || !reg.has(ran)) {
     const isEarly = !isHidden && !setup.input.sessionModel
     return `Model Router: this skill starts an agent of its own on a model that can't be told${isEarly ? ' before this session has answered once' : ''}, so nothing shows it stays inside your `

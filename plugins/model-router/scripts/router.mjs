@@ -3759,15 +3759,16 @@ var HOW = "max_tier or min_tier in /config";
 async function outside2(hook, found, { path, skill: { agent, model } }) {
   const { setup } = found;
   const { reg, input: { options: { cap, floor } } } = setup;
-  const type = agent ?? "general-purpose";
-  const toolInput = { subagent_type: type, prompt: "", description: "", ...model ? { model } : {} };
-  const definition = await found.define(type);
-  const { answer: answer3, decision: { was } } = routeCall(setup, { agent: type, toolInput, definition, kind: "subagent", ...aroundOf(hook, found), last: null });
-  const ran2 = was && (setup.runs().get(was) ?? was);
+  const isParents = model?.toLowerCase() === "inherit";
+  const type = isParents ? "fork" : agent ?? "general-purpose";
+  const toolInput = { subagent_type: type, prompt: "", description: "", ...model && !isParents ? { model } : {} };
+  const definition = isParents ? null : await found.define(type);
+  const { answer: answer3, decision, facts } = routeCall(setup, { agent: type, toolInput, definition, kind: "subagent", ...aroundOf(hook, found), last: null });
+  const ran2 = isParents ? facts.parent : decision.was;
   const under = relative(hook.place.near.at(-1), path);
   const file = under.startsWith("..") ? path : under;
   const change = `Another \`model\` in ${/^[\w@.:/\\ -]{1,200}$/.test(file) ? file : "the skill's file"} lets it, or ${HOW}.`;
-  const isHidden = agent === void 0 || model === void 0 || !model && !!(definition?.unread || definition?.modelUnread);
+  const isHidden = model === void 0 || !isParents && (agent === void 0 || !model && blind(definition));
   if (isHidden || !reg.has(ran2)) {
     const isEarly = !isHidden && !setup.input.sessionModel;
     return `Model Router: this skill starts an agent of its own on a model that can't be told${isEarly ? " before this session has answered once" : ""}, so nothing shows it stays inside your max_tier and min_tier, and it can't run${isEarly ? " yet. Send another prompt first" : ""}. ${change}`;

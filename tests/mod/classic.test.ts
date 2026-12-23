@@ -534,6 +534,13 @@ test('the model a skill\'s agent runs on is told as Claude Code picks it', async
   }
   assert.equal(await why({ head: 'agent: Plan\n', session: 'claude-fable-5-2', max_tier: 'opus' }), 'fable above')
   assert.match(await why({ head: 'agent: Explore\n', session: 'claude-fable-5-2', max_tier: 'opus' }), /can't be told/)
+  // A skill that says inherit runs on the session's model, whatever its agent's file and even a forced variable name.
+  const forced = { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }
+  assert.deepEqual([await why({ head: 'model: opus\n', env: forced }), await why({ head: 'model: inherit\n', env: forced }), await why({ head: 'model: Inherit\n', env: { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' } })], [null, 'opus above', 'opus above'])
+  assert.deepEqual([await why({ head: 'agent: dev\nmodel: inherit\n', files: dev('model: haiku\n') }), await why({ head: 'agent: dev\nmodel: inherit\n', files: dev('model: opus\n'), session: 'claude-sonnet-5-6' })], ['opus above', null])
+  // An alias's pin moves the alias alone, not the session's own model, and an ID it names no further.
+  assert.equal(await why({ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-haiku-5-5' } }), 'opus above')
+  assert.equal(await why({ head: 'model: haiku\n', session: 'claude-sonnet-5-6', env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-opus-5-6', ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-haiku-5-5' } }), 'opus above')
 })
 
 test('a built-in agent that Claude Code runs on Haiku stays there, whatever the variable for agents with no model names', async () => {
