@@ -66,8 +66,8 @@ test('an agent\'s file is the one its offer says', async () => {
   assert.equal(await model('one', offer('userSettings', 'one')), 'sonnet')
   assert.equal(await model('two', offer('projectSettings', 'two')), 'haiku')
   assert.equal(await model('three', offer('projectSettings', 'three')), 'haiku', 'a linked file')
-  assert.equal(await model('kit:kin', offer('plugin', 'kin', 'kit')), 'opus')
-  assert.equal(await model('kit:far', offer('plugin', 'far', 'kit')), 'haiku')
+  assert.equal(await model('kit:kin', offer('plugin', 'kin', 'kit@market')), 'opus')
+  assert.equal(await model('kit:far', offer('plugin', 'far', 'kit@market')), 'haiku')
   assert.equal(await model('one', { ...offer('projectSettings', 'one'), description: 'Older text.' }), 'unread')
   assert.equal(await model('one', offer('flagSettings', 'one')), 'unread')
   assert.equal(await model('one', undefined), 'unread')
@@ -254,12 +254,14 @@ test('a plugin\'s agents come from its own folder and the files its manifest nam
     'kit/agents/kin.md': agent('kin', 'model: opus\n'), 'kit/extra/far.md': agent('far', 'model: haiku\n'), 'out.md': agent('out', 'model: fable\n'),
     'kit/.claude-plugin/plugin.json': { agents: [5, './extra/far.md', '../out.md'] } } })
   write('home/.claude/plugins/installed_plugins.json', { plugins: { 'kit@market': [{ installPath: 5 }, { installPath: join(top, 'kit') }] } })
-  const model = async (name: string) => (await definitionFor($, nothingSeen(), `kit:${name}`, offer('plugin', name, 'kit'))).model ?? 'unread'
+  const model = async (name: string) => (await definitionFor($, nothingSeen(), `kit:${name}`, offer('plugin', name, 'kit@market'))).model ?? 'unread'
   assert.deepEqual([await model('kin'), await model('far'), await model('out')], ['opus', 'haiku', 'unread'])
-  const own = await definitionFor($, nothingSeen(), 'model-router:scout', { source: 'plugin', description: null, plugin: 'model-router' })
+  const own = await definitionFor($, nothingSeen(), 'model-router:scout', { source: 'plugin', description: null, plugin: 'model-router@inline' })
   assert.deepEqual([own.model, own.effort], ['haiku', 'medium'])
+  // Two marketplaces can hold a plugin of one name, so another one's copy isn't read for it.
+  assert.equal((await definitionFor($, nothingSeen(), 'kit:kin', offer('plugin', 'kin', 'kit@other'))).unread, true)
   write('home/.claude/plugins/installed_plugins.json', { plugins: null })
-  assert.deepEqual(await definitionFor($, nothingSeen(), 'kit:kin', offer('plugin', 'kin', 'kit')), { source: 'plugin', name: 'kit:kin', unread: true })
+  assert.deepEqual(await definitionFor($, nothingSeen(), 'kit:kin', offer('plugin', 'kin', 'kit@market')), { source: 'plugin', name: 'kit:kin', unread: true })
 })
 
 test('a linked worktree also has the agents of its main copy', async () => {

@@ -1,5 +1,5 @@
 // The model and effort one call gets, before a project's values are weighed (route.ts does that).
-import { blind, builtInModel, claudeRuns, envEffort, isFork, movedText, mover, readOnly, runsAs, SESSION, unmoved } from './claude'
+import { authored, blind, builtInModel, claudeRuns, envEffort, isFork, movedText, mover, readOnly, runsAs, SESSION, unmoved } from './claude'
 import { above, below, capped, DEFAULT_EFFORT, isEffort, LEVELS, oneStep, parseLevel, rank, step } from './levels'
 import type { Level } from './levels'
 import { blank, bounds, boundText, denied, FORCE, keptBy, movedWhy, onSession, outside, pinned as pinnedTo, projectAbove, refused,
@@ -344,6 +344,9 @@ export function pickFor(facts: Facts, reg: Registry, settings: Settings): Decisi
   if (redo) return climb(out, facts, reg, settings, redo, heldClause(out), top, rule)
 
   const floor = rule.level || rule.floor || null
+  if (authored(facts, settings) && !named && !floor) {
+    return left('no file for this agent could be read here, so it keeps the model and effort Claude Code gives it', { was: null, level: null })
+  }
   // A model the call names, and this plugin's reviewer and architect on their files' models, aren't held under the session's.
   const lifted = (named?.source === 'caller' && !facts.holdNamed ? requested : null) || (JUDGES.includes(agent) ? by.pinned : null)
   const holds = { ...asked, out, by, top, first, lifted, unnamed: null, isUnseen: false }

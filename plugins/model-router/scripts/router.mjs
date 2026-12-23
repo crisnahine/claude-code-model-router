@@ -60,6 +60,7 @@ function readOnly(definition) {
   return can.every((tool) => gone.includes(tool));
 }
 var blind = (definition) => !!(definition?.unread || definition?.modelUnread);
+var authored = ({ definition, toolInput }, { cap, floor }) => blind(definition) && ["user", "plugin"].includes(definition.source ?? "") && !given(toolInput.model) && !cap && !floor;
 var unseen = (name) => ({ source: "project", name, unread: true });
 var isFork = (agent, definition) => agent === "fork" && (!definition || definition.source === "builtin");
 function placed(reg, model) {
@@ -832,6 +833,9 @@ function pickFor(facts, reg, settings) {
   if (typeof named2 === "string") return left(named2 + heldClause(out), { level });
   if (redo) return climb(out, facts, reg, settings, redo, heldClause(out), top, rule);
   const floor = rule.level || rule.floor || null;
+  if (authored(facts, settings) && !named2 && !floor) {
+    return left("no file for this agent could be read here, so it keeps the model and effort Claude Code gives it", { was: null, level: null });
+  }
   const lifted = (named2?.source === "caller" && !facts.holdNamed ? requested2 : null) || (JUDGES.includes(agent) ? by.pinned : null);
   const holds = { ...asked, out, by, top, first, lifted, unnamed: null, isUnseen: false };
   if (named2) {
@@ -1391,7 +1395,7 @@ function within({ facts, reg, settings }, out, model) {
 var forked = (out) => ({ ...out, action: "rewrite", effort: null, reason: `${out.reason}; a fork runs on its conversation's model, and the call names ${out.model} for a file named fork Claude Code may load in its place` });
 function namedOnCall(out, call) {
   const { facts, reg, settings } = call;
-  if (!needsModel(call) || out.action === "deny") return out;
+  if (!needsModel(call) || out.action === "deny" || authored(facts, settings) && !out.model) return out;
   const { definition } = facts;
   const fork = isFork(facts.agent, definition);
   const model = out.model || out.was;
@@ -1419,7 +1423,7 @@ function namedOnCall(out, call) {
   if (!blind(definition)) {
     const again = decide({ ...call, facts: {
       ...facts,
-      definition: { ...definition ?? unseen(facts.agent), model: null, inherits: false, modelUnread: true }
+      definition: { ...definition ?? unseen(facts.agent), source: "project", model: null, inherits: false, modelUnread: true }
     } });
     return fork && again.action !== "deny" ? forked(again) : again;
   }

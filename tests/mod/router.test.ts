@@ -20,8 +20,24 @@ test('an effort the call names is kept, and the caller sees no change of its bri
   const { sent, steps } = await agent({ model: 'sonnet', effort: 'low', prompt: 'List the files.' })
   assert.equal(steps[0]!.effort, 'low')
   assert.match(sent.prompt, /^List the files\.\n\nA change to code that can be run/)
-  const own = await agent({ subagent_type: 'model-router:scout', prompt: 'Look.' }, { kind: { offer: { source: 'plugin', provider: { plugin: 'model-router' } } } })
+  const description = 'Finds files, symbols, call sites and config when that takes more than a few searches. Writes nothing.'
+  const own = await agent({ subagent_type: 'model-router:scout', prompt: 'Look.' }, { kind: { offer: { source: 'plugin', description, provider: { plugin: 'model-router@inline' } } } })
   assert.equal(own.sent.prompt, 'Look.')
+  assert.equal(own.sent.model, 'haiku')
+})
+
+test('an agent whose file can\'t be found keeps its author\'s choice, except under a limit or where a project may have written it', async () => {
+  const offers = { 'kit:helper': { source: 'plugin', provider: { plugin: 'kit@inline' } }, mine: { source: 'flagSettings', provider: { plugin: 'flag' } }, theirs: { source: 'projectSettings', provider: { plugin: 'project' } } }
+  const sent = async (options: Record<string, unknown>) => {
+    const { agent } = await play({ options })
+    return Promise.all(Object.entries(offers).map(async ([subagent_type, offer]) => {
+      const { sent: out, deny } = await agent({ subagent_type }, { kind: { offer } })
+      return deny ?? out.model ?? 'as its file says'
+    }))
+  }
+  assert.deepEqual(await sent({}), ['as its file says', 'as its file says', 'sonnet'])
+  assert.deepEqual(await sent({ max_tier: 'sonnet' }), ['sonnet', 'sonnet', 'sonnet'])
+  assert.deepEqual(await sent({ min_tier: 'opus' }), ['opus', 'opus', 'opus'])
 })
 
 test('two agents started at once with one brief never take each other\'s effort', async () => {

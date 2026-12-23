@@ -290,6 +290,8 @@ To choose a model yourself, set it in one of these places. A place higher in the
 
 With none of these, an agent that can't edit, write or run commands gets Haiku, and so do the built-in Explore, Plan, web-fetch and claude-code-guide. Any other gets Sonnet. The router never reads the brief to decide.
 
+An agent of yours or of a plugin whose file the router can't find, such as one given with `--agents`, keeps the model and effort its author chose. With `max_tier` or `min_tier` set it is held inside them.
+
 Your limits and [your organization's lists](#organization-allowlists) hold whatever was picked. If that model is closed or resting, the strongest usable one under it runs, or the next one up where there is none.
 
 No call can move `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, or `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` for workflow stages. An agent they would run outside your limits is refused, unless your organization's managed settings set them.

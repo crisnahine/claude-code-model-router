@@ -1,5 +1,5 @@
 // Where a call runs: the whole decision, from the facts an adapter gathered to the answer it acts on.
-import { blind, claudeRuns, isFork, placed, runsAs, SESSION, unmoved, unseen } from './claude'
+import { authored, blind, claudeRuns, isFork, placed, runsAs, SESSION, unmoved, unseen } from './claude'
 import { above, capped, DEFAULT_EFFORT, highest, isEffort, lowest, step } from './levels'
 import { blank, boundText, denied, refused, sessionLine, unreadLine, WORKFLOW } from './limits'
 import { exactly, leftAlone } from './pick'
@@ -134,7 +134,7 @@ const forked = (out: Decision): Decision => ({ ...out, action: 'rewrite', effort
  *  pick for an agent with no model, else a refusal. */
 function namedOnCall(out: Decision, call: Case): Decision {
   const { facts, reg, settings } = call
-  if (!needsModel(call) || out.action === 'deny') return out
+  if (!needsModel(call) || out.action === 'deny' || (authored(facts, settings) && !out.model)) return out
   const { definition } = facts
   const fork = isFork(facts.agent, definition)
   const model = out.model || out.was
@@ -154,8 +154,9 @@ function namedOnCall(out: Decision, call: Case): Decision {
     return out // a provider's or gateway's own ID in a trusted file: with only the session's bound, as a named one
   }
   if (!blind(definition)) {
+    // As a project's, so that the call gets a pick or a refusal and is never left as it came.
     const again = decide({ ...call, facts: { ...facts,
-      definition: { ...(definition ?? unseen(facts.agent)), model: null, inherits: false, modelUnread: true } } })
+      definition: { ...(definition ?? unseen(facts.agent)), source: 'project', model: null, inherits: false, modelUnread: true } } })
     return fork && again.action !== 'deny' ? forked(again) : again
   }
   return facts.usable.length ? unheld({ ...out }, call) : refused({ ...out }, null, boundText(settings, facts.bound), facts.usable)

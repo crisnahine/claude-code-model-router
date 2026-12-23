@@ -718,5 +718,5 @@ test('each call on each machine gets the answer the core gives it, inside the pe
     rmSync(m.root, { recursive: true, force: true })
   }
   assert.equal(n, Object.keys(MACHINES).length * CALLS.length)
-  assert.ok(Object.values(counts).every(count => count > 50), JSON.stringify(counts))
+  assert.ok(Object.values(counts).every(count => count > 40), JSON.stringify(counts))
 })

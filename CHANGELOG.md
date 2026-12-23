@@ -54,6 +54,7 @@ To choose the version yourself, set `ANTHROPIC_DEFAULT_HAIKU_MODEL` or `ANTHROPI
 - Security fix: a project's `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` could skip your `min_tier`. With no `max_tier`, before the session's model was known, a call to an agent with no file crashed the hook, and the call started. It is now refused.
 - Security fix: a repository whose settings point a model name past your limits gets a refusal that says what to change.
 - `max_tier` and `min_tier` hold in more places: where managed settings deny the version a model name would run, for an agent file whose `name` is written in another form of YAML, for a skill with `model: inherit`, and for skills in a folder that `.claude/settings.local.json` adds.
+- An agent given with `--agents`, or one of a plugin given with `--plugin-dir`, keeps the model and effort its author chose. The router couldn't find its file and ran it on Sonnet.
 - The built-in `web-fetch` and `claude-code-guide` agents stay on Haiku, as Claude Code runs them. A limit no longer refuses a skill that starts Explore or Plan where the session's model is inside it.
 - With more than 40 agents at once, the first ones lost the record a redo climbs from. 200 are kept now.
 - A session started with a prompt, as `claude "fix the tests"`, no longer gets the session check's question in the middle of its first turn.

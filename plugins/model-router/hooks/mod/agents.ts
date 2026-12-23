@@ -29,12 +29,13 @@ async function filesIn($: EngineInterface, folder: string, depth = 0, left = { e
   return found.includes(null) ? null : (found as File[][]).flat()
 }
 
-/** The folders and files a plugin's agents come from. */
+/** The folders and files a plugin's agents come from. Claude Code names the plugin with its marketplace, as `kit@market`, or `kit@inline`
+ *  for one given with --plugin-dir, whose folder nothing here tells. */
 async function pluginPlaces($: EngineInterface, seen: Seen, plugin: string, config: string): Promise<string[]> {
   const root = slashed($.plugin.root)
-  if (plugin === OWN) return [`${root}/agents`]
+  if (plugin.split('@')[0] === OWN) return [`${root}/agents`]
   const installs = parsed(await textOf($, seen, `${config}/plugins/installed_plugins.json`)).plugins
-  const roots = Object.entries(installs && typeof installs === 'object' ? installs : {}).filter(([id]) => id.split('@')[0] === plugin)
+  const roots = Object.entries(installs && typeof installs === 'object' ? installs : {}).filter(([id]) => id === plugin)
     .flatMap(([, copies]) => (Array.isArray(copies) ? copies.map(copy => copy?.installPath) : []))
     .filter((path): path is string => typeof path === 'string' && !!path).map(slashed)
   return (await Promise.all([...new Set(roots)].map(async root => {

@@ -23,6 +23,11 @@ export function readOnly(definition: Definition): boolean {
 /** Whether the agent's file may set a model no reader here can see. */
 export const blind = (definition: Definition | null): boolean => !!(definition?.unread || definition?.modelUnread)
 
+/** An agent of the person's, of a plugin or of managed settings whose file may name a model or an effort nobody here can see, called with
+ *  no model. With no limit to hold it to, its author's choice stands. */
+export const authored = ({ definition, toolInput }: Pick<Facts, 'definition' | 'toolInput'>, { cap, floor }: Settings): boolean =>
+  blind(definition) && ['user', 'plugin'].includes(definition!.source ?? '') && !given(toolInput.model) && !cap && !floor
+
 /** The stand-in for an agent Claude Code may know that no file was found for. */
 export const unseen = (name: string): Definition => ({ source: 'project', name, unread: true })
 

@@ -4,7 +4,8 @@ fails unless the plugin's hooks did their work. No model is called and nothing i
 The endpoint has the main conversation start a `model-router:implementer` agent that writes a file through its shell, so
 the mod is checked on the real binary; it also plants a project `env` block and checks that it sets none of PLANTED for a
 plugin's hook. A second pass, with delegation on, moves 100,000 characters with the main session's own shell calls, which
-only read, and checks that one note comes and nothing is refused; a last pass offers PowerShell in place of Bash where it is
+only read, and checks that one note comes and nothing is refused. A third starts an agent of this plugin for each kind of work and one of
+another installed plugin and one given with --agents, and checks the model and effort each runs on; a last pass offers PowerShell in place of Bash where it is
 installed. The settings hooks stand aside while the mod runs, so tests/mod/classic.test.ts covers them. Run from the repository root, with `claude` on PATH:
 python3 tools/live_probe.py
 """
@@ -27,7 +28,8 @@ from pathlib import Path
 import record
 from headless import run_limited, session_env, sigterm_exits
 
-PLUGIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins", "model-router")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PLUGIN = os.path.join(ROOT, "plugins", "model-router")
 
 MARK = "SUBTASK-MARKER-7731"
 TOLD_MAIN, ASKED_MAIN = "these project files changed and no file tool wrote them", "an agent changed project files"
@@ -35,6 +37,12 @@ EARLY_MAIN = "no check has run on what the agent changed"
 COMMANDS = {"Bash": "echo x > made.txt", "PowerShell": "Set-Content -Path made.txt -Value made"}
 ON = json.dumps({"pluginConfigs": {"model-router@inline": {"options": {"delegation": "on"}}}})
 AGENT = "model-router:implementer"
+CREW = "CREW-PASS-5520"
+# The agents the crew pass starts, with the model and effort each file names.
+CREW_RUNS = {"model-router:scout": ("haiku", "medium"), "model-router:verifier": ("haiku", "medium"), "model-router:implementer": ("sonnet", "medium"),
+             "model-router:reviewer": ("opus", "high"), "model-router:architect": ("opus", "high"), "kit:helper": ("haiku", "low"), "mine": ("haiku", "high")}
+# One of the agents, given for the session with --agents, which no file holds.
+MINE = json.dumps({"mine": {"description": "Helps.", "prompt": "Help.", "model": "haiku", "effort": "high"}})
 LONG, BIG, PAST = "LONG-TURN-PASS-4417", "echo " + "x" * 4500, "past-the-line"
 FULL = 25  # calls of BIG, each counted at 4,000 characters, that reach the 100,000 where the note comes
 TABLE, NOTE = "Model Router keeps the `model`", "Some of what is left may go better to agents"  # how the table and the hand-off note open
@@ -72,6 +80,8 @@ def answer(body: dict) -> tuple[str, dict, str]:
     messages = body.get("messages") or [{}]
     text, tools = json.dumps(messages), [tool.get("name") for tool in body.get("tools") or []]
     agent, results = MARK in json.dumps(messages[0]), text.count('"tool_result"')
+    if body.get("stream") and (crew := next((name for name in CREW_RUNS if f"{CREW} {name} " in json.dumps(messages[0])), None)):
+        return crew, {"type": "text", "text": "Done."}, "end_turn"
     if not body.get("stream") or not {"Agent", "Bash", "PowerShell"} & set(tools):
         return "side", {"type": "text", "text": "ok"}, "end_turn"
     if agent and not results:
@@ -83,7 +93,12 @@ def answer(body: dict) -> tuple[str, dict, str]:
     start = {"type": "tool_use", "name": "Agent", "input": {
         "subagent_type": AGENT, "description": "write a file",
         "prompt": f"{MARK} Write made.txt with a shell command, then report."}}
-    if LONG in text:
+    if CREW in text:
+        if results < len(CREW_RUNS):
+            name = list(CREW_RUNS)[results]
+            return "main", {"type": "tool_use", "name": "Agent", "input": {
+                "subagent_type": name, "description": "do a part", "prompt": f"{CREW} {name} does its part, then reports."}}, "tool_use"
+    elif LONG in text:
         # FULL calls reach the line, so the note comes with the last of them.
         shell = "Bash" if "Bash" in tools else "PowerShell"
         run = lambda command: {"type": "tool_use", "name": shell, "input": {"command": command, "description": "Run it"}}  # noqa: E731
@@ -262,6 +277,48 @@ def run_pass(claude: str, port: int, shell: str, long: bool = False) -> int:
     return 1 if crashed or not all(checks.values()) else 0
 
 
+def kit(folder: str) -> str:
+    """A marketplace in `folder` with one plugin, whose one agent names a model and an effort of its own."""
+    for path, text in {".claude-plugin/marketplace.json": json.dumps({"name": "market", "owner": {"name": "probe"}, "plugins": [
+                           {"name": "kit", "source": "./kit", "description": "one agent"}]}),
+                       "kit/.claude-plugin/plugin.json": json.dumps({"name": "kit", "version": "1.0.0", "description": "one agent"}),
+                       "kit/agents/helper.md": "---\nname: helper\ndescription: Helps.\nmodel: haiku\neffort: low\n---\nHelp.\n"}.items():
+        os.makedirs(os.path.dirname(os.path.join(folder, path)), exist_ok=True)
+        Path(folder, path).write_text(text, encoding="utf-8")
+    return folder
+
+
+def run_crew(claude: str, port: int) -> int:
+    """One session with this plugin and another one installed from marketplaces, as a user has them, that starts each agent of CREW_RUNS;
+    prints a line for each, and returns the exit code."""
+    seen.clear()
+    home = os.path.realpath(tempfile.mkdtemp())
+    try:
+        work = os.path.join(home, "work")
+        os.makedirs(work)
+        env = session_env(home, os.path.join(home, "config"), {"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port}",
+                                                                "ANTHROPIC_API_KEY": "a-local-endpoint-takes-any-key"})
+        for argv in (["marketplace", "add", ROOT], ["marketplace", "add", kit(os.path.join(home, "market"))],
+                     ["install", "model-router@claude-code-model-router"], ["install", "kit@market"]):
+            added, late = run_limited([claude, "plugin", *argv], VERSION_TIMEOUT, cwd=work, env=env)
+            if late or added.returncode:
+                print("FAIL claude plugin", *argv, (added.stdout + added.stderr)[-500:])
+                return 1
+        done, timed_out = run_limited([claude, "-p", CREW, "--output-format", "json", "--permission-mode", "dontAsk", "--model", "opus",
+                                       "--allowedTools", "Agent", "--strict-mcp-config", "--agents", MINE], SESSION_TIMEOUT, cwd=work, env=env)
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+    print(f"Crew pass: exit {'timed out' if timed_out else done.returncode}")
+    ran = {row["who"]: (str(row["model"]), row["effort"]) for row in seen if row["who"] in CREW_RUNS}
+    right = {name: name in ran and model in ran[name][0] and ran[name][1] == effort for name, (model, effort) in CREW_RUNS.items()}
+    for name, (model, effort) in CREW_RUNS.items():
+        print("PASS" if right[name] else "FAIL", f"{name} ran on {model} at {effort}, as its author says", "" if right[name] else f"(ran: {ran.get(name)})")
+    if timed_out or done.returncode or not all(right.values()):
+        print("stderr:", done.stderr[-2000:])
+        return 1
+    return 0
+
+
 def long_checks(counts: dict, told: list) -> dict:
     """What the long-turn pass must show: the session's results as the scripted model was sent them, and what the plugin
     counted and says it told."""
@@ -289,7 +346,8 @@ def main(argv: list = ()) -> int:
     server = LocalServer(("127.0.0.1", 0), Endpoint)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        codes = [run_pass(claude, server.server_address[1], "Bash"), run_pass(claude, server.server_address[1], "Bash", long=True)]
+        codes = [run_pass(claude, server.server_address[1], "Bash"), run_pass(claude, server.server_address[1], "Bash", long=True),
+                 run_crew(claude, server.server_address[1])]
         if os.name == "nt" or shutil.which("pwsh"):
             codes.append(run_pass(claude, server.server_address[1], "PowerShell"))
         else:

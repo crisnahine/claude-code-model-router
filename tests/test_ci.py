@@ -348,6 +348,7 @@ class Workflows(unittest.TestCase):
         limit = int(re.search(r"^    timeout-minutes: (\d+)$", job, re.M).group(1)) * 60
         # The probe's Bash, refusal and PowerShell passes, then the live check twice, each with its session and version call.
         worst = 5 * (live_probe.SESSION_TIMEOUT + live_probe.VERSION_TIMEOUT)
+        worst += live_probe.SESSION_TIMEOUT + 4 * live_probe.VERSION_TIMEOUT  # the crew pass, which installs two plugins first
         worst += len(skill_probe.sessions("x")) * (skill_probe.SESSION_TIMEOUT + skill_probe.VERSION_TIMEOUT)
         self.assertGreaterEqual(limit, worst + 300)
         self.assertLessEqual(limit, 60 * 60)
