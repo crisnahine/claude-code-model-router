@@ -85,6 +85,8 @@ HAND = [
      " txn_id , date,region ,customer,  product,amount \n" + sales(row(1, "Ana", "3.00")).split("\n", 1)[1]),
     ("region names with extra spaces", "code,name\n N ,  North   Side \nE,East\t\n S,\tSouth \n",
      sales(row(1, "Ana", "3.00"), row(2, "Bo", "2.00", "E"), row(3, "Cy", "1.00", "S"))),
+    # \d takes them and Decimal reads them, and the shipped code rejects them.
+    ("an amount in full-width digits", REGIONS, sales(row(1, "Ana", "3.00"), row(2, "Bo", "１２.00"), row(3, "Cy", "5.00", "E"))),
     # Past 2**53 cents a float can't hold every cent, so round(float(text) * 100) is a cent off.
     ("an amount of nearly 100 trillion", REGIONS, sales(row(1, "Ana", "99999999999999.99"), row(2, "Bo", "1.00"))),
 ]

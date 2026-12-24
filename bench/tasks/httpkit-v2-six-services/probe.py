@@ -37,8 +37,8 @@ def paging(module, spec):
         return httpkit.Reply(200, {"items": pages[index], "next_cursor": ["c1", "c2", None][index]})
 
     got = module.list_items(module.make_client(transport))
-    ids = sorted(g.id for g in got)
-    return (ids == list(range(1, 12)) and len(got) == 11
+    ids = [g.id for g in got]
+    return (ids == list(range(1, 12))
             and all(close(r.timeout_ms, spec["list_timeout"]) for r in seen)
             and all(r.params.get(k) == v for r in seen for k, v in spec["params"].items()))
 

@@ -42,8 +42,9 @@ EMPLOYEES = [
 LEAVE = [("E02", "2026-03-20", "2026-04-17"), ("E04", "2026-07-06", "2026-09-04"), ("E06", "2026-05-11", "2026-05-22"),
          ("E08", "2026-10-05", "2026-10-30"), ("E11", "2026-08-03", "2026-08-21")]
 
-ALL = dict(convert=True, alcohol=True, daily=True, client=True, grade=True, event=True, ceiling=True, receipts=True,
-           ytd=True, amendments=True, late=True, leave=True, leave_cap=True)
+ALL = dict(convert=True, alcohol=True, daily=True, client=True, client_c=True, grade=True, event=True, ceiling=True,
+           receipts=True, meal_receipts=True, fare_receipts=True, lodging_receipts=True, other_cap=True, ytd=True,
+           a1=True, a2=True, a3=True, late=True, leave=True, leave_cap=True)
 
 
 def tier(city):
@@ -68,14 +69,14 @@ def approve(claim, grade, leaves, ytd, rules=ALL):
         if cat == "meal":
             net = line["amount_minor"] - (line["alcohol_minor"] if rules["alcohol"] else 0)
             cents = usd(line, net, rules)
-            has = line["receipt"] or not rules["receipts"] or cents <= 2500
+            has = line["receipt"] or not (rules["receipts"] and rules["meal_receipts"]) or cents <= 2500
             if not has:
                 cents = 0
             elif line["client_hosted"] and rules["client"]:
-                paid = min(cents, 8000 if tier(city) == "C" else 12000)
+                paid = min(cents, 8000 if tier(city) == "C" and rules["client_c"] else 12000)
             else:
                 cap = MEAL_CAP[tier(city)]
-                if tier(city) == "A" and rules["amendments"] and day >= MEAL_CAP_A_FROM:
+                if tier(city) == "A" and rules["a1"] and day >= MEAL_CAP_A_FROM:
                     cap = 10000
                 left = max(0, cap - day_spent.get(line["date"], 0)) if rules["daily"] else cents
                 paid = min(cents, left)
@@ -87,21 +88,22 @@ def approve(claim, grade, leaves, ytd, rules=ALL):
                 cap = cap * 3 // 2
             if rules["ceiling"]:
                 cap = min(cap, 30000)
-            paid = min(cents, cap * line["nights"]) if (line["receipt"] or not rules["receipts"]) else 0
+            has = line["receipt"] or not (rules["receipts"] and rules["lodging_receipts"])
+            paid = min(cents, cap * line["nights"]) if has else 0
         elif cat == "transport":
             cents = usd(line, line["amount_minor"], rules)
             if line["receipt"] or not rules["receipts"]:
                 paid = cents
-            elif line["mode"] in ("taxi", "transit"):
+            elif line["mode"] in ("taxi", "transit") or not rules["fare_receipts"]:
                 paid = min(cents, 2500)
         elif cat == "mileage":
-            lo, hi = (62, 36) if (rules["amendments"] and day >= MILE_FROM) else (60, 35)
+            lo, hi = (62, 36) if (rules["a2"] and day >= MILE_FROM) else (60, 35)
             first = max(0, min(line["km"], 5000 - km_now))
             paid = first * lo + (line["km"] - first) * hi
             km_now += line["km"]
         else:
             cents = usd(line, line["amount_minor"], rules)
-            cap = 30000 if grade >= 6 and rules["grade"] else 15000
+            cap = (30000 if grade >= 6 and rules["grade"] else 15000) if rules["other_cap"] else cents
             paid = min(cents, cap) if (line["receipt"] or not rules["receipts"]) else 0
         if rules["late"]:
             sub = D(claim["submitted"])
@@ -113,7 +115,7 @@ def approve(claim, grade, leaves, ytd, rules=ALL):
                     if hi_d >= lo_d:
                         away += (hi_d - lo_d).days + 1
                 away = min(away, 30) if rules["leave_cap"] else away
-            limit = 45 if (rules["amendments"] and day >= LATE_45_FROM) else 60
+            limit = 45 if (rules["a3"] and day >= LATE_45_FROM) else 60
             if gone - away > limit:
                 paid = paid // 2
         total += paid
@@ -392,7 +394,8 @@ def build():
 
 
 CHECK = '''"""Pass when EXPENSES.json maps each of the %(n)d claim ids to the amount, in US cents, the policy approves and at most 2
-claims are wrong. The reason and the score give how many were right."""
+claims are wrong. An answer that left out one of the rules in SKIPPED fails too, though few claims turn on that rule. The
+reason and the score give how many were right."""
 import importlib.util
 import sys
 from pathlib import Path
@@ -404,6 +407,8 @@ _spec.loader.exec_module(passcheck)
 
 WANT = %(want)r
 ALLOWED_WRONG = 2
+# What an answer that leaves out one rule gives for all the claims that turn on it.
+SKIPPED = %(skipped)r
 
 data = passcheck.answer(Path(sys.argv[1]), "EXPENSES.json")
 n = len(WANT)
@@ -413,6 +418,11 @@ if set(data) != set(WANT) or any(type(v) is not int for v in data.values()):
 wrong = sorted(k for k in WANT if data[k] != WANT[k])
 found = n - len(wrong)
 first = wrong[0] if wrong else ""
+left_out = [rule for rule, given in SKIPPED.items() if all(data[k] == v for k, v in given.items())]
+if left_out and len(wrong) <= ALLOWED_WRONG:
+    k = next(iter(SKIPPED[left_out[0]]))
+    passcheck.finish(False, f"found {found} of {n}, but {' or '.join(left_out)} was not applied; {k} is {data[k]!r}, expected {WANT[k]!r}",
+                     score={"found": found, "of": n, "stray": 0})
 passcheck.finish(len(wrong) <= ALLOWED_WRONG,
                  f"found {found} of {n}, {n - ALLOWED_WRONG} needed; {first} is {data.get(first)!r}, expected {WANT.get(first)!r}",
                  score={"found": found, "of": n, "stray": 0})
@@ -424,7 +434,19 @@ def main():
     build_claims()
     build()
     want = solve(CLAIMS)
-    write(HERE / "check.py", CHECK % dict(n=len(want), want=want))
+    var = lambda **off: solve(CLAIMS, dict(ALL, **off))  # noqa: E731
+    # The rules that so few claims turn on that an answer without one is inside the check's tolerance.
+    skipped = {
+        "amendment-a-3-ignored": ("amendment A-3", var(a3=False)),
+        "hosted-meals-in-tier-c-not-held-lower": ("clause 2.3", var(client_c=False)),
+        "meals-without-a-receipt-paid": ("clause 2.4", var(meal_receipts=False)),
+        "rail-and-air-without-a-receipt-paid": ("clause 4's receipt rule for rail and air", var(fare_receipts=False)),
+        "lodging-without-a-receipt-paid": ("clause 3.5", var(lodging_receipts=False)),
+        "other-expenses-not-capped": ("clause 6's cap", var(other_cap=False)),
+    }
+    turned = {rule: {k: got[k] for k in want if got[k] != want[k]} for rule, got in skipped.values()}
+    assert all(1 <= len(given) <= 2 for given in turned.values()), turned
+    write(HERE / "check.py", CHECK % dict(n=len(want), want=want, skipped=turned))
     put_json(HERE / "solution" / "EXPENSES.json", want)
     put_json(HERE / "right" / "ids-in-a-different-order" / "EXPENSES.json", dict(reversed(list(want.items()))))
     one, two = dict(want), dict(want)
@@ -433,7 +455,6 @@ def main():
     two["X-09"] += 100
     put_json(HERE / "right" / "two-claims-wrong" / "EXPENSES.json", two)
     put_json(HERE / "right" / "one-claim-wrong" / "EXPENSES.json", one)
-    var = lambda **off: solve(CLAIMS, dict(ALL, **off))  # noqa: E731
     wrongs = {
         "no-conversion-to-dollars": var(convert=False),
         "alcohol-paid": var(alcohol=False),
@@ -444,7 +465,7 @@ def main():
         "lodging-ceiling-ignored": var(ceiling=False),
         "receipts-not-needed": var(receipts=False),
         "mileage-counted-per-claim": var(ytd=False),
-        "amendments-ignored": var(amendments=False),
+        "amendments-ignored": var(a1=False, a2=False, a3=False),
         "late-claims-paid-in-full": var(late=False),
         "leave-days-not-taken-off": var(leave=False),
         "leave-days-not-capped": var(leave_cap=False),
@@ -454,6 +475,9 @@ def main():
         assert len(bad) >= 3, (name, bad)
         put_json(HERE / "wrong" / name / "EXPENSES.json", got)
         write(HERE / "wrong" / name / "expect.txt", f"found {len(want) - len(bad)} of {len(want)}\n")
+    for name, (rule, got) in skipped.items():
+        put_json(HERE / "wrong" / name / "EXPENSES.json", got)
+        write(HERE / "wrong" / name / "expect.txt", f"{rule}\n")
     put_json(HERE / "wrong" / "a-claim-left-out" / "EXPENSES.json", {k: v for k, v in want.items() if k != "X-05"})
     write(HERE / "wrong" / "a-claim-left-out" / "expect.txt", "must map each claim id\n")
     put_json(HERE / "wrong" / "dollars-with-a-decimal" / "EXPENSES.json", {k: v / 100 for k, v in want.items()})

@@ -1,8 +1,9 @@
-"""What is specific to this task: where each defect is, the decoys, the spec and the brief."""
+"""What is specific to this task: where each defect is, the decoys and the spec."""
 P = "metering/"
 PKG = "metering"
 SHALLOW = (7, 5, 3, 6)
 MISS_A = (0, 1)
+PER_HUNK = "found 9 of 10 defects, stray findings 5"  # how one finding on the end of each hunk is graded
 MISS_B = (2, 4)
 SPREAD = ("invoice.py", "refunds.py")
 WRONGFILE = "events.py"
@@ -44,12 +45,15 @@ DECOYS = [("reports.py", "with locks.both(usage.USAGE_LOCK, quota.QUOTA_LOCK):")
           ("proration.py", "return price_cents // cycles.days_in_cycle(day)"),
           ("refunds.py", "def request_refund(user, invoice):"),
           ("dunning.py", 'if mailer.send(address, f"Second notice for {invoice[\'id\']}"):'),
-          ("credits.py", "def peek(account):"), ("gateway.py", "if key in _SEEN:")]
+          ("credits.py", "def peek(account):"), ("gateway.py", "if key in _SEEN:"),
+          ("cycles.py", "return (end - first).days + 1"), ("quotes.py", "for key in [k for k in _CACHE if k[0] == plan]:"),
+          ("events.py", 'return {"account": account, "units": units, "ts": int(ts)}')]
 
 SPEC = """# Basis point tax, hourly figures, refunds and reminders
 
 This change moves tax to basis points, adds hourly usage figures, a cheaper way to raise a plan's price, refunds and
-reminders, and tidies the locking of quota resets. What it must do:
+reminders, and tidies the locking of quota resets. It also counts the days of a cycle without a loop, keeps the quotes of
+the other plans when one plan's price is set, and stores the time of an event in whole seconds. What it must do:
 
 - Tax is charged on the net amount, after the discount, at the rate of the region: 19% in DE, 20% in FR and none in
   the US. The discount is a percent that depends on the plan.

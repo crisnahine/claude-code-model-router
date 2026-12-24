@@ -41,6 +41,19 @@ diff --git a/metering/credits.py b/metering/credits.py
      BALANCE[account] = have - used
 -    return used
 +    return BALANCE[account]
+diff --git a/metering/cycles.py b/metering/cycles.py
+--- a/metering/cycles.py
++++ b/metering/cycles.py
+@@ -15,8 +15,4 @@
+ 
+ def days_in_cycle(day):
+     first, end = bounds(day)
+-    days = 0
+-    while first <= end:
+-        first += datetime.timedelta(days=1)
+-        days += 1
+-    return days
++    return (end - first).days + 1
 diff --git a/metering/dunning.py b/metering/dunning.py
 new file mode 100644
 --- /dev/null
@@ -58,6 +71,17 @@ new file mode 100644
 +def second_notice(invoice, address):
 +    if mailer.send(address, f"Second notice for {invoice['id']}"):
 +        invoice["second_notice"] = True
+diff --git a/metering/events.py b/metering/events.py
+--- a/metering/events.py
++++ b/metering/events.py
+@@ -1,5 +1,5 @@
+-"""A usage event is {"account", "units", "ts"}, with ts in seconds since the epoch."""
++"""A usage event is {"account", "units", "ts"}, with ts in whole seconds since the epoch."""
+ 
+ 
+ def make(account, units, ts):
+-    return {"account": account, "units": units, "ts": ts}
++    return {"account": account, "units": units, "ts": int(ts)}
 diff --git a/metering/invoice.py b/metering/invoice.py
 --- a/metering/invoice.py
 +++ b/metering/invoice.py
@@ -122,6 +146,16 @@ diff --git a/metering/quota.py b/metering/quota.py
          USED[account] = 0
 -    usage.clear(account)
 +        usage.TOTALS.pop(account, None)
+diff --git a/metering/quotes.py b/metering/quotes.py
+--- a/metering/quotes.py
++++ b/metering/quotes.py
+@@ -12,4 +12,5 @@
+ 
+ 
+ def drop(plan):
+-    _CACHE.clear()
++    for key in [k for k in _CACHE if k[0] == plan]:
++        del _CACHE[key]
 diff --git a/metering/refunds.py b/metering/refunds.py
 new file mode 100644
 --- /dev/null

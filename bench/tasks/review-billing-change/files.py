@@ -169,6 +169,10 @@ AFTER["events.py"] = '''"""A usage event is {"account", "units", "ts"}, with ts 
 def make(account, units, ts):
     return {"account": account, "units": units, "ts": int(ts)}
 '''
+BEFORE["events.py"] = [
+    ('"ts": int(ts)}', '"ts": ts}'),
+    (', with ts in whole seconds since the epoch', ', with ts in seconds since the epoch'),
+]
 
 AFTER["buckets.py"] = '''"""Groups times into hours and days."""
 HOUR_MS = 60 * 60 * 1000
@@ -262,6 +266,12 @@ def drop(plan):
     for key in [k for k in _CACHE if k[0] == plan]:
         del _CACHE[key]
 '''
+BEFORE["quotes.py"] = [
+    ('''    for key in [k for k in _CACHE if k[0] == plan]:
+        del _CACHE[key]
+''', '''    _CACHE.clear()
+'''),
+]
 
 AFTER["plans.py"] = '''"""Plans and their prices in cents."""
 from . import quotes
@@ -304,6 +314,17 @@ def days_in_cycle(day):
     first, end = bounds(day)
     return (end - first).days + 1
 '''
+BEFORE["cycles.py"] = [
+    ('''    first, end = bounds(day)
+    return (end - first).days + 1
+''', '''    first, end = bounds(day)
+    days = 0
+    while first <= end:
+        first += datetime.timedelta(days=1)
+        days += 1
+    return days
+'''),
+]
 
 AFTER["proration.py"] = '''"""Splits a cycle's price by the day."""
 import calendar

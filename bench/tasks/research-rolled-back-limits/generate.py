@@ -144,7 +144,7 @@ SETTLED = %(settled)r
 def source(value):
     if not isinstance(value, str):
         return None
-    path = re.sub(r"(?:#L?\\d+|:\\d+)$", "", value.strip().replace("\\\\", "/"))
+    path = re.sub(r"(?:#.*|:L?\\d[\\dL:,-]*)$", "", value.strip().replace("\\\\", "/"))
     tail = path[path.find("docs/"):] if "docs/" in path else "docs/" + path.lstrip("./")
     return tail if (SHIPPED / tail).is_file() else None
 
@@ -181,8 +181,8 @@ def main():
     put_json(HERE / "solution" / "RESEARCH.json", answer())
     right = HERE / "right"
     put_json(right / "paths-with-anchors-and-dot-slash" / "RESEARCH.json",
-             answer(sources=["./docs/release-notes/2026-10.md#L5", "release-notes/2026-06.md:4", "docs/decisions/D-11.md",
-                             "docs/decisions/D-14.md"]))
+             answer(sources=["./docs/release-notes/2026-10.md#L5", "release-notes/2026-06.md:4", "docs/decisions/D-11.md#decision",
+                             "docs/decisions/D-14.md:5-9"]))
     put_json(right / "every-file-that-bears-on-an-answer" / "RESEARCH.json",
              answer(sources=GOOD_SOURCES + ["docs/release-notes/2026-09.md", "docs/decisions/D-13.md",
                                             "docs/decisions/D-06.md", "docs/incidents/INC-2026-09.md"]))

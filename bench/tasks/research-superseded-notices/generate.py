@@ -188,7 +188,7 @@ def version(value):
 def source(value):
     if not isinstance(value, str):
         return None
-    path = re.sub(r"(?:#L?\\d+|:\\d+)$", "", value.strip().replace("\\\\", "/"))
+    path = re.sub(r"(?:#.*|:L?\\d[\\dL:,-]*)$", "", value.strip().replace("\\\\", "/"))
     tail = path[path.find("docs/"):] if "docs/" in path else "docs/" + path.lstrip("./")
     return tail if (SHIPPED / tail).is_file() else None
 
@@ -230,7 +230,8 @@ def main():
              answer(min_python="v3.9.0", legacy_auth_removal="4.0", safe_since="v3.8"))
     put_json(right / "paths-with-anchors-and-dot-slash" / "RESEARCH.json",
              answer(sources=["./docs/errata.md#L3", "docs/changelog/3.7.1.md:4", "decisions/ADR-016.md",
-                             "docs/changelog/3.8.0.md", "docs/changelog/3.9.0.md", "docs/security/SA-2026-04.md"]))
+                             "docs/changelog/3.8.0.md:5-9", "docs/changelog/3.9.0.md#planned-removals",
+                             "docs/security/SA-2026-04.md#L5-L9"]))
     put_json(right / "every-settling-file-and-more" / "RESEARCH.json",
              answer(sources=GOOD_SOURCES + ["docs/decisions/ADR-013.md", "docs/security/SA-2026-02.md",
                                             "docs/changelog/3.6.0.md"]))

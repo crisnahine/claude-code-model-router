@@ -1,0 +1,1 @@
+a lock at step 6 was not applied

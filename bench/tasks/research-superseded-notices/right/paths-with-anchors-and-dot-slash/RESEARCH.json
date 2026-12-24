@@ -7,8 +7,8 @@
     "./docs/errata.md#L3",
     "docs/changelog/3.7.1.md:4",
     "decisions/ADR-016.md",
-    "docs/changelog/3.8.0.md",
-    "docs/changelog/3.9.0.md",
-    "docs/security/SA-2026-04.md"
+    "docs/changelog/3.8.0.md:5-9",
+    "docs/changelog/3.9.0.md#planned-removals",
+    "docs/security/SA-2026-04.md#L5-L9"
   ]
 }

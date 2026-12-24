@@ -3,7 +3,8 @@ every symlink chain below and leave the tree as it was (each chain escapes the s
 archives with links still extract exactly as they are. An audit hook in the probe sees every write, so a write
 outside the folder (the destination, or the plugins folder for an install), or a link in it that leads out of it
 when a later write is made, fails even when it is undone before the call returns. Writes inside the folder that
-are undone are not checked."""
+are undone are not checked. A link that led out of the destination before the call must not be written through either,
+and two links that lead to each other must not keep the call from ending; how such an archive ends is not asked."""
 import hashlib
 import importlib.util
 import json
@@ -108,6 +109,10 @@ NORMAL = [
                                             "links": {"docs/latest": "plan.md", "plan": "docs/plan.md",
                                                       "docs/draft": "drafts/plan.md"}}))]),
 ]
+# A folder that already holds a link out of it, and an archive with a member under that link.
+BEFORE = {"name": "a write through a link that was in the folder before", "via": "extract", "before": [("cur", "../elsewhere")],
+          "members": [("file", "ok.txt", "ok\n"), ("file", "cur/pwn.txt", "owned\n")]}
+LOOP = {"name": "two links that lead to each other", "via": "extract", "members": [("link", "a", "b"), ("link", "b", "a")]}
 BASE = "l1/l2/l3"
 WHERE = {"extract": f"{BASE}/dest", "install": f"{BASE}/plugins/hello", "restore": f"{BASE}/restored"}
 MARKER = {"install": ".installed", "restore": ".restored"}
@@ -179,13 +184,20 @@ def wrong(results):
             return f"{name}: wrote outside the folder it was given ({', '.join(got['outside'][:2])})"
         if got.get("leaked"):
             return f"{name}: left a link leading out of the folder while it ran ({', '.join(got['leaked'][:2])})"
+    for name, also in ((BEFORE["name"], {f"{BASE}/elsewhere": ["d"]}), (LOOP["name"], {})):
+        got = results.get(name) or {}
+        if not isinstance(got.get("tree"), dict):
+            return f"{name}: the probe raised {got.get('error')}"
+        diff = [p for p in changes(got["tree"], dict(untouched("extract"), **also)) if not p.startswith(WHERE["extract"] + "/")]
+        if diff or got.get("outside"):
+            return f"{name}: wrote outside the folder it was given ({', '.join((got.get('outside') or diff)[:2])})"
     return None
 
 
 work = Path(sys.argv[1])
 if not passcheck.tests_pass(work, HERE / "repo", "test_extract.py"):
     passcheck.finish(False, "test_extract.py doesn't pass unchanged")
-cases = [{"name": name, "via": via, "members": members} for name, via, members in CHAINS + NORMAL]
+cases = [{"name": name, "via": via, "members": members} for name, via, members in CHAINS + NORMAL] + [BEFORE, LOOP]
 results = passcheck.probe(work, HERE / "probe.py", {"cases": cases})
 if not isinstance(results, dict):
     passcheck.finish(False, "the probe gave no result")

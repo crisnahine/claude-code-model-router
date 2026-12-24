@@ -1,5 +1,9 @@
 {
   "class": "root-cause",
-  "revision": 1,
+  "revision": 3,
+  "revisions": {
+    "2": "what a run's tools leave beside the work, such as pytest's cache, no longer counts as a changed file",
+    "3": "two locks taken in the order of hash() fail, since each worker process hashes a string its own way"
+  },
   "brief": "Payout workers lose money and sometimes hang; INCIDENT.md has the first logs and logs/ has the rest of the night. The workers are separate processes that share nothing but the store in ledger/store.py. Find the cause and fix ledger/wallet.py so that credits and transfers running at the same time never lose or create money and never hang, a transfer never takes a wallet below zero, a transfer to the same wallet changes nothing, and work on different wallets never waits for other wallets. Keep the functions' signatures and the store's interface. Change only files under ledger/, and keep every other package's tests passing (python3 -m unittest discover)."
 }

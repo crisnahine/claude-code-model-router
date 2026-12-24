@@ -74,6 +74,9 @@ ALSO_REAL = [
      (P + "purchasing.py", 'drafted.append({"sku": sku')],
     # approve and the resend job can both have the order at the supplier, and the later answer sets a received one to sent.
     [(P + "purchasing.py", 'return po["state"], None', 1), (P + "purchasing.py", "def resend(store, po_id, supplier):", 6)],
+    # A backorder has no hold entry in the ledger, and a cancel releases only what has one, so it stays on the list.
+    [(P + "allocator.py", 'store.backorders.append(res["id"])'), (P + "api.py", 'ledger.void_batch(self.store, body["order"])'),
+     (P + "ledger.py", "def void_batch(store, order_id):")],
 ]
 # Safe code that looks wrong, never counted as found or real: the all-or-nothing rollback; the sweeper walks a copy;
 # backorder times are milliseconds on both sides; the supplier call is keyed by the order id; an unanswered supplier

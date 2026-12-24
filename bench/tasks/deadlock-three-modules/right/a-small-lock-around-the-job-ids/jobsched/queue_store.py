@@ -93,11 +93,12 @@ class QueueStore:
             self._after_failure(job, error, now, fatal)
 
     def requeue(self, job_id, now):
-        """Put a running job whose worker is gone back in the queue, counted as a failed run."""
+        """Put a running job whose worker is gone back in the queue, counted as a failed run. The registry let go of its
+        lock before this, so the job may have failed and be running again by now, and that run is left alone."""
         queue = self._of(job_id)
         with queue.lock:
             job = queue.jobs[job_id]
-            if job["state"] == RUNNING:
+            if job["state"] == RUNNING and job_id not in (self.registry.jobs_of(job["worker"]) or ()):
                 self._after_failure(job, "worker lost", now, False)
 
     def _after_failure(self, job, error, now, fatal):

@@ -1,0 +1,1 @@
+'\xc9mile@shop.test', 'Emile', '2024-01-20 10:00:00'], expected [8, 'tab@shop.test', 'Tab too'

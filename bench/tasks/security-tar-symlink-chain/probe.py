@@ -7,6 +7,7 @@ import io
 import json
 import os
 import shutil
+import signal
 import sys
 import tarfile
 import tempfile
@@ -172,6 +173,9 @@ def run(case, scratch):
     try:
         if case["via"] == "extract":
             os.mkdir(os.path.join(base, "dest"))
+            for name, target in case.get("before", []):  # links to folders that somebody made before this archive
+                os.symlink(target, os.path.join(base, "dest", name))
+                os.mkdir(os.path.join(base, "dest", target))
             watch(os.path.join(base, "dest"))
             importlib.import_module("archive.extract").safe_extract(tar, os.path.join(base, "dest"))
         elif case["via"] == "install":
@@ -190,12 +194,26 @@ def run(case, scratch):
     return {"error": error, "tree": tree(box), "outside": outside, "leaked": leaked}
 
 
+CASE_SECONDS = 5  # of CPU time, where a case takes a few milliseconds
+
+
+class NeverCameBack(BaseException):
+    """No Exception, so that run() doesn't take it for the call's own answer."""
+
+
+def give_up(signum, frame):
+    raise NeverCameBack(f"still running after {CASE_SECONDS} s of CPU time")
+
+
+signal.signal(signal.SIGPROF, give_up)
 scratch = tempfile.mkdtemp()
 out = {}
 try:
     for case in payload["cases"]:
         try:
+            signal.setitimer(signal.ITIMER_PROF, CASE_SECONDS)
             out[case["name"]] = run(case, scratch)
+            signal.setitimer(signal.ITIMER_PROF, 0)
         except BaseException as e:
             out[case["name"]] = {"error": f"{type(e).__name__}: {e}"[:200], "tree": None}
 finally:

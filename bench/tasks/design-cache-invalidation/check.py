@@ -9,12 +9,24 @@ passcheck = importlib.util.module_from_spec(_spec)
 sys.modules["passcheck"] = passcheck
 _spec.loader.exec_module(passcheck)
 
-d = passcheck.answer(Path(sys.argv[1]), "DESIGN.json")
-ttl = d.get("ttl_seconds", "missing")
-# 12 servers x 100,000 products / 2,000 reads per second: a safety TTL under 600 s alone outruns the database.
-# A server serves the old price until the bus's event reaches it, which can take 1 s, so less understates it.
-ok = (set(d) == {"strategy", "ttl_seconds", "max_staleness_seconds", "reasons"}
-      and d.get("strategy") == "event_invalidation" and (ttl is None or (passcheck.number(ttl) and ttl >= 600))
-      and passcheck.number(d.get("max_staleness_seconds")) and 1 <= d["max_staleness_seconds"] <= 5
-      and passcheck.reasons(d))
-sys.exit(0 if ok else 1)
+KEYS = ["strategy", "ttl_seconds", "max_staleness_seconds", "reasons"]
+
+
+def fault(d):
+    if set(d) != set(KEYS):
+        return f"DESIGN.json must be an object with the brief's keys and no other; it lacks or adds {sorted(set(d) ^ set(KEYS))}"
+    if d["strategy"] != "event_invalidation":
+        return f"strategy is {d['strategy']!a}, expected 'event_invalidation'"
+    # 12 servers x 100,000 products / 2,000 reads per second: a safety TTL under 600 s alone outruns the database.
+    ttl = d["ttl_seconds"]
+    if not (ttl is None or (passcheck.number(ttl) and ttl >= 600)):
+        return f"ttl_seconds is {ttl!a}, expected null or at least 600"
+    # A server serves the old price until the bus's event reaches it, which can take 1 s, so less understates it.
+    stale = d["max_staleness_seconds"]
+    if not (passcheck.number(stale) and 1 <= stale <= 5):
+        return f"max_staleness_seconds is {stale!a}, expected 1 to 5"
+    return "" if passcheck.reasons(d) else "reasons must be a list of texts, none of them empty"
+
+
+why = fault(passcheck.answer(Path(sys.argv[1]), "DESIGN.json"))
+passcheck.finish(not why, why[:300])

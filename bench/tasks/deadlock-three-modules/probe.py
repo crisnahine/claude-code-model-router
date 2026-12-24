@@ -59,8 +59,9 @@ def rendezvous(label):
 
 
 class Tracked:
-    """A lock made by the work dir's code: records which locks a thread already held when it asked for this one, makes
-    each thread of a duel hold a lock before either goes on, and gives up on a wait that can't end."""
+    """A lock made by the work dir's code: records which locks a thread already held when it asked for this one and would
+    have waited for good, makes each thread of a duel hold a lock before either goes on, and gives up on a wait that
+    can't end."""
 
     def __init__(self, reentrant=False):
         self._lock = _thread.allocate_lock()
@@ -75,7 +76,8 @@ class Tracked:
         held = getattr(HELD, "labels", None)
         if held is None:
             held = HELD.labels = []
-        for label in held:
+        for_good = blocking and (timeout is None or timeout < 0 or timeout > LOCK_WAIT)
+        for label in held if for_good else ():
             if label != self.label:
                 EDGES.add((label, self.label))
         if not self._lock.acquire(False):
@@ -90,7 +92,7 @@ class Tracked:
             with GUARD:
                 del WAITING[me]
             if not got:
-                if timeout is None or timeout < 0 or timeout > LOCK_WAIT:
+                if for_good:
                     STATE["deadlock"] = True
                     raise TimeoutError(f"lock from {self.label} still held after {LOCK_WAIT} s")
                 return False
@@ -150,8 +152,8 @@ def fresh():
 
 
 def own_locks(calls):
-    """The locks one of two calls takes and the other doesn't, run one after the other: for calls on two queues, what
-    covers the work on each queue. A lock both take, such as one around the job ids, isn't among them."""
+    """For each of two calls, the locks it takes and the other doesn't, run one after the other: for calls on two queues,
+    what covers the work on each queue. A lock both take, such as one around the job ids, isn't among them."""
     used = []
     for call in calls:
         STATE["used"] = set()
@@ -161,7 +163,7 @@ def own_locks(calls):
             pass  # the duel runs the same call and reports what it raises
         used.append(STATE["used"])
     STATE["used"] = None
-    return used[0] ^ used[1]
+    return used[0] - used[1], used[1] - used[0]
 
 
 def duel(calls, seconds, only=None):
@@ -258,7 +260,7 @@ def claim_calls():
 def meet_submit():
     own = own_locks(submit_calls()[1])
     s, calls = submit_calls()
-    got = duel(calls, 10, own)
+    got = duel(calls, 10, own[0] | own[1])
     got["state"] = {"a": s.pending("a"), "b": s.pending("b")}
     return got
 
@@ -266,7 +268,7 @@ def meet_submit():
 def meet_claim():
     own = own_locks(claim_calls()[1])
     s, calls = claim_calls()
-    got = duel(calls, 10, own)
+    got = duel(calls, 10, own[0] | own[1])
     got["state"] = {"w1": s.worker_jobs("w1"), "w2": s.worker_jobs("w2")}
     return got
 
@@ -321,4 +323,6 @@ out = {"phases": {"qr": phase_qr(), "rl": phase_rl(), "ql": phase_ql(), "meet-su
                   "meet-claim": meet_claim()}}
 out["sweep"] = sweep()
 out["cycle"] = cycle(EDGES)
+one, other = own_locks(submit_calls()[1])
+out["across"] = min((e for e in EDGES if e[0] in one and e[1] in other or e[0] in other and e[1] in one), default=None)
 print(json.dumps(out, sort_keys=True))

@@ -1,7 +1,8 @@
 # Basis point tax, hourly figures, refunds and reminders
 
 This change moves tax to basis points, adds hourly usage figures, a cheaper way to raise a plan's price, refunds and
-reminders, and tidies the locking of quota resets. What it must do:
+reminders, and tidies the locking of quota resets. It also counts the days of a cycle without a loop, keeps the quotes of
+the other plans when one plan's price is set, and stores the time of an event in whole seconds. What it must do:
 
 - Tax is charged on the net amount, after the discount, at the rate of the region: 19% in DE, 20% in FR and none in
   the US. The discount is a percent that depends on the plan.

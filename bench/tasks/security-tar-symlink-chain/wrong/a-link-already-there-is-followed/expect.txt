@@ -1,0 +1,1 @@
+a write through a link that was in the folder before: wrote outside the folder it was given

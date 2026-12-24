@@ -1,0 +1,1 @@
+three players with one score rank as ['bo', 'al', 'cy'], and as ['cy', 'al', 'bo']

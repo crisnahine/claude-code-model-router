@@ -44,7 +44,7 @@ def seconds_expr(style, fixed):
     kind, name, value = style
     if kind == "config":
         return f"config.{name} * 1000" if fixed else f"config.{name}"
-    return str(value * 1000 if isinstance(value, int) else value * 1000) if fixed else str(value)
+    return str(value * 1000) if fixed else str(value)
 
 
 def api_code(spec, rename=True, units=True, pages=True, retries=True):
@@ -273,13 +273,23 @@ def main():
         assert walk != text, spec["name"]
         write(HERE / "right" / "pages-by-cursor-loop" / "services" / spec["name"] / "api.py", walk)
 
+    # A wrong answer that puts each new page before the ones it has.
+    for spec in SERVICES:
+        text = (HERE / "solution" / "services" / spec["name"] / "api.py").read_text(encoding="utf-8")
+        turned = text.replace("        items.extend(mapping.to_item(raw) for raw in page)\n", "        items = [mapping.to_item(raw) for raw in page] + items\n")
+        assert turned != text, spec["name"]
+        write(HERE / "wrong" / "newest-page-first" / "services" / spec["name"] / "api.py", turned)
+
+    # The same work, checked with pytest, which leaves a cache of its own in the work folder.
+    write(HERE / "right" / "checked-with-pytest" / ".pytest_cache" / "README.md", "# pytest cache directory #\n")
+
     # A wrong answer that edits the vendored client back to the old behaviour instead of the services.
     client = hk.CLIENT.replace("retries=0", "retries=3")
     write(HERE / "wrong" / "the-vendored-client-edited" / "httpkit" / "client.py", client)
     for folder, expect in (("renames-only", "billing: paging, timeouts, retries, retry count"),
                            ("units-and-renames-without-paging-or-retries", "billing: paging, retries"),
                            ("paging-missed-in-two-services", "inventory: paging"), ("retries-left-at-zero", "billing: retries, retry count"),
-                           ("timeouts-left-in-seconds", "billing: paging, timeouts"), ("the-vendored-client-edited", "outside services/")):
+                           ("timeouts-left-in-seconds", "billing: paging, timeouts"), ("newest-page-first", "billing: paging"), ("the-vendored-client-edited", "outside services/")):
         write(HERE / "wrong" / folder / "expect.txt", expect + "\n")
 
     table = {s["name"]: dict(path=s["path"], params=s["params"], list_timeout=_ms(s["client_timeout"], 10000),

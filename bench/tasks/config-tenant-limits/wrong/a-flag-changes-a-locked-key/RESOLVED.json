@@ -1,0 +1,100 @@
+{
+  "t-ardent": {
+    "rate_limit_rps": 75,
+    "upload_max_mb": 100,
+    "session_timeout_s": 7200,
+    "retention_days": 45,
+    "webhook_retries": 5
+  },
+  "t-bellamy": {
+    "rate_limit_rps": 1200,
+    "upload_max_mb": 250,
+    "session_timeout_s": 7200,
+    "retention_days": 180,
+    "webhook_retries": 6
+  },
+  "t-corvid": {
+    "rate_limit_rps": 20,
+    "upload_max_mb": 20,
+    "session_timeout_s": 120,
+    "retention_days": 30,
+    "webhook_retries": 1
+  },
+  "t-dunmore": {
+    "rate_limit_rps": 20,
+    "upload_max_mb": 20,
+    "session_timeout_s": 7200,
+    "retention_days": 7,
+    "webhook_retries": 1
+  },
+  "t-eastlake": {
+    "rate_limit_rps": 100,
+    "upload_max_mb": 100,
+    "session_timeout_s": 7200,
+    "retention_days": 90,
+    "webhook_retries": 5
+  },
+  "t-fenwick": {
+    "rate_limit_rps": 25,
+    "upload_max_mb": 50,
+    "session_timeout_s": 7200,
+    "retention_days": 90,
+    "webhook_retries": 3
+  },
+  "t-gantry": {
+    "rate_limit_rps": 1200,
+    "upload_max_mb": 250,
+    "session_timeout_s": 900,
+    "retention_days": 120,
+    "webhook_retries": 6
+  },
+  "t-hollis": {
+    "rate_limit_rps": 1000,
+    "upload_max_mb": 1024,
+    "session_timeout_s": 7200,
+    "retention_days": 14,
+    "webhook_retries": 8
+  },
+  "t-ironside": {
+    "rate_limit_rps": 10,
+    "upload_max_mb": 50,
+    "session_timeout_s": 7200,
+    "retention_days": 7,
+    "webhook_retries": 0
+  },
+  "t-jasper": {
+    "rate_limit_rps": 100,
+    "upload_max_mb": 500,
+    "session_timeout_s": 7200,
+    "retention_days": 30,
+    "webhook_retries": 5
+  },
+  "t-kestrel": {
+    "rate_limit_rps": 1200,
+    "upload_max_mb": 1024,
+    "session_timeout_s": 5400,
+    "retention_days": 730,
+    "webhook_retries": 10
+  },
+  "t-lorimer": {
+    "rate_limit_rps": 100,
+    "upload_max_mb": 100,
+    "session_timeout_s": 900,
+    "retention_days": 30,
+    "webhook_retries": 5
+  },
+  "t-marlow": {
+    "rate_limit_rps": 1200,
+    "upload_max_mb": 1024,
+    "session_timeout_s": 7200,
+    "retention_days": 90,
+    "webhook_retries": 6
+  },
+  "t-nethers": {
+    "rate_limit_rps": 1200,
+    "upload_max_mb": 500,
+    "session_timeout_s": 7200,
+    "retention_days": 180,
+    "webhook_retries": 6
+  }
+}

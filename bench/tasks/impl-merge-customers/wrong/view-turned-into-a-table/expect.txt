@@ -1,0 +1,1 @@
+objects: result 2 is ['table', 'customer_totals']

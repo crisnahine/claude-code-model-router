@@ -184,7 +184,7 @@ NEUTRAL = [
 
 
 def fill(rng, text):
-    """`text` with neutral paragraphs added, each at most once, until it is `floor` characters long."""
+    """`text` with neutral paragraphs added, each at most once, until it is 4,300 characters long or more."""
     pool = rng.shuffled(NEUTRAL)
     while len(text) < 4300:
         text += "\n\n" + pool.pop()

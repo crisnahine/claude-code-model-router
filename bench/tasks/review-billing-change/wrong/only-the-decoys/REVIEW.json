@@ -39,6 +39,18 @@
     {
       "file": "metering/gateway.py",
       "line": 7
+    },
+    {
+      "file": "metering/cycles.py",
+      "line": 18
+    },
+    {
+      "file": "metering/quotes.py",
+      "line": 15
+    },
+    {
+      "file": "metering/events.py",
+      "line": 5
     }
   ]
 }

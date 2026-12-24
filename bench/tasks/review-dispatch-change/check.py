@@ -1,9 +1,9 @@
 """Pass when REVIEW.json is {"findings": [{"file", "line"}, ...]} (an entry may add a "why" string), at least 9 of the
 10 seeded defects are found, and at most 2 findings fall outside every seeded line's window. A finding finds a defect
-when its file is the seeded file and its line is within 2 of one of that defect's lines. The shipped code has one other
-real defect, in ALSO_REAL: a finding of it is neither needed nor stray. The lines are looked up in the shipped repo/ by
-their text, so the key is this file and an edit to repo/ can't leave it out of step. The reason and the score give how
-many defects were found."""
+when its file is the seeded file and its line is within 2 of one of that defect's lines. A real defect that nobody seeded
+is in ALSO_REAL: a finding of it is neither needed nor stray. The lines are looked up in the shipped repo/ by their text,
+so the key is this file and an edit to repo/ can't leave it out of step. The reason and the score give how many defects
+were found."""
 import importlib.util
 import sys
 from pathlib import Path
@@ -30,9 +30,10 @@ DEFECTS = [
     [('orders.py', 'order["status"] = "cancelled"', 0), ('payments.py', 'if order["status"] != "paid":', 0)],
     [('api.py', 'tenant = request.body["tenant"]', 0), ('api.py', 'def export_manifest(request):', 0)],
 ]
-# A defect the shipped code has beside the seeded ones, in the same form. ReviewKeys in tests/test_bench.py shows it happen.
+# What is wrong in the shipped code beside the seeded defects, in the same form. ReviewKeys in tests/test_bench.py shows it happen.
 ALSO_REAL = [
     [('drivers.py', 'slot not in d["busy"]', 0), ('drivers.py', 'def pick(depot, slot):', 0), ('holds.py', 'HELD[driver_id] = now_ms + clock.to_ms(config.HOLD_SECONDS)', 0), ('holds.py', 'def is_held(driver_id, now_ms):', 0)],
+    [('reschedule.py', 'driver = drivers.pick(depot, slot)', 0), ('reschedule.py', 'return driver["id"], slot', 0)],
 ]
 # Safe code that looks wrong, never counted as found or real.
 DECOYS = [

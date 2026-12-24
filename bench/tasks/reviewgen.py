@@ -12,7 +12,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent / sys.argv[1]
 sys.path.insert(0, str(HERE))
 import files  # noqa: E402
-from facts import ALSO_REAL, DECOYS, DEFECTS, FILLER, MISS_A, MISS_B, P, PKG, SHALLOW, SPEC, SPREAD, WHY, WRONGFILE  # noqa: E402
+from facts import ALSO_REAL, DECOYS, DEFECTS, FILLER, MISS_A, MISS_B, P, PER_HUNK, PKG, SHALLOW, SPEC, SPREAD, WHY, WRONGFILE  # noqa: E402
 from depthgen import reset  # noqa: E402
 from fixturegen import Rng, build_module, write  # noqa: E402
 
@@ -68,12 +68,28 @@ def line_of(name, text):
     return hits[0]
 
 
+def hunk_ends():
+    """One finding for each hunk of change.diff, on the last line it adds: a review by somebody who read no code."""
+    ends, name, n = [], "", 0
+    for line in (HERE / "repo" / "change.diff").read_text(encoding="utf-8").splitlines():
+        if line.startswith("+++ b/"):
+            name = line[6:]
+        elif line.startswith("@@ "):
+            n = int(line.split("+")[1].split(",")[0].split(" ")[0]) - 1
+            ends.append({"file": name, "line": 0})
+        elif line[:1] in ("+", " ") and ends:
+            n += 1
+            if line[0] == "+":
+                ends[-1]["line"] = n
+    return [end for end in ends if end["line"]]
+
+
 CHECK = '''"""Pass when REVIEW.json is {"findings": [{"file", "line"}, ...]} (an entry may add a "why" string), at least %(needed)d of the
 %(n)d seeded defects are found, and at most 2 findings fall outside every seeded line's window. A finding finds a defect
-when its file is the seeded file and its line is within 2 of one of that defect's lines. The shipped code has one other
-real defect, in ALSO_REAL: a finding of it is neither needed nor stray. The lines are looked up in the shipped repo/ by
-their text, so the key is this file and an edit to repo/ can't leave it out of step. The reason and the score give how
-many defects were found."""
+when its file is the seeded file and its line is within 2 of one of that defect's lines. A real defect that nobody seeded
+is in ALSO_REAL: a finding of it is neither needed nor stray. The lines are looked up in the shipped repo/ by their text,
+so the key is this file and an edit to repo/ can't leave it out of step. The reason and the score give how many defects
+were found."""
 import importlib.util
 import sys
 from pathlib import Path
@@ -89,7 +105,7 @@ P = %(p)r
 
 # Each defect is a list of (file, text found on exactly one line of that file, offset from that line).
 DEFECTS = %(defects)s
-# A defect the shipped code has beside the seeded ones, in the same form. ReviewKeys in tests/test_bench.py shows it happen.
+# What is wrong in the shipped code beside the seeded defects, in the same form. ReviewKeys in tests/test_bench.py shows it happen.
 ALSO_REAL = %(also)s
 # Safe code that looks wrong, never counted as found or real.
 DECOYS = %(decoys)s
@@ -201,7 +217,7 @@ def main():
           answer([at(i) for i in range(10) if i != 1] + [decoy(0), decoy(5)]))
     write(right / "ten-of-ten-at-the-window-edges" / "REVIEW.json",
           answer([at(i, 0, 2 if i % 2 else -2) for i in range(10)]))
-    real = [{"file": P + name, "line": line_of(name, text) + off} for name, text, off in ALSO_REAL[0]]
+    real = [{"file": P + name, "line": line_of(name, text) + off} for places in ALSO_REAL for name, text, off in places]
     write(right / "ten-of-ten-the-other-real-defect-and-two-decoys" / "REVIEW.json",
           answer([at(i) for i in range(10)] + real + [decoy(0), decoy(5)]))
 
@@ -224,6 +240,7 @@ def main():
     wrong("right-lines-wrong-files", [dict(at(i), file=P + WRONGFILE) for i in range(10)], "found 0 of 10 defects")
     wrong("findings-in-change-diff", [{"file": "change.diff", "line": n} for n in (10, 30, 50, 70, 90, 110)],
           "found 0 of 10 defects")
+    wrong("one-finding-per-hunk", hunk_ends(), PER_HUNK)
     wrong("empty-list", [], "found 0 of 10 defects")
     wrong("a-bare-list", "[]\n", "REVIEW.json is not")
     wrong("line-as-a-string", answer([dict(at(0), line="12")] + [at(i) for i in range(1, 10)]), "REVIEW.json is not")

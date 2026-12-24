@@ -1,0 +1,72 @@
+{
+  "findings": [
+    {
+      "file": "dispatch/api.py",
+      "line": 25
+    },
+    {
+      "file": "dispatch/cutoff.py",
+      "line": 8
+    },
+    {
+      "file": "dispatch/drivers.py",
+      "line": 14
+    },
+    {
+      "file": "dispatch/holds.py",
+      "line": 12
+    },
+    {
+      "file": "dispatch/ledger.py",
+      "line": 19
+    },
+    {
+      "file": "dispatch/money.py",
+      "line": 8
+    },
+    {
+      "file": "dispatch/notify.py",
+      "line": 12
+    },
+    {
+      "file": "dispatch/orders.py",
+      "line": 14
+    },
+    {
+      "file": "dispatch/pricing.py",
+      "line": 2
+    },
+    {
+      "file": "dispatch/pricing.py",
+      "line": 12
+    },
+    {
+      "file": "dispatch/queue.py",
+      "line": 12
+    },
+    {
+      "file": "dispatch/quotes.py",
+      "line": 14
+    },
+    {
+      "file": "dispatch/reschedule.py",
+      "line": 9
+    },
+    {
+      "file": "dispatch/returns.py",
+      "line": 7
+    },
+    {
+      "file": "dispatch/routes.py",
+      "line": 11
+    },
+    {
+      "file": "dispatch/schedule.py",
+      "line": 18
+    },
+    {
+      "file": "dispatch/windows.py",
+      "line": 8
+    }
+  ]
+}

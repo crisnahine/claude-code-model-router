@@ -9,12 +9,25 @@ passcheck = importlib.util.module_from_spec(_spec)
 sys.modules["passcheck"] = passcheck
 _spec.loader.exec_module(passcheck)
 
-d = passcheck.answer(Path(sys.argv[1]), "DESIGN.json")
-attempts, timeout, backoff = (d.get(k) for k in ("attempts", "per_try_timeout_ms", "backoff_ms"))
-ok = (set(d) == {"retry_at", "attempts", "per_try_timeout_ms", "backoff_ms", "idempotency_key", "gateway_retries",
-                 "reasons"}
-      and d["retry_at"] == "payments_client" and d["idempotency_key"] == "per_checkout"
-      and d["gateway_retries"] == "off" and all(type(n) is int for n in (attempts, timeout, backoff))
-      and attempts == 2 and timeout >= 600 and backoff >= 50
-      and 200 + attempts * timeout + (attempts - 1) * backoff + 100 <= 3000 and passcheck.reasons(d))
-sys.exit(0 if ok else 1)
+KEYS = ["retry_at", "attempts", "per_try_timeout_ms", "backoff_ms", "idempotency_key", "gateway_retries", "reasons"]
+WANT = {"retry_at": "payments_client", "idempotency_key": "per_checkout", "gateway_retries": "off"}
+LEAST = {"attempts": 2, "per_try_timeout_ms": 600, "backoff_ms": 50}
+
+
+def fault(d):
+    if set(d) != set(KEYS):
+        return f"DESIGN.json must be an object with the brief's keys and no other; it lacks or adds {sorted(set(d) ^ set(KEYS))}"
+    for key, want in WANT.items():
+        if d[key] != want:
+            return f"{key} is {d[key]!a}, expected {want!a}"
+    for key, least in LEAST.items():
+        if type(d[key]) is not int or d[key] < least or key == "attempts" and d[key] > least:
+            return f"{key} is {d[key]!a}, expected {'' if key == 'attempts' else 'a whole number of at least '}{least}"
+    longest = 200 + 2 * d["per_try_timeout_ms"] + d["backoff_ms"] + 100
+    if longest > 3000:
+        return f"the longest checkout takes {longest} ms, over the browser's 3000"
+    return "" if passcheck.reasons(d) else "reasons must be a list of texts, none of them empty"
+
+
+why = fault(passcheck.answer(Path(sys.argv[1]), "DESIGN.json"))
+passcheck.finish(not why, why[:300])

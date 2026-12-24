@@ -702,6 +702,13 @@ def t_owner(c):
             recs = A.records()
             owner = rng.choice([r[v.owner] for r in value(recs)]) if hit else "nobody"
             out.append([recs, A.lit(owner)])
+        while A.fixture is None and len(out) < 4:  # an average that rounding to cents changes
+            recs = A.records()
+            for owner in v.owners:
+                mine = [r[v.amount] for r in recs if r[v.owner] == owner]
+                if mine and round(sum(mine) / len(mine), 2) != sum(mine) / len(mine):
+                    out.append([recs, owner])
+                    break
         return out
     return Func(name, code, sites, scen)
 
@@ -1308,12 +1315,37 @@ def variants(packages, legacy, new):
     for dotted in ("billing.statements", "search.ranking"):
         files[dotted.replace(".", "/") + ".py"] = new[dotted].replace("error=exc)", 'error=f"{type(exc).__name__}: {exc}")')
     put("wrong", "exception-logged-as-its-type-and-text", files, "(bad_lines_value) has fields")
+    # Wrong: the average rounded as the legacy %.2f showed it, in every module but one whose first scenarios show it too.
+    rounded = {dotted: text.replace("average=average)", "average=round(average, 2))") for dotted, text in new.items() if "average=average)" in text}
+    del rounded["inventory.counts"]
+    assert len(rounded) == 9
+    put("wrong", "averages-rounded", {dotted.replace(".", "/") + ".py": text for dotted, text in rounded.items()}, "has fields")
     # Right: a test fake whose log() stores through its own emit method.
     fake = TESTING_NEW.replace("    def log(self, level, event, **fields):\n        self.records.append((level, event, fields))\n",
                                "    def log(self, level, event, **fields):\n        self.emit(level, event, fields)\n\n"
                                "    def emit(self, level, event, fields):\n        self.records.append((level, event, fields))\n")
     assert fake != TESTING_NEW
     put("right", "fake-with-its-own-emit", {"notify/testing.py": fake})
+    # Right: the dispatcher makes no audit call, so its fake needs no audit method.
+    fake = TESTING_NEW.replace('    def audit(self, event, **fields):\n        self.log("audit", event, **fields)\n\n', "")
+    assert fake != TESTING_NEW
+    put("right", "fake-without-audit", {"notify/testing.py": fake})
+    # Wrong: a fake whose mentions() leaves out the event name, one whose mentions() finds a field's name, one that wants the
+    # whole value and one that passes over a number.
+    fake = TESTING_NEW.replace("text in event or any(", "any(")
+    assert fake != TESTING_NEW
+    put("wrong", "fake-that-misses-event-names", {"notify/testing.py": fake},
+        "mentions('delivery_finished') is False, expected True")
+    fake = TESTING_NEW.replace("any(text in str(value) for value in fields.values())", "text in str(fields)")
+    assert fake != TESTING_NEW
+    put("wrong", "fake-that-finds-field-names", {"notify/testing.py": fake}, "mentions('message_id') is True, expected False")
+    looks = "text in event or any(text in str(value) for value in fields.values())"
+    assert TESTING_NEW.count(looks) == 1
+    put("wrong", "fake-that-wants-the-whole-value", {"notify/testing.py": TESTING_NEW.replace(looks, "text == event or text in fields.values()")},
+        "mentions('MSG-') is False, expected True")
+    put("wrong", "fake-that-passes-over-numbers", {"notify/testing.py": TESTING_NEW.replace(
+        looks, "text in event or any(isinstance(value, str) and text in value for value in fields.values())")},
+        "mentions('1') is False, expected True")
     # Wrong: the logger name. A call sent through the root logger, one through the package's name in a module
     # that has its own, and a module that makes its own LOG where it imports the package's.
     text = new["search.indexer"]

@@ -1,0 +1,1 @@
+FINDING.json holds no JSON object

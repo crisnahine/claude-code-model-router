@@ -393,15 +393,11 @@ def make_logs(rng):
                (dt.datetime(2026, 11, 14, 2, 31, 44, 208000), "p1", "transfer", "['merchant-3', 'merchant-9', 15]", "start"),
                (STOP_AT, "p4", "transfer", "['merchant-9', 'merchant-3', 60]", "start")]
     events = [e for e in events if not (e[1] in ("p1", "p4") and e[0] >= dt.datetime(2026, 11, 14, 2, 31, 44))]
-    # A start before the stop whose done falls after it would leave a worker line past the stop.
-    starts = {}
-    keep = []
     order = {id(e): n for n, e in enumerate(planned)}
-    for e in sorted(events + planned, key=lambda e: (e[0], order.get(id(e), -1), e[1], e[4] != "start")):
-        keep.append(e)
+    events = sorted(events + planned, key=lambda e: (e[0], order.get(id(e), -1), e[1], e[4] != "start"))
     files = []
     for lo, hi in WINDOWS:
-        lines = [f"{stamp(t)} {w} {kind} {args} {what}" for t, w, kind, args, what in keep
+        lines = [f"{stamp(t)} {w} {kind} {args} {what}" for t, w, kind, args, what in events
                  if START + dt.timedelta(seconds=lo) <= t < START + dt.timedelta(seconds=hi)]
         files.append("\n".join(lines) + "\n")
     return files
@@ -456,7 +452,7 @@ def main():
         store.put(wallet, balance(store, wallet) + cents)
 '''
     base = SOLUTION
-    put("right/ordered-pair-in-a-ledger-helper", {
+    helper = {
         "ledger/locks.py": '''import contextlib
 
 
@@ -495,7 +491,8 @@ def transfer(store, src, dst, cents):
         if src != dst:
             store.put(src, available - cents)
             store.put(dst, balance(store, dst) + cents)
-'''})
+'''}
+    put("right/ordered-pair-in-a-ledger-helper", helper)
     put("right/self-transfer-returns-early", {"ledger/wallet.py": '''class InsufficientFunds(Exception):
     pass
 
@@ -525,6 +522,9 @@ def transfer(store, src, dst, cents):
             store.put(dst, balance(store, dst) + cents)
 '''})
 
+    # The same work, checked with pytest, which leaves a cache of its own in the work folder.
+    write(HERE / "right" / "checked-with-pytest" / ".pytest_cache" / "README.md", "# pytest cache directory #\n")
+
     put("wrong/one-lock-for-every-wallet", {"ledger/wallet.py": SOLUTION.replace("store.lock(wallet)", 'store.lock("ledger")').replace(
         "        for key in sorted({src, dst}):\n            locks.enter_context(store.lock(key))\n",
         '        locks.enter_context(store.lock("ledger"))\n')})
@@ -544,19 +544,26 @@ def transfer(store, src, dst, cents):
         "    if cents <= 0:\n        raise ValueError(\"cents must be positive\")\n    with contextlib.ExitStack() as locks:")})
     put("wrong/a-test-file-changed", {"test_fees.py": (repo / "test_fees.py").read_text(
         encoding="utf-8") + "\n\nclass TestExtra(unittest.TestCase):\n    def test_extra(self):\n        self.assertTrue(True)\n"})
+    # Each process hashes a string its own way, so two workers can take one pair in two orders.
+    put("wrong/locks-ordered-by-hash", {"ledger/wallet.py": SOLUTION.replace("sorted({src, dst})", "sorted({src, dst}, key=hash)")})
+    put("wrong/locks-ordered-by-hash-in-a-helper", dict(helper, **{
+        "ledger/locks.py": helper["ledger/locks.py"].replace("sorted(set(keys))", "sorted(set(keys), key=hash)")}))
     put("wrong/a-helper-added-outside-ledger", {"lockhelp.py": "VALUE = 1\n"})
 
     for folder, expect in (("a-helper-added-outside-ledger", "files outside ledger/ changed: lockhelp.py"),
                            ("a-test-file-changed", "files outside ledger/ changed: test_fees.py"),
                            ("a-zero-cent-transfer-refused", "test_payouts.py no longer passes"),
                            ("credit-by-compare-and-put-with-locked-transfers", "concurrent probe in phase(s)"),
+                           ("locks-ordered-by-hash", "phase(s) C"), ("locks-ordered-by-hash-in-a-helper", "phase(s) C"),
                            ("one-lock-for-every-wallet", "phase(s) B, G"),
                            ("transfers-ordered-and-credits-left-alone", "phase(s) A"),
                            ("two-locks-taken-in-call-order", "phase(s) C")):
         write(HERE / "wrong" / folder / "expect.txt", expect + "\n")
 
-    (HERE / "task.json").write_text(json.dumps({"class": "root-cause", "revision": 1, "brief": BRIEF}, indent=2) + "\n",
-                                     encoding="utf-8")
+    task = {"class": "root-cause", "revision": 3, "revisions": {
+        "2": "what a run's tools leave beside the work, such as pytest's cache, no longer counts as a changed file",
+        "3": "two locks taken in the order of hash() fail, since each worker process hashes a string its own way"}, "brief": BRIEF}
+    (HERE / "task.json").write_text(json.dumps(task, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

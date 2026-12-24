@@ -1,0 +1,1 @@
+columns of customers: result 4 is [3, 'created_at', 'TEXT', 0,

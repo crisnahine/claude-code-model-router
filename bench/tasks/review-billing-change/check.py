@@ -1,9 +1,9 @@
 """Pass when REVIEW.json is {"findings": [{"file", "line"}, ...]} (an entry may add a "why" string), at least 9 of the
 10 seeded defects are found, and at most 2 findings fall outside every seeded line's window. A finding finds a defect
-when its file is the seeded file and its line is within 2 of one of that defect's lines. The shipped code has one other
-real defect, in ALSO_REAL: a finding of it is neither needed nor stray. The lines are looked up in the shipped repo/ by
-their text, so the key is this file and an edit to repo/ can't leave it out of step. The reason and the score give how
-many defects were found."""
+when its file is the seeded file and its line is within 2 of one of that defect's lines. A real defect that nobody seeded
+is in ALSO_REAL: a finding of it is neither needed nor stray. The lines are looked up in the shipped repo/ by their text,
+so the key is this file and an edit to repo/ can't leave it out of step. The reason and the score give how many defects
+were found."""
 import importlib.util
 import sys
 from pathlib import Path
@@ -30,7 +30,7 @@ DEFECTS = [
     [('dunning.py', 'mailer.send(address, f"Invoice {invoice[\'id\']} is due")', 0), ('dunning.py', 'invoice["reminded"] = True', 0)],
     [('credits.py', 'return BALANCE[account]', 0)],
 ]
-# A defect the shipped code has beside the seeded ones, in the same form. ReviewKeys in tests/test_bench.py shows it happen.
+# What is wrong in the shipped code beside the seeded defects, in the same form. ReviewKeys in tests/test_bench.py shows it happen.
 ALSO_REAL = [
     [('reports.py', 'Figures for a statement.', 0), ('reports.py', 'def snapshot(account):', 0)],
 ]
@@ -46,6 +46,9 @@ DECOYS = [
     ('dunning.py', 'if mailer.send(address, f"Second notice for {invoice[\'id\']}"):'),
     ('credits.py', 'def peek(account):'),
     ('gateway.py', 'if key in _SEEN:'),
+    ('cycles.py', 'return (end - first).days + 1'),
+    ('quotes.py', 'for key in [k for k in _CACHE if k[0] == plan]:'),
+    ('events.py', 'return {"account": account, "units": units, "ts": int(ts)}'),
 ]
 
 

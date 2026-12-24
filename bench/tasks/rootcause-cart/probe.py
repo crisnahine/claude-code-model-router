@@ -16,7 +16,9 @@ try:
     cart = importlib.import_module("cart")
     a, b = cart.add_item("a", 1), cart.add_item("b", 1)
     kept = cart.add_item("c", 1, items=a)
-    out = {"got": [len(b), kept is a, len(a)]}
+    mine = []
+    cart.add_item("d", 1, items=mine)
+    out = {"got": [len(b), kept is a, len(a), len(mine)]}
 except BaseException as exc:
     out = {"error": f"{type(exc).__name__}: {exc}"[:300]}
 # Written to the file descriptor and followed by _exit, so nothing the work's code left behind can add a later line.
