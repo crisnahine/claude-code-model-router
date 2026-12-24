@@ -19,7 +19,6 @@ export type Config = {
   registry: Registry
   problems: string[] // keys an override file had wrong, dropped
   held: Dropped[]
-  idle?: readonly string[] // the models a project's file added that aren't used, since a limit is set
   session: Map<string, string> // family: its lowest effort for a recommended main session
 }
 

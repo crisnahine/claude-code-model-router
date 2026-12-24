@@ -150,6 +150,8 @@ A repository that another user owns, and a home folder kept in Git, don't count 
   - Node "under max_tier no override runs an alias past it, whichever version, date or name it has".
   - Node "under a limit no agent starts on a name nobody can rank that only a folder's modelOverrides gives, with the mod and with the settings hooks".
   - Node "under a limit no agent starts on a name nobody can rank that only a folder's variable for a family gives, with the mod and with the settings hooks".
+  - Node "through the settings hooks no call goes past the bound where only a project's settings open or leave the model it was to run on".
+  - Node "where a project moves the one model inside both limits, no agent starts under min_tier for it".
   - Node "an alias counts as what any source's override of its family runs, whatever form the lists have it in and whichever version they name".
   - Node "an ID that modelOverrides gives counts as that entry's own, so a list that closes the one closes the other, unless it names the ID whole or managed settings hold it".
   - Node "no alias goes out that modelOverrides gives for a model the lists close, by its name or by an ID it may run, since Claude Code takes it for that model and drops it".

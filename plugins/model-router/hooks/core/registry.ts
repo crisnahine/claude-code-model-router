@@ -10,6 +10,7 @@ type RegistryData = {
   aliases: ReadonlyMap<string, string>
   rules: ReadonlyMap<string, Rule>
   unnamed: LevelSpec | null // what the user's file runs a call on that names neither a model nor an effort
+  idle?: readonly string[] // the models a project's file added that aren't used, since a limit is set
 }
 
 /** What an ID is looked through for, with the model each text stands for. */
@@ -43,7 +44,7 @@ export class Registry {
 
   /** The same without the models that a project's file added. */
   own(): Registry {
-    return new Registry({ ...this.data, models: new Map([...this.data.models].filter(([name]) => this.trusted(name))) })
+    return new Registry({ ...this.data, models: new Map([...this.data.models].filter(([name]) => this.trusted(name))), idle: this.names.filter(name => !this.trusted(name)) })
   }
 
   strength(name: string | null | undefined): number {

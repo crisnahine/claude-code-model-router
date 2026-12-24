@@ -5,6 +5,7 @@ import type { Want } from '../core/book'
 import { isChanged, meantOf, routeCall, runOf, taskOf } from '../core/call'
 import type { Call, Routed } from '../core/call'
 import { startNote } from '../core/notes'
+import { stageLeast } from '../core/pick'
 import { lastRun, started } from '../core/records'
 import type { Setup } from '../core/setup'
 import { sparedRun } from '../core/spared'
@@ -64,10 +65,11 @@ async function forkRoute($: EngineInterface, live: Live, model: string): Promise
 }
 
 /** The effort the agent's requests are to go out at, null where they go out as they are. What it takes over shows in each request, so there it is held. */
-function wantOf({ facts, decision, answer }: Routed): Want | null {
-  const effort = decision.isHeld ? undefined : answer?.effort
+function wantOf(setup: Setup, { facts, decision, answer }: Routed): Want | null {
+  const least = stageLeast(decision, facts, setup.reg, setup.settings())
+  const effort = decision.isHeld ? undefined : answer?.effort ?? least
   const most = facts.takes.get(decision.model ?? decision.was ?? '')
-  return effort || most ? { ...(effort ? { effort } : {}), ...(effort && decision.isFloor ? { raiseOnly: true } : {}), ...(most ? { most } : {}) } : null
+  return effort || most ? { ...(effort ? { effort } : {}), ...(effort && (decision.isFloor || least) ? { raiseOnly: true } : {}), ...(most ? { most } : {}) } : null
 }
 
 /** Starts the agent on the model the router picks. A fork runs on its conversation's model and a resumed run on its first run's, whatever
@@ -107,7 +109,7 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
   const model = answer?.dropModel ? undefined : answer?.model ?? e.model
   const said = startNote(call.agent, world.options.verifyGate)
   const prompt = said ? `${e.prompt}\n\n${said}` : e.prompt
-  const want = wantOf(routed)
+  const want = wantOf(setup, routed)
   const run = runOf(setup, routed)
   // The agent's first request can go out before its id is known here, so the prompt it starts with finds what it should run at.
   const waiting = live.waiting.get(prompt) ?? []

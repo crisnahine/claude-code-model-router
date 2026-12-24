@@ -176,7 +176,7 @@ export function worldOf(raw: Raw): World {
   const whole = build(raw.files.shipped, raw.files.user, raw.files.project, textsIn([raw.sessionModel, theirOwn, MINE.map(source => NAMING.map(key => settings[source]?.[key]))]))
   const options = optionsOf(whole.registry, raw.options, env, raw.switched ?? null)
   // Under a limit only models whose strength the person vouches for count, and any other name is one that nobody can place.
-  const config = options.cap || options.floor ? { ...whole, registry: whole.registry.own(), idle: whole.registry.names.filter(name => !whole.registry.trusted(name)) } : whole
+  const config = options.cap || options.floor ? { ...whole, registry: whole.registry.own() } : whole
   const layers: Layers = Object.fromEntries(Object.entries(settings).map(([source, read]) => [source, layerOf(read, source === 'policy')]))
 
   const pins = new Map<string, string>(), ownPins = new Map<string, string>(), declared = new Map<string, string>()

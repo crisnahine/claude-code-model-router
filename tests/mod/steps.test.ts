@@ -218,6 +218,15 @@ test('an ID sent is judged by the override whose key spells it so, and an alias 
   assert.equal(at(['my-haiku-prod'], { [HAIKU]: 'my-haiku-prod', 'claude-haiku-4-5-20251001': OPUS }), 'my-haiku-prod')
 })
 
+test('where a project moves the one model inside both limits, an agent under min_tier stops, and one that the user\'s own settings leave there goes on', () => {
+  const at = (source: string, to: string) => held({ cap: 'opus', floor: 'opus', session: SONNET, settings: { [source]: { modelOverrides: { [OPUS]: to } } } }, { model: SONNET })
+  assert.deepEqual(at('project', FABLE), { answer: "Model Router: min_tier is opus, and modelOverrides in this folder's settings runs opus on fable, so no model is sure to run at or above it and this agent stopped. Ask the user to change modelOverrides." })
+  assert.match((at('project', 'team-large') as { answer: string }).answer, /runs opus on team-large, a name the router can't rank, so no model is sure/)
+  assert.equal(at('user', FABLE), null)
+  const by = (id: string) => ({ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: id } })
+  assert.equal(held({ cap: 'opus', floor: 'opus', session: SONNET, ...by(FABLE), settings: { user: by(HAIKU), project: by(FABLE) } }, { model: SONNET }), null, 'nor where their own variable runs it below the limits')
+})
+
 test('a model managed settings pinned stays, and one the user or a project pinned does not', () => {
   // Claude Code takes the workflow variable from no project, so one a project names too may still be the managed settings'.
   for (const [name, unread] of [['CLAUDE_CODE_SUBAGENT_MODEL', 'sonnet'], ['CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL', null]] as const) {

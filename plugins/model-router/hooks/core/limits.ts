@@ -37,11 +37,19 @@ export function bounds(reg: Registry, { cap, floor }: Settings, model: string | 
 export const boundText = ({ cap }: Settings, limit: string | null): string | null =>
   cap ? `${cap}, the max_tier the user set` : limit ? `${limit}, the most this call may run on` : null
 
-/** Why a pin outside the limits is kept: managed settings set it, or may have, which never keeps a project's. */
-export function keptBy(facts: Facts, pins: readonly string[]): string {
-  if (pins.every(pin => facts.managed.has(pin))) return 'managed settings set it'
-  return facts.policyUnread && !pins.some(pin => facts.projectPins.has(pin)) ? 'managed settings could not be read' : ''
+const HELD = 'each of its requests is held to' // by the mod, which the settings hooks can't do
+
+/** Why a pin outside the limits is kept: managed settings set it, or may have, which never keeps a project's. With the mod a pin stands for the
+ *  requests too only where its variable names the model, and not where it runs the session's (`isOwn`). */
+export function keptBy(facts: Facts, pins: readonly string[], isOwn = false): string {
+  const how = isOwn && !facts.saved ? `the agent starts, and ${HELD} the limits` : 'it is kept'
+  if (pins.every(pin => facts.managed.has(pin))) return `managed settings set it, so ${how}`
+  return facts.policyUnread && !pins.some(pin => facts.projectPins.has(pin)) ? `managed settings could not be read, so ${how}` : ''
 }
+
+/** Whether the mod holds a request to `cap` whose model nothing places: it counts as the strongest. */
+const holdsAny = (reg: Registry, facts: Facts, { cap }: Settings): boolean =>
+  !facts.saved && !!cap && reg.names.some(name => reg.trusted(name) && reg.stronger(name, cap))
 
 /** A pin outside the limits, or on a model the lists close, refuses the spawn, unless `kept` says why it stays: then the
  *  clause for the reason. */
@@ -55,7 +63,7 @@ export function outside(out: Decision, reg: Registry, settings: Settings, pin: P
   const where = bounds(reg, settings, model)
   if (!where) return ''
   const runs = `${pin.name} runs every ${pin.scope} on ${named}${pin.moved ?? ''}, ${where}`
-  if (kept) return `; ${runs}, and ${kept}, so it is kept`
+  if (kept) return `; ${runs}, and ${kept}`
   const setting = pin.moved ? pin.mover : ''
   return Object.assign(out, { action: 'deny', was: model, reason:
     `Model Router: ${runs}, so this agent can't start. Ask the user to `
@@ -88,9 +96,9 @@ export function refused(out: Decision, { agent, usable }: Facts, model: string |
     + ` the user to open one in availableModels or deniedModels${floor ? `, or to change min_tier in ${OPTIONS}` : ''}.`)
 }
 
-/** The force variable runs a model the registry can't place: the user's own is kept, and a project's refuses the spawn
- *  under a cap or a floor. */
-export function unplacedForce(out: Decision, facts: Facts, settings: Settings, variable: string): Decision {
+/** The force variable runs a model the registry can't place: the user's own is kept, though the mod holds its requests under a cap, and a project's
+ *  refuses the spawn under a cap or a floor. */
+export function unplacedForce(out: Decision, reg: Registry, facts: Facts, settings: Settings, variable: string): Decision {
   const project = [VARIABLE, FORCE].filter(name => facts.projectPins.has(name))
   const shown = plain(variable)
   if ((settings.cap || settings.floor) && project.length) {
@@ -99,18 +107,19 @@ export function unplacedForce(out: Decision, facts: Facts, settings: Settings, v
       + `user to unset ${project.join(' and ')} in this folder's settings.`, { was: null })
   }
   return Object.assign(out, { was: null, because: { kind: 'force' }, reason:
-    `${FORCE} pins every subagent's model to ${shown}, a model Model Router doesn't know, so it is kept` })
+    `${FORCE} pins every subagent's model to ${shown}, a model Model Router doesn't know, so ${holdsAny(reg, facts, settings) && !keptBy(facts, [VARIABLE]) ? `${HELD} max_tier` : 'it is kept'}` })
 }
 
 /** The force variable alone runs every subagent on the session's model, which isn't known here. */
-export function unknownForce(out: Decision, facts: Facts): Decision {
+export function unknownForce(out: Decision, reg: Registry, facts: Facts, settings: Settings): Decision {
   if (facts.projectPins.has(FORCE)) {
     return denied(out, `this folder's settings set ${FORCE}, which runs every subagent on the session's model, not known here, so `
       + "it can't be held to the max_tier or min_tier the user set and this agent can't start. Ask the user to unset "
       + `${FORCE} in this folder's settings.`, { was: null })
   }
-  return Object.assign(out, { was: null, because: { kind: 'force' }, reason: `${FORCE} runs every subagent on the session's model, which isn't known here, so `
-    + "the max_tier or min_tier set can't hold it and it is kept" })
+  const how = facts.saved ? "the max_tier or min_tier set can't hold it and it is kept" : holdsAny(reg, facts, settings) ? `${HELD} max_tier`
+    : 'the limits hold only a request that names a model Model Router knows'
+  return Object.assign(out, { was: null, because: { kind: 'force' }, reason: `${FORCE} runs every subagent on the session's model, which isn't known here, so ${how}` })
 }
 
 /** The session's model is within the bound, known or not, so the call goes with no model and runs there. */

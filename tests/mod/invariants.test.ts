@@ -127,6 +127,9 @@ test('without the mod, no call under a limit rests on a project\'s settings, whi
     const [runs, other] = [loaded, dropped].map(({ setup, routed: { facts } }) => { const ran = claudeRuns(reg, facts, setup.settings(), goes); return ran === SESSION ? facts.parent : ran })
     const isIn = (name: string | null | undefined): boolean => reg.has(name) && !(cap && reg.stronger(name, cap)) && !(floor && reg.stronger(floor, name))
     if (isIn(runs) && !isIn(other)) broken.push({ n, goes, runs, other, cap, floor })
+    // Nor past the session's bound, but where the person's own settings move the name.
+    const { decision: { bound }, facts: { projectMoves } } = loaded.routed
+    if (bound && reg.stronger(runs, bound) && (goes === runs || projectMoves.size)) broken.push({ n, goes, runs, bound, floor })
   }
   console.log(`# ${JSON.stringify(seen)}`)
   assert.deepEqual(broken.slice(0, 5), [])
@@ -171,6 +174,7 @@ test('a redo always runs at more than the run it redoes really had, or says that
     const world = worldOf({ files: { shipped, user, project }, options, env: new Map(env), settings: sources, switched: null, now: NOW, marks: {} })
     // What no hook tells: which version an alias in a variable runs, and the effort saved for each model or version beside the session's own.
     const [isPinned, saved] = [next() < 0.5, new Map(['haiku', 'sonnet', 'opus', 'fable'].map(name => [name, one(EFFORTS)]))]
+    const isCallerChosen = next() < 0.5 // somebody set the calling agent's effort, which it hands on only then: the settings hooks see it in both cases
     for (const isAliasOnly of [false, true]) {
       const setup = new Setup({ ...world.from({ parent, nested, sessionModel }), isAliasOnly })
       const { reg, lists, input: { options: { mode } } } = setup
@@ -187,8 +191,8 @@ test('a redo always runs at more than the run it redoes really had, or says that
         const isOwn = ran === SESSION || (model === facts.parent && (typeof name !== 'string' || bareId(name) === bareId(parent ?? '') || (reg.has(bareId(name)) && !isPinned)))
         const environment = settings.effortLevel // which beats every other, and as `auto` leaves each model at its own
         const isLeast = !isAliasOnly && !!decision.isFloor // the mod's, which holds the requests themselves
-        const chosen = environment ? [environment].find(isEffort) : [isLeast ? null : answer?.effort, call.toolInput.effort, call.definition?.effort, call.spawnerEffort, call.turnEffort && sessionEffort, settings.subagentEffort].find(isEffort)
-        const current = chosen ?? (isOwn && !nested ? sessionEffort! : saved.get(model) ?? 'medium')
+        const chosen = environment ? [environment].find(isEffort) : [isLeast ? null : answer?.effort, call.toolInput.effort, call.definition?.effort, isAliasOnly && !isCallerChosen ? null : call.spawnerEffort, call.turnEffort && sessionEffort, settings.subagentEffort].find(isEffort)
+        const current = chosen ?? (isOwn && (!nested || isEffort(call.spawnerEffort)) ? call.spawnerEffort ?? sessionEffort! : saved.get(model) ?? 'medium')
         const most = isAliasOnly || chosen ? undefined : facts.takes.get(decision.model ?? decision.was ?? '')
         const held = above(current, most) ? most! : current
         const effort = isLeast && !environment && above(answer?.effort, held) ? answer!.effort! : held
@@ -255,7 +259,7 @@ test('under a level of the person\'s rule every agent runs at that level\'s effo
       const { facts, decision, answer } = routeCall(setup, asked)
       const { definition, toolInput } = asked
       const isKnown = [toolInput.model, definition?.model, settings.subagentModel].every(name => !name || reg.family(name))
-      const isTold = isKnown && definition && !definition.modelUnread && !toolInput.effort && !definition.effort && !settings.effortLevel && !settings.subagentEffort
+      const isTold = isKnown && definition && !(definition.modelUnread && !toolInput.model) && !toolInput.effort && !definition.effort && !settings.effortLevel && !settings.subagentEffort
       const ruled = setup.reg.data.rules.get(asked.agent)?.level
       if (mode !== 'auto' || answer?.deny !== undefined || asked.agent === 'fork' || !isTold || !ruled || asked.unread.length || facts.runs.size) continue
       /** The model Claude Code runs the call on that goes out naming `goes`, and the effort it gives that by itself. */

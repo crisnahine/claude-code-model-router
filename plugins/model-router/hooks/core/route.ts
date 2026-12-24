@@ -1,7 +1,7 @@
 // Where a call runs: the whole decision, from the facts an adapter gathered to the answer it acts on.
 import { authored, blind, claudeRuns, isFork, isShut, movedKey, placed, ranOn, runsAs, SESSION, surely, surelyDecided, takesVariable, unmoved, unplacedDefault, unseen } from './claude'
-import { blank, boundText, denied, FORCE, rankIt, sessionLine, unreadLine, VARIABLE, WORKFLOW } from './limits'
-import { canLeave, exactly, leftAlone, leveled, pickFor, shown } from './pick'
+import { blank, bounds, boundText, denied, FORCE, rankIt, sessionLine, unreadLine, VARIABLE, WORKFLOW } from './limits'
+import { canLeave, exactly, fallsShort, leftAlone, leveled, pickFor, shown } from './pick'
 import { agentName, given, OPTIONS, plain } from './text'
 import type { Because, Case, Decision } from './types'
 
@@ -73,25 +73,31 @@ function advice(call: Case, setting: string | null, isLow = false, unranked: str
 }
 
 /** A name that a project's settings run past the cap or the session's bound, or under the floor, refuses the spawn: every limit up to here
- *  weighs a call by the name it goes out with. */
+ *  weighs a call by the name it goes out with. So does one inside the limits that they move out, where the call is left under the floor for it. */
 function movedPast(out: Decision, call: Case): Decision {
   const { facts, reg, settings } = call
   const moves = [facts, facts.byVariable]
   if (moves.every(({ projectMoves }) => !projectMoves.size) || out.action === 'deny' || settings.mode !== 'auto' || leftAlone(facts, reg)
     || isFork(facts.agent, facts.definition)) return out
-  const goes = out.noModel ? null : (out.action === 'rewrite' ? out.version ?? out.model : null) ?? facts.toolInput.model
+  // The settings hooks can write only an alias, and under a limit they always write one, so an exact ID goes out only where the call names it.
+  const id = facts.saved && (settings.cap || settings.floor) && out.version !== facts.toolInput.model ? null : out.version
+  const goes = out.noModel ? null : (out.action === 'rewrite' ? id ?? out.model : null) ?? facts.toolInput.model
   // A model the call names runs whatever the file of an agent no reader found says.
   const known = facts.definition || !goes ? facts : { ...facts, definition: unseen(facts.agent) }
   const [ran, own] = [known, unmoved(known)].map(at => claudeRuns(reg, at, settings, goes))
-  const [past, under] = [isOver(call, ran!) && reg.stronger(ran, own), isUnder(call, ran!) && !isUnder(call, own!)]
-  if (!past && !under) return out
-  const { at, name } = moves.flatMap(at => [...at.projectMoves].filter(([name, from]) => from === own && at.runs.get(name) === ran).map(([name]) => ({ at, name })))[0] ?? {}
+  const isPast = isOver(call, ran!) && reg.stronger(ran, own)
+  const isLost = !isPast && reg.has(ran) && isUnder(call, ran) && isUnder(call, own!) && routed(call)
+  const [lost, was] = (isLost && [...facts.projectMoves].find(([name, from]) => reg.has(name) && !facts.closed.has(name) && !bounds(reg, settings, from))) || []
+  if (!isPast && !lost && !(isUnder(call, ran!) && !isUnder(call, own!))) return out
+  const [from, to] = lost ? [was, facts.runs.get(lost)!] : [own, ran]
+  const { at, name } = lost ? { at: facts, name: lost } : moves.flatMap(at => [...at.projectMoves].filter(([name, from]) => from === own && at.runs.get(name) === ran).map(([name]) => ({ at, name })))[0] ?? {}
+  const past = lost ? isOver(call, to!) : isPast
   const setting = at?.movedBy.get(name!) ?? 'modelOverrides'
   if (at?.unranked.has(name!)) {
-    return denied(out, `${setting} in this folder's settings runs ${own} on ${ranOn(at, name!)}, so nothing holds ${agentName(facts.agent)} to `
-      + `${past ? boundText(settings, facts.bound) : `${settings.floor}, the min_tier the user set`}, and it can't start on that. ${advice(call, setting, !past, own)}`)
+    return denied(out, `${setting} in this folder's settings runs ${from} on ${ranOn(at, name!)}, so nothing holds ${agentName(facts.agent)} to `
+      + `${past ? boundText(settings, facts.bound) : `${settings.floor}, the min_tier the user set`}, and it can't start on that. ${advice(call, setting, !past, from)}`)
   }
-  return denied(out, `${setting} in this folder's settings runs ${own} on ${ran}, ${past ? `past ${boundText(settings, facts.bound)}` : `under ${settings.floor}, the min_tier the user set`}, `
+  return denied(out, `${setting} in this folder's settings runs ${from} on ${to}, ${past ? `past ${boundText(settings, facts.bound)}` : `under ${settings.floor}, the min_tier the user set`}, `
     + `so ${agentName(facts.agent)} can't start on it. ${advice(call, setting, !past)}`)
 }
 
@@ -127,7 +133,7 @@ const forked = (out: Decision): Decision => ({ ...out, action: 'rewrite', effort
 function keepsVersion(out: Decision, { facts, reg, settings }: Case, model: string): boolean {
   if (claudeRuns(reg, facts, settings, null) === SESSION) return model === facts.parent
   const found = surelyDecided(reg, facts, settings, null)
-  if (!found || found.ran !== model || out.source === 'rule' || (facts.projectPins.has(VARIABLE) && found.name === settings.subagentModel)) return false
+  if (!found || found.ran !== model || out.source === 'rule' || fallsShort(reg, facts, found.name) || (facts.projectPins.has(VARIABLE) && found.name === settings.subagentModel)) return false
   const isMoved = reg.family(found.name) !== model && facts.definition?.source !== 'project'
     && ![facts, facts.byVariable].some(({ projectMoves }) => projectMoves.has(movedKey(reg, found.name)))
   return isMoved || (model === facts.parent && takesVariable(reg, facts))

@@ -410,6 +410,27 @@ test('a workflow stage keeps its effort, is raised to a rule\'s, and takes no pa
   }
 })
 
+test('a rule\'s level holds for a workflow stage whose script names a lower effort, and says nothing of one that names none and runs at it anyway', async () => {
+  for (const session of ['low', 'medium', 'high', 'xhigh', 'max']) {
+    const { step, agent, book } = await play({ effort: session, ...ruled({ 'general-purpose': { level: 'complex' } }) })
+    await step({})
+    const at = async (input: object): Promise<string | null | undefined> => (await agent(input, { workflow: true })).steps[0]!.effort
+    assert.deepEqual([await at({ effort: 'low' }), await at({ model: 'opus', effort: 'low' }), await at({ effort: 'max' })], ['high', 'high', 'max'], session)
+    const { changed } = (await book()).tally
+    const isUnder = ['low', 'medium'].includes(session)
+    assert.equal(await at({}), isUnder ? 'high' : session)
+    assert.equal((await book()).tally.changed - changed, isUnder ? 1 : 0, session)
+  }
+  for (const [why, rule, env] of [['a rule that leaves the agent alone', { route: false }, {}], ['an effort the person set', {}, { CLAUDE_CODE_SUBAGENT_EFFORT: 'low' }]] as const) {
+    const { step, agent } = await play({ effort: 'high', env, ...ruled({ 'general-purpose': { level: 'complex', ...rule } }) })
+    await step({})
+    assert.equal((await agent({ effort: 'low' }, { workflow: true })).steps[0]!.effort, 'low', why)
+  }
+  const capped = await play({ effort: 'high', settings: { user: { maxEffortLevel: 'medium' } }, ...ruled({ 'general-purpose': { level: 'complex' } }) })
+  await capped.step({})
+  assert.equal((await capped.agent({ effort: 'low' }, { workflow: true })).steps[0]!.effort, 'medium')
+})
+
 test('a marked redo climbs from the run it redoes: to the conversation\'s own model, then one effort step up', async () => {
   const { agent } = await play()
   await agent({ model: 'sonnet', description: 'Fix the parser' })

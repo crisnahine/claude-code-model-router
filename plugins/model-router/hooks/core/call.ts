@@ -2,7 +2,7 @@
 import { blind, isFork, meantBy, runsAs, runsAt, sendsNone, SESSION, surely, surelyDecided, takenOver } from './claude'
 import type { Meant } from './claude'
 import { bare, compare, escaped, familyIn, version } from './ids'
-import { above, capped, DEFAULT_EFFORT, highest, isEffort, parseLevel } from './levels'
+import { above, capped, DEFAULT_EFFORT, highest, isEffort, lowest, parseLevel } from './levels'
 import { bounds, denied, VARIABLE } from './limits'
 import { MODES } from './lists'
 import type { Lists } from './lists'
@@ -186,8 +186,8 @@ function factsOf(setup: Setup, call: Call): Facts {
     isOtherVersion: !!exact && exact === familyIn(reg, parent) && compare(version(own as string, exact), version(parent, exact)) !== 0,
     isGuessed: !!call.isGuessed, isSame: isSame(setup, call, definition),
     spawnerEffort: nested && isEffort(call.spawnerEffort) && call.kind !== 'teammate' ? call.spawnerEffort : null,
-    // The session's level is the turn's, held to any cap. An agent whose model takes no effort hands the turn's on, though it shows none (measured).
-    turnEffort: call.turnEffort && !(nested && isEffort(call.spawnerEffort)) ? [call.sessionEffort, call.turnEffort].find(isEffort) ?? null : null,
+    // An agent whose model takes no effort hands the turn's on, though it shows none (measured).
+    turnEffort: nested && isEffort(call.spawnerEffort) ? null : turnOf(call),
     managed: call.managed, policyUnread: call.policyUnread,
     projectPins: call.projectPins,
     ...setup.named(), byVariable: setup.byVariable(), unread: call.unread,
@@ -216,20 +216,25 @@ function factsOf(setup: Setup, call: Call): Facts {
     const isDefault = !given(toolInput.model) && (reg.stronger(common.parent, named) || (plain.because?.kind === 'caller' && reg.stronger(common.parent, reg.trustedModel('hardest'))))
     // A weaker one that the person's own words ask for is what they want.
     const isSaid = found.asked.includes(reg.family(toolInput.model) ?? '') && reg.family(named) !== reg.family(earlier.model)
-    return named && !isDefault && (isSaid || getsMore(setup, redoes, plain, earlier)) ? redoes : { ...found, earlier }
+    return named && !isDefault && (isSaid || getsMore(setup, redoes, call, plain, earlier)) ? redoes : { ...found, earlier }
   }
   const named = unmarkedRun(setup, found, call)
   return named?.level ? { ...found, earlier: inherited(named), onRecord: false } : found
 }
 
+/** The effort a skill set for this turn: the session's level is that one then, held to any cap. */
+const turnOf = ({ sessionEffort, turnEffort }: Call): string | null => (turnEffort && [sessionEffort, turnEffort].find(isEffort)) || null
+
 const caseOf = (setup: Setup, facts: Facts): Case => ({ facts, reg: setup.reg, settings: setup.settings() })
 
 /** Whether a call that goes out as decided surely gets more than the run it redoes: a stronger model, or the same at more effort on one that takes
  *  effort, as far as the settings let it. Null where nothing here tells its model. Of its effort only one that somebody chose or the router sets
- *  counts: a redo's own step goes past any other, on the session's model never under the session's, and elsewhere nothing here tells the agent's. */
-function getsMore(setup: Setup, facts: Facts, decision: Decision, earlier: Earlier): boolean | null {
-  const { reg } = setup
-  const effort = decision.isHeld ? null : runsAt(decision.effort, facts, facts.definition, setup.settings())
+ *  counts: a redo's own step goes past any other, on the session's model never under the session's, and elsewhere nothing here tells the agent's.
+ *  The settings hooks can't tell whether somebody chose the calling agent's, which it hands on only then, so there the call may run without it too, at the turn's. */
+function getsMore(setup: Setup, facts: Facts, call: Call, decision: Decision, earlier: Earlier): boolean | null {
+  const { reg, input: { isAliasOnly } } = setup
+  const efforts = (isAliasOnly ? [facts, { ...facts, spawnerEffort: null, turnEffort: turnOf(call) }] : [facts]).map(at => runsAt(decision.effort, at, facts.definition, setup.settings()))
+  const effort = !decision.isHeld && efforts.every(isEffort) ? lowest(efforts) : null
   const [model, ran] = [surely(reg, facts, setup.settings(), goesAs(setup, facts, decision)), reg.family(earlier.model)]
   if (!model || !ran || !parseLevel(earlier.level)) return null
   const at = (level: string | null): string | null => capped(level, facts.effortCaps.get(model), facts.effortLock)[0]
@@ -281,7 +286,7 @@ export function eitherWay(setup: Setup, call: Call, facts: Facts, name: unknown)
 
 /** The decision for the settings hooks under a limit, which rests on no list that Claude Code may not have loaded: one wrong value drops a settings
  *  file, and `--setting-sources` leaves the project's out. So a call that a list sends back to its conversation's model names that model, and one
- *  that only a project's settings keep inside the limits names another or is refused. */
+ *  that only a project's settings keep inside the limits names another, with no max_tier none past its bound but the one it is left on, or is refused. */
 function listless(setup: Setup, call: Call, facts: Facts, decision: Decision): Decision {
   const { reg, input: { isAliasOnly, isOwnAlone, options: { mode, cap, floor } } } = setup
   if (!isAliasOnly || isOwnAlone || mode !== 'auto' || !(cap || floor) || decision.action === 'deny' || isFork(facts.agent, facts.definition) || leftAlone(facts, reg)) return decision
@@ -290,7 +295,9 @@ function listless(setup: Setup, call: Call, facts: Facts, decision: Decision): D
   const isLeft = surelyDecided(reg, facts, setup.settings(), goes)?.ran === SESSION
   const [here, there] = eitherWay(setup, call, facts, goes)
   if (!isIn(here!) || (isIn(there!) && !isLeft)) return decision
-  const name = [facts.parent, ...setup.inside()].find(name => reg.has(name) && eitherWay(setup, call, facts, name).every(isIn))
+  const top = cap ? null : decision.bound || facts.bound
+  const isPast = (ran: string | null): boolean => !!top && reg.stronger(ran, top) && !(isLeft && ran === facts.parent)
+  const name = [facts.parent, ...setup.inside()].find(name => reg.has(name) && eitherWay(setup, call, facts, name).every(ran => isIn(ran) && !isPast(ran)))
   if (name) return { ...decision, action: 'rewrite', model: name, version: null, noModel: false, reason: `${decision.reason}; the router writes ${name} on the call` }
   return isIn(there!) ? decision : denied({ ...decision }, `only this folder's settings keep ${agentName(facts.agent)} inside the ${cap ? `max_tier the user set (${cap})` : `min_tier the user set (${floor})`}, and nothing here shows that `
     + `Claude Code has loaded them, so it can't start. Ask the user to put their availableModels and modelOverrides in their own settings.json too, or to change max_tier or min_tier in ${OPTIONS}.`)
@@ -305,7 +312,7 @@ function decidedFor(setup: Setup, facts: Facts, call: Call): Decision {
   const earlier = facts.earlier ?? (facts.redoes && facts.asked.includes(setup.reg.family(facts.toolInput.model) ?? '') ? call.last : null)
   if (earlier && setup.settings().mode === 'auto' && out.action !== 'deny' && !isFork(facts.agent, facts.definition) && !leftAlone(facts, setup.reg)) {
     // Where nothing tells the model, a call that no step was weighed for got none.
-    const isStep = getsMore(setup, facts, out, earlier) ?? (out.escalatedFrom ? !out.noStep : false)
+    const isStep = getsMore(setup, facts, call, out, earlier) ?? (out.escalatedFrom ? !out.noStep : false)
     Object.assign(out, { noStep: !isStep, ...(['up', 'same'].includes(out.because?.kind ?? '') ? { because: { kind: isStep ? 'up' : 'same' } } : {}) })
   }
   const most = facts.takes.get(model ?? '')

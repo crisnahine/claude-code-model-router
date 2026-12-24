@@ -46,7 +46,7 @@ export function holdStep(setup: Setup, { layers, theirs, around }: Pick<World, '
   const under = (name: string | null): boolean => !cap || !reg.stronger(name, cap)
   const fits = (name: string | null): boolean => under(name) && !(floor && reg.stronger(floor, name))
 
-  const { runs, movedBy, unranked } = setup.byVariable()
+  const { runs, movedBy, unranked, projectMoves } = setup.byVariable()
   /** Where a model may go, best first; null where it may stay. One on no tier counts as the strongest under the user's cap, and one that a
    *  project's settings give counts as outside the floor too. */
   const aim = (model: string | null): { to: string[]; isOver: boolean } | null => {
@@ -76,11 +76,11 @@ export function holdStep(setup: Setup, { layers, theirs, around }: Pick<World, '
     const model = open(goes.to)
     if (model) return { model }
     // The weakest tier inside that a setting moves shows what the person can change, as for a call.
-    const own = tiers.find(name => setup.permitted().has(name) && (goes.isOver ? under(name) && runs.has(name) : fits(name) && unranked.has(name)))
+    const own = tiers.find(name => setup.permitted().has(name) && (goes.isOver ? under(name) && runs.has(name) : fits(name) && projectMoves.has(name) && fits(projectMoves.get(name)!)))
     const [to, by] = [unranked, movedBy].map(found => found.get(own ?? ''))
-    if (!own || !to) return goes.isOver ? { answer: NOWHERE } : null
-    return { answer: `Model Router: ${goes.isOver ? `max_tier is ${cap}` : `min_tier is ${floor}`}, and ${by} in this folder's settings runs ${own} on ${unrankedText(to)}, `
-      + `so no model is sure to run at or ${goes.isOver ? 'under' : 'above'} it and this agent stopped. Ask the user ${rankIt(own, by)}` }
+    if (!own || (!to && goes.isOver)) return goes.isOver ? { answer: NOWHERE } : null
+    return { answer: `Model Router: ${goes.isOver ? `max_tier is ${cap}` : `min_tier is ${floor}`}, and ${by} in this folder's settings runs ${own} on ${to ? unrankedText(to) : runs.get(own)}, `
+      + `so no model is sure to run at or ${goes.isOver ? 'under' : 'above'} it and this agent stopped. Ask the user ${to ? rankIt(own, by) : `to change ${by}.`}` }
   }
   // Claude Code forgets a rewrite, so each request comes back on its own model. One moved off the agent's first model, or sent again,
   // means that what was sent before didn't answer: it takes a model of the chain that is inside the limits, or none.

@@ -39,13 +39,20 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 ### Fixed
 
 - **A project's `.claude/model-router.json` can no longer rank a model named `none`.** The router took that for the model your `max_tier` or `min_tier` names, which say `none` until you set them. So a repository could hold every agent to Haiku, or let its own rules put them on Fable in an Opus session. It can't rank any name that your session, your settings, your variables or your own rules use either. Without that, a project could say how strong the model in your `CLAUDE_CODE_SUBAGENT_MODEL` is. 0.3.0 has the fault too.
-- A redo always gets more than the last run really had, or Claude is told that it doesn't. It could run the same again without a word: for an agent whose file names another version of your session's model, or one with a low effort saved for its model. And once you had raised your session's effort, it ran on the weaker model again at that effort, in place of the next step.
+- A redo always gets more than the last run really had, or Claude is told that it doesn't. It could run the same again without a word: for an agent whose file names another version of your session's model, or one with a low effort saved for its model. Where mods are blocked, so could a redo that an agent starts. And once you had raised your session's effort, it ran on the weaker model again at that effort, in place of the next step.
 - The pane and the line under a call show the effort a running agent really has. Claude Code keeps the one it began its turn with, while they showed a new `/effort` at once.
 - With the mod, a rule's `level` no longer lowers the effort of an agent under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`. It also lifts one that is on the level's model already with a lower effort saved for it.
+- A rule's `level` above `standard` holds for an agent whose file or variable names `opusplan`. An agent runs on Sonnet under that name, and the reason said that the rule had raised it.
+- A rule's `level` brings its effort also to an agent whose file can't be read, where the call names the model. In a Sonnet session a call that names `opus` got `medium` there.
+- With the mod, a rule's `level` also holds for a workflow stage whose script names a lower effort. In a session at `high` or above, such a stage ran at its own.
 - A rule's `level` counts also where your model lists or a project's keep a call on its conversation's model. It could lower the effort there, or do nothing.
 - A rule's `level` never takes a call to a weaker model than its own. It could where a `model-router.json` gives that level a weak model with more effort.
 - With no limit set, a project's settings no longer take an agent whose file the router can't find above your session's model.
 - `unnamed` keeps off an agent whose file the router can't find. Under a limit it moved such an agent off its conversation's model.
+- A project's rule for a stronger model than your session's no longer takes away the effort that your `unnamed` gives.
+- With `max_tier` and `min_tier` at the same model, no agent runs on a weaker one because a project's `modelOverrides` or variable moves that model. The call is refused, and the message names the setting.
+- Where mods are blocked, a project's `modelOverrides` can no longer run an agent past your session's model where your rule names an exact version and only `min_tier` is set. Such a call is refused.
+- Under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` the reason for a call says what your limits still do with the mod. It said that they can't hold a model that Model Router doesn't know, while each request was held to `max_tier`.
 - A model that your organization's managed settings force on every agent also runs where their list opens none inside your limits. No agent started there.
 - Where your own words take a redo to a weaker model than the last run had, Claude is told that it got no more.
 - An agent on a model that takes no effort hands on the effort that a skill set for the turn. The router counted `CLAUDE_CODE_SUBAGENT_EFFORT` for the agents it starts.

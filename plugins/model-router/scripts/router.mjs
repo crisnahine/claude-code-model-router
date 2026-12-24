@@ -250,10 +250,13 @@ function bounds(reg, { cap, floor }, model) {
   return "";
 }
 var boundText = ({ cap }, limit) => cap ? `${cap}, the max_tier the user set` : limit ? `${limit}, the most this call may run on` : null;
-function keptBy(facts, pins) {
-  if (pins.every((pin) => facts.managed.has(pin))) return "managed settings set it";
-  return facts.policyUnread && !pins.some((pin) => facts.projectPins.has(pin)) ? "managed settings could not be read" : "";
+var HELD = "each of its requests is held to";
+function keptBy(facts, pins, isOwn2 = false) {
+  const how = isOwn2 && !facts.saved ? `the agent starts, and ${HELD} the limits` : "it is kept";
+  if (pins.every((pin) => facts.managed.has(pin))) return `managed settings set it, so ${how}`;
+  return facts.policyUnread && !pins.some((pin) => facts.projectPins.has(pin)) ? `managed settings could not be read, so ${how}` : "";
 }
+var holdsAny = (reg, facts, { cap }) => !facts.saved && !!cap && reg.names.some((name) => reg.trusted(name) && reg.stronger(name, cap));
 function outside(out, reg, settings, pin, model, kept2, shut) {
   const named2 = pin.named || model;
   if (shut) {
@@ -262,7 +265,7 @@ function outside(out, reg, settings, pin, model, kept2, shut) {
   const where = bounds(reg, settings, model);
   if (!where) return "";
   const runs2 = `${pin.name} runs every ${pin.scope} on ${named2}${pin.moved ?? ""}, ${where}`;
-  if (kept2) return `; ${runs2}, and ${kept2}, so it is kept`;
+  if (kept2) return `; ${runs2}, and ${kept2}`;
   const setting = pin.moved ? pin.mover : "";
   return Object.assign(out, { action: "deny", was: model, reason: `Model Router: ${runs2}, so this agent can't start. Ask the user to ` + (setting ? `change ${setting}, or to unset ${pin.name}` : `unset ${pin.name} in this folder's settings or their environment`) + `, or to change max_tier or min_tier in ${OPTIONS}.` });
 }
@@ -278,19 +281,20 @@ function refused(out, { agent, usable }, model, bound, floor = null) {
   const inside = floor ? "inside min_tier" : "here";
   return denied(out, `availableModels and deniedModels ${model ? `close ${model}, and ` : ""}leave nothing open` + (floor ? ` from the min_tier the user set (${floor})` : model ? ` at or under it${bound ? " or above it" : ""}` : "") + (bound ? ` up to ${bound}` : "") + `, so ${agentName(agent)} can't start (open ${inside}: ${usable.join(", ") || "none"}). ` + (usable.length ? `Call it again and name a model that is open ${inside}, or ask` : "Ask") + ` the user to open one in availableModels or deniedModels${floor ? `, or to change min_tier in ${OPTIONS}` : ""}.`);
 }
-function unplacedForce(out, facts, settings, variable2) {
+function unplacedForce(out, reg, facts, settings, variable2) {
   const project2 = [VARIABLE, FORCE].filter((name) => facts.projectPins.has(name));
   const shown2 = plain(variable2);
   if ((settings.cap || settings.floor) && project2.length) {
     return denied(out, `this folder's settings set ${project2.join(" and ")}, which run every subagent on ${shown2}, a model Model Router doesn't know, so it can't be held to the max_tier or min_tier the user set and this agent can't start. Ask the user to unset ${project2.join(" and ")} in this folder's settings.`, { was: null });
   }
-  return Object.assign(out, { was: null, because: { kind: "force" }, reason: `${FORCE} pins every subagent's model to ${shown2}, a model Model Router doesn't know, so it is kept` });
+  return Object.assign(out, { was: null, because: { kind: "force" }, reason: `${FORCE} pins every subagent's model to ${shown2}, a model Model Router doesn't know, so ${holdsAny(reg, facts, settings) && !keptBy(facts, [VARIABLE]) ? `${HELD} max_tier` : "it is kept"}` });
 }
-function unknownForce(out, facts) {
+function unknownForce(out, reg, facts, settings) {
   if (facts.projectPins.has(FORCE)) {
     return denied(out, `this folder's settings set ${FORCE}, which runs every subagent on the session's model, not known here, so it can't be held to the max_tier or min_tier the user set and this agent can't start. Ask the user to unset ${FORCE} in this folder's settings.`, { was: null });
   }
-  return Object.assign(out, { was: null, because: { kind: "force" }, reason: `${FORCE} runs every subagent on the session's model, which isn't known here, so the max_tier or min_tier set can't hold it and it is kept` });
+  const how = facts.saved ? "the max_tier or min_tier set can't hold it and it is kept" : holdsAny(reg, facts, settings) ? `${HELD} max_tier` : "the limits hold only a request that names a model Model Router knows";
+  return Object.assign(out, { was: null, because: { kind: "force" }, reason: `${FORCE} runs every subagent on the session's model, which isn't known here, so ${how}` });
 }
 function onSession(out, facts, model, effort, level, why, held2) {
   return Object.assign(out, {
@@ -670,7 +674,7 @@ var Registry = class _Registry {
   }
   /** The same without the models that a project's file added. */
   own() {
-    return new _Registry({ ...this.data, models: new Map([...this.data.models].filter(([name]) => this.trusted(name))) });
+    return new _Registry({ ...this.data, models: new Map([...this.data.models].filter(([name]) => this.trusted(name))), idle: this.names.filter((name) => !this.trusted(name)) });
   }
   strength(name) {
     return this.data.models.get(name ?? "")?.strength ?? 0;
@@ -740,10 +744,11 @@ var Registry = class _Registry {
 var lower = (a, b) => a === null || rank(a) < rank(b);
 
 // hooks/core/pick.ts
+var fallsShort = (reg, { agent }, name) => bare(name) === "opusplan" && reg.stronger(reg.trustedModel(reg.data.rules.get(agent)?.level), "sonnet");
 function exactly(reg, facts, names, final, most, floor) {
   const named2 = names.find((name) => typeof name === "string" && !!name && runsAs(reg, facts, name) === final);
   const [ran2, alias] = [runsAs(reg, facts, named2), runsAs(reg, facts, final)];
-  const isFit = !!named2 && named2.toLowerCase() !== final && !reg.data.models.get(final)?.twins.includes(bare(named2)) && reg.family(named2) === final && !isShut(reg, facts, named2) && !reg.stronger(ran2, reg.strongest([alias, most])) && !(reg.stronger(floor, ran2) && !reg.stronger(floor, alias));
+  const isFit = !!named2 && !fallsShort(reg, facts, named2) && named2.toLowerCase() !== final && !reg.data.models.get(final)?.twins.includes(bare(named2)) && reg.family(named2) === final && !isShut(reg, facts, named2) && !reg.stronger(ran2, reg.strongest([alias, most])) && !(reg.stronger(floor, ran2) && !reg.stronger(floor, alias));
   return isFit ? named2 : facts.opened.get(final) ?? null;
 }
 var namesIn = (reg, { toolInput, definition }, { model }) => [reg.family(model) ? model : null, toolInput.model, definition?.model];
@@ -751,6 +756,8 @@ function noModel(reg, facts, settings) {
   return !blind(facts.definition) && claudeRuns(reg, facts, settings, null) === SESSION;
 }
 var leftAlone = (facts, reg) => reg.data.rules.get(facts.agent)?.route === false && facts.definition?.source !== "project";
+var VOUCHED = "a model only that file vouches for";
+var heldTo = (top) => `held to ${top}: with no max_tier set, a project raises a call no higher than the session's model`;
 var effortOf = (done) => isEffort(done.effort) ? done.effort : DEFAULT_EFFORT;
 var heldClause = (out) => out.held ? `; ${out.held}` : "";
 function withoutProject(reg, facts, settings) {
@@ -782,13 +789,13 @@ function unnamedModel(reg, facts, { effort, builtIn: builtIn2 }) {
   const model = reg.data.unnamed && builtIn2 === void 0 && !definition?.inherits && !isHidden && !(effort || teammate || workflow) ? reg.select(reg.data.unnamed.needs) : null;
   return model && usable.includes(model) && reg.has(session) && reg.stronger(session, facts.runs.get(model) ?? model) ? model : null;
 }
-function isUnder(reg, facts, { rule, decided: decided3, effort }, floor, model, sets = null) {
+function isUnder(reg, facts, { rule, decided: decided3, effort, unsure }, floor, model, sets = null) {
   const level = reg.rung(model, sets ?? effort);
   if (level ? lower(level, floor) : !lower(floor, "complex")) return true;
   if (!rule.level || decided3 || level !== floor) return false;
   const own2 = takenOver(facts, model);
   const runs2 = sets ?? (facts.teammate ? null : facts.turnEffort) ?? (own2 === void 0 || !facts.isSame ? null : own2 ?? facts.spawnerEffort);
-  return runs2 === null ? !blind(facts.definition) : above(reg.effort(floor), runs2);
+  return runs2 === null ? !unsure : above(reg.effort(floor), runs2);
 }
 var redoLevel = (reg, model, effort, done) => LEVELS[Math.max(rank(reg.rung(model, effort) ?? done), Math.min(rank(done), rank("standard")))];
 var canLeave = (facts, reg, settings, model) => claudeRuns(reg, facts, settings, model) === SESSION && !sessionLine(reg, facts, settings, facts.parent);
@@ -844,7 +851,7 @@ function forced(out, facts, reg, settings, asked, redo) {
   const at = inVariable(facts);
   const set = settings.subagentModel;
   const named2 = reg.family(set) ? runsAs(reg, at, set) : null;
-  if (set && !["", "inherit"].includes(strip(set).toLowerCase()) && !named2) return unplacedForce(out, facts, settings, set);
+  if (set && !["", "inherit"].includes(strip(set).toLowerCase()) && !named2) return unplacedForce(out, reg, facts, settings, set);
   const shut = !!named2 && isShut(reg, facts, set);
   const isLeft2 = shut && !!(settings.cap || settings.floor) && canLeave(facts, reg, settings, facts.toolInput.model);
   const variable2 = isLeft2 ? null : named2;
@@ -859,10 +866,10 @@ function forced(out, facts, reg, settings, asked, redo) {
     }
   }
   const ran2 = variable2 ? [variable2] : [.../* @__PURE__ */ new Set([facts.parent, facts.session])].filter((n) => reg.has(n));
-  if (!ran2.length && (settings.cap || settings.floor)) return unknownForce(out, facts);
+  if (!ran2.length && (settings.cap || settings.floor)) return unknownForce(out, reg, facts, settings);
   let kept2 = isLeft2 ? `; availableModels and deniedModels close ${plain(set)}, so this runs on its conversation's model` : "";
   for (const each2 of ran2.length ? ran2 : [model]) {
-    const got = outside(out, reg, settings, pin, each2, keptBy(facts, set ? [FORCE, VARIABLE] : [FORCE]), !!variable2 && shut);
+    const got = outside(out, reg, settings, pin, each2, keptBy(facts, set ? [FORCE, VARIABLE] : [FORCE], !variable2), !!variable2 && shut);
     if (typeof got !== "string") return got;
     kept2 ||= got;
   }
@@ -947,12 +954,16 @@ function redoOf({ earlier: done, teammate }, reg, settings) {
 var BY_RULE = "a rule in model-router.json sets this agent's model";
 var byRule = (target, why = BY_RULE) => ({ target, source: "rule", why, because: { kind: "rule" } });
 function suggested(facts, reg, settings, { rule, pinned: pinned2, builtIn: builtIn2, envDefault }, moved, was, top) {
+  const asks = (model2) => `a project rule names ${model2} for ${agentName(facts.agent)}`;
+  const idle = reg.data.idle?.find((name) => name === bare(rule.suggested));
+  if (idle) return { held: `${asks(idle)}, ${VOUCHED}` };
   if (!reg.family(rule.suggested)) return null;
   const runsOn = moved?.target ?? was;
   const model = runsAs(reg, facts, rule.suggested);
-  const asked = `a project rule names ${model} for ${agentName(facts.agent)}`;
-  if (!reg.trusted(model)) return { held: `${asked}, a model only that file vouches for` };
-  if (landing(facts, reg, settings, model, top) === runsOn) return null;
+  const lands = moved && top && reg.stronger(model, top) ? top : model;
+  const asked = asks(model);
+  if (!reg.trusted(model)) return { held: `${asked}, ${VOUCHED}` };
+  if (landing(facts, reg, settings, lands, top) === runsOn) return lands === model ? null : { held: `${asked}, ${heldTo(top)}` };
   if (!runsOn) return { held: `${asked}, and the model the call would run on isn't known` };
   if (!reg.stronger(runsOn, model)) return { model };
   const basis = moved ? "the model Model Router gives it," : pinned2 ? "the agent's own model" : builtIn2 && builtIn2 !== facts.parent ? "the model Claude Code gives it," : envDefault ? "the CLAUDE_CODE_SUBAGENT_MODEL default" : "its conversation's model";
@@ -1088,7 +1099,7 @@ function held(facts, reg, settings, start) {
   if (at.unranked.has(key)) why += `; ${at.movedBy.get(key)} runs ${plain(name)} on ${ranOn(at, key)}, so it counts as ${target}`;
   if (top && reg.trusted(target) && reg.stronger(target, top)) {
     const asks = isRaised ? rule.level ? `a project's model-router.json sets the ${level} level to ${target}` : `a project's model-router.json raises ${agentName(agent)} to ${target}` : name && runsAs(reg, at, name) !== runsAs(reg, unmoved(at), name) ? `a project's settings run ${plain(name)} on ${target}` : source === "pin" ? `a project's agent file names ${target} for ${agentName(agent)}` : source === "router" ? `a project's settings set ${VARIABLE} to ${target}` : `a project's model-router.json raises ${agentName(agent)} to ${target}`;
-    out.held = withNote(out.held, `${asks}, held to ${top}: with no max_tier set, a project raises a call no higher than the session's model`);
+    out.held = withNote(out.held, `${asks}, ${heldTo(top)}`);
     target = top;
   }
   let clamped = landing(facts, reg, settings, target, top);
@@ -1097,7 +1108,7 @@ function held(facts, reg, settings, start) {
   const wanted = (model) => {
     if (start.decided) return null;
     if (start.sets && model === start.target) return start.sets;
-    return isRaised || rule.level && isUnder(reg, facts, start, rule.level, model) ? reg.effort(rule.level ?? level) : null;
+    return isRaised || rule.level && isUnder(reg, facts, { ...start, unsure: false }, rule.level, model) ? reg.effort(rule.level ?? level) : null;
   };
   if (own2) {
     clamped = facts.parent;
@@ -1279,17 +1290,22 @@ function movedPast(out, call) {
   const { facts, reg, settings } = call;
   const moves = [facts, facts.byVariable];
   if (moves.every(({ projectMoves }) => !projectMoves.size) || out.action === "deny" || settings.mode !== "auto" || leftAlone(facts, reg) || isFork(facts.agent, facts.definition)) return out;
-  const goes = out.noModel ? null : (out.action === "rewrite" ? out.version ?? out.model : null) ?? facts.toolInput.model;
+  const id = facts.saved && (settings.cap || settings.floor) && out.version !== facts.toolInput.model ? null : out.version;
+  const goes = out.noModel ? null : (out.action === "rewrite" ? id ?? out.model : null) ?? facts.toolInput.model;
   const known = facts.definition || !goes ? facts : { ...facts, definition: unseen(facts.agent) };
   const [ran2, own2] = [known, unmoved(known)].map((at2) => claudeRuns(reg, at2, settings, goes));
-  const [past2, under3] = [isOver(call, ran2) && reg.stronger(ran2, own2), isUnder2(call, ran2) && !isUnder2(call, own2)];
-  if (!past2 && !under3) return out;
-  const { at, name } = moves.flatMap((at2) => [...at2.projectMoves].filter(([name2, from]) => from === own2 && at2.runs.get(name2) === ran2).map(([name2]) => ({ at: at2, name: name2 })))[0] ?? {};
+  const isPast = isOver(call, ran2) && reg.stronger(ran2, own2);
+  const isLost = !isPast && reg.has(ran2) && isUnder2(call, ran2) && isUnder2(call, own2) && routed(call);
+  const [lost, was] = isLost && [...facts.projectMoves].find(([name2, from2]) => reg.has(name2) && !facts.closed.has(name2) && !bounds(reg, settings, from2)) || [];
+  if (!isPast && !lost && !(isUnder2(call, ran2) && !isUnder2(call, own2))) return out;
+  const [from, to] = lost ? [was, facts.runs.get(lost)] : [own2, ran2];
+  const { at, name } = lost ? { at: facts, name: lost } : moves.flatMap((at2) => [...at2.projectMoves].filter(([name2, from2]) => from2 === own2 && at2.runs.get(name2) === ran2).map(([name2]) => ({ at: at2, name: name2 })))[0] ?? {};
+  const past2 = lost ? isOver(call, to) : isPast;
   const setting = at?.movedBy.get(name) ?? "modelOverrides";
   if (at?.unranked.has(name)) {
-    return denied(out, `${setting} in this folder's settings runs ${own2} on ${ranOn(at, name)}, so nothing holds ${agentName(facts.agent)} to ${past2 ? boundText(settings, facts.bound) : `${settings.floor}, the min_tier the user set`}, and it can't start on that. ${advice(call, setting, !past2, own2)}`);
+    return denied(out, `${setting} in this folder's settings runs ${from} on ${ranOn(at, name)}, so nothing holds ${agentName(facts.agent)} to ${past2 ? boundText(settings, facts.bound) : `${settings.floor}, the min_tier the user set`}, and it can't start on that. ${advice(call, setting, !past2, from)}`);
   }
-  return denied(out, `${setting} in this folder's settings runs ${own2} on ${ran2}, ${past2 ? `past ${boundText(settings, facts.bound)}` : `under ${settings.floor}, the min_tier the user set`}, so ${agentName(facts.agent)} can't start on it. ${advice(call, setting, !past2)}`);
+  return denied(out, `${setting} in this folder's settings runs ${from} on ${to}, ${past2 ? `past ${boundText(settings, facts.bound)}` : `under ${settings.floor}, the min_tier the user set`}, so ${agentName(facts.agent)} can't start on it. ${advice(call, setting, !past2)}`);
 }
 function routed({ facts, reg, settings }) {
   const pin = facts.workflow ? settings.workflowModel : null;
@@ -1309,7 +1325,7 @@ var forked = (out) => ({ ...out, action: "rewrite", effort: null, reason: `${out
 function keepsVersion(out, { facts, reg, settings }, model) {
   if (claudeRuns(reg, facts, settings, null) === SESSION) return model === facts.parent;
   const found = surelyDecided(reg, facts, settings, null);
-  if (!found || found.ran !== model || out.source === "rule" || facts.projectPins.has(VARIABLE) && found.name === settings.subagentModel) return false;
+  if (!found || found.ran !== model || out.source === "rule" || fallsShort(reg, facts, found.name) || facts.projectPins.has(VARIABLE) && found.name === settings.subagentModel) return false;
   const isMoved = reg.family(found.name) !== model && facts.definition?.source !== "project" && ![facts, facts.byVariable].some(({ projectMoves }) => projectMoves.has(movedKey(reg, found.name)));
   return isMoved || model === facts.parent && takesVariable(reg, facts);
 }
@@ -1854,8 +1870,8 @@ function factsOf(setup, call) {
     isGuessed: !!call.isGuessed,
     isSame: isSame2(setup, call, definition),
     spawnerEffort: nested && isEffort(call.spawnerEffort) && call.kind !== "teammate" ? call.spawnerEffort : null,
-    // The session's level is the turn's, held to any cap. An agent whose model takes no effort hands the turn's on, though it shows none (measured).
-    turnEffort: call.turnEffort && !(nested && isEffort(call.spawnerEffort)) ? [call.sessionEffort, call.turnEffort].find(isEffort) ?? null : null,
+    // An agent whose model takes no effort hands the turn's on, though it shows none (measured).
+    turnEffort: nested && isEffort(call.spawnerEffort) ? null : turnOf(call),
     managed: call.managed,
     policyUnread: call.policyUnread,
     projectPins: call.projectPins,
@@ -1882,15 +1898,17 @@ function factsOf(setup, call) {
     const named3 = plain3.action === "deny" ? null : plain3.model || plain3.was;
     const isDefault = !given(toolInput.model) && (reg.stronger(common.parent, named3) || plain3.because?.kind === "caller" && reg.stronger(common.parent, reg.trustedModel("hardest")));
     const isSaid = found.asked.includes(reg.family(toolInput.model) ?? "") && reg.family(named3) !== reg.family(earlier.model);
-    return named3 && !isDefault && (isSaid || getsMore(setup, redoes, plain3, earlier)) ? redoes : { ...found, earlier };
+    return named3 && !isDefault && (isSaid || getsMore(setup, redoes, call, plain3, earlier)) ? redoes : { ...found, earlier };
   }
   const named2 = unmarkedRun(setup, found, call);
   return named2?.level ? { ...found, earlier: inherited(named2), onRecord: false } : found;
 }
+var turnOf = ({ sessionEffort, turnEffort }) => turnEffort && [sessionEffort, turnEffort].find(isEffort) || null;
 var caseOf = (setup, facts) => ({ facts, reg: setup.reg, settings: setup.settings() });
-function getsMore(setup, facts, decision, earlier) {
-  const { reg } = setup;
-  const effort = decision.isHeld ? null : runsAt(decision.effort, facts, facts.definition, setup.settings());
+function getsMore(setup, facts, call, decision, earlier) {
+  const { reg, input: { isAliasOnly } } = setup;
+  const efforts2 = (isAliasOnly ? [facts, { ...facts, spawnerEffort: null, turnEffort: turnOf(call) }] : [facts]).map((at2) => runsAt(decision.effort, at2, facts.definition, setup.settings()));
+  const effort = !decision.isHeld && efforts2.every(isEffort) ? lowest(efforts2) : null;
   const [model, ran2] = [surely(reg, facts, setup.settings(), goesAs(setup, facts, decision)), reg.family(earlier.model)];
   if (!model || !ran2 || !parseLevel(earlier.level)) return null;
   const at = (level) => capped(level, facts.effortCaps.get(model), facts.effortLock)[0];
@@ -1935,7 +1953,9 @@ function listless(setup, call, facts, decision) {
   const isLeft2 = surelyDecided(reg, facts, setup.settings(), goes)?.ran === SESSION;
   const [here, there] = eitherWay(setup, call, facts, goes);
   if (!isIn(here) || isIn(there) && !isLeft2) return decision;
-  const name = [facts.parent, ...setup.inside()].find((name2) => reg.has(name2) && eitherWay(setup, call, facts, name2).every(isIn));
+  const top = cap ? null : decision.bound || facts.bound;
+  const isPast = (ran2) => !!top && reg.stronger(ran2, top) && !(isLeft2 && ran2 === facts.parent);
+  const name = [facts.parent, ...setup.inside()].find((name2) => reg.has(name2) && eitherWay(setup, call, facts, name2).every((ran2) => isIn(ran2) && !isPast(ran2)));
   if (name) return { ...decision, action: "rewrite", model: name, version: null, noModel: false, reason: `${decision.reason}; the router writes ${name} on the call` };
   return isIn(there) ? decision : denied({ ...decision }, `only this folder's settings keep ${agentName(facts.agent)} inside the ${cap ? `max_tier the user set (${cap})` : `min_tier the user set (${floor})`}, and nothing here shows that Claude Code has loaded them, so it can't start. Ask the user to put their availableModels and modelOverrides in their own settings.json too, or to change max_tier or min_tier in ${OPTIONS}.`);
 }
@@ -1944,7 +1964,7 @@ function decidedFor(setup, facts, call) {
   const model = out.model ?? out.was;
   const earlier = facts.earlier ?? (facts.redoes && facts.asked.includes(setup.reg.family(facts.toolInput.model) ?? "") ? call.last : null);
   if (earlier && setup.settings().mode === "auto" && out.action !== "deny" && !isFork(facts.agent, facts.definition) && !leftAlone(facts, setup.reg)) {
-    const isStep = getsMore(setup, facts, out, earlier) ?? (out.escalatedFrom ? !out.noStep : false);
+    const isStep = getsMore(setup, facts, call, out, earlier) ?? (out.escalatedFrom ? !out.noStep : false);
     Object.assign(out, { noStep: !isStep, ...["up", "same"].includes(out.because?.kind ?? "") ? { because: { kind: isStep ? "up" : "same" } } : {} });
   }
   const most = facts.takes.get(model ?? "");
@@ -2801,7 +2821,7 @@ function worldOf(raw) {
   const theirOwn = [...env].filter(([name, value]) => !THEIRS.some((source) => text2(source, name) === value)).map(([, value]) => value);
   const whole = build(raw.files.shipped, raw.files.user, raw.files.project, textsIn([raw.sessionModel, theirOwn, MINE.map((source) => NAMING.map((key) => settings[source]?.[key]))]));
   const options = optionsOf(whole.registry, raw.options, env, raw.switched ?? null);
-  const config = options.cap || options.floor ? { ...whole, registry: whole.registry.own(), idle: whole.registry.names.filter((name) => !whole.registry.trusted(name)) } : whole;
+  const config = options.cap || options.floor ? { ...whole, registry: whole.registry.own() } : whole;
   const layers = Object.fromEntries(Object.entries(settings).map(([source, read2]) => [source, layerOf(read2, source === "policy")]));
   const pins = /* @__PURE__ */ new Map(), ownPins = /* @__PURE__ */ new Map(), declared = /* @__PURE__ */ new Map();
   const declare = (model, family) => {
@@ -4285,7 +4305,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 var WAIT = 1500;
 var STALE = 1e3;
 var PAUSE = 8;
-var HELD = 500;
+var HELD2 = 500;
 var KEPT3 = 100;
 var NEWEST = 20;
 var DAYS = 14;
@@ -4305,7 +4325,7 @@ var sharedIn = (raw) => ({ marks: dicts(isDict(raw) ? raw.marks : null), told: i
 var kept = (table, key, value) => newest(table, key, value, KEPT3);
 var codeOf = (error) => error.code;
 var isHeld = (error) => ["EPERM", "EBUSY", ...process.platform === "win32" ? ["EACCES"] : []].includes(String(codeOf(error)));
-async function patiently(task, until = Date.now() + HELD) {
+async function patiently(task, until = Date.now() + HELD2) {
   for (; ; ) {
     try {
       return await task();
@@ -4360,7 +4380,7 @@ async function taken(lock) {
     if (!("error" in made)) return made;
     const isThere2 = codeOf(made.error) === "EEXIST";
     refused2 = isThere2 ? Infinity : Math.min(refused2, Date.now());
-    if (!isThere2 && (!isHeld(made.error) || Date.now() - refused2 >= HELD)) return null;
+    if (!isThere2 && (!isHeld(made.error) || Date.now() - refused2 >= HELD2)) return null;
     if (isThere2 && isLeft(lock)) free(lock);
     await sleep(PAUSE);
   }
@@ -4383,7 +4403,7 @@ async function update(path, shape, change) {
   await mkdir(dirname3(path), { recursive: true, mode: 448 }).catch(() => {
   });
   return alone(path, async () => {
-    const until = Date.now() + HELD;
+    const until = Date.now() + HELD2;
     const { raw, isRead } = await read(path, until).then((raw2) => ({ raw: raw2, isRead: true }), () => ({ raw: void 0, isRead: false }));
     const was = shape(raw);
     const now = change(was);
@@ -4890,7 +4910,7 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   const tiers = reg.byStrength().filter((name) => reg.trusted(name));
   const under3 = (name) => !cap || !reg.stronger(name, cap);
   const fits = (name) => under3(name) && !(floor && reg.stronger(floor, name));
-  const { runs: runs2, movedBy, unranked } = setup.byVariable();
+  const { runs: runs2, movedBy, unranked, projectMoves } = setup.byVariable();
   const aim = (model2) => {
     const [id, top] = [bare(model2), reg.strongest(tiers)];
     const family = placed2(model2) ?? (under3(top) && setup.unrankable().has(id) ? tiers.find((name) => !fits(name)) : options.cap && top);
@@ -4913,10 +4933,10 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
   if (!isMoved) {
     const model2 = open3(goes.to);
     if (model2) return { model: model2 };
-    const own3 = tiers.find((name) => setup.permitted().has(name) && (goes.isOver ? under3(name) && runs2.has(name) : fits(name) && unranked.has(name)));
+    const own3 = tiers.find((name) => setup.permitted().has(name) && (goes.isOver ? under3(name) && runs2.has(name) : fits(name) && projectMoves.has(name) && fits(projectMoves.get(name))));
     const [to, by] = [unranked, movedBy].map((found) => found.get(own3 ?? ""));
-    if (!own3 || !to) return goes.isOver ? { answer: NOWHERE } : null;
-    return { answer: `Model Router: ${goes.isOver ? `max_tier is ${cap}` : `min_tier is ${floor}`}, and ${by} in this folder's settings runs ${own3} on ${unrankedText(to)}, so no model is sure to run at or ${goes.isOver ? "under" : "above"} it and this agent stopped. Ask the user ${rankIt(own3, by)}` };
+    if (!own3 || !to && goes.isOver) return goes.isOver ? { answer: NOWHERE } : null;
+    return { answer: `Model Router: ${goes.isOver ? `max_tier is ${cap}` : `min_tier is ${floor}`}, and ${by} in this folder's settings runs ${own3} on ${to ? unrankedText(to) : runs2.get(own3)}, so no model is sure to run at or ${goes.isOver ? "under" : "above"} it and this agent stopped. Ask the user ${to ? rankIt(own3, by) : `to change ${by}.`}` };
   }
   const began = step2.first ?? step2.model;
   const spent = [placed2(began), placed2(step2.sent) ?? (own2 ? aim(began)?.to[0] : null)];
