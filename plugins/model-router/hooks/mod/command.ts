@@ -1,5 +1,6 @@
 // The /model-router command: what the routing is and did, and this session's own switch.
 import type { EngineInterface } from 'claude-code'
+import { blind } from '../core/claude'
 import { isNewer, optionsWrong, PROJECT_FILE, USER_FILE } from '../core/config'
 import { EFFORTS, isEffort } from '../core/levels'
 import { explainData, explainText, HELD_DAYS, modelsData, modelsText, stagesText, statusText } from '../core/report'
@@ -9,7 +10,7 @@ import { reset, switchTo } from './actions'
 import { toggle } from './board'
 import type { Desk } from './board'
 import { setCheck } from './check'
-import { aroundOf, look, offerOf, optionsAt, sceneOf, switches } from './live'
+import { aroundOf, look, optionsAt, sceneOf, switches } from './live'
 import type { Live } from './live'
 import { readMachine } from './machine'
 import { dryCall, policyOf, standingOf } from './status'
@@ -91,10 +92,10 @@ async function explain($: EngineInterface, live: Live, words: readonly string[],
   const effort = isEffort(typed) ? typed : null
   const { setup, around } = await sceneOf($, live, [agent])
   const call = dryCall(around, agent, { ...(model ? { model } : {}), ...(effort ? { effort } : {}) })
-  const isKnown = !!offerOf(live, agent)
+  const isKnown = !call.definition?.isLost
   const unused = typed && !effort ? [...rest, '--effort', typed] : rest
   if (isJson) return json({ ...explainData(setup, call), agent_known: isKnown }, unused)
-  const unknown = isKnown ? '' : (call.definition?.unread === false ? "What this agent's own file names counts here as it stands on disk: " : "A model in this agent's own file isn't counted here: ")
+  const unknown = isKnown ? '' : (!blind(call.definition ?? null) ? "What this agent's own file names counts here as it stands on disk: " : "A model in this agent's own file isn't counted here: ")
     + `${live.offers.size ? 'the latest request offered no agent of this name' : 'no request has gone out since this session opened or an option changed'}.\n\n`
   return unknown + explainText(setup, call) + ignored(unused, 'explain', `--agent, --model, --effort (${EFFORTS.join(', ')}) and --json`)
 }

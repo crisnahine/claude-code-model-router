@@ -111,7 +111,7 @@ const unnamed = { unnamed: { needs: 2, effort: 'medium' } }
 
 test('until a request tells whose file an agent is, explain and the policy say that route: false may not count, and claim nothing that goes by it', async () => {
   const s = await session({ rule: ruled('mine', {}, unnamed) })
-  const none = "A model in this agent's own file isn't counted here: no request has gone out since this session opened or an option changed.\n\n"
+  const none = "What this agent's own file names counts here as it stands on disk: no request has gone out since this session opened or an option changed.\n\n"
   assert.equal(await s.run('explain --agent mine'), `${none}Nothing here tells yet what \`mine\` runs on, nor at what effort.\nWhy: ${OPEN}.\nModels in use: haiku, sonnet, opus, fable.`)
   const { action, level, model, effort, reason, agent_known: isKnown } = await s.explain()
   assert.deepEqual([action, level, model, effort, reason, isKnown], [null, null, null, null, `${OPEN}.`, false])
@@ -139,6 +139,28 @@ test('until then the model and the effort that its file names count, and with ro
   assert.deepEqual(await says('repo', {}, 'model: fable'), ['opus', null, named], 'a project\'s goes no higher than the session')
   assert.deepEqual(await says('home', ruled('mine', {}, unnamed), 'model: fable'), [null, null, named])
   assert.deepEqual(await says('repo', ruled('mine', {}, unnamed), 'model: haiku'), ['haiku', null, named], 'it runs so either way')
+})
+
+test('before the first request explain takes a built-in agent for what it is, unless a file of its name stands over it', async () => {
+  const says = async (agent: string, files: Record<string, string> = {}, env: Record<string, string> = {}) => {
+    const s = await play({ isInteractive: true, env, files: { 'home/.claude/model-router.json': unnamed, ...files } })
+    const run = async (args: string): Promise<string> => (await s.fire('command.run', { command: 'model-router', args })).text
+    const { model, effort, agent_known: isKnown } = JSON.parse(await run(`explain --agent ${agent} --json`))
+    return [model, effort, isKnown]
+  }
+  assert.deepEqual(await says('Plan'), ['opus', null, true], 'it runs on its conversation\'s model, whatever `unnamed` says')
+  assert.deepEqual(await says('Explore'), ['haiku', null, true])
+  for (const [agent, model] of [['web-fetch', 'haiku'], ['claude-code-guide', 'haiku'], ['statusline-setup', 'sonnet']]) assert.deepEqual(await says(agent!), [model, null, true], agent)
+  for (const agent of ['general-purpose', 'claude']) assert.deepEqual(await says(agent), ['sonnet', 'medium', true], agent)
+  const own = (name: string, head = ''): string => `---\nname: ${name}\ndescription: d\n${head}---\nHelp.\n`
+  for (const name of ['Plan', 'Explore', 'general-purpose']) assert.deepEqual(await says(name, { [`home/.claude/agents/${name}.md`]: own(name, 'model: haiku\neffort: low\n') }), ['haiku', null, false], name)
+  // A file that names no model leaves it to the variable, and the project's comes before the person's own.
+  const sonnet = { CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet' }
+  assert.deepEqual((await says('mine', { 'home/.claude/agents/mine.md': own('mine'), 'home/.claude/model-router.json': '{}' }, sonnet))[0], 'sonnet')
+  assert.deepEqual((await says('mine', { 'repo/.claude/agents/mine.md': own('mine'), 'home/.claude/agents/mine.md': own('mine', 'model: haiku\n'), 'home/.claude/model-router.json': '{}' }))[0], 'opus')
+  // One whose model can't be read is left alone, as it is once the request has named it.
+  assert.deepEqual((await says('mine', { 'home/.claude/agents/mine.md': own('mine', 'model: [haiku]\n') })), [null, null, false])
+  assert.deepEqual((await says('mine', { 'repo/.claude/agents/mine.md': own('mine', 'model: [haiku]\n') })), ['opus', null, false])
 })
 
 test("a project's own agent is said to be one only once that is known, and a name that no file has never is", async () => {
@@ -192,8 +214,8 @@ test('at xhigh explain says of the effort what the requests go out at: an agent 
     return [first, known, await says(), (await s.start()).steps[0]!.effort]
   }
   const [may, theirs] = ['; where nobody chose its effort, it runs at high at most, as the option agent_effort says', "; a project's runs at high at most where nobody chose its effort"]
-  assert.deepEqual(await asks('home', {}), [[null, may], [null, may], ['high', ''], 'high'])
-  assert.deepEqual(await asks('home', ruled()), [[null, theirs], [null, theirs], [null, ''], 'xhigh'])
-  assert.deepEqual(await asks('repo', ruled()), [[null, theirs], [null, theirs], ['high', ''], 'high'], 'the rule doesn\'t count for a project\'s')
+  assert.deepEqual(await asks('home', {}), [[null, may], ['high', ''], ['high', ''], 'high'], 'its file names no effort')
+  assert.deepEqual(await asks('home', ruled()), [[null, theirs], [null, ''], [null, ''], 'xhigh'])
+  assert.deepEqual(await asks('repo', ruled()), [[null, theirs], [null, ''], ['high', ''], 'high'], 'the rule doesn\'t count for a project\'s')
   assert.deepEqual(await asks('home', {}, { agent_effort: 'session' }), [[null, ''], [null, ''], [null, ''], 'xhigh'])
 })

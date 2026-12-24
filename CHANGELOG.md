@@ -63,7 +63,7 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 - The line that an agent switched models in mid-run names only models that it ran on, and it stays away for an agent that the router stopped. Nor does such a run count any more as a sign that its model works here.
 - An agent on a model that your settings give an ARN or a deployment's name shows whether that model works, and a redo of it climbs. Nothing went on record of such a run.
 - With the mod, code that an agent changed before a `/clear` brings the ask also where that agent waits for a command of its own in the background, and where it worked in its own worktree.
-- Before a session's first request, `/model-router policy` and `explain` go by the model and the effort in an agent's file. For an agent with a rule's `level` they said `high` where its file says `low`.
+- Before a session's first request, `/model-router policy` and `explain` go by the model and the effort in an agent's file. For an agent with a rule's `level` they said `high` where its file says `low`. They didn't know Plan for a built-in agent either, and passed over a file that names no model.
 - Where mods are blocked, the work of an agent that failed, was stopped or ran out of turns brings the ask too, and so does that of one which you cut off with Esc, which was stopped with the agent that started it, or whose session was killed and then continued. Claude Code tells no hook of such an end, so its changes went unseen.
 - Where mods are blocked, a check that an agent runs in the same message as a change covers that change. Claude was asked for one more run.
 - Where mods are blocked, redos of an agent that ends without a word go on climbing. They stayed at the second step.

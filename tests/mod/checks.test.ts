@@ -252,7 +252,8 @@ test('a check that was refused, never started or found no tests did not run', ()
   }
   // So are one that Claude Code didn't take, and one that a person or it cut off, whatever that had shown by then.
   const cut = ['<tool_use_error>InputValidationError: Bash failed due to the following issue:\nThe parameter `timeout` type is expected as `number`</tool_use_error>', '<tool_use_error>Error: No such tool available: Bash</tool_use_error>', 'Exit code 137\n[Request interrupted by user for tool use]',
-    'Exit code 137\n1 failed, 3 passed\n[Request interrupted by user for tool use]', '[Tool call not completed: your task was stopped before this call was done.]', '[Tool call interrupted: the session ended before this call\'s result was recorded]', '[Tool call skipped: the turn paused before this call ran.]']
+    'Exit code 137\n1 failed, 3 passed\n[Request interrupted by user for tool use]', '[Tool call not completed: your task was stopped before this call was done.]', '[Tool call interrupted: the session ended before this call\'s result was recorded]', '[Tool call skipped: the turn paused before this call ran.]',
+    '[Tool call did not complete: the turn was ended to deliver the message that follows. Nothing refused it; re-run it if still needed.]', '<tool_use_error>Error calling tool (Bash): interrupt</tool_use_error>']
   for (const text of cut) for (const check of [plain, piped]) assert.equal(neverRan(check, text, true), true, text)
   // Out of memory, a check ends with the same code by itself.
   for (const text of ['Exit code 137', 'Exit code 137\nKilled', 'Exit code 1\n1 failed: shows [Request interrupted by user]']) assert.equal(neverRan(plain, text, true), false, text)

@@ -236,7 +236,6 @@ It gives the model, why, the effort, and once the agent has run, its time and co
 | your minimum can't be held here | No model from `min_tier` up is open to this agent |
 | no other model is allowed here | Model lists close every model a call can name, so the call stays as it is |
 | set to another model here | A setting or variable runs that model as another one, which is outside your limits |
-| not used while a limit is set | Only a project's file names that model, so it [never runs under a limit](#rules-files) |
 | a project's file can't raise it higher | A project's rule, agent file or settings asked for a stronger model than [a project may set](#rules-files) |
 | the default for agents | `CLAUDE_CODE_SUBAGENT_MODEL` sets the model of an agent that nothing else names one for |
 | set for every agent | `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` is on. `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` does the same for every workflow agent |
@@ -258,7 +257,7 @@ The pane opens when a session starts with you at the prompt. Claude Code shows i
 | Part | Shows |
 | :- | :- |
 | The top | Whether routing is on, your session's model and effort, and your limits |
-| The ladder | A line for each model, the strongest on top. A long name is cut. Before the first agent it says what work each model gets. Then it has a mark for each agent on the one it runs on. An agent that was moved hangs from the model it would have had. At the right stand the number of agents and their cost |
+| The ladder | A line for each model, the strongest on top. A long name is cut. Before the first agent it says what work each model gets. Then it has a mark for each agent on the one it runs on. An agent that was moved hangs from the model it would have had. At the right stand the number of agents and their cost, or why the model is out of use. "Not used while a limit is set" is said of one that [only a project's file adds](#rules-files) |
 | What needs you | Routing being off, no agent being able to start, or a model that rests after failed calls |
 | The agents | Those at work first, then the newest: state, task, time, cost, model, reason and effort. A click, or Enter, shows the full reason. In a low window each agent is one line, with a long model name cut, and a click shows the rest. Where the agents need its rows, the ladder is left out. Where they still don't all fit, the list scrolls, with a line under it that counts the rows out of sight. VS Code has one **Show details** button for all |
 | Buttons | Turn routing on or off, try a resting model again, and close the pane |
@@ -303,7 +302,7 @@ It doesn't ask while `routing_mode` is `off`, in a resumed session, in one that 
 | `/model-router help` | Lists these commands |
 | `/model-router:route [task]` | A skill, so it takes a model turn: Claude says which model fits the task, or hands it out. Only you can start it |
 
-The effort in the first answer is an estimate until the next request shows it. `explain` counts the model in an agent's own file only once a request has gone out, and says so where it doesn't. Until then it can't tell either whether your `route: false` counts for an agent, since its file could be a project's. It then names only what holds both ways. Where it can't tell yet whether [`agent_effort`](#effort) will hold an agent's effort, it names the most the agent can get.
+The effort in the first answer is an estimate until the next request shows it. Claude Code names its agents only with a session's first request. Until then `explain` goes by the model and the effort in an agent's file of yours or the project's, as it stands on disk. It leaves out what no such file names, as for a plugin's agent, and says which of the two it did. It can't tell yet whether your `route: false` counts for an agent, since its file could be a project's. It then names only what holds both ways. Where it can't tell yet whether [`agent_effort`](#effort) will hold an agent's effort, it names the most the agent can get.
 
 `usage` leaves out two things: a workflow's agent that still works as you quit, and the cost of [a summary the router makes](SECURITY.md#what-it-sends) for an agent held to a limit.
 
@@ -315,7 +314,7 @@ The effort in the first answer is an estimate until the next request shows it. `
 claude -p "/model-router models --json" | sed '1s/^model-router: //'
 ```
 
-Each answer has a `schema` key: `model-router.usage/2`, `model-router.models/4` or `model-router.explain/1`. Any of them can have an `ignored` list, with each word the command didn't take, such as a misspelled one. In the first, `calls` counts the calls routed and `routed` those it changed. In the second, `option_problems` and `config_problems` list the mistakes in your options and in a `model-router.json`. In the last, `agent_known` is `false` where no request has named the agent yet, as in `claude -p`. A model in its file is then left out of the answer, and with `route: false` in your rule for it, `action`, `level`, `model` and `effort` are each `null` where they go by whose file it is.
+Each answer has a `schema` key: `model-router.usage/2`, `model-router.models/4` or `model-router.explain/1`. Any of them can have an `ignored` list, with each word the command didn't take, such as a misspelled one. In the first, `calls` counts the calls routed and `routed` those it changed. In the second, `option_problems` and `config_problems` list the mistakes in your options and in a `model-router.json`. In the last, `agent_known` is `false` where no request has named the agent yet, as in `claude -p`. The model and the effort in a file of yours or the project's then count as they stand on disk, and only what no such file names is left out. With `route: false` in your rule for the agent, `action`, `level`, `model` and `effort` are each `null` where they go by whose file it is.
 
 ## Delegation
 

@@ -7,6 +7,7 @@ import { bookIn, chosenFor, NO_BOOK, runChosen, wanting } from '../core/book'
 import type { Book, Said, Want } from '../core/book'
 import type { Call } from '../core/call'
 import type { Check } from '../core/checks'
+import { BUILT_IN } from '../core/claude'
 import type { Meant } from '../core/claude'
 import type { Around } from '../core/notes'
 import type { Place } from '../core/report'
@@ -268,14 +269,14 @@ export const offerOf = (live: Live, agent: string): Offered | undefined => live.
     : agent === 'general-purpose' || (agent === 'Explore' && !live.offers.size) ? { source: 'built-in', description: null, plugin: 'engine' } : undefined)
 
 /** What an agent runs by, for a dry run. Claude Code names its agents only with the first request, so before that the files of a project's and the
- *  person's own tell, in the order in which it takes them. Only what such a file names counts, since another one may be the agent's. */
+ *  person's own tell, in the order in which it takes them, and then the names of its built-in ones, which such a file stands over. */
 async function likely($: EngineInterface, live: Live, name: string): Promise<Definition> {
-  const offer = offerOf(live, name)
-  for (const source of offer || live.offers.size ? [] : ['projectSettings', 'userSettings']) {
+  if (live.offers.size || OWN.includes(name)) return definitionFor($, live.seen, name, offerOf(live, name))
+  for (const source of ['projectSettings', 'userSettings']) {
     const found = await definitionFor($, live.seen, name, { source, description: null, plugin: 'engine' })
-    if (found.model || found.effort) return { ...found, unread: false, isLost: true }
+    if (!found.unread) return { ...found, isLost: true }
   }
-  return definitionFor($, live.seen, name, offer)
+  return definitionFor($, live.seen, name, BUILT_IN.includes(name) ? { source: 'built-in', description: null, plugin: 'engine' } : undefined)
 }
 
 async function definitionsOf($: EngineInterface, live: Live, names: readonly string[]): Promise<Map<string, Definition>> {

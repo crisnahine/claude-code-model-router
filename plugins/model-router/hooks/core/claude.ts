@@ -7,6 +7,10 @@ import type { Decision, Definition, Facts, Moves, Settings } from './types'
 
 export const SESSION = 'session' // the session's model, where nothing says which that is
 const OWN: Readonly<Record<string, string>> = { 'web-fetch': 'haiku', 'claude-code-guide': 'haiku', 'statusline-setup': 'sonnet' }
+/** The built-in agents of every session, but for two variables that take some away. */
+export const COMMON: readonly string[] = ['general-purpose', 'Explore', 'Plan']
+/** Those and the ones that some sessions lack. */
+export const BUILT_IN: readonly string[] = [...COMMON, 'claude', ...Object.keys(OWN)]
 
 /** Whether the agent's file may set a model no reader here can see. */
 export const blind = (definition: Definition | null): boolean => !!(definition?.unread || definition?.modelUnread)

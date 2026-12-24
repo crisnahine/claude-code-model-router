@@ -88,6 +88,8 @@ function capped(effort, cap, lock = null) {
 // hooks/core/claude.ts
 var SESSION = "session";
 var OWN = { "web-fetch": "haiku", "claude-code-guide": "haiku", "statusline-setup": "sonnet" };
+var COMMON = ["general-purpose", "Explore", "Plan"];
+var BUILT_IN = [...COMMON, "claude", ...Object.keys(OWN)];
 var blind = (definition) => !!(definition?.unread || definition?.modelUnread);
 function authored(facts, reg, { cap, floor, subagentModel }) {
   const { definition, toolInput, projectPins, bound } = facts;
@@ -770,7 +772,7 @@ function topOf(reg, facts, settings, { rule, ownModel, pinned: pinned2, requeste
 }
 function unnamedModel(reg, facts, { effort, builtIn: builtIn2 }) {
   const { definition, teammate, workflow, usable, session } = facts;
-  const isHidden = blind(definition) && !(definition.isLost && !facts.saved);
+  const isHidden = blind(definition) && (!definition.isLost || !!facts.saved || !!definition.modelUnread);
   const model = reg.data.unnamed && builtIn2 === void 0 && !definition?.inherits && !isHidden && !(effort || teammate || workflow) ? reg.select(reg.data.unnamed.needs) : null;
   return model && usable.includes(model) && reg.has(session) && reg.stronger(session, facts.runs.get(model) ?? model) ? model : null;
 }
@@ -3309,7 +3311,7 @@ function checkIn(line, where, posix, deep = 0) {
   return first;
 }
 var isCheckAnyway = (line, where, posix) => checkIn(line, { ...where, changed: /* @__PURE__ */ new Set() }, posix) !== null;
-var REFUSED = /^(?:Permission (?:to use |for this (?:tool use|action) )|The user doesn't want to |This command requires approval|PreToolUse:\S+ hook error|<tool_use_error>|\[Tool call (?:not completed|interrupted|skipped)\b|Exit code 137\n(?:[^]*\n)?\[Request interrupted )/;
+var REFUSED = /^(?:Permission (?:to use |for this (?:tool use|action) )|The user doesn't want to |This command requires approval|PreToolUse:\S+ hook error|<tool_use_error>|\[Tool call |Exit code 137\n(?:[^]*\n)?\[Request interrupted )/;
 var UNSTARTED = [
   /^(?:.{0,200}: )?[Cc]ommand not found(?:: \S+)?$/m,
   /^\S{0,300}python\S{0,20}: (?:No module named \S+$|can't open file )/im,
@@ -4094,8 +4096,6 @@ var HEAD = 24e3;
 var LARGEST = 1048576;
 var MOST = 5e3;
 var AT_ONCE2 = 100;
-var COMMON = ["general-purpose", "Explore", "Plan"];
-var BUILT_IN = [...COMMON, "web-fetch", "claude", "claude-code-guide", "statusline-setup"];
 var builtIn = ({ env }) => truthy(env.CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS) && env.CLAUDE_CODE_ENTRYPOINT?.startsWith("sdk") ? [] : truthy(env.CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS) ? BUILT_IN.filter((name) => name !== "Explore" && name !== "Plan") : BUILT_IN;
 var isRare = (agent, { env }) => agent === "web-fetch" || agent === "claude-code-guide" && env.CLAUDE_CODE_ENTRYPOINT !== "cli";
 var OFFER = { source: "plugin", description: null };

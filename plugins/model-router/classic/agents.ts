@@ -3,7 +3,7 @@ import { open, readdir, realpath, stat } from 'node:fs/promises'
 import { basename, join, relative } from 'node:path'
 import { setImmediate as turn } from 'node:timers/promises'
 import { defines, definitionOf, leafIn, loose, nameIn } from '../hooks/core/agents'
-import { unseen } from '../hooks/core/claude'
+import { BUILT_IN, COMMON, unseen } from '../hooks/core/claude'
 import { truthy } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
 import type { Definition } from '../hooks/core/types'
@@ -16,8 +16,6 @@ const HEAD = 24_000 // how much of a file is read
 const LARGEST = 1_048_576 // bytes in the largest agent file Claude Code loads (measured)
 const MOST = 5_000 // the entries looked at under one folder; a repository can hold any number
 const AT_ONCE = 100 // files open at a time
-const COMMON = ['general-purpose', 'Explore', 'Plan'] // built-in agents of every session, but for the variables below; the rest are missing in some
-const BUILT_IN = [...COMMON, 'web-fetch', 'claude', 'claude-code-guide', 'statusline-setup']
 /** Those this session may have: one variable takes two of them away, and another all of them in a `-p` run (env-vars.md). */
 const builtIn = ({ env }: Host): readonly string[] =>
   (truthy(env.CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS) && env.CLAUDE_CODE_ENTRYPOINT?.startsWith('sdk') ? []

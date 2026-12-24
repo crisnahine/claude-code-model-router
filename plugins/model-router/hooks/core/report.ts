@@ -222,7 +222,7 @@ export function explainData(setup: Setup, call: Call, end = endOf(setup, call, r
   const { level, action, model, effort } = end
   const { cap, floor } = setup.input.options
   // The model it would run on anyway, written down for the record alone: no limit holds it there, and its file was read.
-  const isSame = !end.isChanged && !cap && !floor && !blind(call.definition)
+  const isSame = action && !end.isChanged && !cap && !floor && !blind(call.definition)
   const reason = isSame ? end.reason.replace(WRITTEN, '') : end.reason
   return {
     schema: 'model-router.explain/1', agent: plain(call.agent), level, action: isSame ? 'keep' : action, model, effort,

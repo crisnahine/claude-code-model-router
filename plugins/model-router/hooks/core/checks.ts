@@ -390,7 +390,7 @@ export function checkIn(line: string, where: Where, posix: boolean, deep = 0): C
 export const isCheckAnyway = (line: string, where: Where, posix: boolean): boolean => checkIn(line, { ...where, changed: new Set() }, posix) !== null
 
 /** A call that was refused, never began or was cut off. */
-const REFUSED = /^(?:Permission (?:to use |for this (?:tool use|action) )|The user doesn't want to |This command requires approval|PreToolUse:\S+ hook error|<tool_use_error>|\[Tool call (?:not completed|interrupted|skipped)\b|Exit code 137\n(?:[^]*\n)?\[Request interrupted )/
+const REFUSED = /^(?:Permission (?:to use |for this (?:tool use|action) )|The user doesn't want to |This command requires approval|PreToolUse:\S+ hook error|<tool_use_error>|\[Tool call |Exit code 137\n(?:[^]*\n)?\[Request interrupted )/
 /** A tool, script, task or folder that wasn't there, or a line that the shell refused. */
 const UNSTARTED = [
   /^(?:.{0,200}: )?[Cc]ommand not found(?:: \S+)?$/m, /^\S{0,300}python\S{0,20}: (?:No module named \S+$|can't open file )/im,

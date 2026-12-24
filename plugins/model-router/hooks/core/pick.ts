@@ -59,7 +59,7 @@ function topOf(reg: Registry, facts: Facts, settings: Settings, { rule, ownModel
 function unnamedModel(reg: Registry, facts: Facts, { effort, builtIn }: Asked): string | null {
   const { definition, teammate, workflow, usable, session } = facts
   // Its author may have named one in a file nobody here can read. The mod's dry run counts one that no request has shown yet as naming none.
-  const isHidden = blind(definition) && !(definition!.isLost && !facts.saved)
+  const isHidden = blind(definition) && (!definition!.isLost || !!facts.saved || !!definition!.modelUnread)
   const model = reg.data.unnamed && builtIn === undefined && !definition?.inherits && !isHidden && !(effort || teammate || workflow) ? reg.select(reg.data.unnamed.needs) : null
   return model && usable.includes(model) && reg.has(session) && reg.stronger(session, facts.runs.get(model) ?? model) ? model : null
 }
