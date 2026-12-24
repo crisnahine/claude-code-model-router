@@ -134,6 +134,13 @@ test('an agent on a model that takes no effort hands on what a skill set for the
   assert.deepEqual([at(undefined), at('low', { caller: 'max' })], [undefined, undefined], 'else the variable\'s, or what the calling agent shows')
 })
 
+test('an agent\'s redo of a run that isn\'t on record climbs from the session\'s effort only where the hooks can\'t tell who chose the agent\'s own', () => {
+  const at = (more: Machine, model = 'opus') => runs({ parent: 'opus', effort: 'max', ...more }, { model, description: REDO })
+  assert.deepEqual([at({ isAliasOnly: true, caller: 'low' }), at({ caller: 'low' })], ['opus max', 'opus medium'])
+  assert.equal(at({ isAliasOnly: true, caller: 'medium', options: { max_tier: 'sonnet' } }, 'sonnet'), 'sonnet high', 'and only on the session\'s model')
+  assert.equal(at({ isAliasOnly: true, caller: 'medium', own: { agents: { 'general-purpose': { level: 'complex' } } } }), 'opus xhigh', 'where the router wrote none on it')
+})
+
 test('a rule\'s level lowers no model', () => {
   const at = (level: string, spec: object, model: string, more: Machine = {}) => runs({ own: { agents: { mine: { level } }, levels: { [level]: spec } }, ...more }, { agent: 'mine', model })
   assert.deepEqual([at('standard', { needs: 1, effort: 'high' }, 'sonnet'), at('standard', { needs: 1, effort: 'high' }, 'haiku'), at('standard', { needs: 1, effort: 'high' }, 'opus')], ['sonnet high', 'haiku high', 'opus'])

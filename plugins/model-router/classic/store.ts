@@ -33,8 +33,8 @@ export type Sent = Meant & {
 }
 /** Checks an agent left running in the background, by the id that names the output file, each with when it started. */
 export type Away = Readonly<Record<string, { check: Check; at: number }>>
-/** How an agent's last run ended. `hasChanged`: that run or one before it changed the project's files. */
-export type End = { at: number; ran: { model: string; effort: string | null; level: string | null } | null; answered: boolean; hasChanged?: true; away?: Away }
+/** How an agent's last run ended. `isEmpty`: with no word of its own, which proves nothing of its model. `hasChanged`: that run or one before it changed the project's files. */
+export type End = { at: number; ran: { model: string; effort: string | null; level: string | null } | null; answered: boolean; isEmpty?: true; hasChanged?: true; away?: Away }
 /** A teammate, by the type it was started as. Claude Code lists it as running also while it waits for work. */
 type Mate = { type: string; isWorking: boolean }
 export type Session = {

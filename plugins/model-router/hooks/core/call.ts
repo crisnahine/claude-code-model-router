@@ -20,7 +20,7 @@ export type Call = {
   toolInput: Readonly<Record<string, unknown>>
   definition: Definition | null
   kind: 'subagent' | 'workflow' | 'teammate'
-  sessionEffort: string | null // the main conversation's level, for a call made from it
+  sessionEffort: string | null // the main conversation's level, also for a subagent's call
   spawnerEffort: string | null // that of the subagent the call comes from
   turnEffort: string | null // the level a skill set for this turn
   isUnchosen?: boolean // it is certain that nobody chose the effort an agent of this conversation takes over: no skill in this turn, and nobody for the agent that calls
@@ -345,7 +345,11 @@ function unmarkedRun(setup: Setup, facts: Facts, call: Call): Earlier | null {
   const plain = decidedFor(setup, facts, call)
   if (plain.action === 'deny') return null
   const model = plain.model || plain.was
-  return { level: plain.level, model, effort: effortAt(setup, facts, plain.effort, model) }
+  const effort = effortAt(setup, facts, plain.effort, model)
+  // The settings hooks can't tell whether somebody chose the effort of the agent that calls. Where nobody did, a run on the session's model took the
+  // session's, which they hold on no nested call.
+  const isTaken = setup.input.nested && setup.input.isAliasOnly && model === facts.session && !effortAt(setup, { ...facts, spawnerEffort: null }, plain.effort, model)
+  return { level: plain.level, model, effort: isTaken && isEffort(call.sessionEffort) ? highest([call.sessionEffort, ...(effort ? [effort] : [])]) : effort }
 }
 
 /** What `agent.spawn` changes on the call. */

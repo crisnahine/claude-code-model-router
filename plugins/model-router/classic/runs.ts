@@ -2,6 +2,7 @@
 import { execFile } from 'node:child_process'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { movedOutside } from '../hooks/core/after'
 import { later } from '../hooks/core/book'
 import type { Book } from '../hooks/core/book'
@@ -30,6 +31,9 @@ const LOOKED = 20_000 // files whose time is read for that, which takes a tenth 
 const SIBLINGS = 20 // other agents' transcripts looked at
 const LINE = 4_000 // characters of a check in the background that is kept for the agent's next run
 const SLACK = 20 // ms a file's time and a transcript's may lie apart
+const LATE = 400 // ms at most that the last rows of a transcript are waited for: they came up to 72 ms after the word that the run is over (measured on 2.1.358)
+const PAUSE = 20
+const LONGEST = 120_000 // ms that Claude Code lets a command run which names no time of its own
 
 /** The type a teammate was started as, null for any other agent. Its hooks carry its name, which Claude Code numbers where that is taken
  *  (`mate-2`), and the first of them may run before the call's own hook has the agent's id. */
@@ -165,7 +169,7 @@ const isBefore = (file: Change, step: Step): boolean => isDuring(file, step) && 
 /** The project files the agent's shell changed: those whose time lies inside one of its commands, that no file tool wrote then and that no
  *  command of the main conversation's names, run at that time. Such a command runs in the project's copy, so it changed no file in another. */
 async function byItsShell(hook: Hook, log: Log, { root, own, isApart, within }: Project): Promise<Change[]> {
-  const ran = changers(log.steps)
+  const ran = changers([...log.steps, ...log.underWay])
   if (!ran.length) return []
   const files = await Promise.all((await changedIn(own, log.startedAt)).slice(0, LOOKED).map(async path =>
     ({ path: under(joined(own, path), root)!, at: await stat(join(own, path)).then(({ mtimeMs }) => mtimeMs, () => 0) })))
@@ -191,22 +195,35 @@ async function startedBy(folder: string, call: string): Promise<string | null> {
   return ids[calls.indexOf(call)] ?? null
 }
 
+/** The log of a run that is over, once its last rows are there: those of the `calls` that Claude Code counted, or the one that closes it. */
+async function wholeLog(path: string, since: number, calls = Infinity): Promise<Log> {
+  for (const until = Date.now() + LATE; ; await sleep(PAUSE)) {
+    const log = await logOf(path, since)
+    const isTold = !!since && !log.startedAt // nothing came after the end that a hook told of
+    if (log.isOver || isTold || (log.steps.length >= calls && !log.underWay.length) || Date.now() >= until) return log
+  }
+}
+
 /** Puts a run on record that no SubagentStop told of: that of an agent which failed, was stopped or ran out of turns (measured on 2.1.358). It
- *  goes by the agent's ID or, where a call failed, by the call's. `isBack`: a report came back. */
-export async function endsUntold(hook: Hook, { agentId, call, isBack }: { agentId?: string; call?: string; isBack: boolean }): Promise<void> {
+ *  goes by the agent's ID or, where nothing told that, by the call's. `isBack`: a report came back. `calls`: how many it made, where that is known. */
+export async function endsUntold(hook: Hook, { agentId, call, isBack, calls }: { agentId?: string; call?: string; isBack: boolean; calls?: number }): Promise<void> {
   const folder = agentsIn(hook)
   const id = agentId ?? await startedBy(folder, call!)
   const about = id && /^[\w-]+$/.test(id) ? await aboutAgent(folder, id) : null
   // One that a message continued is at work again, and has no such mark until it ends.
   if (!id || !about || (isBack && !about.finished)) return
   const path = join(folder, `agent-${id}.jsonl`)
-  const { steps } = await logOf(path, (await hook.store.load()).ends[id]?.at ?? 0)
-  if (!steps.length) return
-  await agentStops({ ...hook, agentId: id, model: null, effort: null, input: { ...hook.input, agent_type: about.agentType, agent_transcript_path: path, cwd: steps.at(-1)!.cwd || undefined, last_assistant_message: undefined } }, isBack)
+  const log = await wholeLog(path, (await hook.store.load()).ends[id]?.at ?? 0, calls)
+  // What ran as Claude Code was killed has no result, and may have changed files as long as a command can take.
+  const underWay = log.underWay.map(step => ({ ...step, end: step.at + (Number(step.input.timeout) || LONGEST) }))
+  const last = [...log.steps, ...underWay].at(-1)
+  if (!last) return
+  await agentStops({ ...hook, agentId: id, model: null, effort: null, input: { ...hook.input, agent_type: about.agentType, agent_transcript_path: path, cwd: last.cwd || undefined, last_assistant_message: undefined } }, isBack, { ...log, underWay })
 }
 
-/** An agent stopped. Its report reaches the conversation after this. `isBack`: it did, though the agent wrote none. */
-export async function agentStops(hook: Hook, isBack = false): Promise<Answer> {
+/** An agent stopped. Its report reaches the conversation after this, an empty one too. `isBack`: false for a run that failed or was cut off, which
+ *  no hook told of. `found`: its log, where that was read. */
+export async function agentStops(hook: Hook, isBack = true, found?: Log): Promise<Answer> {
   const { input, store, now, agentId, model, effort } = hook
   // Claude Code's own side runs, such as the one that suggests a prompt, stop with no type. In a session started with --agent they stop with
   // that agent's, and then leave an entry in `ends` that nothing reads.
@@ -214,7 +231,7 @@ export async function agentStops(hook: Hook, isBack = false): Promise<Answer> {
   const { setup, world: { options }, session } = await look(hook)
   const { reg } = setup
   const last = session.ends[agentId]
-  const log = await logOf(input.agent_transcript_path, last?.at ?? 0)
+  const log = found ?? await logOf(input.agent_transcript_path, last?.at ?? 0)
   const isAuto = options.mode === 'auto'
   const watches = isAuto && options.verifyGate
   const called = String(input.agent_type)
@@ -228,7 +245,7 @@ export async function agentStops(hook: Hook, isBack = false): Promise<Answer> {
   const changed = watches ? await byItsShell(hook, log, where) : []
   const { found: checks, passed, away } = watches ? await checksIn(hook, log, root, [...edits, ...changed], session.book.work, last?.away) : { found: [], passed: [], away: new Map<string, Open>() }
   // What a check writes itself, such as a report or a snapshot, needs none. But code that the line of an unpassed one names was changed there first.
-  const others = changers(log.steps).filter(step => !checks.some(({ at, isAnyway }) => isAnyway && at === step.at))
+  const others = changers([...log.steps, ...log.underWay]).filter(step => !checks.some(({ at, isAnyway }) => isAnyway && at === step.at))
   const unpassed = checks.filter(({ isAnyway, isError }) => isAnyway && isError)
   const shell = changed.filter(file => others.some(step => isDuring(file, step)) || unpassed.some(step => isBefore(file, step)))
   // One that failed on the agent's own work, of this run or one before it, settles nothing, since Claude has only that agent's word on it. Nor
@@ -246,8 +263,8 @@ export async function agentStops(hook: Hook, isBack = false): Promise<Answer> {
   const family = reg.family(model ?? log.models.at(-1))
   const at = log.effort ?? effort
   const isOneModel = new Set(log.models.map(one => reg.family(one) ?? one)).size <= 1
-  const end: End = { at: now, ran: family ? { model: family, effort: at, level: reg.rung(family, at) } : null, answered: (isWritten || isBack) && isOneModel,
-    ...(last?.hasChanged || edits.length || shell.length ? { hasChanged: true } : {}), ...(Object.keys(open).length ? { away: open } : {}) }
+  const end: End = { at: now, ran: family ? { model: family, effort: at, level: reg.rung(family, at) } : null, answered: isBack && isOneModel,
+    ...(isWritten || found ? {} : { isEmpty: true }), ...(last?.hasChanged || edits.length || shell.length ? { hasChanged: true } : {}), ...(Object.keys(open).length ? { away: open } : {}) }
   await store.edit(was => {
     let work: Work = was.book.work
     for (const { path, at } of [...edits, ...changed]) work = wrote(work, path, at, at, false)

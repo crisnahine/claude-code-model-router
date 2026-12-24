@@ -62,7 +62,10 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 - A redo that a new limit puts on a weaker model says that it got less than the last run. It said that the settings allow no more, where another redo would still get more effort.
 - The line that an agent switched models in mid-run names only models that it ran on, and it stays away for an agent that the router stopped. Nor does such a run count any more as a sign that its model works here.
 - Before a session's first request, `/model-router policy` and `explain` go by the model and the effort in an agent's file. For an agent with a rule's `level` they said `high` where its file says `low`.
-- Where mods are blocked, the work of an agent that failed, was stopped or ran out of turns brings the ask too. Claude Code tells no hook of such an end, so its changes went unseen.
+- Where mods are blocked, the work of an agent that failed, was stopped or ran out of turns brings the ask too, and so does that of one which you cut off with Esc, which was stopped with the agent that started it, or whose session was killed and then continued. Claude Code tells no hook of such an end, so its changes went unseen.
+- Where mods are blocked, a check that an agent runs in the same message as a change covers that change. Claude was asked for one more run.
+- Where mods are blocked, redos of an agent that ends without a word go on climbing. They stayed at the second step.
+- Where mods are blocked, a redo that an agent starts gets no less effort than a first run would. In a session at `max` it could get `high`.
 - Where mods are blocked, the agent of a skill with `context: fork` starts with the skill's own text alone, as with the mod.
 - Where mods are blocked, the policy that `/model-router:route` shows before Claude's first answer names a model only where it is the same in any session.
 - A store that can't be written, as in a read-only config folder, no longer holds up Claude with the mod. It cost about 11 seconds for each agent. `/clear` ran out of its time there too, said that a hook was skipped, and left the old conversation's agents in the pane. What a run shows of a model now counts for the rest of the session, also where the store doesn't take it.

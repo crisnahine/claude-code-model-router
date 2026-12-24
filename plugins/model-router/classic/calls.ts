@@ -121,7 +121,7 @@ export async function afterAgent(hook: Hook): Promise<Answer> {
   const result = isDict(tool_response) ? tool_response : {}
   const call = String(tool_use_id)
   const isBack = result.status === 'completed'
-  if (isBack && typeof result.agentId === 'string' && !(result.agentId in (await store.load()).ends)) await endsUntold(hook, { agentId: result.agentId, isBack })
+  if (isBack && typeof result.agentId === 'string' && !(result.agentId in (await store.load()).ends)) await endsUntold(hook, { agentId: result.agentId, isBack, calls: Number(result.totalToolUseCount ?? Infinity) })
   const found = await look(hook)
   if (found.world.options.mode !== 'auto') return null
   const sent = found.session.sent[call]
@@ -169,7 +169,7 @@ export async function afterReport(hook: Hook, found: Look, text: string): Promis
   const call = sentFor(report, Object.entries(found.session.sent).map(([id, { agentId, given }]) => [id, { agentId, name: given.name }])) ?? ''
   const { sent: { [call]: sent }, ends } = found.session
   const agentId = sent?.agentId ?? report.agent
-  await endsUntold(hook, { agentId, isBack: isDone })
+  await endsUntold(hook, { agentId, isBack: isDone, calls: Number([...text.matchAll(/<tool_uses>(\d+)</g)].at(-1)?.[1] ?? Infinity) })
   await hook.store.edit(was => {
     const { [call]: _, ...rest } = was.sent
     // SubagentStop doesn't come for one that failed or was stopped, so nothing else ends its run.
@@ -178,7 +178,7 @@ export async function afterReport(hook: Hook, found: Look, text: string): Promis
   })
   if (!sent) return []
   if (error !== null) return offered(hook, found, sent, {}, error)
-  if (isDone && sent.ranAs && ends[agentId]?.answered !== false) await judge(hook, found, sent, sent.ranAs)
+  if (isDone && sent.ranAs && ends[agentId]?.answered !== false && !ends[agentId]?.isEmpty) await judge(hook, found, sent, sent.ranAs)
   return []
 }
 

@@ -497,6 +497,7 @@ If your project's check isn't recognized, give it a name such as `run_checks.sh`
 - a new file or folder whose name starts with a dot, such as `.coverage`, unless it is under `.github`
 - with the mod, those in a worktree that a `WorktreeCreate` hook of yours makes outside the project
 - where mods are blocked, those in a worktree that the agent removed itself, unless it brought its work into the project first
+- where mods are blocked, what an agent's command changed in a file that Claude edits too before that agent ends
 
 Where mods are blocked, nothing that an agent changed before a `/clear` brings an ask if it ends after it, however it changed the file.
 

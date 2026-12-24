@@ -60,8 +60,9 @@ export const withMarks = ({ setup }: Look, marks: Marks, now: number): Setup => 
 export function aroundOf({ input, agentId, model, effort }: Hook, { world, session }: Look): Omit<Call, 'agent' | 'toolInput' | 'definition' | 'kind' | 'last'> {
   const turn = session.turn?.prompt === input.prompt_id ? session.turn : null
   return {
-    sessionEffort: agentId ? null : effort ?? session.effort, spawnerEffort: agentId ? effort : null, turnEffort: turn?.effort ?? null,
-    // No hook tells whether somebody chose the effort of a subagent that calls, so `spawnerEffort` counts as chosen.
+    // What the main conversation last ran at can be from before a skill set this turn's.
+    sessionEffort: agentId ? turn?.effort ?? session.effort : effort ?? session.effort, spawnerEffort: agentId ? effort : null, turnEffort: turn?.effort ?? null,
+    // No hook tells whether somebody chose the effort of a subagent that calls, so `spawnerEffort` counts as chosen but for a redo.
     isUnchosen: !!effort && !turn, isGuessed: !model && session.isResumed, asked: session.book.asked, ...world.around,
   }
 }

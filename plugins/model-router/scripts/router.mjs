@@ -1965,7 +1965,9 @@ function unmarkedRun(setup, facts, call) {
   const plain3 = decidedFor(setup, facts, call);
   if (plain3.action === "deny") return null;
   const model = plain3.model || plain3.was;
-  return { level: plain3.level, model, effort: effortAt(setup, facts, plain3.effort, model) };
+  const effort = effortAt(setup, facts, plain3.effort, model);
+  const isTaken4 = setup.input.nested && setup.input.isAliasOnly && model === facts.session && !effortAt(setup, { ...facts, spawnerEffort: null }, plain3.effort, model);
+  return { level: plain3.level, model, effort: isTaken4 && isEffort(call.sessionEffort) ? highest([call.sessionEffort, ...effort ? [effort] : []]) : effort };
 }
 function setupFor(setup, { definition }) {
   const named2 = definition && definition.source !== "project" ? setup.reg.family(definition.model) : null;
@@ -2413,6 +2415,7 @@ var TAIL = 4 * 1024 * 1024;
 var WHOLE2 = 48 * 1024 * 1024;
 var NEAR = 1024 * 1024;
 var OUTPUT = 4e4;
+var CUT = /^\[Request interrupted by user/;
 var MESSAGE = /"type":\s*"(?:assistant|user)"/;
 var ENDS = /"type":"(?:assistant|user)"|"hookEvent":"SessionStart"/;
 var failedIn = ({ steps }) => steps.filter(({ tool, isError }) => tool === "Agent" && isError).map(({ id }) => id);
@@ -2445,9 +2448,10 @@ function textIn(content) {
 ${all.slice(-OUTPUT / 2)}` : all;
 }
 async function logOf(path, since = 0, most = WHOLE2) {
-  const log = { startedAt: 0, models: [], effort: null, prompts: [], steps: [], underWay: [] };
+  const log = { startedAt: 0, models: [], effort: null, prompts: [], steps: [], underWay: [], isOver: false };
   if (typeof path !== "string") return log;
   const open3 = /* @__PURE__ */ new Map();
+  const lastEnd = /* @__PURE__ */ new Map();
   for (const line of (await lastLines(path, most))?.lines ?? []) {
     const row = MESSAGE.test(line) ? rowOf(line) : null;
     if (!row) continue;
@@ -2458,12 +2462,16 @@ async function logOf(path, since = 0, most = WHOLE2) {
       for (const model of [row.requestedModel, row.message.model]) if (typeof model === "string" && !model.startsWith("<")) log.models.push(model);
       log.effort = typeof row.effort === "string" ? row.effort : null;
     } else log.prompts.push(textIn(row.message.content));
+    log.isOver = row.isApiErrorMessage === true || row.type === "user" && CUT.test(log.prompts.at(-1));
     for (const part of Array.isArray(row.message.content) ? row.message.content : []) {
       if (!isDict(part)) continue;
-      if (part.type === "tool_use") open3.set(String(part.id), { id: String(part.id), tool: String(part.name), input: isDict(part.input) ? part.input : {}, at, end: Infinity, isError: false, output: "", cwd: typeof row.cwd === "string" ? row.cwd : "" });
+      if (part.type === "tool_use") open3.set(String(part.id), { id: String(part.id), tool: String(part.name), input: isDict(part.input) ? part.input : {}, at, end: Infinity, isError: false, output: "", cwd: typeof row.cwd === "string" ? row.cwd : "", message: row.message.id });
       const call = part.type === "tool_result" ? open3.get(String(part.tool_use_id)) : void 0;
       if (!call) continue;
-      log.steps.push({ ...call, end: at, isError: part.is_error === true, output: textIn(part.content) });
+      const { message, ...step2 } = call;
+      const begun = typeof message === "string" ? Math.max(step2.at, lastEnd.get(message) ?? 0) : step2.at;
+      lastEnd.set(message, at);
+      log.steps.push({ ...step2, at: begun, end: at, isError: part.is_error === true, output: textIn(part.content) });
       open3.delete(String(part.tool_use_id));
     }
   }
@@ -2504,6 +2512,7 @@ async function toldIn(path, known, isEnough) {
 import { execFile as execFile2 } from "node:child_process";
 import { readdir as readdir5, readFile as readFile3, realpath as realpath3, stat as stat5 } from "node:fs/promises";
 import { basename as basename4, dirname as dirname4, join as join6, resolve as resolve4 } from "node:path";
+import { setTimeout as sleep2 } from "node:timers/promises";
 
 // hooks/core/config.ts
 var SCHEMA = 1;
@@ -4434,10 +4443,11 @@ var withMarks = ({ setup }, marks, now) => new Setup({ ...setup.input, health: h
 function aroundOf({ input, agentId, model, effort }, { world, session }) {
   const turn2 = session.turn?.prompt === input.prompt_id ? session.turn : null;
   return {
-    sessionEffort: agentId ? null : effort ?? session.effort,
+    // What the main conversation last ran at can be from before a skill set this turn's.
+    sessionEffort: agentId ? turn2?.effort ?? session.effort : effort ?? session.effort,
     spawnerEffort: agentId ? effort : null,
     turnEffort: turn2?.effort ?? null,
-    // No hook tells whether somebody chose the effort of a subagent that calls, so `spawnerEffort` counts as chosen.
+    // No hook tells whether somebody chose the effort of a subagent that calls, so `spawnerEffort` counts as chosen but for a redo.
     isUnchosen: !!effort && !turn2,
     isGuessed: !model && session.isResumed,
     asked: session.book.asked,
@@ -4456,6 +4466,9 @@ var LOOKED = 2e4;
 var SIBLINGS = 20;
 var LINE3 = 4e3;
 var SLACK = 20;
+var LATE = 400;
+var PAUSE2 = 20;
+var LONGEST = 12e4;
 function mateType({ mates, sent }, agentId, name) {
   if (!agentId?.startsWith(`a${name}-`)) return null;
   const call = Object.values(sent).reverse().find(({ given: given2 }) => given2.name === name || name.replace(/-\d+$/, "") === given2.name);
@@ -4553,7 +4566,7 @@ var changers = (steps) => steps.filter(({ tool, input: { command } }) => SHELLS.
 var isDuring = ({ at }, step2) => at >= step2.at - SLACK && at <= step2.end + SLACK;
 var isBefore = (file, step2) => isDuring(file, step2) && isNamed(String(step2.input.command), file.path);
 async function byItsShell(hook, log, { root, own: own2, isApart, within: within2 }) {
-  const ran2 = changers(log.steps);
+  const ran2 = changers([...log.steps, ...log.underWay]);
   if (!ran2.length) return [];
   const files = await Promise.all((await changedIn(own2, log.startedAt)).slice(0, LOOKED).map(async (path) => ({ path: under(joined(own2, path), root), at: await stat5(join6(own2, path)).then(({ mtimeMs }) => mtimeMs, () => 0) })));
   const inside = files.filter((file) => file.at >= log.startedAt - SLACK && ran2.some((step2) => isDuring(file, step2))).slice(0, MOST2);
@@ -4572,23 +4585,32 @@ async function startedBy(folder, call) {
   const calls = await Promise.all(ids.map(async (id) => (await aboutAgent(folder, id))?.toolUseId));
   return ids[calls.indexOf(call)] ?? null;
 }
-async function endsUntold(hook, { agentId, call, isBack }) {
+async function wholeLog(path, since, calls = Infinity) {
+  for (const until = Date.now() + LATE; ; await sleep2(PAUSE2)) {
+    const log = await logOf(path, since);
+    const isTold = !!since && !log.startedAt;
+    if (log.isOver || isTold || log.steps.length >= calls && !log.underWay.length || Date.now() >= until) return log;
+  }
+}
+async function endsUntold(hook, { agentId, call, isBack, calls }) {
   const folder = agentsIn2(hook);
   const id = agentId ?? await startedBy(folder, call);
   const about = id && /^[\w-]+$/.test(id) ? await aboutAgent(folder, id) : null;
   if (!id || !about || isBack && !about.finished) return;
   const path = join6(folder, `agent-${id}.jsonl`);
-  const { steps } = await logOf(path, (await hook.store.load()).ends[id]?.at ?? 0);
-  if (!steps.length) return;
-  await agentStops({ ...hook, agentId: id, model: null, effort: null, input: { ...hook.input, agent_type: about.agentType, agent_transcript_path: path, cwd: steps.at(-1).cwd || void 0, last_assistant_message: void 0 } }, isBack);
+  const log = await wholeLog(path, (await hook.store.load()).ends[id]?.at ?? 0, calls);
+  const underWay = log.underWay.map((step2) => ({ ...step2, end: step2.at + (Number(step2.input.timeout) || LONGEST) }));
+  const last = [...log.steps, ...underWay].at(-1);
+  if (!last) return;
+  await agentStops({ ...hook, agentId: id, model: null, effort: null, input: { ...hook.input, agent_type: about.agentType, agent_transcript_path: path, cwd: last.cwd || void 0, last_assistant_message: void 0 } }, isBack, { ...log, underWay });
 }
-async function agentStops(hook, isBack = false) {
+async function agentStops(hook, isBack = true, found) {
   const { input, store, now, agentId, model, effort } = hook;
   if (!agentId || !input.agent_type) return null;
   const { setup, world: { options }, session } = await look(hook);
   const { reg } = setup;
   const last = session.ends[agentId];
-  const log = await logOf(input.agent_transcript_path, last?.at ?? 0);
+  const log = found ?? await logOf(input.agent_transcript_path, last?.at ?? 0);
   const isAuto2 = options.mode === "auto";
   const watches = isAuto2 && options.verifyGate;
   const called = String(input.agent_type);
@@ -4600,7 +4622,7 @@ async function agentStops(hook, isBack = false) {
   const edits = watches ? await writesIn(log, within2) : [];
   const changed = watches ? await byItsShell(hook, log, where) : [];
   const { found: checks, passed, away } = watches ? await checksIn(hook, log, root, [...edits, ...changed], session.book.work, last?.away) : { found: [], passed: [], away: /* @__PURE__ */ new Map() };
-  const others = changers(log.steps).filter((step2) => !checks.some(({ at: at2, isAnyway }) => isAnyway && at2 === step2.at));
+  const others = changers([...log.steps, ...log.underWay]).filter((step2) => !checks.some(({ at: at2, isAnyway }) => isAnyway && at2 === step2.at));
   const unpassed = checks.filter(({ isAnyway, isError }) => isAnyway && isError);
   const shell = changed.filter((file) => others.some((step2) => isDuring(file, step2)) || unpassed.some((step2) => isBefore(file, step2)));
   const settled2 = [...passed, ...checks.filter(({ isError, at: at2, output }) => !isError || !(last?.hasChanged || backgroundOf(output) || [...edits, ...shell].some((one) => one.at <= at2))).map(({ at: at2 }) => at2)];
@@ -4615,7 +4637,8 @@ async function agentStops(hook, isBack = false) {
   const end = {
     at: now,
     ran: family ? { model: family, effort: at, level: reg.rung(family, at) } : null,
-    answered: (isWritten2 || isBack) && isOneModel,
+    answered: isBack && isOneModel,
+    ...isWritten2 || found ? {} : { isEmpty: true },
     ...last?.hasChanged || edits.length || shell.length ? { hasChanged: true } : {},
     ...Object.keys(open3).length ? { away: open3 } : {}
   };
@@ -4727,7 +4750,7 @@ async function afterAgent(hook) {
   const result = isDict(tool_response) ? tool_response : {};
   const call = String(tool_use_id);
   const isBack = result.status === "completed";
-  if (isBack && typeof result.agentId === "string" && !(result.agentId in (await store.load()).ends)) await endsUntold(hook, { agentId: result.agentId, isBack });
+  if (isBack && typeof result.agentId === "string" && !(result.agentId in (await store.load()).ends)) await endsUntold(hook, { agentId: result.agentId, isBack, calls: Number(result.totalToolUseCount ?? Infinity) });
   const found = await look(hook);
   if (found.world.options.mode !== "auto") return null;
   const sent = found.session.sent[call];
@@ -4769,7 +4792,7 @@ async function afterReport(hook, found, text2) {
   const call = sentFor(report, Object.entries(found.session.sent).map(([id, { agentId: agentId2, given: given2 }]) => [id, { agentId: agentId2, name: given2.name }])) ?? "";
   const { sent: { [call]: sent }, ends } = found.session;
   const agentId = sent?.agentId ?? report.agent;
-  await endsUntold(hook, { agentId, isBack: isDone });
+  await endsUntold(hook, { agentId, isBack: isDone, calls: Number([...text2.matchAll(/<tool_uses>(\d+)</g)].at(-1)?.[1] ?? Infinity) });
   await hook.store.edit((was) => {
     const { [call]: _, ...rest } = was.sent;
     const runs2 = isDone ? was.book.runs : ended(was.book.runs, agentId, hook.now, false);
@@ -4777,7 +4800,7 @@ async function afterReport(hook, found, text2) {
   });
   if (!sent) return [];
   if (error !== null) return offered(hook, found, sent, {}, error);
-  if (isDone && sent.ranAs && ends[agentId]?.answered !== false) await judge(hook, found, sent, sent.ranAs);
+  if (isDone && sent.ranAs && ends[agentId]?.answered !== false && !ends[agentId]?.isEmpty) await judge(hook, found, sent, sent.ranAs);
   return [];
 }
 async function afterWorkflow(hook) {
@@ -5454,13 +5477,18 @@ async function onStop(hook) {
   const tasks = (Array.isArray(background_tasks) ? background_tasks : []).filter(isDict);
   const mates = tasks.some(({ type }) => type === "teammate") ? Object.entries(found.session.mates) : [];
   const isAlone = ALONE.test(from);
-  const isPaused = mates.some(([, { isWorking }]) => isWorking) || tasks.some(({ type }) => !["shell", "monitor", "teammate"].includes(String(type))) || isAlone && isUnchecked(found.session.book.work) && await isLimited(hook);
-  const checks = isPaused ? [] : await withOwnChecks(hook, found.session);
+  const isBusy = mates.some(([, { isWorking }]) => isWorking) || tasks.some(({ type }) => !["shell", "monitor", "teammate"].includes(String(type)));
   const working = /* @__PURE__ */ new Set([...tasks.map(({ id }) => id), ...mates.map(([id]) => id)]);
+  const isOver2 = (id) => !isBusy && !working.has(id);
+  const left = Object.keys(found.session.book.runs.out).filter(isOver2);
+  await Promise.all(left.map((id) => endsUntold(hook, { ...Object.hasOwn(found.session.sent, id) ? { call: id } : { agentId: id }, isBack: false, calls: 0 })));
+  const session = left.length ? await hook.store.load() : found.session;
+  const isPaused = isBusy || isAlone && isUnchecked(session.book.work) && await isLimited(hook);
+  const checks = isPaused ? [] : await withOwnChecks(hook, session);
   const said = await tell(hook, (was) => {
     const book = counting(was, checks);
-    const out = Object.fromEntries(Object.entries(book.runs.out).filter(([id]) => working.has(id)));
-    return atStop({ ...book, runs: { ...book.runs, out } }, found.world.options, isPaused, hook.now);
+    const runs2 = without(book.runs, Object.keys(book.runs.out).filter(isOver2));
+    return atStop({ ...book, runs: runs2 }, found.world.options, isPaused, hook.now);
   });
   return hook.store.isKept ? { said: atEnd(said, !isAlone) } : null;
 }

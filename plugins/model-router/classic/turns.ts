@@ -12,7 +12,7 @@ import { afterReport, neverStarted } from './calls'
 import { logOf, toldIn } from './log'
 import type { Told } from './log'
 import { printed } from './machine'
-import { ownChecks } from './runs'
+import { endsUntold, ownChecks } from './runs'
 import { aroundOf, look, seen } from './scene'
 import type { Answer, Hook, Look } from './scene'
 import { startsSkill } from './skills'
@@ -183,15 +183,21 @@ export async function onStop(hook: Hook): Promise<Answer> {
   // A teammate stays on this list while it waits for work, under an id of the list's own.
   const mates = tasks.some(({ type }) => type === 'teammate') ? Object.entries(found.session.mates) : []
   const isAlone = ALONE.test(from)
-  const isPaused = mates.some(([, { isWorking }]) => isWorking) || tasks.some(({ type }) => !['shell', 'monitor', 'teammate'].includes(String(type)))
-    || (isAlone && isUnchecked(found.session.book.work) && await isLimited(hook))
-  const checks = isPaused ? [] : await withOwnChecks(hook, found.session)
+  // While an agent works, one it waits for isn't on that list (measured on 2.1.358), so no other can be told to be over.
+  const isBusy = mates.some(([, { isWorking }]) => isWorking) || tasks.some(({ type }) => !['shell', 'monitor', 'teammate'].includes(String(type)))
   const working = new Set([...tasks.map(({ id }) => id), ...mates.map(([id]) => id)])
+  const isOver = (id: string): boolean => !isBusy && !working.has(id)
+  // Nothing else tells of an agent that was cut off, by Esc or with the one that started it, or that ended with its process.
+  const left = Object.keys(found.session.book.runs.out).filter(isOver)
+  await Promise.all(left.map(id => endsUntold(hook, { ...(Object.hasOwn(found.session.sent, id) ? { call: id } : { agentId: id }), isBack: false, calls: 0 })))
+  const session = left.length ? await hook.store.load() : found.session
+  const isPaused = isBusy || (isAlone && isUnchecked(session.book.work) && await isLimited(hook))
+  const checks = isPaused ? [] : await withOwnChecks(hook, session)
   const said = await tell(hook, was => {
     const book = counting(was, checks)
-    // Nothing else tells of an agent that ended with its process, or of a call that was refused.
-    const out = Object.fromEntries(Object.entries(book.runs.out).filter(([id]) => working.has(id)))
-    return atStop({ ...book, runs: { ...book.runs, out } }, found.world.options, isPaused, hook.now)
+    // Nor of a call that was refused.
+    const runs = without(book.runs, Object.keys(book.runs.out).filter(isOver))
+    return atStop({ ...book, runs }, found.world.options, isPaused, hook.now)
   })
   // An ask that isn't on record would come again at every end of the turn.
   return hook.store.isKept ? { said: atEnd(said, !isAlone) } : null

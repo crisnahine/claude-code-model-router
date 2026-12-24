@@ -799,19 +799,101 @@ test('the work of an agent that no SubagentStop told of is found in its transcri
   assert.deepEqual([(await life('front', { about: null })).ends, (await life('fails', { about: { toolUseId: 't9' } })).ends, (await life('killed', { about: null })).out], [[], [], 0])
 })
 
+test('the last rows of an agent that is over are waited for, since they can come after the word that it is', async () => {
+  const usage = '<result>Used <tool_uses>1</tool_uses> before.</result>\n<usage><subagent_tokens>9</subagent_tokens><tool_uses>2</tool_uses></usage>'
+  /** The agent's transcript has `there` rows as the hook starts, and the rest a moment later. */
+  const life = async (there: number, how: 'front' | 'report' | 'fails', closing: Dict[] = []) => {
+    const m = machine()
+    const repo = join(m.root, 'repo')
+    rmSync(join(repo, '.git'), { recursive: true })
+    execFileSync('git', ['init', '-q', repo])
+    utimesSync(m.write('repo/made.py', 'x'), new Date(NOW + 350), new Date(NOW + 350))
+    m.write('main.jsonl', '')
+    await m.agent()
+    if (how === 'report') await m.send('answered', report('a1', { tool_response: { status: 'async_launched', agentId: 'a1' } }), NOW + 50)
+    m.write('main/subagents/agent-a1.meta.json', { agentType: 'general-purpose', toolUseId: 't1', finished: true })
+    const rows = [...transcript([['Bash', { command: 'ls' }, 100, 200], ['Bash', { command: 'echo 1 > made.py' }, 300, 400]], { cwd: repo }).split('\n'), ...closing.map(row => JSON.stringify({ timestamp: new Date(NOW + 500).toISOString(), ...row }))]
+    const path = m.write('main/subagents/agent-a1.jsonl', rows.slice(0, there).join('\n'))
+    const late = new Promise(done => setTimeout(done, 60)).then(() => writeFileSync(path, rows.join('\n')))
+    const [event, input] = how === 'front' ? ['answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', totalToolUseCount: 2 } })] as const
+      : how === 'report' ? ['prompt', { source: 'system', prompt: `<task-notification>\n<task-id>a1</task-id>\n<tool-use-id>t1</tool-use-id>\n<status>completed</status>\n<summary>Agent "Fix it" finished</summary>\n${usage}\n</task-notification>` }] as const
+      : ['failed', { ...report('a1'), tool_response: undefined, error: 'failed: Agent terminated early due to an API error: x' }] as const
+    await m.send(event, input, NOW + 1000)
+    const { ends } = m.session()
+    await late
+    return [Object.keys(ends), (await m.said('stop', {}, NOW + 9000)).endsWith(ASK)]
+  }
+  for (const there of [0, 3, 4, 5]) for (const how of ['front', 'report'] as const) assert.deepEqual(await life(there, how), [['a1'], true], `${how}, ${there} rows`)
+  const failed = { type: 'assistant', isApiErrorMessage: true, message: { model: '<synthetic>', content: [{ type: 'text', text: 'API Error' }] } }
+  for (const there of [3, 5]) assert.deepEqual(await life(there, 'fails', [failed]), [['a1'], true], `fails, ${there} rows`)
+})
+
+test('the work of an agent that was cut off is found as the turn ends, once nothing is at work any more', async () => {
+  const [ls, makes]: Did[] = [['Bash', { command: 'ls' }, 100, 200], ['Bash', { command: 'echo 1 > made.py && sleep 60' }, 300, 400, 'Exit code 137\nInterrupted']]
+  const life = async ({ hasAnswered = false, isOpen = false, isNested = false, at = 350 } = {}) => {
+    const m = machine()
+    const repo = join(m.root, 'repo')
+    rmSync(join(repo, '.git'), { recursive: true })
+    execFileSync('git', ['init', '-q', repo])
+    utimesSync(m.write('repo/made.py', 'x'), new Date(NOW + at), new Date(NOW + at))
+    m.write('main.jsonl', '')
+    await m.agent()
+    if (hasAnswered) await m.send('answered', report('a1', { tool_response: { status: 'async_launched', agentId: 'a1' } }), NOW + 50)
+    m.write('main/subagents/agent-a1.meta.json', { agentType: 'general-purpose', toolUseId: 't1' })
+    m.write('main/subagents/agent-a1.jsonl', transcript([ls!, makes!], { cwd: repo }).split('\n').slice(0, isOpen ? -1 : undefined).join('\n'))
+    // An agent that another waits for isn't on the list, so it may still be at work.
+    const paused = isNested ? await m.said('stop', { background_tasks: [{ id: 'a0', type: 'subagent' }] }, NOW + 5000) : ''
+    const before = Object.keys(m.session().ends).length
+    const stop = await m.said('stop', {}, NOW + 9000)
+    const { ends, book: { runs } } = m.session()
+    return [paused, before, stop.includes('`made.py`'), stop.endsWith(ASK), Object.keys(ends), runs]
+  }
+  const found = ['', 0, true, true, ['a1'], { out: {}, done: {} }]
+  for (const how of [{}, { hasAnswered: true }, { isNested: true }, { hasAnswered: true, isNested: true }]) assert.deepEqual(await life(how), found, JSON.stringify(how))
+  // Claude Code was killed while the command ran, so it has no result. It may have gone on for as long as a command can.
+  assert.deepEqual([await life({ isOpen: true }), (await life({ isOpen: true, at: 119_000 }))[3], (await life({ isOpen: true, at: 121_000 }))[3]], [found, true, false])
+})
+
+test('a check that was cut off with its agent covers nothing that another one changed', async () => {
+  for (const [output, isAsked] of [['Exit code 137\n[Request interrupted by user for tool use]', true], ['[Tool call not completed: your task was stopped before this call was done.]', true], ['Exit code 1\n1 failed', false]] as const) {
+    const m = machine({ files: { 'repo/a.ts': 'x' } })
+    m.write('main.jsonl', '')
+    await stops(m, 'a1', [['Edit', { file_path: join(m.root, 'repo/a.ts') }, 100, 200]])
+    await m.agent({}, {}, NOW + 1500)
+    m.write('main/subagents/agent-a2.meta.json', { agentType: 'general-purpose', toolUseId: 't1' })
+    m.write('main/subagents/agent-a2.jsonl', transcript([['Bash', { command: 'npm test' }, 100, 200, output]], { from: NOW + 2000 }))
+    assert.equal((await m.said('stop', {}, NOW + 9000)).endsWith(ASK), isAsked, output)
+  }
+})
+
+test('a check in the same message as a change waits for that, so it covers it', async () => {
+  for (const [id, isAsked] of [['msg_1', false], [undefined, true]] as const) {
+    const m = machine()
+    const repo = join(m.root, 'repo')
+    rmSync(join(repo, '.git'), { recursive: true })
+    execFileSync('git', ['init', '-q', repo])
+    utimesSync(m.write('repo/made.py', 'x'), new Date(NOW + 1150), new Date(NOW + 1150))
+    // Claude Code writes both calls down before it runs the first.
+    const [starts, makes, made, checks, passes] = transcript([['Bash', { command: 'sleep 1; echo 1 > made.py' }, 100, 1200], ['Bash', { command: 'sh run_checks.sh' }, 110, 1300]], { cwd: repo }).split('\n').map(row => JSON.parse(row))
+    for (const row of [makes, checks]) row.message.id = id
+    await stops(m, 'a1', [], { agent_transcript_path: m.write('agents/agent-b1.jsonl', [starts, makes, checks, made, passes].map(row => JSON.stringify(row)).join('\n')) }, NOW + 2000)
+    assert.equal((await m.said('stop', {}, NOW + 9000)).endsWith(ASK), isAsked, id)
+  }
+})
+
 test('a reviewer whose only look failed, or that ran out of turns, has reviewed nothing', async () => {
-  for (const [output, isWritten, isAsked] of [['Exit code 1\nFile does not exist.', true, true], ['x', true, false], ['x', false, true]] as const) {
+  for (const [output, says, isAsked] of [['Exit code 1\nFile does not exist.', 'Done.', true], ['x', 'Done.', false], ['x', '', true], ['x', null, true]] as const) {
     const m = machine({ files: { 'repo/a.ts': 'x' } })
     await stops(m, 'a1', [['Edit', { file_path: join(m.root, 'repo/a.ts') }, 100, 200]])
     m.write('main.jsonl', '')
     const steps: Did[] = [['Read', { file_path: join(m.root, 'repo/a.ts') }, 100, 200, output]]
-    if (isWritten) await stops(m, 'r1', steps, { agent_type: 'code-reviewer' }, NOW + 2900)
+    if (says !== null) await stops(m, 'r1', steps, { agent_type: 'code-reviewer', last_assistant_message: says }, NOW + 2900)
     else {
       m.write('main/subagents/agent-r1.jsonl', transcript(steps, { from: NOW + 2000 }))
       m.write('main/subagents/agent-r1.meta.json', { agentType: 'code-reviewer', toolUseId: 't1', finished: true })
       await m.send('answered', report('r1'), NOW + 2900)
     }
-    assert.equal(await m.said('stop', {}, NOW + 9000), isAsked ? ASK : '', `${output}, ${isWritten}`)
+    assert.equal(await m.said('stop', {}, NOW + 9000), isAsked ? ASK : '', `${output}, ${says}`)
   }
 })
 
@@ -2416,6 +2498,48 @@ test('a run goes on record at the effort Claude Code gives it: the agent\'s that
   assert.equal(await recorded(), 'high', 'the session\'s level holds the turn\'s')
   assert.equal(await recorded({ prompt_id: 'p2' }), 'medium')
   assert.equal(await recorded({ agent_id: 'a1', effort: { level: 'xhigh' } }), 'xhigh')
+})
+
+test('an agent whose model takes no effort hands on what a skill set for the turn, whatever the session ran at before', async () => {
+  const files = { 'home/.claude/model-router.json': JSON.stringify({ agents: { 'general-purpose': { level: 'complex' } } }), 'repo/.claude/skills/deep/SKILL.md': '---\nname: deep\ndescription: x\neffort: max\n---\nGo.\n' }
+  const called = async (isDeep: boolean) => {
+    const m = machine({ files })
+    await m.send('stop', { model: 'claude-opus-5-6', effort: { level: 'medium' } })
+    if (isDeep) await m.send('skill', { tool_name: 'Skill', tool_input: { skill: 'deep' }, model: 'claude-opus-5-6' })
+    return (await m.agent({ model: 'opus' }, { agent_id: 'a9', agent_type: 'general-purpose', model: 'claude-haiku-4-5', effort: undefined }))?.hookSpecificOutput.updatedInput?.effort
+  }
+  assert.deepEqual([await called(false), await called(true)], ['high', undefined])
+})
+
+test('a redo climbs from a run that ended without a word too', async () => {
+  const m = machine()
+  const efforts: string[] = []
+  for (const n of [0, 1, 2, 3]) {
+    const more = { tool_use_id: `t${n}` }
+    const at = NOW + n * 1000
+    const input = (await m.agent({ model: 'opus', description: `${n ? 'Redo: ' : ''}Fix it` }, { ...more, effort: { level: 'low' } }, at))?.hookSpecificOutput.updatedInput
+    efforts.push(input?.effort ?? 'low')
+    await stops(m, `a${n}`, [], { model: 'claude-opus-5-6', effort: { level: efforts.at(-1)! }, last_assistant_message: '' }, at + 900)
+    await m.send('answered', report(`a${n}`, more), at + 950)
+  }
+  assert.deepEqual(efforts, ['low', 'medium', 'high', 'xhigh'])
+})
+
+test('a redo by an agent of a run that isn\'t on record gets no less than a first run would', async () => {
+  for (const [session, own, effort] of [['max', 'medium', 'max'], ['xhigh', 'medium', 'max'], ['medium', 'medium', 'high'], ['low', 'high', 'xhigh']] as const) {
+    const m = machine()
+    await m.send('stop', { model: 'claude-opus-5-6', effort: { level: session } })
+    const input = (await m.agent({ model: 'opus', description: 'Redo: Fix it' }, { agent_id: 'a9', agent_type: 'general-purpose', model: 'claude-fable-5-2', effort: { level: own } }))?.hookSpecificOutput.updatedInput
+    assert.equal(input?.effort, effort, `${session}, ${own}`)
+  }
+  // The caller's own is the level of the person's rule, so the first run went out as it came.
+  const files = { 'home/.claude/model-router.json': JSON.stringify({ agents: { 'general-purpose': { level: 'complex' } } }) }
+  const goes = async (session: string, description: string) => {
+    const m = machine({ files })
+    await m.send('stop', { model: 'claude-opus-5-6', effort: { level: session } })
+    return (await m.agent({ model: 'opus', description }, { agent_id: 'a9', agent_type: 'general-purpose' }))?.hookSpecificOutput.updatedInput?.effort
+  }
+  for (const [session, effort] of [['max', 'max'], ['xhigh', 'max'], ['medium', 'xhigh']] as const) assert.deepEqual([await goes(session, 'Fix it'), await goes(session, 'Redo: Fix it')], [undefined, effort], session)
 })
 
 test('the model a skill\'s agent runs on is told as Claude Code picks it', async () => {

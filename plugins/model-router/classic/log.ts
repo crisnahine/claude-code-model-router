@@ -7,12 +7,14 @@ export const TAIL = 4 * 1024 * 1024
 const WHOLE = 48 * 1024 * 1024
 const NEAR = 1024 * 1024 // holds most turns
 const OUTPUT = 40_000 // characters of a result that are looked at
+const CUT = /^\[Request interrupted by user/ // what a run that was stopped ends with
 const MESSAGE = /"type":\s*"(?:assistant|user)"/
 const ENDS = /"type":"(?:assistant|user)"|"hookEvent":"SessionStart"/ // what a conversation can end with as a prompt enters: a hook's note after a compaction, too
 
 /** One tool call. `end` is when it answered, `Infinity` for one still under way. */
 export type Step = { id: string; tool: string; input: Dict; at: number; end: number; isError: boolean; output: string; cwd: string }
-export type Log = { startedAt: number; models: string[]; effort: string | null; prompts: string[]; steps: Step[]; underWay: Step[] }
+/** `isOver`: it ends with the row that Claude Code closes a failed or a stopped run with. */
+export type Log = { startedAt: number; models: string[]; effort: string | null; prompts: string[]; steps: Step[]; underWay: Step[]; isOver: boolean }
 
 /** The Agent calls that came back with an error, such as one that another hook or a permission rule refused: no hook tells of those. */
 export const failedIn = ({ steps }: Log): string[] => steps.filter(({ tool, isError }) => tool === 'Agent' && isError).map(({ id }) => id)
@@ -50,9 +52,10 @@ function textIn(content: unknown): string {
 
 /** What the transcript at `path` holds after `since`. */
 export async function logOf(path: unknown, since = 0, most = WHOLE): Promise<Log> {
-  const log: Log = { startedAt: 0, models: [], effort: null, prompts: [], steps: [], underWay: [] }
+  const log: Log = { startedAt: 0, models: [], effort: null, prompts: [], steps: [], underWay: [], isOver: false }
   if (typeof path !== 'string') return log
-  const open = new Map<string, Step>()
+  const open = new Map<string, Step & { message: unknown }>()
+  const lastEnd = new Map<unknown, number>() // by message, when the last of its calls so far answered
   for (const line of (await lastLines(path, most))?.lines ?? []) {
     // Most of a transcript's text lies in rows of other kinds.
     const row = MESSAGE.test(line) ? rowOf(line) : null
@@ -64,12 +67,17 @@ export async function logOf(path: unknown, since = 0, most = WHOLE): Promise<Log
       for (const model of [row.requestedModel, row.message.model]) if (typeof model === 'string' && !model.startsWith('<')) log.models.push(model)
       log.effort = typeof row.effort === 'string' ? row.effort : null
     } else log.prompts.push(textIn(row.message.content))
+    log.isOver = row.isApiErrorMessage === true || (row.type === 'user' && CUT.test(log.prompts.at(-1)!))
     for (const part of Array.isArray(row.message.content) ? row.message.content : []) {
       if (!isDict(part)) continue
-      if (part.type === 'tool_use') open.set(String(part.id), { id: String(part.id), tool: String(part.name), input: isDict(part.input) ? part.input : {}, at, end: Infinity, isError: false, output: '', cwd: typeof row.cwd === 'string' ? row.cwd : '' })
+      if (part.type === 'tool_use') open.set(String(part.id), { id: String(part.id), tool: String(part.name), input: isDict(part.input) ? part.input : {}, at, end: Infinity, isError: false, output: '', cwd: typeof row.cwd === 'string' ? row.cwd : '', message: row.message.id })
       const call = part.type === 'tool_result' ? open.get(String(part.tool_use_id)) : undefined
       if (!call) continue
-      log.steps.push({ ...call, end: at, isError: part.is_error === true, output: textIn(part.content) })
+      const { message, ...step } = call
+      // Of the calls in one message, one that may change something waits for those before it.
+      const begun = typeof message === 'string' ? Math.max(step.at, lastEnd.get(message) ?? 0) : step.at
+      lastEnd.set(message, at)
+      log.steps.push({ ...step, at: begun, end: at, isError: part.is_error === true, output: textIn(part.content) })
       open.delete(String(part.tool_use_id))
     }
   }
