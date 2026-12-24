@@ -188,7 +188,7 @@ Only the mod sees these. [ARCHITECTURE.md](ARCHITECTURE.md#one-agent-call-throug
 
 | Claude Code | The plugin | Test |
 | :- | :- | :- |
-| `engines` names the versions a plugin runs on ([manifest](https://code.claude.com/docs/en/plugins/manifest-reference#fields)) | Asks for `>=2.1.355`, the copy that the newest desktop app brings. CI runs it and 2.1.357 | `test_the_manifest_floor_is_the_oldest_version_ci_runs` |
+| `engines` names the versions a plugin runs on ([manifest](https://code.claude.com/docs/en/plugins/manifest-reference#fields)) | Asks for `>=2.1.355`, the copy that the newest desktop app brings. CI runs it and 2.1.358 | `test_the_manifest_floor_is_the_oldest_version_ci_runs` |
 | `userConfig` declares a plugin's options ([user configuration](https://code.claude.com/docs/en/plugins/manifest-reference#user-configuration)) | Its seven options have the defaults and choices the code takes | Node "each option's default and choices are those the router takes". `test_manifest_and_marketplace` |
 | `claude plugin validate --strict` fails on a warning ([plugin validate](https://code.claude.com/docs/en/plugins/cli-reference#plugin-validate)) | Passes it in CI | `test_every_gate_runs_as_it_is_named_and_in_this_order`, `test_no_job_or_step_can_be_skipped_or_fail_unseen` |
 | You get a new copy only when the version changes ([release a version](https://code.claude.com/docs/en/plugins/host-marketplace#release-a-new-version)) | CI fails a change to the plugin that keeps its version | `test_a_change_with_the_base_version_fails`, `test_the_version_job_sees_every_commit_and_the_branch_that_a_pull_request_goes_to` |

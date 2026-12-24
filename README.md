@@ -79,7 +79,7 @@ A line under each agent call says the same in short. The desktop app and VS Code
 - `sh` on your `PATH`. macOS and Linux have it. On Windows, Git for Windows brings it, and [one more step](docs/GUIDE.md#install-update-and-uninstall) may be needed.
 - Node.js 18 or later, only where your organization blocks mods (plugin code that runs inside Claude Code). [Less works there](docs/GUIDE.md#where-mods-are-blocked): your limits hold as an agent starts, but there is no pane and no `/model-router`.
 
-Model Router supports the newest Claude Code of each app: 2.1.357 in the terminal and VS Code, and 2.1.355 in the desktop app, when this version's checks began.
+Model Router supports the newest Claude Code of each app: 2.1.358 in the terminal and VS Code, and 2.1.355 in the desktop app, when this version's checks began.
 
 ## Change something
 

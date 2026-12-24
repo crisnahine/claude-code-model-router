@@ -7,8 +7,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 # TYPES_COMMIT=main checks against the newest published types instead of the pinned ones.
-# The pin is the newest commit of the types file when Claude Code 2.1.357 became the supported version.
-TYPES_COMMIT=${TYPES_COMMIT:-c0b4966359f4063b7c3fbf190e8fa3aa31c10c60}
+# The pin is the newest commit of the types file when Claude Code 2.1.358 became the supported version.
+TYPES_COMMIT=${TYPES_COMMIT:-823e6c1cd42dd1fcc02f3656b6e5d9a584601d9e}
 curl -fsSL -o "$work/claude-code.d.ts" \
   "https://raw.githubusercontent.com/anthropics/claude-code/$TYPES_COMMIT/mods/types/claude-code.d.ts"
 npm install --ignore-scripts --prefix "$work" --no-save --no-package-lock --no-audit --no-fund typescript@7.1.2 @types/node@22.20.8 >/dev/null

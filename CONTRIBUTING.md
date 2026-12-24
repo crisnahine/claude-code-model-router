@@ -6,7 +6,7 @@
 
 ## Set up
 
-You need Node.js 22.15 or later, Python 3.9 or later and Claude Code 2.1.355 or later. The plugin is TypeScript and two shell scripts. Python runs only what is around it: the benchmark, the maintainer's tools and their tests. Model Router supports the newest Claude Code of each app: 2.1.357 in the terminal and VS Code, and 2.1.355 in the desktop app, when this version's checks began.
+You need Node.js 22.15 or later, Python 3.9 or later and Claude Code 2.1.355 or later. The plugin is TypeScript and two shell scripts. Python runs only what is around it: the benchmark, the maintainer's tools and their tests. Model Router supports the newest Claude Code of each app: 2.1.358 in the terminal and VS Code, and 2.1.355 in the desktop app, when this version's checks began.
 
 Branch from `main`. To try a change in a session, run `claude --plugin-dir ./plugins/model-router`. The desktop app runs a plugin from a folder under another name, so options you set in a terminal don't count there. Set them in the app. The page [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) shows where each part is and why it is that way.
 
