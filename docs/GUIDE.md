@@ -58,10 +58,11 @@ The guide is a short text that the plugin adds to the description of Claude's Ag
 
 | Work | Model |
 | :- | :- |
-| Finding, listing or extracting what plainly stands in files or pages, or running checks and reporting | Haiku |
-| Applying written rules to records or settings, sorting by given criteria, or answering what given files settle, however much there is to read | Sonnet |
+| Finding something, listing or extracting what plainly stands in a few files or pages, or running checks and reporting | Haiku |
+| Finding or listing every one of something | Sonnet |
+| Applying written rules to records or settings, sorting by given criteria, answering what given files settle, or checking a stated figure or quote against its source, however much there is to read | Sonnet |
 | Writing, moving or fixing something to a brief that settles the approach, where tests or a comparison would show a fault | Sonnet |
-| Everything else: designs, reviews, open research, a cause nobody has found, work on security or concurrency, and other judgment that no written rule or brief settles, such as a build whose approach is open. Each part of a review counts as one, a search for defects too | Your session's own model. In a Fable session, Opus gets other builds and routine designs, reviews and research |
+| Everything else: designs, reviews, open research, a cause nobody has found, work on security or concurrency, and other judgment that no written rule or brief settles, such as a build whose approach is open. Each part of a review counts as one, a search for defects too, and so does the question whether a finding is real | Your session's own model. In a Fable session it is Opus, save for work that one agent carries for hours by itself, or that Opus fell short on |
 
 If you, your `CLAUDE.md`, a skill or the agent's file names a model, the guide tells Claude to use that one. The guide only moves work to cheaper models: where Claude would have named a cheaper one without it, that one stands, but not for the work in the last row.
 
@@ -417,7 +418,9 @@ When a check fails or a report has a gap, Claude sends the call again with "Redo
 3. It was on Opus at `xhigh` or above: the redo goes to Fable, one effort level lower, in a Fable session or where your `max_tier` is `fable`. Else it gets more effort, up to `max`.
 4. In a Sonnet or Haiku session, a run at `medium` or above goes to the next stronger model that your `max_tier` allows. With no `max_tier` it stays on your session's model and gets more effort.
 
-So in an Opus session at `medium`, work that began on Sonnet goes to Opus at `medium`, then to Opus at `high`. The order follows Anthropic's [published numbers for hard coding](https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6): Opus 5.6 at `medium` solves more than Sonnet 5.6 at `high` for about 40% more, and more than Fable 5.2 at any effort for less. In a Sonnet session `max_tier` at `opus` is what buys the better second try. Where a limit keeps agents off your session's model, the strongest model inside it stands in. A redo that names a stronger model than the last run had runs on that one, unless your rule sets the agent's model. So does one that names the model you asked for in your own words, a weaker one too.
+So in an Opus session at `medium`, work that began on Sonnet goes to Opus at `medium`, then to Opus at `high`. The order follows published numbers. On [FrontierCode](https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6), a test of hard coding, Opus 5.6 at `medium` solves more than Sonnet 5.6 at `high`, for about 40% more. It also solves more than Fable 5.2 at any effort, for less. On other tests Sonnet comes close to Opus, but this work has just failed on Sonnet.
+
+The router can't tell skipped work, which more effort mends, from a wrong approach, which needs a stronger model. From Sonnet it takes the stronger model, the better bet for both. On Opus it adds effort first, since the only stronger model does no better there. In a Sonnet session `max_tier` at `opus` is what buys the better second try. Where a limit keeps agents off your session's model, the strongest model inside it stands in. A redo that names a stronger model than the last run had runs on that one, unless your rule sets the agent's model. So does one that names the model you asked for in your own words, a weaker one too.
 
 The router finds the last run by its agent and description, once it has answered and for 30 minutes, in the same session. Where it finds none, the redo climbs from the run the call would get without the mark. A redo goes past your rule for the agent and the model in its file, so to keep agents off a costly model for good, set `max_tier`. When no step is left, Claude is told that the redo ran the same as before. Workflow stages are never redone.
 

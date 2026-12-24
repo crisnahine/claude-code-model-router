@@ -51,7 +51,7 @@ Run them after a change to routing or delegation, and before a release that hold
 
 - `Bash` runs in Claude Code's sandbox, which native Windows lacks. Use macOS, or Linux or WSL2 with `bubblewrap` and `socat` installed.
 - The cases run on the plugin's defaults, so `delegation` is `off`. An eval passes no `CLAUDE_PLUGIN_OPTION_*` variable from your shell.
-- Every case runs in an Opus session. So nothing live checks yet whether Claude follows the guide's line for Fable sessions, which hands routine building work, designs, reviews and research to Opus.
+- Every case runs in an Opus session. So nothing live checks yet whether Claude follows the guide's line for Fable sessions, which hands designs, reviews, research and other builds to Opus.
 - No case makes an agent leave changed code unchecked. So nothing live checks yet whether Claude runs the check the router then asks for. `tools/live_probe.py` covers only the ask.
 - An eval passes most `CLAUDE_CODE_*` and `ANTHROPIC_*` variables. Use a shell that exports none that sets a model or an effort.
 

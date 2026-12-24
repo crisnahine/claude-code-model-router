@@ -1574,9 +1574,9 @@ function movedOutside(setup, agent, models) {
 
 // hooks/core/guide.ts
 var LINES = [
-  ["haiku", "to find, list or extract what plainly stands in files or pages, or to run checks and report what they print", "finding, listing, running checks"],
-  ["sonnet", "to apply written rules to records or settings, sort by given criteria or answer what given files settle, however much there is to read, or to write, move or fix something to a brief that settles the approach, where tests or a comparison would show a fault", "applying rules, clear briefs"],
-  ["opus", "for other building work, and for a routine design, review or piece of research", "other builds, routine reviews"]
+  ["haiku", "to find something, to list or extract what plainly stands in a few files or pages, or to run checks and report what they print", "finding, listing, running checks"],
+  ["sonnet", "to find or list every one of something, to apply written rules to records or settings, sort by given criteria, answer what given files settle or check a stated figure or quote against its source, however much there is to read, or to write, move or fix something to a brief that settles the approach, where tests or a comparison would show a fault", "applying rules, clear briefs"],
+  ["opus", "for all other work, a design, a review or research too", "builds, designs, reviews"]
 ];
 function weaker(setup) {
   const { reg, input: { parent } } = setup;
@@ -1584,10 +1584,10 @@ function weaker(setup) {
   const own2 = reg.family(parent);
   const top = own2 ? reg.clamp(own2, open3) : reg.strongest(open3);
   const found = LINES.filter(([name]) => open3.includes(name) && setup.isReached(name) && reg.stronger(top, name) && !(name === "haiku" && setup.hasOldHaiku()) && (name !== "opus" || own2 === "fable"));
-  const [[, finds], [, writes], [, , routine]] = LINES;
+  const [[, finds], [, writes]] = LINES;
   const [first, ...rest] = found;
   if (first?.[0] === "sonnet") return [["sonnet", `${finds}, or ${writes}`, "finding, rules, clear briefs"], ...rest];
-  if (first?.[0] === "opus") return [["opus", "to find, list or extract, to apply written rules, to build, and for a routine design, review or piece of research", `finding, ${routine.replace("other ", "")}`]];
+  if (first?.[0] === "opus") return [["opus", "to find, list or extract, to apply written rules, and for all other work, a design, a review or research too", "finding, builds, reviews"]];
   return found;
 }
 function guideOf(setup) {
@@ -1597,18 +1597,19 @@ function guideOf(setup) {
   if (!lines.length) return null;
   const own2 = reg.data.unnamed ? "name your own model" : "leave `model` out";
   const finds = (reg.family(parent) || isAliasOnly && !parent) && !setup.hasOldHaiku() && !reg.data.rules.has("Explore") ? ` The built-in \`Explore\` runs on \`${lines[0][0]}\`, so don't take it for these.` : "";
-  const runs2 = reg.data.unnamed ? "" : ` An agent type with no model of its own, such as \`general-purpose\`, then runs on yours${cap || floor ? ", within the limits the user set" : ""}.${finds}`;
+  const runs2 = reg.data.unnamed ? "" : ` An agent type with no model of its own, such as \`general-purpose\`, then runs on yours${cap || floor ? ", within the limits the user set" : ""}.`;
   const hasOpus = lines.some(([name]) => name === "opus");
-  const strong = hasOpus ? "opus" : reg.family(parent) && reg.clamp(reg.family(parent), setup.inside());
+  const strong = reg.family(parent) && reg.clamp(reg.family(parent), setup.inside());
   const agents = strong && !isAliasOnly ? ` If you are an agent on a weaker model than \`${strong}\`, name \`${strong}\` for these.` : "";
+  const then = hasOpus ? `${finds} ${own2[0].toUpperCase()}${own2.slice(1)} only for work that one agent carries for hours by itself, or that \`opus\` fell short on.${runs2}` : `${runs2}${reg.data.unnamed ? "" : finds}${agents}`;
   return `## Which model
 
 If the user, CLAUDE.md, a skill or the agent's file names a model, use that one. Otherwise name one of these where it is cheaper than yours and fits the work. Where you would name a cheaper model without this rule, name that one.
 ${lines.map(([name, work]) => `- \`${name}\`: ${work}`).join("\n")}
 
-For ${hasOpus ? "any other" : "a"} design or review and each part of one (a search for defects too, however mechanical), open research, a cause nobody has found, work on security or concurrency, and other judgment that no written rule or brief settles, ${own2}, even where you would name a cheaper model: what a weaker model misses there nobody else would see.${runs2}${agents}
+For a design or review and each part of one (a search for defects too, however mechanical, and whether a finding is real), open research, a cause nobody has found, work on security or concurrency, and other judgment that no written rule or brief settles, ${hasOpus ? "name `opus`" : own2}, even where you would name a cheaper model: what a weaker model misses there nobody else would see.${then}
 
-If an agent's work falls short, send it again with "Redo:" in front of its \`description\` and no \`model\`: it then runs on your own model, or a step up if it already did.`;
+If an agent's work falls short, send it again with "Redo:" in front of its \`description\` and no \`model\`: the router then gives it a stronger model or more effort.`;
 }
 var GONE = "Model Router: what stands under \"Which model\", in the Agent tool's description or in a later note, holds no longer. Choose the `model` of a call as if it weren't there.";
 function guideNote(setup, isChange = false) {

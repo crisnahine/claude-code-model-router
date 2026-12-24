@@ -5,9 +5,9 @@ import { hashOf } from './text'
 
 /** The work a weaker model gets, as the rule says it and in a few words for the view. */
 const LINES = [
-  ['haiku', 'to find, list or extract what plainly stands in files or pages, or to run checks and report what they print', 'finding, listing, running checks'],
-  ['sonnet', 'to apply written rules to records or settings, sort by given criteria or answer what given files settle, however much there is to read, or to write, move or fix something to a brief that settles the approach, where tests or a comparison would show a fault', 'applying rules, clear briefs'],
-  ['opus', 'for other building work, and for a routine design, review or piece of research', 'other builds, routine reviews'],
+  ['haiku', 'to find something, to list or extract what plainly stands in a few files or pages, or to run checks and report what they print', 'finding, listing, running checks'],
+  ['sonnet', 'to find or list every one of something, to apply written rules to records or settings, sort by given criteria, answer what given files settle or check a stated figure or quote against its source, however much there is to read, or to write, move or fix something to a brief that settles the approach, where tests or a comparison would show a fault', 'applying rules, clear briefs'],
+  ['opus', 'for all other work, a design, a review or research too', 'builds, designs, reviews'],
 ] as const
 
 /** The open models the rule names, each weaker than the session's own, or than the strongest where that isn't known, with its work. Where
@@ -18,10 +18,10 @@ function weaker(setup: Setup): (readonly [name: string, work: string, short: str
   const own = reg.family(parent)
   const top = own ? reg.clamp(own, open) : reg.strongest(open)
   const found = LINES.filter(([name]) => open.includes(name) && setup.isReached(name) && reg.stronger(top, name) && !(name === 'haiku' && setup.hasOldHaiku()) && (name !== 'opus' || own === 'fable'))
-  const [[, finds], [, writes], [, , routine]] = LINES
+  const [[, finds], [, writes]] = LINES
   const [first, ...rest] = found
   if (first?.[0] === 'sonnet') return [['sonnet', `${finds}, or ${writes}`, 'finding, rules, clear briefs'], ...rest]
-  if (first?.[0] === 'opus') return [['opus', 'to find, list or extract, to apply written rules, to build, and for a routine design, review or piece of research', `finding, ${routine.replace('other ', '')}`]]
+  if (first?.[0] === 'opus') return [['opus', 'to find, list or extract, to apply written rules, and for all other work, a design, a review or research too', 'finding, builds, reviews']]
   return found
 }
 
@@ -37,20 +37,22 @@ export function guideOf(setup: Setup): string | null {
   // The built-in Explore goes to the weakest model of all, unless the user has a rule for it. A settings hook may write this before anything
   // names the session's model, and the hook that starts Explore is told that.
   const finds = (reg.family(parent) || (isAliasOnly && !parent)) && !setup.hasOldHaiku() && !reg.data.rules.has('Explore') ? ` The built-in \`Explore\` runs on \`${lines[0]![0]}\`, so don't take it for these.` : ''
-  const runs = reg.data.unnamed ? '' : ` An agent type with no model of its own, such as \`general-purpose\`, then runs on yours${cap || floor ? ', within the limits the user set' : ''}.${finds}`
+  const runs = reg.data.unnamed ? '' : ` An agent type with no model of its own, such as \`general-purpose\`, then runs on yours${cap || floor ? ', within the limits the user set' : ''}.`
+  // In a Fable session judgment goes to Opus, which scores as well or better at the same effort on most published tests, for much less.
+  const hasOpus = lines.some(([name]) => name === 'opus')
   // Every agent that can start agents reads the same text, and one on a weaker model must not take such work for its own. The note a settings
   // hook gives reaches the conversation alone.
-  const hasOpus = lines.some(([name]) => name === 'opus')
-  const strong = hasOpus ? 'opus' : reg.family(parent) && reg.clamp(reg.family(parent)!, setup.inside())
+  const strong = reg.family(parent) && reg.clamp(reg.family(parent)!, setup.inside())
   const agents = strong && !isAliasOnly ? ` If you are an agent on a weaker model than \`${strong}\`, name \`${strong}\` for these.` : ''
+  const then = hasOpus ? `${finds} ${own[0]!.toUpperCase()}${own.slice(1)} only for work that one agent carries for hours by itself, or that \`opus\` fell short on.${runs}` : `${runs}${reg.data.unnamed ? '' : finds}${agents}`
   return `## Which model
 
 If the user, CLAUDE.md, a skill or the agent's file names a model, use that one. Otherwise name one of these where it is cheaper than yours and fits the work. Where you would name a cheaper model without this rule, name that one.
 ${lines.map(([name, work]) => `- \`${name}\`: ${work}`).join('\n')}
 
-For ${hasOpus ? 'any other' : 'a'} design or review and each part of one (a search for defects too, however mechanical), open research, a cause nobody has found, work on security or concurrency, and other judgment that no written rule or brief settles, ${own}, even where you would name a cheaper model: what a weaker model misses there nobody else would see.${runs}${agents}
+For a design or review and each part of one (a search for defects too, however mechanical, and whether a finding is real), open research, a cause nobody has found, work on security or concurrency, and other judgment that no written rule or brief settles, ${hasOpus ? 'name `opus`' : own}, even where you would name a cheaper model: what a weaker model misses there nobody else would see.${then}
 
-If an agent's work falls short, send it again with "Redo:" in front of its \`description\` and no \`model\`: it then runs on your own model, or a step up if it already did.`
+If an agent's work falls short, send it again with "Redo:" in front of its \`description\` and no \`model\`: the router then gives it a stronger model or more effort.`
 }
 
 /** The same for the stages of a workflow script, or null where a variable chooses their model. */
@@ -81,6 +83,6 @@ export function worksOf(setup: Setup): Map<string, string> {
   const works = new Map<string, string>(guideOf(setup) ? weaker(setup).map(([name, , short]) => [name, short]) : [])
   const open = setup.inside()
   const own = reg.family(parent)
-  if (own && open.length) works.set(reg.clamp(own, open), works.has('sonnet') ? 'design, review, research' : works.size ? 'everything else' : open.length === 1 ? 'every agent' : UNNAMED)
+  if (own && open.length) works.set(reg.clamp(own, open), works.has('opus') ? 'hours of work alone' : works.has('sonnet') ? 'design, review, research' : works.size ? 'everything else' : open.length === 1 ? 'every agent' : UNNAMED)
   return works
 }

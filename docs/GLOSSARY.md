@@ -52,7 +52,7 @@ What the project's own words mean, as these pages use them.
 
 **Recommended setup**: a model, with the lowest effort for it, that suits a session that plans and delegates: Opus or Fable at `medium`, or Sonnet at `high`.
 
-**Redo**: a call whose `description` starts with "Redo:". It runs on the session's own model where the run it repeats was on a weaker one, and with more effort where it wasn't.
+**Redo**: a call whose `description` starts with "Redo:". It runs on the session's own model where the run it repeats was on a weaker one, and with more effort where it wasn't. In a Fable session Opus comes first.
 
 **Registry**: the models and levels the router knows, from `config/models.json` and the override files.
 

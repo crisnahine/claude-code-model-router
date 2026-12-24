@@ -152,11 +152,11 @@ def badge_assets(version: str, floor: str) -> dict:
 
 
 WORKS = [  # the work as the guide in hooks/core/guide.ts has it, the model Claude names for it, what it is called here, and examples
-    ("to find, list or extract what plainly stands in files or pages, or to run checks and report what they print", "haiku", "Haiku",
+    ("to find something, to list or extract what plainly stands in a few files or pages, or to run checks and report what they print", "haiku", "Haiku",
      "Files that import a module, invoices still open, a test run and what failed"),
-    ("to apply written rules to records or settings, sort by given criteria or answer what given files settle, however much there is to read, or to write, move or fix something to a brief that settles the approach, where tests or a comparison would show a fault", "sonnet", "Sonnet",
+    ("to find or list every one of something, to apply written rules to records or settings, sort by given criteria, answer what given files settle or check a stated figure or quote against its source, however much there is to read, or to write, move or fix something to a brief that settles the approach, where tests or a comparison would show a fault", "sonnet", "Sonnet",
      "Claims by a policy, requests into queues, a function to its spec, an upgrade by its notes"),
-    ("design or review and each part of one (a search for defects too, however mechanical), open research, a cause nobody has found, work on security or concurrency, and other judgment that no written rule or brief settles", None, "Your own model",
+    ("design or review and each part of one (a search for defects too, however mechanical, and whether a finding is real), open research, a cause nobody has found, work on security or concurrency, and other judgment that no written rule or brief settles", None, "Your own model",
      "Two designs compared, a security review, a bug nobody can reproduce, advice"),
 ]
 
@@ -172,8 +172,8 @@ def diagram_works() -> str:
     w, h = 920, 432
     out = [frame(w, h), text(32, 42, "Which model an agent runs on", "ink b", 17),
            text(32, 66, "Claude chooses by the work, from a short guide in the Agent tool's own description.", "mut", 13.5)]
-    rows = [(["Find, list or extract what plainly stands there,", "or run checks and report what they print"], "r1", "names haiku"),
-            (["Apply written rules, sort, answer from given files,", "or write to a brief that settles the approach"], "r2", "names sonnet"),
+    rows = [(["Find something, extract what plainly stands there,", "or run checks and report what they print"], "r1", "names haiku"),
+            (["List every one, apply written rules, answer from files,", "or write to a brief that settles the approach"], "r2", "names sonnet"),
             (["Everything else: design, review, open research, security,", "concurrency, and judgment that no rule or brief settles"], "r4", "names none")]
     for k, ((heading, rung, call), (*_, model, examples)) in enumerate(zip(rows, WORKS)):
         y = 92 + k * 92
@@ -185,14 +185,14 @@ def diagram_works() -> str:
         out.append(card(652, y, 236, 80, rx=12))
         out.append(f'<circle cx="676" cy="{y + 30}" r="6" class="{rung}"/>' + text(692, y + 35, model, "ink b", 15))
         out.append(text(676, y + 61, f"the call {call}", "mut", 12.5))
-    out.append(lines(32, 392, ["In a Fable session, the call names opus for other builds and for routine designs, reviews and research.",
+    out.append(lines(32, 392, ["In a Fable session, the call names opus for the last row too, save for hours of work by one agent alone.",
                                "Your limits, your own words, your rule for an agent, and a stronger model in the agent's own file come before Claude's choice."],
                      "mut", 13, 20))
     title = "Which model an agent runs on, by its work"
-    label = ("Claude names Haiku to find, list or extract what plainly stands in files or pages, or to run checks and report what they print, "
-             "and Sonnet to apply written rules to records or settings, sort by given criteria or answer what given files settle, however much there is to read, or to write, move or fix something to a brief that settles the approach, where tests or a comparison would show a fault. "
+    label = ("Claude names Haiku to find something, to list or extract what plainly stands in a few files or pages, or to run checks and report what they print, "
+             "and Sonnet to find or list every one of something, to apply written rules to records or settings, sort by given criteria, answer what given files settle or check a stated figure or quote against its source, however much there is to read, or to write, move or fix something to a brief that settles the approach, where tests or a comparison would show a fault. "
              "For everything else, such as design, review and research, it names no model, so the agent runs on the conversation's own. In a Fable "
-             "session it names Opus for other builds and for routine designs, reviews and research. Your limits, your own words, your rule for an "
+             "session it names Opus for that too, save for hours of work by one agent alone. Your limits, your own words, your rule for an "
              "agent, and a stronger model in the agent's own file come before Claude's choice.")
     return svg(w, h, title, label, "".join(out))
 

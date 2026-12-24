@@ -36,7 +36,7 @@ An agent is a helper Claude starts for a part of the work: a subagent, a teammat
 
 ## What it does
 
-- **Claude picks, by a short guide.** The plugin adds the guide to the tool Claude starts agents with. Haiku finds things and runs checks. Sonnet applies written rules, answers from given files and writes to a clear brief. Everything else stays on your session's model, or in a Fable session goes to Opus where it is routine.
+- **Claude picks, by a short guide.** The plugin adds the guide to the tool Claude starts agents with. Haiku finds things and runs checks. Sonnet applies written rules, answers from given files and writes to a clear brief. Everything else stays on your session's model, or in a Fable session goes to Opus.
 - **Your limits hold.** You set the strongest and the weakest model an agent may use, and the router holds agents to them as they start and while they run.
 - **A second try gets more.** When Claude sends failed work out again, the new run goes to your session's model, or gets more effort if it was there already.
 - **Agents don't take over your highest effort.** In a session at `xhigh` or `max`, an agent nobody chose an effort for runs at `high`. `agent_effort` changes that.

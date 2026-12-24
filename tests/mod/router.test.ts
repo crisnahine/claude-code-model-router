@@ -370,7 +370,7 @@ test('after a switch of the session\'s model the next prompt brings the rule for
   await to('claude-opus-5-6')
   const [rule, ...more] = await prompt('go on')
   assert.match(rule!, NEW_RULE)
-  assert.ok(rule!.includes('- `sonnet`: to apply written rules') && rule!.length < 2_000 && !more.length)
+  assert.ok(rule!.includes('- `sonnet`: to find or list every one of something') && rule!.length < 2_000 && !more.length)
   assert.deepEqual(await prompt('go on'), [])
   await to('claude-haiku-5-5', 'auto')
   await to('claude-opus-5-6', 'auto')

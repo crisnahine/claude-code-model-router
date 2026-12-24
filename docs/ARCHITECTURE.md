@@ -150,7 +150,7 @@ A project's `model-router.json` can raise a call and never lower it. Its setting
 A call whose `description` starts with "Redo:" climbs from the run it redoes, found by the agent and the rest of the description. The run must have answered in the last 30 minutes, on one model all through. With none on record, the call climbs from what it would have run at unmarked.
 
 1. From a model weaker than the conversation's own, the redo runs on the conversation's. Where that is stronger than the model of the `hardest` level, as Fable is than Opus, it runs on that level's model first. Where a limit or an outage keeps agents off the conversation's, it runs on the strongest usable model under it, one effort step lower where the last run was above `high`.
-2. There it gets one more step of effort, as long as the last run was below the effort that `climbs` names for its model in `config/models.json`. That is `xhigh` for Opus and `medium` for Haiku and Sonnet, whose failed work does better on a stronger model than at more effort. A model with no `climbs` counts as `high`.
+2. There it gets one more step of effort, as long as the last run was below the effort that `climbs` names for its model in `config/models.json`. That is `xhigh` for Opus and `medium` for Haiku and Sonnet, where the published numbers give a stronger model more than they give more effort. A model with no `climbs` counts as `high`.
 3. From that effort up it moves to the next stronger usable model, one effort step lower and never under `medium`. With no `max_tier` that model is no stronger than the bound.
 4. With no stronger model it gets one more effort step, up to `max`. Where no step is left, Claude is told so with the result.
 

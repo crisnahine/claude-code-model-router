@@ -198,7 +198,7 @@ class DocsAssets(unittest.TestCase):
 
     def test_a_rule_whose_words_or_model_moved_away_from_the_picture_stops_the_build(self):
         docs_assets.check_works_against_guide(self.snap.guide)
-        for old, new in (("to find, list", "to search, list"), ("['sonnet', 'to apply", "['opus', 'to apply"), ("a cause nobody has found", "an unknown cause")):
+        for old, new in (("to find something, to list", "to search, to list"), ("['sonnet', 'to find or list", "['opus', 'to find or list"), ("a cause nobody has found", "an unknown cause")):
             self.assertIn(old, self.snap.guide)
             with self.assertRaises(SystemExit) as raised:
                 docs_assets.check_works_against_guide(self.snap.guide.replace(old, new))

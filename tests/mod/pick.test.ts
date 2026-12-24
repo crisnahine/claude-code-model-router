@@ -1072,6 +1072,8 @@ test('an agent nobody chose an effort for takes over at most high from the sessi
   ]
   for (const [what, machine, ask, want] of rows) assert.equal(runs(machine, ask), want, what)
   assert.equal(call(max, { agent: 'fork', file: null }).effort, null, 'a fork runs as its conversation does')
+  const redo = (model: string, effort: string): Ask => ({ description: 'Redo: Fix it', last: { level: 'complex', model, effort } })
+  assert.deepEqual([redo('sonnet', 'medium'), redo('opus', 'high'), redo('opus', 'xhigh')].map(ask => runs({ effort: 'xhigh' }, ask)), ['opus high', 'opus xhigh', 'opus max'], 'and its redo climbs from there')
   const { sent, reason, decision } = call(max)
   assert.deepEqual([sent, decision.isHeld], [null, true], 'the call still names no model')
   assert.match(reason, /, opus; at high, the most effort an agent on opus takes over from the session$/)

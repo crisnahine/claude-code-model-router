@@ -32,7 +32,7 @@ Trust the check, since an agent's report is only a claim. When an agent changed 
 
 ## What happens when an agent gets it wrong?
 
-Claude sends the call again, marked as a redo. The new run goes to your session's own model, or gets more effort where it was there already. It stays inside your limits ([redo](GUIDE.md#redo)).
+Claude sends the call again, marked as a redo. The new run goes to your session's own model, or gets more effort where it was there already. In a Fable session it goes to Opus first. It stays inside your limits ([redo](GUIDE.md#redo)).
 
 ## Does it change the main conversation's model?
 
