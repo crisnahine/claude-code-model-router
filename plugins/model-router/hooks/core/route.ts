@@ -16,10 +16,11 @@ export function decide(call: Case): Decision {
  *  model. This only ever lowers. */
 function effortHeld(out: Decision, { facts, reg, settings }: Case): Decision {
   const model = out.model ?? out.was
-  const most = heldTo(facts, model)
+  const at = facts.mainEffort ? { ...facts, parent: facts.session, sessionEffort: facts.mainEffort, spawnerEffort: null } : facts
+  const most = heldTo(at, model)
   if (!most || out.effort || out.action === 'deny' || settings.mode !== 'auto' || leftAlone(facts, reg)) return out
-  if (runsAt(null, facts, facts.definition, settings)) return out
-  return { ...out, effort: most, isHeld: true, reason: `${out.reason}; at ${most}, the most effort an agent on ${model} takes over from ${model === facts.parent ? 'the session' : 'the level saved for it'}` }
+  if (runsAt(null, at, facts.definition, settings)) return out
+  return { ...out, effort: most, isHeld: true, reason: `${out.reason}; at ${most}, the most effort an agent on ${model} takes over from ${model === at.parent ? 'the session' : 'the level saved for it'}` }
 }
 
 /** With no max_tier and no min_tier a call goes on as it came wherever Claude Code would start it, but where a project's files would raise it past

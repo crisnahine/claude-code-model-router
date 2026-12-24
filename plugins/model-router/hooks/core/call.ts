@@ -21,6 +21,7 @@ export type Call = {
   kind: 'subagent' | 'workflow' | 'teammate'
   sessionEffort: string | null // the main conversation's level, for a call made from it
   spawnerEffort: string | null // that of the subagent the call comes from
+  isSpawnerFree?: boolean // nobody chose that one's, so what it starts takes the main conversation's level and not the one it runs at
   turnEffort: string | null // the level a skill set for this turn
   managed: ReadonlySet<string> // the model variables managed settings set
   policyUnread: boolean
@@ -173,6 +174,7 @@ function factsOf(setup: Setup, call: Call): Facts {
     blocked: names.blocked, unplaced: unplacedOf(setup, call, names),
     teammate: call.kind === 'teammate', workflow, sessionEffort, effortCaps, savedEfforts, takes: takesOf(setup, call, definition, effortCaps), effortLock: lists.lockedEffort,
     spawnerEffort: nested && isEffort(call.spawnerEffort) && call.kind !== 'teammate' ? call.spawnerEffort : null,
+    mainEffort: nested && call.isSpawnerFree && isEffort(call.sessionEffort) ? call.sessionEffort : null,
     turnEffort: call.turnEffort && !nested ? sessionEffort ?? call.turnEffort : null, // the session's level is the turn's, held to any cap
     managed: call.managed, policyUnread: call.policyUnread,
     projectPins: call.projectPins,

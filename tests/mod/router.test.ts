@@ -73,6 +73,14 @@ test('in a session over high an agent on its model goes out at high in each requ
   assert.deepEqual((await book()).wants[id], { effort: 'high', lowerOnly: true })
   assert.equal((await step({ agentId: id, effort: 'medium' })).sent!.effort, 'medium', 'it never raises, as after /effort')
   assert.equal((await agent({ effort: 'xhigh' })).steps[0]!.effort, 'xhigh')
+  const nested = async (input: object, inner: object = {}) => {
+    const ran: unknown[] = []
+    await agent(input, { work: async (from: string) => { ran.push((await agent({ description: 'Part', ...inner }, { from })).steps[0]!.effort) } })
+    return ran[0]
+  }
+  assert.equal(await nested({}), 'high', 'what it starts would take the session\'s, since nobody set its own')
+  assert.equal(await nested({ effort: 'max' }), 'max', 'and else takes what somebody set for it')
+  assert.equal(await nested({}, { effort: 'xhigh' }), 'xhigh')
   const whole = await play({ effort: 'xhigh', options: { agent_effort: 'session' } })
   await whole.step({})
   assert.equal((await whole.agent({})).steps[0]!.effort, 'xhigh')

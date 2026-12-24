@@ -298,6 +298,21 @@ def unset_effort(h):
 
 
 @case
+def handed_effort(h):
+    """An agent hands on an effort somebody set for it. Where nobody did, the one it starts takes the session's, whatever a mod sends for its own requests. The router holds that one too."""
+    calls = {"A": [agent("B")]}
+
+    def ran(first: dict, **more) -> dict:
+        return {row["who"]: row["effort"] for row in h.session(first, agents=calls, args=["--effort", "xhigh"], **more).rows}
+    for label, more, kept in (("with no plugin", {}, "xhigh"), ("with the mod", {"router": "mod"}, "high"), ("with the hooks", {"router": "hooks"}, "high"),
+                              ("with agent_effort at session", {"router": "mod", "options": {"agent_effort": "session"}}, "xhigh")):
+        yield f"{label} both run at {kept} in a session at xhigh", ran(agent("A"), **more) == {"main": "xhigh", "A": kept, "B": kept}
+    h.put("work/.claude/agents/boss.md", "---\nname: boss\ndescription: d\neffort: max\n---\nHelp.\n")
+    for router in (None, "mod", "hooks"):
+        yield f"max in the agent's file holds for both with {router or 'no plugin'}", ran(agent("A", kind="boss"), router=router) == {"main": "xhigh", "A": "max", "B": "max"}
+
+
+@case
 def moved_ids(h):
     """A `modelOverrides` key moves the one ID it spells, on every provider. Beside a managed `availableModels` a user's entry moves no ID, and an alias unless it runs an older, listed version on the Anthropic API, Claude Platform on AWS or Google Cloud and the entry names no Claude model."""
     names = {"plain": "claude-sonnet-5-5", "long": "claude-sonnet-5-5[1m]", "caps": "Claude-Sonnet-5-5", "dated": "claude-sonnet-5-5-20260301",

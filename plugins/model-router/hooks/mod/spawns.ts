@@ -38,7 +38,9 @@ async function callOf($: EngineInterface, live: Live, e: AgentSpawnInput): Promi
   // A workflow stage and a teammate can have a role no file defines.
   const definition = kind === 'subagent' || live.offers.has(agent) || OWN.includes(agent) ? await definitionFor($, live.seen, agent, offerOf(live, agent)) : null
   const spawner = e.parentAgentId ? loopOf(live, e.parentAgentId).effort : null
-  return { found, call: { agent, toolInput, definition, kind, ...aroundOf(live, found.world, spawner), last: lastRun(live.book.runs, taskOf(agent, toolInput), found.now) } }
+  // Claude Code lists the effort somebody set for an agent, and what that one starts takes it. What a mod sends in its place isn't handed on.
+  const from = e.parentAgentId && !live.turn.own ? (await $.agent.list().catch(() => [])).find(({ id }) => id === e.parentAgentId) : undefined
+  return { found, call: { agent, toolInput, definition, kind, ...aroundOf(live, found.world, spawner), isSpawnerFree: !!from && !from.effort, last: lastRun(live.book.runs, taskOf(agent, toolInput), found.now) } }
 }
 
 /** Puts the agent that started in the view. The agents of a workflow share its call, so each stands for its own. One that runs in the cloud

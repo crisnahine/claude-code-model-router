@@ -43,7 +43,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   const engine = { model, effort, efforts: {} as Record<string, string>, agents: [] as Input[], tools: ['Agent', 'Read', 'Bash', 'Edit'], check: 'allow', guard, turns: 0, changes: [] as Input[], copies: new Map<string, string>(), messages: [] as Input[], args: '', usd: 0,
     agentType: undefined as string | undefined, answer: async (_: readonly string[]): Promise<string> => { throw new Error('dismissed') } }
   let [hooks, ids, count] = [new Map<string, Hook[]>(), 0, 2]
-  const ranAt = new Map<string, { model: string; effort: string }>() // each agent's last request: what the agents it starts take, where nothing else says (seen live on 2.1.357)
+  const ranAt = new Map<string, { model: string; effort: string }>() // each agent's last request: the model the agents it starts take, where nothing else says. Their effort is what was set for it, else the session's (tools/facts.py, handed-effort)
   const key = ({ plugin, key }: { plugin: string; key: string }): string => `${plugin}.${key}`
   Object.assign($.session, {
     surfaces: async () => (isInteractive ? ['terminal'] : []), model: async () => engine.model, cwd: async () => engine.copies.get(caller.getStore() ?? '') ?? $.session.root(), id: async () => 's1', turns: async () => engine.turns, usage: async () => ({ rateLimits: [], cost: { usd: engine.usd } }),
@@ -167,7 +167,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     }
     const life = async (sent: Input): Promise<void> => {
       const model = runs(sent)
-      const { sent: out } = await step({ agentId: id, model, effort: input.effort ?? ranAt.get(from)?.effort ?? engine.effort }, fails ? { answer: '', stopReason: null, usage: null } : {}, { waits })
+      const { sent: out } = await step({ agentId: id, model, effort: input.effort ?? engine.agents.find(({ id: of }) => of === from)?.effort ?? engine.effort }, fails ? { answer: '', stopReason: null, usage: null } : {}, { waits })
       if (out) played.steps.push(out)
       await work(id)
       const usage = fails ? undefined : { model: out?.model ?? model, input_tokens: 100, output_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }

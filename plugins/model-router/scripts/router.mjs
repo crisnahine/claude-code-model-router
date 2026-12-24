@@ -1185,10 +1185,11 @@ function decide(call) {
 }
 function effortHeld(out, { facts, reg, settings }) {
   const model = out.model ?? out.was;
-  const most = heldTo(facts, model);
+  const at = facts.mainEffort ? { ...facts, parent: facts.session, sessionEffort: facts.mainEffort, spawnerEffort: null } : facts;
+  const most = heldTo(at, model);
   if (!most || out.effort || out.action === "deny" || settings.mode !== "auto" || leftAlone(facts, reg)) return out;
-  if (runsAt(null, facts, facts.definition, settings)) return out;
-  return { ...out, effort: most, isHeld: true, reason: `${out.reason}; at ${most}, the most effort an agent on ${model} takes over from ${model === facts.parent ? "the session" : "the level saved for it"}` };
+  if (runsAt(null, at, facts.definition, settings)) return out;
+  return { ...out, effort: most, isHeld: true, reason: `${out.reason}; at ${most}, the most effort an agent on ${model} takes over from ${model === at.parent ? "the session" : "the level saved for it"}` };
 }
 function freed(out, call) {
   const { facts, reg, settings } = call;
@@ -1457,6 +1458,7 @@ function factsOf(setup, call) {
     takes: takesOf(setup, call, definition, effortCaps),
     effortLock: lists.lockedEffort,
     spawnerEffort: nested && isEffort(call.spawnerEffort) && call.kind !== "teammate" ? call.spawnerEffort : null,
+    mainEffort: nested && call.isSpawnerFree && isEffort(call.sessionEffort) ? call.sessionEffort : null,
     turnEffort: call.turnEffort && !nested ? sessionEffort ?? call.turnEffort : null,
     // the session's level is the turn's, held to any cap
     managed: call.managed,

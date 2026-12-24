@@ -62,6 +62,7 @@ export type Facts = Moves & {
   workflow: boolean
   sessionEffort: string | null
   spawnerEffort: string | null
+  mainEffort: string | null // the main conversation's level, for a call from a subagent nobody chose an effort for: what it starts takes that
   turnEffort: string | null
   effortCaps: ReadonlyMap<string, string> // maxEffortLevel per registry model
   savedEfforts: ReadonlyMap<string, string> // the level the settings save for sessions on a model, held to that cap
