@@ -12,6 +12,7 @@ import { isDict } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
 import { isUnwarned } from '../hooks/core/work'
 import { failedIn, logOf, TAIL } from './log'
+import { endsUntold } from './runs'
 import { aroundOf, look, seen, withMarks } from './scene'
 import type { Answer, Hook, Look } from './scene'
 import { kept } from './store'
@@ -119,13 +120,14 @@ export async function afterAgent(hook: Hook): Promise<Answer> {
   const { input: { tool_input, tool_response, tool_use_id }, store, now, agentId: caller } = hook
   const result = isDict(tool_response) ? tool_response : {}
   const call = String(tool_use_id)
+  const isBack = result.status === 'completed'
+  if (isBack && typeof result.agentId === 'string' && !(result.agentId in (await store.load()).ends)) await endsUntold(hook, { agentId: result.agentId, isBack })
   const found = await look(hook)
   if (found.world.options.mode !== 'auto') return null
   const sent = found.session.sent[call]
   const models = switched(Array.isArray(result.modelsUsed) ? result.modelsUsed : [])
   const ranAs = typeof result.resolvedModel === 'string' ? result.resolvedModel : undefined
   const own = [...(models.length ? [swapped(models)] : []), ...(sent?.note ? [sent.note] : [])]
-  const isBack = result.status === 'completed'
   if (sent && ranAs && isBack && !models.length) await judge(hook, found, sent, ranAs)
   const refused = isBack && !caller && found.world.options.verifyGate ? await neverStarted(hook, found.session) : []
   const isMate = result.status === 'teammate_spawned'
@@ -149,6 +151,7 @@ export async function afterAgent(hook: Hook): Promise<Answer> {
 export async function afterFailure(hook: Hook): Promise<Answer> {
   const { input: { tool_input: toolInput, tool_use_id, error }, store } = hook
   const call = String(tool_use_id)
+  await endsUntold(hook, { call, isBack: false })
   const { sent: { [call]: sent } } = await store.edit(was => {
     const { [call]: _, ...out } = was.book.runs.out
     return call in was.book.runs.out ? { ...was, book: { ...was.book, runs: { ...was.book.runs, out } } } : was
@@ -166,6 +169,7 @@ export async function afterReport(hook: Hook, found: Look, text: string): Promis
   const call = sentFor(report, Object.entries(found.session.sent).map(([id, { agentId, given }]) => [id, { agentId, name: given.name }])) ?? ''
   const { sent: { [call]: sent }, ends } = found.session
   const agentId = sent?.agentId ?? report.agent
+  await endsUntold(hook, { agentId, isBack: isDone })
   await hook.store.edit(was => {
     const { [call]: _, ...rest } = was.sent
     // SubagentStop doesn't come for one that failed or was stopped, so nothing else ends its run.

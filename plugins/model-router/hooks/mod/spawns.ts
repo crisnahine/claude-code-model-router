@@ -76,8 +76,12 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
   if (e.resume) {
     // One that a message continues takes over this turn's effort, which a skill can have set. One that Claude Code wakes, since what it waited
     // for is done, has no call and runs at the session's (measured on 2.1.358).
-    noteRun($, live, e.resume.agentId, !!e.tool_use_id && live.turn.skill !== 'no')
-    return next(e)
+    const { agentId } = e.resume
+    noteRun($, live, agentId, !!e.tool_use_id && live.turn.skill !== 'no')
+    const done = await next(e)
+    // A redo of its task climbs from this run too, once its last request tells what it ran at.
+    if (done.deny === undefined) void edit($, live, book => ({ ...book, runs: started(book.runs, agentId, { task: taskOf(e.subagentType, { description: e.description }) }) }))
+    return done
   }
   if (e.fork) {
     const done = await next(e)

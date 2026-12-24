@@ -52,11 +52,14 @@ export async function afterAgent($: EngineInterface, live: Live, { id, isMain }:
   if (done.deny !== undefined) return []
   if (done.isError) return sent ? afterFailure($, live, sent, done.text ?? '') : []
   const { status, agentId, resolvedModel, modelsUsed } = recordOf(done)
-  const models = switched(Array.isArray(modelsUsed) ? modelsUsed : [])
+  // Claude Code names every model a request asked for, also one that the router kept the agent off.
+  const { models: went = [], isStopped = false } = (typeof agentId === 'string' && live.loops.get(agentId)) || {}
+  const { setup: { reg } } = await look($, live)
+  const models = switched(went.length || !Array.isArray(modelsUsed) ? went : modelsUsed, name => reg.family(name))
   const ranAs = typeof resolvedModel === 'string' ? resolvedModel : undefined
   if (sent && status === 'async_launched') remember(live.sent, id, { ...sent, ...(typeof agentId === 'string' ? { agentId } : {}), ...(ranAs ? { ranAs } : {}) })
-  else if (sent && ranAs && status === 'completed' && !models.length) await judge($, live, sent, ranAs)
-  const own = [...(models.length ? [swapped(models)] : []), ...(sent?.note ? [sent.note] : [])]
+  else if (sent && ranAs && status === 'completed' && !models.length && !isStopped) await judge($, live, sent, ranAs)
+  const own = [...(models.length && !isStopped ? [swapped(models)] : []), ...(sent?.note ? [sent.note] : [])]
   if (!isMain) return own
   // A background agent's call answers as it starts, and a teammate's as it joins.
   return [...own, ...await due($, live, status === 'completed')]

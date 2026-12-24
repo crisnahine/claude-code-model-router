@@ -6,6 +6,7 @@ import { basename, dirname, join, relative, sep } from 'node:path'
 import { skillIn } from '../hooks/core/agents'
 import type { Skill } from '../hooks/core/agents'
 import { routeCall } from '../hooks/core/call'
+import type { Call } from '../hooks/core/call'
 import { blind, inVariable, movedKey, placed, ranOn, runsAs, surely, surelyDecided } from '../hooks/core/claude'
 import { bare } from '../hooks/core/ids'
 import { isEffort } from '../hooks/core/levels'
@@ -340,8 +341,11 @@ async function outside(hook: Hook, found: Look, file: File, where = ''): Promise
   const type = isParents ? 'fork' : agent && await found.define(agent, plugin) ? agent : 'general-purpose'
   const toolInput = { subagent_type: type, prompt: '', description: '', ...(model && !isParents ? { model } : {}) }
   const definition = isParents ? null : await found.define(type, plugin)
-  const { answer, facts } = routeCall(setup, { agent: type, toolInput, definition, kind: 'subagent', ...aroundOf(hook, found), last: null })
-  const all = isParents ? [facts.parent] : familiesOf(setup, facts, model ?? null)
+  const call: Call = { agent: type, toolInput, definition, kind: 'subagent', ...aroundOf(hook, found), last: null }
+  const { answer, facts } = routeCall(setup, call)
+  // Nothing tells whether Claude Code has loaded the project's settings, so it has to run inside without their lists too.
+  const own = setup.withoutProject()
+  const all = isParents ? [facts.parent] : [...familiesOf(setup, facts, model ?? null), ...familiesOf(own, routeCall(own, call).facts, model ?? null)]
   const under = path && relative(hook.place.near.at(-1)!, path)
   const shown = (under?.startsWith('..') ? path : under)?.replaceAll(sep, '/') ?? null // which Windows, its shells and Claude's tools all take
   const named = shown !== null && PLAIN.test(shown) ? `\`${shown}\`` : "the skill's file"
@@ -371,7 +375,7 @@ async function outside(hook: Hook, found: Look, file: File, where = ''): Promise
   return answer?.deny ?? null
 }
 
-/** What a skill's start brings: a refusal, and for one that runs in the conversation the effort it sets for the
+/** What a skill's start brings: a refusal, for one that forks that its agent comes next, and for one that runs in the conversation the effort it sets for the
  *  turn, null for one that may set another than the levels, or whose file nothing shows. */
 export async function startsSkill(hook: Hook, name: string): Promise<string | null> {
   const found = await look(hook, true)
@@ -390,6 +394,7 @@ export async function startsSkill(hook: Hook, name: string): Promise<string | nu
     }
   }
   const skills = typeof files === 'string' ? [] : files.map(({ skill }) => skill)
+  if (skills.some(({ forks }) => forks)) await hook.store.edit(was => ({ ...was, forks: true }))
   const [first] = skills
   const isPlain = skills.length > 0 && skills.every(({ forks, effort }) => forks || effort === null)
   const prompt = hook.input.prompt_id

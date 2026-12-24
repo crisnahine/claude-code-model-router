@@ -1083,6 +1083,17 @@ test('a nested redo of a run whose effort nothing tells gets no less than the se
   assert.deepEqual([undefined, 'low', 'medium', 'high', 'xhigh', 'max'].map(redo), ['haiku high', 'haiku high', 'haiku high', 'haiku xhigh', 'haiku max', 'haiku max'])
 })
 
+test('a nested redo with no run on record climbs from the effort such an agent is held to, as one of the main conversation does', () => {
+  const redo = (effort: string, more: Machine = {}) => goes({ effort, isChosen: false, ...more }, { model: 'opus', description: REDO })
+  for (const parent of [undefined, 'opus']) {
+    const at = parent ? { parent } : {}
+    assert.deepEqual([redo('xhigh', at), redo('max', at), redo('xhigh', { ...at, options: { agent_effort: 'medium' } }), redo('xhigh', { ...at, options: { agent_effort: 'session' } })],
+      ['opus xhigh', 'opus xhigh', 'opus high', 'opus max'], `under ${parent}`)
+  }
+  assert.equal(redo('xhigh', { parent: 'opus', isChosen: true }), 'opus max', 'somebody may have chosen the effort')
+  assert.equal(goes({ effort: 'xhigh', isChosen: false, parent: 'opus' }, { model: 'opus', description: REDO, last: { level: 'complex', model: 'opus', effort: null } }), 'opus xhigh', 'one on record without its effort')
+})
+
 test('an agent nobody chose an effort for takes over at most high from the session, or what agent_effort says', () => {
   const [max, own, less] = [{ effort: 'max' }, { agent_effort: 'session' }, { agent_effort: 'medium' }]
   const mine = (file: Ask['file'] = {}): Ask => ({ agent: 'mine', file })
@@ -1309,6 +1320,11 @@ test('a redo that gets no more than the run it redoes is told so in words that h
   assert.equal(note({ mine: { CLAUDE_CODE_SUBAGENT_EFFORT: 'medium' } }, 'opus', 'medium'), says('opus at medium'))
   assert.equal(note({ mine: force }, 'haiku', 'max'), says('haiku at max'))
   assert.equal(note({ mine: force }, 'opus', 'max'), says('haiku at max'), 'the run it redoes was on a stronger model')
+  // A limit that came since put it on a weaker model, where the next redo still gets more effort.
+  const capped = { options: { max_tier: 'sonnet' } }
+  assert.equal(note(capped, 'opus', 'high'), 'This redo ran on sonnet at xhigh, which is less than the last run got.')
+  assert.equal(goes(capped, { description: REDO, last: { level: 'standard', model: 'sonnet', effort: 'xhigh' } }), 'sonnet max')
+  assert.equal(note({ ...capped, policy: { maxEffortLevel: 'xhigh' } }, 'opus', 'high'), says('sonnet at xhigh'))
 })
 
 test('the `unnamed` setting keeps its model where a variable sets the effort, which then holds', () => {

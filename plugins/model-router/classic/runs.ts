@@ -1,16 +1,18 @@
 // One run of an agent: the note it starts with, and once it stops, what its transcript shows it did.
 import { execFile } from 'node:child_process'
-import { readdir, realpath, stat } from 'node:fs/promises'
+import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { movedOutside } from '../hooks/core/after'
 import { later } from '../hooks/core/book'
 import type { Book } from '../hooks/core/book'
 import { backgroundOf, checkIn, hasPassed, isCheckAnyway, isOpen, neverRan } from '../hooks/core/checks'
-import type { Check } from '../hooks/core/checks'
 import { startNote } from '../hooks/core/notes'
-import { ended, requested, without } from '../hooks/core/records'
+import { taskOf } from '../hooks/core/call'
+import { ended, requested, started, without } from '../hooks/core/records'
 import { checked, edited, EDITS, isCode, isMemory, isNamed, isReviewer, isWork, LOOKS, shellLine, SHELLS, unsettled, wrote } from '../hooks/core/work'
 import type { Work } from '../hooks/core/work'
+import { isDict } from '../hooks/core/text'
+import type { Dict } from '../hooks/core/text'
 import { isSame, joined, pathIn, slashed, under } from '../hooks/core/world'
 import { agentOf } from './calls'
 import { failedIn, logOf, TAIL } from './log'
@@ -20,12 +22,13 @@ import type { Place } from './machine'
 import { look } from './scene'
 import type { Answer, Hook } from './scene'
 import { kept } from './store'
-import type { End, Session } from './store'
+import type { Away, End, Session } from './store'
 
 const READS = /^(?:\s*$|\s*(?:cat|head|tail|ls|pwd|wc|grep|rg|git\s+(?:status|diff|log|show))\b[^>;&|`$]*$)/ // a row of a command that surely changes nothing
 const MOST = 200 // changed files of one run that are kept
 const LOOKED = 20_000 // files whose time is read for that, which takes a tenth of a second
 const SIBLINGS = 20 // other agents' transcripts looked at
+const LINE = 4_000 // characters of a check in the background that is kept for the agent's next run
 const SLACK = 20 // ms a file's time and a transcript's may lie apart
 
 /** The type a teammate was started as, null for any other agent. Its hooks carry its name, which Claude Code numbers where that is taken
@@ -45,7 +48,14 @@ export async function agentStarts(hook: Hook): Promise<Answer> {
   const name = String(hook.input.agent_type ?? '')
   const type = mateType(session, agentId, name)
   if (agentId && type !== null) await store.edit(was => atWork(was, agentId, type, true))
-  const note = mode === 'auto' && name !== 'fork' ? startNote(type ?? name, verifyGate) : null
+  // One that a message continues: a redo of its task climbs from this run too, once its end tells what it ran at.
+  const isContinued = !!agentId && !!session.ends[agentId]
+  const about = isContinued && type === null ? await aboutAgent(agentsIn(hook), agentId) : null
+  if (about && agentId) await store.edit(was => ({ ...was, book: { ...was.book, runs: started(was.book.runs, agentId, { task: taskOf(name, { description: about.description }) }) } }))
+  // The agent of a skill has the skill's own text for its brief, and the mod isn't told of its start. No call waits for it.
+  const isSkills = session.forks && type === null && !Object.values(session.sent).some(one => (one.agentId ? one.agentId === agentId : agentOf(one.given) === name))
+  if (isSkills) await store.edit(was => ({ ...was, forks: false }))
+  const note = mode === 'auto' && name !== 'fork' && !isSkills && !isContinued ? startNote(type ?? name, verifyGate) : null
   return note ? { said: [note] } : null
 }
 
@@ -84,19 +94,25 @@ async function writesIn(log: Log, within: Within): Promise<Change[]> {
 }
 
 type Ran = Step & { isAnyway: boolean }
+type Open = Away[string] & { ran?: Ran } // `ran` for one of this log
+type Checks = { found: Ran[]; passed: number[]; away: Map<string, Open> }
 /** The check commands in the log. To run a file that was written since the last check, in this log (`writes`) or before it, is a check too,
- *  though not of what that run writes itself: `isAnyway` tells those apart that are a check whatever was written. One in the background is
- *  open until the end of its output was read. */
-async function checksIn({ host, input }: Hook, { steps }: Log, root: string, writes: readonly Change[], work: Work): Promise<Ran[]> {
+ *  though not of what that run writes itself: `isAnyway` tells those apart that are a check whatever was written. `away` are those in the
+ *  background until the end of their output was read, with those that an earlier run of the agent left there (`left`): of these `passed` says
+ *  when they started. */
+async function checksIn({ host, input }: Hook, { steps }: Log, root: string, writes: readonly Change[], work: Work, left: Away = {}): Promise<Checks> {
   const [found, changed, folders]: [Ran[], Set<string>, Map<string, string>] = [[], new Set(unsettled(work).map(path => joined(root, path))), new Map()]
-  const away = new Map<string, { ran: Check; check: Step }>() // by the id that names the output file
+  const [away, passed] = [new Map<string, Open>(Object.entries(left)), [] as number[]]
   // In the order things ran, so one set grows with the files: a run can hold thousands of commands.
   const inOrder = [...writes].sort((a, b) => a.at - b.at)
   let next = 0
   for (const step of [...steps].sort((a, b) => a.at - b.at)) {
     const { tool, input: { command }, cwd, output, at } = step
-    for (const [id, { ran, check }] of away) {
-      if (LOOKS.includes(tool) && String(fileOf(step) ?? command).includes(`${id}.output`) && hasPassed(ran, output)) check.isError = false
+    for (const [id, { check, at: started, ran }] of LOOKS.includes(tool) ? away : []) {
+      if (!String(fileOf(step) ?? command).includes(`${id}.output`) || !hasPassed(check, output)) continue
+      away.delete(id)
+      if (ran) ran.isError = false
+      else passed.push(started)
     }
     if (!SHELLS.includes(tool) || typeof command !== 'string') continue
     for (; next < inOrder.length && inOrder[next]!.at <= at; next++) changed.add(joined(root, inOrder[next]!.path))
@@ -105,13 +121,13 @@ async function checksIn({ host, input }: Hook, { steps }: Log, root: string, wri
     const where = { cwd: folders.get(folder)!, root, home: slashed(host.home), changed }
     const ran = checkIn(command, where, tool === 'Bash')
     if (!ran || neverRan(ran, output, step.isError)) continue
-    const check = { ...step, isError: step.isError || isOpen(ran, output), isAnyway: isCheckAnyway(command, where, tool === 'Bash') }
-    found.push(check)
+    const own = { ...step, isError: step.isError || isOpen(ran, output), isAnyway: isCheckAnyway(command, where, tool === 'Bash') }
+    found.push(own)
     const id = backgroundOf(output)
-    if (id) away.set(id, { ran, check })
-    if (!check.isError) changed.clear()
+    if (id) away.set(id, { check: ran, at, ran: own })
+    if (!own.isError) changed.clear()
   }
-  return found
+  return { found, passed, away }
 }
 
 /** What Git lists in the folder `at`; nothing where that is no working copy. */
@@ -143,6 +159,8 @@ async function besides({ input }: Hook, since: number): Promise<{ edits: Step[];
 /** The shell commands that may have changed a file. */
 const changers = (steps: readonly Step[]): Step[] => steps.filter(({ tool, input: { command } }) => SHELLS.includes(tool) && !String(command).split('\n').every(row => READS.test(row)))
 const isDuring = ({ at }: Change, step: Step): boolean => at >= step.at - SLACK && at <= step.end + SLACK
+/** Whether the command of a check names the file it changed, which it then did first. */
+const isBefore = (file: Change, step: Step): boolean => isDuring(file, step) && isNamed(String(step.input.command), file.path)
 
 /** The project files the agent's shell changed: those whose time lies inside one of its commands, that no file tool wrote then and that no
  *  command of the main conversation's names, run at that time. Such a command runs in the project's copy, so it changed no file in another. */
@@ -158,43 +176,78 @@ async function byItsShell(hook: Hook, log: Log, { root, own, isApart, within }: 
   return inside.filter(file => !byTools.some(({ step, path }) => path === file.path && isDuring(file, step)) && (isApart || !commands.some(step => isDuring(file, step) && isNamed(String(step.input.command), file.path))))
 }
 
-/** An agent stopped. Its report reaches the conversation after this. */
-export async function agentStops(hook: Hook): Promise<Answer> {
+/** The folder of the transcripts of this session's agents. */
+const agentsIn = ({ input }: Hook): string => join(String(input.transcript_path ?? '').replace(/\.jsonl$/, ''), 'subagents')
+/** What Claude Code keeps of an agent beside its transcript; null where nothing can be read there. */
+async function aboutAgent(folder: string, agentId: string): Promise<Dict | null> {
+  const found: unknown = await readFile(join(folder, `agent-${agentId}.meta.json`), 'utf8').then(JSON.parse).catch(() => null)
+  return isDict(found) ? found : null
+}
+
+/** The agent that an Agent call started, null where none did. A call that failed doesn't say. */
+async function startedBy(folder: string, call: string): Promise<string | null> {
+  const ids = (await readdir(folder).catch(() => [])).flatMap(name => /^agent-([\w-]+)\.meta\.json$/.exec(name)?.[1] ?? [])
+  const calls = await Promise.all(ids.map(async id => (await aboutAgent(folder, id))?.toolUseId))
+  return ids[calls.indexOf(call)] ?? null
+}
+
+/** Puts a run on record that no SubagentStop told of: that of an agent which failed, was stopped or ran out of turns (measured on 2.1.358). It
+ *  goes by the agent's ID or, where a call failed, by the call's. `isBack`: a report came back. */
+export async function endsUntold(hook: Hook, { agentId, call, isBack }: { agentId?: string; call?: string; isBack: boolean }): Promise<void> {
+  const folder = agentsIn(hook)
+  const id = agentId ?? await startedBy(folder, call!)
+  const about = id && /^[\w-]+$/.test(id) ? await aboutAgent(folder, id) : null
+  // One that a message continued is at work again, and has no such mark until it ends.
+  if (!id || !about || (isBack && !about.finished)) return
+  const path = join(folder, `agent-${id}.jsonl`)
+  const { steps } = await logOf(path, (await hook.store.load()).ends[id]?.at ?? 0)
+  if (!steps.length) return
+  await agentStops({ ...hook, agentId: id, model: null, effort: null, input: { ...hook.input, agent_type: about.agentType, agent_transcript_path: path, cwd: steps.at(-1)!.cwd || undefined, last_assistant_message: undefined } }, isBack)
+}
+
+/** An agent stopped. Its report reaches the conversation after this. `isBack`: it did, though the agent wrote none. */
+export async function agentStops(hook: Hook, isBack = false): Promise<Answer> {
   const { input, store, now, agentId, model, effort } = hook
   // Claude Code's own side runs, such as the one that suggests a prompt, stop with no type. In a session started with --agent they stop with
   // that agent's, and then leave an entry in `ends` that nothing reads.
   if (!agentId || !input.agent_type) return null
   const { setup, world: { options }, session } = await look(hook)
   const { reg } = setup
-  const log = await logOf(input.agent_transcript_path, session.ends[agentId]?.at ?? 0)
+  const last = session.ends[agentId]
+  const log = await logOf(input.agent_transcript_path, last?.at ?? 0)
   const isAuto = options.mode === 'auto'
   const watches = isAuto && options.verifyGate
   const called = String(input.agent_type)
   const type = mateType(session, agentId, called)
   const name = type ?? called
-  const answered = typeof input.last_assistant_message === 'string' && !!input.last_assistant_message.trim()
+  const isWritten = typeof input.last_assistant_message === 'string' && !!input.last_assistant_message.trim()
   const where = await project(hook)
   const { root, own, isApart, within } = where
 
   const edits = watches ? await writesIn(log, within) : []
   const changed = watches ? await byItsShell(hook, log, where) : []
-  const checks = watches ? await checksIn(hook, log, root, [...edits, ...changed], session.book.work) : []
+  const { found: checks, passed, away } = watches ? await checksIn(hook, log, root, [...edits, ...changed], session.book.work, last?.away) : { found: [], passed: [], away: new Map<string, Open>() }
   // What a check writes itself, such as a report or a snapshot, needs none. But code that the line of an unpassed one names was changed there first.
   const others = changers(log.steps).filter(step => !checks.some(({ at, isAnyway }) => isAnyway && at === step.at))
   const unpassed = checks.filter(({ isAnyway, isError }) => isAnyway && isError)
-  const shell = changed.filter(file => others.some(step => isDuring(file, step)) || unpassed.some(step => isDuring(file, step) && isNamed(String(step.input.command), file.path)))
-  // One that failed or still runs on the agent's own work settles nothing, since Claude has only that agent's word on it.
-  const settled = checks.filter(({ isError, at }) => !isError || ![...edits, ...shell].some(one => one.at <= at)).map(({ at }) => at)
-  const reviewed = answered && isReviewer(name) && log.steps.some(({ tool }) => LOOKS.includes(tool))
+  const shell = changed.filter(file => others.some(step => isDuring(file, step)) || unpassed.some(step => isBefore(file, step)))
+  // One that failed on the agent's own work, of this run or one before it, settles nothing, since Claude has only that agent's word on it. Nor
+  // does one that an agent leaves running, until it reads that it passed.
+  const settled = [...passed, ...checks.filter(({ isError, at, output }) => !isError || !(last?.hasChanged || backgroundOf(output) || [...edits, ...shell].some(one => one.at <= at))).map(({ at }) => at)]
+  // One that goes on covers what its own command changed before it, as in the mod.
+  const open: Away = Object.fromEntries([...away].map(([id, { check, at, ran }]) => [id, { check, at: Math.max(at, ...(ran ? shell.filter(file => isBefore(file, ran)).map(file => file.at) : [])) }] as const)
+    .filter(([, one]) => JSON.stringify(one).length <= LINE))
+  const reviewed = isWritten && isReviewer(name) && log.steps.some(({ tool, isError }) => LOOKS.includes(tool) && !isError)
   // Its work in a worktree of its own reaches the project after its report, so no check that ran elsewhere before now covers that.
-  const [copy, last] = [isApart ? own : undefined, Math.max(0, ...settled)]
-  const code = [...edits, ...shell].filter(({ path }) => isCode(path)).map(({ at }) => (isApart && at > last ? now : at))
+  const [copy, latest] = [isApart ? own : undefined, Math.max(0, ...settled)]
+  const code = [...edits, ...shell].filter(({ path }) => isCode(path)).map(({ at }) => (isApart && at > latest ? now : at))
   const outside = isAuto && (options.cap || options.floor) ? movedOutside(setup, name, log.models) : null
 
   const family = reg.family(model ?? log.models.at(-1))
   const at = log.effort ?? effort
   const isOneModel = new Set(log.models.map(one => reg.family(one) ?? one)).size <= 1
-  const end: End = { at: now, ran: family ? { model: family, effort: at, level: reg.rung(family, at) } : null, answered: answered && isOneModel }
+  const end: End = { at: now, ran: family ? { model: family, effort: at, level: reg.rung(family, at) } : null, answered: (isWritten || isBack) && isOneModel,
+    ...(last?.hasChanged || edits.length || shell.length ? { hasChanged: true } : {}), ...(Object.keys(open).length ? { away: open } : {}) }
   await store.edit(was => {
     let work: Work = was.book.work
     for (const { path, at } of [...edits, ...changed]) work = wrote(work, path, at, at, false)
@@ -217,5 +270,5 @@ export async function agentStops(hook: Hook): Promise<Answer> {
 export async function ownChecks(hook: Hook, book: Book): Promise<number[]> {
   const { root, within } = await project(hook)
   const log = await logOf(hook.input.transcript_path, book.work.settled, TAIL)
-  return (await checksIn(hook, log, root, await writesIn(log, within), book.work)).map(({ at }) => at)
+  return (await checksIn(hook, log, root, await writesIn(log, within), book.work)).found.map(({ at }) => at)
 }

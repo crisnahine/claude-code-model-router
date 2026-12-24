@@ -14,6 +14,7 @@ import type { Running } from './session'
 import { Setup } from './setup'
 import type { Options } from './setup'
 import { endOf } from './spared'
+import type { End } from './spared'
 import { listed, plain } from './text'
 import type { Decision } from './types'
 
@@ -174,6 +175,19 @@ const inFile = (setup: Setup, { definition }: Call, model: string | null): Held 
   return isEffort(effort) && !isPinned(setup) ? heldFor(setup, model, effort) : null
 }
 
+/** Where a call ends as far as that is known while nothing tells the session's model, as before its first answer: where it ends the same on each,
+ *  or on the session's own whichever that is. */
+function knownEnd(setup: Setup, call: Call, end: End): End {
+  const { reg, input } = setup
+  if (input.parent || input.sessionModel) return end
+  const ends = reg.names.map(model => new Setup({ ...input, parent: model, sessionModel: model })).map(one => endOf(one, call, routeCall(one, call)))
+  const [first] = ends as [End]
+  const [isOne, isOwn] = [ends.every(({ model }) => model === first.model), ends.every(({ model }, n) => model === reg.names[n])]
+  const isLevel = ends.every(({ effort, isLeast }) => effort === first.effort && isLeast === first.isLeast)
+  return { ...(ends.every(({ action }) => action === 'deny') ? first : end), model: isOne ? first.model : null, isOpen: !isOne && !isOwn,
+    effort: isLevel ? first.effort : null, isLeast: isLevel && first.isLeast, isEffortOpen: !isLevel }
+}
+
 /** The routing as it stands here, for the route skill. */
 export function policyText(setup: Setup, about: About, agents: readonly Call[]): string {
   const { reg, input: { options } } = setup
@@ -188,7 +202,7 @@ export function policyText(setup: Setup, about: About, agents: readonly Call[]):
     '', '| A call that names no model, to | Runs on | Effort |', '| :- | :- | :- |',
     ...agents.map(call => {
       const routed = routeCall(setup, call)
-      const { action, model, effort, isStopped, isOpen, isEffortOpen, isLeast } = endOf(setup, call, routed)
+      const { action, model, effort, isStopped, isOpen, isEffortOpen, isLeast } = knownEnd(setup, call, endOf(setup, call, routed))
       const own = effort ? null : inFile(setup, call, model)
       const unknown = surelyDecided(reg, routed.facts, setup.settings(), call.toolInput.model)?.ran === SESSION ? "its conversation's model" : AS_IS
       return `| ${plain(call.agent)} | ${action === 'deny' ? 'refused' : isStopped ? 'stopped at its first request' : model ?? (isOpen ? OPEN : unknown)} | ${effort && isLeast ? `${effort} at least` : effort ?? own?.effort ?? (isEffortOpen || (isOpen && !model) ? OPEN : AS_IS)}${own?.held ? ` (${own.held})` : ''} |`

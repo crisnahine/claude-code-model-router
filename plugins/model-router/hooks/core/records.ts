@@ -140,8 +140,10 @@ export function lastRun(runs: Runs, task: string | null, now: number): Earlier |
   return run && now - run.at >= 0 && now - run.at < REDO ? run : null
 }
 
-/** The models a run switched between, in order, each said once; none for a run that stayed on one. */
-export function switched(models: readonly unknown[]): string[] {
-  const seen = [...new Set(models.filter(isPlain))]
+/** The models a run switched between, in order, each said once; none for a run that stayed on one. An alias, as the router writes it, and the ID
+ *  that answered to it are one, where `family` tells whose the ID is. */
+export function switched(models: readonly unknown[], family: (model: string) => string | null = () => null): string[] {
+  const all = [...new Set(models.filter(isPlain))]
+  const seen = all.filter(name => !all.some(other => other !== name && family(other) === name))
   return seen.length > 1 ? seen : []
 }

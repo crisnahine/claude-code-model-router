@@ -61,6 +61,7 @@ export type Loop = {
   startedAt: number // its latest run's
   turnId?: string // that run's
   hasRead: boolean // that run looked at something
+  isStopped?: boolean // the router ended it, since no model it may run on stays inside the limits
   hasChanged: boolean // it changed a project file
   codeAt?: number | undefined // when that run last changed code of the project's copy
   apart?: { copy: string; at: number } | undefined // the same in a worktree of its own, while no check there has covered it
@@ -262,8 +263,19 @@ export const offerOf = (live: Live, agent: string): Offered | undefined => live.
   ?? (OWN.includes(agent) ? { source: 'plugin', description: null, plugin: 'model-router' }
     : agent === 'general-purpose' || (agent === 'Explore' && !live.offers.size) ? { source: 'built-in', description: null, plugin: 'engine' } : undefined)
 
+/** What an agent runs by, for a dry run. Claude Code names its agents only with the first request, so before that the files of a project's and the
+ *  person's own tell, in the order in which it takes them. Only what such a file names counts, since another one may be the agent's. */
+async function likely($: EngineInterface, live: Live, name: string): Promise<Definition> {
+  const offer = offerOf(live, name)
+  for (const source of offer || live.offers.size ? [] : ['projectSettings', 'userSettings']) {
+    const found = await definitionFor($, live.seen, name, { source, description: null, plugin: 'engine' })
+    if (found.model || found.effort) return { ...found, unread: false, isLost: true }
+  }
+  return definitionFor($, live.seen, name, offer)
+}
+
 async function definitionsOf($: EngineInterface, live: Live, names: readonly string[]): Promise<Map<string, Definition>> {
-  return new Map(await Promise.all([...new Set(names)].map(async name => [name, await definitionFor($, live.seen, name, offerOf(live, name))] as const)))
+  return new Map(await Promise.all([...new Set(names)].map(async name => [name, await likely($, live, name)] as const)))
 }
 
 /** Where the person can set the plugin's options from here. The /config of an app has none of them, though Claude Code can list them there too. */

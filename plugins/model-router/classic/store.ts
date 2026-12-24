@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { bookIn } from '../hooks/core/book'
 import type { Book } from '../hooks/core/book'
+import type { Check } from '../hooks/core/checks'
 import type { Meant } from '../hooks/core/claude'
 import { newest } from '../hooks/core/records'
 import type { Servers } from '../hooks/core/records'
@@ -30,8 +31,10 @@ export type Sent = Meant & {
   agentId?: string // of a call in the background
   ranAs?: string // what that one said it would run on
 }
-/** How an agent's last run ended. */
-export type End = { at: number; ran: { model: string; effort: string | null; level: string | null } | null; answered: boolean }
+/** Checks an agent left running in the background, by the id that names the output file, each with when it started. */
+export type Away = Readonly<Record<string, { check: Check; at: number }>>
+/** How an agent's last run ended. `hasChanged`: that run or one before it changed the project's files. */
+export type End = { at: number; ran: { model: string; effort: string | null; level: string | null } | null; answered: boolean; hasChanged?: true; away?: Away }
 /** A teammate, by the type it was started as. Claude Code lists it as running also while it waits for work. */
 type Mate = { type: string; isWorking: boolean }
 export type Session = {
@@ -41,6 +44,7 @@ export type Session = {
   effort: string | null
   isResumed: boolean // it goes on in another Claude Code, where `model` may be another: nothing has named it there yet
   turn: { prompt: string; effort: string | null } | null // the prompt a skill came with that set an effort, or may have: null where nothing tells which
+  forks: boolean // a skill that runs in an agent of its own was called, and that agent hasn't started yet
   sent: Readonly<Record<string, Sent>> // by tool_use_id
   ends: Readonly<Record<string, End>> // by agent
   mates: Readonly<Record<string, Mate>> // by agent
@@ -61,7 +65,7 @@ function sessionIn(raw: unknown): Session {
   const { at, rule } = isDict(found.stood) ? found.stood : {}
   const stood = isPlain(at) ? { at, ...(rule === null || isPlain(rule) ? { rule } : {}) } : null
   const brought = (Array.isArray(found.brought) ? found.brought : []).filter((one): one is string => typeof one === 'string')
-  return { book: bookIn(found.book), isOpen: found.isOpen === true, model: text(found.model), effort: text(found.effort), isResumed: found.isResumed === true, turn, sent: dicts(found.sent), ends: dicts(found.ends), mates: dicts(found.mates), shell, stood, process: text(found.process), brought }
+  return { book: bookIn(found.book), isOpen: found.isOpen === true, model: text(found.model), effort: text(found.effort), isResumed: found.isResumed === true, turn, forks: found.forks === true, sent: dicts(found.sent), ends: dicts(found.ends), mates: dicts(found.mates), shell, stood, process: text(found.process), brought }
 }
 const sharedIn = (raw: unknown): Shared =>
   ({ marks: dicts(isDict(raw) ? raw.marks : null), told: isDict(raw) && Number.isFinite(raw.told) ? raw.told as number : 0 })

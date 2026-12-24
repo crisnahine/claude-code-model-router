@@ -468,14 +468,15 @@ These count as a check, in the main conversation or in an agent:
 A check that failed counts too, since Claude then knows. One that an agent ran in a worktree of its own covers its work there alone. One in the project's own copy also covers what an agent changed in a worktree of its own, once that agent has ended, since its work is brought in there. So bring the work in before you check. These don't count:
 
 - a check that failed for the agent that made the change: only its report tells of that
-- a check in the background, until the agent that started it has read the end of its output file and it passed. A notice that the run is over isn't enough. One that the shell's own `&` sends off counts only where a `wait` follows in the same command
-- a check that was refused, never started, found no tests or skipped them all, as far as its output says so. That of `go test` doesn't say that it skipped any
+- a check that an agent left in the background, until that agent has read the end of its output file and it passed. It can read it in a later run too, once Claude has sent it a message. A notice that the run is over isn't enough. One that the shell's own `&` sends off counts only where a `wait` follows in the same command
+- a check that was refused, never started or found no tests, as far as its output says so
+- a run of pytest, unittest, Jest, Vitest, `node --test`, RSpec or Minitest that skipped all its tests. With any other tool, such as `go test`, Cargo or Playwright, a run that skipped everything counts as passed
 - a dry run, a syntax check such as `php -l`, or a command that only lists, prints or builds, as `./gradlew build -x test` does
 - a format check, such as `prettier --check`
 - a check script outside the project
 - Claude reading the work over
 
-When the agent that made the change runs the check, its exit code says whether it passed. Some commands hide that code: one with a pipe, as in `npm test | tail`, one where another command follows after `;` or `||`, and one with `--exit-zero`. There the output has to show the pass, by a count of passed tests with no failure, by a line such as `All checks passed!`, or by staying empty where the tool says nothing when all is well. Anything else doesn't count, such as a summary that `head` or `tail -3` cut off, or an output so long that Claude Code hands on only its start. Claude is then asked for one more run.
+When the agent that made the change runs the check, its exit code says whether it passed. Some commands hide that code: one with a pipe, as in `npm test | tail`, one where another command follows after `;` or `||`, and one with `--exit-zero`. There the output has to show the pass plainly, by a count of passed tests with no failure or by a line such as `All checks passed!`. An empty output counts only for a linter or type checker that says nothing when all is well, such as `eslint` or `tsc`, and not behind `tail -3` or less. Anything else doesn't count, such as a summary that `head` cut off, or an output so long that Claude Code hands on only its start. When in doubt, Claude is asked for one more run.
 
 If your project's check isn't recognized, give it a name such as `run_checks.sh`, or run it through `make check` or `npm test`.
 
@@ -586,6 +587,7 @@ At a session's first prompt, at most once a week, you see "Model Router runs fro
 - A fork that Claude starts, unless your session's model is known to be inside. One you start yourself with `/subtask` runs on that model all the same. A skill with `context: fork`, unless its model is. Where the skill names an agent of a plugin that Claude Code may not have loaded, such as one in a project's `.claude/skills`, your session's model has to be inside too, or the skill names a `model`.
 - A skill like that whose file names no model, as the first prompt of a session, a resumed one or a `claude -p` run too. Nothing names the session's model until Claude's first answer, so ask for the skill in words instead.
 - A skill of an MCP server with the name of an installed plugin. Give that server another name.
+- An Agent call or a skill that only your project's `availableModels` or `modelOverrides` keep inside. Claude Code may not have loaded them, and nothing here tells: it drops a settings file for one wrong value, and `--setting-sources user` leaves a project's out. Put both keys in your own `~/.claude/settings.json` too.
 - One of Claude Code's own skills, such as `simplify`, when Claude calls it and a file of that name here starts an agent outside your limits. Type `/simplify` yourself and it runs.
 
 **What the hooks can't see or hold:**
@@ -594,6 +596,7 @@ At a session's first prompt, at most once a week, you see "Model Router runs fro
 - An agent named `Explore` from `--agents` or `--add-dir` is taken for the built-in one, which runs on Haiku. To keep its model, put it in a file in `~/.claude/agents`.
 - An effort that the hooks write on a call holds as long as the agent lives, since Claude Code takes it for a chosen one. An agent held at `high` stays there after you lower the session with `/effort`, where Claude Code falls back to another model, and in a later turn whose skill sets an effort. It also hands that effort on to an agent it starts, on another model too, which would run at `medium` there. So an agent can run at more than it would without the hold, or at less.
 - An agent that a rule's `level` lifts to another model gets that level's effort, also where your settings save more for that model. So does one on a model that `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` sets.
+- Claude Code also drops your own settings file for one wrong value, and the hooks notice only one in `availableModels`. Where a project sets a list too, a model that only your file opens then runs on your session's model, also above `max_tier`.
 - An agent that moves outside your limits while it runs isn't stopped. Claude is told with its report, or for a teammate at your next prompt at the latest.
 - The Stop check reads only the last 4 MiB of the conversation's transcript, so in a long session it can ask for a check that did run.
 - A `claude -p` run with a limit on turns or dollars gets no ask at all, since nothing here tells how much of it is used.

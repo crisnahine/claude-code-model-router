@@ -121,7 +121,7 @@ export async function mainTurn($: EngineInterface, live: Live, counter: Counter,
 export function agentTurn($: EngineInterface, live: Live, agentId: string, { text, turnId }: TurnStartInput): void {
   const loop = loopOf(live, agentId)
   if (!loop.startedAt) firstWant($, live, agentId, text)
-  Object.assign(loop, { turnId, models: [], startedAt: Date.now(), hasRead: false, isToldMoved: false })
+  Object.assign(loop, { turnId, models: [], startedAt: Date.now(), hasRead: false, isStopped: false, isToldMoved: false })
 }
 
 /** Claude Code loads a skill: for the turn that it starts, for what calls the Skill tool now, or for an agent whose file lists it, where its effort
@@ -196,8 +196,11 @@ async function wantNow($: EngineInterface, live: Live, { want, first }: Loop, mo
 /** A request of an agent, held to the limits and to the effort its call was given. */
 export async function* agentStep($: EngineInterface, live: Live, desk: Desk, e: AgentStep, next: Sends): AsyncGenerator<any, TurnStepResult, unknown> {
   const held = await holdRequest($, live, e)
-  if (held && 'answer' in held) return yield* answered(e, held.answer)
   const loop = loopOf(live, e.agentId)
+  if (held && 'answer' in held) {
+    loop.isStopped = true
+    return yield* answered(e, held.answer)
+  }
   const current = isEffort(e.effort) ? e.effort : null
   loop.isWorking = true
   loop.want = wantFor(live, e.agentId)

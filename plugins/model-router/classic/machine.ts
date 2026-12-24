@@ -63,21 +63,12 @@ export async function textOf(path: string, max = SETTINGS_MAX): Promise<string |
   }
 }
 
-const isText = (value: unknown): boolean => typeof value === 'string'
-const areTexts = (value: unknown): boolean => Array.isArray(value) && value.every(isText)
-const holds = (value: unknown, takes: (one: unknown) => boolean): boolean => isDict(value) && Object.values(value).every(takes)
-const isOption = (value: unknown): boolean => ['string', 'number', 'boolean'].includes(typeof value) || areTexts(value)
-/** What a user's or a project's file may hold under a key: with anything else there, Claude Code drops the whole file (measured on 2.1.358). A wrong
- *  value under any other key that is read here counts as unset, and the rest of the file stands. */
-const TAKES: Readonly<Record<string, (value: unknown) => boolean>> = {
-  model: isText, advisorModel: isText, apiKeyHelper: isText, awsAuthRefresh: isText, availableModels: areTexts, fallbackModel: areTexts,
-  modelOverrides: value => holds(value, isText), env: isDict, permissions: isDict, enabledPlugins: isDict,
-  pluginConfigs: value => holds(value, one => isDict(one) && (!('options' in one) || holds(one.options, isOption))),
-}
-const isTaken = (file: Dict): boolean => Object.entries(TAKES).every(([key, takes]) => !(key in file) || takes(file[key]))
+/** Whether the models a file allows are a list of names. With anything else there, Claude Code drops a user's or a project's whole file, as it does for
+ *  one wrong value under many other keys (measured on 2.1.358). Those aren't looked for: under a limit no call rests on such a file (`listless`). */
+const isTaken = ({ availableModels: list = [] }: Dict): boolean => Array.isArray(list) && list.every(one => typeof one === 'string')
 
 /** One settings file: {} for one that isn't there, null for one that can't be read. Claude Code ignores a user's or a project's file
- *  that isn't JSON or that it doesn't take, and a managed one (`strict`) counts as unread where it isn't JSON. */
+ *  that isn't JSON or whose list of models is wrong, and a managed one (`strict`) counts as unread where it isn't JSON. */
 async function settingsIn(path: string, strict = false): Promise<Dict | null> {
   const text = await textOf(path).catch(() => undefined)
   if (text === undefined) return null

@@ -118,11 +118,11 @@ async function afterShell($: EngineInterface, live: Live, { tool, command, agent
   const isCheck = check !== null && !neverRan(check, text, isError)
   const copy = isApart ? own : undefined
   const isMain = agentId === undefined
-  // One that failed or still runs for the agent whose work it checks settles nothing, since Claude has only that agent's word on it.
+  // One that failed for the agent whose work it checks settles nothing, since Claude has only that agent's word on it. Nor does one that an
+  // agent leaves running, until it reads that it passed.
   const [isUnpassed, id] = isCheck ? [isError || isOpen(check, text), backgroundOf(text)] : [false, null]
-  if (isCheck && !isMain && loopOf(live, agentId).hasChanged && isUnpassed) {
-    if (id) loopOf(live, agentId).checks.set(id, { check, startedAt, copy })
-  } else if (isCheck) await settle($, live, startedAt, copy)
+  if (id && !isMain) loopOf(live, agentId).checks.set(id, { check: check!, startedAt, copy })
+  else if (isCheck && (isMain || !isUnpassed || !loopOf(live, agentId).hasChanged)) await settle($, live, startedAt, copy)
   if (isReadOnly || !isCopy || (isMain && ![...live.underWay].some(one => one.agentId !== undefined && one.command !== undefined))) return
   const files = await changedIn($, place, startedAt)
   const others = [...live.underWay]
@@ -141,13 +141,15 @@ async function afterShell($: EngineInterface, live: Live, { tool, command, agent
   // The report or snapshot a check writes needs no check of its own, nor does a document. But code that the line of an unpassed one names was
   // changed there first.
   const isOwn = check !== null && isCheck && isCheckAnyway(line, where, tool === 'Bash')
-  if (!found.some(path => isCode(path) && (!isOwn || (isUnpassed && isNamed(line, path))))) return
-  const now = Date.now()
-  if (isOwn && id) loop.checks.set(id, { check, startedAt: now, copy }) // it goes on, and covers what stood before it
+  const named = files.filter(({ path }) => found.includes(path) && isCode(path) && isUnpassed && isNamed(line, path))
+  if (isOwn ? !named.length : !found.some(isCode)) return
+  // The check began once they were written. It can go on for long before this, and covers nothing that others change by then.
+  const at = isOwn ? Math.max(startedAt, ...named.map(({ mtime }) => mtime)) : Date.now()
+  if (isOwn && id) loop.checks.set(id, { check, startedAt: at, copy })
   loop.hasChanged = true
-  changedCode(loop, now, copy)
-  for (const path of found) remember(live.byShells, path, now)
-  await edit($, live, book => ({ ...book, work: edited(book.work, now, copy) }))
+  changedCode(loop, at, copy)
+  for (const path of found) remember(live.byShells, path, at)
+  await edit($, live, book => ({ ...book, work: edited(book.work, at, copy) }))
 }
 
 /** An agent looked at something: the end of the output of its own check in the background tells how that went. */
@@ -175,7 +177,7 @@ export async function afterTool($: EngineInterface, live: Live, e: Ran, done: Do
   try {
     if (e.agentId !== undefined && LOOKS.includes(e.tool)) {
       const loop = loopOf(live, e.agentId)
-      loop.hasRead = true
+      if (!done.isError) loop.hasRead = true
       await afterLook($, live, e, done, loop)
     }
     if (SHELLS.includes(e.tool)) await afterShell($, live, e, done, startedAt)

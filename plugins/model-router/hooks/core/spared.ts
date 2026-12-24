@@ -63,11 +63,13 @@ function oneEnd(setup: Setup, call: Call, routed: Routed): End {
  *  ways is said. The settings hooks look for that file themselves, and what they can't place they take for a project's. */
 export function endOf(setup: Setup, call: Call, routed: Routed): End {
   const { reg, input: { isAliasOnly, options: { mode, cap, floor } } } = setup
-  const end = oneEnd(setup, call, routed)
-  if (!call.definition?.isLost || reg.data.rules.get(call.agent)?.route !== false || mode !== 'auto' || isAliasOnly) return end
-  const own = { ...call, definition: { ...call.definition, source: 'user' } }
-  const other = oneEnd(setup, own, routeCall(setup, own))
-  const most = mayHold(setup, call, routed)
+  if (!call.definition?.isLost || reg.data.rules.get(call.agent)?.route !== false || mode !== 'auto' || isAliasOnly) return oneEnd(setup, call, routed)
+  const as = (source: string): { end: End; most: string | null } => {
+    const one = { ...call, definition: { ...call.definition, source } }
+    const run = routeCall(setup, one)
+    return { end: oneEnd(setup, one, run), most: mayHold(setup, one, run) }
+  }
+  const [{ end, most }, { end: other }] = [as('project'), as('user')]
   const both = <K extends keyof End>(key: K): End[K] | null => (end[key] === other[key] ? end[key] : null)
   return { action: both('action'), level: both('level'), model: both('model'), effort: both('effort'), isChanged: both('isChanged'), isStopped: false, isOpen: true, isEffortOpen: end.effort !== other.effort, isLeast: false,
     reason: `your rule's route: false leaves this agent alone unless its file is a project's, and nothing here tells yet whose file it is${cap || floor ? '; your limits hold it either way' : ''}`

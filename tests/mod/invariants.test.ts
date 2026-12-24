@@ -107,6 +107,31 @@ test('no answer sends a call outside the limits, the lists, the session\'s bound
   assert.ok(seen.sent > COUNT / 5.5 && seen.denied > COUNT / 40 && seen.ran > COUNT / 40 && seen.bound > COUNT / 50 && seen.held > COUNT / 400)
 })
 
+test('without the mod, no call under a limit rests on a project\'s settings, which Claude Code may not have loaded', () => {
+  const broken: unknown[] = []
+  const seen = { calls: 0, denied: 0 }
+  for (const [n, { user, options, env, sources, parent, nested, sessionModel, call: drawn }] of cases(COUNT * 2, 77).entries()) {
+    const at = (settings: object) => {
+      const world = worldOf({ files: { shipped, user, project: null }, options, env: new Map(env), settings: settings as Case['sources'], switched: null, now: NOW, marks: {} })
+      const setup = new Setup({ ...world.from({ parent, nested, sessionModel }), isAliasOnly: true })
+      const call = { ...drawn, kind: 'subagent', ...world.around } as unknown as Call
+      return { setup, call, routed: routeCall(setup, call) }
+    }
+    const [loaded, dropped] = [at(sources), at({ ...sources, project: {}, local: {} })]
+    const { reg, input: { options: { cap, floor, mode } } } = loaded.setup
+    if (!(cap || floor) || mode !== 'auto' || drawn.agent === 'fork' || reg.data.rules.get(drawn.agent)?.route === false) continue
+    seen.calls++
+    if (loaded.routed.answer?.deny !== undefined) { seen.denied++; continue }
+    const goes = (rewritten(loaded.setup, loaded.routed) ?? drawn.toolInput).model
+    const [runs, other] = [loaded, dropped].map(({ setup, routed: { facts } }) => { const ran = claudeRuns(reg, facts, setup.settings(), goes); return ran === SESSION ? facts.parent : ran })
+    const isIn = (name: string | null | undefined): boolean => reg.has(name) && !(cap && reg.stronger(name, cap)) && !(floor && reg.stronger(floor, name))
+    if (isIn(runs) && !isIn(other)) broken.push({ n, goes, runs, other, cap, floor })
+  }
+  console.log(`# ${JSON.stringify(seen)}`)
+  assert.deepEqual(broken.slice(0, 5), [])
+  assert.ok(seen.calls > COUNT / 3 && seen.denied < seen.calls / 2)
+})
+
 // What nobody has a value for, an empty list or name, and what is left around one: "null", "()", "****", "runs on , the", two spaces.
 const HOLE = /.{0,60}(?:\b(?:undefined|null|NaN)\b|\[object |(?<!agent)\(\)|\*{4}|``|,,| [,;.)](?:\s|$)| {2}| $).{0,60}/
 

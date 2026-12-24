@@ -400,6 +400,23 @@ test('the rule for agents that name no model moves no teammate', async () => {
   assert.equal((await agent({}, { kind: { spawn: { isTeammate: true } } })).sent.model, undefined)
 })
 
+test('a redo climbs from what a run came to that a message continued, and no line on a missing check comes while that one works', async () => {
+  const s = await play()
+  s.write('repo/a.ts', '1')
+  const { id } = await s.agent({ model: 'opus', description: 'Task A' }, { background: true })
+  const continues = () => s.resumes({ id }, 'high', { description: 'Task A' })
+  const ends = () => s.fire('turn.complete', { agentId: id, turnId: `${id}-2`, reason: 'answer', answer: 'done', durationMs: 1, isAborted: false })
+  await continues()
+  await ends()
+  const redo = await s.agent({ model: 'opus', description: 'Redo: Task A' })
+  assert.deepEqual([redo.sent.model, redo.steps[0]!.effort], ['opus', 'xhigh'])
+  await continues()
+  const other = () => s.agent({}, { work: (from: string) => s.tool('Edit', { file_path: `${s.top}/repo/a.ts` }, { agentId: from }) })
+  assert.equal(said((await other()).context, 'no check has passed on'), false, 'one is still at work')
+  await ends()
+  assert.equal(said((await other()).context, 'no check has passed on'), true)
+})
+
 test('a run that failed or was stopped is no run a redo climbs from', async () => {
   const { agent, book } = await play()
   await agent({ model: 'sonnet', description: 'Fix it' }, { reason: 'error' })
@@ -970,6 +987,53 @@ test('code that an agent changed in the very command whose check then failed wai
   }
 })
 
+const AWAY = 'Command running in background with ID: b1. Output is being written to: /t/b1.output'
+const PASSED = '1\t# pass 1\n2\t# fail 0\n3\t\n4\t[exited with code 0]'
+
+test('a check that goes to the background covers what was changed as it began, and nothing that another agent changes while it runs', async () => {
+  for (const [isBeside, isAsked] of [[true, true], [false, false]]) {
+    const { agent, turn, tool, write, top, engine } = await play()
+    engine.changes = [{ path: 'src/a.py', state: 'modified' }]
+    write('repo/b.ts', '1')
+    const asked = await turn(async () => {
+      const other = await agent({ prompt: 'two' }, { background: true })
+      await agent({ prompt: 'one' }, { work: async (id: string) => {
+        await tool('Bash', { command: 'sed -i s/1/2/ src/a.py && npm test' }, { agentId: id, text: AWAY, run: async () => {
+          write('repo/src/a.py', '2')
+          if (isBeside) await tool('Edit', { file_path: `${top}/repo/b.ts` }, { agentId: other.id })
+        } })
+        await tool('Read', { file_path: '/t/b1.output' }, { agentId: id, text: PASSED })
+      } })
+    })
+    assert.equal(said(asked, 'no check has passed on it since'), isAsked, `beside: ${isBeside}`)
+  }
+})
+
+test('a check in the background counts once its agent has read that it passed, also for one that changed nothing', async () => {
+  const { agent, turn, tool, write, top } = await play()
+  write('repo/a.ts', '1')
+  const asked = async (shown: string | null) => said(await turn(async () => {
+    await agent({}, { work: (id: string) => tool('Edit', { file_path: `${top}/repo/a.ts` }, { agentId: id }) })
+    await agent({ subagent_type: 'model-router:verifier' }, { work: async (id: string) => {
+      await tool('Bash', { command: 'npm test', run_in_background: true }, { agentId: id, text: AWAY })
+      if (shown !== null) await tool('Read', { file_path: '/t/b1.output' }, { agentId: id, text: shown })
+    } })
+  }), 'no check has passed on it since')
+  assert.deepEqual([await asked(null), await asked('1\t# fail 1\n2\t[exited with code 1]'), await asked(PASSED)], [true, true, false])
+})
+
+test('a reviewer whose only look failed has reviewed nothing', async () => {
+  for (const [isError, isAsked] of [[true, true], [false, false]]) {
+    const { agent, turn, tool, write, top } = await play()
+    write('repo/a.ts', '1')
+    const asked = await turn(async () => {
+      await agent({}, { work: (id: string) => tool('Edit', { file_path: `${top}/repo/a.ts` }, { agentId: id }) })
+      await agent({ subagent_type: 'code-reviewer' }, { work: (id: string) => tool('Read', { file_path: `${top}/repo/gone.ts` }, { agentId: id, isError, text: 'File does not exist.' }) })
+    })
+    assert.equal(said(asked, 'no check has passed on it since'), isAsked, `failed: ${isError}`)
+  }
+})
+
 test('a reviewer that saves its memory after its review leaves the work checked', async () => {
   const { agent, turn, tool, write, top } = await play()
   const edits = (path: string) => async (id: string) => { write(`repo/${path}`, `${Math.random()}`); await tool('Write', { file_path: `${top}/repo/${path}` }, { agentId: id }) }
@@ -1397,6 +1461,22 @@ test('a review that read the work and answered counts as its check', async () =>
   }), 'no check has passed on it since')
   for (const look of ['Read', 'Grep', 'Glob']) assert.equal(await asked(look), false, look)
   assert.equal(await asked('Read', 'aborted'), true, 'it was stopped before it answered')
+})
+
+test('a review that the router stopped, or that ran out of turns, is none, and a stopped run is no run a redo climbs from', async () => {
+  const s = await play({ isInteractive: true, options: { max_tier: 'opus' } })
+  s.write('repo/a.ts', '1')
+  const file = { file_path: `${s.top}/repo/a.ts` }
+  const asked = async (more: string | null, says = 'done') => said(await s.turn(async () => {
+    await s.agent({}, { work: (id: string) => s.tool('Edit', file, { agentId: id }) })
+    await s.agent({ subagent_type: 'model-router:reviewer', description: more ? 'Look' : 'See' }, { says, work: async (id: string) => {
+      await s.tool('Read', file, { agentId: id })
+      if (more) await s.step({ agentId: id, model: more })
+    } })
+  }), 'no check has passed on it since')
+  assert.deepEqual([await asked(null), await asked(null, ''), await asked('claude-fable-5-2')], [false, true, true])
+  assert.deepEqual((await drawn(s)).agents.map(({ name, status }: any) => [name, status]).filter(([name]: string[]) => name !== 'a task'), [['See', 'completed'], ['See', 'completed'], ['Look', 'killed']])
+  assert.deepEqual(Object.keys((await s.book()).runs.done).map(task => task.split('\0')[1]).sort(), ['a task', 'see'])
 })
 
 test('a reviewer that a message wakes checks what it reads then, and nothing where it only answers', async () => {
@@ -1937,6 +2017,16 @@ test('the pane names the model the person just switched to', async () => {
   assert.match(await shown(), /sonnet/)
 })
 
+test('before Claude Code has named its agents, the policy and a dry run go by the agents\' files', async () => {
+  const lab = AGENT('lab', 'effort: low\n')
+  const rules = { 'home/.claude/model-router.json': JSON.stringify({ agents: { lab: { level: 'frontier' } } }) }
+  const places: Record<string, string>[] = [{ 'home/.claude/agents/lab.md': lab }, { 'repo/.claude/agents/lab.md': lab, 'home/.claude/agents/lab.md': AGENT('lab', 'effort: max\n') }]
+  for (const files of places) {
+    const { prompt } = await play({ options: { max_tier: 'opus' }, files: { ...rules, ...files } })
+    assert.ok(said(await prompt('/model-router:route', { command: { name: 'model-router:route' } }), '| lab | opus | low |'), Object.keys(files).join())
+  }
+})
+
 test('the route skill reads the policy, also with routing off', async () => {
   for (const mode of ['auto', 'off']) {
     const { prompt } = await play({ options: { routing_mode: mode } })
@@ -2065,9 +2155,10 @@ test('a model that ran as another twice is routed around', async () => {
 
 test('a run says nothing of a model where another mod moved it, it switched on the way, or it went where the call would have gone by itself', async () => {
   const [haiku, moved] = [() => 'claude-haiku-5-5', (e: any) => ({ ...e, model: 'haiku' })]
-  for (const how of [{ ...NO_SONNET, moved }, { runs: haiku, moved }, { runs: haiku, result: { modelsUsed: ['claude-sonnet-5-6', 'claude-haiku-5-5'] } }]) {
-    const { agent, store } = await play()
-    await agent({ model: 'sonnet' }, how)
+  for (const how of [{ ...NO_SONNET, moved }, { runs: haiku, moved }, { runs: haiku, isMoved: true }]) {
+    const { agent, store, step } = await play()
+    const work = 'isMoved' in how ? async (id: string) => { await step({ agentId: id, model: 'claude-sonnet-5-6' }) } : undefined
+    await agent({ model: 'sonnet' }, { ...how, work })
     assert.equal(await store.get('health'), undefined, JSON.stringify(how))
   }
   const { agent, store } = await play({ files: { 'home/.claude/agents/dev.md': AGENT('dev', 'model: opus\n') }, options: { max_tier: 'sonnet' } })
@@ -2110,8 +2201,20 @@ test('Claude hears of an agent that switched models once, and after a message wo
     await s.book()
     assert.equal(said(await reads(), 'mid-run, above'), isMoved)
   }
-  const { context } = await (await play()).agent({ model: 'sonnet' }, { result: { modelsUsed: ['claude-sonnet-5-6', 'claude-haiku-5-5'] } })
-  assert.ok(said(context, 'switched models mid-run (claude-sonnet-5-6 to claude-haiku-5-5)'), 'by the answer\'s own list')
+  // Claude Code's own list names each model a request asked for, also one that the router kept the agent off or stopped it on.
+  const ends = async (max_tier: string | undefined, model: string, runs = () => 'claude-sonnet-5-6') => {
+    const s = await play({ options: max_tier ? { max_tier } : {} })
+    const usage = { model: runs() === model ? 'claude-sonnet-5-6' : model, input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+    const { context } = await s.agent({ model: 'sonnet' }, { runs, result: { modelsUsed: ['claude-sonnet-5-6', model] }, work: async (id: string) => { await s.step({ agentId: id, model }, { usage }) } })
+    return { context, marks: await s.store.get('health') }
+  }
+  assert.ok(said((await ends(undefined, 'claude-haiku-5-5')).context, 'switched models mid-run (claude-sonnet-5-6 to claude-haiku-5-5)'))
+  assert.equal(said((await ends('sonnet', 'claude-opus-5-6', () => 'claude-opus-5-6')).context, 'switched models'), false, 'held to Sonnet at each request')
+  const { context, marks } = await ends('sonnet', 'claude-opus-5-6')
+  assert.deepEqual([said(context, 'switched models'), marks], [false, undefined], 'stopped as it left Sonnet, which says nothing of the model')
+  const stopped = await play({ options: { max_tier: 'sonnet' } })
+  const goes = async (id: string) => { for (const model of ['claude-haiku-5-5', 'claude-opus-5-6']) await stopped.step({ agentId: id, model }, { usage: { ...usage, model } }) }
+  assert.equal(said((await stopped.agent({ model: 'sonnet' }, { runs: () => 'claude-sonnet-5-6', work: goes })).context, 'switched models'), false, 'one that switched before the router stopped it has the router\'s own words')
 })
 
 test('a model the person asks for from a phone or in a typed command counts, until another conversation is resumed', async () => {

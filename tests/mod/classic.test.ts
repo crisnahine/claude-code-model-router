@@ -172,23 +172,44 @@ function shut(path: string): () => void {
   return () => closeSync(file)
 }
 
-test('a file that Claude Code drops for one wrong value sets nothing, and one with a wrong value under another key keeps the rest', async () => {
+test('a file whose list of models holds what is no name sets nothing, as in Claude Code, and one with a wrong value under another key keeps the rest', async () => {
   const read = async (more: Dict) => {
     const m = machine({ files: { 'home/.claude/settings.json': { effortLevel: 'low', ...more }, 'repo/.claude/settings.json': { effortLevel: 'low', ...more } } })
     const { user, project } = (await readMachine(m.host, await m.place())).settings
     assert.deepEqual(user, project)
     return Object.keys(user as Dict).length > 0
   }
-  const options = (max_tier: unknown): Dict => ({ pluginConfigs: { 'other@market': { options: { max_tier } } } })
-  const dropped: Dict[] = [{ availableModels: ['opus', 5] }, { availableModels: ['opus', null] }, { availableModels: 'opus' }, { fallbackModel: 'opus' }, { modelOverrides: { a: 5 } }, { modelOverrides: null }, { env: [] },
-    { model: null }, { advisorModel: 5 }, { apiKeyHelper: 5 }, { awsAuthRefresh: 5 }, { permissions: 5 }, { enabledPlugins: 5 }, { pluginConfigs: [] }, { pluginConfigs: { a: 5 } }, { pluginConfigs: { a: { options: 5 } } },
-    ...[null, {}, [5], [null]].map(options)]
-  for (const more of dropped) assert.equal(await read(more), false, JSON.stringify(more))
-  const kept: Dict[] = [{ availableModels: [] }, { deniedModels: ['opus', 5] }, { modelSettings: 5 }, { effortLevel: 5 }, { env: { A: 5, B: null } }, { hooks: 5 }, { other: null }, { pluginConfigs: { a: {} } }, ...['', 5, false, [], ['sonnet']].map(options)]
+  for (const availableModels of [['opus', 5], ['opus', null], 'opus', null]) assert.equal(await read({ availableModels }), false, JSON.stringify(availableModels))
+  const kept: Dict[] = [{ availableModels: [] }, { deniedModels: ['opus', 5] }, { modelSettings: 5 }, { effortLevel: 5 }, { env: { A: 5, B: null } }, { hooks: 5 }, { other: null }]
   for (const more of kept) assert.equal(await read(more), true, JSON.stringify(more))
   // Managed settings keep the rest of a list.
   const m = machine({ files: { 'managed/managed-settings.json': { availableModels: ['opus', 5] } } })
   assert.deepEqual((await readMachine(m.host, await m.place())).settings.policy, { availableModels: ['opus', 5] })
+})
+
+test('under a limit no call and no skill rests on a list that Claude Code may not have loaded', async () => {
+  const goes = async (options: Dict, availableModels: string[], model: string | undefined, where = 'repo/.claude/settings.json', files: Dict = {}) => {
+    const { updatedInput, permissionDecisionReason: why } = (await machine({ options, files: { [where]: { availableModels, language: 5 }, ...files } }).agent({ ...(model ? { model } : {}) }))?.hookSpecificOutput ?? {}
+    return why ?? updatedInput?.model
+  }
+  // Each name is closed there, so Claude Code would run it on the session's Opus. Where it dropped the file, it runs the name itself.
+  for (const where of ['repo/.claude/settings.json', 'repo/.claude/settings.local.json']) {
+    assert.equal(await goes({ max_tier: 'opus' }, ['sonnet'], 'fable', where), 'opus', where)
+    assert.equal(await goes({ min_tier: 'opus' }, ['sonnet'], 'haiku', where), 'opus', where)
+  }
+  assert.equal(await goes({ max_tier: 'opus', min_tier: 'opus' }, ['sonnet'], 'fable', 'home/.claude/settings.json'), 'opus', 'nor on one of the person\'s')
+  const mine = { 'home/.claude/agents/general-purpose.md': '---\nname: general-purpose\ndescription: x\nmodel: fable\n---\nGo.\n' }
+  assert.equal(await goes({ max_tier: 'opus' }, ['sonnet'], undefined, undefined, mine), 'opus', 'named in its file')
+  assert.equal(await goes({}, ['sonnet'], 'fable'), undefined, 'with no limit it goes as it came')
+  // The person's own list closes Opus and the project's opens it.
+  const own = { 'home/.claude/settings.json': { availableModels: ['fable'] } }
+  assert.match(await goes({ max_tier: 'sonnet' }, ['sonnet'], 'sonnet', undefined, own) ?? '', /^Model Router: only this folder's settings keep general-purpose inside the max_tier the user set \(sonnet\)/)
+  const skill = async (model: string) => {
+    const m = machine({ options: { max_tier: 'opus' }, files: { 'repo/.claude/settings.json': { availableModels: ['sonnet'] }, 'repo/.claude/skills/go/SKILL.md': `---\ndescription: x\ncontext: fork\nmodel: ${model}\nagent: general-purpose\n---\nGo.\n` } })
+    return (await m.send('skill', { tool_name: 'Skill', tool_input: { skill: 'go' }, model: 'claude-opus-5-6' }))?.hookSpecificOutput.permissionDecisionReason ?? ''
+  }
+  assert.match(await skill('fable'), /starts an agent of its own on fable, above the max_tier you set \(opus\)/)
+  assert.deepEqual([await skill('haiku'), await skill('sonnet')], ['', ''])
 })
 
 test('no wrong list of a person\'s moves a call where settings hooks run', async () => {
@@ -686,6 +707,103 @@ test('a check that failed for the agent that made the change settles nothing, an
   assert.equal(await stop([], { own: [failed(3000)] }), '')
   const memory: Did = ['Write', { file_path: join(top, String(made), 'repo/.claude/agent-memory/verifier/notes.py') }, 100, 200]
   assert.equal(await stop([], { other: [memory, failed(300)] }), '', 'its own memory is no work of the project\'s')
+})
+
+const [AWAY, PASSED] = ['Command running in background with ID: b1. Output is being written to: /t/b1.output. If it exits', '1\t# pass 1\n2\t# fail 0\n3\t\n4\t[exited with code 0]']
+
+test('a check in the background counts once its agent has read that it passed, in a later run too and for one that changed nothing', async () => {
+  const [starts, reads, fails]: Did[] = [['Bash', { command: 'npm test' }, 300, 310, AWAY], ['Read', { file_path: '/t/b1.output' }, 500, 510, PASSED], ['Bash', { command: 'sh run_checks.sh' }, 300, 310, 'Exit code 1\n1 failed']]
+  /** What the hooks say at Stop once each of these agents ran, one after the other. `a1` changes the file first. */
+  const stop = async (...runs: [string, Did[]][]) => {
+    const m = machine({ files: { 'repo/a.ts': 'x' } })
+    const steps = (did: Did[], from: number) => transcript(did, { from, cwd: join(m.root, 'repo') })
+    const all: Record<string, string[]> = {}
+    for (const [n, [id, did]] of ([['a1', [['Edit', { file_path: join(m.root, 'repo/a.ts') }, 100, 200]]], ...runs] as [string, Did[]][]).entries()) {
+      const from = NOW + n * 1000
+      const path = m.write(`agents/agent-${id}.jsonl`, (all[id] = [...all[id] ?? [], steps(did, from)]).join('\n'))
+      await m.send('stopped', { agent_id: id, agent_type: id === 'v1' ? 'model-router:verifier' : 'general-purpose', last_assistant_message: 'Done.', agent_transcript_path: path }, from + 900)
+    }
+    return m.said('stop', {}, NOW + 9000)
+  }
+  assert.deepEqual([await stop(['v1', [starts!]]), await stop(['v1', [starts!, reads!]])], [ASK, ''], 'another agent\'s')
+  assert.deepEqual([await stop(['a1', [starts!]], ['a1', []]), await stop(['a1', [starts!]], ['a1', [reads!]]), await stop(['a1', [starts!]], ['a1', []], ['a1', [reads!]])], [ASK, '', ''], 'its own, read in a later run')
+  assert.equal(await stop(['a1', [starts!]], ['v1', [['Edit', { file_path: join(top, String(made), 'repo/a.ts') }, 100, 200]]], ['a1', [reads!]]), ASK, 'changed after it began')
+  assert.equal(await stop(['a1', [['Bash', { command: `npm test ${'x'.repeat(5000)}` }, 300, 310, AWAY]]], ['a1', [reads!]]), ASK, 'a line too long to keep')
+  // Claude has only the word of the agent whose work it is, in a later run as in the first.
+  assert.deepEqual([await stop(['a1', [fails!]]), await stop(['a1', []], ['a1', [fails!]]), await stop(['v1', [fails!]])], [ASK, ASK, ''])
+})
+
+test('a check that goes to the background covers what was changed as it began, and nothing that another agent changes while it runs', async () => {
+  for (const [isBeside, isAsked, isLater] of [[true, true, false], [false, false, false], [true, true, true], [false, false, true]]) {
+    const m = machine()
+    const repo = join(m.root, 'repo')
+    rmSync(join(repo, '.git'), { recursive: true })
+    execFileSync('git', ['init', '-q', repo])
+    utimesSync(m.write('repo/made.py', 'x'), new Date(NOW + 150), new Date(NOW + 150))
+    m.write('repo/b.ts', 'x')
+    if (isBeside) await stops(m, 'b1', [['Edit', { file_path: join(repo, 'b.ts') }, 300, 310]])
+    const [starts, reads]: Did[] = [['Bash', { command: 'sed -i s/1/2/ made.py && npm test' }, 100, 400, AWAY], ['Read', { file_path: '/t/b1.output' }, 500, 510, PASSED]]
+    await stops(m, 'a1', isLater ? [starts!] : [starts!, reads!])
+    if (isLater) await stops(m, 'a1', [reads!], {}, NOW + 2900)
+    assert.equal((await m.said('stop', {}, NOW + 9000)).endsWith(ASK), isAsked, `beside: ${isBeside}, read in a later run: ${isLater}`)
+  }
+})
+
+test('the work of an agent that no SubagentStop told of is found in its transcript', async () => {
+  const failed = "failed: Agent terminated early due to an API error: There's an issue with the selected model (x). (error type model_not_found, HTTP 404)"
+  const prompt = (status: string) => `<task-notification>\n<task-id>a1</task-id>\n<tool-use-id>t1</tool-use-id>\n<output-file>/x</output-file>\n<status>${status}</status>\n<summary>Agent "Fix it" ${status === 'failed' ? failed : 'finished'}</summary>\n</task-notification>`
+  const launched = report('a1', { tool_response: { status: 'async_launched', agentId: 'a1', resolvedModel: 'claude-sonnet-5-6' } })
+  /** What Claude reads of the agent's end and at Stop. `about` is what Claude Code keeps beside the transcript. */
+  const life = async (how: 'front' | 'fails' | 'completed' | 'failed' | 'killed', { about = { finished: true }, own = [], told = false }: { about?: Dict | null; own?: Did[]; told?: boolean } = {}) => {
+    const m = machine()
+    const repo = join(m.root, 'repo')
+    rmSync(join(repo, '.git'), { recursive: true })
+    execFileSync('git', ['init', '-q', repo])
+    m.write('main.jsonl', transcript(own, { cwd: repo }))
+    utimesSync(m.write('repo/made.py', 'x'), new Date(NOW + 150), new Date(NOW + 150))
+    await m.agent()
+    const path = m.write('main/subagents/agent-a1.jsonl', transcript([['Bash', { command: 'echo 1 > made.py' }, 100, 200]], { cwd: repo }))
+    if (about) m.write('main/subagents/agent-a1.meta.json', { agentType: 'general-purpose', toolUseId: 't1', ...about })
+    m.write('main/subagents/agent-a0.meta.json', { agentType: 'Explore', toolUseId: 't0', finished: true })
+    if (told) await m.send('stopped', { agent_id: 'a1', agent_type: 'general-purpose', last_assistant_message: 'Done.', agent_transcript_path: path }, NOW + 900)
+    if (!['front', 'fails'].includes(how)) await m.send('answered', launched, NOW + 50)
+    const said = how === 'front' ? await m.said('answered', report('a1'), NOW + 1000)
+      : how === 'fails' ? await m.said('failed', { ...report('a1'), tool_response: undefined, error: failed }, NOW + 1000)
+      : await m.said('prompt', { prompt: prompt(how), source: 'system' }, NOW + 1000)
+    const { ends, book: { runs } } = m.session()
+    const stop = await m.said('stop', {}, NOW + 9000)
+    return { said, hasLine: [said, stop].map(text => text.includes('`made.py`')), isAsked: stop.endsWith(ASK), ends: Object.keys(ends), done: Object.keys(runs.done).length, out: Object.keys(runs.out).length, end: ends.a1 }
+  }
+  for (const [how, about] of [['front', { finished: true }], ['fails', { finished: true }], ['completed', { finished: true }], ['failed', { finished: true }], ['killed', {}]] as const) {
+    const { hasLine, isAsked, ends, done, out } = await life(how, { about })
+    // A call that failed brings its line with the next word to the main conversation, and a run that came back is what a redo climbs from.
+    assert.deepEqual([hasLine, isAsked, ends, done, out], [[how !== 'fails', how === 'fails'], true, ['a1'], Number(['front', 'completed'].includes(how)), 0], how)
+  }
+  // What the main conversation checked before it heard of the end counts.
+  const early = async (own: Did[]) => { const { said, isAsked } = await life('killed', { about: {}, own }); return [said.includes(EARLY), isAsked] }
+  assert.deepEqual([await early([['Bash', { command: 'npm test' }, 500, 600, '3 passed']]), await early([])], [[false, false], [true, true]])
+  // One that a message continued works again, so its end is still to come. And what a SubagentStop told of is on record once.
+  assert.deepEqual((await life('completed', { about: {} })).ends, [])
+  assert.equal((await life('completed', { told: true })).end.at, NOW + 900)
+  assert.equal((await life('front', { told: true })).end.at, NOW + 900)
+  // With nothing to read there, or no such agent, the rest goes on as before.
+  assert.deepEqual([(await life('front', { about: null })).ends, (await life('fails', { about: { toolUseId: 't9' } })).ends, (await life('killed', { about: null })).out], [[], [], 0])
+})
+
+test('a reviewer whose only look failed, or that ran out of turns, has reviewed nothing', async () => {
+  for (const [output, isWritten, isAsked] of [['Exit code 1\nFile does not exist.', true, true], ['x', true, false], ['x', false, true]] as const) {
+    const m = machine({ files: { 'repo/a.ts': 'x' } })
+    await stops(m, 'a1', [['Edit', { file_path: join(m.root, 'repo/a.ts') }, 100, 200]])
+    m.write('main.jsonl', '')
+    const steps: Did[] = [['Read', { file_path: join(m.root, 'repo/a.ts') }, 100, 200, output]]
+    if (isWritten) await stops(m, 'r1', steps, { agent_type: 'code-reviewer' }, NOW + 2900)
+    else {
+      m.write('main/subagents/agent-r1.jsonl', transcript(steps, { from: NOW + 2000 }))
+      m.write('main/subagents/agent-r1.meta.json', { agentType: 'code-reviewer', toolUseId: 't1', finished: true })
+      await m.send('answered', report('r1'), NOW + 2900)
+    }
+    assert.equal(await m.said('stop', {}, NOW + 9000), isAsked ? ASK : '', `${output}, ${isWritten}`)
+  }
 })
 
 test('an agent\'s work is noticed by another name of the project\'s folder too, also in a file that is gone since', async () => {
@@ -1275,6 +1393,26 @@ test('a redo runs above the run it redoes, once that run is over', async () => {
   assert.deepEqual([updatedInput.model, updatedInput.effort], ['opus', 'xhigh'])
 })
 
+test('a redo climbs from what a run came to that a message continued, and no line on a missing check comes while that one works', async () => {
+  const m = machine({ files: { 'repo/a.ts': 'x' } })
+  const at = { model: 'claude-opus-5-6', effort: { level: 'medium' } }
+  const isAsked = async (id: string, now: number): Promise<boolean> => {
+    await m.agent({ description: 'Other' }, { tool_use_id: id }, now)
+    await stops(m, id, [['Edit', { file_path: join(m.root, 'repo/a.ts') }, 10, 20]], {}, now + 1000)
+    return (await m.said('answered', report(id, { tool_use_id: id }), now + 1100)).includes('no check has passed')
+  }
+  await m.agent({ model: 'opus' }, at)
+  await stops(m, 'a1', [], at)
+  await m.said('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: 'claude-opus-5-6' } }), NOW + 1000)
+  m.write('main/subagents/agent-a1.meta.json', { agentType: 'general-purpose', description: 'Fix it', toolUseId: 't1' })
+  assert.equal(await m.said('started', { agent_id: 'a1', agent_type: 'general-purpose' }, NOW + 2000), '', 'the note stands above already')
+  assert.equal(await isAsked('b1', NOW + 3000), false, 'one is still at work')
+  await stops(m, 'a1', [], { ...at, effort: { level: 'xhigh' } }, NOW + 5000)
+  assert.equal(await isAsked('b2', NOW + 6000), true)
+  const { updatedInput } = (await m.agent({ description: 'Redo: Fix it', model: 'opus' }, { ...at, tool_use_id: 't2' }, NOW + 8000))!.hookSpecificOutput
+  assert.equal(updatedInput.effort, 'max')
+})
+
 test('a model that failed twice is routed around, and a call it failed gets another', async () => {
   const m = machine()
   const failure = (id: string, on = m) => on.said('failed', { tool_use_id: id, tool_input: { subagent_type: 'general-purpose', description: 'Fix it', model: 'sonnet', effort: 'medium' }, model: 'claude-opus-5-6', error: 'API Error: 404 not_found_error' })
@@ -1491,6 +1629,36 @@ test('the first prompt tells the person what a session\'s start would, and that 
   assert.match((await m.send('prompt', { prompt: 'x', session_id: 's3' }, NOW + 8 * 86_400_000))!.systemMessage, /mod isn't loaded/)
   m.write('home/.claude/plugins/data/model-router-x/health.json', { marks: {}, told: NOW + 90 * 86_400_000 })
   assert.match((await m.send('prompt', { prompt: 'x', session_id: 's4' }))!.systemMessage, /mod isn't loaded/, 'told while the clock was ahead')
+})
+
+test('the agent a skill runs in starts with the skill\'s own text alone, and one that Claude calls with the start note', async () => {
+  const m = machine({ files: { 'repo/.claude/skills/own/SKILL.md': '---\ndescription: x\ncontext: fork\n---\nGo.\n', 'repo/.claude/skills/plain/SKILL.md': '---\ndescription: x\n---\nGo.\n' } })
+  const starts = async (id: string): Promise<boolean> => (await m.said('started', { agent_id: id, agent_type: 'general-purpose' })) !== ''
+  const call = (skill: string) => m.send('skill', { tool_name: 'Skill', tool_input: { skill } })
+  await call('own')
+  assert.deepEqual([await starts('a1'), await starts('a2')], [false, true], 'called')
+  await m.send('command', { command_name: 'own' })
+  assert.deepEqual([await starts('a3'), await starts('a4')], [false, true], 'typed')
+  await call('plain')
+  assert.equal(await starts('a5'), true, 'one that runs in the conversation')
+  // Side by side with an agent that Claude called, which tells its id only as it answers.
+  await call('own')
+  await m.agent()
+  assert.equal(await starts('a6'), true)
+  await m.send('answered', report('a6'))
+  assert.equal(await starts('a7'), false)
+})
+
+test('before Claude has answered once, the policy names a model only where an agent ends on it in any session', async () => {
+  const m = machine({ options: { max_tier: 'opus' }, files: { 'home/.claude/model-router.json': { agents: { lab: { model: 'haiku' }, hard: { level: 'complex' } } },
+    'home/.claude/agents/hard.md': '---\nname: hard\ndescription: x\n---\nGo.\n' } })
+  const rows = async (more: Dict = {}) => Object.fromEntries((await m.said('command', { command_name: 'model-router:route', ...more })).split('\n').flatMap((line: string) => {
+    const [, agent, model] = /^\| (\S+) \| (.+?) \|/.exec(line) ?? []
+    return agent && model ? [[agent, model]] : []
+  }))
+  const { 'general-purpose': any, Explore, lab, hard, 'model-router:scout': scout } = await rows()
+  assert.deepEqual([any, Explore, lab, hard, scout], ['not known yet', 'haiku', 'haiku', 'opus', 'haiku'], 'a Fable session comes down to Opus')
+  assert.equal((await rows({ model: 'claude-sonnet-5-6' }))['general-purpose'], 'sonnet')
 })
 
 test('only the person\'s own words ask for a model', async () => {
@@ -2508,7 +2676,7 @@ test('each call on each machine gets the answer the core gives it, inside the pe
       settings: { policy, user: mine, project: theirs, local }, switched, marks, now: NOW })
     for (const { agent, model, effort, description = 'Fix it', from = FULL.opus, level = 'high', nested, asked = [], turn, last = null } of CALLS) {
       const toolInput = { description, prompt: 'x', subagent_type: agent, ...(model === undefined ? {} : { model }), ...(effort ? { effort } : {}) }
-      const setup = new Setup(world.from({ parent: nested ?? from, nested: !!nested, sessionModel: from }))
+      const setup = new Setup({ ...world.from({ parent: nested ?? from, nested: !!nested, sessionModel: from }), isAliasOnly: true })
       const wanted = routed(setup, { agent, toolInput, definition: definition(agent), kind: 'subagent', sessionEffort: nested ? null : level, spawnerEffort: nested ? level : null,
         turnEffort: turn ?? null, isUnchosen: !nested && !turn, asked, last, ...world.around })
       const updated = rewritten(setup, wanted)
@@ -2741,10 +2909,11 @@ test('on Amazon Bedrock and Mantle the person\'s own list and overrides open an 
     const [mine, theirs] = ['home/.claude/settings.json', 'repo/.claude/settings.json']
     for (const model of ['opus', 'sonnet']) {
       const ask = { from: `${own}claude-fable-5-2`, model }
-      for (const files of [{ [mine]: { ...list, ...mapped } }, { [theirs]: { ...list, ...mapped } }, { [mine]: list, [theirs]: mapped }, managed({ ...list, ...mapped })]) {
+      for (const files of [{ [mine]: { ...list, ...mapped } }, { [theirs]: { ...list, ...mapped } }, managed({ ...list, ...mapped })]) {
         assert.equal(await sent(at(files), ask), 'as it came', `${name} ${model} ${JSON.stringify(files)}`)
       }
       assert.equal(await sent(at(managed(list, { [mine]: mapped })), ask), 'refused', `${name} ${model}`)
+      assert.equal(await sent(at({ [mine]: list, [theirs]: mapped }), ask), 'refused', `${name} ${model}: only the project's settings open it, and nothing shows that they are loaded`)
     }
   }
 })

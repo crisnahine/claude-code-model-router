@@ -160,9 +160,9 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
 
   /** One Agent call: its spawn, its run with `work`, and its answer. `runs` is the model it resolves to; a `background` one answers as it starts,
    *  also where it `fails` later, and its `report` is the prompt that comes once it ended. `moved` is what a later mod makes of the spawn.
-   *  `isLate`: another mod holds the end of its turn, which `completes` then tells of. */
+   *  `says` is its last text, none where it ran out of turns. `isLate`: another mod holds the end of its turn, which `completes` then tells of. */
   const agent = async (input: Input, { runs = (sent: Input) => sent.model ?? sent.parentModel, work = async (_: string) => {}, waits, from, background = false, fails, reason = fails ? 'error' : 'answer', by,
-    result = {}, workflow, kind = {}, moved, isLate = false }: any = {}): Promise<Played> => {
+    result = {}, workflow, kind = {}, moved, isLate = false, says = 'done' }: any = {}): Promise<Played> => {
     const [tool_use_id, id] = [`toolu_${++ids}`, `a${ids}`]
     const played: any = { sent: null, steps: [], id, context: [] }
     const own = input.effort ?? engine.given[from]
@@ -184,8 +184,8 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
       if (usage) Object.assign(row, { usage: [usage], cost: { usd: 0.01 } })
       const [status, report] = ({ answer: ['completed', 'completed'], aborted: ['killed', 'stopped'] } as Record<string, string[]>)[reason] ?? ['failed', 'failed']
       const over = { status, taskStatus: status }
-      const completes = () => fire('turn.complete', { agentId: id, turnId: id, reason, answer: fails ? '' : 'done', durationMs: 1, isAborted: reason === 'aborted', ...(usage ? { usage } : {}) })
-      const reports = async () => { if (!workflow) await fire('agent.report', { agentId: id, subagentType: sent.subagentType, status: report, text: 'done' }, async e => ({ text: e.text })) }
+      const completes = () => fire('turn.complete', { agentId: id, turnId: id, reason, answer: fails ? '' : says, durationMs: 1, isAborted: reason === 'aborted', ...(usage ? { usage } : {}) })
+      const reports = async () => { if (!workflow) await fire('agent.report', { agentId: id, subagentType: sent.subagentType, status: report, text: says }, async e => ({ text: e.text })) }
       if (!background || reason !== 'answer') Object.assign(row, over)
       // Both start at once, and Claude Code waits for the report alone. Then it drops one Claude waited for from its list, which a busy machine may do before the mod looks there.
       if (isLate) played.completes = completes
@@ -247,8 +247,8 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   const typed = (skill: string): string => `<command-message>${skill}</command-message>\n<command-name>/${skill}</command-name>`
   /** An agent that ended runs again: its next request, at what Claude Code gives it then. Somebody sends it a message, or Claude Code wakes it (`isWoken`)
    *  as what it waited for is done, with no call. */
-  const resumes = async ({ id }: Pick<Played, 'id'>, effort = engine.effort, { isWoken = false, ...e }: Input = {}): Promise<Input> => {
-    await fire('agent.spawn', { tool_use_id: isWoken ? '' : `toolu_${++ids}`, prompt: 'more', description: 'd', subagentType: 'general-purpose', parentModel: engine.model, fork: false, background: true, resume: { agentId: id }, provider: { plugin: 'engine' } }, async () => ({ agentId: id }))
+  const resumes = async ({ id }: Pick<Played, 'id'>, effort = engine.effort, { isWoken = false, description = 'd', ...e }: Input = {}): Promise<Input> => {
+    await fire('agent.spawn', { tool_use_id: isWoken ? '' : `toolu_${++ids}`, prompt: 'more', description, subagentType: 'general-purpose', parentModel: engine.model, fork: false, background: true, resume: { agentId: id }, provider: { plugin: 'engine' } }, async () => ({ agentId: id }))
     await fire('turn.start', { text: 'more', turnId: `${id}-2`, agentId: id })
     return (await step({ agentId: id, effort, ...e })).sent!
   }

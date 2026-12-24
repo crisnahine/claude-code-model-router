@@ -127,6 +127,20 @@ test('until a request tells whose file an agent is, explain and the policy say t
   assert.deepEqual([(await s.explain()).model, (await s.explain()).reason], ['haiku', `${ALONE}, and max_tier, haiku, holds each of its requests.`])
 })
 
+test('until then the model and the effort that its file names count, and with route: false in the rule nothing that goes by whose file it is', async () => {
+  const says = async (whose: 'home' | 'repo', rule: object, names: string) => {
+    const s = await session({ whose, rule, head: `${names}\n` })
+    const { model, effort } = await s.explain()
+    return [model, effort, (await s.run('explain --agent mine')).split(':')[0]]
+  }
+  const named = "What this agent's own file names counts here as it stands on disk"
+  assert.deepEqual(await says('home', {}, 'model: haiku'), ['haiku', null, named])
+  assert.deepEqual(await says('home', {}, 'model: fable'), ['fable', null, named])
+  assert.deepEqual(await says('repo', {}, 'model: fable'), ['opus', null, named], 'a project\'s goes no higher than the session')
+  assert.deepEqual(await says('home', ruled('mine', {}, unnamed), 'model: fable'), [null, null, named])
+  assert.deepEqual(await says('repo', ruled('mine', {}, unnamed), 'model: haiku'), ['haiku', null, named], 'it runs so either way')
+})
+
 test("a project's own agent is said to be one only once that is known, and a name that no file has never is", async () => {
   const theirs = await session({ whose: 'repo', rule: ruled('mine', {}, unnamed) })
   assert.equal((await theirs.explain()).reason, `${OPEN}.`)

@@ -94,7 +94,7 @@ async function explain($: EngineInterface, live: Live, words: readonly string[],
   const isKnown = !!offerOf(live, agent)
   const unused = typed && !effort ? [...rest, '--effort', typed] : rest
   if (isJson) return json({ ...explainData(setup, call), agent_known: isKnown }, unused)
-  const unknown = isKnown ? '' : "A model in this agent's own file isn't counted here: "
+  const unknown = isKnown ? '' : (call.definition?.unread === false ? "What this agent's own file names counts here as it stands on disk: " : "A model in this agent's own file isn't counted here: ")
     + `${live.offers.size ? 'the latest request offered no agent of this name' : 'no request has gone out since this session opened or an option changed'}.\n\n`
   return unknown + explainText(setup, call) + ignored(unused, 'explain', `--agent, --model, --effort (${EFFORTS.join(', ')}) and --json`)
 }

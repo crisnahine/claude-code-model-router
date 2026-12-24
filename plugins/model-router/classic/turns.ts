@@ -102,7 +102,8 @@ export async function onPrompt(hook: Hook): Promise<Answer> {
   const greeted = isOpen ? [] : await greeting(hook, found)
   const isReport = REPORT.test(text) || isHandBack(text)
   const offers = isReport ? await afterReport(hook, found, text) : []
-  const [checks, refused] = isReport ? await Promise.all([withOwnChecks(hook, session), verifyGate ? neverStarted(hook, session) : []]) : [[], []]
+  const after = isReport ? await store.load() : session // the report can put a run on record
+  const [checks, refused] = isReport ? await Promise.all([withOwnChecks(hook, after), verifyGate ? neverStarted(hook, after) : []]) : [[], []]
   const said = await tell(hook, was => {
     // Not as the session starts, when nothing tells yet whether the mod runs, which writes the rule elsewhere.
     const book = counting(was, checks)

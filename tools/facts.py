@@ -552,11 +552,11 @@ def settings_size(h):
 
 @case
 def dropped_settings(h):
-    """One value of the wrong type drops a person's whole settings file under some keys, a plugin's options among them, and only itself under others. A `verify_gate` that is no boolean keeps the mod from loading."""
+    """One value of the wrong type drops a person's whole settings file under some keys, a plugin's options among them, and only itself under others. No limit rests on such a file. A `verify_gate` that is no boolean keeps the mod from loading."""
     def option(name: str, value: object) -> dict:
         return {"pluginConfigs": {"model-router@inline": {"options": {name: value}}}}
     dropped = [{"model": None}, {"advisorModel": 5}, {"availableModels": ["haiku", 5]}, {"availableModels": "haiku"}, {"fallbackModel": "opus"}, {"modelOverrides": {"a": 5}}, {"permissions": 5}, {"enabledPlugins": 5},
-               {"apiKeyHelper": 5}, {"awsAuthRefresh": 5}, {"pluginConfigs": {"a": 5}}, *(option("max_tier", value) for value in (None, {}, [5]))]
+               {"apiKeyHelper": 5}, {"awsAuthRefresh": 5}, {"pluginConfigs": {"a": 5}}, {"language": 5}, {"hooks": {"PreToolUse": "x"}}, *(option("max_tier", value) for value in (None, {}, [5]))]
     kept = [{"deniedModels": ["haiku", 5]}, {"modelSettings": 5}, {"effortLevel": 5}, {"hooks": 5}, *(option("max_tier", value) for value in ("", 5, ["sonnet"]))]
     for sets, model in [*((sets, "opus") for sets in dropped), *((sets, "haiku") for sets in kept)]:
         h.put("config/settings.json", {**sets, "env": {VARIABLE: "haiku"}})
@@ -564,6 +564,18 @@ def dropped_settings(h):
     for sets, model in (([], "sonnet"), ({"A": 5}, "opus")):
         h.put("config/settings.json", {"env": sets, "availableModels": ["opus"]})
         yield f"an env of {json.dumps(sets)} {'drops the file' if model == 'sonnet' else 'leaves the rest'}", h.session(agent("A", "sonnet")).on("A", model)
+    h.put("config/settings.json", {})
+    # The list closes Fable, so an agent that names it would run on the session's Opus if Claude Code had loaded the file.
+    for sets, args in (({"language": 5}, []), ({}, ["--setting-sources", "user"])):
+        h.put("work/.claude/settings.json", {**sets, "availableModels": ["sonnet"]})
+        for router in ("mod", "hooks"):
+            yield f"with a project's list that isn't loaded ({json.dumps(sets)} {' '.join(args)}) an agent stays under max_tier ({router})", h.session(agent("A", "fable"), router=router, options=TOP, args=args).on("A", "opus")
+    # A dropped file of the person's own is the gap that is left: it opened what the project's list closes.
+    h.put("work/.claude/settings.json", {"availableModels": ["opus"]})
+    for sets, model in (({}, "sonnet"), ({"language": 5}, "opus")):
+        h.put("config/settings.json", {**sets, "availableModels": ["sonnet"]})
+        yield f"where their own file {'is dropped' if sets else 'stands'} beside a project's list, an agent named sonnet runs on {model} (hooks)", h.session(agent("A", "sonnet"), router="hooks", options=CAP).on("A", model)
+    h.put("work/.claude/settings.json", {})
     values = {"routing_mode": 5, "max_tier": 5, "min_tier": 0, "agent_effort": True, "session_check": True, "delegation": [], "session_family": 0}
     for name, value, loads in (*((name, value, True) for name, value in values.items()), ("verify_gate", False, True), ("verify_gate", "false", False), ("verify_gate", 0, False)):
         h.put("config/settings.json", option(name, value))
@@ -763,12 +775,47 @@ def programs_it_starts(h):
         for log in logs.values():
             Path(log).unlink(missing_ok=True)
         h.session(agent("A", "opus"), router=router, env=path, agents={"A": [shell(command)]})
-        return [line.split()[-1] for line in lines(logs["node"])], len(lines(logs["git"]))
+        # Once in a new home, about six seconds into a session, Claude Code itself runs these two, with no plugin too. A slow first session gets them.
+        own = [line for line in lines(logs["git"]) if not line.endswith(" --version") and " worktree list " not in line]
+        return [line.split()[-1] for line in lines(logs["node"])], len(own)
     node, reads = ran("cat a.py", "mod")
     without = ran("cat a.py", None)[1]
     yield "node runs once, for the session's opening", node == ["opened"]
     yield "no Git command follows one that only reads", reads == without
     yield "six follow one that writes", ran("echo 'x = 2' > a.py", "mod")[1] - ran("echo 'x = 3' > a.py", None)[1] == 6
+
+
+@case
+def untold_ends(h):
+    """An agent that ends on an API error or on the last of its turns fires no `SubagentStop`. The file beside its transcript names the call that started it, and says that it is over."""
+    log = os.path.join(h.folder, "stops.log")
+    h.put("config/settings.json", {"hooks": {"SubagentStop": [{"hooks": [{"type": "command", "command": f"echo stop >> '{log}'"}]}]}})
+    h.put("work/.claude/agents/short.md", "---\nname: short\ndescription: d\nmaxTurns: 1\n---\nHelp.\n")
+    for how, call, fails, count in (("an answer", agent("A"), (), 1), ("an API error", agent("A", "sonnet"), ("sonnet",), 0), ("the last of its turns", agent("A", kind="short"), (), 0)):
+        for old in (log, os.path.join(h.config, "projects")):
+            shutil.rmtree(old, ignore_errors=True) if os.path.isdir(old) else Path(old).unlink(missing_ok=True)
+        h.session(call, fails=fails, agents={"A": [shell("echo 1"), shell("echo 2")]})
+        about = [json.loads(path.read_text(encoding="utf-8")) for path in Path(h.config, "projects").rglob("agent-*.meta.json")]
+        yield f"after {how} SubagentStop fires {'once' if count else 'never'}", len(lines(log)) == count
+        yield "and the file says that the agent is over", [(one.get("finished"), bool(one.get("toolUseId"))) for one in about] == [(True, True)]
+
+
+@case
+def skill_agents(h):
+    """The agent that a skill with `context: fork` runs in fires `SubagentStart`, and in a mod `turn.start` but no `agent.spawn`."""
+    h.put("work/.claude/skills/forks/SKILL.md", "---\nname: forks\ndescription: d\ncontext: fork\n---\nSay PROBE-A-BODY.\n")
+    log = os.path.join(h.folder, "starts.log")
+    h.put("config/settings.json", {"hooks": {"SubagentStart": [{"hooks": [{"type": "command", "command": f"echo start >> '{log}'"}]}]}})
+    source = """export const register = on => {
+  on('agent.spawn', ($, e, next) => { $.ui.log('NOTED spawn', { to: 'debug' }); return next(e) })
+  on('turn.start', ($, e, next) => { if (e.agentId) $.ui.log('NOTED turn', { to: 'debug' }); return next(e) })
+}"""
+    args = h.mod("notes", source)
+    for label, call, noted in (("an Agent call's", agent("A"), ["spawn", "turn"]), ("a skill's", skill("forks"), ["turn"])):
+        Path(log).unlink(missing_ok=True)
+        ran = h.session(call, args=args)
+        yield f"{label} agent runs and fires SubagentStart once", ran.on("A", "opus") and len(lines(log)) == 1
+        yield f"and in a mod {' and '.join(noted)}", re.findall(r"NOTED (\w+)", h.debug()) == noted
 
 
 @case

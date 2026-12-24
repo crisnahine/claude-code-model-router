@@ -44,11 +44,23 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 - With the mod, a rule's `level` no longer lowers the effort of an agent under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`. It also lifts one that is on the level's model already with a lower effort saved for it.
 - A project's rule that names a closed or resting model gives way to the next usable one up, as every other choice does. It was dropped.
 - An agent that changes code and runs the check in one command, such as `sed -i … src/app.py && pytest -q`, now brings the ask where that check fails. Nothing was asked before.
-- A check that skipped all its tests no longer counts, nor does one that can't start: `npx tsc` without TypeScript, or a tool that finds no Docker or no Java.
+- A run of pytest, unittest, Jest, Vitest, `node --test`, RSpec or Minitest that skipped all its tests no longer counts as a check. With any other tool such a run still counts as passed. A check that can't start counts no longer either: `npx tsc` without TypeScript, or a tool that finds no Docker or no Java.
+- Where a command hides the exit code of its check, as in `npm test | tail`, only a plain sign of a pass counts. An empty output passes for linters and type checkers alone. It passed for a test runner too, and one that crashed can leave nothing there.
+- A check that an agent runs in the background settles nothing until that agent has read that it passed, whether or not it changed code itself. It covers what stood when it began, and no longer what another agent changed while it ran.
+- A reviewer whose only look at the files failed, that ran out of turns, or that the router stopped no longer counts as a review.
+- A redo of a task that you or Claude went on with by a message climbs from that later run too. It went by the first one.
+- A redo that an agent starts climbs from the effort its own agents really get. In a session above `agent_effort` the mod could take it a step too high.
+- A redo that a new limit puts on a weaker model says that it got less than the last run. It said that the settings allow no more, where another redo would still get more effort.
+- The line that an agent switched models in mid-run names only models that it ran on, and it stays away for an agent that the router stopped.
+- Before a session's first request, `/model-router policy` and `explain` go by the model and the effort in an agent's file. For an agent with a rule's `level` they said `high` where its file says `low`.
+- Where mods are blocked, the work of an agent that failed, was stopped or ran out of turns brings the ask too. Claude Code tells no hook of such an end, so its changes went unseen.
+- Where mods are blocked, the agent of a skill with `context: fork` starts with the skill's own text alone, as with the mod.
+- Where mods are blocked, the policy that `/model-router:route` shows before Claude's first answer names a model only where it is the same in any session.
 - The session check runs `/effort` for the level you picked wherever your settings may have saved it for another version of that model. It left `/effort` out, said the level was set, and the session ran at another.
 - `/model-router` shows the effort that Claude Code really takes from `modelSettings`: that of the version that runs before that of its alias, with `best` for Opus and `opusplan` for Sonnet.
 - The reason for a call says so where the agent's file names a model that Model Router doesn't know. It said that no model is named.
-- Where mods are blocked, a settings file with a wrong value that makes Claude Code drop it, such as `"availableModels": ["opus", 5]`, sets nothing in the hooks either. With `max_tier` such a list could refuse every agent.
+- Where mods are blocked, no limit rests any more on a project's `availableModels` or `modelOverrides`. Claude Code drops a settings file for one wrong value, and `--setting-sources user` leaves a project's out. With `max_tier` at `opus` and such a list, a call that names `fable` ran on Fable. It names your session's model now. Where only the project's settings keep a call inside, it is refused, and the message says so.
+- Where mods are blocked, a file whose `availableModels` holds an entry that is no text, such as `["opus", 5]`, sets nothing in the hooks, as in Claude Code. With `max_tier` such a list could refuse every agent.
 - The word that the mod isn't loaded names a second cause: a `verify_gate` other than `true` or `false`, such as one in quotes. [The guide](docs/GUIDE.md#options) says which values cost more than their option.
 - Where mods are blocked, a call that another hook refused no longer keeps back the word that no check has passed.
 - A redo of an agent whose file or call names an effort gets one step more, as the guide says. In a session at `max` it went from `medium` to `max` at once, as `model-router:implementer` did.

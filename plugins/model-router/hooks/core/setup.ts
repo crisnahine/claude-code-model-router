@@ -72,6 +72,7 @@ export type SetupInput = {
   staysBlocked: boolean // that is Bedrock, Mantle, Foundry or Google Cloud's Agent Platform, where an alias whose pin the lists block runs the conversation's model, and elsewhere the newest version they permit (measured on 2.1.357)
   health: Health
   isAliasOnly?: boolean // the settings hooks' path, which can write nothing but an alias and holds no running request
+  isOwnAlone?: boolean // the project's settings are left out, to see what runs where Claude Code has loaded none of them
 }
 
 /** What the alias of a family runs where the lists name only versions of it. */
@@ -177,11 +178,15 @@ export class Setup {
   /** The registry models the lists leave open to a subagent here. */
   readonly permitted = lazy(() => this.openIn(this.lists))
 
-  /** The lists as they stand without a project's settings. */
-  private readonly ownLists = lazy(() => {
+  /** The settings of a project left out. */
+  private readonly ownLayers = lazy((): Layers => {
     const { project: _, local: __, ...own } = this.input.layers
-    return new Lists(this.reg, own, this.input.ownPins, this.input.staysBlocked)
+    return own
   })
+  /** The lists as they stand without a project's settings. */
+  private readonly ownLists = lazy(() => new Lists(this.reg, this.ownLayers(), this.input.ownPins, this.input.staysBlocked))
+  /** The same machine where Claude Code loaded no settings file of the project's, which no hook is told. The variables of one it did load stand in its own. */
+  readonly withoutProject = lazy(() => new Setup({ ...this.input, layers: this.ownLayers(), isOwnAlone: true }))
   /** The models that only a project's settings close. */
   readonly closedByProject = lazy((): ReadonlySet<string> => new Set([...this.openIn(this.ownLists())].filter(n => !this.permitted().has(n))))
 

@@ -31,7 +31,7 @@ export type Definition = {
   modelUnread?: boolean // a file whose `model` value couldn't be read
   passed?: string | null // the model its file names, passed over since nothing here can place it
   effortUnread?: boolean // the same of its `effort`
-  isLost?: boolean // nothing tells whose file it is, so `source` is only the one that is trusted least
+  isLost?: boolean // nothing tells for sure whose file it is: `source` is the likely one, or with no file found the one that is trusted least
 }
 
 /** Where settings run a name on another family's model than its own: that family, the setting that does it, and for the names a project's settings
