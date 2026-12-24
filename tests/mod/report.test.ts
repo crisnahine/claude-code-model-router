@@ -159,7 +159,7 @@ test('the policy shows where the user\'s own setting for unnamed calls runs them
   assert.match(text, /else on CLAUDE_CODE_SUBAGENT_MODEL, else on sonnet at high effort, which your model-router\.json gives where the conversation's own is stronger, else on its conversation's own\./)
   // A standard level the person moved stands in for that setting, and it can leave the effort open.
   assert.match(policyText(setup({}, undefined, { user: { levels: { standard: { needs: 1, effort: null } } } }), []), /, else on haiku, which your model-router\.json gives where /)
-  assert.match(text, /\nName your own model for a design/)
+  assert.match(text, /\nFor a design [^\n]*, name your own model, /)
 })
 
 test('a dry run says what a call would run on and why', () => {

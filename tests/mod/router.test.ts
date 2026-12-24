@@ -296,7 +296,7 @@ test('a failure of an exact version, or of a model a project\'s settings chose, 
 test('the Agent tool\'s own description holds the rule for choosing a model, and an agent brings no word of it', async () => {
   const { described, agent, engine } = await play()
   const text = await described('Agent')
-  assert.match(text, /^What Agent does\.\n\n## Which model\n\n[^]*- `haiku`: [^]*- `sonnet`: [^]*Leave `model` out for a design or review, open research/)
+  assert.match(text, /^What Agent does\.\n\n## Which model\n\n[^]*- `haiku`: [^]*- `sonnet`: [^]*For a design or review and each part of one [^]*, leave `model` out, even where/)
   assert.match(await described('Workflow'), /^What Workflow does\.\n\nIn a script, `agent\(\)` takes `model` by the rule/)
   assert.equal(await described('Bash'), 'What Bash does.')
   engine.tools = engine.tools.filter(name => name !== 'Agent')

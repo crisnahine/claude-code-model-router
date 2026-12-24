@@ -33,7 +33,7 @@ export function guideOf(setup: Setup): string | null {
   const lines = weaker(setup)
   if (!lines.length) return null
   // With the user's `unnamed` setting, a call that names no model runs on that one.
-  const own = reg.data.unnamed ? 'Name your own model' : 'Leave `model` out'
+  const own = reg.data.unnamed ? 'name your own model' : 'leave `model` out'
   // The built-in Explore goes to the weakest model of all, unless the user has a rule for it. A settings hook may write this before anything
   // names the session's model, and the hook that starts Explore is told that.
   const finds = (reg.family(parent) || (isAliasOnly && !parent)) && !setup.hasOldHaiku() && !reg.data.rules.has('Explore') ? ` The built-in \`Explore\` runs on \`${lines[0]![0]}\`, so don't take it for these.` : ''
@@ -48,7 +48,7 @@ export function guideOf(setup: Setup): string | null {
 If the user, CLAUDE.md, a skill or the agent's file names a model, use that one. Otherwise name one of these where it is cheaper than yours and fits the work. Where you would name a cheaper model without this rule, name that one.
 ${lines.map(([name, work]) => `- \`${name}\`: ${work}`).join('\n')}
 
-${own} for ${hasOpus ? 'any other' : 'a'} design or review, open research, a cause nobody has found, work on security or concurrency, and other judgment that no written rule or brief settles: what a weaker model misses there nobody else would see.${runs}${agents}
+For ${hasOpus ? 'any other' : 'a'} design or review and each part of one (a search for defects too, however mechanical), open research, a cause nobody has found, work on security or concurrency, and other judgment that no written rule or brief settles, ${own}, even where you would name a cheaper model: what a weaker model misses there nobody else would see.${runs}${agents}
 
 If an agent's work falls short, send it again with "Redo:" in front of its \`description\` and no \`model\`: it then runs on your own model, or a step up if it already did.`
 }

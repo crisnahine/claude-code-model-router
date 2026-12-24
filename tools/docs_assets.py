@@ -156,7 +156,7 @@ WORKS = [  # the work as the guide in hooks/core/guide.ts has it, the model Clau
      "Files that import a module, invoices still open, a test run and what failed"),
     ("to apply written rules to records or settings, sort by given criteria or answer what given files settle, however much there is to read, or to write, move or fix something to a brief that settles the approach, where tests or a comparison would show a fault", "sonnet", "Sonnet",
      "Claims by a policy, requests into queues, a function to its spec, an upgrade by its notes"),
-    ("design or review, open research, a cause nobody has found, work on security or concurrency, and other judgment that no written rule or brief settles", None, "Your own model",
+    ("design or review and each part of one (a search for defects too, however mechanical), open research, a cause nobody has found, work on security or concurrency, and other judgment that no written rule or brief settles", None, "Your own model",
      "Two designs compared, a security review, a bug nobody can reproduce, advice"),
 ]
 

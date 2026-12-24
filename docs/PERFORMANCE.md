@@ -93,14 +93,14 @@ Every session reads the first three, whether it starts an agent or not. They sta
 | Text | When | Characters |
 | :- | :- | -: |
 | The plugin's five agents: names, descriptions and tools | with the list of agents | 918 |
-| The [guide](GLOSSARY.md#the-plugin) for choosing a model | in the `Agent` tool's description. Without the mod, as a note at the first prompt and after a compaction | 1,264, or 1,032 to 1,296 under `max_tier` |
+| The [guide](GLOSSARY.md#the-plugin) for choosing a model | in the `Agent` tool's description. Without the mod, as a note at the first prompt and after a compaction | 1,376, or 1,144 to 1,408 under `max_tier` |
 | The line on scripts | in the `Workflow` tool's description (mod only) | 103 |
 | Start note, read by the agent | as an agent starts | 772 for `general-purpose` (183 with `verify_gate` off), 183 for `Explore` and `Plan`, 81 for others, none for the plugin's own |
 | Ask for a check | once for each batch of code an agent changed and nothing checked, before the turn ends | 522 |
 | No check has passed | once for each batch, beside the agent's report | 161 |
 | Files an agent's shell changed | beside the report | about 220 and the names, eight at most |
 | Delegation note (mod only) | once in a conversation, with `delegation` at `on`, in a [long turn](ARCHITECTURE.md#what-claude-is-told) | 881 |
-| The guide once it changed | at the next prompt after `/model`, a new limit, or `/model-router on` or `off` | 1,422, or 1,454 under `max_tier: opus`, or 168 where none holds any more |
-| `/model-router:route` | when you type it | 6,382, and 2,463 of policy |
+| The guide once it changed | at the next prompt after `/model`, a new limit, or `/model-router on` or `off` | 1,534, or 1,566 under `max_tier: opus`, or 168 where none holds any more |
+| `/model-router:route` | when you type it | 6,488, and 2,575 of policy |
 
 The guide isn't there [where Claude has nothing to choose](ARCHITECTURE.md#what-claude-is-told), as in a session on Haiku. With `routing_mode` at `off`, Claude reads only the list of agents, and `/model-router:route` when you type it.

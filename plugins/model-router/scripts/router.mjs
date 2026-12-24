@@ -1553,7 +1553,7 @@ function guideOf(setup) {
   if (mode !== "auto" || force || subagentModel && subagentModel.toLowerCase() !== "inherit") return null;
   const lines = weaker(setup);
   if (!lines.length) return null;
-  const own2 = reg.data.unnamed ? "Name your own model" : "Leave `model` out";
+  const own2 = reg.data.unnamed ? "name your own model" : "leave `model` out";
   const finds = (reg.family(parent) || isAliasOnly && !parent) && !setup.hasOldHaiku() && !reg.data.rules.has("Explore") ? ` The built-in \`Explore\` runs on \`${lines[0][0]}\`, so don't take it for these.` : "";
   const runs2 = reg.data.unnamed ? "" : ` An agent type with no model of its own, such as \`general-purpose\`, then runs on yours${cap || floor ? ", within the limits the user set" : ""}.${finds}`;
   const hasOpus = lines.some(([name]) => name === "opus");
@@ -1564,7 +1564,7 @@ function guideOf(setup) {
 If the user, CLAUDE.md, a skill or the agent's file names a model, use that one. Otherwise name one of these where it is cheaper than yours and fits the work. Where you would name a cheaper model without this rule, name that one.
 ${lines.map(([name, work]) => `- \`${name}\`: ${work}`).join("\n")}
 
-${own2} for ${hasOpus ? "any other" : "a"} design or review, open research, a cause nobody has found, work on security or concurrency, and other judgment that no written rule or brief settles: what a weaker model misses there nobody else would see.${runs2}${agents}
+For ${hasOpus ? "any other" : "a"} design or review and each part of one (a search for defects too, however mechanical), open research, a cause nobody has found, work on security or concurrency, and other judgment that no written rule or brief settles, ${own2}, even where you would name a cheaper model: what a weaker model misses there nobody else would see.${runs2}${agents}
 
 If an agent's work falls short, send it again with "Redo:" in front of its \`description\` and no \`model\`: it then runs on your own model, or a step up if it already did.`;
 }
