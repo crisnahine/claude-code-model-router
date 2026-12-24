@@ -26,7 +26,7 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 - **The guide draws its line by what settles the work.**
   - Haiku finds one thing, reads out what plainly stands in a few files or pages, and runs checks.
   - Sonnet finds or lists every one of something, applies written rules, sorts by given criteria, answers what given files settle and checks a stated figure or quote against its source. It writes, moves or fixes something to a brief that settles the approach, as before.
-  - Everything else stays on your session's model: designs, reviews and each part of one, the question whether a finding is real, open research, a cause nobody has found, security and concurrency.
+  - Everything else stays on your session's model: designs, reviews and each part of one, the question whether a finding is real, open research, a cause nobody has found, a test suite that must catch faults nobody has seen yet, security and concurrency. Tests that come with a fix or a feature stay with that work.
   - In a Fable session all of that now goes to Opus, and Fable keeps only work that one agent carries for hours by itself. Before, Opus got what was routine.
 - **The guide only moves work to cheaper models.** Where Claude would have named a cheaper one without it, that one stands, but not for judgment, and never Haiku for a list that must be complete.
 - **A second try takes the step that solves more on the published tests.**

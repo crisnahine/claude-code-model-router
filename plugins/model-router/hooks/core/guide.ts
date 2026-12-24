@@ -54,7 +54,7 @@ export function guideOf(setup: Setup): string | null {
 If the user, CLAUDE.md, a skill or the agent's file names a model, use that one. Otherwise ${hasOpus ? 'name one of these where it is cheaper than yours and fits the work' : `${own}, unless one of these is cheaper than yours and fits the work`}. Where you would name a cheaper model anyway, do${isHaiku ? ', but never `haiku` for a list that must be complete' : ''}.
 ${lines.map(([name, work]) => `- \`${name}\`: ${work}`).join('\n')}
 
-For a design or review and each part of one (a search for defects too, however mechanical, and whether a finding is real), open research, a cause nobody has found, work on security or concurrency, and any judgment that no written rule or brief settles, ${hasOpus ? 'name `opus`' : own}, even where you would name a cheaper one: what a weaker model misses there nobody else would see.${then}
+For a design or review and each part of one (a search for defects too, however mechanical, and whether a finding is real), open research, a cause nobody has found, a test suite that must catch faults nobody has seen yet, work on security or concurrency, and any judgment that no written rule or brief settles, ${hasOpus ? 'name `opus`' : own}, even where you would name a cheaper one: what a weaker model misses there nobody else would see.${then}
 
 If an agent's work falls short, send it again with "Redo:" in front of its \`description\` and no \`model\`: the router gives it a stronger model or more effort.`
 }
