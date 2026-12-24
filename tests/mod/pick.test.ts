@@ -93,6 +93,21 @@ test('a rule\'s level lifts an agent already on its model whose saved effort is 
   assert.deepEqual([gateway('low'), gateway('medium'), gateway('high')], ['medium', 'medium', null], 'on a model that nothing places')
 })
 
+test('the effort the settings hooks write for a rule\'s level is no more than the agent may run at without it', () => {
+  const at = (level: string, more: Machine, ask: Ask = {}) => call({ isAliasOnly: true, options: { agent_effort: 'session' }, own: { agents: { mine: { level } } }, ...more }, { agent: 'mine', ...ask })
+  const saved = at('complex', { effort: 'low', user: { modelSettings: { opus: { effortLevel: 'xhigh' } } } })
+  assert.deepEqual([saved.ran, saved.effort], ['opus', 'high'], 'the session runs that very version at low, so what is saved for it counts for nothing')
+  const mate = (kind: Ask['kind']) => at('standard', { effort: 'xhigh', turn: 'xhigh' }, { kind, model: 'sonnet' }).effort
+  assert.deepEqual([mate('teammate'), mate('subagent')], ['medium', null], 'a teammate doesn\'t take the turn\'s effort, which stands over the level\'s')
+  assert.match(at('complex', { effort: 'xhigh' }, { model: 'sonnet' }).reason, /; at least the session's xhigh on its own model$/)
+})
+
+test('a project\'s agent file may name a model that its model-router.json adds, and a call that names it is routed as one of that rank', () => {
+  const at = (source: string) => call({ repo: { models: { titan: { strength: 2.5, cost: 1 } } }, own: { agents: { mine: { level: 'complex' } } } }, { agent: 'mine', model: 'titan', file: { source, model: 'titan' } })
+  assert.deepEqual([at('project').ran, at('project').effort], ['opus', 'high'])
+  assert.deepEqual([at('user').sent, /doesn't know \(titan\)/.test(at('user').reason)], [null, true], 'in the person\'s own file it says nothing of what that name stands for')
+})
+
 test('a rule\'s level counts as met only where the effort is sure', () => {
   const own = { agents: { claude: { level: 'complex' } } }
   const at = (machine: Machine, ask: Ask = {}) => runs({ own, ...machine }, { agent: 'claude', ...ask })
