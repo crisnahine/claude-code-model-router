@@ -1,0 +1,107 @@
+// The user's rule `route: false`: what /model-router and the pane say of an agent it names is what the agent's requests go out on.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { play } from './play.ts'
+import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
+
+const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
+const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
+const { explainData, explainText, policyText } = await import('../../plugins/model-router/hooks/core/report.ts')
+const { moreOf, runParts } = await import('../../plugins/model-router/hooks/view/facts.ts')
+const { callParts } = await import('../../plugins/model-router/hooks/view/parts.ts')
+const { textOf } = await import('../../plugins/model-router/hooks/view/marks.ts')
+
+const ALONE = 'a rule in model-router.json leaves this agent alone'
+const ruled = (agent = 'mine', more: object = {}, rest: object = {}) => ({ agents: { [agent]: { route: false, ...more } }, ...rest })
+const file = (head = ''): string => `---\nname: mine\ndescription: Says done.\n${head}---\nSay done.\n`
+
+/** A session where the person's file has `route: false` for an agent whose own file is theirs or a project's (`at`). */
+async function session({ options = {}, at = 'home', head = '', rule, agent = 'mine', ...more }: { options?: Record<string, string>; at?: 'home' | 'repo' | null; head?: string; rule?: object; agent?: string } & Parameters<typeof play>[0] = {}) {
+  const s = await play({ isInteractive: true, options, files: { 'home/.claude/model-router.json': rule ?? ruled(agent), ...(at ? { [`${at}/.claude/agents/mine.md`]: file(head) } : {}) }, ...more })
+  const offer = { agent, description: 'Says done.', source: at === 'repo' ? 'projectSettings' : at ? 'userSettings' : 'built-in', provider: { plugin: 'engine' } }
+  const offers = (): Promise<unknown> => s.fire('agent.offer', offer, async () => ({ isOffered: true }))
+  const run = async (args: string): Promise<string> => (await s.fire('command.run', { command: 'model-router', args })).text
+  const explain = async (input: Record<string, string> = {}): Promise<any> => JSON.parse(await run(`explain --agent ${agent} ${Object.entries(input).map(([key, value]) => `--${key} ${value}`).join(' ')} --json`))
+  const start = (input: object = {}, runs?: string) => s.agent({ subagent_type: agent, ...input }, { kind: { offer }, ...(runs ? { runs: () => runs } : {}) })
+  return { ...s, offers, run, explain, start }
+}
+const familyOf = (model: string | undefined): string | null => /haiku|sonnet|opus|fable/.exec(model ?? '')?.[0] ?? null
+
+test('explain names the model that the requests of an agent with route: false go out on, and the limit that holds them there', async () => {
+  const [most, least] = [(name: string) => `${ALONE}, and max_tier, ${name}, holds each of its requests.`, (name: string) => `${ALONE}, and min_tier, ${name}, holds each of its requests.`]
+  for (const [options, head, input, runs, model, reason] of [
+    [{ max_tier: 'haiku' }, '', { model: 'opus' }, 'claude-opus-5-6', 'haiku', most('haiku')],
+    [{ min_tier: 'sonnet' }, '', { model: 'haiku' }, 'claude-haiku-5-5', 'sonnet', least('sonnet')],
+    [{}, '', { model: 'opus' }, 'claude-opus-5-6', 'opus', `${ALONE}.`],
+    [{ max_tier: 'opus', min_tier: 'sonnet' }, '', { model: 'opus' }, 'claude-opus-5-6', 'opus', `${ALONE}.`],
+    [{ max_tier: 'opus', min_tier: 'sonnet' }, '', { model: 'haiku' }, 'claude-haiku-5-5', 'sonnet', least('sonnet')],
+    [{ max_tier: 'opus', min_tier: 'sonnet' }, '', { model: 'fable' }, 'claude-fable-5-2', 'opus', most('opus')],
+    [{ max_tier: 'haiku', min_tier: 'opus' }, '', {}, 'claude-opus-5-6', 'haiku', most('haiku')], // the cap wins
+    [{ max_tier: 'sonnet' }, 'model: inherit\n', {}, 'claude-opus-5-6', 'sonnet', most('sonnet')],
+    [{ min_tier: 'sonnet' }, 'model: haiku\n', {}, 'claude-haiku-5-5', 'sonnet', least('sonnet')],
+    [{ max_tier: 'sonnet' }, 'model: team-large\n', {}, 'team-large', 'sonnet', most('sonnet')],
+  ] as const) {
+    const s = await session({ options, head })
+    await s.offers()
+    const said = await s.explain(input)
+    const { steps: [step] } = await s.start(input, runs)
+    assert.deepEqual([said.model, said.action, said.reason], [model, 'keep', reason], JSON.stringify([options, head, input]))
+    assert.equal(familyOf(step!.model), said.model, `what goes out: ${JSON.stringify([options, head, input])}`)
+    assert.ok((await s.run(`explain --agent mine${input && 'model' in input ? ` --model ${input.model}` : ''}`)).startsWith(`\`mine\` runs on **${model}**, at the effort Claude Code sets. The router leaves the call as it is.\nWhy: ${reason}\n`))
+  }
+})
+
+test('the pane and the line under the call name the limit that holds an agent with route: false, and not a move after the call', async () => {
+  const shown = async (options: Record<string, string>, input: object, runs: string): Promise<string[]> => {
+    const s = await session({ options })
+    const { id } = await s.start(input, runs)
+    await s.rest()
+    const [view, board] = [await s.state.get('model-router.routes') as any, await s.state.get('model-router.board') as any]
+    const agent = board.agents.find((one: any) => one.id === id)
+    const [line, pane] = [callParts(view.routes[agent.call], 'app'), runParts(agent, { view, look: 'app' } as any)].map(parts => textOf(parts).replaceAll('\u00a0', ' ').split(' · ').slice(0, 2).join(' · '))
+    return [line!, pane!, moreOf(agent, { view } as any)[0]!]
+  }
+  const alone = 'A rule in model-router.json leaves this agent alone'
+  assert.deepEqual(await shown({ max_tier: 'haiku' }, { model: 'opus' }, 'claude-opus-5-6'), ['Haiku · from Opus: your limit is Haiku', 'Haiku · from Opus: your limit is Haiku', `${alone}, and max_tier, haiku, holds each of its requests.`])
+  assert.deepEqual((await shown({ min_tier: 'sonnet' }, { model: 'haiku' }, 'claude-haiku-5-5'))[0], 'Sonnet · from Haiku: your minimum is Sonnet')
+  assert.deepEqual(await shown({ max_tier: 'opus' }, { model: 'opus' }, 'claude-opus-5-6'), ['Opus 5.6 · a rule leaves it alone', 'Opus 5.6 · a rule leaves it alone', `${alone}.`])
+})
+
+const setup = (options: object, { model = 'claude-opus-5-6', settings = {}, env = {}, isAliasOnly = false, rule = ruled() }: { model?: string; settings?: object; env?: Record<string, string>; isAliasOnly?: boolean; rule?: object } = {}) =>
+  new Setup({ ...worldOf({ files: { shipped, user: rule }, options: { ...options }, env: new Map(Object.entries(env)), marks: {}, now: 1_790_000_000_000,
+    settings: { policy: {}, user: {}, project: {}, local: {}, flag: {}, ...settings } }).from({ parent: model, nested: false, sessionModel: model }), isAliasOnly })
+const call = (agent: string, definition: object, toolInput: object = {}, more: object = {}) => ({ agent, toolInput: { ...toolInput }, definition: { name: agent, ...definition }, kind: 'subagent' as const, sessionEffort: null, spawnerEffort: null, turnEffort: null,
+  managed: new Set<string>(), policyUnread: false, projectPins: new Set<string>(), asked: [], last: null, unread: [], ...more })
+const user = { source: 'user' }
+
+test('the policy holds an agent with route: false to the limits, but not where the settings hooks run, which hold no request', () => {
+  const row = (made: InstanceType<typeof Setup>, one: ReturnType<typeof call>): string => new RegExp(`^\\| ${one.agent} \\| (.*) \\|$`, 'm').exec(policyText(made, call('', {}), [one]))![1]!
+  assert.equal(row(setup({ max_tier: 'sonnet' }), call('mine', user)), 'sonnet | as Claude Code sets it')
+  assert.equal(row(setup({ max_tier: 'sonnet' }), call('mine', { ...user, model: 'opus', effort: 'low' })), 'sonnet | low', 'the request keeps its effort')
+  assert.equal(row(setup({ max_tier: 'sonnet' }, { isAliasOnly: true }), call('mine', user)), 'opus | as Claude Code sets it')
+  assert.equal(row(setup({ max_tier: 'sonnet', routing_mode: 'off' }), call('mine', user)), 'opus | as Claude Code sets it')
+  const closed = setup({ max_tier: 'haiku' }, { settings: { user: { availableModels: ['opus', 'sonnet'] } } })
+  assert.equal(row(closed, call('mine', user)), 'stopped at its first request | as Claude Code sets it')
+  assert.match(explainText(closed, call('mine', user)), /^`mine` starts and is stopped before its first request\. The router leaves the call as it is\.\nWhy: a rule .* alone, but no model is sure to run inside max_tier, haiku, here, so the router stops the agent before its first request\.\n/)
+  assert.deepEqual([explainData(closed, call('mine', user)).model, explainData(closed, call('mine', user)).action], [null, 'keep'])
+})
+
+test('where nothing tells the model of an agent with route: false, explain names one only where the limits leave no other', () => {
+  const unread = { ...user, unread: true }
+  const says = (options: object, definition: object = unread, agent = 'mine', more = {}): unknown[] => {
+    const { model, reason } = explainData(setup(options, { rule: ruled(agent), ...more }), call(agent, definition))
+    return [model, reason.replace(`${ALONE}, and `, '')]
+  }
+  assert.deepEqual(says({ max_tier: 'haiku' }), ['haiku', 'max_tier, haiku, holds each of its requests.'])
+  assert.deepEqual(says({ max_tier: 'sonnet', min_tier: 'sonnet' }), ['sonnet', 'max_tier, sonnet, and min_tier, sonnet, hold each of its requests.'])
+  assert.deepEqual(says({ max_tier: 'sonnet' }), [null, 'max_tier, sonnet, holds each of its requests.'])
+  assert.deepEqual(says({}), [null, `${ALONE}.`])
+  // Under Fable, Claude Code runs Explore on Opus or on Fable, by how the person connects.
+  const [builtin, fable] = [{ source: 'builtin' }, { model: 'claude-fable-5-2' }]
+  assert.deepEqual(says({ max_tier: 'sonnet' }, builtin, 'Explore', fable), ['sonnet', 'max_tier, sonnet, holds each of its requests.'])
+  assert.equal(says({ max_tier: 'fable' }, builtin, 'Explore', fable)[0], null)
+  // A model that managed settings set stands over the limits.
+  const forced = setup({ max_tier: 'sonnet' }, { env: { CLAUDE_CODE_SUBAGENT_MODEL: 'opus', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } })
+  assert.equal(explainData(forced, call('mine', user)).model, 'sonnet')
+  assert.equal(explainData(forced, call('mine', user, {}, { managed: new Set(['CLAUDE_CODE_SUBAGENT_MODEL']) })).model, 'opus')
+})

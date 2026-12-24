@@ -26,7 +26,7 @@ const movedText = (model: string, bySession: boolean): string => {
 
 /** The hold for one request. Under a user limit each is held; with none, only one Claude Code moved off the agent's first model to one
  *  stronger than the session's, along a fallback chain a project's settings set. */
-export function holdStep(setup: Setup, { layers, theirs, around }: World, step: Request): Hold {
+export function holdStep(setup: Setup, { layers, theirs, around }: Pick<World, 'layers' | 'theirs' | 'around'>, step: Request): Hold {
   const { reg, input: { options, sessionModel } } = setup
   const placed = (model: string | null): string | null => {
     const family = reg.family(model)

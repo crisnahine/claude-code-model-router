@@ -226,7 +226,7 @@ It gives the model, why, the effort, and once the agent has run, its time and co
 | it only finds and reads | The built-in Explore went to Haiku |
 | its conversation's model | It runs on the model of the conversation that started it |
 | Claude Code's own choice | Explore in a Fable session, where `haiku` is an older version. Claude Code runs it on Opus or on Fable, by how you connect |
-| your limit is Opus, your minimum is Sonnet | `max_tier` or `min_tier` moved the call there |
+| your limit is Opus, your minimum is Sonnet | `max_tier` or `min_tier` moved the call there, or the requests of an agent that a rule leaves alone |
 | not allowed here | `availableModels` or `deniedModels` closes that model |
 | your minimum can't be held here | No model from `min_tier` up is open to this agent |
 | no other model is allowed here | Model lists close every model a call can name, so the call stays as it is |

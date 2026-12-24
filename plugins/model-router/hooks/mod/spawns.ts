@@ -7,6 +7,7 @@ import type { Call, Routed } from '../core/call'
 import { startNote } from '../core/notes'
 import { lastRun, started } from '../core/records'
 import type { Setup } from '../core/setup'
+import { sparedRun } from '../core/spared'
 import { holdStep } from '../core/steps'
 import { called } from '../core/usage'
 import type { Route } from '../view/ladder'
@@ -125,9 +126,10 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
         runs: e.workflow ? book.runs : started(book.runs, agentId, { ...run, task: taskOf(call.agent, call.toolInput) }) }))
     }
     // The view comes last, so where it fails nothing of the routing's own is lost.
-    const why = whyOf(decision)
-    const route: Route = { ...(run.model ? { model: run.model } : {}), ...(decision.was ? { was: decision.was } : {}),
-      ...(run.effort ? { effort: run.effort } : {}), ...(why ? { why } : {}), reason: decision.reason }
+    const spared = sparedRun(setup, call, routed, done.deny === undefined ? done.model : undefined)
+    const [ends, why] = [spared ? spared.model : run.model, whyOf(spared ?? decision)]
+    const route: Route = { ...(ends ? { model: ends } : {}), ...(decision.was ? { was: decision.was } : {}),
+      ...(run.effort ? { effort: run.effort } : {}), ...(why ? { why } : {}), reason: spared?.reason ?? decision.reason }
     if (id) remember(desk.routes, id, route)
     if (agentId && id) remember(desk.calls, agentId, id)
     else if (agentId) remember(desk.stages ??= new Map(), agentId, route)

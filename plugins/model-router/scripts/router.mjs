@@ -4598,6 +4598,109 @@ var variable = ({ input: { options } }) => (options.effortLevel ?? "").toLowerCa
 var isAuto = (setup) => ["auto", "unset"].includes(variable(setup));
 var isPinned = (setup) => isEffort(variable(setup)) || isAuto(setup);
 
+// hooks/core/steps.ts
+var SETTING = "availableModels, deniedModels, an ANTHROPIC_DEFAULT_*_MODEL variable or modelOverrides";
+var NOWHERE = `Model Router: no model runs at or under max_tier here, since ${SETTING} rules each tier out, so this agent stopped. Ask the user to change that setting or max_tier in ${OPTIONS}.`;
+var movedText2 = (model, bySession) => {
+  const name = isPlain(model) ? model : "another model";
+  return bySession ? `Model Router stopped this agent before its next request: a fallbackModel chain a project's settings set moved it to ${name}, which is stronger than this session's model. Start it again, or ask the user to review that chain.` : `Model Router stopped this agent before its next request: Claude Code moved it to ${name} after the model it began on failed or was refused, and that is outside the max_tier or min_tier the user set. Start it again naming a model inside them, or ask the user to change max_tier or min_tier in ${OPTIONS}.`;
+};
+function holdStep(setup, { layers, theirs, around: around2 }, step2) {
+  const { reg, input: { options, sessionModel } } = setup;
+  const placed2 = (model2) => {
+    const family = reg.family(model2);
+    return (family && reg.trusted(family) ? family : null) ?? setup.placed(model2, !!model2 && model2 === sessionModel);
+  };
+  const own2 = !!(options.cap || options.floor);
+  const isMoved = own2 && step2.again || step2.first !== null && step2.first !== step2.model;
+  if (!own2 && !(isMoved && theirs.fallback)) return null;
+  const session = own2 ? null : reg.family(sessionModel) ?? setup.placed(sessionModel, true);
+  const pins = [[VARIABLE, options.subagentModel], [WORKFLOW, options.workflowModel]];
+  if (pins.some(([name, value]) => value && placed2(value) === placed2(step2.model) && (around2.managed.has(name) || around2.policyUnread && !around2.projectPins.has(name)))) return null;
+  const [cap, floor] = own2 ? [options.cap, options.floor] : [session, null];
+  const tiers = reg.byStrength().filter((name) => reg.trusted(name));
+  const under3 = (name) => !cap || !reg.stronger(name, cap);
+  const fits = (name) => under3(name) && !(floor && reg.stronger(floor, name));
+  const { runs: runs2, movedBy, unranked } = setup.byVariable();
+  const aim = (model2) => {
+    const [id, top] = [bare(model2), reg.strongest(tiers)];
+    const family = placed2(model2) ?? (under3(top) && setup.unrankable().has(id) ? tiers.find((name) => !fits(name)) : options.cap && top);
+    if (!family) return null;
+    const ran2 = [id, reg.data.aliases.get(id)].map((name) => runs2.get(name ?? "")).find((found) => found) ?? family;
+    if (fits(ran2)) return null;
+    const best = (names) => [true, false].flatMap((isWell) => names.filter((name) => setup.rests(name) !== isWell));
+    const inside = tiers.filter(fits);
+    return under3(ran2) ? { to: best(inside), isOver: false } : { to: [...best(inside.reverse()), ...best(tiers.filter((name) => under3(name) && !fits(name)).reverse())], isOver: true };
+  };
+  const goes = aim(step2.model);
+  if (!goes) return null;
+  const open3 = (names) => {
+    for (const name of names) {
+      const found = setup.stepName(name, cap, floor);
+      if (found) return found;
+    }
+    return null;
+  };
+  if (!isMoved) {
+    const model2 = open3(goes.to);
+    if (model2) return { model: model2 };
+    const own3 = tiers.find((name) => setup.permitted().has(name) && (goes.isOver ? under3(name) && runs2.has(name) : fits(name) && unranked.has(name)));
+    const [to, by] = [unranked, movedBy].map((found) => found.get(own3 ?? ""));
+    if (!own3 || !to) return goes.isOver ? { answer: NOWHERE } : null;
+    return { answer: `Model Router: ${goes.isOver ? `max_tier is ${cap}` : `min_tier is ${floor}`}, and ${by} in this folder's settings runs ${own3} on ${unrankedText(to)}, so no model is sure to run at or ${goes.isOver ? "under" : "above"} it and this agent stopped. Ask the user ${rankIt(own3, by)}` };
+  }
+  const began = step2.first ?? step2.model;
+  const spent = [placed2(began), placed2(step2.sent) ?? (own2 ? aim(began)?.to[0] : null)];
+  const chain = PRECEDENCE.map((source) => layers[source]?.fallback).find((models) => models) ?? [];
+  const model = open3([...new Set(chain.map(placed2))].filter((name) => !!name && !spent.includes(name) && fits(name)));
+  return model ? { model } : { answer: movedText2(step2.model, !own2) };
+}
+
+// hooks/core/spared.ts
+var ANY = "a-name-no-family-has";
+function sparedRun(setup, call, { facts, decision }, model) {
+  const { reg, input: { parent, sessionModel, layers, isAliasOnly, options: { cap, floor } } } = setup;
+  if (decision.because?.kind !== "spared" || isAliasOnly || !(cap || floor)) return null;
+  const found = surelyDecided(reg, facts, setup.settings(), call.toolInput.model);
+  const named2 = model ?? (found?.name === SESSION ? parent : reg.has(found?.ran) ? `claude-${found.ran}` : found?.name);
+  const asks = named2 ? [named2] : (builtInModel(reg, facts) === null ? ["opus", "fable"] : [...reg.names, ANY]).map((name) => name === ANY ? name : `claude-${name}`);
+  const ends = asks.map((asked) => {
+    const from2 = reg.family(asked) ?? setup.placed(asked, asked === sessionModel);
+    const held2 = holdStep(setup, { layers, theirs: {}, around: call }, { model: asked, first: null, sent: null, again: false });
+    if (!held2 || "answer" in held2) return { from: from2, to: held2 ? null : from2, isMoved: !!held2 };
+    const moves = setup.byVariable();
+    return { from: from2, to: runsAs(reg, { runs: moves.runs, byVariable: moves }, held2.model) ?? setup.placed(held2.model), isMoved: true };
+  });
+  const [{ from, to, isMoved }] = ends;
+  if (named2 && !isMoved) return null;
+  const [most, least] = [cap && `max_tier, ${cap},`, floor && `min_tier, ${floor},`];
+  if (named2 && !to) {
+    return { model: null, isStopped: true, because: { kind: "none" }, reason: `${decision.reason}, but no model is sure to run inside ${[most, least].filter(Boolean).join(" and ")} here, so the router stops the agent before its first request` };
+  }
+  const isRaised = !cap || !!floor && !!from && reg.stronger(to, from);
+  const holds = named2 ? [isRaised ? least : most] : [most, least].filter(Boolean);
+  return {
+    model: ends.every((end) => end.to === to) ? to : null,
+    isStopped: false,
+    because: !named2 ? decision.because : isRaised ? { kind: "floor", on: floor } : { kind: "cap", on: cap },
+    reason: `${decision.reason}, and ${holds.join(" and ")} ${holds.length > 1 ? "hold" : "holds"} each of its requests`
+  };
+}
+function endOf(setup, call, routed3) {
+  const { decision } = routed3;
+  const { action, level, effort } = decision;
+  const spared = sparedRun(setup, call, routed3);
+  return {
+    action: decision.isHeld ? "rewrite" : action,
+    level,
+    effort,
+    model: action === "deny" ? null : spared ? spared.model : decision.model || decision.was,
+    reason: spared?.reason ?? decision.reason,
+    isChanged: isChanged(decision),
+    isStopped: !!spared?.isStopped
+  };
+}
+
 // hooks/core/report.ts
 var variableModel = ({ subagentModel }) => subagentModel && subagentModel.toLowerCase() !== "inherit" ? plain(subagentModel) : null;
 var CONVERSATIONS = "its conversation's own model";
@@ -4658,10 +4761,11 @@ function policyText(setup, about, agents) {
     "| A call that names no model, to | Runs on | Effort |",
     "| :- | :- | :- |",
     ...agents.map((call) => {
-      const { facts, decision: { action, model, was, effort } } = routeCall(setup, call);
-      const own2 = effort ? null : inFile(setup, call, model ?? was);
-      const unknown = surelyDecided(reg, facts, setup.settings(), call.toolInput.model)?.ran === SESSION ? "its conversation's model" : AS_IS;
-      return `| ${plain(call.agent)} | ${action === "deny" ? "refused" : model ?? was ?? unknown} | ${effort ?? own2?.effort ?? AS_IS}${own2?.held ? ` (${own2.held})` : ""} |`;
+      const routed3 = routeCall(setup, call);
+      const { action, model, effort, isStopped } = endOf(setup, call, routed3);
+      const own2 = effort ? null : inFile(setup, call, model);
+      const unknown = surelyDecided(reg, routed3.facts, setup.settings(), call.toolInput.model)?.ran === SESSION ? "its conversation's model" : AS_IS;
+      return `| ${plain(call.agent)} | ${action === "deny" ? "refused" : isStopped ? "stopped at its first request" : model ?? unknown} | ${effort ?? own2?.effort ?? AS_IS}${own2?.held ? ` (${own2.held})` : ""} |`;
     }),
     ...isOn ? ["", "| A rule's level | Lifts a call to | At least at |", "| :- | :- | :- |", ...LEVELS.map((level) => {
       const { model, effort, held: held2 } = atLevel(setup, level);
