@@ -24,7 +24,7 @@ async function afterFailure($: EngineInterface, live: Live, sent: Sent, error: s
   // A project's settings can name a model that isn't there, which says nothing of the family elsewhere.
   const isTheirs = found.setup.isTheirs(asked)
   const marks = isTheirs ? found.marks : failed(found.marks, asked, error, now)
-  if (!isTheirs) await mark($, found.server, before => failed(before, asked, error, now))
+  if (!isTheirs) void mark($, found.server, before => failed(before, asked, error, now))
   const offer = offerAfter(withMarks(found, marks, now), call, asked)
   return offer ? [offer] : []
 }
@@ -36,7 +36,7 @@ async function judge($: EngineInterface, live: Live, sent: Sent, ranAs: string, 
   const { setup, server, now } = await look($, live)
   const family = setup.reg.family(ranAs, false)
   if (!family || setup.isTheirs(asked) || models.some(model => (setup.reg.family(model) ?? family) !== family)) return
-  await mark($, server, marks => ran(marks, sent, ranAs, family, now))
+  void mark($, server, marks => ran(marks, sent, ranAs, family, now))
 }
 
 /** What waits to be said to the main conversation, beside a call's answer. */
@@ -73,7 +73,9 @@ export async function afterReport($: EngineInterface, live: Live, text: string):
   if (!report || !call || !sent) return []
   live.sent.delete(call)
   if (report.error !== null) return afterFailure($, live, sent, report.error)
-  if (report.isDone && sent.ranAs) await judge($, live, sent, sent.ranAs, loopOf(live, sent.agentId ?? report.agent).models)
+  const { models } = loopOf(live, sent.agentId ?? report.agent)
+  // Claude Code can have fallen back to another version than the one its call named as it started.
+  if (report.isDone && sent.ranAs) await judge($, live, sent, models.at(-1) ?? sent.ranAs, [sent.ranAs, ...models])
   return []
 }
 

@@ -888,6 +888,12 @@ test('where no model from the floor up is open, a call says so whether or not it
     assert.deepEqual([at(ask).ran, /; the floor the user set \(opus\) could not be held/.test(at(ask).reason)], ['sonnet', true], JSON.stringify(ask))
     assert.doesNotMatch(at(ask, {}).reason, /floor/)
   }
+  // Only what the lists leave above the bound is inside the floor.
+  const deny = (ask: Ask) => call({ session: 'sonnet', policy: { deniedModels: ['opus'] }, options: { min_tier: 'opus' } }, ask).deny
+  assert.equal(deny({ description: 'Redo: x', last: { level: 'lookup', model: 'sonnet', effort: 'max' } }), deny({}))
+  assert.equal(deny({ model: 'haiku' }), "Model Router: availableModels and deniedModels close opus, and leave nothing open from the min_tier the user set (opus) up to opus, the most this call may run on, so general-purpose can't start "
+    + '(open inside min_tier: fable). Call it again and name a model that is open inside min_tier, or ask the user to open one in availableModels or deniedModels, '
+    + "or to change min_tier in Model Router's options (/config in a terminal).")
 })
 
 test('an agent Claude Code gives a model of its own stays on it, and one whose model the lists close goes to the variable\'s, else the session\'s', () => {

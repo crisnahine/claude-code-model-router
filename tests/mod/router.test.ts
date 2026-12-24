@@ -215,6 +215,11 @@ test('an agent that Claude Code wakes is held as before where nothing tells how 
   }
 })
 
+test('an agent still at work after /clear has its own agents held too, before the new conversation\'s first prompt', async () => {
+  const s = await inTurn()
+  assert.equal(await s.nested({}, {}, async () => { await s.fire('session.end', { reason: 'clear', sessionId: 's1', resume: {} }) }), 'high')
+})
+
 test('once the turn of a skill that set an effort is over, an agent of a background agent from before it is held again', async () => {
   const s = await inTurn()
   const { id } = await s.agent({}, { background: true })
@@ -508,6 +513,23 @@ test('an answer brings a model back, from an agent in front or one in the backgr
     if (how.background) await report()
     assert.equal((await store.get('health') as any)[USUAL].haiku.fails, fails, JSON.stringify(how))
   }
+})
+
+test('a background agent that Claude Code runs on an older version of its model shows that version, and not the one it was started on', async () => {
+  const { agent, step, store } = await play()
+  const { report } = await agent({ model: 'opus' }, { background: true, runs: () => 'claude-opus-5-6', work: (id: string) => step({ agentId: id, model: 'claude-opus-5' }) })
+  await report()
+  assert.equal((await store.get('health') as any)[USUAL].opus.ranAs, 'claude-opus-5')
+})
+
+test('an agent whose last request failed on a version that Claude Code fell back to shows no effort, since nothing tells it', async () => {
+  const { agent, step, state, rest } = await play({ isInteractive: true })
+  const effort = async (id: string) => { await rest(); return ((await state.get('model-router.board')) as any).agents.find((row: any) => row.id === id).effort }
+  await agent({ model: 'opus' }, { background: true, runs: () => 'claude-opus-5-6', work: async (id: string) => {
+    assert.equal(await effort(id), 'medium')
+    await step({ agentId: id, model: 'claude-opus-5', effort: 'high' }, { answer: '', stopReason: null, usage: null })
+    assert.equal(await effort(id), undefined)
+  } })
 })
 
 test('a report that names no call shows the same of its agent\'s model: one its own agent woke, or one auto mode hands back', async () => {

@@ -152,7 +152,7 @@ A project's `model-router.json` can raise a call and never lower it. Its setting
 
 A call whose `description` starts with "Redo:" climbs from the run it redoes, found by the agent and the rest of the description. The run must have answered in the last 30 minutes, on one model all through. With none on record, the call climbs from what it would have run at unmarked.
 
-1. From a model weaker than the conversation's own, the redo runs on the conversation's. Where that is stronger than the model of the `hardest` level, as Fable is than Opus, it runs on that level's model first. Where a limit or an outage keeps agents off the conversation's, it runs on the strongest usable model under it, one effort step lower where the last run was above `high`.
+1. From a model weaker than the conversation's own, the redo runs on the conversation's. Where that is stronger than the model of the `hardest` level, as Fable is than Opus, it runs on that level's model first. Where a limit or an outage keeps agents off the conversation's, it runs on the strongest usable model under it. In both cases it runs one effort step lower where the last run was above `high`.
 2. There it gets one more step of effort, as long as the last run was below the effort that `climbs` names for its model in `config/models.json`. That is `xhigh` for Opus and `medium` for Haiku and Sonnet, where the published numbers give a stronger model more than they give more effort. A model with no `climbs` counts as `high`.
 3. From that effort up it moves to the next stronger usable model, one effort step lower and never under `medium`. With no `max_tier` that model is no stronger than the bound.
 4. With no stronger model it gets one more effort step, up to `max`. Where no step is left, Claude is told so with the result.
@@ -177,10 +177,10 @@ The mod learns of an agent's changes from its tool calls, the Node.js path from 
 
 | Where | What | How long |
 | :- | :- | :- |
-| `$.state`, key `book` | The conversation's record (`book.ts`) | As long as the transcript |
+| `$.state`, key `book` | The conversation's record (`book.ts`) | As long as the transcript. Claude Code writes it only as a turn ends, so a session killed in mid-turn loses what that turn added |
 | `$.state`, other keys | What the drawings show, what each agent had used as it was last counted, whether the session was asked by the session check, and the notices the person has read | The session |
 | `$.store` | Model health, usage by day, and whether the pane was closed | Usage for 180 days, the rest until replaced |
-| The mod's memory (`live.ts`, `delegation.ts`) | Settings already read, each agent's requests, the files its shell changed, and the delegation count | Until the mod reloads |
+| The mod's memory (`live.ts`, `delegation.ts`, `storage.ts`) | Settings already read, each agent's requests, the files its shell changed, the delegation count, and model health that the store hasn't taken | Until the mod reloads |
 | `sessions/<id>.json` in the plugin's data folder | The session's model and effort, which the hook at a session's start writes beside the mod too where Claude Code names the model there. Where mods are blocked, also the same book and what else one hook has to tell a later one (`Session` in `store.ts`) | 14 days |
 | `sessions/<id>.guard` in the plugin's data folder | An empty file: the shell guard told the person in this session that Node.js is missing or failed | A day where Node.js runs, else about 3 days |
 | `health.json` in the plugin's data folder | The Node.js path's model health, and when the person was last told that the mod isn't running | Until replaced |
@@ -191,7 +191,7 @@ The book belongs to the transcript, so a rewind or a resume brings back an older
 
 A plugin option that changes loads the mod again. Claude still hears then that the work of an agent that goes on needs a check, but not which files its shell had changed before. Where a `/clear` comes too while the agent works, that ask doesn't come, and the agent can lose the effort its call was given.
 
-Sessions and hooks write at the same time. The mod writes with a version and tries again when another write came first. Changes that wait go out together, and a session's end waits for them. The Node.js path takes a lock file and waits 1.5 seconds at most before it goes on without it. A lock that a stopped hook left goes after 1 second. A failed write loses only that change, and no answer depends on it.
+Sessions and hooks write at the same time. The mod writes with a version and tries again when another write came first, but not after an error. Claude Code takes 0.7 seconds to say that a store can't be written, and answers no read of the store before that. So no write holds up Claude, nor does a read behind one: what a run showed of a model counts from memory at once. Changes that wait go out together. The end of a session waits for them until one fails, and a `/clear` doesn't wait. The Node.js path takes a lock file and waits 1.5 seconds at most before it goes on without it. A lock that a stopped hook left goes after 1 second. A failed write loses only that change, and no answer depends on it: what it said of a model stays in memory and goes out with the next such write.
 
 ## Decisions that may surprise you
 

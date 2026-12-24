@@ -10,6 +10,7 @@ const { definitionFor } = await import('../../plugins/model-router/hooks/mod/age
 const { begin, look, loopOf } = await import('../../plugins/model-router/hooks/mod/live.ts')
 const { foldersOf, homes, nothingSeen, readMachine, textOf } = await import('../../plugins/model-router/hooks/mod/machine.ts')
 const { count, mark, marksIn, sweep, usageOf, written } = await import('../../plugins/model-router/hooks/mod/storage.ts')
+const { NO_AGENT } = await import('../../plugins/model-router/hooks/core/usage.ts')
 const { slashed, VARIABLES } = await import('../../plugins/model-router/hooks/core/world.ts')
 
 const NOW = Date.parse('2026-12-23T12:00:00') // noon wherever this runs, since a day of use is the person's own
@@ -95,22 +96,23 @@ test('counts and marks made at once all land, from two sessions too', async () =
   assert.deepEqual(await marksIn($), { 'a:1': { opus: { fails: 2 } }, 'b:2': { opus: { fails: 1 } } })
 })
 
-test('changes that wait behind a write go out as one, and a store that is busy or that others write to is tried again', async () => {
+test('changes that wait behind a write go out as one, again where another session wrote first, and not after an error', async () => {
   const { $, store } = host()
   await count($, NOW, day => ({ ...day }))
-  let [writes, busy] = [0, 3]
+  let [writes, busy, isBroken] = [0, 3, false]
   $.store = { ...store, set: async (...args: [string, unknown, any]) => {
     writes++
-    if (busy-- > 0) {
-      if (busy === 1) throw new Error('no lock in time')
-      await store.set(args[0], await store.get(args[0]))
-    }
+    if (isBroken) throw new Error('EIO')
+    if (busy-- > 0) await store.set(args[0], await store.get(args[0]))
     return store.set(...args)
   } }
   for (let n = 0; n < 40; n++) void count($, NOW, day => ({ ...day, errors: day.errors + 1 }))
   await written()
   assert.equal((await usageOf($, NOW, 1))[0]![1].errors, 40)
   assert.equal(writes, 4)
+  isBroken = true
+  await count($, NOW, day => ({ ...day, errors: 0 }))
+  assert.equal(writes, 5)
 })
 
 test('a store that fails costs the count alone', async () => {
@@ -127,6 +129,10 @@ test('what is damaged in a record counts for nothing and is written over, and th
   const key = (await store.keys())[0]!
   const whole = await store.get(key) as object
   const { noPrice: _, ...lacks } = whole as { noPrice: unknown }
+  const [row, counts] = [{ ...NO_AGENT, calls: 2 }, { opus: 1 }]
+  const damages = { opus: 1, haiku: {}, sonnet: '2', fable: null }
+  await store.set(key, { ...whole, runs: damages, tokens: damages, redos: damages, agents: { Explore: { ...row, levels: damages, efforts: damages, ranOn: damages } } })
+  assert.deepEqual((await usageOf($, NOW, 1))[0]![1], { ...whole, runs: counts, tokens: counts, redos: counts, agents: { Explore: { ...row, levels: counts, efforts: counts, ranOn: counts } } })
   const cases: [unknown, number][] = [[5, 0], ['x', 0], [[], 0], [{}, 0], [{ ...whole, agents: null }, 1], [{ ...whole, agents: [] }, 1], [lacks, 1]]
   for (const [damaged, errors] of cases) {
     await store.set(key, damaged)
@@ -410,7 +416,7 @@ test('a write that other sessions keep beating is tried eight times', async () =
     let left = lost
     $.store = { ...store, set: async (...args: Parameters<typeof store.set>) => (left-- > 0 ? { isSet: false, version: 0 } : store.set(...args)) }
     await mark($, `lost:${lost}`, marks => ({ ...marks, opus: {} }))
-    return `lost:${lost}` in await marksIn($)
+    return `lost:${lost}` in (await store.get('health') as object)
   }
   assert.deepEqual([await landed(7), await landed(8)], [true, false])
 })

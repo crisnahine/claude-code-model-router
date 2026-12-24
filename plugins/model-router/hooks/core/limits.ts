@@ -77,15 +77,15 @@ export function projectAbove(out: Decision, reg: Registry, facts: Facts, pin: Pi
   return true
 }
 
-/** A model the lists close, with nothing usable at or under it: Claude Code would run it on another model, so the spawn is
- *  refused, naming the models a call can name instead. */
-export function refused(out: Decision, { agent, usable }: Facts, model: string | null, bound: string | null): Decision {
-  const closes = model ? `close ${model}, and leave nothing open at or under it` : 'leave nothing open'
-  return denied(out, `availableModels and deniedModels ${closes}`
-    + (bound && model ? ` or above it up to ${bound}` : bound ? ` up to ${bound}` : '')
-    + `, so ${agentName(agent)} can't start (open here: ${usable.join(', ') || 'none'}). `
-    + (usable.length ? 'Call it again and name a model they leave open, or ask' : 'Ask')
-    + ' the user to open one in availableModels or deniedModels.')
+/** A model the lists close, with nothing usable at or under it, or from the user's `floor` up: Claude Code would run it on another model, so the
+ *  spawn is refused, naming the models a call can name instead. */
+export function refused(out: Decision, { agent, usable }: Facts, model: string | null, bound: string | null, floor: string | null = null): Decision {
+  const inside = floor ? 'inside min_tier' : 'here'
+  return denied(out, `availableModels and deniedModels ${model ? `close ${model}, and ` : ''}leave nothing open`
+    + (floor ? ` from the min_tier the user set (${floor})` : model ? ` at or under it${bound ? ' or above it' : ''}` : '') + (bound ? ` up to ${bound}` : '')
+    + `, so ${agentName(agent)} can't start (open ${inside}: ${usable.join(', ') || 'none'}). `
+    + (usable.length ? `Call it again and name a model that is open ${inside}, or ask` : 'Ask')
+    + ` the user to open one in availableModels or deniedModels${floor ? `, or to change min_tier in ${OPTIONS}` : ''}.`)
 }
 
 /** The force variable runs a model the registry can't place: the user's own is kept, and a project's refuses the spawn

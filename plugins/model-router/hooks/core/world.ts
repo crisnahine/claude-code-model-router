@@ -67,6 +67,8 @@ type Sets = Record<Source, ReadonlyMap<string, unknown> | null>
 
 /** A user's and a project's own file of models, levels and rules, in the config folder and in `.claude`. */
 export const OVERRIDES = 'model-router.json'
+/** The most bytes of the person's own override file that are read, and of a project's, since a repository's file can be any size. */
+export const [OWN_MAX, PROJECT_MAX] = [4 * 1024 * 1024, 64 * 1024]
 /** An override file for `build`: undefined where there is none or it is blank, and null, which `build` reports, where it isn't JSON. */
 export function overrideOf(text: string | null): unknown {
   if (!text?.trim()) return undefined

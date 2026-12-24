@@ -4,11 +4,10 @@ import type { EngineInterface } from 'claude-code'
 import type { AgentFile } from '../core/agents'
 import { PRECEDENCE } from '../core/lists'
 import type { Source } from '../core/lists'
-import { folderOf, isSame, isWindows, joined, OVERRIDES, overrideOf, slashed, upTo } from '../core/world'
+import { folderOf, isSame, isWindows, joined, OVERRIDES, overrideOf, OWN_MAX, PROJECT_MAX, slashed, upTo } from '../core/world'
 import type { Raw } from '../core/world'
 
 const SETTINGS_MS = 2000
-const PROJECT_MAX = 64 * 1024 // a repository's file can be any size
 const FILE_MAX = 4 * 1024 * 1024
 const KEPT = 6_000 // files, more than the agent files of one place, or each call would read them all again
 
@@ -150,7 +149,7 @@ export async function foldersOf($: EngineInterface, seen: Seen, home: string): P
 async function overrides($: EngineInterface, seen: Seen, { home, config }: { home: string; config: string }): Promise<Omit<Raw['files'], 'shipped'>> {
   const own = config && `${config}/${OVERRIDES}`
   const there = own ? await $.fs.stat(own).catch(() => null) : null
-  const text = there && await textOf($, seen, own, { stat: there })
+  const text = there && await textOf($, seen, own, { max: OWN_MAX, stat: there })
   const user = there && text === null ? null : overrideOf(text) // one that is there and can't be read is told of
   for (const folder of (await foldersOf($, seen, home)).near) {
     const path = `${folder}/.claude/${OVERRIDES}`

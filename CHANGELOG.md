@@ -56,6 +56,11 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 - Where mods are blocked, the work of an agent that failed, was stopped or ran out of turns brings the ask too. Claude Code tells no hook of such an end, so its changes went unseen.
 - Where mods are blocked, the agent of a skill with `context: fork` starts with the skill's own text alone, as with the mod.
 - Where mods are blocked, the policy that `/model-router:route` shows before Claude's first answer names a model only where it is the same in any session.
+- A store that can't be written, as in a read-only config folder, no longer holds up Claude with the mod. It cost about 11 seconds for each agent. `/clear` ran out of its time there too, said that a hook was skipped, and left the old conversation's agents in the pane. What a run shows of a model now counts for the rest of the session, also where the store doesn't take it.
+- Where Claude Code fell back to an older version of a model for an agent in the background, `/model-router models` names the version that answered. It named the one that isn't there, and under a limit the router could send agents to that. And the pane no longer gives an agent whose last version failed too the effort of the one before.
+- A call that is refused since your model lists close what your `min_tier` leaves says so, and names `min_tier` among the things to change. It said that nothing weaker was open.
+- `/model-router usage` leaves out a count that is no number, as an edit by hand can leave one. It showed `[object Object]`.
+- Where mods are blocked, your own `model-router.json` is read up to 4 MiB, as with the mod. Over 2 MiB it was passed over without a word.
 - The session check runs `/effort` for the level you picked wherever your settings may have saved it for another version of that model. It left `/effort` out, said the level was set, and the session ran at another.
 - `/model-router` shows the effort that Claude Code really takes from `modelSettings`: that of the version that runs before that of its alias, with `best` for Opus and `opusplan` for Sonnet.
 - The reason for a call says so where the agent's file names a model that Model Router doesn't know. It said that no model is named.

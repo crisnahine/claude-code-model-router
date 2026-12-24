@@ -24,19 +24,36 @@ const isLike = (value: unknown, one: unknown): boolean => value !== null && type
 const kept = <T extends object>(value: unknown, none: T): T =>
   (isDict(value) ? { ...value, ...Object.fromEntries(Object.entries(none).map(([key, one]) => [key, isLike(value[key], one) ? value[key] : one])) } as T : none)
 
+/** `row` with nothing but numbers in its tables of counts. */
+const counted = <T extends object>(row: T, ...tables: (keyof T)[]): T =>
+  ({ ...row, ...Object.fromEntries(tables.map(name => [name, Object.fromEntries(Object.entries(row[name] as object).filter(([, count]) => typeof count === 'number'))])) })
 /** A day whose rows of agents are whole: a damaged one, as an edit by hand can leave, loses what is wrong in it, or goes. */
-const whole = (day: Day): Day => ({ ...day, agents: Object.fromEntries(Object.entries(day.agents).flatMap(([name, row]) => (isDict(row) ? [[name, kept(row, NO_AGENT)]] : []))) })
+const whole = (day: Day): Day => counted({ ...day, agents: Object.fromEntries(Object.entries(day.agents).flatMap(([name, row]) =>
+  (isDict(row) ? [[name, counted(kept(row, NO_AGENT), 'levels', 'efforts', 'ranOn')]] : []))) }, 'runs', 'tokens', 'redos')
 
-type Batch = { edits: ((was: any) => any)[]; run: () => Promise<void>; done: Promise<void> }
+let underWay = 0 // writes, before which Claude Code answers no read of the store
+let isRefused = false // the last write failed
+
+/** Runs what writes to the store, and says whether it is kept there. A store that can't be written takes most of a second to say so. Never throws. */
+export async function saves(run: () => Promise<unknown>): Promise<boolean> {
+  underWay++
+  const isKept = await run().then(() => true, () => false)
+  underWay--
+  isRefused = !isKept
+  return isKept
+}
+
+type Batch = { edits: ((was: any) => any)[]; run: () => Promise<boolean>; done: Promise<boolean> }
 // This session's writes, one at a time. The changes to one key that come while another write runs go out as one.
-let writing: Promise<void> = Promise.resolve()
+let writing: Promise<unknown> = Promise.resolve()
 const waiting = new Map<string, Batch>()
 
-function change<T extends object>($: EngineInterface, key: string, none: T, edit: (was: T) => T): Promise<void> {
+/** Changes what stands under `key`, and says whether that is kept. */
+function change<T extends object>($: EngineInterface, key: string, none: T, edit: (was: T) => T): Promise<boolean> {
   const last = waiting.get(key)
   const edits = last?.edits ?? []
   edits.push(edit)
-  const run = () => write($, key, none, was => edits.reduce((now, one) => one(now), was))
+  const run = () => saves(() => write($, key, none, was => edits.reduce((now, one) => one(now), was)))
   if (last) {
     last.run = run // with the latest event's time, of which most is left
     return last.done
@@ -46,48 +63,60 @@ function change<T extends object>($: EngineInterface, key: string, none: T, edit
     return batch.run()
   }) }
   waiting.set(key, batch)
-  return writing = batch.done
+  writing = batch.done
+  return batch.done
 }
 
-/** Changes what stands under `key`, again from what another session wrote meanwhile. A write that fails loses the change: nothing a
- *  call waits on hangs on it. Never throws. */
+/** Writes a change, again on what another session wrote meanwhile. One that the store throws back isn't tried again. */
 async function write<T extends object>($: EngineInterface, key: string, none: T, edit: (was: T) => T): Promise<void> {
   for (let tries = 1; tries <= TRIES; tries++) {
-    try {
-      const { value, version } = await $.store.get(key, { isVersioned: true })
-      const was = kept(value, none)
-      const now = edit(was)
-      if (now === was || (await $.store.set(key, now, { ifVersion: version })).isSet) return
-    } catch {} // another session can hold the store's lock too long
-    // Sessions that wait equally long would meet again.
-    if (tries < TRIES) await $.clock.sleep(Math.random() * PAUSE * tries).catch(() => {})
+    const { value, version } = await $.store.get(key, { isVersioned: true })
+    const was = kept(value, none)
+    const now = edit(was)
+    if (now === was || (await $.store.set(key, now, { ifVersion: version })).isSet) return
+    await $.clock.sleep(Math.random() * PAUSE * tries) // sessions that wait equally long would meet again
   }
+  throw new Error('another session wrote first each time')
 }
 
-/** Resolves once what waits to be written is written. */
+/** Resolves once what waits to be written is written, or the store fails. */
 export async function written(): Promise<void> {
-  for (let last; last !== writing;) await (last = writing)
+  for (let last; last !== writing && !isRefused;) await (last = writing)
 }
 
 async function read<T extends object>($: EngineInterface, key: string, none: T): Promise<T> {
   return kept(await $.store.get(key).catch(() => undefined), none)
 }
 
+let stored: Servers | undefined // the health record as the store last had it
+let ahead: Servers | undefined // the same with changes of this session's that the store doesn't have yet
+let unsaved: ((all: Servers) => Servers)[] = [] // those it refused, which go out with the next
+
 /** What runs showed of the models, on each server. */
 export async function marksIn($: EngineInterface): Promise<Servers> {
-  return read<Servers>($, HEALTH, {})
+  if (!ahead && !(underWay && stored)) stored = await read<Servers>($, HEALTH, {})
+  return ahead ?? stored!
 }
 
+/** Changes the marks: for this session's next call at once, and in the store in its own time. */
 export async function mark($: EngineInterface, server: string, edit: (marks: Marks) => Marks): Promise<void> {
-  return change<Servers>($, HEALTH, {}, all => markedAt(all, server, edit))
+  const marked = (all: Servers): Servers => markedAt(all, server, edit)
+  const now = ahead = marked(ahead ?? stored ?? {})
+  const edits = [...unsaved, marked]
+  unsaved = []
+  if (!await change<Servers>($, HEALTH, {}, all => edits.reduce((was, one) => one(was), all))) unsaved.push(...edits)
+  else if (ahead === now && !unsaved.length) [stored, ahead] = [now, undefined]
 }
 
-export async function clearMarks($: EngineInterface): Promise<void> {
-  return change<Servers>($, HEALTH, {}, () => ({}))
+/** Clears the marks, and says whether they are gone. */
+export async function clearMarks($: EngineInterface): Promise<boolean> {
+  const isKept = await change<Servers>($, HEALTH, {}, all => (Object.keys(all).length ? {} : all))
+  if (isKept) [stored, ahead, unsaved] = [{}, undefined, []]
+  return isKept
 }
 
 export async function count($: EngineInterface, now: number, edit: (day: Day) => Day): Promise<void> {
-  return change($, USAGE + dayOf(now), NO_DAY, day => edit(whole(day)))
+  await change($, USAGE + dayOf(now), NO_DAY, day => edit(whole(day)))
 }
 
 /** The usage of the last `days` days, by day, oldest first. */
@@ -100,5 +129,5 @@ export async function usageOf($: EngineInterface, now: number, days: number): Pr
 /** Drops the days past what is kept. */
 export async function sweep($: EngineInterface, now: number): Promise<void> {
   const oldest = USAGE + dayOf(now, DAYS)
-  for (const key of await $.store.keys().catch(() => [])) if (key.startsWith(USAGE) && key < oldest) await $.store.delete(key).catch(() => {})
+  for (const key of await $.store.keys().catch(() => [])) if (key.startsWith(USAGE) && key < oldest && !await saves(() => $.store.delete(key))) return
 }

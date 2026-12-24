@@ -199,7 +199,7 @@ export async function tell($: EngineInterface, live: Live, change: (book: Book) 
 export function forgetSession(live: Live, goesOn: (agentId: string, loop: Loop) => boolean): void {
   const { settled: checkedAt = 0 } = live.book.work
   for (const loop of live.loops.values()) if ((loop.codeAt ?? 0) <= checkedAt) loop.codeAt = undefined
-  Object.assign(live, { ...begin(live.options), loading: undefined, queued: undefined, hasPrompt: true, loops: new Map([...live.loops].filter(one => goesOn(...one))), seen: live.seen, offers: live.offers, underWay: live.underWay, saving: live.saving, isInteractive: live.isInteractive, runsAsAgent: live.runsAsAgent, isMarked: live.isMarked, logo: live.logo, typed: live.typed, flagged: live.flagged })
+  Object.assign(live, { ...begin(live.options), loading: undefined, queued: undefined, hasPrompt: true, turn: { steps: 0, skill: 'no' }, loops: new Map([...live.loops].filter(one => goesOn(...one))), seen: live.seen, offers: live.offers, underWay: live.underWay, saving: live.saving, isInteractive: live.isInteractive, runsAsAgent: live.runsAsAgent, isMarked: live.isMarked, logo: live.logo, typed: live.typed, flagged: live.flagged })
 }
 
 type Reads = [machine: Awaited<ReturnType<typeof readMachine>>, marks: Servers, sessionModel: string | null]

@@ -5,6 +5,7 @@ import { isCostOpen, knownCost, modelOf } from '../view/ladder'
 import type { Agent, Board, Past, Route, Routes } from '../view/ladder'
 import { modelName, plainName, stateOf, tidy, word } from '../view/marks'
 import { remember } from './live'
+import { saves } from './storage'
 
 export const PANE = 'model-router'
 const TITLE = 'Model Router'
@@ -340,9 +341,7 @@ export async function shut($: EngineInterface): Promise<void> {
 export async function keepClosed($: EngineInterface, closed: boolean): Promise<boolean> {
   try {
     if (!!await $.store.get(CLOSED) === closed) return true
-    if (closed) await $.store.set(CLOSED, true)
-    else await $.store.delete(CLOSED)
-    return true
+    return await saves(() => (closed ? $.store.set(CLOSED, true) : $.store.delete(CLOSED)))
   } catch {
     return false
   }

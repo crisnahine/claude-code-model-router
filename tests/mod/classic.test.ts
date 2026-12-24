@@ -640,6 +640,15 @@ test('settings are read as Claude Code reads them: UTF-16 with its mark, a blank
   assert.deepEqual([await cap(''), await cap(' \n'), await cap(text.padEnd(2_097_153)), await cap(text.padEnd(2_097_152))], [{}, {}, {}, { maxEffortLevel: 'low' }])
 })
 
+test('the person\'s own model-router.json is read up to 4 MiB, as the mod reads it, and a project\'s up to 64 KiB', async () => {
+  const read = async (folder: 'home' | 'repo', size: number) => {
+    const m = machine({ files: { [`${folder}/.claude/model-router.json`]: '{"schema":1}'.padEnd(size) } })
+    return (await readMachine(m.host, await m.place())).files[folder === 'home' ? 'user' : 'project']
+  }
+  assert.deepEqual([await read('home', 4 * 1024 * 1024), await read('home', 4 * 1024 * 1024 + 1)], [{ schema: 1 }, undefined])
+  assert.deepEqual([await read('repo', 64 * 1024), await read('repo', 64 * 1024 + 1)], [{ schema: 1 }, undefined])
+})
+
 test('an agent that changed a file brings the ask for a check once, and a check of its own or of the conversation settles it', async () => {
   const edit: Did = ['Edit', { file_path: 'src/a.ts' }, 100, 200]
   const full = (m: Machine): Did => [edit[0], { file_path: join(m.root, 'repo/src/a.ts') }, 100, 200]

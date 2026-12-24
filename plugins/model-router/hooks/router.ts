@@ -76,9 +76,13 @@ export const register: Register = (on, options) => {
     const isLast = e.reason !== 'clear' && e.reason !== 'resume'
     // Turned off, and maybe on again, while an agent is on its first run: that run is counted whole once it ends.
     const listed = await (e.reason === 'unload' ? leaveStages($) : countSoFar($, live, isLast)) ?? []
-    await Promise.all([live.saving, written()])
-    if (isLast) return next(e)
-    // Before the others hear it: where one of them takes longer than Claude Code waits, nothing after them runs.
+    await live.saving
+    if (isLast) {
+      await written()
+      return next(e)
+    }
+    // Before the others hear it: where one of them takes longer than Claude Code waits, nothing after them runs. The store's writes go on by
+    // themselves.
     forgetSession(live, (id, { isWorking }) => isWorking || waits(listed, id))
     counter.restart()
     forget(desk, listed)

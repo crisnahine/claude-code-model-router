@@ -21,8 +21,7 @@ export async function switchTo($: EngineInterface, live: Live, mode: 'auto' | 'o
 export async function reset($: EngineInterface): Promise<string> {
   const before = await marksIn($)
   if (!Object.keys(before).length) return 'Nothing to clear: no earlier run has shown anything about a model.'
-  await clearMarks($)
-  if (Object.keys(await marksIn($)).length) return "What earlier runs showed could not be cleared, since Claude Code didn't save the change. Run it again."
+  if (!await clearMarks($)) return "What earlier runs showed could not be cleared, since Claude Code didn't save the change. Run it again."
   const now = Date.now()
   const out = [...new Set(Object.values(before).filter(isDict).flatMap(marks => Object.keys(marks).filter(name => whyOut(marks, name, now))))].map(plain)
   return `Cleared what earlier runs showed about each model. ${out.length ? `${listed(out)} ${out.length > 1 ? 'are' : 'is'} no longer resting.` : 'No model was resting.'}`

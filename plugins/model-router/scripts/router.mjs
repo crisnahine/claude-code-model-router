@@ -251,9 +251,9 @@ function projectAbove(out, reg, facts, pin, model, variable2, value) {
   Object.assign(out, { action: "deny", was: shown2, reason: `Model Router: ${pin.name} runs every ${pin.scope} on ${shown2}, which ${theirs ? `${setting} sets` : "a project's settings set"}, above ${facts.bound}, the most a subagent runs on with no max_tier set, so this agent can't start. Ask the user to ${theirs ? "change" : "unset"} ${setting}${theirs ? "" : " in this folder's settings"}, or to set max_tier in ${OPTIONS}.` });
   return true;
 }
-function refused(out, { agent, usable }, model, bound) {
-  const closes = model ? `close ${model}, and leave nothing open at or under it` : "leave nothing open";
-  return denied(out, `availableModels and deniedModels ${closes}` + (bound && model ? ` or above it up to ${bound}` : bound ? ` up to ${bound}` : "") + `, so ${agentName(agent)} can't start (open here: ${usable.join(", ") || "none"}). ` + (usable.length ? "Call it again and name a model they leave open, or ask" : "Ask") + " the user to open one in availableModels or deniedModels.");
+function refused(out, { agent, usable }, model, bound, floor = null) {
+  const inside = floor ? "inside min_tier" : "here";
+  return denied(out, `availableModels and deniedModels ${model ? `close ${model}, and ` : ""}leave nothing open` + (floor ? ` from the min_tier the user set (${floor})` : model ? ` at or under it${bound ? " or above it" : ""}` : "") + (bound ? ` up to ${bound}` : "") + `, so ${agentName(agent)} can't start (open ${inside}: ${usable.join(", ") || "none"}). ` + (usable.length ? `Call it again and name a model that is open ${inside}, or ask` : "Ask") + ` the user to open one in availableModels or deniedModels${floor ? `, or to change min_tier in ${OPTIONS}` : ""}.`);
 }
 function unplacedForce(out, facts, settings, variable2) {
   const project2 = [VARIABLE, FORCE].filter((name) => facts.projectPins.has(name));
@@ -1068,7 +1068,7 @@ function held(facts, reg, settings, start) {
   } else if (top && reg.trusted(target) && reg.stronger(clamped, low) && reg.stronger(clamped, top)) {
     if (facts.closed.has(low)) {
       if (!facts.parent && !settings.floor && noModel(reg, facts, settings)) return onSession(out, facts, low, wanted(low), level, why, heldClause(out));
-      return refused(out, facts, low, boundText(settings, top));
+      return refused(out, facts, low, boundText(settings, top), settings.floor);
     }
     why += `; no usable model is at or under ${low} or the bound, so the call names ${low}`;
     clamped = low;
@@ -1141,7 +1141,7 @@ function climb(out, facts, reg, settings, redo, heldBy, bound, rule) {
   const next = usable.find(isUp);
   const isBack = !next && usable.includes(ran2) && reg.stronger(ran2, final);
   const left = isBack || next && ![ran2, facts.parent].includes(model) ? null : betterLeft(facts, reg, settings, model, final, out.bound, ran2);
-  if (!left && isShut2 && !usable.includes(final)) return refused(out, facts, model, boundText(settings, out.bound));
+  if (!left && isShut2 && !usable.includes(final)) return refused(out, facts, model, boundText(settings, out.bound), settings.floor);
   if (left) {
     if (model !== facts.parent) effort = reg.stronger(facts.parent, ran2) ? null : own2;
     final = facts.parent;
@@ -2674,6 +2674,7 @@ var SERVER = {
 var VARIABLES = [...PINS, ...CLOUDS, PREFIX, URL_, ...new Set(Object.values(SERVER).flat()), SEARCH, ...FAMILIES.map(pinOf), "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS"];
 var FILES = { project: ".claude/settings.json", local: ".claude/settings.local.json" };
 var OVERRIDES = "model-router.json";
+var [OWN_MAX, PROJECT_MAX] = [4 * 1024 * 1024, 64 * 1024];
 function overrideOf(text2) {
   if (!text2?.trim()) return void 0;
   try {
@@ -3408,7 +3409,6 @@ import { basename, dirname, join, resolve as resolve2 } from "node:path";
 var PLUGIN = "model-router";
 var OPTIONS2 = ["routing_mode", "max_tier", "min_tier", "agent_effort", "verify_gate", "session_family"];
 var SETTINGS_MAX = 2097152;
-var PROJECT_MAX = 64 * 1024;
 var RUN_MS = 2e3;
 var DAY_MS = 864e5;
 var COUNTS = /availableModels|deniedModels|modelOverrides|modelSettings|EffortLevel|fallbackModel|CLAUDE_CODE_|ANTHROPIC_|policyHelper/;
@@ -3584,7 +3584,7 @@ function optionsIn(host2, { policy, user, project: project2, local }) {
 }
 async function overrides({ near, config }) {
   const own2 = join(config, OVERRIDES);
-  const user = overrideOf(await textOf(own2).catch(() => null));
+  const user = overrideOf(await textOf(own2, OWN_MAX).catch(() => null));
   for (const folder of near) {
     const path = join(folder, ".claude", OVERRIDES);
     if (!(await stat(path).catch(() => null))?.isFile()) continue;

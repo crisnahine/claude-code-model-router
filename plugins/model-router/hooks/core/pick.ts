@@ -488,7 +488,7 @@ function held(facts: Facts, reg: Registry, settings: Settings, start: Weighed): 
     if (facts.closed.has(low)) {
       // Claude Code runs it on its conversation's model, which nothing here can tell or name.
       if (!facts.parent && !settings.floor && noModel(reg, facts, settings)) return onSession(out, facts, low, wanted(low), level, why, heldClause(out))
-      return refused(out, facts, low, boundText(settings, top))
+      return refused(out, facts, low, boundText(settings, top), settings.floor)
     }
     why += `; no usable model is at or under ${low} or the bound, so the call names ${low}`
     clamped = low
@@ -576,7 +576,7 @@ function climb(out: Decision, facts: Facts, reg: Registry, settings: Settings, r
   // Settings can run an alias on a stronger model, and where a list closes that one, what is left can be under a run whose own model is open.
   const isBack = !next && usable.includes(ran) && reg.stronger(ran, final)
   const left = isBack || (next && ![ran, facts.parent].includes(model)) ? null : betterLeft(facts, reg, settings, model, final, out.bound, ran)
-  if (!left && isShut && !usable.includes(final)) return refused(out, facts, model, boundText(settings, out.bound))
+  if (!left && isShut && !usable.includes(final)) return refused(out, facts, model, boundText(settings, out.bound), settings.floor)
   if (left) {
     if (model !== facts.parent) effort = reg.stronger(facts.parent, ran) ? null : own
     final = facts.parent!

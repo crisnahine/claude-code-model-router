@@ -8,7 +8,7 @@ import { isEffort, lowest } from '../hooks/core/levels'
 import type { Source } from '../hooks/core/lists'
 import { isDict } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
-import { isSame, OVERRIDES, overrideOf, slashed, VARIABLES } from '../hooks/core/world'
+import { isSame, OVERRIDES, overrideOf, OWN_MAX, PROJECT_MAX, slashed, VARIABLES } from '../hooks/core/world'
 import type { Raw } from '../hooks/core/world'
 
 /** The process the hook runs in. */
@@ -28,7 +28,6 @@ export type Place = { root: string; near: string[]; up: string[]; main: string |
 const PLUGIN = 'model-router'
 const OPTIONS = ['routing_mode', 'max_tier', 'min_tier', 'agent_effort', 'verify_gate', 'session_family']
 const SETTINGS_MAX = 2_097_152 // Claude Code ignores a larger settings file
-const PROJECT_MAX = 64 * 1024
 const RUN_MS = 2_000
 const DAY_MS = 86_400_000
 /** What old settings from a server would have to name to move a call. */
@@ -280,7 +279,7 @@ function optionsIn(host: Host, { policy, user, project, local }: Partial<Record<
 /** The person's override file and the project's nearest one. Started in the home folder, the project's file is the person's own. */
 async function overrides({ near, config }: Place): Promise<Pick<Raw['files'], 'user' | 'project'>> {
   const own = join(config, OVERRIDES)
-  const user = overrideOf(await textOf(own).catch(() => null))
+  const user = overrideOf(await textOf(own, OWN_MAX).catch(() => null))
   for (const folder of near) {
     const path = join(folder, '.claude', OVERRIDES)
     if (!(await stat(path).catch(() => null))?.isFile()) continue

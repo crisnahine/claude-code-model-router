@@ -358,9 +358,9 @@ An agent whose file the router can't find, such as one given with `--agents`, ke
 
 ### The guide Claude reads
 
-[Your first session](#your-first-session) shows what the guide says, and `/model-router policy` prints it as it stands for you. It is part of the Agent tool's description, so a session carries it from the start. It is about 1,500 characters long. The Workflow tool's description points to it for a script's `agent()` calls.
+[Your first session](#your-first-session) shows what the guide says, and `/model-router policy` prints it as it stands for you. It is part of the Agent tool's description, so a session carries it from the start. It is about 1,600 characters long. The Workflow tool's description points to it for a script's `agent()` calls.
 
-The guide follows your settings. It names only models inside your limits and lists that are weaker than your session's own, and it leaves out Haiku where your settings or a cloud provider make `haiku` a version older than 5.5. It isn't there when Claude has nothing to choose:
+The guide follows your settings. It hands work only to models inside your limits and lists that are weaker than your session's own. Outside a Fable session it names your session's own too, for an agent on a weaker model that starts agents itself. It leaves out Haiku where your settings or a cloud provider make `haiku` a version older than 5.5. It isn't there when Claude has nothing to choose:
 
 - routing is off, or only one model is open
 - `CLAUDE_CODE_SUBAGENT_MODEL` is set to anything but `inherit`, or its `FORCE` variable is on. A message says so as the session starts
@@ -384,7 +384,7 @@ It knows only English sentences.
 
 ### Effort
 
-Claude Code gives an agent its effort. One that somebody chose comes first: on the call, in the agent's file, by the skill that runs or the agent that started this one, or in `CLAUDE_CODE_SUBAGENT_EFFORT`. `CLAUDE_CODE_EFFORT_LEVEL` stands over all of them. Where nobody chose one, an agent on your session's own model takes the session's level. One on another model takes the level your settings save for that model, else `medium`. A level that a model doesn't have falls to the next one below it.
+Claude Code gives an agent its effort. One that somebody chose comes first: on the call, in the agent's file, by the skill that runs or the agent that started this one, or in `CLAUDE_CODE_SUBAGENT_EFFORT`. `CLAUDE_CODE_EFFORT_LEVEL` stands over all of them. Where nobody chose one, an agent on your session's own model takes the session's level. One on another model takes the level your settings save for that model, else that model's default, which is `medium` on the current ones. A level that a model doesn't have falls to the next one below it.
 
 Model Router holds what nobody chose to `high`. So in a session at `xhigh` or `max` an agent on your session's model runs at `high`, and so does one on another model that your settings save a higher level for. With the mod, the hold never raises an effort. These keep theirs: workflow stages, teammates, a fork of your conversation, the agent of a skill with `context: fork` and the agents it starts, and an agent that your rule leaves alone with `route: false`.
 
@@ -489,6 +489,7 @@ If your project's check isn't recognized, give it a name such as `run_checks.sh`
 - a file that was moved, renamed or copied with its old time
 - code that a `git merge` or `git pull` brings in from older commits
 - code in a Git submodule: only the folder is named, and no ask comes
+- with the mod, code an agent changed in a turn in which the session was killed, as by closing its window. Claude Code stores the mod's record only as a turn ends, so after `--resume` nothing tells of it
 - with the mod, what is left once it has looked at 200 of the files Git lists as changed. It looks at code first
 - a new file or folder whose name starts with a dot, such as `.coverage`, unless it is under `.github`
 - with the mod, those in a worktree that a `WorktreeCreate` hook of yours makes outside the project
