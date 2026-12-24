@@ -101,6 +101,6 @@ Every session reads the first three, whether it starts an agent or not. They sta
 | Files an agent's shell changed | beside the report | about 220 and the names, eight at most |
 | Delegation note (mod only) | once in a conversation, with `delegation` at `on`, in a [long turn](ARCHITECTURE.md#what-claude-is-told) | 881 |
 | The guide once it changed | at the next prompt after `/model`, a new limit, or `/model-router on` or `off` | 1,665, or 1,697 under `max_tier: opus`, or 168 where none holds any more |
-| `/model-router:route` | when you type it | 6,894, and 2,798 of policy |
+| `/model-router:route` | when you type it | 6,928, and 2,798 of policy |
 
 The guide isn't there [where Claude has nothing to choose](ARCHITECTURE.md#what-claude-is-told), as in a session on Haiku. With `routing_mode` at `off`, Claude reads only the list of agents, and `/model-router:route` when you type it.
