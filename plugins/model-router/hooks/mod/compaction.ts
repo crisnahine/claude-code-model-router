@@ -58,12 +58,21 @@ function cuts(messages: readonly SessionMessage[]): number[] {
   return [...new Set([places[0], middle])].filter(at => at !== undefined)
 }
 
-/** The agent's own transcript file, where it can be seen. */
+/** The agent's own transcript file, where it can be seen. A workflow's agent has it in the folder of its run. */
 async function transcriptOf($: EngineInterface, agentId: string): Promise<string | null> {
   const main = (await $.session.info()).transcriptPath
   if (!main.endsWith('.jsonl') || !/^[\w-]{1,128}$/.test(agentId)) return null
-  const path = `${main.slice(0, -'.jsonl'.length)}/subagents/agent-${agentId}.jsonl`
-  return await $.fs.exists(path).catch(() => false) ? path : null
+  const folder = `${main.slice(0, -'.jsonl'.length)}/subagents`
+  const seen = async (folders: readonly string[]): Promise<string[]> => {
+    const paths = folders.map(one => `${one}/agent-${agentId}.jsonl`)
+    const there = await Promise.all(paths.map(path => $.fs.exists(path).catch(() => false)))
+    return paths.filter((_, n) => there[n])
+  }
+  const [own] = await seen([folder])
+  if (own) return own
+  const runs = await $.fs.list(`${folder}/workflows`).catch(() => [])
+  const found = await seen(runs.map(({ name }) => `${folder}/workflows/${name}`))
+  return found.length === 1 ? found[0]! : null
 }
 
 /** The message that stands for the rows a compaction took away. */
@@ -88,7 +97,8 @@ const asText = (rows: readonly SessionMessage[]): string => rows.map(({ role, te
 
 /** The compaction of an agent's conversation with its summary made on `model`, or why there is none. `from` sends the agent's own request
  *  again with the prompt after it, as Claude Code's own compaction does. Claude Code refuses that for an agent past the 16 that answered
- *  last and in a cloud session, so an agent already left once has its conversation sent as text, which no prompt cache holds. Never throws. */
+ *  last and in a cloud session, so an agent already left once has its conversation sent as text, which no prompt cache holds. So has one whose
+ *  messages no mod can read, as a workflow's agent, from the first. Never throws. */
 async function compactOn($: EngineInterface, loop: Loop, { agentId, messages, instructions }: SessionCompactInput & { agentId: string }, model: string): Promise<SessionCompactResult | string> {
   let why = 'it holds nothing before its last exchange'
   for (const cut of cuts(messages)) {
@@ -96,12 +106,12 @@ async function compactOn($: EngineInterface, loop: Loop, { agentId, messages, in
       const wanted = messages.length - cut + 1
       const rows = await $.session.messages({ agentId, last: wanted })
       const upTo = Array.isArray(rows) && rows.length === wanted ? rows[0]?.uuid : undefined
-      if (!upTo) return "its messages can't be read"
       const [prompt, gone] = [summaryPrompt(instructions), messages.slice(0, cut)]
-      const reply = await $.model.complete({ model, from: { agentId, upTo }, prompt, timeoutMs: TIMEOUT }).catch(error => {
+      const fromText = () => $.model.complete({ model, prompt: `The conversation so far, a message on each line:\n${asText(gone)}\n\n${prompt}`, maxTokens: LONGEST, timeoutMs: TIMEOUT })
+      const reply = await (!upTo ? fromText() : $.model.complete({ model, from: { agentId, upTo }, prompt, timeoutMs: TIMEOUT }).catch(error => {
         if (!loop.isLeft) throw error
-        return $.model.complete({ model, prompt: `The conversation so far, a message on each line:\n${asText(gone)}\n\n${prompt}`, maxTokens: LONGEST, timeoutMs: TIMEOUT })
-      })
+        return fromText()
+      }))
       loop.summaries = { model: reply.model ?? model, ...added(loop.summaries, reply.usage) }
       if (reply.isAnswered || reply.reason === 'empty-reply') {
         const summary = reply.isAnswered ? summaryIn(reply.text) : null

@@ -5019,7 +5019,7 @@ function endOf2(setup, call, routed3) {
 // hooks/core/report.ts
 var variableModel = ({ subagentModel }) => subagentModel && subagentModel.toLowerCase() !== "inherit" ? plain(subagentModel) : null;
 var CONVERSATIONS = "its conversation's own model";
-var tried = (setup, about, more = {}) => routeCall(setup, { ...about, agent: "", toolInput: {}, definition: { source: "built-in" }, kind: "subagent", last: null, ...more });
+var tried = (setup, about, more = {}) => routeCall(setup, { ...about, agent: "", toolInput: {}, definition: { source: "builtin" }, kind: "subagent", last: null, ...more });
 var refusalOf = ({ action, reason }) => action !== "deny" ? null : reason.replace(/^Model Router: /, "").replace("Ask the user to ", "A way out is to ").replaceAll("the user set", "you set").replace(/\btheir (?=environment|own settings)/g, "your ");
 function byVariable(setup, about) {
   const { reg, input: { options } } = setup;

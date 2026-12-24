@@ -3,10 +3,10 @@ local endpoint that plays the model, and fails unless the settings hooks routed 
 called and nothing is spent.
 
 Under `max_tier` opus the model starts an agent that names Fable, then calls skills that fork: one on Haiku, one on Fable, a
-`--plugin-dir` plugin's, a personal one that holds its name over a nested one, and the bundled `simplify`. A second session
-sets no limit, a third has no Node.js on PATH, where guard.sh holds the limit alone, a fourth is at xhigh, where an agent on
-its model goes out at high, and a fifth runs above its limit, where the bundled skills that fork are refused. Run from the repository root, with
-`claude` on PATH: python3 tools/skill_probe.py
+`--plugin-dir` plugin's and a personal one that holds its name over a nested one. The bundled `simplify`, which doesn't fork,
+runs with no refusal and no agent. A second session sets no limit, a third has no Node.js on PATH, where guard.sh holds the
+limit alone, a fourth is at xhigh, where an agent on its model goes out at high, and a fifth runs above its limit, where the
+bundled skills that fork are refused. Run from the repository root, with `claude` on PATH: python3 tools/skill_probe.py
 """
 from __future__ import annotations
 

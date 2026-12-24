@@ -80,6 +80,7 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 - A call that is refused since your model lists close what your `min_tier` leaves says so, and names `min_tier` among the things to change. It said that nothing weaker was open.
 - `/model-router usage` leaves out a count that is no number, as an edit by hand can leave one. It showed `[object Object]`.
 - `/model-router usage` counts agents right after a reload of the mod. One that Claude had waited for, and that a message woke after the reload, counted twice. A workflow's agent at work during the reload left no tokens and no model.
+- With the mod, a workflow's agent whose every request a limit holds, such as one your rule gives `route: false`, goes on once its conversation is full. It ended there, since no summary could be made of it.
 - Where mods are blocked, your own `model-router.json` is read up to 4 MiB, as with the mod. Over 2 MiB it was passed over without a word.
 - The session check runs `/effort` for the level you picked wherever your settings may have saved it for another version of that model. It left `/effort` out, said the level was set, and the session ran at another.
 - `/model-router` shows the effort that Claude Code really takes from `modelSettings`: that of the version that runs before that of its alias, with `best` for Opus and `opusplan` for Sonnet.

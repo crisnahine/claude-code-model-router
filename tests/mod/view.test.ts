@@ -639,14 +639,15 @@ test('where every call is refused, the pane and the line say that no agent can s
 })
 
 test('no agent is said to be able to start only where the router refuses every call, on any machine', () => {
-  const says = (session: string, options = {}, env: Record<string, string> = {}, policy: object = {}, sources: object = {}): string | undefined => {
-    const world = worldOf({ files: { shipped }, options, env: new Map(Object.entries(env)), now: NOW, marks: {}, settings: { policy, user: {}, project: {}, local: {}, flag: {}, ...sources } })
+  const says = (session: string, options = {}, env: Record<string, string> = {}, policy: object = {}, sources: object = {}, user: object = {}): string | undefined => {
+    const world = worldOf({ files: { shipped, user }, options, env: new Map(Object.entries(env)), now: NOW, marks: {}, settings: { policy, user: {}, project: {}, local: {}, flag: {}, ...sources } })
     return blockOf(new Setup(world.from({ parent: session, nested: false, sessionModel: session })), aroundOf(begin(options), world), {}, NOW)
   }
   const force = (model: string) => ({ CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1', CLAUDE_CODE_SUBAGENT_MODEL: model })
   assert.deepEqual([says('claude-opus-5-6'), says('claude-opus-5-6', { max_tier: 'sonnet' }), says('claude-opus-5-6', { max_tier: 'sonnet' }, force('haiku'))], [undefined, undefined, undefined])
   assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet' }, force('opus')), 'each has to run on Opus, above your limit')
   assert.equal(says('claude-opus-5-6', { min_tier: 'sonnet' }, force('haiku')), 'each has to run on Haiku, below your minimum')
+  assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet' }, force('opus'), {}, {}, { agents: { fork: { level: 'lookup' } } }), 'each has to run on Opus, above your limit', 'a fork is left out, also where a rule names it')
   assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet' }, {}, { availableModels: ['opus', 'fable'] }), 'no model inside your limits is allowed here')
   assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet', routing_mode: 'off' }, force('opus')), undefined)
   assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet' }, {}, {}, { local: undefined }), "this folder's settings can't be read")

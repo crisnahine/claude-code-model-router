@@ -32,7 +32,7 @@ const CONVERSATIONS = "its conversation's own model"
 export type About = Omit<Call, 'agent' | 'toolInput' | 'definition' | 'kind' | 'last'>
 /** How a call goes here that names no model, for an agent with no file of its own, but for what `more` says of it. */
 export const tried = (setup: Setup, about: About, more: Partial<Call> = {}): ReturnType<typeof routeCall> =>
-  routeCall(setup, { ...about, agent: '', toolInput: {}, definition: { source: 'built-in' }, kind: 'subagent', last: null, ...more })
+  routeCall(setup, { ...about, agent: '', toolInput: {}, definition: { source: 'builtin' }, kind: 'subagent', last: null, ...more })
 /** Why a call is refused, in words for the person; null for one that goes out. */
 const refusalOf = ({ action, reason }: Decision): string | null => (action !== 'deny' ? null
   : reason.replace(/^Model Router: /, '').replace('Ask the user to ', 'A way out is to ').replaceAll('the user set', 'you set').replace(/\btheir (?=environment|own settings)/g, 'your '))

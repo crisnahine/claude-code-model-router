@@ -446,6 +446,12 @@ test('what an agent read of a run in the background shows whether that ended and
   }
 })
 
+test('a command whose quote or backtick is never closed is no check', () => {
+  // The shell runs none of it. A reader that took the end of the text for the closing mark would start over at the first character, for good.
+  for (const line of ['echo `date', 'pytest `', "pytest 'a", 'npm test && echo `date', '`']) assert.equal(isCheck(line), false, line)
+  for (const line of ['pytest `date`', "pytest 'a'"]) assert.equal(isCheck(line), true, line)
+})
+
 test('a long or odd command gets an answer at once', () => {
   const start = process.cpuUsage() // the time this process ran, whatever else keeps the machine busy
   for (const piece of ['(', '$(', '`', '"', '<<', 'a ', 'env ', '-x ', 'cd a;', 'bash -c ', "'", '{ ', 'a=(', '((', 'a::', '\n', 'a & ', '} &', '(a &', ')&', 'npx a@1 ', '@a']) isCheck(piece.repeat(20_000))

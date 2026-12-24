@@ -50,7 +50,7 @@ export function blockOf(setup: Setup, about: About, marks: Marks, now: number): 
   const { reg, lists, input: { options: { force } } } = setup
   const { facts, decision } = tried(setup, about)
   const others = (): Partial<Call>[] => [...[...reg.byStrength(), ...lists.allow ?? []].map(model => ({ toolInput: { model } })),
-    ...[...reg.data.rules.keys()].map(agent => ({ agent })), { definition: { source: 'user', inherits: true } }]
+    ...[...reg.data.rules.keys()].map(agent => ({ agent, definition: { source: 'user' } })), { definition: { source: 'user', inherits: true } }]
   if (decision.action !== 'deny' || others().some(more => tried(setup, about, more).decision.action !== 'deny')) return undefined
   if (facts.unread.length) return WORDS.settings
   if (!force || !setup.inside().length) return 'no model inside your limits is allowed here'
