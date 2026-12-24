@@ -1,10 +1,10 @@
 // The router where a company blocks mods: each settings hook, with real files in place of a machine.
 import assert from 'node:assert/strict'
-import { execFile, execFileSync, spawn } from 'node:child_process'
+import childProcess, { execFile, execFileSync, spawn } from 'node:child_process'
 import fs, { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { cp } from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
-import { tmpdir } from 'node:os'
+import { tmpdir, userInfo } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { after, mock, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -292,6 +292,28 @@ test('a project\'s settings can neither set an option nor lift one', async () =>
   assert.equal((await elsewhere.place()).config, join(elsewhere.root, 'home/.claude'))
 })
 
+test('macOS keeps the managed settings in two profiles, the machine\'s and the person\'s, as keys or as one text', { skip: process.platform === 'win32' }, async () => {
+  const [top, name] = ['/Library/Managed Preferences', 'com.anthropic.claudecode.plist']
+  const own = join(top, userInfo().username, name)
+  const policy = async (profiles: Dict) => {
+    const m = machine()
+    const { stat } = fs.promises
+    mock.method(fs.promises, 'stat', async (path: string) => (path in profiles ? {} : stat(path)))
+    mock.method(childProcess, 'execFile', (program: string, args: string[], _: unknown, done: (error: Error | null, out: string) => void) => {
+      assert.equal(program, '/usr/bin/plutil')
+      const held = profiles[args.at(-1)!]
+      done(held === null ? new Error('unreadable') : null, JSON.stringify(held))
+    })
+    syncBuiltinESMExports()
+    try { return (await readMachine({ ...m.host, platform: 'darwin' }, await m.place())).settings.policy } finally { allowing() }
+  }
+  const [machines, persons] = [{ availableModels: ['opus'] }, { availableModels: ['sonnet'] }]
+  assert.deepEqual([await policy({}), await policy({ [join(top, name)]: machines }), await policy({ [own]: persons })], [{}, machines, persons])
+  assert.deepEqual(await policy({ [own]: { Settings: JSON.stringify(persons) } }).then(found => found?.availableModels), ['sonnet'])
+  assert.deepEqual(await policy({ [own]: { Settings: persons } }).then(found => found?.availableModels), ['sonnet'])
+  assert.deepEqual([await policy({ [own]: null }), await policy({ [own]: { Settings: '{broken' } })], [undefined, undefined], 'one that can\'t be read leaves the source out')
+})
+
 test('a project\'s settings can\'t give the profile an administrator installed on macOS another place', { skip: process.platform !== 'darwin' }, async () => {
   const m = machine({ files: { 'repo/p/com.anthropic.claudecode.plist': '<?xml version="1.0"?><plist version="1.0"><dict><key>planted</key><true/></dict></plist>' } })
   const host = { ...m.host, platform: 'darwin', env: { ...m.host.env, USER: `../..${m.root}/repo/p` } }
@@ -440,6 +462,12 @@ test('a search for a skill ends where it has looked at too much or taken too lon
   }
   assert.match(await search({ max_tier: 'sonnet' }), /^Model Router: there are too many folders and files here to look through in time, so nothing shows whether/)
   assert.equal(await search({}), '')
+  // One folder that holds too many is passed over whole.
+  const m = machine({ options: { max_tier: 'sonnet' }, files: { 'repo/.claude/skills/go/SKILL.md': '---\ndescription: x\n---\nGo.\n' } })
+  const why = async () => (await m.send('skill', { tool_name: 'Skill', tool_input: { skill: 'go' }, model: 'claude-haiku-5-5' }))?.hookSpecificOutput.permissionDecisionReason ?? ''
+  assert.equal(await why(), '')
+  for (let n = 0; n < 2_000; n++) m.write(`repo/.claude/skills/${n}`, '')
+  assert.match(await why(), /^Model Router: /)
 })
 
 test('links that lead back to their own folder of agents end the search', { skip: process.platform === 'win32' }, async () => {
@@ -576,6 +604,9 @@ test('a fork starts only where its conversation\'s model is inside the limits', 
   assert.match(lowered!.hookSpecificOutput.permissionDecisionReason, /a fork runs on its conversation's model/, 'a project\'s entry brings none inside')
   assert.equal((await fork({ max_tier: 'sonnet' }, 'claude-haiku-5-5'))?.hookSpecificOutput.permissionDecision, undefined)
   assert.equal((await fork({}))?.hookSpecificOutput.permissionDecision, undefined)
+  const started = machine()
+  await started.agent({ subagent_type: 'fork' })
+  assert.deepEqual([started.session().book.tally.calls, started.session().book.runs.out], [1, {}], 'and no redo climbs from it')
   // With more agent files than are looked at, one could have the name, and Claude Code goes on to its own fork where none has.
   const crowd = Object.fromEntries(Array.from({ length: 5_001 }, (_, n) => [`repo/.claude/agents/${n}.txt`, '']))
   const crowded = machine({ options: { max_tier: 'sonnet' }, files: crowd })
@@ -919,6 +950,7 @@ test('a script Claude wrote before the agent worked checks its work once Claude 
   }
   const [tests, runs]: Did[] = [['Bash', { command: 'npm test' }, 300, 400], ['Bash', { command: 'python3 totals.py' }, 3000, 3100]]
   assert.deepEqual([await stop([]), await stop([runs!]), await stop([tests!]), await stop([tests!, runs!])], [ASK, '', ASK, ASK])
+  assert.equal(await stop([['Bash', { command: 'npm test' }, 300, 400, 'Exit code 1\n1 failing'], runs!]), '', 'and one that failed is none')
 })
 
 test('to run the file an agent\'s shell wrote is its check, and what a check writes itself needs none', async () => {
@@ -1761,6 +1793,8 @@ test('before Claude has answered once, the policy names a model only where an ag
   const { 'general-purpose': any, Explore, lab, hard, 'model-router:scout': scout } = await rows()
   assert.deepEqual([any, Explore, lab, hard, scout], ['not known yet', 'haiku', 'haiku', 'opus', 'haiku'], 'a Fable session comes down to Opus')
   assert.equal((await rows({ model: 'claude-sonnet-5-6' }))['general-purpose'], 'sonnet')
+  const many = machine({ files: { 'home/.claude/model-router.json': { agents: Object.fromEntries(Array.from({ length: 300 }, (_, n) => [`agent-number-${n}`, { model: 'haiku' }])) } } })
+  assert.equal((await many.said('command', { command_name: 'model-router:route' })).length, 10_000, 'as much as Claude Code takes from a hook')
 })
 
 test('only the person\'s own words ask for a model', async () => {

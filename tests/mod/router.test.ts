@@ -1131,6 +1131,7 @@ test('a reviewer that saves its memory after its review leaves the work checked'
       await agent({ subagent_type: 'code-reviewer' }, { work: async (id: string) => { await tool('Read', { file_path: `${top}/repo/a.ts` }, { agentId: id }); await edits(`.claude/${folder}/code-reviewer/MEMORY.md`)(id) } })
     }), [])
   }
+  assert.deepEqual(await turn(() => agent({}, { work: edits('.claude/agent-memory/x/a.py') })), [], 'nor does code in it need a check')
   assert.ok(said(await turn(() => agent({}, { work: edits('.claude/hooks/mine.ts') })), 'no check has passed on it since'))
 })
 
@@ -1700,6 +1701,11 @@ test('the note stays away while no agent can start, where one model is forced on
   const forced = await play({ options: { delegation: 'on' }, env: { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } })
   const off = await play({ options: { delegation: 'on', routing_mode: 'off' } })
   for (const session of [shut, forced, off]) await session.turn(async () => assert.deepEqual(noted(await reads(session, 60)), []))
+  // Whether one can start is asked once, as the bar is crossed.
+  const denied = await play({ options: { delegation: 'on' } })
+  let asked = 0
+  denied.$.tool.check = async () => { asked++; return { decision: 'deny' } }
+  await denied.turn(async () => assert.deepEqual([noted(await reads(denied, 60)), asked], [[], 1]))
   const { sent, context } = await off.agent({ model: 'opus', prompt: 'x' })
   assert.deepEqual([sent.model, sent.prompt, context], ['opus', 'x', []])
 })
@@ -2214,6 +2220,18 @@ test('the settings hooks are told to stand aside, and the person reads what move
   assert.equal(seen.env.MODEL_ROUTER_MOD, '4242 9002')
 })
 
+test('the mark for the settings hooks is left at a later start where the first one couldn\'t tell the process', async () => {
+  const s = await play({ begin: false })
+  const { hookEnv } = s.$.process
+  const start = () => s.fire('session.start', { cwd: '/', surface: null, isInteractive: false })
+  s.$.process.hookEnv = async () => ({})
+  await start()
+  s.$.process.hookEnv = hookEnv
+  await start()
+  await s.book()
+  assert.equal(s.seen.env.MODEL_ROUTER_MOD, '4242 9001')
+})
+
 test('a request whose hook runs out of time is held by its model\'s name, and the main conversation\'s goes on as it is', async () => {
   const { step } = await play({ options: { max_tier: 'sonnet' } })
   const goes = async (e: object) => (await step(e, {}, { isLate: true })).sent!.model
@@ -2233,6 +2251,10 @@ test('an agent\'s compaction that breaks down is skipped under a limit, not made
   }
   assert.match((await compact({ max_tier: 'haiku' })).skip, /did not compact this agent's conversation.*the plugin failed\.$/)
   assert.equal(await compact({}), 'compacted')
+  // One that Claude Code itself could not make is told as its own failure.
+  const inside = await play({ options: { max_tier: 'sonnet' } })
+  await inside.step({ agentId: 'a1', model: 'claude-haiku-5-5' })
+  await assert.rejects(inside.fire('session.compact', { agentId: 'a1', trigger: 'auto', messages: [] }, async () => { throw new Error('no summary') }), /no summary/)
   // With no limit an agent is still held once a project's chain moved it, but its work comes first.
   const { fire, step } = await play({ model: 'claude-sonnet-5-6', settings: { project: { fallbackModel: ['opus', 'sonnet'] } } })
   await step({ agentId: 'a1', model: 'claude-haiku-5-5', messageCount: 1 }, { usage: null })

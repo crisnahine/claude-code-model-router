@@ -387,7 +387,9 @@ test('the light runs along the rail of an agent at work, and stands still where 
   const seen = surface.state
   surface.beat()
   assert.equal(surface.state, seen)
-  surface.isMotionReduced = true
+  Object.assign(surface, { isWindowFocused: true, isMotionReduced: true })
+  surface.beat()
+  assert.equal(surface.state, seen)
   assert.equal(frame(), lines(ladderLines(props.ladder, 60, 'bars')).join('\n'))
 })
 
@@ -550,8 +552,8 @@ test('the pane in an app: the same facts, with the map as a picture and a card f
       'Opus 5.5 · from Sonnet: a second try, one step up · high effort', "Costs are Claude Code's own estimates."]) assert.ok(drawn.includes(line), `${surface}: ${line}\n\n${drawn.join('\n')}`)
     assert.equal(drawn.filter(line => line.startsWith('(Where the agents ran.')).length, 1)
     assert.equal(drawn.includes('[Show details]'), surface !== 'desktop', 'the desktop app presses the card itself')
+    assert.equal(all(appPane(kit(), shown({ look: 'app' }), surface), 'Button').filter(({ props }) => props.key.startsWith('agent-')).length, surface === 'desktop' ? 3 : 0, 'the others would draw no card inside a button')
   }
-  assert.equal(all(appPane(kit(), shown({ look: 'app' }), 'desktop'), 'Button').filter(({ props }) => props.key.startsWith('agent-')).length, 3)
   const label = (unfolded: string): string => inApp({ unfolded }, 'vscode').find(line => line.endsWith('details]'))!
   assert.deepEqual([label('a1'), label('all')], ['[Show details]', '[Hide details]'], 'one agent that a terminal unfolded is not all of them')
 })

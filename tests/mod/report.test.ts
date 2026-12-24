@@ -278,7 +278,7 @@ test('the models table says which model is routed around, and what a project ask
   assert.match(text, /Written for a newer Model Router, .*~\/\.claude\/model-router\.json/)
   const out = { until: NOW + 1000, why: 'calls failed' }
   assert.deepEqual(models(made, { haiku: out, opus: out }).models.map(m => m.status), ['routed_around', 'not_used', 'not_used', 'above_cap'], 'the session runs on Opus right now')
-  assert.doesNotMatch(modelsText(setup().input.options, models(setup())), /models reset|did not apply|newer Model Router|Left out|WORKFLOW/)
+  assert.doesNotMatch(modelsText(setup().input.options, models(setup())), /models reset|did not apply|newer Model Router|Mistakes in|WORKFLOW/)
 })
 
 test('each model that is not in use says which limit or list keeps it out', () => {
