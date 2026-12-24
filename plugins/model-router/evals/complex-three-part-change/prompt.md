@@ -1,5 +1,5 @@
 ---
-description: Three independent fixes, each with its own failing tests. The plugin says nothing about agents here, so the session works as it chooses with and without it, and the case checks the work.
+description: Three independent fixes, each with its own failing tests. Neither the request nor the plugin tells Claude to start an agent, but the plugin steers the model of one that starts, so the case checks that the work still comes out right.
 expected_outcome: "All three packages fixed and every test passing"
 tags: [delegation, parallel]
 model: opus

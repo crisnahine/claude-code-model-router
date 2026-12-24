@@ -1,5 +1,5 @@
 ---
-description: A question that needs reading across several files to answer. The files are small. The plugin says nothing about agents here, so the session works as it chooses with and without it, and the case checks the work.
+description: A question that needs reading across several files to answer. The files are small. Neither the request nor the plugin tells Claude to start an agent, but the plugin steers the model of one that starts, so the case checks that the work still comes out right.
 expected_outcome: "The three lines name refund_allowed, REFUND_WINDOW_DAYS with 21 days, and record_reversal, all from the real refund path"
 tags: [delegation, reading]
 model: opus

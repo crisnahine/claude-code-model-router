@@ -30,7 +30,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(ROOT, "plugins", "model-router")
 
 MARK = "SUBTASK-MARKER-7731"
-TOLD_MAIN, ASKED_MAIN = "these project files changed and no file tool of this session wrote them", "an agent changed code and no check has passed on it since"
+TOLD_MAIN, ASKED_MAIN = "these project files changed, and not through a file tool", "an agent changed code and no check has passed on it since"
 EARLY_MAIN = "no check has passed on code an agent changed"
 MADE = "made.py"  # code, since nothing asks for a check of a document
 COMMANDS = {"Bash": f"echo 'print(1)' > {MADE}", "PowerShell": f"Set-Content -Path {MADE} -Value 'print(1)'"}

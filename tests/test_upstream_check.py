@@ -128,6 +128,7 @@ class Diff(unittest.TestCase):
                 self.assertTrue(up.has_pending(changes))
                 self.assertIn(said, up.report(changes))
                 self.assertFalse(up.has_pending(up.diff(state(lifecycle=now), state(lifecycle=now))))
+        self.assertFalse(up.has_pending(up.diff(state(lifecycle={}), state(lifecycle=active))), "a new model that is active is no retirement")
 
 
 class Command(unittest.TestCase):
@@ -150,6 +151,9 @@ class Command(unittest.TestCase):
 
     def test_it_writes_whether_anything_is_pending(self):
         self.assertIn("Baseline written for Claude Code 2.1.331", self.run_check("--write"))
+        kept = json.loads(self.baseline.read_text())
+        self.assertEqual([url for url in kept["pages"] if url in kept["watched"]], [url for url in kept["pages"] if up.watched(url)])
+        self.assertIn(DOCS + "prompt-library.md", set(kept["pages"]) - set(kept["watched"]))
         out = self.run_check("--json-out", str(self.changes))
         self.assertEqual(out, "Last reviewed Claude Code version: 2.1.331\nNewest version published on npm: 2.1.332\nNo new releases.\n\nNothing to review.\n")
         self.assertIs(self.pending(), False)

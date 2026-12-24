@@ -47,11 +47,12 @@ class PluginVersion(unittest.TestCase):
             cwd=self.repo, capture_output=True, text=True, check=True,
         ).stdout
 
-    def commit(self, version, extra="", readme=""):
+    def commit(self, version, extra="", readme="", page=""):
         path = self.repo / MANIFEST
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"name": "model-router", "version": version, "extra": extra}, indent=2) + "\n")
         (self.repo / "plugins/model-router/README.md").write_text(readme)
+        (self.repo / "page.md").write_text(page)
         self.git("add", "-A")
         self.git("commit", "-q", "--allow-empty", "-m", "change")
 
@@ -64,9 +65,10 @@ class PluginVersion(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("usage: plugin_version", said)
 
-    def test_a_change_of_the_readme_alone_keeps_the_version(self):
-        self.commit("0.2.9", readme="new words")
-        self.assertEqual(self.run_check(), (0, "No plugin change.\n"))
+    def test_a_change_of_the_readme_or_outside_the_plugin_keeps_the_version(self):
+        for change in ({"readme": "new words"}, {"page": "new words"}):
+            self.commit("0.2.9", **change)
+            self.assertEqual(self.run_check(), (0, "No plugin change.\n"), change)
 
     def test_a_change_with_the_base_version_fails(self):
         for version in ("0.2.9", "0.2.8.5"):
@@ -346,6 +348,7 @@ class Workflows(unittest.TestCase):
         self.assertEqual(re.findall(r"^      - run: .*\bcp -R (\S+) (\S+)$", pages, re.M), [("docs/assets/.", "site/assets/")])
         self.assertRegex(pages, r"uses: actions/upload-pages-artifact@.*\n        with:\n          path: site\n")
         self.assertEqual(blocks(pages, "concurrency"), ["group: pages\ncancel-in-progress: false\n"])
+        self.assertRegex(pages, r"\n  deploy:\n    needs: build\n")
 
 
 class SupportedVersion(unittest.TestCase):
@@ -367,7 +370,21 @@ class SupportedVersion(unittest.TestCase):
 
     def test_the_testing_page_and_the_docs_table_name_the_supported_version(self):
         self.assertIn(f"on Claude Code {supported()}", self.read("docs/TESTING.md"))
-        self.assertIn(f"requires Claude Code {oldest()} or later", self.read("docs/CLAUDE_CODE_DOCS.md"))
+        table = self.read("docs/CLAUDE_CODE_DOCS.md")
+        self.assertIn(f"requires Claude Code {oldest()} or later", table)
+        self.assertRegex(table, rf"\n\| `engines` [^\n]*\| Asks for `>={re.escape(oldest())}`[^|\n]* CI runs it and {re.escape(supported())} \|")
+
+    def test_a_bug_report_says_which_plugin_which_claude_code_and_where(self):
+        form = self.read(".github/ISSUE_TEMPLATE/bug.yml")
+        asked = {re.search(r"id: (\S+)", part).group(1): "required: true" in part for part in form.split("\n  - type: ") if "\n    id: " in part}
+        self.assertEqual([name for name in ("model-router", "claude-code", "where", "models") if not asked.get(name)], [])
+
+    def test_no_text_of_the_forms_and_workflows_breaks_its_yaml_with_a_colon(self):
+        # GitHub drops a form it can't read without a word. A text with a colon and a blank after it needs quotes.
+        for path in sorted((ROOT / ".github").rglob("*.yml")):
+            text = re.sub(r"(?m)^( *)(?:- )?[\w-]+: [|>]-?\n(?:\1 +.*\n|\n)+", "", path.read_text(encoding="utf-8"))
+            with self.subTest(path=path.name):
+                self.assertEqual(re.findall(r"(?m)^ *(?:- )?[\w-]+: (?![\"'#{\[]).*?\S: .*$", text), [])
 
     def test_the_release_notes_hold_no_link_to_a_heading_of_their_own(self):
         # The newest section becomes the text of the GitHub release, where a heading gets no anchor.

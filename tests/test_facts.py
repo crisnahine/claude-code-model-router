@@ -119,6 +119,29 @@ class Runs(unittest.TestCase):
             self.assertIn(why, out)
             self.assertNotIn("PASS", out)
 
+    def test_a_session_whose_settings_hooks_did_not_run_shows_nothing_of_them(self):
+        self.claude_that("ask(); open(sys.argv[sys.argv.index('--debug-file') + 1], 'w').write(os.environ.get('LOG', ''))")
+
+        def case(h):
+            yield "past the hooks it runs on Opus", h.session(router="hooks", env={"LOG": "[scripts/hook.sh opened] ran"}).on("main", "opus")
+            yield "with them off too", h.session(router="hooks", off=True).on("main", "opus")
+            yield "with them not loaded too", h.session(router="hooks").on("main", "opus")
+        code, out = self.play(case)
+        self.assertEqual((code, out.count("PASS"), "session 3 ran none of the settings hooks" in out), (1, 2, True), out)
+
+    def test_a_session_for_the_shell_guard_shows_nothing_where_the_shell_goes_with_node(self):
+        self.claude_that("ask()")
+        both = Path(self.tmp, "both")
+        both.mkdir()
+        for name, tool in (("git", "git"), ("sh", "sh"), ("node", "sh")):
+            (both / name).symlink_to(shutil.which(tool))
+
+        def case(h):
+            yield "no agent ran", not h.session(router="guard").models("A")
+        with unittest.mock.patch.dict(os.environ, {"PATH": str(both)}):
+            code, out = self.play(case)
+        self.assertEqual((code, "PASS" in out, "`sh` stands beside Node.js here" in out), (1, False, True), out)
+
     def test_the_cases_print_in_their_order_and_the_last_line_names_what_failed(self):
         script = Path(self.tmp, "each.py")
         script.write_text("import sys, time\nname = sys.argv[1]\ntime.sleep(.3 if name == 'a' else 0)\nprint(name + ': done')\nsys.exit(name == 'b')\n", encoding="utf-8")
@@ -126,6 +149,14 @@ class Runs(unittest.TestCase):
             self.assertEqual(facts.play_all(["a", "b", "c"], 3), 1)
             self.assertEqual(facts.play_all(["a", "c"], 1), 0)
         self.assertEqual(out.getvalue(), "a: done\nb: done\nc: done\n2 of 3 facts hold. Look at: b\na: done\nc: done\n2 of 2 facts hold\n")
+
+    def test_ctrl_c_reaches_a_case_once(self):
+        # A terminal sends it to the whole group. A case that got it there and SIGTERM from `play_all` would stop cleaning up half way.
+        script = Path(self.tmp, "each.py")
+        script.write_text("import os\nprint(os.getpgrp() == os.getpid())\n", encoding="utf-8")
+        with unittest.mock.patch.object(facts, "__file__", str(script)), contextlib.redirect_stdout(io.StringIO()) as out:
+            facts.play_all(["a"], 1)
+        self.assertEqual(out.getvalue(), "True\n1 of 1 facts hold\n")
 
     def test_an_end_from_outside_leaves_no_session_and_no_folder(self):
         for slow in ("claude", "git"):  # as a session runs, and as its home is made

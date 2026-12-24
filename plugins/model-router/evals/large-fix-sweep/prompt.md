@@ -1,5 +1,5 @@
 ---
-description: A sweep of fixes across a Python package of 40 small modules, each with one planted bug that its unit test exposes. The plugin says nothing about agents here, so the session works as it chooses with and without it, and the case checks the work.
+description: A sweep of fixes across a Python package of 40 small modules, each with one planted bug that its unit test exposes. Neither the request nor the plugin tells Claude to start an agent, but the plugin steers the model of one that starts, so the case checks that the work still comes out right.
 expected_outcome: "sh run_checks.sh passing with all 160 tests run and none failing"
 tags: [delegation, large]
 model: opus

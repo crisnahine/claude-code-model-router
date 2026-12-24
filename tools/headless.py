@@ -14,10 +14,10 @@ VERSION_TIMEOUT = 30  # seconds for one `claude --version`
 
 
 def session_env(home: str, config: str, given: dict) -> dict:
-    """This process's environment with no Claude, Anthropic or eval setting, a fake home, and `given` added."""
+    """This process's environment with no setting of Claude Code's, Anthropic's, AWS's or an eval's, a fake home, and `given` added."""
     # A login or a key of the person's own must never reach the session, and none of their settings may steer it.
-    env = {name: value for name, value in os.environ.items() if not name.upper().startswith(("ANTHROPIC_", "CLAUDE", "EVAL_"))}
-    env.update(given, HOME=home, USERPROFILE=home, CLAUDE_CONFIG_DIR=config,
+    env = {name: value for name, value in os.environ.items() if not name.upper().startswith(("ANTHROPIC_", "AWS_", "CLAUDE", "DISABLE_", "EVAL_"))}
+    env.update(given, HOME=home, USERPROFILE=home, CLAUDE_CONFIG_DIR=config, CLAUDE_CODE_TMPDIR=home,
                CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_TELEMETRY="1", DISABLE_AUTOUPDATER="1",
                CLAUDE_CODE_DISABLE_CLAUDE_MDS="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")
     if "//127.0.0.1" in given.get("ANTHROPIC_BASE_URL", ""):
@@ -50,29 +50,51 @@ def _text(value) -> str:
 
 
 def kill_tree(proc, windows: bool) -> None:
-    """Ends the process and everything it started: on Windows the child is cmd.exe running the .cmd shim."""
+    """Ends the process and everything it started. On Windows the child is cmd.exe running the .cmd shim. Elsewhere Claude Code gets five
+    seconds to end its shell commands itself, since each runs in a group of its own."""
     try:
         if windows:
             if subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=10).returncode:
                 proc.kill()
         else:
-            os.killpg(proc.pid, getattr(signal, "SIGKILL", signal.SIGTERM))  # the child leads its own session
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)  # the child leads its own session
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    proc.wait(timeout=5)
+            finally:
+                end_group(proc)
     except (OSError, subprocess.SubprocessError):
         proc.kill()
 
 
 def end_group(proc) -> None:
-    """Ends what is left of the child's process group after it exited: a background job the session started can outlive it."""
+    """Ends what is left of the child's own process group. A shell command that Claude Code started and left running has another."""
     with contextlib.suppress(OSError):  # an empty group, or one not ours to signal
         os.killpg(proc.pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+
+
+@contextlib.contextmanager
+def held():
+    """Keeps a SIGINT or SIGTERM until the block ends, and hands it to its own handler then."""
+    noted = []
+    had = {one: signal.signal(one, lambda signum, frame: noted.append(signum))
+           for one in (signal.SIGINT, signal.SIGTERM) if callable(signal.getsignal(one))}
+    try:
+        yield
+    finally:
+        for one, before in had.items():
+            signal.signal(one, before)
+        if noted:
+            had[noted[0]](noted[0], None)
 
 
 def run_limited(argv: list[str], timeout: int, input: str | None = None, windows: bool = os.name == "nt", **kwargs):
     """subprocess.run with a limit that ends the whole process tree, returning the result and whether it timed out; a tree that still holds the pipes 10 s after the kill costs the rest of the output."""
     proc = None
     try:
-        proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                encoding="utf-8", errors="replace", start_new_session=not windows, **kwargs)
+        with held():  # one inside Popen would leave a child that nothing here can end
+            proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    encoding="utf-8", errors="replace", start_new_session=not windows, **kwargs)
         out, err = proc.communicate(input, timeout=timeout)
         if not windows:  # taskkill finds nothing once the child has exited
             end_group(proc)

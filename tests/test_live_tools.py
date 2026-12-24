@@ -266,8 +266,11 @@ class LiveCheck(unittest.TestCase):
 
     def test_a_session_that_hangs_fails_and_says_so(self):
         args = argparse.Namespace(shell="bash", model="haiku", max_budget_usd="0.25", scripted=False)
-        with unittest.mock.patch.multiple(live_check, run_limited=lambda *_, **__: (subprocess.CompletedProcess([], -1, "", ""), True), versions=lambda claude: ""):
+        hangs = unittest.mock.Mock(return_value=(subprocess.CompletedProcess([], -1, "", ""), True))
+        with unittest.mock.patch.multiple(live_check, run_limited=hangs, versions=lambda claude: ""):
             code, out = printed(lambda: live_check.run("claude", args, {}))
+        argv = hangs.call_args.args[0]
+        self.assertEqual(argv[argv.index("--max-budget-usd") + 1], "0.25", "a real session is billed up to this")
         self.assertEqual((code, "FAIL the session ended without an error (timed out after 300 s)" in out), (1, True), out)
 
 
@@ -430,6 +433,7 @@ class ProbeMains(unittest.TestCase):
             code, started = self.run_main(live_probe, names, None, found)
             self.assertEqual((code, [args[2] for name, args, _ in started if name == "run_pass"]), (0, shells))
             self.assertEqual({name for name, _, _ in started}, names)
+            self.assertEqual([kwargs.get("long", False) for name, _, kwargs in started if name == "run_pass"], [False, True] + [False] * (len(shells) - 2))
             self.assertEqual([self.run_main(live_probe, names, n, found)[0] for n in range(len(started))], [1] * len(started))
 
     def test_one_failed_session_fails_the_skill_probe(self):

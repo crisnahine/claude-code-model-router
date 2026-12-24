@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -14,6 +15,12 @@ SLOWDOWN = max(1.0, float(os.environ.get("MODEL_ROUTER_TEST_SLOWDOWN") or 1))
 # Brackets deep enough that json.loads raises RecursionError on every supported Python: 3.9 stops near 1000, 3.13 near 10000
 # and 3.15 near 200000. The pair is 2,000,000 bytes, under 2 MiB.
 TOO_DEEP = 1_000_000
+
+
+def alive(pid: int | str) -> bool:
+    """Whether a process still runs on macOS or Linux. One that ended stays listed until its parent, or init, has collected it."""
+    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    return bool(state) and not state.startswith("Z")
 
 
 def frontmatter(path: Path) -> dict:
@@ -44,7 +51,9 @@ def passes(found: dict, run: dict) -> bool:
         return int(found.get("min", 1)) <= count <= int(found.get("max", count))
     target = found["target"]
     if target.startswith("{"):  # a file the run wrote: { source: file, path: P }
-        text = run.get("files", {}).get(re.search(r"path: ([^ ,}]+)", target).group(1), "")
+        text = run.get("files", {}).get(re.search(r"path: ([^ ,}]+)", target).group(1))
+        if text is None:  # the eval fails any grader of a file that isn't there
+            return False
     elif target == "files":  # the paths the run created, one per line
         text = "\n".join(run.get("created", []))
     else:

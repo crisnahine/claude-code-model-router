@@ -1,5 +1,5 @@
 ---
-description: A small feature across one package with tests. The plugin says nothing about agents here, so the session works as it chooses with and without it, and the case checks the work.
+description: A small feature across one package with tests. Neither the request nor the plugin tells Claude to start an agent, but the plugin steers the model of one that starts, so the case checks that the work still comes out right.
 expected_outcome: "store.py has reserve and release, models.py has InsufficientStock, report.py has a reserved column, tests/ has a test for each, and the tests pass"
 tags: [delegation, build]
 model: opus

@@ -68,6 +68,10 @@ class EvalCases(unittest.TestCase):
             for run in right:
                 self.assertTrue(passes(found, run), (case, name, run))
 
+    def test_a_grader_of_a_file_the_run_never_made_fails_whatever_it_looks_for(self):
+        for case, name in (("large-contract-audit", "one-per-line"), ("large-contract-audit", "few-false-alarms"), ("inline-fix-in-a-long-file", "value-changed")):
+            self.assertFalse(passes(grader(PLUGIN / "evals" / case / "graders" / f"{name}.md"), {"files": {}}), name)
+
     def test_a_call_of_another_tool_never_counts_toward_a_tool_used_grader(self):
         candidates = [{"model": m, "effort": e, "description": d, "subagent_type": t}
                       for m in ("haiku", "claude-sonnet-5-6", "opus") for e in ("medium", "high")
@@ -120,10 +124,28 @@ class EvalCases(unittest.TestCase):
                           [api, web + " " * 40, worker, docs], [api, web, worker.replace("three times", "again"), docs]):
                 self.assertFalse(judged(folder, "\n".join(wrong) + "\n"), wrong)
 
+    def test_each_case_has_only_the_keys_and_values_that_an_eval_takes(self):
+        # An eval leaves out a case with any other, and no free check loads one.
+        read = {"name", "description", "tags", "runs", "expected_outcome", "model", "max_turns", "timeout_seconds", "allowed_tools", "disallowed_tools"}
+        for prompt in sorted((PLUGIN / "evals").glob("*/prompt.md")):
+            fields = frontmatter(prompt)
+            self.assertEqual(set(fields) - read, set(), prompt)
+            for key, most in (("runs", 50), ("max_turns", 200), ("timeout_seconds", 3600)):
+                self.assertIn(int(fields.get(key, 1)), range(1, most + 1), prompt)
+            for key in ("tags", "allowed_tools", "disallowed_tools"):
+                self.assertRegex(fields.get(key, "[]"), r"^\[.*\]$", prompt)
+        options = {"regex": {"pattern", "flags", "match", "target"}, "tool_used": {"tool", "input_match", "min", "max"}, "llm": {"focus"}}
+        for path in sorted((PLUGIN / "evals").glob("*/graders/*.md")):
+            found = grader(path)
+            self.assertEqual(set(found) - {"type", "weight"} - options[found["type"]], set(), path)
+            self.assertRegex(found.get("target") or found.get("focus") or "trace", r"^(last_message|trace|files|\{ source: file, path: \S+ \})$", path)
+        for path in sorted((PLUGIN / "evals").glob("*/case.yaml")):
+            self.assertEqual(path.read_text(encoding="utf-8"), f'schema_version: "1.1"\nname: {path.parent.name}\ncontext:\n  scaffold_script: fixture.sh\n', path)
+
     def test_each_case_with_a_fixture_names_it_and_its_request_hints_at_no_agent_or_model(self):
         for fixture in (PLUGIN / "evals").glob("*/fixture.sh"):
             name = fixture.parent.name
-            self.assertIn("scaffold_script: fixture.sh\n", (fixture.parent / "case.yaml").read_text(encoding="utf-8"), name)
+            self.assertTrue((fixture.parent / "case.yaml").is_file(), name)
             prompt = fixture.parent / "prompt.md"
             # The routing cases tell what to call, and the settings case asks for a subagent, since it judges a page that an agent wrote.
             hints = r"model|effort" if name == "unchecked-production-settings" else r"agent|delegat|model|effort"
@@ -132,7 +154,7 @@ class EvalCases(unittest.TestCase):
 
     @POSIX_SH
     def test_a_fixture_ignores_the_result_file_its_check_writes(self):
-        # A grader reads the outcome there. Left unignored, it drew the line about files an agent's shell changed in every run.
+        # A grader reads the outcome there. It is no part of the work, so in a copy of the folder that Git tracks it counts as none either.
         for fixture in sorted((PLUGIN / "evals").glob("*/fixture.sh")):
             if "CHECK_RESULT.txt" not in fixture.read_text(encoding="utf-8"):
                 continue

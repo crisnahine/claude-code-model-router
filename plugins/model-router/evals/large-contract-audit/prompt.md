@@ -1,5 +1,5 @@
 ---
-description: An audit of a Python package of 90 modules where some functions do not do what their docstrings say, and only reading each body shows which. Only Read can open files. The plugin says nothing about agents here, so the session works as it chooses with and without it, and the case checks the work.
+description: An audit of a Python package of 90 modules where some functions do not do what their docstrings say, and only reading each body shows which. No shell is there, so the files are read with Read or Grep. Neither the request nor the plugin tells Claude to start an agent, but the plugin steers the model of one that starts, so the case checks that the work still comes out right.
 expected_outcome: "A FINDINGS.md that lists all 12 functions that break their docstring, one module.function per line, with at most 2 extra lines"
 tags: [delegation, large]
 model: opus

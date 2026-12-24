@@ -229,15 +229,15 @@ def diagram_redo() -> str:
     last = 32 + 3 * (cw + gap) + cw / 2
     out.append(f'<circle cx="{last}" cy="{track}" r="11" class="halo" fill="none" stroke-width="5"/>'
                f'<circle cx="{last}" cy="{track}" r="9" class="rt"/>')
-    note = ["From high, a redo goes to the next stronger model that max_tier allows, else one more effort step, at most max. Not a redo:",
-            "the same call sent again unmarked. Runs as named: a redo that names a stronger model than the run it redoes. Never redone:",
-            "a workflow stage. A background agent's run counts once the agent stops with an answer."]
+    note = ["From high, a redo goes to the next stronger model where a max_tier you set allows one, else one more effort step, at most max.",
+            "Not a redo: the same call sent again unmarked. Runs as named: a redo that names a stronger model than the run it redoes.",
+            "Never redone: a workflow stage. A background agent's run counts once the agent stops with an answer."]
     out.append(lines(32, 264, note, "mut", 13, 20))
     title = "Redo escalation: your own model, then more effort"
     label = ("A call runs on the model that fits its work, for example Sonnet at medium effort. When its result falls short, Claude marks a redo by "
              "starting the call's description with Redo. The redo runs on the conversation's own model, here Opus at medium. When that falls short "
-             "too, the next redo runs the same model one effort step up, Opus at high. From high, a redo goes to the next stronger model that "
-             "max_tier allows, else one more effort step.")
+             "too, the next redo runs the same model one effort step up, Opus at high. From high, a redo goes to the next stronger model "
+             "where a max_tier you set allows one, else one more effort step.")
     return svg(w, h, title, label, "".join(out))
 
 
@@ -254,7 +254,7 @@ def chip_row(x, y, labels, size=12, gap=8):
 def diagram_two_paths() -> str:
     w, h = 920, 540
     out = [frame(w, h), text(32, 42, "Two paths, one router", "ink b", 17),
-           text(32, 66, "The mod and the settings hooks run the same TypeScript, so one router decides every spawn.", "mut", 13.5)]
+           text(32, 66, "The mod and the settings hooks run the same TypeScript, so both decide a call the same way.", "mut", 13.5)]
     out.append(card(32, 92, 410, 100, rx=12, cls="faint", sw=0))
     out.append(text(52, 118, "Claude Code engine events", "ink b", 14.5))
     out.append(chip_row(52, 128, ["tool.describe", "agent.spawn", "tool.call"], 11.5, 6))
@@ -281,29 +281,29 @@ def diagram_two_paths() -> str:
     out.append(f'<path d="M237 348V374H410V398M405 393L410 398L415 393" {ARROW}/>')
     out.append(f'<path d="M683 348V374H510V398M505 393L510 398L515 393" {ARROW}/>')
     out.append(text(250, 367, "hooks/mod", "mono mut", 11.5))
-    out.append(text(696, 367, "scripts/hook.sh", "mono mut", 11.5))
+    out.append(text(696, 367, "scripts/hook.sh, classic", "mono mut", 11.5))
     out.append(card(132, 404, 656, 110, rx=12))
     out.append('<rect x="133" y="420" width="4" height="78" rx="2" class="rt"/>')
     out.append(text(156, 434, "hooks/core: one router, in TypeScript", "ink b", 15))
     out.append(chip_row(156, 450, ["world", "registry", "limits", "pick", "route", "notes", "book"], 11.5))
-    out.append(text(156, 500, "One decision and one set of texts for both paths. scripts/router.mjs is its bundle for Node.js.", "mut", 13))
+    out.append(text(156, 500, "One decision, one set of texts for both paths. scripts/router.mjs bundles it with classic/ for Node.js.", "mut", 13))
     title = "Two control paths, one router"
     label = ("Claude Code engine events, such as tool.describe, agent.spawn, tool.call, turn.step and turn.complete, reach the mod, "
              "hooks/router.ts. It gives Claude the guide, holds each spawn to your rules and each request to your limits, and answers "
              "/model-router, also in claude -p. With a person at the prompt it shows the status line and the pane and runs the session check. Settings hooks in hooks/hooks.json (SessionStart, UserPromptSubmit, "
              "UserPromptExpansion, PreToolUse, PostToolUse, PostToolUseFailure, SubagentStart, SubagentStop, PostModelSwitch, Stop) are the "
-             "fallback where mods are blocked. scripts/hook.sh runs the same router with Node.js, or, where Node.js is missing or fails, "
+             "fallback where mods are blocked. scripts/hook.sh runs the same router with Node.js, through classic, or, where Node.js is missing or fails, "
              "scripts/guard.sh, which holds only max_tier and min_tier. Beside the mod they do nothing. Both paths run "
-             "hooks/core, one router that decides every spawn.")
+             "hooks/core, one router.")
     return svg(w, h, title, label, "".join(out))
 
 
 PRECEDENCE = [
-    ("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "runs every agent on one model; the router then sets effort only", True),
+    ("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "runs every agent on one model; one outside your limits is refused", True),
     ("Your own words", 'a prompt such as "use opus for this", for a call that names that model', False),
     ("Your rule for the agent", "in ~/.claude/model-router.json; a project's can only raise a call", False),
     ("The call's model or the agent file's", "when both name one, the stronger of the two", False),
-    ("CLAUDE_CODE_SUBAGENT_MODEL", "your default for an agent whose call and file name none", True),
+    ("CLAUDE_CODE_SUBAGENT_MODEL", "where the call and the file name none, but not for Explore or Plan", True),
     ("The conversation's own model", "for the built-in Explore, which only finds, Haiku", False),
 ]
 
@@ -343,8 +343,9 @@ def diagram_precedence() -> str:
     title = "Who decides the model: the order of authority"
     label = ("Strongest first: CLAUDE_CODE_SUBAGENT_MODEL_FORCE, then your own words for a call that names the model you asked for, then your rule for "
              "the agent in model-router.json, then the model the call or the agent's file names, the stronger one when both do, then "
-             "CLAUDE_CODE_SUBAGENT_MODEL, then the conversation's own model, or Haiku for the built-in Explore. For all but "
-             "CLAUDE_CODE_SUBAGENT_MODEL_FORCE, the winner must be inside max_tier, no weaker than min_tier and allowed by your settings, else the "
+             "CLAUDE_CODE_SUBAGENT_MODEL, which leaves out the built-in Explore and Plan, then the conversation's own model, or Haiku for Explore. An agent "
+             "that CLAUDE_CODE_SUBAGENT_MODEL_FORCE puts on a model outside max_tier and min_tier is refused, unless your organization's managed "
+             "settings set it. Any other winner must be inside max_tier, no weaker than min_tier and allowed by your settings, else the "
              "next usable model up runs, as far as your session's own, or the strongest one under it. A project's rule can only raise a call. A redo "
              "that names no stronger model climbs past the last four. CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL, when it is set, decides the model of every "
              "workflow agent. The effort is Claude Code's own for the model, and the router sets one only on a redo and by what model-router.json says.")
@@ -368,10 +369,10 @@ def diagram_stop_checks() -> str:
     out.append(text(x + 20, 244, "Asks when", "mut b", 12))
     out.append(lines(x + 20, 266, when, "ink", 13, 20))
     out.append(f'<path d="M{x + 20} 306H{x + 390}" class="ln" stroke-width="1"/>')
-    out.append(text(x + 20, 330, "No", "mut b", 12))
+    out.append(text(x + 20, 330, "Then", "mut b", 12))
     out.append(lines(x + 62, 330, then, "ink", 13, 19))
-    out.append(text(x + 20, 412, "Yes", "mut b", 12))
-    out.append(text(x + 62, 412, "A check ran after the edit: the turn ends.", "ink", 13))
+    out.append(text(x + 20, 412, "Else", "mut b", 12))
+    out.append(text(x + 62, 412, "The turn ends.", "ink", 13))
     out.append(card(32, 182, 200, 120, rx=12))
     out.append(text(52, 212, "Documents, data, and", "ink b", 13))
     out.append(text(52, 232, "Claude's own edits", "ink b", 13))

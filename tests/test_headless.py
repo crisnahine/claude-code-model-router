@@ -3,6 +3,7 @@ Run: python3 -m unittest discover -s tests"""
 from __future__ import annotations
 
 import contextlib
+import math
 import os
 import signal
 import subprocess
@@ -13,19 +14,13 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-from support import ROOT, SLOWDOWN
+from support import ROOT, SLOWDOWN, alive
 
 sys.path.insert(0, str(ROOT / "tools"))
 import headless  # noqa: E402
 
 SLEEP = [sys.executable, "-c", "import time; time.sleep(30)"]
 _REAL_POPEN = subprocess.Popen
-
-
-def _alive(pid: int) -> bool:
-    """Whether `pid` still runs; a zombie waiting for init to reap it has ended."""
-    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
-    return bool(state) and not state.startswith("Z")
 
 
 def _kill_quietly(pid: int) -> None:
@@ -41,21 +36,21 @@ class SessionEnv(unittest.TestCase):
             env = headless.session_env(str(Path("home")), str(Path("home", "config")), given or {})
         return {name.upper() for name in env}
 
-    def test_claude_anthropic_and_eval_names_are_dropped_in_any_case(self):
+    def test_the_names_that_steer_a_session_are_dropped_in_any_case(self):
         dropped = {"ANTHROPIC_MRTEST": "x", "anthropic_mrtest_lower": "x", "CLAUDE_MRTEST": "x", "ClaudeMrTest": "x",
-                   "CLAUDE_CODE_OAUTH_TOKEN": "x", "EVAL_MRTEST": "x", "eval_mrtest_lower": "x"}
+                   "CLAUDE_CODE_OAUTH_TOKEN": "x", "EVAL_MRTEST": "x", "eval_mrtest_lower": "x", "AWS_PROFILE": "x", "DISABLE_COMPACT": "x"}
         names = self.names(dropped)
-        self.assertEqual(sorted(name for name in names if name.startswith(("ANTHROPIC_", "CLAUDE", "EVAL_"))
-                                and name not in ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
-                                                 "CLAUDE_CODE_DISABLE_CLAUDE_MDS", "CLAUDE_CODE_DISABLE_AUTO_MEMORY")), [])
+        self.assertEqual(sorted(name for name in names if name.startswith(("ANTHROPIC_", "AWS_", "CLAUDE", "DISABLE_", "EVAL_"))
+                                and name not in ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_TMPDIR", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+                                                 "CLAUDE_CODE_DISABLE_CLAUDE_MDS", "CLAUDE_CODE_DISABLE_AUTO_MEMORY", "DISABLE_TELEMETRY", "DISABLE_AUTOUPDATER")), [])
 
     def test_other_names_are_kept(self):
         names = self.names({"MRTEST_KEPT": "x", "X_ANTHROPIC_MRTEST": "x", "EVALUATE_MRTEST": "x"})
         self.assertTrue({"MRTEST_KEPT", "X_ANTHROPIC_MRTEST", "EVALUATE_MRTEST"} <= names)
 
     def test_the_given_names_and_the_fixed_settings_are_set(self):
-        names = self.names({}, {"ANTHROPIC_API_KEY": "k"})
-        self.assertTrue({"ANTHROPIC_API_KEY", "HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR", "DISABLE_TELEMETRY",
+        names = self.names({}, {"ANTHROPIC_API_KEY": "k", "AWS_REGION": "r"})
+        self.assertTrue({"ANTHROPIC_API_KEY", "AWS_REGION", "HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_TMPDIR", "DISABLE_TELEMETRY",
                          "DISABLE_AUTOUPDATER", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
                          "CLAUDE_CODE_DISABLE_CLAUDE_MDS", "CLAUDE_CODE_DISABLE_AUTO_MEMORY"} <= names)
 
@@ -93,9 +88,9 @@ class RunLimited(unittest.TestCase):
         job = int(done.stdout.strip())
         self.addCleanup(_kill_quietly, job)
         deadline = time.monotonic() + 10 * SLOWDOWN
-        while time.monotonic() < deadline and _alive(job):
+        while time.monotonic() < deadline and alive(job):
             time.sleep(0.05)
-        self.assertFalse(_alive(job))
+        self.assertFalse(alive(job))
 
     def test_an_interrupt_while_waiting_ends_the_child_and_propagates(self):
         started = []
@@ -114,6 +109,36 @@ class RunLimited(unittest.TestCase):
         self.addCleanup(lambda: proc.poll() is None and proc.kill())
         self.assertIsNotNone(proc.wait(timeout=10 * SLOWDOWN))
         self.assertEqual((proc.stdin.closed, proc.stdout.closed, proc.stderr.closed), (True,) + (os.name != "nt",) * 2)
+
+    @unittest.skipIf(os.name == "nt", "Windows ends a process without running a SIGTERM handler")
+    def test_a_signal_that_lands_while_the_child_is_being_started_ends_it_too(self):
+        # A shell starts a background job with Ctrl-C ignored, and the tests may be one.
+        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.default_int_handler))
+        for sent, ends in ((signal.SIGTERM, SystemExit), (signal.SIGINT, KeyboardInterrupt)):
+            started = []
+
+            class Starting(_REAL_POPEN):
+                def __init__(self, argv, **kwargs):
+                    super().__init__(argv, **kwargs)
+                    if argv == SLEEP:
+                        started.append(self)
+                        os.kill(os.getpid(), sent)  # before the caller has the process to end
+
+            with self.subTest(sent=sent), unittest.mock.patch.object(headless.subprocess, "Popen", Starting), \
+                    self.assertRaises(ends), headless.sigterm_exits():
+                headless.run_limited(SLEEP, 30)
+            self.addCleanup(lambda proc=started[0]: proc.poll() is None and proc.kill())
+            self.assertIsNotNone(started[0].poll(), "the child outlived the tool")
+
+    def test_a_signal_is_told_of_also_where_nothing_could_be_started(self):
+        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.default_int_handler))
+
+        def fails(*_, **__):
+            signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
+            raise OSError("no such file")
+        with unittest.mock.patch.object(headless.subprocess, "Popen", fails), self.assertRaises(KeyboardInterrupt):
+            headless.run_limited(SLEEP, 30)
+        self.assertIs(signal.getsignal(signal.SIGINT), signal.default_int_handler)
 
     def interrupted_with_a_failing_kill(self, windows: bool):
         proc = unittest.mock.Mock(pid=4242)
@@ -168,6 +193,19 @@ class RunLimited(unittest.TestCase):
         done, timed_out = headless.run_limited([sys.executable, "-c", code], 1)
         self.assertEqual((timed_out, done.returncode), (True, -1))
         self.assertLess(time.monotonic() - start, 20 * SLOWDOWN)
+
+    @unittest.skipIf(os.name == "nt", "taskkill finds every child of a process")
+    def test_a_command_in_a_group_of_its_own_is_ended_by_the_session_that_gets_a_moment_to(self):
+        # Claude Code starts each shell command so, and ends it when it is asked to end itself.
+        code = ("import signal, subprocess, sys, time\njob = subprocess.Popen(['sleep', '60'], start_new_session=True)\n"
+                "signal.signal(signal.SIGTERM, lambda *_: (job.kill(), sys.exit(1)))\nprint(job.pid, flush=True)\ntime.sleep(60)")
+        done, timed_out = headless.run_limited([sys.executable, "-c", code], math.ceil(3 * SLOWDOWN))
+        job = int(done.stdout.strip())
+        self.addCleanup(_kill_quietly, job)
+        deadline = time.monotonic() + 10 * SLOWDOWN
+        while time.monotonic() < deadline and alive(job):
+            time.sleep(0.05)
+        self.assertEqual((timed_out, alive(job)), (True, False))
 
 
 class SigtermExits(unittest.TestCase):
@@ -238,12 +276,16 @@ class KillTree(unittest.TestCase):
             self.assertEqual(run.call_args[0][0], ["taskkill", "/T", "/F", "/PID", "4242"])
             self.assertEqual(proc.kill.called, bool(code))
 
-    def test_elsewhere_the_process_group_is_killed(self):
-        proc = self.proc()
-        with unittest.mock.patch.object(headless.os, "killpg", create=True) as killpg:
-            headless.kill_tree(proc, windows=False)
-        self.assertEqual(killpg.call_args[0][0], 4242)
-        proc.kill.assert_not_called()
+    def test_elsewhere_the_process_group_is_asked_to_end_then_killed(self):
+        killed = getattr(signal, "SIGKILL", signal.SIGTERM)
+        for waited in (None, subprocess.TimeoutExpired("claude", 5), KeyboardInterrupt()):
+            proc = self.proc()
+            proc.wait.side_effect = waited
+            with unittest.mock.patch.object(headless.os, "killpg", create=True) as killpg, \
+                    self.assertRaises(KeyboardInterrupt) if isinstance(waited, KeyboardInterrupt) else contextlib.nullcontext():
+                headless.kill_tree(proc, windows=False)
+            self.assertEqual([call.args for call in killpg.call_args_list], [(4242, signal.SIGTERM), (4242, killed)], waited)
+            proc.kill.assert_not_called()
 
     def test_a_failed_tree_kill_falls_back_to_killing_the_child(self):
         for windows, target in ((True, "run"), (False, "killpg")):

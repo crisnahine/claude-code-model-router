@@ -219,6 +219,16 @@ class DocsAssets(unittest.TestCase):
     def test_a_low_contrast_ink_is_reported(self):
         with unittest.mock.patch.dict(docs_assets.LIGHT, {"ink": docs_assets.LIGHT["card"]}):
             self.assertIn("light: ink on card is 1.00:1, under 7", docs_assets.palette_problems())
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(docs_assets.main(["--check"]), 1)
+        self.assertIn("light: ink on card is 1.00:1, under 7", err.getvalue())
+
+    def test_a_low_contrast_model_color_or_text_on_the_faint_surface_is_reported(self):
+        light = docs_assets.LIGHT
+        with unittest.mock.patch.dict(light, {"rungs": [light["card"], *light["rungs"][1:]], "muted": light["faint"]}):
+            problems = docs_assets.palette_problems()
+        self.assertIn("light: rung 1 on card is 1.00:1, under 3", problems)
+        self.assertIn("light: muted on faint is 1.00:1, under 4.5", problems)
 
     def test_the_site_says_where_claude_reads_the_guide(self):
         page = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
@@ -287,14 +297,29 @@ class Diagrams(unittest.TestCase):
                 self.assertTrue(root.get("aria-label") and root.find(f"{SVG}title").text, name)
                 self.assertIn(f"](assets/{name})", linked)
 
+    def test_the_picture_of_who_decides_the_model_refuses_a_forced_one_outside_the_limits(self):
+        svg = docs_assets.diagram_precedence()
+        self.assertIn("one outside your limits is refused", svg)
+        self.assertIn("is refused, unless your organization's managed settings set it", svg.replace("&#x27;", "'"))
+
+    def test_the_picture_of_who_decides_the_model_says_which_agents_the_variable_does_not_move(self):
+        svg = docs_assets.diagram_precedence()
+        self.assertIn("name none, but not for Explore or Plan", svg)
+        self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL, which leaves out the built-in Explore and Plan", svg)
+
+    def test_the_picture_of_a_redo_says_that_a_stronger_model_takes_a_limit_the_user_set(self):
+        svg = docs_assets.diagram_redo()
+        self.assertEqual(svg.count("goes to the next stronger model where a max_tier you set allows one, else one more effort step"), 2)
+
     def test_the_two_paths_diagram_names_every_settings_hook_and_files_that_exist(self):
         root = ET.parse(ROOT / "docs" / "assets" / "two-paths.svg").getroot()
         words = " ".join((cell.text or "").strip() for cell in root.iter(f"{SVG}text")).split()
         for event in json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]:
             self.assertIn(event, words)
             self.assertRegex(root.get("aria-label"), rf"\b{event}\b")
-        named = set(re.findall(r"(?:hooks|scripts)/[\w./-]*\w", root.get("aria-label") + " " + " ".join(words)))
+        named = set(re.findall(r"(?:hooks|scripts)/[\w./-]*\w|\bclassic\b", root.get("aria-label") + " " + " ".join(words)))
         self.assertGreater(len(named), 4)
+        self.assertIn("classic", named)
         self.assertEqual([name for name in sorted(named) if not (PLUGIN / name).exists()], [])
 
 

@@ -1,5 +1,5 @@
 ---
-description: A release of seven changes in one small shop codebase, where some changes only pass once another is in. The plugin says nothing about agents here, so the session works as it chooses with and without it, and the case checks the work.
+description: A release of seven changes in one small shop codebase, where some changes only pass once another is in. Neither the request nor the plugin tells Claude to start an agent, but the plugin steers the model of one that starts, so the case checks that the work still comes out right.
 expected_outcome: "All seven changes made with every check passing, the shared money module fixed, and the importer written without the csv module"
 tags: [delegation, complex]
 model: opus

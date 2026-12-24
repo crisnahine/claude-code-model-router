@@ -123,7 +123,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--scripted", action="store_true", help="play the model with live_probe.py's local endpoint")
     parser.add_argument("--shell", choices=("auto", "bash", "powershell"), default="auto")
-    parser.add_argument("--model", default="haiku", help="the main session's model; the agent is expected on Haiku in a Haiku session, else on Sonnet")
+    parser.add_argument("--model", default="haiku", help="the main session's model")
     parser.add_argument("--max-budget-usd", default="0.25")
     args = parser.parse_args()
     claude = shutil.which("claude")
