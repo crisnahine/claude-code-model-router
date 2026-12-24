@@ -82,11 +82,14 @@ type Offer = Omit<Option, 'label'> & { family: string; efforts: string[] }
 function offer(setup: Setup, current: string, name: string, flag: string | null, isKept: boolean): Offer | null {
   const efforts = effortsFor(setup, name)
   if (!efforts.length || !setup.permitted().has(name)) return null
-  const [runs, isUsual] = [startEffort(setup, name, flag), startsAtDefault(setup, setup.runsAs(name), name)]
+  const [id, runs] = [setup.runsAs(name), startEffort(setup, name, flag)]
+  const isUsual = startsAtDefault(setup, id, name)
+  // A saved level may be for another version than the one that `/model` brings.
+  const isSure = !!id || !!setup.lists.lockedEffort || isPinned(setup) || !setup.lists.savedEffort(name, null)
   const picks = efforts.map((effort, i): Option => ({
     label: effort + remarks(!i && 'Recommended', isUsual && effort === DEFAULT_EFFORT && "Claude Code's default", effort === 'max' && 'this session only'),
     done: nowOn(name, effort),
-    ...(effort !== runs ? { effort } : {}),
+    ...(isSure && effort === runs ? {} : { effort }),
   }))
   const choice = { family: name, ...(name === current ? {} : { model: name }), efforts }
   if (picks.length === 1) { // the dialog pads a single option with Yes and No, so one effort goes with the model

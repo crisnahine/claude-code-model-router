@@ -394,6 +394,8 @@ const UNSTARTED = [
   // The folder holds no project of the tool's.
   /\b(?:could not|couldn't) (?:find|locate) (?:an? |`)?(?:(?:package|composer|deno)\.json|(?:pyproject|Cargo)\.toml|Package\.swift|Gemfile)\b/i, /\bNo (?:justfile|Rakefile|package\.json)\b.* found\b|\bno POM in this directory\b/,
   /\bgo\.mod file not found\b|\bcannot find main module\b|\bdoes not contain (?:main module|a Gradle build|a project or solution file)\b|^tsc: The TypeScript Compiler - /m,
+  // What the tool runs on isn't there: TypeScript itself, Docker or Java.
+  /\bThis is not the tsc command you are looking for\b|\bCannot connect to the Docker daemon\b|\bfailed to connect to the docker API\b|\bUnable to locate a Java Runtime\b|\bJAVA_HOME (?:is (?:not set|set to an invalid directory)|environment variable is not defined)\b/,
 ]
 /** Go's last lines on a package that it couldn't load, a missing module's too. */
 const NOT_SET_UP = /^FAIL\t.*\[setup failed\]\n(?:FAIL$)?/gm
@@ -402,9 +404,15 @@ const ONLY_MAKE = /^(?:g?make(?:\[\d+\])?: (?=.*(?:Nothing to be done for|is up 
 const NOTHING = [
   /\bno (?:[\w.-]+ ){0,2}?(?:tests?|examples?|files?|tasks?|projects?|packages?|modules?)\b.{0,40}?\b(?:found|match(?:ed|es|ing)|ran|run|executed|available|to (?:run|test|check))\b/i, /\[no test files\]$/m, /^No stale tests$|^Result: NOTESTS$/m,
   /(?<![\d.,/])0 (?:tests?(?! failed)|examples?|tasks|passing|successes)\b|\btests[:= ] *0\b/i, /^ok \| 0 passed\b/m, /^=* ?\d+ deselected\b/m, /^ *Tests:? +(?:\d+ (?:skipped|todo)[,| ]+)+(?:\d+ total|\(\d+\))$/m, /^None of the (?:selected )?packages has a |^There are no \.py\[i\] files |^\[INFO\] Tests are skipped\.$|^> Task \S*:test NO-SOURCE$/m,
+  // Tests that were all skipped: pytest's and Playwright's last line, and Cargo's.
+  /^[= ]*[1-9]\d* skipped(?:, \d+ (?:deselected|warnings?))*(?: in [\d.]+s\b.*)?$/m, /^test result: ok\. 0 passed; 0 failed; [1-9]\d* ignored\b/m,
 ]
+/** The same where the summary counts them as run: unittest's, RSpec's, Minitest's and Node's. */
+const SKIPPED = /^Ran ([1-9]\d*) tests? in .*\n+OK \(skipped=\1\)$|^([1-9]\d*) examples?, 0 failures, \2 pending$|^([1-9]\d*) runs, 0 assertions, 0 failures, 0 errors, \3 skips$|^(?:#|\u2139) tests ([1-9]\d*)\n(?:(?:#|\u2139) (?:suites \d+|(?:pass|fail|cancelled) 0)\n)+(?:#|\u2139) skipped \4$/gm
+/** A test that was skipped, in Node's other form. */
+const SKIP = /^ *ok \d+ .*# SKIP\b.*$/gm
 /** What a run that did test something prints: the same output can say of one package or suite that it has no tests. */
-const RAN = /(?<![\d.])[1-9]\d* (?:tests?(?! \| \d+ skipped)|examples?|specs?|runs?|pass|passed|failed|passing|failing)\b|^(?:#|\u2139) (?:tests|pass) [1-9]|\b(?:[Tt]ests run|Passed): *(?:Total )?[1-9]|\.\.\.(?:Passed|Failed)$|^ok (?:\d|\s*\S+\s+(?:\(cached\)|[\d.]+s))(?!.*\[no tests to run\]$)|^> Task \S*:test(?: UP-TO-DATE| FROM-CACHE)?$|^(?:---? )?(?:FAIL|PASS)\b/m
+const RAN = /(?<![\d.]|\b[Rr]unning )[1-9]\d* (?:tests?(?! \| \d+ skipped)|examples?|specs?|runs?|pass|passed|failed|passing|failing)\b|^(?:#|\u2139) (?:tests|pass) [1-9]|\b(?:[Tt]ests run|Passed): *(?:Total )?[1-9]|\.\.\.(?:Passed|Failed)$|^ok (?:\d|\s*\S+\s+(?:\(cached\)|[\d.]+s))(?!.*\[no tests to run\]$)|^> Task \S*:test(?: UP-TO-DATE| FROM-CACHE)?$|^(?:---? )?(?:FAIL|PASS)\b/m
 /** All that `| tail -5` leaves of `cargo test` in a library without tests in its docs, which it comes to only once the others passed. */
 const DOC_TESTS = /^(?:\s*Doc-tests \S+)?\s*running 0 tests\s+test result: ok\. 0 passed; 0 failed; .* 0 filtered out;.*\s*$/
 /** Claude Code's own words in a result. */
@@ -418,8 +426,9 @@ export function neverRan({ commands, at, isLost }: Check, output: string, isErro
   if (REFUSED.test(output)) return true
   const text = plain(output)
   const says = (list: readonly RegExp[], shown = text): boolean => list.some(one => one.test(text)) && !RAN.test(shown)
+  const others = text.replace(SKIPPED, '')
   if (!text.trim() && commands[at]!.words.includes('--if-present')) return true
-  return ONLY_MAKE.test(text.trimStart()) || ((isError || isLost) && says(UNSTARTED, text.replace(NOT_SET_UP, ''))) || (says(NOTHING) && !(DOC_TESTS.test(text) && commands.some(({ words }) => words[0] === 'tail')))
+  return ONLY_MAKE.test(text.trimStart()) || ((isError || isLost) && says(UNSTARTED, text.replace(NOT_SET_UP, ''))) || (others !== text && !RAN.test(others.replace(SKIP, ''))) || (says(NOTHING) && !(DOC_TESTS.test(text) && commands.some(({ words }) => words[0] === 'tail')))
 }
 
 /** How a result says that its command goes on in the background, with the id that names its output file. */

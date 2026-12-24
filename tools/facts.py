@@ -298,6 +298,18 @@ def run_effort(h):
 
 
 @case
+def saved_efforts(h):
+    """In `modelSettings` the entry for the version that runs sets the effort before one for an alias, then the first one written does. `best` counts for Opus and `opusplan` for Sonnet. The lowest cap holds."""
+    for model, version in (("opus", "claude-opus-5-6"), ("sonnet", "claude-sonnet-5-6")):
+        mode = {"opus": "best", "sonnet": "opusplan"}[model]
+        for names, runs in (((model, version), 1), ((version, model), 0), ((mode, model), 0), ((model, mode), 0)):
+            for key, levels, args in (("effortLevel", ("low", "high"), []), ("effortLevel", ("high", "low"), []), ("maxEffortLevel", ("low", "high"), ["--effort", "xhigh"]), ("maxEffortLevel", ("high", "low"), ["--effort", "xhigh"])):
+                effort = levels[runs] if key == "effortLevel" else "low"
+                ran = h.session(model=model, args=args, settings={"modelSettings": {name: {key: level} for name, level in zip(names, levels)}})
+                yield f"{key} with {names[0]} at {levels[0]} and {names[1]} at {levels[1]} sends {effort}", [row["effort"] for row in ran.rows if row["who"] == "main"] == [effort]
+
+
+@case
 def unset_effort(h):
     """With CLAUDE_CODE_EFFORT_LEVEL at `auto` or `unset` no effort is sent. Where `maxEffortLevel` caps it, Claude Code's own default is, held to the cap."""
     for value in ("auto", "unset"):
@@ -536,6 +548,30 @@ def settings_size(h):
                                ("in UTF-16 BE is ignored", b"\xfe\xff" + text.encode("utf-16-be"), "opus")):
         h.put("work/.claude/settings.json", data)
         yield f"a file {label}", h.session(agent("A")).on("A", model)
+
+
+@case
+def dropped_settings(h):
+    """One value of the wrong type drops a person's whole settings file under some keys, a plugin's options among them, and only itself under others. A `verify_gate` that is no boolean keeps the mod from loading."""
+    def option(name: str, value: object) -> dict:
+        return {"pluginConfigs": {"model-router@inline": {"options": {name: value}}}}
+    dropped = [{"model": None}, {"advisorModel": 5}, {"availableModels": ["haiku", 5]}, {"availableModels": "haiku"}, {"fallbackModel": "opus"}, {"modelOverrides": {"a": 5}}, {"permissions": 5}, {"enabledPlugins": 5},
+               {"apiKeyHelper": 5}, {"awsAuthRefresh": 5}, {"pluginConfigs": {"a": 5}}, *(option("max_tier", value) for value in (None, {}, [5]))]
+    kept = [{"deniedModels": ["haiku", 5]}, {"modelSettings": 5}, {"effortLevel": 5}, {"hooks": 5}, *(option("max_tier", value) for value in ("", 5, ["sonnet"]))]
+    for sets, model in [*((sets, "opus") for sets in dropped), *((sets, "haiku") for sets in kept)]:
+        h.put("config/settings.json", {**sets, "env": {VARIABLE: "haiku"}})
+        yield f"{json.dumps(sets)} {'drops the file' if model == 'opus' else 'leaves the rest'}", h.session(agent("A")).on("A", model)
+    for sets, model in (([], "sonnet"), ({"A": 5}, "opus")):
+        h.put("config/settings.json", {"env": sets, "availableModels": ["opus"]})
+        yield f"an env of {json.dumps(sets)} {'drops the file' if model == 'sonnet' else 'leaves the rest'}", h.session(agent("A", "sonnet")).on("A", model)
+    values = {"routing_mode": 5, "max_tier": 5, "min_tier": 0, "agent_effort": True, "session_check": True, "delegation": [], "session_family": 0}
+    for name, value, loads in (*((name, value, True) for name, value in values.items()), ("verify_gate", False, True), ("verify_gate", "false", False), ("verify_gate", 0, False)):
+        h.put("config/settings.json", option(name, value))
+        try:
+            h.session(agent("A"), router="mod")
+        except Broken:
+            pass
+        yield f"with {name} at {json.dumps(value)} the mod {'loads' if loads else 'does not load'}", ("must be a boolean" in h.debug()) != loads
 
 
 @case

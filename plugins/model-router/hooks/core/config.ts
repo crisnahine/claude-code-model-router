@@ -220,7 +220,8 @@ export function build(shipped: unknown, user: unknown = {}, project: unknown = {
   return { registry, problems, held, session: new Map(Object.entries(base.session).filter(([, effort]) => isEffort(effort))) }
 }
 
-/** The plugin's options that the settings give a value they don't take, so that Claude Code puts the default in its place without a word. `declared` is the
+/** The plugin's options that the settings give a value they don't take, so that Claude Code puts the default in its place without a word. That is so of each
+ *  that lists its values. A `verify_gate` that is no boolean keeps the whole mod from loading, so nothing here sees one (measured on 2.1.358). `declared` is the
  *  plugin's own `userConfig`, `sources` the settings that can set one, the first that does deciding, and `options` what Claude Code made of them. */
 export function optionsWrong(declared: unknown, sources: readonly unknown[], options: Readonly<Record<string, unknown>>): string[] {
   const written = sources.flatMap(one => Object.entries(dicts(isDict(one) ? one.pluginConfigs : null)))

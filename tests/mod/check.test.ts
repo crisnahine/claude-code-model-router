@@ -65,6 +65,20 @@ test('an effort the model starts at anyway runs no /effort', async () => {
   assert.deepEqual([did.ran, did.toasts], [['/model opus'], ['This session is now on Opus at medium.']])
 })
 
+test('an effort saved for some version of the picked model is set all the same, unless that version is known to run', async () => {
+  const saved = (id: string) => ({ settings: { user: { modelSettings: { [id]: { effortLevel: 'high' } } } }, answers: ['Opus', 'high'] })
+  for (const id of ['claude-opus-5-5', 'claude-opus-5-6', 'opus']) {
+    const { did } = await open(saved(id))
+    assert.deepEqual([did.ran, did.toasts], [['/model opus', '/effort high'], ['This session is now on Opus at high.']], id)
+  }
+  const { did } = await open({ ...saved('claude-opus-5-5'), switches: { opus: 'claude-opus-5-5' }, env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5-5' } })
+  assert.deepEqual([did.ran, did.toasts], [['/model opus'], ['This session is now on Opus at high.']])
+  for (const [label, more] of Object.entries({ locked: { settings: { ...saved('claude-opus-5-5').settings, policy: { lockedEffortLevel: 'high' } } }, 'by the variable': { ...saved('claude-opus-5-5'), env: { CLAUDE_CODE_EFFORT_LEVEL: 'high' } } })) {
+    const { did: fixed } = await open({ ...more, answers: ['Opus'] })
+    assert.deepEqual([fixed.ran, fixed.toasts], [['/model opus'], ['This session is now on Opus at high.']], label)
+  }
+})
+
 test('a dismissal, or an answer that is no label, switches nothing', async () => {
   for (const answers of [[], ['use haiku'], ['Opus'], ['Opus', 'lots'], ['Stay on'], ['Stay on', 'Ask again']]) {
     const { did } = await open({ answers })

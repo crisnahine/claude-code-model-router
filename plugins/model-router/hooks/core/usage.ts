@@ -26,7 +26,7 @@ export type Day = {
 }
 export const NO_DAY: Day = { agents: {}, runs: {}, tokens: {}, redos: {}, errors: 0, held: {}, noPrice: [], noEstimate: [], plan: false }
 
-const NO_AGENT: AgentDay = { calls: 0, changed: 0, levels: {}, efforts: {}, ranOn: {}, priced: 0, usd: 0 }
+export const NO_AGENT: AgentDay = { calls: 0, changed: 0, levels: {}, efforts: {}, ranOn: {}, priced: 0, usd: 0 }
 const NAMES = 100 // agents or models kept for one day: their names come from files a repository can ship
 const OTHERS = 'others'
 const UNREPORTED = 'not reported'

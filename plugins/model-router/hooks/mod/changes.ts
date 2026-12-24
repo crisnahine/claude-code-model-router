@@ -119,8 +119,8 @@ async function afterShell($: EngineInterface, live: Live, { tool, command, agent
   const copy = isApart ? own : undefined
   const isMain = agentId === undefined
   // One that failed or still runs for the agent whose work it checks settles nothing, since Claude has only that agent's word on it.
-  if (isCheck && !isMain && loopOf(live, agentId).hasChanged && (isError || isOpen(check, text))) {
-    const id = backgroundOf(text)
+  const [isUnpassed, id] = isCheck ? [isError || isOpen(check, text), backgroundOf(text)] : [false, null]
+  if (isCheck && !isMain && loopOf(live, agentId).hasChanged && isUnpassed) {
     if (id) loopOf(live, agentId).checks.set(id, { check, startedAt, copy })
   } else if (isCheck) await settle($, live, startedAt, copy)
   if (isReadOnly || !isCopy || (isMain && ![...live.underWay].some(one => one.agentId !== undefined && one.command !== undefined))) return
@@ -138,8 +138,12 @@ async function afterShell($: EngineInterface, live: Live, { tool, command, agent
   if (!found.length) return
   const loop = loopOf(live, agentId)
   for (const path of found) loop.wrote.add(path)
-  if ((isCheck && isCheckAnyway(line, where, tool === 'Bash')) || !found.some(isCode)) return // the report or snapshot a check writes needs no check of its own, nor does a document
+  // The report or snapshot a check writes needs no check of its own, nor does a document. But code that the line of an unpassed one names was
+  // changed there first.
+  const isOwn = check !== null && isCheck && isCheckAnyway(line, where, tool === 'Bash')
+  if (!found.some(path => isCode(path) && (!isOwn || (isUnpassed && isNamed(line, path))))) return
   const now = Date.now()
+  if (isOwn && id) loop.checks.set(id, { check, startedAt: now, copy }) // it goes on, and covers what stood before it
   loop.hasChanged = true
   changedCode(loop, now, copy)
   for (const path of found) remember(live.byShells, path, now)

@@ -691,6 +691,17 @@ test('a gateway\'s own name in a file of the user\'s or a plugin\'s stays, and a
   assert.equal(runs({ options: { max_tier: 'sonnet' } }, { agent: 'mine', file: { model: 'my-deployment' } }), 'sonnet')
 })
 
+test('where a name that nothing places gives way to the session\'s model, the reason says what the file names', () => {
+  const why = (file: Ask['file'], options = {}): string => call({ options }, { agent: 'mine', file }).reason
+  for (const model of ['my-deployment', 'gpt-9', 'default']) {
+    const says = `the agent's file names a model Model Router doesn't know (${model}), so it runs on its conversation's model, opus; `
+    assert.equal(why({ source: 'project', model }), `${says}the router writes opus on the call`)
+    assert.ok(why({ source: 'user', model }, { max_tier: 'sonnet' }).startsWith(`${says}opus is above the max_tier`), model)
+  }
+  assert.match(why({ source: 'project', modelUnread: true }), /^no model is named that could be read here, so /)
+  assert.match(why({ source: 'project', model: null }), /^no model is named, so /)
+})
+
 test('a refusal names no model that only the project ranks', () => {
   const file = { source: 'project', model: 'team-x', modelUnread: true } as const
   assert.match(call({ repo: { models: { titan: { strength: 2.5 } } } }, { agent: 'a', file }).deny ?? '', /Call it again and name haiku or sonnet or opus, or ask/)

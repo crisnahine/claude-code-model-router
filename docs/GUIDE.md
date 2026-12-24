@@ -109,7 +109,10 @@ To set options in a file, put them in `~/.claude/settings.json` under the plugin
 {"pluginConfigs": {"model-router@claude-code-model-router": {"options": {"max_tier": "opus"}}}}
 ```
 
-Write a value as the table has it. An open session takes the change after `/reload-plugins`. Claude Code puts the default in place of any other, so `Sonnet` with a capital sets no limit. `/model-router models` names such an option.
+Write a value as the table has it. An open session takes the change after `/reload-plugins`. Claude Code puts the default in place of any other, so `Sonnet` with a capital sets no limit. `/model-router models` names such an option. Two mistakes cost more than the one option:
+
+- `verify_gate` takes only `true` or `false`, without quotes. With `"false"`, `0` or a list, Claude Code doesn't load the mod, and the [settings hooks](#where-mods-are-blocked) take over.
+- With `null` or a map as the value of any option, of any plugin, Claude Code drops that whole settings file. A `max_tier` in it then holds nothing.
 
 A project's settings can't set these options.
 
@@ -235,7 +238,7 @@ It gives the model, why, the effort, and once the agent has run, its time and co
 | a project's file can't raise it higher | A project's rule, agent file or settings asked for a stronger model than [a project may set](#rules-files) |
 | the default for agents | `CLAUDE_CODE_SUBAGENT_MODEL` sets the model of an agent that nothing else names one for |
 | set for every agent | `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` is on. `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` does the same for every workflow agent |
-| its file can't be read here, this folder's settings can't be read | Model Router can't see what the file says, so the call stays as it is |
+| its file can't be read here, this folder's settings can't be read | Model Router can't see what the file says, so the call stays as it is. An agent's file is one of your own or a plugin's then |
 | its conversation's model isn't known | Model Router can't place your session's model, as with some gateways. `session_family` tells it |
 | your limits don't know the model Claude named | The call named one Model Router can't place, so it runs on one that is inside your limits |
 | a second try, one step up | It is a [redo](#redo). It can also say "no step left", or what else decided it, such as "your limit is Sonnet" |
@@ -348,7 +351,7 @@ With none of these, Claude picks by [the guide](#the-guide-claude-reads). An age
 
 No call can move `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, or `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` for workflow stages. An agent they would run outside your limits is refused, unless your organization's managed settings set them. [Where mods are blocked](#where-mods-are-blocked), no limit reaches a workflow stage.
 
-An agent whose file the router can't find, such as one given with `--agents`, keeps the model and effort its author chose, also where a project's `model-router.json` has a rule for it. A model name the router can't place is left alone. With `max_tier` or `min_tier` set, a name the router can't place is held inside the limits. An agent whose file it can't find then runs on its conversation's own model, held to your limits, even where its author chose a cheaper one. To keep that one, have the call name it, or set it under `agents.<name>.model` in your override file.
+An agent whose file the router can't find, such as one given with `--agents`, keeps the model and effort its author chose, also where a project's `model-router.json` has a rule for it. A model name the router can't place is left alone in a call, and in your own or a plugin's file. In a project's file it gives way to your session's model, as `default` does in any file. With `max_tier` or `min_tier` set, a name the router can't place is held inside the limits. An agent whose file it can't find then runs on its conversation's own model, held to your limits, even where its author chose a cheaper one. To keep that one, have the call name it, or set it under `agents.<name>.model` in your override file.
 
 [ARCHITECTURE.md](ARCHITECTURE.md#how-a-call-is-decided) has the whole order.
 
@@ -451,7 +454,7 @@ Code is a file in a programming language, a script, SQL, Terraform, or a `.proto
 
 Nothing else brings an ask, such as HTML, CSS, YAML, a document, data or an answer: ask Claude for a review where you want one.
 
-Edits Claude makes itself bring no ask. The ask also waits while other agents still run in the background. A teammate that only waits for a message doesn't hold it back.
+A scratch file in the project brings an ask too, where an agent runs it, it fails and the agent removes it: a removed file can't be told from one that was moved. Edits Claude makes itself bring no ask. The ask also waits while other agents still run in the background. A teammate that only waits for a message doesn't hold it back.
 
 These count as a check, in the main conversation or in an agent:
 
@@ -465,7 +468,7 @@ A check that failed counts too, since Claude then knows. One that an agent ran i
 
 - a check that failed for the agent that made the change: only its report tells of that
 - a check in the background, until the agent that started it has read the end of its output file and it passed. A notice that the run is over isn't enough. One that the shell's own `&` sends off counts only where a `wait` follows in the same command
-- a check that was refused, never started or found no tests
+- a check that was refused, never started, found no tests or skipped them all, as far as its output says so. That of `go test` doesn't say that it skipped any
 - a dry run, a syntax check such as `php -l`, or a command that only lists, prints or builds, as `./gradlew build -x test` does
 - a format check, such as `prettier --check`
 - a check script outside the project
@@ -479,6 +482,7 @@ If your project's check isn't recognized, give it a name such as `run_checks.sh`
 
 - any in a folder that is no Git working copy
 - what a command changes after it went to the background
+- code that a command changes after its own check passed, as in `pytest -q; sed -i … src/app.py`. Where the check fails, an ask comes if the command names the file
 - deleted files, files Git ignores, and build or install folders such as `node_modules` and `dist`
 - a file that was moved, renamed or copied with its old time
 - code that a `git merge` or `git pull` brings in from older commits
@@ -572,7 +576,7 @@ Model Router runs as a mod, which is plugin code inside Claude Code. An organiza
 
 ### With Node.js
 
-At a session's first prompt, at most once a week, you see "Model Router runs from settings hooks here, since its mod isn't loaded". Options in `/config` and your override file work as usual, and `/model-router:route` still says what the router would do.
+At a session's first prompt, at most once a week, you see "Model Router runs from settings hooks here, since its mod isn't loaded". Where your organization allows the mod, look at the value of [`verify_gate`](#options). Options in `/config` and your override file work as usual, and `/model-router:route` still says what the router would do.
 
 **The guide** comes as a note at the first prompt of every session, after a compaction, and when you switch to a model that needs another one. After a `/rewind` to before that note, and in a `claude -p` session on Fable, it comes again with the second prompt.
 

@@ -42,6 +42,13 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 - The pane and the line under a call show the effort a running agent really has. Claude Code keeps the one it began its turn with, while they showed a new `/effort` at once.
 - With the mod, a rule's `level` no longer lowers the effort of an agent under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`. It also lifts one that is on the level's model already with a lower effort saved for it.
 - A project's rule that names a closed or resting model gives way to the next usable one up, as every other choice does. It was dropped.
+- An agent that changes code and runs the check in one command, such as `sed -i … src/app.py && pytest -q`, now brings the ask where that check fails. Nothing was asked before.
+- A check that skipped all its tests no longer counts, nor does one that can't start: `npx tsc` without TypeScript, or a tool that finds no Docker or no Java.
+- The session check runs `/effort` for the level you picked wherever your settings may have saved it for another version of that model. It left `/effort` out, said the level was set, and the session ran at another.
+- `/model-router` shows the effort that Claude Code really takes from `modelSettings`: that of the version that runs before that of its alias, with `best` for Opus and `opusplan` for Sonnet.
+- The reason for a call says so where the agent's file names a model that Model Router doesn't know. It said that no model is named.
+- Where mods are blocked, a settings file with a wrong value that makes Claude Code drop it, such as `"availableModels": ["opus", 5]`, sets nothing in the hooks either. With `max_tier` such a list could refuse every agent.
+- The word that the mod isn't loaded names a second cause: a `verify_gate` other than `true` or `false`, such as one in quotes. [The guide](docs/GUIDE.md#options) says which values cost more than their option.
 - Where mods are blocked, a call that another hook refused no longer keeps back the word that no check has passed.
 - A redo of an agent whose file or call names an effort gets one step more, as the guide says. In a session at `max` it went from `medium` to `max` at once, as `model-router:implementer` did.
 - `/model-router explain` names the model that an agent with `route: false` runs on under `max_tier` or `min_tier`, and the limit that holds it there. It named the model the call asked for, which could be outside the limit. `/model-router policy` and the pane tell the same now ([#49](https://github.com/crisnahine/claude-code-model-router/issues/49)).

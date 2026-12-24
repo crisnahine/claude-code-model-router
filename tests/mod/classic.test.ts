@@ -172,6 +172,31 @@ function shut(path: string): () => void {
   return () => closeSync(file)
 }
 
+test('a file that Claude Code drops for one wrong value sets nothing, and one with a wrong value under another key keeps the rest', async () => {
+  const read = async (more: Dict) => {
+    const m = machine({ files: { 'home/.claude/settings.json': { effortLevel: 'low', ...more }, 'repo/.claude/settings.json': { effortLevel: 'low', ...more } } })
+    const { user, project } = (await readMachine(m.host, await m.place())).settings
+    assert.deepEqual(user, project)
+    return Object.keys(user as Dict).length > 0
+  }
+  const options = (max_tier: unknown): Dict => ({ pluginConfigs: { 'other@market': { options: { max_tier } } } })
+  const dropped: Dict[] = [{ availableModels: ['opus', 5] }, { availableModels: ['opus', null] }, { availableModels: 'opus' }, { fallbackModel: 'opus' }, { modelOverrides: { a: 5 } }, { modelOverrides: null }, { env: [] },
+    { model: null }, { advisorModel: 5 }, { apiKeyHelper: 5 }, { awsAuthRefresh: 5 }, { permissions: 5 }, { enabledPlugins: 5 }, { pluginConfigs: [] }, { pluginConfigs: { a: 5 } }, { pluginConfigs: { a: { options: 5 } } },
+    ...[null, {}, [5], [null]].map(options)]
+  for (const more of dropped) assert.equal(await read(more), false, JSON.stringify(more))
+  const kept: Dict[] = [{ availableModels: [] }, { deniedModels: ['opus', 5] }, { modelSettings: 5 }, { effortLevel: 5 }, { env: { A: 5, B: null } }, { hooks: 5 }, { other: null }, { pluginConfigs: { a: {} } }, ...['', 5, false, [], ['sonnet']].map(options)]
+  for (const more of kept) assert.equal(await read(more), true, JSON.stringify(more))
+  // Managed settings keep the rest of a list.
+  const m = machine({ files: { 'managed/managed-settings.json': { availableModels: ['opus', 5] } } })
+  assert.deepEqual((await readMachine(m.host, await m.place())).settings.policy, { availableModels: ['opus', 5] })
+})
+
+test('no wrong list of a person\'s moves a call where settings hooks run', async () => {
+  const m = machine({ files: { 'home/.claude/settings.json': { availableModels: ['opus', 5] } } })
+  Object.assign(m.host.env, { CLAUDE_PLUGIN_OPTION_MAX_TIER: 'sonnet' })
+  assert.equal((await m.agent({ model: 'opus' }))!.hookSpecificOutput.updatedInput.model, 'sonnet')
+})
+
 test('a user\'s or a project\'s file that isn\'t JSON sets nothing, and one that can\'t be opened is unread', { skip: process.getuid?.() === 0 }, async () => {
   const m = machine({ files: { 'home/.claude/settings.json': 'oops', 'repo/.claude/settings.json': '5', 'repo/.claude/settings.local.json': {} } })
   assert.deepEqual((await readMachine(m.host, await m.place())).settings, { policy: {}, user: {}, project: {}, local: {} })
@@ -706,6 +731,9 @@ test('to run the file an agent\'s shell wrote is its check, and what a check wri
   assert.equal(await stop('made.py', [makes!], [runs!]), '')
   assert.equal(await stop('made.py', [makes!], [['Bash', { command: 'python3 other.py' }, 3000, 3100]]), ASK)
   assert.equal(await stop('snapshot.ts', [['Bash', { command: 'npm test' }, 100, 200]]), '')
+  // Nor does a failed one's, but what the command itself changed before the check does.
+  for (const [command, output, isAsked] of [["echo 'print(2)' > made.py && npm test", 'Exit code 1\n1 failing', true], ["sed -i s/1/2/ made.py && npm test | tail", '1 failing', true], ["sed -i s/1/2/ made.py && npm test", '1 passing', false],
+    ['npm test', 'Exit code 1\n1 failing', false]] as const) assert.equal(await stop('made.py', [['Bash', { command }, 100, 200, output]]), isAsked ? ASK : '', `${command}: ${output}`)
   // One that the agent wrote to rewrite code is no check of what it rewrote.
   const written: Did = ['Write', { file_path: 'made.py' }, 10, 20]
   for (const [command, isAsked] of [['python3 made.py', true], ['python3 made.py && git diff --stat', true], ['python3 made.py && npm test', false]] as const) assert.equal(await stop('src/a.ts', [written, ['Bash', { command }, 100, 200]]), isAsked ? ASK : '', command)

@@ -234,6 +234,13 @@ test('a check that was refused, never started or found no tests did not run', ()
     '[ERROR] The goal you specified requires a project to execute but there is no POM in this directory (/x).', "Directory '/x' does not contain a Gradle build.", 'MSBUILD : error MSB1003: Specify a project or solution file. The current working directory does not contain a project or solution file.',
     "go: go.mod file not found in current directory or any parent directory; see 'go help modules'", 'go: cannot find main module, but found .git/config in /x', 'Version 6.0.3\ntsc: The TypeScript Compiler - Version 6.0.3\n\nCOMMON COMMANDS\n\n  tsc\n', 'pattern ./...: directory prefix . does not contain main module or its selected dependencies',
     '# ./...\npattern ./...: directory prefix . does not contain main module or its selected dependencies\nFAIL\t./... [setup failed]\nFAIL',
+    // Something the tool runs on isn't there: from the tools themselves,
+    '\u001B[41m\u001B[37m                This is not the tsc command you are looking for                \u001B[0m\n\nTo get access to the TypeScript compiler, \u001B[34mtsc\u001B[0m, from the command line either:\n\n- Use \u001B[1mnpm install typescript\u001B[0m to first add TypeScript to your project \u001B[1mbefore\u001B[0m using npx',
+    'failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct and if the daemon is running: dial unix /var/run/docker.sock: connect: no such file or directory',
+    // and typed.
+    'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?', 'The operation couldn\u2019t be completed. Unable to locate a Java Runtime.\nPlease visit http://www.java.com for information on installing Java.',
+    "\nERROR: JAVA_HOME is not set and no 'java' command could be found in your PATH.\n\nPlease set the JAVA_HOME variable in your environment to match the\nlocation of your Java installation.", 'ERROR: JAVA_HOME is set to an invalid directory: /x',
+    'The JAVA_HOME environment variable is not defined correctly,\nthis environment variable is needed to run this program.',
     "# x.go\nno required module provides package x.go: go.mod file not found in current directory or any parent directory; see 'go help modules'\nFAIL\tx.go [setup failed]\nFAIL\n"]
   for (const text of unstarted) for (const own of [text, text.replaceAll('\n', '\r\n')]) {
     assert.equal(neverRan(plain, own, true), true, own)
@@ -251,7 +258,17 @@ test('a check that was refused, never started or found no tests did not run', ()
     'Test Suites: 1 skipped, 0 of 1 total\nTests:       2 skipped, 2 total\nSnapshots:   0 total', ' \u2193 a.test.ts (2 tests | 2 skipped)\n\n Test Files  1 skipped (1)\n      Tests  2 skipped (2)', 'running 0 tests from ./a_test.ts\n\nok | 0 passed | 0 failed | 3 filtered out (2ms)',
     '===== 4 deselected in 0.03s =====', 'No projects matched the filters in "/x"', 'None of the selected packages has a "test" script', 'warning: No Python files found under the given path(s)\nAll checks passed!', "There are no .py[i] files in directory 'docs'\nNothing to do?!",
     '\u2714 Test run with 0 tests in 0 suites passed after 0.001 seconds.', '[INFO] --- surefire:3.2.5:test (default-test) @ x ---\n[INFO] Tests are skipped.\n[INFO] BUILD SUCCESS', '> Task :compileJava\n> Task :test NO-SOURCE\n\nBUILD SUCCESSFUL in 1s', 'lerna success run No packages found with the lifecycle script "test"',
-    'go: warning: "./..." matched no packages\nno packages to test']
+    'go: warning: "./..." matched no packages\nno packages to test',
+    // Those whose tests were all skipped, from the tools themselves,
+    'sss                                                                      [100%]\n3 skipped in 0.00s', 'test_a.py sss                                                            [100%]\n\n============================== 3 skipped in 0.00s ==============================',
+    'test_a.py::T::test_b SKIPPED (later)                                     [100%]\n\n======================== 1 skipped, 1 warning in 0.00s =========================', '1 skipped, 2 deselected in 61.20s (0:01:01)',
+    "ss\n----------------------------------------------------------------------\nRan 2 tests in 0.001s\n\nOK (skipped=2)", "test_a (test_a.T) ... skipped 'later'\n\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nOK (skipped=1)",
+    'TAP version 13\n# Subtest: later\nok 1 - later # SKIP\n  ---\n  duration_ms: 0.327709\n  type: \'test\'\n  ...\n1..1\n# tests 1\n# suites 0\n# pass 0\n# fail 0\n# cancelled 0\n# skipped 1\n# todo 0\n# duration_ms 43.037292',
+    '\uFE63 later (0.329375ms) # SKIP\n\u2139 tests 2\n\u2139 suites 0\n\u2139 pass 0\n\u2139 fail 0\n\u2139 cancelled 0\n\u2139 skipped 2\n\u2139 todo 0\n\u2139 duration_ms 39.610917',
+    'running 2 tests from ./d_test.ts\nx ... ignored (0ms)\ny ... ignored (0ms)\n\nok | 0 passed | 0 failed | 2 ignored (5ms)', "Pending: (Failures listed here are expected and do not affect your suite's status)\n\n  1) x a\n     # later\n\n2 examples, 0 failures, 2 pending",
+    'S\n\nFinished in 0.000243s, 4115.2261 runs/s, 0.0000 assertions/s.\n\n1 runs, 0 assertions, 0 failures, 0 errors, 1 skips\n\nYou have skipped tests. Run with --verbose for details.',
+    // and typed.
+    '\nrunning 3 tests\ntest a ... ignored\n\ntest result: ok. 0 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.00s', '\nRunning 2 tests using 1 worker\n\n  2 skipped\n']
   for (const text of nothing) for (const own of [text, text.replaceAll('\n', '\r\n')]) for (const check of [plain, piped]) assert.equal(neverRan(check, own), true, own)
   for (const line of ['npm run lint --if-present', 'npm test --if-present 2>&1 | tail -3']) for (const [text, never] of [['', true], ['(Bash completed with no output)', true], ['> x@1.0.0 lint\n> eslint .', false]] as const) assert.equal(neverRan(checkOf(line), text), never, `${line}: ${text}`)
   // What `cargo test` ends with in a library without tests in its docs, which it comes to only once all others passed.
@@ -259,6 +276,12 @@ test('a check that was refused, never started or found no tests did not run', ()
   for (const [line, never] of [['cargo test 2>&1 | tail -5', false], ['cargo test', true]] as const) assert.equal(neverRan(checkOf(line), `   Doc-tests a\n${docs}\n`), never, line)
   assert.equal(isOpen(checkOf('cargo test 2>&1 | tail -5'), docs.slice(1)), false)
   for (const text of ['deploy.sh: command not found, skipped', 'bash: line 1: jq: command not found']) assert.equal(neverRan(plain, text), false, `${text}, from a run that passed`)
+  // Of tests that were skipped, one that ran is enough.
+  for (const text of ['s.                                                                       [100%]\n1 passed, 1 skipped in 0.00s', 'xs                                                                       [100%]\n1 skipped, 1 xfailed in 0.01s', 's.\n---\nRan 2 tests in 0.000s\n\nOK (skipped=1)',
+    'Ran 2 tests in 0.0s\n\nOK (skipped=2)\nRan 12 tests in 0.1s\n\nOK', '3 skipped in 0.00s\n5 passed in 0.01s', '1 failed, 3 skipped in 0.1s', 'ok 1 - later # SKIP\nok 2 - now\n1..2\n# tests 2\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 1', 'ok 9 - later # SKIP\n1..9',
+    '\u2714 now (0.049292ms)\n\u2139 tests 2\n\u2139 suites 0\n\u2139 pass 1\n\u2139 fail 0\n\u2139 cancelled 0\n\u2139 skipped 1', '3 examples, 0 failures, 2 pending', '2 runs, 1 assertions, 0 failures, 0 errors, 1 skips',
+    'running 3 tests from ./a_test.ts\nok | 1 passed | 0 failed | 2 ignored (5ms)', 'running 3 tests\ntest result: ok. 1 passed; 0 failed; 2 ignored\n\nrunning 1 test\ntest result: ok. 0 passed; 0 failed; 1 ignored', 'Running 3 tests using 1 worker\n\n  1 skipped\n  2 passed (1.2s)'])
+    for (const check of [plain, piped]) assert.equal(neverRan(check, text), false, text)
   for (const text of ['E   ModuleNotFoundError: No module named app\n1 failed in 0.2s', 'FAILED (failures=1)', '3 passed', '', '?   \tx\t[no test files]\nok  \tx/b\t0.317s', '?   \tx\t[no test files]\n--- FAIL: TestA (0.00s)',
     'running 12 tests\n\ntest result: ok. 12 passed\n\nrunning 0 tests', "make[1]: Nothing to be done for 'all'.\nAll good", '(eval):source:1: no such file or directory: .venv/bin/activate\n4 passed in 0.1s',
     // Go found a package it can't load, or one of several outside the module.

@@ -571,7 +571,8 @@ var Lists = class {
   permits(name, id) {
     return this.allows(name, id) && !this.denies(name, id);
   }
-  /** The levels a source's modelSettings give family `name` running as `id`. Claude Code keys an entry by the model's canonical ID or its
+  /** The levels a source's modelSettings give family `name` running as `id`, those for that version first and then as they were written, `best` for Opus
+   *  and `opusplan` for Sonnet among them (measured on 2.1.358). Claude Code keys an entry by the model's canonical ID or its
    *  alias, so one for another version doesn't apply. With no version known, a cap for one doesn't count either, as Claude Code holds the
    *  request to it by itself, and a level does, since a project may have set it. An entry under the alias is for the version its pin names, else the
    *  newest alone, and on Amazon Bedrock and Foundry for each (measured on 2.1.357). Nothing here knows the newest, so elsewhere it counts for all but
@@ -579,22 +580,23 @@ var Lists = class {
   levelsFor(layer, key, name, id) {
     const [ran2, pin] = name ? [version(id, name), version(this.pins.get(name), name)] : [[], []];
     const isAliased = !name || !ran2.length || (pin.length ? compare(pin, ran2) === 0 : this.staysBlocked || !isOlder(id, name));
-    return [...layer.models].flatMap(([entry, set]) => {
-      if (!name || !set[key] || familyIn(this.reg, entry) !== name) return [];
-      const own2 = version(entry, name);
-      return (own2.length ? ran2.length ? compare(own2, ran2) === 0 : key === "effortLevel" : isAliased && bare(entry) === name) ? [set[key]] : [];
+    const found = [...layer.models].flatMap(([entry, set]) => {
+      const [level, own2, alias] = [set[key], name ? version(entry, name) : [], OPENED[bare(entry)] ?? bare(entry)];
+      if (!level || !(own2.length ? familyIn(this.reg, entry) === name && (ran2.length ? compare(own2, ran2) === 0 : key === "effortLevel") : isAliased && alias === name)) return [];
+      return [{ level, isOwn: own2.length > 0 }];
     });
+    return [true, false].flatMap((isOwn2) => found.filter((one) => one.isOwn === isOwn2).map(({ level }) => level));
   }
-  /** The highest effort `name`'s family may run at as `id`, or null: the lowest cap of any source, where its modelSettings entry
-   *  replaces its top-level one and "max" sets none. With no version known, an entry for one that lifts the source's cap counts too: it may be
+  /** The highest effort `name`'s family may run at as `id`, or null: the lowest cap of any source, where the lowest of its
+   *  modelSettings entries replaces its top-level one and "max" sets none. With no version known, an entry for one that lifts the source's cap counts too: it may be
    *  the one that runs, and Claude Code holds the request to the real cap. */
   effortCap(name, id) {
     const found = Object.values(this.layers).flatMap((layer) => {
       const own2 = this.levelsFor(layer, "maxEffortLevel", name, id);
-      const caps = own2.length ? own2 : layer.maxEffortLevel ? [layer.maxEffortLevel] : [];
-      if (!caps.length) return [];
-      const lifted = name && !version(id, name).length ? [...layer.models].flatMap(([entry, set]) => set.maxEffortLevel && familyIn(this.reg, entry) === name ? [set.maxEffortLevel] : []) : [];
-      const cap = highest([...caps, ...lifted]);
+      const set = own2.length ? lowest(own2) : layer.maxEffortLevel;
+      if (!set) return [];
+      const lifted = name && !version(id, name).length ? [...layer.models].flatMap(([entry, { maxEffortLevel: most }]) => most && familyIn(this.reg, entry) === name && version(entry, name).length ? [most] : []) : [];
+      const cap = highest([set, ...lifted]);
       return cap === "max" ? [] : [cap];
     });
     return found.length ? lowest(found) : null;
@@ -604,13 +606,13 @@ var Lists = class {
     return this.layers.policy?.lockedEffortLevel ?? null;
   }
   /** The effort the settings set for family `name` running as `id`: that of the first source in precedence order with a level for that model or
-   *  a top-level one, which counts in the user's own file for an older version alone. */
+   *  a top-level one, which counts in the user's own file for an older version alone. The highest that may apply where no version is known. */
   savedEffort(name, id) {
     for (const source of PRECEDENCE) {
       const layer = this.layers[source];
       if (!layer) continue;
       const own2 = this.levelsFor(layer, "effortLevel", name, id);
-      if (own2.length) return highest(own2);
+      if (own2.length) return version(id, name).length ? own2[0] : highest(own2);
       if (layer.effortLevel && (source !== "user" || isOlder(id, name))) return layer.effortLevel;
     }
     return null;
@@ -924,7 +926,7 @@ function setFor(facts, reg, { rule, ownModel, pinned: pinned2, requested: reques
   if (ruleModel) return ruleModel === requested2 && (reg.has(rule.model) || rule.model === facts.toolInput.model) ? null : byRule(ruleModel, `the call names ${plain(named2)}, and ${BY_RULE}`);
   return pinned2 && reg.stronger(pinned2, requested2) ? { target: pinned2, source: "pin", why: `the call names ${plain(named2)}, and the agent's file a stronger model, ${plain(ownModel)}`, because: { kind: "agent" } } : null;
 }
-var unnamedBy = (definition) => definition?.inherits ? "the agent's definition says inherit" : "no model is named";
+var unnamedBy = (definition) => definition?.inherits ? "the agent's definition says inherit" : definition?.passed ? `the agent's file names a model Model Router doesn't know (${plain(definition.passed)})` : `no model is named${blind(definition) ? " that could be read here" : ""}`;
 function restsOn({ agent, definition, parent }, { builtIn: builtIn2 }, model) {
   return builtIn2 && builtIn2 !== parent ? { why: `Claude Code runs ${agentName(agent)} on ${model}`, because: { kind: "agent" } } : { why: `${unnamedBy(definition)}, so it runs on its conversation's model, ${model}`, because: { kind: "caller" } };
 }
@@ -1303,7 +1305,7 @@ function namedOnCall(out, call) {
   if (!blind(definition)) {
     const again = decided2({ ...call, facts: {
       ...facts,
-      definition: { ...definition ?? unseen(facts.agent), source: "project", model: null, inherits: false, modelUnread: true }
+      definition: { ...definition ?? unseen(facts.agent), source: "project", model: null, passed: own2 ?? null, inherits: false, modelUnread: true }
     } });
     return fork && again.action !== "deny" ? forked(again) : again;
   }
@@ -1344,10 +1346,10 @@ function blockedNames(reg, lists, names) {
   const all = names.filter((n) => typeof n === "string").map(strip);
   const found = new Set(all.filter((n) => n && n !== "inherit" && !reg.family(n)));
   const page = (entry, name, prefix) => name === entry || name.startsWith(`${entry}-`) && (prefix || /^\d{8}$/.test(name.slice(entry.length + 1)));
-  const holds = (part, whole, start) => new RegExp(`${start}${escaped(part)}($|[-@:._/])`).test(whole);
+  const holds2 = (part, whole, start) => new RegExp(`${start}${escaped(part)}($|[-@:._/])`).test(whole);
   const maybe = (entry, name) => {
     const [e, n] = [bare(entry), bare(name)];
-    return !!e && !!n && (holds(e, n, "(^|[./:])") || holds(n, e, "[./:]"));
+    return !!e && !!n && (holds2(e, n, "(^|[./:])") || holds2(n, e, "[./:]"));
   };
   const { deny } = lists;
   const sure = (n) => lists.allow !== null && !lists.allow.some((e) => maybe(e, n)) || deny.some((e) => page(e, n, true));
@@ -2987,11 +2989,11 @@ var areAll = ({ value, below: below2 }, passes) => below2.length ? !!itemsOf(bel
 var DECIDING = /(?:PreToolUse|PermissionRequest)["']? *:/i;
 function isLoaded(keys) {
   const { hooks, ...others } = Object.fromEntries(keys);
-  const holds = ({ value, below: below2 }, mark) => [/^[[{]/.test(value) ? value : "", ...below2].some((text2) => mark.test(text2));
-  if (!isWhole2(keys) || Object.entries(others).some(([name, entry]) => DECIDING.test(`${name}:`) || holds(entry, DECIDING) || holds(entry, /hooks["']? *:/))) return false;
+  const holds2 = ({ value, below: below2 }, mark) => [/^[[{]/.test(value) ? value : "", ...below2].some((text2) => mark.test(text2));
+  if (!isWhole2(keys) || Object.entries(others).some(([name, entry]) => DECIDING.test(`${name}:`) || holds2(entry, DECIDING) || holds2(entry, /hooks["']? *:/))) return false;
   if (!hooks?.below.length) return !hooks || NO_VALUE.test(hooks.value) || /^\{ *\}$/.test(hooks.value);
   const isHook = (keys2) => !!HOOKS.get(word(keys2.get("type")) ?? "")?.every((key) => isWritten(keys2.get(key)));
-  return [...inner(hooks.below) ?? [["hooks", hooks]]].every(([name, event]) => name !== "hooks" && /^ *-|^$/.test(event.below[0] ?? "") && !holds(event, DECIDING) && (!DECIDING.test(`${name}:`) || !event.value && !event.below.length || areAll(event, (group) => !!group.get("hooks") && areAll(group.get("hooks"), isHook))));
+  return [...inner(hooks.below) ?? [["hooks", hooks]]].every(([name, event]) => name !== "hooks" && /^ *-|^$/.test(event.below[0] ?? "") && !holds2(event, DECIDING) && (!DECIDING.test(`${name}:`) || !event.value && !event.below.length || areAll(event, (group) => !!group.get("hooks") && areAll(group.get("hooks"), isHook))));
 }
 function defines(text2, name, isSure = false) {
   const own2 = nameIn(text2);
@@ -3056,13 +3058,31 @@ async function textOf2(path, max = SETTINGS_MAX) {
     throw error;
   }
 }
+var isText2 = (value) => typeof value === "string";
+var areTexts = (value) => Array.isArray(value) && value.every(isText2);
+var holds = (value, takes) => isDict(value) && Object.values(value).every(takes);
+var isOption = (value) => ["string", "number", "boolean"].includes(typeof value) || areTexts(value);
+var TAKES = {
+  model: isText2,
+  advisorModel: isText2,
+  apiKeyHelper: isText2,
+  awsAuthRefresh: isText2,
+  availableModels: areTexts,
+  fallbackModel: areTexts,
+  modelOverrides: (value) => holds(value, isText2),
+  env: isDict,
+  permissions: isDict,
+  enabledPlugins: isDict,
+  pluginConfigs: (value) => holds(value, (one) => isDict(one) && (!("options" in one) || holds(one.options, isOption)))
+};
+var isTaken2 = (file) => Object.entries(TAKES).every(([key, takes]) => !(key in file) || takes(file[key]));
 async function settingsIn(path, strict = false) {
   const text2 = await textOf2(path).catch(() => void 0);
   if (text2 === void 0) return null;
   if (!text2?.trim()) return {};
   try {
     const found = JSON.parse(text2);
-    return isDict(found) ? found : strict ? null : {};
+    return isDict(found) && (strict || isTaken2(found)) ? found : strict ? null : {};
   } catch {
     return strict ? null : {};
   }
@@ -3298,7 +3318,7 @@ async function lockOf({ config }, { policy }, kind) {
   const sent = await textOf2(join2(config, "remote-settings.json")).catch(() => void 0);
   return !isDict(policy) || sent === void 0 || locks(parsed(sent), kind) ? void 0 : false;
 }
-function isTaken2({ name, version: version2 = "", defaultEnabled = true, ...others }) {
+function isTaken3({ name, version: version2 = "", defaultEnabled = true, ...others }) {
   const isFile = (one, end) => isPath(one) && one.startsWith("./") && one.endsWith(end);
   return typeof name === "string" && /^[\w.-]+$/.test(name) && typeof version2 === "string" && typeof defaultEnabled === "boolean" && Object.entries(others).every(([key, value]) => key in PATHS ? [value].flat().every((one) => isFile(one, PATHS[key])) : !FORMED.includes(key));
 }
@@ -3346,7 +3366,7 @@ async function installed({ plugins, near, main }, settings, spend) {
       const text2 = await wholeOf(join2(path, MANIFEST));
       const manifest = parsed(text2);
       const isAlone = (!!copy && !isLate || isHere) && paths.length === 1;
-      const isSure = isFree && isAlone && told.length > 0 && (text2 === null || isTaken2(manifest)) && !await isOurs(path);
+      const isSure = isFree && isAlone && told.length > 0 && (text2 === null || isTaken3(manifest)) && !await isOurs(path);
       const says = [...told, ...copies.map((one) => dictOf(one.entryDeclarations))];
       return { path: resolve2(path), name: isPath(manifest.name) ? manifest.name : entry, manifest, told: says, rank: 0, isOn, isSure };
     }));
@@ -3371,7 +3391,7 @@ async function beside({ env, home }, { config, near, main }, settings, spend) {
     const rank2 = [path, dirname2(path)].some((one) => given2.includes(one)) ? 0 : dirname2(path) === folders[0] ? 1 : 2;
     const word2 = wordOf(settings, ({ enabledPlugins }) => dictOf(enabledPlugins)[name + (rank2 ? BESIDE : "@inline")]);
     const isOn = !(rank2 && isShut2) && (word2 ?? manifest.defaultEnabled ?? true) === true;
-    return [{ path, name, manifest, told: [], rank: rank2, isOn: isOn || void 0, isSure: rank2 === 1 && isDict(settings.policy) && isTaken2(manifest) }];
+    return [{ path, name, manifest, told: [], rank: rank2, isOn: isOn || void 0, isSure: rank2 === 1 && isDict(settings.policy) && isTaken3(manifest) }];
   })).flat();
 }
 async function rootsOf(host2, place, settings, spend = budget()) {
@@ -4021,7 +4041,7 @@ var WRAPPERS = new Map([
   ].map((name) => [name, 1])
 ]);
 var RUNS_TASKS = /^(?!docker|podman)(?:poe|\S+ (?:run|task))$/;
-var TAKES = wordsBy({
+var TAKES2 = wordsBy({
   ...Object.fromEntries(["docker", "docker-compose", "podman"].map((name) => [name, "-u -w -e -v --user --workdir --env --volume --name"])),
   ...Object.fromEntries(["uv", "uvx"].map((name) => [name, "-p --python --with --from"]))
 });
@@ -4224,7 +4244,7 @@ function unwrapped(from) {
       const word2 = rest[i];
       if (/^(?:docker|podman)/.test(key) && /^(?:-[it]*d[it]*|--detach)$/.test(word2)) return { rest: [], task };
       if (word2 === "--") own2 = 0;
-      else if (TAKES.get(name)?.has(word2)) i++;
+      else if (TAKES2.get(name)?.has(word2)) i++;
       else if (/^[-+]./.test(word2)) {
         if (!word2.includes("=") && !VALUELESS.test(word2) && !/^[-+]/.test(rest[i + 1] ?? "-") && !isKnown(rest[i + 1]) && (VALUED.has(word2) || !/x$/.test(key))) i++;
       } else if (!ASSIGN.test(word2) && (!own2-- || isKnown(word2))) break;
@@ -4363,7 +4383,9 @@ var UNSTARTED = [
   // The folder holds no project of the tool's.
   /\b(?:could not|couldn't) (?:find|locate) (?:an? |`)?(?:(?:package|composer|deno)\.json|(?:pyproject|Cargo)\.toml|Package\.swift|Gemfile)\b/i,
   /\bNo (?:justfile|Rakefile|package\.json)\b.* found\b|\bno POM in this directory\b/,
-  /\bgo\.mod file not found\b|\bcannot find main module\b|\bdoes not contain (?:main module|a Gradle build|a project or solution file)\b|^tsc: The TypeScript Compiler - /m
+  /\bgo\.mod file not found\b|\bcannot find main module\b|\bdoes not contain (?:main module|a Gradle build|a project or solution file)\b|^tsc: The TypeScript Compiler - /m,
+  // What the tool runs on isn't there: TypeScript itself, Docker or Java.
+  /\bThis is not the tsc command you are looking for\b|\bCannot connect to the Docker daemon\b|\bfailed to connect to the docker API\b|\bUnable to locate a Java Runtime\b|\bJAVA_HOME (?:is (?:not set|set to an invalid directory)|environment variable is not defined)\b/
 ];
 var NOT_SET_UP = /^FAIL\t.*\[setup failed\]\n(?:FAIL$)?/gm;
 var ONLY_MAKE = /^(?:g?make(?:\[\d+\])?: (?=.*(?:Nothing to be done for|is up to date)).*(?:\n|$))+$/;
@@ -4375,9 +4397,14 @@ var NOTHING = [
   /^ok \| 0 passed\b/m,
   /^=* ?\d+ deselected\b/m,
   /^ *Tests:? +(?:\d+ (?:skipped|todo)[,| ]+)+(?:\d+ total|\(\d+\))$/m,
-  /^None of the (?:selected )?packages has a |^There are no \.py\[i\] files |^\[INFO\] Tests are skipped\.$|^> Task \S*:test NO-SOURCE$/m
+  /^None of the (?:selected )?packages has a |^There are no \.py\[i\] files |^\[INFO\] Tests are skipped\.$|^> Task \S*:test NO-SOURCE$/m,
+  // Tests that were all skipped: pytest's and Playwright's last line, and Cargo's.
+  /^[= ]*[1-9]\d* skipped(?:, \d+ (?:deselected|warnings?))*(?: in [\d.]+s\b.*)?$/m,
+  /^test result: ok\. 0 passed; 0 failed; [1-9]\d* ignored\b/m
 ];
-var RAN = /(?<![\d.])[1-9]\d* (?:tests?(?! \| \d+ skipped)|examples?|specs?|runs?|pass|passed|failed|passing|failing)\b|^(?:#|\u2139) (?:tests|pass) [1-9]|\b(?:[Tt]ests run|Passed): *(?:Total )?[1-9]|\.\.\.(?:Passed|Failed)$|^ok (?:\d|\s*\S+\s+(?:\(cached\)|[\d.]+s))(?!.*\[no tests to run\]$)|^> Task \S*:test(?: UP-TO-DATE| FROM-CACHE)?$|^(?:---? )?(?:FAIL|PASS)\b/m;
+var SKIPPED = /^Ran ([1-9]\d*) tests? in .*\n+OK \(skipped=\1\)$|^([1-9]\d*) examples?, 0 failures, \2 pending$|^([1-9]\d*) runs, 0 assertions, 0 failures, 0 errors, \3 skips$|^(?:#|\u2139) tests ([1-9]\d*)\n(?:(?:#|\u2139) (?:suites \d+|(?:pass|fail|cancelled) 0)\n)+(?:#|\u2139) skipped \4$/gm;
+var SKIP = /^ *ok \d+ .*# SKIP\b.*$/gm;
+var RAN = /(?<![\d.]|\b[Rr]unning )[1-9]\d* (?:tests?(?! \| \d+ skipped)|examples?|specs?|runs?|pass|passed|failed|passing|failing)\b|^(?:#|\u2139) (?:tests|pass) [1-9]|\b(?:[Tt]ests run|Passed): *(?:Total )?[1-9]|\.\.\.(?:Passed|Failed)$|^ok (?:\d|\s*\S+\s+(?:\(cached\)|[\d.]+s))(?!.*\[no tests to run\]$)|^> Task \S*:test(?: UP-TO-DATE| FROM-CACHE)?$|^(?:---? )?(?:FAIL|PASS)\b/m;
 var DOC_TESTS = /^(?:\s*Doc-tests \S+)?\s*running 0 tests\s+test result: ok\. 0 passed; 0 failed; .* 0 filtered out;.*\s*$/;
 var OWN3 = /^(?:\(\w+ completed with no output\)|Exit code \d+|Shell cwd was reset to .+)$/gm;
 var plain2 = (output) => (output.length > 4e4 ? `${output.slice(0, 2e4)}
@@ -4386,8 +4413,9 @@ function neverRan({ commands, at, isLost }, output, isError = false) {
   if (REFUSED.test(output)) return true;
   const text2 = plain2(output);
   const says = (list, shown2 = text2) => list.some((one) => one.test(text2)) && !RAN.test(shown2);
+  const others = text2.replace(SKIPPED, "");
   if (!text2.trim() && commands[at].words.includes("--if-present")) return true;
-  return ONLY_MAKE.test(text2.trimStart()) || (isError || isLost) && says(UNSTARTED, text2.replace(NOT_SET_UP, "")) || says(NOTHING) && !(DOC_TESTS.test(text2) && commands.some(({ words: words2 }) => words2[0] === "tail"));
+  return ONLY_MAKE.test(text2.trimStart()) || (isError || isLost) && says(UNSTARTED, text2.replace(NOT_SET_UP, "")) || others !== text2 && !RAN.test(others.replace(SKIP, "")) || says(NOTHING) && !(DOC_TESTS.test(text2) && commands.some(({ words: words2 }) => words2[0] === "tail"));
 }
 var BACKGROUND = /^Command .{0,80}\bbackground(?:ed by user)? (?:with |\()ID: (\w+)/m;
 var PERSISTED = /^<persisted-output>/;
@@ -4607,7 +4635,8 @@ async function agentStops(hook) {
   const changed = watches ? await byItsShell(hook, log, where) : [];
   const checks = watches ? await checksIn(hook, log, root, [...edits, ...changed], session.book.work) : [];
   const others = changers(log.steps).filter((step2) => !checks.some(({ at: at2, isAnyway }) => isAnyway && at2 === step2.at));
-  const shell = changed.filter((file) => others.some((step2) => isDuring(file, step2)));
+  const unpassed = checks.filter(({ isAnyway, isError }) => isAnyway && isError);
+  const shell = changed.filter((file) => others.some((step2) => isDuring(file, step2)) || unpassed.some((step2) => isDuring(file, step2) && isNamed(String(step2.input.command), file.path)));
   const settled2 = checks.filter(({ isError, at: at2 }) => !isError || ![...edits, ...shell].some((one) => one.at <= at2)).map(({ at: at2 }) => at2);
   const reviewed = answered && isReviewer(name) && log.steps.some(({ tool }) => LOOKS.includes(tool));
   const [copy, last] = [isApart ? own2 : void 0, Math.max(0, ...settled2)];
@@ -4724,12 +4753,12 @@ function sparedRun(setup, call, { facts, decision }, model) {
     return { model: null, isStopped: true, because: { kind: "none" }, reason: `${decision.reason}, but no model is sure to run inside ${[most, least].filter(Boolean).join(" and ")} here, so the router stops the agent before its first request` };
   }
   const isRaised = !cap || !!floor && !!from && reg.stronger(to, from);
-  const holds = named2 ? [isRaised ? least : most] : [most, least].filter(Boolean);
+  const holds2 = named2 ? [isRaised ? least : most] : [most, least].filter(Boolean);
   return {
     model: ends.every((end) => end.to === to) ? to : null,
     isStopped: false,
     because: !named2 ? decision.because : isRaised ? { kind: "floor", on: floor } : { kind: "cap", on: cap },
-    reason: `${decision.reason}, and ${holds.join(" and ")} ${holds.length > 1 ? "hold" : "holds"} each of its requests`
+    reason: `${decision.reason}, and ${holds2.join(" and ")} ${holds2.length > 1 ? "hold" : "holds"} each of its requests`
   };
 }
 function oneEnd(setup, call, routed3) {
@@ -5066,9 +5095,9 @@ async function pluginsOf({ input }, all, name, isHeld2, spend) {
     const own2 = [...skills, ...commands].map((file) => ({ ...file, plugin: root.path }));
     const given2 = own2.filter((file) => rest.length > 0 && file.given === rest.join(":"));
     const others = own2.filter((file) => !given2.includes(file)).map(({ path }) => path);
-    const holds = async ({ path, skill: { waits, typed }, isSkill, isUnsure }) => !isUnsure && !(isSkill && waits) && !(typed && input.tool_input) && await isLoadedIn(root, path, isSkill) && !(isHeld2 && await isTwice(path, others, spend));
+    const holds2 = async ({ path, skill: { waits, typed }, isSkill, isUnsure }) => !isUnsure && !(isSkill && waits) && !(typed && input.tool_input) && await isLoadedIn(root, path, isSkill) && !(isHeld2 && await isTwice(path, others, spend));
     files.push(...given2);
-    if (!(await Promise.all(given2.map(holds))).includes(true)) files.push(...own2.filter((file) => !given2.includes(file) && isCalled(file)));
+    if (!(await Promise.all(given2.map(holds2))).includes(true)) files.push(...own2.filter((file) => !given2.includes(file) && isCalled(file)));
   }
   const isShown = files.length || !rest.length || !roots.length || !isHeld2 || await isWorkflow(roots, rest.at(-1), spend);
   return isShown ? files : "no file of this plugin's shows what this skill does";
@@ -5153,7 +5182,7 @@ async function startsSkill(hook, name) {
 var WEEK = 7 * 864e5;
 var ROUTE = "model-router:route";
 var AGENTS = ["general-purpose", "Explore", ...["scout", "implementer", "verifier", "architect", "reviewer"].map((name) => `model-router:${name}`)];
-var MODLESS = "Model Router runs from settings hooks here, since its mod isn't loaded: your organization may allow only its own mods. Each agent's model and effort, your limits and the check before finishing work as usual. The pane, the session check, the note about agents, and any limit on workflow agents and on agents already running need the mod.";
+var MODLESS = "Model Router runs from settings hooks here, since its mod isn't loaded: your organization may allow only its own mods, or your settings may give `verify_gate` a value other than true or false, such as one in quotes. Each agent's model and effort, your limits and the check before finishing work as usual. The pane, the session check, the note about agents, and any limit on workflow agents and on agents already running need the mod.";
 var UNKEPT = "Model Router can't write to its data folder, so it keeps no record of this session: a redo starts as any other agent, and nothing asks for a check before finishing.";
 var DELIVERED = /^\s*Another Claude session sent a message:\s*<(?:teammate|cross-session)-message/;
 var MACHINE = /^\s*<(?:task-notification|command-[\w-]+|bash-[\w-]+|local-command-[\w-]+|system-reminder|agent-message)(?![\w-])/;

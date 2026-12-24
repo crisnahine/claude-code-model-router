@@ -204,6 +204,7 @@ test('on Amazon Bedrock the form of the provider\'s own IDs is that of the model
     ['us-gov.', plain, { AWS_REGION: 'us-gov-west-1', ANTHROPIC_BEDROCK_REGION_PREFIX: 'global' }], ['global.', plain, { AWS_REGION: 'us-east-1', ANTHROPIC_BEDROCK_REGION_PREFIX: 'global' }, 'us'],
     ['us.', plain, { AWS_REGION: 'ca-central-1', ANTHROPIC_BEDROCK_REGION_PREFIX: 'us' }], ['jp.', plain, { AWS_REGION: 'ap-northeast-1', ANTHROPIC_BEDROCK_REGION_PREFIX: 'jp' }], ['eu.', plain, { ANTHROPIC_BEDROCK_REGION_PREFIX: 'eu' }],
     ['us.', plain, { AWS_REGION: 'us-east-1', ANTHROPIC_BEDROCK_REGION_PREFIX: 'mars' }], ['eu.', plain, { AWS_REGION: 'a/b', AWS_DEFAULT_REGION: 'eu-west-1' }],
+    ['eu.', plain, { AWS_REGION: '', AWS_DEFAULT_REGION: 'eu-west-1' }], ['none known', plain, {}],
     ['us.', 'anthropic.claude-fable-7-1', { AWS_REGION: 'us-east-1' }], ['us.', 'arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc', { AWS_REGION: 'us-east-1' }],
     ['global.', 'global.anthropic.claude-fable-7-1', { AWS_REGION: 'us-east-1' }, 'us'], ['global.', 'global.anthropic.claude-fable-7-1', {}], ['us.', 'us.anthropic.claude-fable-7-1', { AWS_REGION: 'eu-west-1' }], ['jp.', 'jp.anthropic.claude-fable-7-1', {}],
     ['global.', 'arn:aws:bedrock:us-east-1:123456789012:inference-profile/global.anthropic.claude-fable-7-1', { AWS_REGION: 'us-east-1' }, 'us'],
@@ -317,6 +318,15 @@ test('with the settings hooks, an alias whose override the lists may pass over c
   const past = at(['claude-opus-7-1'], { 'claude-sonnet-7-1': 'claude-opus-7-1' }, 'claude-opus-7-1')
   assert.match(routed(past, { model: 'opus' }).answer?.deny ?? '', /modelOverrides runs sonnet on opus, so no model runs at or under it/, 'one that only that opens is told of')
   assert.match(routed(at(['sonnet'], { 'claude-sonnet-7-1': 'claude-haiku-7-1' }, 'claude-opus-7-1'), { model: 'sonnet' }).answer?.deny ?? '', /modelOverrides runs sonnet on opus, so no model runs at or under it/)
+})
+
+test('with the settings hooks and a limit, a family that no agent reaches counts as closed, and as open where an override may run it outside the limits', () => {
+  const at = (options: object, modelOverrides: object = {}) => [...made({ isAliasOnly: true, options, session: 'claude-opus-7-1', settings: { policy: { modelOverrides,
+    availableModels: ['opus', 'us.anthropic.claude-sonnet-7-1', 'us.anthropic.claude-fable-7-1', 'claude-haiku-7-1'] } } }).setup.permitted()]
+  assert.deepEqual(at({}), ['haiku', 'sonnet', 'opus', 'fable'])
+  assert.deepEqual([at({ max_tier: 'opus' }), at({ min_tier: 'sonnet' }), at({ min_tier: 'opus' })], Array(3).fill(['haiku', 'opus']))
+  assert.deepEqual(at({ min_tier: 'opus' }, { 'claude-fable-7-1': 'claude-haiku-7-1' }), ['haiku', 'opus', 'fable'], 'under the floor')
+  assert.deepEqual(at({ max_tier: 'opus' }, { 'claude-sonnet-7-1': 'claude-fable-7-1' }), ['haiku', 'sonnet', 'opus'], 'past the cap')
 })
 
 test('an alias counts as what any source\'s override of its family runs, whatever form the lists have it in and whichever version they name', () => {

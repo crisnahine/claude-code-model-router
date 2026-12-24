@@ -947,6 +947,29 @@ test('what a check writes as it runs is named beside the report and needs no che
   }), [])
 })
 
+test('code that an agent changed in the very command whose check then failed waits for a check', async () => {
+  const [failed, passed] = [{ text: 'Exit code 1\n1 failed', isError: true }, { text: '1 passed' }]
+  for (const [command, result, isAsked] of [
+    ["echo 'print(2)' > src/a.py && sh run_checks.sh", failed, true], ["cat > src/a.py <<'EOF'\nprint(2)\nEOF\npytest -q", failed, true], ["sed -i 's/1/2/' src/a.py && pytest -q", failed, true],
+    ["sed -i 's/1/2/' src/a.py && pytest -q | tail -3", { text: '1 failed' }, true], ["sed -i 's/1/2/' src/a.py && pytest -q", passed, false], ["sed -i 's/1/2/' src/a.py && pytest -q | tail -3", passed, false],
+    ['pytest -q', failed, false], ['pytest -q | tail -3', { text: '1 failed' }, false],
+  ] as const) {
+    const { agent, turn, tool, write, engine } = await play()
+    engine.changes = [{ path: 'src/a.py', state: 'modified' }]
+    const asked = await turn(() => agent({}, { work: (id: string) => tool('Bash', { command }, { agentId: id, ...result, run: async () => { write('repo/src/a.py', '2') } }) }))
+    assert.equal(said(asked, 'no check has passed on it since'), isAsked, `${command}: ${result.text}`)
+  }
+  for (const [shown, isAsked] of [['# fail 1\n[exited with code 1]', true], ['# pass 1\n[exited with code 0]', false]] as const) {
+    const { agent, turn, tool, write, engine } = await play()
+    engine.changes = [{ path: 'src/a.py', state: 'modified' }]
+    const asked = await turn(() => agent({}, { work: async (id: string) => {
+      await tool('Bash', { command: 'sed -i s/1/2/ src/a.py && npm test' }, { agentId: id, text: 'Command running in background with ID: b1. Output is being written to: /t/b1.output', run: async () => { write('repo/src/a.py', '2') } })
+      await tool('Read', { file_path: '/t/b1.output' }, { agentId: id, text: shown })
+    } }))
+    assert.equal(said(asked, 'no check has passed on it since'), isAsked, `in the background: ${shown}`)
+  }
+})
+
 test('a reviewer that saves its memory after its review leaves the work checked', async () => {
   const { agent, turn, tool, write, top } = await play()
   const edits = (path: string) => async (id: string) => { write(`repo/${path}`, `${Math.random()}`); await tool('Write', { file_path: `${top}/repo/${path}` }, { agentId: id }) }

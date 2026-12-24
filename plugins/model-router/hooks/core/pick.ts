@@ -295,7 +295,9 @@ function setFor(facts: Facts, reg: Registry, { rule, ownModel, pinned, requested
     ? { target: pinned, source: 'pin', why: `the call names ${plain(named)}, and the agent's file a stronger model, ${plain(ownModel!)}`, because: { kind: 'agent' } } : null
 }
 
-const unnamedBy = (definition: Facts['definition']): string => (definition?.inherits ? "the agent's definition says inherit" : 'no model is named')
+const unnamedBy = (definition: Facts['definition']): string => (definition?.inherits ? "the agent's definition says inherit"
+  : definition?.passed ? `the agent's file names a model Model Router doesn't know (${plain(definition.passed)})`
+    : `no model is named${blind(definition) ? ' that could be read here' : ''}`)
 
 /** Why a call that nothing names a model for runs on `model`: its conversation runs on it, or Claude Code gives this agent of its own that one. */
 function restsOn({ agent, definition, parent }: Facts, { builtIn }: Asked, model: string): { why: string; because: Because } {

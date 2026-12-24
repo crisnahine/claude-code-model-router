@@ -295,7 +295,8 @@ export class Lists {
     return this.allows(name, id) && !this.denies(name, id)
   }
 
-  /** The levels a source's modelSettings give family `name` running as `id`. Claude Code keys an entry by the model's canonical ID or its
+  /** The levels a source's modelSettings give family `name` running as `id`, those for that version first and then as they were written, `best` for Opus
+   *  and `opusplan` for Sonnet among them (measured on 2.1.358). Claude Code keys an entry by the model's canonical ID or its
    *  alias, so one for another version doesn't apply. With no version known, a cap for one doesn't count either, as Claude Code holds the
    *  request to it by itself, and a level does, since a project may have set it. An entry under the alias is for the version its pin names, else the
    *  newest alone, and on Amazon Bedrock and Foundry for each (measured on 2.1.357). Nothing here knows the newest, so elsewhere it counts for all but
@@ -303,24 +304,25 @@ export class Lists {
   private levelsFor(layer: Layer, key: keyof Efforts, name: string | null, id: string | null): string[] {
     const [ran, pin] = name ? [version(id, name), version(this.pins.get(name), name)] : [[], []]
     const isAliased = !name || !ran.length || (pin.length ? compare(pin, ran) === 0 : this.staysBlocked || !isOlder(id, name))
-    return [...layer.models].flatMap(([entry, set]) => {
-      if (!name || !set[key] || familyIn(this.reg, entry) !== name) return []
-      const own = version(entry, name)
-      return (own.length ? (ran.length ? compare(own, ran) === 0 : key === 'effortLevel') : isAliased && bare(entry) === name) ? [set[key]] : []
+    const found = [...layer.models].flatMap(([entry, set]) => {
+      const [level, own, alias] = [set[key], name ? version(entry, name) : [], OPENED[bare(entry)] ?? bare(entry)]
+      if (!level || !(own.length ? familyIn(this.reg, entry) === name && (ran.length ? compare(own, ran) === 0 : key === 'effortLevel') : isAliased && alias === name)) return []
+      return [{ level, isOwn: own.length > 0 }]
     })
+    return [true, false].flatMap(isOwn => found.filter(one => one.isOwn === isOwn).map(({ level }) => level))
   }
 
-  /** The highest effort `name`'s family may run at as `id`, or null: the lowest cap of any source, where its modelSettings entry
-   *  replaces its top-level one and "max" sets none. With no version known, an entry for one that lifts the source's cap counts too: it may be
+  /** The highest effort `name`'s family may run at as `id`, or null: the lowest cap of any source, where the lowest of its
+   *  modelSettings entries replaces its top-level one and "max" sets none. With no version known, an entry for one that lifts the source's cap counts too: it may be
    *  the one that runs, and Claude Code holds the request to the real cap. */
   effortCap(name: string | null, id: string | null): string | null {
     const found = Object.values(this.layers).flatMap(layer => {
       const own = this.levelsFor(layer, 'maxEffortLevel', name, id)
-      const caps = own.length ? own : layer.maxEffortLevel ? [layer.maxEffortLevel] : []
-      if (!caps.length) return []
+      const set = own.length ? lowest(own) : layer.maxEffortLevel
+      if (!set) return []
       const lifted = name && !version(id, name).length
-        ? [...layer.models].flatMap(([entry, set]) => (set.maxEffortLevel && familyIn(this.reg, entry) === name ? [set.maxEffortLevel] : [])) : []
-      const cap = highest([...caps, ...lifted])
+        ? [...layer.models].flatMap(([entry, { maxEffortLevel: most }]) => (most && familyIn(this.reg, entry) === name && version(entry, name).length ? [most] : [])) : []
+      const cap = highest([set, ...lifted])
       return cap === 'max' ? [] : [cap]
     })
     return found.length ? lowest(found) : null
@@ -332,13 +334,13 @@ export class Lists {
   }
 
   /** The effort the settings set for family `name` running as `id`: that of the first source in precedence order with a level for that model or
-   *  a top-level one, which counts in the user's own file for an older version alone. */
+   *  a top-level one, which counts in the user's own file for an older version alone. The highest that may apply where no version is known. */
   savedEffort(name: string, id: string | null): string | null {
     for (const source of PRECEDENCE) {
       const layer = this.layers[source]
       if (!layer) continue
       const own = this.levelsFor(layer, 'effortLevel', name, id)
-      if (own.length) return highest(own)
+      if (own.length) return version(id, name).length ? own[0]! : highest(own)
       if (layer.effortLevel && (source !== 'user' || isOlder(id, name))) return layer.effortLevel
     }
     return null

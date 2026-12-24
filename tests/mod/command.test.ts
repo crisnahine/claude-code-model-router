@@ -237,6 +237,19 @@ test('usage adds up the days asked for, and says when the record starts inside t
   assert.deepEqual([data.schema, data.days, data.since, data.agents.length], ['model-router.usage/2', 30, dayOf(now, 9).slice(6), 2])
 })
 
+test('a damaged row of an agent in the usage stops neither command, and the next count writes over it', async () => {
+  const { $, run, store } = session()
+  const now = Date.now()
+  const { agents: { Explore } } = finished(called(NO_DAY, { agent: 'Explore', level: 'lookup', changed: true }), 'Explore', 'claude-haiku-5-5', 'medium')
+  await store.set(dayOf(now), { ...NO_DAY, agents: { Explore, gone: null, cut: { calls: 3, ranOn: 'x' } } })
+  assert.match(await run('usage'), /\| cut \| 3 \| 0 \| - \| - \|\n\| Explore \| 1 \| 1 \| claude-haiku-5-5 x1 \| - \|/)
+  assert.deepEqual(JSON.parse(await run('usage --json')).agents.map(({ agent }: { agent: string }) => agent), ['cut', 'Explore'])
+  assert.match(await run('models'), /\| haiku \|/)
+  await count($, now, day => called(day, { agent: 'cut', level: 'lookup', changed: false }))
+  assert.deepEqual(Object.keys((await store.get(dayOf(now)) as typeof NO_DAY).agents), ['Explore', 'cut'])
+  assert.match(await run('usage'), /\| cut \| 4 \|/)
+})
+
 test("a day of the usage is the person's own, from midnight to midnight, also where the clock is set forward or back", async () => {
   const [zone, clock] = [process.env.TZ, Date.now]
   try {

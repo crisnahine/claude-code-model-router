@@ -164,7 +164,7 @@ function namedOnCall(out: Decision, call: Case): Decision {
   if (!blind(definition)) {
     // As a project's, so that the call gets a pick or a refusal and is never left as it came.
     const again = decided({ ...call, facts: { ...facts,
-      definition: { ...(definition ?? unseen(facts.agent)), source: 'project', model: null, inherits: false, modelUnread: true } } })
+      definition: { ...(definition ?? unseen(facts.agent)), source: 'project', model: null, passed: own ?? null, inherits: false, modelUnread: true } } })
     return fork && again.action !== 'deny' ? forked(again) : again
   }
   return unheld({ ...out }, call)

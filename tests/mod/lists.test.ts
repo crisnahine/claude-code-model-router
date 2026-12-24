@@ -100,6 +100,23 @@ test('of the names of modes, best opens the alias of Opus, opusplan that of Sonn
   assert.deepEqual(open({ policy: { availableModels: ['best', 'opusplan', 'default', 'haiku'], availableModelsMatch: 'exact' } }), ['haiku'])
 })
 
+test('a family\'s alias opens by the pin where the lists take that, by a mode that runs on it, and where a blocked pin stays blocked by nothing else', () => {
+  const opens = (name: string, settings: Settings, pins = {}, staysBlocked = false) =>
+    new Lists(reg, { policy: layerOf(settings.policy ?? {}, true) }, new Map(Object.entries(pins)), staysBlocked).opensAlias(name, () => false)
+  const [listed, pin] = [allow('claude-opus-7-1'), { opus: 'claude-opus-7-1' }]
+  assert.deepEqual([opens('opus', listed), opens('opus', listed, pin), opens('opus', listed, { opus: 'claude-opus-7-2' })], [false, true, false])
+  const denied = { policy: { deniedModels: ['claude-opus-7-1'] } }
+  assert.deepEqual([opens('opus', denied, pin), opens('opus', denied, pin, true)], [true, false])
+  assert.deepEqual(['sonnet', 'opus'].map(name => opens(name, allow('opusplan'))), [true, false])
+})
+
+test('a request can be moved to an alias only where the lists open the family by its name and block no version of it', () => {
+  const steps = (settings: Settings, pins = {}) => lists(settings, pins).permitsStep('opus')
+  assert.deepEqual([steps({}), steps(allow('opus')), steps(allow('claude-opus-7-1')), steps(allow('haiku'))], [true, true, false, false])
+  assert.deepEqual(['claude-opus-7-1', 'opus', 'claude-sonnet-7-1', 'best'].map(entry => steps({ policy: { deniedModels: [entry] } })), [false, false, true, true])
+  assert.equal(steps(allow('claude-opus-7-1'), { opus: 'claude-opus-7-1' }), true, 'by its pin')
+})
+
 test('an allow list that can\'t be read closes every model where managed settings hold it, and else counts as unset', () => {
   for (const availableModels of ['opus', null, 5, {}]) assert.deepEqual(open({ policy: { availableModels } }), [], JSON.stringify(availableModels))
   for (const user of [{ availableModels: 'opus' }, { availableModels: null }]) assert.equal(open({ user }).length, 4)
@@ -150,6 +167,20 @@ test('the effort the settings set is the highest source\'s, never max, and a top
   const own = lists({ user: { effortLevel: 'low' } })
   assert.deepEqual(['claude-sonnet-5-6', 'claude-sonnet-5'].map(id => own.savedEffort('sonnet', id)), [null, 'low'])
   assert.equal(saved({ project: { effortLevel: 'low' }, policy: { effortLevel: 'xhigh' } }), 'xhigh')
+})
+
+test('of a source\'s levels for one model, its own version\'s stands before its alias\'s, then the first one written, and the lowest cap holds', () => {
+  const [low, high] = [{ effortLevel: 'low', maxEffortLevel: 'low' }, { effortLevel: 'high', maxEffortLevel: 'high' }]
+  const at = (modelSettings: object, name = 'opus', id: string | null = 'claude-opus-5-6') => {
+    const made = lists({ user: { modelSettings } })
+    return [made.savedEffort(name, id), made.effortCap(name, id)]
+  }
+  assert.deepEqual([at({ opus: high, 'claude-opus-5-6': low }), at({ opus: low, 'claude-opus-5-6': high })], [['low', 'low'], ['high', 'low']])
+  assert.deepEqual([at({ best: low }), at({ best: low }, 'opus', 'claude-opus-5-5'), at({ best: low }, 'fable', 'claude-fable-5-2')], [['low', 'low'], ['low', 'low'], [null, null]])
+  assert.deepEqual([at({ best: low, opus: high }), at({ opus: high, best: low }), at({ best: low, 'claude-opus-5-6': high })], [['low', 'low'], ['high', 'low'], ['high', 'low']])
+  assert.deepEqual([at({ opusplan: low }, 'sonnet', 'claude-sonnet-5-6'), at({ opusplan: low }), at({ default: low })], [['low', 'low'], [null, null], [null, null]])
+  assert.deepEqual([at({ opus: low, 'claude-opus-5-6': high }, 'opus', null), at({ opus: high, best: low }, 'opus', null), at({ 'claude-opus-5-5': low, opus: high }, 'opus', null)],
+    [['high', 'high'], ['high', 'low'], ['high', 'high']], 'with no version known')
 })
 
 test('only managed settings lock the effort', () => {

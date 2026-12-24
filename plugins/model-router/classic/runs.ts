@@ -179,9 +179,10 @@ export async function agentStops(hook: Hook): Promise<Answer> {
   const edits = watches ? await writesIn(log, within) : []
   const changed = watches ? await byItsShell(hook, log, where) : []
   const checks = watches ? await checksIn(hook, log, root, [...edits, ...changed], session.book.work) : []
-  // What a check writes itself, such as a report or a snapshot, needs none.
+  // What a check writes itself, such as a report or a snapshot, needs none. But code that the line of an unpassed one names was changed there first.
   const others = changers(log.steps).filter(step => !checks.some(({ at, isAnyway }) => isAnyway && at === step.at))
-  const shell = changed.filter(file => others.some(step => isDuring(file, step)))
+  const unpassed = checks.filter(({ isAnyway, isError }) => isAnyway && isError)
+  const shell = changed.filter(file => others.some(step => isDuring(file, step)) || unpassed.some(step => isDuring(file, step) && isNamed(String(step.input.command), file.path)))
   // One that failed or still runs on the agent's own work settles nothing, since Claude has only that agent's word on it.
   const settled = checks.filter(({ isError, at }) => !isError || ![...edits, ...shell].some(one => one.at <= at)).map(({ at }) => at)
   const reviewed = answered && isReviewer(name) && log.steps.some(({ tool }) => LOOKS.includes(tool))

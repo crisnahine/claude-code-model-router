@@ -1,7 +1,7 @@
 // What outlives a session, in the plugin's own store: the model health record and each day's usage. Sessions write at the same time.
 import type { EngineInterface } from 'claude-code'
 import { isDict } from '../core/text'
-import { NO_DAY } from '../core/usage'
+import { NO_AGENT, NO_DAY } from '../core/usage'
 import type { Day } from '../core/usage'
 import { markedAt } from '../core/records'
 import type { Marks, Servers } from '../core/records'
@@ -23,6 +23,9 @@ const isLike = (value: unknown, one: unknown): boolean => value !== null && type
 /** What a key holds, with what `none` has for each part that is missing or damaged. */
 const kept = <T extends object>(value: unknown, none: T): T =>
   (isDict(value) ? { ...value, ...Object.fromEntries(Object.entries(none).map(([key, one]) => [key, isLike(value[key], one) ? value[key] : one])) } as T : none)
+
+/** A day whose rows of agents are whole: a damaged one, as an edit by hand can leave, loses what is wrong in it, or goes. */
+const whole = (day: Day): Day => ({ ...day, agents: Object.fromEntries(Object.entries(day.agents).flatMap(([name, row]) => (isDict(row) ? [[name, kept(row, NO_AGENT)]] : []))) })
 
 type Batch = { edits: ((was: any) => any)[]; run: () => Promise<void>; done: Promise<void> }
 // This session's writes, one at a time. The changes to one key that come while another write runs go out as one.
@@ -84,14 +87,14 @@ export async function clearMarks($: EngineInterface): Promise<void> {
 }
 
 export async function count($: EngineInterface, now: number, edit: (day: Day) => Day): Promise<void> {
-  return change($, USAGE + dayOf(now), NO_DAY, edit)
+  return change($, USAGE + dayOf(now), NO_DAY, day => edit(whole(day)))
 }
 
 /** The usage of the last `days` days, by day, oldest first. */
 export async function usageOf($: EngineInterface, now: number, days: number): Promise<[string, Day][]> {
   const since = dayOf(now, days - 1)
   const keys = (await $.store.keys().catch(() => [])).filter(key => key.startsWith(USAGE) && key.slice(USAGE.length) >= since).sort()
-  return Promise.all(keys.map(async key => [key.slice(USAGE.length), await read($, key, NO_DAY)] as [string, Day]))
+  return Promise.all(keys.map(async key => [key.slice(USAGE.length), whole(await read($, key, NO_DAY))] as [string, Day]))
 }
 
 /** Drops the days past what is kept. */
