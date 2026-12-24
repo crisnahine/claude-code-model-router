@@ -296,7 +296,7 @@ test('a failure of an exact version, or of a model a project\'s settings chose, 
 test('the Agent tool\'s own description holds the rule for choosing a model, and an agent brings no word of it', async () => {
   const { described, agent, engine } = await play()
   const text = await described('Agent')
-  assert.match(text, /^What Agent does\.\n\n## Which model\n\n[^]*- `haiku`: [^]*- `sonnet`: [^]*Leave it out above all for a design or review, open research/)
+  assert.match(text, /^What Agent does\.\n\n## Which model\n\n[^]*- `haiku`: [^]*- `sonnet`: [^]*Leave `model` out for a design or review, open research/)
   assert.match(await described('Workflow'), /^What Workflow does\.\n\nIn a script, `agent\(\)` takes `model` by the rule/)
   assert.equal(await described('Bash'), 'What Bash does.')
   engine.tools = engine.tools.filter(name => name !== 'Agent')
@@ -357,7 +357,7 @@ test('after a switch of the session\'s model the next prompt brings the rule for
   await to('claude-opus-5-6')
   const [rule, ...more] = await prompt('go on')
   assert.match(rule!, NEW_RULE)
-  assert.ok(rule!.includes('- `sonnet`: to write or fix') && rule!.length < 2_000 && !more.length)
+  assert.ok(rule!.includes('- `sonnet`: to apply written rules') && rule!.length < 2_000 && !more.length)
   assert.deepEqual(await prompt('go on'), [])
   await to('claude-haiku-5-5', 'auto')
   await to('claude-opus-5-6', 'auto')

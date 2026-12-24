@@ -691,7 +691,7 @@ test('each open model says when it gets work, also one stronger than the session
     const world = worldOf({ files: { shipped }, options, env: new Map(Object.entries(env)), now: NOW, marks: {}, settings: { policy, user: {}, project: {}, local: {}, flag: {} } })
     return rungsOf(new Setup(world.from({ parent: session, nested: false, sessionModel: session })), aroundOf(begin(options), world), {}, NOW).map(({ work, out }) => out ?? work)
   }
-  const [checks, brief, rest, named] = ['finding, listing, running checks', 'writing to a clear brief', 'agents no model is named for', 'when Claude names it']
+  const [checks, brief, rest, named] = ['finding, listing, running checks', 'applying rules, clear briefs', 'agents no model is named for', 'when Claude names it']
   assert.deepEqual(says('claude-opus-5-6'), [checks, brief, 'design, review, research', named])
   assert.deepEqual(says('claude-sonnet-5-6'), [checks, 'everything else', named, named])
   assert.deepEqual(says('claude-haiku-5-5', { max_tier: 'opus' }), [rest, `${named}, or a redo`, `${named}, or a redo`, 'above your limit'])

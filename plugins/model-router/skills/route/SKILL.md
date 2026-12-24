@@ -17,13 +17,13 @@ Model Router adds its policy beside this prompt, under the line "Model Router's 
 
 ## Which model fits the work
 
-If the user, `CLAUDE.md`, a skill or the agent's file names a model, use that one. Otherwise judge the work by whether a check would show its faults, and not by its size. Work that fits neither of the first two rows belongs in the last:
+If the user, `CLAUDE.md`, a skill or the agent's file names a model, use that one. Otherwise judge the work by what settles it, the files, written rules and a clear brief or somebody's judgment, and not by its size. Work that fits neither of the first two rows belongs in the last. Where you would name a cheaper model without this table, name that one.
 
 | Work | `model` on the call | For example |
 | :- | :- | :- |
 | To find, list or extract what plainly stands in files or pages, or to run checks and report what they print | `haiku` | the files that import a module, the open invoices in a sheet, a test run with what failed |
-| To write or fix one well-scoped thing to a brief that settles the approach, where a check can show it works | `sonnet` | a function to its spec, a bug fixed against a failing test, a refactor inside one module, a sheet whose totals can be recomputed |
-| A design or review, open research, a cause nobody has found, a conclusion drawn from what was read, a larger build, and other work whose faults no check would show, however small | none, on an agent type with no model of its own such as `general-purpose`, so it runs on this session's model | two designs compared, a diff reviewed for security, a bug with no reproduction, how a module handles retries, a change across many files |
+| To apply written rules to records or settings, sort by given criteria or answer what given files settle, however much there is to read, or to write, move or fix something to a brief that settles the approach, where tests or a comparison would show a fault | `sonnet` | invoices checked against a price list, requests sorted into queues, a question answered from a folder of notes, a function to its spec, a bug fixed against a failing test, a library upgrade by its notes |
+| A design or review, open research, a cause nobody has found, work on security or concurrency, and other judgment that no written rule or brief settles, such as a build whose approach is open | none, on an agent type with no model of its own such as `general-purpose`, so it runs on this session's model | two designs compared, a diff reviewed for security, a bug with no reproduction, a lock changed, advice on a contract |
 
 The built-in Explore runs on `haiku`, so give it nothing of the last row. In a Fable session, name `opus` for a larger build and for a routine design, review or piece of research. Name an `effort` only when the user asks for one: Claude Code gives each agent the effort that fits its model.
 

@@ -59,10 +59,11 @@ The guide is a short text that the plugin adds to the description of Claude's Ag
 | Work | Model |
 | :- | :- |
 | Finding, listing or extracting what plainly stands in files or pages, or running checks and reporting | Haiku |
-| Writing or fixing one well-scoped thing to a brief that settles the approach, where a check can show it works | Sonnet |
-| Everything else: designs, reviews, open research, a cause nobody has found, conclusions drawn from what was read, larger builds, and any work whose faults no check would show | Your session's own model. In a Fable session, Opus gets larger builds and routine designs, reviews and research |
+| Applying written rules to records or settings, sorting by given criteria, or answering what given files settle, however much there is to read | Sonnet |
+| Writing, moving or fixing something to a brief that settles the approach, where tests or a comparison would show a fault | Sonnet |
+| Everything else: designs, reviews, open research, a cause nobody has found, work on security or concurrency, and other judgment that no written rule or brief settles, such as a build whose approach is open | Your session's own model. In a Fable session, Opus gets other builds and routine designs, reviews and research |
 
-If you, your `CLAUDE.md`, a skill or the agent's file names a model, the guide tells Claude to use that one.
+If you, your `CLAUDE.md`, a skill or the agent's file names a model, the guide tells Claude to use that one. The guide only moves work to cheaper models: where Claude would have named a cheaper one without it, that one stands.
 
 To see what is going on, run `/model-router`. [Commands](#commands) lists what else it can tell you.
 

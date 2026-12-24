@@ -6,7 +6,7 @@ import { hashOf } from './text'
 /** The work a weaker model gets, as the rule says it and in a few words for the view. */
 const LINES = [
   ['haiku', 'to find, list or extract what plainly stands in files or pages, or to run checks and report what they print', 'finding, listing, running checks'],
-  ['sonnet', 'to write or fix one well-scoped thing to a brief that settles the approach, where a check can show it works', 'writing to a clear brief'],
+  ['sonnet', 'to apply written rules to records or settings, sort by given criteria or answer what given files settle, however much there is to read, or to write, move or fix something to a brief that settles the approach, where tests or a comparison would show a fault', 'applying rules, clear briefs'],
   ['opus', 'for other building work, and for a routine design, review or piece of research', 'other builds, routine reviews'],
 ] as const
 
@@ -20,8 +20,8 @@ function weaker(setup: Setup): (readonly [name: string, work: string, short: str
   const found = LINES.filter(([name]) => open.includes(name) && setup.isReached(name) && reg.stronger(top, name) && !(name === 'haiku' && setup.hasOldHaiku()) && (name !== 'opus' || own === 'fable'))
   const [[, finds], [, writes], [, , routine]] = LINES
   const [first, ...rest] = found
-  if (first?.[0] === 'sonnet') return [['sonnet', `${finds}, or ${writes}`, 'finding, checks, clear briefs'], ...rest]
-  if (first?.[0] === 'opus') return [['opus', 'to find, list or extract, to build, and for a routine design, review or piece of research', `finding, ${routine.replace('other ', '')}`]]
+  if (first?.[0] === 'sonnet') return [['sonnet', `${finds}, or ${writes}`, 'finding, rules, clear briefs'], ...rest]
+  if (first?.[0] === 'opus') return [['opus', 'to find, list or extract, to apply written rules, to build, and for a routine design, review or piece of research', `finding, ${routine.replace('other ', '')}`]]
   return found
 }
 
@@ -33,7 +33,7 @@ export function guideOf(setup: Setup): string | null {
   const lines = weaker(setup)
   if (!lines.length) return null
   // With the user's `unnamed` setting, a call that names no model runs on that one.
-  const [otherwise, own] = reg.data.unnamed ? ['name your own model', 'Name your own'] : ['leave `model` out', 'Leave it out']
+  const own = reg.data.unnamed ? 'Name your own model' : 'Leave `model` out'
   // The built-in Explore goes to the weakest model of all, unless the user has a rule for it. A settings hook may write this before anything
   // names the session's model, and the hook that starts Explore is told that.
   const finds = (reg.family(parent) || (isAliasOnly && !parent)) && !setup.hasOldHaiku() && !reg.data.rules.has('Explore') ? ` The built-in \`Explore\` runs on \`${lines[0]![0]}\`, so don't take it for these.` : ''
@@ -45,10 +45,10 @@ export function guideOf(setup: Setup): string | null {
   const agents = strong && !isAliasOnly ? ` If you are an agent on a weaker model than \`${strong}\`, name \`${strong}\` for these.` : ''
   return `## Which model
 
-If the user, CLAUDE.md, a skill or the agent's file names a model, use that one. Otherwise ${otherwise}, except where one of these is cheaper than yours and fits the work:
+If the user, CLAUDE.md, a skill or the agent's file names a model, use that one. Otherwise name one of these where it is cheaper than yours and fits the work. Where you would name a cheaper model without this rule, name that one.
 ${lines.map(([name, work]) => `- \`${name}\`: ${work}`).join('\n')}
 
-${own} above all for ${hasOpus ? 'any other' : 'a'} design or review, open research, a cause nobody has found, a conclusion drawn from what was read, and other work whose faults no check would show, however small: what a weaker model misses there nobody else would see.${runs}${agents}
+${own} for ${hasOpus ? 'any other' : 'a'} design or review, open research, a cause nobody has found, work on security or concurrency, and other judgment that no written rule or brief settles: what a weaker model misses there nobody else would see.${runs}${agents}
 
 If an agent's work falls short, send it again with "Redo:" in front of its \`description\` and no \`model\`: it then runs on your own model, or a step up if it already did.`
 }

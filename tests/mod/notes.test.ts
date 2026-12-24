@@ -34,12 +34,12 @@ test('an agent is told what a real check is, what to say of an open choice, or o
 
 test('the rule leaves judgment to the session\'s model and names a cheaper one for the rest', () => {
   const guide = guideOf(setup())!
-  assert.match(guide, /^## Which model\n\nIf the user, CLAUDE\.md, a skill or the agent's file names a model, use that one\. Otherwise leave `model` out, except/)
-  assert.match(guide, /\n\nLeave it out above all for a design or review, .* An agent type with no model of its own, such as `general-purpose`, then runs on yours\. The built-in `Explore` runs on `haiku`, so don't take it for these\. If you are an agent on a weaker model than `opus`, name `opus` for these\.\n/)
-  assert.match(guide, /\n- `haiku`: to find, .*\n- `sonnet`: to write or fix one well-scoped thing to a brief that settles the approach, where a check can show it works\n\n/)
+  assert.match(guide, /^## Which model\n\nIf the user, CLAUDE\.md, a skill or the agent's file names a model, use that one\. Otherwise name one of these where it is cheaper than yours and fits the work\. Where you would name a cheaper model without this rule, name that one\.\n- `/)
+  assert.match(guide, /\n\nLeave `model` out for a design or review, open research, a cause nobody has found, work on security or concurrency, .* An agent type with no model of its own, such as `general-purpose`, then runs on yours\. The built-in `Explore` runs on `haiku`, so don't take it for these\. If you are an agent on a weaker model than `opus`, name `opus` for these\.\n/)
+  assert.match(guide, /\n- `haiku`: to find, .*\n- `sonnet`: to apply written rules to records or settings, .*, or to write, move or fix something to a brief that settles the approach, where tests or a comparison would show a fault\n\n/)
   assert.match(guide, /send it again with "Redo:" in front of its `description` and no `model`/)
   assert.match(guideOf(setup({ max_tier: 'opus' }))!, /then runs on yours, within the limits the user set\./)
-  assert.match(guideOf(setup({}, {}, { user: { unnamed: { needs: 2, effort: 'high' } } }))!, / Otherwise name your own model, except [^]*\n\nName your own above all for a design/)
+  assert.match(guideOf(setup({}, {}, { user: { unnamed: { needs: 2, effort: 'high' } } }))!, /\n\nName your own model for a design/)
 })
 
 /** The models the rule names a kind of work for. */
@@ -55,10 +55,10 @@ test('the rule names only models that are open, inside the limits and weaker tha
   assert.deepEqual(named({}, {}, { session: 'claude-sonnet-5-6' }), ['haiku'], 'its own model is not a cheaper one')
   assert.deepEqual(named({ min_tier: 'sonnet' }, {}, { session: 'claude-sonnet-5-6' }), [])
   assert.deepEqual(named({}, {}, { session: 'my-gateway-name' }), ['haiku', 'sonnet'], 'where the session\'s model is unknown, both stand')
-  assert.match(guideOf(setup({ min_tier: 'sonnet' }))!, / fits the work:\n- `sonnet`: to find, .* they print, or to write or fix one .* it works\n\n/, 'the next one takes the work of a closed haiku')
+  assert.match(guideOf(setup({ min_tier: 'sonnet' }))!, / name that one\.\n- `sonnet`: to find, .* they print, or to apply written rules .*, or to write, .* a fault\n\n/, 'the next one takes the work of a closed haiku')
   assert.doesNotMatch(guideOf(setup({}, {}, { sources: { policy: { deniedModels: ['opus'] } } }))!, /`opus`/)
   for (const alone of [setup({ min_tier: 'opus' }, {}, { session: 'claude-fable-5-2' }), setup({}, {}, { session: 'claude-fable-5-2', sources: { policy: { availableModels: ['opus', 'fable'] } } })]) {
-    assert.match(guideOf(alone)!, / fits the work:\n- `opus`: to find, list or extract, to build, and for a routine design, .*\n\nLeave it out above all for any other design/, 'and so does opus under fable')
+    assert.match(guideOf(alone)!, / name that one\.\n- `opus`: to find, list or extract, to apply written rules, to build, and for a routine design, .*\n\nLeave `model` out for any other design/, 'and so does opus under fable')
   }
 })
 
@@ -99,13 +99,13 @@ test('a variable that chooses for workflow agents leaves scripts out of the rule
 
 test('the view has the work of each model by the same rule', () => {
   const works = (...from: Parameters<typeof setup>) => [...worksOf(setup(...from))].map(pair => pair.join(': '))
-  assert.deepEqual(works(), ['haiku: finding, listing, running checks', 'sonnet: writing to a clear brief', 'opus: design, review, research'])
+  assert.deepEqual(works(), ['haiku: finding, listing, running checks', 'sonnet: applying rules, clear briefs', 'opus: design, review, research'])
   assert.deepEqual(works({}, {}, { session: 'claude-fable-5-2' }).slice(-2), ['opus: other builds, routine reviews', 'fable: design, review, research'])
   assert.deepEqual(works({}, {}, { session: 'claude-sonnet-5-6' }), ['haiku: finding, listing, running checks', 'sonnet: everything else'], 'it writes there too')
   assert.deepEqual(works({ max_tier: 'sonnet' }), ['haiku: finding, listing, running checks', 'sonnet: everything else'])
   assert.deepEqual(works({}, {}, { session: 'claude-haiku-5-5' }), ['haiku: agents no model is named for'], 'Claude can name another')
   assert.deepEqual(works({ max_tier: 'haiku' }), ['haiku: every agent'], 'no other is open')
-  assert.deepEqual(works({ min_tier: 'sonnet' }), ['sonnet: finding, checks, clear briefs', 'opus: design, review, research'])
+  assert.deepEqual(works({ min_tier: 'sonnet' }), ['sonnet: finding, rules, clear briefs', 'opus: design, review, research'])
 })
 
 test('the rule and the view follow each limit, variable and list by itself', () => {
@@ -114,7 +114,7 @@ test('the rule and the view follow each limit, variable and list by itself', () 
   assert.doesNotMatch(guideOf(setup({}, {}, { user: { unnamed: { needs: 2, effort: 'high' } } }))!, /then runs on yours|`Explore`/)
   assert.match(guideOf(setup({ min_tier: 'sonnet' }))!, /then runs on yours, within the limits the user set\. The built-in `Explore` runs on `sonnet`/)
   const fable = guideOf(setup({}, {}, { session: 'claude-fable-5-2' }))!
-  assert.match(fable, /\n- `opus`: for other building work, and for a routine design, review or piece of research\n\nLeave it out above all for any other design or review/)
+  assert.match(fable, /\n- `opus`: for other building work, and for a routine design, review or piece of research\n\nLeave `model` out for any other design or review/)
   assert.doesNotMatch(guideOf(setup({}, {}, { session: 'claude-fable-5-2', sources: { policy: { deniedModels: ['opus'] } } }))!, /`opus`|any other/)
   assert.doesNotMatch(guideOf(setup())! + guideOf(setup({}, {}, { session: 'my-gateway-name' })), /\n- `opus`|any other|`Explore`.*`Explore`/, 'only Fable has a line for opus')
   const weak = (session: string) => /an agent on a weaker model than `(\w+)`, name `(\w+)` for these\.\n/.exec(guideOf(setup({}, {}, { session }))!)?.slice(1)
@@ -123,7 +123,7 @@ test('the rule and the view follow each limit, variable and list by itself', () 
   assert.deepEqual(works({}, { CLAUDE_CODE_SUBAGENT_MODEL: 'Inherit' }), works())
   assert.equal(works({}, {}, { session: 'claude-fable-5-2', sources: { policy: { deniedModels: ['opus'] } } }).at(-1), 'fable: design, review, research')
   assert.deepEqual(works({}, {}, { sources: { policy: { availableModels: ['team-x'] } } }), [], 'nothing is open')
-  assert.deepEqual(works({}, {}, { session: 'my-gateway-name' }), ['haiku: finding, listing, running checks', 'sonnet: writing to a clear brief'], 'the session\'s model is unknown')
+  assert.deepEqual(works({}, {}, { session: 'my-gateway-name' }), ['haiku: finding, listing, running checks', 'sonnet: applying rules, clear briefs'], 'the session\'s model is unknown')
 })
 
 test('a conversation is told of a changed rule only where Claude has read one', () => {

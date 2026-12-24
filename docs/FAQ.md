@@ -12,11 +12,11 @@ A free, open-source plugin for Claude Code. It helps Claude choose a model for e
 
 ## Does it pick the model, or does Claude?
 
-Claude does, since Claude knows the work. The plugin gives it a short guide: Haiku to find things and run checks, Sonnet to write one well-scoped thing to a clear brief, and no model for the rest, which then runs on your session's own. The plugin never reads the brief to decide. It moves one agent by itself: the built-in Explore goes to Haiku when its call names no model ([who decides](GUIDE.md#who-decides-the-model)).
+Claude does, since Claude knows the work. The plugin gives it a short guide: Haiku to find things and run checks, Sonnet to apply written rules and to write to a clear brief, and no model for the rest, which then runs on your session's own. The plugin never reads the brief to decide. It moves one agent by itself: the built-in Explore goes to Haiku when its call names no model ([who decides](GUIDE.md#who-decides-the-model)).
 
 ## Why did an agent run on Sonnet when I wanted Opus?
 
-Claude took the work for something a check can test, the agent's own file or a rule names Sonnet, or `max_tier` caps every agent. The line under the call says which. To get Opus, say so in your prompt, such as "Use opus for the review.", or [write a rule for the agent](GUIDE.md#rules-files).
+Claude took the work for something that written rules, given files or a clear brief settle, the agent's own file or a rule names Sonnet, or `max_tier` caps every agent. The line under the call says which. To get Opus, say so in your prompt, such as "Use opus for the review.", or [write a rule for the agent](GUIDE.md#rules-files).
 
 ## Does it make Claude start more agents?
 
