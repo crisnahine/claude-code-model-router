@@ -4,6 +4,40 @@
 
 # Changelog
 
+## 0.3.1 - 2026-12-24
+
+This release needs Claude Code 2.1.355 or later. Versions 2.1.323 to 2.1.354 refuse to load it, so run `claude update` first. Model Router supports the newest Claude Code of each app: 2.1.357 in the terminal and VS Code, and 2.1.355 in the desktop app, when this version's checks began.
+
+It changes which model Claude picks for some work, the effort an agent takes over from your session, and what a second try gets.
+
+### What to do
+
+- **Your session runs at `xhigh` or `max`, or your settings save such a level for a model?** An agent that nobody chose an effort for now runs at `high` at most. To have the old way back, set `agent_effort` to `session` in `/config`. For one piece of work, ask for the effort in your prompt. For one agent, put `effort: xhigh` in its file. On Opus 5.6 `xhigh` adds little on the published tests. Opus 5.5 and Fable gain more from it, so think about `session` if your agents run on those.
+- **Claude made your long lists on Haiku?** A list that must be complete now goes to Sonnet, which costs more. To keep an agent of yours on Haiku, put `model: haiku` in its file.
+- **You work in a Sonnet session with `max_tier` at `opus`?** A second try now goes to Opus as soon as a run at `medium` has failed. It got Sonnet at `high` first. With `max_tier` at `none` or `sonnet` it stays on Sonnet and gets more effort.
+- **Your organization blocks mods?** In a session above `high`, the settings hook now writes the effort on the calls it holds. So in Claude Code's auto mode such a call can be denied once, with "a hook changed this call's input after auto mode reviewed it", and Claude sends it again.
+
+### New
+
+- **The option `agent_effort`**: the most effort an agent takes over from your session, or from the level you saved for its model, when nobody chose one for it. `high` is the default. `medium` holds it to `medium`, and on Fable to `high`. `session` holds nothing. It never raises an effort. One that you, a skill, an agent's file, a call or a variable chose stays as it is, and workflow stages, teammates and forks keep theirs. Where mods are blocked, it holds only an agent that the main conversation starts on its own model.
+
+### Changed
+
+- **The guide draws its line by what settles the work.**
+  - Haiku finds one thing, reads out what plainly stands in a few files or pages, and runs checks.
+  - Sonnet finds or lists every one of something, applies written rules, sorts by given criteria, answers what given files settle and checks a stated figure or quote against its source. It writes, moves or fixes something to a brief that settles the approach, as before.
+  - Everything else stays on your session's model: designs, reviews and each part of one, the question whether a finding is real, open research, a cause nobody has found, security and concurrency.
+  - In a Fable session all of that now goes to Opus, and Fable keeps only work that one agent carries for hours by itself. Before, Opus got what was routine.
+- **The guide only moves work to cheaper models.** Where Claude would have named a cheaper one without it, that one stands, but not for judgment, and never Haiku for a list that must be complete.
+- **A second try takes the step that solves more on the published tests.**
+  - After a run on Haiku or Sonnet it goes to your session's model, as before, but in a Fable session to Opus first.
+  - After one on Opus it gets more effort, up to `xhigh`, and only then goes to Fable, in a Fable session or where your `max_tier` is `fable`. Before, it went to Fable at once in a Fable session, and from `high` in the other case.
+  - In a Sonnet or Haiku session, a run at `medium` or above goes to the next stronger model that your `max_tier` allows.
+- **An agent that a rule's `level` lifts on your session's own model** gets at least the effort it would take over from the session, and no longer all of the session's.
+- `model-router:scout` is for finding one thing. Its description no longer offers it for every call site.
+
+0.3.1 isn't measured yet, so it claims no saving: [BENCHMARKS.md](docs/BENCHMARKS.md) says where that stands.
+
 ## 0.3.0 - 2026-12-24
 
 This release needs Claude Code 2.1.355 or later. Versions 2.1.323 to 2.1.354 refuse to load it, so run `claude update` first. The `stable` update channel is about a week behind, and `claude install latest` leaves it. With Homebrew, use the `claude-code@latest` cask. Model Router supports the newest Claude Code of each app: 2.1.357 in the terminal and VS Code, and 2.1.355 in the desktop app, when this version's checks began.

@@ -1,7 +1,7 @@
 {
   "name": "model-router",
   "displayName": "Model Router",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Helps Claude choose a model for each agent it starts, holds that choice to the limits you set, and shows what ran, why and at what cost.",
   "author": {
     "name": "Cris Nahine",

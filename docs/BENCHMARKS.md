@@ -4,7 +4,7 @@
 
 # Benchmarks
 
-Model Router 0.3.0 has not been measured yet, so we claim no saving and no gain in quality for it.
+Model Router 0.3.1 has not been measured yet, so we claim no saving and no gain in quality for it.
 
 [The page at the tag v0.2.9](https://github.com/crisnahine/claude-code-model-router/blob/v0.2.9/docs/BENCHMARKS.md) has the last published round. It measured 0.2.9, which chose models by other rules, and its verdict was "no difference shown". 0.2.9 solved 93 of 96 runs and Claude Code's defaults 92. 5 of the round's checks could fail a right answer, so read those numbers with care.
 

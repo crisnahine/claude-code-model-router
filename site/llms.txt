@@ -14,7 +14,7 @@ It helps where Claude starts agents in sessions on Opus or Fable, or where the u
 - Commands: /model-router, with on, off, view, usage [days], models, models reset, explain, policy, check on, check off or help. None costs a model turn. /model-router:route [task] is a skill that asks Claude which model fits a task.
 - Where mods are blocked, settings hooks run the same router with Node.js 18, without the pane, /model-router and workflow stages. Without Node.js only the limits hold.
 - It opens no network connection of its own and stores no prompt and no brief. Its records stay on the user's machine.
-- Benchmark: 0.3.0 isn't measured yet, and no saving or gain in quality is claimed for it.
+- Benchmark: 0.3.1 isn't measured yet, and no saving or gain in quality is claimed for it.
 
 ## Docs
 

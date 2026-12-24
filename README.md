@@ -3,7 +3,7 @@
 Model Router is a Claude Code plugin. When Claude starts an agent, it helps Claude choose a model that fits the work, holds that choice to limits you set, and shows you what ran and why.
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="28" alt="version 0.3.0"></a>
+  <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="28" alt="version 0.3.1"></a>
   <a href="#requirements"><img src="docs/assets/badge-claude-code.svg" height="28" alt="Claude Code 2.1.355 or later"></a>
   <a href="#requirements"><img src="docs/assets/badge-node.svg" height="28" alt="Node.js 18 or later, only where mods are blocked"></a>
   <a href="CONTRIBUTING.md"><img src="docs/assets/badge-dependencies.svg" height="28" alt="dependencies: none"></a>
@@ -97,7 +97,7 @@ VS Code and the desktop app keep the options [in another place](docs/GUIDE.md#co
 
 ## Benchmark
 
-0.3.0 isn't measured yet, so nothing here claims that it saves money or does better work. [BENCHMARKS.md](docs/BENCHMARKS.md) says where that stands.
+0.3.1 isn't measured yet, so nothing here claims that it saves money or does better work. [BENCHMARKS.md](docs/BENCHMARKS.md) says where that stands.
 
 ## Limits
 
