@@ -3262,6 +3262,7 @@ function runs(command, where, deep) {
   return scriptChecks(rest, where);
 }
 var NO_FAIL = /^--(?:issues-)?exit-(?:zero|code=0)$/;
+var among = (check, isMixed) => ({ ...check, isOneOf: true, isMixed });
 function checkIn(line, where, posix, deep = 0) {
   let at = where;
   const commands = (deep > 3 ? null : commandsOf(line, posix)) ?? [];
@@ -3269,13 +3270,17 @@ function checkIn(line, where, posix, deep = 0) {
   const waits = commands.map(({ words: words2 }) => words2[0]).lastIndexOf("wait");
   const loses = commands.map(({ then = "&&" }, n) => then !== "&&" && (then !== ";" || n < commands.length - 1)).lastIndexOf(true);
   let first = null;
+  let speak = 0;
   for (const [n, command] of commands.slice(0, COMMANDS).entries()) {
     if (command.isSent && n > waits) continue;
     const before = commands[n - 1];
     const fed = command.piped && before?.input !== void 0 && before.words.join(" ") === "cat";
     const found = runs(fed ? { ...command, input: before.input, piped: false } : command, at, deep);
-    if (found && first) return { ...first, isOneOf: true };
-    if (found) first = found !== true && found.isLost ? found : { commands, at: n, isLost: n <= loses || command.words.some((word2) => NO_FAIL.test(word2)) };
+    const own2 = !found ? null : found !== true && found.isLost ? found : { commands, at: n, isLost: n <= loses || command.words.some((word2) => NO_FAIL.test(word2)) };
+    if (own2) {
+      speak += own2.isMixed ? 2 : Number(!isQuiet(own2));
+      first = first ? among(first, speak > 1) : own2;
+    }
     if (first && !first.isLost) return first;
     const { rest } = unwrapped(command.words);
     if (/^(?:cd|pushd|chdir|Set-Location|sl|Push-Location)$/i.test(rest[0] ?? "")) {
@@ -3286,7 +3291,7 @@ function checkIn(line, where, posix, deep = 0) {
   return first;
 }
 var isCheckAnyway = (line, where, posix) => checkIn(line, { ...where, changed: /* @__PURE__ */ new Set() }, posix) !== null;
-var REFUSED = /^(?:Permission (?:to use |for this (?:tool use|action) )|The user doesn't want to |This command requires approval|PreToolUse:\S+ hook error)/;
+var REFUSED = /^(?:Permission (?:to use |for this (?:tool use|action) )|The user doesn't want to |This command requires approval|PreToolUse:\S+ hook error|<tool_use_error>|\[Tool call (?:not completed|interrupted|skipped)\b|Exit code 137\n(?:[^]*\n)?\[Request interrupted )/;
 var UNSTARTED = [
   /^(?:.{0,200}: )?[Cc]ommand not found(?:: \S+)?$/m,
   /^\S{0,300}python\S{0,20}: (?:No module named \S+$|can't open file )/im,
@@ -3339,13 +3344,16 @@ var PASSED = /^[ \t]*(?:ok \d|# Subtest: |[\u2713\u2714\u221A] (?! *(?:All specs
 var AROUND = /^(?:[$>] .*|yarn run v[\d.]+|Done in [\d.]+m?s\.|Check file:.*)$/;
 var TELLS = /^(?:g?make|just|task|ninja)$/;
 var SILENT = /(?:^|[\s:/._-])(?:\w*lint|(?:vue-)?tsc|type-?check|types|flake8|pyflakes|pycodestyle|shellcheck|jshint|go vet|deno check)(?=[\s:._-]|$)/i;
-var SHORT = /^(?:tail|Select-Object|select) .*(?:-|-n ?|--lines[= ]|-Last )[1-3](?!\S)/i;
+var isQuiet = ({ commands, at }) => SILENT.test(commands[at].words.join(" "));
+var endOf = (rows) => new RegExp(`^(?:tail|Select-Object|select) .*(?:-|-n ?|--lines[= ]|-Last )${rows}(?!\\S)`, "i");
+var [SHORT, ROW] = [endOf("[1-3]"), endOf("1")];
+var TOLD = /(?<![\d.,/])(?:0|no) (?:[a-z]+ ){0,3}?(?:errors?|fail(?:ed|ures?|ing)?|issues?|problems?|offenses?)\b|\b(?:fail(?:ed|ures?)?|errors)\b[:=]? *0\b|\bpassed\b.* in [\d.]+m?s\b/i;
 var LAST_COUNT = /^(?<!^ *[\u00B7\u00B0\u00B1\u00D7TF]*\n(?: +\d+ skipped\n)?) +\d+ passed \([\d.]+(?:ms|[smh])\)$/gm;
 var BESIDE = "(?:[Tt]ests?|doctests?|propert(?:y|ies)|cases?|Spec|Files|Suites|Snapshots|Errors|examples?|specs?|runs?|assertions?|features?|scenarios?|steps?|files?|inspected|Executed|result|TOTAL|DONE|passed|skipped|xfailed|xpassed|deselected|completed|failed|FAILED|failures|problems?|warnings?|[Ff]ound|Scanned|success(?:es)?|modules?|unittests?|Build|with|and|svelte-check)\\b";
 var COUNT = new RegExp(`^(?![^\\w\\n]*\\d+ (?:errors?|failures?)[^\\w\\n]*$)(?:Summary(?: \\[ *[\\d.]+s\\]|:)|\\[(?:ERROR|doctest)\\]|[^\\w\\n]|\\d+ \\||\\d+ errors?\\b|(?:\\d+%? )?${BESIDE})*?([1-9]\\d*)(?: (?:out )?of \\d+)?(?: tests?)? (?:failed|FAILED|fail|failing|failures?|errors?|offenses?|issues?|diagnostics?)\\b(?! \\(\\d+ fixed, 0 remaining\\)| detected, \\1 offenses? corrected|[,:;]? (?!(?:in|out|found|(?:is )?detected|generated|occurred|and)\\b)[A-Za-z])`, "m");
 var FAILED = [
   COUNT,
-  /\b(?:[Ff]ail(?:ed|ures?|ing|s)?|FAIL|[Ee]rrors|cancelled)\b(?: *[:=])? *[1-9]\d*(?=[ \t]*(?:$|[,.;|)}\]])| (?:failure|(?:doc)?tests?\b|propert))/m,
+  /\b(?:[Ff]ail(?:ed|ures?|ing|s)?|FAIL|[Ee]rrors|cancelled)\b(?: *[:=])? *[1-9]\d*(?=[ \t]*(?:$|[,.;|)}\]]|-->)| (?:failure|(?:doc)?tests?\b|propert))/m,
   /\bFAIL(?:ED|URES?)?\b(?![-_]|(?: *[:=])? *0\b| (?:to|is|if|on)\b)/,
   /\bnot ok \d(?!.*# (?:SKIP|TODO))/i,
   /^(?:!{5,} |INTERNALERROR> )/m,
@@ -3359,8 +3367,8 @@ var FAILED = [
   /^In \S.* line \d+:$/m
 ];
 var CLEAR = [
-  /(?<![\d.,/])[1-9]\d*%? (?:\w+ )?(?:pass(?:ed|ing)?|succe(?:eded|sses|ssful|ss))\b/i,
-  /\b(?:pass(?:ed)?|succeeded|ok)\b(?:[:=]| *\])? *(?:Total )?[1-9]/i,
+  /(?<![\d.,/])(?:100%|[1-9]\d*) (?:\w+ )?(?:pass(?:ed|ing)?|succe(?:eded|sses|ssful|ss))\b/i,
+  /\b(?:pass(?:ed)?|succeeded|ok)\b(?:[:=]| *\])? *(?:Total )?(?:100%|[1-9](?![\d.]*%))/i,
   /(?<![\d.,/])(?:0|no) (?:[a-z]+ ){0,3}?(?:errors?|fail(?:ed|ures?|ing)?|issues?|problems?|offenses?|violations?|vulnerabilities|remaining)\b/i,
   /\b(?:fail(?:ed|ures?)?|errors)\b[:=]? *0\b/i,
   /^ok\s+\S+\s+(?:\(cached\)|[\d.]+s)/,
@@ -3371,7 +3379,9 @@ var CLEAR = [
 ];
 var SOME_BAD = /(?<![\d.,/])[1-9]\d* (?:\w+ )?(?:fail(?:ed|ing|ures?)?|error(?:s|ed)?|issues?|invalid|undefined|broken|violations?|vulnerabilit(?:y|ies))\b(?! \(\d+ fixed, 0 remaining\))|\bAFFECTING\b|\btoo many\b|\brated at -?\d\./i;
 var TROUBLE = /(?:\b|[a-z])(?:error|fail(?:ed|ure|s|ing)?|exception|fatal|panic(?:ked)?|abort(?:ed|ing)?|killed|terminated|traceback)s?\b|\bERR[!_]|\b(?:exit(?:ed)?|rc|status)\b.{0,20}?[1-9]|segmentation|\b(?:not found|no such|no module named|unrecogni[sz]ed|went wrong|does not (?:contain|exist)|can(?:no|')t|could(?: not|n't))\b|[^\s\d:]:\d/i;
-var HANDS_ON = /^(?:tail|head|cat|tee|less|more|sort|uniq|Select-Object|select|Out-(?:String|Host))$/i;
+var HANDS_ON = /^(?:tail|cat|tee|less|more|sort|uniq|Select-Object|select|Out-(?:String|Host))(?!\S)/i;
+var CUTS = /^(?:head(?!\S)|(?:Select-Object|select)\b(?!.* -Last ))/i;
+var SHOWS = /^(?:tail|head|cat|[ef]?grep|rg|sed|g?awk|cut|sort|uniq)$/;
 var ECHOS = 100;
 var ECHOES = /^(?:echo|printf|Write-(?:Host|Output))$/i;
 var CODE2 = /^(?:[^$]*\\n)?([^$]*)\$\{?(?:(\?|LASTEXITCODE)|(?:PIPESTATUS\[0|pipestatus\[1)\])\}?([^$]*)$/i;
@@ -3410,20 +3420,20 @@ function showsPass(check, output) {
   const shown2 = rest.join("\n");
   if (PERSISTED.test(output) || says === false || FAILED.some((one) => one.test(shown2))) return false;
   if (says) return true;
-  const ends = commands.findIndex(({ then }, n) => n >= at && then !== "|");
-  const pipe = commands.slice(at + 1, ends + 1).map(({ words: words2 }) => words2);
-  const last = pipe.at(-1);
-  if (last?.[0] === "head" && ends === commands.length - 1) {
-    const most = Number(/(?:^| )-(?:n ?)?(\d+)/.exec(last.join(" "))?.[1] ?? 10);
-    if (rows.length + (AROUND.test(rows[0]) ? 2 : 0) >= most) return false;
-  }
-  const picks = pipe.filter(([name = ""]) => !HANDS_ON.test(name)).map((words2) => words2.join(" "));
+  const isAway = commands.slice(at).some((command) => command.isAway);
+  let isIn = true;
+  const pipe = commands.slice(at + 1).flatMap(({ words: words2 }, n) => {
+    if (commands[at + n].then !== "|") isIn = isAway && SHOWS.test(words2[0] ?? "");
+    return isIn ? [words2.join(" ")] : [];
+  });
+  const picks = pipe.filter((one) => !HANDS_ON.test(one));
+  if (check.isMixed || pipe.some((one) => CUTS.test(one)) || picks.length && !picks.some((one) => /fail|err|-v/i.test(one))) return false;
   const clear = rest.map((row) => CLEAR.some((one) => one.test(row)) && !SOME_BAD.test(row));
   const isTroubled = (from) => rest.some((row, n) => n >= from && !clear[n] && (TROUBLE.test(row) || SOME_BAD.test(row)));
-  if (clear.includes(true)) return !isTroubled(check.isOneOf ? 0 : clear.lastIndexOf(true)) && (!picks.length || picks.some((words2) => /fail|err|-v/i.test(words2)));
-  if (picks.length || commands.slice(at).some(({ isAway, then }) => isAway || then === "$(")) return false;
+  if (clear.includes(true)) return !isTroubled(check.isOneOf ? 0 : clear.lastIndexOf(true)) && (!pipe.some((one) => ROW.test(one)) || rest.some((row) => TOLD.test(row)));
+  if (picks.length || isAway || commands.slice(at).some(({ then }) => then === "$(")) return false;
   const own2 = commands[at].words.join(" ");
-  return rest.every((row) => AROUND.test(row)) && SILENT.test(own2) && !pipe.some((words2) => SHORT.test(words2.join(" "))) || TELLS.test(base(unwrapped(commands[at].words).rest[0] ?? "")) && !isTroubled(0);
+  return rest.every((row) => AROUND.test(row)) && SILENT.test(own2) && !pipe.some((one) => SHORT.test(one)) || TELLS.test(base(unwrapped(commands[at].words).rest[0] ?? "")) && !isTroubled(0);
 }
 var isOpen = (check, output) => BACKGROUND.test(output) || check.isLost && !showsPass(check, output);
 var backgroundOf = (output) => BACKGROUND.exec(output)?.[1] ?? null;
@@ -4891,7 +4901,7 @@ function oneEnd(setup, call, routed3) {
     isLeast: !!top
   };
 }
-function endOf(setup, call, routed3) {
+function endOf2(setup, call, routed3) {
   const { reg, input: { isAliasOnly, options: { mode, cap, floor } } } = setup;
   if (!call.definition?.isLost || reg.data.rules.get(call.agent)?.route !== false || mode !== "auto" || isAliasOnly) return oneEnd(setup, call, routed3);
   const as = (source) => {
@@ -4968,7 +4978,7 @@ var inFile = (setup, { definition }, model) => {
 function knownEnd(setup, call, end) {
   const { reg, input } = setup;
   if (input.parent || input.sessionModel) return end;
-  const ends = reg.names.map((model) => new Setup({ ...input, parent: model, sessionModel: model })).map((one) => endOf(one, call, routeCall(one, call)));
+  const ends = reg.names.map((model) => new Setup({ ...input, parent: model, sessionModel: model })).map((one) => endOf2(one, call, routeCall(one, call)));
   const [first] = ends;
   const [isOne, isOwn2] = [ends.every(({ model }) => model === first.model), ends.every(({ model }, n) => model === reg.names[n])];
   const isLevel = ends.every(({ effort, isLeast }) => effort === first.effort && isLeast === first.isLeast);
@@ -4995,7 +5005,7 @@ function policyText(setup, about, agents) {
     "| :- | :- | :- |",
     ...agents.map((call) => {
       const routed3 = routeCall(setup, call);
-      const { action, model, effort, isStopped, isOpen: isOpen2, isEffortOpen, isLeast } = knownEnd(setup, call, endOf(setup, call, routed3));
+      const { action, model, effort, isStopped, isOpen: isOpen2, isEffortOpen, isLeast } = knownEnd(setup, call, endOf2(setup, call, routed3));
       const own2 = effort ? null : inFile(setup, call, model);
       const unknown = surelyDecided(reg, routed3.facts, setup.settings(), call.toolInput.model)?.ran === SESSION ? "its conversation's model" : AS_IS;
       return `| ${plain(call.agent)} | ${action === "deny" ? "refused" : isStopped ? "stopped at its first request" : model ?? (isOpen2 ? OPEN : unknown)} | ${effort && isLeast ? `${effort} at least` : effort ?? own2?.effort ?? (isEffortOpen || isOpen2 && !model ? OPEN : AS_IS)}${own2?.held ? ` (${own2.held})` : ""} |`;

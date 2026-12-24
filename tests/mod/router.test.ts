@@ -409,6 +409,12 @@ test('a redo by an agent\'s own agent climbs to the model of the agent that star
   assert.deepEqual(redone, [[['sonnet', 'low']], [['opus', 'low']]])
 })
 
+test('the effort of the rule for agents that name no model also lowers what such an agent runs at', async () => {
+  const { agent } = await play({ files: { 'home/.claude/model-router.json': JSON.stringify({ unnamed: { needs: 2, effort: 'low' } }) } })
+  const { sent, steps } = await agent({}, { background: true })
+  assert.deepEqual([sent.model, steps[0]!.effort], ['sonnet', 'low'])
+})
+
 test('the rule for agents that name no model moves no teammate', async () => {
   const { agent } = await play({ files: { 'home/.claude/model-router.json': JSON.stringify({ unnamed: { needs: 1, effort: 'low' } }) } })
   assert.equal((await agent({})).sent.model, 'haiku')
@@ -1466,6 +1472,35 @@ test('after a reload Claude\'s own check still covers what an agent left in a wo
     await fire('session.start', { cwd: '/', surface: null, isInteractive: false })
     await tool('Bash', { command: 'npm test' })
   }), [])
+})
+
+test('a reviewer\'s own change in a worktree of its own waits for a check that runs once it has ended, as any agent\'s does', async () => {
+  const { agent, turn, tool, write, isolate, top } = await play()
+  const works = (after: () => Promise<unknown>) => turn(async () => {
+    await agent({ subagent_type: 'code-reviewer' }, { work: async (id: string) => {
+      const file = `${isolate(id).path}/a.py`
+      await tool('Read', { file_path: file }, { agentId: id })
+      await tool('Write', { file_path: file }, { agentId: id, run: async () => write(file.slice(top.length + 1), `${Math.random()}`) })
+      await tool('Bash', { command: 'npm test' })
+    } })
+    await after()
+  })
+  assert.ok(said(await works(async () => {}), 'no check has passed on it since'))
+  assert.ok(!said(await works(() => tool('Bash', { command: 'npm test' })), 'no check has passed on it since'))
+})
+
+test('after a reload a check that fails for an agent that was at work still settles nothing, and one for an agent started since does', async () => {
+  const { agent, turn, tool, write, top, load, fire, book } = await play()
+  const edits = async (id: string) => tool('Write', { file_path: `${top}/repo/a.ts` }, { agentId: id, run: async () => write('repo/a.ts', `${Math.random()}`) })
+  const fails = async (id: string) => tool('Bash', { command: 'npm test' }, { agentId: id, isError: true, text: 'Exit code 1\n1 failed' })
+  const again = async () => { await book(); load(); await fire('session.start', { cwd: '/', surface: null, isInteractive: false }) }
+  for (const isOwn of [true, false]) {
+    const lines = await turn(async () => {
+      await agent({}, { work: async (id: string) => { await edits(id); await again(); if (isOwn) await fails(id) } })
+      if (!isOwn) await agent({ prompt: 'q' }, { work: fails })
+    })
+    assert.equal(said(lines, 'no check has passed on it since'), isOwn)
+  }
 })
 
 test('a check that an agent runs in the background of its worktree covers nothing it changed there after the check began', async () => {

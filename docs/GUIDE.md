@@ -465,24 +465,27 @@ These count as a check, in the main conversation or in an agent:
 - running the changed file itself, or the package it is in. With the mod an agent's run of a file that Claude changed counts too. A script that an agent wrote to rewrite code is no check of the code it rewrote
 - a review by an agent with "review" in its name that read something and answered
 
-A check that failed counts too, since Claude then knows. One that an agent ran in a worktree of its own covers its work there alone. One in the project's own copy also covers what an agent changed in a worktree of its own, once that agent has ended, since its work is brought in there. So bring the work in before you check. These don't count:
+A check that failed counts too, since Claude then knows. So does one that failed for an agent's own agent, though only the agent that started that one hears of it. A check that an agent ran in a worktree of its own covers its work there alone. One in the project's own copy also covers what an agent changed in a worktree of its own, once that agent has ended, since its work is brought in there. So bring the work in before you check. These don't count:
 
 - a check that failed for the agent that made the change: only its report tells of that
 - a check that an agent left in the background, until that agent has read the end of its output file and it passed. It can read it in a later run too, once Claude has sent it a message. A notice that the run is over isn't enough. One that the shell's own `&` sends off counts only where a `wait` follows in the same command
-- a check that was refused, never started or found no tests, as far as its output says so
+- a check that was refused, never started, was cut off or found no tests, as far as its output says so
 - a run of pytest, unittest, Jest, Vitest, `node --test`, RSpec or Minitest that skipped all its tests. With any other tool, such as `go test`, Cargo or Playwright, a run that skipped everything counts as passed
 - a dry run, a syntax check such as `php -l`, or a command that only lists, prints or builds, as `./gradlew build -x test` does
 - a format check, such as `prettier --check`
 - a check script outside the project
 - Claude reading the work over
 
-When the agent that made the change runs the check, its exit code says whether it passed. Some commands hide that code: one with a pipe, as in `npm test | tail`, one where another command follows after `;` or `||`, and one with `--exit-zero`. There the output has to show the pass plainly, by a count of passed tests with no failure or by a line such as `All checks passed!`. An empty output counts only for a linter or type checker that says nothing when all is well, such as `eslint` or `tsc`, and not behind `tail -3` or less. Anything else doesn't count, such as a summary that `head` cut off, or an output so long that Claude Code hands on only its start. When in doubt, Claude is asked for one more run.
+When the agent that made the change runs the check, its exit code says whether it passed. Some commands hide that code: one with a pipe, as in `npm test | tail`, one where another command follows after `;` or `||`, and one with `--exit-zero`. There the output has to show the pass plainly, by a count of passed tests with no failure or by a line such as `All checks passed!`. An empty one counts only for a linter or type checker that says nothing when all is well, such as `eslint`. Nothing counts behind `head`, behind a filter that doesn't look for failures too, or where two checks in one line both print a result, and the one row that `tail -1` leaves has to count the failures as well. When in doubt, Claude is asked for one more run.
+
+A filter can still leave out what went wrong: `node --test | grep -E "pass|fail"` shows no failure where Node cancelled a test, and that counts as passed.
 
 If your project's check isn't recognized, give it a name such as `run_checks.sh`, or run it through `make check` or `npm test`.
 
 **Files changed by a shell command** are found through Git. A file that you, your editor or another session changes while an agent's command runs counts as that agent's. These changes go unnoticed, so they bring no ask:
 
 - any in a folder that is no Git working copy
+- any outside the project, also those that an agent made with a file tool
 - what a command changes after it went to the background
 - code that a command changes after its own check passed, as in `pytest -q; sed -i … src/app.py`. Where the check fails, an ask comes if the command names the file
 - deleted files, files Git ignores, and build or install folders such as `node_modules` and `dist`

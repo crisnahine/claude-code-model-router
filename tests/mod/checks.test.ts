@@ -250,6 +250,12 @@ test('a check that was refused, never started or found no tests did not run', ()
     assert.equal(neverRan(plain, own, true), true, own)
     assert.equal(neverRan(piped, own), true, own)
   }
+  // So are one that Claude Code didn't take, and one that a person or it cut off, whatever that had shown by then.
+  const cut = ['<tool_use_error>InputValidationError: Bash failed due to the following issue:\nThe parameter `timeout` type is expected as `number`</tool_use_error>', '<tool_use_error>Error: No such tool available: Bash</tool_use_error>', 'Exit code 137\n[Request interrupted by user for tool use]',
+    'Exit code 137\n1 failed, 3 passed\n[Request interrupted by user for tool use]', '[Tool call not completed: your task was stopped before this call was done.]', '[Tool call interrupted: the session ended before this call\'s result was recorded]', '[Tool call skipped: the turn paused before this call ran.]']
+  for (const text of cut) for (const check of [plain, piped]) assert.equal(neverRan(check, text, true), true, text)
+  // Out of memory, a check ends with the same code by itself.
+  for (const text of ['Exit code 137', 'Exit code 137\nKilled', 'Exit code 1\n1 failed: shows [Request interrupted by user]']) assert.equal(neverRan(plain, text, true), false, text)
   const nothing = ["make: Nothing to be done for `test'.", "make[1]: Nothing to be done for 'lint'.\nmake: 'test' is up to date.\n", 'no tests ran in 0.01s', 'Ran 0 tests in 0.000s', 'No tests found, exiting with code 1', 'No test files found, exiting with code 1', '?   \texample.com/x\t[no test files]', 'ok  \texample.com/x\t0.095s [no tests to run]',
     '\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored', 'No tests were found!!!', '\u001B[0m\u001B[1m\u001B[31merror\u001B[0m: No test modules found', 'Error: No tests found',
     '# tests 0\n# suites 0\n# pass 0\n# fail 0', '\u2139 tests 0\n\u2139 pass 0', '\n\n  0 passing (1ms)\n', 'No examples found.\n\n0 examples, 0 failures', 'No tests executed!', '[INFO] No tests to run.',
@@ -348,9 +354,9 @@ const FAILS = ['1 failed, 2 passed in 0.2s', '==== 1 failed, 1 xfailed, 1 error 
   "a.py:1:1 'os' imported but unused", '[*] 1 fixable with the `--fix` option.', '1 file would be reformatted', '1 scenario (1 undefined)\n3 steps (3 undefined)', '{"numFailedTests":1,"numPassedTests":2,"success":false}', '..',
   // and one whose tests passed.
   'Jest: "global" coverage threshold for lines (80%) not met: 50%\n\nTests:       3 passed, 3 total', '  3 passing (4ms)\n\nERROR: Coverage for lines (50%) does not meet global threshold (90%)', 'FAIL Required test coverage of 80% not reached. Total coverage: 50.00%\n3 passed in 0.1s', 'INTERNALERROR> KeyError: 1\n\n===== 1 passed in 0.02s =====', '!!!!!!!!!! KeyboardInterrupt !!!!!!!!!!\n===== 3 passed in 1.02s =====',
-  'Found 1 problem\nChecked 1 file', 'npm ERR! code ELIFECYCLE', 'npm ERR! Test failed.  See above for more details.', 'npm error Lifecycle script `test` failed with error:', ' ELIFECYCLE  Test failed. See above for more details.', 'error: script "lint" exited with code 1', '    raise Exception("x")\nException: x', 'exit=1', 'EXIT CODE: 2', 'rc=1', 'status=1']
+  'Found 1 problem\nChecked 1 file', '<!-- tests 3 -->\n<!-- pass 1 -->\n<!-- fail 0 -->\n<!-- cancelled 2 -->', 'npm ERR! code ELIFECYCLE', 'npm ERR! Test failed.  See above for more details.', 'npm error Lifecycle script `test` failed with error:', ' ELIFECYCLE  Test failed. See above for more details.', 'error: script "lint" exited with code 1', '    raise Exception("x")\nException: x', 'exit=1', 'EXIT CODE: 2', 'rc=1', 'status=1']
 /** What one that passed can print: a test's name or a log line holds any words, and some tools count what they mended. */
-const PASSES = ['3 passed', '0 failed, 3 passed', '# fail 0', 'not ok 2 - later # TODO', 'not ok 2 - later # SKIP no network', 'Tests: 2, Failures: 0', '2 passed, 1 xfailed', '0 errors, 3 warnings', '1 example, 0 failures', ' Executed 1 test, with 0 failures (0 unexpected)',
+const PASSES = ['3 passed', '100% passed', 'passed: 100%', '<!-- pass 3 -->\n<!-- fail 0 -->\n<!-- cancelled 0 -->', '0 failed, 3 passed', '# fail 0', 'not ok 2 - later # TODO', 'not ok 2 - later # SKIP no network', 'Tests: 2, Failures: 0', '2 passed, 1 xfailed', '0 errors, 3 warnings', '1 example, 0 failures', ' Executed 1 test, with 0 failures (0 unexpected)',
   'ok 1 - reports 2 errors when both fields are empty\n# fail 0', '  \u2713 1 failed (3 ms)\n  \u2713 shows error TS2304\nTests:       2 passed, 2 total', '  shows 2 errors\n1 example, 0 failures',
   '# Status: 404\n# pass 2\n# fail 0', 'status: 200\n3 passing (20ms)', 'retry 1: 1 failure, trying again\n4 passed in 0.10s', '2026/12/23 21:37:00 2 errors\nok  \tx\t0.3s', '2 errors\n1 passed', 'error: 2 errors\ntest result: ok. 3 passed; 0 failed',
   'ok 1 - exits\n# exit code 2\n# pass 1\n# fail 0', "thread 't::panics' (1) panicked at src/lib.rs:2:5:\nboom\ntest result: ok. 3 passed; 0 failed", 'Error: Command failed with exit code 1: x\n3 passing',
@@ -365,7 +371,7 @@ const PASSES = ['3 passed', '0 failed, 3 passed', '# fail 0', 'not ok 2 - later 
 /** What says nothing of how the run ended: it passed only where the check is one that keeps quiet then. */
 const SILENCE = ['# Subtest: shows error TS2304\nok 1 - shows error TS2304', '', '\n\n\n', '(Bash completed with no output)', '> x@1.0.0 lint\n> eslint .', 'Check file:///w/a.ts', 'Ran all test suites.', 'ok 2 b', 'test_a.py::test_shows[error TS2304] PASSED [100%]', 'test returns_2_errors ... ok']
 /** What says too little either way, so that one more run is asked for. */
-const UNCLEAR = ['exit=0', 'fail-fast is on', '10.1 errors a day', 'FAILED to connect, trying again', 'FAIL-FAST is on', '1 failed login is logged', 'Ran 1 test in 0.001s\n\nOK\n  x\nValueError: 2 errors', 'Error: 1 failed\n  shows 2 errors', 'Node.js v22.22.3\n# tests 1', 'fx.rb:3:6: C: [Corrected] Style/StringLiterals: Prefer single-quoted strings\n1 file inspected, 1 offense detected, 1 offense corrected', 'make: [ok] Error 1 (ignored)\nok', 'Found 1 warning.', 'src/app.js:1:1 no-unused-vars', '0/3 failed',
+const UNCLEAR = ['exit=0', '50% passed', '99.5% passed', 'passed: 50%', 'passed: 99.5%', 'fail-fast is on', '10.1 errors a day', 'FAILED to connect, trying again', 'FAIL-FAST is on', '1 failed login is logged', 'Ran 1 test in 0.001s\n\nOK\n  x\nValueError: 2 errors', 'Error: 1 failed\n  shows 2 errors', 'Node.js v22.22.3\n# tests 1', 'fx.rb:3:6: C: [Corrected] Style/StringLiterals: Prefer single-quoted strings\n1 file inspected, 1 offense detected, 1 offense corrected', 'make: [ok] Error 1 (ignored)\nok', 'Found 1 warning.', 'src/app.js:1:1 no-unused-vars', '0/3 failed',
   'compiled', 'warning: `x` (bin "x") generated 1 warning', '1 passed\nstarting the next part\nTypeError: x is not a function']
 
 
@@ -399,10 +405,17 @@ test('a line that hides its exit code counts only where its output shows a pass,
     ['npx tsc --noEmit | tail -20', '', false], ['npx tsc --noEmit | grep error', '', true], ['npx tsc --noEmit > out.txt; echo done', 'done', true], ['npx tsc --noEmit | wc -l', '0', true], ['npx tsc --noEmit; echo done', 'done', false], ['x=$(npx tsc --noEmit)', '', true],
     // These end a failed run with a line of their own, so they passed where there is none.
     ['make lint 2>&1 | tail', 'go vet ./...', false], ['make lint 2>&1 | tail', "a.go:3: x\nmake: *** [lint] Error 1", true], ['just lint 2>&1 | tail', 'npx eslint .', false], ['task lint | tail', 'task: [lint] eslint .', false], ['make lint 2> err.txt | tail', 'go vet ./...', true], ['npm run lint | tail', 'go vet ./...', true],
-    // A filter that shows no failure has to look for one, and `head` can cut it off.
-    ['npm test | grep passed', '3 passed', true], ['npm test | grep -E "passed|failed"', '3 passed', false], ['npm test | head -2', '3 passed\nnext part', true], ['npm test | head -20', '3 passed\nnext part', false],
+    // A filter that shows no failure has to look for one, and `head` can cut it off, however few rows there are.
+    ['npm test | grep passed', '3 passed', true], ['npm test | grep -E "passed|failed"', '3 passed', false], ['npm test | tail -20 | grep passed', '3 passed', true],
+    ['npm test | head -20', '3 passed', true], ['npm test | head -n 20 | cat', '3 passed', true], ['npm test | head; echo ---', '3 passed\n---', true], ['npm test | tail -50 | head', '3 passed', true], ['npm test | Select-Object -First 20', '3 passed', true], ['npm test | Select-Object -Last 20', '3 passed', false], ['npm test | tail; git log | head -3', '3 passed', false], ['npm test | tail; head -3 notes.txt', '3 passed', false],
+    // The same holds where the output goes to a file that the line then shows.
+    ['npm test > out.txt 2>&1; tail -5 out.txt', '3 passed', false], ['npm test > out.txt 2>&1; tail -5 out.txt', '1 failed, 3 passed', true], ['npm test > out.txt 2>&1; head -5 out.txt', '3 passed', true], ['npm test > out.txt; cat out.txt | head', '3 passed', true], ['npm test > out.txt; grep passed out.txt', '3 passed', true], ['npm test > out.txt; grep -E "passed|failed" out.txt', '3 passed', false],
+    ['npm test > out.txt; tail -1 out.txt', 'Checked 1 file', true],
+    // A single row has to count what failed too.
+    ['deno lint | tail -1', 'Checked 1 file', true], ['deno lint | tail -2', 'Checked 1 file', false], ['ruff check . | tail -n 1', 'All checks passed!', true], ['mypy . | tail -1', 'Success: no issues found in 3 source files', false], ['cargo test | tail -1', 'test result: ok. 3 passed; 0 failed', false],
     // With two checks in a line, the pass of the last says nothing of the first.
-    ['npx eslint . | tail; npm test | tail', 'ESLint found too many warnings (maximum: 0).\n3 passed', true], ['npx eslint . | tail; npm test | tail', '3 passed', false]] as const) assert.equal(isOpen(checkOf(line), text), open, `${line}: ${text}`)
+    ['npx eslint . | tail; npm test | tail', 'ESLint found too many warnings (maximum: 0).\n3 passed', true], ['npx eslint . | tail; npm test | tail', '3 passed', false], ['node --test | tail -3; ruff check . | tail -3', 'All checks passed!', true], ['node --test | tail -3; ruff check .', 'All checks passed!', true],
+    ['npx tsc | tail; node --test | tail; ruff check . | tail', 'All checks passed!', true], ['npx tsc | tail; bash -c "node --test | tail; ruff check . | tail"', 'All checks passed!', true], ['npx tsc | tail; npx eslint . | tail; npm test | tail', '3 passed', false], ['npm test; echo $?; ruff check . | tail', '3 passed\n0\nAll checks passed!', false]] as const) assert.equal(isOpen(checkOf(line), text), open, `${line}: ${text}`)
   // Of a long output only the start is there.
   const long = (text: string): string => `<persisted-output>\nOutput too large (120KB). Full output saved to: /x/a.txt\n\nPreview (first 2KB):\n${text}\n...\n</persisted-output>`
   for (const [line, open] of [['sh run_checks.sh; echo exit=$?', true], ['sh run_checks.sh', false]] as const) assert.equal(isOpen(checkOf(line), long('3 passed')), open, line)
@@ -435,7 +448,7 @@ test('a long or odd command gets an answer at once', () => {
   assert.equal(isCheck(`make test_${'a_'.repeat(20_000)}`), true)
   const nested = (deep: number): string => Array.from({ length: deep }).reduceRight((inside: string, _, n) => `sh <<E${n}\n${inside}\nE${n}`, 'pytest')
   assert.equal(isCheck(nested(3)), true)
-  for (const text of [nested(2_000), 'npx '.repeat(20_000), 'cd a;'.repeat(20_000), 'cat <<a\na\n'.repeat(10_000), `cat ${'<<a '.repeat(10_000)}\n${'a\n'.repeat(10_000)}`,
+  for (const text of [nested(2_000), `cd ${'x/'.repeat(5_000)};`.repeat(200), 'npx '.repeat(20_000), 'cd a;'.repeat(20_000), 'cat <<a\na\n'.repeat(10_000), `cat ${'<<a '.repeat(10_000)}\n${'a\n'.repeat(10_000)}`,
     `bash -${'c'.repeat(100_000)}! x`, `python3 -c "${'\n'.repeat(31_000)}x"`]) assert.equal(isCheck(text, where), false, text.slice(0, 20))
   for (const line of ['echo ', 'echo "$', '$?', '; ', 'echo $?;', 'echo a;', '&& echo a ', '| ', '(', 'npm test;']) for (const head of ['npm test; ', 'npm test | tail; ']) {
     const check = checkIn(head + line.repeat(20_000), WHERE, true)

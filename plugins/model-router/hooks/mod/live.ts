@@ -62,7 +62,7 @@ export type Loop = {
   turnId?: string // that run's
   hasRead: boolean // that run looked at something
   isStopped?: boolean // the router ended it, since no model it may run on stays inside the limits
-  hasChanged: boolean // it changed a project file
+  hasChanged: boolean // it changed a project file, or may have before this load of the mod
   codeAt?: number | undefined // when that run last changed code of the project's copy
   apart?: { copy: string; at: number } | undefined // the same in a worktree of its own, while no check there has covered it
   isToldMoved?: boolean // Claude is told that this run left the user's limits

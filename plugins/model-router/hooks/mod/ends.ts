@@ -54,6 +54,7 @@ export async function takeStock($: EngineInterface, live: Live): Promise<void> {
   const [listed, counted] = await Promise.all([agents($), $.state.get(COUNTED).then(({ value = {} }) => value, () => ({} as Record<string, Spent>))])
   for (const agent of listed) {
     const loop = loopOf(live, agent.id)
+    loop.hasChanged = true // for all this load can tell
     const isOver = agent.status !== 'running' && agent.taskStatus !== 'running'
     if (!isOver) Object.assign(loop, { isWorking: true, row: loop.row ?? agent, want: loop.want ?? live.book.wants[agent.id] })
     if (loop.isCounted) continue
@@ -140,9 +141,10 @@ function settle($: EngineInterface, live: Live, agentId: string, { setup, agent,
   loop.wrote.clear()
   return edit($, live, (book: Book) => {
     const known = codeAt === undefined ? book.work : edited(book.work, codeAt) // the record began after that where the conversation was cleared
+    // Until it ended, a check of the project could cover nothing of what it changed in its own copy.
+    const left = apart ? edited(known, now, apart.copy) : known
     const next = { ...book, lines: shell ? book.lines.filter(line => line !== waiting?.line) : book.lines, runs: ended(at ? requested(book.runs, agentId, at) : book.runs, agentId, now, isAnswered && oneModel),
-      // Until it ended, a check of the project could cover nothing of what it changed in its own copy.
-      work: reviewed ? checked(known, startedAt) : apart ? edited(known, now, apart.copy) : known }
+      work: reviewed ? checked(left, startedAt) : left }
     return lines.reduce(later, next)
   })
 }
