@@ -103,7 +103,7 @@ function betterLeft(facts: Facts, reg: Registry, settings: Settings, target: str
   const ran = runsAs(reg, facts, clamped) // which a pin can put inside the floor, though not the name
   const isShort = reg.stronger(settings.floor, clamped) && (reg.stronger(settings.floor, ran) || !reg.stronger(parent, ran))
   const least = isShort ? settings.floor : reg.stronger(done, clamped) ? done : undefined
-  const isPast = !!(settings.cap || settings.floor) && reg.trusted(target) && (facts.closed.has(clamped) || (!!top && reg.stronger(clamped, top)))
+  const isPast = !!(settings.cap || settings.floor) && (facts.closed.has(clamped) || (!!top && reg.stronger(clamped, top)))
   if (!(isPast || ((isLowered || least) && reg.stronger(parent, clamped))) || (top && reg.stronger(parent, top))) return null
   const left = leftBy(facts, reg, settings)
   const from = settings.floor && reg.stronger(settings.floor, least ?? target) ? settings.floor : least ?? target
@@ -171,7 +171,7 @@ function forced(out: Decision, facts: Facts, reg: Registry, settings: Settings, 
   const model = variable || facts.parent
   const pin: Pin = { name: FORCE, scope: 'subagent', named: reg.family(set), moved: movedText(reg, at, set), mover: mover(reg, at, set) }
   if (variable && projectAbove(out, reg, at, pin, variable, VARIABLE, set)) return out
-  if (variable && facts.bound && facts.projectPins.has(FORCE) && !facts.managed.has(FORCE) && reg.stronger(variable, facts.bound)) {
+  if (variable && facts.bound && facts.projectPins.has(FORCE) && reg.stronger(variable, facts.bound)) {
     // The user's own variable only stands in for a model nobody named, and a project's force variable can't lift a call past the bound to it.
     const free = { ...settings, force: false }
     const plain = pickFor({ ...facts, earlier: null }, reg, free)

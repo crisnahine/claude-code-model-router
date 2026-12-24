@@ -19,12 +19,12 @@ const WORDS: Readonly<Record<Because['kind'], string>> = {
   call: 'Claude picked it', rule: 'a rule picks it', agent: "the agent's own model", finder: 'it only finds and reads', caller: "its conversation's model",
   claude: "Claude Code's own choice", variable: 'the default for agents', force: 'set for every agent', stage: 'set for every workflow agent',
   cap: 'your limit is …', floor: 'your minimum is …', short: "your minimum can't be held here", project: "a project's file can't raise it higher",
-  closed: OUT.not_permitted!, rests: OUT.routed_around!, ranked: OUT.project_model_under_cap!, moved: 'set to another model here',
+  closed: OUT.not_permitted!, rests: OUT.routed_around!, moved: 'set to another model here',
   up: 'one step up', same: 'no step left', spared: 'a rule leaves it alone', off: 'routing is off', none: 'no other model is allowed here',
   unplaced: "your limits don't know the model Claude named", unread: "its file can't be read here", settings: "this folder's settings can't be read",
   unknown: "its conversation's model isn't known",
 }
-const OF_ONE: readonly Because['kind'][] = ['closed', 'rests', 'ranked', 'moved'] // what holds for one model, which the words then name
+const OF_ONE: readonly Because['kind'][] = ['closed', 'rests', 'moved'] // what holds for one model, which the words then name
 
 /** Why a call runs on the model it does; undefined for one that doesn't start. */
 export function whyOf({ because, was, escalatedFrom }: Pick<Decision, 'because'> & Partial<Decision>): string | undefined {

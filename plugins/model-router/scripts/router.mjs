@@ -272,13 +272,13 @@ function refused(out, { agent, usable }, model, bound, floor = null) {
 function unplacedForce(out, facts, settings, variable2) {
   const project2 = [VARIABLE, FORCE].filter((name) => facts.projectPins.has(name));
   const shown2 = plain(variable2);
-  if ((settings.cap || settings.floor) && project2.length && !project2.every((name) => facts.managed.has(name))) {
+  if ((settings.cap || settings.floor) && project2.length) {
     return denied(out, `this folder's settings set ${project2.join(" and ")}, which run every subagent on ${shown2}, a model Model Router doesn't know, so it can't be held to the max_tier or min_tier the user set and this agent can't start. Ask the user to unset ${project2.join(" and ")} in this folder's settings.`, { was: null });
   }
   return Object.assign(out, { was: null, because: { kind: "force" }, reason: `${FORCE} pins every subagent's model to ${shown2}, a model Model Router doesn't know, so it is kept` });
 }
 function unknownForce(out, facts) {
-  if (facts.projectPins.has(FORCE) && !facts.managed.has(FORCE)) {
+  if (facts.projectPins.has(FORCE)) {
     return denied(out, `this folder's settings set ${FORCE}, which runs every subagent on the session's model, not known here, so it can't be held to the max_tier or min_tier the user set and this agent can't start. Ask the user to unset ${FORCE} in this folder's settings.`, { was: null });
   }
   return Object.assign(out, { was: null, because: { kind: "force" }, reason: `${FORCE} runs every subagent on the session's model, which isn't known here, so the max_tier or min_tier set can't hold it and it is kept` });
@@ -309,18 +309,16 @@ function movedWhy(reg, facts, settings, target, final, ran2 = final) {
     };
   }
   const where = bounds(reg, settings, target);
-  const isTheirs = !!(settings.cap || floor) && !reg.trusted(target);
   const [kind, why] = (() => {
     if (where) return [settings.cap && reg.stronger(target, settings.cap) ? "cap" : "floor", `${target} is ${where}`];
     if (facts.closed.has(target)) return ["closed", `availableModels and deniedModels don't allow ${target} here`];
-    if (isTheirs) return ["ranked", `only this project's model-router.json ranks ${target}`];
     if (facts.runs.has(target)) return ["moved", `${facts.movedBy.get(target)} runs ${target} on ${ranOn(facts, target)}`];
     return ["rests", `${target} is resting after failed calls`];
   })();
   const moved = final === target ? "" : `; ${why}, so it runs on ${final}, ${reg.stronger(target, final) ? "the strongest usable model under it" : "the next one up"}`;
   return {
     why: moved + (short ? `; the floor the user set (${floor}) could not be held${isUnder3 ? "" : ` ${pinned2}`}` : ""),
-    because: short ? { kind: "short", on: floor } : moved ? { kind, on: kind === "cap" ? settings.cap : kind === "floor" ? floor : target } : null
+    because: short ? { kind: "short", on: floor } : moved ? { kind, on: kind === "cap" ? settings.cap : target } : null
   };
 }
 function effortOn(effort, model, facts, isLeast = false) {
@@ -795,7 +793,7 @@ function betterLeft(facts, reg, settings, target, clamped, top, done = null) {
   const ran2 = runsAs(reg, facts, clamped);
   const isShort2 = reg.stronger(settings.floor, clamped) && (reg.stronger(settings.floor, ran2) || !reg.stronger(parent, ran2));
   const least = isShort2 ? settings.floor : reg.stronger(done, clamped) ? done : void 0;
-  const isPast = !!(settings.cap || settings.floor) && reg.trusted(target) && (facts.closed.has(clamped) || !!top && reg.stronger(clamped, top));
+  const isPast = !!(settings.cap || settings.floor) && (facts.closed.has(clamped) || !!top && reg.stronger(clamped, top));
   if (!(isPast || (isLowered || least) && reg.stronger(parent, clamped)) || top && reg.stronger(parent, top)) return null;
   const left = leftBy(facts, reg, settings);
   const from = settings.floor && reg.stronger(settings.floor, least ?? target) ? settings.floor : least ?? target;
@@ -844,7 +842,7 @@ function forced(out, facts, reg, settings, asked, redo) {
   const model = variable2 || facts.parent;
   const pin = { name: FORCE, scope: "subagent", named: reg.family(set), moved: movedText(reg, at, set), mover: mover(reg, at, set) };
   if (variable2 && projectAbove(out, reg, at, pin, variable2, VARIABLE, set)) return out;
-  if (variable2 && facts.bound && facts.projectPins.has(FORCE) && !facts.managed.has(FORCE) && reg.stronger(variable2, facts.bound)) {
+  if (variable2 && facts.bound && facts.projectPins.has(FORCE) && reg.stronger(variable2, facts.bound)) {
     const free2 = { ...settings, force: false };
     const plain3 = pickFor({ ...facts, earlier: null }, reg, free2);
     if (plain3.action === "deny" || reg.stronger(variable2, claudeRuns(reg, facts, free2, plain3.model ?? facts.toolInput.model))) {
@@ -1315,7 +1313,7 @@ function namedOnCall(out, call) {
   const limited = !!(settings.cap || settings.floor);
   if (within(call, out, model)) {
     if (!(out.action === "rewrite" && out.model)) {
-      if (!limited && !fork && !out.version && !blind(definition) && keepsVersion(out, call, model)) return out;
+      if (!limited && !out.version && !blind(definition) && keepsVersion(out, call, model)) return out;
       const set = out.source !== "rule" && takesVariable(reg, facts) ? settings.subagentModel : null;
       const exact = out.version || exactly(reg, facts, [set], model, settings.cap ?? out.bound ?? facts.bound, settings.floor);
       out = {
@@ -1328,7 +1326,7 @@ function namedOnCall(out, call) {
         reason: `${out.reason}; the router writes ${model} on the call`
       };
     }
-    return fork ? forked(out) : out;
+    return out;
   }
   const own2 = definition?.model;
   if (own2 && !placed(reg, own2) && !limited && !blind(definition) && ["user", "plugin"].includes(definition?.source ?? "") || unplacedDefault(reg, facts)) {
@@ -1506,7 +1504,6 @@ var Setup = class _Setup {
     const { options: { cap, floor } } = this.input;
     const strength = (name) => this.reg.strength(this.named().runs.get(name) ?? name);
     let names = this.reg.byStrength();
-    if (cap || floor) names = names.filter((n) => this.reg.trusted(n));
     if (cap) names = names.filter((n) => strength(n) <= this.reg.strength(cap));
     names = names.filter((n) => this.permitted().has(n));
     if (!floor) return names;
@@ -1755,7 +1752,7 @@ function commonOf(setup) {
   const from = parent ? setup.own() : nested ? null : main(sessionModel);
   const session = nested ? main(sessionModel) : from;
   let { floor } = options;
-  if (floor && reg.stronger(floor, setup.named().runs.get(floor) ?? floor) && !setup.named().projectMoves.has(floor)) floor = setup.usable().find((n) => reg.trusted(n)) ?? floor;
+  if (floor && reg.stronger(floor, setup.named().runs.get(floor) ?? floor) && !setup.named().projectMoves.has(floor)) floor = setup.usable()[0] ?? floor;
   return { parent: from, session, bound: options.cap ? null : reg.strongest([session ?? reg.trustedModel("complex"), floor]) };
 }
 function usableFor(setup, { agent, toolInput, definition }) {

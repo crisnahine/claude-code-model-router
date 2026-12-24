@@ -164,7 +164,7 @@ export const register: Register = (on, options) => {
     await wake($, live)
     return yield* agentStep($, live, desk, { ...e, agentId }, next)
   }).catch(async function* ($, e, next) {
-    const held = e.agentId === undefined || next.called ? null : closedRequest(live, e.model)
+    const held = e.agentId === undefined ? null : closedRequest(live, e.model)
     return yield* next(held ? { ...e, model: held.model } : e)
   })
 

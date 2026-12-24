@@ -93,7 +93,7 @@ export function refused(out: Decision, { agent, usable }: Facts, model: string |
 export function unplacedForce(out: Decision, facts: Facts, settings: Settings, variable: string): Decision {
   const project = [VARIABLE, FORCE].filter(name => facts.projectPins.has(name))
   const shown = plain(variable)
-  if ((settings.cap || settings.floor) && project.length && !project.every(name => facts.managed.has(name))) {
+  if ((settings.cap || settings.floor) && project.length) {
     return denied(out, `this folder's settings set ${project.join(' and ')}, which run every subagent on ${shown}, a model `
       + "Model Router doesn't know, so it can't be held to the max_tier or min_tier the user set and this agent can't start. Ask the "
       + `user to unset ${project.join(' and ')} in this folder's settings.`, { was: null })
@@ -104,7 +104,7 @@ export function unplacedForce(out: Decision, facts: Facts, settings: Settings, v
 
 /** The force variable alone runs every subagent on the session's model, which isn't known here. */
 export function unknownForce(out: Decision, facts: Facts): Decision {
-  if (facts.projectPins.has(FORCE) && !facts.managed.has(FORCE)) {
+  if (facts.projectPins.has(FORCE)) {
     return denied(out, `this folder's settings set ${FORCE}, which runs every subagent on the session's model, not known here, so `
       + "it can't be held to the max_tier or min_tier the user set and this agent can't start. Ask the user to unset "
       + `${FORCE} in this folder's settings.`, { was: null })
@@ -132,17 +132,15 @@ export function movedWhy(reg: Registry, facts: Facts, settings: Settings, target
       why: final === floor ? `; raised to the floor the user set (${floor})` : `; raised to ${final} for the floor the user set (${floor})${isUnder ? ` ${pinned}` : ''}` }
   }
   const where = bounds(reg, settings, target)
-  const isTheirs = !!(settings.cap || floor) && !reg.trusted(target)
   const [kind, why] = ((): [Because['kind'], string] => {
     if (where) return [settings.cap && reg.stronger(target, settings.cap) ? 'cap' : 'floor', `${target} is ${where}`]
     if (facts.closed.has(target)) return ['closed', `availableModels and deniedModels don't allow ${target} here`]
-    if (isTheirs) return ['ranked', `only this project's model-router.json ranks ${target}`]
     if (facts.runs.has(target)) return ['moved', `${facts.movedBy.get(target)} runs ${target} on ${ranOn(facts, target)}`]
     return ['rests', `${target} is resting after failed calls`]
   })()
   const moved = final === target ? '' : `; ${why}, so it runs on ${final}, ${reg.stronger(target, final) ? 'the strongest usable model under it' : 'the next one up'}`
   return { why: moved + (short ? `; the floor the user set (${floor}) could not be held${isUnder ? '' : ` ${pinned}`}` : ''),
-    because: short ? { kind: 'short', on: floor! } : moved ? { kind, on: kind === 'cap' ? settings.cap! : kind === 'floor' ? floor! : target } : null }
+    because: short ? { kind: 'short', on: floor! } : moved ? { kind, on: kind === 'cap' ? settings.cap! : target } : null }
 }
 
 /** The effort a call asked to run at `effort` on `model` goes out with, and what changed it: never less than the call or the agent's file names,

@@ -1380,7 +1380,6 @@ test('the short reason says what decided where a call ended, on any machine and 
       closed: () => isShut && ended !== on,
       rests: () => health.down.includes(on) && ended !== on,
       moved: () => facts.runs.has(on) && ended !== on,
-      ranked: () => !reg.trusted(on) && ended !== on,
       project: () => !!decision.held || (!!escalatedFrom && !!decision.bound),
       up: () => !!escalatedFrom && !noStep && !(reg.stronger(ran, ended) && reg.stronger(ran, runs(ended))),
       same: () => noStep && ended === ran,

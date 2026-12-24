@@ -64,10 +64,10 @@ async function forkRoute($: EngineInterface, live: Live, model: string): Promise
 }
 
 /** The effort the agent's requests are to go out at, null where they go out as they are. What it takes over shows in each request, so there it is held. */
-function wantOf({ facts, decision, answer }: Routed, isStage: boolean): Want | null {
+function wantOf({ facts, decision, answer }: Routed): Want | null {
   const effort = decision.isHeld ? undefined : answer?.effort
   const most = facts.takes.get(decision.model ?? decision.was ?? '')
-  return effort || most ? { ...(effort ? { effort } : {}), ...(effort && (isStage || decision.isFloor) ? { raiseOnly: true } : {}), ...(most ? { most } : {}) } : null
+  return effort || most ? { ...(effort ? { effort } : {}), ...(effort && decision.isFloor ? { raiseOnly: true } : {}), ...(most ? { most } : {}) } : null
 }
 
 /** Starts the agent on the model the router picks. A fork runs on its conversation's model and a resumed run on its first run's, whatever
@@ -107,7 +107,7 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
   const model = answer?.dropModel ? undefined : answer?.model ?? e.model
   const said = startNote(call.agent, world.options.verifyGate)
   const prompt = said ? `${e.prompt}\n\n${said}` : e.prompt
-  const want = wantOf(routed, !!e.workflow)
+  const want = wantOf(routed)
   const run = runOf(setup, routed)
   // The agent's first request can go out before its id is known here, so the prompt it starts with finds what it should run at.
   const waiting = live.waiting.get(prompt) ?? []

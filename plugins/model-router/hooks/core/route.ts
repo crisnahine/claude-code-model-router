@@ -145,14 +145,14 @@ function namedOnCall(out: Decision, call: Case): Decision {
   const limited = !!(settings.cap || settings.floor)
   if (within(call, out, model)) {
     if (!(out.action === 'rewrite' && out.model)) {
-      if (!limited && !fork && !out.version && !blind(definition) && keepsVersion(out, call, model)) return out
+      if (!limited && !out.version && !blind(definition) && keepsVersion(out, call, model)) return out
       // The exact ID that would have run stays for the mod to send: the one the pick has, else the variable's where that decides.
       const set = out.source !== 'rule' && takesVariable(reg, facts) ? settings.subagentModel : null
       const exact = out.version || exactly(reg, facts, [set], model, settings.cap ?? out.bound ?? facts.bound, settings.floor)
       out = { ...out, action: 'rewrite', model, noModel: false, source: out.source || 'router', version: blind(definition) ? null : exact,
         reason: `${out.reason}; the router writes ${model} on the call` }
     }
-    return fork ? forked(out) : out
+    return out
   }
   const own = definition?.model
   if ((own && !placed(reg, own) && !limited && !blind(definition) && ['user', 'plugin'].includes(definition?.source ?? ''))

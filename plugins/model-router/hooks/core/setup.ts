@@ -196,8 +196,6 @@ export class Setup {
     const { options: { cap, floor } } = this.input
     const strength = (name: string): number => this.reg.strength(this.named().runs.get(name) ?? name)
     let names = this.reg.byStrength()
-    // Under a limit, only models whose strength the user vouches for count.
-    if (cap || floor) names = names.filter(n => this.reg.trusted(n))
     if (cap) names = names.filter(n => strength(n) <= this.reg.strength(cap))
     names = names.filter(n => this.permitted().has(n))
     if (!floor) return names

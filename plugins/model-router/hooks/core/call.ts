@@ -87,7 +87,7 @@ export function commonOf(setup: Setup): Pick<Facts, 'parent' | 'session' | 'boun
   let { floor } = options
   // Where the user's own settings run the floor's alias below it, the weakest model that runs at or above it stands in. A project's can't
   // raise the bound that way.
-  if (floor && reg.stronger(floor, setup.named().runs.get(floor) ?? floor) && !setup.named().projectMoves.has(floor)) floor = setup.usable().find(n => reg.trusted(n)) ?? floor
+  if (floor && reg.stronger(floor, setup.named().runs.get(floor) ?? floor) && !setup.named().projectMoves.has(floor)) floor = setup.usable()[0] ?? floor
   return { parent: from, session, bound: options.cap ? null : reg.strongest([session ?? reg.trustedModel('complex'), floor]) }
 }
 
