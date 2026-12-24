@@ -2,14 +2,14 @@
 import type { EngineInterface } from 'claude-code'
 import { offerAfter, swapped } from '../core/after'
 import { owed } from '../core/book'
-import { failed, isModelError, ran, reported, switched } from '../core/records'
+import { failed, isModelError, ran, reported, sentFor, switched } from '../core/records'
 import { failedOnce } from '../core/usage'
 import { look, loopOf, remember, switches, tell, withMarks } from './live'
 import type { Live, Sent } from './live'
 import { count, mark } from './storage'
 
 export type Answered = { deny?: string; isError?: boolean; text?: string; result?: unknown }
-type Result = { status?: unknown; resolvedModel?: unknown; modelsUsed?: unknown }
+type Result = { status?: unknown; agentId?: unknown; resolvedModel?: unknown; modelsUsed?: unknown }
 
 const recordOf = (done: Answered): Result => (done.result && typeof done.result === 'object' ? done.result as Result : {})
 
@@ -20,12 +20,12 @@ async function afterFailure($: EngineInterface, live: Live, sent: Sent, error: s
   const now = Date.now()
   void count($, now, failedOnce)
   if (version) return []
-  const found = await look($, live)
+  const found = await look($, live, sent.from)
   // A project's settings can name a model that isn't there, which says nothing of the family elsewhere.
   const isTheirs = found.setup.isTheirs(asked)
   const marks = isTheirs ? found.marks : failed(found.marks, asked, error, now)
-  if (!isTheirs) await mark($, before => failed(before, asked, error, now))
-  const offer = offerAfter(withMarks(found, marks, now), call, asked, !isTheirs && (marks[asked]?.fails ?? 0) >= 2)
+  if (!isTheirs) await mark($, found.server, before => failed(before, asked, error, now))
+  const offer = offerAfter(withMarks(found, marks, now), call, asked)
   return offer ? [offer] : []
 }
 
@@ -33,10 +33,10 @@ async function afterFailure($: EngineInterface, live: Live, sent: Sent, error: s
 async function judge($: EngineInterface, live: Live, sent: Sent, ranAs: string, models: readonly string[] = []): Promise<void> {
   const { asked, isMoved } = sent
   if (!asked || isMoved) return
-  const { setup, now } = await look($, live)
+  const { setup, server, now } = await look($, live)
   const family = setup.reg.family(ranAs, false)
   if (!family || setup.isTheirs(asked) || models.some(model => (setup.reg.family(model) ?? family) !== family)) return
-  await mark($, marks => ran(marks, sent, ranAs, family, now))
+  await mark($, server, marks => ran(marks, sent, ranAs, family, now))
 }
 
 /** What waits to be said to the main conversation, beside a call's answer. */
@@ -51,10 +51,10 @@ export async function afterAgent($: EngineInterface, live: Live, { id, isMain }:
   live.sent.delete(id)
   if (done.deny !== undefined) return []
   if (done.isError) return sent ? afterFailure($, live, sent, done.text ?? '') : []
-  const { status, resolvedModel, modelsUsed } = recordOf(done)
+  const { status, agentId, resolvedModel, modelsUsed } = recordOf(done)
   const models = switched(Array.isArray(modelsUsed) ? modelsUsed : [])
   const ranAs = typeof resolvedModel === 'string' ? resolvedModel : undefined
-  if (sent && status === 'async_launched') remember(live.sent, id, { ...sent, ...(ranAs ? { ranAs } : {}) })
+  if (sent && status === 'async_launched') remember(live.sent, id, { ...sent, ...(typeof agentId === 'string' ? { agentId } : {}), ...(ranAs ? { ranAs } : {}) })
   else if (sent && ranAs && status === 'completed' && !models.length) await judge($, live, sent, ranAs)
   const own = [...(models.length ? [swapped(models)] : []), ...(sent?.note ? [sent.note] : [])]
   if (!isMain) return own
@@ -65,11 +65,12 @@ export async function afterAgent($: EngineInterface, live: Live, { id, isMain }:
 /** A background agent's report came as a prompt: what it shows of the model, and what Claude reads beside it. */
 export async function afterReport($: EngineInterface, live: Live, text: string): Promise<string[]> {
   const report = reported(text)
-  const sent = report ? live.sent.get(report.call) : undefined
-  if (!report || !sent) return []
-  live.sent.delete(report.call)
+  const call = report && sentFor(report, live.sent)
+  const sent = call ? live.sent.get(call) : undefined
+  if (!report || !call || !sent) return []
+  live.sent.delete(call)
   if (report.error !== null) return afterFailure($, live, sent, report.error)
-  if (report.isDone && sent.ranAs) await judge($, live, sent, sent.ranAs, loopOf(live, report.agentId).models)
+  if (report.isDone && sent.ranAs) await judge($, live, sent, sent.ranAs, loopOf(live, sent.agentId ?? report.agent).models)
   return []
 }
 

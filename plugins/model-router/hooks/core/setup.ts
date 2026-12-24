@@ -199,9 +199,21 @@ export class Setup {
     return above.length ? above : names.slice(-1)
   })
 
+  /** The family of the model that the conversation runs on, null where nothing here tells it. */
+  readonly own = lazy((): string | null => {
+    const { parent, nested } = this.input
+    return parent ? this.reg.family(parent) ?? this.placed(parent, !nested) : null
+  })
+
+  /** Whether calls go around family `name` after failed ones. The conversation's own never rests: it answers right now, and a call that
+   *  names that family runs the same version. */
+  rests(name: string): boolean {
+    return name !== this.own() && !this.input.health.healthy(name)
+  }
+
   /** The usable models: those inside the limits that aren't routed around, or all of them where that leaves none. */
   readonly usable = lazy((): string[] => {
-    const well = this.inside().filter(n => this.input.health.healthy(n))
+    const well = this.inside().filter(n => !this.rests(n))
     return well.length ? well : this.inside()
   })
 
@@ -222,9 +234,9 @@ export class Setup {
 
   /** Whether `haiku` runs one older than 5.5, the first that finds as well as a stronger model, or may: the one the user or the lists name, else the
    *  one a cloud provider still gives that name (model-config.md). A major version alone runs as its newest. True too
-   *  where no agent reaches `haiku`. */
+   *  where the lists leave `haiku` open and no agent reaches it. */
   readonly hasOldHaiku = lazy((): boolean => {
-    if (!this.isReached('haiku')) return true
+    if (this.lists.permitted().has('haiku') && !this.isReached('haiku')) return true
     const { ids } = this.aliasOf('haiku')
     const found = (ids.length ? ids : [this.runsAs('haiku')]).map(id => version(id, 'haiku')).filter(({ length }) => length)
     return found.length ? found.some(([major, minor = 5]) => compare([major!, minor], [5, 5]) < 0) : this.input.isCloud

@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import './load.ts'
+import { handedBack } from './play.ts'
 
-const { ended, failed, healthOf, isModelError, lastRun, NO_RUNS, ran, reported, requested, settled, started, switched, whyOut } =
+const { ended, failed, healthOf, isHandBack, isModelError, lastRun, markedAt, marksAt, NO_RUNS, ran, reported, requested, sentFor, settled, started, switched, whyOut } =
   await import('../../plugins/model-router/hooks/core/records.ts')
 
 const [NOW, MINUTE, DAY] = [1_790_000_000_000, 60_000, 86_400_000]
@@ -20,6 +21,13 @@ test('a model is routed around on its second model error, for a day', () => {
   assert.equal(JSON.stringify(twice).includes('secret-name'), false)
 })
 
+test('a model that ran as another twice is routed around and says so, and one that ran as itself again changes nothing on record', () => {
+  const goes = (marks: object, ranAs: string, family: string) => ran(marks as never, { asked: 'opus', version: null, was: null }, ranAs, family, NOW)
+  assert.equal(whyOut(goes(goes({}, 'claude-haiku-5-5', 'haiku'), 'claude-haiku-5-5', 'haiku'), 'opus', NOW), 'ran as claude-haiku-5-5 instead')
+  const well = goes({}, 'claude-opus-5-6', 'opus')
+  assert.equal(goes(well, 'claude-opus-5-6', 'opus'), well, 'the same record, so nothing is written')
+})
+
 test('an outage written while the clock was ahead is over once the clock is right', () => {
   const marks = { opus: { fails: 2, until: NOW + 30 * DAY }, haiku: { until: 5 }, sonnet: { until: NOW + DAY } }
   assert.deepEqual(settled(marks, NOW), { ...marks, opus: { fails: 2, until: 0 } })
@@ -28,6 +36,21 @@ test('an outage written while the clock was ahead is over once the clock is righ
 
 test('a health record in another shape counts as empty', () => {
   assert.deepEqual(settled({ opus: null, sonnet: 'x', haiku: { fails: 1 } } as never, NOW), { haiku: { fails: 1 } })
+})
+
+test('each server has marks of its own, and what a release before kept with no server counts for none and goes with the next change', () => {
+  const fails = (marks: object) => failed(marks as never, 'opus', 'not_found_error', NOW)
+  const one = markedAt(markedAt({}, 'anthropic:a', fails), 'anthropic:a', fails)
+  const both = markedAt(one, 'bedrock:b', fails)
+  assert.deepEqual([marksAt(both, 'anthropic:a').opus!.fails, marksAt(both, 'bedrock:b').opus!.fails, marksAt(both, 'vertex:c')], [2, 1, {}])
+  assert.equal(markedAt(both, 'anthropic:a', marks => marks), both, 'the same record, so nothing is written')
+  const old = { opus: { fails: 2, until: NOW + DAY, why: 'not_found_error' }, haiku: { ranAs: 'claude-haiku-5-5' } } as never
+  assert.deepEqual(marksAt(old, 'anthropic:a'), {})
+  assert.deepEqual(Object.keys(markedAt(old, 'anthropic:a', fails)), ['anthropic:a'])
+  assert.deepEqual([marksAt({ 'anthropic:a': 5 } as never, 'anthropic:a'), markedAt({ 'anthropic:a': 5 } as never, 'anthropic:a', fails)['anthropic:a']!.opus!.fails], [{}, 1], 'a damaged one')
+  let many = one
+  for (let n = 0; n < 40; n++) many = markedAt(many, `anthropic:n${n}`, fails)
+  assert.deepEqual([Object.keys(many).length, 'anthropic:n39' in many, 'anthropic:a' in many], [16, true, false])
 })
 
 test('a model the account has no access to on Amazon Bedrock is routed around like one that isn\'t there', () => {
@@ -50,12 +73,28 @@ test('only an error that points at the model counts', () => {
 })
 
 test('a background agent\'s report says how it ended in its own head alone', () => {
-  const report = (status: string, summary: string, rest = '') => `<task-notification>\n<task-id>a1</task-id>\n<tool-use-id>toolu_1</tool-use-id>\n<output-file>/t/a1.output</output-file>\n<status>${status}</status>\n<summary>${summary}</summary>\n${rest}</task-notification>`
+  const report = (status: string, summary: string, rest = '', call = '<tool-use-id>toolu_1</tool-use-id>\n') => `<task-notification>\n<task-id>a1</task-id>\n${call}<output-file>/t/a1.output</output-file>\n<status>${status}</status>\n<summary>${summary}</summary>\n${rest}</task-notification>`
   const [bad, other] = [report('failed', 'Agent "x" failed: (error type model_not_found, HTTP 404)'), report('failed', 'Agent "model_not_found" failed: (error type server_error, HTTP 500)')]
-  assert.deepEqual(reported(bad), { agentId: 'a1', call: 'toolu_1', isDone: false, error: ' failed: (error type model_not_found, HTTP 404)' })
+  assert.deepEqual(reported(bad), { agent: 'a1', call: 'toolu_1', isDone: false, error: ' failed: (error type model_not_found, HTTP 404)' })
   assert.equal(isModelError(reported(other)!.error!), false, 'a task may be named after an error')
-  assert.deepEqual(reported(report('completed', 'Agent "x" finished', `<result>${bad}</result>`)), { agentId: 'a1', call: 'toolu_1', isDone: true, error: null })
+  assert.equal(reported(report('failed', 'Agent "find why "x" failed: not_found_error" failed: Overloaded'))!.error, ' failed: Overloaded', 'or quote one')
+  assert.deepEqual(reported(report('completed', 'Agent "x" finished', `<result>${bad}</result>`)), { agent: 'a1', call: 'toolu_1', isDone: true, error: null })
   assert.deepEqual([reported(report('killed', 'Agent "x" was stopped'))!.error, reported(`Here: ${bad}`), reported('<task-notification>')], [null, null, null])
+  assert.deepEqual(reported(report('completed', 'Agent "x" finished', '', '')), { agent: 'a1', call: null, isDone: true, error: null }, 'one that its own agent woke')
+  assert.equal(reported(report('killed', 'Agent "x" was stopped').replace(/<output-file>.*\n/, ''))!.agent, 'a1', 'one with no output')
+})
+
+test('in auto mode an agent hands its report back as a message, also under a warning, and one it sends while it works is no report', () => {
+  const warnings = ['', 'SECURITY WARNING: auto mode blocked this subagent\'s report. Reason: x.', 'Note: the safety classifier was unavailable.\n  Please verify.']
+  for (const warning of warnings) assert.deepEqual(reported(handedBack('a1', 'Done.', warning)), { agent: 'a1', call: null, isDone: true, error: null }, warning)
+  const sent = (text: string) => `<agent-message from="a1">\n${text}\n</agent-message>`
+  for (const text of [sent('Halfway.'), sent(`Halfway.\n${handedBack('a2')}`), `Look: ${handedBack('a1')}`]) assert.deepEqual([isHandBack(text), reported(text)], [false, null], text)
+})
+
+test('a report that names no call answers that of its agent, by the agent\'s id or the name the call gave it', () => {
+  const sent = [['t0', { name: 'mate' }], ['t1', { agentId: 'a1' }], ['t2', { agentId: 'a2', name: 'mate' }]] as const
+  const of = (agent: string, call: string | null = null) => sentFor({ agent, call, isDone: true, error: null }, sent)
+  assert.deepEqual([of('a1'), of('a2'), of('mate'), of('a3'), of('a1', 't9')], ['t1', 't2', 't2', null, 't9'])
 })
 
 test('a redo climbs from what the last request carried, for half an hour after the run answered', () => {

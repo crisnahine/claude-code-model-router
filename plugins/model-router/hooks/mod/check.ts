@@ -1,8 +1,9 @@
 // The session check: once, as a new session opens below the recommended setups, a question that can switch its model and effort.
 import type { EngineInterface } from 'claude-code'
+import { isOlder } from '../core/ids'
 import { isEffort } from '../core/levels'
 import { toSet } from '../core/report'
-import { question, startEffort } from '../core/session'
+import { nowOn, question, startEffort } from '../core/session'
 import type { Option, Question } from '../core/session'
 import type { Setup } from '../core/setup'
 import { isPlain } from '../core/text'
@@ -60,8 +61,8 @@ async function isLocked($: EngineInterface): Promise<boolean> {
   return $.config.list().then(rows => rows.find(row => row.key === CHECK)?.isLocked !== false, () => true)
 }
 
-/** Writes the option, and says what happened. */
-export async function setCheck($: EngineInterface, value: 'ask' | 'off'): Promise<string> {
+/** Writes the option, and says what happened. `savedMode` is the routing of a new session, which has no switch of its own yet. */
+export async function setCheck($: EngineInterface, value: 'ask' | 'off', savedMode = 'auto'): Promise<string> {
   const rows = await $.config.list().catch(() => null)
   const row = rows?.find(found => found.key === CHECK)
   // Where Claude Code lists no plugin's options, as in `claude -p`, it refuses to write one.
@@ -72,8 +73,10 @@ export async function setCheck($: EngineInterface, value: 'ask' | 'off'): Promis
   } catch {
     return 'Session check stays as it is: Claude Code did not take the change.'
   }
+  const asks = 'asks once when a new session starts below the recommended setups.'
   return value === 'off' ? 'Session check is off. /model-router check on turns it back on.'
-    : 'Session check is on: Model Router asks once when a new session starts below the recommended setups.'
+    : savedMode === 'off' ? `Session check is on, but Model Router asks nothing while Routing mode is off, as it is saved now. Once that is auto, it ${asks}`
+    : `Session check is on: Model Router ${asks}`
 }
 
 /** Asks `step` and each question its pick leads to: the choices picked, or null for a dismissal or an answer that is no label, so a
@@ -119,7 +122,8 @@ async function apply($: EngineInterface, live: Live, familyOf: (model: string) =
     // A switch the allowlist or a declined consent refused: an effort set now would be saved for the old model.
     if (now !== null && !isPicked(now)) return `This session stays on ${isPlain(now) ? now : 'its model'}: Claude Code did not switch it.`
   }
-  return now === null ? UNCONFIRMED : done ?? null
+  // An older version runs some efforts as others and some at none.
+  return now === null ? UNCONFIRMED : isOlder(now, family) ? nowOn(family, null) : done ?? null
 }
 
 /** Asks in a session that starts now, at most once: not in one that was resumed, nor in one that runs as an agent, whose model whoever

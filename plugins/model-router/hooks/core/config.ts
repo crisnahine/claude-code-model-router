@@ -3,7 +3,7 @@
 import { DEFAULT_EFFORT, EFFORTS, isEffort, LEVELS, parseLevel, step } from './levels'
 import type { Level, LevelSpec } from './levels'
 import { Registry } from './registry'
-import { isDict, isPlain, OPTIONS } from './text'
+import { dicts, isDict, isPlain, listed, OPTIONS, plain } from './text'
 import type { Levels, Model, Rule } from './types'
 
 const SCHEMA = 1 // the shape of models.json and model-router.json
@@ -43,7 +43,7 @@ type Shipped = {
 function clean(file: unknown, source: string, problems: string[], project = false): Clean {
   const out: Clean = { models: new Map(), levels: new Map(), agents: new Map() }
   const override = dict(file)
-  if (!isDict(file)) problems.push(`${source} is not a JSON object, so none of it is used`)
+  if (!isDict(file)) problems.push(`${source} can't be read as a JSON object, so none of it is used`)
   const bad = (where: string, why: string): void => void problems.push(`${source}: ${where} ${why}, dropped`)
   /** Notes each key nothing reads, as a misspelt one is. A newer release may know it, and `$comment` and its like are for people. */
   const known = (at: string, spec: Dict, keys: string): void => {
@@ -196,7 +196,7 @@ export function build(shipped: unknown, user: unknown = {}, project: unknown = {
   for (const [name, spec] of [...mine.models, ...added]) {
     const found = { name, cost: null, project: added.has(name), twins: [], ...models.get(name), ...spec }
     const { strength } = found
-    if (strength === undefined) problems.push(`models.${name} has no strength, so it is left out`)
+    if (strength === undefined) problems.push(`${added.has(name) ? PROJECT_FILE : USER_FILE}: models.${name} has no strength, so it is left out`)
     else models.set(name, { ...found, strength })
   }
   const strengths = [...models.values()].map(m => m.strength)
@@ -218,4 +218,16 @@ export function build(shipped: unknown, user: unknown = {}, project: unknown = {
     }
   }
   return { registry, problems, held, session: new Map(Object.entries(base.session).filter(([, effort]) => isEffort(effort))) }
+}
+
+/** The plugin's options that the settings give a value they don't take, so that Claude Code puts the default in its place without a word. `declared` is the
+ *  plugin's own `userConfig`, `sources` the settings that can set one, the first that does deciding, and `options` what Claude Code made of them. */
+export function optionsWrong(declared: unknown, sources: readonly unknown[], options: Readonly<Record<string, unknown>>): string[] {
+  const written = sources.flatMap(one => Object.entries(dicts(isDict(one) ? one.pluginConfigs : null)))
+    .filter(([id]) => id.split('@')[0] === 'model-router').map(([, { options: set }]) => set).filter(isDict)
+  return Object.entries(dicts(declared)).flatMap(([name, { options: takes, default: usual }]) => {
+    const set = written.map(one => one[name] ?? null).find(value => value !== null)
+    if (set === undefined || !Array.isArray(takes) || takes.includes(set) || (options[name] ?? usual) !== usual) return []
+    return [`${name} is ${isPlain(set) || set === '' ? `"${set}"` : plain(set)} and takes only ${listed(takes)}, so it counts as ${usual}`]
+  })
 }

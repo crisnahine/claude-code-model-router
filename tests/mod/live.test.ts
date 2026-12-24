@@ -51,7 +51,7 @@ test('a change still to be written when another conversation begins stays out of
   lag(5)
   const [writing, late] = [edit($, live, book => later(book, ONE)), edit($, live, book => later(book, TWO))]
   await new Promise(setImmediate) // the first of them is reading by now
-  forgetSession(live)
+  forgetSession(live, () => false)
   await Promise.all([writing, late])
   assert.deepEqual([live.book.lines, await lines()], [[], [ONE]])
 })

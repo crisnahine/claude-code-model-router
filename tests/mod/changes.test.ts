@@ -1,6 +1,7 @@
 // What a session shows and counts after the person changed something in it: the effort, the model, the conversation or the plugin itself.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { WINDOWS } from './host.ts'
 import './load.ts'
 import { play } from './play.ts'
 
@@ -28,8 +29,7 @@ test('in an app an effort that /effort set holds until /effort names another', a
 
 /** An agent at work: what Claude Code lists of it after each answer, and its last answer. */
 async function atWork(session: Awaited<ReturnType<typeof play>>, body: (used: (tokens: number) => void) => Promise<void>): Promise<void> {
-  const { $, agent, engine, step, book } = session
-  $.agent.list = async () => structuredClone(engine.agents)
+  const { agent, engine, step, book } = session
   await agent({ model: 'haiku' }, { background: true, work: async (id: string) => {
     const row = engine.agents.find(one => one.id === id)!
     const used = (tokens: number): void => { Object.assign(row, { usage: [{ model: 'haiku', input_tokens: tokens, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }], cost: { usd: tokens / 1e6 }, lastRequest: { model: 'haiku' } }) }
@@ -89,5 +89,84 @@ test('what an agent changes in a copy of another repository is no work on this p
       } })
     })
     assert.equal(asked.some(line => line.includes('no check has passed on it since')), !isOther, String(isOther))
+  }
+})
+
+test('code that an agent\'s command committed is noticed whatever the command is called, and among hundreds of other changes', async () => {
+  const lives: [string, boolean, (put: (path: string) => void, git: (...args: string[]) => string) => void][] = [
+    ['git cherry-pick feat', true, (put, git) => { put('a.py'); git('add', '-A'); git('commit', '-qm', 'done') }],
+    ['sh scripts/save.sh', true, (put, git) => { put('.eslintrc.js'); git('add', '-A'); git('commit', '-qm', 'done') }],
+    ['./gen.sh', true, put => { for (let n = 0; n < 250; n++) put(`doc${n}.md`); put('z.py') }],
+    ['./gen.sh', true, put => { for (let n = 0; n < 250; n++) put(`dist/made${n}.js`); put('z.py') }],
+    ['./gen.sh', false, put => { for (let n = 0; n < 250; n++) put(`doc${n}.md`) }],
+  ]
+  for (const [command, isAsked, change] of lives) {
+    const { agent, turn, tool, write, isolate } = await play()
+    const asked = await turn(() => agent({}, { work: async (id: string) => {
+      const { git } = isolate(id, 'copies/one')
+      await tool('Bash', { command }, { agentId: id, run: async () => change(path => write(`copies/one/${path}`, '1'), git) })
+    } }))
+    assert.equal(asked.some(line => line.includes('no check has passed on it since')), isAsked, `${command}: ${change}`)
+  }
+})
+
+/** What Claude reads beside the report of an agent that did `work`, and at the end of the turn, on Windows. */
+async function onWindows(windows: typeof WINDOWS[number], work: (session: Awaited<ReturnType<typeof play>>, id: string) => Promise<unknown>): Promise<{ beside: string; isAsked: boolean }> {
+  const session = await play({ windows })
+  let beside: string[] = []
+  const asked = await session.turn(async () => { beside = (await session.agent({}, { work: (id: string) => work(session, id) })).context })
+  return { beside: beside.join('\n'), isAsked: asked.some(line => line.includes('no check has passed on it since')) }
+}
+const named = (beside: string): string | undefined => /not through a file tool: `(.*?)`\. /.exec(beside)?.[1]
+
+test('on Windows an agent\'s change is noticed however the session, Git and Claude Code spell its path', async () => {
+  for (const windows of WINDOWS) {
+    const [about, top] = [JSON.stringify(windows), windows.session]
+    const gitBash = top.replaceAll('\\', '/').replace(/^(\w):/, (_, drive: string) => `/${drive.toLowerCase()}`)
+    for (const path of [`${top}\\repo\\src\\a.py`, `${windows.git}/repo/src/a.py`, `${gitBash}/repo/src/a.py`]) {
+      const { isAsked } = await onWindows(windows, ({ tool, write }, id) => tool('Write', { file_path: path }, { agentId: id, run: async () => write('repo/src/a.py', '1') }))
+      assert.ok(isAsked, `${path} ${about}`)
+    }
+    const { beside, isAsked } = await onWindows(windows, ({ tool, write, engine }, id) => tool('PowerShell', { command: '.\\gen.ps1' }, { agentId: id, run: async () => {
+      write('repo/src/a.py', '1')
+      engine.changes = [{ path: 'src/a.py', state: 'untracked' }]
+    } }))
+    assert.deepEqual([named(beside), isAsked], ['src/a.py', true], about)
+  }
+})
+
+test('on Windows an agent\'s work in a worktree of its own is noticed however its path is spelled, and only its own check covers it', async () => {
+  for (const windows of WINDOWS) {
+    for (const at of ['repo/.claude/worktrees/agent-a1', 'copies/one']) {
+      for (const how of at === 'copies/one' ? ['shell', 'gone'] : ['tool', 'shell', 'commit', 'gone', 'checked']) {
+        const { beside, isAsked } = await onWindows(windows, async ({ tool, write, isolate, base }, id) => {
+          const { path, git } = isolate(id, at)
+          const [name, input] = how === 'tool' ? ['Write', { file_path: `${path}/a.py`.replaceAll('/', '\\') }] : ['Bash', { command: 'sed -i s/1/2/ a.py && git commit -am done' }]
+          await tool(name, input, { agentId: id, run: async () => {
+            write(`${at}/a.py`, '1')
+            if (how === 'commit') git('add', '-A'), git('commit', '-qm', 'done')
+          } })
+          if (how === 'gone') await tool('Bash', { command: 'git worktree remove' }, { agentId: id, run: async () => { git('-C', `${base}/repo`, 'worktree', 'remove', '--force', `${base}/${at}`) } })
+          await tool('Bash', { command: 'npm test' }, how === 'checked' ? { agentId: id } : { text: 'sh: npm: command not found', isError: true })
+        })
+        const about = `${how} at ${at} ${JSON.stringify(windows)}`
+        assert.equal(isAsked, how !== 'checked', about)
+        assert.equal(named(beside), how === 'tool' ? undefined : `${at === 'copies/one' ? '' : '.claude/worktrees/agent-a1/'}a.py`, about)
+      }
+    }
+  }
+})
+
+test('on Windows to run the file an agent wrote is its check, however the command spells its path', async () => {
+  for (const windows of WINDOWS) {
+    const isAsked = async (shell: string, command: string) => (await onWindows(windows, async ({ tool, write, top }, id) => {
+      await tool('Write', { file_path: `${top}\\repo\\src\\made.py` }, { agentId: id, run: async () => write('repo/src/made.py', '1') })
+      await tool(shell, { command }, { agentId: id })
+    })).isAsked
+    for (const [shell, command] of [['Bash', 'python3 src/made.py'], ['Bash', `python3 "${windows.session}\\repo\\src\\made.py"`], ['Bash', `cd ${windows.git}/repo/src && python3 made.py`],
+      ['Bash', `python3 ${windows.git.replace('C:', '/c')}/repo/src/made.py`], ['PowerShell', 'python .\\src\\made.py'], ['PowerShell', `python "${windows.session}\\repo\\src\\made.py"`], ['PowerShell', 'cd SRC; python made.py']] as const) {
+      assert.equal(await isAsked(shell, command), false, `${command} ${JSON.stringify(windows)}`)
+    }
+    assert.equal(await isAsked('PowerShell', 'python .\\src\\other.py'), true)
   }
 })

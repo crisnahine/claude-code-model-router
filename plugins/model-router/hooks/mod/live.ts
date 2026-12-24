@@ -6,17 +6,18 @@ import type { Offer } from '../core/agents'
 import { bookIn, NO_BOOK } from '../core/book'
 import type { Book, Said, Want } from '../core/book'
 import type { Call } from '../core/call'
+import type { Check } from '../core/checks'
 import type { Meant } from '../core/claude'
 import type { Around } from '../core/notes'
 import type { Place } from '../core/report'
-import { healthOf, settled } from '../core/records'
-import type { Marks } from '../core/records'
+import { healthOf, marksAt, settled } from '../core/records'
+import type { Marks, Servers } from '../core/records'
 import type { Hold } from '../core/steps'
 import { Setup, switchesOf } from '../core/setup'
 import type { Definition } from '../core/types'
 import type { Spent } from '../core/usage'
 import type { ShellLine } from '../core/work'
-import { worldOf } from '../core/world'
+import { serverOf, worldOf } from '../core/world'
 import type { World } from '../core/world'
 import { definitionFor } from './agents'
 import { nothingSeen, readMachine } from './machine'
@@ -30,13 +31,16 @@ export const OWN: readonly string[] = ['scout', 'implementer', 'verifier', 'arch
 /** An Agent call the router let start, as its result is judged. */
 export type Sent = Meant & {
   call: Call
+  from: { parent: string; isNested: boolean } // the conversation it comes from
   was: string | null
   isMoved: boolean // another mod changed the model after this one
-  ranAs?: string // the model one that went on in the background was started on
+  name?: string // what the call named the agent
+  agentId?: string // of one that went on in the background
+  ranAs?: string // the model that one was started on
   note?: string // what Claude reads after the result
 }
 /** A check that went to the background, of the project's working copy or of `copy`, a worktree of the agent's own. */
-export type Started = { line: string; startedAt: number; copy: string | undefined }
+export type Started = { check: Check; startedAt: number; copy: string | undefined }
 /** A request that goes to another model than Claude Code asked for and names no effort, so Claude Code picks one for that model. */
 export type Picked = {
   like: string // what the pick goes by: a request with the same runs at the same effort
@@ -56,7 +60,9 @@ export type Loop = {
   turnId?: string // that run's
   hasRead: boolean // that run looked at something
   hasChanged: boolean // it changed a project file
-  apart?: string // the worktree of its own in which that run changed code
+  codeAt?: number | undefined // when that run last changed code of the project's copy
+  apart?: { copy: string; at: number } | undefined // the same in a worktree of its own, while no check there has covered it
+  isToldMoved?: boolean // Claude is told that this run left the user's limits
   wrote: Set<string> // the files its shell changed
   checks: Map<string, Started> // those it runs in the background, by the id that names the output file
   spent: Spent | null // what it had used at its last stop
@@ -92,11 +98,12 @@ export type Live = {
   isInteractive: boolean // a person sees the session, in a terminal or in an app
   runsAsAgent: boolean
   isMarked: boolean // the settings hooks were told that this load of the mod does their work
+  queued?: { said: string; before: Book } | undefined // what the last prompt typed over a turn carries, until Claude Code hands it over
   hasPrompt: boolean // the conversation got its first prompt, or began a turn
   heardStop: boolean // `classic.Stop` was heard in this turn, which Claude Code passes over in some setups
   logo: string | null // the effort Claude Code's logo names, which --effort or a saved level set
   effort: string | null // the main conversation's, from its latest request
-  turn: { effort?: string | null; isTyped: boolean; own: string | null } // the level the turn began at, and one a skill set in it
+  turn: { effort?: string | null; isTyped: boolean; own: string | null; steps: number } // the level the turn began at, one a skill set in it, and its requests
   isShown: boolean // that request still shows the effort: no other was set since, nor another model
   typed: string | null // the effort /effort or an app's own control set, for an app that draws no logo
   flagged?: unknown // the effort in the settings given for this session alone, as Claude Code last read them
@@ -104,7 +111,7 @@ export type Live = {
 
 export const begin = (options: PluginOptions): Live => ({
   options, seen: nothingSeen(), offers: new Map(), book: NO_BOOK, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), early: new Map(), waiting: new Map(), loops: new Map(),
-  isInteractive: false, runsAsAgent: false, isMarked: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { isTyped: false, own: null }, isShown: false, typed: null,
+  isInteractive: false, runsAsAgent: false, isMarked: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { isTyped: false, own: null, steps: 0 }, isShown: false, typed: null,
 })
 
 export function remember<V>(map: Map<string, V>, key: string, value: V): V {
@@ -180,12 +187,14 @@ export async function tell($: EngineInterface, live: Live, change: (book: Book) 
 }
 
 /** Another conversation begins in this process, by /clear or /resume: what stays is what was read of the machine, and what is known of
- *  the agents that go on working. */
-export function forgetSession(live: Live): void {
-  Object.assign(live, { ...begin(live.options), loading: undefined, hasPrompt: true, loops: new Map([...live.loops].filter(([, { isWorking }]) => isWorking)), seen: live.seen, offers: live.offers, underWay: live.underWay, saving: live.saving, isInteractive: live.isInteractive, runsAsAgent: live.runsAsAgent, isMarked: live.isMarked, logo: live.logo, typed: live.typed, flagged: live.flagged })
+ *  the agents that `goesOn` tells of. */
+export function forgetSession(live: Live, goesOn: (agentId: string, loop: Loop) => boolean): void {
+  const { settled: checkedAt = 0 } = live.book.work
+  for (const loop of live.loops.values()) if ((loop.codeAt ?? 0) <= checkedAt) loop.codeAt = undefined
+  Object.assign(live, { ...begin(live.options), loading: undefined, queued: undefined, hasPrompt: true, loops: new Map([...live.loops].filter(one => goesOn(...one))), seen: live.seen, offers: live.offers, underWay: live.underWay, saving: live.saving, isInteractive: live.isInteractive, runsAsAgent: live.runsAsAgent, isMarked: live.isMarked, logo: live.logo, typed: live.typed, flagged: live.flagged })
 }
 
-type Reads = [machine: Awaited<ReturnType<typeof readMachine>>, marks: Marks, sessionModel: string | null]
+type Reads = [machine: Awaited<ReturnType<typeof readMachine>>, marks: Servers, sessionModel: string | null]
 function readAll($: EngineInterface, live: Live): Promise<Reads> {
   return Promise.all([readMachine($, live.seen, live.options), marksIn($), $.session.model().catch(() => null)])
 }
@@ -196,15 +205,17 @@ function readTogether($: EngineInterface, live: Live): Promise<Reads> {
   return live.reading.catch(() => readAll($, live))
 }
 
-export type Look = { world: World; setup: Setup; marks: Marks; now: number }
+/** `server` is where its models come from, and `marks` what runs showed of them there. */
+export type Look = { world: World; setup: Setup; server: string; marks: Marks; now: number }
 /** This machine and session as they stand now, for a call from a conversation on `parent`: a subagent's when `isNested`, else the
  *  main one's. */
 export async function look($: EngineInterface, live: Live, { parent, isNested = false }: { parent?: string; isNested?: boolean } = {}): Promise<Look> {
-  const [machine, marks, sessionModel] = await readTogether($, live)
+  const [machine, all, sessionModel] = await readTogether($, live)
   const now = Date.now()
-  const kept = settled(marks, now)
-  const world = worldOf({ ...machine, marks: kept, now, switched: live.book.switched })
-  return { world, setup: new Setup(world.from({ parent: parent || (isNested ? null : sessionModel), nested: isNested, sessionModel })), marks: kept, now }
+  const server = serverOf(machine)
+  const marks = settled(marksAt(all, server), now)
+  const world = worldOf({ ...machine, marks, now, switched: live.book.switched })
+  return { world, setup: new Setup(world.from({ parent: parent || (isNested ? null : sessionModel), nested: isNested, sessionModel })), server, marks, now }
 }
 
 /** The setup with another record of what earlier runs showed. */

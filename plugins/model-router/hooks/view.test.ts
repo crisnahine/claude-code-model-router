@@ -117,6 +117,7 @@ test('the pane draws in 40 columns, in 6 rows, and in ASCII', async ($, on) => {
     const words = await wordsOf(ui)
     for (const word of ['1 working', '1 failed', 'write the parser', 'find the callers']) expect(words).toContain(word)
     expect(words).toMatch(/^[\x20-\x7e\n]*$/)
+    expect((await ui.findAll({ type: 'Client' })).length).toBe(bodyRows === 40 ? 1 : 0) // the ladder, where it has room
     await ui.unmount()
   }
 })

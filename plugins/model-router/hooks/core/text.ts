@@ -9,6 +9,13 @@ export const isDict = (value: unknown): value is Dict => !!value && typeof value
 /** The entries of a table that are tables themselves. */
 export const dicts = (value: unknown): Record<string, any> => Object.fromEntries(Object.entries(isDict(value) ? value : {}).filter(([, one]) => isDict(one)))
 
+/** A short hash that tells one text from another. */
+export function hashOf(text: string): string {
+  let hash = 0x811c9dc5
+  for (let at = 0; at < text.length; at++) hash = Math.imul(hash ^ text.charCodeAt(at), 0x01000193)
+  return (hash >>> 0).toString(36)
+}
+
 export const isPlain = (value: unknown): value is string => typeof value === 'string' && PLAIN_NAME.test(value)
 
 /** `value` when it is a short plain name, else HIDDEN: an agent file can come with a repository. */

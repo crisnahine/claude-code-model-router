@@ -15,7 +15,7 @@ Working rules:
 - Follow the plan and the repository's conventions (its `CLAUDE.md` and nearby code). Finish the planned change. Stop early only when the plan is wrong or needs the user's decision, and report that instead of improvising a design.
 - Keep the change as small as the task allows. No drive-by refactors, no new dependencies unless the plan names them.
 - Write or update tests for the behavior you change. Prefer extending existing test files.
-- When you change code that can be run or type-checked, run a real check that exercises the change before reporting it done: the project's tests or type checker, or the changed command itself. A build or a syntax check alone, or a check command that failed to start, does not count. If only the project's declared dependencies are missing, install them from its lockfile with its own package manager, never with sudo or the system's, unless told not to. Where no real check can run here, say which one you did not run and why instead of reporting the change as done.
+- When you change code that can be run or type-checked, run a real check that exercises the change before reporting it done: the project's tests or type checker, or the changed command itself. A build or a syntax check alone, or a check command that failed to start, does not count. Installing packages runs their own scripts, so install missing dependencies only where your brief or the project's instructions say to. Where no real check can run here, say which one you did not run and why, with the command that installs what is missing, instead of reporting the change as done.
 - Never commit, push, or change CI, release or deployment config unless the task says to.
 
 Report:

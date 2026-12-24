@@ -3,7 +3,8 @@ import type { EngineInterface } from 'claude-code'
 import { isDict } from '../core/text'
 import { NO_DAY } from '../core/usage'
 import type { Day } from '../core/usage'
-import type { Marks } from '../core/records'
+import { markedAt } from '../core/records'
+import type { Marks, Servers } from '../core/records'
 
 const TRIES = 8
 const PAUSE = 25 // ms at most before the second try, and as much more before each later one
@@ -69,12 +70,17 @@ async function read<T extends object>($: EngineInterface, key: string, none: T):
   return kept(await $.store.get(key).catch(() => undefined), none)
 }
 
-export async function marksIn($: EngineInterface): Promise<Marks> {
-  return read<Marks>($, HEALTH, {})
+/** What runs showed of the models, on each server. */
+export async function marksIn($: EngineInterface): Promise<Servers> {
+  return read<Servers>($, HEALTH, {})
 }
 
-export async function mark($: EngineInterface, edit: (marks: Marks) => Marks): Promise<void> {
-  return change<Marks>($, HEALTH, {}, edit)
+export async function mark($: EngineInterface, server: string, edit: (marks: Marks) => Marks): Promise<void> {
+  return change<Servers>($, HEALTH, {}, all => markedAt(all, server, edit))
+}
+
+export async function clearMarks($: EngineInterface): Promise<void> {
+  return change<Servers>($, HEALTH, {}, () => ({}))
 }
 
 export async function count($: EngineInterface, now: number, edit: (day: Day) => Day): Promise<void> {

@@ -1,7 +1,7 @@
 // The ladder: a rung for each model, the strongest on top, and on it a bead for each agent that ran there, in the order they started.
 // An agent that was moved hangs from the rung it would have run on.
 import type { PluginState } from 'claude-code'
-import { chip, familyOf, modelName, money, ROUTE, size, stateColor, stateMark, stateOf, styleOf } from './marks'
+import { chip, cut, familyOf, isTelling, MODEL, modelName, money, ROUTE, size, stateColor, stateMark, stateOf, styleOf } from './marks'
 import type { Look, Part, State } from './marks'
 
 export type Routes = PluginState['model-router']['routes']
@@ -11,6 +11,7 @@ export type Agent = Board['agents'][number]
 export type Past = NonNullable<Board['past']>[number]
 type Listed = NonNullable<Routes['rungs']>[number]
 
+/** `usd` is 0 where nothing is known of it, and `isShort` where it is only the least it can be. */
 type Rung = { name: string; work?: string; out?: string; count: number; usd: number; isShort: boolean }
 /** `at` and `from` count the rungs from the top. `from` is set for an agent that was moved. */
 export type Bead = { state: State; at: number; from?: number }
@@ -68,8 +69,11 @@ export function ladderOf(view: Routes | undefined, agents: readonly Agent[], pas
     const rung = rungs[on(model)]!
     Object.assign(rung, { count: rung.count + count, usd: rung.usd + usd, isShort: rung.isShort || !!isOpen })
   }
-  return { rungs, beads }
+  return { rungs: rungs.map(rung => (isTelling(rung.usd, rung.isShort) ? rung : { ...rung, usd: 0 })), beads }
 }
+
+/** Whether the way of an agent that was moved starts at a rung, ends there or passes it. */
+export const crosses = ({ at, from }: Bead, row: number): boolean => from !== undefined && row >= Math.min(at, from) && row <= Math.max(at, from)
 
 /** One cell of a rung for one bead: the bead, the way past it, or the bare rail. */
 function markAt(ladder: Ladder, bead: Bead, row: number, look: Look): Part | undefined {
@@ -108,7 +112,7 @@ export function folded(text: string, room: number): string[] {
 /** The ladder's lines in a terminal, each `width` cells: one for each model, or more where its words need them. `frame` moves a light along the rail to each agent at work; without one it is still. */
 export function ladderLines(ladder: Ladder, width: number, look: Look, frame?: number): Part[][] {
   const { rungs, beads } = ladder
-  const names = Math.max(0, ...rungs.map(({ name }) => modelName(name).length))
+  const names = Math.min(MODEL, Math.max(0, ...rungs.map(({ name }) => modelName(name).length)))
   const tallies = rungs.map(({ count, usd, isShort }) => ({ count: count ? String(count) : '', cost: usd ? `${isShort ? '>' : ''}${money(usd)}` : '' }))
   const [counts, costs] = [Math.max(0, ...tallies.map(one => one.count.length)), Math.max(0, ...tallies.map(one => one.cost.length))]
   const isWide = width >= 44
@@ -119,9 +123,9 @@ export function ladderLines(ladder: Ladder, width: number, look: Look, frame?: n
   const [rail, light, gap] = look === 'plain' ? ['-', '=', '.'] : ['─', '━', '╌']
   return rungs.flatMap((rung, row): Part[][] => {
     const [mark, name] = chip(rung.name, look, !!rung.out)
-    const head: Part[] = [mark!, { ...name!, text: `${name!.text.padEnd(names)}  ` }]
+    const head: Part[] = [mark!, { ...name!, text: `${cut(name!.text, names, look).padEnd(names)}  ` }]
     const said = rung.out ?? (beads.length ? undefined : rung.work)
-    if (said && !rung.count && !shown.some(bead => bead.from === row)) {
+    if (said && !rung.count && !shown.some(bead => crosses(bead, row))) {
       return folded(said, width - size(head)).map((text, at) => [...(at ? [{ text: ' '.repeat(size(head)) }] : head), { text, dim: true }])
     }
     const bare: Part = { text: rung.out ? gap : rail, color: 'subtle' }

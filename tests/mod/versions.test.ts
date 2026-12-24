@@ -10,14 +10,14 @@ import type { Raw } from '../../plugins/model-router/hooks/core/world.ts'
 const { definitionOf } = await import('../../plugins/model-router/hooks/core/agents.ts')
 const { meantOf, routeCall } = await import('../../plugins/model-router/hooks/core/call.ts')
 const { guideOf } = await import('../../plugins/model-router/hooks/core/guide.ts')
-const { claudeForm, version } = await import('../../plugins/model-router/hooks/core/ids.ts')
+const { claudeForm, isWhole, version } = await import('../../plugins/model-router/hooks/core/ids.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
 
 const PLUGIN = resolve(import.meta.dirname, '../../plugins/model-router')
 
 test('no file of the plugin names a version of a model', () => {
-  const named = ['hooks', 'config', 'skills', 'agents'].flatMap(folder => readdirSync(join(PLUGIN, folder), { recursive: true, withFileTypes: true })
+  const named = ['hooks', 'config', 'skills', 'agents', 'classic', 'scripts'].flatMap(folder => readdirSync(join(PLUGIN, folder), { recursive: true, withFileTypes: true })
     .filter(file => file.isFile() && !file.name.endsWith('.test.ts')).map(file => join(file.parentPath, file.name).slice(PLUGIN.length + 1).replaceAll('\\', '/')))
     .filter(path => /claude-(?:haiku|sonnet|opus|fable|mythos)-\d/.test(readFileSync(join(PLUGIN, path), 'utf8')))
   assert.deepEqual(named, [])
@@ -98,6 +98,19 @@ test('a version the lists block gives way to its family\'s alias wherever it sta
       assert.equal(goes({ ...here, env: { CLAUDE_CODE_SUBAGENT_MODEL: blocked } }), 'opus', `the variable: ${JSON.stringify([at, session])}`)
       assert.equal(goes(here, { model: 'claude-opus-7-1' }, null, 'workflow'), null, `one they permit stays: ${JSON.stringify([at, session])}`)
     }
+  }
+})
+
+test('a family\'s name with [1m] behind it is its alias beside a list of versions too, so a project can\'t pass a limit by it', () => {
+  const forced = { CLAUDE_CODE_SUBAGENT_MODEL: 'opus[1m]', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }
+  const listed = (availableModels: string[], env = {}): Case => ({ env, settings: { project: { availableModels, env } } })
+  for (const isAliasOnly of [false, true]) {
+    const denied = (at: Case, session: string, ...rest: [object?, string?]) => routed({ ...at, session, isAliasOnly }, ...rest).answer?.deny ?? ''
+    const opus = listed(['sonnet', 'claude-opus-7-1'], forced)
+    for (const model of [undefined, 'sonnet']) assert.match(denied({ ...opus, options: { max_tier: 'sonnet' } }, 'claude-sonnet-7-1', { model }), /_FORCE runs every subagent on opus, above the max_tier/)
+    assert.match(denied(opus, 'claude-sonnet-7-1'), /runs every subagent on opus, which a project's settings set, above sonnet/, 'nor the session\'s model with no limit')
+    const fable = { ...listed(['claude-fable-7-1']), options: { max_tier: 'opus' } }
+    for (const model of ['fable', 'fable[1m]']) assert.match(denied(fable, 'claude-opus-7-1', {}, model), /leave open only models above it \(fable\)/, model)
   }
 })
 
@@ -232,6 +245,27 @@ test('where the lists name a family only by IDs the provider takes none of, a ca
   }
 })
 
+test('an exact ID the lists permit runs though its family\'s alias is closed, so a project can\'t pass a limit by it, with the mod and with the settings hooks', () => {
+  const listed = (id: string, open: string[], env = {}): Case => ({ env, settings: { project: { availableModels: [...open, id], env } } })
+  const force = (id: string) => ({ CLAUDE_CODE_SUBAGENT_MODEL: id, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' })
+  const [fable, mythos, haiku] = ['claude-fable-7-1', 'claude-mythos-7-1', 'claude-haiku-7-1']
+  for (const isAliasOnly of [false, true]) {
+    const deny = (at: Case, ...rest: [object?, string?]) => routed({ ...at, isAliasOnly }, ...rest).answer?.deny ?? ''
+    for (const [provider, id] of [['BEDROCK', fable], ['MANTLE', fable], ['BEDROCK', mythos], ['', mythos]] as const) {
+      const at = (made: Case): Case => ({ ...(provider ? on(provider, made) : made), options: { max_tier: 'opus' } })
+      const what = `${provider} ${id}${isAliasOnly ? ', the settings hooks' : ''}`
+      for (const toolInput of [{}, { model: 'opus' }]) assert.match(deny(at(listed(id, ['opus'], force(id))), toolInput), /_FORCE runs every subagent on fable, above the max_tier/, what)
+      const pinned = { ...force(id), ANTHROPIC_DEFAULT_FABLE_MODEL: 'claude-opus-7-1' }
+      assert.match(deny(at(listed(id, ['opus'], pinned))), /_FORCE runs every subagent on fable, above the max_tier/, `${what}: a pin moves the alias alone`)
+      assert.match(deny(at(listed(id, [])), {}, id), /can't start/, `${what}: an agent's file`)
+      assert.equal(routed({ ...at(listed(id, ['opus'])), isAliasOnly }, {}, id).answer?.model, 'opus', `${what}: with Opus open`)
+    }
+    const low = { ...on('BEDROCK', listed(haiku, ['opus'], force(haiku))), options: { min_tier: 'opus' } }
+    assert.match(deny(low), /_FORCE runs every subagent on haiku, below the min_tier/)
+    assert.equal(routed({ ...on('BEDROCK', listed('claude-sonnet-7-1', ['opus'])), options: { max_tier: 'opus' }, isAliasOnly }, { model: 'claude-sonnet-7-1' }).answer, null, 'one inside the limit that a call names')
+  }
+})
+
 test('on Amazon Bedrock and Mantle an entry opens its alias too where modelOverrides maps what it names, beside a managed list by a managed entry alone', () => {
   const [listed, mapped] = [['claude-sonnet-7-2', 'fable'], { 'claude-sonnet-7-2': `${OWN}-sonnet-7-2` }]
   const sent = (settings: Raw['settings']) => ['BEDROCK', 'MANTLE'].map(provider => made(on(provider, { settings, ...US })).setup.aliasOf('sonnet').sent)
@@ -244,6 +278,16 @@ test('on Amazon Bedrock and Mantle an entry opens its alias too where modelOverr
   assert.deepEqual(made(on('BEDROCK', { settings: { user: { availableModels: ['claude-haiku-4-5', 'fable'], modelOverrides: { 'claude-haiku-4-5-20251001': 'x' } } }, ...US })).setup.aliasOf('haiku').sent, null)
 })
 
+test('where a list names a deployment alone, an override to it opens the alias for each version a cloud provider has, and on the Anthropic API and Anthropic\'s own platforms for one nobody here knows', () => {
+  for (const [id, own] of [['claude-sonnet-7-2', 'my-sonnet'], ['claude-sonnet-6', 'my-sonnet'], ['claude-sonnet-7-2', 'team-x']] as const) {
+    const at = (availableModels: string[]): Case => ({ settings: { user: { availableModels, modelOverrides: { [id]: own } } }, isAliasOnly: true, options: { max_tier: 'sonnet' } })
+    const sent = (...listed: string[]) => ['', ...CLOUDS.map(([name]) => name)].map(name => [name, goes(name ? on(name, at(listed)) : at(listed), { model: 'opus' })])
+    const known = ['BEDROCK', 'MANTLE', 'FOUNDRY', 'VERTEX']
+    assert.deepEqual(sent('haiku', 'opus', own), ['', ...CLOUDS.map(([name]) => name)].map(name => [name, known.includes(name) ? 'sonnet' : 'haiku']), `${id} ${own}`)
+    assert.ok(sent('haiku', 'opus', own, id).every(([, model]) => model === 'sonnet'), `${id}: listed beside it, the version opens it everywhere`)
+  }
+})
+
 test('where the lists name several versions a cloud provider\'s alias may run any of them, so Explore takes Haiku only where none is older than 5.5', () => {
   const at = (names: string[], own: string): Case => ({ ...allow(...names.map(name => own + name), 'opus'), ...US })
   const old = (names: string[], provider?: string, own = 'claude-') => made(provider ? on(provider, at(names, own)) : at(names, own)).setup.hasOldHaiku()
@@ -254,6 +298,25 @@ test('where the lists name several versions a cloud provider\'s alias may run an
     assert.deepEqual([setup.runsAs('sonnet'), setup.aliasOf('sonnet').sent], [null, null], `${provider}: nobody here knows which`)
   }
   assert.equal(old(['haiku-4-5', 'haiku-5-5']), false, 'on the Anthropic API it is the newest')
+})
+
+test('an ID is a model\'s whole one with a date in any provider\'s form, or from 4.6 on without', () => {
+  for (const id of ['claude-sonnet-4-6', 'us.anthropic.claude-sonnet-5-5', 'claude-sonnet-4-5-20250929', 'claude-sonnet-4-5@20250929']) assert.equal(isWhole(id, 'sonnet'), true, id)
+  for (const id of ['claude-sonnet-4-5', 'claude-sonnet-7', 'sonnet']) assert.equal(isWhole(id, 'sonnet'), false, id)
+})
+
+test('a conversation\'s model tells a version only where its name has one, and session_family speaks for the main one alone', () => {
+  assert.deepEqual([made({ session: 'opus' }).setup.runsAs('opus'), made({ session: 'claude-opus-7-2' }).setup.runsAs('opus')], [null, 'claude-opus-7-2'])
+  const { world } = made({ options: { session_family: 'haiku' } })
+  const own = (nested: boolean) => new Setup(world.from({ parent: 'my-gateway', nested, sessionModel: 'my-gateway' })).own()
+  assert.deepEqual([own(false), own(true)], ['haiku', null])
+})
+
+test('with the settings hooks, an alias whose override the lists may pass over counts as what that runs and as the conversation\'s model', () => {
+  const at = (availableModels: string[], modelOverrides: object, session: string): Case => ({ isAliasOnly: true, session, options: { max_tier: 'sonnet' }, settings: { user: { availableModels, modelOverrides } } })
+  const past = at(['claude-opus-7-1'], { 'claude-sonnet-7-1': 'claude-opus-7-1' }, 'claude-opus-7-1')
+  assert.match(routed(past, { model: 'opus' }).answer?.deny ?? '', /modelOverrides runs sonnet on opus, so no model runs at or under it/, 'one that only that opens is told of')
+  assert.match(routed(at(['sonnet'], { 'claude-sonnet-7-1': 'claude-haiku-7-1' }, 'claude-opus-7-1'), { model: 'sonnet' }).answer?.deny ?? '', /modelOverrides runs sonnet on opus, so no model runs at or under it/)
 })
 
 test('an alias counts as what any source\'s override of its family runs, whatever form the lists have it in and whichever version they name', () => {

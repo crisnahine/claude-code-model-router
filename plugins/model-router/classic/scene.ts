@@ -2,13 +2,13 @@
 import { join } from 'node:path'
 import type { Call } from '../hooks/core/call'
 import { isEffort } from '../hooks/core/levels'
-import { healthOf, settled } from '../hooks/core/records'
+import { healthOf, marksAt, settled } from '../hooks/core/records'
 import type { Marks } from '../hooks/core/records'
 import { Setup } from '../hooks/core/setup'
 import type { SetupInput } from '../hooks/core/setup'
 import { isDict } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
-import { worldOf } from '../hooks/core/world'
+import { serverOf, worldOf } from '../hooks/core/world'
 import type { World } from '../hooks/core/world'
 import { finder } from './agents'
 import type { Agents } from './agents'
@@ -38,17 +38,19 @@ export async function hookOf(host: Host, input: Dict, now: number): Promise<Hook
   }
 }
 
-export type Look = { machine: Awaited<ReturnType<typeof readMachine>>; world: World; setup: Setup; session: Session; marks: Marks } & Agents
+/** `server` is where its models come from, and `marks` what runs showed of them there. */
+export type Look = { machine: Awaited<ReturnType<typeof readMachine>>; world: World; setup: Setup; session: Session; server: string; marks: Marks } & Agents
 /** The router's view of this machine and session, for a call from the conversation the hook comes from. With `isSure`, the model a resumed
  *  session last ran on doesn't stand in for one that no hook has named since. */
 export async function look({ host, store, place, now, agentId, model }: Hook, isSure = false): Promise<Look> {
   const [machine, session, shared] = await Promise.all([readMachine(host, place), store.load(), store.loadShared()])
-  const marks = settled(shared.marks, now)
+  const server = serverOf(machine)
+  const marks = settled(marksAt(shared.marks, server), now)
   const world = worldOf({ ...machine, marks, now, switched: session.book.switched })
   const last = isSure && session.isResumed ? null : session.model
   const sessionModel = agentId ? last : model ?? last
   const from: SetupInput = { ...world.from({ parent: agentId ? model : sessionModel, nested: !!agentId, sessionModel }), isAliasOnly: true }
-  return { machine, world, setup: new Setup(from), session, marks, ...finder(host, place, machine.settings) }
+  return { machine, world, setup: new Setup(from), session, server, marks, ...finder(host, place, machine.settings) }
 }
 
 /** The setup with another record of what earlier runs showed. */

@@ -10,7 +10,7 @@ type Table = { kind: 'table'; head: string[]; rows: string[][]; isRight: boolean
 type Block = (Table | { kind: 'text' | 'item'; text: string }) & { isApart: boolean }
 
 const INLINE = /\*\*(.+?)\*\*|`(.+?)`/g
-const RUNS = /^(\S+)( x\d+)?$/ // a model alone in a cell, or with how often it ran
+const RUNS = /^(\S+|not reported|not a plain name)( x\d+)?$/ // a model alone in a cell, or with how often it ran, also where nobody knows it
 const [GAP, WIDEST] = [2, 100]
 
 const cellsOf = (row: string): string[] => row.replace(/^\||\|$/g, '').split('|').map(cell => cell.trim())
@@ -55,7 +55,7 @@ const textCell = (parts: Part[]): Cell => ({ pieces: [parts], least: longest(tex
 function cellOf(cell: string, look: Look): Cell {
   const runs = cell.split(', ').map(one => RUNS.exec(one))
   if (!runs.every(run => run && (familyOf(run[1]) || run[2]))) return textCell(inline(cell, look))
-  const pieces = runs.map(run => [...chip(run![1]!, look), ...(run![2] ? [{ text: run![2], dim: true as const }] : [])])
+  const pieces = runs.map(run => [...(run![1]!.includes(' ') ? [{ text: run![1]! }] : chip(run![1]!, look)), ...(run![2] ? [{ text: run![2], dim: true as const }] : [])])
   return { pieces, least: longest(pieces.map(size)) }
 }
 
@@ -75,7 +75,8 @@ function widths(rows: readonly (readonly Cell[])[], room: number): number[] | un
 
 function tableOf(kit: Kit, { head, rows, isRight }: Table, look: Look, room: number): RenderElement {
   const titles = head.map(text => textCell([{ text, dim: true }]))
-  const cells = rows.map(row => head.map((_, at) => cellOf(row[at] ?? '', look)))
+  // The first column names an agent or a level, but where its head says otherwise, and an agent can be named after a model.
+  const cells = rows.map(row => head.map((_, at) => (at || head[0] === 'Model' ? cellOf(row[at] ?? '', look) : textCell(inline(row[0] ?? '', look)))))
   const drawn = [...(head.some(Boolean) ? [titles] : []), ...cells]
   const wide = look === 'spoken' ? undefined : widths(drawn, room)
   const inside = (cell: Cell, width: number): RenderElement => (cell.pieces.length < 2 || size(inOne(cell)) <= width ? line(kit, inOne(cell), 'wrap')
@@ -84,17 +85,20 @@ function tableOf(kit: Kit, { head, rows, isRight }: Table, look: Look, room: num
     return kit.Box({ flexDirection: 'column', children: drawn.map(row => kit.Box({ columnGap: GAP, children: row.map((cell, at) =>
       kit.Box({ width: wide[at]!, flexShrink: 0, ...(isRight[at] ? { justifyContent: 'flex-end' as const } : {}), children: inside(cell, wide[at]!) })) })) })
   }
-  // Too narrow for the columns, or read out: each row is its first cell, and under it a line for each of the others, with its head.
+  // Too narrow for the columns, or read out: each row is its first cell, and under it a line for each of the others, with its head. A value
+  // that would break beside its head stands under it.
   const label = longest(head.slice(1).map(text => text.length))
+  const beside = room - label - 2 * GAP
+  const valued = (cell: Cell, title: RenderElement): RenderElement => (cell.least > beside
+    ? kit.Box({ flexDirection: 'column', paddingLeft: GAP, children: [title, kit.Box({ paddingLeft: GAP, children: inside(cell, room - 2 * GAP) })] })
+    : kit.Box({ columnGap: GAP, paddingLeft: GAP, children: [kit.Box({ width: label, flexShrink: 0, children: title }), inside(cell, beside)] }))
   return kit.Box({ flexDirection: 'column', children: cells.map(([first, ...rest]) => kit.Box({ flexDirection: 'column', children: [
-    line(kit, inOne(first!), 'wrap'),
-    ...rest.map((cell, at) => kit.Box({ columnGap: GAP, paddingLeft: GAP, children: [
-      kit.Box({ width: label, flexShrink: 0, children: line(kit, inOne(titles[at + 1]!)) }), inside(cell, room - label - 2 * GAP)] })),
+    line(kit, inOne(first!), 'wrap'), ...rest.map((cell, at) => valued(cell, line(kit, inOne(titles[at + 1]!)))),
   ] })) })
 }
 
 export function terminalAnswer(kit: Kit, text: string, look: Look, columns: number): RenderElement {
-  const room = Math.min(WIDEST, Math.max(30, columns - 6))
+  const room = Math.min(WIDEST, Math.max(12, columns - 6))
   return kit.Box({ flexDirection: 'column', paddingLeft: 2, rowGap: 0, children: [
     line(kit, [...sign(look), { text: 'Model Router', strong: true }]),
     ...blocksOf(text).map(block => kit.Box({ marginTop: block.isApart ? 1 : 0, children: block.kind === 'table' ? tableOf(kit, block, look, room)

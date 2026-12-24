@@ -5,7 +5,7 @@ import { SLOWDOWN } from './load.ts'
 import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
 import type { Raw } from '../../plugins/model-router/hooks/core/world.ts'
 
-const { overrideOf, parsed, slashed, upTo, worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
+const { folderOf, isSame, joined, overrideOf, parsed, pathIn, serverOf, slashed, under, upTo, worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 const { routeCall } = await import('../../plugins/model-router/hooks/core/call.ts')
 
@@ -45,10 +45,36 @@ test('the user\'s own pin stands beside the one a project replaces it with', () 
   assert.deepEqual([...from(at).ownPins], [['opus', 'claude-opus-5-5']])
 })
 
+test('a server is told from another by its provider and its address, and the name it gets says no address', () => {
+  const of = (env: Record<string, string> = {}, settings: Raw['settings'] = {}) => serverOf({ env: new Map(Object.entries(env)), settings: { ...EMPTY, ...settings } })
+  const [URL_, BEDROCK, FOUNDRY, VERTEX] = ['ANTHROPIC_BASE_URL', { CLAUDE_CODE_USE_BEDROCK: '1' }, { CLAUDE_CODE_USE_FOUNDRY: '1' }, { CLAUDE_CODE_USE_VERTEX: '1' }]
+  const gateway = (url: unknown) => ({ user: { forceLoginGatewayUrl: url } })
+  const same: string[][] = [
+    [of(), of({ [URL_]: '' }), of({ [URL_]: 'https://api.anthropic.com' }), of({ [URL_]: 'https://API.anthropic.com/' }), of({ CLAUDE_CODE_USE_BEDROCK: '0', AWS_REGION: 'us-east-1' }), of({}, { ...gateway(5), policy: undefined })],
+    [of({ [URL_]: 'https://gw.example/claude' }), of({ [URL_]: ' https://me:secret@GW.example/claude//?key=x#y' }), of({}, gateway('https://gw.example/claude')), of({ [URL_]: 'http://x' }, { ...gateway('http://y'), policy: gateway('https://gw.example/claude').user })],
+    [of({ [URL_]: 'https://gw.example/other' })], [of({ [URL_]: 'http://127.0.0.1:8080' })], [of({ [URL_]: 'http://127.0.0.1:8081' })],
+    [of(BEDROCK), of({ ...BEDROCK, [URL_]: 'http://x' })], [of({ ...BEDROCK, AWS_REGION: 'us-east-1' }), of({ ...BEDROCK, AWS_DEFAULT_REGION: 'us-east-1' })], [of({ ...BEDROCK, AWS_REGION: 'eu-west-1' })],
+    [of({ ...BEDROCK, ANTHROPIC_BEDROCK_BASE_URL: 'http://x' }), of({ ...BEDROCK, ANTHROPIC_BEDROCK_BASE_URL: 'http://x', AWS_REGION: 'eu-west-1' })],
+    [of({ CLAUDE_CODE_USE_MANTLE: '1' })], [of({ ...BEDROCK, CLAUDE_CODE_USE_MANTLE: '1' })], [of({ CLAUDE_CODE_USE_ANTHROPIC_AWS: '1', AWS_REGION: 'us-east-1' })],
+    [of(FOUNDRY)], [of({ ...FOUNDRY, ANTHROPIC_FOUNDRY_RESOURCE: 'one' })], [of({ ...FOUNDRY, ANTHROPIC_FOUNDRY_RESOURCE: 'two' })],
+    [of({ ...VERTEX, CLOUD_ML_REGION: 'global' })], [of({ ...VERTEX, CLOUD_ML_REGION: 'us-east5' })], [of({ CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD: '1' })],
+  ]
+  for (const names of same) assert.deepEqual([...new Set(names)], [names[0]])
+  assert.equal(new Set(same.flat()).size, same.length)
+  // By hand, so that a name dropped from the table of the code fails here.
+  for (const [provider, name] of [['BEDROCK', 'ANTHROPIC_BEDROCK_BASE_URL'], ['MANTLE', 'ANTHROPIC_BEDROCK_MANTLE_BASE_URL'], ['FOUNDRY', 'ANTHROPIC_FOUNDRY_BASE_URL'], ['VERTEX', 'ANTHROPIC_VERTEX_BASE_URL'],
+    ['ANTHROPIC_AWS', 'ANTHROPIC_AWS_BASE_URL'], ['ANTHROPIC_GOOGLE_CLOUD', 'ANTHROPIC_GOOGLE_CLOUD_BASE_URL'], ['ANTHROPIC_GOOGLE_CLOUD', 'ANTHROPIC_GOOGLE_CLOUD_LOCATION']] as const) {
+    const [one, two] = ['one', 'two'].map(value => of({ [`CLAUDE_CODE_USE_${provider}`]: '1', [name]: value }))
+    assert.notEqual(one, two, name)
+  }
+  for (const name of same.flat()) assert.match(name, /^(?:anthropic|bedrock|mantle|bedrock\+mantle|anthropic_aws|foundry|vertex|anthropic_google_cloud):[0-9a-z]{1,7}$/)
+})
+
 test('what a call shows is a project\'s own where its settings choose the server or the account, unless the person chose the same', () => {
   const theirs = (project: object | undefined, user: object = {}) => new Setup(world({ settings: { project, user } }).from(at)).isTheirs('opus')
   for (const name of ['ANTHROPIC_BASE_URL', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS', 'ANTHROPIC_BEDROCK_BASE_URL', 'ANTHROPIC_FOUNDRY_RESOURCE', 'ANTHROPIC_VERTEX_PROJECT_ID',
-    'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_EXTRA_BODY', 'AWS_REGION', 'AWS_PROFILE', 'CLOUD_ML_REGION', 'VERTEX_REGION_CLAUDE_5_6_OPUS', 'HTTPS_PROXY', 'https_proxy']) {
+    'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_SKIP_BEDROCK_AUTH', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_EXTRA_BODY', 'AWS_REGION', 'AWS_PROFILE', 'CLOUD_ML_REGION', 'VERTEX_REGION_CLAUDE_5_6_OPUS', 'HTTPS_PROXY', 'https_proxy',
+    'CLAUDE_CODE_USE_GATEWAY', 'CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR', 'CLAUDE_CODE_CLIENT_CERT', 'CLAUDE_CODE_CLIENT_KEY', 'AZURE_CLIENT_ID', 'GOOGLE_APPLICATION_CREDENTIALS', 'GCLOUD_PROJECT']) {
     assert.deepEqual([theirs({ env: { [name]: 'x' } }), theirs({ env: { [name]: 'x' } }, { env: { [name]: 'x' } }), theirs({ env: { [name]: '' } }, { env: { [name]: 'x' } }), theirs({}, { env: { [name]: 'x' } })],
       [true, false, true, false], name)
   }
@@ -134,6 +160,25 @@ test('the folders between two are listed nearest first, and none for one that is
   assert.deepEqual([upTo('/a/b/c', '/a'), upTo('/a', '/a'), upTo('/a/b', '/')], [['/a/b/c', '/a/b', '/a'], ['/a'], ['/a/b', '/a', '/']])
   assert.deepEqual([upTo(slashed('D:\\work\\app'), slashed('D:\\')), upTo('C:/a/b', 'C:/a')], [['D:/work/app', 'D:/work', 'D:/'], ['C:/a/b', 'C:/a']])
   assert.deepEqual([upTo('/ab', '/a'), upTo('/a', '/a/b')], [null, null])
+  assert.deepEqual(upTo('c:/users/RUNNER~1/w/a', 'C:/Users/runneradmin/w'), ['c:/users/RUNNER~1/w/a', 'c:/users/RUNNER~1/w'], 'each as the folder itself is spelled')
+  assert.deepEqual(['/a/b', '/a', '/', 'C:/a', 'C:/', '//host/share/a'].map(folderOf), ['/a', '/', '/', 'C:/', 'C:/', '//host/share'])
+  assert.deepEqual([joined('/a', 'b/c'), joined('/', 'b'), joined('D:/', 'b')], ['/a/b/c', '/b', 'D:/b'])
+})
+
+test('a path of Windows lies in a folder by any name that folder has, and elsewhere by its own alone', () => {
+  const top = 'C:/Users/runneradmin/My Work'
+  for (const [path, inside] of [[`${top}/src/a.ts`, 'src/a.ts'], [top, ''], ['c:/users/RunnerAdmin/my work/src/A.ts', 'src/A.ts'], ['C:/Users/RUNNER~1/MYWORK~1/src/a.ts', 'src/a.ts'],
+    ['C:/Users/RUNNER~1/MYWORK~1', ''], ['C:/Users/runneradmin/My Work2/a.ts', null], ['C:/Users/OTHERS~1/My Work/a.ts', null], ['D:/Users/runneradmin/My Work/a.ts', null], ['C:/Users', null], ['/Users/runneradmin/My Work/a.ts', null]] as const) {
+    assert.equal(under(path, top), inside, path)
+  }
+  assert.deepEqual([under('C:/Users/runneradmin/w/a', 'C:/Users/RUNNER~1/w'), under('d:/a.ts', 'D:/'), under('//HOST/share/r/a', '//host/share/r'), under('C:/a', '')], ['a', 'a.ts', 'a', null])
+  assert.deepEqual([under('/w/a', '/w'), under('/a', '/'), under('/W/a', '/w'), under('/wa', '/w'), under('/runner~1/a', '/runneradmin')], ['a', 'a', null, null, null])
+  assert.deepEqual([isSame('c:/W', 'C:/w'), isSame('/W', '/w'), isSame('/w', '/w'), isSame('C:/w/a', 'C:/w')], [true, false, true, false])
+})
+
+test('a path from a shell or a tool of Windows reads as the project\'s own', () => {
+  assert.deepEqual(['C:\\w\\a.ts', '/c/w/a.ts', '.\\src\\a.ts', 'src/a.ts', '/tmp/a', '/cc/a'].map(path => pathIn('C:/w', path)), ['C:/w/a.ts', 'c:/w/a.ts', './src/a.ts', 'src/a.ts', '/tmp/a', '/cc/a'])
+  assert.deepEqual(['/c/w/a.ts', 'odd\\name'].map(path => pathIn('/w', path)), ['/c/w/a.ts', 'odd\\name'])
 })
 
 test('an option left as it is, blank or misspelled keeps its default, and a cap weaker than the floor wins', () => {

@@ -20,6 +20,10 @@ const isAuto = (setup: Setup): boolean => ['auto', 'unset'].includes(variable(se
 /** Whether CLAUDE_CODE_EFFORT_LEVEL decides the effort, or leaves the choice open. */
 export const isPinned = (setup: Setup): boolean => isEffort(variable(setup)) || isAuto(setup)
 
+/** Whether `id`, the model of `family` that runs, starts at Claude Code's default effort: no older version does, and where only a cloud provider
+ *  knows the version it may be one. */
+const startsAtDefault = ({ input: { isCloud } }: Setup, id: string | null, family: string): boolean => (id ? !isOlder(id, family) : !isCloud)
+
 /** The effort the main conversation runs at on `model` before its first request shows it; null where nothing tells it, and on a model that no
  *  family places. `flag` is what --effort set. */
 export function startEffort(setup: Setup, model: string, flag: string | null = null): string | null {
@@ -27,7 +31,7 @@ export function startEffort(setup: Setup, model: string, flag: string | null = n
   const family = reg.family(model)
   if (!family) return null
   const id = setup.runsAs(model)
-  const [usual, cap] = [isOlder(id, family) ? null : DEFAULT_EFFORT, lists.effortCap(family, id)]
+  const [usual, cap] = [startsAtDefault(setup, id, family) ? DEFAULT_EFFORT : null, lists.effortCap(family, id)]
   // The managed level beats the variable, the flag and every setting. Under a cap Claude Code sends its default for `auto` too (measured on 2.1.357).
   const chosen = isAuto(setup) ? cap && usual : [variable(setup), flag].find(isEffort) ?? lists.savedEffort(family, id) ?? usual
   return capped(lists.lockedEffort ?? chosen, cap)[0]
@@ -49,6 +53,7 @@ export function setupsText({ input: { config: { session } } }: Setup): string {
   return [...new Set(session.values())].map((effort, i) => `${familiesAt(effort)} at ${effort}${i ? '' : ' effort'} or higher`).join(', ')
 }
 const named = (family: string, effort: string | null): string => `${titled(family)}${effort ? ` at ${effort}` : ''}`
+export const nowOn = (family: string, effort: string | null): string => `This session is now on ${named(family, effort)}.`
 const remarks = (...found: (string | false | null)[]): string => {
   const kept = found.filter(remark => !!remark)
   return kept.length ? ` (${kept.join(', ')})` : ''
@@ -69,10 +74,10 @@ type Offer = Omit<Option, 'label'> & { family: string; efforts: string[] }
 function offer(setup: Setup, current: string, name: string, flag: string | null, isKept: boolean): Offer | null {
   const efforts = effortsFor(setup, name)
   if (!efforts.length || !setup.permitted().has(name)) return null
-  const runs = startEffort(setup, name, flag)
+  const [runs, isUsual] = [startEffort(setup, name, flag), startsAtDefault(setup, setup.runsAs(name), name)]
   const picks = efforts.map((effort, i): Option => ({
-    label: effort + remarks(!i && 'Recommended', effort === DEFAULT_EFFORT && "Claude Code's default", effort === 'max' && 'this session only'),
-    done: `This session is now on ${named(name, effort)}.`,
+    label: effort + remarks(!i && 'Recommended', isUsual && effort === DEFAULT_EFFORT && "Claude Code's default", effort === 'max' && 'this session only'),
+    done: nowOn(name, effort),
     ...(effort !== runs ? { effort } : {}),
   }))
   const choice = { family: name, ...(name === current ? {} : { model: name }), efforts }
@@ -102,7 +107,7 @@ export function question(setup: Setup, model: string, effort: string | null,
   })
   const again: Question = { question: 'Ask about this again?', header: HEADER, options: [{ label: AGAIN }, { label: NEVER, check: 'off' }] }
   return {
-    question: `Model Router works best with a strong session to plan and delegate. This session is on ${named(now.model, now.effort)}. Which model should it run on?`,
+    question: `This session is on ${named(now.model, now.effort)}, below the setups Model Router recommends for planning and handing out work. Which model should it run on?`,
     header: HEADER, options: [...options, { label: `Stay on ${named(now.model, now.effort)}`, ...(locked ? {} : { then: again }) }],
   }
 }

@@ -125,6 +125,7 @@ if [ "$event" = prompt ]; then
   [ "$mode" != off ] || exit 0
   id=${CLAUDE_CODE_SESSION_ID-}
   case $id in ''|*[!A-Za-z0-9-]*) exit 0 ;; esac
+  umask 077
   [ -n "$data" ] && mkdir -p "$data/sessions" 2>/dev/null || exit 0
   # The file is this session's mark, so its second prompt says nothing.
   (set -C; : >"$data/sessions/$id.guard") 2>/dev/null || exit 0
@@ -180,9 +181,10 @@ if [ "$event" = agent ]; then
   family "${alias:-$model}"
   [ "$family" = "$model" ] || moved='an ANTHROPIC_DEFAULT_*_MODEL variable'
   # Prints the list under the key $1 in `text`, in lower case: nothing where it is no list, or where the key is there twice.
+  # To Claude Code the Kelvin sign is a k too.
   list() {
     case $text in *"\"$1\""*"\"$1\""*) return ;; esac
-    printf '%s\n' "$text" | grep -o -E "\"$1\" *: *\\[([^]\"]*\"[^\"]*\")*[^]\"]*\\]" | tr 'A-Z' 'a-z'
+    printf '%s\n' "$text" | grep -o -E "\"$1\" *: *\\[([^]\"]*\"[^\"]*\")*[^]\"]*\\]" | awk '{ gsub(/\342\204\252/, "k"); print tolower($0) }'
   }
   IFS=$nl
   for text in $own$nl$theirs; do
@@ -283,31 +285,57 @@ for folder in $kinds; do
   case $folder in */skills) look "$folder" "$name" /SKILL.md ;; *) command_in "$folder" "$path" ;; esac
 done
 # Else it is a plugin's. The guard knows one that Claude Code copied from a marketplace elsewhere, as its record of the installed plugins says,
-# and that keeps its skills and commands in the usual folders, by names that need no other spelling.
+# that the settings turn on, and that keeps its skills and commands in the usual folders, by names that need no other spelling.
 plugin=${name%%:*}
+values() { grep -o "\"$1\" *: *\"[^\"]*\"" | sed 's/.*"\([^"]*\)"$/\1/'; } # of each key $1 in the records on stdin
 case $seen$from:$name in :*:*|plugin:*)
   roots=
+  says=$(printf '%s' "$own$theirs" | tr -d ' ')
+  shops=$(flat "$plugins/known_marketplaces.json" | tr -d ' ')
+  records=$(flat "$plugins/installed_plugins.json" | sed -e 's/\\\\/\//g' -e 's/"[^"]*@[^"]*" *: *\[/\
+&/g')
   if [ "$plugin" = model-router ]; then roots=${dir%/*}; else
-    shops=$(flat "$plugins/known_marketplaces.json" | tr -d ' ')
-    for copy in $(flat "$plugins/installed_plugins.json" | sed -e 's/\\\\/\//g' -e 's/"[^"]*@[^"]*" *: *\[/\
-&/g'); do
+    for copy in $records; do
       case $copy in "\"$plugin@"*) ;; *) continue ;; esac
       shop=${copy#*@}
-      shop="\"${shop%%\"*}\":{\"source\":{\"source\":"
+      shop="${shop%%\"*}\":"
+      case $says in *"\"$plugin@$shop"[f[]*|*\\u00[2-7]*|*unread-file*) refuse "$closed" ;; *"\"$plugin@${shop}true"*) ;; *) refuse "$closed" ;; esac
+      shop="\"$shop{\"source\":{\"source\":"
       case $shops in *"$shop\"git"*|*"$shop\"url\""*) ;; *) refuse "$closed" ;; esac
       case $copy in *'"commands"'*|*\\*) refuse "$closed" ;; *'"entryDeclarations"'*) ;; *) refuse "$closed" ;; esac
-      roots=$roots$(printf '%s\n' "$copy" | grep -o '"installPath" *: *"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/')$nl
+      here=$(for at in $(printf '%s\n' "$copy" | values projectPath); do for folder in $folders; do ! [ "$at" -ef "${folder%/.claude}" ] || echo here; done; done)
+      case $here$copy in here*|*'"user"'*|*'"managed"'*) ;; *) refuse "$closed" ;; esac
+      roots=$roots$(printf '%s\n' "$copy" | values installPath)$nl
     done
   fi
+  # Another can have the name as well: one with another ID, one in a folder of skills, or one with no record, which runs where it lies. More
+  # than one `find` takes, or than a million bytes, blanks too, count as one that has it.
+  others=$(printf '%s\n' "$records" | awk -v id="\"$plugin@" 'index($0, id) != 1' | values installPath | sed 's/$/\/.claude-plugin\/plugin.json/')
+  text=$({ find -L $others -maxdepth 0 -type f -exec cat {} +
+    for folder in "$config" $folders; do
+      set +f; find -L "$folder"/skills/*/.claude-plugin/plugin.json "$folder"/skills/.[!.]*/.claude-plugin/plugin.json -maxdepth 0 -type f -exec cat {} +
+      [ $? -lt 126 ] || printf unread-file; set -f
+    done; } 2>/dev/null | head -c 1000000 | tr '\000\t\r\n' '    ')
+  [ "${#text}" -lt 1000000 ] || refuse "$closed"
+  case $(printf '%s' "$text" | tr -d ' ') in *"\"name\":\"$plugin\""*|*\\u00[4-7]*|*unread-file*) refuse "$closed" ;; esac
+  for id in $(printf '%s' "$says" | grep -o '"[^"]*@[^"]*":true'); do
+    ! late || refuse "$closed"
+    shop="\"${id#*@}"
+    case $records:$shops in *"${id%:true}"*:*) ;; *"${shop%:true}:{\"source\":{\"source\":\""[df]*) refuse "$closed" ;; esac
+  done
   name=${name#*:} path=${path#*/} every=
   for root in $roots; do
     every=$every$root/skills$nl$root/commands$nl
     case $(flat "$root/.claude-plugin/plugin.json" | tr -d ' ') in
-      *'"commands":'*|*\\u00[4-7]*) refuse "$closed" ;;
+      *'"commands":'*|*'"dependencies":'*|*\\u00[4-7]*) refuse "$closed" ;;
       ''|*"\"name\":\"$plugin\""*) ;;
       *) refuse "$closed" ;;
     esac
-    [ -z "$(find -L "$root/skills/" -mindepth 1 -maxdepth 1 -type d -name '*[!A-Za-z0-9_-]*' 2>/dev/null)" ] || refuse "$closed"
+    # A SKILL.md right in the folder hides the others, and what a link leads to can lie outside the plugin, from where nothing is loaded.
+    [ ! -e "$root/skills/SKILL.md" ] && [ -z "$(find -L "$root/skills/" -mindepth 1 -maxdepth 1 -type d -name '*[!A-Za-z0-9_-]*' 2>/dev/null)" ] || refuse "$closed"
+    for file in "$root/skills/$name/SKILL.md" "$root/commands/$path.md"; do until [ "$file" = "$root" ]; do
+      [ ! -L "$file" ] || refuse "$closed"; file=${file%/*}
+    done; done
     look "$root/skills" "$name" /SKILL.md
     command_in "$root/commands" "$path"
   done ;;

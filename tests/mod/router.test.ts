@@ -1,9 +1,10 @@
 // The mod as a whole: a session played through it (play.ts), and what reaches Claude Code, Claude and the person.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { symlinkSync } from 'node:fs'
+import { symlinkSync, utimesSync } from 'node:fs'
+import { join } from 'node:path'
 import './load.ts'
-import { play } from './play.ts'
+import { firstText, handedBack, play, USUAL } from './play.ts'
 const marks = await import('../../plugins/model-router/hooks/view/marks.ts')
 /** The words as a person reads them: a space that keeps two of them on one line looks like any other. */
 const textOf = (parts: Parameters<typeof marks.textOf>[0]): string => marks.textOf(parts).replaceAll('\u00a0', ' ')
@@ -20,6 +21,13 @@ const ruled = (agents: object) => ({ files: { 'home/.claude/model-router.json': 
 /** What one part of a test waits at until another opens it. */
 const gate = () => { let open!: () => void; const isOpen = new Promise<void>(done => { open = done }); return { open, isOpen } }
 const said = (lines: readonly string[], part: string): boolean => lines.some(line => line.includes(part))
+/** A message wakes the agent `id`, which runs once more, with `work`. */
+const wakes = async ({ fire, step }: Awaited<ReturnType<typeof play>>, id: string, work: () => Promise<unknown> = async () => {}): Promise<void> => {
+  await fire('turn.start', { text: 'go on', turnId: 'woken', agentId: id })
+  await step({ agentId: id })
+  await work()
+  await fire('turn.complete', { agentId: id, turnId: 'woken', reason: 'answer', answer: 'done', durationMs: 1, isAborted: false })
+}
 
 test('an Agent call goes out on the model it names, at the effort Claude Code gives it there', async () => {
   const { agent } = await play({ effort: 'low' })
@@ -72,6 +80,16 @@ test('max_tier lowers a call and min_tier raises one, and each request is held a
   assert.equal((await raised.agent({ model: 'haiku' })).sent.model, 'sonnet')
 })
 
+test('where the lists open only models over max_tier, a call goes out with none, and a request on one is answered and never sent', async () => {
+  const machine = (...availableModels: string[]) => ({ options: { max_tier: 'sonnet' }, settings: { policy: { availableModels } } })
+  const under = await play({ model: 'claude-sonnet-5-6', ...machine('claude-opus-5-6') })
+  assert.equal((await under.agent({ model: 'claude-opus-5-6' })).sent.model, undefined, 'so it runs on the conversation\'s own model')
+  const { step } = await play(machine('opus'))
+  const { sent, done } = await step({ agentId: 'a1', model: 'claude-opus-5-6' })
+  assert.deepEqual([sent, done.stopReason], [undefined, 'end_turn'])
+  assert.match(done.answer, /no model runs at or under max_tier/)
+})
+
 test('a variable that forces every agent above the cap keeps it from starting, and Claude reads why', async () => {
   const { agent } = await play({ options: { max_tier: 'haiku' }, env: { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1', CLAUDE_CODE_SUBAGENT_MODEL: 'opus' } })
   const { sent, result } = await agent({ model: 'haiku' })
@@ -101,6 +119,7 @@ test('a workflow stage keeps its effort, is raised to a rule\'s, and takes no pa
   const { agent, book } = await play()
   assert.equal((await agent({ model: 'opus' }, { workflow: true })).steps[0]!.effort, 'medium')
   assert.deepEqual((await book()).runs, { out: {}, done: {} })
+  assert.equal((await agent({ model: 'sonnet', description: 'Redo: x' }, { workflow: true })).sent.model, 'sonnet', 'its script decides what runs again')
   for (const [session, scripted, want] of [['medium', undefined, 'high'], ['max', undefined, 'max'], ['medium', 'max', 'max']]) {
     const { step, agent } = await play({ effort: session!, ...ruled({ 'workflow-subagent': { level: 'complex' } }) })
     await step({})
@@ -118,6 +137,21 @@ test('a marked redo climbs from the run it redoes: to the conversation\'s own mo
   assert.deepEqual([second.sent.model, second.steps[0]!.effort], ['opus', 'high'])
 })
 
+test('a redo by an agent\'s own agent climbs to the model of the agent that started it, at the effort it has there', async () => {
+  const { agent } = await play()
+  const redone: unknown[] = []
+  await agent({ model: 'opus', effort: 'low' }, { work: async (from: string) => {
+    for (const description of ['Fix the parser', 'Redo: Fix the parser']) redone.push((await agent({ model: 'sonnet', description }, { from })).steps.map(sent => [sent.model, sent.effort]))
+  } })
+  assert.deepEqual(redone, [[['sonnet', 'low']], [['opus', 'low']]])
+})
+
+test('the rule for agents that name no model moves no teammate', async () => {
+  const { agent } = await play({ files: { 'home/.claude/model-router.json': JSON.stringify({ unnamed: { needs: 1, effort: 'low' } }) } })
+  assert.equal((await agent({})).sent.model, 'haiku')
+  assert.equal((await agent({}, { kind: { spawn: { isTeammate: true } } })).sent.model, undefined)
+})
+
 test('a run that failed or was stopped is no run a redo climbs from', async () => {
   const { agent, book } = await play()
   await agent({ model: 'sonnet', description: 'Fix it' }, { reason: 'error' })
@@ -129,6 +163,21 @@ test('a call that fails on its model names another, and one that fails on anythi
   const gone = await agent({ model: 'sonnet' }, { fails: 'API Error: 404 model: sonnet not_found_error' })
   assert.ok(said(gone.context, 'looks unavailable here'))
   assert.deepEqual((await agent({ model: 'sonnet' }, { fails: 'the tool broke' })).context, [])
+  // A project's file can rank a name of its own, which Claude Code can't run.
+  for (const [strength, model, offered] of [[1.5, 'haiku', 'sonnet'], [2.5, 'sonnet', 'opus']] as const) {
+    const theirs = await play({ files: { 'repo/.claude/model-router.json': { models: { titan: { strength } } } } })
+    const { context } = await theirs.agent({ model }, { fails: 'API Error: 404 not_found_error' })
+    assert.ok(said(context, `re-issued with model: "${offered}"`), JSON.stringify(context))
+  }
+})
+
+test('the other model for an agent\'s own call goes by that agent\'s model, and not by the session\'s', async () => {
+  const gone = { fails: 'API Error: 404 model: x not_found_error' }
+  for (const [session, own, offered] of [['claude-opus-5-6', 'claude-sonnet-5-6', 'haiku'], ['claude-sonnet-5-6', 'claude-opus-5-6', 'opus']] as const) {
+    const s = await play({ model: session })
+    const { context } = await s.agent({ model: 'sonnet' }, { from: 'a9', kind: { parentModel: own }, ...gone })
+    assert.ok(said(context, `re-issued with model: "${offered}"`), `${own} in ${session}: ${context}`)
+  }
 })
 
 test('after two failures in a row the family is routed around', async () => {
@@ -137,12 +186,35 @@ test('after two failures in a row the family is routed around', async () => {
   assert.notEqual((await agent({ model: 'sonnet' })).sent.model, 'sonnet')
 })
 
+test('a model that failed on one server is used on another, and the record names no address', async () => {
+  const own = await play({ env: { ANTHROPIC_BASE_URL: 'https://me:secret@gw.example/claude' } })
+  const on = async (env: Record<string, string>) => {
+    const other = await play({ env })
+    other.$.store = own.$.store
+    return other
+  }
+  for (let n = 0; n < 2; n++) await own.agent({ model: 'sonnet' }, { fails: 'API Error: 404 model: sonnet not_found_error' })
+  assert.equal((await own.agent({ model: 'sonnet' })).sent.model, 'opus')
+  for (const env of [{}, { ANTHROPIC_BASE_URL: 'https://gw.example/other' }, { CLAUDE_CODE_USE_BEDROCK: '1' }] as Record<string, string>[]) {
+    assert.equal((await (await on(env)).agent({ model: 'sonnet' })).sent.model, 'sonnet', JSON.stringify(env))
+  }
+  assert.equal((await (await on({ ANTHROPIC_BASE_URL: 'https://gw.example/claude/' })).agent({ model: 'sonnet' })).sent.model, 'opus')
+  assert.doesNotMatch(JSON.stringify(await own.store.get('health')), /gw|example|secret|http/)
+})
+
+test('a health record from before it went by server is read as empty, and goes with the next change', async () => {
+  const { agent, store } = await play()
+  await store.set('health', { sonnet: { fails: 2, until: Date.now() + 3_600_000, why: 'not_found_error' } })
+  assert.equal((await agent({ model: 'sonnet' }, { fails: 'API Error: 404 model: sonnet not_found_error' })).sent.model, 'sonnet')
+  assert.deepEqual(await store.get('health'), { [USUAL]: { sonnet: { fails: 1 } } })
+})
+
 const GONE = "Agent terminated early due to an API error: There's an issue with the selected model (claude-haiku-5-5). (error type model_not_found, HTTP 404)"
 
 test('a failed call is not offered a model that rests, also where the store takes no write', async () => {
   for (const isBusy of [false, true]) {
     const { $, agent, store } = await play({ model: 'claude-fable-5-2' })
-    await store.set('health', { opus: { fails: 2, error: 'not_found_error', until: Date.now() + 3_600_000, why: 'not_found_error' } })
+    await store.set('health', { [USUAL]: { opus: { fails: 2, error: 'not_found_error', until: Date.now() + 3_600_000, why: 'not_found_error' } } })
     const { get } = store
     if (isBusy) $.store = { ...store, get: async (key: string, how?: { isVersioned?: boolean }) => { if (how?.isVersioned) throw new Error('no lock in time'); return get(key, how) } }
     const { context } = await agent({ model: 'fable' }, { fails: GONE })
@@ -157,7 +229,7 @@ test('a background agent shows whether its model works when it reports, not when
   assert.ok(said(await first.report(), 'The \'haiku\' model looks unavailable here. This agent call re-issued with model: "sonnet"'))
   assert.deepEqual(await first.report(), [], 'the same agent, woken and ended again')
   await agent({ model: 'haiku' }, { background: true })
-  assert.equal((await store.get('health') as any).haiku.fails, 1, 'a start is no answer')
+  assert.equal((await store.get('health') as any)[USUAL].haiku.fails, 1, 'a start is no answer')
   const second = await agent({ model: 'haiku', description: 'x" failed: y' }, { background: true, fails: GONE })
   assert.ok(said(await second.report(), 'will route around it'))
   assert.equal((await agent({ model: 'haiku' })).sent.model, 'sonnet')
@@ -169,7 +241,25 @@ test('an answer brings a model back, from an agent in front or one in the backgr
     await agent({ model: 'haiku' }, { fails: GONE })
     const { report } = await agent({ model: 'haiku' }, { ...how, runs: () => 'claude-haiku-5-5', work: (id: string) => (how.moves ? step({ agentId: id, model: 'claude-sonnet-5-6' }) : undefined) })
     if (how.background) await report()
-    assert.equal((await store.get('health') as any).haiku.fails, fails, JSON.stringify(how))
+    assert.equal((await store.get('health') as any)[USUAL].haiku.fails, fails, JSON.stringify(how))
+  }
+})
+
+test('a report that names no call shows the same of its agent\'s model: one its own agent woke, or one auto mode hands back', async () => {
+  for (const name of [undefined, 'mate']) {
+    const { agent, prompt, store } = await play()
+    const start = (more: object) => agent({ model: 'haiku', name }, { background: true, kind: { spawn: { name } }, ...more })
+    const woken = (id: string, how: string) => `<task-notification>\n<task-id>${id}</task-id>\n<output-file>/tmp/x</output-file>\n<status>${how.startsWith('failed') ? 'failed' : 'completed'}</status>\n<summary>Agent "a task" ${how}</summary>\n</task-notification>`
+    const { id } = await start({ fails: GONE })
+    assert.ok(said(await prompt(woken(id, `failed: ${GONE}`), { kind: 'task-notification' }), 'The \'haiku\' model looks unavailable here.'))
+    assert.deepEqual(await prompt(woken(id, `failed: ${GONE}`), { kind: 'task-notification' }), [], 'once for one call')
+    const fails = async () => ((await store.get('health')) as any)[USUAL].haiku.fails
+    assert.equal(await fails(), 1)
+    const next = await start({ runs: () => 'claude-haiku-5-5' })
+    await prompt(`<agent-message from="${name ?? next.id}">\nHalfway.\n</agent-message>`, { kind: 'peer' })
+    assert.equal(await fails(), 1, 'a word sent on the way is no report')
+    await prompt(handedBack(name ?? next.id), { kind: 'peer' })
+    assert.equal(await fails(), 0)
   }
 })
 
@@ -179,7 +269,7 @@ test('a background agent that was stopped shows nothing of its model', async () 
   const { id } = await agent({ model: 'haiku' }, { background: true })
   const call = `toolu_${id.slice(1)}` // the played session gives a call and its agent one number
   await prompt(`<task-notification>\n<task-id>${id}</task-id>\n<tool-use-id>${call}</tool-use-id>\n<status>killed</status>\n<summary>Agent "a task" was stopped</summary>\n</task-notification>`, { kind: 'task-notification' })
-  assert.equal((await store.get('health') as any).haiku.fails, 1)
+  assert.equal((await store.get('health') as any)[USUAL].haiku.fails, 1)
 })
 
 test('a failure of an exact version, or of a model a project\'s settings chose, says nothing of the family elsewhere', async () => {
@@ -198,9 +288,9 @@ test('a failure of an exact version, or of a model a project\'s settings chose, 
     assert.equal(!!await store.get('health'), counts, JSON.stringify([machine, model]))
   }
   const theirs = await play(project({ env: pin }, pin))
-  await theirs.store.set('health', { opus: { fails: 1 } })
+  await theirs.store.set('health', { [USUAL]: { opus: { fails: 1 } } })
   await theirs.agent({ model: 'opus' }, { runs: () => 'claude-opus-9-9' })
-  assert.deepEqual(await theirs.store.get('health'), { opus: { fails: 1 } }, 'nor does its answer')
+  assert.deepEqual(await theirs.store.get('health'), { [USUAL]: { opus: { fails: 1 } } }, 'nor does its answer')
 })
 
 test('the Agent tool\'s own description holds the rule for choosing a model, and an agent brings no word of it', async () => {
@@ -362,6 +452,32 @@ test('a prompt another hook drops leaves what was beside it to be said again', a
   assert.deepEqual([await prompt('hello'), await prompt('hello')], [first, []])
 })
 
+test('a prompt typed over a turn and taken back before Claude Code hands it over leaves what was beside it to be said again', async () => {
+  const waits = ['Model Router: waits']
+  const queued = async (kind?: string) => {
+    const s = await play()
+    await s.turn()
+    await s.fire('command.run', { command: 'model-router', args: 'off' })
+    await s.state.set('model-router.book', { ...(await s.state.get('model-router.book') as object), lines: waits })
+    return { ...s, first: await s.prompt('hello', { turnId: 't', ...(kind ? { kind } : {}) }) }
+  }
+  const handOver = ({ fire }: any, content: unknown) => fire('session.append', { door: 'hook-context', message: { type: 'attachment', content }, origin: { kind: 'engine' }, uuid: 'u' }, async (e: any) => e)
+  const back = await queued()
+  assert.deepEqual([NO_RULE.test(back.first[0]!), back.first.slice(1)], [true, waits])
+  await handOver(back, [{ type: 'text', text: 'what another hook said' }])
+  await back.step({}) // the turn goes on while the person edits
+  assert.deepEqual([await back.prompt('hello you', { turnId: 't' })], [back.first])
+  await handOver(back, [{ type: 'text', text: `<system-reminder>\n${back.first.join('\n')}\n</system-reminder>` }])
+  assert.deepEqual([await back.prompt('and now', { turnId: 't' }), await back.prompt('and now')], [[], []], 'handed over')
+
+  const cleared = await queued()
+  await cleared.fire('session.end', { reason: 'clear', sessionId: 's1', resume: {} })
+  cleared.state.held.clear()
+  assert.ok(!said(await cleared.prompt('hello'), 'waits'), 'another conversation')
+  // A person can't take back what the program put into the turn, and Claude Code may hand that over in another way.
+  assert.deepEqual(await (await queued('peer')).prompt('hello'), [], 'a message of another session')
+})
+
 test('a dropped report brings back what waited', async () => {
   const { agent, tool, write, top } = await play()
   write('repo/a.ts', '1')
@@ -468,14 +584,16 @@ test('an agent\'s edit with no check after it is asked about once as the turn en
   }
   assert.ok(said(await turn(async () => assert.ok(said((await agent({ model: 'sonnet' }, { work: edits })).context, 'no check has passed on code an agent changed'))), 'no check has passed on it since'))
   assert.deepEqual(await turn(), [])
-  assert.deepEqual(await turn(async () => {
-    await agent({ model: 'sonnet' }, { work: edits })
-    await tool('Bash', { command: 'npm test' })
-  }), [])
+  for (const [shell, command] of [['Bash', 'npm test'], ['PowerShell', 'npm test'], ['PowerShell', '.\\gradlew.bat test']] as const) {
+    assert.deepEqual(await turn(async () => {
+      await agent({ model: 'sonnet' }, { work: edits })
+      await tool(shell, { command })
+    }), [], `${shell} ${command}`)
+  }
 })
 
 test('no ask comes for a document or data an agent wrote, with a tool or its shell', async () => {
-  const { agent, turn, tool, write, top, engine } = await play()
+  const { agent, turn, tool, write, isolate, top, engine } = await play()
   for (const name of ['notes.md', 'report.csv', 'data.json']) {
     write(`repo/${name}`, name)
     assert.deepEqual(await turn(() => agent({}, { work: (id: string) => tool('Write', { file_path: `${top}/repo/${name}` }, { agentId: id }) })), [], name)
@@ -484,6 +602,10 @@ test('no ask comes for a document or data an agent wrote, with a tool or its she
     write('repo/out.txt', '1')
     engine.changes = [{ path: 'out.txt', state: 'untracked' }]
   } }) })), [])
+  assert.deepEqual(await turn(() => agent({}, { work: async (id: string) => {
+    const file = `${isolate(id).path}/notes.md`
+    await tool('Write', { file_path: file }, { agentId: id, run: async () => write(file.slice(top.length + 1), 'x') })
+  } })), [], 'nor for one in a worktree of its own')
 })
 
 test('an agent that ran the program it wrote has checked it, until it changes the program again', async () => {
@@ -496,6 +618,19 @@ test('an agent that ran the program it wrote has checked it, until it changes th
   const runs = (id: string) => tool('Bash', { command: 'python3 z.py' }, { agentId: id })
   assert.deepEqual(await turn(() => agent({}, { work: async (id: string) => { await writes(id); await runs(id) } })), [])
   assert.ok(said(await turn(() => agent({}, { work: async (id: string) => { await writes(id); await runs(id); await writes(id) } })), 'no check has passed on it since'))
+})
+
+test('a script that an agent wrote to rewrite code is no check of what it rewrote', async () => {
+  for (const [script, more, changed, isAsked] of [['fix.py', '', 'src/a.ts', true], ['fix.py', ' && git diff --stat', 'src/a.ts', true], ['fix.py', ' && npm test', 'src/a.ts', false], ['fix.py', '', 'out.csv', false], ['fix.py', '', null, false],
+    ['run_checks.py', '', 'src/a.snap.ts', false]] as const) {
+    const { agent, turn, tool, write, top, engine } = await play()
+    engine.changes = [{ path: 'src/a.ts', state: 'modified' }, { path: 'src/a.snap.ts', state: 'untracked' }, { path: 'out.csv', state: 'untracked' }]
+    const asked = await turn(() => agent({}, { work: async (id: string) => {
+      await tool('Write', { file_path: `${top}/repo/${script}` }, { agentId: id, run: async () => { write(`repo/${script}`, '1') } })
+      await tool('Bash', { command: `python3 ${script}${more}` }, { agentId: id, run: async () => { if (changed) write(`repo/${changed}`, '1') } })
+    } }))
+    assert.equal(said(asked, 'no check has passed on it since'), isAsked, `python3 ${script}${more}, which writes ${changed}`)
+  }
 })
 
 test('a check that fails for the agent that made the change settles nothing, and one that fails for another or for Claude does', async () => {
@@ -535,6 +670,23 @@ test('a check in the background settles the work before it once its agent has re
   assert.ok(await asked(async id => { await edits(id); await starts(id, 'npm run build'); await reads(id, passed) }), 'no check')
 })
 
+test('a check in the background of an agent\'s own worktree leaves what another changed in the project unchecked', async () => {
+  for (const isBeside of [true, false]) {
+    const { agent, turn, tool, write, isolate, top } = await play()
+    write('repo/a.ts', '1')
+    const asked = await turn(async () => {
+      if (isBeside) await agent({ prompt: 'one' }, { work: (id: string) => tool('Edit', { file_path: `${top}/repo/a.ts` }, { agentId: id }) })
+      await agent({ prompt: 'two' }, { work: async (id: string) => {
+        const file = `${isolate(id).path}/b.py`
+        await tool('Write', { file_path: file }, { agentId: id, run: async () => write(file.slice(top.length + 1), '1') })
+        await tool('Bash', { command: 'npm test', run_in_background: true }, { agentId: id, text: 'Command running in background with ID: b1. Output is being written to: /t/b1.output' })
+        await tool('Read', { file_path: '/t/b1.output' }, { agentId: id, text: '1\t# pass 1\n2\t[exited with code 0]' })
+      } })
+    })
+    assert.equal(said(asked, 'no check has passed on it since'), isBeside)
+  }
+})
+
 test('what a check writes as it runs is named beside the report and needs no check of its own', async () => {
   const { agent, turn, tool, write, top, engine } = await play()
   write('repo/a.ts', '1')
@@ -560,12 +712,16 @@ test('a reviewer that saves its memory after its review leaves the work checked'
 })
 
 test('running the file that an agent\'s shell wrote checks it, until a shell changes it again', async () => {
-  const { agent, turn, tool, write, engine } = await play()
+  const { agent, turn, tool, write, engine, top } = await play()
   engine.changes = [{ path: 'made.py', state: 'untracked' }]
   const makes = (id: string) => tool('Bash', { command: './gen.sh' }, { agentId: id, run: async () => write('repo/made.py', `print(${Math.random()})`) })
   const runs = () => tool('Bash', { command: 'python3 made.py' })
   assert.deepEqual(await turn(async () => { await agent({}, { work: makes }); await runs() }), [])
   assert.ok(said(await turn(async () => { await agent({}, { work: makes }); await tool('Bash', { command: 'python3 other.py' }) }), 'no check has passed on it since'))
+  // Once it was checked, another run of it says nothing of what changed later.
+  assert.deepEqual(await turn(async () => { await agent({}, { work: makes }); await runs() }), [])
+  write('repo/a.ts', '1')
+  assert.ok(said(await turn(() => agent({}, { work: async (id: string) => { await tool('Edit', { file_path: `${top}/repo/a.ts` }, { agentId: id }); await tool('Bash', { command: 'python3 made.py' }, { agentId: id }) } })), 'no check has passed on it since'))
 })
 
 test('a script Claude wrote before any agent worked checks an agent\'s work once Claude runs it, and until then nothing is kept of it', async () => {
@@ -588,10 +744,12 @@ test('a resumed conversation with unchecked work on record has it checked by Cla
   }
 })
 
-test('an edit that failed is no work to check', async () => {
+test('an edit that failed or was refused is no work to check', async () => {
   const { agent, turn, tool, write, top } = await play()
   write('repo/a.ts', '1')
-  assert.deepEqual(await turn(() => agent({}, { work: (id: string) => tool('Edit', { file_path: `${top}/repo/a.ts` }, { agentId: id, text: 'String to replace not found', isError: true }) })), [])
+  for (const how of [{ text: 'String to replace not found', isError: true }, { text: undefined, deny: 'not allowed' }]) {
+    assert.deepEqual(await turn(() => agent({}, { work: (id: string) => tool('Edit', { file_path: `${top}/repo/a.ts` }, { agentId: id, ...how }) })), [], JSON.stringify(how))
+  }
 })
 
 test('no ask comes for the main conversation\'s own edit, a check that never ran, or while an agent still works', async () => {
@@ -625,13 +783,70 @@ test('the ask comes in a turn that another Stop hook sent on, such as a goal\'s,
   assert.ok(said(await turn(edits, { stop }), 'no check has passed on it since'))
 })
 
+test('no ask comes where the gate or routing goes off within the turn, and a line said with one is said once', async () => {
+  for (const off of ['gate', 'routing', 'neither']) {
+    const { agent, turn, prompt, tool, write, top, fire, load, state } = await play()
+    write('repo/a.ts', '1')
+    const stop = await turn(async () => {
+      await agent({}, { work: (id: string) => tool('Edit', { file_path: `${top}/repo/a.ts` }, { agentId: id }) })
+      if (off === 'gate') load({ verify_gate: false })
+      if (off === 'routing') await fire('command.run', { command: 'model-router', args: 'off' })
+      if (off === 'neither') await state.set('model-router.book', { ...(await state.get('model-router.book') as object), lines: ['Model Router: waits'] })
+    })
+    assert.deepEqual([said(stop, 'no check has passed on it since'), said(stop, 'waits')], off === 'neither' ? [true, true] : [false, false], off)
+    if (off === 'neither') assert.deepEqual(await prompt('go on'), [])
+  }
+})
+
 test('where Claude Code passes the Stop event over, the ask comes as a prompt of its own', async () => {
-  const { agent, turn, tool, write, top, seen } = await play({ guard: true })
+  const { agent, turn, tool, write, top, seen, engine } = await play()
   write('repo/a.ts', '1')
+  await turn() // one whose Stop event comes, which says nothing of the next one's
+  engine.guard = true
   await turn(() => agent({}, { work: (id: string) => tool('Edit', { file_path: `${top}/repo/a.ts` }, { agentId: id }) }))
   assert.equal(seen.prompts.length, 1)
   await turn()
   assert.equal(seen.prompts.length, 1)
+})
+
+test('where only Claude\'s last message arrives, the ask has it give the whole answer again', async () => {
+  for (const [guard, isInteractive] of [[false, false], [true, false], [false, true], [true, true]] as const) {
+    const { agent, turn, tool, write, top, seen, fire } = await play({ guard, isInteractive })
+    write('repo/a.ts', '1')
+    const asked = async () => {
+      const beside = await turn(() => agent({}, { work: (id: string) => tool('Edit', { file_path: `${top}/repo/a.ts` }, { agentId: id }) }))
+      const lines = guard ? seen.prompts.splice(0) : beside
+      assert.ok(said(lines, 'no check has passed on it since'))
+      return said(lines, 'end with your whole answer again')
+    }
+    assert.equal(await asked(), !isInteractive, JSON.stringify({ guard, isInteractive }))
+    if (!isInteractive) await fire('session.attach', { surface: 'desktop' })
+    assert.equal(await asked(), false, 'an app shows the person each message')
+  }
+})
+
+test('no ask comes once half of what a run may take is used, since a run that reaches its limit loses the answer it had', async () => {
+  // Each turn asks Claude once to start the agent and once to answer.
+  const asks = async (args: string, { usd = 0, prompt = 'go', ...more }: { usd?: number; prompt?: string; guard?: boolean; isInteractive?: boolean } = {}): Promise<boolean> => {
+    const { agent, turn, tool, step, write, top, seen, engine, book } = await play(more)
+    write('repo/a.ts', '1')
+    Object.assign(engine, { args: `claude -p ${prompt} ${args} --model opus`, usd })
+    engine.messages.push({ role: 'user', text: prompt, toolUses: [] })
+    const beside = await turn(async () => {
+      await agent({}, { work: (id: string) => tool('Edit', { file_path: `${top}/repo/a.ts` }, { agentId: id }) })
+      await step({ index: 1 })
+    })
+    const { edited, settled = 0 } = (await book()).work
+    const isAsked = said([...beside, ...seen.prompts], 'no check has passed on it since')
+    assert.equal(settled > edited, isAsked, 'the work counts as checked only where the ask came')
+    return isAsked
+  }
+  for (const guard of [false, true]) {
+    for (const [args, isAsked] of [['', true], ['--max-turns 2', false], ['--max-turns 4', false], ['--max-turns 5', true], ['--max-turns=4', false]] as const) assert.equal(await asks(args, { guard }), isAsked, args)
+    for (const [usd, isAsked] of [[0.2, true], [0.25, false], [0.6, false]] as const) assert.equal(await asks('--max-turns 50 --max-budget-usd 0.5', { guard, usd }), isAsked, String(usd))
+  }
+  assert.equal(await asks('--max-turns 2', { isInteractive: true }), true, 'a person reads each message')
+  assert.equal(await asks('', { prompt: 'raise --max-turns 2 to 8' }), true, 'the prompt speaks of a flag and sets none')
 })
 
 test('a description of any length takes little of the record, and its redo is still found', async () => {
@@ -642,6 +857,13 @@ test('a description of any length takes little of the record, and its redo is st
   const redo = await agent({ description: `Redo: ${description}` })
   const { runs, tally } = await book()
   assert.deepEqual([redo.sent.model, tally.redos, Object.keys(runs.done).length], [undefined, 1, 1], 'on the session\'s own model, as the same task')
+})
+
+test('of what a record holds for Claude, the newest eight lines go out, each cut', async () => {
+  const { state, prompt } = await play()
+  await state.set('model-router.book', { lines: Array.from({ length: 5_000 }, (_, n) => `Model Router: ${n} ${n < 4_999 ? '' : 'x'.repeat(1_000_000)}`) })
+  const lines = await prompt('go on')
+  assert.deepEqual([lines.length, lines[0], lines[7]!.length], [8, 'Model Router: 4992 ', 2_000])
 })
 
 test('what waits for Claude stays for Claude where another mod starts an agent', async () => {
@@ -667,7 +889,7 @@ test('a workflow, a tracked dot file or a new file under .github that an agent\'
   const { context } = await agent({}, { work: (id: string) => tool('Bash', { command: './gen.sh' }, { agentId: id, run: async () => {
     for (const path of ['.env.example', '.github/workflows/deploy.yml', '.coverage', '.cache/x']) write(`repo/${path}`, 'x')
   } }) })
-  assert.ok(said(context, 'wrote them: `.env.example`, `.github/workflows/deploy.yml`.'), JSON.stringify(context))
+  assert.ok(said(context, 'not through a file tool: `.env.example`, `.github/workflows/deploy.yml`.'), JSON.stringify(context))
 })
 
 test('an agent\'s shell isn\'t blamed for a file that a tool or the conversation\'s own command writes meanwhile', async () => {
@@ -679,7 +901,7 @@ test('an agent\'s shell isn\'t blamed for a file that a tool or the conversation
     // A PostToolUse hook that formats the file still runs as the other agent's command ends.
     agent({ description: 'edits', prompt: 'b' }, { work: (id: string) => tool('Edit', { file_path: `${top}/repo/a.ts` }, { agentId: id, run: async () => { changes('a.ts'); edited.open(); await ran.isOpen } }) }),
   ])
-  assert.ok(!said([...one.context, ...two.context, ...(await book()).lines], 'no file tool of this session wrote them'))
+  assert.ok(!said([...one.context, ...two.context, ...(await book()).lines], 'not through a file tool'))
   await turn()
 
   for (const endsFirst of ['the conversation\'s', 'the agent\'s']) {
@@ -720,7 +942,7 @@ test('what the shells of two dozen agents changed waits in one line, and what wa
   const { agent, tool, write, engine, prompt, book } = await play()
   const ends = (from: number, to: number) => Promise.all(Array.from({ length: to - from }, (_, i) => from + i).map(n => agent({ description: `w${n}`, prompt: `p${n}` }, { background: true, work: (id: string) =>
     tool('Bash', { command: `./gen.sh f${n}.ts` }, { agentId: id, run: async () => { write(`repo/f${n}.ts`, 'x'); engine.changes = [...engine.changes, { path: `f${n}.ts`, state: 'untracked' }] } }) })))
-  const lines = async () => (await prompt('<task-notification>', { kind: 'task-notification' })).filter(line => line.includes('no file tool of this session wrote them'))
+  const lines = async () => (await prompt('<task-notification>', { kind: 'task-notification' })).filter(line => line.includes('not through a file tool'))
   await ends(0, 24)
   assert.equal((await book()).lines.length, 1)
   const [line, ...more] = await lines()
@@ -740,7 +962,7 @@ test('a line that waits for Claude outlives an agent that ends once routing is o
     await makes('b.ts')(id)
     await fire('command.run', { command: 'model-router', args: 'off' })
   } })
-  assert.ok(said(await prompt('go on'), 'no file tool of this session wrote them: `a.ts`.'))
+  assert.ok(said(await prompt('go on'), 'not through a file tool: `a.ts`.'))
 })
 
 test('a large folder Git tracks nothing of is looked through only as far as the limit on files', async () => {
@@ -770,16 +992,17 @@ test('in a folder Git tracks nothing of, each file is told apart: one a tool wro
   } })
   assert.deepEqual(await turn(async () => {
     const { context } = await works('python3 -m unittest', async () => write('repo/stats/__pycache__/core.pyc', 'x'))
-    assert.ok(!said(context, 'no file tool of this session wrote them'), JSON.stringify(context))
+    assert.ok(!said(context, 'not through a file tool'), JSON.stringify(context))
   }), [])
   for (let n = 0; n < 250; n++) write(`repo/stats/build/${n}.o`, '') // not looked at, so they use up nothing of the limit
   const { context } = await works('./gen.sh', async () => { write('repo/stats/deep/in/made.py', 'x'); write('repo/stats/core.py', 'y') })
-  assert.ok(said(context, 'no file tool of this session wrote them: `stats/core.py`, `stats/deep/in/made.py`.'), JSON.stringify(context))
+  assert.ok(said(context, 'not through a file tool: `stats/core.py`, `stats/deep/in/made.py`.'), JSON.stringify(context))
 })
 
 test('an agent in a worktree of its own brings the same line and ask, whether a tool, its shell or a commit holds its work, and once that worktree is gone', async () => {
-  const [now, later] = ['sed -i s/1/2/ a.py', 'git add -A && git commit -m done']
+  const now = 'sed -i s/1/2/ a.py'
   for (const at of [undefined, 'copies/one']) {
+    const later = at ? `git -C ${at} commit -am done` : 'git add -A && git commit -m done'
     for (const how of ['tool', 'shell', 'commit', 'gone']) {
       const { agent, turn, tool, write, isolate, top } = await play()
       const asked = await turn(async () => {
@@ -791,10 +1014,10 @@ test('an agent in a worktree of its own brings the same line and ask, whether a 
             if (how !== 'tool') write(file, '2')
             if (how === 'commit') git('add', '-A'), git('commit', '-qm', 'done')
           } })
-          if (how === 'gone') await tool('Bash', { command: 'git worktree remove' }, { agentId: id, run: async () => { git('worktree', 'remove', '--force', path) } })
+          if (how === 'gone') await tool('Bash', { command: 'git worktree remove' }, { agentId: id, run: async () => { git('-C', `${top}/repo`, 'worktree', 'remove', '--force', path) } })
         } })
         assert.ok(said(context, 'no check has passed on code an agent changed'), how)
-        assert.equal(said(context, `these project files changed and no file tool of this session wrote them: \`${at ? '' : '.claude/worktrees/agent-a1/'}a.py\`.`), how !== 'tool', JSON.stringify(context))
+        assert.equal(said(context, `these project files changed, and not through a file tool: \`${at ? '' : '.claude/worktrees/agent-a1/'}a.py\`.`), how !== 'tool', JSON.stringify(context))
       })
       assert.ok(said(asked, 'no check has passed on it since'), `${at} ${how}`)
     }
@@ -853,6 +1076,38 @@ test('after a reload a check in one agent\'s worktree still covers no other\'s',
   }), 'no check has passed on it since'))
 })
 
+test('after a reload Claude\'s own check still covers what an agent left in a worktree of its own', async () => {
+  const { agent, turn, tool, write, isolate, top, load, fire, book, engine } = await play()
+  assert.deepEqual(await turn(async () => {
+    await agent({}, { work: async (id: string) => {
+      const file = `${isolate(id).path}/a.py`
+      await tool('Write', { file_path: file }, { agentId: id, run: async () => write(file.slice(top.length + 1), '1') })
+    } })
+    await book()
+    engine.agents = []
+    load()
+    await fire('session.start', { cwd: '/', surface: null, isInteractive: false })
+    await tool('Bash', { command: 'npm test' })
+  }), [])
+})
+
+test('a check that an agent runs in the background of its worktree covers nothing it changed there after the check began', async () => {
+  const s = await play()
+  for (const isLate of [false, true]) {
+    const { report } = await s.agent({}, { background: true, work: async (id: string) => {
+      const file = `${s.isolate(id).path}/a.ts`
+      const edits = async (text: string) => { s.write(file.slice(s.top.length + 1), text); await s.tool('Write', { file_path: file }, { agentId: id }) }
+      await edits('1')
+      await s.tool('Bash', { command: 'npm test' }, { agentId: id, text: 'Command running in background with ID: b1. Output is being written to: /t/b1.output. If it exits' })
+      if (isLate) await edits('2')
+      await s.tool('Read', { file_path: '/t/b1.output' }, { agentId: id, text: 'Tests: 3 passed, 3 total\n[exited with code 0]' })
+      await s.tool('Bash', { command: 'npm test' }) // of the project's copy, which holds nothing of that yet
+    } })
+    await report()
+    assert.equal(said(await s.turn(), 'no check has passed on it since'), isLate)
+  }
+})
+
 test('Claude\'s own command isn\'t taken for what changed a file of the same name in an agent\'s worktree', async () => {
   const { agent, turn, tool, write, isolate, top } = await play()
   assert.ok(said(await turn(() => tool('Bash', { command: 'cat a.py' }, { run: () => agent({}, { work: (id: string) => {
@@ -864,10 +1119,39 @@ test('Claude\'s own command isn\'t taken for what changed a file of the same nam
 test('a review that read the work and answered counts as its check', async () => {
   const { agent, turn, tool, write, top } = await play()
   write('repo/a.ts', '1')
-  assert.deepEqual(await turn(async () => {
-    await agent({}, { work: (id: string) => tool('Edit', { file_path: `${top}/repo/a.ts` }, { agentId: id }) })
-    await agent({ subagent_type: 'model-router:reviewer' }, { work: (id: string) => tool('Read', { file_path: `${top}/repo/a.ts` }, { agentId: id }) })
-  }), [])
+  const file = { file_path: `${top}/repo/a.ts` }
+  const asked = async (look: string, reason = 'answer') => said(await turn(async () => {
+    await agent({}, { work: (id: string) => tool('Edit', file, { agentId: id }) })
+    await agent({ subagent_type: 'model-router:reviewer' }, { reason, work: (id: string) => tool(look, look === 'Read' ? file : { pattern: 'x' }, { agentId: id }) })
+  }), 'no check has passed on it since')
+  for (const look of ['Read', 'Grep', 'Glob']) assert.equal(await asked(look), false, look)
+  assert.equal(await asked('Read', 'aborted'), true, 'it was stopped before it answered')
+})
+
+test('a reviewer that a message wakes checks what it reads then, and nothing where it only answers', async () => {
+  const s = await play()
+  s.write('repo/a.ts', '1')
+  const uses = (name: string) => (id: string) => s.tool(name, { file_path: `${s.top}/repo/a.ts` }, { agentId: id })
+  const edits = () => s.agent({}, { work: uses('Edit') })
+  let id = ''
+  assert.deepEqual(await s.turn(async () => { await edits(); id = (await s.agent({ subagent_type: 'model-router:reviewer' }, { background: true, work: uses('Read') })).id }), [])
+  assert.deepEqual(await s.turn(async () => { await edits(); await wakes(s, id, () => uses('Read')(id)) }), [])
+  assert.ok(said(await s.turn(async () => { await edits(); await wakes(s, id) }), 'no check has passed on it since'))
+})
+
+test('what another plugin put beside a report, an answer or a Stop stays there beside the router\'s own line', async () => {
+  const { agent, tool, write, top, fire } = await play()
+  write('repo/a.ts', '1')
+  const works = () => agent({}, { background: true, work: (id: string) => tool('Edit', { file_path: `${top}/repo/a.ts` }, { agentId: id }) })
+  const places: Record<string, () => Promise<string[]>> = {
+    report: async () => (await works()).report({ context: ['theirs'] }),
+    answer: async () => { await works(); return (await fire('tool.call', { tool: 'Agent', tool_use_id: 'toolu_x' }, async () => ({ result: { status: 'completed' }, text: 'done', context: ['theirs'] }))).context },
+    stop: async () => { await works(); return (await fire('classic.Stop', { hook_event_name: 'Stop' }, async () => ({ additionalContext: ['theirs'] }))).additionalContext },
+  }
+  for (const [place, lines] of Object.entries(places)) {
+    const read = await lines()
+    assert.deepEqual([read[0], said(read, 'no check has passed on')], ['theirs', true], `${place} ${JSON.stringify(read)}`)
+  }
 })
 
 test('a background agent\'s lines come with its report', async () => {
@@ -877,6 +1161,15 @@ test('a background agent\'s lines come with its report', async () => {
   assert.ok(!said(context, 'no check has passed'))
   assert.ok(!said(await prompt('And how is it going?'), 'no check has passed'), 'what the person types is no report')
   assert.ok(said(await report(), 'no check has passed on code an agent changed'))
+})
+
+test('in auto mode an agent\'s lines come with the report it hands back, and not with what it sends on the way', async () => {
+  const { agent, tool, write, top, prompt } = await play()
+  write('repo/a.ts', '1')
+  const { id } = await agent({}, { background: true, work: (id: string) => tool('Edit', { file_path: `${top}/repo/a.ts` }, { agentId: id }) })
+  assert.ok(!said(await prompt(`<agent-message from="${id}">\nHalfway.\n</agent-message>`, { kind: 'peer' }), 'no check has passed'))
+  assert.ok(!said(await prompt(handedBack(id)), 'no check has passed'), 'what the person pastes is no report')
+  assert.ok(said(await prompt(handedBack(id), { kind: 'peer' }), 'no check has passed on code an agent changed'))
 })
 
 test('no report brings the word on a check once the gate or routing is off', async () => {
@@ -952,6 +1245,17 @@ test('an option that changes mid-session keeps what the conversation has on reco
   assert.equal((await agent({ model: 'opus', description: 'Redo: Fix it' })).steps[0]!.effort, 'high')
 })
 
+test('a rule the person changes in mid-session holds from the next call on, also where its file keeps its size', async () => {
+  const [before, after] = ['haiku', 'fable'].map(model => ruled({ 'general-purpose': { model } }))
+  const { agent, write, base } = await play(before)
+  assert.equal((await agent({ model: 'opus' })).sent.model, 'haiku')
+  for (const [path, text] of Object.entries(after!.files)) {
+    write(path, text)
+    utimesSync(join(base, path), new Date(), new Date(Date.now() + 5_000)) // a coarse clock can give two writes one time
+  }
+  assert.equal((await agent({ model: 'opus' })).sent.model, 'fable')
+})
+
 test('a clear starts another conversation: nothing asked for or run before it counts', async () => {
   const { agent, fire, prompt, state } = await play(ruled({ 'general-purpose': { model: 'sonnet' } }))
   await prompt('use opus for this')
@@ -960,6 +1264,34 @@ test('a clear starts another conversation: nothing asked for or run before it co
   state.held.clear() // Claude Code gives the new conversation a state of its own
   const { sent, steps } = await agent({ model: 'opus', description: 'Fix it' })
   assert.deepEqual([sent.model, steps[0]!.effort], ['sonnet', 'medium'])
+})
+
+test('what an agent changed before a clear brings the line and the ask once it ends after it, unless a check covered it by then', async () => {
+  const edits = async (s: any, id: string, file = `${s.top}/repo/a.ts`) => { s.write(file.slice(s.top.length + 1), `${Math.random()}`); await s.tool('Write', { file_path: file }, { agentId: id }) }
+  const clear = async ({ rest, fire, state }: any) => { await rest(); await fire('session.end', { reason: 'clear', sessionId: 's1', resume: {} }); state.held.clear() }
+  const apart = async (s: any, id: string) => edits(s, id, `${s.isolate(id).path}/a.ts`)
+  const test = (s: any, agentId?: string) => s.tool('Bash', { command: 'npm test' }, { agentId })
+  const cases: [string, (s: any, id: string) => Promise<unknown>, boolean][] = [
+    ['code', async (s, id) => { await edits(s, id); await clear(s) }, true],
+    ['its shell', async (s, id) => { await s.tool('Bash', { command: './gen.sh' }, { agentId: id, run: async () => { s.write('repo/a.ts', '2'); s.engine.changes = [{ path: 'a.ts', state: 'modified' }] } }); await clear(s) }, true],
+    ['a document', async (s, id) => { await edits(s, id, `${s.top}/repo/notes.md`); await clear(s) }, false],
+    ['a check before', async (s, id) => { await edits(s, id); await test(s); await clear(s) }, false],
+    ['a check after', async (s, id) => { await edits(s, id); await clear(s); await test(s, id) }, false],
+    ['a change after that check', async (s, id) => { await edits(s, id); await clear(s); await test(s, id); await edits(s, id) }, true],
+    ['two clears', async (s, id) => { await edits(s, id); await clear(s); await clear(s) }, true],
+    ['a worktree', async (s, id) => { await apart(s, id); await clear(s) }, true],
+    ['a check in the worktree before', async (s, id) => { await apart(s, id); await test(s, id); await clear(s) }, false],
+    ['a check in the worktree after', async (s, id) => { await apart(s, id); await clear(s); await test(s, id) }, false],
+    ['a check of the project before', async (s, id) => { await apart(s, id); await test(s); await clear(s) }, true],
+    ['a check of the project after', async (s, id) => { await apart(s, id); await clear(s); await test(s) }, true],
+  ]
+  for (const [name, work, isAsked] of cases) {
+    const s = await play()
+    const { report } = await s.agent({}, { background: true, work: (id: string) => work(s, id) })
+    assert.equal(said(await report(), 'no check has passed on code an agent changed'), isAsked, name)
+    assert.equal(said(await s.turn(), 'no check has passed on it since'), isAsked, name)
+    assert.deepEqual(await s.turn(), [], name)
+  }
 })
 
 test('after a rewind or a resume the command, the pane and the routing go by the switch that the record put back holds', async () => {
@@ -982,6 +1314,18 @@ test('after a rewind or a resume the command, the pane and the routing go by the
   assert.equal(await shows(), false)
 })
 
+test('the switch of a record put back holds also where another mod read its own before, which fixes what every read of that event finds', async () => {
+  const { $, book, fire, state, rest } = await play({ isInteractive: true })
+  const { get } = $.state
+  await fire('command.run', { command: 'model-router', args: 'off' })
+  const before = { value: await book(), version: 1 }
+  $.state.get = async (ref: any) => (ref.key === 'book' ? before : get(ref))
+  await fire('session.load', { id: 's2', messages: [] }, async () => { state.held.delete('model-router.book'); return { id: 's2' } })
+  $.state.get = get // the event is over
+  await rest()
+  assert.equal(((await state.get('model-router.board')) as any).routing, true)
+})
+
 test('an agent that works on through a clear, a reload or 200 others keeps the effort its call was given, and all it used counts', async () => {
   const passes: Record<string, (s: any, row: any) => Promise<unknown>> = {
     clear: async ({ fire, state }, row) => {
@@ -991,6 +1335,11 @@ test('an agent that works on through a clear, a reload or 200 others keeps the e
       await fire('session.start', { cwd: '/', surface: null, isInteractive: false })
     },
     reload: async ({ load, fire }) => { load(); await fire('session.start', { cwd: '/', surface: null, isInteractive: false }) },
+    'a reload and a clear': async (s, row) => {
+      await s.book() // the effort its call was given
+      await passes.reload!(s, row)
+      await passes.clear!(s, row)
+    },
     'others and a reload': async (s, row) => {
       for (let n = 0; n < 201; n++) await s.agent({ model: 'haiku', subagent_type: 'Explore', description: `stage ${n}`, prompt: `p${n}` }, { workflow: true })
       await passes.reload!(s, row)
@@ -1009,8 +1358,40 @@ test('an agent that works on through a clear, a reload or 200 others keeps the e
     await s.book()
     const { agents, tokens } = await s.day()
     // The played agent ends with 110 tokens and $0.01 on its own list, which a clear had started over.
-    const [used, usd] = name === 'clear' ? [152, '0.014'] : [110, '0.010']
+    const [used, usd] = name.endsWith('clear') ? [152, '0.014'] : [110, '0.010']
     assert.deepEqual([after.effort, tokens.opus, agents['general-purpose'].usd.toFixed(3), agents['general-purpose'].priced], ['high', used, usd, 1], name)
+  }
+})
+
+test('an agent that waits for its own agent works on across a clear: its effort, its ask and the one run it counts as', async () => {
+  for (const [how, clears] of [['no clear', 0], ['clear', 1], ['two clears', 2]] as const) {
+    const s = await play(ruled({ 'general-purpose': { level: 'complex' } }))
+    const { agent, engine, fire, step, state, tool, write, top } = s
+    await step({})
+    write('repo/a.ts', '1')
+    let after: any
+    const { report } = await agent({ model: 'opus' }, { background: true, work: async (id: string) => {
+      const row = engine.agents.find(one => one.id === id)!
+      const usage = (tokens: number) => [{ model: 'opus', input_tokens: tokens, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }]
+      await tool('Edit', { file_path: `${top}/repo/a.ts` }, { agentId: id })
+      Object.assign(row, { status: 'waiting', taskStatus: 'completed', usage: usage(40), cost: { usd: 0.004 } })
+      await fire('turn.complete', { agentId: id, turnId: id, reason: 'answer', answer: 'waits', durationMs: 1, isAborted: false })
+      for (let n = 0; n < clears; n++) {
+        await s.rest()
+        await fire('session.end', { reason: 'clear', sessionId: 's1', resume: {} })
+        state.held.clear()
+        Object.assign(row, { usage: [], cost: { usd: 0 } }) // Claude Code starts an agent's figures over
+      }
+      Object.assign(row, { status: 'running', taskStatus: 'running' })
+      await fire('turn.start', { text: '<task-notification>', turnId: id, agentId: id })
+      after = (await step({ agentId: id, model: 'claude-opus-5-6', effort: 'medium' })).sent
+    } })
+    assert.ok(said(await report(), 'no check has passed on code an agent changed'), how)
+    assert.ok(said(await s.turn(), 'no check has passed on it since'), how)
+    assert.deepEqual(await s.turn(), [], how)
+    const { agents, tokens } = await s.day()
+    const { priced, ranOn } = agents['general-purpose']
+    assert.deepEqual([after.effort, tokens.opus, priced, Object.values(ranOn)], ['high', clears ? 150 : 110, 1, [1]], how)
   }
 })
 
@@ -1041,10 +1422,39 @@ test('what an agent used counts once, whether Claude Code lists it, lists it sti
 
   const other = await play()
   await other.agent({ model: 'sonnet' }, { workflow: true })
-  await other.agent({ model: 'opus' }, { background: true, work: async (id: string) => { const row = other.engine.agents.find(one => one.id === id)!; Object.defineProperty(row, 'cost', { get: () => ({ usd: 1, hasUnknownPrice: true }), set: () => {} }) } })
+  await other.agent({ model: 'opus' }, { background: true, work: async (id: string) => { const row = other.engine.agents.find(one => one.id === id)!; Object.defineProperty(row, 'cost', { enumerable: true, get: () => ({ usd: 1, hasUnknownPrice: true }), set: () => {} }) } })
   await other.book()
   const { tokens: used, noPrice } = await other.day()
   assert.deepEqual([used, noPrice], [{ sonnet: 110, opus: 110 }, ['general-purpose']])
+})
+
+test('what an agent leaves is there as its report comes, also where another mod holds the end of its turn, and none of it twice', async () => {
+  const SHELL = 'not through a file tool'
+  for (const background of [false, true]) {
+    const { agent, tool, step, write, top, engine, prompt, turn, day, book, state, rest } = await play({ options: { max_tier: 'sonnet' }, isInteractive: true })
+    const reads = async (one: any): Promise<string[]> => (background ? one.report() : one.context)
+    const parts = (lines: string[]) => [SHELL, 'switched from sonnet to opus mid-run', 'no check has passed on code'].map(part => lines.filter(line => line.includes(part)).length)
+    write('repo/a.ts', '1')
+    const coder = await agent({ model: 'sonnet', description: 'fix it' }, { runs: () => 'claude-sonnet-5-6', isLate: true, background, work: async (id: string) => {
+      await step({ agentId: id, model: 'claude-sonnet-5-6' }, { usage: { model: 'claude-opus-5-6', input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } })
+      await tool('Edit', { file_path: `${top}/repo/a.ts` }, { agentId: id })
+      await tool('Bash', { command: './gen.sh' }, { agentId: id, run: async () => { write('repo/out.json', '{}'); engine.changes = [{ path: 'out.json', state: 'untracked' }] } })
+    } })
+    assert.deepEqual(parts(await reads(coder)), [1, 1, 1], `background ${background}`)
+    await coder.completes()
+    assert.deepEqual(parts(await prompt('go on')), [0, 0, 0])
+    const reviewer = await agent({ subagent_type: 'model-router:reviewer' }, { isLate: true, background, work: (id: string) => tool('Read', { file_path: `${top}/repo/a.ts` }, { agentId: id }) })
+    await reads(reviewer)
+    assert.deepEqual(await turn(), [], 'the review counts as the check')
+    await reviewer.completes()
+    const small = await agent({ model: 'haiku', description: 'count it' }, { isLate: true, background })
+    await reads(small)
+    assert.equal((await agent({ model: 'haiku', description: 'Redo: count it' })).sent.model, 'sonnet', 'a redo climbs from it')
+    await small.completes()
+    assert.deepEqual([(await book()).runs.out, (await day()).agents['general-purpose'].priced], [{}, 3])
+    await rest()
+    assert.deepEqual(((await state.get('model-router.board')) as any).agents.map((one: any) => one.status), Array(4).fill('completed'))
+  }
 })
 
 test('an agent that a message wakes names no file again that its last report named', async () => {
@@ -1054,7 +1464,7 @@ test('an agent that a message wakes names no file again that its last report nam
   assert.ok(said(await reads(), '`out.json`'))
   await fire('turn.start', { text: 'go on', turnId: 'x', agentId: id })
   await fire('turn.complete', { agentId: id, turnId: 'x', reason: 'answer', answer: 'done', durationMs: 1, isAborted: false })
-  assert.ok(!said(await reads(), 'no file tool of this session wrote them'))
+  assert.ok(!said(await reads(), 'not through a file tool'))
 })
 
 test('a run that switched models gives a redo no step to climb from', async () => {
@@ -1067,17 +1477,20 @@ test('a run that switched models gives a redo no step to climb from', async () =
 })
 
 test('what an agent used until the person quits counts, also right after a clear, though Claude Code lists no agent any more then', async () => {
-  for (const isCleared of [false, true]) {
-    const { $, agent, engine, fire, step, day } = await play()
+  for (const before of ['', 'clear', 'reload']) {
+    const { $, agent, engine, fire, load, step, day } = await play()
     let quit!: () => void
     const isOver = new Promise<void>(done => { quit = done })
     void agent({ model: 'haiku' }, { background: true, work: async (id: string) => {
       const row = engine.agents.find(one => one.id === id)!
       Object.assign(row, { usage: [{ model: 'haiku', input_tokens: 40, output_tokens: 2, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }], cost: { usd: 0.004 }, lastRequest: { model: 'haiku' } })
       await step({ agentId: id, model: 'haiku' })
-      if (isCleared) {
+      if (before === 'clear') {
         await fire('session.end', { reason: 'clear', sessionId: 's1', resume: {} })
         engine.agents = [{ ...row, usage: [], cost: { usd: 0 } }]
+      } else if (before === 'reload') {
+        load()
+        await fire('session.start', { cwd: '/', surface: null, isInteractive: false })
       }
       $.agent.list = async () => { throw new Error('the session is closing') }
       await fire('session.end', { reason: 'prompt_input_exit', sessionId: 's1', resume: {} })
@@ -1086,7 +1499,7 @@ test('what an agent used until the person quits counts, also right after a clear
     } })
     await isOver
     const { agents, tokens: used, runs } = await day()
-    assert.deepEqual([used, agents['general-purpose'].usd, runs], [{ haiku: 42 }, 0.004, { haiku: 1 }], String(isCleared))
+    assert.deepEqual([used, agents['general-purpose'].usd, runs], [{ haiku: 42 }, 0.004, { haiku: 1 }], before)
   }
 })
 
@@ -1103,6 +1516,46 @@ test('what an agent used before a message woke it isn\'t counted again after a r
   await fire('turn.complete', { agentId: row.id, turnId: 'x', reason: 'answer', answer: 'done', durationMs: 1, isAborted: false })
   await book()
   assert.equal((await day()).tokens.sonnet, 160)
+})
+
+test('all that a fork and an agent a message woke used counts once where the mod loads again while they work, also after a clear', async () => {
+  const usage = (tokens: number) => [{ model: 'claude-opus-5-6', input_tokens: tokens, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }]
+  for (const isCleared of [false, true]) {
+    const s = await play()
+    const { agent, engine, load, fire, step, day, book, state } = s
+    const { id } = await agent({ description: 'woken' }, { background: true }) // 110 tokens and $0.01
+    const row = engine.agents[0]!
+    await fire('turn.start', { text: 'go on', turnId: 'x', agentId: id })
+    Object.assign(row, { status: 'running', taskStatus: 'running', usage: usage(150), cost: { usd: 0.03 } })
+    await step({ agentId: id, turnId: 'x', model: 'opus' })
+    await agent({ subagent_type: 'fork' }, { background: true, work: async (fork: string) => {
+      const other = engine.agents.find(one => one.id === fork)!
+      Object.assign(other, { usage: usage(70), cost: { usd: 0.007 } })
+      if (isCleared) {
+        await fire('session.load', { id: 's2', messages: [] }, async () => {
+          await fire('session.end', { reason: 'clear', sessionId: 's1', resume: {} })
+          await book()
+          state.held.clear()
+          for (const one of [row, other]) Object.assign(one, { usage: [], cost: { usd: 0 } }) // Claude Code starts an agent's figures over
+          return { id: 's2' }
+        })
+        await book()
+        // The fork ends with 110 tokens and $0.01 of its own list, and the woken one with these.
+        Object.assign(row, { usage: usage(5), cost: { usd: 0.001 } })
+      }
+      load()
+      await step({ agentId: id, turnId: 'x', model: 'opus' }) // before the mod hears that it is loaded
+      await fire('session.start', { cwd: '/', surface: null, isInteractive: false })
+      Object.assign(row, isCleared ? { usage: usage(20), cost: { usd: 0.002 } } : { usage: usage(200), cost: { usd: 0.05 } })
+      await fire('turn.complete', { agentId: id, turnId: 'x', reason: 'answer', answer: 'done', durationMs: 1, isAborted: false })
+    } })
+    await book()
+    const { agents, tokens } = await day()
+    const figures = (name: string) => [agents[name].usd.toFixed(3), agents[name].priced, Object.values(agents[name].ranOn)]
+    assert.deepEqual(figures('general-purpose'), [isCleared ? '0.032' : '0.050', 1, [1]], `woken, ${isCleared}`)
+    assert.deepEqual(figures('fork'), [isCleared ? '0.017' : '0.010', 1, [1]], `fork, ${isCleared}`)
+    assert.equal(Object.values<number>(tokens).reduce((sum, count) => sum + count), isCleared ? 150 + 20 + 70 + 110 : 200 + 110)
+  }
 })
 
 test('what an agent that Claude Code lists no more used counts, also once a message woke it', async () => {
@@ -1124,6 +1577,15 @@ test('a session ends once what its last agents used is written', async () => {
   assert.deepEqual([(await day()).agents['general-purpose'].calls, (await day()).agents['general-purpose'].priced], [8, 8])
 })
 
+test('a session ends once what the person asked for is on record', async () => {
+  const { $, fire, prompt, state } = await play()
+  const { set } = $.state
+  $.state.set = async (...args: any[]) => { await new Promise(done => setTimeout(done, 40)); return set(...args) }
+  await prompt('use opus for this')
+  await fire('session.end', { reason: 'other', sessionId: 's1', resume: {} })
+  assert.deepEqual((await state.get('model-router.book') as any).asked, ['opus'])
+})
+
 test('after a clear, an agent whose run starts before its spawn answers keeps its route in the pane', async () => {
   const { engine, fire, state, rest } = await play({ isInteractive: true })
   const start = async (id: string) => {
@@ -1134,13 +1596,18 @@ test('after a clear, an agent whose run starts before its spawn answers keeps it
       return { agentId: id }
     })
     await rest()
-    return ((await state.get('model-router.board')) as any).agents.find((row: any) => row.id === id).call
+    return (await rowOf(id)).call
   }
+  const rowOf = async (id: string) => ((await state.get('model-router.board')) as any).agents.find((row: any) => row.id === id)
   assert.equal(await start('before'), 'toolu_before')
   await fire('session.end', { reason: 'clear', sessionId: 's1', resume: {} })
   state.held.clear()
   engine.agents = []
   assert.equal(await start('after'), 'toolu_after')
+  // Claude Code lists no agent of a workflow, so until its first request only the answer to its spawn tells its model.
+  await fire('agent.spawn', { tool_use_id: 'toolu_w', prompt: 'w', description: 'w', subagentType: 'Explore', parentModel: engine.model, background: false, provider: { plugin: 'engine' }, workflow: { runId: 'wf_1', agentIndex: 1 } }, async () => ({ model: 'claude-haiku-5-5', agentId: 'stage' }))
+  await rest()
+  assert.equal((await rowOf('stage')).model, 'claude-haiku-5-5')
 })
 
 test('the day\'s usage holds each call, what it ran on, its tokens and its estimate', async () => {
@@ -1153,6 +1620,24 @@ test('the day\'s usage holds each call, what it ran on, its tokens and its estim
   assert.deepEqual([runs, tokens], [{ haiku: 2, opus: 1 }, { haiku: 220, opus: 110 }])
   const { calls, priced, usd } = agents['general-purpose']
   assert.deepEqual([calls, priced, usd.toFixed(2), noEstimate], [3, 2, '0.02', ['general-purpose']], 'a workflow\'s agent has no estimate')
+  for (const fails of [GONE, 'the tool broke']) await agent({ model: 'haiku' }, { fails })
+  await book()
+  assert.equal((await day()).errors, 1, 'a call that failed on its model')
+})
+
+test('the usage holds what a summary that the router had made for an agent under a limit took', async () => {
+  const tokens = { input_tokens: 900, output_tokens: 50, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+  const messages = Array.from({ length: 4 }, (_, n) => [
+    { role: 'assistant', text: '', toolUses: [{ tool_use_id: `t${n}`, tool: 'Read', input: {} }], uuid: `a${n}` },
+    { role: 'user', text: '', toolUses: [], toolResults: [{ tool_use_id: `t${n}`, text: 'x', isError: false }], uuid: `u${n}` }]).flat()
+  for (const workflow of [false, true]) {
+    const { $, agent, fire, day, book } = await play({ options: { max_tier: 'sonnet' } })
+    $.model = { complete: async () => ({ isAnswered: true, text: '<summary>So far</summary>', model: 'claude-haiku-5-5', usage: tokens }) }
+    $.session.messages = async ({ last }: { last: number }) => messages.slice(-last)
+    await agent({ model: 'opus' }, { workflow, runs: () => 'claude-opus-5-6', work: (id: string) => fire('session.compact', { agentId: id, trigger: 'auto', messages }) })
+    await book()
+    assert.deepEqual((await day()).tokens, { sonnet: 110, 'claude-haiku-5-5': 950 }, String(workflow))
+  }
 })
 
 test('the session check stays away once a prompt came, and asks where none did', async () => {
@@ -1192,13 +1677,21 @@ test('a reload of the mod shows no notice again, and one that is new', async () 
   const { seen, load, fire } = await play({ settings: { project: { advisorModel: 'opus' } }, options: { max_tier: 'sonnet' }, env: { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: 'haiku' } })
   const start = () => fire('session.start', { cwd: '/', surface: null, isInteractive: false })
   const before = [...seen.logs]
-  assert.ok(before.length > 0)
+  assert.deepEqual(['advisorModel', 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL'].map(name => before.filter(line => line.includes(name)).length), [1, 1])
   load()
   await start()
   assert.deepEqual(seen.logs, before)
   load({ max_tier: 'haiku' })
   await start()
   assert.equal(new Set(seen.logs).size, seen.logs.length)
+})
+
+test('no notice comes with routing off, nor of a model that the lists close', async () => {
+  const project = { advisorModel: 'claude-opus-5-6' }
+  const logs = async (machine: object) => (await play({ options: { max_tier: 'sonnet' }, ...machine })).seen.logs
+  assert.equal((await logs({ settings: { project } })).length, 1)
+  assert.deepEqual(await logs({ settings: { project }, options: { max_tier: 'sonnet', routing_mode: 'off' } }), [])
+  assert.deepEqual(await logs({ settings: { project, policy: { deniedModels: ['claude-opus-5-6'] } } }), [])
 })
 
 test('the settings hooks are told to stand aside, and the person reads what moves agents past the router', async () => {
@@ -1220,6 +1713,11 @@ test('a request whose hook runs out of time is held by its model\'s name, and th
   const { step } = await play({ options: { max_tier: 'sonnet' } })
   const goes = async (e: object) => (await step(e, {}, { isLate: true })).sent!.model
   assert.deepEqual([await goes({ agentId: 'a1', model: 'claude-opus-5-6' }), await goes({ agentId: 'a1', model: 'claude-haiku-5-5' }), await goes({})], ['sonnet', 'claude-haiku-5-5', 'claude-opus-5-6'])
+})
+
+test('a request that got its answer isn\'t taken for one sent again, though the next one is as long', async () => {
+  const { step } = await play({ options: { max_tier: 'sonnet' } })
+  for (let n = 0; n < 2; n++) assert.equal((await step({ agentId: 'a1', model: 'claude-opus-5-6', messageCount: 5 })).sent?.model, 'sonnet')
 })
 
 test('an agent\'s compaction that breaks down is skipped under a limit, not made on a model outside it', async () => {
@@ -1247,18 +1745,20 @@ test('an agent with a user limit and a broken machine still goes out inside it, 
 
 const NO_SONNET = { fails: 'API Error: 404 model: sonnet not_found_error' }
 
-/** What agents started at once with one brief run at, by name, where each run's first request goes out before its spawn answers, once all of them are called. The first runs last. */
-async function early(names: readonly string[]): Promise<Record<string, string>> {
+/** What agents started at once run at, by name, each with the brief `briefs` gives it, where each run's first request goes out before its spawn answers, once all of them
+ *  are called. The first runs last. `sort` is what they are, and `before` names one that came and went with the first brief. */
+async function early(names: readonly string[], { briefs = names.map(() => 'look'), sort = {}, before }: { briefs?: string[]; sort?: any; before?: string } = {}): Promise<Record<string, string>> {
   const s = await play(ruled({ careful: { level: 'complex' }, thorough: { level: 'complex' } }))
   await s.step({}) // the session's effort is known from its first request
+  if (before) await s.agent({ subagent_type: before, prompt: briefs[0], description: 'look', model: 'opus' }, { background: true })
   const ran: Record<string, string> = {}
   const [called, ended] = [names.map(gate), names.map(gate)]
   const all = (gates: ReturnType<typeof gate>[]): Promise<unknown> => Promise.all(gates.map(({ isOpen }) => isOpen))
-  await Promise.all(names.map((name, n) => s.fire('agent.spawn', { tool_use_id: `toolu_${name}`, prompt: 'look', description: 'look', subagentType: name, model: 'opus', parentModel: s.engine.model, provider: { plugin: 'engine' } }, async sent => {
+  await Promise.all(names.map((name, n) => s.fire('agent.spawn', { tool_use_id: `toolu_${name}`, prompt: briefs[n], description: 'look', subagentType: name, model: 'opus', parentModel: s.engine.model, provider: { plugin: 'engine' }, ...sort }, async sent => {
     called[n]!.open()
     await all(called)
     if (!n) await all(ended.slice(1)).then(s.rest)
-    await s.fire('turn.start', { text: sent.prompt, turnId: name, agentId: name })
+    await s.fire('turn.start', { text: firstText(sent.prompt, sort), turnId: name, agentId: name })
     ran[name] = (await s.step({ agentId: name, model: 'claude-opus-5-6' })).sent!.effort
     ended[n]!.open()
     return { agentId: name }
@@ -1267,9 +1767,16 @@ async function early(names: readonly string[]): Promise<Record<string, string>> 
 }
 
 test('a run that starts before its spawn answers goes out at the effort of its own call, never at that of another with its brief', async () => {
-  assert.deepEqual(await early(['careful']), { careful: 'high' })
-  assert.deepEqual(await early(['careful', 'thorough']), { careful: 'high', thorough: 'high' })
-  assert.equal((await early(['careful', 'plain'])).plain, 'medium')
+  for (const sort of [{}, { workflow: { runId: 'wf_1', agentIndex: 1 } }, { isTeammate: true }]) {
+    const say = JSON.stringify(sort)
+    assert.deepEqual(await early(['careful'], { sort, briefs: ['look:\n\n  - here\n\tand there'] }), { careful: 'high' }, say)
+    assert.deepEqual(await early(['careful', 'thorough'], { sort }), { careful: 'high', thorough: 'high' }, say)
+    assert.equal((await early(['careful', 'plain'], { sort })).plain, 'medium', say)
+    assert.deepEqual(await early(['careful', 'plain'], { sort, briefs: ['look', 'look here'] }), { careful: 'high', plain: 'medium' }, say)
+    assert.deepEqual(await early(['plain', 'careful'], { sort, briefs: ['look', 'look here'] }), { careful: 'high', plain: 'medium' }, say)
+    assert.deepEqual(await early(['careful', 'plain'], { sort, briefs: ['look', ''] }), { careful: 'high', plain: 'medium' }, say)
+    assert.deepEqual(await early(['careful'], { sort, before: 'plain' }), { careful: 'high' }, `${say}, after one with its brief`)
+  }
 })
 
 test('a model that ran as another twice is routed around', async () => {
@@ -1314,6 +1821,22 @@ test('Claude hears of an agent that a reply moved past max_tier', async () => {
   assert.ok(said(context, "switched from sonnet to opus mid-run, above the user's max_tier (sonnet)"), JSON.stringify(context))
 })
 
+test('Claude hears of an agent that switched models once, and after a message woke it only where that run left the limit too', async () => {
+  const s = await play({ options: { max_tier: 'sonnet' } })
+  const usage = { model: 'claude-opus-5-6', input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+  const leaves = (id: string) => s.step({ agentId: id, model: 'claude-sonnet-5-6' }, { usage })
+  const { id } = await s.agent({ model: 'sonnet' }, { background: true, work: leaves })
+  const reads = () => s.prompt('<task-notification>', { kind: 'task-notification' })
+  assert.ok(said(await reads(), 'mid-run, above'))
+  for (const isMoved of [false, true]) {
+    await wakes(s, id, isMoved ? () => leaves(id) : undefined)
+    await s.book()
+    assert.equal(said(await reads(), 'mid-run, above'), isMoved)
+  }
+  const { context } = await (await play()).agent({ model: 'sonnet' }, { result: { modelsUsed: ['claude-sonnet-5-6', 'claude-haiku-5-5'] } })
+  assert.ok(said(context, 'switched models mid-run (claude-sonnet-5-6 to claude-haiku-5-5)'), 'by the answer\'s own list')
+})
+
 test('a model the person asks for from a phone or in a typed command counts, until another conversation is resumed', async () => {
   const goes = async (...prompt: [string, object]) => {
     const s = await play(ruled({ 'general-purpose': { model: 'sonnet' } }))
@@ -1321,8 +1844,11 @@ test('a model the person asks for from a phone or in a typed command counts, unt
     return { s, model: (await s.agent({ model: 'opus' })).sent.model }
   }
   assert.equal((await goes('/fix the parser\nUse opus for this.', { command: { name: 'fix' } })).model, 'opus')
+  assert.equal((await goes('use opus for this', { kind: 'sdk' })).model, 'opus', 'and one of `claude -p`')
   const { s, model } = await goes('use opus for this', { kind: 'bridge' })
   assert.equal(model, 'opus')
+  await s.prompt('and use haiku for the tests')
+  assert.equal((await s.agent({ model: 'opus' })).sent.model, 'opus', 'also once they asked for another one')
   await s.fire('session.end', { reason: 'resume', sessionId: 's1', resume: {} })
   s.state.held.clear() // the other conversation has a state of its own
   assert.equal((await s.agent({ model: 'opus' })).sent.model, 'sonnet')
@@ -1377,8 +1903,8 @@ test('no file is laid to an agent\'s command that only read', async () => {
   assert.deepEqual(context, [])
 })
 
-test('delegation on: a refused spawn, a fork and a page read by an agent start no count over', async () => {
-  for (const [input, how] of [[{ model: 'haiku' }, { fails: 'spawn' }], [{ subagent_type: 'fork' }, {}], [{ subagent_type: 'web-fetch' }, {}]] as const) {
+test('delegation on: a refused spawn, a fork, a page read by an agent and an agent\'s own agent start no count over', async () => {
+  for (const [input, how] of [[{ model: 'haiku' }, { fails: 'spawn' }], [{ subagent_type: 'fork' }, {}], [{ subagent_type: 'web-fetch' }, {}], [{ model: 'haiku' }, { from: 'a99' }]] as const) {
     const s = await play({ options: { delegation: 'on' } })
     await s.turn(async () => {
       await reads(s, 20)
@@ -1417,6 +1943,8 @@ test('the note stays away where a rule denies the Agent tool, and in a session t
   worker.engine.agentType = 'worker'
   await worker.fire('session.start', { cwd: '/', surface: null, isInteractive: false })
   for (const s of [denied, worker]) await s.turn(async () => assert.deepEqual(noted(await reads(s, 40)), []))
+  await worker.fire('session.end', { reason: 'clear', sessionId: 's1', resume: {} }) // no `session.start` comes after it
+  await worker.turn(async () => assert.deepEqual(noted(await reads(worker, 40)), []))
 })
 
 /** What the pane shows once all that is drawn after a hook is. */
@@ -1605,7 +2133,7 @@ test('the pane shows what a run came to, one that a message wakes at work again,
 
 test('the pane\'s buttons turn the routing off and on, let a model that rests be tried again, and close the pane for good', async () => {
   const s = await play({ isInteractive: true })
-  await s.store.set('health', { sonnet: { fails: 2, until: Date.now() + 3_600_000, why: 'not_found_error' } })
+  await s.store.set('health', { [USUAL]: { sonnet: { fails: 2, until: Date.now() + 3_600_000, why: 'not_found_error' } } })
   await s.fire('classic.PostModelSwitch', { hook_event_name: 'PostModelSwitch' })
   await drawn(s)
   const buttons = (node: any): any[] => (Array.isArray(node) ? node.flatMap(buttons) : node?.props ? [...(node.type === 'Button' ? [node.props] : []), ...buttons(node.props.children)] : [])
@@ -1630,11 +2158,11 @@ test('the pane\'s buttons turn the routing off and on, let a model that rests be
 })
 
 test('the pane stays closed only where the person closed it', async () => {
-  for (const [kind, isClosed] of [['person', true], ['engine', undefined]] as const) {
+  for (const [id, kind, isClosed] of [['model-router', 'person', true], ['model-router', 'engine', undefined], ['another', 'person', undefined]] as const) {
     const s = await play({ isInteractive: true })
-    await s.fire('ui.close', { id: 'model-router', origin: { kind } })
+    await s.fire('ui.close', { id, origin: { kind } })
     await s.rest()
-    assert.equal(await s.store.get('view-closed'), isClosed, kind)
+    assert.equal(await s.store.get('view-closed'), isClosed, `${id} ${kind}`)
   }
 })
 
@@ -1651,6 +2179,10 @@ test('the usage counts each turn of a workflow\'s agent in full, a spend limit a
   await s.book()
   const { tokens, plan } = await s.day()
   assert.deepEqual([tokens, !!plan, await s.store.get('usage:2000-01-01')], [{ haiku: 330 }, false, undefined])
+  s.$.session.usage = async () => ({ rateLimits: [{ kind: 'spend' }, { kind: 'seven_day' }] })
+  await s.agent({ model: 'haiku' })
+  await s.book()
+  assert.equal((await s.day()).plan, true, 'a window of a plan')
 })
 
 test('an agent that waits to start is not dropped', async () => {

@@ -97,7 +97,7 @@ export const unplacedDefault = (reg: Registry, facts: Facts): string | null => (
 /** Whether the lists close or block the model `name` names. */
 export function isShut(reg: Registry, facts: Facts, name: string): boolean {
   const family = reg.family(name)
-  return (!!family && (facts.closed.has(family) || (facts.opened.has(family) && name.toLowerCase() === family))) || facts.blocked.has(strip(name))
+  return (!!family && (facts.closed.has(family) || (facts.opened.has(family) && bare(name) === family))) || facts.blocked.has(strip(name))
 }
 
 /** The model Claude Code runs a subagent on (sub-agents.md, Choose a model) when the call carries `model`, and the name that decides it: forced, the

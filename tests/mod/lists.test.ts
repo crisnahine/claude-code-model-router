@@ -18,6 +18,7 @@ test('a managed list applies alone, and without one the others are joined', () =
   assert.deepEqual(open({ policy: { availableModels: ['opus'] }, user: { availableModels: ['haiku'] }, project: { availableModels: ['fable'] } }), ['opus'])
   assert.deepEqual(open({ user: { availableModels: ['haiku'] }, project: { availableModels: ['fable'] }, local: { availableModels: ['sonnet'] }, flag: {} }), ['haiku', 'sonnet', 'fable'])
   assert.deepEqual(open({}), ['haiku', 'sonnet', 'opus', 'fable'])
+  assert.deepEqual(open({ user: { availableModels: ['haiku'] }, flag: { availableModels: ['sonnet'] } }), ['haiku', 'sonnet'], 'one given with --settings too')
   assert.deepEqual(open({ user: { availableModels: [] } }), [])
 })
 
@@ -60,11 +61,33 @@ test('an entry for a version turns off the one for its family', () => {
   assert.deepEqual([both.permits('opus', 'claude-opus-7'), both.permits('opus', 'claude-opus-8'), lists(allow('opus')).permits('opus', 'claude-opus-8')], [true, false, true])
 })
 
+test('so does any other in which a hyphen or nothing follows where the family\'s name first stands, such as a deployment\'s', () => {
+  const isOpen = (entry: string, more = {}) => open({ policy: { availableModels: ['haiku', 'opus', 'sonnet', entry], ...more } }).includes('sonnet')
+  for (const entry of ['my-sonnet', 'My-Sonnet[1m]', 'sonnet-prod', 'mysonnet', 'gw/sonnet', 'my_sonnet', 'sonnet-opus-x', 'claude-sonnet-7-0']) {
+    assert.deepEqual([isOpen(entry), isOpen(entry, { availableModelsMatch: 'exact' })], [false, false], entry)
+  }
+  assert.deepEqual(open({ user: { availableModels: ['haiku', 'opus', 'sonnet'] }, project: { availableModels: ['sonnet-opus-x'] } }), ['haiku'], 'a project\'s, and for each family in it')
+  for (const entry of ['sonnet', 'sonnet[1m]', 'claude-sonnet', 'claude-sonnet-7-1', 'sonnet5', 'sonnet_prod', 'sonnet/prod', 'sonnet:1', 'sonnetprod my-sonnet', 'opusplan']) assert.equal(isOpen(entry), true, entry)
+  assert.ok(open(allow('haiku', 'opusplan', 'my-sonnet')).includes('sonnet'), 'a mode opens it all the same')
+})
+
 test('a deny entry catches an ID by its start, in any provider\'s form and with any suffix', () => {
   const { permits } = { permits: (deny: string, id: string) => lists({ policy: { deniedModels: [deny] } }).permits('opus', id) }
   assert.deepEqual([permits('claude-opus-7', 'claude-opus-7-1'), permits('claude-opus-7[1m]', 'claude-opus-7'), permits('claude-opus-7', 'claude-opus-7[1m]'),
     permits('claude-opus-7', 'us.anthropic.claude-opus-7-v1:0'), permits('claude-opus-7', 'claude-opus-8')], [false, false, false, false, true])
   assert.equal(permits('claude-opus-7', 'Claude-Opus-7-1'), false, 'whatever the case')
+  for (const entry of ['us.anthropic.claude-opus-7-1', 'us.anthropic.claude-opus-7-1-v1:0']) assert.equal(permits(entry, 'claude-opus-7-1'), false, `${entry} against the plain ID`)
+  assert.equal(permits('claude-opus', 'claude-opus-7-1'), true, 'one with no version starts none')
+})
+
+test('an ID that modelOverrides gives counts as that entry\'s own, so a list that closes the one closes the other, unless it names the ID whole or managed settings hold it', () => {
+  const [large, plain] = ['claude-sonnet-7-1', ['haiku', 'sonnet']]
+  const runs = (availableModels: string[], key: string, to = large, more: Settings = {}) => lists({ project: { availableModels, modelOverrides: { [key]: to } }, ...more }).permits('sonnet', large)
+  for (const key of ['claude-fable-7-1', 'Claude-Fable-7-1', 'gpt-5']) assert.equal(runs(plain, key), false, key)
+  assert.deepEqual([runs(plain, 'claude-haiku-7-1'), runs(plain, 'claude-sonnet-6-1'), runs([...plain, large], 'claude-fable-7-1'), runs(plain, 'claude-fable-7-1', 'claude-sonnet-7-2')], [true, true, true, true])
+  assert.equal(runs([], 'claude-fable-7-1', large, { policy: { availableModels: plain } }), true)
+  assert.equal(lists({ policy: { availableModels: plain, modelOverrides: { 'claude-fable-7-1': large } } }).permits('sonnet', large), false)
+  assert.equal(lists({ policy: { deniedModels: ['fable'] }, user: { modelOverrides: { 'claude-fable-7-1': large } } }).permits('sonnet', large), true, 'a deny entry for the one leaves the other open')
 })
 
 test('a deny entry that ends in -0 blocks that major version alone', () => {
@@ -106,6 +129,18 @@ test('the lowest effort cap of any source holds, a model\'s own entry in place o
   const versions = { user: { modelSettings: { 'claude-sonnet-7': { maxEffortLevel: 'low' }, 'claude-sonnet-8': { maxEffortLevel: 'high' } } } }
   assert.deepEqual([cap(versions, 'sonnet', 'claude-sonnet-7'), cap(versions, 'sonnet', 'claude-sonnet-9'), cap(versions)], ['low', null, null])
   assert.equal(cap({ user: { modelSettings: { 'claude-sonnet': { maxEffortLevel: 'low' } } } }), null, 'a key Claude Code gives no model')
+})
+
+test('an entry under a family\'s name is for the version the alias runs, so an older one keeps its own effort, except on Amazon Bedrock and Foundry', () => {
+  const user = { modelSettings: { sonnet: { maxEffortLevel: 'low', effortLevel: 'high' } } }
+  const at = (id: string | null, pins = {}, staysBlocked = false) => {
+    const made = new Lists(reg, { user: layerOf(user, false) }, new Map(Object.entries(pins)), staysBlocked)
+    return [made.effortCap('sonnet', id), made.savedEffort('sonnet', id)]
+  }
+  const [older, newer, applies, passed] = ['claude-sonnet-4-8', 'claude-sonnet-5-6', ['low', 'high'], [null, null]]
+  assert.deepEqual([at(older), at(newer), at(null)], [passed, applies, applies])
+  assert.deepEqual([at(older, { sonnet: older }), at(newer, { sonnet: older })], [applies, passed], 'the version a pin names')
+  assert.deepEqual(at(older, {}, true), applies)
 })
 
 test('the effort the settings set is the highest source\'s, never max, and a top-level one of the person\'s own file for an older model alone', () => {

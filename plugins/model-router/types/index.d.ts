@@ -41,6 +41,8 @@ declare module 'claude-code' {
         past?: { status: string; model?: string; count: number; usd: number; isOpen?: true }[]
         old?: string[] // the agents of cleared conversations that Claude Code still lists
       }
+      // What each agent had used as it was last counted, by its id.
+      counted: Record<string, { tokens: Readonly<Record<string, number>>; usd: number | null; noPrice: boolean; plan: boolean }>
       // What the person has seen in this session, which a reload of the mod would show again: the session check, by the session it asked,
       // and the notices of its start.
       asked: { session: string }

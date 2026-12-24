@@ -1,10 +1,10 @@
 // The pane in a terminal: the sign and the count, the ladder, the agents, and what the person can do, each with the rows it takes.
 import type { Elements, RenderElement } from 'claude-code'
-import { countPart, counts, ESTIMATES, fitted, inOrder, isOff, isUnfolded, leadOf, moreOf, NO_AGENTS, notices, resting, runParts, sessionParts, statusParts, timeOf, total } from './facts'
+import { countPart, counts, ESTIMATES, fitted, inOrder, isOff, isUnfolded, leadOf, moreOf, NO_AGENTS, notices, resting, runParts, runsOf, sessionParts, statusParts, timeOf, total } from './facts'
 import type { Shown } from './facts'
-import { costOf, folded, ladderLines, ladderOf, modelOf, routeOf } from './ladder'
+import { costOf, ladderLines, ladderOf, modelOf, routeOf } from './ladder'
 import type { Agent, Ladder } from './ladder'
-import { chip, held, joined, modelName, money, ROUTE, sign, size, stateColor, stateMark, stateOf, styleOf, textOf } from './marks'
+import { chip, cut, held, joined, MODEL, modelName, money, ROUTE, sign, size, stateColor, stateMark, stateOf, styleOf, textOf } from './marks'
 import type { Part } from './marks'
 import { line } from './parts'
 
@@ -14,28 +14,51 @@ type Block = { rows: number; drawn: RenderElement; unfolded?: number; isList?: t
 
 const LEAST = 9 // where not all agents have room, a pane with fewer rows than this has no buttons
 const COUNTED = 3 // with fewer rows than this, Claude Code draws no line under a list that says how much more it holds
-const NARROW = 52
-const LEAST_WORDS = 6
+const NARROW = 52 // with fewer cells than this an agent's time and cost leave the row of its name
+const TINY = 10 // no pane is counted narrower
 // The list's cards keep a column at their left for the pointer's bar, and the list one at its right for the scrollbar; the rest lines up with both.
 const [LEFT, BAR, RIGHT] = [2, 1, 3]
 
-const WIDE = /[\u2e80-\ud7ff\uf900-\uffff]/g // letters of two cells
-/** The rows a text takes in `room` cells. A word longer than a row goes on in the next. */
-const rowsOf = (text: string, room: number): number => folded(text.replace(WIDE, 'xx'), room).reduce((sum, { length }) => sum + Math.max(1, Math.ceil(length / room)), 0)
+// Letters of two cells: Chinese, Japanese, Korean and emoji.
+const WIDE = /[\u1100-\u115f\u2e80-\ud7ff\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3ffff}]|\p{Emoji_Presentation}/u
+const cellsOf = (text: string): number => [...text].reduce((sum, letter) => sum + (WIDE.test(letter) ? 2 : 1), 0)
+const longest = (text: string): number => Math.max(...text.split(' ').map(cellsOf))
+/** The rows a text takes in `room` cells, as Claude Code wraps it: after a full row the next begins with the space, and a word longer than a row
+ *  begins on the one before where it then takes fewer. */
+function rowsOf(text: string, room: number): number {
+  let [rows, end] = [1, 0]
+  const put = (cells: number): void => { [rows, end] = end && end + cells > room ? [rows + 1, cells] : [rows, end + cells] }
+  for (const [at, word] of text.split(' ').entries()) {
+    if (at) put(1)
+    const cells = cellsOf(word)
+    if (cells <= room) put(cells)
+    else {
+      if (Math.ceil(cells / room) <= Math.ceil((cells - (room - end)) / room)) end = room
+      for (const letter of word) put(cellsOf(letter))
+    }
+  }
+  return rows
+}
 const words = (kit: Kit, parts: readonly Part[], room: number): Block => ({ rows: rowsOf(textOf(parts), room), drawn: line(kit, parts, 'wrap') })
 const quiet = (kit: Kit, text: string, room: number): Block => words(kit, [{ text, dim: true }], room)
 const height = (blocks: readonly Block[], rowGap = 0): number => blocks.reduce((sum, { rows }) => sum + rows, rowGap * Math.max(0, blocks.length - 1))
 const column = (kit: Kit, blocks: readonly Block[], paddingLeft = 0): Block => ({ rows: height(blocks), drawn: kit.Box({ flexDirection: 'column', paddingLeft, children: blocks.map(({ drawn }) => drawn) }) })
 
-/** Two ends of one row: the left one gives way and wraps, and with next to no room it gets a row of its own. After a mark its next line starts under its first. */
+/** Two ends of one row: the left one gives way and wraps, after a mark with its next line under its first. The right one gets a row of its own
+ *  where the two then take fewer rows, or as many with each word whole. */
 function ends(kit: Kit, width: number, left: readonly Part[], right: readonly Part[], mark?: Part): Block {
-  const room = width - 2 - Math.max(1, size(right)) - (mark ? size([mark]) + 1 : 0)
-  if (room < LEAST_WORDS && !mark) return column(kit, [words(kit, left, width), words(kit, right, width)])
-  const said = words(kit, left, room)
-  return { rows: said.rows, drawn: kit.Box({ justifyContent: 'space-between', columnGap: 2, children: [
-    kit.Box({ flexShrink: 1, columnGap: 1, children: [...(mark ? [kit.Box({ flexShrink: 0, children: line(kit, [mark]) })] : []), kit.Box({ flexShrink: 1, children: said.drawn })] }),
-    kit.Box({ flexShrink: 0, children: line(kit, right) }),
-  ] }) }
+  const start = (room: number): Block => {
+    const said = words(kit, left, room)
+    return { rows: said.rows, drawn: kit.Box({ flexShrink: 1, columnGap: 1, children: [...(mark ? [kit.Box({ flexShrink: 0, children: line(kit, [mark]) })] : []), kit.Box({ flexShrink: 1, children: said.drawn })] }) }
+  }
+  const whole = width - (mark ? size([mark]) + 1 : 0)
+  const room = whole - 2 - size(right)
+  const alone = start(whole)
+  if (!right.length) return alone
+  const apart = column(kit, [alone, mark ? { rows: 1, drawn: kit.Box({ justifyContent: 'flex-end', children: line(kit, right) }) } : words(kit, right, width)])
+  const beside = room > 0 ? rowsOf(textOf(left), room) : Infinity
+  if (apart.rows < beside || (apart.rows === beside && longest(textOf(left)) >= room)) return apart
+  return { rows: beside, drawn: kit.Box({ justifyContent: 'space-between', columnGap: 2, children: [start(room).drawn, kit.Box({ flexShrink: 0, children: line(kit, right) })] }) }
 }
 
 const countParts = (agents: readonly Agent[], shown: Shown): Part[] => joined(counts(agents, shown.board?.past).map(({ state, count }) => countPart(state, count, shown.look)), shown.look)
@@ -44,13 +67,13 @@ const countParts = (agents: readonly Agent[], shown: Shown): Part[] => joined(co
 function statePart({ status }: Agent): Part[] {
   const state = stateOf(status)
   const color = stateColor(state)
-  return state === 'done' || state === 'working' ? [] : [{ text: `${state}  `, ...(color ? { color } : { dim: true }) }]
+  return state === 'done' || state === 'working' ? [] : [{ text: state, ...(color ? { color } : { dim: true }) }]
 }
 
-/** An agent's time and cost, in columns. */
-function figures(agent: Agent, now: number | undefined, isNarrow: boolean): Part[] {
-  const cost = costOf(agent)
-  return [{ text: timeOf(agent, now).padStart(isNarrow ? 0 : 7), dim: true }, ...(cost || !isNarrow ? [{ text: `  ${cost.padStart(isNarrow ? 0 : 8)}` }] : [])]
+/** An agent's state, what `between` says of it, and its time and cost, in columns. */
+function factParts(agent: Agent, now: number | undefined, between: readonly Part[] = []): Part[] {
+  const state = statePart(agent)
+  return [...state, ...(state.length ? [{ text: '  ' }] : []), ...between, { text: timeOf(agent, now).padStart(7), dim: true }, { text: `  ${costOf(agent).padStart(8)}` }]
 }
 
 function markPart(agent: Agent, { view, look }: Shown): Part {
@@ -64,23 +87,37 @@ const agentBlock = (kit: Kit, agent: Agent, shown: Shown, width: number, own: re
   rows: height(own), unfolded: height(more), drawn: kit.Button({ key: `agent-${agent.id}`, onPress: () => shown.acts.unfold(agent.id), children: kit.Box({ flexDirection: 'column', width, children: [...own, ...more].map(({ drawn }) => drawn) }) }),
 })
 const INSET = 2
-const runs = (kit: Kit, agent: Agent, shown: Shown, width: number): Block => column(kit, [words(kit, runParts(agent, shown), width - INSET)], INSET)
+/** A line under an agent's name. */
+const under = (kit: Kit, { look }: Shown, width: number, facts: readonly Part[][]): Block => column(kit, [words(kit, joined(facts, look), width - INSET)], INSET)
+/** In a narrow pane an agent's time and cost end that line, since beside its name they would leave the name no room. */
+const figures = (agent: Agent, { board, look }: Shown, width: number): Part[][] =>
+  (width < NARROW ? [timeOf(agent, board?.now), costOf(agent)].filter(Boolean).map(text => [{ text: held(text, look), dim: true }]) : [])
 const unfolded = (kit: Kit, agent: Agent, shown: Shown, width: number, inset = INSET): Block[] => (isUnfolded(agent, shown) ? moreOf(agent, shown).map(text => column(kit, [quiet(kit, text, width - inset)], inset)) : [])
 
-function agentCard(kit: Kit, agent: Agent, shown: Shown, width: number): Block {
-  const name = ends(kit, width, [{ text: agent.name, strong: true }], [...statePart(agent), ...figures(agent, shown.board?.now, width < NARROW)], markPart(agent, shown))
-  return agentBlock(kit, agent, shown, width, [name, runs(kit, agent, shown, width)], unfolded(kit, agent, shown, width))
+const nameOf = (kit: Kit, agent: Agent, shown: Shown, width: number): Block =>
+  ends(kit, width, [{ text: agent.name, strong: true }], width < NARROW ? statePart(agent) : factParts(agent, shown.board?.now), markPart(agent, shown))
+
+const agentCard = (kit: Kit, agent: Agent, shown: Shown, width: number): Block =>
+  agentBlock(kit, agent, shown, width, [nameOf(kit, agent, shown, width), under(kit, shown, width, [...runsOf(agent, shown), ...figures(agent, shown, width)])], unfolded(kit, agent, shown, width))
+
+/** A card of a narrow pane that leaves the reason and the effort to a press. */
+function shortCard(kit: Kit, agent: Agent, shown: Shown, width: number): Block {
+  const [model, ...why] = runsOf(agent, shown)
+  return agentBlock(kit, agent, shown, width, [nameOf(kit, agent, shown, width), under(kit, shown, width, [model, ...figures(agent, shown, width)])],
+    isUnfolded(agent, shown) ? [...(why.some(({ length }) => length) ? [under(kit, shown, width, why)] : []), ...unfolded(kit, agent, shown, width)] : [])
 }
 
 function agentRow(kit: Kit, agent: Agent, shown: Shown, width: number): Block {
   const model = modelOf(agent, routeOf(shown.view, agent))
   const widest = Math.max(...shown.board!.agents.map(one => modelName(modelOf(one, routeOf(shown.view, one)) ?? '').length))
-  const on = model ? chip(model, shown.look) : []
-  const room = { text: ' '.repeat(Math.max(0, widest + 2 - size(on))) }
+  const most = Math.min(MODEL, widest, width - 4) // beside the two marks and their gaps
+  const [sort, name] = model ? chip(model, shown.look) : []
+  const on = name ? [sort!, { ...name, text: cut(name.text, most, shown.look) }] : []
+  const room = { text: ' '.repeat(Math.max(0, most + 2 - size(on))) }
   // The state comes first, so that each model stands under the next.
-  const facts = width < NARROW ? [...on, room] : [...statePart(agent), ...on, room, { text: '  ' }, ...figures(agent, shown.board?.now, false)]
+  const facts = width < NARROW ? [...on, room] : factParts(agent, shown.board?.now, [...on, room, { text: '  ' }])
   const row = ends(kit, width, [{ text: agent.name }], facts, markPart(agent, shown))
-  return agentBlock(kit, agent, shown, width, [row], isUnfolded(agent, shown) ? [runs(kit, agent, shown, width), ...unfolded(kit, agent, shown, width)] : [])
+  return agentBlock(kit, agent, shown, width, [row], isUnfolded(agent, shown) ? [under(kit, shown, width, [...runsOf(agent, shown), ...figures(agent, shown, width)]), ...unfolded(kit, agent, shown, width)] : [])
 }
 
 /** An agent for a screen reader: each state a word, and no clock, which would have the pane read out again. */
@@ -103,14 +140,14 @@ function buttons(kit: Kit, shown: Shown, width: number, isRow = false): Block {
     { key: 'close', label: 'close', onPress: acts.close },
   ]
   const wide = (words: readonly string[]): number => words.reduce((sum, { length }) => sum + length + BRACKETS + APART, 0)
-  let [rows, end] = [1, 0]
+  while (isRow && made.length > 1 && wide(made.map(({ label }) => label)) - APART > width) made.pop()
+  let [rows, end] = [0, width]
   for (const { label } of made) {
-    if (end && end + label.length + BRACKETS > width) [rows, end] = [rows + 1, 0]
+    if (end + label.length + BRACKETS > width) [rows, end] = [rows + rowsOf(`[ ${label} ]`, width), 0]
     end += label.length + BRACKETS + APART
   }
-  while (isRow && made.length > 1 && wide(made.map(({ label }) => label)) - APART > width) made.pop()
   const hasRoom = wide(made.map(({ label }) => label)) + HOW.length <= width
-  return { rows: isRow ? 1 : rows, drawn: kit.Box({ columnGap: APART, flexWrap: 'wrap', children: [...made.map(one => kit.Button(one)), ...(hasRoom ? [line(kit, [{ text: HOW, dim: true }], 'wrap')] : [])] }) }
+  return { rows, drawn: kit.Box({ columnGap: APART, flexWrap: 'wrap', children: [...made.map(one => kit.Button(one)), ...(hasRoom ? [line(kit, [{ text: HOW, dim: true }], 'wrap')] : [])] }) }
 }
 
 /** The list, the only part that scrolls. */
@@ -130,9 +167,9 @@ const page = (kit: Kit, sections: readonly Block[], rowGap: number): Block => ({
 export function terminalPane(kit: Kit, shown: Shown, columns = 80, rows = 40): RenderElement {
   const { view, board = { agents: [] }, look } = shown
   const agents = inOrder(board.agents)
-  const width = Math.max(20, columns - LEFT - RIGHT)
+  const width = Math.max(TINY, columns - LEFT - RIGHT)
   const spent = total(agents, board.past)
-  const ladder = ladderOf(view, agents, board.past)
+  const ladder = ladderOf(view, board.agents, board.past)
   const { top, rungs, sums, head, draws, end, gap } = look === 'spoken' ? spokenParts(kit, shown, width, ladder, spent) : drawnParts(kit, shown, width, ladder, spent)
   const notes = notices(shown).map((text): Block => (look === 'spoken' ? words(kit, [{ text }], width)
     : { rows: rowsOf(text, width - 2), drawn: kit.Box({ columnGap: 1, children: [line(kit, [{ text: '!', color: ROUTE, strong: true }]), line(kit, [{ text }], 'wrap')] }) }))
@@ -144,7 +181,8 @@ export function terminalPane(kit: Kit, shown: Shown, columns = 80, rows = 40): R
   const bare = least.length ? least : said
   const sections = [
     ...draws.map(draw => () => page(kit, [top, rungs, ...said, ...(agents.length ? [sums] : []), ...list(draw), ...end, tools], gap)),
-    ...[[head, rungs, ...least, ...said, tools], [head, ...least, ...said, tools], [head, ...bare, tools], [head, ...bare]].map(some => () => page(kit, some, 0)),
+    ...draws.slice(width < NARROW ? -2 : -1).map(draw => () => page(kit, [head, rungs, ...list(draw), ...said, tools], 0)),
+    ...[[head, ...least, ...said, tools], [head, ...bare, tools], [head, ...bare]].map(some => () => page(kit, some, 0)),
   ]
   for (const draw of sections) {
     const whole = draw()
@@ -174,7 +212,7 @@ function drawnParts(kit: Kit, shown: Shown, width: number, ladder: Ladder, spent
       : kit.Client({ key: 'ladder', module: './motion.ts', props: { ladder, width, look }, width, height: drawn.length }) },
     sums: ends(kit, width, countParts(agents, shown), cost),
     head: ends(kit, width, short, isUrgent || size(short) + 2 + size([state]) <= width ? [state] : []),
-    draws: [[agentCard, 1], [agentCard, 0], [agentRow, 0]], end: spent ? [quiet(kit, ESTIMATES, width)] : [], gap: 1,
+    draws: [[agentCard, 1], [agentCard, 0], ...(width < NARROW ? [[shortCard, 0]] as const : []), [agentRow, 0]], end: spent ? [quiet(kit, ESTIMATES, width)] : [], gap: 1,
   }
 }
 

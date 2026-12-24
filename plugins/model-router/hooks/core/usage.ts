@@ -34,7 +34,7 @@ const UNREPORTED = 'not reported'
 const at = <T>(table: Readonly<Record<string, T>>, key: string): T | undefined => (Object.hasOwn(table, key) ? table[key] : undefined)
 const keyIn = (table: object, name: string): string => (Object.hasOwn(table, name) || Object.keys(table).length < NAMES ? name : OTHERS)
 function plus(table: Counts, name: string | null | undefined, more = 1): Counts {
-  if (!name) return table
+  if (!name || !more) return table
   const key = keyIn(table, name)
   return { ...table, [key]: (at(table, key) ?? 0) + more }
 }
@@ -99,7 +99,7 @@ const EFFORT_ORDER = [...EFFORTS, 'unset']
 /** The `model-router.usage/2` shape. A new key keeps the version; removing or renaming one raises it. */
 export function usageData(days: number, since: string | null, day: Day) {
   const agents = Object.entries(day.agents).sort(([, a], [, b]) => b.calls - a.calls)
-  const rows = agents.filter(([, a]) => a.priced).sort(([, a], [, b]) => b.usd - a.usd).map(([agent, a]) => ({ agent, runs: a.priced, usd: a.usd }))
+  const rows = agents.filter(([, a]) => a.priced || a.usd).sort(([, a], [, b]) => b.usd - a.usd).map(([agent, a]) => ({ agent, runs: a.priced, usd: a.usd }))
   const redos = ordered(day.redos, LEVELS)
   return {
     schema: 'model-router.usage/2', days, ...(since ? { since } : {}),
@@ -110,7 +110,7 @@ export function usageData(days: number, since: string | null, day: Day) {
       .map(model => ({ model, runs: at(day.runs, model) ?? 0, run_tokens: at(day.tokens, model) ?? null })),
     model_errors: day.errors,
     spend: { total_usd: rows.reduce((sum, row) => sum + row.usd, 0), rows, unknown_price: [...day.noPrice].sort(),
-      no_estimate: day.noEstimate.filter(name => !at(day.agents, name)?.priced).sort(), subscription: day.plan },
+      no_estimate: day.noEstimate.filter(name => !rows.some(({ agent }) => agent === name)).sort(), subscription: day.plan },
   }
 }
 

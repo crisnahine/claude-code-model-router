@@ -10,7 +10,7 @@ import type { Raw } from '../../plugins/model-router/hooks/core/world.ts'
 
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
-const { explainData, explainText, modelsData, modelsText, switchedText, ...report } = await import('../../plugins/model-router/hooks/core/report.ts')
+const { explainData, explainText, modelsData, modelsText, stagesText, switchedText, ...report } = await import('../../plugins/model-router/hooks/core/report.ts')
 const { question, running, startEffort } = await import('../../plugins/model-router/hooks/core/session.ts')
 const { definitionOf } = await import('../../plugins/model-router/hooks/core/agents.ts')
 
@@ -27,7 +27,7 @@ const policyText = (made: InstanceType<typeof Setup>, agents: Call[]): string =>
 test('a session on Haiku is asked once which model to plan on, with the way to stop the question', () => {
   const made = setup({}, 'claude-haiku-5-5')
   const asked = question(made, 'claude-haiku-5-5', startEffort(made, 'claude-haiku-5-5'))!
-  assert.equal(asked.question, 'Model Router works best with a strong session to plan and delegate. This session is on Haiku at medium. Which model should it run on?')
+  assert.equal(asked.question, 'This session is on Haiku at medium, below the setups Model Router recommends for planning and handing out work. Which model should it run on?')
   assert.deepEqual(asked.options.map(o => o.label), ['Opus (Recommended)', 'Fable (the strongest model)', 'Sonnet (at high effort or higher)', 'Stay on Haiku at medium'])
   assert.deepEqual(asked.options[0]!.then!.options.map(o => [o.label, o.effort]), [["medium (Recommended, Claude Code's default)", undefined], ['high', 'high'],
     ['xhigh', 'xhigh'], ['max (this session only)', 'max']])
@@ -53,7 +53,7 @@ test('how the routing stands: the limits, what the session runs on, and the call
   assert.match(statusText(limited, { calls: 3, changed: 2, redos: 1 }, null, true), /\n\nSo far: 3 calls routed, 2 changed, 1 second try\.\n/)
   assert.match(statusText(limited, { calls: 3, changed: 2, redos: 2 }, null, true), /, 2 second tries\.\n/)
   const off = statusText(setup({}, undefined, { switched: 'off' }), { calls: 0, changed: 0, redos: 0 }, { model: 'opus', effort: null, recommended: true }, true)
-  assert.match(off, /^\*\*Routing is off\*\* for this session\.\n\nThis session runs on \*\*opus\*\*\.\nSo far: 0 calls routed\.\n\n`\/model-router on` turns it on /)
+  assert.match(off, /^\*\*Routing is off\*\* for this session\.\n\nThis session runs on \*\*opus\*\*\.\nSo far: 0 calls routed\.\n\n`\/model-router on` turns it on for this session\. `\/model-router help` lists the rest\.$/, 'the saved option is on already')
 })
 
 test('how the routing stands names the variable that picks the models in Claude\'s place', () => {
@@ -134,6 +134,7 @@ test('the policy says what a limit, a lock or a forced model leaves of a level',
   assert.match(policyText(setup({}, undefined, { settings: { user: { maxEffortLevel: 'medium' } } }), []), /\| complex \| opus \| medium \(effort held to medium by maxEffortLevel\) \|/)
   assert.match(policyText(setup({}, undefined, { settings: { policy: { lockedEffortLevel: 'high' } } }), []), /\| lookup \| haiku \| high \(effort set to high by lockedEffortLevel\) \|/)
   assert.match(policyText(setup({ max_tier: 'sonnet' }), []), /\| complex \| sonnet \| high \|/)
+  assert.match(policyText(setup({}, undefined, { settings: { policy: { deniedModels: ['sonnet'] } } }), []), /\| standard \| opus \| medium \|/, "the conversation's own stands in, as for a call")
   // The cap is the one for the version a subagent runs: here the conversation's own older Opus.
   const older = { settings: { user: { modelSettings: { 'claude-opus-4-8': { maxEffortLevel: 'low' } } } } }
   assert.match(policyText(setup({}, 'claude-opus-4-8', older), []), /\| complex \| opus \| low \(/)
@@ -155,7 +156,9 @@ test('the policy says what a limit, a lock or a forced model leaves of a level',
 test('the policy shows where the user\'s own setting for unnamed calls runs them', () => {
   const text = policyText(setup({}, undefined, { user: { unnamed: { needs: 2, effort: 'high' } } }), [call('general-purpose')])
   assert.match(text, /\| general-purpose \| sonnet \| high \|/)
-  assert.match(text, /else on CLAUDE_CODE_SUBAGENT_MODEL, else on sonnet at high effort, which your `unnamed` setting gives where the conversation's own is stronger, else on its conversation's own\./)
+  assert.match(text, /else on CLAUDE_CODE_SUBAGENT_MODEL, else on sonnet at high effort, which your model-router\.json gives where the conversation's own is stronger, else on its conversation's own\./)
+  // A standard level the person moved stands in for that setting, and it can leave the effort open.
+  assert.match(policyText(setup({}, undefined, { user: { levels: { standard: { needs: 1, effort: null } } } }), []), /, else on haiku, which your model-router\.json gives where /)
   assert.match(text, /\nName your own above all for a design/)
 })
 
@@ -170,6 +173,19 @@ test('a dry run says what a call would run on and why', () => {
   const moved = { settings: { project: { modelOverrides: { 'claude-haiku-5-5': 'team-small', 'claude-sonnet-5-6': 'claude-opus-5-6' } } } }
   assert.match(explainText(setup({ max_tier: 'sonnet' }, undefined, moved), call('general-purpose')), /\nModels in use: none is sure to run inside the limits\.$/)
   assert.match(explainText(setup({}, 'my-deployment', { settings: { policy: { deniedModels: ['haiku', 'sonnet', 'opus', 'fable'] } } }), call('fork')), /^`fork` runs on a model nothing here can tell, at the effort Claude Code sets\. The router leaves the call as it is\./)
+})
+
+test('a dry run says what a cap, a managed level or a variable makes of the effort the call names', () => {
+  const says = (more: More, input: object = { model: 'opus', effort: 'max' }) => /, (at [^.]+)\. The router /.exec(explainText(setup({}, undefined, more), call('general-purpose', input)))?.[1]
+  assert.equal(says({}), 'at the effort the call names')
+  assert.equal(says({ settings: { user: { maxEffortLevel: 'medium' } } }), "at **medium** effort, with the call's effort held to medium by maxEffortLevel")
+  assert.equal(says({ settings: { user: { maxEffortLevel: 'medium' } } }, { effort: 'low' }), 'at the effort the call names')
+  assert.equal(says({ settings: { policy: { lockedEffortLevel: 'low' } } }), "at **low** effort, with the call's effort set to low by lockedEffortLevel")
+  for (const CLAUDE_CODE_EFFORT_LEVEL of ['low', 'auto']) assert.equal(says({ env: { CLAUDE_CODE_EFFORT_LEVEL } }), 'at the effort Claude Code sets')
+  assert.equal(says({ env: { CLAUDE_CODE_SUBAGENT_EFFORT: 'low' } }), 'at the effort the call names', 'a call comes before that one')
+  // The file's effort isn't the one that runs where the call names another.
+  const mine = { ...call('mine', { effort: 'low' }), definition: { source: 'user', name: 'mine', model: 'opus', effort: 'high' } }
+  assert.match(explainText(setup(), mine), /, at the effort the call names\./)
 })
 
 test('a dry run for a program names the agent only where its name is plain, and a refused call no model', () => {
@@ -197,10 +213,12 @@ test('the models table says which model is routed around, and what a project ask
   const text = modelsText(made.input.options, data)
   assert.match(text, /^Strongest model allowed: \*\*opus\*\*\. Strongest one in use: \*\*opus\*\*\.\n/)
   assert.match(text, /\| haiku \| claude-haiku-5-5 \| resting until it is tried again \(calls failed\) \|/)
-  assert.match(text, /\| opus \| - \| open, no run seen yet \|/)
+  assert.match(text, /\| opus \| - \| open, no Agent call on record \|/)
   assert.match(text, /models reset/)
   assert.match(text, / no higher than the session's model\):\n- level complex: effort low is below high\n\nIn the last 7 days projects you worked in, this one or another, asked for these, and the limits as they stood then held them back:\n- b: c\n- code-writer: level lookup is below standard\n- zed: z(?:\n|$)/)
   assert.match(text, /Written for a newer Model Router, .*~\/\.claude\/model-router\.json/)
+  const out = { until: NOW + 1000, why: 'calls failed' }
+  assert.deepEqual(models(made, { haiku: out, opus: out }).models.map(m => m.status), ['routed_around', 'not_used', 'not_used', 'above_cap'], 'the session runs on Opus right now')
   assert.doesNotMatch(modelsText(setup().input.options, models(setup())), /models reset|did not apply|newer Model Router|Left out|WORKFLOW/)
 })
 
@@ -212,6 +230,19 @@ test('each model that is not in use says which limit or list keeps it out', () =
   assert.deepEqual(states(setup({}, undefined, { settings: { user: { availableModels: ['opus', 'haiku'] } } })), { haiku: 'not_used', sonnet: 'not_permitted', opus: 'not_used', fable: 'not_permitted' })
   // Below the floor, but the only one the list leaves: it is what runs.
   assert.equal(states(setup({ min_tier: 'opus' }, undefined, { settings: { user: { availableModels: ['sonnet'] } } })).sonnet, 'not_used')
+})
+
+test('a model that a setting runs as another counts by what it runs, as it does for a call', () => {
+  const pin = (name: string, id: string) => ({ env: { [`ANTHROPIC_DEFAULT_${name}_MODEL`]: id } })
+  const under = setup({ min_tier: 'sonnet' }, undefined, pin('SONNET', 'claude-haiku-4-5-20251001'))
+  assert.deepEqual([states(under), under.usable()], [{ haiku: 'below_floor', sonnet: 'below_floor', opus: 'not_used', fable: 'not_used' }, ['opus', 'fable']])
+  const over = setup({ max_tier: 'sonnet' }, undefined, pin('HAIKU', 'claude-opus-5-6'))
+  assert.deepEqual([states(over), over.usable()], [{ haiku: 'above_cap', sonnet: 'not_used', opus: 'above_cap', fable: 'above_cap' }, ['sonnet']])
+  assert.match(modelsText(over.input.options, models(over)), /\| haiku \| - \| set to another model here, which counts as above your limit \|\n[^]*\| opus \| - \| above your limit \|/)
+  const mapped = setup({ max_tier: 'sonnet' }, undefined, { settings: { user: { modelOverrides: { 'claude-sonnet-5-6': 'claude-opus-5-6' } } } })
+  assert.deepEqual([states(mapped).sonnet, models(mapped).strongest_in_use], ['above_cap', 'haiku'])
+  const inside = setup({ max_tier: 'sonnet' }, 'claude-sonnet-5-6', pin('OPUS', 'claude-haiku-5-5'))
+  assert.deepEqual([states(inside).opus, models(inside).strongest_in_use], ['not_used', 'sonnet'])
 })
 
 test('the strongest model in use is one the user vouches for, a project\'s own only where it is the only one', () => {
@@ -226,11 +257,37 @@ test('the strongest model in use is one the user vouches for, a project\'s own o
 test('the model a variable pins workflow agents to is named only where its name is plain', () => {
   const pinned = (value: string) => {
     const made = setup({}, undefined, { env: { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: value } })
-    return [models(made).workflow_model, modelsText(made.input.options, models(made))] as const
+    return [models(made).workflow_model, modelsText(made.input.options, models(made), stagesText(made, call('')))] as const
   }
-  assert.match(pinned('haiku')[1], /CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL pins every workflow agent to haiku, whatever model its script names\./)
+  assert.match(pinned('haiku')[1], /\n\nCLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL pins every workflow agent to haiku, whatever model its script names\. `\/model-router usage` shows /)
   assert.equal(pinned('x\ny')[0], 'not a plain name')
-  assert.equal(models(setup()).workflow_model, null)
+  assert.match(pinned('x\ny')[1], /pins every workflow agent to not a plain name,/)
+  assert.deepEqual([models(setup()).workflow_model, stagesText(setup(), call(''))], [null, null])
+})
+
+test('the model that variable names is said to run only where workflow agents run on it', () => {
+  const says = (value: string, options: object, { env = {}, ...more }: More = {}, about = call(''), model?: string) =>
+    stagesText(setup(options, model, { env: { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: value, ...env }, ...more }), about)
+  const [pins, names] = ['CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL pins every workflow agent to', 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL names']
+  const always = 'whatever model its script names. `/model-router usage` shows the model each one ran on.'
+  assert.equal(says('haiku', { max_tier: 'sonnet' }), `${pins} haiku, ${always}`)
+  assert.equal(says('team-large', {}), `${pins} team-large, ${always}`)
+  assert.equal(says('opus', { max_tier: 'sonnet' }, {}, { ...call(''), managed: new Set(['CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL']) }), `${pins} opus, ${always}`, 'managed settings set it')
+  // Refused.
+  assert.match(says('opus', { max_tier: 'sonnet' })!, /^No workflow agent can start: CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on opus, above the max_tier you set \(sonnet\), so this agent can't start\. A way out is to unset .* your environment, /)
+  assert.match(says('haiku', { min_tier: 'sonnet' })!, /^No workflow agent can start: .* on haiku, below the min_tier you set \(sonnet\)/)
+  assert.match(says('team-large', { max_tier: 'sonnet' })!, /^No workflow agent can start: /)
+  assert.match(says('opus', { max_tier: 'sonnet', routing_mode: 'off' })!, /^No workflow agent can start: /, 'the answer says what holds once routing is on again')
+  // On another model.
+  const closed = { settings: { policy: { deniedModels: ['haiku'] } } }
+  assert.equal(says('haiku', {}, closed), `${names} haiku, but availableModels or deniedModels closes that, so every workflow agent runs on opus, ${always}`)
+  assert.match(says('haiku', { max_tier: 'sonnet' }, { ...closed, env: { CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet' } })!, / closes that, so every workflow agent runs on sonnet,/)
+  assert.match(says('haiku', {}, closed, undefined, 'my-deployment')!, / closes that, so every workflow agent runs on the session's model,/)
+  assert.match(says('haiku', {}, { ...closed, env: { CLAUDE_CODE_SUBAGENT_MODEL: 'team-large' } })!, / closes that, so every workflow agent runs on team-large,/)
+  const force = { env: { CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } }
+  assert.equal(says('haiku', {}, force), `${names} haiku, but CLAUDE_CODE_SUBAGENT_MODEL_FORCE is set, so every workflow agent runs on sonnet, ${always}`)
+  assert.match(says('haiku', {}, { env: { ...force.env, CLAUDE_CODE_SUBAGENT_MODEL: 'team-large' } })!, /_FORCE is set, so every workflow agent runs on team-large,/)
+  assert.equal(says('haiku', {}, { env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-opus-5-6' } }), `${names} haiku, but a setting runs that name on another model, so every workflow agent runs on opus, ${always}`)
 })
 
 test('what an override file got wrong is listed', () => {
@@ -252,6 +309,7 @@ test('the effort an agent\'s own file names is shown, and nothing says that a ca
   }
   assert.match(policyText(setup({}, 'claude-fable-5-2', { settings: { user: { maxEffortLevel: 'medium' } } }), [mine]), /\| mine \| opus \| medium \(effort held to medium by maxEffortLevel\) \|/)
   assert.match(explainText(made, { ...mine, definition: { ...mine.definition, effort: 'turbo' } }), /at the effort Claude Code sets/)
+  assert.match(explainText(made, { ...mine, definition: { ...mine.definition, effort: 'High' } }), /at \*\*high\*\* effort, as its file says/, 'Claude Code takes it in any case')
   const pinned = setup({}, 'claude-fable-5-2', { env: { CLAUDE_CODE_EFFORT_LEVEL: 'low' } })
   assert.match(policyText(pinned, [mine]), /\| mine \| opus \| as Claude Code sets it \|/)
   assert.match(explainText(pinned, mine), /at the effort Claude Code sets\./)

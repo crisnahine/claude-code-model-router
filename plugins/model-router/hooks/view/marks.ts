@@ -53,7 +53,8 @@ export function tidy(text: string, most = 120): string {
 }
 
 const titled = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1)
-const bare = (model: string): string => (model.toLowerCase().split('[')[0] ?? '').replace(/-\d{8}$/, '')
+/** An ID without what a provider writes after the version: `-20251001`, `@20251001`, `-v1:0`. */
+const bare = (model: string): string => (model.toLowerCase().split('[')[0] ?? '').replace(/-v\d+(?::\d+)?$/, '').replace(/[-@]\d{8}$/, '')
 
 export function familyOf(model: string | undefined): Family | undefined {
   const name = (model ?? '').toLowerCase()
@@ -70,8 +71,16 @@ export function modelName(model: string): string {
   const known = id.includes('mythos') ? 'Mythos' : styleOf(model)?.name
   const name = known ?? /^claude-([a-z]{2,20})(?:-\d{1,2}){0,2}$/.exec(id)?.[1] ?? (WORD.test(id) ? id : undefined)
   if (!name) return model
-  const version = /-(\d{1,2})(?:-(\d{1,2}))?$/.exec(id)
+  const version = /claude-[a-z]+-(\d{1,2})(?:-(\d{1,2}))?$/.exec(id) // a gateway's own name can end in a number of its own
   return titled(name) + (version ? ` ${version[1]}${version[2] ? `.${version[2]}` : ''}` : '')
+}
+
+export const MODEL = 12 // the most cells a model's name takes where others stand under it. Claude's own take 10
+/** A name in `most` cells. Of a longer one, such as a gateway's, the last part tells the most. */
+export function cut(name: string, most: number, look: Look): string {
+  if (name.length <= most) return name
+  const [gone, last] = [look === 'plain' ? '...' : '…', name.split('/').at(-1) || name]
+  return last !== name && `${gone}/${last}`.length <= most ? `${gone}/${last}` : last.slice(0, most - gone.length) + gone
 }
 
 export const modelMark = (model: string | undefined, look: Look): string => {
@@ -101,11 +110,14 @@ export const joined = (groups: readonly (readonly Part[])[], look: Look): Part[]
 export const size = (parts: readonly Part[]): number => parts.reduce((sum, part) => sum + part.text.length, 0)
 export const textOf = (parts: readonly Part[]): string => parts.map(part => part.text).join('')
 
+const LEAST = '<$0.001'
 export function money(cost: number): string {
   const usd = Number(cost.toFixed(9)) // one sum for the same agents, whichever of them was added first
-  if (cost > 0 && usd < 0.001) return '<$0.001'
-  return `$${usd.toFixed(usd >= 1 ? 2 : 3)}`
+  if (cost > 0 && usd < 0.001) return LEAST
+  return `$${usd.toFixed(usd >= 0.9995 ? 2 : 3)}` // what three decimals would round up to a dollar is written as one
 }
+/** Whether a sum says anything of what some agents cost: one that is only the least it can be (`isOpen`) says nothing where it is under $0.001. */
+export const isTelling = (usd: number, isOpen: boolean): boolean => !!usd && !(isOpen && money(usd) === LEAST)
 
 export function lasted(ms: number): string {
   const seconds = Math.max(0, Math.round(ms / 1000))

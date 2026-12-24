@@ -46,7 +46,9 @@ export async function drawPane($: EngineInterface, e: RenderInput<'Pane'>, acts:
   const shown = { view, board, unfolded: unfolded?.id, look, acts }
   const columns = e.props.bodyColumns ?? e.viewport?.columns
   if (e.surface !== 'terminal') return appPane($.ui.resolve(e as typeof e & { surface: 'desktop' }), shown, e.surface, columns)
-  return terminalPane($.ui.resolve(e as typeof e & { surface: 'terminal' }), shown, columns, e.props.scroll?.bodyRows)
+  // For a screen reader Claude Code always prints every row of the pane, whatever room it has.
+  const rows = look === 'spoken' ? Infinity : e.props.scroll?.bodyRows
+  return terminalPane($.ui.resolve(e as typeof e & { surface: 'terminal' }), shown, columns, rows)
 }
 
 const SPOKEN = /^model-router: / // Claude Code puts the plugin's name before what a command answers
@@ -68,18 +70,19 @@ export async function drawQuestion($: EngineInterface, e: RenderInput<'AskUserQu
   const view = (await $.state.get(ROUTES)).value
   const [kit, look] = [$.ui.resolve(e), await lookOf($, e.surface, view)]
   const lines = climbLines((view?.rungs ?? []).map(({ name }) => name), asking, look)
+  if (!lines.length) return dialog // more effort on the same model is no climb
   return kit.Box({ flexDirection: 'column', children: [kit.Box({ flexDirection: 'column', paddingLeft: 1, paddingBottom: 1, children: lines.map(parts => line(kit, parts)) }), dialog] })
 }
 
 /** The line under a terminal's prompt, below the person's own. */
 export async function drawStatus($: EngineInterface, e: RenderInput<'StatusLine'>, own: RenderElement): Promise<RenderElement> {
   const [{ value: view }, { value: board }] = await Promise.all([$.state.get(ROUTES), $.state.get(BOARD)])
-  if (!board || e.props.maxRows <= (e.props.text?.split('\n').length ?? 0)) return own
+  const rows = e.props.maxRows - (e.props.text?.split('\n').length ?? 0)
+  if (!board || rows <= 0) return own
   const kit = $.ui.resolve(e)
   const look = await lookOf($, e.surface, view)
   const mark = sign(look)
-  // A second row can be cut with no sign of it, so the line keeps to one.
-  const parts = statusParts(board, look, e.props.columns - ASIDE - size(mark))
+  const parts = statusParts(board, look, e.props.columns - ASIDE - size(mark), rows === 1)
   return kit.Box({ flexDirection: 'column', children: [...(e.props.text ? [own] : []), line(kit, [...mark, ...parts], 'wrap')] })
 }
 

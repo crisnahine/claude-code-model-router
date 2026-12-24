@@ -8,7 +8,7 @@ import { askAtStart, noteChange, noteFlag, noteLogo } from './mod/check'
 import { ARGUMENTS, COMMAND, DESCRIPTION, runCommand } from './mod/command'
 import { compactAgent, notCompacted } from './mod/compaction'
 import { Counter } from './mod/delegation'
-import { countSoFar, keepRow, runEnded } from './mod/ends'
+import { countSoFar, keepCounted, reports, runEnded, waits } from './mod/ends'
 import { compacted, described } from './mod/guide'
 import { begin, effortNow, forgetSession, load, switches, wake } from './mod/live'
 import type { Live } from './mod/live'
@@ -17,7 +17,7 @@ import { spawn } from './mod/spawns'
 import { again, refresh } from './mod/status'
 import { written } from './mod/storage'
 import { FETCHER, isOwn, toolCall } from './mod/tools'
-import { afterTurn, agentStep, agentTurn, beforePrompt, beforeStop, mainStep, mainTurn, notRead, opened } from './mod/turns'
+import { afterTurn, agentStep, agentTurn, beforePrompt, beforeStop, handedOver, mainStep, mainTurn, notRead, opened } from './mod/turns'
 import { drawAnswer, drawCall, drawPane, drawQuestion, drawStatus, labelled } from './view/draw'
 import type { Acts } from './view/facts'
 
@@ -75,24 +75,27 @@ export const register: Register = (on, options) => {
   on('session.end', async ($, e, next) => {
     const isLast = e.reason !== 'clear' && e.reason !== 'resume'
     // Turned off, and maybe on again, while an agent is on its first run: that run is counted whole once it ends.
-    const listed = await (e.reason === 'unload' ? leaveStages($) : countSoFar($, live, isLast))
+    const listed = await (e.reason === 'unload' ? leaveStages($) : countSoFar($, live, isLast)) ?? []
     await Promise.all([live.saving, written()])
     if (isLast) return next(e)
     // Before the others hear it: where one of them takes longer than Claude Code waits, nothing after them runs.
-    forgetSession(live)
+    forgetSession(live, (id, { isWorking }) => isWorking || waits(listed, id))
     counter.restart()
-    forget(desk, listed ?? [])
+    forget(desk, listed)
     const done = await next(e)
     refresh($, live, desk)
     return done
   }).catch(($, e, next) => next(e))
 
-  // A rewind, a resume or a branch puts another record in place, and with it whether routing is on.
+  // A rewind, a resume or a branch puts another record in place, and with it whether routing is on. Where another mod read its own record in
+  // this event, each read until the event is over finds what stood before.
   on('session.load', async ($, e, next) => {
     const done = await next(e)
     if (done.skip === undefined) {
-      await load($, live)
-      refresh($, live, desk)
+      afterwards($, () => {
+        keepCounted($, live) // of the agents that go on in another conversation
+        return load($, live).then(() => refresh($, live, desk))
+      })
     }
     return done
   }).catch(($, e, next) => next(e))
@@ -104,6 +107,11 @@ export const register: Register = (on, options) => {
     const done = await next(said.length ? { ...e, context: [...(e.context ?? []), ...said] } : e)
     if (before && done.drop !== undefined) notRead($, live, before)
     return done
+  }).catch(($, e, next) => next(e))
+
+  on('session.append', { door: 'hook-context' }, ($, e, next) => {
+    handedOver(live, e.message.content)
+    return next(e)
   }).catch(($, e, next) => next(e))
 
   on('agent.offer', ($, e, next) => {
@@ -151,7 +159,8 @@ export const register: Register = (on, options) => {
   })
 
   on('agent.report', async ($, e, next) => {
-    await keepRow($, live, e.agentId)
+    await wake($, live)
+    await reports($, live, e)
     return next(e)
   }).catch(($, e, next) => next(e))
 

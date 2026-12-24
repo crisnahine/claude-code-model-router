@@ -2,7 +2,7 @@
   "name": "model-router",
   "displayName": "Model Router",
   "version": "0.3.0",
-  "description": "Runs each agent Claude starts on the model its work needs, inside the limits you set, and shows what ran, why and at what cost.",
+  "description": "Helps Claude choose a model for each agent it starts, holds that choice to the limits you set, and shows what ran, why and at what cost.",
   "author": {
     "name": "Cris Nahine",
     "url": "https://github.com/crisnahine"
@@ -24,6 +24,9 @@
   "engines": {
     "claude-code": ">=2.1.355"
   },
+  "network": {
+    "hosts": []
+  },
   "types": "./types/index.d.ts",
   "userConfig": {
     "routing_mode": {
@@ -39,7 +42,7 @@
     "max_tier": {
       "type": "string",
       "title": "Strongest model allowed",
-      "description": "The strongest model an agent may run on. A stronger one is lowered to it, whoever named it. An agent that can't be lowered, such as one a CLAUDE_CODE_SUBAGENT_MODEL_FORCE variable pins, doesn't start. Where your organization blocks mods, forks and skills that start an agent are refused unless their model is known to be inside. It doesn't hold the main conversation. none: Claude's choice stands, and a redo or a project's rule goes no higher than your session's own model.",
+      "description": "The strongest model an agent may run on. A stronger one is lowered to it, whoever named it. An agent that can't be lowered, such as one a CLAUDE_CODE_SUBAGENT_MODEL_FORCE variable pins, doesn't start. Where your organization blocks mods, forks that Claude starts and skills that start an agent are refused unless their model is known to be inside. It doesn't hold the main conversation. none: Claude's choice stands, and a redo or a project's rule goes no higher than your session's own model.",
       "default": "none",
       "options": [
         "none",
@@ -70,7 +73,7 @@
     "session_check": {
       "type": "string",
       "title": "Session check",
-      "description": "ask: a new session on a model or effort below what suits planning and handing out work (Opus or Fable at medium or higher, Sonnet at high or higher) brings one question with better setups. Your pick runs /model and /effort. In a terminal both become your default for new sessions, except max, and in an app they are for that session. off: never asks.",
+      "description": "ask: a new session on a model or effort below what suits planning and handing out work (Opus or Fable at medium or higher, Sonnet at high or higher) brings one question that offers other setups. Your pick runs /model and /effort. In a terminal both become your default for new sessions, except max, and in an app they are for that session. off: never asks.",
       "default": "off",
       "options": [
         "off",

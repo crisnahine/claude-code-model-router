@@ -100,7 +100,7 @@ test('two runs on another family rest a model only where Claude Code would surel
   ] as [string, string | null, any, any?, any?][]) {
     const { agent, store } = await play(machine)
     for (let n = 0; n < 2; n++) await agent(input, { ...how, runs: () => ranAs })
-    const health = (await store.get('health') ?? {}) as Record<string, { until?: number }>
+    const [health = {}] = Object.values(await store.get('health') ?? {}) as Record<string, { until?: number }>[]
     assert.deepEqual(Object.keys(health).filter(name => health[name]!.until), rests ? [rests] : [], JSON.stringify([ranAs, machine, input]))
   }
 })

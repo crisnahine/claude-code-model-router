@@ -1,11 +1,12 @@
 // The main conversation's prompts and turns, and each agent's requests.
 import type { ClassicResultOf, EngineInterface, HookStream, PromptSubmitInput, SessionStartInput, TurnStartInput, TurnStepInput, TurnStepResult } from 'claude-code'
-import { asking, atRule, atStop, delegates, heldEffort, owed, unread } from '../core/book'
+import { asking, atRule, atStop, delegates, heldEffort, howStarted, limitsIn, owed, unread } from '../core/book'
 import type { Book } from '../core/book'
 import { isEffort } from '../core/levels'
 import { notices } from '../core/notes'
+import { isHandBack } from '../core/records'
 import { modelsIn } from '../core/request'
-import { ASK } from '../core/work'
+import { ASK, atEnd, isUnchecked } from '../core/work'
 import type { Desk } from './board'
 import type { Counter } from './delegation'
 import { agents, dropGone, keepRow, takeStock } from './ends'
@@ -62,15 +63,17 @@ async function notice($: EngineInterface, lines: readonly string[]): Promise<voi
 }
 
 /** What Claude reads beside a prompt that enters the main conversation, and the record as it was before that was said. */
-export async function beforePrompt($: EngineInterface, live: Live, { text, origin, command }: PromptSubmitInput): Promise<{ said: string[]; before?: Book }> {
+export async function beforePrompt($: EngineInterface, live: Live, { text, origin, command, turnId }: PromptSubmitInput): Promise<{ said: string[]; before?: Book }> {
+  if (live.queued) notRead($, live, live.queued.before)
   await load($, live)
   const policy = command?.name === ROUTE ? [`Model Router's policy here:\n\n${await policyOf($, live)}`] : [] // under the line the skill's text names
   const { mode, verifyGate } = switches(live)
   const isOn = mode === 'auto'
   const { setup } = await look($, live)
-  if (isOn && PERSONS.includes(origin.kind) && modelsIn(setup.reg, text).length) void edit($, live, book => asking(book, setup.reg, text))
+  const isPersons = PERSONS.includes(origin.kind)
+  if (isOn && isPersons && modelsIn(setup.reg, text).length) void edit($, live, book => asking(book, setup.reg, text))
   if (command) live.turn.isTyped = true // one that starts a turn, such as a skill: Claude Code raises no prompt for /cost or /model
-  const isReport = isOn && origin.kind === 'task-notification'
+  const isReport = isOn && (origin.kind === 'task-notification' || (origin.kind === 'peer' && isHandBack(text)))
   const offers = isReport ? await afterReport($, live, text) : []
   const isMoved = await hasNewRule($, live, setup)
   if (!isReport && !live.book.lines.length && !isMoved) return { said: policy }
@@ -81,11 +84,18 @@ export async function beforePrompt($: EngineInterface, live: Live, { text, origi
     const due = owed(rule.book, verifyGate, isReport, Date.now())
     return { book: due.book, said: [...rule.said, ...due.said] }
   })
+  if (before && said.length && isPersons && turnId !== undefined) live.queued = { said: said.at(-1)!, before }
   return { said: [...policy, ...offers, ...said], before }
 }
 
-/** Another hook kept the prompt out, so nothing beside it was read. */
+/** Claude Code hands Claude what hooks put beside a prompt. One typed over a turn waits until then, and the person can take it back. */
+export function handedOver(live: Live, content: unknown): void {
+  if (live.queued && JSON.stringify(content).includes(JSON.stringify(live.queued.said).slice(1, -1))) live.queued = undefined
+}
+
+/** The prompt never reached Claude, so nothing beside it was read. */
 export function notRead($: EngineInterface, live: Live, before: Book): void {
+  live.queued = undefined
   void edit($, live, book => unread(book, before))
 }
 
@@ -94,21 +104,23 @@ export async function mainTurn($: EngineInterface, live: Live, counter: Counter)
   counter.restart()
   live.hasPrompt = true
   live.heardStop = false
-  live.turn = { isTyped: live.turn.isTyped, own: null }
+  live.turn = { isTyped: live.turn.isTyped, own: null, steps: 0 }
   await load($, live)
   void dropGone($, live)
   counter.isOn = delegates((await look($, live)).world.options, live.runsAsAgent)
 }
 
 export function agentTurn($: EngineInterface, live: Live, agentId: string, { text, turnId }: TurnStartInput): void {
-  Object.assign(loopOf(live, agentId), { turnId, models: [], startedAt: Date.now(), hasRead: false })
-  firstWant($, live, agentId, text)
+  const loop = loopOf(live, agentId)
+  if (!loop.startedAt) firstWant($, live, agentId, text)
+  Object.assign(loop, { turnId, models: [], startedAt: Date.now(), hasRead: false, isToldMoved: false })
 }
 
-/** A request of the main conversation: the effort it runs at, which a skill can set for the turn. */
-export function mainStep(live: Live, { effort: sent }: TurnStepInput): void {
+/** A request of the main conversation: how many the turn has, and the effort it runs at, which a skill can set for the turn. */
+export function mainStep(live: Live, { effort: sent, index }: TurnStepInput): void {
   const effort = isEffort(sent) ? sent : null
   const { turn } = live
+  turn.steps = index + 1
   if (turn.effort === undefined) {
     if (turn.isTyped && live.effort && effort !== live.effort) turn.own = effort
     turn.isTyped = false
@@ -182,19 +194,29 @@ async function hasOthers($: EngineInterface, tasks: readonly Task[]): Promise<bo
   return mates.length < agents.length || mates.some(({ status }) => status !== 'idle')
 }
 
+/** Whether an ask could cost what started this run its answer: half of what the run may take is used. Below that, a check and the answer after
+ *  it always fit. */
+async function isShort($: EngineInterface, live: Live): Promise<boolean> {
+  if (live.isInteractive || !isUnchecked(live.book.work)) return false
+  const { CLAUDE_PID: own = '' } = await $.process.hookEnv()
+  const [{ stdout }, { cost }, messages] = await Promise.all([$.process.run(howStarted(own)), $.session.usage(), $.session.messages()])
+  const { turns, usd } = limitsIn(stdout, messages.filter(({ role }) => role === 'user').map(({ text }) => text))
+  return live.turn.steps * 2 >= turns || (cost?.usd ?? 0) * 2 >= usd
+}
+
 /** Claude is about to finish: what its agents changed gets a check first. An ask counts as the check, so it can't come twice for the same
  *  work, also where another Stop hook, such as a /goal's, sends Claude back each time. */
 export async function beforeStop($: EngineInterface, live: Live, { background_tasks = [] }: Stop, done: ClassicResultOf['classic.Stop']): Promise<ClassicResultOf['classic.Stop']> {
   live.heardStop = true
-  const isPaused = await hasOthers($, background_tasks)
-  const said = await tell($, live, book => atStop(book, switches(live), isPaused, Date.now()))
+  const isPaused = await hasOthers($, background_tasks) || await isShort($, live).catch(() => false)
+  const said = atEnd(await tell($, live, book => atStop(book, switches(live), isPaused, Date.now())), live.isInteractive)
   return said.length ? { ...done, additionalContext: [...(done.additionalContext ?? []), ...said] } : done
 }
 
 /** The same where Claude Code passed the Stop event over: the ask comes as a prompt of its own. */
 export async function afterTurn($: EngineInterface, live: Live): Promise<void> {
   if (live.heardStop) return
-  const isPaused = Object.keys(live.book.runs.out).length > 0
+  const isPaused = Object.keys(live.book.runs.out).length > 0 || await isShort($, live).catch(() => false)
   const said = await tell($, live, book => atStop(book, switches(live), isPaused, Date.now()))
-  if (said.includes(ASK)) await $.prompt.submit({ text: said.join('\n'), wait: false })
+  if (said.includes(ASK)) await $.prompt.submit({ text: atEnd(said, live.isInteractive).join('\n'), wait: false })
 }

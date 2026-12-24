@@ -38,9 +38,8 @@ class Shipped(unittest.TestCase):
         # It has Read, Grep and Glob only, so it can't run git, and its body stops when no diff file was given.
         reviewer = PLUGIN / "agents" / "reviewer.md"
         self.assertIn("diff file named in your brief", reviewer.read_text(encoding="utf-8"))
-        self.assertNotIn("Bash", frontmatter(reviewer)["tools"])
         self.assertIn("a diff file in the project that the brief names", frontmatter(reviewer)["description"])
-        self.assertIn("a diff file the brief names, such as one `git diff > review.diff` wrote",
+        self.assertIn("a diff file the brief names, such as one `git diff HEAD > review.diff` wrote",
                       (PLUGIN / "skills" / "route" / "SKILL.md").read_text(encoding="utf-8"))
 
     def test_no_role_agent_sets_a_compact_window(self):
@@ -56,15 +55,14 @@ class Shipped(unittest.TestCase):
                 closed = re.fullmatch(r"""'(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|\{.*\}|\[.*\]""", value)
                 self.assertTrue(closed or value[0].isalnum() and not re.search(r": | #|:$", value), f"{path}: {line}")
 
-    def test_read_only_role_agents_say_they_write_nothing(self):
-        # Claude picks an agent from its description; a task whose deliverable is a file must not go here.
-        for path in sorted((PLUGIN / "agents").glob("*.md")):
-            front = frontmatter(path)
-            if front.get("tools") and not re.search(r"\b(?:Edit|Write|NotebookEdit)\b", front["tools"]):
-                self.assertRegex(front["description"], r"(?i)writes nothing|can't write files|doesn't fix code", path.name)
-            if re.search(r"(?i)writes nothing", front["description"]):
-                # An agent with Bash can still change files through it (sub-agents docs).
-                self.assertNotRegex(front.get("tools") or "Bash", r"\bBash\b", path.name)
+    def test_each_role_agent_has_the_tools_its_text_speaks_of_and_none_starts_agents(self):
+        # Claude picks an agent from its description; a task whose deliverable is a file must not go to one that writes none.
+        files = {path.stem: frontmatter(path) for path in (PLUGIN / "agents").glob("*.md")}
+        self.assertEqual({name: (front.get("tools"), front.get("disallowedTools")) for name, front in files.items()},
+                         {"scout": ("Read, Grep, Glob", None), "reviewer": ("Read, Grep, Glob", None), "architect": ("Read, Grep, Glob, WebFetch", None),
+                          "verifier": ("Read, Grep, Glob, Bash, PowerShell", None), "implementer": (None, "Agent")})
+        for name, words in (("scout", "Writes nothing"), ("reviewer", "Writes nothing"), ("architect", "Writes nothing"), ("verifier", "Doesn't fix code")):
+            self.assertIn(words, files[name]["description"], name)
 
     def test_the_verifier_reports_a_check_that_never_ran_as_not_run(self):
         for words in ("`NOT RUN`", "failed to start", "only parsed or compiled", "never as a pass"):
@@ -78,12 +76,14 @@ class Shipped(unittest.TestCase):
                       "2. Checks you ran, each with its command and result, and any you could not run, with why."):
             self.assertIn(words, body("implementer"))
 
-    def test_who_runs_a_check_may_install_what_the_project_declares_and_nothing_else(self):
-        rule = "with its own package manager, never with sudo or the system's, unless told not to."
-        for path in ("agents/implementer.md", "hooks/core/notes.ts"):
+    def test_who_runs_a_check_installs_no_package_unless_told_to(self):
+        # A subagent can't ask, and an install fetches packages and runs their scripts as the person.
+        for path in ("agents/implementer.md", "agents/verifier.md", "hooks/core/notes.ts"):
             text = (PLUGIN / path).read_text(encoding="utf-8")
-            self.assertIn("If only the project's declared dependencies are missing, install them from its lockfile " + rule, text)
-        self.assertIn("such as `npm ci`, never with sudo", body("verifier"))
+            self.assertRegex(text, r"Installing packages runs their own scripts, so install missing dependencies only where (?:the|your) brief or the project's instructions say to\.", path)
+            self.assertIn("with the command that installs what is missing", text, path)
+        for path in (*(PLUGIN / "agents").glob("*.md"), PLUGIN / "skills/route/SKILL.md"):
+            self.assertNotRegex(path.read_text(encoding="utf-8"), r"npm (?:ci|install)|pip install|install them", path)
 
     def test_each_agent_and_the_route_skill_say_the_sentence_on_clear_instructions(self):
         principle = "For AI models, clear instructions are the exact key to unlocking their potential"
@@ -144,7 +144,8 @@ class Shipped(unittest.TestCase):
         skills = sorted((PLUGIN / "skills").glob("*/SKILL.md"))
         self.assertEqual([path.parent.name for path in skills], ["route"])
         for path in skills:
-            # Third person ("Shows ..."): the description is injected into the system prompt.
+            # Only the person starts it, so its description is for the / menu and not in Claude's context.
+            self.assertEqual(frontmatter(path)["disable-model-invocation"], "true", path)
             self.assertRegex(frontmatter(path)["description"], r"^[A-Z][a-z]+s\b", path)
             text = path.read_text(encoding="utf-8")
             self.assertNotRegex(text, r"(?m)^!`|^```!|allowed-tools", path)
@@ -166,6 +167,10 @@ class Shipped(unittest.TestCase):
         for name, groups in HOOKS["hooks"].items():
             self.assertEqual({known[h["args"][1]] for g in groups for h in g["hooks"]}, {name})
 
+    def test_the_settings_hooks_tell_the_persons_own_repository_by_their_user_id(self):
+        """classic.test.ts checks what comes of it. A repository of another user can't be made there without root."""
+        self.assertIn("uid: process.getuid?.() ?? null", (PLUGIN / "classic" / "main.ts").read_text(encoding="utf-8"))
+
     def test_the_agent_hooks_match_the_agent_tool(self):
         matchers = {h["args"][1]: g.get("matcher") for groups in HOOKS["hooks"].values() for g in groups for h in g["hooks"]}
         self.assertEqual({name: matcher for name, matcher in matchers.items() if matcher},
@@ -182,10 +187,11 @@ class Shipped(unittest.TestCase):
     def test_nothing_shipped_opens_a_connection(self):
         for path in [*MOD, *CORE, *CLASSIC, SCRIPTS / "router.mjs"]:
             text = path.read_text(encoding="utf-8")
+            self.assertNotRegex(text, r"""\b(?:curl|wget|ssh)\b|["'](?:\S*/)?nc["']""", path)
             self.assertNotRegex(text, r"\$\.http\b|\bfetch\(|\bWebSocket\b|[\"'](?:node:)?(?:https?|http2|net|tls|dgram|dns)(?:/promises)?[\"']", path)
         for name in ("guard.sh", "hook.sh"):
             self.assertNotRegex((SCRIPTS / name).read_text(encoding="utf-8"), r"\b(?:curl|wget|nc|ssh)\b", name)
-        self.assertNotIn("network", MANIFEST)
+        self.assertEqual(MANIFEST.get("network"), {"hosts": []})
 
     def test_no_call_is_approved_and_the_core_reads_nothing_itself(self):
         for path in [*MOD, *CORE, *CLASSIC, SCRIPTS / "router.mjs", SCRIPTS / "guard.sh"]:

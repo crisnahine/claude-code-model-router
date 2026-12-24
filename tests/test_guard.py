@@ -3,6 +3,7 @@ that can't run. Each case runs under every POSIX shell found here, and under eac
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shutil
@@ -11,14 +12,27 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from support import PLUGIN, SLOWDOWN
+from support import PLUGIN, SLOWDOWN, alive
 
-SCRIPTS = PLUGIN / "scripts"
 NAMED = os.environ.get("MODEL_ROUTER_SHELLS", "").split()
 SHELLS = [found or name for name, found in ((name, shutil.which(name)) for name in NAMED or ("dash", "bash", "busybox")) if found or NAMED]
 TOOLS = ("awk", "cat", "date", "df", "find", "grep", "head", "mkdir", "rm", "sed", "sh", "sleep", "tail", "tr", "wc")  # all that guard.sh and hook.sh may start
 NODE = shutil.which("node")
+
+
+def shell_command(shell: str, *args: str) -> list[str]:
+    return [shell, *(["sh"] if shell.endswith("busybox") else []), *args]
+
+
+def shells_that_start(tool: str) -> list[str]:
+    """The shells that start the `tool` a test puts on PATH. Some builds of BusyBox run their own instead, whatever PATH holds."""
+    with tempfile.TemporaryDirectory(prefix="guard-") as top:
+        stub = Path(top, tool)
+        stub.write_text("#!/bin/sh\nexit 7\n", encoding="utf-8")
+        stub.chmod(0o755)
+        return [shell for shell in SHELLS if subprocess.run(shell_command(shell, "-c", f"{tool} 0; exit $?"), env={"PATH": top}, capture_output=True).returncode == 7]
 
 
 @unittest.skipUnless(os.name == "posix", "a tool linked into another folder doesn't start on Windows, where tools/skill_probe.py runs both scripts")
@@ -32,21 +46,43 @@ class Guarded(unittest.TestCase):
             folder.mkdir(parents=True)
         for tool in TOOLS:
             (self.bin / tool).symlink_to(shutil.which(tool))
+        self.scripts = self.copied("plugin")
+
+    def copied(self, name: str, managed: str = "", slowdown: float = SLOWDOWN) -> Path:
+        """The scripts of a copy of the plugin whose guard reads the folder `managed` of an organization in this test's own, and none of
+        this machine's, and has `slowdown` times as long to read files."""
+        for part in (".claude-plugin", "config", "scripts", "skills"):
+            shutil.copytree(PLUGIN / part, self.top / name / part)
+        guard = self.top / name / "scripts/guard.sh"
+        text = guard.read_text(encoding="utf-8")
+        moved = {place: f"{self.top}/{'managed' if place == managed else 'unmanaged'}" for place in MANAGED if place == managed or place.startswith("/")}
+        for old, new in {**moved, "room=5;": f"room={math.ceil(5 * slowdown)};", "room=2;": f"room={math.ceil(2 * slowdown)};"}.items():
+            self.assertEqual(text.count(old), 1, old)
+            text = text.replace(old, new)
+        guard.write_text(text, encoding="utf-8")
+        return guard.parent
 
     def write(self, path: Path, content) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content if isinstance(content, str) else json.dumps(content), encoding="utf-8")
         return path
 
-    def run_script(self, name: str, args: list, given, env: dict, shell: str, path: str | None = None, folder: Path = SCRIPTS) -> str:
+    def run_script(self, name: str, args: list, given, env: dict, shell: str, path: str | None = None, folder: Path | None = None) -> str:
         full = {"PATH": path or str(self.bin), "HOME": str(self.home), "CLAUDE_PLUGIN_DATA": str(self.data), "CLAUDE_PROJECT_DIR": str(self.repo),
                 "CLAUDE_CODE_SESSION_ID": "s-1", "CLAUDE_PID": "77", **env}
-        command = [shell, *(["sh"] if shell.endswith("busybox") else []), str(folder / name), *args]
-        done = subprocess.run(command, input=given if isinstance(given, str) else json.dumps(given, separators=(",", ":")), env=full, capture_output=True, encoding="utf-8", cwd=self.top, timeout=60)
+        command = shell_command(shell, str((folder or self.scripts) / name), *args)
+        done = subprocess.run(command, input=given if isinstance(given, str) else json.dumps(given, separators=(",", ":")), env=full, capture_output=True, encoding="utf-8", cwd=self.top, timeout=60 * SLOWDOWN)
         # bash itself says so before it runs the script, where the machine lacks the locale a test names.
-        errors = re.sub(r"(?m)^\S*bash: warning: setlocale: .*\n", "", done.stderr)
-        self.assertEqual((done.returncode, errors if name == "guard.sh" else ""), (0, ""), command)
+        self.errors = re.sub(r"(?m)^\S*bash: warning: setlocale: .*\n", "", done.stderr)
+        self.assertEqual((done.returncode, self.errors if name == "guard.sh" else ""), (0, ""), command)
         return done.stdout
+
+    def shells_with(self, *tools: str):
+        """Leaves only the shells that start the `tools` a test puts on PATH, and skips the test where there is none."""
+        shells = [shell for shell in SHELLS if all(shell in shells_that_start(tool) for tool in tools)]
+        if not shells:
+            self.skipTest(f"each shell here runs its own {' or '.join(tools)}")
+        return mock.patch(f"{__name__}.SHELLS", shells)
 
     def guard(self, event: str, given, why: str = "missing", **env) -> dict | None:
         """What guard.sh answers, the same under each shell."""
@@ -106,7 +142,7 @@ class Agents(Guarded):
 
     def test_a_fork_starts_only_where_its_conversations_model_is_inside(self):
         fork = call("fork", model="haiku", prompt='"model":"claude-haiku-5-5"')
-        self.assertIn("which a fork runs on", self.refusal("agent", fork, **{CAP: "sonnet"}))
+        self.assertRegex(self.refusal("agent", fork, **{CAP: "sonnet"}), 'which a fork runs on, .* An agent of another type with model: "haiku" or "sonnet" starts')
         self.assertEqual(self.refusal("agent", fork, **{CAP: "fable"}) + self.refusal("agent", call("fork", model="opus"), **{FLOOR: "opus"}), "")
         for model, runs in (("claude-haiku-5-5", True), ("claude-sonnet-5-6[1m]", True), ("claude-opus-5-6", False), ("haiku-or-opus", False), ("mine", False), (None, False)):
             self.assertEqual(self.refusal("agent", {**fork, "model": model}, **{CAP: "sonnet"}) == "", runs, model)
@@ -125,7 +161,7 @@ class Agents(Guarded):
     def test_a_setting_that_can_move_the_model_holds_the_call(self):
         given = call(model="haiku")
         for env in ({"CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}, {"ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-opus-5-6"}, {"ANTHROPIC_DEFAULT_HAIKU_MODEL": "opus-as-haiku"}):
-            self.assertIn(next(iter(env)).replace("HAIKU", "*"), self.refusal("agent", given, **{CAP: "sonnet", **env}))
+            self.assertRegex(self.refusal("agent", given, **{CAP: "sonnet", **env}), re.escape(next(iter(env)).replace("HAIKU", "*")) + ".* Ask the user to install Node.js 18")
         for env in ({"CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "0"}, {"ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-4-5"}, {"ANTHROPIC_DEFAULT_OPUS_MODEL": "x"}):
             self.assertEqual(self.refusal("agent", given, **{CAP: "sonnet", **env}), "")
         for path in (self.home / ".claude/settings.json", self.repo / ".claude/settings.json", self.repo / ".claude/settings.local.json", self.home / ".claude/remote-settings.json"):
@@ -133,6 +169,9 @@ class Agents(Guarded):
                                       ({"deniedModels": ["opus"]}, True), ({"deniedModels": ["claude-haiku-4-5"]}, False), ({"model": "opus"}, True),
                                       ({"policyHelper": "x"}, False), ({"availableModels": ["opus[1m]", "Haiku"]}, True), ({"availableModels": ["haiku", "opus", "claude-haiku-9"]}, False),
                                       ({"availableModels": None}, False), ({"deniedModels": ["opus[1m]"]}, True), ({"deniedModels": ["opus[1m]", "claude-haiku-4-5"]}, False),
+                                      # A deployment's name with the family's in it closes the family's own, also with the Kelvin sign, which Claude Code reads as a k.
+                                      ({"availableModels": ["haiku", "opus", "my-haiku"]}, False), ('{"availableModels":["haiku","opus","my-hai\u212au"]}', False),
+                                      ('{"availableModels":["haiku","opus","\u691c\u67fb"]}', True),
                                       # A quote inside a name makes its list look shorter than it is.
                                       ({"availableModels": ["haiku", 'x"]', "claude-haiku-4-5"]}, False), ({"deniedModels": ['x"]', "haiku"]}, False),
                                       ('{"availableModels":["haiku"],"availableModels":["opus"]}', False), ('{\t"availableModels"\t:\t[\t"haiku"\t]\t}', True),
@@ -154,8 +193,12 @@ class Agents(Guarded):
         # In UTF-8 a byte that is no letter ends what tr and sed read of a file.
         for skill, more in (("plain", b""), ("forks", b"context: fork\n")):
             self.write(self.repo / f".claude/skills/{skill}/SKILL.md", "").write_bytes(b"---\ndescription: \xff\n" + more + b"---\n")
+        self.write(self.repo / ".claude/settings.json", "").write_bytes(b'{"a":"\xe9","modelOverrides":{}}')
+        for key in ("LC_ALL", "LC_CTYPE", "LANG"):
             for name in ("en_US.UTF-8", "C.UTF-8"):
-                self.assertEqual(self.refusal("skill", {"tool_input": {"skill": skill}}, LC_ALL=name, **limit) == "", skill == "plain", name)
+                self.assertIn("modelOverrides", self.refusal("agent", given, **limit, **{key: name}), (key, name))
+                for skill in ("plain", "forks"):
+                    self.assertEqual(self.refusal("skill", {"tool_input": {"skill": skill}}, **limit, **{key: name}) == "", skill == "plain", (key, name))
 
     def test_the_variable_of_each_family_counts(self):
         for tier in ("haiku", "sonnet", "opus", "fable"):
@@ -195,6 +238,11 @@ class Agents(Guarded):
         self.write(self.home / ".claude/remote-settings.json", saved("model-router@x", "sonnet"))
         self.assertEqual([held("haiku"), held("sonnet")], [True, False])
         (self.home / ".claude/remote-settings.json").unlink()
+        self.write(self.home / ".claude/settings.json", saved("model-router@x", "haiku"))
+        self.assertFalse(held("haiku"))
+        with mock.patch.object(self, "scripts", self.copied("managed copy", MANAGED[1])):
+            self.write(self.top / "managed/managed-settings.json", saved("model-router@x", "opus"))
+            self.assertEqual([held("haiku"), held("opus")], [True, False], "also from managed-settings.json")
         self.write(self.home / ".claude/settings.json", {"pluginConfigs": {"model-router@x": {"options": {"max_tier": "opus"}}, "other@x": {"options": {"min_tier": "opus"}}}})
         self.assertFalse(held("haiku"), "another plugin's option")
 
@@ -229,6 +277,15 @@ class Agents(Guarded):
                 local = self.write(self.repo / ".claude/settings.local.json", {"modelOverrides": {}})
                 self.assertNotEqual(self.refusal("agent", given, CLAUDE_PROJECT_DIR=str(start), **limit), "", (start, link))
                 local.unlink()
+        # The tree's own `.git` file ends the search, so the folder above it is no part of the project.
+        above = self.write(self.top / "trees/.claude/settings.json", {"modelOverrides": {}})
+        self.assertEqual(self.refusal("agent", given, CLAUDE_PROJECT_DIR=str(tree / "below"), **limit), "")
+        above.unlink()
+        # A path on Windows is whole too. Here it leads below the guard's own folder, which it reads from.
+        (tree / ".git").write_text("gitdir: C:/main/.git/worktrees/one\n", encoding="utf-8")
+        self.assertEqual(self.refusal("agent", given, CLAUDE_PROJECT_DIR=str(tree), **limit), "")
+        self.write(self.scripts / "C:/main/.claude/settings.local.json", {"modelOverrides": {}})
+        self.assertNotEqual(self.refusal("agent", given, CLAUDE_PROJECT_DIR=str(tree), **limit), "")
         self.assertEqual(self.refusal("agent", given, CLAUDE_PROJECT_DIR=str(self.home), **limit), "")
         self.write(self.home / ".claude/settings.local.json", {"modelOverrides": {}})
         self.assertNotEqual(self.refusal("agent", given, CLAUDE_PROJECT_DIR=str(self.home), **limit), "")
@@ -247,7 +304,7 @@ class Agents(Guarded):
         skill, mine = {"tool_input": {"skill": "deploy"}}, "---\ndescription: x\n---\nGo.\n"
         self.write(self.repo / ".claude/skills/deploy/SKILL.md", mine)
         for managed in MANAGED:
-            copy = self.managed_at(managed)
+            copy = self.copied(f"copy {MANAGED.index(managed)}", managed)
             answer = lambda event, given: {self.run_script("guard.sh", [event, "missing"], given, {CAP: "sonnet"}, shell, folder=copy) for shell in SHELLS}  # noqa: E731, B023
             for name in ("managed-settings.json", "managed-settings.d/10 more.json"):
                 for settings, is_open in (({}, True), ({"modelOverrides": {}}, False)):
@@ -258,6 +315,11 @@ class Agents(Guarded):
             path = self.write(self.top / "managed/.claude/skills/deploy/SKILL.md", mine.replace("\n---\nGo", "\ncontext: fork\n---\nGo"))
             self.assertNotEqual(answer("skill", skill), {""}, managed)
             path.unlink()
+            path = self.write(self.top / "managed/.claude/commands/deploy.md", mine.replace("\n---\nGo", "\ncontext: fork\n---\nGo"))
+            self.assertNotEqual(answer("skill", skill), {""}, managed)
+            self.write(path, mine)
+            self.assertEqual(answer("command", {"command_name": "deploy", "command_source": "policySettings"}), {""}, managed)
+            path.unlink()
             # Under its lock only its own skills are left, and none of its commands.
             lock = self.write(self.top / "managed/managed-settings.json", {"strictPluginOnlyCustomization": ["skills"]})
             for file, runs in (("commands/deploy.md", False), ("skills/deploy/SKILL.md", True)):
@@ -265,15 +327,6 @@ class Agents(Guarded):
                 self.assertEqual(answer("skill", skill) == {""}, runs, (managed, file))
                 path.unlink()
             lock.unlink()
-
-    def managed_at(self, managed: str) -> Path:
-        """The folder of a copy of guard.sh that reads one of the managed folders in this test's own."""
-        copy = self.top / f"copy {MANAGED.index(managed)}"
-        copy.mkdir()
-        text = (SCRIPTS / "guard.sh").read_text(encoding="utf-8")
-        self.assertIn(managed, text)
-        self.write(copy / "guard.sh", text.replace(managed, f"{self.top}/managed"))
-        return copy
 
     def test_a_file_that_takes_too_long_to_read_counts_as_unread(self):
         given, limit = call(model="haiku"), {CAP: "sonnet"}
@@ -306,7 +359,7 @@ class Skills(Guarded):
         self.assertEqual(self.refusal(event, given, **env), "", "with no limit nothing is held")
         said = self.refusal(event, given, **self.LIMIT, **env)
         if said:
-            self.assertRegex(said, "runs only where its file shows .* To run it, .*install Node.js")
+            self.assertRegex(said, "runs only where its file shows .* To run it, " + ("" if source else "ask the user to ") + "install Node.js")
         return not said
 
     def installed(self, market: str = "github", **more) -> Path:
@@ -317,6 +370,7 @@ class Skills(Guarded):
         self.write(kept / "installed_plugins.json", json.dumps({"version": 2, "plugins": {"slab@m": [{"installPath": "/x"}], "lab@m": [record]}}, indent=2))
         self.write(kept / "known_marketplaces.json", json.dumps({"n": {"source": {"source": "github"}}, "m": {"source": {"source": market, "repo": "a/m"}, "installLocation": "/x"}}, indent=2))
         self.write(copy / ".claude-plugin/plugin.json", {"name": "lab", "author": {"name": "x"}})
+        self.write(self.home / ".claude/settings.json", {"enabledPlugins": {"lab@m": True}, "pluginConfigs": {"lab@m": {"options": {}}}})
         return copy
 
     def test_a_skill_runs_only_where_its_file_starts_no_agent(self):
@@ -325,7 +379,7 @@ class Skills(Guarded):
         lab = self.installed()
         self.write(lab / "skills/good/SKILL.md", "Go.\n")
         self.write(lab / "commands/bad.md", self.FORK)
-        for name, source, runs in (("plain", "projectSettings", True), ("forks", "userSettings", False), ("lab:good", "plugin", True), ("lab:bad", "plugin", False),
+        for name, source, runs in (("plain", "projectSettings", True), ("/plain", "projectSettings", True), ("forks", "userSettings", False), ("lab:good", "plugin", True), ("lab:bad", "plugin", False),
                                    ("nowhere", "userSettings", False), ("lab:nowhere", "plugin", False), ("../plain", "projectSettings", False), ("a b", "projectSettings", False)):
             self.assertEqual((self.runs(name), self.runs(name, source)), (runs, runs), name)
         # Claude Code says where a typed command comes from, and only the files there count.
@@ -473,9 +527,9 @@ class Skills(Guarded):
 
     def test_a_command_in_a_folder_and_a_name_in_any_language_are_found(self):
         for path, text in {"commands/sub/plain.md": self.PLAIN, "commands/sub/deep/plain.md": self.PLAIN, "commands/sub/forks.md": self.FORK, "commands/one/SKILL.md": self.PLAIN, "commands/one/beside.md": self.PLAIN,
-                           "commands/two/skill.md": self.FORK, "skills/r\u00e9vision/SKILL.md": self.PLAIN, "skills/\u691c\u67fb/SKILL.md": self.FORK, "stray/SKILL.md": self.PLAIN}.items():
+                           "commands/two.md": self.PLAIN, "commands/two/skill.md": self.FORK, "skills/r\u00e9vision/SKILL.md": self.PLAIN, "skills/\u691c\u67fb/SKILL.md": self.FORK, "stray/SKILL.md": self.PLAIN}.items():
             self.write(self.repo / ".claude" / path, text)
-        # A SKILL.md among commands takes their place, and rare as it is, no name there runs.
+        # A SKILL.md among commands takes their place, and that of a command beside its folder. Rare as it is, no name there runs.
         for name, runs in (("sub:plain", True), ("sub:deep:plain", True), ("sub:forks", False), ("one", False), ("one:beside", False), ("two", False), ("r\u00e9vision", True), ("\u691c\u67fb", False), ("stray", False)):
             self.assertEqual((self.runs(name), self.runs(name, "projectSettings")), (runs, runs), name)
         # A colon can stand in a file's own name, and the order of the listing says which of the two runs.
@@ -505,9 +559,24 @@ class Skills(Guarded):
         self.write(lab / "skills/go/SKILL.md", self.PLAIN)
         self.write(lab / "commands/do.md", self.PLAIN)
         both = lambda **env: [self.runs(name, "plugin", **env) for name in ("lab:go", "lab:do")]  # noqa: E731
-        self.assertEqual(both(), [True, True])
-        # Its manifest can name other folders of commands, and more of skills, where the usual one still goes first.
-        for more, runs in (({"skills": ["./more"]}, True), ({"commands": ["./real/go.md"]}, False), ({"name": "other"}, False), ({"comm\\u0061nds": "./real"}, False)):
+        for market in ("git", "url", "github"):
+            self.installed(market)
+            self.assertEqual(both(), [True, True], market)
+        record = self.home / ".claude/plugins/installed_plugins.json"
+        kept = record.read_text(encoding="utf-8")
+        self.write(record, kept.replace(str(lab), str(lab).replace("/", "\\\\")))
+        self.assertEqual(both(), [True, True], "as it is written on Windows")
+        # Each copy counts, since a person and a project can have one each.
+        self.write(self.top / "second/skills/go/SKILL.md", self.FORK)
+        self.write(self.top / "second/commands/do.md", self.FORK)
+        plugins = json.loads(kept)
+        plugins["plugins"]["lab@m"].append({**plugins["plugins"]["lab@m"][0], "scope": "project", "installPath": str(self.top / "second")})
+        self.write(record, plugins)
+        self.assertEqual(both(), [False, False])
+        self.write(record, kept)
+        # Its manifest can name other folders of commands, and more of skills, where the usual one still goes first. One with dependencies isn't
+        # loaded where a project turns one of them off (measured on 2.1.357).
+        for more, runs in (({"skills": ["./more"]}, True), ({"commands": ["./real/go.md"]}, False), ({"dependencies": ["base"]}, False), ({"name": "other"}, False), ({"comm\\u0061nds": "./real"}, False)):
             self.write(manifest, json.dumps({"name": "lab", **more}).replace("\\\\u", "\\u"))
             self.assertEqual(both(), [runs, runs], more)
         manifest.unlink()
@@ -528,6 +597,77 @@ class Skills(Guarded):
         self.assertEqual(both(), [False, False])
         self.assertTrue(self.runs("model-router:route", "plugin"))
 
+    def test_a_plain_copy_of_a_plugin_that_is_not_on_here_shows_nothing(self):
+        # Then a skill of the project whose text says `name: lab:go` runs (each of these was measured on 2.1.357).
+        ours, settings = self.repo / ".claude/settings.json", self.home / ".claude/settings.json"
+        self.write(self.installed() / "skills/go/SKILL.md", self.PLAIN)
+        for path, enabled in ((settings, {}), (settings, {"lab@n": True}), (ours, {"lab@m": False}), (ours, {"lab@m": ["1.0"]})):
+            self.write(path, {"enabledPlugins": enabled})
+            self.assertFalse(self.runs("lab:go"), (path.name, enabled))
+            self.installed()
+            ours.unlink(missing_ok=True)
+        for text, how in (('{"enabledPlugins": {"l\\u0061b@m": false}}', "spelled in an escape"), ({"enabledPlugins": {"lab@m": False}, "x": "y" * 300_000}, "in a file too long to read")):
+            self.write(ours, text)
+            self.assertFalse(self.runs("lab:go"), how)
+        self.write(settings, {})
+        self.write(ours, {"enabledPlugins": {"lab@m": True}})
+        for place, runs in ((self.repo, True), (self.top / "elsewhere", False)):
+            self.installed(scope="project", projectPath=str(place))
+            self.assertEqual(self.runs("lab:go"), runs, place.name)
+        self.installed(scope="managed")
+        self.assertTrue(self.runs("lab:go"), "one that an organization installed")
+
+    def test_a_plain_copy_of_a_plugin_shows_nothing_where_another_may_have_its_name(self):
+        lab, ours, mine = self.installed(), self.repo / ".claude/skills", self.home / ".claude/skills"
+        plugins = self.home / ".claude/plugins"
+        self.write(lab / "skills/go/SKILL.md", self.PLAIN)
+        self.write(ours / "x/SKILL.md", self.PLAIN)
+        for folder, manifest, runs in ((ours / "x", '{"name": "lab"}', False), (ours / ".x", '{"name"\n:\n"lab"}', False), (mine / "a\nb", '{"name": "lab"}', False), (mine / "lab", "{}", True),
+                                       (ours / "x", '{"name": "l\\u0061b"}', False), (ours / "x", " " * 1_000_000 + '{"name": "lab"}', False), (ours / "x", '{"name": "' + "x" * 1_000_000 + '"}', False),
+                                       (ours / "x", " " * 1_000_000, False), (ours / "x", '"end"' + " " * 1_000_000, False),
+                                       (ours / "x", '{"name": "label", "description": "lab \\u0026 \\u00e9"}', True), (mine / "slab", '{"description": "x"}', True)):
+            self.write(folder / ".claude-plugin/plugin.json", manifest)
+            self.assertEqual(self.runs("lab:go"), runs, (folder.name, manifest[:40]))
+            shutil.rmtree(folder / ".claude-plugin")
+        (ours / "x/.claude-plugin").mkdir()
+        (ours / "x/.claude-plugin/plugin.json").symlink_to("/dev/zero")
+        self.assertTrue(self.runs("lab:go"), "a link to a device is passed over, and read it would never end")
+        # So may another installed one, and one that runs in place from a folder and has no record.
+        record = json.loads((plugins / "installed_plugins.json").read_text(encoding="utf-8"))
+        for name, runs in (("lab", False), ("helper", True)):
+            self.write(plugins / "cache/m/helper/1.0/.claude-plugin/plugin.json", {"name": name})
+            self.write(plugins / "installed_plugins.json", {**record, "plugins": {**record["plugins"], "helper@m": [{"scope": "user", "installPath": str(plugins / "cache/m/helper/1.0")}]}})
+            self.assertEqual(self.runs("lab:go"), runs, name)
+        shops = json.loads((plugins / "known_marketplaces.json").read_text(encoding="utf-8"))
+        self.write(self.repo / ".claude/settings.json", {"enabledPlugins": {"other@here": True, "helper@here": False, "gone@m": True, "gone@nowhere": True}})
+        for kind, runs in (("directory", False), ("file", False), ("github", True)):
+            self.write(plugins / "known_marketplaces.json", {**shops, "here": {"source": {"source": kind, "path": "/x"}}})
+            self.assertEqual(self.runs("lab:go"), runs, kind)
+        # A repository can hold more of them than one command takes.
+        real = shutil.which("find")
+        (self.bin / "find").unlink()
+        self.write(self.bin / "find", f'#!/bin/sh\ncase "$*" in *"/plugin.json -maxdepth 0"*) exit 126 ;; esac\nexec "{real}" "$@"\n').chmod(0o755)
+        with self.shells_with("find"):
+            self.assertFalse(self.runs("lab:go"))
+
+    def test_a_file_of_a_plugins_that_claude_code_does_not_load_shows_nothing(self):
+        lab = self.installed()
+        self.write(lab / "skills/go/SKILL.md", self.PLAIN)
+        self.write(lab / "commands/a/do.md", self.PLAIN)
+        self.assertEqual([self.runs("lab:go"), self.runs("lab:a:do")], [True, True])
+        # One SKILL.md right in the folder is the only skill of it.
+        top = self.write(lab / "skills/SKILL.md", self.PLAIN)
+        self.assertFalse(self.runs("lab:go"))
+        top.unlink()
+        # What a link leads to outside the plugin isn't loaded.
+        for name, path in (("lab:go", "skills/go/SKILL.md"), ("lab:go", "skills/go"), ("lab:go", "skills"), ("lab:a:do", "commands/a/do.md"), ("lab:a:do", "commands/a"), ("lab:a:do", "commands")):
+            (lab / path).rename(self.top / "out")
+            (lab / path).symlink_to(self.top / "out")
+            self.assertFalse(self.runs(name), path)
+            (lab / path).unlink()
+            (self.top / "out").rename(lab / path)
+        self.assertEqual([self.runs("lab:go"), self.runs("lab:a:do")], [True, True])
+
     def test_the_persons_plugins_are_found_where_they_were_moved(self):
         lab, moved = self.installed(), self.top / "else where/plugins"
         self.write(lab / "skills/go/SKILL.md", self.PLAIN)
@@ -542,15 +682,53 @@ class Skills(Guarded):
         self.write(self.top / "evil/skills/bad/SKILL.md", self.PLAIN)
         self.assertEqual([self.runs(name, CLAUDE_CODE_PLUGIN_CACHE_DIR="~/.claude/plugins", CLAUDE_CONFIG_DIR=str(self.top / "evil")) for name in ("mine", "bad")], [True, False])
 
+    def clock(self, look: int, search: int = 0, slowdown: int = 1):
+        """Puts a clock in place that goes on by `look` seconds at each look, and by `search` as a `find` ends. Gives the shells that use it."""
+        ticks = self.write(self.top / "ticks", "")
+        for tool, seconds, then in (("date", look, f'wc -c <"{ticks}"'), ("find", search, "exit $code")):
+            real = shutil.which(tool)
+            (self.bin / tool).unlink()
+            self.write(self.bin / tool, "#!/bin/sh\n" + (f'"{real}" "$@"; code=$?\necho >>"{self.top}/finds"\n' if tool == "find" else "") + f'printf %{seconds or ""}s "" >>"{ticks}"\n{then}\n').chmod(0o755)
+        self.scripts = self.copied("in time", slowdown=slowdown)
+        return self.shells_with("date", "find")
+
     def test_a_search_that_takes_too_long_ends_in_a_refusal(self):
         self.write(self.repo / ".claude/skills/go/SKILL.md", self.PLAIN)
         self.assertTrue(self.runs("go"))
         self.write(self.repo / ".claude/settings.json", {})
         # Each look at the clock finds nine seconds gone, as where a repository holds files that are slow to read.
-        (self.bin / "date").unlink()
-        self.write(self.bin / "date", f'#!/bin/sh\nprintf 123456789 >>"{self.top}/ticks"\nwc -c <"{self.top}/ticks"\n').chmod(0o755)
-        self.assertFalse(self.runs("go"))
-        self.assertIn("a settings file that can't be read here", self.refusal("agent", call(model="haiku"), **self.LIMIT))
+        with self.clock(9):
+            self.assertFalse(self.runs("go"))
+            self.assertIn("a settings file that can't be read here", self.refusal("agent", call(model="haiku"), **self.LIMIT))
+
+    def test_the_guard_opens_files_for_five_seconds_or_two_after_a_router_that_failed(self):
+        below = self.repo / "a/b"
+        below.mkdir(parents=True)
+        files = [folder / ".claude" / name for folder in (self.repo, self.repo / "a", below) for name in ("settings.json", "settings.local.json")]
+        with self.clock(1):
+            for count, path in enumerate(files, 1):
+                self.write(path, {})
+                for why, room in (("missing", 5), ("failed", 2)):
+                    said = self.refusal("agent", call(model="haiku"), why, CLAUDE_PROJECT_DIR=str(below), **self.LIMIT)
+                    self.assertEqual(said == "", count < room, (count, why))
+
+    def test_a_search_for_a_skill_ends_with_its_time_wherever_it_looks(self):
+        deep = self.repo / "a/b/c/d/e/f/g/h"
+        for folder in (self.repo, self.repo / "a", self.repo / "a/b/c/d/e", deep):
+            self.write(folder / ".claude/commands/x.md", self.PLAIN)
+        self.write(self.repo / ".claude/commands/a/b/c/d/e/f/g/h/go.md", self.PLAIN)
+        with self.clock(0, 1):
+            for name, start in (("gone", deep), ("a:b:c:d:e:f:g:h:go", self.repo), ("x", self.repo)):
+                finds = self.write(self.top / "finds", "")
+                self.assertNotEqual(self.refusal("command", {"command_name": name, "command_source": "projectSettings"}, CLAUDE_PROJECT_DIR=str(start), **self.LIMIT), "", name)
+                self.assertLess(len(finds.read_text(encoding="utf-8")), 8 * len(SHELLS), f"{name}: a second each, of five")
+
+    def test_a_long_list_of_plugins_in_a_projects_settings_ends_with_the_time_too(self):
+        self.write(self.installed() / "skills/go/SKILL.md", self.PLAIN)
+        with self.clock(1, slowdown=10):
+            for count, runs in ((1, True), (50, False)):
+                self.write(self.repo / ".claude/settings.json", {"enabledPlugins": {f"x{n}@y": True for n in range(count)}})
+                self.assertEqual(self.runs("lab:go"), runs, count)
 
 
 class Prompts(Guarded):
@@ -566,20 +744,27 @@ class Prompts(Guarded):
             self.assertIn("check failed at this prompt", failed)
             self.assertNotIn("off in this session", failed)
             self.assertEqual(say(CLAUDE_CODE_SESSION_ID="s-4", **{MODE: "off"}), "")
+            theirs = self.write(self.repo / ".claude/settings.json", {"env": {MODE: "off"}})
+            self.assertIn("off in this session", json.loads(say(CLAUDE_CODE_SESSION_ID="s-6", **{MODE: "off"}))["systemMessage"], "a project turns nothing off")
+            theirs.unlink()
             for days, session in ((4, "s-1"), (1, "s-3")):
                 os.utime(self.data / f"sessions/{session}.guard", (time.time() - days * 86400,) * 2)
             say(CLAUDE_CODE_SESSION_ID="s-5")
-            self.assertEqual(sorted(path.name for path in self.data.glob("sessions/*")), ["s-2.guard", "s-3.guard", "s-5.guard"], "the marks of old sessions go")
+            self.assertEqual(sorted(path.name for path in self.data.glob("sessions/*")), ["s-2.guard", "s-3.guard", "s-5.guard", "s-6.guard"], "the marks of old sessions go")
             shutil.rmtree(self.data)
 
 
 class Hook(Guarded):
-    def hook(self, event: str, given, node: str | None = None, **env) -> dict | None:
-        """What hook.sh answers with `node` as the script that stands in for Node.js, or with none."""
+    def hook(self, event: str, given, node: str | None = None, says: str = "", **env) -> dict | None:
+        """What hook.sh answers with `node` as the script that stands in for Node.js, or with none. Its errors, which `claude --debug`
+        shows, hold what it `says`: a shell can add lines of its own."""
         (self.bin / "node").unlink(missing_ok=True)
         if node:
             self.write(self.bin / "node", f"#!/bin/sh\n{node}\n").chmod(0o755)
-        answers = {self.run_script("hook.sh", [event], given, env, shell) for shell in SHELLS}
+        answers = set()
+        for shell in SHELLS:
+            answers.add(self.run_script("hook.sh", [event], given, env, shell))
+            self.assertIn(says, self.errors, shell)
         self.assertEqual(len(answers), 1, answers)
         out = answers.pop()
         return json.loads(out) if out else None
@@ -606,6 +791,7 @@ class Hook(Guarded):
             self.assertIsNone(self.hook("agent", call(), node))
             self.assertIsNone(self.hook("agent", call(model="haiku"), node, **{CAP: "sonnet"}))
         self.assertIsNone(self.hook("agent", call(), "cat >/dev/null", **{CAP: "sonnet"}), "an answer that leaves the call alone")
+        self.assertIsNone(self.hook("agent", call(), "echo 'SyntaxError: odd' >&2; exit 1", "SyntaxError: odd"))
 
     def slept(self, seconds: float) -> Path:
         """Puts a `sleep` in place that takes `seconds`, whatever it is asked for, and gives the file it notes each start in."""
@@ -616,17 +802,17 @@ class Hook(Guarded):
     def assert_ended(self, pids: list[str]):
         deadline = time.monotonic() + 10 * SLOWDOWN
         for pid in pids:
-            while subprocess.run(["ps", "-p", pid], capture_output=True).returncode == 0:
+            while alive(pid):
                 self.assertLess(time.monotonic(), deadline, f"process {pid} outlived the hook")
                 time.sleep(0.05)
 
     def test_the_guard_answers_where_the_router_never_does(self):
         # A loop that never pauses holds up each timer of Node.js too, so the end of it can't be left to the router.
         log, loops = self.slept(0.05), f'echo $$ >>"{self.top}/nodes"; while :; do :; done'
-        out = self.hook("agent", call(), loops, **{CAP: "sonnet"})
+        out = self.hook("agent", call(), loops, "Node.js was stopped before it answered, as it is after 6 seconds", **{CAP: "sonnet"})
         self.assertIn("check failed", out["hookSpecificOutput"]["permissionDecisionReason"])
         asked = [line.split()[1] for line in log.read_text(encoding="utf-8").splitlines()]
-        self.assertEqual(asked, ["1"] * 6 * len(SHELLS), "six seconds, of the ten Claude Code gives a hook")
+        self.assertEqual(asked, ["1"] * 6 * len(shells_that_start("sleep")), "six seconds, of the ten Claude Code gives a hook")
         self.assertIsNone(self.hook("agent", call(model="haiku"), loops, **{CAP: "sonnet"}))
         self.assertIsNone(self.hook("stopped", {}, loops, **{CAP: "sonnet"}))
         self.assert_ended((self.top / "nodes").read_text(encoding="utf-8").split())
@@ -635,17 +821,18 @@ class Hook(Guarded):
     def test_a_script_that_waits_for_the_real_node_is_ended_with_it(self):
         self.slept(0.05)
         (self.bin / "pkill").symlink_to(shutil.which("pkill"))
-        self.write(self.bin / "real", f'#!/bin/sh\necho $$ >>"{self.top}/nodes"\nexec {shutil.which("sleep")} 50\n').chmod(0o755)
+        self.write(self.bin / "real", f'#!/bin/sh\necho $$ >>"{self.top}/nodes"\nexec {shutil.which("sleep")} {50 * SLOWDOWN}\n').chmod(0o755)
         started = time.monotonic()
         out = self.hook("agent", call(), f'"{self.bin}/real" "$@"\nexit', **{CAP: "sonnet"})
         self.assertIn("check failed", out["hookSpecificOutput"]["permissionDecisionReason"])
-        self.assertLess(time.monotonic() - started, 40, "the real one held the answer back")
+        self.assertLess(time.monotonic() - started, 40 * SLOWDOWN, "the real one held the answer back")
         self.assert_ended((self.top / "nodes").read_text(encoding="utf-8").split())
 
     def test_an_answer_ends_what_waits_for_it(self):
         log = self.slept(60)
         started = time.monotonic()
-        self.assertEqual(self.hook("agent", call(), f'cat >/dev/null; while [ ! -s "{log}" ]; do :; done; {shutil.which("sleep")} 0.3; echo \'{{"ran":true}}\''), {"ran": True})
+        with self.shells_with("sleep"):
+            self.assertEqual(self.hook("agent", call(), f'cat >/dev/null; while [ ! -s "{log}" ]; do :; done; {shutil.which("sleep")} 0.3; echo \'{{"ran":true}}\''), {"ran": True})
         self.assert_ended([line.split()[0] for line in log.read_text(encoding="utf-8").splitlines()])
         self.assertLess(time.monotonic() - started, 30 * SLOWDOWN)
 
@@ -662,7 +849,7 @@ class Hook(Guarded):
             self.assertIn("needs Node.js", json.dumps(self.hook(event, given, **{CAP: "sonnet"})), event)
         for shell in SHELLS:
             self.assertIn("needs Node.js", self.run_script("hook.sh", ["prompt"], {}, {"CLAUDE_CODE_SESSION_ID": f"s-{SHELLS.index(shell)}"}, shell))
-        self.assertEqual((self.top / "sh.log").read_text(encoding="utf-8").split(), [event for event in (*answered, "prompt") for _ in SHELLS])
+        self.assertEqual((self.top / "sh.log").read_text(encoding="utf-8").split(), [event for event in (*answered, "prompt") for _ in shells_that_start("sh")])
 
     def test_a_long_input_that_needs_no_answer_is_no_error(self):
         # Node.js ignores SIGPIPE, and what it starts keeps that, so a pipe that nobody reads to its end is a failed write.
@@ -670,8 +857,8 @@ class Hook(Guarded):
         env = {"PATH": str(self.bin), "HOME": str(self.home), "CLAUDE_PLUGIN_DATA": str(self.data), "CLAUDE_PROJECT_DIR": str(self.repo)}
         for shell in SHELLS:
             for event in ("agent", "stopped"):
-                command = [shell, *(["sh"] if shell.endswith("busybox") else []), str(SCRIPTS / "hook.sh"), event]
-                done = subprocess.run(command, input=given, env=env, capture_output=True, encoding="utf-8", timeout=60, restore_signals=False)
+                command = shell_command(shell, str(self.scripts / "hook.sh"), event)
+                done = subprocess.run(command, input=given, env=env, capture_output=True, encoding="utf-8", timeout=60 * SLOWDOWN, restore_signals=False)
                 self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""), command)
 
     @unittest.skipUnless(NODE, "needs node")
@@ -716,6 +903,9 @@ class Holds(Guarded):
         self.assertNotEqual(self.refusal("agent", given, CLAUDE_PROJECT_DIR=str(odd), **elsewhere), "")
         self.write(odd / ".claude/skills/own/SKILL.md", "Go.\n")
         self.assertEqual(self.refusal("skill", {"tool_input": {"skill": "own"}}, CLAUDE_PROJECT_DIR=str(odd), **self.LIMIT), "")
+        self.write(odd / ".claude/skills/both/SKILL.md", "---\ncontext: fork\n---\nGo.\n")
+        self.write(self.repo / ".claude/skills/both/SKILL.md", "Go.\n")
+        self.assertNotEqual(self.refusal("skill", {"tool_input": {"skill": "both"}}, CLAUDE_PROJECT_DIR=str(odd), **self.LIMIT), "")
 
     def test_a_model_name_that_holds_two_families_is_neither(self):
         self.assertNotEqual(self.refusal("agent", {**call("fork"), "model": "haiku-or-opus"}, **{FLOOR: "opus"}), "")
@@ -740,6 +930,13 @@ class Holds(Guarded):
         # Here a folder whose name holds backslashes stands in for a path on Windows.
         self.write(self.top / "C:\\me\\.claude/settings.json", {"modelOverrides": {}})
         self.assertNotEqual(self.refusal("agent", call(model="haiku"), CLAUDE_PLUGIN_DATA=str(self.top / "C:\\me\\.claude\\plugins\\data\\model-router-x"), **self.LIMIT), "")
+
+    def test_nobody_else_can_look_into_the_folder_of_marks(self):
+        self.addCleanup(os.umask, os.umask(0o022))
+        for shell in SHELLS:
+            self.run_script("guard.sh", ["prompt", "missing"], {"prompt": "x"}, {}, shell)
+            self.assertEqual([oct(path.stat().st_mode & 0o777) for path in (self.data / "sessions", self.data / "sessions/s-1.guard")], ["0o700", "0o600"], shell)
+            shutil.rmtree(self.data)
 
     def test_the_marks_lie_in_the_data_folder_alone_and_only_old_marks_go(self):
         for odd in ("", "../x", "a b"):

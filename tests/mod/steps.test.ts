@@ -38,9 +38,11 @@ test('a request outside the limits goes to the nearest tier inside them', () => 
 
 test('a request goes to a model that rests after failed calls only where no other is inside the limits', () => {
   const marks = { opus: { until: 9 }, haiku: { until: 9 } }
-  assert.equal(goes({ cap: 'opus', marks }, FABLE), 'sonnet')
-  assert.equal(goes({ cap: 'opus', floor: 'opus', marks }, FABLE), 'opus', 'and not under the floor')
+  assert.equal(goes({ cap: 'opus', session: FABLE, marks }, FABLE), 'sonnet')
+  assert.equal(goes({ cap: 'opus', marks }, FABLE), 'opus', 'the one its conversation runs on never rests')
+  assert.equal(goes({ cap: 'opus', floor: 'opus', session: FABLE, marks }, FABLE), 'opus', 'and not under the floor')
   assert.equal(goes({ floor: 'sonnet', marks: { sonnet: { until: 9 } } }, HAIKU), 'opus')
+  assert.equal(goes({ floor: 'sonnet', marks: { sonnet: { until: 9 } }, project: { models: { titan: { strength: 2.5, cost: 1 } } } }, HAIKU), 'opus', 'and to no name that only a project ranks')
   assert.equal(goes({ cap: 'haiku', marks }, FABLE), 'haiku')
 })
 
@@ -120,6 +122,11 @@ test('an override moves the one ID it names, and a variable the alias alone', ()
   assert.equal(goes({ cap: 'sonnet', env: { ANTHROPIC_DEFAULT_OPUS_MODEL: HAIKU } }, 'best'), null)
 })
 
+test('beside a variable for the family no override\'s name goes out, since the alias goes by the variable', () => {
+  const at = (env: Record<string, string>) => goes({ cap: 'sonnet', env, settings: { user: { env, modelOverrides: { 'claude-sonnet-5-5': SONNET } }, policy: { deniedModels: ['claude-sonnet-4-6'] } } }, OPUS)
+  assert.deepEqual([at({ ANTHROPIC_DEFAULT_SONNET_MODEL: OPUS }), at({})], ['haiku', 'claude-sonnet-5-5'])
+})
+
 test('the name sent is one the lists permit, and with none the agent stops only over the cap', () => {
   const listed = (...availableModels: string[]): Case => ({ settings: { policy: { availableModels } } })
   assert.equal(goes({ cap: 'sonnet', ...listed(OPUS, 'claude-sonnet-5-5') }, OPUS), 'claude-sonnet-5-5')
@@ -139,6 +146,29 @@ test('an alias goes out only where no deny entry names a version it may run, sin
   assert.equal(at([SONNET], ranAs(SONNET)), 'haiku')
   assert.equal(at([SONNET], ranAs('not a plain name')), 'haiku')
   assert.equal(at(['claude-sonnet-5-5'], { session: SONNET }), SONNET, 'the session\'s own')
+})
+
+test('a deployment that modelOverrides gives goes out only where deniedModels blocks neither its name nor the model it runs', () => {
+  const at = (...deniedModels: string[]) => goes({ cap: 'sonnet', settings: { user: { availableModels: ['my-sonnet', 'opus', 'haiku'], modelOverrides: { [SONNET]: 'my-sonnet' } }, policy: { deniedModels } } }, OPUS)
+  assert.deepEqual([at(), at('my-sonnet'), at(SONNET)], ['my-sonnet', 'haiku', 'haiku'])
+})
+
+test('beside a deployment\'s name that has the family\'s in it a listed version goes out and never the alias, which Claude Code drops there', () => {
+  for (const source of ['policy', 'user', 'project']) {
+    const at = (...availableModels: string[]) => goes({ cap: 'sonnet', settings: { [source]: { availableModels } } }, OPUS)
+    assert.deepEqual([at('my-sonnet', 'claude-sonnet-5-5', 'opus', 'haiku'), at('my-sonnet', 'sonnet', 'opus', 'haiku')], ['claude-sonnet-5-5', 'haiku'], source)
+  }
+})
+
+test('no alias goes out that modelOverrides gives for a model the lists close, by its name or by an ID it may run, since Claude Code takes it for that model and drops it', () => {
+  const at = (modelOverrides: object, { list = ['haiku', 'opus', 'sonnet'], deny = [] as string[], from = 'project', session = OPUS as string } = {}) =>
+    goes({ cap: 'sonnet', session, settings: { policy: { deniedModels: deny }, [from]: { ...(list.length ? { availableModels: list } : {}), modelOverrides } } }, OPUS)
+  for (const from of ['project', 'user']) for (const to of ['sonnet', 'Sonnet[1m]', SONNET]) assert.equal(at({ [FABLE]: to }, { from }), 'haiku', `${from} ${to}`)
+  assert.equal(at({ [FABLE]: SONNET }, { session: SONNET }), 'haiku', 'nor the session\'s own ID')
+  assert.equal(at({ [FABLE]: 'sonnet', 'claude-fable-5': 'haiku' }), 'stopped')
+  assert.equal(at({ 'claude-sonnet-5-5': 'haiku' }, { list: ['haiku', 'opus'] }), 'stopped', 'nor the alias as what an entry gives')
+  assert.deepEqual([at({ 'claude-opus-4-8': 'sonnet' }), at({ [FABLE]: SONNET }, { list: ['haiku', 'opus', SONNET] })], ['sonnet', SONNET], 'but for a model they leave open, and an ID they name whole')
+  assert.deepEqual([at({ [FABLE]: 'sonnet' }, { list: [], deny: ['fable'] }), at({ [FABLE]: SONNET }, { list: [], deny: ['fable'] }), at({ [FABLE]: 'sonnet' }, { list: [] })], ['haiku', 'sonnet', 'sonnet'], 'a deny entry counts where the entry gives the alias alone')
 })
 
 test('of the versions a list permits, the newest anyone knows goes out, though it names an older one', () => {
@@ -189,12 +219,15 @@ test('an ID sent is judged by the override whose key spells it so, and an alias 
 })
 
 test('a model managed settings pinned stays, and one the user or a project pinned does not', () => {
-  const env = { CLAUDE_CODE_SUBAGENT_MODEL: 'opus' }
-  const by = (source: string) => goes({ cap: 'sonnet', env, settings: { [source]: { env } } }, OPUS)
-  assert.deepEqual(['policy', 'user', 'project'].map(by), [null, 'sonnet', 'sonnet'])
-  assert.equal(goes({ cap: 'sonnet', env, settings: { policy: undefined } }, OPUS), null)
-  assert.equal(goes({ cap: 'sonnet', env, settings: { policy: undefined, project: { env } } }, OPUS), 'sonnet')
-  assert.equal(goes({ cap: 'sonnet', env, settings: { policy: { env } } }, FABLE), 'sonnet')
+  // Claude Code takes the workflow variable from no project, so one a project names too may still be the managed settings'.
+  for (const [name, unread] of [['CLAUDE_CODE_SUBAGENT_MODEL', 'sonnet'], ['CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL', null]] as const) {
+    const env = { [name]: 'opus' }
+    const by = (source: string) => goes({ cap: 'sonnet', env, settings: { [source]: { env } } }, OPUS)
+    assert.deepEqual(['policy', 'user', 'project'].map(by), [null, 'sonnet', 'sonnet'], name)
+    assert.equal(goes({ cap: 'sonnet', env, settings: { policy: undefined } }, OPUS), null, name)
+    assert.equal(goes({ cap: 'sonnet', env, settings: { policy: undefined, project: { env } } }, OPUS), unread, name)
+    assert.equal(goes({ cap: 'sonnet', env, settings: { policy: { env } } }, FABLE), 'sonnet', name)
+  }
 })
 
 test('a request sent again or moved off the first model takes a chain model inside the limits, else the agent stops', () => {

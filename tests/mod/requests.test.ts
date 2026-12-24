@@ -181,7 +181,7 @@ test('the kept messages open on a reply and hold the call of every result', asyn
 })
 
 test('a conversation too long to send is summarized up to its middle', async () => {
-  for (const first of [failing(400), () => { throw new Error('messages over 3.5 MiB') }]) {
+  for (const first of [failing(400), failing(413), () => { throw new Error('messages over 3.5 MiB') }]) {
     const { ask, compact, on, seen } = agent()
     await ask(9)
     on.complete = request => (seen.asked.length === 1 ? first() : reply()(request))
@@ -232,6 +232,7 @@ test('an agent whose request Claude Code won\'t send again keeps its work: it is
   assert.deepEqual(kept, messages.slice(6))
   const { model, prompt, maxTokens } = seen.asked.at(-1)
   assert.deepEqual([seen.asked.length, model, maxTokens], [4, 'sonnet', 20_000])
+  assert.ok(seen.asked.every(({ timeoutMs }) => timeoutMs === 600_000), 'a long summary takes more than the usual time')
   const rows = prompt.split('\n').filter((line: string) => line.startsWith('{')).map((line: string) => JSON.parse(line))
   assert.deepEqual([rows.length, rows[0], rows[1]], [6, { role: 'assistant', text: '', calls: [{ tool: 'Read', input: { file_path: '/work/f0.ts' } }] },
     { role: 'user', text: '', results: [{ text: 'a "quoted"\nBODY' }] }])
@@ -276,6 +277,9 @@ test('a summary holds no reminder tag, and names the files and the transcript', 
   assert.match(text, /\/work\/f1\.ts/)
   assert.doesNotMatch(text, /\/work\/f3\.ts/, 'its row is kept')
   assert.match(text, /\/home\/p\/s1\/subagents\/agent-a1\.jsonl/)
+  await ask(9)
+  const long = (await compact(exchanges(30))).messages[0].text
+  assert.deepEqual([/f28\.ts/, /f9\.ts/, /f8\.ts/, /f0\.ts/].map(file => file.test(long)), [true, true, false, false], 'the last twenty files')
   for (const exists of [async () => false, async () => { throw new Error('refused') }]) {
     $.fs.exists = exists
     await ask(9)

@@ -13,10 +13,10 @@ const { routeCall } = await import('../../plugins/model-router/hooks/core/call.t
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
 const { handOff, HANDOFF, notices, startNote } = await import('../../plugins/model-router/hooks/core/notes.ts')
 
-const setup = (options: object = {}, env: Record<string, string> = {}, { sources = {}, session = 'claude-opus-5-6', user, isCloud = false }: { sources?: Record<string, Record<string, unknown>>; session?: string; user?: object; isCloud?: boolean } = {}) => {
+const setup = (options: object = {}, env: Record<string, string> = {}, { sources = {}, session = 'claude-opus-5-6', user, isCloud = false, pins = {} }: { pins?: Record<string, string>; sources?: Record<string, Record<string, unknown>>; session?: string; user?: object; isCloud?: boolean } = {}) => {
   const made = build(shipped, user, null)
   return new Setup({
-    config: made, options: optionsOf(made.registry, { ...options }, new Map(Object.entries(env)), null), pins: new Map(), ownPins: new Map(),
+    config: made, options: optionsOf(made.registry, { ...options }, new Map(Object.entries(env)), null), pins: new Map(Object.entries(pins)), ownPins: new Map(),
     layers: Object.fromEntries(Object.entries(sources).map(([source, raw]) => [source, layerOf(raw, source === 'policy')])), declared: new Map(),
     parent: session, nested: false, sessionModel: session, isCloud, isOwnForm: false, ownForm: null, area: null, onMantle: false, staysBlocked: false, isAliasOnly: false, health: { healthy: () => true, ranAs: () => null },
   })
@@ -28,6 +28,7 @@ test('an agent is told what a real check is, what to say of an open choice, or o
   assert.deepEqual([startNote('Plan', true), startNote('Explore', true)], [startNote('general-purpose', false), startNote('general-purpose', false)], 'one that only reads')
   assert.equal(startNote('claude', true), startNote('general-purpose', true), 'the other built-in that does any task')
   assert.equal(startNote('code-writer', true), 'For AI models, clear instructions are the exact key to unlocking their potential.')
+  assert.match(startNote('general-purpose', true)!, / which check did not run and why, .*, and does not call the change done\. /)
   assert.deepEqual([startNote('model-router:scout', true), startNote('', true)], [null, null])
 })
 
@@ -153,8 +154,18 @@ test('a variable that moves every subagent is named', () => {
   const forced = { CLAUDE_CODE_SUBAGENT_MODEL: 'opus', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }
   assert.match(told({ max_tier: 'sonnet' }, forced), /for one\. The router refuses each one if that model is outside your limits, unless managed settings set it\. Unset it/)
   assert.doesNotMatch(told({}, forced), /limits/)
-  assert.match(told({ min_tier: 'sonnet' }, { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: 'opus' }), /^CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on opus/)
+  assert.match(told({ min_tier: 'sonnet' }, forced), /for one\. The router refuses each one if/, 'one limit is enough')
   assert.deepEqual(notices(setup({}, { CLAUDE_CODE_SUBAGENT_MODEL: 'inherit' }), {}), [])
+})
+
+test('the variable for workflow agents is named with what the router does about it', () => {
+  const told = (options: object, holdsSteps?: boolean) => notices(setup(options, { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: 'opus' }), {}, holdsSteps).join('\n')
+  const runs = 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on opus, whatever model its script names.'
+  for (const limit of [{ min_tier: 'sonnet' }, { max_tier: 'sonnet' }]) {
+    assert.equal(told(limit), `${runs} The router refuses each one if that model is outside your limits, unless managed settings set it.`)
+    assert.equal(told(limit, false), `${runs} No settings hook hears such an agent start, so your limits don't hold it here: unset the variable, or set it to a model inside them.`)
+  }
+  assert.deepEqual([told({}), told({}, false)], [runs, runs], 'with no limit there is nothing to hold')
 })
 
 test("a project's settings that run a model above max_tier are named, with the file that sets each", () => {
@@ -166,7 +177,18 @@ test("a project's settings that run a model above max_tier are named, with the f
   assert.match(found[1]!, /^The advisorModel in this project's \.claude\/a\.json is opus, above/)
   assert.match(found[2]!, /^The CLAUDE_CODE_WEB_SEARCH_MODEL in this project's \.claude\/b\.json is claude-opus-5-6, above/)
   assert.deepEqual(notices(setup({ max_tier: 'opus' }), { advisor: { model: 'opus', file: 'x' }, webSearch: { model: 'haiku', file: 'x' } }), [])
-  for (const model of ['opusplan', 'default', 'inherit']) assert.deepEqual(notices(setup({ max_tier: 'haiku' }), { webSearch: { model, file: 'x' } }), [], model)
+  for (const model of ['opusplan', 'opusplan[1m]', 'default', 'inherit']) assert.deepEqual(notices(setup({ max_tier: 'haiku' }), { webSearch: { model, file: 'x' } }), [], model)
+})
+
+test('a fallbackModel alias whose newest version is blocked is named, since Claude Code runs one the lists permit', () => {
+  const made = setup({ max_tier: 'sonnet' }, {}, { sources: { policy: { deniedModels: ['claude-opus-5-6'] } } })
+  assert.match(notices(made, { fallback: { models: ['opus', 'claude-opus-5-6'], file: 'x' } }).join('\n'), /^The fallbackModel chain in x holds opus, above/)
+})
+
+test('an advisorModel alias that a variable points above max_tier is named', () => {
+  const advisor = { model: 'sonnet', file: 'x' }
+  assert.match(notices(setup({ max_tier: 'sonnet' }, {}, { pins: { sonnet: 'claude-opus-5-6' } }), { advisor }).join('\n'), /^The advisorModel in this project's x is sonnet, above/)
+  assert.deepEqual(notices(setup({ max_tier: 'sonnet' }), { advisor }), [])
 })
 
 test('a model the lists keep Claude Code from running brings no notice', () => {

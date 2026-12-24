@@ -1,15 +1,15 @@
 // The /model-router command: what the routing is and did, and this session's own switch.
 import type { EngineInterface } from 'claude-code'
-import { isNewer, PROJECT_FILE, USER_FILE } from '../core/config'
+import { isNewer, optionsWrong, PROJECT_FILE, USER_FILE } from '../core/config'
 import { EFFORTS, isEffort } from '../core/levels'
-import { explainData, explainText, HELD_DAYS, modelsData, modelsText, statusText } from '../core/report'
+import { explainData, explainText, HELD_DAYS, modelsData, modelsText, stagesText, statusText } from '../core/report'
 import { plain } from '../core/text'
 import { together, usageData, usageText } from '../core/usage'
 import { reset, switchTo } from './actions'
 import { toggle } from './board'
 import type { Desk } from './board'
 import { setCheck } from './check'
-import { look, offerOf, optionsAt, sceneOf } from './live'
+import { aroundOf, look, offerOf, optionsAt, sceneOf, switches } from './live'
 import type { Live } from './live'
 import { readMachine } from './machine'
 import { dryCall, policyOf, standingOf } from './status'
@@ -37,18 +37,21 @@ const MOST_DAYS = 36_500
 
 export type Answer = { text: string; isSwitched: boolean } // `isSwitched`: what the pane shows changed with it
 
-const json = (data: unknown): string => JSON.stringify(data, null, 2)
+/** An answer for a script, with the words that were not taken, which else nothing would show it. */
+const json = (data: object, unused: readonly string[]): string => JSON.stringify({ ...data, ...(unused.length ? { ignored: unused.map(plain) } : {}) }, null, 2)
 const ignored = (words: readonly string[], command: string, takes: string): string =>
   (words.length ? `\n\nIgnored ${words.map(plain).join(' ')}: ${command} takes only ${takes}.` : '')
 
 async function models($: EngineInterface, live: Live, words: readonly string[], isJson: boolean): Promise<string> {
   const cleared = words.includes('reset') ? await reset($) : null
-  const [{ setup, world, marks, now }, { files }] = await Promise.all([look($, live), readMachine($, live.seen, live.options)])
+  const [{ setup, world, marks, now }, { files, settings }, manifest] = await Promise.all([look($, live), readMachine($, live.seen, live.options), $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`)])
   const { held } = together((await usageOf($, now, HELD_DAYS)).map(([, day]) => day))
   const newer = [isNewer(files.user) && USER_FILE, isNewer(files.project) && PROJECT_FILE].filter(file => file !== false)
-  const data = modelsData(setup, world.config, marks, now, held, newer)
-  if (isJson) return json({ ...data, ...(cleared ? { cleared } : {}) })
-  return `${cleared ? `${cleared}\n\n` : ''}${modelsText(world.options, data)}${ignored(words.filter(word => word !== 'reset'), 'models', 'reset and --json')}`
+  const wrong = optionsWrong(JSON.parse(manifest).userConfig, [settings.policy, settings.flag, settings.user], live.options)
+  const data = modelsData(setup, world.config, marks, now, held, newer, wrong)
+  const unused = words.filter(word => word !== 'reset')
+  if (isJson) return json({ ...data, ...(cleared ? { cleared } : {}) }, unused)
+  return `${cleared ? `${cleared}\n\n` : ''}${modelsText(world.options, data, stagesText(setup, aroundOf(live, world)))}${ignored(unused, 'models', 'reset and --json')}`
 }
 
 async function usage($: EngineInterface, words: readonly string[], isJson: boolean): Promise<string> {
@@ -60,12 +63,16 @@ async function usage($: EngineInterface, words: readonly string[], isJson: boole
   const [first] = all[0] ?? []
   const day = together(all.filter(([date]) => date >= from).map(([, one]) => one))
   const since = first && first > from ? first : null
-  if (isJson) return json(usageData(days, since, day))
-  return usageText(days, since, day) + ignored(words.filter(word => word !== typed), 'usage', 'a number of days and --json')
+  const unused = words.filter(word => word !== typed)
+  if (isJson) return json(usageData(days, since, day), unused)
+  return usageText(days, since, day) + ignored(unused, 'usage', 'a number of days and --json')
 }
 
 const FLAGS = ['agent', 'model', 'effort'] as const
 type Named = Partial<Record<(typeof FLAGS)[number], string>>
+/** The words of a line, one in quotes with its blanks, as an agent's name can have them. */
+const wordsIn = (line: string): string[] => (line.match(/(?:--\w+=)?(?:"[^"]*"|'[^']*')(?!\S)|\S+/g) ?? []).map(word => word.replace(/^(--\w+=)?(["'])(.*)\2$/, '$1$3'))
+
 /** The values the flags name, as `--agent NAME` or `--agent=NAME`, and the words that belong to none. */
 function flagsIn(words: readonly string[]): { named: Named; rest: string[] } {
   const named: Named = {}
@@ -73,10 +80,10 @@ function flagsIn(words: readonly string[]): { named: Named; rest: string[] } {
   const all = words.flatMap(word => (/^--\w+=/.test(word) ? [word.slice(0, word.indexOf('=')), word.slice(word.indexOf('=') + 1)] : [word]))
   for (let at = 0; at < all.length; at++) {
     const flag = FLAGS.find(name => all[at] === `--${name}`)
-    if (flag && all[at + 1]) named[flag] = all[++at]
+    if (flag && all[at + 1] && !all[at + 1]!.startsWith('--')) named[flag] = all[++at]
     else rest.push(all[at]!)
   }
-  return { named, rest }
+  return { named, rest: rest.filter(word => word) }
 }
 
 async function explain($: EngineInterface, live: Live, words: readonly string[], isJson: boolean): Promise<string> {
@@ -85,15 +92,16 @@ async function explain($: EngineInterface, live: Live, words: readonly string[],
   const { setup, around } = await sceneOf($, live, [agent])
   const call = dryCall(around, agent, { ...(model ? { model } : {}), ...(effort ? { effort } : {}) })
   const isKnown = !!offerOf(live, agent)
-  if (isJson) return json({ ...explainData(setup, call), agent_known: isKnown })
+  const unused = typed && !effort ? [...rest, '--effort', typed] : rest
+  if (isJson) return json({ ...explainData(setup, call), agent_known: isKnown }, unused)
   const unknown = isKnown ? '' : "A model in this agent's own file isn't counted here: "
     + `${live.offers.size ? 'the latest request offered no agent of this name' : 'no request has gone out since this session opened or an option changed'}.\n\n`
-  return unknown + explainText(setup, call) + ignored(typed && !effort ? [...rest, '--effort', typed] : rest, 'explain', `--agent, --model, --effort (${EFFORTS.join(', ')}) and --json`)
+  return unknown + explainText(setup, call) + ignored(unused, 'explain', `--agent, --model, --effort (${EFFORTS.join(', ')}) and --json`)
 }
 
 /** Answers `/model-router ARGS`. */
 export async function runCommand($: EngineInterface, live: Live, desk: Desk, args: string): Promise<Answer> {
-  const [first = '', ...more] = args.trim().split(/\s+/)
+  const [first = '', ...more] = wordsIn(args)
   const [word, isJson, rest] = [first.toLowerCase(), more.includes('--json'), more.filter(other => other !== '--json')]
   const says = (text: string, isSwitched = false): Answer => ({ text, isSwitched })
   if (word === '') {
@@ -105,7 +113,7 @@ export async function runCommand($: EngineInterface, live: Live, desk: Desk, arg
   if (word === 'explain') return says(await explain($, live, rest, isJson))
   const noSuch = `There is no \`/model-router ${[first, ...more].map(plain).join(' ')}\`.\n\n${HELP}`
   const [to = ''] = rest.map(other => other.toLowerCase())
-  if (word === 'check' && rest.length === 1 && (to === 'on' || to === 'off')) return says(await setCheck($, to === 'on' ? 'ask' : 'off'))
+  if (word === 'check' && rest.length === 1 && (to === 'on' || to === 'off')) return says(await setCheck($, to === 'on' ? 'ask' : 'off', switches(live).savedMode))
   if (more.length) return says(noSuch)
   if (word === 'on' || word === 'off') return says(await switchTo($, live, word === 'on' ? 'auto' : 'off'), true)
   if (word === 'policy') return says(await policyOf($, live))

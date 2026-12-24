@@ -11,7 +11,7 @@ import { healthOf } from './records'
 import type { Marks } from './records'
 import { MANTLE, optionsOf } from './setup'
 import type { Options, SetupInput } from './setup'
-import { isDict, strip, truthy } from './text'
+import { hashOf, isDict, strip, truthy } from './text'
 import type { Dict } from './text'
 
 const SEARCH = 'CLAUDE_CODE_WEB_SEARCH_MODEL'
@@ -27,8 +27,18 @@ const STAYS_BLOCKED = [...OWN_FORM, 'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_
 const CLOUDS = [...STAYS_BLOCKED, 'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD']
 const PREFIX = 'ANTHROPIC_BEDROCK_REGION_PREFIX'
 const REGION = ['AWS_REGION', 'AWS_DEFAULT_REGION'] // the first that names one counts
+const URL_ = 'ANTHROPIC_BASE_URL'
+/** What says which server each provider's models come from: its address, or what Claude Code makes that of. The first one set counts. */
+const SERVER: Readonly<Record<string, readonly string[]>> = {
+  CLAUDE_CODE_USE_BEDROCK: ['ANTHROPIC_BEDROCK_BASE_URL', ...REGION],
+  CLAUDE_CODE_USE_MANTLE: ['ANTHROPIC_BEDROCK_MANTLE_BASE_URL', ...REGION],
+  CLAUDE_CODE_USE_FOUNDRY: ['ANTHROPIC_FOUNDRY_BASE_URL', 'ANTHROPIC_FOUNDRY_RESOURCE'],
+  CLAUDE_CODE_USE_VERTEX: ['ANTHROPIC_VERTEX_BASE_URL', 'CLOUD_ML_REGION'],
+  CLAUDE_CODE_USE_ANTHROPIC_AWS: ['ANTHROPIC_AWS_BASE_URL', ...REGION],
+  CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD: ['ANTHROPIC_GOOGLE_CLOUD_BASE_URL', 'ANTHROPIC_GOOGLE_CLOUD_LOCATION'],
+}
 /** Every variable the router reads. */
-export const VARIABLES: readonly string[] = [...PINS, ...CLOUDS, PREFIX, ...REGION, SEARCH, ...FAMILIES.map(pinOf), 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS']
+export const VARIABLES: readonly string[] = [...PINS, ...CLOUDS, PREFIX, URL_, ...new Set(Object.values(SERVER).flat()), SEARCH, ...FAMILIES.map(pinOf), 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS']
 const FILES = { project: '.claude/settings.json', local: '.claude/settings.local.json' } as const
 
 export type Raw = {
@@ -79,12 +89,60 @@ export function parsed(text: string | null): Dict {
 /** A path with forward slashes, which Windows reads too, and none at its end. */
 export const slashed = (path: string): string =>
   (/^(?:[A-Za-z]:|\\\\)/.test(path) ? path.replaceAll('\\', '/') : path).replace(/(?<=[^/:])\/+$/, '')
-/** `folder` and each folder above it up to `top`, or null where it isn't inside. Both as `slashed` writes them. */
+export const isWindows = (path: string): boolean => /^(?:[A-Za-z]:|\/\/)/.test(path)
+/** A path from a shell or a tool call, as `slashed` writes it where `root` shows that this is Windows: its Git Bash has `/c/work` for `C:\work`. */
+export const pathIn = (root: string, path: string): string =>
+  (isWindows(root) ? slashed(path.replace(/^\/([A-Za-z])(?=\/)/, '$1:').replaceAll('\\', '/')) : slashed(path))
+/** Whether `short` is the name Windows gives `long` beside its own, such as `RUNNER~1` for `runneradmin`. */
+const isShort = (short: string, long: string): boolean => {
+  const start = /^([^~]{1,6})~\d+(?:\.|$)/.exec(short)?.[1]
+  return start !== undefined && long.replace(/[ .]/g, '').startsWith(start)
+}
+/** Whether two names lead to the same thing in one folder. Windows takes a name in any case, and by its short form. */
+function isAlike(one: string, other: string): boolean {
+  const [a, b] = [one.toLowerCase(), other.toLowerCase()]
+  return a === b || isShort(a, b) || isShort(b, a)
+}
+/** The path of `path` under the folder `top`, '' for that folder itself and null for a place outside. Both as `slashed` writes them. On Windows
+ *  Git, a link's end and the session can each spell one folder another way. */
+export function under(path: string, top: string): string | null {
+  const holder = top.replace(/\/$/, '')
+  if (path === top) return ''
+  if (!top) return null
+  if (path.startsWith(`${holder}/`)) return path.slice(holder.length + 1)
+  if (!isWindows(path) || !isWindows(top)) return null
+  for (let [at, its] = [0, 0]; ;) {
+    const [end, itsEnd] = [path.indexOf('/', at), holder.indexOf('/', its)]
+    if (!isAlike(path.slice(at, end < 0 ? undefined : end), holder.slice(its, itsEnd < 0 ? undefined : itsEnd))) return null
+    if (itsEnd < 0) return end < 0 ? '' : path.slice(end + 1)
+    if (end < 0) return null
+    ;[at, its] = [end + 1, itsEnd + 1]
+  }
+}
+export const isSame = (one: string, other: string): boolean => under(one, other) === ''
+export const joined = (folder: string, path: string): string => `${folder.replace(/\/$/, '')}/${path}`
+/** The folder a path lies in, and the path itself for a root. */
+export const folderOf = (path: string): string => path.replace(/(?<=[^/])\/[^/]+$|(?<=^\/)[^/]+$/, '').replace(/^[A-Za-z]:$/, '$&/')
+/** `folder` and each folder above it up to `top`, or null where it isn't inside. */
 export function upTo(folder: string, top: string): string[] | null {
-  if (folder !== top && !folder.startsWith(top.endsWith('/') ? top : `${top}/`)) return null
+  const inside = under(folder, top)
+  if (inside === null) return null
   const found = [folder]
-  while (found.at(-1) !== top) found.push(found.at(-1)!.replace(/\/[^/]+$/, '').replace(/^[A-Za-z]:$/, '$&/') || '/')
+  for (let left = inside ? inside.split('/').length : 0; left; left--) found.push(folderOf(found.at(-1)!))
   return found
+}
+
+const cloudsIn = (env: Raw['env']): string[] => CLOUDS.filter(name => truthy(env.get(name)))
+
+/** The server this machine gets its models from, as the health record names it: the provider, and a hash of the address without a login or
+ *  a query in it. The address itself is never kept. */
+export function serverOf({ env, settings }: Pick<Raw, 'env' | 'settings'>): string {
+  const clouds = cloudsIn(env)
+  const gateway = ['policy' as const, 'user' as const].map(source => settings[source]).map(read => (isDict(read) ? read.forceLoginGatewayUrl : null)).find(url => typeof url === 'string' && url)
+  const chosen = clouds.length ? clouds.map(name => SERVER[name]!.map(one => env.get(one)).find(Boolean)) : [gateway ?? env.get(URL_)]
+  const address = chosen.map(one => String(one ?? '').trim().toLowerCase().replace(/[?#].*$/, '').replace(/\/\/[^/]*@/, '//').replace(/\/+$/, '')).join(' ')
+  const provider = clouds.map(name => name.slice('CLAUDE_CODE_USE_'.length).toLowerCase()).join('+')
+  return `${provider || 'anthropic'}:${hashOf(address === 'https://api.anthropic.com' ? '' : address)}`
 }
 
 export function worldOf(raw: Raw): World {
@@ -134,7 +192,7 @@ export function worldOf(raw: Raw): World {
   }
 
   const isGateway = (['policy', 'user'] as const).some(source => settings[source]?.forceLoginMethod === 'gateway' || !!settings[source]?.forceLoginGatewayUrl)
-  const clouds = CLOUDS.filter(name => truthy(env.get(name)))
+  const clouds = cloudsIn(env)
   const isOwnForm = clouds.some(name => OWN_FORM.includes(name))
 
   return {

@@ -1,16 +1,17 @@
 // One run of an agent: the note it starts with, and once it stops, what its transcript shows it did.
 import { execFile } from 'node:child_process'
 import { readdir, realpath, stat } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { movedOutside } from '../hooks/core/after'
 import { later } from '../hooks/core/book'
 import type { Book } from '../hooks/core/book'
-import { backgroundOf, hasPassed, isOpen, neverRan, runsCheck } from '../hooks/core/checks'
+import { backgroundOf, checkIn, hasPassed, isCheckAnyway, isOpen, neverRan } from '../hooks/core/checks'
+import type { Check } from '../hooks/core/checks'
 import { startNote } from '../hooks/core/notes'
 import { ended, requested } from '../hooks/core/records'
 import { checked, edited, EDITS, isCode, isMemory, isNamed, isReviewer, isWork, LOOKS, shellLine, SHELLS, unsettled, wrote } from '../hooks/core/work'
 import type { Work } from '../hooks/core/work'
-import { slashed } from '../hooks/core/world'
+import { isSame, joined, pathIn, slashed, under } from '../hooks/core/world'
 import { agentOf } from './calls'
 import { logOf, TAIL } from './log'
 import type { Log, Step } from './log'
@@ -21,8 +22,9 @@ import type { Answer, Hook } from './scene'
 import { kept } from './store'
 import type { End, Session } from './store'
 
-const READS = /^\s*(?:cat|head|tail|ls|pwd|wc|grep|rg|git\s+(?:status|diff|log|show))\b[^>;&|`$]*$/ // a command that surely changes nothing
-const MOST = 200 // changed files looked at after one run
+const READS = /^(?:\s*$|\s*(?:cat|head|tail|ls|pwd|wc|grep|rg|git\s+(?:status|diff|log|show))\b[^>;&|`$]*$)/ // a row of a command that surely changes nothing
+const MOST = 200 // changed files of one run that are kept
+const LOOKED = 20_000 // files whose time is read for that, which takes a tenth of a second
 const SIBLINGS = 20 // other agents' transcripts looked at
 const SLACK = 20 // ms a file's time and a transcript's may lie apart
 
@@ -55,7 +57,11 @@ const editsIn = (steps: readonly Step[]): Step[] => steps.filter(step => EDITS.i
 
 type Change = { path: string; at: number } // a project file, by its path under the root
 type Within = (path: string) => Promise<string | null>
-const real = async (path: string): Promise<string> => slashed(await realpath(path).catch(() => path))
+/** A path with links followed. For one that is gone, that of the nearest folder above it that is still there. */
+async function real(path: string): Promise<string> {
+  const [own, folder] = [resolve(path), dirname(resolve(path))]
+  return slashed(await realpath(own).catch(async () => (folder === own ? own : join(await real(folder), basename(own)))))
+}
 
 /** Where the conversation or the agent a hook comes from works, with links followed. `root` is the project's: its working copy's, else the
  *  folder the session started in. `own` is the copy the agent changes, another one for an agent in a worktree of its own. A worktree outside
@@ -65,12 +71,10 @@ async function project({ host, input, place, agentId }: Hook): Promise<Project> 
   const copyOf = async ({ near, main }: Pick<Place, 'near' | 'main'>): Promise<string[]> => Promise.all([near.at(-1)!, main ?? near.at(-1)!].map(real))
   const [top, main] = await copyOf(place) as [string, string]
   const [other, otherMain] = agentId && typeof input.cwd === 'string' ? await copyOf(await projectOf(host, input.cwd)) as [string, string] : [top, main]
-  const own = otherMain === main ? other : top
-  const root = own.startsWith(`${top}/`) ? top : own
-  return { root, own, isApart: own !== top, within: async path => {
-    const full = await real(path)
-    return full.startsWith(`${root}/`) ? full.slice(root.length + 1) : null
-  } }
+  const isApart = isSame(otherMain, main) && !isSame(other, top)
+  const own = isApart ? other : top
+  const root = under(own, top) === null ? own : top
+  return { root, own, isApart, within: async path => under(await real(pathIn(root, path)), root) || null }
 }
 
 /** The project files the log's file tools wrote. */
@@ -79,29 +83,32 @@ async function writesIn(log: Log, within: Within): Promise<Change[]> {
   return found.filter((one): one is Change => one.path !== null && !isMemory(one.path))
 }
 
-/** The check commands in the log. To run a file that was written since the last check, in this log (`writes`) or before it, is that file's
- *  check, and one in the background is open until the end of its output was read. */
-async function checksIn({ host, input }: Hook, { steps }: Log, root: string, writes: readonly Change[], work: Work): Promise<Step[]> {
-  const [found, changed, folders]: [Step[], Set<string>, Map<string, string>] = [[], new Set(unsettled(work).map(path => `${root}/${path}`)), new Map()]
-  const away = new Map<string, Step>() // by the id that names the output file
+type Ran = Step & { isAnyway: boolean }
+/** The check commands in the log. To run a file that was written since the last check, in this log (`writes`) or before it, is a check too,
+ *  though not of what that run writes itself: `isAnyway` tells those apart that are a check whatever was written. One in the background is
+ *  open until the end of its output was read. */
+async function checksIn({ host, input }: Hook, { steps }: Log, root: string, writes: readonly Change[], work: Work): Promise<Ran[]> {
+  const [found, changed, folders]: [Ran[], Set<string>, Map<string, string>] = [[], new Set(unsettled(work).map(path => joined(root, path))), new Map()]
+  const away = new Map<string, { ran: Check; check: Step }>() // by the id that names the output file
   // In the order things ran, so one set grows with the files: a run can hold thousands of commands.
   const inOrder = [...writes].sort((a, b) => a.at - b.at)
   let next = 0
   for (const step of [...steps].sort((a, b) => a.at - b.at)) {
     const { tool, input: { command }, cwd, output, at } = step
-    for (const [id, check] of away) {
-      if (LOOKS.includes(tool) && String(fileOf(step) ?? command).includes(`${id}.output`) && hasPassed(String(check.input.command), output)) check.isError = false
+    for (const [id, { ran, check }] of away) {
+      if (LOOKS.includes(tool) && String(fileOf(step) ?? command).includes(`${id}.output`) && hasPassed(ran, output)) check.isError = false
     }
     if (!SHELLS.includes(tool) || typeof command !== 'string') continue
-    for (; next < inOrder.length && inOrder[next]!.at <= at; next++) changed.add(`${root}/${inOrder[next]!.path}`)
+    for (; next < inOrder.length && inOrder[next]!.at <= at; next++) changed.add(joined(root, inOrder[next]!.path))
     const folder = cwd || String(input.cwd ?? root)
     if (!folders.has(folder)) folders.set(folder, await real(folder))
     const where = { cwd: folders.get(folder)!, root, home: slashed(host.home), changed }
-    if (!runsCheck(command, where, tool === 'Bash') || neverRan(output)) continue
-    const check = { ...step, isError: step.isError || isOpen(command, output) }
+    const ran = checkIn(command, where, tool === 'Bash')
+    if (!ran || neverRan(ran, output, step.isError)) continue
+    const check = { ...step, isError: step.isError || isOpen(ran, output), isAnyway: isCheckAnyway(command, where, tool === 'Bash') }
     found.push(check)
     const id = backgroundOf(output)
-    if (id) away.set(id, check)
+    if (id) away.set(id, { ran, check })
     if (!check.isError) changed.clear()
   }
   return found
@@ -112,42 +119,43 @@ const listed = (at: string, ...args: string[]): Promise<string[]> => new Promise
   execFile('git', ['-c', 'core.fsmonitor=false', '-C', at, ...args, '-z'], { timeout: 4_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1' } },
     (error, out) => done(error ? [] : out.split('\0').filter(Boolean))))
 
-/** The changed files of the working copy `own`, with those that commits since `since` hold, without those a build or an install made. */
+/** The changed files of the working copy `own`, with those that commits since `since` hold, without those a build or an install made. Code
+ *  comes first, since the list can be cut. */
 async function changedIn(own: string, since: number): Promise<string[]> {
   const [rows, commits] = await Promise.all([listed(own, 'status', '--porcelain=v1', '--untracked-files=all', '--no-renames'),
     listed(own, 'log', `--max-age=${Math.floor(since / 1000)}`, '--no-show-signature', '--name-only', '--no-renames', '--format=')])
   const open = rows.filter(row => !row.slice(0, 2).includes('D') && isWork(row.slice(3), row.startsWith('??'))).map(row => row.slice(3))
-  return [...new Set([...open, ...commits.filter(path => isWork(path, false))])].slice(0, MOST)
+  return [...new Set([...open, ...commits.filter(path => isWork(path, false))])].sort((a, b) => Number(isCode(b)) - Number(isCode(a)))
 }
 
-/** What went on beside an agent since `since`: the files that the file tools of the main conversation and of other agents wrote or still
- *  write, and the main conversation's shell commands. */
-async function besides({ input }: Hook, since: number): Promise<{ written: string[]; commands: Step[] }> {
+/** What went on beside an agent since `since`: the writes of the file tools of the main conversation and of other agents, also those still
+ *  under way, and the main conversation's shell commands. */
+async function besides({ input }: Hook, since: number): Promise<{ edits: Step[]; commands: Step[] }> {
   const own = String(input.agent_transcript_path)
   const folder = dirname(own)
   const names = (await readdir(folder).catch(() => [])).filter(name => name.endsWith('.jsonl') && join(folder, name) !== own)
   const live = await Promise.all(names.map(async name => ({ path: join(folder, name), at: await stat(join(folder, name)).then(({ mtimeMs }) => mtimeMs, () => 0) })))
   const paths = live.filter(({ at }) => at >= since).sort((a, b) => b.at - a.at).slice(0, SIBLINGS).map(({ path }) => path)
   const calls = (await Promise.all([input.transcript_path, ...paths].map(path => logOf(path, since, TAIL)))).map(({ steps, underWay }) => [...steps, ...underWay])
-  return { written: calls.flatMap(steps => editsIn(steps).map(step => fileOf(step)!)), commands: changers(calls[0]!) }
+  return { edits: calls.flatMap(editsIn), commands: changers(calls[0]!) }
 }
 
 /** The shell commands that may have changed a file. */
-const changers = (steps: readonly Step[]): Step[] => steps.filter(({ tool, input: { command } }) => SHELLS.includes(tool) && !READS.test(String(command)))
+const changers = (steps: readonly Step[]): Step[] => steps.filter(({ tool, input: { command } }) => SHELLS.includes(tool) && !String(command).split('\n').every(row => READS.test(row)))
 const isDuring = ({ at }: Change, step: Step): boolean => at >= step.at - SLACK && at <= step.end + SLACK
 
-/** The project files the agent's shell changed: those whose time lies inside one of its commands, that no file tool wrote and that no
+/** The project files the agent's shell changed: those whose time lies inside one of its commands, that no file tool wrote then and that no
  *  command of the main conversation's names, run at that time. Such a command runs in the project's copy, so it changed no file in another. */
 async function byItsShell(hook: Hook, log: Log, { root, own, isApart, within }: Project): Promise<Change[]> {
   const ran = changers(log.steps)
   if (!ran.length) return []
-  const files = await Promise.all((await changedIn(own, log.startedAt)).map(async path =>
-    ({ path: `${own}/${path}`.slice(root.length + 1), at: await stat(join(own, path)).then(({ mtimeMs }) => mtimeMs, () => 0) })))
-  const inside = files.filter(file => ran.some(step => isDuring(file, step)))
+  const files = await Promise.all((await changedIn(own, log.startedAt)).slice(0, LOOKED).map(async path =>
+    ({ path: under(joined(own, path), root)!, at: await stat(join(own, path)).then(({ mtimeMs }) => mtimeMs, () => 0) })))
+  const inside = files.filter(file => file.at >= log.startedAt - SLACK && ran.some(step => isDuring(file, step))).slice(0, MOST)
   if (!inside.length) return []
-  const { written, commands } = await besides(hook, log.startedAt)
-  const byTools = new Set(await Promise.all([...editsIn(log.steps).map(step => fileOf(step)!), ...written].map(within)))
-  return inside.filter(file => !byTools.has(file.path) && (isApart || !commands.some(step => isDuring(file, step) && isNamed(String(step.input.command), file.path))))
+  const { edits, commands } = await besides(hook, log.startedAt)
+  const byTools = await Promise.all([...editsIn(log.steps), ...edits].map(async step => ({ step, path: await within(fileOf(step)!) })))
+  return inside.filter(file => !byTools.some(({ step, path }) => path === file.path && isDuring(file, step)) && (isApart || !commands.some(step => isDuring(file, step) && isNamed(String(step.input.command), file.path))))
 }
 
 /** An agent stopped. Its report reaches the conversation after this. */
@@ -172,7 +180,7 @@ export async function agentStops(hook: Hook): Promise<Answer> {
   const changed = watches ? await byItsShell(hook, log, where) : []
   const checks = watches ? await checksIn(hook, log, root, [...edits, ...changed], session.book.work) : []
   // What a check writes itself, such as a report or a snapshot, needs none.
-  const others = changers(log.steps).filter(step => !checks.some(({ at }) => at === step.at))
+  const others = changers(log.steps).filter(step => !checks.some(({ at, isAnyway }) => isAnyway && at === step.at))
   const shell = changed.filter(file => others.some(step => isDuring(file, step)))
   // One that failed or still runs on the agent's own work settles nothing, since Claude has only that agent's word on it.
   const settled = checks.filter(({ isError, at }) => !isError || ![...edits, ...shell].some(one => one.at <= at)).map(({ at }) => at)

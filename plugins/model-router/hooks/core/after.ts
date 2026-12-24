@@ -9,7 +9,7 @@ export const swapped = (models: readonly string[]): string =>
   `Model Router: this agent switched models mid-run (${models[0]} to ${models.at(-1)}), so its result needs a check before it is relied on.`
 
 /** Another model for a call that failed on `asked`, or null where none would run it. `setup` holds the health with this failure in it. */
-export function offerAfter(setup: Setup, call: Call, asked: string, isRoutedAround: boolean): string | null {
+export function offerAfter(setup: Setup, call: Call, asked: string): string | null {
   const { reg, input: { options, parent } } = setup
   if (options.force) return null // neither a named model nor a route-around moves the call
   const usable = setup.usable()
@@ -27,7 +27,7 @@ export function offerAfter(setup: Setup, call: Call, asked: string, isRoutedArou
   }
   const offer = [...stronger.filter(isWithin), ...weaker, ...stronger.filter(name => !isWithin(name))].find(name => ![null, asked].includes(runsOn(name)))
   return offer ? `The '${asked}' model looks unavailable here. This agent call re-issued with model: "${offer}" runs on a usable model.`
-    + (isRoutedAround ? ' Model Router will route around it for up to a day.' : '') : null
+    + (setup.rests(asked) ? ' Model Router will route around it for up to a day.' : '') : null
 }
 
 /** A line for the conversation that gets the report, when the agent's requests or the replies to them, in order, moved to a model

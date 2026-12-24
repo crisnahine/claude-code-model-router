@@ -10,7 +10,7 @@ export type Offer = { source: string; description: string | null }
 const OPENER = /^\ufeff?---[^\S\n]*\n/
 const KEY = /^([A-Za-z_][\w-]*):(?:[ \t]+(?![ \t])(.*))?$/ // a long run of blanks is taken whole, not tried again at each length
 const NO_VALUE = /^(?:null|Null|NULL|~)?$/
-const BREAKS = /^(?:[@`%,\]}&!]|[-?:](?:\s|$))/ // YAML's own marks, or no value at all
+const BREAKS = /^(?:[,\]}&!]|[-?:](?:\s|$))/ // YAML's own marks, or no value at all
 const NESTED = /:(?:\s|$)/ // nor holds this unquoted: Claude Code reads the file again with such values quoted
 const WORD = /^[A-Za-z][\w.:/@[\]-]*$/ // a value YAML reads as this very text
 const NOT_TEXT = /^(?:true|false|null|yes|no|on|off|y|n)$/i // and these it doesn't
@@ -75,7 +75,7 @@ function entries(text: string, isInner = false): Map<string, Entry> | null {
 /** Whether YAML takes the value and the lines under it as they stand, or once the value is quoted. */
 function sound({ value, below }: Pick<Entry, 'value' | 'below'>): boolean {
   if (BREAKS.test(value)) return false
-  if (/^["'[{]/.test(value)) return closed(value) && !below.length
+  if (/^["'[{]/.test(value)) return (closed(value) || needsQuotes(value)) && !below.length
   if (/^[|>]/.test(value)) return /^[|>][+-]?$/.test(value)
   if (value) return !below.some(line => NESTED.test(line) || !line.startsWith(' '))
   const [first] = below
@@ -83,8 +83,9 @@ function sound({ value, below }: Pick<Entry, 'value' | 'below'>): boolean {
 }
 
 const indent = (line: string): number => line.search(/[^ ]/)
-/** Whether YAML breaks at a value unless it is in quotes. */
-const needsQuotes = (value: string): boolean => /^\*/.test(value) || (!/^["'[{]/.test(value) && NESTED.test(value))
+/** Whether YAML breaks at a value unless it is in quotes, as at text after a closed bracket. */
+const needsQuotes = (value: string): boolean =>
+  /^[*@`%]/.test(value) || (/^[[{]/.test(value) ? TOKEN.test(value) && !closed(value) : !/^["']/.test(value) && NESTED.test(value))
 // Text in double quotes, with the escapes for which YAML doesn't take the whole file for broken.
 const STRING = /"(?:[^"\\]|\\(?:[0abt\tnvfre "/\\N_LP]|x[\da-fA-F]{2}|u(?![dD][89a-fA-F])[\da-fA-F]{4}|u[dD][89abAB][\da-fA-F]{2}\\u[dD][c-fC-F][\da-fA-F]{2}))*"/
 // A value in quotes or brackets, whole.
@@ -145,11 +146,12 @@ export type Skill = { name: string | null | undefined; forks: boolean; waits: bo
 export function skillIn(text: string): Skill {
   const head = headIn(text)
   const keys = head ? entries(head) : head === undefined ? null : new Map<string, Entry>()
-  // In lines this reader can't take, only an escape or a word broken over two lines hides `context` and `fork` from a search for them.
-  if (!keys) return { name: undefined, forks: head === undefined || (/context|\\[xu\r\n]/i.test(head!) && /fork|\\[xu\r\n]/i.test(head!)), waits: true, typed: true, agent: undefined, model: undefined, effort: undefined }
+  // Claude Code takes both words in these very letters (measured). In lines this reader can't take, only an escape or a word broken over two
+  // lines hides them from a search.
+  if (!keys) return { name: undefined, forks: head === undefined || (/context|\\[xuU\r\n]/.test(head!) && /fork|\\[xuU\r\n]/.test(head!)), waits: true, typed: true, agent: undefined, model: undefined, effort: undefined }
   const context = word(keys.get('context'))
   const typed = keys.get('disable-model-invocation')
-  return { name: nameOf(keys.get('name')), forks: context === undefined || context?.toLowerCase() === 'fork', waits: keys.has('paths'),
+  return { name: nameOf(keys.get('name')), forks: context === undefined || context === 'fork', waits: keys.has('paths'),
     typed: !!typed && (typed.value !== 'false' || typed.below.length > 0),
     agent: word(keys.get('agent')), model: word(keys.get('model')), effort: word(keys.get('effort')) }
 }

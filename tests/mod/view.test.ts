@@ -1,7 +1,9 @@
 // What a person sees of the routing, and the data it is drawn from. hooks/view.test.ts draws the same on each surface with Claude Code's
 // own elements.
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import './load.ts'
 import type { Desk, Given } from '../../plugins/model-router/hooks/mod/board.ts'
 import type { Shown } from '../../plugins/model-router/hooks/view/facts.ts'
@@ -13,14 +15,14 @@ import type { Decision } from '../../plugins/model-router/hooks/core/types.ts'
 import { cases } from './cases.ts'
 import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
 
-const { began, boardOf, forget, keepClosed, noted, openAtStart, PANE, publish, shut, snapshot, toggle, unfold, woke } = await import('../../plugins/model-router/hooks/mod/board.ts')
+const { began, boardOf, forget, leaveStages, keepClosed, noted, openAtStart, PANE, publish, shut, snapshot, toggle, unfold, woke } = await import('../../plugins/model-router/hooks/mod/board.ts')
 const { again } = await import('../../plugins/model-router/hooks/mod/status.ts')
 const { terminalAnswer } = await import('../../plugins/model-router/hooks/view/answers.ts')
 const { appPane } = await import('../../plugins/model-router/hooks/view/app.ts')
 const { drawAnswer, drawCall, drawPane, drawQuestion, drawStatus, labelled } = await import('../../plugins/model-router/hooks/view/draw.ts')
 const { climbLines, counts, inOrder, moreOf, notices, sessionParts, statusParts, timeOf, total } = await import('../../plugins/model-router/hooks/view/facts.ts')
 const { ladderLines, ladderOf } = await import('../../plugins/model-router/hooks/view/ladder.ts')
-const { chip, familyOf, lasted, modelName, money, plainName, sign, stateMark, textOf: written, tidy } = await import('../../plugins/model-router/hooks/view/marks.ts')
+const { chip, familyOf, lasted, modelName, money, plainName, short, sign, stateMark, stateOf, textOf: written, tidy } = await import('../../plugins/model-router/hooks/view/marks.ts')
 const { default: Moving } = await import('../../plugins/model-router/hooks/view/motion.ts')
 const { callParts } = await import('../../plugins/model-router/hooks/view/parts.ts')
 const { mapOf, modelIcon, stateIcon } = await import('../../plugins/model-router/hooks/view/svg.ts')
@@ -29,6 +31,7 @@ const { routeCall } = await import('../../plugins/model-router/hooks/core/call.t
 const { runsAs } = await import('../../plugins/model-router/hooks/core/claude.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
+const { tried } = await import('../../plugins/model-router/hooks/core/report.ts')
 const { blockOf, rungsOf, whyOf } = await import('../../plugins/model-router/hooks/view/why.ts')
 const { aroundOf, begin } = await import('../../plugins/model-router/hooks/mod/live.ts')
 
@@ -86,6 +89,10 @@ test('each family has its own mark and color, and its name beside them', () => {
 test('a model reads as its family and version, and one of a family not known here just as well', () => {
   assert.deepEqual(['claude-sonnet-5-5', 'claude-haiku-4-5-20251001', 'claude-opus-5-5[1m]', 'opus', 'claude-mythos-5-2', 'claude-fable-5', 'claude-nova-7-1', 'nova'].map(modelName),
     ['Sonnet 5.5', 'Haiku 4.5', 'Opus 5.5', 'Opus', 'Mythos 5.2', 'Fable 5', 'Nova 7.1', 'Nova'])
+  // A provider's own ID, with its date and its revision after the version, reads like the plain one. The number in a gateway's own name is no version of Claude's.
+  assert.deepEqual(['us.anthropic.claude-opus-5-5-v1:0', 'us.anthropic.claude-haiku-4-5-20251001-v1:0', 'claude-haiku-4-5@20251001', 'claude-opus-4-20250514', 'eu.anthropic.claude-sonnet-5-6[1m]',
+    'arn:aws:bedrock:us-east-1:1:inference-profile/us.anthropic.claude-fable-5-2-v1', 'anthropic.claude-mythos-5-2-v1:0', 'claude-nova-7-1-v2:0'].map(modelName), ['Opus 5.5', 'Haiku 4.5', 'Haiku 4.5', 'Opus 4', 'Sonnet 5.6', 'Fable 5.2', 'Mythos 5.2', 'Nova 7.1'])
+  assert.deepEqual(['team-sonnet-2', 'my-opus-12', 'sonnet-v3', 'my-claude/haiku-7', 'anthropic/claude-sonnet-4.5', 'claude-opus-5-6-fast'].map(modelName), ['Sonnet', 'Opus', 'Sonnet', 'Haiku', 'Sonnet', 'Opus'])
   assert.equal(familyOf('claude-mythos-5-2'), 'fable')
   assert.deepEqual(['bars', 'plain', 'app'].map(look => textOf(chip('my-gateway/model:v2', look as Look))), ['◆ my-gateway/model:v2', '? my-gateway/model:v2', 'my-gateway/model:v2'])
 })
@@ -95,11 +102,21 @@ test('a state has a word and a shape of its own, in color or without', () => {
   for (const look of ['bars', 'plain'] as const) assert.equal(new Set(states.map(state => stateMark(state, look))).size, 5, look)
   assert.equal(new Set(states.map(state => stateIcon(state, 'opus').replace(/#\w{6}/g, ''))).size, 5)
   for (const state of states) assert.match(stateMark(state, 'plain'), ASCII)
+  // One whose end nobody knows gets no tick.
+  for (const look of ['bars', 'plain'] as const) assert.notEqual(stateMark('ended', look), stateMark('done', look))
+  assert.doesNotMatch(stateIcon('ended', 'opus'), /<path/)
+  // In an app's picture the two states that may need the person have a color of their own, and the others their model's.
+  const colorOf = (state: typeof states[number], model?: string): string => /(?:fill|stroke)="(#(?!FFFFFF)\w{6})"/.exec(stateIcon(state, model))![1]!
+  for (const model of [...FAMILIES, undefined]) {
+    assert.deepEqual([colorOf('failed', model), colorOf('stopped', model)], ['#D9505C', '#B97D12'])
+    for (const state of ['working', 'done', 'waiting'] as const) assert.equal(colorOf(state, model), modelIcon(model ?? 'x').match(/fill="(#\w+)"/)![1], `${state} on ${model}`)
+  }
 })
 
-test('figures are short: money, time', () => {
-  assert.deepEqual([0.0004, 0.0421, 0.5, 1, 12.345].map(money), ['<$0.001', '$0.042', '$0.500', '$1.00', '$12.35'])
+test('figures are short: money, time, tokens', () => {
+  assert.deepEqual([0.0004, 0.0421, 0.5, 0.9994, 0.9995, 0.99999, 1, 12.345].map(money), ['<$0.001', '$0.042', '$0.500', '$0.999', '$1.00', '$1.00', '$1.00', '$12.35'])
   assert.deepEqual([-5, 900, 59_600, 97_000, 3_720_000].map(lasted), ['0s', '1s', '1m 0s', '1m 37s', '1h 2m'])
+  assert.deepEqual([0, 640, 1000, 21_940, 999_949, 999_950, 1_200_000].map(short), ['0', '640', '1.0k', '21.9k', '999.9k', '1.0M', '1.2M'])
 })
 
 test('the line under a call: where it runs, where from and why, then for how long and at what cost', () => {
@@ -182,16 +199,30 @@ test('the ladder: a rung for each model, a bead for each agent on the one it ran
   assert.deepEqual(far.map(line => line[13]), ['┬', '│', '│', '✓'])
 })
 
+test('the pane in a terminal draws its ladder in the order the agents started, and the newest of them where not all fit', () => {
+  const ladder = (agents: Agent[], columns: number): string => inTerminal({ board: { ...BOARD, agents } }, columns).filter(line => /^[▁▃▅▇] \w+ +[─━]/.test(line)).join('\n')
+  assert.equal(ladder(BOARD.agents, 65), lines(ladderLines(ladderOf(VIEW, BOARD.agents), 60, 'bars')).join('\n'))
+  assert.match(ladder([...Array(30).fill(DONE), WORKING], 44), /●/)
+})
+
 test('a ladder with no agent says what each model is for, and one that is out says why', () => {
   assert.deepEqual(lines(ladderLines(ladderOf(VIEW, []), 60, 'bars')).map(line => line.trimEnd()),
     ['▇ Fable   the hardest work alone', '▅ Opus    design, review, research', '▃ Sonnet  writing to a clear brief', '▁ Haiku   finding, reading, running checks'])
   const capped = { ...VIEW, rungs: [...RUNGS.slice(0, 3), { name: 'fable', out: 'above your limit' }] }
   assert.match(lines(ladderLines(ladderOf(capped, BOARD.agents), 60, 'bars'))[0]!, /^▇ Fable   above your limit/)
+  const rests = { ...VIEW, rungs: RUNGS.map(one => (one.name === 'sonnet' ? { name: 'sonnet', out: 'resting after failed calls' } : one)) }
+  for (const [look, open, closed] of [['bars', '─', '╌'], ['plain', '-', '.']] as const) {
+    const rails = lines(ladderLines(ladderOf(rests, BOARD.agents), 60, look)).slice(1).map(line => [line.includes(open + open), line.includes(closed + closed)])
+    assert.deepEqual(rails, [[true, false], [false, true], [true, false]], 'its rail is broken also where agents ran on it')
+  }
+  assert.deepEqual(ladderLines(ladderOf(rests, BOARD.agents), 60, 'bars').map(([mark]) => !!mark!.dim), [false, false, true, false])
+  assert.equal(mapOf(ladderOf(rests, BOARD.agents), 420).source.split('stroke-dasharray="2 6"').length, 2, 'in the map too')
 })
 
 test('a model\'s mark keeps to its name where a line breaks', () => {
   const texts = (more: Partial<Shown>): unknown[] => all(terminalPane(kit(), shown(more), 60, 40), 'Text').flatMap(({ props }) => props.children)
   assert.ok(texts({}).includes('▅\u00a0') && !texts({}).includes('▅ '))
+  assert.ok(texts({ board: { ...BOARD, agents: [{ ...DONE, model: 'team/large' }] } }).includes('◆\u00a0'))
   assert.ok(texts({ look: 'plain' }).includes('O '))
   const card = all(appPane(kit(), shown({ look: 'app' }), 'desktop'), 'Text').flatMap(({ props }) => props.children)
   assert.ok(card.some(text => typeof text === 'string' && text.endsWith('high\u00a0effort')))
@@ -269,6 +300,13 @@ test('a ladder keeps to its width, whatever stands on it', () => {
   for (const width of [20, 36, 44, 60, 120]) for (const agents of [[], BOARD.agents, many]) for (const look of ['bars', 'plain'] as const) {
     for (const line of lines(ladderLines(ladderOf(VIEW, agents), width, look, 3))) assert.ok(line.length <= width, `${width}: ${line}`)
   }
+  // A project's own model can have a name of 100 letters. It is cut, and takes no other its rail, its count or its cost.
+  const named = (name: string): Routes => ({ ...VIEW, rungs: [...RUNGS, { name }] })
+  for (const look of ['bars', 'plain'] as const) for (const width of [34, 61]) {
+    const [odd, ...rest] = lines(ladderLines(ladderOf(named('openrouter/deepseek/deepseek-chat-v3'), BOARD.agents), width, look))
+    assert.ok(odd!.length <= width && odd!.startsWith(look === 'bars' ? '◆ deepseek-ch…  ──' : '? deepseek-...  --'), odd)
+    assert.deepEqual(rest, lines(ladderLines(ladderOf(named('twelve-cells'), BOARD.agents), width, look)).slice(1))
+  }
   const [, , sonnet, haiku] = lines(ladderLines(ladderOf(VIEW, [...Array(40).fill(DONE), ...Array(40).fill(FAILED)]), 60, 'bars'))
   assert.deepEqual([sonnet!.includes('✗'), haiku!.includes('✓')], [true, false], 'the newest are drawn where not all fit')
 })
@@ -290,14 +328,34 @@ test('a cost that is only the least it can be says so on its rung, also where th
   for (const ladder of [ladderOf(VIEW, agents), ladderOf(VIEW, [DONE], [{ status: 'completed', model: 'claude-haiku-5-5', count: 1, usd: 0, isOpen: true }])]) {
     assert.match(lines(ladderLines(ladder, 60, 'bars')).at(-1)!, / >\$0\.004$/)
     const { source, alt } = mapOf(ladder, 420)
-    assert.match(source, />&gt;\$0\.004</)
+    assert.ok(parsed(source).includes('>$0.004'))
     assert.match(alt, /, at least \$0\.004\.$/)
   }
+})
+
+test('a sum under a tenth of a cent that is only the least it can be says nothing, so it is left out everywhere', () => {
+  const agents = [{ ...DONE, usd: 0.0004 }, agent('n1', { model: 'claude-haiku-5-5', ms: 1 })]
+  const board = { ...BOARD, now: undefined, agents }
+  const [ladder, whole] = [agents, agents.slice(0, 1)].map(some => ladderOf(VIEW, some))
+  const status = (some: Agent[]): string => textOf(statusParts({ ...board, agents: some }, 'bars'))
+  const { source, alt } = mapOf(ladder!, 420)
+  for (const text of [...lines(ladderLines(ladder!, 60, 'bars')), ...parsed(source), alt, total(agents), status(agents), ...inTerminal({ board: { ...board, agents: [agents[1]!] }, look: 'spoken' })]) assert.doesNotMatch(text, /[$<>]|at least/)
+  assert.ok(inTerminal({ board, look: 'spoken' }).includes('Haiku: 2 agents'))
+  for (const drawn of [inTerminal({ board }), inTerminal({ board, look: 'spoken' }), inApp({ board })]) assert.doesNotMatch(drawn.join('\n'), />|at least|est\./, 'each agent has its own figure and the sum none')
+  assert.match(source, /<path d="M\d+ 25H37\d"/, 'and takes no room on the map')
+  // One that is known in full says as much as there is to say.
+  assert.deepEqual([total(agents.slice(0, 1)), status(agents.slice(0, 1))], ['<$0.001', 'routing on · 1 done · <$0.001 est.'])
+  assert.ok(lines(ladderLines(whole!, 60, 'bars')).at(-1)!.endsWith('  <$0.001') && parsed(mapOf(whole!, 420).source).includes('<$0.001') && mapOf(whole!, 420).alt.endsWith('Haiku: 1 done, <$0.001.'))
 })
 
 test('a state that needs the person has a color of its own in a terminal, in place of its model\'s', () => {
   const colorOf = (mark: string): unknown => all(terminalPane(kit(), shown()), 'Text').find(one => one.props.color && said(one)[0] === mark)?.props.color
   assert.deepEqual([colorOf('●'), colorOf('✗')], ['claude', 'error'])
+  const ladder = ladderOf(VIEW, [FAILED, { ...DONE, status: 'killed' }])
+  const inLadder = (mark: string): unknown => ladderLines(ladder, 60, 'bars').flat().find(({ text }) => text === mark)?.color
+  assert.deepEqual([inLadder('✗'), inLadder('■')], ['error', 'warning'])
+  const { source } = mapOf(ladder, 420)
+  assert.ok(source.includes('<circle r="6.5" fill="#FF8088"/>') && source.includes('rx="2.5" fill="#FFB23E"/>'), 'and on the map')
   assert.equal(statusParts({ agents: [], routing: false }, 'bars')[0]!.color, 'warning')
 })
 
@@ -307,6 +365,7 @@ test('a state that a mark alone would not tell is a word too, and an agent whose
     assert.deepEqual(drawn.map(line => line.trim()).filter(line => /^(?:stopped|waiting|ended|5s)$/.test(line)), ['ended', 'waiting', 'stopped'])
   }
   assert.deepEqual([timeOf(agents[2]!, NOW), timeOf(WORKING, NOW)], ['', '2m 31s'])
+  assert.ok(inTerminal({ board: { ...BOARD, agents: [DONE, agents[2]!] } }).includes('1 done · 1 ended'), 'and is counted')
 })
 
 test('the light runs only on the rail of an agent at work, up to its mark', () => {
@@ -347,17 +406,66 @@ test('an app\'s map says in words what it shows, moves only while an agent works
   assert.ok(mapOf(ladderOf(VIEW, Array.from({ length: 30 }, (_, at) => agent(`${at}`, { call: 't2', model: 'sonnet' }))), 640).source.length < 131_072)
 })
 
+const ENTITY = '&(?:amp|lt|gt|quot|apos|#\\d+|#x[\\da-fA-F]+);'
+const [MARKUP, ENTITIES] = [new RegExp(`<(/?)([a-zA-Z][\\w.-]*)((?:\\s+[a-zA-Z][\\w.-]*="(?:[^<&"]|${ENTITY})*")*)\\s*(/?)>|(?:[^<&]|${ENTITY})+`, 'y'), new RegExp(ENTITY, 'g')]
+const letterOf = (entity: string): string => ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" })[entity.slice(1, -1)] ?? String.fromCodePoint(Number(entity.slice(2, -1).replace(/^x/i, '0x')))
+/** The texts of a picture as an XML parser reads them, for an app draws no picture that one turns down. Node has none, so this one knows what a drawing uses. */
+function parsed(source: string): string[] {
+  const [open, texts]: [string[], string[]] = [[], []]
+  for (MARKUP.lastIndex = 0; MARKUP.lastIndex < source.length;) {
+    const at = MARKUP.lastIndex
+    const found = MARKUP.exec(source)
+    assert.ok(found, `no XML from here: ${source.slice(at, at + 80)}`)
+    const [whole, isEnd, tag, attributes = '', isEmpty] = found
+    const read = whole.replace(ENTITIES, letterOf)
+    assert.doesNotMatch(read, /[^\t\n\r\x20-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/u, `a letter XML has no place for: ${JSON.stringify(whole)}`)
+    assert.ok(open.length || (!at && tag && !isEnd), `outside the picture: ${whole}`)
+    const names = [...attributes.matchAll(/([\w.-]+)="/g)].map(([, name]) => name)
+    assert.equal(new Set(names).size, names.length, whole)
+    if (!tag && open.at(-1) === 'text') texts.push(read)
+    if (tag && isEnd) assert.equal(open.pop(), tag, whole)
+    if (tag && !isEnd && !isEmpty) open.push(tag)
+  }
+  assert.deepEqual(open, [])
+  return texts
+}
+
+test('every picture is one an XML parser takes, whatever name, sum or state stands in it, and says each as it is', () => {
+  assert.deepEqual(parsed('<svg a="1&#38;"><text x="1">a &lt; b</text></svg>'), ['a < b'])
+  for (const broken of ['<svg><text>a < b</text></svg>', '<svg><text>a & b</text></svg>', '<svg><text>a</svg></text>', '<svg a="1" a="2"/>', '<svg a="<"/>', '<svg>\u0007</svg>', '<svg>&#7;</svg>', '<svg/><svg/>', '<svg>']) assert.throws(() => parsed(broken), broken)
+  // Each odd name beside what of it can be drawn: XML has no way to write most control letters, or half of an emoji.
+  const names = [['haiku'], ['a"b<c'], ['</b>&#7;'], ["it's <i>"], ['\u6a21\u578b-5'], ['\u{1f680} fast'], ['x\u0000y\u001b[31m\u0007', 'xy[31m'], ['cut\ud83d', 'cut'], ['\uffff-1', '-1']].map(([name, drawn = name]) => [name!, drawn!] as const)
+  const sums = [0, 0.0004, 0.0421, 0.9996, 7, 1234.5]
+  const states = ['running', 'completed', 'failed', 'killed', 'waiting', 'ended']
+  for (const state of states) for (const [name] of names) for (const picture of [stateIcon(stateOf(state), name), modelIcon(name)]) parsed(picture)
+  for (const width of [220, 280, 420, 940]) for (const [at, [name, drawn]] of names.entries()) {
+    const other = names[(at + 1) % names.length]![0]
+    const view = { ...VIEW, rungs: [{ name, work: `work & ${name}` }, { name: 'opus', out: `<out> ${other}` }], routes: { t1: { model: name, was: 'opus' } } }
+    const idle = parsed(mapOf(ladderOf(view, []), width).source)
+    assert.ok(idle.includes(drawn === 'haiku' ? 'Haiku' : drawn) && idle.join(' ').includes('work & ') && idle.join(' ').includes('<out>'), `${width}: ${JSON.stringify(idle)}`)
+    for (const status of states) for (const usd of sums) for (const isOpen of [false, true]) {
+      const said = parsed(mapOf(ladderOf(view, [agent('a', { call: 't1', model: name, status, usd, ms: 1 }), ...(isOpen ? [agent('b', { model: name, ms: 1 })] : [])]), width).source)
+      if (width >= 420 && status !== 'running' && usd && !isOpen) assert.ok(said.includes(money(usd)), `${name}, ${usd}: ${JSON.stringify(said)}`)
+    }
+  }
+})
+
 test('the map draws the way of each agent that was moved, from the model it came from to the one it ran on, and of no other', () => {
   const ways = (agents: Agent[]) => [...mapOf(ladderOf(VIEW, agents), 420).source.matchAll(/<path class="(\w*)" d="M(\d+) (\d+)V(\d+)" stroke="#FFB23E"/g)].map(([, kind, , from, to]) => [kind, Number(from), Number(to)])
   const [opus, sonnet] = [59, 93] // each model's line, from the top
   assert.deepEqual(ways(BOARD.agents), [['', opus + 4, sonnet - 9], ['way', sonnet - 4, opus + 9]], 'the failed one down to Sonnet, and the one at work up to Opus')
   assert.deepEqual(ways([DONE]), [])
-  // A model's words give way to its rail where a way crosses them, also between its two ends.
-  const words = (model: string, was: string, ...out: string[]): string[] => {
-    const view = { ...VIEW, rungs: RUNGS.map(({ name }) => ({ name, ...(out.includes(name) ? { out: `no ${name}` } : {}) })), routes: { t1: { model, was } } }
-    return [...mapOf(ladderOf(view, [{ ...DONE, model }]), 420).source.matchAll(/>no (\w+)</g)].map(([, name]) => name!)
+})
+
+test('a model\'s words give way to its rail where the way of an agent crosses them, also between its two ends, in the map and in a terminal', () => {
+  const ladder = (model: string, was: string, ...out: string[]) => ladderOf({ ...VIEW, rungs: RUNGS.map(({ name }) => ({ name, ...(out.includes(name) ? { out: `no ${name}` } : {}) })), routes: { t1: { model, was } } }, [{ ...DONE, model }])
+  for (const [[model, was, ...out], left] of [[['sonnet', 'fable', 'fable', 'opus', 'haiku'], ['haiku']], [['fable', 'haiku', 'opus', 'sonnet'], []], [['haiku', 'opus', 'sonnet', 'fable'], ['fable']], [['sonnet', 'opus', 'fable', 'opus'], ['fable']]] as const) {
+    const drawn = ladder(model, was, ...out)
+    const rows = (['bars', 'plain'] as const).map(look => lines(ladderLines(drawn, 60, look)))
+    const words = [mapOf(drawn, 420).source, ...rows.map(texts => texts.join('\n'))].map(text => [...text.matchAll(/\bno (\w+)/g)].map(([, name]) => name))
+    assert.deepEqual(words, [left, left, left], rows[0]!.join('\n'))
   }
-  assert.deepEqual([words('sonnet', 'fable', 'fable', 'opus', 'haiku'), words('fable', 'haiku', 'opus', 'sonnet'), words('sonnet', 'opus', 'fable', 'opus')], [['haiku'], [], ['fable']])
+  assert.deepEqual(lines(ladderLines(ladder('haiku', 'opus', 'sonnet'), 24, 'bars')).slice(1).map(line => line.slice(10, 17)), ['───┬───', '╌╌╌│╌╌╌', '───✓───'], 'one unbroken way')
 })
 
 test('the mark of a model fills as many bars as the model is strong', () => {
@@ -414,8 +522,15 @@ test('an app\'s map keeps its words inside, in as many lines as they need, besid
   assert.deepEqual(words(220).map(({ text }) => text), ['the hardest work', 'alone', 'design, review,', 'research', 'writing to a clear', 'brief', 'finding, reading,', 'running checks'])
   assert.deepEqual(words(320).map(({ text }) => text), ['the hardest work alone', 'design, review, research', 'writing to a clear brief', 'finding, reading, running checks'])
   for (const width of [220, 260, 320, 640]) for (const { x, text } of words(width)) assert.ok(x + 6 * text.length <= width - 16, `${width}: ${text}`)
+  assert.deepEqual([words(320).map(({ y }) => y), words(220).slice(0, 2).map(({ y }) => y)], [[29, 63, 97, 131], [22, 36]], 'level with the model they are of')
   assert.ok(words(220).every(({ y }, at, all) => !at || y - all[at - 1]!.y >= 14), 'no line stands on another')
   assert.ok(words(640, ['haiku', 'sonnet', 'a-gateway-model', 'fable'])[0]!.x > words(640)[0]!.x)
+  for (const width of [220, 320, 640]) for (const long of ['team-large-2027', 'x'.repeat(100)]) {
+    const { source, alt } = mapOf(ladderOf({ ...VIEW, rungs: [...RUNGS, { name: long, work: 'the rest' }] }, []), width)
+    const name = parsed(source)[0]!
+    assert.ok(name.endsWith('…') && 38 + 8 * name.length <= words(width, ['haiku', 'sonnet', 'opus', long])[0]!.x, `${width}: ${name}`)
+    assert.ok(alt.includes(`${long}: the rest`), 'a reader that can\'t see it has the whole name')
+  }
 })
 
 test('the pane in a terminal: the count, the ladder, each agent with what it runs on and why, and the buttons', () => {
@@ -451,6 +566,9 @@ test('a pane is drawn for its own width and not the window\'s, and an answer for
   const draw = (surface: string) => drawPane($, { surface, viewport: { columns: 200 }, props: { bodyColumns: 45 } } as any, shown().acts, () => {})
   assert.equal(all(await draw('terminal'), 'Client')[0]!.props.width, 40)
   assert.match(all(await draw('vscode'), 'Svg')[0]!.props.source, /^<svg [^>]* width="340"/)
+  const low = async (bodyRows: number) => said(await drawPane($, { surface: 'terminal', props: { bodyColumns: 100, scroll: { offset: 0, bodyRows } } } as any, shown().acts, () => {}))
+  assert.deepEqual([await low(6), await low(40)], [inTerminal({}, 100, 6), inTerminal({}, 100, 40)], 'and for its own rows')
+  assert.notDeepEqual(await low(6), await low(40))
   const text = '| Agent | Ran on | Est. cost |\n| :- | :- | -: |\n| general-purpose | claude-opus-5-6 x2 | $0.26 |'
   const answer = async (columns: number) => said(await drawAnswer($, { surface: 'terminal', viewport: { columns }, props: { text } } as any)).slice(1)
   assert.deepEqual([(await answer(36))[0], (await answer(80))[0]], ['general-purpose', 'Agent'], 'in columns only where they have room')
@@ -461,6 +579,10 @@ test('an agent unfolds to what it is doing, the full reason and its size', () =>
   assert.deepEqual(moreOf(DONE, shown()), ['Explore only finds, so it runs on haiku.'])
   const has = (unfolded: string, drawn: (more: Partial<Shown>) => string[]): boolean[] => ['Now: Reading the fixtures', 'Explore only finds, so it runs on haiku.'].map(line => drawn({ unfolded }).includes(line))
   assert.deepEqual([has('a3', inTerminal), has('a1', inApp), has('all', inApp), has('zz', inTerminal)], [[true, false], [false, true], [true, true], [false, false]])
+  const pressed: string[] = []
+  const acts = { ...shown().acts, unfold: async (id: string) => { pressed.push(id) } }
+  for (const tree of [terminalPane(kit(), shown({ acts })), terminalPane(kit(), shown({ acts }), 100, 6), appPane(kit(), shown({ acts, look: 'app' }), 'desktop')]) all(tree, 'Button').find(({ props }) => props.key === 'agent-a2')!.props.onPress()
+  assert.deepEqual(pressed, ['a2', 'a2', 'a2'], 'a press unfolds the one it is on')
 })
 
 test('a pane with no agent yet says what will happen, and makes no number up', () => {
@@ -468,13 +590,19 @@ test('a pane with no agent yet says what will happen, and makes no number up', (
     assert.ok(drawn.includes('No agent has started since this session was opened. When Claude starts one, it shows here with the model it runs on.'), drawn.join('\n'))
     assert.doesNotMatch(drawn.join('\n'), /\$|%|undefined|null|NaN/)
   }
+  const pictures = (view?: Routes): number => all(appPane(kit(), shown({ look: 'app', view, board: undefined }), 'desktop'), 'Svg').length
+  assert.deepEqual([pictures(), pictures(VIEW)], [0, 1], 'no empty map before the first model is known')
 })
 
 test('with routing off the pane says so and offers to turn it on', () => {
   const off = { board: { ...BOARD, routing: false } }
   const said = 'Routing is off: the router leaves the model of each agent as it is.'
   assert.ok(inTerminal(off).includes('routing off') && inTerminal(off).includes('[turn routing on]') && inTerminal(off).includes(said))
+  for (let columns = 24; columns <= 40; columns++) assert.ok(inTerminal(off, columns, 6).some(line => line.includes('routing off')), `${columns}`)
+  assert.ok(inTerminal({ board: { ...off.board, agents: [DONE] } }, 76, 5).includes(said), 'in a low pane too, where it has room')
   assert.ok(inApp(off).includes('[Turn routing on]') && inApp(off).includes(said))
+  const none = { board: { routing: false, agents: [] } }
+  for (const drawn of [inTerminal(none), inTerminal(none, 40, 6), inApp(none)]) assert.ok(!drawn.some(line => line.startsWith('No agent has started')), 'none that starts would show')
   for (const drawn of [inTerminal(off), inApp(off)]) assert.ok(drawn.indexOf(said) < drawn.findIndex(line => line.endsWith('fix it again')), 'over the agents, where it is seen')
   const variant = (more: Partial<Shown>): unknown => all(appPane(kit(), shown({ look: 'app', ...more }), 'desktop'), 'Button').find(({ props }) => props.key === 'route')!.props.variant
   assert.deepEqual([variant({}), variant(off)], [undefined, 'primary'])
@@ -484,6 +612,7 @@ test('with routing off no limit is shown as one that holds', () => {
   const [off, view] = [{ board: { ...BOARD, routing: false } }, { ...VIEW, cap: 'opus', floor: 'sonnet' }]
   assert.equal(textOf(sessionParts(shown({ ...off, view }))), 'This session: ▅ Opus 5.5, medium effort')
   assert.deepEqual(notices(shown({ ...off, view })), ["Routing is off: the router leaves the model of each agent as it is. Your limits don't hold until it is on again."])
+  assert.deepEqual(notices(shown({ ...off, view: { ...VIEW, floor: 'sonnet' } })), notices(shown({ ...off, view })), 'a minimum alone is a limit too')
   const setup = (mode: string): any => ({ reg: { byStrength: () => FAMILIES }, permitted: () => new Set(['haiku', 'opus', 'fable']), input: { options: { mode, cap: 'opus', floor: 'opus' } } })
   assert.deepEqual(rungsOf(setup('off'), {} as any, { opus: { until: NOW + 1 } } as any, NOW), [{ name: 'haiku' }, { name: 'sonnet', out: 'not allowed here' }, { name: 'opus' }, { name: 'fable' }])
 })
@@ -508,8 +637,8 @@ test('where every call is refused, the pane and the line say that no agent can s
 })
 
 test('no agent is said to be able to start only where the router refuses every call, on any machine', () => {
-  const says = (session: string, options = {}, env: Record<string, string> = {}, policy: object = {}): string | undefined => {
-    const world = worldOf({ files: { shipped }, options, env: new Map(Object.entries(env)), now: NOW, marks: {}, settings: { policy, user: {}, project: {}, local: {}, flag: {} } })
+  const says = (session: string, options = {}, env: Record<string, string> = {}, policy: object = {}, sources: object = {}): string | undefined => {
+    const world = worldOf({ files: { shipped }, options, env: new Map(Object.entries(env)), now: NOW, marks: {}, settings: { policy, user: {}, project: {}, local: {}, flag: {}, ...sources } })
     return blockOf(new Setup(world.from({ parent: session, nested: false, sessionModel: session })), aroundOf(begin(options), world), {}, NOW)
   }
   const force = (model: string) => ({ CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1', CLAUDE_CODE_SUBAGENT_MODEL: model })
@@ -518,8 +647,13 @@ test('no agent is said to be able to start only where the router refuses every c
   assert.equal(says('claude-opus-5-6', { min_tier: 'sonnet' }, force('haiku')), 'each has to run on Haiku, below your minimum')
   assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet' }, {}, { availableModels: ['opus', 'fable'] }), 'no model inside your limits is allowed here')
   assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet', routing_mode: 'off' }, force('opus')), undefined)
+  assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet' }, {}, {}, { local: undefined }), "this folder's settings can't be read")
+  assert.equal(says('claude-opus-5-6', { max_tier: 'sonnet' }, force('opus'), {}, { local: undefined }), "this folder's settings can't be read")
+  const denied = { deniedModels: ['sonnet', 'haiku'] }
+  assert.equal(says('claude-haiku-5-5', { max_tier: 'haiku' }, { CLAUDE_CODE_SUBAGENT_MODEL: 'mythos' }, denied), undefined, 'an agent whose file says inherit still starts')
+  const COUNT = Number(process.env.SWEEP ?? 5000)
   let blocked = 0
-  for (const { user, project, options, env, sources, sessionModel, switched, call } of cases(Number(process.env.SWEEP ?? 5000), Number(process.env.SEED ?? 5))) {
+  for (const { user, project, options, env, sources, sessionModel, switched, call } of cases(COUNT, Number(process.env.SEED ?? 5))) {
     const world = worldOf({ files: { shipped, user, project }, options, env: new Map(env), now: NOW, marks: {}, settings: { policy: {}, user: {}, project: {}, local: {}, flag: {}, ...sources }, switched })
     const setup = new Setup(world.from({ parent: sessionModel, nested: false, sessionModel }))
     const why = blockOf(setup, aroundOf(begin(options), world), {}, NOW)
@@ -531,7 +665,7 @@ test('no agent is said to be able to start only where the router refuses every c
       if (!facts.opened.size) assert.equal(decision.action, 'deny', `${why}; ${JSON.stringify(call)}: ${decision.reason}`)
     }
   }
-  assert.ok(blocked > 50, `${blocked}`)
+  assert.ok(blocked > COUNT / 100, `${blocked}`)
 })
 
 test('the button of an app that turns routing off stays where it is pressed, so a second press turns it on again', () => {
@@ -544,6 +678,12 @@ test('the button of an app that turns routing off stays where it is pressed, so 
     const struck = (row: any): string => all(row, 'Text').filter(({ props }) => props.strikethrough).flatMap(said).join('')
     assert.deepEqual([on, off].map(struck), ['', 'limit Opusminimum Sonnet'], 'and none reads as one that holds')
   }
+  const sent: string[] = []
+  const acts = { ...shown().acts, route: async (to: string) => { sent.push(to) } }
+  for (const routing of [true, false]) for (const tree of [terminalPane(kit(), shown({ acts, board: { ...BOARD, routing } })), ...(['desktop', 'vscode', 'mobile'] as const).map(surface => appPane(kit(), shown({ acts, look: 'app', board: { ...BOARD, routing } }), surface))]) {
+    all(tree, 'Button').find(({ props }) => props.key === 'route')!.props.onPress()
+  }
+  assert.deepEqual(sent, [...Array(4).fill('off'), ...Array(4).fill('auto')])
 })
 
 test('each open model says when it gets work, also one stronger than the session', () => {
@@ -567,16 +707,52 @@ test('each open model says when it gets work, also one stronger than the session
   assert.deepEqual(says('my-gateway-name'), [checks, brief, undefined, undefined])
 })
 
+test('a model that only the project ranks gets no work under a limit, and is not said to be past it', () => {
+  const nova = (options: object, project: object = { models: { nova: { strength: 2.5 } } }) => {
+    const world = worldOf({ files: { shipped, project }, options: { ...options }, env: new Map(), now: NOW, marks: {}, settings: { policy: {}, user: {}, project: {}, local: {}, flag: {} } })
+    return rungsOf(new Setup(world.from({ parent: 'claude-opus-5-6', nested: false, sessionModel: 'claude-opus-5-6' })), aroundOf(begin({ ...options }), world), {}, NOW).find(({ name }) => name === 'nova')
+  }
+  assert.deepEqual([nova({ max_tier: 'opus' }), nova({ min_tier: 'sonnet' }), nova({})], [{ name: 'nova', out: 'not used while a limit is set' }, { name: 'nova', out: 'not used while a minimum is set' }, { name: 'nova' }])
+  assert.deepEqual(nova({ max_tier: 'opus' }, { models: { nova: { strength: 5 } } }), { name: 'nova', out: 'above your limit' })
+})
+
 test('a model that rests after failed calls is named, with a button that tries it again', async () => {
   let tried = 0
   const view = { ...VIEW, rungs: [...RUNGS.slice(0, 2), { name: 'opus', out: 'resting after failed calls', retry: true as const }, RUNGS[3]!] }
   assert.deepEqual(notices(shown({ view })), ['Opus rests after failed calls, so other models take the work.'])
   assert.deepEqual(notices(shown({ view, board: { routing: true, blocked: 'x', agents: [] } })), ['No agent can start: x.', 'Opus rests after failed calls.'])
+  const both = { ...VIEW, rungs: RUNGS.map(one => (one.name === 'haiku' || one.name === 'opus' ? { name: one.name, out: 'resting after failed calls', retry: true as const } : one)) }
+  assert.deepEqual(notices(shown({ view: both })), ['Haiku and Opus rest after failed calls, so other models take the work.'])
+  assert.ok(inTerminal({ view: both }).includes('[retry Haiku, Opus]') && inApp({ view: both }).includes('[Retry Haiku, Opus]'))
   const acts = { ...shown().acts, retry: async () => { tried++ } }
   for (const tree of [terminalPane(kit(), shown({ view, acts })), appPane(kit(), shown({ view, acts, look: 'app' }), 'desktop')]) await all(tree, 'Button').find(({ props }) => props.key === 'retry')!.props.onPress()
   assert.equal(tried, 2)
   assert.ok(inTerminal({ view }).includes('[retry Opus]') && inApp({ view }).includes('[Retry Opus]'))
   assert.ok(inTerminal({ view }, 100, 12).includes(notices(shown({ view }))[0]!), 'also in a short pane')
+})
+
+test('a model that failed is said to rest only where its calls go to others, and where none can take them it is said to get them still', () => {
+  const says = (session: string, options: object, down: string[], env: Record<string, string> = {}): [string[], (string | undefined)[]] => {
+    const marks: Marks = Object.fromEntries(down.map(name => [name, { until: NOW + 1, fails: 2, why: 'x' }]))
+    const world = worldOf({ files: { shipped }, options: { ...options }, env: new Map(Object.entries(env)), now: NOW, marks, settings: { policy: {}, user: {}, project: {}, local: {}, flag: {} } })
+    const [setup, about] = [new Setup(world.from({ parent: session, nested: false, sessionModel: session })), aroundOf(begin({ ...options }), world)]
+    const rungs = rungsOf(setup, about, marks, NOW)
+    for (const { name, out } of rungs.filter(({ retry }) => retry)) {
+      const ends = [{}, ...FAMILIES.map(model => ({ model }))].map(toolInput => tried(setup, about, { toolInput }).decision).map(({ action, model, was }) => (action === 'deny' ? undefined : model ?? was))
+      assert.equal(ends.includes(name), !out, `${session}, ${JSON.stringify(options)}: ${ends}`)
+    }
+    return [notices(shown({ view: { ...VIEW, rungs }, look: 'spoken' })), rungs.map(({ work, out }) => out ?? work)]
+  }
+  const [opus, above, rests, named] = ['claude-opus-5-6', 'above your limit', 'resting after failed calls', 'when Claude names it']
+  assert.deepEqual(says(opus, { max_tier: 'haiku' }, ['haiku']), [['Calls to Haiku failed. No other model can take them here, so agents still run on it.'], ['every agent', above, above, above]])
+  assert.deepEqual(says(opus, { max_tier: 'sonnet' }, ['haiku', 'sonnet'])[0], ['Calls to Haiku and Sonnet failed. No other model can take them here, so agents still run on them.'])
+  assert.deepEqual(says(opus, { max_tier: 'sonnet' }, ['haiku'])[0], ['Haiku rests after failed calls, so other models take the work.'])
+  assert.deepEqual(says(opus, {}, ['haiku', 'sonnet', 'opus', 'fable']), [['Haiku, Sonnet and Fable rest after failed calls, so other models take the work.'], [rests, rests, 'design, review, research', rests]], 'never the session\'s own')
+  assert.deepEqual(says(opus, {}, ['haiku', 'sonnet'], { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' })[0],
+    ['Sonnet rests after failed calls, so other models take the work.', 'Calls to Haiku failed. No other model can take them here, so agents still run on it.'])
+  assert.deepEqual(says('claude-haiku-5-5', {}, ['haiku']), [[], ['agents no model is named for', named, named, named]])
+  const refused = { CLAUDE_CODE_SUBAGENT_MODEL: 'opus', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }
+  assert.deepEqual(says(opus, { max_tier: 'haiku' }, ['haiku'], refused)[1], [rests, above, above, above], 'none where every call is refused')
 })
 
 test('a pane with room for it says how its buttons are reached, and none of them takes a letter that is meant for the prompt', () => {
@@ -596,6 +772,9 @@ test('under a ladder that leaves the list a few rows, each agent is one line, an
   assert.deepEqual([tight!.includes(run), free!.includes(run)], [false, true])
   assert.ok(tight!.includes('fix the flaky test') && tight!.some(line => line.startsWith('▇ Fable')))
   assert.ok(inTerminal({ unfolded: 'a2' }, 60, 18).includes(run), 'a press still shows why')
+  const seven = Array.from({ length: 7 }, (_, at) => ({ ...FAILED, id: `f${at}`, name: 'port it' })) // as cards they would take 14 rows
+  const list = all(terminalPane(kit(), shown({ board: { ...BOARD, now: undefined, agents: seven } }), 60, 18), 'Box').find(({ props }) => props.overflowY)!
+  assert.deepEqual([below(list).length, sizeOf(list, 60).rows], [7, 7])
 })
 
 test('in a pane with rows enough the counts wrap where they have no room beside the cost, so none is lost', () => {
@@ -617,7 +796,7 @@ function sizeOf(node: any, room = Infinity): Size {
 }
 function measured(node: any, room: number): Size {
   if (node.type === 'Text') {
-    const [text] = said(node) as [string]
+    const [text] = raw(node) as [string]
     return { rows: node.props.wrap === 'wrap' && room < Infinity ? wrapped(text, room) : 1, cells: Math.min(room, text.length) }
   }
   if (node.type === 'Client') return { rows: node.props.height, cells: node.props.width }
@@ -656,6 +835,12 @@ test('a taller pane never shows fewer agents, and what it leaves out is always c
     }
     if (count < 30) assert.equal(last, count)
   }
+  // What a press unfolds is scrolled to in the list, which needs 3 rows to count what it holds.
+  for (let rows = 6; rows <= 40; rows++) {
+    const pane = terminalPane(kit(), shown({ unfolded: 'a1', board: { ...BOARD, agents: [DONE] } }), 100, rows)
+    const list = all(pane, 'Box').find(({ props }) => props.overflowY)!
+    assert.ok(rows - sizeOf(pane, 100).rows + sizeOf(list, 100).rows >= 3, `${rows}`)
+  }
 })
 
 test('where each agent is one line, the models stand in a column, with the state before them', () => {
@@ -663,6 +848,97 @@ test('where each agent is one line, the models stand in a column, with the state
   const facts = inTerminal({ board: { ...BOARD, agents } }, 100, 18).filter(line => /[▁▃▅▇] \w+ \d?.*\d+s/.test(line))
   assert.deepEqual(facts, ['▅ Opus 5.5     2m 31s    $0.200', 'stopped  ▅ Opus             5s     $1.50', 'failed  ▃ Sonnet 5.5   1m 37s    $0.061', '▁ Haiku 5.5       21s    $0.004'])
   assert.equal(new Set(facts.map(line => line.length - line.search(/[▁▃▅▇]/))).size, 1)
+})
+
+/** Each text of a pane that wraps, with the cells it has where Claude Code lays it out. */
+function rooms(node: any, room: number): [text: string, room: number][] {
+  if (node.type === 'Text') return node.props.wrap === 'wrap' ? [[raw(node)[0]!, room]] : []
+  if (node.type === 'Client' || node.props.label) return []
+  if (node.type === 'Button') return rooms(node.props.children, room)
+  const { flexDirection, flexWrap, columnGap = 0, paddingLeft = 0, paddingRight = 0, width = room } = node.props
+  const [inner, inside] = [Math.min(width, room) - paddingLeft - paddingRight, below(node)]
+  if (flexDirection === 'column' || flexWrap) return inside.flatMap(one => rooms(one, inner))
+  const cells = inside.map(one => sizeOf(one).cells)
+  const over = Math.max(0, cells.reduce((sum, one) => sum + one, columnGap * (inside.length - 1)) - inner)
+  const gives = inside.findIndex(one => one.props.flexShrink !== 0)
+  return inside.flatMap((one, at) => rooms(one, cells[at]! - (at === gives ? over : 0)))
+}
+/** The most cells by which a part of a pane that can't give way stands past its edge. */
+function past(node: any, room: number): number {
+  if (node.type === 'Text' || node.type === 'Client' || node.props.label) return 0
+  if (node.type === 'Button') return past(node.props.children, room)
+  const { flexDirection, flexWrap, columnGap = 0, paddingLeft = 0, paddingRight = 0, width = room } = node.props
+  const [inner, inside] = [Math.min(width, room) - paddingLeft - paddingRight, below(node)]
+  const stiff = flexDirection === 'column' || flexWrap ? 0 : inside.filter(one => one.props.flexShrink === 0 || one.props.wrap !== 'wrap' && one.type === 'Text').reduce((sum, one) => sum + sizeOf(one).cells, columnGap * (inside.length - 1))
+  return Math.max(width - room, stiff - inner, ...inside.map(one => past(one, inner)))
+}
+const NAMES = ['Review the retry design in the payment module', 'Find every caller of parseConfig', 'Fix the flaky checkout test', 'Port the settings page to the new form']
+const FOUR = NAMES.map((name, at) => agent(`n${at}`, { name, call: `t${at % 3 + 1}`, model: `claude-${['haiku-5-5', 'sonnet-5-6', 'opus-5-6'][at % 3]!}`, status: ['killed', 'failed', 'completed', 'waiting'][at]!, usd: 1.24, ms: 754_000 }))
+
+test('one long model name, such as a gateway\'s, is cut on the row of its agent, so every agent keeps its own name', () => {
+  const agents = (model: string): Agent[] => [...FOUR, agent('odd', { name: 'Check the new import paths', model })]
+  const [gateway, profile] = ['openrouter/deepseek/deepseek-chat-v3', 'arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc123xyz']
+  for (const model of [gateway, profile, 'x'.repeat(100)]) for (const [columns, rows] of [[20, 13], [26, 13], [36, 13], [39, 17], [56, 13], [63, 17], [76, 6], [96, 13]] as const) {
+    const board = { ...BOARD, now: undefined, agents: agents(model) }
+    for (const [name, room] of rooms(terminalPane(kit(), shown({ board }), columns, rows), columns).filter(([text]) => board.agents.some(one => one.name === text))) {
+      for (const word of name.split(' ')) assert.ok(word.length <= room, `${columns}x${rows}: ${name} in ${room}`)
+    }
+  }
+  const says = (model: string, look: Look = 'bars', columns = 63): string => inTerminal({ look, board: { ...BOARD, agents: agents(model) } }, columns, 6).find(line => /[◆?] /.test(line))!
+  assert.deepEqual([says(gateway), says(gateway, 'plain'), says(profile)].map(line => /[◆?] \S+/.exec(line)![0]), ['◆ deepseek-ch…', '? deepseek-...', '◆ …/abc123xyz'])
+  assert.ok(inTerminal({ unfolded: 'odd', board: { ...BOARD, agents: agents(gateway) } }, 63, 6).some(line => line.includes(gateway)), 'a press shows all of it')
+})
+
+test('in the narrowest window no model, state or mark runs past the pane\'s edge, and a word of a name stays whole where a row holds it', () => {
+  const agents = [...FOUR, agent('long', { name: 'internationalization', model: 'claude-sonnet-5-6' })]
+  for (let columns = 16; columns <= 110; columns++) for (const rows of [6, 13, 17, 38]) {
+    const pane = terminalPane(kit(), shown({ board: { ...BOARD, now: undefined, agents } }), columns, rows)
+    assert.ok(past(all(pane, 'Box').find(({ props }) => props.key === 'agents')!, columns) <= 0, `${columns}x${rows}`)
+    const [, room] = rooms(pane, columns).find(([text]) => text === 'internationalization')!
+    if (columns - 7 >= 20) assert.ok(room >= 20, `${columns}x${rows}: ${room}`)
+  }
+})
+
+test('the counts keep to one row where they fit it, and none of them breaks inside', () => {
+  const agents = [...FOUR, ...FOUR.map(one => ({ ...one, id: `${one.id}b`, usd: 135.35 })), agent('open', { status: 'ended' })]
+  for (const look of ['bars', 'plain'] as const) for (const routing of [true, false]) for (const rows of [5, 13, 45]) for (let columns = 20; columns <= 110; columns++) {
+    const pane = terminalPane(kit(), shown({ look, board: { ...BOARD, now: undefined, routing, agents } }), columns, rows)
+    for (const [text, room] of rooms(pane, columns).filter(([text]) => text.includes('failed') && text.includes('stopped'))) {
+      const says = `${columns}x${rows}, ${look}: ${text} in ${room}`
+      for (const word of text.split(' ')) assert.ok(word.length <= room, says)
+      if (rows < 45 && routing && text.length <= columns - 5) assert.ok(text.length <= room, says)
+    }
+  }
+})
+
+test('the rows of a name are counted as Claude Code wraps it, whatever letters it has', () => {
+  /** With fewer rows than the whole name takes, one agent has no reason under it. */
+  const least = (name: string): number => Array.from({ length: 60 }, (_, at) => at + 1).find(rows => inTerminal({ board: { ...BOARD, now: undefined, agents: [{ ...DONE, name }] } }, 39, rows).some(line => line.includes('it only finds')))!
+  // What Claude Code 2.1.357 drew in a window of 110 columns.
+  const drawn: Record<string, number> = {
+    map: 1, '修正支付模块中不稳定的测试，并检查新的导入路径': 2, '修正支付模块中不稳定的测试，并检查新的导入路径，再把设置页面移植到新的表单': 3, '支払いモジュールの不安定なテストを直して、原因を説明する': 2,
+    '결제 모듈의 불안정한 테스트를 고치고 새 가져오기 경로를 확인하기': 3, 'read plugins/model-router/hooks/view/terminal.ts': 2, 'see plugins/model-router/hooks/view/terminal.ts and say what it does': 3,
+    [`${'a'.repeat(32)} ${'b'.repeat(32)}`]: 3, '🚀 ship the new form ✅✅✅✅✅✅✅✅': 2,
+  }
+  assert.deepEqual(Object.fromEntries(Object.keys(drawn).map(name => [name, least(name) - least('x') + 1])), drawn)
+})
+
+test('where not all agents have room, a pane of fewer than 9 rows has no buttons', () => {
+  const agents = Array.from({ length: 30 }, (_, at) => ({ ...FAILED, id: `f${at}` }))
+  const keys = (rows: number): string[] => all(terminalPane(kit(), shown({ board: { ...BOARD, agents } }), 100, rows), 'Button').map(({ props }) => props.key).filter(key => !key.startsWith('agent-'))
+  assert.deepEqual([keys(6), keys(8), keys(9)], [[], [], ['route', 'close']])
+})
+
+test('in a narrow pane an agent\'s time and cost end its second line, so its name has the row and all four have their reasons', () => {
+  const board = { ...BOARD, now: undefined, agents: FOUR }
+  const drawn = inTerminal({ board }, 39, 38) // what a window of 110 columns leaves beside the chat
+  assert.deepEqual(drawn.filter(line => line.includes('$1.24')), ['▁ Haiku 5.5 · it only finds and reads', '▅ Opus 5.6 · from Sonnet: a second try, one step up', '▃ Sonnet 5.6 · from Opus: your limit is Sonnet', '▁ Haiku 5.5 · it only finds and reads']
+    .map((runs, at) => `${runs} · ${at === 1 ? 'high' : 'medium'} effort · 12m 34s · $1.24`), drawn.join('\n'))
+  const [name, end] = [NAMES[0]!, 'stopped'].map(text => drawn.indexOf(text))
+  assert.equal(end, name! + 1, 'only the state stands beside a name')
+  const ten = Array.from({ length: 10 }, (_, at) => ({ ...FOUR[at % 4]!, id: `t${at}` }))
+  const figures = (agents: Agent[], rows: number): number => inTerminal({ board: { ...board, agents } }, 39, rows).filter(line => line.endsWith('5.6 · 12m 34s · $1.24') || line.endsWith('5.5 · 12m 34s · $1.24')).length
+  assert.deepEqual([figures(ten, 38), figures(ten, 20)], [10, 0], 'where the reasons have no room the time and the cost still can')
 })
 
 test('a pane of 4 rows is the count and one line for each agent, and a narrow one drops what is done before what needs the person', () => {
@@ -700,8 +976,19 @@ test('for a screen reader the pane is flat text with each state a word, and noth
   assert.equal(asked, 0)
   await draw(false)
   assert.equal(asked, 1)
+  const unknown = { ...$(false), session: { info: async () => { throw new Error('not here') } } }
+  assert.equal(said(await drawStatus(unknown, { surface: 'terminal', props: { text: null, maxRows: 3, columns: 80 } } as any, ROW))[0], '▁▃▅▇ routing on · 1 working · 1 failed · 1 done · $0.265 est.', 'only where Claude Code says so')
   const [status] = said(await drawStatus($(true), { surface: 'terminal', props: { text: null, maxRows: 3, columns: 80 } } as any, 'own' as any))
   assert.equal(status, 'routing on, 1 working, 1 failed, 1 done, $0.265 est.')
+})
+
+test('a screen reader hears the whole pane, however low the window is', async () => {
+  const view: Routes = { ...VIEW, cap: 'opus', rungs: [{ name: 'haiku', out: 'resting after failed calls', retry: true }, ...RUNGS.slice(1)] }
+  const board = { ...BOARD, routing: false }
+  const $: any = { session: { info: async () => ({ isScreenReader: true }) }, state: { get: async ({ key }: { key: string }) => ({ value: { routes: view, board }[key] }) }, ui: { resolve: kit } }
+  const whole = said(await drawPane($, { surface: 'terminal', props: { bodyColumns: 76, scroll: { offset: 0, bodyRows: 6 } } } as any, shown().acts, () => {}))
+  for (const text of ["Routing is off: the router leaves the model of each agent as it is. Your limits don't hold until it is on again.", 'Haiku rests after failed calls, so other models take the work.',
+    'This session: Opus 5.5, medium effort', 'Opus: 1 agent, $0.200', '[turn routing on]', '[retry Haiku]', '[close]']) assert.ok(whole.includes(text), `${text}\n${whole.join('\n')}`)
 })
 
 test('each agent has its reason where all of them have room with it, and the list is the part that scrolls', () => {
@@ -709,7 +996,7 @@ test('each agent has its reason where all of them have room with it, and the lis
   const reasons = (rows: number): number => inTerminal({ board: { ...BOARD, now: undefined, agents } }, 100, rows).filter(line => line.includes('your limit is Sonnet')).length
   assert.deepEqual([reasons(40), reasons(32), reasons(31)], [9, 9, 0])
   for (const look of ['bars', 'spoken'] as const) for (const rows of [40, 18, 6]) {
-    assert.deepEqual(all(terminalPane(kit(), shown({ look }), 100, rows), 'Box').filter(({ props }) => props.overflowY).map(({ props }) => [props.key, props.overflowY]), [['agents', 'scroll']])
+    assert.deepEqual(all(terminalPane(kit(), shown({ look }), 100, rows), 'Box').filter(({ props }) => props.overflowY).map(({ props }) => [props.key, props.overflowY, props.paddingRight]), [['agents', 'scroll', 3]], 'with room at its right for the scrollbar')
   }
 })
 
@@ -740,6 +1027,19 @@ test('a status line with no room for all of it leaves out whole parts, those don
   assert.deepEqual(said(await drawStatus(all, { surface: 'terminal', props: { text: null, maxRows: 5, columns: 30 } } as any, ROW)), ['▁▃▅▇ routing on · 1 done'])
 })
 
+test('a status line with one row and no room for its open states says how many more there are, and that the routing is off', async () => {
+  const some = (status: string, count: number): Agent[] => Array.from({ length: count }, (_, at) => agent(`${status}${at}`, { status, usd: 0.1 }))
+  const agents = [...some('running', 3), ...some('failed', 2), ...some('killed', 1), ...some('waiting', 4), ...some('completed', 12)]
+  const draw = async (columns: number, board: Partial<Board> = {}, maxRows = 1): Promise<string> => said(await drawStatus(engine({ routes: VIEW, board: { ...BOARD, agents, ...board } }).$, { surface: 'terminal', props: { text: null, maxRows, columns } } as any, ROW)).join('\n')
+  assert.deepEqual([await draw(60), await draw(40), await draw(26), await draw(25)],
+    ['▁▃▅▇ 2 failed · 1 stopped · 4 waiting · 3 working', '▁▃▅▇ 2 failed · 1 stopped · 7 more', '▁▃▅▇ 2 failed · 8 more', '▁▃▅▇ 22 agents'])
+  assert.deepEqual([await draw(60, { routing: false }), await draw(40, { routing: false }), await draw(44, { blocked: 'x' })], ['▁▃▅▇ routing off · 2 failed · 1 stopped · 7 more', '▁▃▅▇ routing off · 2 failed · 8 more', '▁▃▅▇ no agent can start · 22 agents'])
+  assert.equal(await draw(31, { routing: false, agents: [WORKING] }), '▁▃▅▇ routing off · 1 agent')
+  assert.deepEqual([await draw(20, { routing: false, agents: [] }), await draw(20, { agents: [DONE] }), await draw(20, { agents: [] })], ['▁▃▅▇ routing off', '▁▃▅▇ 1 done', '▁▃▅▇ routing on'])
+  for (let columns = 24; columns < 100; columns++) for (const routing of [true, false]) assert.ok((await draw(columns, { routing })).length <= columns - 4, `${columns}`)
+  assert.equal(await draw(40, {}, 2), '▁▃▅▇ routing on · 3 working · 2 failed · 1 stopped · 4 waiting', 'with a second row for it all of them stand')
+})
+
 test('the status line stands under the person\'s own, and gives way where there is no row for it', async () => {
   const { $ } = engine({ routes: VIEW, board: BOARD })
   const draw = async (text: string | undefined, maxRows: number) => said(await drawStatus($, { surface: 'terminal', props: { text, maxRows, columns: 80 } } as any, { type: 'Text', props: { children: 'mine' } } as any))
@@ -765,6 +1065,17 @@ test('an answer is drawn from its Markdown: bold, code, models and tables, with 
   assert.ok(columns[0] + columns[1] + 2 <= 40, columns.join())
 })
 
+test('an agent named after a model keeps its own name in an answer, in every layout', () => {
+  const [ran, runs] = ['| Agent | Calls | Ran on |\n| :- | -: | :- |\n| opus-planner | 1 | haiku x1 |\n| my:sonnet-tester | 1 | opus x1 |', '| A call that names no model, to | Runs on |\n| :- | :- |\n| opus-planner | haiku |']
+  for (const [look, columns] of [['bars', 80], ['bars', 26], ['spoken', 80]] as const) {
+    const mark = (name: string): string => (look === 'bars' ? name : name.slice(2))
+    const drawn = [ran, runs].map(text => said(terminalAnswer(kit(), text, look, columns)))
+    for (const words of drawn) assert.ok(words.includes('opus-planner') && !words.some(text => text.endsWith('▅ Opus')), words.join('\n'))
+    assert.ok(drawn[0]!.includes('my:sonnet-tester') && drawn[0]!.includes(mark('▁ Haiku x1')) && drawn[1]!.includes(mark('▁ Haiku')), drawn.join('\n'))
+  }
+  assert.ok(said(terminalAnswer(kit(), '| Model | Runs |\n| :- | -: |\n| opus | 1 |', 'bars', 80)).includes('▅ Opus'), 'where the first column holds models they are drawn as everywhere')
+})
+
 test('a table with no room for its columns is a few lines for each row, and breaks no word', () => {
   const text = '| Agent | Calls routed | Ran on | Est. cost |\n| :- | -: | :- | -: |\n| general-purpose | 3 | claude-fable-5-2 x1, claude-opus-5-6 x2 | $0.26 |\n| Explore | 1 | claude-haiku-5-5 x1 | $0.002 |'
   assert.deepEqual(said(terminalAnswer(kit(), text, 'bars', 40)).slice(1), ['general-purpose', 'Calls routed', '3', 'Ran on', '▇ Fable 5.2 x1', '▅ Opus 5.6 x2', 'Est. cost', '$0.26',
@@ -772,12 +1083,36 @@ test('a table with no room for its columns is a few lines for each row, and brea
   assert.deepEqual(said(terminalAnswer(kit(), text, 'spoken', 100)).slice(1), ['general-purpose', 'Calls routed', '3', 'Ran on', 'Fable 5.2 x1, Opus 5.6 x2', 'Est. cost', '$0.26',
     'Explore', 'Calls routed', '1', 'Ran on', 'Haiku 5.5 x1', 'Est. cost', '$0.002'], 'a screen reader says each value after its head')
   assert.ok(said(terminalAnswer(kit(), text.replace('claude-fable-5-2', 'my-gateway-model'), 'spoken', 100)).includes('my-gateway-model x1, Opus 5.6 x2'), 'a name nobody knows leaves the others theirs')
+  const unknown = (look: Look): string[] => said(terminalAnswer(kit(), text.replace('claude-opus-5-6 x2', 'not reported x2').replace('claude-haiku-5-5 x1', 'not a plain name x1'), look, 100))
+  assert.deepEqual((['bars', 'spoken'] as const).map(look => unknown(look).filter(line => / x\d/.test(line))), [['▇ Fable 5.2 x1, not reported x2', 'not a plain name x1'], ['Fable 5.2 x1, not reported x2', 'not a plain name x1']], 'and so does a run whose model nobody knows')
   // With a little more room the models of a cell go under each other, and the columns stay.
   assert.deepEqual(said(terminalAnswer(kit(), text, 'bars', 62)).slice(1), ['Agent', 'Calls routed', 'Ran on', 'Est. cost', 'general-purpose', '3', '▇ Fable 5.2 x1', '▅ Opus 5.6 x2', '$0.26', 'Explore', '1', '▁ Haiku 5.5 x1', '$0.002'])
   for (let columns = 40; columns <= 120; columns++) {
     for (const { props } of all(terminalAnswer(kit(), text, 'bars', columns), 'Box').filter(box => box.props.width)) {
       for (const word of said({ type: 'Box', props }).join(' ').split(' ')) assert.ok(word.length <= props.width, `${columns}: ${word}`)
     }
+  }
+})
+
+test('an answer keeps inside its window, is never wider than 100 columns, and breaks no word or number in a narrow one', () => {
+  const agents = '| Agent | Calls routed | Ran on | Est. cost |\n| :- | -: | :- | -: |\n| code-explorer | 12 | claude-fable-5-2 x1, claude-opus-5-6 x2 | $0.26 |'
+  const models = '| Model | Runs | Tokens |\n| :- | -: | -: |\n| claude-haiku-5-5 | 2 | 20 |\n| claude-opus-5-6 | 2 | 1,234,567 |'
+  const long = `| Agent | Why | How |\n| :- | :- | :- |\n| Explore | ${'it only finds and reads '.repeat(9)}| ${'and says so '.repeat(12)}|`
+  /** What the row of a table comes to, of the boxes with a width of their own that stand in it. */
+  const rows = (text: string, columns: number): number[] => all(terminalAnswer(kit(), text, 'bars', columns), 'Box')
+    .filter(row => below(row).length > 1 && below(row).every(one => one.props.width)).map(row => below(row).reduce((sum, one) => sum + one.props.width, row.props.columnGap * (below(row).length - 1)))
+  // Two of the columns are its own margin, and Claude Code keeps four beside it.
+  for (const columns of [60, 80, 100, 106, 200, 400]) assert.deepEqual([...new Set(rows(long, columns))], [Math.min(100, columns - 6)], `${columns}`)
+  for (let columns = 24; columns <= 40; columns++) for (const text of [agents, models]) {
+    const tree = terminalAnswer(kit(), text, 'bars', columns)
+    /** The words that have to break where a node has `room` columns: only the last box of a row gives way. */
+    const broken = (node: any, room: number): string[] => {
+      if (node.type === 'Text') return raw(node).join(' ').split(' ').filter(word => word.length > room)
+      const [inner, inside] = [Math.min(node.props.width ?? room, room) - (node.props.paddingLeft ?? 0), below(node)]
+      const taken = inside.slice(0, -1).reduce((sum, one) => sum + (one.props.width ?? 0) + (node.props.columnGap ?? 0), 0)
+      return inside.flatMap((one, at) => broken(one, node.props.flexDirection === 'column' || at < inside.length - 1 ? inner : inner - taken))
+    }
+    assert.deepEqual(broken(tree, columns - 4), [], `${columns}: ${said(tree).join(' / ')}`)
   }
 })
 
@@ -793,11 +1128,14 @@ test('the session check shows the climb from this session\'s model to the recomm
   const asking = { question: 'Which model?', now: 'haiku', best: 'opus' }
   assert.deepEqual(lines(climbLines(FAMILIES, asking, 'bars')), ['▇ Fable   ─────', '▅ Opus    ──▲──  recommended', '▃ Sonnet  ──│──', '▁ Haiku   ──●──  this session now'])
   assert.deepEqual(lines(climbLines(FAMILIES, { ...asking, now: 'fable' }, 'plain'))[1], 'O Opus    --v--  recommended')
+  assert.deepEqual(lines(climbLines(FAMILIES, { ...asking, now: 'fable' }, 'bars'))[1], '▅ Opus    ──▼──  recommended')
   assert.deepEqual(lines(climbLines(FAMILIES, asking, 'app')), ['Haiku now · Opus recommended'])
   assert.deepEqual(climbLines(FAMILIES, { ...asking, now: 'opus' }, 'bars'), [])
   const { $ } = engine({ routes: VIEW })
   const ask = (question: string): any => ({ surface: 'terminal', props: { questions: [{ question }] } })
   assert.equal(said(await drawQuestion($, ask('Which model?'), asking, ROW)).at(-1), 'Agent(map the module)')
+  assert.deepEqual(said(await drawQuestion($, { ...ask('Which model?'), surface: 'desktop' }, asking, ROW)), ['Haiku now · Opus recommended', 'Agent(map the module)'])
+  assert.equal(await drawQuestion($, ask('Which model?'), { ...asking, now: 'opus' }, ROW), ROW, 'with no empty row over it where only the effort is another')
   assert.equal(await drawQuestion($, ask('Another?'), asking, ROW), ROW)
   assert.equal(await drawQuestion($, ask('Which model?'), undefined, ROW), ROW)
 })
@@ -805,6 +1143,7 @@ test('the session check shows the climb from this session\'s model to the recomm
 test('the session is shown with its model, its effort where one is known, and the limits', () => {
   assert.equal(textOf(sessionParts(shown({ view: { ...VIEW, session: { model: 'opus' } } }))), 'This session: ▅ Opus 5.5')
   assert.equal(textOf(sessionParts(shown({ view: { ...VIEW, cap: 'opus', floor: 'sonnet' } }))), 'This session: ▅ Opus 5.5, medium effort · limit ▅ Opus · minimum ▃ Sonnet')
+  assert.equal(textOf(sessionParts(shown({ board: { agents: [] } }))), 'This session: ▅ Opus, medium effort', 'until Claude Code names the version')
 })
 
 test('agents are counted by state, those that may need the person first, and listed with those at work on top', () => {
@@ -819,18 +1158,24 @@ test('a sum is the same in the pane, on its rung and in the status line, whichev
   assert.deepEqual(sums, Array(4).fill('$0.272'))
 })
 
+type More = { options?: object; user?: object; project?: object; env?: Record<string, string>; settings?: object; marks?: Marks }
+/** Where the router sends a call, and why. */
+function routed(session: string, { options = {}, user, project, env = {}, settings = {}, marks = {} }: More, call: object = {}, file?: object): Route {
+  const source = { files: { shipped, user, project }, options: { ...options }, env: new Map(Object.entries(env)), marks, now: NOW, settings: { policy: {}, user: {}, project: {}, local: {}, flag: {}, ...settings } }
+  const { agent = 'mine', last = null, kind = 'subagent', pins = [], from, ...toolInput } = call as Record<string, any>
+  const setup = new Setup(worldOf(source).from({ parent: from ?? session, nested: !!from, sessionModel: session }))
+  const definition = kind === 'workflow' ? null : { source: agent === 'mine' ? 'user' : 'builtin', name: agent, model: null, ...file }
+  const { decision } = routeCall(setup, { agent, toolInput, definition, kind, last, sessionEffort: 'medium', spawnerEffort: null, turnEffort: null, managed: new Set(), policyUnread: false, projectPins: new Set(pins), asked: [], unread: [] })
+  assert.notEqual(decision.action, 'deny', decision.reason)
+  const why = whyOf(decision)
+  return { ...(decision.model ? { model: decision.model } : {}), ...(decision.was ? { was: decision.was } : {}), ...(why ? { why } : {}) }
+}
+
 test('why a call runs where it does, in a few words that hold for how the router decided it', () => {
-  type More = { options?: object; user?: object; project?: object; env?: Record<string, string>; settings?: object; marks?: Marks }
   /** The line under a call as the router decides it, up to the effort. The reason alone where nobody knows the model before the agent has run. */
-  const line = (session: string, { options = {}, user, project, env = {}, settings = {}, marks = {} }: More, call: object = {}, file?: object): string => {
-    const source = { files: { shipped, user, project }, options: { ...options }, env: new Map(Object.entries(env)), marks, now: NOW, settings: { policy: {}, user: {}, project: {}, local: {}, flag: {}, ...settings } }
-    const { agent = 'mine', last = null, kind = 'subagent', pins = [], from, ...toolInput } = call as Record<string, any>
-    const setup = new Setup(worldOf(source).from({ parent: from ?? session, nested: !!from, sessionModel: session }))
-    const definition = kind === 'workflow' ? null : { source: agent === 'mine' ? 'user' : 'builtin', name: agent, model: null, ...file }
-    const { decision } = routeCall(setup, { agent, toolInput, definition, kind, last, sessionEffort: 'medium', spawnerEffort: null, turnEffort: null, managed: new Set(), policyUnread: false, projectPins: new Set(pins), asked: [], unread: [] })
-    assert.notEqual(decision.action, 'deny', decision.reason)
-    const why = whyOf(decision)
-    return textOf(callParts({ ...(decision.model ? { model: decision.model } : {}), ...(decision.was ? { was: decision.was } : {}), ...(why ? { why } : {}) }, 'app')) || `(${why})`
+  const line = (...asks: Parameters<typeof routed>): string => {
+    const route = routed(...asks)
+    return textOf(callParts(route, 'app')) || `(${route.why})`
   }
   const [opus, sonnet, fable] = ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-fable-5-2']
   const [cap, floor] = [(name: string) => ({ options: { max_tier: name } }), (name: string) => ({ options: { min_tier: name } })]
@@ -878,7 +1223,8 @@ test('why a call runs where it does, in a few words that hold for how the router
     [line(opus, { ...mine({ level: 'complex' }), ...cap('sonnet') }, { model: 'opus' }), 'Sonnet · from Opus: your limit is Sonnet'],
     [line(fable, { ...mine({ level: 'frontier' }), ...cap('opus') }), 'Opus · from Fable: your limit is Opus'],
     [line(opus, { ...mine({ level: 'hardest' }), ...lists('sonnet', 'haiku') }, { model: 'opus' }), 'Sonnet · from Opus: not allowed here'],
-    [line(opus, { ...mine({ level: 'hardest' }), ...rests('opus') }), 'Sonnet · from Opus: resting after failed calls'],
+    [line(sonnet, { ...mine({ level: 'hardest' }), ...rests('opus') }), 'Sonnet · Opus is resting after failed calls'],
+    [line(opus, { ...mine({ level: 'hardest' }), ...rests('opus') }), 'Opus · a rule picks it'], // the conversation's own, which answers right now
     // Where the lists leave nothing to name, and where nobody knows what runs.
     [line('claude-haiku-5-5', { settings: { user: { modelOverrides: { 'claude-haiku-5-5': opus } } } }), 'Haiku · no other model is allowed here'],
     [line(fable, { env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-haiku-4-5' } }, { agent: 'Explore' }), "(Claude Code's own choice)"],
@@ -926,6 +1272,53 @@ test('why a call runs where it does, in a few words that hold for how the router
   assert.deepEqual(told.map(([is]) => is), told.map(([, should]) => should))
 })
 
+test('the picture of a terminal on the site is what the plugin draws of the same calls', () => {
+  const HUES: Record<string, string> = { planMode: 'h', suggestion: 's', claude: 'o', autoAccept: 'f', warning: 'w', subtle: 'q' } // the classes of the page
+  type Run = [look: string, text: string]
+  const lookOf = ({ color, dim, dimColor, strong, weight }: Record<string, any>): string => (color ? HUES[color]! : dim || dimColor ? 'd' : '') + (strong || weight ? 'b' : '')
+  const runsOf = (node: any, look = ''): Run[] => {
+    if (typeof node === 'string') return [[look, node]]
+    if (node.type === 'Client') return ladderLines(node.props.props.ladder, node.props.props.width, 'bars', 2).flat().map(part => [lookOf(part), part.text])
+    return node.props.label ? [['', `[ ${node.props.label} ]`]] : below(node).flatMap(one => runsOf(one, lookOf(node.props) || look))
+  }
+  const CELLS: Record<string, string> = { k1: '▁', k2: '▃', k3: '▅', k4: '▇', n: '─', 'n m': '━', 'n t': '┬', v: '│' }
+  const onPage = (html: string): Run[] => {
+    const looks = ['']
+    return [...html.matchAll(/<span class="([^"]*)">|(<\/span>)|<i class="([^"]*)"(?: style="width:(\d+)ch")?>(.?)<\/i>|<[^>]+>|([^<]+)/g)].flatMap(([, opens, closes, cell, width = 1, mark, text]): Run[] => {
+      if (opens !== undefined) looks.push(opens === 'wide' ? looks.at(-1)! : opens.replace(' ', ''))
+      if (closes) looks.pop()
+      const words = cell === undefined ? text : mark || CELLS[cell]!.repeat(Number(width))
+      return words ? [[looks.at(-1)!, words]] : []
+    })
+  }
+  /** The words in their colors. The spaces go, since a line of the page breaks where the terminal's wraps. */
+  const inked = (runs: Run[]): string[] => runs.map(([look, text]) => [look, text.replace(/\s/g, '')] as Run).filter(([, text]) => text)
+    .reduce<Run[]>((all, [look, text]) => (all.at(-1)?.[0] === look ? [...all.slice(0, -1), [look, all.at(-1)![1] + text]] : [...all, [look, text]]), []).map(run => run.join(' '))
+
+  const [haiku, sonnet, opus] = ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6']
+  const redo = { description: 'Redo: x', last: { level: 'standard', model: 'sonnet', effort: 'medium' } }
+  const calls = ([['find every webhook caller', haiku, 21, 0.004, { agent: 'Explore' }], ['write the retry helper', sonnet, 184, 0.118, { model: 'sonnet' }], ['fix the flaky webhook test', sonnet, 97, 0.061, { model: 'sonnet' }],
+    ['review the retry design', opus, 263, 0.412, {}], ['Redo: fix the flaky webhook test', opus, 72, 0.136, redo, true], ['update the API docs', sonnet, 41, 0.034, { model: 'sonnet' }, true]] as const)
+    .map(([name, ran, seconds, usd, call, isWorking]) => ({ name, usd, ms: seconds * 1000, isWorking, route: { ...routed(opus, {}, call), ran, effort: 'medium' } }))
+  const view = { ...VIEW, routes: Object.fromEntries(calls.map(({ route }, at) => [`c${at}`, route])) }
+  const board = { ...BOARD, model: opus, agents: calls.map(({ name, usd, ms, isWorking, route }, at) => agent(`c${at}`, { name, call: `c${at}`, model: route.ran, usd, ...(isWorking ? { status: 'running', started: NOW - ms } : { ms }) })) }
+
+  const page = readFileSync(fileURLToPath(new URL('../../site/index.html', import.meta.url).href), 'utf8').replace(/\r/g, '')
+  const partOf = (from: string, to: string): string => page.split(from)[1]!.split(to)[0]!
+  assert.deepEqual([...page.matchAll(/<div class="said">(.*?)<\/div>/g)].map(([, said]) => inked(onPage(said!))),
+    calls.map(({ route, ms, usd, isWorking }) => inked(callParts({ ...route, ...(isWorking ? {} : { ms, usd }) }, 'bars').map(part => [lookOf(part), part.text]))))
+  for (const [columns, html] of [[62, partOf('<div class="pane big">\n', '</div>\n</div>')], [44, partOf('<div class="pane small">\n', '</div>\n</div>')]] as const) {
+    const [pane, rows] = [terminalPane(kit(), shown({ view, board }), columns, 80), html.split('\n')]
+    assert.deepEqual(inked(onPage(html)), inked(runsOf(pane)), `${columns} columns`)
+    assert.equal(rows.length, sizeOf(pane, columns).rows)
+    for (const row of rows) assert.ok(onPage(row).map(([, text]) => text).join('').length <= columns - 3, row)
+  }
+  const status = partOf('<div class="status">', '</div>')
+  for (const [columns, html] of [[120, status], [48, status.replace(/<span class="wide">.*?<\/span>/, '')]] as const) {
+    assert.deepEqual(inked(onPage(html)), inked([...sign('bars'), ...statusParts(board, 'bars', columns - 9)].map(part => [lookOf(part), part.text])), `${columns} columns`)
+  }
+})
+
 test('the short reason says what decided where a call ended, on any machine and for any call', () => {
   const [COUNT, SEED] = [Number(process.env.SWEEP ?? 5000), Number(process.env.SEED ?? 5)]
   const seen = new Map<string, number>()
@@ -960,12 +1353,15 @@ test('the short reason says what decided where a call ended, on any machine and 
     const file = facts.definition?.model
     const ran = reg.family(facts.earlier?.model)
     const runs = (name: string | null) => name && (facts.runs.get(name) ?? name)
-    const isBelow = [ended, runsAs(reg, facts, decision.version ?? decision.model)].some(name => name && reg.stronger(floor, name))
+    // A pin can run a model named under the floor inside it.
+    const runsBelow = reg.stronger(floor, runsAs(reg, facts, decision.version ?? decision.model ?? (was === facts.parent && reg.family(parent) ? parent : was)))
+    const isBelow = runsBelow || reg.stronger(floor, ended)
     /** Without the limit the call is refused, ends elsewhere or is decided another way, or something else that holds it takes the limit's place. */
     const isHeldBy = (limit: string): boolean => {
       const free = routed({ ...options, [limit]: 'none' }).decision
       const first = ({ reason }: Decision): string => reason.split(';')[0]!
-      return !free.because || (free.model ?? free.was) !== ended || first(free) !== first(decision) || ['closed', 'rests', 'moved', 'project', 'none', 'cap', 'floor', 'short', 'up', 'same'].includes(free.because.kind)
+      return !free.because || (free.model ?? free.was) !== ended || free.was !== was || first(free) !== first(decision) || ['closed', 'rests', 'moved', 'project', 'none', 'cap', 'floor', 'short', 'up', 'same'].includes(free.because.kind)
+        || (free.because.kind === 'rule' && (!!escalatedFrom || / the user set /.test(decision.reason))) // it brings the call or its redo to the same model
     }
     const holds: Record<typeof by, () => boolean> = {
       call: () => !!named && (!ended || ended === runsAs(reg, facts, named)),
@@ -978,7 +1374,7 @@ test('the short reason says what decided where a call ended, on any machine and 
       force: () => force,
       stage: () => kind === 'workflow' && !!workflowModel,
       cap: () => on === cap && !reg.stronger(runs(ended), cap) && isHeldBy('max_tier'),
-      floor: () => on === floor && !isBelow && isHeldBy('min_tier'),
+      floor: () => on === floor && !runsBelow && isHeldBy('min_tier'),
       short: () => on === floor && isBelow,
       closed: () => isShut && ended !== on,
       rests: () => health.down.includes(on) && ended !== on,
@@ -1000,7 +1396,7 @@ test('the short reason says what decided where a call ended, on any machine and 
     const moved = escalatedFrom ? undefined : / the user set \(\w+\), so it runs on |; raised to (?:the floor|\w+ for the floor) the user set /.exec(decision.reason)?.[0]
     if (moved) assert.ok(['cap', 'floor', 'short'].includes(by), say)
     // Only what no call can move, and what routing leaves alone, runs under the minimum with another reason.
-    if (floor && ended && reg.stronger(floor, ended) && !force && !(kind === 'workflow' && workflowModel)) assert.ok(['short', 'spared', 'off', 'none', 'settings', 'unread'].includes(by), say)
+    if (ended && runsBelow && reg.stronger(floor, ended) && !force && !(kind === 'workflow' && workflowModel)) assert.ok(['short', 'spared', 'off', 'none', 'settings', 'unread'].includes(by), say)
   }
   console.log(`# ${JSON.stringify(Object.fromEntries([...seen].sort()))}`)
 })
@@ -1068,6 +1464,14 @@ test('an agent\'s time is that of all its runs, with what its own agents held it
     return mine.seen.get('a')!.ms
   }
   assert.deepEqual([ran('Do more'), ran('[SYSTEM NOTIFICATION]\n<task-notification>\n<task-id>b</task-id>'), ran('Do more', false)], [3000, 8000, 8000])
+  // Claude Code had dropped it from its list, and lists it anew from the message on.
+  const mine = desk()
+  start(mine, 'a')
+  noted(mine, 'a', { status: 'completed', now: NOW + 2000 })
+  woke(mine, 'a', 'Do more', NOW + 60_000)
+  assert.equal(boardOf([LISTED('a', { startTime: NOW + 60_000 })], mine, undefined, undefined, NOW + 61_000).agents[0]!.started, NOW + 58_000)
+  noted(mine, 'a', { status: 'completed', now: NOW + 61_000 })
+  assert.equal(mine.seen.get('a')!.ms, 3000)
 })
 
 test('a cost Claude Code no longer has when the run ends is not taken from a figure read on the way', () => {
@@ -1252,6 +1656,14 @@ test('a mod that loads again keeps the agents and why each call went where it di
   assert.deepEqual(drawn(), [{}, []])
 })
 
+test('a reload while an agent works leaves its time running, and ends a workflow\'s agent, which nothing lists', async () => {
+  const [working, stage] = [agent('a', { status: 'running', started: NOW - 60_000 }), agent('w', { call: 'w', status: 'running', started: NOW - 60_000 })]
+  const { $, state } = engine({ board: { agents: [working, stage] } })
+  await leaveStages($)
+  const { agents } = boardOf([LISTED('a', { startTime: NOW - 60_000 })], desk(), undefined, state.board as Board, NOW)
+  assert.deepEqual(agents.map(({ id, status, started }) => [id, status, started]), [['a', 'running', NOW - 60_000], ['w', 'ended', NOW - 60_000]])
+})
+
 test('an agent in the pane keeps the reason for its model, however many calls came after its own', async () => {
   const { $, state } = engine()
   const mine = desk()
@@ -1278,15 +1690,15 @@ test('a workflow\'s stage says why it runs where it does, and many of them leave
   assert.ok(Object.keys(drawn).some(id => id.startsWith('toolu_')), 'the call before them')
 })
 
-test('a workflow\'s agent, which Claude Code never lists, is at work until its own run ends, also where that was stopped', async () => {
+test('a workflow\'s agent, which Claude Code never lists, is at work until its own run ends, and has failed where the model refused it', async () => {
   const s = await play({ isInteractive: true })
   const drawn = async (): Promise<string[]> => {
     await s.rest()
     return ((await s.state.get('model-router.board')) as any).agents.map((one: Agent) => one.status)
   }
   const during: string[][] = []
-  for (const reason of ['answer', 'aborted']) await s.agent({ prompt: reason, subagent_type: 'workflow-subagent' }, { workflow: true, reason, work: async () => { during.push(await drawn()) } })
-  assert.deepEqual([...during, await drawn()], [['running'], ['completed', 'running'], ['completed', 'killed']])
+  for (const reason of ['answer', 'aborted', 'refusal']) await s.agent({ prompt: reason, subagent_type: 'workflow-subagent' }, { workflow: true, reason, work: async () => { during.push(await drawn()) } })
+  assert.deepEqual([...during, await drawn()], [['running'], ['completed', 'running'], ['completed', 'killed', 'running'], ['completed', 'killed', 'failed']])
 })
 
 test('a workflow\'s agent is shown also with routing off, and goes on after a clear', async () => {
@@ -1427,7 +1839,7 @@ test('a terminal with no UTF-8 locale or no Unicode face is drawn in ASCII', asy
     return (state.routes as Routes).plain === true
   }
   assert.deepEqual(await Promise.all([plain({}), plain({ LANG: 'en_US.UTF-8' }), plain({ LANG: 'C' }), plain({ LC_ALL: 'POSIX', LANG: 'en_US.UTF-8' }), plain({ TERM: 'linux', LANG: 'en_US.UTF-8' }),
-    plain({ TERM: 'dumb' }), plain({}, 'windows'), plain({ WT_SESSION: '1' }, 'windows')]), [false, false, true, true, true, true, true, false])
+    plain({ TERM: 'dumb' }), plain({}, 'windows'), plain({ WT_SESSION: '1' }, 'windows'), plain({ TERM_PROGRAM: 'vscode' }, 'windows'), plain({ LC_CTYPE: 'en_US.UTF-8', LANG: 'C' })]), [false, false, true, true, true, true, true, false, false, false])
 })
 
 test('only a short plain model name is drawn, and a task\'s name as one clean line', async () => {

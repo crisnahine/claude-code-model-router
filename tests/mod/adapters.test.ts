@@ -10,9 +10,9 @@ const { definitionFor } = await import('../../plugins/model-router/hooks/mod/age
 const { begin, look, loopOf } = await import('../../plugins/model-router/hooks/mod/live.ts')
 const { foldersOf, homes, nothingSeen, readMachine, textOf } = await import('../../plugins/model-router/hooks/mod/machine.ts')
 const { count, mark, marksIn, sweep, usageOf, written } = await import('../../plugins/model-router/hooks/mod/storage.ts')
-const { VARIABLES } = await import('../../plugins/model-router/hooks/core/world.ts')
+const { slashed, VARIABLES } = await import('../../plugins/model-router/hooks/core/world.ts')
 
-const NOW = Date.parse('2026-12-23T12:00:00Z')
+const NOW = Date.parse('2026-12-23T12:00:00') // noon wherever this runs, since a day of use is the person's own
 const agent = (name: string, more = '') => `---\nname: ${name}\ndescription: Does ${name}.\n${more}---\nBody.\n`
 const offer = (source: string, name: string, plugin = 'engine') => ({ source, description: `Does ${name}.`, plugin })
 
@@ -91,8 +91,8 @@ test('counts and marks made at once all land, from two sessions too', async () =
   const other = { ...$ }
   await Promise.all(Array.from({ length: 12 }, (_, i) => count(i % 2 ? $ : other, NOW, day => ({ ...day, errors: day.errors + 1 }))))
   assert.equal((await usageOf($, NOW, 1))[0]![1].errors, 12)
-  await mark($, marks => ({ ...marks, opus: { fails: 1 } }))
-  assert.deepEqual(await marksIn($), { opus: { fails: 1 } })
+  await Promise.all(['a:1', 'b:2', 'a:1'].map((server, i) => mark(i ? $ : other, server, marks => ({ ...marks, opus: { fails: (marks.opus?.fails ?? 0) + 1 } }))))
+  assert.deepEqual(await marksIn($), { 'a:1': { opus: { fails: 2 } }, 'b:2': { opus: { fails: 1 } } })
 })
 
 test('changes that wait behind a write go out as one, and a store that is busy or that others write to is tried again', async () => {
@@ -143,7 +143,9 @@ test('usage is kept by day and dropped after half a year', async () => {
   const DAY = 86_400_000
   for (const ago of [6, 0, 7, 180, 181]) await count($, NOW - ago * DAY, day => ({ ...day, errors: 1 }))
   assert.deepEqual((await usageOf($, NOW, 7)).map(([day]) => day), ['2026-12-17', '2026-12-23'])
+  await $.store.set('health', { kept: true })
   await sweep($, NOW)
+  assert.deepEqual(await $.store.get('health'), { kept: true }, 'and what is known of failing models stays')
   assert.deepEqual((await usageOf($, NOW, 365)).map(([day]) => day), ['2026-06-26', '2026-12-16', '2026-12-17', '2026-12-23'])
 })
 
@@ -151,7 +153,8 @@ test('the folders follow the config folder and a linked worktree\'s main copy', 
   const { $, top } = host({ at: 'tree/a', git: false, env: { CLAUDE_CONFIG_DIR: '/elsewhere/' } })
   assert.equal((await homes($)).config, '/elsewhere')
   $.vcs.detect = async () => ({ root: join(top, 'tree'), mainRoot: join(top, 'repo') })
-  assert.deepEqual(await foldersOf($, nothingSeen(), ''), { root: join(top, 'tree/a'), near: [join(top, 'tree/a'), join(top, 'tree')], up: [join(top, 'tree/a'), join(top, 'tree')], main: join(top, 'repo') })
+  const [root, tree, main] = ['tree/a', 'tree', 'repo'].map(path => slashed(join(top, path)))
+  assert.deepEqual(await foldersOf($, nothingSeen(), ''), { root, near: [root, tree], up: [root, tree], main })
 })
 
 test('a settings source that hangs holds one call for its time, and none after it', async () => {
@@ -189,7 +192,7 @@ test('a file past its limit is not read, and one read by its head is', async () 
   const project = async (size: number) => (await readMachine(host({ files: { 'repo/.claude/model-router.json': '{"schema":1}'.padEnd(size) } }).$, nothingSeen(), {})).files.project
   assert.deepEqual([await project(64 * 1024), await project(64 * 1024 + 1)], [{ schema: 1 }, undefined])
   const { $: big } = host({ files: { 'home/.claude/model-router.json': '{"schema":1}'.padEnd(4 * 1024 * 1024 + 1) } })
-  assert.deepEqual((await readMachine(big, nothingSeen(), {})).files.user, undefined)
+  assert.deepEqual((await readMachine(big, nothingSeen(), {})).files.user, null, 'one that is there and can\'t be read')
 })
 
 test('a project folder that leads to the user\'s own files holds no project file', async () => {
@@ -226,16 +229,23 @@ test('the folders are found once for each folder the session is in, and alone wh
   assert.equal(asked, 2)
   $.session.root = async () => join(top, 'repo/a')
   $.process.run = async () => { throw new Error('no git') }
-  assert.deepEqual((await foldersOf($, nothingSeen(), '')).near, [join(top, 'repo/a')])
+  const own = slashed(join(top, 'repo/a'))
+  assert.deepEqual((await foldersOf($, nothingSeen(), '')).near, [own])
   $.vcs.detect = async () => { throw new Error('no') }
   const { near, main } = await foldersOf($, nothingSeen(), '')
-  assert.deepEqual({ near, main }, { near: [join(top, 'repo/a')], main: null })
+  assert.deepEqual({ near, main }, { near: [own], main: null })
 })
 
 test('Windows paths and variable names are read as Windows writes them', async () => {
   const { $, variables } = host()
   Object.assign(variables, { HOME: '', USERPROFILE: 'C:\\Users\\me' })
-  assert.deepEqual(await homes($), { home: 'C:/Users/me', config: 'C:/Users/me/.claude' })
+  const own = { home: 'C:/Users/me', config: 'C:/Users/me/.claude' }
+  assert.deepEqual(await homes($), own)
+  variables.HOME = 'H:\\'
+  assert.deepEqual(await homes($), own, 'Git\'s own home, which Claude Code doesn\'t read')
+  variables.HOME = '/home/me'
+  assert.deepEqual(await homes($), { home: '/home/me', config: '/home/me/.claude' }, 'under WSL')
+  variables.HOME = ''
   $.session.info = async () => ({ transcriptPath: '', platform: 'windows' })
   $.session.root = async () => 'C:\\link\\a'
   $.vcs.detect = async () => ({ root: 'C:\\work\\repo', mainRoot: 'C:\\work\\main' })
@@ -399,8 +409,8 @@ test('a write that other sessions keep beating is tried eight times', async () =
   const landed = async (lost: number) => {
     let left = lost
     $.store = { ...store, set: async (...args: Parameters<typeof store.set>) => (left-- > 0 ? { isSet: false, version: 0 } : store.set(...args)) }
-    await mark($, marks => ({ ...marks, [`lost${lost}`]: {} }))
-    return `lost${lost}` in await marksIn($)
+    await mark($, `lost:${lost}`, marks => ({ ...marks, opus: {} }))
+    return `lost:${lost}` in await marksIn($)
   }
   assert.deepEqual([await landed(7), await landed(8)], [true, false])
 })

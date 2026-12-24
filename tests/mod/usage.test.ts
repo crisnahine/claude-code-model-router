@@ -27,12 +27,29 @@ test('an agent priced only from a later stop counts from there, and a figure tha
   assert.deepEqual([less.agents.a!.usd, less.tokens.m], [0.5, 10])
 })
 
+test('what an agent spends on a later day than its first count is in that day\'s report, and a model it didn\'t use then isn\'t', () => {
+  const first = figures(1, { m: 10, once: 5 })
+  const one = spent(finished(called(NO_DAY, { agent: 'a', level: null, changed: false }), 'a', 'm', null), 'a', first, null)
+  const two = spent(spent(NO_DAY, 'a', figures(6, { m: 30, once: 5 }), first), 'b', figures(null), null)
+  const { spend, models } = usageData(1, null, two)
+  assert.deepEqual([spend.total_usd, spend.rows, spend.no_estimate, models], [5, [{ agent: 'a', runs: 0, usd: 5 }], ['b'], [{ model: 'm', runs: 0, run_tokens: 20 }]])
+  assert.match(usageText(1, null, two), /\| a \| 0 \| 0 \| - \| \$5\.00 \|\n[^]*\*\*\$5\.00 in all\*\*/)
+  assert.deepEqual(usageData(2, null, together([one, spent(two, 'a', figures(null), null)])).spend.rows, [{ agent: 'a', runs: 1, usd: 6 }])
+})
+
+test('a later agent takes back nothing that an earlier one of the same day left on record', () => {
+  const day = [figures(1, {}, { noPrice: true, plan: true }), figures(2)].reduce((all, now, n) => spent(called(all, { agent: `a${n}`, level: null, changed: false, held: `why ${n}` }), `a${n}`, now, null), NO_DAY)
+  assert.deepEqual([day.noPrice, day.plan, day.held], [['a0'], true, { a0: 'why 0', a1: 'why 1' }])
+})
+
 test('days add up in every figure', () => {
   const one = spent(finished(called(NO_DAY, { agent: 'a', level: 'standard', changed: false, redoes: 'lookup', held: 'why' }), 'a', 'm', 'high'), 'a', figures(1, { m: 5 }), null)
+  const unpriced = (agent: string) => spent(NO_DAY, agent, figures(null), null)
   const two = failedOnce(spent(finished(called(NO_DAY, { agent: 'a', level: null, changed: true }), 'a', null, null), 'a', figures(2, { m: 7 }, { noPrice: true, plan: true }), null))
   const day = together([one, two, failedOnce(NO_DAY)])
   assert.deepEqual(day.agents, { a: { calls: 2, changed: 1, levels: { standard: 1 }, efforts: { high: 1, unset: 1 }, ranOn: { m: 1, 'not reported': 1 }, priced: 2, usd: 3 } })
   assert.deepEqual([day.tokens, day.redos, day.errors, day.held, day.noPrice, day.plan], [{ m: 12 }, { lookup: 1 }, 2, { a: 'why' }, ['a'], true])
+  assert.deepEqual(together([unpriced('b'), one, unpriced('c')]).noEstimate, ['b', 'c'])
   assert.deepEqual([usageData(7, null, together([two, one])).spend.subscription, usageData(7, null, one).spend.subscription], [true, false])
 })
 

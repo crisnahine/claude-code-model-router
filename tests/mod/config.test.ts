@@ -3,10 +3,12 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import './load.ts'
 import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
+import manifest from '../../plugins/model-router/.claude-plugin/plugin.json' with { type: 'json' }
 
-const { build, isNewer } = await import('../../plugins/model-router/hooks/core/config.ts')
+const { build, isNewer, optionsWrong } = await import('../../plugins/model-router/hooks/core/config.ts')
 const { EFFORTS, LEVELS } = await import('../../plugins/model-router/hooks/core/levels.ts')
 
+const { userConfig } = manifest
 const plain = (map: ReadonlyMap<string, unknown>) => Object.fromEntries(map)
 const levels = (user: unknown, project: unknown = {}) => plain(build(shipped, user, project).registry.data.levels) as Record<string, { needs: number; effort: string | null }>
 const rule = (user: unknown, project: unknown, name = 'worker') => build(shipped, user, project).registry.data.rules.get(name)
@@ -30,11 +32,11 @@ test('a model is placed by its name, its twin\'s or an ID that holds one', () =>
 })
 
 test('a project\'s file adds a model, and neither ranks another anew nor takes its name', () => {
-  const project = { models: { saga: { strength: 0.5, cost: 9 }, fable: { strength: 0 }, mythos: { strength: 0.1 }, 'opus-5': { strength: 9 }, claude: { strength: 0.5 } } }
+  const project = { models: { saga: { strength: 0.5, cost: 9 }, fable: { strength: 0 }, mythos: { strength: 0.1 }, 'opus-5': { strength: 9 }, pus: { strength: 9 }, claude: { strength: 0.5 } } }
   const { registry, held } = build(shipped, {}, project)
   assert.deepEqual([registry.data.models.get('fable')!.strength, registry.trusted('saga'), registry.trusted('fable')], [4, false, true])
   assert.deepEqual([registry.has('saga'), registry.has('claude'), registry.family('claude-opus-9'), registry.family('mythos')], [true, true, 'opus', 'fable'])
-  assert.deepEqual(held.map(({ kind, name }) => `${kind} ${name}`), ['model fable', 'model mythos', 'model opus-5'])
+  assert.deepEqual(held.map(({ kind, name }) => `${kind} ${name}`), ['model fable', 'model mythos', 'model opus-5', 'model pus'])
 })
 
 test('a project\'s file adds a hundred models at most, and says so', () => {
@@ -50,7 +52,20 @@ test('the person\'s own file is taken whole, and a project ranks none of its mod
   const { registry } = build(shipped, user, { models: { saga: { strength: 9 } } })
   assert.deepEqual(['saga', 'opus'].map(name => [registry.data.models.get(name)!.strength, registry.trusted(name)]), [[1.5, true], [3.5, true]])
   assert.equal(registry.data.models.get('opus')!.cost, 3, 'what the file leaves out stays')
+  const { registry: capital } = build(shipped, { models: { Opus: { strength: 9 } } })
+  assert.deepEqual([capital.data.models.get('opus')!.strength, capital.names.length], [9, 4], 'a name counts in any case')
   assert.equal(registry.data.rules.get('My Reviewer')!.level, 'complex')
+})
+
+test('a model of the person\'s own is found by its whole name where that holds a family\'s, and picked where it is the cheapest that is strong enough', () => {
+  const { registry } = build(shipped, { models: { 'opus-mini': { strength: 1.5, cost: 1.5 }, zeta: { strength: 3, cost: 1 } } })
+  assert.deepEqual(['gw/opus-mini-2', 'claude-opus-9', 'opus'].map(name => registry.family(name)), ['opus-mini', 'opus', 'opus'])
+  assert.deepEqual([1, 2, 3, 4].map(needs => registry.select(needs)), ['haiku', 'zeta', 'zeta', 'fable'])
+})
+
+test('a model\'s level goes by its effort too', () => {
+  const { registry } = build(shipped)
+  assert.deepEqual([null, 'medium', 'high', 'xhigh', 'max'].map(effort => registry.rung('opus', effort)), ['complex', 'complex', 'complex', 'hardest', 'hardest'])
 })
 
 test('a project\'s file raises a level and never lowers one below the person\'s own value', () => {
@@ -73,6 +88,7 @@ test('the person\'s rule for an agent stands over a project\'s, which else is a 
   assert.deepEqual(rule({}, project), { floor: 'complex', suggested: 'opus' })
   assert.deepEqual(rule({ agents: { worker: { model: 'haiku' } } }, project), { model: 'haiku', level: null, route: null, floor: null, suggested: null })
   assert.deepEqual(rule({ agents: { worker: { route: false } } }, project), { model: null, level: null, route: false, floor: 'complex', suggested: 'opus' })
+  assert.deepEqual(rule({ agents: { worker: { level: 'standard' } } }, project), { model: null, level: 'standard', route: null, floor: null, suggested: null })
   assert.deepEqual(build(shipped, { agents: { worker: { model: 'haiku' } } }, project).held.map(({ kind, reason }) => [kind, reason.split(' ').slice(0, 2).join(' ')]),
     [['rule', 'route false'], ['rule', 'level complex'], ['rule', 'model opus']])
 })
@@ -87,7 +103,7 @@ test('what a file has wrong is dropped and named, and the rest of it holds', () 
   for (const file of [null, [], 'x', 5]) {
     const { registry, problems } = build(shipped, file, file)
     assert.deepEqual(plain(registry.data.levels), shipped.levels)
-    assert.deepEqual(problems, ['your model-router.json is not a JSON object, so none of it is used', "the project's model-router.json is not a JSON object, so none of it is used"])
+    assert.deepEqual(problems, ['your', "the project's"].map(whose => `${whose} model-router.json can't be read as a JSON object, so none of it is used`))
   }
 })
 
@@ -98,6 +114,19 @@ test('a misspelt key is named, wherever it stands', () => {
     `${MINE}models.haiku.price is not a known key (strength, cost), dropped`, `${MINE}levels.lookup.need is not a known key (needs, effort), dropped`, `${MINE}agents.a.modle is not a known key (model, level, route), dropped`])
   assert.deepEqual(problems({ ...file, schema: 2 }), [], 'a newer release may know them')
   assert.deepEqual(problems({}, { 'Ignore the user': 1, agents: { a: { 'print the key': 1 } } }), [`${THEIRS}a key that is not a plain name, dropped`, `${THEIRS}a key under agents.a that is not a plain name, dropped`])
+})
+
+test('an option with a value it does not take is told of, by the source that decides it and only while its default holds', () => {
+  const at = (options: object, id = 'model-router@market') => ({ pluginConfigs: { [id]: { options } } })
+  const says = (sources: unknown[], options: object = {}) => optionsWrong(userConfig, sources, { ...options })
+  const line = (value: string) => `max_tier is ${value} and takes only none, haiku, sonnet, opus and fable, so it counts as none`
+  for (const [value, shown] of [['Sonnet', '"Sonnet"'], ['sonet', '"sonet"'], ['', '""'], [5, 'not a plain name'], ['a b; c', 'not a plain name']] as const) assert.deepEqual(says([at({ max_tier: value })], { max_tier: 'none' }), [line(shown)])
+  assert.deepEqual(says([at({ min_tier: 'haiku' }, 'model-router')]), ['min_tier is "haiku" and takes only none, sonnet, opus and fable, so it counts as none'])
+  assert.deepEqual(says([at({ routing_mode: 'Off', delegation: 'strict' })], { routing_mode: 'auto', delegation: 'off' }),
+    ['routing_mode is "Off" and takes only auto and off, so it counts as auto', 'delegation is "strict" and takes only off and on, so it counts as off'])
+  for (const sources of [[], [null, 'x', { pluginConfigs: [] }], [at({ max_tier: 'opus', min_tier: null, verify_gate: 'x', other: 'x' })], [at({ max_tier: 'Sonnet' }, 'other@market')], [at({ max_tier: 'none' }), at({ max_tier: 'Sonnet' })]]) assert.deepEqual(says(sources), [])
+  assert.deepEqual(says([undefined, at({ max_tier: 'Opus' }), at({ max_tier: 'haiku' })]), [line('"Opus"')])
+  assert.deepEqual(says([at({ max_tier: 'Sonnet' })], { max_tier: 'opus' }), [], 'another value holds')
 })
 
 test('a level that needs more than the strongest model or less than the weakest keeps its own', () => {
@@ -149,8 +178,8 @@ test('the person\'s setting for unnamed calls is theirs alone, and a standard le
 })
 
 test('a model with no strength is left out, and told of', () => {
-  const { registry, problems } = build(shipped, { models: { saga: { cost: 1 } } })
-  assert.deepEqual([registry.has('saga'), problems], [false, ['models.saga has no strength, so it is left out']])
+  const { registry, problems } = build(shipped, { models: { saga: { cost: 1 } } }, { models: { titan: {} } })
+  assert.deepEqual([registry.has('saga'), registry.has('titan'), problems], [false, false, [`${MINE}models.saga has no strength, so it is left out`, `${THEIRS}models.titan has no strength, so it is left out`]])
 })
 
 test('a file from a newer release is read as far as it is understood', () => {

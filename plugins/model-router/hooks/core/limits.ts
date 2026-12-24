@@ -125,11 +125,11 @@ export function onSession(out: Decision, facts: Facts, model: string, effort: st
  *  `ran` is the model `final` goes out on, another one where a setting moves its alias. */
 export function movedWhy(reg: Registry, facts: Facts, settings: Settings, target: string, final: string, ran = final): { why: string; because: Because | null } {
   const { floor } = settings
-  const isUnder = !!floor && reg.stronger(floor, final)
-  const short = isUnder || (!!floor && reg.stronger(floor, ran))
-  if (floor && !short && reg.stronger(floor, target)) {
+  const [isUnder, short] = [reg.stronger(floor, final), !!floor && reg.stronger(floor, ran)]
+  const pinned = `(${facts.movedBy.get(final)} runs ${final} on ${facts.unranked.has(final) ? ranOn(facts, final) : ran})`
+  if (floor && !short && final !== target && reg.stronger(floor, target)) {
     return { because: { kind: 'floor', on: floor },
-      why: final === floor ? `; raised to the floor the user set (${floor})` : `; raised to ${final} for the floor the user set (${floor})` }
+      why: final === floor ? `; raised to the floor the user set (${floor})` : `; raised to ${final} for the floor the user set (${floor})${isUnder ? ` ${pinned}` : ''}` }
   }
   const where = bounds(reg, settings, target)
   const isTheirs = !!(settings.cap || floor) && !reg.trusted(target)
@@ -141,8 +141,8 @@ export function movedWhy(reg: Registry, facts: Facts, settings: Settings, target
     return ['rests', `${target} is resting after failed calls`]
   })()
   const moved = final === target ? '' : `; ${why}, so it runs on ${final}, ${reg.stronger(target, final) ? 'the strongest usable model under it' : 'the next one up'}`
-  return { why: moved + (short ? `; the floor the user set (${floor}) could not be held${isUnder ? '' : ` (${facts.movedBy.get(final)} runs ${final} on ${facts.unranked.has(final) ? ranOn(facts, final) : ran})`}` : ''),
-    because: short ? { kind: 'short', on: floor } : moved ? { kind, on: kind === 'cap' ? settings.cap! : kind === 'floor' ? floor! : target } : null }
+  return { why: moved + (short ? `; the floor the user set (${floor}) could not be held${isUnder ? '' : ` ${pinned}`}` : ''),
+    because: short ? { kind: 'short', on: floor! } : moved ? { kind, on: kind === 'cap' ? settings.cap! : kind === 'floor' ? floor! : target } : null }
 }
 
 /** The effort a call asked to run at `effort` on `model` goes out with, and what changed it: on the session's own model never less than the

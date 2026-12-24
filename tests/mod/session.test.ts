@@ -67,8 +67,8 @@ test('a session on a strong model at a low effort is offered that model with no 
 test('nothing is asked where the session may be on a recommended setup at an effort that isn\'t known', () => {
   const at = (model: string, more: Made = {}) => asked(more, model, startEffort(made({ model, ...more }), model))
   assert.deepEqual(['claude-sonnet-5', 'claude-opus-4-8', 'claude-fable-5-1'].map(model => at(model)), [null, null, null])
-  assert.match(at('claude-sonnet-5-6')!.question, /This session is on Sonnet at medium\./)
-  assert.match(at('claude-haiku-4-5')!.question, /This session is on Haiku\./, 'Haiku is recommended at no effort')
+  assert.match(at('claude-sonnet-5-6')!.question, /This session is on Sonnet at medium,/)
+  assert.match(at('claude-haiku-4-5')!.question, /This session is on Haiku,/, 'Haiku is recommended at no effort')
   const auto = { env: { [LEVEL]: 'auto' } }
   assert.deepEqual(['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-haiku-5-5'].map(model => at(model, auto)), [null, null, null])
   const [first] = at('claude-haiku-5-5', { ...auto, settings: { user: { maxEffortLevel: 'high' } } })!.options

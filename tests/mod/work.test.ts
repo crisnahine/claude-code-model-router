@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import './load.ts'
 
-const { ASK, byShell, checked, EARLY, edited, isCode, isReviewer, isUnchecked, isUnwarned, isWork, NO_WORK, shellLine, unsettled, warned, wrote } =
+const { ASK, byShell, checked, EARLY, edited, isCode, isNamed, isReviewer, isUnchecked, isUnwarned, isWork, NO_WORK, shellLine, unsettled, warned, WHOLE, wrote } =
   await import('../../plugins/model-router/hooks/core/work.ts')
 
 test("an agent's edit waits for a check that starts after it, and the main conversation's own edit doesn't", () => {
@@ -19,6 +19,8 @@ test("an agent's edit waits for a check that starts after it, and the main conve
 
 test('only code and the files that say how it is built wait for a check', () => {
   for (const path of ['a.ts', 'src/a.TSX', 'b.py', 'c.h', 'db/1.sql', 'x/Makefile', 'package.json', 'web/tsconfig.app.json', 'Dockerfile', 'go.mod', 'run.sh', 'infra/main.tf', 'pom.xml', 'App.csproj', 'Gemfile', 'requirements-dev.txt', 'Dockerfile.prod']) assert.ok(isCode(path), path)
+  for (const ending of 'jsx mjs cjs mts vue svelte astro pyi ipynb rb php go rs java kt kts scala sbt groovy gradle c cc cpp cxx hpp hh cu m mm swift cs fs vb fsproj vbproj dart ex exs erl hs ml mli clj cljs lua pl pm r jl bash zsh fish ps1 psm1 bat cmd hcl proto graphql sol zig nim sv vhd vhdl gleam cr elm fsx csx pyx f90 hxx ino nix rkt tcl lisp'.split(' ')) assert.ok(isCode(`src/a.${ending}`), ending)
+  for (const path of ['pyproject.toml', 'setup.cfg', 'Cargo.toml', 'CMakeLists.txt', 'composer.json', 'Rakefile', 'justfile']) assert.ok(isCode(path), path)
   for (const path of ['README.md', 'a.json', 'b.csv', 'notes.txt', 'plan.html', 'my-package.json', 'Makefile.md', 'ts', 'a.ts.bak', 'config.yaml', 'Dockerfile.md', 'my-pom.xml']) assert.ok(!isCode(path), path)
   assert.equal(isUnchecked(wrote(NO_WORK, 'notes.md', 5, 10, true)), false)
   assert.equal(isUnchecked(wrote(wrote(NO_WORK, 'a.ts', 5, 10, true), 'notes.md', 6, 11, true)), true)
@@ -38,6 +40,12 @@ test("a file that changed while an agent's shell ran and holds no tool's write i
   const files = Object.entries({ 'src/b.ts': 51, 'src/a.ts': 60, 'old.ts': 9, 'new.ts': 40, 'on-the-last-tick.ts': 36, 'a-tick-before.ts': 20, 'before-that.ts': 19, 'distance.ts': 60, 'a-tick-after.ts': 90, 'after-that.ts': 91 })
     .map(([path, mtime]) => ({ path, mtime }))
   assert.deepEqual(byShell(work, files, 40, 70), ['a-tick-after.ts', 'a-tick-before.ts', 'distance.ts', 'new.ts', 'on-the-last-tick.ts', 'src/a.ts'])
+})
+
+test('a command names a file by any end of its path, with either slash', () => {
+  const names = (line: string) => isNamed(line, 'src/part/b.ts')
+  assert.deepEqual(['touch b.ts', 'cd src && touch ./part/b.ts', 'sed -i s/a/b/ "src/part/b.ts"', 'Set-Content .\\src\\part\\b.ts x', 'echo x >part\\b.ts'].map(names), [true, true, true, true, true])
+  assert.deepEqual(['touch ab.ts', 'touch other/b.ts', 'Set-Content other\\b.ts x', ''].map(names), [false, false, false, false])
 })
 
 test('a build\'s folders and an agent\'s memory are no work, and a name with a dot in front is once Git tracks it or under .github', () => {
@@ -100,7 +108,7 @@ test('an agent reviews when a word of its own name says so', () => {
 })
 
 test('the ask and the early line stay short', () => {
-  assert.deepEqual([ASK.length, EARLY.length], [522, 135])
+  assert.deepEqual([ASK.length, WHOLE.length, EARLY.length], [522, 184, 161])
   for (const text of [ASK, EARLY]) assert.match(text, /tests, type check or linter/) // a build is none
 })
 

@@ -4,7 +4,7 @@ import type { EngineInterface } from 'claude-code'
 import type { AgentFile } from '../core/agents'
 import { PRECEDENCE } from '../core/lists'
 import type { Source } from '../core/lists'
-import { OVERRIDES, overrideOf, slashed, upTo } from '../core/world'
+import { folderOf, isSame, isWindows, joined, OVERRIDES, overrideOf, slashed, upTo } from '../core/world'
 import type { Raw } from '../core/world'
 
 const SETTINGS_MS = 2000
@@ -62,6 +62,16 @@ async function variables($: EngineInterface): Promise<ReadonlyMap<string, string
     ANTHROPIC_DEFAULT_FABLE_MODEL: $.env.get('ANTHROPIC_DEFAULT_FABLE_MODEL'),
     CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: $.env.get('CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS'),
     ANTHROPIC_BEDROCK_REGION_PREFIX: $.env.get('ANTHROPIC_BEDROCK_REGION_PREFIX'),
+    ANTHROPIC_BASE_URL: $.env.get('ANTHROPIC_BASE_URL'),
+    ANTHROPIC_AWS_BASE_URL: $.env.get('ANTHROPIC_AWS_BASE_URL'),
+    ANTHROPIC_BEDROCK_BASE_URL: $.env.get('ANTHROPIC_BEDROCK_BASE_URL'),
+    ANTHROPIC_BEDROCK_MANTLE_BASE_URL: $.env.get('ANTHROPIC_BEDROCK_MANTLE_BASE_URL'),
+    ANTHROPIC_FOUNDRY_BASE_URL: $.env.get('ANTHROPIC_FOUNDRY_BASE_URL'),
+    ANTHROPIC_FOUNDRY_RESOURCE: $.env.get('ANTHROPIC_FOUNDRY_RESOURCE'),
+    ANTHROPIC_GOOGLE_CLOUD_BASE_URL: $.env.get('ANTHROPIC_GOOGLE_CLOUD_BASE_URL'),
+    ANTHROPIC_GOOGLE_CLOUD_LOCATION: $.env.get('ANTHROPIC_GOOGLE_CLOUD_LOCATION'),
+    ANTHROPIC_VERTEX_BASE_URL: $.env.get('ANTHROPIC_VERTEX_BASE_URL'),
+    CLOUD_ML_REGION: $.env.get('CLOUD_ML_REGION'),
     AWS_REGION: $.env.get('AWS_REGION'),
     AWS_DEFAULT_REGION: $.env.get('AWS_DEFAULT_REGION'),
     CLAUDE_CODE_USE_ANTHROPIC_AWS: $.env.get('CLAUDE_CODE_USE_ANTHROPIC_AWS'),
@@ -76,9 +86,10 @@ async function variables($: EngineInterface): Promise<ReadonlyMap<string, string
 
 /** The person's home folder and Claude Code's config folder, '' where neither can be told. */
 export async function homes($: EngineInterface): Promise<{ home: string; config: string }> {
-  const [config, home, profile] = await Promise.all([$.env.get('CLAUDE_CONFIG_DIR'), $.env.get('HOME'), $.env.get('USERPROFILE')])
-  const own = slashed(home || profile || '')
-  return { home: own, config: config ? slashed(config) : own && `${own}/.claude` }
+  const [config, home = '', profile = ''] = (await Promise.all([$.env.get('CLAUDE_CONFIG_DIR'), $.env.get('HOME'), $.env.get('USERPROFILE')])).map(value => slashed(value ?? ''))
+  // On Windows a HOME, which Git and other tools read, can name another folder, and Claude Code goes by the profile. Under WSL both can be set.
+  const own = (home && !isWindows(home) ? home : profile) || home
+  return { home: own, config: config || (own && joined(own, '.claude')) }
 }
 
 type Reading = { max?: number; head?: number; stat?: { size: number; mtimeMs: number } }
@@ -106,8 +117,11 @@ export async function textOf($: EngineInterface, seen: Seen, path: string, how?:
   return madeOf($, seen, path, text => text, how)
 }
 
-async function landed($: EngineInterface, path: string): Promise<string> {
-  return slashed(await $.fs.stat(path, { resolve: true }).then(({ realPath }) => realPath ?? path, () => path))
+/** Where a path leads with links followed. For one that is gone, that of the nearest folder above it that is still there. */
+export async function landed($: EngineInterface, path: string): Promise<string> {
+  const [own, folder] = [slashed(path), folderOf(slashed(path))]
+  const real = await $.fs.stat(own, { resolve: true }).then(({ realPath }) => realPath, () => undefined)
+  return real !== undefined ? slashed(real) : folder === own ? own : joined(await landed($, folder), own.slice(own.lastIndexOf('/') + 1))
 }
 
 /** Whether Git takes the repository for the person's own. It refuses one that another user made, as a `.git` planted above the folder
@@ -124,23 +138,26 @@ export async function foldersOf($: EngineInterface, seen: Seen, home: string): P
   const [at, top, own] = await Promise.all([root, copy ? slashed(copy.root) : '', home].map(path => path && landed($, path))) as [string, string, string]
   const inside = top ? upTo(at, top) : null
   const all = inside ?? upTo(at, /^[A-Za-z]:\//.exec(at)?.[0] ?? '/') ?? [root]
-  const up = all.includes(own) ? all.slice(0, all.indexOf(own)) : all
+  const homeAt = all.findIndex(folder => isSame(folder, own))
+  const up = homeAt < 0 ? all : all.slice(0, homeAt)
   const isProject = inside !== null && up.length > 1 && up.length === all.length && await isOwn($, root)
   const main = copy?.mainRoot ? slashed(copy.mainRoot) : null
-  seen.folders = { root, near: isProject ? up : [root], up: up.length ? up : [root], main: main === slashed(copy?.root ?? '') ? null : main }
+  seen.folders = { root, near: isProject ? up : [root], up: up.length ? up : [root], main: main && isSame(main, slashed(copy!.root)) ? null : main }
   return seen.folders
 }
 
-/** The user's override file and the project's nearest one, `newer` naming those a newer release wrote. */
+/** The user's override file and the project's nearest one. */
 async function overrides($: EngineInterface, seen: Seen, { home, config }: { home: string; config: string }): Promise<Omit<Raw['files'], 'shipped'>> {
   const own = config && `${config}/${OVERRIDES}`
-  const user = own ? overrideOf(await textOf($, seen, own)) : undefined
+  const there = own ? await $.fs.stat(own).catch(() => null) : null
+  const text = there && await textOf($, seen, own, { stat: there })
+  const user = there && text === null ? null : overrideOf(text) // one that is there and can't be read is told of
   for (const folder of (await foldersOf($, seen, home)).near) {
     const path = `${folder}/.claude/${OVERRIDES}`
     const found = await $.fs.stat(path, { resolve: true }).catch(() => null)
     if (found?.kind !== 'file') continue
     // Started in the home folder, the project's file is the user's own.
-    if (own && slashed(found.realPath ?? path) === await landed($, own)) return { user }
+    if (own && isSame(slashed(found.realPath ?? path), await landed($, own))) return { user }
     return { user, project: overrideOf(await textOf($, seen, path, { max: PROJECT_MAX, stat: found })) }
   }
   return { user }

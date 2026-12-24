@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { register } from './load.ts'
 import { host, person, watched } from './host.ts'
-import { play } from './play.ts'
+import { play, USUAL } from './play.ts'
 import type { Desk } from '../../plugins/model-router/hooks/mod/board.ts'
 
 const { ARGUMENTS, runCommand } = await import('../../plugins/model-router/hooks/mod/command.ts')
@@ -17,7 +17,7 @@ const { bookIn } = await import('../../plugins/model-router/hooks/core/book.ts')
 const { called, finished, NO_DAY } = await import('../../plugins/model-router/hooks/core/usage.ts')
 
 const DAY = 86_400_000
-const dayOf = (at: number): string => `usage:${dateOf(at)}`
+const dayOf = (at: number, back = 0): string => `usage:${dateOf(at, back)}`
 
 function session({ options = {}, model, ...more }: { options?: Record<string, string>; model?: string } & Parameters<typeof host>[0] = {}) {
   const { $: world, store } = host(more)
@@ -99,7 +99,9 @@ test('on and off switch this session, kept with the conversation, and say whethe
   // An app's /config and that of `claude -p` list no plugin's options.
   $.config.list = async () => [{ key: 'theme' }]
   assert.equal(await run('off'), 'Routing is off for this session. To keep it off, run `claude` in a terminal and set Routing mode in /config there.')
-  assert.match(await run(), / To turn it on for good, run `claude` in a terminal and set Routing mode in \/config there\. /)
+  assert.doesNotMatch(await run(), /for good/, 'the saved option is on already')
+  await run('on')
+  assert.match(await run(), / To turn it off for good, run `claude` in a terminal and set Routing mode in \/config there\. /)
   // The desktop app and VS Code have a place of their own for them, also where Claude Code lists them.
   for (const rows of [[], [{ key: 'model-router.routing_mode' }]]) {
     $.config.list = async () => rows
@@ -110,8 +112,8 @@ test('on and off switch this session, kept with the conversation, and say whethe
   }
   $.config.list = async () => [{ key: 'theme' }]
   $.session.surfaces = async () => ['vscode']
-  assert.equal(await run('off'), "Routing is off for this session. To keep it off, open /plugins, choose Configure options under ⋯ in model-router's row, and set Routing mode there.")
-  assert.equal(await run('check on'), "Session check stays as it is, since it can't be changed here. To change it, open /plugins, choose Configure options under ⋯ in model-router's row, and set Session check there.")
+  assert.equal(await run('off'), "Routing is off for this session. To keep it off, open /plugins, choose Configure options in model-router's row (a gear icon, or under ⋯), and set Routing mode there.")
+  assert.equal(await run('check on'), "Session check stays as it is, since it can't be changed here. To change it, open /plugins, choose Configure options in model-router's row (a gear icon, or under ⋯), and set Session check there.")
   // At a session's first message an app hasn't said yet that it draws.
   $.session.surfaces = async () => []
   const { get } = $.env
@@ -141,6 +143,9 @@ test('check on and off write the option, and view opens the view', async () => {
   assert.match(await run('check off'), /^Session check is off\./)
   assert.match(await run('Check ON'), /^Session check is on:/)
   assert.deepEqual(did.set, ['off', 'ask'])
+  assert.match(await session({ options: { routing_mode: 'off' } }).run('check on'), /^Session check is on, but Model Router asks nothing while Routing mode is off/)
+  await run('off')
+  assert.match(await run('check on'), /^Session check is on:/, "a new session doesn't have this one's switch")
   assert.match(await run('view'), /^The view is open\. `\/model-router view` closes it\.$/)
 })
 
@@ -148,7 +153,7 @@ test('words it does not take get the list of those it does', async () => {
   const { run, did } = session()
   const help = await run('help')
   assert.match(help, /^`\/model-router` alone says how the routing stands\./)
-  for (const words of ['chekc on', 'check', 'check Maybe', 'on now', 'policy --json']) assert.equal(await run(words), `There is no \`/model-router ${words}\`.\n\n${help}`)
+  for (const words of ['chekc on', 'check', 'check Maybe', 'check off tomorrow', 'on now', 'policy --json']) assert.equal(await run(words), `There is no \`/model-router ${words}\`.\n\n${help}`)
   for (const word of ARGUMENTS.slice(1, -1).split(' | ')) assert.ok(help.includes(word), word)
   assert.deepEqual(did.set, [])
 })
@@ -159,15 +164,16 @@ test('usage adds up the days asked for, and says when the record starts inside t
   const now = Date.now()
   const day = (agent: string) => finished(called(NO_DAY, { agent, level: 'lookup', changed: true }), agent, 'claude-haiku-5-5', 'medium')
   await store.set(dayOf(now), day('Explore'))
-  await store.set(dayOf(now - 6 * DAY), day('Explore'))
+  await store.set(dayOf(now, 6), day('Explore'))
   assert.match(await run('usage'), /^\*\*Agents over the last 7 days\*\*\n[^]*\| Explore \| 2 \| 2 \| claude-haiku-5-5 x2 \| - \|/)
   assert.match(await run('usage 3'), /^\*\*Agents over the last 3 days\*\*\n[^]*\| Explore \| 1 \|/)
-  await store.set(dayOf(now - 9 * DAY), day('Plan'))
+  await store.set(dayOf(now, 9), day('Plan'))
   assert.match(await run('usage 9'), /^\*\*Agents over the last 9 days\*\*\n/, 'the record is older than the days asked for')
-  assert.match(await run('usage 30'), new RegExp(`last 30 days\\*\\* \\(the record starts ${dayOf(now - 9 * DAY).slice(6)}\\)[^]*\\| Plan \\| 1 \\|`))
+  assert.match(await run('usage 30'), new RegExp(`last 30 days\\*\\* \\(the record starts ${dayOf(now, 9).slice(6)}\\)[^]*\\| Plan \\| 1 \\|`))
+  assert.match(await run('usage 999999999'), /over the last 36500 days\*\* [^]*\| Plan \| 1 \|/)
   assert.match(await run('usage 0 weeks'), /last 7 days\*\*\n[^]*Ignored 0 weeks: usage takes only a number of days and --json\.$/)
   const data = JSON.parse(await run('usage --json 30'))
-  assert.deepEqual([data.schema, data.days, data.agents.length], ['model-router.usage/2', 30, 2])
+  assert.deepEqual([data.schema, data.days, data.since, data.agents.length], ['model-router.usage/2', 30, dayOf(now, 9).slice(6), 2])
 })
 
 test("a day of the usage is the person's own, from midnight to midnight, also where the clock is set forward or back", async () => {
@@ -193,44 +199,74 @@ test("a day of the usage is the person's own, from midnight to midnight, also wh
 test('models shows what each last ran as, and reset clears it and names what is used again', async () => {
   const { run, store } = session()
   assert.match(await run('models reset'), /^Nothing to clear: no earlier run has shown anything about a model\.\n\nStrongest model allowed: /)
-  await store.set('health', { haiku: { ranAs: 'claude-haiku-5-5' } })
+  await store.set('health', { [USUAL]: { haiku: { ranAs: 'claude-haiku-5-5' } } })
   assert.match(await run('models'), /\| haiku \| claude-haiku-5-5 \| open, and has run \|/)
-  assert.match(await run('models reset'), /^Cleared what earlier runs showed about each model\. No model was resting\.\n[^]*\| haiku \| - \| open, no run seen yet \|/)
+  assert.match(await run('models reset'), /^Cleared what earlier runs showed about each model\. No model was resting\.\n[^]*\| haiku \| - \| open, no Agent call on record \|/)
   const out = { fails: 2, until: Date.now() + DAY / 2, why: 'not_found_error' }
-  await store.set('health', { opus: out, 'claude-opus-5-6': out })
-  assert.match(await run('models'), /\| opus \| - \| resting until it is tried again \(not_found_error\) \|[^]*`\/model-router models reset`/)
-  assert.deepEqual(JSON.parse(await run('models reset --json')).cleared, 'Cleared what earlier runs showed about each model. opus and claude-opus-5-6 are no longer resting.')
+  await store.set('health', { [USUAL]: { sonnet: out, 'claude-opus-5-6': out }, 'bedrock:x': { haiku: out, sonnet: out } })
+  assert.match(await run('models'), /\| sonnet \| - \| resting until it is tried again \(not_found_error\) \|[^]*`\/model-router models reset`/)
+  assert.deepEqual(JSON.parse(await run('models reset --json')).cleared, 'Cleared what earlier runs showed about each model. sonnet, claude-opus-5-6 and haiku are no longer resting.', 'on each server')
   assert.equal(JSON.parse(await run('models --json')).cleared, undefined)
+  await store.set('health', { opus: out })
+  assert.match(await run('models reset'), /No model was resting/, 'a record from before it went by server')
+  assert.deepEqual(await store.get('health'), {})
 })
 
 test('a reset reaches the pane at once', async () => {
   const s = await play({ isInteractive: true })
   const resting = async (): Promise<string[]> => { await s.rest(); return (await s.state.get('model-router.routes') as any).rungs.filter((rung: any) => rung.retry).map((rung: any) => rung.name) }
-  await s.store.set('health', { opus: { fails: 2, until: Date.now() + DAY / 2, why: 'x' } })
+  const out = { fails: 2, until: Date.now() + DAY / 2, why: 'x' }
+  await s.store.set('health', { [USUAL]: { sonnet: out, opus: out } })
   await s.turn()
-  assert.deepEqual(await resting(), ['opus'])
+  assert.deepEqual(await resting(), ['sonnet'], 'Opus is what this session runs on')
   await s.fire('command.run', { command: 'model-router', args: 'models reset' })
   assert.deepEqual(await resting(), [])
 })
 
-test('models names an override file that is no JSON, such as one with a comma too many', async () => {
+test('models names an override file that is no JSON, such as one with a comma too many, and one that can\'t be read', async () => {
+  const says = /Mistakes in a model-router\.json file, left out until they are corrected: your model-router\.json can't be read as a JSON object, so none of it is used\./
   const { run } = session({ files: { 'home/.claude/model-router.json': '{ "agents": { "scout": { "model": "opus" }, } }' } })
-  assert.match(await run('models'), /Mistakes in a model-router\.json file, left out until they are corrected: your model-router\.json is not a JSON object, so none of it is used\./)
+  assert.match(await run('models'), says)
+  assert.match(await session({ files: { 'home/.claude/model-router.json/a': '' } }).run('models'), says, 'a folder')
+  const locked = session({ files: { 'home/.claude/model-router.json': '{}' } })
+  locked.$.fs.read = async (path: string) => { if (path.endsWith('model-router.json')) throw new Error('EACCES'); return readFileSync(path, 'utf8') }
+  assert.match(await locked.run('models'), says, 'one of another owner')
+  assert.doesNotMatch(await session().run('models'), /Mistakes/)
+  assert.doesNotMatch(await session({ files: { 'home/.claude/model-router.json': ' \n' } }).run('models'), /Mistakes/)
+})
+
+test('models says so where no workflow agent can start on the model a variable gives them', async () => {
+  const { run } = session({ options: { max_tier: 'sonnet' }, env: { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: 'opus' } })
+  assert.match(await run('models'), /\n\nNo workflow agent can start: CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on opus, above the max_tier you set \(sonnet\)/)
+  assert.equal(JSON.parse(await run('models --json')).workflow_model, 'opus')
+})
+
+test('models names an option with a value Claude Code put the default in place of', async () => {
+  // The mod gets the default and not what the person wrote.
+  const { run } = session({ options: { max_tier: 'none', min_tier: 'opus' }, settings: { user: { pluginConfigs: { 'model-router@market': { options: { max_tier: 'Sonnet', min_tier: 'opus' } } } } } })
+  const wrong = 'max_tier is "Sonnet" and takes only none, haiku, sonnet, opus and fable, so it counts as none'
+  assert.ok((await run('models')).endsWith(`\n\nMistakes in Model Router's options: ${wrong}.`))
+  assert.deepEqual(JSON.parse(await run('models --json')).option_problems, [wrong])
+  // A project can't set one.
+  const { run: other } = session({ settings: { project: { pluginConfigs: { 'model-router@market': { options: { max_tier: 'Sonnet' } } } } } })
+  assert.doesNotMatch(await other('models'), /Mistakes/)
 })
 
 test('a reset the store did not take says so', async () => {
   const { $, run, store } = session()
-  await store.set('health', { haiku: { ranAs: 'claude-haiku-5-5' } })
+  await store.set('health', { [USUAL]: { haiku: { ranAs: 'claude-haiku-5-5' } } })
   $.store = { ...store, set: async () => ({ isSet: false, version: 1 }) }
   assert.match(await run('models reset'), /^What earlier runs showed could not be cleared/)
 })
 
 test("models lists what a project's files asked for in vain, and the files a newer release wrote", async () => {
   const { run, store } = session({ files: { 'home/.claude/model-router.json': { schema: 99 }, 'repo/.claude/model-router.json': { schema: 1 } } })
-  await store.set(dayOf(Date.now()), called(NO_DAY, { agent: 'lab:one', level: 'lookup', changed: false, held: 'weaker than the call' }))
-  await store.set(dayOf(Date.now() - 8 * DAY), called(NO_DAY, { agent: 'lab:old', level: 'lookup', changed: false, held: 'weaker than the call' }))
+  const now = Date.now()
+  for (const [back, held] of [[0, { 'lab:one': 'weaker than the call' }], [2, { 'lab:one': 'an older reason', 'lab:two': 'weaker than the call' }], [8, { 'lab:old': 'weaker than the call' }]] as const) {
+    await store.set(dayOf(now, back), { ...NO_DAY, held })
+  }
   const { held_back: held, newer_config: newer } = JSON.parse(await run('models --json'))
-  assert.deepEqual(held.map((one: any) => one.name), ['lab:one'])
+  assert.deepEqual(held.map((one: any) => [one.name, one.reason]), [['lab:one', 'weaker than the call'], ['lab:two', 'weaker than the call']])
   assert.deepEqual(newer, ['your model-router.json'])
   assert.match(await run('models twice'), /Ignored twice: models takes only reset and --json\.$/)
 })
@@ -247,7 +283,27 @@ test('explain says what a call would run on, by its agent, model and effort', as
   const named = JSON.parse(await run('explain --model opus --effort high --json'))
   assert.deepEqual([named.schema, named.agent, named.action, named.model, named.effort], ['model-router.explain/1', 'general-purpose', 'rewrite', 'sonnet', null], 'the effort it names stands')
   assert.match(await run('explain why --model'), /Ignored why --model: explain takes only --agent, --model, --effort \(low, medium, high, xhigh, max\) and --json\.$/)
+  assert.match(await run('explain --effort high'), /, at the effort the call names\./)
   assert.match(await run('explain --effort hihg'), /^`general-purpose` runs on \*\*sonnet\*\*, at the effort Claude Code sets\.[^]*\n\nIgnored --effort hihg: /)
+})
+
+test('explain takes an agent\'s name with blanks in quotes, and no flag for the value of another', async () => {
+  const { run, live } = session({ files: { 'home/.claude/model-router.json': { agents: { 'My Reviewer': { model: 'haiku' } } } } })
+  live.offers.set('My Reviewer', { source: 'built-in', description: '', plugin: 'engine' })
+  for (const typed of ['--agent "My Reviewer"', "--agent 'My Reviewer'", '--agent="My Reviewer"', '--model fable --agent  "My Reviewer" --effort high']) {
+    const { agent_known: isKnown, model, ignored } = JSON.parse(await run(`explain ${typed} --json`))
+    assert.deepEqual([isKnown, model, ignored], [true, 'haiku', undefined], typed)
+  }
+  assert.match(await run('explain --agent --model opus'), /^`general-purpose` runs on \*\*opus\*\*[^]*\n\nIgnored --agent: explain takes only /)
+  assert.match(await run('explain --agent=--model'), /\n\nIgnored --agent --model: explain takes only /)
+  assert.match(await run('explain --agent "My Reviewer'), /\n\nIgnored Reviewer: /, 'a quote left open is a letter')
+})
+
+test('with --json too, a word that is not taken is named, so that a script sees its typing mistake', async () => {
+  const { run } = session()
+  const ignored = async (words: string): Promise<unknown> => JSON.parse(await run(words)).ignored
+  assert.deepEqual([await ignored('usage lots --json'), await ignored('models foo --json'), await ignored('explain --effort hihg what? --json')], [['lots'], ['foo'], ['not a plain name', '--effort', 'hihg']])
+  assert.deepEqual([await ignored('usage 7 --json'), await ignored('models reset --json'), await ignored('explain --effort high --json')], [undefined, undefined, undefined])
 })
 
 test("the policy has the level table and what an unnamed call to each of Claude Code's agents, the plugin's and each ruled one runs on", async () => {
@@ -263,7 +319,7 @@ test("the policy has the level table and what an unnamed call to each of Claude 
 
 test('the routes and an app\'s line are drawn after the hook, once for all that asked meanwhile, and a terminal gets no line', async () => {
   const { $, rest, live, desk, did, store } = session({ options: { max_tier: 'opus' } })
-  await store.set('health', { sonnet: { fails: 2, until: Date.now() + DAY / 2, why: 'not_found_error' } })
+  await store.set('health', { [USUAL]: { sonnet: { fails: 2, until: Date.now() + DAY / 2, why: 'not_found_error' } } })
   $.session.surfaces = async () => ['desktop']
   for (let at = 0; at < 60; at++) desk.routes.set(`toolu_${at}`, { model: 'sonnet' })
   refresh($, live, desk)

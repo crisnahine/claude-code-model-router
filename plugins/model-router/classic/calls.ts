@@ -1,11 +1,11 @@
 // An Agent call: its model and effort as it starts, and what its result or its failure shows of the models.
 import { offerAfter, swapped } from '../hooks/core/after'
 import { counted, owed } from '../hooks/core/book'
-import { isChanged, meantOf, routeCall, runOf, taskOf } from '../hooks/core/call'
+import { isChanged, markedRedo, meantOf, routeCall, runOf, taskOf } from '../hooks/core/call'
 import type { Call, Routed } from '../hooks/core/call'
 import { blind, isFork } from '../hooks/core/claude'
 import { VARIABLE } from '../hooks/core/limits'
-import { ended, failed, isModelError, lastRun, ran, reported, requested, started, switched } from '../hooks/core/records'
+import { ended, failed, isModelError, lastRun, markedAt, marksAt, ran, reported, requested, sentFor, started, switched } from '../hooks/core/records'
 import type { Runs } from '../hooks/core/records'
 import { forkHeld } from '../hooks/core/route'
 import type { Setup } from '../hooks/core/setup'
@@ -75,13 +75,14 @@ export async function beforeAgent(hook: Hook): Promise<Answer> {
     const now = { ...seen(hook, was), book: counted(was.book, isChanged(decision), !!decision.escalatedFrom) }
     if (answer?.deny !== undefined) return now
     const { name, model, effort } = toolInput
-    const sent = { ...meantOf(setup, route, (updated ?? toolInput).model), was: decision.was, given: { subagent_type: call.agent, name, ...(model ? { model } : {}), ...(effort ? { effort } : {}) } }
+    const given = { subagent_type: call.agent, name, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(markedRedo(toolInput) ? { description: 'Redo:' } : {}) }
+    const sent = { ...meantOf(setup, route, (updated ?? toolInput).model), was: decision.was, given, ...(answer?.note ? { note: answer.note } : {}) }
     // The agent's id is known once the call answers; until then its run goes by the call's.
     const runs = isFork(call.agent, call.definition) ? now.book.runs : started(now.book.runs, id, { ...run, task: taskOf(call.agent, toolInput) })
     return { ...now, book: { ...now.book, runs }, sent: kept(now.sent, id, sent) }
   })
   if (answer?.deny !== undefined) return { deny: answer.deny }
-  return { ...(updated ? { updated } : {}), ...(answer?.note ? { said: [answer.note] } : {}) }
+  return updated ? { updated } : {}
 }
 
 /** The run on record under the call's id goes on under the agent's, and ends where the agent has stopped. */
@@ -94,11 +95,11 @@ function settle(runs: Runs, call: string, agentId: string, end: End | undefined,
 }
 
 /** What the model an agent ran on shows of the one it was meant for. */
-async function judge({ store, now }: Hook, { setup }: Look, sent: Sent, ranAs: string): Promise<void> {
+async function judge({ store, now }: Hook, { setup, server }: Look, sent: Sent, ranAs: string): Promise<void> {
   const family = setup.reg.family(ranAs, false)
   if (!sent.asked || !family || setup.isTheirs(sent.asked)) return
   await store.editShared(shared => {
-    const marks = ran(shared.marks, sent, ranAs, family, now)
+    const marks = markedAt(shared.marks, server, was => ran(was, sent, ranAs, family, now))
     return marks === shared.marks ? shared : { ...shared, marks }
   })
 }
@@ -108,9 +109,11 @@ async function offered(hook: Hook, found: Look, { asked, version, given }: Sent,
   if (!asked || version || !isModelError(error)) return []
   // A project's settings can name a model that isn't there, which says nothing of the family elsewhere.
   const isTheirs = found.setup.isTheirs(asked)
-  const { marks } = isTheirs ? found : await hook.store.editShared(was => ({ ...was, marks: failed(was.marks, asked, error, hook.now) }))
+  const { server } = found
+  const marks = isTheirs ? found.marks
+    : marksAt((await hook.store.editShared(was => ({ ...was, marks: markedAt(was.marks, server, marks => failed(marks, asked, error, hook.now)) }))).marks, server)
   const { model: _model, effort: _effort, ...rest } = toolInput
-  const offer = offerAfter(withMarks(found, marks, hook.now), await callOf(hook, found, { ...rest, ...given }), asked, !isTheirs && (marks[asked]?.fails ?? 0) >= 2)
+  const offer = offerAfter(withMarks(found, marks, hook.now), await callOf(hook, found, { ...given, ...rest }), asked)
   return offer ? [offer] : []
 }
 
@@ -124,7 +127,7 @@ export async function afterAgent(hook: Hook): Promise<Answer> {
   const sent = found.session.sent[call]
   const models = switched(Array.isArray(result.modelsUsed) ? result.modelsUsed : [])
   const ranAs = typeof result.resolvedModel === 'string' ? result.resolvedModel : undefined
-  const own = models.length ? [swapped(models)] : []
+  const own = [...(models.length ? [swapped(models)] : []), ...(sent?.note ? [sent.note] : [])]
   const isBack = result.status === 'completed'
   if (sent && ranAs && isBack && !models.length) await judge(hook, found, sent, ranAs)
   const isMate = result.status === 'teammate_spawned'
@@ -139,7 +142,7 @@ export async function afterAgent(hook: Hook): Promise<Answer> {
     said = done.said
     const mates = isMate ? kept(was.mates, agentId, { type, isWorking: !!was.mates[agentId]?.isWorking }) : was.mates
     // One in the background answers before its first request, so its report shows whether its model works.
-    return { ...seen(hook, was), sent: sent && result.status === 'async_launched' ? kept(rest, call, { ...sent, ...(ranAs ? { ranAs } : {}) }) : rest, mates, book: done.book }
+    return { ...seen(hook, was), sent: sent && result.status === 'async_launched' ? kept(rest, call, { ...sent, agentId, ...(ranAs ? { ranAs } : {}) }) : rest, mates, book: done.book }
   })
   return { said: [...own, ...said] }
 }
@@ -161,17 +164,19 @@ export async function afterFailure(hook: Hook): Promise<Answer> {
 export async function afterReport(hook: Hook, found: Look, text: string): Promise<string[]> {
   const report = reported(text)
   if (!report) return []
-  const { agentId, call, isDone, error } = report
+  const { isDone, error } = report
+  const call = sentFor(report, Object.entries(found.session.sent).map(([id, { agentId, given }]) => [id, { agentId, name: given.name }])) ?? ''
+  const { sent: { [call]: sent }, ends } = found.session
+  const agentId = sent?.agentId ?? report.agent
   await hook.store.edit(was => {
-    const { [call]: _, ...sent } = was.sent
+    const { [call]: _, ...rest } = was.sent
     // SubagentStop doesn't come for one that failed or was stopped, so nothing else ends its run.
     const runs = isDone ? was.book.runs : ended(was.book.runs, agentId, hook.now, false)
-    return { ...was, sent, book: { ...was.book, runs } }
+    return { ...was, sent: rest, book: { ...was.book, runs } }
   })
-  const { sent: { [call]: sent }, ends: { [agentId]: end } } = found.session
   if (!sent) return []
   if (error !== null) return offered(hook, found, sent, {}, error)
-  if (isDone && sent.ranAs && end?.answered !== false) await judge(hook, found, sent, sent.ranAs)
+  if (isDone && sent.ranAs && ends[agentId]?.answered !== false) await judge(hook, found, sent, sent.ranAs)
   return []
 }
 

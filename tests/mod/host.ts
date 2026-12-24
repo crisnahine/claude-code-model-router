@@ -3,8 +3,10 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, lstatSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve, win32 } from 'node:path'
 import { SLOWDOWN } from './load.ts'
+
+const { slashed } = await import('../../plugins/model-router/hooks/core/world.ts')
 
 const PLUGIN = resolve(import.meta.dirname, '../../plugins/model-router')
 
@@ -70,26 +72,42 @@ export function watched(of: any): { $: any; rest: () => Promise<void> } {
   return { $: new Proxy(of, { get: (_, space: string) => (of[space] && typeof of[space] === 'object' ? inside(space) : of[space]) }), rest }
 }
 
-export function host({ files = {}, at = 'repo', env = {}, settings = {}, git = true, theirs = false }:
-  { files?: Record<string, string | object>; at?: string; env?: Record<string, string>; settings?: Record<string, unknown>; git?: boolean; theirs?: boolean } = {}) {
-  const top = realpathSync(mkdtempSync(join(tmpdir(), 'mr-host-')))
-  made.push(top)
-  const write = (path: string, text: string | object): void => {
-    mkdirSync(dirname(join(top, path)), { recursive: true })
-    writeFileSync(join(top, path), typeof text === 'string' ? text : JSON.stringify(text))
+/** How a Windows machine spells the folder that a test's files lie in: as the session was started there, as Git answers, and where Claude Code
+ *  says that a path leads, null for one it leaves as it was asked. */
+export type Windows = { session: string; git: string; real: string | null }
+const [LONG, SHORT, GITS] = ['C:\\Users\\runneradmin\\w', 'C:\\Users\\RUNNER~1\\w', 'C:/Users/runneradmin/w']
+export const WINDOWS: readonly Windows[] = [{ session: LONG, git: GITS, real: LONG }, { session: 'c:\\users\\RunnerAdmin\\W', git: GITS, real: null }, { session: SHORT, git: GITS, real: null }, { session: SHORT, git: GITS, real: LONG }]
+const SPELLED = /^c:\/users\/(?:runner~1|runneradmin)\/w(?=\/|$)/i
+
+export function host({ files = {}, at = 'repo', env = {}, settings = {}, git = true, theirs = false, windows }:
+  { files?: Record<string, string | object>; at?: string; env?: Record<string, string>; settings?: Record<string, unknown>; git?: boolean; theirs?: boolean; windows?: Windows } = {}) {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'mr-host-')))
+  made.push(base)
+  const top = windows?.session ?? base
+  /** Where a path that the mod or Claude Code names lies on this machine. */
+  const disk = (path: string): string => {
+    if (!windows || path.startsWith(PLUGIN)) return path
+    if (!SPELLED.test(slashed(path))) throw new Error(`the look at ${path} failed: ENOENT`)
+    return join(base, slashed(path).replace(SPELLED, ''))
   }
-  mkdirSync(join(top, 'home/.claude'), { recursive: true })
-  mkdirSync(join(top, at), { recursive: true })
-  if (git) execFileSync('git', ['init', '-q', join(top, 'repo')])
+  const place = (path: string): string => (windows ? win32 : { join }).join(top, path)
+  const landed = (path: string): string => (!windows ? realpathSync(path) : windows.real ? win32.join(windows.real, realpathSync(disk(path)).slice(base.length)) : win32.resolve(path))
+  const write = (path: string, text: string | object): void => {
+    mkdirSync(dirname(join(base, path)), { recursive: true })
+    writeFileSync(join(base, path), typeof text === 'string' ? text : JSON.stringify(text))
+  }
+  mkdirSync(join(base, 'home/.claude'), { recursive: true })
+  mkdirSync(join(base, at), { recursive: true })
+  if (git) execFileSync('git', ['init', '-q', join(base, 'repo')])
   for (const [path, text] of Object.entries(files)) write(path, text)
   const reads: string[] = []
   const store = table()
   const info = (path: string, resolved = false) => {
-    const [own, led] = [lstatSync(path), statSync(path)]
+    const [own, led] = [lstatSync(disk(path)), statSync(disk(path))]
     return { kind: led.isFile() ? 'file' : led.isDirectory() ? 'dir' : 'other', size: led.isFile() ? led.size : 0, mtimeMs: led.mtimeMs, isLink: own.isSymbolicLink(),
-      ...(resolved ? { realPath: realpathSync(path) } : {}) }
+      ...(resolved ? { realPath: landed(path) } : {}) }
   }
-  const variables: Record<string, string> = { HOME: join(top, 'home'), ...env }
+  const variables: Record<string, string> = { [windows ? 'USERPROFILE' : 'HOME']: place('home'), ...env }
   const $: any = {
     plugin: { root: PLUGIN },
     clock: { after: (ms: number, run: () => void) => { const id = setTimeout(run, ms); return { cancel: () => clearTimeout(id) } }, sleep: (ms: number) => new Promise<void>(done => setTimeout(done, ms)) },
@@ -98,8 +116,8 @@ export function host({ files = {}, at = 'repo', env = {}, settings = {}, git = t
       if (settings[source] instanceof Error) throw settings[source]
       return settings[source] ?? {}
     } },
-    session: { root: async () => join(top, at), info: async () => ({ transcriptPath: '', platform: 'macos' }), version: async () => ({ version: '2.1.357' }) },
-    vcs: { detect: async () => (git ? { vcs: 'git', root: join(top, 'repo'), mainRoot: join(top, 'repo') } : null) },
+    session: { root: async () => place(at), info: async () => ({ transcriptPath: '', platform: windows ? 'windows' : 'macos' }), version: async () => ({ version: '2.1.357' }) },
+    vcs: { detect: async () => (git ? { vcs: 'git', root: place('repo'), mainRoot: place('repo') } : null) },
     state: { get: async () => ({ value: undefined }) },
     process: { run: async (argv: string[]) => ({ exitCode: argv[0] === 'git' && !theirs ? 0 : 128, stdout: '', stderr: '' }) },
     store,
@@ -107,14 +125,14 @@ export function host({ files = {}, at = 'repo', env = {}, settings = {}, git = t
       stat: async (path: string, how?: { resolve?: boolean }) => info(path, how?.resolve),
       read: async (path: string, range?: { offset: number; length: number }) => {
         reads.push(path)
-        const bytes = readFileSync(path)
+        const bytes = readFileSync(disk(path))
         return (range ? bytes.subarray(range.offset, range.offset + range.length) : bytes).toString('utf8')
       },
-      list: async (path: string) => readdirSync(path, { withFileTypes: true }).map(entry => ({ name: entry.name,
+      list: async (path: string) => readdirSync(disk(path), { withFileTypes: true }).map(entry => ({ name: entry.name,
         ...(entry.isSymbolicLink() ? { kind: 'other', size: 0, mtimeMs: 0, isLink: true } : { ...info(join(path, entry.name)), isLink: false }) })),
     },
   }
-  return { $, top, write, reads, store, variables, settings }
+  return { $, top, base, disk, write, reads, store, variables, settings }
 }
 
 /** A person at the prompt of a `host` session on `model`: what the mod can show, ask and run there, and all it did. `answers` are the

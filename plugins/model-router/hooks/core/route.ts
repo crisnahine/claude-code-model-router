@@ -1,11 +1,16 @@
 // Where a call runs: the whole decision, from the facts an adapter gathered to the answer it acts on.
-import { authored, blind, claudeRuns, isFork, isShut, placed, ranOn, runsAs, SESSION, surely, takesVariable, unmoved, unplacedDefault, unseen } from './claude'
+import { authored, blind, claudeRuns, isFork, isShut, movedKey, placed, ranOn, runsAs, SESSION, surely, surelyDecided, takesVariable, unmoved, unplacedDefault, unseen } from './claude'
 import { blank, boundText, denied, FORCE, rankIt, sessionLine, unreadLine, VARIABLE, WORKFLOW } from './limits'
 import { canLeave, exactly, leftAlone, pickFor, shown } from './pick'
 import { agentName, given, OPTIONS, plain } from './text'
 import type { Because, Case, Decision } from './types'
 
-export const decide = (call: Case): Decision => freed(decided(call), call)
+export function decide(call: Case): Decision {
+  const { facts, reg, settings } = call
+  const out = freed(decided(call), call)
+  const isPassed = settings.mode === 'auto' && out.action !== 'deny' && reg.data.rules.get(facts.agent)?.route === false && !leftAlone(facts, reg)
+  return isPassed ? { ...out, reason: `${out.reason}; your rule's route: false doesn't count for an agent whose file is a project's` } : out
+}
 
 /** With no max_tier and no min_tier a call goes on as it came wherever Claude Code would start it, but where a project's files would raise it past
  *  the bound or may name a model nobody can rank. */
@@ -117,6 +122,17 @@ const forked = (out: Decision): Decision => ({ ...out, action: 'rewrite', effort
   `${out.reason}; a fork runs on its conversation's model, and the call names ${out.model} for a file named fork Claude Code may load `
   + 'in its place' })
 
+/** With no limit, whether Claude Code runs the call on `model` by itself and an alias of that family on it could run another version: on its
+ *  conversation's own model, on the session's family by the user's variable, or by a name that the user points at another family. */
+function keepsVersion(out: Decision, { facts, reg, settings }: Case, model: string): boolean {
+  if (claudeRuns(reg, facts, settings, null) === SESSION) return model === facts.parent
+  const found = surelyDecided(reg, facts, settings, null)
+  if (!found || found.ran !== model || out.source === 'rule' || (facts.projectPins.has(VARIABLE) && found.name === settings.subagentModel)) return false
+  const isMoved = reg.family(found.name) !== model && facts.definition?.source !== 'project'
+    && ![facts, facts.byVariable].some(({ projectMoves }) => projectMoves.has(movedKey(reg, found.name)))
+  return isMoved || (model === facts.parent && takesVariable(reg, facts))
+}
+
 /** The answer with a model on the call where `needsModel`, at or inside every known limit: the model it runs on, else the pick for an agent
  *  with no model, else a refusal. With no limit, a call on its conversation's own model stays as it came, so it
  *  keeps that model's version. */
@@ -129,11 +145,10 @@ function namedOnCall(out: Decision, call: Case): Decision {
   const limited = !!(settings.cap || settings.floor)
   if (within(call, out, model)) {
     if (!(out.action === 'rewrite' && out.model)) {
-      if (!limited && !fork && !out.version && !blind(definition) && model === facts.parent
-        && claudeRuns(reg, facts, settings, null) === SESSION) return out
+      if (!limited && !fork && !out.version && !blind(definition) && keepsVersion(out, call, model)) return out
       // The exact ID that would have run stays for the mod to send: the one the pick has, else the variable's where that decides.
       const set = out.source !== 'rule' && takesVariable(reg, facts) ? settings.subagentModel : null
-      const exact = out.version || exactly(reg, facts, [set], model, settings.cap ?? out.bound ?? facts.bound)
+      const exact = out.version || exactly(reg, facts, [set], model, settings.cap ?? out.bound ?? facts.bound, settings.floor)
       out = { ...out, action: 'rewrite', model, noModel: false, source: out.source || 'router', version: blind(definition) ? null : exact,
         reason: `${out.reason}; the router writes ${model} on the call` }
     }

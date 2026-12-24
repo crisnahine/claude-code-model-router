@@ -11,8 +11,8 @@ const PRINCIPLE = 'For AI models, clear instructions are the exact key to unlock
 
 const CHECK = 'A change to code that can be run or type-checked counts as done only once a real check that exercises it has run and passed: the '
   + "project's tests or type checker, or the changed command itself. A build or a syntax check alone, or a check command that failed to start, is not such a check. "
-  + "If only the project's declared dependencies are missing, install them from its lockfile with its own package manager, never with sudo or the system's, unless told not to. "
-  + 'Where no real check can run here, the report says which check did not run and why, and does not call the change done.'
+  + "Installing packages runs their own scripts, so install missing dependencies only where the brief or the project's instructions say to. "
+  + 'Where no real check can run here, the report says which check did not run and why, with the command that installs what is missing, and does not call the change done.'
 const ASSUMED = `${PRINCIPLE} The report says what was assumed where the brief left a choice open, so the next brief can settle it.`
 
 /** What an agent is told as it starts; the plugin's own agents have it in their files. */
@@ -52,8 +52,9 @@ export function notices(setup: Setup, theirs: Theirs, holdsSteps = true): string
       + 'how to choose one. Unset it to let each agent run on the model that fits its work.')
   }
   if (workflowModel) {
-    found.push(`CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on ${named(workflowModel, 'one model')}, whatever model its script names. The router `
-      + 'refuses each one if that model is outside your limits.')
+    found.push(`CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on ${named(workflowModel, 'one model')}, whatever model its script names.${!(cap || floor) ? ''
+      : holdsSteps ? ' The router refuses each one if that model is outside your limits, unless managed settings set it.'
+        : " No settings hook hears such an agent start, so your limits don't hold it here: unset the variable, or set it to a model inside them."}`)
   }
   if (!cap) return found
   /** Whether `model` runs above the cap, and the lists let Claude Code run it. With `moves`, as a fallbackModel chain does, Claude

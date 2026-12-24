@@ -1,17 +1,16 @@
 // What agents change in the project and what checks it: the files a tool or an agent's shell wrote, and the check commands that ran.
 import type { EngineInterface } from 'claude-code'
-import { backgroundOf, hasPassed, isOpen, neverRan, runsCheck } from '../core/checks'
+import { backgroundOf, checkIn, hasPassed, isCheckAnyway, isOpen, neverRan } from '../core/checks'
 import { byShell, checked, edited, EDITS, isCode, isMemory, isNamed, isWork, LOOKS, SHELLS, unsettled, wrote } from '../core/work'
 import type { Changed } from '../core/work'
-import { slashed } from '../core/world'
+import { isSame, joined, pathIn, slashed, under } from '../core/world'
 import { edit, loopOf, remember, switches } from './live'
 import type { Doing, Live, Loop } from './live'
-import { homes } from './machine'
+import { homes, landed } from './machine'
 import type { Answered } from './results'
 
 const MOST = 200 // changed files looked at after one shell call
 const GIT_MS = 4000
-const COMMITS = /\bcommit\b/
 
 type Done = Answered & { isReadOnly?: true }
 type Ran = { tool: string; agentId?: string; command?: unknown; path?: unknown }
@@ -28,14 +27,15 @@ export async function whileUnderWay<T>(live: Live, ran: Ran, run: (ran: Ran) => 
   }
 }
 
-async function realOf($: EngineInterface, path: string): Promise<string> {
-  return $.fs.stat(path, { resolve: true }).then(({ realPath }) => slashed(realPath ?? path), () => slashed(path))
+/** The file a tool call names, with links followed. */
+async function fileAt($: EngineInterface, path: string): Promise<string> {
+  return landed($, pathIn(slashed(await $.session.root()), path))
 }
 
 /** The working copy that holds `path` and its repository's main one, with links followed. */
 async function copyAt($: EngineInterface, path: string): Promise<{ root: string; main: string | null } | null> {
   const copy = await $.vcs.detect({ path }).catch(() => null)
-  return copy && { root: await realOf($, copy.root), main: copy.mainRoot && await realOf($, copy.mainRoot) }
+  return copy && { root: await landed($, copy.root), main: copy.mainRoot && await landed($, copy.mainRoot) }
 }
 
 /** Where a call works. `root` is the project's: its working copy's, else the folder the session started in. `own` is the copy the call
@@ -46,45 +46,61 @@ async function placeOf($: EngineInterface, agentId: string | undefined): Promise
   const cwd = agentId === undefined ? start : await $.session.cwd()
   const copy = await copyAt($, start)
   const other = cwd === start ? null : await copyAt($, cwd)
-  const root = copy?.root ?? await realOf($, start)
-  const own = other?.main && other.main === copy?.main ? other.root : root
-  return { root: own.startsWith(`${root}/`) ? root : own, own, isCopy: !!copy, isApart: own !== root }
+  const root = copy?.root ?? await landed($, start)
+  const isApart = !!other?.main && !!copy?.main && isSame(other.main, copy.main) && !isSame(other.root, root)
+  const own = isApart ? other.root : root
+  return { root: under(own, root) === null ? own : root, own, isCopy: !!copy, isApart }
+}
+
+/** Keeps when an agent changed code with its run as well: the record stays behind where the conversation is cleared before that run ends. */
+const changedCode = (loop: Loop, at: number, copy: string | undefined): Loop => Object.assign(loop, copy === undefined ? { codeAt: at } : { apart: { copy, at } })
+
+/** A check that started at `startedAt` settles what it covers: all of the project, or what was changed in `copy`, a worktree of an agent's own. */
+function settle($: EngineInterface, live: Live, startedAt: number, copy: string | undefined): Promise<void> {
+  for (const loop of live.loops.values()) if (copy !== undefined && loop.apart?.copy === copy && loop.apart.at <= startedAt) loop.apart = undefined
+  return edit($, live, book => ({ ...book, work: checked(book.work, startedAt, copy) }))
 }
 
 async function afterEdit($: EngineInterface, live: Live, path: string, agentId: string | undefined): Promise<void> {
   const now = Date.now()
-  const [{ root, own, isApart }, full, { mtimeMs }] = await Promise.all([placeOf($, agentId), realOf($, path), $.fs.stat(path)])
-  if (!full.startsWith(`${root}/`) || isMemory(full.slice(root.length))) return
-  const file = full.slice(root.length + 1)
+  const [{ root, own, isApart }, full] = await Promise.all([placeOf($, agentId), fileAt($, path)])
+  const [file, { mtimeMs }] = [under(full, root), await $.fs.stat(full)]
+  if (!file || isMemory(file)) return
   const copy = isApart && isCode(file) ? own : undefined
-  if (agentId !== undefined) Object.assign(loopOf(live, agentId), { hasChanged: true, ...(copy ? { apart: copy } : {}) })
+  if (agentId !== undefined) {
+    const loop = loopOf(live, agentId)
+    loop.hasChanged = true
+    if (isCode(file)) changedCode(loop, now, copy)
+  }
   await edit($, live, book => {
     const work = wrote(book.work, file, mtimeMs, now, agentId !== undefined && !isApart)
     return { ...book, work: copy ? edited(work, now, copy) : work }
   })
 }
 
-/** The files that commits since `since` hold: a command that commits what it wrote leaves Git nothing to list as changed. */
+/** The files that commits since `since` hold: a command that commits what it wrote, as a script or a cherry-pick can too, leaves Git nothing to
+ *  list as changed. */
 async function committedIn($: EngineInterface, own: string, since: number): Promise<string[]> {
   const argv = ['git', '-C', own, 'log', `--max-age=${Math.floor(since / 1000)}`, '--no-show-signature', '--name-only', '--format=', '-z']
   return (await $.process.run(argv, { timeoutMs: GIT_MS })).stdout.split('\0').filter(Boolean)
 }
 
-/** The files of the working copy `own` that a command run since `since` can have changed, up to `MOST`, by their paths under `root`. Git
- *  gives a folder it tracks nothing of as one entry, so its files are looked up. */
-async function changedIn($: EngineInterface, { root, own }: Place, line: string, since: number): Promise<Changed[]> {
-  const [{ changes = [] }, commits] = await Promise.all([$.vcs.status({ path: own }), COMMITS.test(line) ? committedIn($, own, since).catch(() => []) : []])
+/** The files of the working copy `own` that a command run since `since` can have changed, up to `MOST` with code first, by their paths under
+ *  `root`. Git gives a folder it tracks nothing of as one entry, so its files are looked up. */
+async function changedIn($: EngineInterface, { root, own }: Place, since: number): Promise<Changed[]> {
+  const [{ changes = [] }, commits] = await Promise.all([$.vcs.status({ path: own }), committedIn($, own, since).catch(() => [])])
   let left = MOST
   type Found = Changed & { isNew: boolean }
-  const under = async (folder: string): Promise<Found[]> => {
-    const entries = left > 0 && isWork(folder, true) ? await $.fs.list(`${own}/${folder}`).catch(() => []) : []
+  const filesIn = async (folder: string): Promise<Found[]> => {
+    const entries = left > 0 && isWork(folder, true) ? await $.fs.list(joined(own, folder)).catch(() => []) : []
     left -= entries.length
-    return (await Promise.all(entries.map(({ name, kind, isLink, mtimeMs }) => (kind === 'dir' && !isLink ? under(`${folder}/${name}`) : [{ path: `${folder}/${name}`, mtime: mtimeMs, isNew: true }])))).flat()
+    return (await Promise.all(entries.map(({ name, kind, isLink, mtimeMs }) => (kind === 'dir' && !isLink ? filesIn(`${folder}/${name}`) : [{ path: `${folder}/${name}`, mtime: mtimeMs, isNew: true }])))).flat()
   }
-  const listed = [...changes.filter(({ state }) => state !== 'deleted'), ...commits.map(path => ({ path, state: 'modified' }))].slice(0, MOST)
-  const found = await Promise.all(listed.map(async ({ path, state }) =>
-    (path.endsWith('/') ? under(path.slice(0, -1)) : [{ path, mtime: await $.fs.stat(`${own}/${path}`).then(({ mtimeMs }) => mtimeMs, () => 0), isNew: state === 'untracked' }])))
-  return found.flat().filter(({ path, isNew }) => isWork(path, isNew)).map(({ path, mtime }) => ({ path: `${own}/${path}`.slice(root.length + 1), mtime }))
+  const listed = [...changes.filter(({ state }) => state !== 'deleted'), ...commits.map(path => ({ path, state: 'modified' }))].filter(({ path, state }) => isWork(path, state === 'untracked'))
+  const isLast = ({ path }: { path: string }): number => Number(!isCode(path) && !path.endsWith('/'))
+  const found = await Promise.all(listed.sort((a, b) => isLast(a) - isLast(b)).slice(0, MOST).map(async ({ path, state }) =>
+    (path.endsWith('/') ? filesIn(path.slice(0, -1)) : [{ path, mtime: await $.fs.stat(joined(own, path)).then(({ mtimeMs }) => mtimeMs, () => 0), isNew: state === 'untracked' }])))
+  return found.flat().filter(({ path, isNew }) => isWork(path, isNew)).map(({ path, mtime }) => ({ path: under(joined(own, path), root)!, mtime }))
 }
 
 async function afterShell($: EngineInterface, live: Live, { tool, command, agentId }: Ran, { text = '', isError, isReadOnly }: Done, startedAt: number): Promise<void> {
@@ -95,21 +111,23 @@ async function afterShell($: EngineInterface, live: Live, { tool, command, agent
   const [cwd, { home }] = await Promise.all([$.session.cwd(), homes($)])
   const { work } = live.book
   const byShells = [...live.byShells].filter(([, at]) => at > (work.settled ?? 0)).map(([path]) => path)
-  const early = await Promise.all([...live.early].filter(([, at]) => at > (work.settled ?? 0)).map(([path]) => realOf($, path)))
-  const changed = new Set([...[...unsettled(work), ...byShells].map(path => `${root}/${path}`), ...early])
-  const isCheck = runsCheck(line, { cwd: slashed(cwd), root, home, changed }, tool === 'Bash') && !neverRan(text)
+  const early = await Promise.all([...live.early].filter(([, at]) => at > (work.settled ?? 0)).map(([path]) => fileAt($, path)))
+  const changed = new Set([...[...unsettled(work), ...byShells].map(path => joined(root, path)), ...early])
+  const where = { cwd: slashed(cwd), root, home, changed }
+  const check = checkIn(line, where, tool === 'Bash')
+  const isCheck = check !== null && !neverRan(check, text, isError)
   const copy = isApart ? own : undefined
   const isMain = agentId === undefined
   // One that failed or still runs for the agent whose work it checks settles nothing, since Claude has only that agent's word on it.
-  if (isCheck && !isMain && loopOf(live, agentId).hasChanged && (isError || isOpen(line, text))) {
+  if (isCheck && !isMain && loopOf(live, agentId).hasChanged && (isError || isOpen(check, text))) {
     const id = backgroundOf(text)
-    if (id) loopOf(live, agentId).checks.set(id, { line, startedAt, copy })
-  } else if (isCheck) await edit($, live, book => ({ ...book, work: checked(book.work, startedAt, copy) }))
+    if (id) loopOf(live, agentId).checks.set(id, { check, startedAt, copy })
+  } else if (isCheck) await settle($, live, startedAt, copy)
   if (isReadOnly || !isCopy || (isMain && ![...live.underWay].some(one => one.agentId !== undefined && one.command !== undefined))) return
-  const files = await changedIn($, place, line, startedAt)
+  const files = await changedIn($, place, startedAt)
   const others = [...live.underWay]
-  const beingWritten = await Promise.all(others.flatMap(({ path }) => (path === undefined ? [] : [realOf($, path)])))
-  const changedNow = byShell(live.book.work, files, startedAt, endedAt).filter(path => !beingWritten.includes(`${root}/${path}`))
+  const beingWritten = await Promise.all(others.flatMap(({ path }) => (path === undefined ? [] : [fileAt($, path)])))
+  const changedNow = byShell(live.book.work, files, startedAt, endedAt).filter(path => !beingWritten.some(one => isSame(one, joined(root, path))))
   if (isMain) {
     // What the main conversation's own command names is no work of the agent whose command runs beside it.
     for (const { path, mtime } of files) if (changedNow.includes(path) && isNamed(line, path)) await edit($, live, book => ({ ...book, work: wrote(book.work, path, mtime, Date.now(), false) }))
@@ -120,18 +138,20 @@ async function afterShell($: EngineInterface, live: Live, { tool, command, agent
   if (!found.length) return
   const loop = loopOf(live, agentId)
   for (const path of found) loop.wrote.add(path)
-  if (isCheck || !found.some(isCode)) return // the report or snapshot a check writes needs no check of its own, nor does a document
-  Object.assign(loop, { hasChanged: true, ...(copy ? { apart: copy } : {}) })
-  for (const path of found) remember(live.byShells, path, Date.now())
-  await edit($, live, book => ({ ...book, work: edited(book.work, Date.now(), copy) }))
+  if ((isCheck && isCheckAnyway(line, where, tool === 'Bash')) || !found.some(isCode)) return // the report or snapshot a check writes needs no check of its own, nor does a document
+  const now = Date.now()
+  loop.hasChanged = true
+  changedCode(loop, now, copy)
+  for (const path of found) remember(live.byShells, path, now)
+  await edit($, live, book => ({ ...book, work: edited(book.work, now, copy) }))
 }
 
 /** An agent looked at something: the end of the output of its own check in the background tells how that went. */
 async function afterLook($: EngineInterface, live: Live, { path, command }: Ran, { text = '' }: Done, { checks }: Loop): Promise<void> {
-  for (const [id, { line, startedAt, copy }] of checks) {
-    if (!String(path ?? command).includes(`${id}.output`) || !hasPassed(line, text)) continue
+  for (const [id, { check, startedAt, copy }] of checks) {
+    if (!String(path ?? command).includes(`${id}.output`) || !hasPassed(check, text)) continue
     checks.delete(id)
-    await edit($, live, book => ({ ...book, work: checked(book.work, startedAt, copy) }))
+    await settle($, live, startedAt, copy)
   }
 }
 

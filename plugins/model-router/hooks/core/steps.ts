@@ -57,7 +57,7 @@ export function holdStep(setup: Setup, { layers, theirs, around }: World, step: 
     const ran = [id, reg.data.aliases.get(id)].map(name => runs.get(name ?? '')).find(found => found) ?? family
     if (fits(ran)) return null
     // One that rests after failed calls comes after the others.
-    const best = (names: string[]): string[] => [true, false].flatMap(isWell => names.filter(name => setup.input.health.healthy(name) === isWell))
+    const best = (names: string[]): string[] => [true, false].flatMap(isWell => names.filter(name => setup.rests(name) !== isWell))
     const inside = tiers.filter(fits)
     // Over the cap, the tiers under the floor come last.
     return under(ran) ? { to: best(inside), isOver: false }

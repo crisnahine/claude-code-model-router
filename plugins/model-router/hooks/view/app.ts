@@ -70,7 +70,7 @@ export function appPane(kit: Kit, shown: Shown, surface: Surface, columns = 48):
   const agents = board?.agents ?? []
   const [spent, rests] = [total(agents, board?.past), resting(shown)]
   const width = Math.round(Math.min(MOST, Math.max(LEAST, (columns - 2 * PADDING) * CELL)) / STEP) * STEP
-  const map = mapOf(ladderOf(view, agents, board?.past), width)
+  const ladder = ladderOf(view, agents, board?.past)
   const said = notices(shown)
   return kit.Box({ flexDirection: 'column', rowGap: 'md', paddingX: PADDING, paddingY: 0.5, children: [
     kit.Box({ flexDirection: 'column', rowGap: TIGHT, children: [
@@ -84,7 +84,8 @@ export function appPane(kit: Kit, shown: Shown, surface: Surface, columns = 48):
         kit.Button({ key: 'route', label: isOff(shown) ? 'Turn routing on' : 'Turn routing off', ...(isOff(shown) ? { variant: 'primary' as const } : {}), onPress: () => shown.acts.route(isOff(shown) ? 'auto' : 'off') }),
       ] }),
     ] }),
-    kit.Svg({ ...map, width: MOST }), // an app shrinks it to the pane's own width, which no count of columns tells to the pixel
+    // An app shrinks the map to the pane's own width, which no count of columns tells to the pixel.
+    ...(ladder.rungs.length ? [kit.Svg({ ...mapOf(ladder, width), width: MOST })] : []),
     ...(said.length ? [kit.Box({ borderStyle: 'round', borderColor: 'warning', paddingX: 1, paddingY: TIGHT, columnGap: 'md', rowGap: TIGHT, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', children: [
       kit.Box({ flexDirection: 'column', flexShrink: 1, children: said.map(text => kit.Text({ wrap: 'wrap', children: text })) }),
       ...(rests.length ? [kit.Button({ key: 'retry', label: `Retry ${rests.join(', ')}`, onPress: shown.acts.retry })] : []),

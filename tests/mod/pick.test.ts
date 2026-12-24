@@ -12,7 +12,7 @@ const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts
 
 type Machine = {
   session?: string | null; parent?: string; effort?: string; asked?: string; options?: object; down?: string[]
-  policy?: object; user?: object; mine?: Record<string, string>; project?: object | null; theirs?: Record<string, string> // each source's settings, and the variables they set
+  policy?: object | null; user?: object; mine?: Record<string, string>; project?: object | null; theirs?: Record<string, string> // each source's settings, and the variables they set
   own?: object; repo?: object // the two model-router.json files
 }
 type Ask = { agent?: string; model?: string; effort?: string; description?: string; kind?: Call['kind']; file?: Partial<NonNullable<Call['definition']>> | null; last?: Call['last'] }
@@ -23,7 +23,7 @@ function call({ session = 'opus', parent, effort, asked, options = {}, down = []
   { agent = 'general-purpose', model, effort: named, description = 'Fix it', kind = 'subagent', file, last = null }: Ask = {}) {
   const world = worldOf({ files: { shipped, user: own, project: repo }, options: { ...options }, env: new Map(Object.entries({ ...mine, ...theirs })), now: 1,
     marks: Object.fromEntries(down.map(name => [name, { fails: 2, until: 9, why: 'model_not_found' }])),
-    settings: { policy, user: { env: mine, ...user }, project: project ? { env: theirs, ...project } : undefined, local: {}, flag: {} } })
+    settings: { policy: policy ?? undefined, user: { env: mine, ...user }, project: project ? { env: theirs, ...project } : undefined, local: {}, flag: {} } })
   const main = session && idOf(session)
   const setup = new Setup(world.from({ parent: parent ? idOf(parent) : main, nested: !!parent, sessionModel: main }))
   const definition = file === null || (kind === 'workflow' && !file) ? null : BUILT_IN.includes(agent) ? { source: 'builtin', name: agent, model: null } : { source: 'user', name: agent, model: null, ...file }
@@ -57,7 +57,11 @@ test('a first run goes where its call, its file or its conversation says, and th
     ['their own words beat the rule', { asked: 'opus', own: { agents: { mine: { model: 'haiku' } } } }, { agent: 'mine', model: 'opus' }, 'opus'],
     ['and a stronger model in the file', { asked: 'haiku' }, { agent: 'mine', model: 'haiku', file: { model: 'opus' } }, 'haiku'],
     ['a rule\'s level lifts what stands under it, with its effort', { own: { agents: { mine: { level: 'complex' } } } }, { agent: 'mine', model: 'haiku' }, 'opus high'],
+    ['but for the effort its file names', { own: { agents: { mine: { level: 'complex' } } } }, { agent: 'mine', file: { effort: 'low' } }, 'opus'],
+    ['and the one a lock sets', { policy: { lockedEffortLevel: 'low' }, own: { agents: { mine: { level: 'complex' } } } }, { agent: 'mine', model: 'haiku' }, 'opus low'],
     ['and leaves what stands above', { own: { agents: { mine: { level: 'standard' } } } }, { agent: 'mine', model: 'opus' }, 'opus'],
+    ['on no name that only a project ranks', { own: { agents: { mine: { level: 'standard' } } }, repo: { models: { titan: { strength: 2.5, cost: 1 } } } }, { agent: 'mine', model: 'haiku' }, 'sonnet medium'],
+    ['nor at the session\'s effort for an agent\'s own agent', { parent: 'opus', effort: 'max', own: { agents: { mine: { level: 'complex' } } } }, { agent: 'mine', model: 'haiku' }, 'opus high'],
     ['a call\'s own effort stays', {}, { model: 'sonnet', effort: 'high' }, 'sonnet'],
     ['the user\'s limits hold a named model', { options: { max_tier: 'sonnet' } }, { model: 'opus' }, 'sonnet'],
     ['and one nobody named', { options: { max_tier: 'sonnet' } }, {}, 'sonnet'],
@@ -75,8 +79,10 @@ test('the built-in Explore finds on Haiku, unless its call names a model, a rule
   assert.equal(at({ own: { agents: { Explore: { model: 'sonnet' } } } }), 'sonnet')
   assert.equal(at({ mine: { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-haiku-4-5' } }), 'opus')
   for (const cloud of ['ANTHROPIC_AWS', 'ANTHROPIC_GOOGLE_CLOUD', 'BEDROCK', 'FOUNDRY', 'MANTLE', 'VERTEX']) assert.equal(at({ mine: { [`CLAUDE_CODE_USE_${cloud}`]: '1' } }), 'opus', cloud)
+  assert.equal(at({ mine: { CLAUDE_CODE_USE_BEDROCK: 'TRUE' } }), 'opus')
   assert.equal(at({ user: { forceLoginMethod: 'gateway' } }), 'opus', 'nor through a Claude apps gateway')
   assert.equal(at({ policy: { forceLoginGatewayUrl: 'https://x.example' } }), 'opus')
+  assert.equal(at({ user: { availableModels: ['sonnet', 'opus'] } }), 'sonnet', 'the next one up where the lists close it')
   assert.equal(at({ user: { forceLoginMethod: 'console' } }), 'haiku')
   assert.equal(at({ mine: { CLAUDE_CODE_USE_BEDROCK: '1', ANTHROPIC_DEFAULT_HAIKU_MODEL: 'us.anthropic.claude-haiku-5-5-v1:0' } }), 'haiku')
   assert.equal(at({ options: { min_tier: 'sonnet' } }), 'sonnet')
@@ -104,6 +110,36 @@ test('the `unnamed` setting keeps off a teammate, a stage, a built-in agent with
   assert.equal(runs({ own: { unnamed: { needs: 1, effort: 'medium' } }, policy: { deniedModels: ['haiku'] } }), 'opus', 'and not on the next one up')
 })
 
+test('a rule\'s level is weighed on the model and the effort that the `unnamed` setting gives', () => {
+  const at = (needs: number, effort: string, level: string, session = 'opus', at = 'high') => runs({ session, effort: at, own: { agents: { mine: { level } }, unnamed: { needs, effort } } }, { agent: 'mine' })
+  for (const session of ['opus', 'fable']) assert.deepEqual([at(2, 'medium', 'complex', session), at(1, 'low', 'standard', session)], ['opus high', 'sonnet medium'], session)
+  assert.deepEqual([at(2, 'low', 'standard'), at(2, 'high', 'standard'), at(3, 'xhigh', 'hardest', 'fable')], ['sonnet medium', 'sonnet high', 'opus xhigh'], 'by its effort too')
+})
+
+test('a rule\'s level lowers no agent whose conversation\'s model nobody knows, and the reason says what tells it', () => {
+  const at = (level: string, more: Machine = {}, ask: Ask = {}) => call({ session: 'my-gateway', own: { agents: { mine: { level }, Explore: { level } } }, ...more }, { agent: 'mine', ...ask })
+  for (const level of ['lookup', 'standard']) {
+    const { ran, effort, reason } = at(level)
+    assert.deepEqual([ran, effort], ['session', null], level)
+    assert.match(reason, new RegExp(`; your rule's level for it \\(${level}\\) can't be weighed, since nothing here tells that model: set session_family in Model Router's options`))
+    assert.deepEqual([at(level, { options: { max_tier: 'opus' } }).ran, at(level, { session: 'fable', mine: { CLAUDE_CODE_USE_BEDROCK: '1' } }, { agent: 'Explore' }).ran], ['opus', 'fable'], `${level}: under a limit, and for Explore in a Fable session`)
+    assert.doesNotMatch(at(level, { session: 'fable', mine: { CLAUDE_CODE_USE_BEDROCK: '1' } }, { agent: 'Explore' }).reason, /session_family/)
+  }
+  for (const [level, ran] of [['complex', 'opus'], ['hardest', 'opus'], ['frontier', 'fable']] as const) assert.deepEqual([at(level).ran, at(level).effort], [ran, 'high'], level)
+  assert.equal(at('complex', { mine: { CLAUDE_CODE_EFFORT_LEVEL: 'low' } }).ran, 'opus', 'whatever effort the environment sets')
+})
+
+test('a rule\'s level holds on the model that a limit, a list or an outage moves the call to', () => {
+  const at = (more: Machine, rule: object = { level: 'complex' }, ask: Ask = {}) => runs({ session: 'fable', ...more, own: { agents: { mine: rule } } }, { agent: 'mine', ...ask })
+  const cap = { options: { max_tier: 'opus' } }
+  for (const more of [cap, closed('fable')]) assert.equal(at(more), 'opus high', JSON.stringify(more))
+  assert.equal(at({ session: 'sonnet', down: ['fable'] }, { level: 'complex' }, { model: 'fable' }), 'opus high')
+  assert.deepEqual([at(cap, { level: 'complex' }, { model: 'fable' }), at(cap, { model: 'fable', level: 'hardest' }), at({ session: 'opus', effort: 'high', options: { max_tier: 'sonnet' } })], ['opus high', 'opus high', 'sonnet high'])
+  assert.deepEqual([at(cap, { level: 'standard' }), at(cap, { level: 'complex' }, { effort: 'low' }), at({ ...cap, asked: 'fable' }, { level: 'complex' }, { model: 'fable' }), at({ ...cap, mine: { CLAUDE_CODE_SUBAGENT_EFFORT: 'low' } })],
+    ['opus', 'opus', 'opus', 'opus'], 'but on a model above it, and against no effort or model anyone chose')
+  assert.equal(runs({ session: 'fable', ...cap, repo: { agents: { mine: { level: 'complex' } } } }, { agent: 'mine' }), 'opus', 'nor by a project\'s')
+})
+
 test('a project\'s rule that names a model raises a call inside the session\'s bound, and lowers none', () => {
   const at = (model: string, more: Machine = {}, file?: Ask['file']) => call({ repo: { agents: { mine: { model } } }, ...more }, { agent: 'mine', file })
   assert.deepEqual([at('sonnet', {}, { model: 'haiku' }).ran, at('sonnet', {}, { model: 'haiku' }).held], ['sonnet', null])
@@ -116,6 +152,10 @@ test('a project\'s rule that names a model raises a call inside the session\'s b
     assert.ok(found.reason.includes(found.held!), found.reason)
   }
   assert.match(call({ repo: { agents: { 'statusline-setup': { model: 'haiku' } } } }, { agent: 'statusline-setup', file: { source: 'builtin' } }).held!, /names haiku for statusline-setup, weaker than the model Claude Code gives it, sonnet$/)
+  const explore = (model: string, more: Machine = {}) => runs({ repo: { agents: { Explore: { model } } }, ...more }, { agent: 'Explore' })
+  assert.deepEqual([explore('sonnet'), explore('opus'), explore('fable'), explore('haiku'), explore('fable', { session: 'fable' })], ['sonnet', 'opus', 'opus', 'haiku', 'fable'], 'Explore would find on Haiku')
+  const small = (model: string) => at(model, { own: { unnamed: { needs: 2, effort: 'medium' } } })
+  assert.deepEqual([small('opus').ran, small('haiku').ran, small('haiku').held], ['opus', 'sonnet', 'a project rule names haiku for mine, weaker than the model Model Router gives it, sonnet'])
   const byVariable = at('haiku', { mine: { CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet' } })
   assert.deepEqual([byVariable.ran, /weaker than the CLAUDE_CODE_SUBAGENT_MODEL default sonnet$/.test(byVariable.held!)], ['sonnet', true])
 })
@@ -128,6 +168,12 @@ test('a rule\'s level lifts a call that runs on its conversation\'s model, and n
   const theirs = (level: string, more: Machine = {}) => at(level, more, {}, 'repo')
   assert.deepEqual([theirs('standard').sent, theirs('standard').held], [null, null])
   assert.deepEqual([theirs('hardest').sent, theirs('hardest').held], [null, 'a project rule raises mine to hardest, whose model here is no stronger than its conversation\'s opus'])
+  const named = call({ repo: { agents: { mine: { level: 'hardest' } } } }, { agent: 'mine', model: 'opus' })
+  assert.deepEqual([theirs('frontier').effort, theirs('complex', { session: 'sonnet' }).effort, named.effort, theirs('complex', {}).effort], [null, null, null, null], 'and brings no effort where the model stays')
+  assert.match(call({ options: { min_tier: 'opus' }, repo: { agents: { Explore: { level: 'complex' } } } }, { agent: 'Explore' }).held!, /to complex, whose model here is no stronger than its conversation's opus$/, 'by the model it ends on')
+  const guide = (more: Machine) => call({ ...more, repo: { agents: { 'claude-code-guide': { level: 'standard' } } } }, { agent: 'claude-code-guide', file: { source: 'builtin' } })
+  assert.equal(guide({ down: ['sonnet'] }).ran, 'opus', 'one that stands in for the level\'s model counts')
+  assert.match(guide({ options: { max_tier: 'haiku' } }).held!, /raises claude-code-guide to standard, whose model here is no stronger than the haiku it runs on$/)
   assert.deepEqual([theirs('complex', { session: null }).sent, theirs('complex', { session: null }).held], [null, 'a project rule raises mine to complex, and the model the call would run on isn\'t known'])
   assert.equal(at('hardest', { session: null }).held, null, 'the user\'s own is held by nothing')
   assert.equal(call({ session: null }).held, null)
@@ -177,7 +223,7 @@ test('a call held to the session\'s model says which of the project\'s files ask
   }
   const mine: Ask = { agent: 'mine' }
   says('a project\'s model-router.json sets the standard level to fable', { own: { agents: { mine: { level: 'standard' } } }, repo: { levels: { standard: { needs: 4, effort: 'high' } } } }, { ...mine, model: 'haiku' })
-  says('a project\'s model-router.json raises mine to fable', { repo: { agents: { mine: { level: 'frontier' } } } }, mine)
+  says('a project\'s model-router.json raises mine to fable', { repo: { agents: { mine: { level: 'frontier' } } } }, { ...mine, file: { model: 'haiku' } })
   says('a project\'s model-router.json raises mine to fable', { repo: { agents: { mine: { model: 'fable' } } } }, mine)
   says('a project\'s agent file names fable for mine', {}, { ...mine, file: { source: 'project', model: 'fable' } })
   says('a project\'s settings set CLAUDE_CODE_SUBAGENT_MODEL to fable', { theirs: { CLAUDE_CODE_SUBAGENT_MODEL: 'fable' } }, mine)
@@ -185,11 +231,25 @@ test('a call held to the session\'s model says which of the project\'s files ask
 })
 
 test('a resting model is routed around only where another one is inside the limits and the session\'s bound', () => {
-  assert.equal(runs({ session: 'sonnet', options: { min_tier: 'sonnet' }, down: ['sonnet'] }), 'sonnet', 'or every call would be refused for a day')
-  assert.equal(runs({ options: { min_tier: 'opus' }, down: ['opus'] }), 'opus')
+  assert.equal(runs({ session: 'haiku', options: { min_tier: 'sonnet' }, down: ['sonnet'] }), 'sonnet', 'or every call would be refused for a day')
+  assert.equal(runs({ session: 'sonnet', options: { min_tier: 'opus' }, down: ['opus'] }), 'opus')
   assert.equal(runs({ options: { min_tier: 'sonnet', max_tier: 'sonnet' }, down: ['sonnet'] }), 'sonnet', 'not under the floor')
-  assert.equal(runs({ options: { min_tier: 'opus', max_tier: 'opus' }, down: ['opus'] }, { model: 'opus' }), 'opus')
+  assert.equal(runs({ session: 'fable', options: { min_tier: 'opus', max_tier: 'opus' }, down: ['opus'] }, { model: 'opus' }), 'opus')
   assert.equal(runs({ options: { min_tier: 'sonnet' }, down: ['sonnet'] }, { model: 'sonnet' }), 'opus', 'one that is inside takes over')
+})
+
+test('the model a call\'s conversation runs on answers right now, so it never counts as resting', () => {
+  const file: Ask = { agent: 'mine', file: { model: 'opus' } }
+  for (const session of ['opus', 'claude-opus-4-8', 'claude-opus-5-6[1m]']) {
+    for (const ask of [{}, { agent: 'mine' }, { model: 'opus' }, file, { kind: 'workflow', agent: 'stage' }] as Ask[]) {
+      assert.deepEqual(call({ session, down: ['opus'] }, ask).decision, call({ session }, ask).decision, JSON.stringify([session, ask]))
+    }
+  }
+  assert.equal(runs({ session: 'fable', down: ['opus'] }, { model: 'opus' }), 'fable', 'elsewhere it does')
+  // An agent's own agents go by the model it runs on, whatever the main conversation is on.
+  assert.deepEqual([runs({ parent: 'sonnet', down: ['sonnet'] }), runs({ parent: 'sonnet', down: ['opus'] }, { model: 'opus' })], ['sonnet', 'sonnet'])
+  const gateway: Machine = { session: 'my-deployment', mine: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'my-deployment' }, down: ['opus'] }
+  assert.equal(runs(gateway), 'opus', 'a name the person points a family at')
 })
 
 test('a project\'s settings that can\'t be read stop an agent only where a limit is set', () => {
@@ -231,11 +291,37 @@ test('with no limit, a name nothing places in the user\'s own model variables st
 test('a model variable that holds a name the user points a family at counts as that family', () => {
   const mine = { ANTHROPIC_DEFAULT_OPUS_MODEL: 'my-deployment' }
   for (const options of [{}, { max_tier: 'opus' }]) {
-    assert.equal(call({ options, mine: { ...mine, [AGENTS]: 'my-deployment' } }).sent, 'opus')
+    const { ran, sent } = call({ options, mine: { ...mine, [AGENTS]: 'my-deployment' } })
+    assert.deepEqual([ran, sent], ['opus', 'max_tier' in options ? 'opus' : null], 'with no limit the variable runs it by itself')
     assert.equal(call({ options, mine: { ...mine, [STAGES]: 'my-deployment' } }, stage).ran, 'opus')
   }
   assert.equal(call({ options: { max_tier: 'sonnet' }, mine: { ...mine, [AGENTS]: 'my-deployment' } }).ran, 'sonnet')
   assert.equal(call({ options: { max_tier: 'sonnet' }, mine: { ...mine, [STAGES]: 'my-deployment' } }, stage).ran, 'refused')
+})
+
+test('with no limit, the user\'s variable keeps the version it runs: an alias of the session\'s own family on the call would run the session\'s', () => {
+  const [old, mine] = ['claude-opus-4-8', { [AGENTS]: 'opus' }]
+  for (const agent of ['general-purpose', 'mine']) {
+    assert.equal(goes({ session: old, mine }, { agent }), 'as it came', agent)
+    assert.equal(goes({ mine: { ...mine, ANTHROPIC_DEFAULT_OPUS_MODEL: old } }, { agent }), 'as it came', `${agent}: with a pin`)
+    assert.equal(goes({ session: old, mine, options: { max_tier: 'opus' } }, { agent }), 'opus null', `${agent}: under a limit the call names it`)
+    assert.equal(goes({ session: old, theirs: mine }, { agent }), 'opus null', `${agent}: a project's variable`)
+  }
+  assert.equal(goes({ session: old, mine, own: { agents: { mine: { model: 'opus' } } } }, { agent: 'mine' }), 'opus null', 'the user\'s own rule decides')
+})
+
+test('with no limit, a call keeps the version the user points a name at in another family', () => {
+  const mine = { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-sonnet-5' }
+  const byFile: Ask = { agent: 'mine', file: { model: 'haiku' } }
+  for (const [machine, ask] of [[{ mine }, byFile], [{ mine }, { agent: 'web-fetch', file: { source: 'builtin' } }], [{ mine: { ...mine, [AGENTS]: 'haiku' } }, {}],
+    [{ mine }, { agent: 'mine', file: { source: 'plugin', model: 'haiku' } }]] as [Machine, Ask][]) {
+    assert.deepEqual([goes(machine, ask), runs(machine, ask)], ['as it came', 'sonnet'], JSON.stringify([machine, ask]))
+    assert.equal(call({ ...machine, options: { max_tier: 'sonnet' } }, ask).sent, 'sonnet', 'under a limit the call names what it runs')
+  }
+  assert.equal(goes({ theirs: mine }, byFile), 'sonnet null', 'a project\'s setting')
+  assert.equal(goes({ mine }, { agent: 'mine', file: { source: 'project', model: 'haiku' } }), 'sonnet null', 'a project\'s agent')
+  assert.equal(goes({ mine, theirs: { [AGENTS]: 'haiku' } }), 'sonnet null', 'a project\'s variable')
+  assert.equal(goes({ mine, own: { agents: { mine: { model: 'sonnet' } } } }, byFile), 'sonnet null', 'the user\'s own rule names the other family itself')
 })
 
 test('where the lists close every model a call can name, a limit still holds the session\'s model, which each call then runs on', () => {
@@ -316,6 +402,22 @@ test('under a limit, a model that nobody here can place is refused where a proje
   for (const machine of [{ ...max, mine: both }, { ...max, policy: { env: both }, theirs: both }, { theirs: both }]) assert.equal(goes(machine), 'as it came')
 })
 
+test('a model above the limit that is forced on every agent stops the call, unless managed settings may have set all of it', () => {
+  const [variable, force] = ['CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL_FORCE']
+  const both = { [variable]: 'opus', [force]: '1' }
+  const rows: [string, Machine, string][] = [
+    ['managed settings set the model, a project forces it', { policy: { env: { [variable]: 'opus' } }, mine: { [variable]: 'opus' }, theirs: { [force]: '1' } }, 'refused'],
+    ['managed settings set both', { policy: { env: both }, mine: both }, 'opus'],
+    ['a project sets both, and managed settings can\'t be read', { policy: null, theirs: both }, 'refused'],
+    ['the user\'s environment has both, which such settings may have set', { policy: null, mine: both }, 'opus'],
+    ['the same, but a project names the model too', { policy: null, mine: both, theirs: { [variable]: 'opus' } }, 'refused'],
+    ['no variable names a model, so an agent\'s own agent may run on the session\'s', { parent: 'haiku', mine: { [force]: '1' } }, 'refused'],
+    ...['yes', 'on'].map((on): [string, Machine, string] => [`forced with ${on}`, { mine: { [variable]: 'opus', [force]: on } }, 'refused']),
+  ]
+  for (const [what, machine, want] of rows) assert.equal(runs({ ...machine, options: { max_tier: 'sonnet' } }), want, what)
+  assert.match(call({ options: { max_tier: 'sonnet' }, policy: null, mine: both }).reason, /managed settings could not be read/)
+})
+
 test('a call for `fork` names a model inside the limits, for a file of that name that no reader found', () => {
   for (const [max_tier, want] of [['sonnet', 'sonnet null'], ['opus', 'opus null']] as const) {
     const machine = { options: { max_tier } }
@@ -364,11 +466,11 @@ test('where Sonnet is closed or resting, its work goes up to the session\'s Opus
     for (const ask of [{ model: 'sonnet' }, file]) {
       assert.equal(runs(machine, ask), 'opus', JSON.stringify([machine, ask]))
       assert.equal(runs({ ...machine, session: 'fable' }, ask), 'opus', 'the next one up is enough')
-      assert.equal(runs({ ...machine, session: 'sonnet' }, ask), 'haiku', 'nothing over the session\'s model')
+      assert.equal(runs({ ...machine, session: 'sonnet' }, ask), 'down' in machine ? 'sonnet' : 'haiku', 'nothing over the session\'s model, which never rests')
       assert.equal(runs({ ...machine, options: { max_tier: 'sonnet' } }, ask), 'haiku', 'nor over the cap')
     }
   }
-  assert.equal(runs({ down: ['sonnet', 'opus'] }, { model: 'sonnet' }), 'haiku')
+  assert.equal(runs({ session: 'fable', options: { max_tier: 'opus' }, down: ['sonnet', 'opus'] }, { model: 'sonnet' }), 'haiku')
   assert.equal(runs({ down: ['haiku'] }, { model: 'haiku' }), 'sonnet')
 })
 
@@ -400,13 +502,13 @@ test('a resting model that the subagent variable names is gone around like one a
   const mine = { CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet' }
   assert.equal(runs({ mine }), 'sonnet')
   assert.equal(runs({ mine, down: ['sonnet'] }), 'opus')
-  assert.equal(runs({ mine, down: ['sonnet'], session: 'sonnet' }), 'haiku')
+  assert.equal(runs({ mine, down: ['sonnet'], options: { max_tier: 'sonnet' } }), 'haiku')
 })
 
 test('the reason says what moved a call: a limit, a list, or a model that rests', () => {
   const rows: [Machine, string, RegExp][] = [
     [{ down: ['sonnet'] }, 'sonnet', /; sonnet is resting after failed calls, so it runs on opus, the next one up/],
-    [{ session: 'sonnet', down: ['sonnet'] }, 'sonnet', /; sonnet is resting after failed calls, so it runs on haiku, the strongest usable model under it$/],
+    [{ options: { max_tier: 'sonnet' }, down: ['sonnet'] }, 'sonnet', /; sonnet is resting after failed calls, so it runs on haiku, the strongest usable model under it$/],
     [{ options: { max_tier: 'sonnet' }, policy: { deniedModels: ['opus'] } }, 'opus', /; opus is above the max_tier the user set \(sonnet\), so it runs on sonnet/],
     [{ policy: { deniedModels: ['opus'] } }, 'opus', /; availableModels and deniedModels don't allow opus here, so it runs on sonnet/],
   ]
@@ -467,6 +569,7 @@ const REDO = 'Redo: Fix it'
 
 test('the one family the lists leave open is the session\'s before its model is known', () => {
   assert.equal(runs({ session: null, user: { availableModels: ['sonnet'] } }), 'sonnet')
+  assert.equal(call({ session: null, policy: { availableModels: ['opus', 'haiku'], deniedModels: ['haiku'] } }).decision.was, 'opus', 'and what a deny entry leaves of a list')
 })
 
 test('a family that a project runs above the most a call may run on is no model for it', () => {
@@ -531,6 +634,7 @@ test('what the workflow variable makes of a stage, and what the reason says of i
     + 'or to unset CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL, or to change max_tier or min_tier in Model Router\'s options (/config in a terminal).')
   assert.match(refusal({ ...closed('fable'), options: { max_tier: 'sonnet' }, mine: { [STAGES]: 'fable' } })!, / Ask the user to change availableModels or deniedModels, or to unset CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL, /)
   assert.match(refusal({ ...closed('fable'), options: { min_tier: 'sonnet' }, mine: { [STAGES]: 'fable', [AGENTS]: 'team-x' } })!, / names, so every workflow agent runs on team-x, which the router can't tell here /)
+  assert.match(refusal({ ...closed('fable'), session: 'fable', parent: 'haiku', options: { max_tier: 'opus' }, mine: { [STAGES]: 'fable' } })!, /runs every workflow agent on fable, .* above the max_tier/, 'an agent\'s own stage goes by the session too')
   assert.match(refusal({ ...closed('fable'), session: 'my-gateway', options: { min_tier: 'sonnet' }, mine: { [STAGES]: 'fable' } })!, / names, so every workflow agent runs on the session's model, which the router can't tell here /)
   assert.match(refusal({ ...closed('fable'), session: 'sonnet', mine: { [STAGES]: 'fable' }, theirs: { [AGENTS]: 'opus' } })!, /^Model Router: CLAUDE_CODE_SUBAGENT_MODEL runs every workflow agent on opus, which a project's settings set, above sonnet, .* unset CLAUDE_CODE_SUBAGENT_MODEL in this folder's settings/)
   assert.match(refusal({ options: { min_tier: 'sonnet' }, mine: { [STAGES]: 'team-x' } })!, /: CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs it on team-x, a model Model Router doesn't know, so it can't start\. Ask the user to set /)
@@ -539,6 +643,12 @@ test('what the workflow variable makes of a stage, and what the reason says of i
 
 test('a name that managed settings point a family at counts as that family', () => {
   assert.equal(runs({ policy: { modelOverrides: { 'claude-opus-6': 'team-x' } }, mine: { [AGENTS]: 'team-x' } }), 'opus')
+})
+
+test('a project\'s override stops only a call that it moves', () => {
+  const project = { modelOverrides: { 'claude-haiku-7-1': 'claude-sonnet-7-1' } }
+  assert.equal(goes({ session: 'sonnet', options: { min_tier: 'sonnet' }, project }, { model: 'opus' }), 'as it came')
+  assert.equal(goes({ session: 'sonnet', ...closed('opus', 'fable'), options: { min_tier: 'opus' }, project }, { model: 'sonnet' }), 'as it came', 'a floor nothing open holds')
 })
 
 test('a gateway\'s own name in a file of the user\'s or a plugin\'s stays, and a limit takes its place', () => {
@@ -597,7 +707,15 @@ test('each step a redo can take, from what, and what it says of it', () => {
     ['and not on another', { parent: 'haiku', mine: kept }, again, 'sonnet', /: the next stronger model, sonnet, at the effort/],
     ['the person named the model', { asked: 'sonnet' }, after('sonnet', 'high', { model: 'sonnet' }), 'sonnet xhigh', /: the user's own words name sonnet, so it runs one effort step up;/],
     ['which has no more to give', { asked: 'sonnet' }, after('sonnet', 'max', { model: 'sonnet' }), 'sonnet max', /: the user's own words name sonnet, and sonnet gets no more effort;/],
-    ['they named a weaker one than ran', { asked: 'haiku' }, after('sonnet', 'medium', { model: 'haiku' }), 'opus', /: its conversation's own model, opus;/],
+    ['the call\'s effort goes before its file\'s', {}, { ...again, agent: 'mine', model: 'opus', effort: 'low', file: { effort: 'high' } }, 'opus medium', /unmarked \(opus at low\): one effort step up on opus;/],
+    ['more effort that a cap allows no more of', { user: { maxEffortLevel: 'medium' } }, after('sonnet', 'medium', { model: 'sonnet', effort: 'high' }), 'opus', /: its conversation's own model, opus;/],
+    ['nor does the default count for more', { user: { maxEffortLevel: 'low' } }, after('sonnet', 'low', { model: 'sonnet' }), 'opus', /: its conversation's own model, opus;/],
+    ['nor one that a lock sets', { policy: { lockedEffortLevel: 'medium' } }, after('sonnet', 'medium', { model: 'sonnet', effort: 'high' }), 'opus', /: its conversation's own model, opus;/],
+    ['what a cap leaves room for runs as named', { user: { maxEffortLevel: 'high' } }, after('sonnet', 'medium', { model: 'sonnet', effort: 'high' }), 'sonnet', /^the call names a model$/, null],
+    ['the force variable leaves it the effort alone', { mine: { [AGENTS]: 'sonnet', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } }, after('sonnet', 'medium'), 'sonnet high', /, one effort step up$/, null],
+    ['they named a weaker one than ran', { asked: 'haiku' }, after('sonnet', 'medium', { model: 'haiku' }), 'haiku', /^the call names a model$/],
+    ['which a limit runs on the same', { asked: 'haiku', options: { min_tier: 'sonnet' } }, after('sonnet', 'medium', { model: 'haiku' }), 'opus', /: its conversation's own model, opus;/],
+    ['they named another than Claude does', { asked: 'opus' }, after('sonnet', 'medium', { model: 'haiku' }), 'opus', /: its conversation's own model, opus;/],
     ['a resting model gets no step', { session: null, down: ['sonnet'] }, after('sonnet', 'low'), 'opus medium', /: the next stronger model, opus;/],
     ['no step goes to a model only a project ranks', { parent: 'sonnet', repo: titan }, after('sonnet', 'high'), 'opus medium', /: the next stronger model, opus;/],
     ['a version someone named goes out as such', { own: { agents: { mine: { model: 'claude-sonnet-7-1' } } }, options: { max_tier: 'sonnet' } }, after('sonnet', 'medium', { agent: 'mine' }), 'sonnet high', /one effort step up/, 'claude-sonnet-7-1'],
@@ -607,6 +725,7 @@ test('each step a redo can take, from what, and what it says of it', () => {
     ['from the user\'s it does', { options: { max_tier: 'sonnet' }, mine: { [AGENTS]: 'claude-sonnet-7-1' } }, after('sonnet', 'medium'), 'sonnet high', /one effort step up/, 'claude-sonnet-7-1'],
     ['a rule for a gateway\'s model doesn\'t hide the file\'s version', { own: { agents: { mine: { model: 'team-x' } } }, options: { max_tier: 'sonnet' } }, after('sonnet', 'medium', { agent: 'mine', file: { model: 'claude-sonnet-7-1' } }), 'sonnet high', /one effort step up/, 'claude-sonnet-7-1'],
     ['a model that takes no effort gets none', { options: { max_tier: 'haiku' } }, NONE, 'haiku', /\(haiku at no effort\): no stronger model is usable, and haiku gets no more effort$/],
+    ['and more effort named on one is no more', {}, { ...NONE, model: 'haiku', effort: 'high' }, 'opus', /\(haiku at no effort\): its conversation's own model, opus;/],
     ['whatever the effort for agents', { asked: 'haiku', mine: kept }, { ...NONE, model: 'haiku' }, 'haiku', /\(haiku at no effort\): the user's own words name haiku/],
     ['a file nobody could read may name another model', {}, after('haiku', 'low', { agent: 'mine', file: { modelUnread: true } }), 'opus', /: its conversation's own model, opus;/, 'opus'],
     ['an agent\'s own agent, whose file names a weaker model, climbs no higher than the session\'s', { parent: 'fable' }, after('opus', 'high', { agent: 'mine', file: { model: 'sonnet' } }), 'opus xhigh', /, so it runs one effort step up; with no max_tier set, a redo climbs no higher than opus$/],
@@ -747,6 +866,12 @@ test('where nobody can tell which model a call left alone runs on, the decision 
 test('an agent the user\'s rule leaves alone goes out as it came where the lists close every model too', () => {
   const own = { agents: { mine: { route: false } } }
   for (const options of [{}, { max_tier: 'sonnet' }]) assert.equal(goes({ own, options, policy: { availableModels: ['zzz'] } }, { agent: 'mine' }), 'as it came')
+  const under = (source: string) => runs({ own, options: { max_tier: 'sonnet' } }, { agent: 'mine', file: { source, model: 'opus' } })
+  assert.deepEqual([under('user'), under('project')], ['opus', 'sonnet'], 'and past max_tier with their own file, not with a project\'s of that name')
+  assert.equal(goes({ own, options: { max_tier: 'opus' }, project: null }, { agent: 'mine' }), 'as it came', 'nor is it stopped where a project\'s settings can\'t be read')
+  const says = (source: string, more: Machine = {}, ask: Ask = {}) => call({ own, ...more }, { agent: 'mine', file: { source }, ...ask }).reason
+  for (const reason of [says('project'), says('project', {}, { model: 'haiku' }), says('project', {}, { description: 'Redo: x' })]) assert.match(reason, /; your rule's route: false doesn't count for an agent whose file is a project's$/)
+  assert.match(says('user'), /leaves this agent alone$/)
 })
 
 test('a version the lists don\'t name counts as blocked, so a variable that names it runs the session\'s model', () => {
@@ -756,6 +881,10 @@ test('a version the lists don\'t name counts as blocked, so a variable that name
   assert.deepEqual([goes(forced), runs(forced)], ['as it came', 'opus'])
   assert.equal(runs({ ...forced, options: { max_tier: 'sonnet' } }), 'refused', 'it runs on the session\'s Opus, over the cap')
   assert.equal(runs({ ...forced, mine: { ...forced.mine, CLAUDE_CODE_SUBAGENT_MODEL: 'claude-haiku-7-1' }, options: { max_tier: 'sonnet' } }), 'haiku')
+  assert.equal(call({ policy: { availableModels: ['bedrock/team-x', 'opus'] }, mine: { CLAUDE_CODE_SUBAGENT_MODEL: 'team-x' } }).sent, 'opus', 'one they name in another form may be blocked')
+  const zero = { policy: { availableModels: ['claude-opus-5-0', 'sonnet'] } }
+  assert.equal(goes(zero, { model: 'opus' }), 'sonnet null', 'a version that ends in 0 opens itself alone, and not its family')
+  assert.equal(goes({ ...zero, session: 'sonnet' }, { agent: 'mine', model: 'opus', file: { model: 'claude-opus-5-0' } }), 'claude-opus-5-0 null', 'so a call that names the family goes to that version')
 })
 
 test('an exact ID runs as named where the user\'s own pin runs its alias on a weaker model, inside the cap', () => {
@@ -768,6 +897,20 @@ test('an exact ID runs as named where the user\'s own pin runs its alias on a we
   assert.equal(call({ ...machine, session: 'haiku' }, { ...file, description: REDO, last: { level: 'complex', model: 'opus', effort: 'medium' } }).sent, 'claude-opus-7-1')
 })
 
+test('an exact ID under the floor gives way to its family\'s alias where a pin runs that one inside it', () => {
+  const [id, mine] = ['claude-haiku-7-1', { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-sonnet-7-1' }]
+  const asks: [Ask, Machine][] = [[{ agent: 'mine', file: { model: id } }, {}], [{ model: id }, {}], [{}, { mine: { [AGENTS]: id } }],
+    [{ model: id, description: REDO, last: { level: 'lookup', model: 'haiku', effort: null } }, { session: 'haiku' }]]
+  for (const [ask, more] of asks) {
+    const { decision, ran, reason } = call({ options: { min_tier: 'sonnet' }, ...more, mine: { ...mine, ...more.mine } }, ask)
+    assert.deepEqual([ran, decision.version], ['sonnet', null], `${JSON.stringify(ask)} ${reason}`)
+    assert.doesNotMatch(reason, /could not be held/)
+  }
+  assert.equal(call({ options: { min_tier: 'haiku' }, mine, own: { agents: { mine: { model: id } } } }, { agent: 'mine' }).decision.version, id, 'with no floor over it the ID goes out')
+  const pinned: Machine = { session: 'fable', options: { min_tier: 'opus' }, mine: { ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-opus-7-1', [OPUS]: 'claude-sonnet-7-1', ANTHROPIC_DEFAULT_FABLE_MODEL: 'claude-opus-7-1' } }
+  assert.match(call(pinned, { model: 'haiku' }).reason, /; raised to sonnet for the floor the user set \(opus\) \(ANTHROPIC_DEFAULT_SONNET_MODEL runs sonnet on opus\), inside the bound, fable$/)
+})
+
 test('an alias the user pins to another family is weighed by what it runs, for a redo\'s step up and for Explore', () => {
   const last = { level: 'standard', model: 'sonnet', effort: 'high' }
   assert.equal(runs({ session: 'sonnet', options: { max_tier: 'opus' } }, { description: REDO, last }), 'opus medium')
@@ -775,6 +918,17 @@ test('an alias the user pins to another family is weighed by what it runs, for a
   const mine = { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-opus-7-1' }
   assert.equal(runs({ session: 'sonnet', mine }, { agent: 'Explore' }), 'sonnet')
   assert.equal(runs({ session: 'sonnet', mine, own: { unnamed: { needs: 1, effort: 'medium' } } }), 'sonnet')
+})
+
+test('Explore starts on what `haiku` runs where a floor would turn the alias down by its name', () => {
+  const at = (session: string, pin: string, min_tier: string) => call({ session, options: { min_tier }, mine: { ANTHROPIC_DEFAULT_HAIKU_MODEL: `claude-${pin}-7-1` } }, { agent: 'Explore' })
+  for (const session of ['opus', 'fable']) {
+    assert.equal(at(session, 'sonnet', 'sonnet').ran, 'sonnet', session)
+    assert.match(at(session, 'sonnet', 'sonnet').reason, /^Explore only finds, so it runs on sonnet$/, session)
+  }
+  assert.deepEqual([at('fable', 'opus', 'sonnet').ran, at('fable', 'opus', 'opus').ran, at('opus', 'opus', 'sonnet').ran], ['opus', 'opus', 'opus'])
+  assert.equal(at('fable', 'sonnet', 'opus').ran, 'opus', 'the floor still lifts it')
+  assert.equal(at('fable', 'sonnet', 'none').sent, 'haiku', 'without a floor the alias goes out')
 })
 
 test('a project\'s list lowers no call beside an organization\'s, and no redo runs on less than what it repeats', () => {
@@ -862,6 +1016,12 @@ test('a nested redo of a run whose effort nothing tells gets no less than the se
   assert.deepEqual([undefined, 'low', 'medium', 'high', 'xhigh', 'max'].map(redo), ['haiku high', 'haiku high', 'haiku high', 'haiku xhigh', 'haiku max', 'haiku max'])
 })
 
+test('a nested call isn\'t held to the effort of the main conversation, though its own runs on the same model', () => {
+  const redo: Ask = { agent: 'mine', file: { effort: 'medium' }, description: REDO, last: { level: 'complex', model: 'opus', effort: 'high' } }
+  assert.equal(runs({ effort: 'max' }, redo), 'opus max', 'one the main conversation makes')
+  assert.equal(runs({ effort: 'max', parent: 'opus' }, redo), 'opus xhigh')
+})
+
 test('under a limit a call runs on the session\'s model where that is inside it and the lists leave nothing else open there', () => {
   const deny = (...deniedModels: string[]) => ({ policy: { deniedModels } })
   for (const machine of [{ options: { min_tier: 'sonnet' }, ...deny('sonnet', 'opus') }, { options: { min_tier: 'sonnet' }, ...deny('sonnet', 'opus', 'fable') },
@@ -888,7 +1048,7 @@ test('a redo of a weaker run goes to the strongest model a limit or an outage le
   assert.equal(goes(cap, { agent: 'Explore', ...again('sonnet') }), 'sonnet high', 'there it gets more effort')
   const mine: Ask = { agent: 'mine', file: { model: 'haiku' }, ...again('haiku', 'max') }
   assert.equal(goes({ session: 'fable', options: { max_tier: 'opus' } }, mine), 'opus xhigh')
-  assert.equal(goes({ session: 'fable', down: ['fable'] }, mine), 'opus xhigh')
+  assert.equal(goes({ session: 'fable', options: { max_tier: 'opus' }, down: ['opus'] }, mine), 'sonnet xhigh')
   assert.equal(goes({ ...cap, asked: 'haiku' }, { model: 'haiku', ...again('haiku') }), 'haiku high', 'the user\'s own words')
 })
 

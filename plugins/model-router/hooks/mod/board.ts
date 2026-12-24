@@ -201,7 +201,7 @@ export function boardOf(agents: readonly Listed[], desk: Rows & Pick<Desk, 'call
       const { doing: _, ...rest } = before
       // Claude Code lists a run that just ended as running for a moment more.
       const status = before.ms !== undefined && isWorking(row) ? before.status : row.status
-      desk.seen.set(agent.id, { ...rest, ...row, status, started: Math.max(before.started ?? 0, agent.startTime) })
+      desk.seen.set(agent.id, { ...rest, ...row, status, started: before.started ?? agent.startTime })
     }
   }
   // A request of one that `leaveStages` took as ended was heard, so it works on.

@@ -19,7 +19,7 @@ const HIDDEN = /(?:^|\/)\.(?!github(?:\/|$))[^/]*[^./][^/]*(?:\/|$)/i
 /** Files a project's own check can cover: code, and the files that say how it is built. The rest (a document, data, an answer) has none to
  *  run, and an ask there only started reviews that changed nothing. */
 const CODE = new RegExp('\\.(?:[cm]?[jt]sx?|vue|svelte|astro|pyi?|ipynb|rb|php|go|rs|java|kts?|scala|sbt|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|cu|mm?|swift|cs|fs|vb|(?:cs|fs|vb)proj|dart|exs?|erl|hs|mli?|clj[cs]?|lua|p[lm]|r|jl|'
-  + 'sh|bash|zsh|fish|psm?1|bat|cmd|sql|tf|hcl|proto|graphql|sol|zig|nim|sv|vhdl?)$|(?:^|/)(?:package\\.json|tsconfig[\\w.-]*\\.json|pyproject\\.toml|setup\\.cfg|requirements[\\w.-]*\\.txt|Cargo\\.toml|go\\.mod|CMakeLists\\.txt|pom\\.xml|composer\\.json|Gemfile|Rakefile|Makefile|justfile|Dockerfile(?:\\.(?!md$)[\\w-]+)?)$', 'i')
+  + 'sh|bash|zsh|fish|psm?1|bat|cmd|sql|tf|hcl|proto|graphql|sol|zig|nim|sv|vhdl?|gleam|cr|elm|[fc]sx|pyx|f90|hxx|ino|nix|rkt|tcl|lisp)$|(?:^|/)(?:package\\.json|tsconfig[\\w.-]*\\.json|pyproject\\.toml|setup\\.cfg|requirements[\\w.-]*\\.txt|Cargo\\.toml|go\\.mod|CMakeLists\\.txt|pom\\.xml|composer\\.json|Gemfile|Rakefile|Makefile|justfile|Dockerfile(?:\\.(?!md$)[\\w-]+)?)$', 'i')
 
 export type Work = {
   edited?: number // when an agent last changed code
@@ -44,7 +44,7 @@ export const isWork = (path: string, isNew: boolean): boolean => !NOT_WORK.test(
 export type Changed = { path: string; mtime: number }
 
 /** Whether a command line names the file at `path`, whatever folder it runs in. */
-export const isNamed = (line: string, path: string): boolean => line.split(/[\s'"`;&|()<>=]+/).some(word => !!word && `/${path}`.endsWith(`/${word.replace(/^\.\//, '')}`))
+export const isNamed = (line: string, path: string): boolean => line.split(/[\s'"`;&|()<>=]+/).some(word => !!word && `/${path}`.endsWith(`/${word.replaceAll('\\', '/').replace(/^\.\//, '')}`))
 
 /** The project files that changed from `since` to `until` and hold no file tool's write: an agent's shell changed them. */
 export const byShell = (work: Work, files: readonly Changed[], since: number, until: number): string[] =>
@@ -79,7 +79,11 @@ export const ASK = 'Model Router: an agent changed code and no check has passed 
   + "Run the project's own check that covers it before the turn ends: its tests, type check or linter. A build alone, or reading it over, is no check. "
   + 'Where none covers it, a change to security, data, a public API or concurrency goes to model-router:reviewer, and for any other one line to the user says that it is unchecked. '
   + 'Work that is not finished, or that waits on the user, ends the turn with a line saying so.'
-export const EARLY = 'Model Router: no check has passed on code an agent changed. Once the work is all in, run the tests, type check or linter that cover it.'
+export const WHOLE = 'Only your last message is delivered here, so after the check end with your whole answer again, in the form that was asked for, and add such a line only where that form has room for it.'
+/** What Claude reads as its turn ends. The ask makes it answer once more, and where nobody watches, what started the run gets that last message
+ *  alone: a script would lose the answer it waits for. */
+export const atEnd = (said: readonly string[], isWatched: boolean): string[] => said.map(line => (line === ASK && !isWatched ? `${ASK} ${WHOLE}` : line))
+export const EARLY = 'Model Router: no check has passed on code an agent changed. Once the work is all in, run the tests, type check or linter that cover it, before your final answer.'
 
 const isId = (agentId: string): boolean => /^[\w-]{1,80}$/.test(agentId)
 function whose(agentIds: readonly string[]): string {
@@ -96,7 +100,7 @@ function shellNote(agentIds: readonly string[], files: readonly string[]): strin
   const more = files.length - shown.length
   const listed = shown.length ? shown.map(file => `\`${file}\``).join(', ') + (more ? ` and ${more} more` : '') : `${more} whose names can't be shown here`
   const isOne = agentIds.length === 1
-  return `Model Router: while ${whose(agentIds)} ran shell commands, these project files changed and no file tool of this session wrote them: `
+  return `Model Router: while ${whose(agentIds)} ran shell commands, these project files changed, and not through a file tool: `
     + `${listed}. ${isOne ? 'Its report' : 'Their reports'} may leave them out, so count them among what changed and look at any ${isOne ? 'its brief' : 'the briefs'} didn't ask for.`
 }
 

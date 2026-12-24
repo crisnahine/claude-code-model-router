@@ -1,6 +1,7 @@
 // The rule Claude chooses an agent's model by. It stands in the Agent tool's own description, which Claude reads as it writes the call, with
 // the work in view. The router can't see the work, so it chooses only where nobody did.
 import type { Setup } from './setup'
+import { hashOf } from './text'
 
 /** The work a weaker model gets, as the rule says it and in a few words for the view. */
 const LINES = [
@@ -70,10 +71,7 @@ export function guideNote(setup: Setup, isChange = false): string | null {
 /** What tells one rule from another in a conversation's record: a short hash of its text, or null for none. */
 export function ruleOf(setup: Setup): string | null {
   const guide = guideOf(setup)
-  if (!guide) return null
-  let hash = 0x811c9dc5
-  for (let at = 0; at < guide.length; at++) hash = Math.imul(hash ^ guide.charCodeAt(at), 0x01000193)
-  return (hash >>> 0).toString(36)
+  return guide ? hashOf(guide) : null
 }
 
 export const UNNAMED = 'agents no model is named for'

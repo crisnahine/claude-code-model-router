@@ -1,8 +1,9 @@
 // One Agent call: the facts its routing needs, and what the mod sets on it.
-import { isFork, meantBy, runsAt, sendsNone } from './claude'
+import { isFork, meantBy, runsAs, runsAt, sendsNone } from './claude'
 import type { Meant } from './claude'
 import { bare, escaped, familyIn, version } from './ids'
-import { above, DEFAULT_EFFORT, highest, isEffort, parseLevel } from './levels'
+import { above, capped, DEFAULT_EFFORT, highest, isEffort, parseLevel } from './levels'
+import { bounds } from './limits'
 import { MODES } from './lists'
 import type { Lists } from './lists'
 import type { Registry } from './registry'
@@ -30,7 +31,7 @@ export type Call = {
 }
 
 /** Whether the description starts with "Redo:", the mark in the one field Claude doesn't rewrite when it resends a brief. */
-const markedRedo = (toolInput: Call['toolInput']): boolean => REDO.test(String(toolInput.description ?? ''))
+export const markedRedo = (toolInput: Call['toolInput']): boolean => REDO.test(String(toolInput.description ?? ''))
 
 const TASK = 200 // characters of a description: the conversation's record, which holds each run's, has a limit in Claude Code
 
@@ -58,7 +59,7 @@ function blockedNames(reg: Registry, lists: Lists, names: readonly unknown[]): {
   // Blocked under every reading: no entry may permit it, or one surely denies it; under some: the reverse.
   const sure = (n: string): boolean => (lists.allow !== null && !lists.allow.some(e => maybe(e, n))) || deny.some(e => page(e, n, true))
   const some = (n: string): boolean => (lists.allow !== null && !lists.allow.some(e => page(e, n, !lists.exact))) || deny.some(e => maybe(e, n))
-  const blocked = new Set([...[...found].filter(sure), ...all.filter(n => reg.family(n) && !reg.has(n.toLowerCase()) && !lists.permits(reg.family(n)!, n.toLowerCase()))])
+  const blocked = new Set([...[...found].filter(sure), ...all.filter(n => reg.family(n) && !reg.has(bare(n)) && !lists.permits(reg.family(n)!, n.toLowerCase()))])
   return { blocked, doubtful: new Set([...found].filter(n => some(n) && !blocked.has(n))) }
 }
 
@@ -78,7 +79,7 @@ function onlyFamily(reg: Registry, lists: Lists): string | null {
 export function commonOf(setup: Setup): Pick<Facts, 'parent' | 'session' | 'bound'> {
   const { reg, lists, input: { parent, nested, sessionModel, options } } = setup
   const main = (model: string | null): string | null => (model ? reg.family(model) : onlyFamily(reg, lists)) ?? setup.placed(model, true)
-  const from = parent ? reg.family(parent) ?? setup.placed(parent, !nested) : nested ? null : main(sessionModel)
+  const from = parent ? setup.own() : nested ? null : main(sessionModel)
   const session = nested ? main(sessionModel) : from
   let { floor } = options
   // Where the user's own settings run the floor's alias below it, the weakest model that runs at or above it stands in. A project's can't
@@ -94,10 +95,13 @@ export function commonOf(setup: Setup): Pick<Facts, 'parent' | 'session' | 'boun
 function usableFor(setup: Setup, { agent, toolInput, definition }: Call): Pick<Facts, 'usable' | 'opened'> & { closed: Set<string> } {
   const { reg, lists, input: { parent, isAliasOnly } } = setup
   const { cap, floor, subagentModel } = setup.settings()
+  const { runs } = setup.named()
   const closed = new Set(reg.names.filter(n => !setup.permitted().has(n)))
   const opened = new Map<string, string>()
   const named = [toolInput.model, reg.data.rules.get(agent)?.model, definition?.model, subagentModel].filter(given)
-  const unwritten = [toolInput.model, ...(cap || floor ? [] : [definition?.model, subagentModel])].filter(given).slice(0, 1)
+  // Under a limit the file's or the variable's counts where it runs outside, so that the call is held or refused and not left to run there.
+  const isOut = (id: unknown): boolean => !!bounds(reg, setup.settings(), runsAs(reg, { runs, byVariable: setup.byVariable() }, id))
+  const unwritten = cap || floor ? [toolInput.model, ...[definition?.model, subagentModel].filter(isOut)].filter(given) : [toolInput.model, definition?.model, subagentModel].filter(given).slice(0, 1)
   // Where the lists leave no model by its alias, a call runs on its conversation's as it came. A closed alias gives way to the variable first.
   const isOwn = setup.usable().length > 0 && (!named.length || (reg.family(named[0]) === reg.family(parent) && !(isAliasOnly && subagentModel)))
   for (const id of [...(isAliasOnly ? unwritten : named), isOwn ? parent : null]) {
@@ -106,7 +110,6 @@ function usableFor(setup: Setup, { agent, toolInput, definition }: Call): Pick<F
     closed.delete(family)
     opened.set(family, id)
   }
-  const { runs } = setup.named()
   const fits = [...opened].filter(([family, id]) => {
     const ran = runs.get(strip(id).toLowerCase()) ?? runs.get(family) ?? family
     return !(cap && reg.stronger(ran, cap)) && !(floor && reg.stronger(floor, ran))
@@ -176,7 +179,9 @@ function factsOf(setup: Setup, call: Call): Facts {
     const named = unmarkedRun(setup, redoes)
     // One that names none goes to its conversation's own model, as the guide tells Claude, and not to a weaker one a default sets.
     const isDefault = !given(toolInput.model) && !!named && reg.stronger(common.parent, named.model)
-    return named && !isDefault && asksMore(reg, named, earlier) ? redoes : { ...found, earlier }
+    // A weaker one that the person's own words ask for is what they want.
+    const isSaid = found.asked.includes(reg.family(toolInput.model) ?? '') && reg.family(named?.model) !== reg.family(earlier.model)
+    return named && !isDefault && (isSaid || asksMore(reg, found, named, earlier)) ? redoes : { ...found, earlier }
   }
   const named = unmarkedRun(setup, found)
   return named?.level ? { ...found, earlier: inherited(named), onRecord: false } : found
@@ -185,11 +190,11 @@ function factsOf(setup: Setup, call: Call): Facts {
 const caseOf = (setup: Setup, facts: Facts): Case => ({ facts, reg: setup.reg, settings: setup.settings() })
 
 /** What a redo names for itself asks for more than the run it redoes: a stronger model, or the same at more effort on one that
- *  takes effort. */
-function asksMore(reg: Registry, named: Earlier, earlier: Earlier): boolean {
+ *  takes effort, as far as the settings let it. */
+function asksMore(reg: Registry, { effortCaps, effortLock }: Facts, named: Earlier, earlier: Earlier): boolean {
   const [model, ran] = [reg.family(named.model), reg.family(earlier.model)]
   if (!model || !ran || !parseLevel(named.level) || !parseLevel(earlier.level)) return false
-  const at = (run: Earlier): string => (isEffort(run.effort) ? run.effort : DEFAULT_EFFORT)
+  const at = (run: Earlier): string | null => capped(isEffort(run.effort) ? run.effort : DEFAULT_EFFORT, effortCaps.get(model), effortLock)[0]
   return model === ran ? !earlier.noEffort && above(at(named), at(earlier)) : reg.stronger(model, ran)
 }
 

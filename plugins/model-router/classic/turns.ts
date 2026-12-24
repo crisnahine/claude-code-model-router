@@ -1,15 +1,17 @@
 // The main conversation's prompts, the commands typed in it, and the end of its turns.
-import { asking, atRule, atStop, owed, ruled } from '../hooks/core/book'
+import { asking, atRule, atStop, howStarted, limitsIn, owed, ruled } from '../hooks/core/book'
 import type { Book, Said } from '../hooks/core/book'
 import { guideNote, guideOf, ruleOf } from '../hooks/core/guide'
 import { notices } from '../hooks/core/notes'
+import { isHandBack } from '../hooks/core/records'
 import { policyText } from '../hooks/core/report'
 import { Setup } from '../hooks/core/setup'
 import { isDict } from '../hooks/core/text'
-import { checked, isUnchecked } from '../hooks/core/work'
+import { atEnd, checked, isUnchecked } from '../hooks/core/work'
 import { afterReport } from './calls'
-import { toldIn } from './log'
+import { logOf, toldIn } from './log'
 import type { Told } from './log'
+import { printed } from './machine'
 import { ownChecks } from './runs'
 import { aroundOf, look, seen } from './scene'
 import type { Answer, Hook, Look } from './scene'
@@ -21,13 +23,15 @@ const ROUTE = 'model-router:route'
 /** The agents the policy names, beside those the person's rules do. */
 const AGENTS = ['general-purpose', 'Explore', ...['scout', 'implementer', 'verifier', 'architect', 'reviewer'].map(name => `model-router:${name}`)]
 const MODLESS = "Model Router runs from settings hooks here, since its mod isn't loaded: your organization may allow only its own mods. Each agent's model and effort, your limits and the check "
-  + 'before finishing work as usual. The pane, the session check, the note about agents and the hold on agents already running need the mod.'
+  + 'before finishing work as usual. The pane, the session check, the note about agents, and any limit on workflow agents and on agents already running need the mod.'
 const UNKEPT = "Model Router can't write to its data folder, so it keeps no record of this session: a redo starts as any other agent, and nothing asks for a check before finishing."
 
 // Text Claude Code writes itself or delivers for another session comes as a prompt too.
 const DELIVERED = /^\s*Another Claude session sent a message:\s*<(?:teammate|cross-session)-message/
-const MACHINE = /^\s*<(?:task-notification|command-[\w-]+|bash-[\w-]+|local-command-[\w-]+|system-reminder)(?![\w-])/
+const MACHINE = /^\s*<(?:task-notification|command-[\w-]+|bash-[\w-]+|local-command-[\w-]+|system-reminder|agent-message)(?![\w-])/
 const REPORT = /^\s*<task-notification(?![\w-])/
+/** What starts Claude Code where no person sees it answer: `claude -p`, the Agent SDK and the GitHub action. */
+const ALONE = /^(?:sdk-|claude-code-github-action$)/
 const isPersons = (source: unknown, text: string): boolean =>
   (source === undefined || source === 'user' || source === 'sdk') && !DELIVERED.test(text) && !MACHINE.test(text)
 
@@ -96,7 +100,7 @@ export async function onPrompt(hook: Hook): Promise<Answer> {
   // Claude may have read a rule before the routing was switched off.
   if (mode !== 'auto') return isOpen || rule !== undefined ? { said: await tell(hook, ({ book }) => ({ ...guide(book), stood, brought: lost })) } : null
   const greeted = isOpen ? [] : await greeting(hook, found)
-  const isReport = REPORT.test(text)
+  const isReport = REPORT.test(text) || isHandBack(text)
   const offers = isReport ? await afterReport(hook, found, text) : []
   const checks = isReport ? await withOwnChecks(hook, session) : []
   const said = await tell(hook, was => {
@@ -160,15 +164,25 @@ export async function onCompact(hook: Hook): Promise<Answer> {
   return guide ? { said: [guide] } : null
 }
 
+/** Whether the run ends at a number of turns or dollars. How much of that is used nothing tells here, so an ask could always cost it its answer. */
+async function isLimited({ host: { env: { CLAUDE_PID = '' } }, input: { transcript_path } }: Hook): Promise<boolean> {
+  const [command, ...args] = howStarted(CLAUDE_PID)
+  const [started, { prompts }] = await Promise.all([printed(command!, args), logOf(transcript_path)])
+  const { turns, usd } = limitsIn(started ?? '', prompts)
+  return Math.min(turns, usd) < Infinity
+}
+
 /** Claude is about to finish: what its agents changed gets a check first. */
 export async function onStop(hook: Hook): Promise<Answer> {
-  const { input: { background_tasks }, agentId } = hook
+  const { host: { env: { CLAUDE_CODE_ENTRYPOINT: from = '' } }, input: { background_tasks }, agentId } = hook
   if (agentId) return null
   const found = await look(hook)
   const tasks = (Array.isArray(background_tasks) ? background_tasks : []).filter(isDict)
   // A teammate stays on this list while it waits for work, under an id of the list's own.
   const mates = tasks.some(({ type }) => type === 'teammate') ? Object.entries(found.session.mates) : []
+  const isAlone = ALONE.test(from)
   const isPaused = mates.some(([, { isWorking }]) => isWorking) || tasks.some(({ type }) => !['shell', 'monitor', 'teammate'].includes(String(type)))
+    || (isAlone && isUnchecked(found.session.book.work) && await isLimited(hook))
   const checks = isPaused ? [] : await withOwnChecks(hook, found.session)
   const working = new Set([...tasks.map(({ id }) => id), ...mates.map(([id]) => id)])
   const said = await tell(hook, was => {
@@ -178,5 +192,5 @@ export async function onStop(hook: Hook): Promise<Answer> {
     return atStop({ ...book, runs: { ...book.runs, out } }, found.world.options, isPaused, hook.now)
   })
   // An ask that isn't on record would come again at every end of the turn.
-  return hook.store.isKept ? { said } : null
+  return hook.store.isKept ? { said: atEnd(said, !isAlone) } : null
 }

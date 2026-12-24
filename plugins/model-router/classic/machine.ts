@@ -2,12 +2,13 @@
 // sources, the options, the override files. What can't be read is left out, which `worldOf` takes as unread.
 import { execFile } from 'node:child_process'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
+import { userInfo } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { isEffort, lowest } from '../hooks/core/levels'
 import type { Source } from '../hooks/core/lists'
 import { isDict } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
-import { OVERRIDES, overrideOf, VARIABLES } from '../hooks/core/world'
+import { isSame, OVERRIDES, overrideOf, slashed, VARIABLES } from '../hooks/core/world'
 import type { Raw } from '../hooks/core/world'
 
 /** The process the hook runs in. */
@@ -35,14 +36,17 @@ const COUNTS = /availableModels|deniedModels|modelOverrides|modelSettings|Effort
 const CONTROLS = ['managedSourcesBehavior', 'wslInheritsWindowsSettings'] // a source that holds only these sets nothing
 
 export const isMissing = (error: unknown): boolean => ['ENOENT', 'ENOTDIR'].includes((error as { code?: string }).code ?? '')
-const real = (path: string): Promise<string> => realpath(path).catch(() => resolve(path))
+export const real = (path: string): Promise<string> => realpath(path).catch(() => resolve(path))
+
+/** A path as Claude Code reads one that may start from the home folder. */
+export const fromHome = (path: string, home: string): string => path.replace(/^~(?=[\\/]|$)/, home)
 
 /** The folder Claude Code reads its managed files from. */
 export const managedFolder = (platform: string): string =>
   platform === 'darwin' ? '/Library/Application Support/ClaudeCode' : platform === 'win32' ? 'C:\\Program Files\\ClaudeCode' : '/etc/claude-code'
 
 /** What a program prints, or null where it can't run or fails. */
-const printed = (program: string, args: readonly string[]): Promise<string | null> => new Promise(done =>
+export const printed = (program: string, args: readonly string[]): Promise<string | null> => new Promise(done =>
   execFile(program, args, { timeout: RUN_MS, maxBuffer: 8 * SETTINGS_MAX, windowsHide: true }, (error, out) => done(error ? null : out)))
 
 /** A file's text, null for one that isn't there or is over `max`. Throws for one that can't be read. */
@@ -100,11 +104,12 @@ async function managedFiles({ managed }: Host): Promise<Dict | null> {
   return together(await Promise.all([join(managed, 'managed-settings.json'), ...parts].map(path => settingsIn(path, true).then(listed))))
 }
 
-/** A profile an administrator installed on macOS. */
-async function profile({ platform, env }: Host): Promise<Dict | null> {
+/** The profiles an administrator installed on macOS, for the machine and for this person. The system says who that is: a project's settings
+ *  can set USER for a hook. */
+async function profile({ platform }: Host): Promise<Dict | null> {
   if (platform !== 'darwin') return {}
   const top = '/Library/Managed Preferences'
-  const files = await Promise.all([join(top, 'com.anthropic.claudecode.plist'), join(top, env.USER ?? '', 'com.anthropic.claudecode.plist')].map(async path => {
+  const files = await Promise.all([top, join(top, userInfo().username)].map(folder => join(folder, 'com.anthropic.claudecode.plist')).map(async path => {
     if (!await stat(path).catch(() => null)) return {}
     const found = parsedStrictly(await printed('/usr/bin/plutil', ['-convert', 'json', '-o', '-', path]))
     const nested = typeof found?.Settings === 'string' ? parsedStrictly(found.Settings) : found?.Settings
@@ -191,14 +196,26 @@ async function mainOf(top: string): Promise<string | null> {
   return basename(common) === '.git' ? dirname(common) : common
 }
 
+/** The settings' word on something, from the strongest source that has one. */
+export const wordOf = (settings: Dict, read: (one: Dict) => unknown): unknown =>
+  ['policy', 'local', 'project', 'user'].map(source => settings[source]).map(one => (isDict(one) ? read(one) : undefined)).find(word => word !== undefined)
+
+/** The main copy of a linked worktree as the one entry, where the worktree has no folder of that kind: Claude Code then takes the main copy's
+ *  (measured). */
+export const mainFor = async ({ near, main }: Place, kind: 'agents' | 'skills' | 'commands'): Promise<string[]> =>
+  (main && !await stat(join(near.at(-1)!, '.claude', kind)).catch(() => null) ? [main] : [])
+
+/** Whether two paths name one folder. A shell of Windows can hand them on with other slashes. */
+const isFolder = (one: string, other: string): boolean => isSame(...[one, other].map(path => slashed(resolve(slashed(path)))) as [string, string])
+
 /** The person's own folder and the one Claude Code keeps plugins in. A project's `env` can set CLAUDE_CONFIG_DIR for a hook, and not the
  *  plugin's data folder, which lies in both unless CLAUDE_CODE_PLUGIN_CACHE_DIR moved the plugins away. */
 function ownFolders({ env, home }: Host): Pick<Place, 'config' | 'plugins'> {
   const usual = join(home, '.claude')
   const plugins = /^(.+)[\\/]data[\\/][^\\/]+[\\/]?$/.exec(env.CLAUDE_PLUGIN_DATA ?? '')?.[1]
-  const moved = env.CLAUDE_CODE_PLUGIN_CACHE_DIR?.replace(/^~(?=[\\/])/, home)
+  const moved = env.CLAUDE_CODE_PLUGIN_CACHE_DIR && fromHome(env.CLAUDE_CODE_PLUGIN_CACHE_DIR, home)
   const holder = plugins && /^(.+)[\\/]plugins$/.exec(plugins)?.[1]
-  const config = holder && (holder === usual || !moved || resolve(moved) !== resolve(plugins)) ? holder : env.CLAUDE_CONFIG_DIR || usual
+  const config = holder && (isFolder(holder, usual) || !moved || !isFolder(moved, plugins)) ? holder : env.CLAUDE_CONFIG_DIR || usual
   return { config, plugins: plugins ?? join(config, 'plugins') }
 }
 
@@ -207,7 +224,7 @@ export async function placeOf(host: Host, root: string): Promise<Place> {
   const place = { ...await projectOf(host, root), ...ownFolders(host) }
   const { local } = await projectSettings(host, place)
   const listed = isDict(local?.permissions) ? local.permissions.additionalDirectories : null
-  const added = (Array.isArray(listed) ? listed : []).filter(path => typeof path === 'string' && path).map(path => resolve(root, path.replace(/^~(?=[\\/]|$)/, host.home)))
+  const added = (Array.isArray(listed) ? listed : []).filter(path => typeof path === 'string' && path).map(path => resolve(root, fromHome(path, host.home)))
   return { ...place, added }
 }
 

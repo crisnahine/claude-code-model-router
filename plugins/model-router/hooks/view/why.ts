@@ -66,11 +66,17 @@ export function rungsOf(setup: Setup, about: About, marks: Marks, now: number): 
   // A model above the one that calls with no name run on has no work of its own, but Claude can name it, and under a limit a redo climbs there.
   const usual = force || !reg.family(parent) ? null : reg.strongest([...works.keys()])
   const isSpare = (name: string): boolean => !!usual && reg.stronger(name, usual)
+  // Where nothing else can take the calls of one that rests, they still go to it.
+  const isKept = (name: string): boolean => {
+    const { action, model, was } = tried(setup, about, { toolInput: { model: name } }).decision
+    return action !== 'deny' && (model ?? was) === name
+  }
   return reg.byStrength().map(name => {
     const [status] = stateOf(setup, marks, name, now)
     const work = works.get(name) ?? (isSpare(name) ? `when Claude names it${cap ? ', or a redo' : ''}` : undefined)
     // One outside the limits has work only where managed settings give it.
-    const out = works.has(name) && (status === 'above_cap' || status === 'below_floor') ? undefined : OUT[status]
+    const isIn = status === 'routed_around' ? isKept(name) : works.has(name) && (status === 'above_cap' || status === 'below_floor')
+    const out = isIn ? undefined : OUT[status]
     return { name, ...(out ? { out } : work ? { work } : {}), ...(status === 'routed_around' ? { retry: true as const } : {}) }
   })
 }

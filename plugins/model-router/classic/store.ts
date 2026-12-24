@@ -1,6 +1,6 @@
 // What outlives one hook: a file for each session and one that all sessions share, in the plugin's data folder. The hooks of one
 // message run side by side, so each change is made on the file as it stands, one at a time.
-import { closeSync, openSync, rmSync, statSync } from 'node:fs'
+import { closeSync, openSync, statSync, unlinkSync } from 'node:fs'
 import type { Stats } from 'node:fs'
 import { mkdir, open, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -9,13 +9,14 @@ import { bookIn } from '../hooks/core/book'
 import type { Book } from '../hooks/core/book'
 import type { Meant } from '../hooks/core/claude'
 import { newest } from '../hooks/core/records'
-import type { Marks } from '../hooks/core/records'
+import type { Servers } from '../hooks/core/records'
 import { dicts, isDict, isPlain } from '../hooks/core/text'
 import type { ShellLine } from '../hooks/core/work'
 
 const WAIT = 1_500 // how long a hook waits for its turn before it goes on without one
 const STALE = 1_000 // a lock is held for milliseconds, so one this old was left by a hook that was stopped; less than WAIT, or no hook sees its age
 const PAUSE = 8
+const HELD = 500 // how long a file that Windows holds is asked for again; with it, all that is done under a lock still takes less than STALE
 const KEPT = 100 // calls and agents kept for one session
 const NEWEST = 20 // records of other sessions looked at
 const DAYS = 14 // how long a session's file is kept
@@ -24,8 +25,10 @@ const DAY = 86_400_000
 /** An Agent call the router let start, as its result is judged. */
 export type Sent = Meant & {
   was: string | null
-  given: { subagent_type?: unknown; name?: unknown; model?: unknown; effort?: unknown } // as Claude made the call, with the agent's own name
-  ranAs?: string // what a call in the background said it would run on
+  given: { subagent_type?: unknown; name?: unknown; model?: unknown; effort?: unknown; description?: string } // as Claude made the call, with the agent's own name, and of its description a redo's mark alone
+  note?: string // what Claude reads beside the result
+  agentId?: string // of a call in the background
+  ranAs?: string // what that one said it would run on
 }
 /** How an agent's last run ended. */
 export type End = { at: number; ran: { model: string; effort: string | null; level: string | null } | null; answered: boolean }
@@ -46,7 +49,7 @@ export type Session = {
   process: string | null // the Claude Code it runs in
   brought: readonly string[] // what Claude was told with that prompt, beside a rule
 }
-type Shared = { marks: Marks; told: number } // `told`: when a person was last told that the mod isn't running
+type Shared = { marks: Servers; told: number } // `told`: when a person was last told that the mod isn't running
 
 const text = (value: unknown): string | null => (typeof value === 'string' && value ? value : null)
 
@@ -65,17 +68,51 @@ const sharedIn = (raw: unknown): Shared =>
 
 export const kept = <T>(table: Readonly<Record<string, T>>, key: string, value: T): Record<string, T> => newest(table, key, value, KEPT)
 
-async function read(path: string): Promise<unknown> {
+const codeOf = (error: unknown): unknown => (error as { code?: unknown }).code
+/** Whether Windows keeps a file from this hook for the moment, as it does while another hook reads the file that this one is to replace, a virus
+ *  scanner looks at it, or a removed one is still being closed. Elsewhere EACCES says that a folder takes no file. */
+const isHeld = (error: unknown): boolean => ['EPERM', 'EBUSY', ...(process.platform === 'win32' ? ['EACCES'] : [])].includes(String(codeOf(error)))
+
+/** Runs `task` again until `until` while Windows holds its file. */
+async function patiently<T>(task: () => Promise<T>, until = Date.now() + HELD): Promise<T> {
+  for (;;) {
+    try {
+      return await task()
+    } catch (error) {
+      if (!isHeld(error) || Date.now() >= until) throw error
+    }
+    await sleep(PAUSE)
+  }
+}
+
+/** What a file holds, undefined for one that is missing or broken. Throws for one that Windows keeps holding, whose text would be lost with a
+ *  write over it. */
+async function read(path: string, until?: number): Promise<unknown> {
   try {
-    return JSON.parse(await readFile(path, 'utf8'))
-  } catch {
+    return JSON.parse(await patiently(() => readFile(path, 'utf8'), until))
+  } catch (error) {
+    if (isHeld(error)) throw error
     return undefined
   }
+}
+const readOr = (path: string): Promise<unknown> => read(path).catch(() => undefined)
+
+function statOf(path: string): Stats | undefined {
+  try {
+    return statSync(path, { throwIfNoEntry: false })
+  } catch {
+    return undefined // a removed one that Windows hasn't closed
+  }
+}
+function remove(path: string): void {
+  try {
+    unlinkSync(path)
+  } catch {}
 }
 
 /** Whether a stopped hook left the lock at `path`. */
 function isLeft(path: string): boolean {
-  const found = statSync(path, { throwIfNoEntry: false })
+  const found = statOf(path)
   return !!found && Math.abs(Date.now() - found.mtimeMs) > STALE
 }
 
@@ -85,31 +122,41 @@ function free(lock: string): void {
   try {
     closeSync(openSync(turn, 'wx'))
   } catch {
-    if (isLeft(turn)) rmSync(turn, { force: true })
+    if (isLeft(turn)) remove(turn)
     return
   }
-  if (isLeft(lock)) rmSync(lock, { force: true })
-  rmSync(turn, { force: true })
+  if (isLeft(lock)) remove(lock)
+  remove(turn)
+}
+
+/** Makes the lock, or null where the wait for it is over or the folder takes no file. */
+async function taken(lock: string): Promise<Stats | null> {
+  const until = Date.now() + WAIT
+  let refused = Infinity // since when Windows has given the name to nobody, as it does with each name in a folder that takes no file
+  while (Date.now() < until) {
+    const made = await open(lock, 'wx').then(async file => file.stat().finally(() => file.close()), (error: unknown) => ({ error }))
+    if (!('error' in made)) return made
+    const isThere = codeOf(made.error) === 'EEXIST'
+    refused = isThere ? Infinity : Math.min(refused, Date.now())
+    if (!isThere && (!isHeld(made.error) || Date.now() - refused >= HELD)) return null
+    if (isThere && isLeft(lock)) free(lock)
+    await sleep(PAUSE)
+  }
+  return null
 }
 
 /** Runs `task` while no other hook runs one for `path`. A folder that can't be written to is no reason to wait. */
 async function alone<T>(path: string, task: () => Promise<T>): Promise<T> {
   const lock = `${path}.lock`
-  const until = Date.now() + WAIT
-  let own: Stats | null = null
-  while (Date.now() < until) {
-    const made = await open(lock, 'wx').then(async file => file.stat().finally(() => file.close()), error => String(error.code))
-    if (typeof made !== 'string') own = made
-    if (made !== 'EEXIST') break
-    if (isLeft(lock)) free(lock)
-    else await sleep(PAUSE)
-  }
+  const own = await taken(lock)
   try {
     return await task()
   } finally {
-    // One that took too long may have lost its lock to another.
-    const now = statSync(lock, { throwIfNoEntry: false })
-    if (own && now?.ino === own.ino && now.mtimeMs === own.mtimeMs) rmSync(lock, { force: true })
+    await patiently(async () => {
+      // One that took too long may have lost its lock to another.
+      const now = statSync(lock, { throwIfNoEntry: false })
+      if (own && now?.ino === own.ino && now.mtimeMs === own.mtimeMs) unlinkSync(lock)
+    }).catch(() => {})
   }
 }
 
@@ -118,11 +165,13 @@ async function alone<T>(path: string, task: () => Promise<T>): Promise<T> {
 async function update<T>(path: string, shape: (raw: unknown) => T, change: (was: T) => T): Promise<{ now: T; isKept: boolean }> {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 }).catch(() => {})
   return alone(path, async () => {
-    const was = shape(await read(path))
+    const until = Date.now() + HELD
+    const { raw, isRead } = await read(path, until).then(raw => ({ raw, isRead: true }), () => ({ raw: undefined, isRead: false }))
+    const was = shape(raw)
     const now = change(was)
-    if (now === was) return { now, isKept: true }
+    if (now === was || !isRead) return { now, isKept: isRead }
     const part = `${path}.${process.pid}.tmp`
-    const isKept = await writeFile(part, JSON.stringify(now), { mode: 0o600 }).then(() => rename(part, path)).then(() => true, () => unlink(part).then(() => false, () => false))
+    const isKept = await writeFile(part, JSON.stringify(now), { mode: 0o600 }).then(() => patiently(() => rename(part, path), until)).then(() => true, () => unlink(part).then(() => false, () => false))
     return { now, isKept }
   })
 }
@@ -148,10 +197,10 @@ export class Store {
   }
 
   async load(): Promise<Session> {
-    return sessionIn(this.session ? await read(this.session) : null)
+    return sessionIn(this.session ? await readOr(this.session) : null)
   }
   async loadShared(): Promise<Shared> {
-    return sharedIn(await read(this.shared))
+    return sharedIn(await readOr(this.shared))
   }
   async edit(change: (was: Session) => Session): Promise<Session> {
     return this.session ? this.change(this.session, sessionIn, change) : change(sessionIn(null))
@@ -176,6 +225,6 @@ export class Store {
   /** The record of the session that ran last in the Claude Code this one starts in. */
   async before(process: string): Promise<Session | null> {
     const paths = (await filesIn(this.folder)).filter(({ path }) => path.endsWith('.json') && path !== this.session).sort((a, b) => b.at - a.at).slice(0, NEWEST).map(({ path }) => path)
-    return (await Promise.all(paths.map(async path => sessionIn(await read(path))))).find(one => one.process === process) ?? null
+    return (await Promise.all(paths.map(async path => sessionIn(await readOr(path))))).find(one => one.process === process) ?? null
   }
 }

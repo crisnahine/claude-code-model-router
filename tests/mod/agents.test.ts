@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { SLOWDOWN } from './load.ts'
 
-const { defines, definitionOf, skillIn } = await import('../../plugins/model-router/hooks/core/agents.ts')
+const { defines, definitionOf, leafIn, nameIn, skillIn } = await import('../../plugins/model-router/hooks/core/agents.ts')
 const { blind } = await import('../../plugins/model-router/hooks/core/claude.ts')
 
 const PROJECT = { source: 'projectSettings', description: 'Reads code' }
@@ -12,7 +12,10 @@ const file = (body: string, path = '/repo/.claude/agents/scout.md') =>
 const read = (body: string) => definitionOf('scout', PROJECT, [file(body)])
 
 test('a plain file gives its model and effort', () => {
-  assert.deepEqual(read('model: sonnet\neffort: high\ntools: Read, Grep'), { source: 'project', name: 'scout', model: 'sonnet', inherits: false, effort: 'high' })
+  const { path, text } = file('model: sonnet\neffort: high\ntools: Read, Grep')
+  for (const lines of [text, text.replaceAll('\n', '\r\n')]) { // Git on Windows may write either
+    assert.deepEqual(definitionOf('scout', PROJECT, [{ path, text: lines }]), { source: 'project', name: 'scout', model: 'sonnet', inherits: false, effort: 'high' })
+  }
 })
 
 test('a model is read however YAML may write one word', () => {
@@ -27,7 +30,7 @@ test('a model is read however YAML may write one word', () => {
 test('a model this reader cannot be sure of is marked and never guessed', () => {
   for (const body of ['model: >-\n  opus', 'model: [opus]', 'model: *name', 'model: &name opus', 'model: opus: x', 'model: yes', 'model: 5',
     'model: opus\nmodel: haiku', 'color: "red\nmodel: opus', 'color: "red\nmodel: opus\nend"\nskills: a', 'model:\n  opus', '\tmodel: opus',
-    'color: a: b\nmodel: opus # why', 'model: @opus', 'stray text\nmodel: opus', 'color: @red\nmodel: opus', 'color: red\n  a: b\nmodel: opus',
+    'color: a: b\nmodel: opus # why', 'model: @opus', 'stray text\nmodel: opus', 'color: "a" [b]\nmodel: opus', 'color: red\n  a: b\nmodel: opus',
     'color: red\n- a\nmodel: opus', 'color: a: b\nskills: >-\n  a\nmodel: opus', 'color: a: b\nskills: a\n  b\nmodel: opus',
     'skills:\n  - a\n  b\nmodel: opus', 'skills:\n    - a\n  - b\nmodel: opus', 'skills:\n  - a\n b\nmodel: opus', '  model: opus']) {
     const found = read(body)
@@ -41,6 +44,22 @@ test('a list or a block of text under another key leaves the model readable', ()
     assert.equal(read(body).model, 'opus', body)
 })
 
+test('an apostrophe that single quotes double is one, as Claude Code gives it', () => {
+  const text = "---\nname: scout\ndescription: 'The project''s reviewer'\nmodel: haiku\n---\n"
+  assert.equal(definitionOf('scout', { ...PROJECT, description: "The project's reviewer" }, [{ path: '/a.md', text }]).model, 'haiku')
+})
+
+test('three dashes inside a line close the frontmatter, so what comes after them is none of it', () => {
+  const found = read('color: red --- blue\nmodel: opus')
+  assert.deepEqual([found.model, blind(found)], [null, false])
+})
+
+test('a name with a colon is none, and a plugin\'s file with no name of its own goes by the file\'s', () => {
+  const named = (name: string) => `---\nname: ${name}\ndescription: Reads code\n---\n`
+  assert.deepEqual([nameIn(named('a:b'), true), nameIn(named('"a:b"'), true), nameIn(named('ab'), true)], [null, null, 'ab'])
+  assert.deepEqual(['~', 'null', '', 'other'].map(name => leafIn(named(name), 'scout')), ['scout', 'scout', 'scout', 'other'])
+})
+
 test('a file with no end to its frontmatter gives nothing', () => {
   const text = '---\ndescription: Reads code\nmodel: opus\n'
   const found = definitionOf('lab:scout', { ...PROJECT, source: 'plugin' }, [{ path: '/lab/agents/scout.md', text }])
@@ -50,6 +69,19 @@ test('a file with no end to its frontmatter gives nothing', () => {
 test('a colon in the description, which Claude Code reads on a second try, leaves the model readable', () => {
   const text = '---\nname: scout\ndescription: Use this: when lost\nmodel: haiku\n---\n'
   assert.equal(definitionOf('scout', { ...PROJECT, description: 'Use this: when lost' }, [{ path: '/a.md', text }]).model, 'haiku')
+})
+
+test('a value that YAML breaks at, which Claude Code reads on a second try, hides no other key', () => {
+  // Each of these ran on Haiku with 2.1.357. The first is the example of its docs.
+  for (const value of ['[filename] [format]', '[file] <format>', '[file]...', '[a, b] c', '[WIP] does it', '{a} b', '@file', '%name', '`code` first']) {
+    const { forks, model } = skillIn(`---\ndescription: x\nargument-hint: ${value}\ncontext: fork\nmodel: haiku\n---\nGo.\n`)
+    assert.deepEqual([forks, model, read(`color: ${value}\nmodel: haiku`).model], [true, 'haiku', 'haiku'], value)
+  }
+})
+
+test('a description with a written line break is the one that Claude Code gives with a real one', () => {
+  const text = '---\nname: scout\ndescription: Reads code\\nand tests\nmodel: haiku\n---\n'
+  assert.equal(definitionOf('scout', { ...PROJECT, description: 'Reads code\nand tests' }, [{ path: '/a.md', text }]).model, 'haiku')
 })
 
 test('of two files with one name, the one whose description Claude Code gives is used', () => {
@@ -79,7 +111,10 @@ test('a skill that forks is seen however its front matter spells it, and one tha
   for (const head of ['context: fork', '"context": "f\\x6frk"', '"context": "\\U00000066ork"', 'context: "fo\\\n  rk"', '? context\n: "fo\\\n  rk"', '? context\n: "fo\\\r  rk"', 'x: &a "f\\u006frk"\ncontext: *a', '? "cont\\x65xt"\n: fork', '<<: {context: fork}']) {
     assert.equal(skill(head).forks, true, head)
   }
-  for (const head of ['argument-hint: [a] [b]', 'context: inline', '"context": other', 'context: other\nargument-hint: [a] [b]']) assert.equal(skill(head).forks, false, head)
+  for (const head of ['argument-hint: "a" b', 'context: inline', '"context": other', 'context: other\nargument-hint: "a" b']) assert.equal(skill(head).forks, false, head)
+  // Claude Code forks for the exact word alone, whatever YAML writes it in (measured in skills, commands and plugins).
+  for (const head of ['context: "fork"', "context: 'fork'", 'context: fork # note', 'context: fork \t', 'context: >-\n  fork', 'context:\n  fork', 'context: !!str fork', 'context: other\ncontext: fork', 'x: a: b\ncontext: fork']) assert.equal(skill(head).forks, true, head)
+  for (const head of ['context: Fork', 'context: FORK # note', 'context: "Fork"', 'CONTEXT: fork', 'x: "a" b\ncontext: Fork', 'x: "a" b\nContext: fork']) assert.equal(skill(head).forks, false, head)
 })
 
 test('a skill\'s name that YAML reads as a number is the one Claude Code writes for it', () => {

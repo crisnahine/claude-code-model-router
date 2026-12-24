@@ -1,10 +1,11 @@
 // What a conversation has on record, and what Claude reads from it.
 import assert from 'node:assert/strict'
+import { execFileSync, spawn } from 'node:child_process'
 import { test } from 'node:test'
 import './load.ts'
 import type { Book } from '../../plugins/model-router/hooks/core/book.ts'
 
-const { bookIn, later, NO_BOOK, owed, wanting } = await import('../../plugins/model-router/hooks/core/book.ts')
+const { bookIn, howStarted, later, limitsIn, NO_BOOK, owed, wanting } = await import('../../plugins/model-router/hooks/core/book.ts')
 const { EARLY, edited, NO_WORK } = await import('../../plugins/model-router/hooks/core/work.ts')
 const { taskOf } = await import('../../plugins/model-router/hooks/core/call.ts')
 
@@ -41,4 +42,40 @@ test('a report brings the line that nothing checked its work only once no other 
   const book = { ...NO_BOOK, lines: [A], work: edited(NO_WORK, 10) }
   assert.deepEqual(owed(book, true, true, 60).said, [A, EARLY])
   assert.deepEqual(owed({ ...book, runs: { out: { a1: {} }, done: {} } } as never, true, true, 60).said, [A])
+})
+
+test('what a run may take is read from how it was started, on each system, and from the variable that says the same', async () => {
+  const child = spawn(process.execPath, ['-e', 'console.log(1); setInterval(() => {}, 1000)', '--', '--max-turns', '8', '--max-budget-usd=0.5'], { stdio: ['ignore', 'pipe', 'inherit'] })
+  try {
+    await new Promise(done => child.stdout.once('data', done))
+    const [command, ...args] = howStarted(String(child.pid))
+    const limits = (env: object = {}): object => limitsIn(execFileSync(command!, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, CLAUDE_CODE_MAX_TURNS: '', ...env } }), [])
+    assert.deepEqual([limits(), limits({ CLAUDE_CODE_MAX_TURNS: '6' })], [{ turns: 8, usd: 0.5 }, { turns: 6, usd: 0.5 }])
+    assert.deepEqual(limitsIn('--max-turns=\nclaude -p go', []), { turns: Infinity, usd: Infinity })
+  } finally {
+    child.kill()
+  }
+})
+
+test('a flag that only the prompt on the command line speaks of is no limit of the run, however the system prints that prompt', async () => {
+  const prompt = 'Raise "--max-turns 4" to 8,\n\tsay \'déjà\' — and\\or drop --max-budget-usd 0.1 in ci.yml'
+  const started = async (...flags: string[]): Promise<string> => {
+    const child = spawn(process.execPath, ['-e', 'console.log(1); setInterval(() => {}, 1000)', '--', '-p', prompt, ...flags], { stdio: ['ignore', 'pipe', 'inherit'] })
+    try {
+      await new Promise(done => child.stdout.once('data', done))
+      const [command, ...args] = howStarted(String(child.pid))
+      return execFileSync(command!, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, CLAUDE_CODE_MAX_TURNS: '' } })
+    } finally {
+      child.kill()
+    }
+  }
+  assert.deepEqual(limitsIn(await started(), [prompt]), { turns: Infinity, usd: Infinity })
+  assert.deepEqual(limitsIn(await started('--max-turns', '4', '--max-budget-usd', '2'), [prompt]), { turns: 4, usd: 2 }, 'its own flags still count')
+  assert.deepEqual(limitsIn('claude -p --max-turns 4', [prompt, 'go', '- `--max-turns 4`\n- done']), { turns: 4, usd: Infinity }, 'nor does a prompt that came another way take one from it')
+  // One that names a flag and no number for it takes no other, nor does one that is given twice.
+  const named = 'go: document "--max-budget-usd " and what it does'
+  for (const flags of ['--max-turns 9 --max-budget-usd 3.5', '--max-turns=9 --max-budget-usd=3.5']) {
+    assert.deepEqual(limitsIn(`claude -p ${flags} ${named}`, [named]), { turns: 9, usd: 3.5 }, flags)
+    assert.deepEqual(limitsIn(`claude -p ${flags} --max-turns 9`, ['--max-turns 9', '--max-turns 9']), { turns: 9, usd: 3.5 }, flags)
+  }
 })

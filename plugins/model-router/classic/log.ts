@@ -12,7 +12,7 @@ const ENDS = /"type":"(?:assistant|user)"|"hookEvent":"SessionStart"/ // what a 
 
 /** One tool call. `end` is when it answered, `Infinity` for one still under way. */
 export type Step = { tool: string; input: Dict; at: number; end: number; isError: boolean; output: string; cwd: string }
-export type Log = { startedAt: number; models: string[]; effort: string | null; steps: Step[]; underWay: Step[] }
+export type Log = { startedAt: number; models: string[]; effort: string | null; prompts: string[]; steps: Step[]; underWay: Step[] }
 
 /** The last `most` bytes of a file as lines, the first of them left out where it is cut; null for a file that can't be read. */
 async function lastLines(path: string, most: number): Promise<{ lines: string[]; isCut: boolean } | null> {
@@ -47,7 +47,7 @@ function textIn(content: unknown): string {
 
 /** What the transcript at `path` holds after `since`. */
 export async function logOf(path: unknown, since = 0, most = WHOLE): Promise<Log> {
-  const log: Log = { startedAt: 0, models: [], effort: null, steps: [], underWay: [] }
+  const log: Log = { startedAt: 0, models: [], effort: null, prompts: [], steps: [], underWay: [] }
   if (typeof path !== 'string') return log
   const open = new Map<string, Step>()
   for (const line of (await lastLines(path, most))?.lines ?? []) {
@@ -60,7 +60,7 @@ export async function logOf(path: unknown, since = 0, most = WHOLE): Promise<Log
     if (row.type === 'assistant') {
       for (const model of [row.requestedModel, row.message.model]) if (typeof model === 'string' && !model.startsWith('<')) log.models.push(model)
       log.effort = typeof row.effort === 'string' ? row.effort : null
-    }
+    } else log.prompts.push(textIn(row.message.content))
     for (const part of Array.isArray(row.message.content) ? row.message.content : []) {
       if (!isDict(part)) continue
       if (part.type === 'tool_use') open.set(String(part.id), { tool: String(part.name), input: isDict(part.input) ? part.input : {}, at, end: Infinity, isError: false, output: '', cwd: typeof row.cwd === 'string' ? row.cwd : '' })

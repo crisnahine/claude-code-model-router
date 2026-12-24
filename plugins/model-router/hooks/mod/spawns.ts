@@ -27,8 +27,10 @@ function isMovedOn({ reg }: Setup, trace: Next['trace'], sent: string | undefine
   return asked !== undefined && (reg.family(asked) ?? asked) !== (reg.family(sent) ?? sent)
 }
 
+const fromOf = (e: AgentSpawnInput): Sent['from'] => ({ parent: e.parentModel, isNested: !!e.parentAgentId })
+
 async function callOf($: EngineInterface, live: Live, e: AgentSpawnInput): Promise<{ call: Call; found: Awaited<ReturnType<typeof look>> }> {
-  const found = await look($, live, { parent: e.parentModel, isNested: !!e.parentAgentId })
+  const found = await look($, live, fromOf(e))
   const agent = e.subagentType
   const kind = e.workflow ? 'workflow' : e.isTeammate ? 'teammate' : 'subagent'
   const effort = live.named.get(e.tool_use_id)
@@ -96,7 +98,6 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
   live.waiting.set(prompt, waiting)
   waiting.push(want)
   try {
-    // The model stays on the call as undefined, since the engine puts back a key that a hook leaves out.
     const done = await next({ ...e, prompt, ...(model === e.model ? {} : { model }) })
     const { agentId } = done.deny === undefined ? done : { agentId: undefined }
     // A workflow's id is shared by all of its agents, so it can't tell one call from another.
@@ -104,7 +105,7 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
     if (id) {
       // An ID that the router itself sends in place of a family's alias stands for that alias.
       const goes = model === e.model || model === decision.version ? model : decision.model
-      const sent: Sent = { ...meantOf(setup, routed, goes), call, was: decision.was, isMoved: isMovedOn(setup, next.trace, model), ...(answer?.note ? { note: answer.note } : {}) }
+      const sent: Sent = { ...meantOf(setup, routed, goes), call, from: fromOf(e), was: decision.was, isMoved: isMovedOn(setup, next.trace, model), ...(e.name ? { name: e.name } : {}), ...(answer?.note ? { note: answer.note } : {}) }
       remember(live.sent, id, sent)
     }
     if (agentId) {
@@ -128,9 +129,17 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
   }
 }
 
-/** The effort of an agent whose first run starts before its spawn has said its id: what every spawn under way with that prompt got. */
-export function firstWant($: EngineInterface, live: Live, agentId: string, prompt: string): void {
-  const [want, ...others] = live.book.wants[agentId] ? [] : live.waiting.get(prompt) ?? []
+/** What the spawns under way with the prompt an agent's first text holds got. A workflow's agent and a teammate get theirs inside a text of
+ *  Claude Code's own, with its lines indented or not. Of several that the text holds, the longest is its own. */
+function waitingFor(live: Live, text: string): (Want | null)[] {
+  const plain = (words: string): string => words.replace(/^[ \t]+/gm, '')
+  const held = [...live.waiting.keys()].filter(prompt => prompt.trim() && plain(text).includes(plain(prompt)))
+  return live.waiting.get(text) ?? live.waiting.get(held.sort((a, b) => b.length - a.length)[0] ?? text) ?? []
+}
+
+/** The effort of an agent whose first run starts before its spawn has said its id: that of its prompt, where every spawn with it got the same. */
+export function firstWant($: EngineInterface, live: Live, agentId: string, text: string): void {
+  const [want, ...others] = live.book.wants[agentId] ? [] : waitingFor(live, text)
   if (want && others.every(other => other?.effort === want.effort && other.raiseOnly === want.raiseOnly)) void edit($, live, book => wanting(book, agentId, want))
 }
 

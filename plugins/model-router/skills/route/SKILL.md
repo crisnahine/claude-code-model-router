@@ -32,7 +32,7 @@ The built-in Explore runs on `haiku`, so give it nothing of the last row. In a F
 While routing is on:
 
 - It keeps the model a call names, inside the user's limits. The user's own rule for the agent comes before that name, and so does a stronger model in the agent's own file, unless the user's own words asked for the model.
-- With no model on the call, the agent runs on its file's model, else on `CLAUDE_CODE_SUBAGENT_MODEL`, else on this session's own. The built-in Explore, which only finds, runs on `haiku` where that is a current one.
+- With no model on the call, the agent runs on its file's model, else on `CLAUDE_CODE_SUBAGENT_MODEL`, else on this session's own. That variable leaves out the built-in Explore and Plan. Explore, which only finds, runs on `haiku` where that is a current one.
 - It sets an effort only on a redo and by what `model-router.json` says. It never reads the brief.
 - Under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` every agent runs on one model, whatever a call names.
 
@@ -45,12 +45,12 @@ While routing is on:
 - On long work, have each agent write its result to a file and reply with the path and a short summary, so the result survives a long conversation. The next agent or the reviewer reads it from that path.
 - Use the agent that fits the work, from any plugin or the project. When none fits, the role agents in the policy above cover search, build, verify, plan and review.
 - For AI models, clear instructions are the exact key to unlocking their potential, and the agent starts without your context, so its brief carries the objective and what done looks like, the output to report and its shape, the files, documents, pages or commands to use, the boundaries (what is out of scope, what not to change, any rule to keep), and how to verify the result, with the check it ran and its output in the report.
-- Have code changes verified, and reviewed when they are risky or cross-module. `model-router:reviewer` can't run git, so it reads the change from a diff file the brief names, such as one `git diff > review.diff` wrote. `git diff` leaves out files Git doesn't track yet, so the brief names each new file too. Other work gets a check that fits it, such as figures recomputed or a document read against the request.
+- Have code changes verified, and reviewed when they are risky or cross-module. `model-router:reviewer` can't run git, so it reads the change from a diff file the brief names, such as one `git diff HEAD > review.diff` wrote. It leaves out files Git doesn't track yet, so the brief names each new file too. Other work gets a check that fits it, such as figures recomputed or a document read against the request.
 
 ## Redo or continue
 
 - Mark a redo only when a check failed or the report shows a gap, such as a part left out or no output from the check it was asked to run. Put "Redo:" in front of the same `description`, on the same agent, so the redo is found however its brief is rewritten. Workflow stages are never redone.
-- Name no `model` on a redo. It then runs on this session's own model, or, where the run it redoes was there already, one `effort` step up, and from `high` on the next stronger model that `max_tier` allows, else one more `effort` step. A redo that names a stronger model than that run's runs on it as named.
+- Name no `model` on a redo. It then runs on this session's own model, or, where the run it redoes was there already, one `effort` step up, and from `high` on the next stronger model where the user's `max_tier` allows one, else one more `effort` step. A redo that names a stronger model than that run's runs on it as named, unless the user's rule sets the agent's model. One that names the model the user asked for always does, within their limits.
 - The run it redoes is the one of the same agent and `description` that finished in this session in the last 30 minutes. With none on record, the redo climbs from what the call would run on unmarked.
 - Continue a run cut short by its turn limit or an API error with `SendMessage` to its agent ID, which keeps its history. Don't send it again.
 
