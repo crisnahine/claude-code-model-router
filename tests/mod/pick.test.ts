@@ -661,6 +661,13 @@ test('a refusal names no model that only the project ranks', () => {
   assert.match(call({ repo: { models: { titan: { strength: 2.5 } } } }, { agent: 'a', file }).deny ?? '', /Call it again and name haiku or sonnet or opus, or ask/)
 })
 
+test('a rule\'s level never lowers an effort the person saved for the model', () => {
+  const saved = (effortLevel: string): Machine => ({ session: 'opus', user: { modelSettings: { sonnet: { effortLevel } } },
+    own: { levels: { standard: { effort: 'high' } }, agents: { mine: { level: 'standard' } } } })
+  const ask: Ask = { agent: 'mine', file: { model: 'sonnet' } }
+  assert.deepEqual(['low', 'medium', 'high', 'xhigh'].map(level => runs(saved(level), ask)), ['sonnet high', 'sonnet high', 'sonnet', 'sonnet'])
+})
+
 test('`default` counts as the strongest model, since no one here can tell what it runs', () => {
   assert.equal(runs({}, { model: 'default' }), 'fable')
 })

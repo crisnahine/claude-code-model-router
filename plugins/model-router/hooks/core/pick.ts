@@ -1,5 +1,5 @@
 // The model and effort one call gets, before a project's values are weighed (route.ts does that).
-import { authored, blind, builtInModel, claudeRuns, envEffort, inVariable, isFork, isShut, movedKey, movedText, mover, ranOn, runsAs, runsAt, SESSION, surely, takesVariable, unmoved, unplacedDefault } from './claude'
+import { authored, blind, builtInModel, claudeRuns, envEffort, inVariable, isFork, isShut, movedKey, movedText, mover, ranOn, runsAs, runsAt, SESSION, surely, takesVariable, unmoved, unplacedDefault, usualEffort } from './claude'
 import { bare } from './ids'
 import { above, below, capped, DEFAULT_EFFORT, isEffort, LEVELS, oneStep, parseLevel, rank, step } from './levels'
 import type { Level } from './levels'
@@ -68,8 +68,7 @@ function isUnder(reg: Registry, facts: Facts, settings: Settings, { rule, decide
   const level = reg.rung(model, sets ?? effort)
   if (level ? lower(level, floor) : !lower(floor, 'complex')) return true // a model nobody knows may be Opus
   if (!rule.level || decided || level !== floor) return false
-  // Claude Code runs an agent on another model than its conversation's at that model's own default.
-  return above(reg.effort(floor), sets ?? runsAt(null, facts, facts.definition, settings) ?? (model && model === facts.parent ? facts.sessionEffort : DEFAULT_EFFORT))
+  return above(reg.effort(floor), sets ?? runsAt(null, facts, facts.definition, settings) ?? usualEffort(facts, model))
 }
 
 const redoLevel = (reg: Registry, model: string | null, effort: string | null, done: Level): Level =>

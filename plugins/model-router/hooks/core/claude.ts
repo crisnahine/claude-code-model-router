@@ -1,6 +1,6 @@
 // What Claude Code itself does with a call: which model a name means here and which model a subagent runs on.
 import { bare } from './ids'
-import { isEffort } from './levels'
+import { DEFAULT_EFFORT, isEffort } from './levels'
 import type { Registry } from './registry'
 import { given, isPlain, strip } from './text'
 import type { Decision, Definition, Facts, Moves, Settings } from './types'
@@ -161,6 +161,11 @@ export function runsAt(effort: string | null, facts: Pick<Facts, 'toolInput' | '
     mate ? null : facts.turnEffort, mate ? null : settings.subagentEffort]
   return chosen.filter(given).map(value => String(value).toLowerCase()).find(isEffort) ?? null
 }
+
+/** The effort Claude Code gives an agent on `model` where nobody chose one for it: its conversation's on that one's own model, null where nothing
+ *  tells that, else the level the settings save for the model, or its default. */
+export const usualEffort = ({ parent, sessionEffort, savedEfforts }: Pick<Facts, 'parent' | 'sessionEffort' | 'savedEfforts'>, model: string | null): string | null =>
+  (model && model === parent ? sessionEffort : savedEfforts.get(model ?? '') ?? DEFAULT_EFFORT)
 
 /** The user's environment sets the effort. CLAUDE_CODE_SUBAGENT_EFFORT skips teammates. */
 export const envEffort = (settings: Settings, teammate: boolean): boolean =>

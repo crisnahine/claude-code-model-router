@@ -185,6 +185,7 @@ function runsAt(effort, facts, definition, settings) {
   ];
   return chosen2.filter(given).map((value) => String(value).toLowerCase()).find(isEffort) ?? null;
 }
+var usualEffort = ({ parent, sessionEffort, savedEfforts }, model) => model && model === parent ? sessionEffort : savedEfforts.get(model ?? "") ?? DEFAULT_EFFORT;
 var envEffort = (settings, teammate) => !!(settings.effortLevel || settings.subagentEffort && !teammate);
 var sendsNone = (decision) => decision.action !== "deny" && decision.model === null && decision.noModel;
 
@@ -731,7 +732,7 @@ function isUnder(reg, facts, settings, { rule, decided: decided3, effort }, floo
   const level = reg.rung(model, sets ?? effort);
   if (level ? lower(level, floor) : !lower(floor, "complex")) return true;
   if (!rule.level || decided3 || level !== floor) return false;
-  return above(reg.effort(floor), sets ?? runsAt(null, facts, facts.definition, settings) ?? (model && model === facts.parent ? facts.sessionEffort : DEFAULT_EFFORT));
+  return above(reg.effort(floor), sets ?? runsAt(null, facts, facts.definition, settings) ?? usualEffort(facts, model));
 }
 var redoLevel = (reg, model, effort, done) => LEVELS[Math.max(rank(reg.rung(model, effort) ?? done), Math.min(rank(done), rank("standard")))];
 var canLeave = (facts, reg, settings, model) => claudeRuns(reg, facts, settings, model) === SESSION && !sessionLine(reg, facts, settings, facts.parent);
@@ -1381,10 +1382,16 @@ function factsOf(setup, call) {
   const common = commonOf(setup);
   const own2 = toolInput.model || definition?.model;
   const exact = typeof own2 === "string" && version(own2, reg.family(own2) ?? "").length ? familyIn(reg, own2) : null;
+  const versionOf = (name) => name === exact ? own2 : setup.runsAs(name);
   const caps = reg.names.flatMap((name) => {
-    const cap = lists.effortCap(name, name === exact ? own2 : setup.runsAs(name));
+    const cap = lists.effortCap(name, versionOf(name));
     return cap ? [[name, cap]] : [];
   });
+  const effortCaps = new Map(caps);
+  const savedEfforts = new Map(reg.names.flatMap((name) => {
+    const [saved] = capped(lists.savedEffort(name, versionOf(name)), effortCaps.get(name));
+    return saved ? [[name, saved]] : [];
+  }));
   const sessionEffort = !nested && isEffort(call.sessionEffort) ? call.sessionEffort : null;
   const { closed: closed2, opened, usable: inUse } = usableFor(setup, call);
   let usable = inUse;
@@ -1412,7 +1419,8 @@ function factsOf(setup, call) {
     teammate: call.kind === "teammate",
     workflow,
     sessionEffort,
-    effortCaps: new Map(caps),
+    effortCaps,
+    savedEfforts,
     effortLock: lists.lockedEffort,
     spawnerEffort: nested && isEffort(call.spawnerEffort) && call.kind !== "teammate" ? call.spawnerEffort : null,
     turnEffort: call.turnEffort && !nested ? sessionEffort ?? call.turnEffort : null,

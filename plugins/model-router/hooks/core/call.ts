@@ -134,10 +134,16 @@ function factsOf(setup: Setup, call: Call): Facts {
   const common = commonOf(setup)
   const own = toolInput.model || definition?.model // a version it names is the one its family's cap is for
   const exact = typeof own === 'string' && version(own, reg.family(own) ?? '').length ? familyIn(reg, own) : null
+  const versionOf = (name: string): string | null => (name === exact ? own as string : setup.runsAs(name))
   const caps = reg.names.flatMap(name => {
-    const cap = lists.effortCap(name, name === exact ? own as string : setup.runsAs(name))
+    const cap = lists.effortCap(name, versionOf(name))
     return cap ? [[name, cap] as const] : []
   })
+  const effortCaps = new Map(caps)
+  const savedEfforts = new Map(reg.names.flatMap(name => {
+    const [saved] = capped(lists.savedEffort(name, versionOf(name)), effortCaps.get(name))
+    return saved ? [[name, saved] as const] : []
+  }))
   const sessionEffort = !nested && isEffort(call.sessionEffort) ? call.sessionEffort : null
   const { closed, opened, usable: inUse } = usableFor(setup, call)
   let usable = inUse
@@ -155,7 +161,7 @@ function factsOf(setup: Setup, call: Call): Facts {
   const found: Facts = {
     agent, toolInput, definition, usable, closed, opened, closedByProject: setup.closedByProject(), ...common, listed: new Set(listed ? [family] : []),
     blocked: names.blocked, unplaced: unplacedOf(setup, call, names),
-    teammate: call.kind === 'teammate', workflow, sessionEffort, effortCaps: new Map(caps), effortLock: lists.lockedEffort,
+    teammate: call.kind === 'teammate', workflow, sessionEffort, effortCaps, savedEfforts, effortLock: lists.lockedEffort,
     spawnerEffort: nested && isEffort(call.spawnerEffort) && call.kind !== 'teammate' ? call.spawnerEffort : null,
     turnEffort: call.turnEffort && !nested ? sessionEffort ?? call.turnEffort : null, // the session's level is the turn's, held to any cap
     managed: call.managed, policyUnread: call.policyUnread,

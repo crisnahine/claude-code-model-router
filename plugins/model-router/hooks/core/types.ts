@@ -62,6 +62,7 @@ export type Facts = Moves & {
   spawnerEffort: string | null
   turnEffort: string | null
   effortCaps: ReadonlyMap<string, string> // maxEffortLevel per registry model
+  savedEfforts: ReadonlyMap<string, string> // the level the settings save for sessions on a model, held to that cap
   effortLock: string | null // lockedEffortLevel
   managed: ReadonlySet<string> // the model variables managed settings set
   policyUnread: boolean
