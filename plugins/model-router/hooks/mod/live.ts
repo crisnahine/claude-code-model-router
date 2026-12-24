@@ -3,7 +3,7 @@
 import { update } from 'claude-code'
 import type { AgentInfo, EngineInterface, ModelUsage, PluginOptions } from 'claude-code'
 import type { Offer } from '../core/agents'
-import { bookIn, chosenFor, NO_BOOK } from '../core/book'
+import { bookIn, chosenFor, NO_BOOK, runChosen } from '../core/book'
 import type { Book, Said, Want } from '../core/book'
 import type { Call } from '../core/call'
 import type { Check } from '../core/checks'
@@ -42,9 +42,10 @@ export type Sent = Meant & {
 }
 /** A check that went to the background, of the project's working copy or of `copy`, a worktree of the agent's own. */
 export type Started = { check: Check; startedAt: number; copy: string | undefined }
-/** A request that goes to another model than Claude Code asked for and names no effort, so Claude Code picks one for that model. */
+/** A request whose effort Claude Code decides: one that goes to another model and names none, or a later one of a run that asks for another than the
+ *  run has. */
 export type Picked = {
-  like: string // what the pick goes by: a request with the same runs at the same effort
+  like: string // what the pick goes by: a request with the same runs at the same effort. Empty where that tells nothing of the next
   at: number // when the request went out
   effort: string | null // null until Claude Code tells
 }
@@ -54,7 +55,7 @@ export type Loop = {
   first: string | null // the model of its first request
   models: string[] // those its requests and replies named, in order
   effort: string | null // what its last request asked for, which the agents it starts take over
-  picked?: Picked | undefined // that request, where it runs at another
+  picked?: Picked | undefined // that request, where it may run at another
   count: number | null // the messages of a request that hasn't been answered
   sent: string | null // the model a hold sent its first request on
   startedAt: number // its latest run's
@@ -237,10 +238,19 @@ export function noteChosen($: EngineInterface, live: Live, agentId: string): voi
   loopOf(live, agentId).want = live.book.wants[agentId]
 }
 
+/** Whether a skill chose the effort of the agent's run that begins or is under way. */
+export function noteRun($: EngineInterface, live: Live, agentId: string, isChosen: boolean): void {
+  const want = wantFor(live, agentId)
+  if (!want?.most || !!want.isChosen === isChosen) return
+  void edit($, live, book => runChosen(book, agentId, isChosen))
+  loopOf(live, agentId).want = live.book.wants[agentId]
+}
+
 /** What any call has, whatever it asks for. `from` is the subagent it comes from. Where nobody chose that one's effort it hands on none: Claude Code
  *  hands on what somebody set for an agent, and not what a mod sends in its requests. */
 export function aroundOf(live: Live, world: World, from?: string): Omit<Call, 'agent' | 'toolInput' | 'definition' | 'kind' | 'last'> {
-  const isFree = !!from && !!wantFor(live, from)?.most
+  const spawner = from ? wantFor(live, from) : undefined
+  const isFree = !!spawner?.most && !spawner.isChosen
   return {
     sessionEffort: live.effort, spawnerEffort: from && !isFree ? loopOf(live, from).effort : null, turnEffort: live.turn.skill === 'yes' ? live.effort : null,
     isUnchosen: live.turn.skill === 'no' && (!from || isFree), asked: live.book.asked, ...world.around,

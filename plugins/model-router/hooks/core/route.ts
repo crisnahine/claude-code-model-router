@@ -21,7 +21,7 @@ function freed(out: Decision, call: Case): Decision {
   const ran = claudeRuns(reg, facts, settings, toolInput.model)
   const isHidden = blind(definition) && !given(toolInput.model) && !settings.force
   if (definition?.source === 'project' || [FORCE, VARIABLE].some(name => projectPins.has(name)) || ran !== claudeRuns(reg, unmoved(facts), settings, toolInput.model)) {
-    if ((isHidden && !facts.opensNoOther) || (ran !== SESSION && !(reg.has(ran) && reg.trusted(ran))) || reg.stronger(ran, out.bound ?? facts.bound)) return out
+    if ((isHidden && !facts.opensNoOther) || (ran !== SESSION && !reg.trusted(ran)) || reg.stronger(ran, out.bound ?? facts.bound)) return out
   }
   const was = surely(reg, facts, settings, toolInput.model)
   const [kind, why] = ((): [Because['kind'], string] => {

@@ -81,12 +81,12 @@ const inTurn = async (how: Parameters<typeof play>[0] = {}, text = 'go') => {
   return { ...s, begins, at, nested }
 }
 
-test('in a session over high an agent nobody chose an effort for goes out at high in each request, and one with an effort of its own at that', async () => {
-  const { agent, step, book, at, nested, engine } = await inTurn()
+test('in a session over high an agent nobody chose an effort for goes out at high in each run, and one with an effort of its own at that', async () => {
+  const { agent, resumes, book, at, nested, engine } = await inTurn()
   const { sent, steps, id } = await agent({ prompt: 'List the files.' })
   assert.deepEqual([sent.model, steps.map(({ effort }) => effort)], [undefined, steps.map(() => 'high')])
   assert.deepEqual((await book()).wants[id], { most: 'high' })
-  assert.equal((await step({ agentId: id, effort: 'medium' })).sent!.effort, 'medium', 'it never raises, as after /effort')
+  assert.equal((await resumes({ id }, 'medium')).effort, 'medium', 'it never raises, as after /effort')
   assert.equal(await at({ effort: 'xhigh' }), 'xhigh')
   assert.equal(await nested({}), 'high', 'what it starts would take the session\'s, since nobody set its own')
   assert.equal(await nested({ effort: 'max' }), 'max', 'and else takes what somebody set for it')
@@ -102,10 +102,12 @@ test('in a session over high an agent nobody chose an effort for goes out at hig
   assert.equal(await (await inTurn({ options: { routing_mode: 'off' } })).at({}), 'xhigh')
 })
 
-test('an agent is held by what each of its requests would run at, whichever version runs and whatever is saved for it', async () => {
-  const { agent, step } = await inTurn({ effort: 'medium' })
+test('an agent is held by what each of its runs would run at, whichever version runs and whatever is saved for it', async () => {
+  const { agent, resumes } = await inTurn({ effort: 'medium' })
   const { id } = await agent({ model: 'sonnet' }, { runs: () => 'claude-sonnet-5-5', background: true })
-  assert.deepEqual(await Promise.all(['low', 'medium', 'high', 'xhigh', 'max'].map(async effort => (await step({ agentId: id, model: 'claude-sonnet-5-5', effort })).sent!.effort)), ['low', 'medium', 'high', 'high', 'high'])
+  const ran: unknown[] = []
+  for (const effort of ['low', 'medium', 'high', 'xhigh', 'max']) ran.push((await resumes({ id }, effort, { model: 'claude-sonnet-5-5' })).effort)
+  assert.deepEqual(ran, ['low', 'medium', 'high', 'high', 'high'])
 })
 
 test('after /effort goes up, an agent that somebody goes on with and one that an agent at work starts are held as well', async () => {
@@ -175,6 +177,44 @@ test('an agent that runs a skill keeps the effort of that one, with what it star
   assert.equal(await s.at({}), 'high', 'nor does an agent\'s skill for the turn')
 })
 
+test('a skill holds for the run it chose the effort of: the next one is held again, and so is one that Claude Code wakes', async () => {
+  const s = await inTurn()
+  const deep = () => s.tool('Skill', { skill: 'deep' }, { run: () => s.loads('deep', { effort: 'max' }) })
+  const [first, file] = [await s.agent({}), await s.agent({ effort: 'max' })]
+  await deep()
+  assert.equal((await s.resumes(first, 'xhigh', { isWoken: true })).effort, 'high', 'Claude Code gives it the session\'s, whatever the turn runs at')
+  assert.equal((await s.resumes(first, 'max')).effort, 'max', 'a message in the turn')
+  await s.begins('go on')
+  assert.equal((await s.resumes(first)).effort, 'high')
+  assert.equal(await s.at({}, { from: first.id }), 'high', 'with what it starts')
+  await s.tool('Skill', { skill: 'deep' }, { agentId: first.id, run: () => s.loads('deep', { effort: 'max' }) })
+  assert.equal((await s.step({ agentId: first.id, effort: 'max' })).sent!.effort, 'max', 'one that it runs itself')
+  s.engine.given[first.id] = 'max'
+  assert.equal(await s.at({}, { from: first.id }), 'max')
+  delete s.engine.given[first.id]
+  s.load()
+  await s.begins('go on')
+  assert.equal((await s.resumes(first)).effort, 'high', 'also after a reload of the mod')
+  assert.equal((await s.resumes(file, 'max')).effort, 'max', 'one that its call gave an effort keeps it')
+})
+
+test('an agent that Claude Code wakes is held as before where nothing tells how the turn began: after /clear, /branch and a reload of the mod', async () => {
+  const clears = async (s: Awaited<ReturnType<typeof inTurn>>): Promise<void> => { await s.fire('session.end', { reason: 'clear', sessionId: 's1', resume: {} }) }
+  const reloads = async (s: Awaited<ReturnType<typeof inTurn>>): Promise<void> => { s.load() }
+  for (const [name, change] of Object.entries({ clears, reloads })) {
+    const s = await inTurn()
+    let woken: unknown
+    await s.agent({}, { background: true, work: async (id: string) => {
+      Object.assign(s.engine.agents.find(one => one.id === id)!, { status: 'waiting', taskStatus: 'completed' })
+      await s.fire('turn.complete', { agentId: id, turnId: id, reason: 'answer', answer: 'waits', durationMs: 1, isAborted: false })
+      await s.rest()
+      await change(s)
+      woken = (await s.resumes({ id }, 'xhigh', { isWoken: true })).effort
+    } })
+    assert.equal(woken, 'high', name)
+  }
+})
+
 test('once the turn of a skill that set an effort is over, an agent of a background agent from before it is held again', async () => {
   const s = await inTurn()
   const { id } = await s.agent({}, { background: true })
@@ -212,7 +252,7 @@ test('a rule\'s level is the least its agent runs at, and nobody\'s effort is he
   assert.deepEqual((await s.book()).wants[id], { effort: 'high', raiseOnly: true, most: 'high' })
   const whole = await inTurn({ ...ruled({ 'general-purpose': { level: 'complex' } }), effort: 'medium', options: { agent_effort: 'session' } })
   const own = await whole.agent({ model: 'opus' }, { background: true })
-  assert.equal((await whole.step({ agentId: own.id, effort: 'xhigh' })).sent!.effort, 'xhigh', 'one the person saved for the model stands')
+  assert.equal((await whole.resumes(own, 'xhigh')).effort, 'xhigh', 'one the person saved for the model stands')
 })
 
 test('explain says what an agent that a rule\'s level lifts runs at where the settings save more for that model', async () => {
@@ -246,6 +286,24 @@ test('an agent at work goes by the options as they stand: held no more once rout
   // What nothing held as it started keeps its effort, since nobody looked then whether somebody chose it.
   assert.deepEqual(await after(option('high'), { options: { agent_effort: 'session' } }), ['xhigh', 'xhigh', 'high'])
   assert.deepEqual(await after(run('on'), { options: { routing_mode: 'off' } }), ['xhigh', 'xhigh', 'high'])
+  // What a redo or a rule set stays the agent's.
+  const s = await inTurn({ effort: 'medium' })
+  for (const description of ['part', 'Redo: part']) await s.agent({ description }, { work: async () => {} })
+  const redo = await s.agent({ description: 'Redo: part' })
+  await run('off')(s)
+  assert.deepEqual([redo.steps[0]!.effort, (await s.resumes(redo)).effort], ['xhigh', 'xhigh'])
+})
+
+test('an agent on a model that nothing places is held too, and one that Claude Code moved to another model goes by that one', async () => {
+  for (const model of ['my-own-model', 'claude-sage-1']) {
+    const at = async (effort: string, options: object = {}, ask: object = {}): Promise<unknown> => (await inTurn({ model, effort, options })).at(ask)
+    assert.deepEqual([await at('max'), await at('medium'), await at('max', { agent_effort: 'session' })], ['high', 'medium', 'max'], model)
+    assert.deepEqual([await at('max', { agent_effort: 'medium' }), await at('high', { agent_effort: 'medium' })], ['high', 'high'], 'it may be the strongest, which starts at high')
+    assert.equal(await at('max', {}, { effort: 'max' }), 'max')
+  }
+  const s = await inTurn({ options: { agent_effort: 'medium' } })
+  const first = await s.agent({})
+  assert.deepEqual([first.steps[0]!.effort, (await s.resumes(first, 'xhigh', { model: 'claude-fable-5-2' })).effort, (await s.resumes(first)).effort, (await s.resumes(first, 'xhigh', { model: 'my-own-model' })).effort], ['medium', 'high', 'medium', 'high'])
 })
 
 test('a number that a call names as its effort is somebody\'s too, so the line under the call tells of no hold', async () => {
@@ -2235,39 +2293,74 @@ test('a fork that a limit moves says so under its call and in the pane, and one 
   assert.deepEqual((await off.state.get('model-router.routes') as any).routes, {})
 })
 
-test('the line under a call has the effort while its agent still runs, and the new one as soon as a request goes out at it', async () => {
-  const s = await play({ isInteractive: true })
-  const effort = async (): Promise<unknown> => { await s.rest(); return Object.values((await s.state.get('model-router.routes') as any).routes as any[])[0].effort }
-  const seen: unknown[] = []
-  await s.agent({ model: 'haiku' }, { work: async (agentId: string) => {
-    seen.push(await effort())
-    await s.step({ agentId, model: 'haiku', effort: 'low' })
-    seen.push(await effort())
-  } })
-  assert.deepEqual(seen, ['medium', 'low'])
+/** What the pane and the line under the call show of an agent's effort. */
+const efforts = async (s: Awaited<ReturnType<typeof play>>): Promise<unknown[]> => {
+  const { agents: [row] } = await drawn(s)
+  return [row.effort, (await s.state.get('model-router.routes') as any).routes[row.call].effort]
+}
+
+test('the line under a call has the effort while its agent still runs, and the one its next run goes out at as soon as that begins', async () => {
+  // Claude Code sends each request of a run at the effort of its first. Only Opus 4.8 takes the one each asks for.
+  for (const [model, later] of [['claude-opus-5-6', 'high'], ['claude-opus-4-8', 'low']] as const) {
+    const s = await play({ isInteractive: true, model, effort: 'high' })
+    const seen: unknown[][] = []
+    const look = async (): Promise<void> => { seen.push(await efforts(s)) }
+    await s.agent({}, { background: true, work: async (agentId: string) => {
+      await look()
+      s.engine.effort = 'low'
+      await s.fire('command.run', { command: 'effort', args: 'low' })
+      await s.step({ agentId, effort: 'low' }, {}, { waits: look })
+      await look()
+      await s.step({ agentId, effort: 'low' })
+      await look()
+      await s.fire('turn.complete', { agentId, turnId: agentId, reason: 'answer', answer: 'waits', durationMs: 1, isAborted: false })
+      await s.resumes({ id: agentId }, 'low')
+      await look()
+    } })
+    assert.deepEqual(seen, ['high', 'high', later, later, 'low'].map(effort => [effort, effort]), model)
+  }
+})
+
+test('what the options or /model-router off change shows once an agent\'s next run goes out at it, and a skill the agent runs at once', async () => {
+  const seen = async (change: (s: Awaited<ReturnType<typeof inTurn>>, id: string) => unknown, effort = 'xhigh'): Promise<unknown[]> => {
+    const s = await inTurn({ isInteractive: true })
+    const out: unknown[] = []
+    await s.agent({}, { work: async (agentId: string) => {
+      await change(s, agentId)
+      const { sent } = await s.step({ agentId, effort })
+      out.push(sent!.effort, ...await efforts(s))
+    } })
+    return out
+  }
+  assert.deepEqual(await seen(s => s.fire('command.run', { command: 'model-router', args: 'off' })), ['high', 'high', 'high'])
+  assert.deepEqual(await seen(async s => {
+    s.load({ agent_effort: 'medium' })
+    await s.fire('session.start', { cwd: '/', surface: null, isInteractive: true })
+  }), ['high', 'high', 'high'], 'the mod loads anew and has seen no request of the run')
+  assert.deepEqual(await seen((s, agentId) => s.tool('Skill', { skill: 'deep' }, { agentId, run: () => s.loads('deep', { effort: 'max' }) }), 'max'), ['max', 'max', 'max'])
 })
 
 test('a request that a limit moves shows the effort Claude Code sends it at once the reply begins, and none before that', async () => {
   const s = await play({ isInteractive: true, model: 'claude-opus-5-6', effort: 'high', options: { max_tier: 'sonnet' } })
   s.engine.efforts = { sonnet: 'medium' }
-  const shows = async (): Promise<unknown[]> => {
-    const { agents: [row] } = await drawn(s)
-    return [row.effort, (await s.state.get('model-router.routes') as any).routes[row.call].effort]
-  }
   const seen: unknown[][] = []
-  const look = async (): Promise<void> => { seen.push(await shows()) }
+  const look = async (): Promise<void> => { seen.push(await efforts(s)) }
   await s.agent({ subagent_type: 'fork' }, { waits: look, work: async (agentId: string) => {
     await look()
-    const next = (): Promise<unknown> => s.step({ agentId, model: 'claude-opus-5-6', effort: 'high' }, {}, { waits: look })
-    await next() // one like the last goes out at the same
+    const next = (how: object = {}): Promise<unknown> => s.step({ agentId, model: 'claude-opus-5-6', effort: 'high', ...how }, {}, { waits: look })
+    await next() // a later one of the run goes out at the same
     s.engine.efforts = { sonnet: 'high' }
     await s.fire('command.run', { command: 'effort', args: 'high' })
     await next()
+    await s.fire('turn.start', { text: 'more', turnId: 'x', agentId })
+    await next()
     await look()
+    await s.fire('turn.start', { text: 'more', turnId: 'y', agentId })
+    await next() // one like the last goes out at the same
   } })
   const [none, medium, high] = [[undefined, undefined], ['medium', 'medium'], ['high', 'high']]
-  assert.deepEqual(seen, [none, medium, medium, none, high])
-  assert.deepEqual(await shows(), high)
+  assert.deepEqual(seen, [none, medium, medium, medium, none, high, high])
+  assert.deepEqual(await efforts(s), high)
   // Claude Code lists no workflow's agent, so nothing ever tells.
   await s.agent({ subagent_type: 'workflow-subagent' }, { workflow: true, runs: () => 'claude-opus-5-6' })
   const { model, effort, status } = (await drawn(s)).agents.at(-1)

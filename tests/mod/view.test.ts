@@ -41,7 +41,7 @@ const textOf = (parts: readonly Part[]): string => plainly(written(parts))
 const NOW = 1_800_000_000_000
 const ASCII = /^[\x20-\x7e]*$/
 const FAMILIES = ['haiku', 'sonnet', 'opus', 'fable']
-const RUNGS = [{ name: 'haiku', work: 'finding, reading, running checks' }, { name: 'sonnet', work: 'writing to a clear brief' }, { name: 'opus', work: 'design, review, research' }, { name: 'fable', work: 'the hardest work alone' }]
+const RUNGS = [{ name: 'haiku', work: 'finding one thing, running checks' }, { name: 'sonnet', work: 'full lists, rules, clear briefs' }, { name: 'opus', work: 'builds, designs, reviews' }, { name: 'fable', work: 'hours of work alone' }]
 const VIEW: Routes = {
   session: { model: 'opus', effort: 'medium' }, rungs: RUNGS,
   routes: {
@@ -207,7 +207,7 @@ test('the pane in a terminal draws its ladder in the order the agents started, a
 
 test('a ladder with no agent says what each model is for, and one that is out says why', () => {
   assert.deepEqual(lines(ladderLines(ladderOf(VIEW, []), 60, 'bars')).map(line => line.trimEnd()),
-    ['▇ Fable   the hardest work alone', '▅ Opus    design, review, research', '▃ Sonnet  writing to a clear brief', '▁ Haiku   finding, reading, running checks'])
+    ['▇ Fable   hours of work alone', '▅ Opus    builds, designs, reviews', '▃ Sonnet  full lists, rules, clear briefs', '▁ Haiku   finding one thing, running checks'])
   const capped = { ...VIEW, rungs: [...RUNGS.slice(0, 3), { name: 'fable', out: 'above your limit' }] }
   assert.match(lines(ladderLines(ladderOf(capped, BOARD.agents), 60, 'bars'))[0]!, /^▇ Fable   above your limit/)
   const rests = { ...VIEW, rungs: RUNGS.map(one => (one.name === 'sonnet' ? { name: 'sonnet', out: 'resting after failed calls' } : one)) }
@@ -285,8 +285,8 @@ test('a reader that can\'t see an app\'s marks hears each state and model once',
 })
 
 test('what has no room in a narrow pane wraps, so nothing is cut off, and no button drops out', () => {
-  assert.deepEqual(lines(ladderLines(ladderOf(VIEW, []), 34, 'bars').slice(-2)), ['▁ Haiku   finding, reading,', '          running checks'])
-  assert.deepEqual(lines(ladderLines(ladderOf(VIEW, []), 34, 'plain').slice(-2)), ['. Haiku   finding, reading,', '          running checks'])
+  assert.deepEqual(lines(ladderLines(ladderOf(VIEW, []), 34, 'bars').slice(-2)), ['▁ Haiku   finding one thing,', '          running checks'])
+  assert.deepEqual(lines(ladderLines(ladderOf(VIEW, []), 34, 'plain').slice(-2)), ['. Haiku   finding one thing,', '          running checks'])
   const wraps = (more: Partial<Shown>): Record<string, string> => Object.fromEntries(all(terminalPane(kit(), shown(more), 60, 40), 'Text').filter(one => one.props.wrap).map(one => [said(one)[0]!, one.props.wrap]))
   const view = { ...VIEW, cap: 'opus', floor: 'sonnet' }
   assert.equal(wraps({ view })['This session: ▅ Opus 5.5, medium effort · limit ▅ Opus · minimum ▃ Sonnet'], 'wrap')
@@ -396,7 +396,7 @@ test('an app\'s map says in words what it shows, moves only while an agent works
   assert.equal(map(BOARD.agents).alt, 'Where the agents ran. Fable: no agent. Opus: 1 working, 1 moved from Sonnet. Sonnet: 1 failed, 1 moved from Opus. Haiku: 1 done.')
   assert.equal(map([DONE, FAILED]).alt, 'Where the agents ran. Fable: no agent. Opus: no agent. Sonnet: 1 failed, 1 moved from Opus, $0.061. Haiku: 1 done, $0.004.')
   assert.equal(map([], { ...VIEW, rungs: [...RUNGS.slice(0, 3), { name: 'fable', out: 'above your limit' }] }).alt,
-    'The models, the strongest first. Fable: above your limit. Opus: design, review, research. Sonnet: writing to a clear brief. Haiku: finding, reading, running checks.')
+    'The models, the strongest first. Fable: above your limit. Opus: builds, designs, reviews. Sonnet: full lists, rules, clear briefs. Haiku: finding one thing, running checks.')
   assert.match(map(BOARD.agents).source, /prefers-reduced-motion:reduce/)
   assert.doesNotMatch(map([DONE, FAILED]).source, /animation/)
   assert.equal(map([DONE, { ...WORKING, usd: 9 }]).source, map([DONE, WORKING]).source)
@@ -519,8 +519,8 @@ test('in the narrowest pane of an app a line breaks at any space of a card, and 
 test('an app\'s map keeps its words inside, in as many lines as they need, beside the longest name', () => {
   const words = (width: number, names = FAMILIES) => [...mapOf(ladderOf({ ...VIEW, rungs: names.map((name, at) => ({ name, work: RUNGS[at]!.work! })) }, []), width).source
     .matchAll(/<text x="([\d.]+)" y="([\d.]+)" font-size="12.5"[^>]*>([^<]+)</g)].map(([, x, y, text]) => ({ x: Number(x), y: Number(y), text: text! }))
-  assert.deepEqual(words(220).map(({ text }) => text), ['the hardest work', 'alone', 'design, review,', 'research', 'writing to a clear', 'brief', 'finding, reading,', 'running checks'])
-  assert.deepEqual(words(320).map(({ text }) => text), ['the hardest work alone', 'design, review, research', 'writing to a clear brief', 'finding, reading, running checks'])
+  assert.deepEqual(words(220).map(({ text }) => text), ['hours of work', 'alone', 'builds, designs,', 'reviews', 'full lists, rules,', 'clear briefs', 'finding one thing,', 'running checks'])
+  assert.deepEqual(words(320).map(({ text }) => text), RUNGS.map(({ work }) => work).reverse())
   for (const width of [220, 260, 320, 640]) for (const { x, text } of words(width)) assert.ok(x + 6 * text.length <= width - 16, `${width}: ${text}`)
   assert.deepEqual([words(320).map(({ y }) => y), words(220).slice(0, 2).map(({ y }) => y)], [[29, 63, 97, 131], [22, 36]], 'level with the model they are of')
   assert.ok(words(220).every(({ y }, at, all) => !at || y - all[at - 1]!.y >= 14), 'no line stands on another')
@@ -693,6 +693,7 @@ test('each open model says when it gets work, also one stronger than the session
   }
   const [checks, brief, rest, named] = ['finding one thing, running checks', 'full lists, rules, clear briefs', 'agents no model is named for', 'when Claude names it']
   assert.deepEqual(says('claude-opus-5-6'), [checks, brief, 'design, review, research', named])
+  assert.deepEqual(says('claude-fable-5-2'), RUNGS.map(({ work }) => work), 'what the drawings here are tested with')
   assert.deepEqual(says('claude-sonnet-5-6'), [checks, 'everything else', named, named])
   assert.deepEqual(says('claude-haiku-5-5', { max_tier: 'opus' }), [rest, `${named}, or a redo`, `${named}, or a redo`, 'above your limit'])
   const variable = { CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet' }

@@ -69,7 +69,7 @@ export function endOf(setup: Setup, call: Call, routed: Routed): End {
   const other = oneEnd(setup, own, routeCall(setup, own))
   const most = mayHold(setup, call, routed)
   const both = <K extends keyof End>(key: K): End[K] | null => (end[key] === other[key] ? end[key] : null)
-  return { action: both('action'), level: both('level'), model: both('model'), effort: both('effort'), isChanged: both('isChanged'), isStopped: false, isOpen: true, isEffortOpen: end.effort !== other.effort, isLeast: end.isLeast,
+  return { action: both('action'), level: both('level'), model: both('model'), effort: both('effort'), isChanged: both('isChanged'), isStopped: false, isOpen: true, isEffortOpen: end.effort !== other.effort, isLeast: false,
     reason: `your rule's route: false leaves this agent alone unless its file is a project's, and nothing here tells yet whose file it is${cap || floor ? '; your limits hold it either way' : ''}`
       + (most ? `; a project's runs at ${most} at most where nobody chose its effort` : '') }
 }

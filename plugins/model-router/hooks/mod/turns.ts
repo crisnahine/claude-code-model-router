@@ -12,7 +12,7 @@ import type { Desk } from './board'
 import type { Counter } from './delegation'
 import { agents, dropGone, keepRow, takeStock } from './ends'
 import { hasNewRule } from './guide'
-import { edit, effortNow, load, look, loopOf, noteChosen, switches, tell, wantFor } from './live'
+import { edit, effortNow, load, look, loopOf, noteChosen, noteRun, switches, tell, wantFor } from './live'
 import type { Live, Loop, Picked } from './live'
 import { answered, holdRequest, requestDone } from './requests'
 import { afterReport } from './results'
@@ -134,7 +134,7 @@ export function skillLoaded($: EngineInterface, live: Live, { skill, frontmatter
   for (const { agentId, isSkill } of live.underWay) {
     if (!isSkill) continue
     if (agentId === undefined) live.turn.skill = sets
-    else noteChosen($, live, agentId)
+    else noteRun($, live, agentId, true)
   }
 }
 
@@ -181,16 +181,16 @@ async function askList($: EngineInterface, live: Live, agentId: string, loop: Lo
   if (given((await agents($)).find(({ id }) => id === agentId)?.effort)) noteChosen($, live, agentId)
 }
 
-/** What a request of an agent on `model` goes out at now: the options may have changed since its call, and with routing off nothing is held. */
-async function wantNow($: EngineInterface, live: Live, want: Want | undefined, model: string): Promise<Want | undefined> {
+/** What a request of an agent on `model` is to go out at now: the options may have changed since its call, Claude Code may have moved the agent to
+ *  another model, and with routing off nothing is held. */
+async function wantNow($: EngineInterface, live: Live, { want, first }: Loop, model: string): Promise<Want | undefined> {
   if (!want?.most) return want
   const { most, ...set } = want
   const { mode, agentEffort } = switches(live)
   if (mode !== 'auto' || agentEffort === 'session') return set
-  if (agentEffort === most) return want
+  if (agentEffort === most && first === model) return want
   const reg = await look($, live).then(({ setup }) => setup.reg, () => null)
-  const family = reg?.family(model)
-  return { ...want, most: (family && reg!.takesOn(family, agentEffort)) || most }
+  return { ...want, most: reg?.takesOn(reg.family(model), agentEffort) ?? most }
 }
 
 /** A request of an agent, held to the limits and to the effort its call was given. */
@@ -202,14 +202,19 @@ export async function* agentStep($: EngineInterface, live: Live, desk: Desk, e: 
   loop.isWorking = true
   loop.want = wantFor(live, e.agentId)
   const model = held?.model ?? e.model
-  let want = await wantNow($, live, loop.want, model)
+  let want = await wantNow($, live, loop, model)
   if (heldEffort(want, current) && !loop.isListed && want?.most) {
     await askList($, live, e.agentId, loop)
-    want = await wantNow($, live, loop.want, model)
+    want = await wantNow($, live, loop, model)
   }
   const effort = heldEffort(want, current)
-  const [shown, like] = [effortNow(loop), `${e.model} ${model} ${current}`]
-  const picked = model === e.model || effort ? undefined : { like, at: Date.now(), effort: loop.picked?.like === like ? loop.picked.effort : null }
+  const [shown, was, asks] = [effortNow(loop), loop.picked, `${e.model} ${model} ${current}`]
+  // Claude Code picks the effort of a request that the router moves and sets none for. And it sends each later request of a run at the effort the
+  // run has, whatever that one asks for, but on Opus 4.8 and once the agent ran a skill that sets one (measured on 2.1.358). Its list tells.
+  const isLater = e.index > 0
+  const isSure = (model === e.model || !!effort) && (!isLater || (effort ?? current) === shown)
+  const isLike = was?.like === asks
+  const picked = isSure ? undefined : { like: isLater && !isLike ? '' : asks, at: Date.now(), effort: isLater ? shown : isLike ? was.effort : null }
   Object.assign(loop, { effort: effort ?? current, picked })
   if (loop.models.at(-1) !== model || effortNow(loop) !== shown) refresh($, live, desk)
   loop.models.push(model)

@@ -215,6 +215,7 @@ test('an effort held to agent_effort is said in the policy and in a dry run, but
   assert.deepEqual([may({ toolInput: { model: 'claude-opus-5-5' } }), may({ toolInput: { model: 'claude-opus-5-5' } }, {}, saved('xhigh', 'claude-opus-5-5')), may({ toolInput: { model: 'sonnet' } }), may({ toolInput: { model: 'sonnet' } }, {}, saved('high')), may({ toolInput: { model: 'sonnet' } }, {}, saved('xhigh'))], [undefined, 'high', undefined, undefined, 'high'], 'another version or model, by what is saved for it')
   assert.deepEqual([may({ sessionEffort: null, toolInput: { effort: 'max' } }), may({ sessionEffort: null, turnEffort: 'max' }), may({ sessionEffort: null }, { routing_mode: 'off' }), may({ sessionEffort: null }, {}, { settings: { user: { maxEffortLevel: 'medium' } } })], [undefined, undefined, undefined, undefined])
   assert.doesNotMatch(explainText(made, { ...taken, sessionEffort: null }), /The router/)
+  assert.match(explainText(setup({}, 'my-own-model'), { ...taken, sessionEffort: null }), /; where nobody chose its effort, it runs at high at most, as the option agent_effort says\.\n/, 'also on a model that nothing places')
 })
 
 test('a dry run says that a rule\'s level is the least effort where the agent may take over more, and how much', () => {
@@ -234,6 +235,10 @@ test('a dry run says that a rule\'s level is the least effort where the agent ma
   assert.deepEqual(at({}, { agent_effort: 'session' }, saved('xhigh')), ['medium at least', 'xhigh'])
   assert.deepEqual(at({}, { agent_effort: 'session' }, saved('xhigh', { maxEffortLevel: 'high' })), ['medium at least', 'high'])
   assert.deepEqual(at({ turnEffort: 'max' }), ['medium at least', 'max'], 'what a skill set for the turn')
+  const forced = { env: { CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } }
+  assert.deepEqual([at({}, {}, { ...saved('xhigh'), ...forced }), at({}, {}, forced)], [['medium at least', 'high'], ['medium', undefined]], 'also on a model that is forced')
+  const locked = { settings: { ...saved('xhigh').settings, policy: { lockedEffortLevel: 'medium' } } }
+  assert.deepEqual([at({}, {}, locked), at({ turnEffort: 'max' }, {}, locked)], [['medium', undefined], ['medium', undefined]], 'nor past a managed lock')
   assert.deepEqual(at({}, {}, saved('xhigh'), true), ['medium', undefined], 'the settings hooks write the effort on the call')
   const unnamed = { user: { unnamed: { needs: 2, effort: 'medium' } }, ...saved('xhigh') }
   assert.deepEqual(at({ ...call('mine') }, {}, unnamed), ['medium', undefined], 'an effort that no level gives is what it runs at')

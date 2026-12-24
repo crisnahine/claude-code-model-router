@@ -69,9 +69,8 @@ function isUnder(reg: Registry, facts: Facts, settings: Settings, { rule, decide
   if (level ? lower(level, floor) : !lower(floor, 'complex')) return true // a model nobody knows may be Opus
   if (!rule.level || decided || level !== floor) return false
   const own = takenOver(facts, model)
-  // Claude Code runs an agent on another model than its conversation's at that model's own default, or at a level saved for the version that runs,
-  // which nothing here knows for sure.
-  return above(reg.effort(floor), sets ?? runsAt(null, facts, facts.definition, settings) ?? (own === undefined ? DEFAULT_EFFORT : own))
+  // Claude Code runs an agent on another model than its conversation's at a level saved for the version that runs, or at that model's own default.
+  return above(reg.effort(floor), sets ?? runsAt(null, facts, facts.definition, settings) ?? (own === undefined ? facts.saved.get(model!) ?? DEFAULT_EFFORT : own))
 }
 
 const redoLevel = (reg: Registry, model: string | null, effort: string | null, done: Level): Level =>
@@ -181,6 +180,7 @@ function forced(out: Decision, facts: Facts, reg: Registry, settings: Settings, 
   let because: Because = isLeft ? shutPin(set!, model) : { kind: 'force' }
   let level = reg.rung(model, asked.effort)
   let effort = ruledEffort(reg, asked)
+  if (!model && above(facts.sessionEffort, effort)) effort = null // on its conversation's model, which nothing places, it runs at more
   let said = ''
   if (redo) {
     const before = effortOf(redo.done)
@@ -272,13 +272,13 @@ const byRule = (target: string, why = BY_RULE): Choice => ({ target, source: 'ru
 
 /** The model a project's rule names, where it isn't weaker than what the call would run on without it; else why not, or null where it
  *  changes nothing. */
-function suggested(facts: Facts, reg: Registry, { rule, pinned, builtIn, envDefault }: Asked, moved: Start | null, was: string | null): { model: string } | { held: string } | null {
+function suggested(facts: Facts, reg: Registry, settings: Settings, { rule, pinned, builtIn, envDefault }: Asked, moved: Start | null, was: string | null, top: string | null): { model: string } | { held: string } | null {
   if (!reg.family(rule.suggested)) return null
   const runsOn = moved?.target ?? was
   const model = runsAs(reg, facts, rule.suggested)!
   const asked = `a project rule names ${model} for ${agentName(facts.agent)}`
   if (!reg.trusted(model)) return { held: `${asked}, a model only that file vouches for` }
-  if (reg.clamp(model, facts.usable) === runsOn) return null // applying it would only reset the effort
+  if (landing(facts, reg, settings, model, top) === runsOn) return null // applying it would only reset the effort
   if (!runsOn) return { held: `${asked}, and the model the call would run on isn't known` }
   if (!reg.stronger(runsOn, model)) return { model }
   const basis = moved ? 'the model Model Router gives it,' : pinned ? "the agent's own model" : builtIn && builtIn !== facts.parent ? 'the model Claude Code gives it,' : envDefault ? 'the CLAUDE_CODE_SUBAGENT_MODEL default' : "its conversation's model"
@@ -404,7 +404,7 @@ export function pickFor(facts: Facts, reg: Registry, settings: Settings): Decisi
   else {
     const own = namedElsewhere(facts, reg, settings, asked)
     moved = own || isAuthored ? null : movedStart(facts, reg, settings, asked)
-    const found = suggested(facts, reg, asked, moved, isAuthored ? null : out.was)
+    const found = suggested(facts, reg, settings, asked, moved, isAuthored ? null : out.was, top)
     if (found && 'held' in found) out.held = found.held
     // A redo always climbs, so `climb` holds it to the limits.
     named = found && 'model' in found ? byRule(found.model) : redo ? null : own

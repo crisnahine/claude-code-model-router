@@ -16,8 +16,9 @@ import type { Work } from './work'
 
 /** The effort an agent's requests go out at. `effort` is what the router set for it. One that is only a least (`raiseOnly`) leaves more as it is: a
  *  rule's level, and a workflow stage's, since `agent.spawn` doesn't carry the one its script set. `most` stands where it is certain that nobody
- *  chose the agent's effort: no request takes over more, and what the agent starts has nobody's either. */
-export type Want = { effort?: string; raiseOnly?: boolean; most?: string }
+ *  chose the agent's effort: no request takes over more, and what the agent starts has nobody's either. But a skill chose that of the run under way
+ *  where `isChosen`. */
+export type Want = { effort?: string; raiseOnly?: boolean; most?: string; isChosen?: true }
 export type Book = {
   switched: 'auto' | 'off' | null // /model-router on or off
   asked: readonly string[] // the models the person's own words asked for
@@ -84,11 +85,17 @@ export function chosenFor(book: Book, agentId: string): Book {
   return most ? { ...book, wants: want.effort ? { ...wants, [agentId]: want } : wants } : book
 }
 
+/** A skill chose the effort of the agent's run that begins or is under way, so nothing holds that one. The next is held again. */
+export function runChosen(book: Book, agentId: string, isChosen: boolean): Book {
+  const { isChosen: was, ...want } = book.wants[agentId] ?? {}
+  return want.most && !!was !== isChosen ? { ...book, wants: { ...book.wants, [agentId]: { ...want, ...(isChosen ? { isChosen } : {}) } } } : book
+}
+
 /** The effort a request goes out at when its agent's own isn't what it should run at, else null. */
-export function heldEffort({ effort, raiseOnly, most }: Want = {}, current: string | null): string | null {
+export function heldEffort({ effort, raiseOnly, most, isChosen }: Want = {}, current: string | null): string | null {
   if (!current) return null
   const own = effort && (!raiseOnly || above(effort, current)) ? effort : current
-  const top = most && highest([most, effort ?? most]) // what the router set may be more than an agent takes over
+  const top = most && !isChosen && highest([most, effort ?? most]) // what the router set may be more than an agent takes over
   const held = top && above(own, top) ? top : own
   return held === current ? null : held
 }

@@ -4,16 +4,18 @@ import { counted, owed } from '../hooks/core/book'
 import { isChanged, markedRedo, meantOf, routeCall, runOf, runsUnwritten, taskOf } from '../hooks/core/call'
 import type { Call, Routed } from '../hooks/core/call'
 import { isFork } from '../hooks/core/claude'
-import { ended, failed, isModelError, lastRun, markedAt, marksAt, ran, reported, requested, sentFor, started, switched } from '../hooks/core/records'
+import { ended, failed, isModelError, lastRun, markedAt, marksAt, ran, reported, requested, sentFor, started, switched, without } from '../hooks/core/records'
 import type { Runs } from '../hooks/core/records'
 import { forkHeld } from '../hooks/core/route'
 import type { Setup } from '../hooks/core/setup'
 import { isDict } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
+import { isUnwarned } from '../hooks/core/work'
+import { failedIn, logOf, TAIL } from './log'
 import { aroundOf, look, seen, withMarks } from './scene'
 import type { Answer, Hook, Look } from './scene'
 import { kept } from './store'
-import type { End, Sent } from './store'
+import type { End, Sent, Session } from './store'
 
 /** The agent a call names, as it is written there. */
 export const agentOf = (toolInput: Dict): string => String(toolInput.subagent_type || 'general-purpose')
@@ -81,6 +83,14 @@ function settle(runs: Runs, call: string, agentId: string, end: End | undefined,
   return ended(end?.ran ? requested(next, agentId, end.ran) : next, agentId, end?.at ?? now, end?.answered ?? true)
 }
 
+/** The calls on record as under way that started no agent, by the conversation's transcript: no hook tells of one that another hook or a permission
+ *  rule refused after ours. It is read only where such a call may keep back the word on a missing check. */
+export async function neverStarted({ input }: Hook, { book, sent }: Session): Promise<string[]> {
+  const calls = isUnwarned(book.work) ? Object.keys(book.runs.out).filter(id => Object.hasOwn(sent, id)) : []
+  const failed = calls.length ? failedIn(await logOf(input.transcript_path, 0, TAIL)) : []
+  return calls.filter(id => failed.includes(id))
+}
+
 /** What the model an agent ran on shows of the one it was meant for. */
 async function judge({ store, now }: Hook, { setup, server }: Look, sent: Sent, ranAs: string): Promise<void> {
   const family = setup.reg.family(ranAs, false)
@@ -117,13 +127,14 @@ export async function afterAgent(hook: Hook): Promise<Answer> {
   const own = [...(models.length ? [swapped(models)] : []), ...(sent?.note ? [sent.note] : [])]
   const isBack = result.status === 'completed'
   if (sent && ranAs && isBack && !models.length) await judge(hook, found, sent, ranAs)
+  const refused = isBack && !caller && found.world.options.verifyGate ? await neverStarted(hook, found.session) : []
   const isMate = result.status === 'teammate_spawned'
   const type = isMate ? await found.nameOf(agentOf(isDict(tool_input) ? tool_input : {})) : ''
   let said: string[] = []
   await store.edit(was => {
     const { [call]: _, ...rest } = was.sent
     const agentId = typeof result.agentId === 'string' ? result.agentId : call
-    const book = { ...was.book, runs: settle(was.book.runs, call, agentId, was.ends[agentId], isBack, now) }
+    const book = { ...was.book, runs: settle(without(was.book.runs, refused), call, agentId, was.ends[agentId], isBack, now) }
     // A nested agent's report goes to the agent that asked for it.
     const done = caller ? { book, said: [] } : owed(book, found.world.options.verifyGate, isBack, now)
     said = done.said

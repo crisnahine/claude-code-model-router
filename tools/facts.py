@@ -289,6 +289,15 @@ def unknown_family(h):
 
 
 @case
+def run_effort(h):
+    """Claude Code sends each request of an agent's run at the effort of the first, whatever a mod returns for a later one. Opus 4.8 takes the effort of each."""
+    lowers = "export const register = on => { on('turn.step', async function* ($, e, next) { return yield* next(e.agentId && e.index > 0 ? { ...e, effort: 'low' } : e) }) }"
+    for model, later in (("claude-opus-5-6", "high"), ("claude-sonnet-5-6", "high"), ("claude-opus-4-8", "low")):
+        ran = h.session(agent("A"), model=model, args=["--effort", "high", *h.mod("lowers", lowers)], agents={"A": [shell("echo 1"), shell("echo 2")]})
+        yield f"{model} goes on at {later}", [row["effort"] for row in ran.rows if row["who"] == "A"] == ["high", later, later]
+
+
+@case
 def unset_effort(h):
     """With CLAUDE_CODE_EFFORT_LEVEL at `auto` or `unset` no effort is sent. Where `maxEffortLevel` caps it, Claude Code's own default is, held to the cap."""
     for value in ("auto", "unset"):
@@ -1162,6 +1171,8 @@ def main(argv: list | None = None) -> int:
     if len(args.names) == 1:
         return play(args.names[0])
     print(versions(shutil.which("claude")))
+    if re.search(r"/claude-\d+/.*scratchpad", os.path.realpath(tempfile.gettempdir())):
+        print("The temp folder is in a session's scratchpad, where Claude Code loads no skill it finds: linked-folder and many-folders need a TMPDIR elsewhere.")
     return play_all(args.names or list(CASES), min(8, os.cpu_count() or 1))
 
 

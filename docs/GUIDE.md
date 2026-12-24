@@ -151,7 +151,7 @@ This file of a project can only raise an agent:
 - Its `route: false` is ignored.
 - A model it adds is never used while you have a limit set.
 
-A project's other files can put an agent on a weaker model: its agent files, and variables such as `CLAUDE_CODE_SUBAGENT_MODEL` in its settings. `min_tier` holds against both. A call its model lists would lower runs on your session's own model, where that is inside your limits.
+A project's other files can put an agent on a weaker model: its agent files, and variables such as `CLAUDE_CODE_SUBAGENT_MODEL` in its settings. `min_tier` holds against both. A call its model lists would lower runs on your session's own model, where that is inside your limits. The exception: with no model on the call, an agent runs on the one its file names, where those lists leave that open.
 
 `/model-router models` lists what a file had wrong, such as a misspelt key, or a comma too many, which drops the whole file. It also names your own file when it can't be read or is over 4 MiB, and lists what projects asked for in the last 7 days and didn't get. To accept a project's rule in full, copy it into your own file.
 
@@ -268,7 +268,7 @@ Costs are Claude Code's own estimates and not your bill. "At least" means one ag
 
 ### Switch routing for this session
 
-`/model-router off` leaves every call as it is from the next one on, and drops your limits too. The effort of an agent at work is no longer held either. `/model-router on` turns it back on, even over a saved `off`. The switch belongs to the conversation: a resume keeps it, a rewind puts back the one that stood there, and `/clear` drops it. To make it last, set `routing_mode` in `/config`.
+`/model-router off` leaves every call as it is from the next one on, and drops your limits too. An agent at work keeps its effort until its turn ends, and then nothing holds that either. `/model-router on` turns it back on, even over a saved `off`. The switch belongs to the conversation: a resume keeps it, a rewind puts back the one that stood there, and `/clear` drops it. To make it last, set `routing_mode` in `/config`.
 
 ### The session check
 
@@ -384,13 +384,13 @@ Claude Code gives an agent its effort. One that somebody chose comes first: on t
 
 Model Router holds what nobody chose to `high`. So in a session at `xhigh` or `max` an agent on your session's model runs at `high`, and so does one on another model that your settings save a higher level for. With the mod, the hold never raises an effort. These keep theirs: workflow stages, teammates, a fork of your conversation, the agent of a skill with `context: fork` and the agents it starts, and an agent that your rule leaves alone with `route: false`.
 
-A new value of `agent_effort` counts for an agent at work from its next request on. One that started at `session`, or with routing off, keeps its effort.
+Claude Code keeps the effort an agent began its turn with until that turn ends, on every model but Opus 4.8. So `/effort`, or a new value of `agent_effort`, counts for an agent at work from its next turn on, such as after a message to it. One that started at `session`, or with routing off, keeps its effort.
 
 The default rests on published tests of Opus 5.6, which gains about 2 points at most from `xhigh`, for about 1.6 times the cost. At `max` it gains more on some of them, for five times the cost and up. Older and other models can gain more from `xhigh`: on FrontierCode Opus 5.5 gained 8 points and Fable 5.2 gained 4, each for about twice the cost. If your agents run on one of those, or your session at `max`, and the best result matters more than the cost, set `agent_effort` to `session`.
 
 [Where mods are blocked](#where-mods-are-blocked), the settings hooks see less of what an agent gets, so they lower its effort only where that is certain: for an agent that the main conversation starts on its own model. They leave an agent that another agent starts, one on another model, and one started while a skill runs that sets an effort or whose file they can't find. What they set, an agent [keeps for good](#with-nodejs).
 
-You chose `xhigh` and want it for agents too? For one piece of work, say so in your prompt: "Run the review at xhigh." For one agent, put `effort: xhigh` in its file. For all of them, set `agent_effort` to `session`. With `medium` there an agent starts at `medium`, which costs less still, and on Fable at `high`.
+You chose `xhigh` and want it for agents too? For one piece of work, say so in your prompt: "Run the review at xhigh." For one agent, put `effort: xhigh` in its file. For all of them, set `agent_effort` to `session`. With `medium` there an agent starts at `medium`, which costs less still. On Fable it starts at `high`, and so it does on a model whose name the router doesn't know.
 
 The router sets an effort of its own in three cases:
 
@@ -418,18 +418,20 @@ A new version of a model needs no update here. Calls name `haiku`, `sonnet`, `op
 
 ## Redo
 
-When a check fails or a report has a gap, Claude sends the call again with "Redo:" in front of its description, and names no model. The new run gets more than the last one:
+When a check fails or a report has a gap, Claude sends the call again with "Redo:" in front of its description, and names no model. The new run gets more than the last one really had, whatever your session's effort is by now:
 
 1. The last run was on a weaker model than your session's: the redo runs on your session's own model. In a Fable session it runs on Opus first.
 2. It was there already: one effort step more, on Opus up to `xhigh` and on Fable up to `max`.
 3. It was on Opus at `xhigh` or above: the redo goes to Fable, one effort level lower, in a Fable session or where your `max_tier` is `fable`. Else it gets more effort, up to `max`.
 4. In a Sonnet or Haiku session, a run at `medium` or above goes to the next stronger model that your `max_tier` allows. With no `max_tier` it stays on your session's model and gets more effort.
 
+On your session's model a redo never gets less effort than a first run would. An effort that somebody chose for it, on the call or in the agent's file, counts too where it is more than the last run had.
+
 So in an Opus session at `medium`, work that began on Sonnet goes to Opus at `medium`, then to Opus at `high`. The order follows published numbers. On [FrontierCode](https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6), a test of hard coding, Opus 5.6 at `medium` solves more than Sonnet 5.6 at `high`, for about 40% more. It also solves more than Fable 5.2 at any effort, for less. On other tests Sonnet comes close to Opus, but this work has just failed on Sonnet.
 
 The router can't tell skipped work, which more effort mends, from a wrong approach, which needs a stronger model. From Sonnet it takes the stronger model, the better bet for both. On Opus it adds effort first, since the only stronger model does no better there. In a Sonnet session `max_tier` at `opus` is what buys the better second try. Where a limit keeps agents off your session's model, the strongest model inside it stands in. A redo that names a stronger model than the last run had runs on that one, unless your rule sets the agent's model. So does one that names the model you asked for in your own words, a weaker one too.
 
-The router finds the last run by its agent and description, once it has answered and for 30 minutes, in the same session. Where it finds none, the redo climbs from the run the call would get without the mark. A redo goes past your rule for the agent and the model in its file, so to keep agents off a costly model for good, set `max_tier`. When no step is left, Claude is told that the redo ran the same as before. Workflow stages are never redone.
+The router finds the last run by its agent and description, once it has answered and for 30 minutes, in the same session. Where it finds none, the redo climbs from the run the call would get without the mark. A redo goes past your rule for the agent and the model in its file, so to keep agents off a costly model for good, set `max_tier`. Where a redo gets no more than the last run, Claude is told so. Workflow stages are never redone.
 
 ## The check before a turn ends
 
@@ -586,7 +588,7 @@ At a session's first prompt, at most once a week, you see "Model Router runs fro
 - A skill from `--plugin-dir` or `--add-dir` runs on whatever model it names. [SECURITY.md](SECURITY.md#only-where-mods-are-blocked) lists the other gaps.
 - An agent named `Explore` from `--agents` or `--add-dir` is taken for the built-in one, which runs on Haiku. To keep its model, put it in a file in `~/.claude/agents`.
 - An effort that the hooks write on a call holds as long as the agent lives, since Claude Code takes it for a chosen one. An agent held at `high` stays there after you lower the session with `/effort`, where Claude Code falls back to another model, and in a later turn whose skill sets an effort. It also hands that effort on to an agent it starts, on another model too, which would run at `medium` there. So an agent can run at more than it would without the hold, or at less.
-- An agent that a rule's `level` lifts to another model gets that level's effort, also where your settings save more for that model.
+- An agent that a rule's `level` lifts to another model gets that level's effort, also where your settings save more for that model. So does one on a model that `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` sets.
 - An agent that moves outside your limits while it runs isn't stopped. Claude is told with its report, or for a teammate at your next prompt at the latest.
 - The Stop check reads only the last 4 MiB of the conversation's transcript, so in a long session it can ask for a check that did run.
 - A `claude -p` run with a limit on turns or dollars gets no ask at all, since nothing here tells how much of it is used.

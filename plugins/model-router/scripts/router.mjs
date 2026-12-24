@@ -326,6 +326,7 @@ function pinned(out, pin, model, effort, facts, because, redo = "", kept2 = "") 
     action: "rewrite",
     effort: final,
     source: "router",
+    isFloor: !!final && !redo,
     reason: `${out.reason}${redo || "; a rule in model-router.json sets its effort"}${held2}`
   });
 }
@@ -636,7 +637,7 @@ var Registry = class {
     return typeof name === "string" && this.data.models.has(name);
   }
   trusted(name) {
-    const model = this.data.models.get(name);
+    const model = this.data.models.get(name ?? "");
     return !!model && !model.project;
   }
   strength(name) {
@@ -686,9 +687,10 @@ var Registry = class {
   climbsOn(model, effort) {
     return step(effort) < step(this.data.models.get(model)?.climbs ?? "high");
   }
-  /** The most effort an agent on `model` takes over where the agent_effort option says `most`; null for all of it. */
+  /** The most effort an agent on `model` takes over where the agent_effort option says `most`; null for all of it. A model nobody can place may be the
+   *  strongest. */
   takesOn(model, most) {
-    const { starts } = this.data.models.get(model) ?? {};
+    const { starts } = this.data.models.get(model ?? this.strongest(this.names)) ?? {};
     return isEffort(most) ? above(starts, most) ? starts : most : null;
   }
   /** The model `level` runs on without a project's file. */
@@ -752,7 +754,7 @@ function isUnder(reg, facts, settings, { rule, decided: decided3, effort }, floo
   if (level ? lower(level, floor) : !lower(floor, "complex")) return true;
   if (!rule.level || decided3 || level !== floor) return false;
   const own2 = takenOver(facts, model);
-  return above(reg.effort(floor), sets ?? runsAt(null, facts, facts.definition, settings) ?? (own2 === void 0 ? DEFAULT_EFFORT : own2));
+  return above(reg.effort(floor), sets ?? runsAt(null, facts, facts.definition, settings) ?? (own2 === void 0 ? facts.saved.get(model) ?? DEFAULT_EFFORT : own2));
 }
 var redoLevel = (reg, model, effort, done) => LEVELS[Math.max(rank(reg.rung(model, effort) ?? done), Math.min(rank(done), rank("standard")))];
 var canLeave = (facts, reg, settings, model) => claudeRuns(reg, facts, settings, model) === SESSION && !sessionLine(reg, facts, settings, facts.parent);
@@ -827,6 +829,7 @@ function forced(out, facts, reg, settings, asked, redo) {
   let because = isLeft2 ? shutPin(set, model) : { kind: "force" };
   let level = reg.rung(model, asked.effort);
   let effort = ruledEffort(reg, asked);
+  if (!model && above(facts.sessionEffort, effort)) effort = null;
   let said = "";
   if (redo) {
     const before = effortOf(redo.done);
@@ -903,13 +906,13 @@ function redoOf({ earlier: done, teammate }, reg, settings) {
 }
 var BY_RULE = "a rule in model-router.json sets this agent's model";
 var byRule = (target, why = BY_RULE) => ({ target, source: "rule", why, because: { kind: "rule" } });
-function suggested(facts, reg, { rule, pinned: pinned2, builtIn: builtIn2, envDefault }, moved, was) {
+function suggested(facts, reg, settings, { rule, pinned: pinned2, builtIn: builtIn2, envDefault }, moved, was, top) {
   if (!reg.family(rule.suggested)) return null;
   const runsOn = moved?.target ?? was;
   const model = runsAs(reg, facts, rule.suggested);
   const asked = `a project rule names ${model} for ${agentName(facts.agent)}`;
   if (!reg.trusted(model)) return { held: `${asked}, a model only that file vouches for` };
-  if (reg.clamp(model, facts.usable) === runsOn) return null;
+  if (landing(facts, reg, settings, model, top) === runsOn) return null;
   if (!runsOn) return { held: `${asked}, and the model the call would run on isn't known` };
   if (!reg.stronger(runsOn, model)) return { model };
   const basis = moved ? "the model Model Router gives it," : pinned2 ? "the agent's own model" : builtIn2 && builtIn2 !== facts.parent ? "the model Claude Code gives it," : envDefault ? "the CLAUDE_CODE_SUBAGENT_MODEL default" : "its conversation's model";
@@ -998,7 +1001,7 @@ function pickFor(facts, reg, settings) {
   else {
     const own2 = namedElsewhere(facts, reg, settings, asked);
     moved = own2 || isAuthored ? null : movedStart(facts, reg, settings, asked);
-    const found = suggested(facts, reg, asked, moved, isAuthored ? null : out.was);
+    const found = suggested(facts, reg, settings, asked, moved, isAuthored ? null : out.was, top);
     if (found && "held" in found) out.held = found.held;
     named2 = found && "model" in found ? byRule(found.model) : redo ? null : own2;
   }
@@ -1193,7 +1196,7 @@ function freed(out, call) {
   const ran2 = claudeRuns(reg, facts, settings, toolInput.model);
   const isHidden = blind(definition) && !given(toolInput.model) && !settings.force;
   if (definition?.source === "project" || [FORCE, VARIABLE].some((name) => projectPins.has(name)) || ran2 !== claudeRuns(reg, unmoved(facts), settings, toolInput.model)) {
-    if (isHidden && !facts.opensNoOther || ran2 !== SESSION && !(reg.has(ran2) && reg.trusted(ran2)) || reg.stronger(ran2, out.bound ?? facts.bound)) return out;
+    if (isHidden && !facts.opensNoOther || ran2 !== SESSION && !reg.trusted(ran2) || reg.stronger(ran2, out.bound ?? facts.bound)) return out;
   }
   const was = surely(reg, facts, settings, toolInput.model);
   const [kind, why] = (() => {
@@ -1398,9 +1401,9 @@ function unplacedOf({ reg, settings }, { projectPins }, { blocked, doubtful }) {
 function takesOf({ reg, lists, settings, input }, { kind, agent, toolInput, isUnchosen }, definition) {
   const { mode, effortLevel, subagentEffort } = settings();
   const isFree = !!isUnchosen && mode === "auto" && kind === "subagent" && !!definition && !isFork(agent, definition) && !blind(definition) && !leftAlone({ agent, definition }, reg) && ![toolInput.effort, definition.effort, definition.effortUnread, lists.lockedEffort, effortLevel, subagentEffort].some(given);
-  return new Map(isFree ? reg.names.flatMap((name) => {
+  return new Map(isFree ? [...reg.names, null].flatMap((name) => {
     const most = reg.takesOn(name, input.options.agentEffort);
-    return most ? [[name, most]] : [];
+    return most ? [[name ?? "", most]] : [];
   }) : []);
 }
 function factsOf(setup, call) {
@@ -1446,6 +1449,10 @@ function factsOf(setup, call) {
     effortCaps: new Map(caps),
     effortLock: lists.lockedEffort,
     takes: takesOf(setup, call, definition),
+    saved: new Map(reg.names.flatMap((name) => {
+      const level = lists.savedEffort(name, null);
+      return level ? [[name, level]] : [];
+    })),
     isOtherVersion: !!exact && exact === familyIn(reg, parent) && compare(version(own2, exact), version(parent, exact)) !== 0,
     isGuessed: !!call.isGuessed,
     spawnerEffort: nested && isEffort(call.spawnerEffort) && call.kind !== "teammate" ? call.spawnerEffort : null,
@@ -1470,23 +1477,31 @@ function factsOf(setup, call) {
   if (call.last) {
     const earlier = inherited(call.last);
     const redoes = { ...found, redoes: parseLevel(earlier.level) };
-    const { run: named3 = null, isOwn: isOwn2 = false } = unmarkedRun(setup, redoes) ?? {};
-    const isDefault = !given(toolInput.model) && !!named3 && (reg.stronger(common.parent, named3.model) || isOwn2 && reg.stronger(common.parent, reg.trustedModel("hardest")));
-    const isSaid = found.asked.includes(reg.family(toolInput.model) ?? "") && reg.family(named3?.model) !== reg.family(earlier.model);
-    return named3 && !isDefault && (isSaid || asksMore(reg, found, named3, earlier)) ? redoes : { ...found, earlier };
+    const plain3 = decidedFor(setup, redoes);
+    const named3 = plain3.action === "deny" ? null : plain3.model || plain3.was;
+    const isDefault = !given(toolInput.model) && (reg.stronger(common.parent, named3) || plain3.because?.kind === "caller" && reg.stronger(common.parent, reg.trustedModel("hardest")));
+    const isSaid = found.asked.includes(reg.family(toolInput.model) ?? "") && reg.family(named3) !== reg.family(earlier.model);
+    return named3 && !isDefault && (isSaid || getsMore(setup, redoes, plain3, earlier)) ? redoes : { ...found, earlier };
   }
-  const named2 = unmarkedRun(setup, found)?.run;
+  const named2 = unmarkedRun(setup, found);
   return named2?.level ? { ...found, earlier: inherited(named2), onRecord: false } : found;
 }
 var caseOf = (setup, facts) => ({ facts, reg: setup.reg, settings: setup.settings() });
-function asksMore(reg, { effortCaps, effortLock }, named2, earlier) {
-  const [model, ran2] = [reg.family(named2.model), reg.family(earlier.model)];
-  if (!model || !ran2 || !parseLevel(named2.level) || !parseLevel(earlier.level)) return false;
-  const at = (run) => capped(isEffort(run.effort) ? run.effort : DEFAULT_EFFORT, effortCaps.get(model), effortLock)[0];
-  return model === ran2 ? !earlier.noEffort && above(at(named2), at(earlier)) : reg.stronger(model, ran2);
+function getsMore(setup, facts, decision, earlier) {
+  const { reg } = setup;
+  const effort = decision.isHeld ? null : runsAt(decision.effort, facts, facts.definition, setup.settings());
+  const [model, ran2] = [surely(reg, facts, setup.settings(), goesAs(setup, facts, decision)), reg.family(earlier.model)];
+  if (!model || !ran2 || !parseLevel(earlier.level)) return null;
+  const at = (level) => capped(level, facts.effortCaps.get(model), facts.effortLock)[0];
+  return model === ran2 ? !earlier.noEffort && above(at(effort), at(isEffort(earlier.effort) ? earlier.effort : DEFAULT_EFFORT)) : reg.stronger(model, ran2);
 }
 function effortAt(setup, facts, effort, model) {
-  return runsAt(effort, facts, facts.definition, setup.settings()) ?? (model && model === facts.parent ? facts.sessionEffort : null);
+  return runsAt(effort, facts, facts.definition, setup.settings()) ?? takenOver(facts, model) ?? null;
+}
+function goesAs(setup, facts, decision) {
+  const { action, model, version: version2, noModel: noModel2 } = decision;
+  const id = setup.input.isAliasOnly && !runsUnwritten(setup, facts, decision) ? null : version2;
+  return noModel2 ? null : action === "rewrite" && model ? id ?? model : facts.toolInput.model;
 }
 function runsUnwritten(setup, { toolInput, definition, projectPins }, decision) {
   const { cap, floor, subagentModel } = setup.input.options;
@@ -1498,10 +1513,8 @@ function runsUnwritten(setup, { toolInput, definition, projectPins }, decision) 
   return !cap && !floor && (own2 || theirs);
 }
 function isOnOwn(setup, facts, decision) {
-  const { reg, input: { parent, isAliasOnly } } = setup;
-  const { action, model, version: version2, noModel: noModel2 } = decision;
-  const id = isAliasOnly && !runsUnwritten(setup, facts, decision) ? null : version2;
-  const goes = noModel2 ? null : action === "rewrite" && model ? id ?? model : facts.toolInput.model;
+  const { reg, input: { parent } } = setup;
+  const goes = goesAs(setup, facts, decision);
   const { name, ran: ran2 } = surelyDecided(reg, facts, setup.settings(), goes) ?? { name: "", ran: "" };
   if (name === SESSION) return true;
   if (facts.isGuessed || !parent || ran2 !== facts.parent) return false;
@@ -1512,6 +1525,10 @@ function isOnOwn(setup, facts, decision) {
 function decidedFor(setup, facts) {
   const out = decide(caseOf(setup, facts));
   const model = out.model ?? out.was;
+  if (facts.earlier && setup.settings().mode === "auto" && out.action !== "deny" && !isFork(facts.agent, facts.definition) && !leftAlone(facts, setup.reg)) {
+    const isStep = getsMore(setup, facts, out, facts.earlier) ?? (out.escalatedFrom ? !out.noStep : false);
+    Object.assign(out, { noStep: !isStep, ...["up", "same"].includes(out.because?.kind ?? "") ? { because: { kind: isStep ? "up" : "same" } } : {} });
+  }
   const most = facts.takes.get(model ?? "");
   const isMore = above(facts.sessionEffort, most) && !above(most, facts.effortCaps.get(model ?? ""));
   if (!isMore || out.effort || out.action === "deny" || !isOnOwn(setup, facts, out)) return out;
@@ -1519,16 +1536,17 @@ function decidedFor(setup, facts) {
 }
 function mayTake(setup, call, facts, model) {
   const definition = call.definition?.isLost ? { ...call.definition, unread: false } : call.definition;
-  const level = model === facts.parent && !facts.isOtherVersion ? facts.sessionEffort ?? "max" : setup.lists.savedEffort(model, null);
-  return { most: takesOf(setup, { ...call, isUnchosen: !call.turnEffort }, definition).get(model), level: call.turnEffort ?? level };
+  const level = model === facts.parent && !facts.isOtherVersion ? facts.sessionEffort ?? "max" : model && setup.lists.savedEffort(model, null);
+  return { most: takesOf(setup, { ...call, isUnchosen: !call.turnEffort }, definition).get(model ?? ""), level: call.turnEffort ?? level };
 }
 function mayHold(setup, call, { facts, decision: { action, model: picked, was, effort } }) {
   const model = picked ?? was;
-  if (!model || effort || action === "deny") return null;
+  if (effort || action === "deny") return null;
   const { level, most } = mayTake(setup, call, facts, model);
-  return most && above(level, most) && !above(most, facts.effortCaps.get(model)) ? most : null;
+  return most && above(level, most) && !above(most, facts.effortCaps.get(model ?? "")) ? most : null;
 }
-function mayRise(setup, call, { facts, decision: { model, effort, isFloor } }) {
+function mayRise(setup, call, { facts, decision: { model: picked, was, effort, isFloor } }) {
+  const model = picked ?? was;
   if (!model || !isFloor || setup.input.isAliasOnly) return null;
   const { level, most } = mayTake(setup, call, facts, model);
   const [top] = capped(most && above(level, most) ? most : level, facts.effortCaps.get(model), facts.effortLock);
@@ -1538,14 +1556,14 @@ function unmarkedRun(setup, facts) {
   const plain3 = decidedFor(setup, facts);
   if (plain3.action === "deny") return null;
   const model = plain3.model || plain3.was;
-  return { run: { level: plain3.level, model, effort: effortAt(setup, facts, plain3.effort, model) }, isOwn: plain3.because?.kind === "caller" };
+  return { level: plain3.level, model, effort: effortAt(setup, facts, plain3.effort, model) };
 }
 function routeCall(setup, call) {
   const facts = factsOf(setup, call);
   const decision = decidedFor(setup, facts);
   if (decision.action === "deny") return { facts, decision, sent: null, answer: { deny: decision.reason ?? "", effort: null } };
   const { action, model: picked, version: named2 } = decision;
-  const listed5 = picked && !(named2 && action !== "rewrite" && setup.lists.permits(picked, named2)) ? setup.aliasOf(picked).sent : null;
+  const listed5 = picked && !(named2 && setup.lists.permits(picked, named2)) ? setup.aliasOf(picked).sent : null;
   const sent = exactId(setup, decision) ?? wideId(setup, decision) ?? listed5;
   const dropModel = !!call.toolInput.model && sendsNone(decision);
   const note = redoNote(decision);
@@ -1561,8 +1579,8 @@ function wideId({ reg, lists, input: { parent } }, { action, model }) {
   if (action !== "rewrite" || !model || !parent?.toLowerCase().endsWith("[1m]") || reg.family(parent) !== model) return null;
   return lists.permits(model, parent) ? parent : null;
 }
-function redoNote({ noStep, effort, model, was }) {
-  return noStep ? `This redo ran on ${model || was || "its model"}${effort ? ` at ${effort}` : ""}. The settings here and the models the user named allow no more, so the same call again brings nothing new.` : null;
+function redoNote({ noStep, effort, model, was, because, reason }) {
+  return !noStep ? null : because?.kind === "settings" ? `This redo got no step up: ${reason}.` : `This redo ran on ${model || was || "its model"}${effort ? ` at ${effort}` : ""}. The settings here and the models the user named allow no more, so the same call again brings nothing new.`;
 }
 function meantOf(setup, { facts }, goes) {
   const { reg, lists } = setup;
@@ -1761,6 +1779,7 @@ function ran(marks, { asked: name, version: version2, isUnsure, was }, ranAs, fa
 var NO_RUNS = { out: {}, done: {} };
 var newest = (table, key, value, most) => Object.fromEntries([...Object.entries(table).filter(([other]) => other !== key), [key, value]].slice(-most));
 var started = (runs2, agentId, run) => ({ ...runs2, out: newest(runs2.out, agentId, run, OUT) });
+var without = (runs2, calls) => ({ ...runs2, out: Object.fromEntries(Object.entries(runs2.out).filter(([id]) => !calls.includes(id))) });
 function requested(runs2, agentId, at) {
   const run = runs2.out[agentId];
   return run ? { ...runs2, out: { ...runs2.out, [agentId]: { ...run, ...at, noEffort: !isEffort(at.effort) } } } : runs2;
@@ -1967,6 +1986,99 @@ function limitsIn(started2, prompts) {
 function atStop(book, { mode, verifyGate }, isPaused, now) {
   if (mode !== "auto" || !verifyGate || isPaused || !isUnchecked(book.work)) return { book, said: [] };
   return { book: { ...book, lines: [], work: checked(book.work, now) }, said: [...book.lines, ASK] };
+}
+
+// classic/log.ts
+import { open as openFile } from "node:fs/promises";
+var TAIL = 4 * 1024 * 1024;
+var WHOLE2 = 48 * 1024 * 1024;
+var NEAR = 1024 * 1024;
+var OUTPUT = 4e4;
+var MESSAGE = /"type":\s*"(?:assistant|user)"/;
+var ENDS = /"type":"(?:assistant|user)"|"hookEvent":"SessionStart"/;
+var failedIn = ({ steps }) => steps.filter(({ tool, isError }) => tool === "Agent" && isError).map(({ id }) => id);
+async function lastLines(path, most) {
+  const file = await openFile(path).catch(() => null);
+  if (!file) return null;
+  try {
+    const { size } = await file.stat();
+    const from = Math.max(0, size - most);
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(size - from), 0, size - from, from);
+    return { lines: buffer.toString("utf8", 0, bytesRead).split("\n").slice(from ? 1 : 0), isCut: from > 0 };
+  } catch {
+    return null;
+  } finally {
+    await file.close();
+  }
+}
+function rowOf(line) {
+  try {
+    const row = JSON.parse(line);
+    return isDict(row) ? row : null;
+  } catch {
+    return null;
+  }
+}
+function textIn(content) {
+  const parts = Array.isArray(content) ? content.map((part) => isDict(part) && typeof part.text === "string" ? part.text : "") : [typeof content === "string" ? content : ""];
+  const all = parts.join("\n");
+  return all.length > OUTPUT ? `${all.slice(0, OUTPUT / 2)}
+${all.slice(-OUTPUT / 2)}` : all;
+}
+async function logOf(path, since = 0, most = WHOLE2) {
+  const log = { startedAt: 0, models: [], effort: null, prompts: [], steps: [], underWay: [] };
+  if (typeof path !== "string") return log;
+  const open3 = /* @__PURE__ */ new Map();
+  for (const line of (await lastLines(path, most))?.lines ?? []) {
+    const row = MESSAGE.test(line) ? rowOf(line) : null;
+    if (!row) continue;
+    const at = Date.parse(String(row.timestamp));
+    if (!isDict(row.message) || !(at > since) || row.type !== "assistant" && row.type !== "user") continue;
+    log.startedAt ||= at;
+    if (row.type === "assistant") {
+      for (const model of [row.requestedModel, row.message.model]) if (typeof model === "string" && !model.startsWith("<")) log.models.push(model);
+      log.effort = typeof row.effort === "string" ? row.effort : null;
+    } else log.prompts.push(textIn(row.message.content));
+    for (const part of Array.isArray(row.message.content) ? row.message.content : []) {
+      if (!isDict(part)) continue;
+      if (part.type === "tool_use") open3.set(String(part.id), { id: String(part.id), tool: String(part.name), input: isDict(part.input) ? part.input : {}, at, end: Infinity, isError: false, output: "", cwd: typeof row.cwd === "string" ? row.cwd : "" });
+      const call = part.type === "tool_result" ? open3.get(String(part.tool_use_id)) : void 0;
+      if (!call) continue;
+      log.steps.push({ ...call, end: at, isError: part.is_error === true, output: textIn(part.content) });
+      open3.delete(String(part.tool_use_id));
+    }
+  }
+  log.underWay = [...open3.values()];
+  return log;
+}
+function toldBy({ lines, isCut }, known, isEnough) {
+  const notes = [];
+  let last = null;
+  let next = "";
+  for (const line of lines.reverse()) {
+    if (!(last ? line.includes(`"uuid":"${next}"`) : ENDS.test(line))) continue;
+    const row = rowOf(line);
+    const { type, content, hookEvent } = isDict(row?.attachment) ? row.attachment : {};
+    if (!row || (last ? row.uuid !== next : row.isSidechain || !(row.type === "user" || row.type === "assistant" || hookEvent === "SessionStart"))) continue;
+    if (typeof row.uuid !== "string") return { last, notes, from: null };
+    last ??= row.uuid;
+    if (row.uuid === known) return { last, notes, from: "known" };
+    if (type === "hook_additional_context") notes.push([content].flat().join("\n\n"));
+    if (notes.length && isEnough(notes.at(-1))) return { last, notes, from: "note" };
+    if (typeof row.parentUuid !== "string") return { last, notes, from: "start" };
+    next = row.parentUuid;
+  }
+  return { last, notes, from: last || isCut ? null : "start" };
+}
+async function toldIn(path, known, isEnough) {
+  let told = { last: null, notes: [], from: null };
+  for (const most of typeof path === "string" ? [NEAR, 8 * NEAR, WHOLE2] : []) {
+    const part = await lastLines(path, most);
+    if (!part) break;
+    told = toldBy(part, known, isEnough);
+    if (told.from || !part.isCut) break;
+  }
+  return told;
 }
 
 // classic/scene.ts
@@ -2272,12 +2384,12 @@ var Setup = class {
     const { layers, pins, ownPins } = this.input;
     const moved = this.moves(this.lists.ids, pins, isNamed4);
     const own2 = moved.size ? this.moves(overridesOf(layers, THEIRS), ownPins, isNamed4) : moved;
-    const without = (name) => own2.get(name)?.[0] ?? this.reg.family(name);
+    const without2 = (name) => own2.get(name)?.[0] ?? this.reg.family(name);
     return {
       runs: new Map([...moved].map(([name, [family]]) => [name, family])),
       movedBy: new Map([...moved].map(([name, [, by]]) => [name, by])),
       unranked: new Map([...moved].flatMap(([name, [, , to]]) => to ? [[name, to]] : [])),
-      projectMoves: new Map([...moved].filter(([name, [family]]) => without(name) !== family).map(([name]) => [name, without(name)]))
+      projectMoves: new Map([...moved].filter(([name, [family]]) => without2(name) !== family).map(([name]) => [name, without2(name)]))
     };
   }
   /** The names settings move, on a call or in an agent's file, and those in a variable or a `turn.step` answer. */
@@ -3723,6 +3835,11 @@ function settle(runs2, call, agentId, end, isBack, now) {
   if (!end && !isBack) return next;
   return ended(end?.ran ? requested(next, agentId, end.ran) : next, agentId, end?.at ?? now, end?.answered ?? true);
 }
+async function neverStarted({ input }, { book, sent }) {
+  const calls = isUnwarned(book.work) ? Object.keys(book.runs.out).filter((id) => Object.hasOwn(sent, id)) : [];
+  const failed2 = calls.length ? failedIn(await logOf(input.transcript_path, 0, TAIL)) : [];
+  return calls.filter((id) => failed2.includes(id));
+}
 async function judge({ store, now }, { setup, server }, sent, ranAs) {
   const family = setup.reg.family(ranAs, false);
   if (!sent.asked || !family || setup.isTheirs(sent.asked)) return;
@@ -3752,13 +3869,14 @@ async function afterAgent(hook) {
   const own2 = [...models.length ? [swapped(models)] : [], ...sent?.note ? [sent.note] : []];
   const isBack = result.status === "completed";
   if (sent && ranAs && isBack && !models.length) await judge(hook, found, sent, ranAs);
+  const refused2 = isBack && !caller && found.world.options.verifyGate ? await neverStarted(hook, found.session) : [];
   const isMate = result.status === "teammate_spawned";
   const type = isMate ? await found.nameOf(agentOf(isDict(tool_input) ? tool_input : {})) : "";
   let said = [];
   await store.edit((was) => {
     const { [call]: _, ...rest } = was.sent;
     const agentId = typeof result.agentId === "string" ? result.agentId : call;
-    const book = { ...was.book, runs: settle(was.book.runs, call, agentId, was.ends[agentId], isBack, now) };
+    const book = { ...was.book, runs: settle(without(was.book.runs, refused2), call, agentId, was.ends[agentId], isBack, now) };
     const done = caller ? { book, said: [] } : owed(book, found.world.options.verifyGate, isBack, now);
     said = done.said;
     const mates = isMate ? kept(was.mates, agentId, { type, isWorking: !!was.mates[agentId]?.isWorking }) : was.mates;
@@ -4368,98 +4486,6 @@ function hasPassed(check, read2) {
   return codes.length > 0 && codes.every((code) => code === "0") && !neverRan(check, own2) && !isOpen(check, own2);
 }
 
-// classic/log.ts
-import { open as openFile } from "node:fs/promises";
-var TAIL = 4 * 1024 * 1024;
-var WHOLE2 = 48 * 1024 * 1024;
-var NEAR = 1024 * 1024;
-var OUTPUT = 4e4;
-var MESSAGE = /"type":\s*"(?:assistant|user)"/;
-var ENDS = /"type":"(?:assistant|user)"|"hookEvent":"SessionStart"/;
-async function lastLines(path, most) {
-  const file = await openFile(path).catch(() => null);
-  if (!file) return null;
-  try {
-    const { size } = await file.stat();
-    const from = Math.max(0, size - most);
-    const { buffer, bytesRead } = await file.read(Buffer.alloc(size - from), 0, size - from, from);
-    return { lines: buffer.toString("utf8", 0, bytesRead).split("\n").slice(from ? 1 : 0), isCut: from > 0 };
-  } catch {
-    return null;
-  } finally {
-    await file.close();
-  }
-}
-function rowOf(line) {
-  try {
-    const row = JSON.parse(line);
-    return isDict(row) ? row : null;
-  } catch {
-    return null;
-  }
-}
-function textIn(content) {
-  const parts = Array.isArray(content) ? content.map((part) => isDict(part) && typeof part.text === "string" ? part.text : "") : [typeof content === "string" ? content : ""];
-  const all = parts.join("\n");
-  return all.length > OUTPUT ? `${all.slice(0, OUTPUT / 2)}
-${all.slice(-OUTPUT / 2)}` : all;
-}
-async function logOf(path, since = 0, most = WHOLE2) {
-  const log = { startedAt: 0, models: [], effort: null, prompts: [], steps: [], underWay: [] };
-  if (typeof path !== "string") return log;
-  const open3 = /* @__PURE__ */ new Map();
-  for (const line of (await lastLines(path, most))?.lines ?? []) {
-    const row = MESSAGE.test(line) ? rowOf(line) : null;
-    if (!row) continue;
-    const at = Date.parse(String(row.timestamp));
-    if (!isDict(row.message) || !(at > since) || row.type !== "assistant" && row.type !== "user") continue;
-    log.startedAt ||= at;
-    if (row.type === "assistant") {
-      for (const model of [row.requestedModel, row.message.model]) if (typeof model === "string" && !model.startsWith("<")) log.models.push(model);
-      log.effort = typeof row.effort === "string" ? row.effort : null;
-    } else log.prompts.push(textIn(row.message.content));
-    for (const part of Array.isArray(row.message.content) ? row.message.content : []) {
-      if (!isDict(part)) continue;
-      if (part.type === "tool_use") open3.set(String(part.id), { tool: String(part.name), input: isDict(part.input) ? part.input : {}, at, end: Infinity, isError: false, output: "", cwd: typeof row.cwd === "string" ? row.cwd : "" });
-      const call = part.type === "tool_result" ? open3.get(String(part.tool_use_id)) : void 0;
-      if (!call) continue;
-      log.steps.push({ ...call, end: at, isError: part.is_error === true, output: textIn(part.content) });
-      open3.delete(String(part.tool_use_id));
-    }
-  }
-  log.underWay = [...open3.values()];
-  return log;
-}
-function toldBy({ lines, isCut }, known, isEnough) {
-  const notes = [];
-  let last = null;
-  let next = "";
-  for (const line of lines.reverse()) {
-    if (!(last ? line.includes(`"uuid":"${next}"`) : ENDS.test(line))) continue;
-    const row = rowOf(line);
-    const { type, content, hookEvent } = isDict(row?.attachment) ? row.attachment : {};
-    if (!row || (last ? row.uuid !== next : row.isSidechain || !(row.type === "user" || row.type === "assistant" || hookEvent === "SessionStart"))) continue;
-    if (typeof row.uuid !== "string") return { last, notes, from: null };
-    last ??= row.uuid;
-    if (row.uuid === known) return { last, notes, from: "known" };
-    if (type === "hook_additional_context") notes.push([content].flat().join("\n\n"));
-    if (notes.length && isEnough(notes.at(-1))) return { last, notes, from: "note" };
-    if (typeof row.parentUuid !== "string") return { last, notes, from: "start" };
-    next = row.parentUuid;
-  }
-  return { last, notes, from: last || isCut ? null : "start" };
-}
-async function toldIn(path, known, isEnough) {
-  let told = { last: null, notes: [], from: null };
-  for (const most of typeof path === "string" ? [NEAR, 8 * NEAR, WHOLE2] : []) {
-    const part = await lastLines(path, most);
-    if (!part) break;
-    told = toldBy(part, known, isEnough);
-    if (told.from || !part.isCut) break;
-  }
-  return told;
-}
-
 // classic/runs.ts
 var READS2 = /^(?:\s*$|\s*(?:cat|head|tail|ls|pwd|wc|grep|rg|git\s+(?:status|diff|log|show))\b[^>;&|`$]*$)/;
 var MOST2 = 200;
@@ -4597,7 +4623,8 @@ async function agentStops(hook) {
     for (const at2 of code) work = edited(work, at2, copy);
     for (const started2 of settled2) work = checked(work, started2, copy);
     if (watches && reviewed) work = checked(work, log.startedAt);
-    const runs2 = end.ran ? requested(was.book.runs, agentId, end.ran) : was.book.runs;
+    const out = without(was.book.runs, failedIn(log));
+    const runs2 = end.ran ? requested(out, agentId, end.ran) : out;
     const waits = was.shell && was.book.lines.includes(was.shell.line) ? was.shell : null;
     const told = shellLine(waits, agentId, changed.map(({ path }) => path).sort());
     const lines = told ? was.book.lines.filter((line) => line !== waits?.line) : was.book.lines;
@@ -4739,7 +4766,7 @@ function endOf(setup, call, routed3) {
     isStopped: false,
     isOpen: true,
     isEffortOpen: end.effort !== other.effort,
-    isLeast: end.isLeast,
+    isLeast: false,
     reason: `your rule's route: false leaves this agent alone unless its file is a project's, and nothing here tells yet whose file it is${cap || floor ? "; your limits hold it either way" : ""}` + (most ? `; a project's runs at ${most} at most where nobody chose its effort` : "")
   };
 }
@@ -5184,9 +5211,10 @@ async function onPrompt(hook) {
   const greeted = isOpen2 ? [] : await greeting(hook, found);
   const isReport = REPORT2.test(text2) || isHandBack(text2);
   const offers = isReport ? await afterReport(hook, found, text2) : [];
-  const checks = isReport ? await withOwnChecks(hook, session) : [];
+  const [checks, refused2] = isReport ? await Promise.all([withOwnChecks(hook, session), verifyGate ? neverStarted(hook, session) : []]) : [[], []];
   const said = await tell(hook, (was) => {
-    const read2 = guide(counting(was, checks));
+    const book = counting(was, checks);
+    const read2 = guide({ ...book, runs: without(book.runs, refused2) });
     const due = owed(isPersons(source, text2) ? asking(read2.book, setup.reg, text2) : read2.book, verifyGate, isReport, hook.now);
     const brought = [.../* @__PURE__ */ new Set([...offers, ...lost, ...due.said])];
     return { book: due.book, said: [...read2.said, ...brought], stood, brought };

@@ -8,12 +8,12 @@ import type { Book } from '../hooks/core/book'
 import { backgroundOf, checkIn, hasPassed, isCheckAnyway, isOpen, neverRan } from '../hooks/core/checks'
 import type { Check } from '../hooks/core/checks'
 import { startNote } from '../hooks/core/notes'
-import { ended, requested } from '../hooks/core/records'
+import { ended, requested, without } from '../hooks/core/records'
 import { checked, edited, EDITS, isCode, isMemory, isNamed, isReviewer, isWork, LOOKS, shellLine, SHELLS, unsettled, wrote } from '../hooks/core/work'
 import type { Work } from '../hooks/core/work'
 import { isSame, joined, pathIn, slashed, under } from '../hooks/core/world'
 import { agentOf } from './calls'
-import { logOf, TAIL } from './log'
+import { failedIn, logOf, TAIL } from './log'
 import type { Log, Step } from './log'
 import { projectOf } from './machine'
 import type { Place } from './machine'
@@ -200,7 +200,9 @@ export async function agentStops(hook: Hook): Promise<Answer> {
     for (const at of code) work = edited(work, at, copy)
     for (const started of settled) work = checked(work, started, copy)
     if (watches && reviewed) work = checked(work, log.startedAt)
-    const runs = end.ran ? requested(was.book.runs, agentId, end.ran) : was.book.runs
+    // Calls of its own that were refused started no agent, and no hook tells of them.
+    const out = without(was.book.runs, failedIn(log))
+    const runs = end.ran ? requested(out, agentId, end.ran) : out
     const waits = was.shell && was.book.lines.includes(was.shell.line) ? was.shell : null
     const told = shellLine(waits, agentId, changed.map(({ path }) => path).sort())
     const lines = told ? was.book.lines.filter(line => line !== waits?.line) : was.book.lines

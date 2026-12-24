@@ -3,12 +3,12 @@ import { asking, atRule, atStop, howStarted, limitsIn, owed, ruled } from '../ho
 import type { Book, Said } from '../hooks/core/book'
 import { guideNote, guideOf, ruleOf } from '../hooks/core/guide'
 import { notices } from '../hooks/core/notes'
-import { isHandBack } from '../hooks/core/records'
+import { isHandBack, without } from '../hooks/core/records'
 import { policyText } from '../hooks/core/report'
 import { Setup } from '../hooks/core/setup'
 import { isDict } from '../hooks/core/text'
 import { atEnd, checked, isUnchecked } from '../hooks/core/work'
-import { afterReport } from './calls'
+import { afterReport, neverStarted } from './calls'
 import { logOf, toldIn } from './log'
 import type { Told } from './log'
 import { printed } from './machine'
@@ -102,10 +102,11 @@ export async function onPrompt(hook: Hook): Promise<Answer> {
   const greeted = isOpen ? [] : await greeting(hook, found)
   const isReport = REPORT.test(text) || isHandBack(text)
   const offers = isReport ? await afterReport(hook, found, text) : []
-  const checks = isReport ? await withOwnChecks(hook, session) : []
+  const [checks, refused] = isReport ? await Promise.all([withOwnChecks(hook, session), verifyGate ? neverStarted(hook, session) : []]) : [[], []]
   const said = await tell(hook, was => {
     // Not as the session starts, when nothing tells yet whether the mod runs, which writes the rule elsewhere.
-    const read = guide(counting(was, checks))
+    const book = counting(was, checks)
+    const read = guide({ ...book, runs: without(book.runs, refused) })
     const due = owed(isPersons(source, text) ? asking(read.book, setup.reg, text) : read.book, verifyGate, isReport, hook.now)
     const brought = [...new Set([...offers, ...lost, ...due.said])]
     return { book: due.book, said: [...read.said, ...brought], stood, brought }

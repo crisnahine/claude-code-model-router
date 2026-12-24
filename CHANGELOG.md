@@ -38,6 +38,11 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 
 ### Fixed
 
+- A redo always gets more than the last run really had, or Claude is told that it doesn't. It could run the same again without a word: for an agent whose file names another version of your session's model, or one with a low effort saved for its model. And once you had raised your session's effort, it ran on the weaker model again at that effort, in place of the next step.
+- The pane and the line under a call show the effort a running agent really has. Claude Code keeps the one it began its turn with, while they showed a new `/effort` at once.
+- With the mod, a rule's `level` no longer lowers the effort of an agent under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`. It also lifts one that is on the level's model already with a lower effort saved for it.
+- A project's rule that names a closed or resting model gives way to the next usable one up, as every other choice does. It was dropped.
+- Where mods are blocked, a call that another hook refused no longer keeps back the word that no check has passed.
 - A redo of an agent whose file or call names an effort gets one step more, as the guide says. In a session at `max` it went from `medium` to `max` at once, as `model-router:implementer` did.
 - `/model-router explain` names the model that an agent with `route: false` runs on under `max_tier` or `min_tier`, and the limit that holds it there. It named the model the call asked for, which could be outside the limit. `/model-router policy` and the pane tell the same now ([#49](https://github.com/crisnahine/claude-code-model-router/issues/49)).
 - Before a session's first request, `/model-router explain` no longer says that an agent with `route: false` has a project's file. Nothing tells whose file it is by then, so it says that, and names only what holds either way ([#50](https://github.com/crisnahine/claude-code-model-router/issues/50)).

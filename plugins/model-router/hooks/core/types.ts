@@ -66,7 +66,8 @@ export type Facts = Moves & {
   spawnerEffort: string | null
   turnEffort: string | null
   effortCaps: ReadonlyMap<string, string> // maxEffortLevel per registry model
-  takes: ReadonlyMap<string, string> // the most effort the agent takes over on each model; empty where it takes all, as where somebody chose its effort or may have
+  takes: ReadonlyMap<string, string> // the most effort the agent takes over on each model, and as '' on one nobody can place; empty where it takes all, as where somebody chose its effort or may have
+  saved: ReadonlyMap<string, string> // the most effort the settings save for a version of each model, which an agent on another than its conversation's runs at
   isOtherVersion: boolean // the call or its agent's file names another version of the model that `parent` is of
   isGuessed: boolean // nothing tells for sure that the conversation runs on `parent`
   effortLock: string | null // lockedEffortLevel

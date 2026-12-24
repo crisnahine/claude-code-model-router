@@ -3,7 +3,7 @@
 // model), not by the router.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cases } from './cases.ts'
+import { cases, random } from './cases.ts'
 import type { Case } from './cases.ts'
 import './load.ts'
 import type { Call } from '../../plugins/model-router/hooks/core/call.ts'
@@ -11,7 +11,9 @@ import shipped from '../../plugins/model-router/config/models.json' with { type:
 
 const { routeCall } = await import('../../plugins/model-router/hooks/core/call.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
-const { isEffort, step } = await import('../../plugins/model-router/hooks/core/levels.ts')
+const { claudeRuns, SESSION } = await import('../../plugins/model-router/hooks/core/claude.ts')
+const { rewritten } = await import('../../plugins/model-router/classic/calls.ts')
+const { above, capped, isEffort, step } = await import('../../plugins/model-router/hooks/core/levels.ts')
 const { guideNote, stagesGuide } = await import('../../plugins/model-router/hooks/core/guide.ts')
 const { notices } = await import('../../plugins/model-router/hooks/core/notes.ts')
 const { explainText, modelsData, modelsText, policyText, statusText, switchedText } = await import('../../plugins/model-router/hooks/core/report.ts')
@@ -130,4 +132,60 @@ test('no text for Claude or the person has a hole where a name, a list or a numb
     }
   }
   assert.deepEqual([...holes.values()].slice(0, 8), [])
+})
+
+test('a redo always runs at more than the run it redoes really had, or says that it can\'t', () => {
+  const next = random(9)
+  const one = <T>(pool: readonly T[]): T => pool[Math.floor(next() * pool.length)]!
+  const bareId = (id: string) => id.trim().toLowerCase().replace(/\[1m\]$/, '')
+  const stuck: unknown[] = []
+  const seen = { redos: 0, noted: 0, stronger: 0 }
+  for (const [n, { user, project, options, env, sources, parent, nested, sessionModel, call: drawn }] of cases(COUNT, 34).entries()) {
+    const world = worldOf({ files: { shipped, user, project }, options, env: new Map(env), settings: sources, switched: null, now: NOW, marks: {} })
+    // What no hook tells: which version an alias in a variable runs, and the effort saved for each model or version beside the session's own.
+    const [isPinned, saved] = [next() < 0.5, new Map(['haiku', 'sonnet', 'opus', 'fable'].map(name => [name, one(EFFORTS)]))]
+    for (const isAliasOnly of [false, true]) {
+      const setup = new Setup({ ...world.from({ parent, nested, sessionModel }), isAliasOnly })
+      const { reg, lists, input: { options: { mode } } } = setup
+      let sessionEffort: string | null = isEffort(drawn.sessionEffort) ? drawn.sessionEffort : 'medium'
+      const rest = { ...drawn, asked: [] }
+      /** The model and effort Claude Code runs an answered call at. */
+      const really = (call: Call, { facts, decision, answer }: ReturnType<typeof routeCall>): { model: string; effort: string } | null => {
+        const settings = setup.settings()
+        const goes = isAliasOnly ? (rewritten(setup, { facts, decision, answer, sent: null }) ?? call.toolInput).model : answer?.dropModel ? null : answer?.model ?? call.toolInput.model
+        const ran = claudeRuns(reg, facts, settings, goes)
+        const model = ran === SESSION ? facts.parent : ran
+        if (!model || !reg.has(model)) return null
+        const name = goes || call.definition?.model || settings.subagentModel
+        const isOwn = ran === SESSION || (model === facts.parent && (typeof name !== 'string' || bareId(name) === bareId(parent ?? '') || (reg.has(bareId(name)) && !isPinned)))
+        const environment = settings.effortLevel // which beats every other, and as `auto` leaves each model at its own
+        const isLeast = !isAliasOnly && !!decision.isFloor // the mod's, which holds the requests themselves
+        const chosen = environment ? [environment].find(isEffort) : [isLeast ? null : answer?.effort, call.toolInput.effort, call.definition?.effort, call.spawnerEffort, call.turnEffort && sessionEffort, settings.subagentEffort].find(isEffort)
+        const current = chosen ?? (isOwn && !nested ? sessionEffort! : saved.get(model) ?? 'medium')
+        const most = isAliasOnly || chosen ? undefined : facts.takes.get(decision.model ?? decision.was ?? '')
+        const held = above(current, most) ? most! : current
+        const effort = isLeast && !environment && above(answer?.effort, held) ? answer!.effort! : held
+        return { model, effort: capped(effort, facts.effortCaps.get(model), lists.lockedEffort)[0]! }
+      }
+      const at = (description: string, last: unknown) => {
+        const call = { ...rest, toolInput: { ...drawn.toolInput, description }, kind: 'subagent', sessionEffort, last, ...world.around } as unknown as Call
+        const routed = routeCall(setup, call)
+        return { call, routed, ran: routed.answer?.deny === undefined && mode === 'auto' && drawn.agent !== 'fork' && reg.data.rules.get(drawn.agent)?.route !== false ? really(call, routed) : null }
+      }
+      let { ran } = at('Fix the bug', null)
+      for (let redo = 0; ran && redo < 5; redo++) {
+        if (next() < 0.2 && !setup.settings().effortLevel) sessionEffort = one(EFFORTS) // as after /effort
+        const { call, routed, ran: now } = at('Redo: Fix the bug', { level: reg.rung(ran.model, ran.effort), ...ran })
+        if (!now) break
+        seen.redos++
+        if (reg.stronger(now.model, ran.model)) seen.stronger++
+        else if (routed.answer?.note) seen.noted++
+        else if (now.model !== ran.model || !above(now.effort, ran.effort)) stuck.push({ n, isAliasOnly, ran, now, sessionEffort, call, answer: routed.answer, reason: routed.decision.reason })
+        ran = now
+      }
+    }
+  }
+  console.log(`# ${JSON.stringify({ ...seen, stuck: stuck.length })}`)
+  assert.deepEqual(stuck.slice(0, 3), [])
+  assert.ok(seen.redos > COUNT && seen.noted > COUNT / 20 && seen.stronger > COUNT / 5)
 })

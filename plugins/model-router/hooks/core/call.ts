@@ -1,5 +1,5 @@
 // One Agent call: the facts its routing needs, and what the mod sets on it.
-import { blind, isFork, meantBy, runsAs, runsAt, sendsNone, SESSION, surelyDecided } from './claude'
+import { blind, isFork, meantBy, runsAs, runsAt, sendsNone, SESSION, surely, surelyDecided, takenOver } from './claude'
 import type { Meant } from './claude'
 import { bare, compare, escaped, familyIn, version } from './ids'
 import { above, capped, DEFAULT_EFFORT, highest, isEffort, parseLevel } from './levels'
@@ -133,9 +133,9 @@ function takesOf({ reg, lists, settings, input }: Setup, { kind, agent, toolInpu
   const { mode, effortLevel, subagentEffort } = settings()
   const isFree = !!isUnchosen && mode === 'auto' && kind === 'subagent' && !!definition && !isFork(agent, definition) && !blind(definition) && !leftAlone({ agent, definition }, reg)
     && ![toolInput.effort, definition.effort, definition.effortUnread, lists.lockedEffort, effortLevel, subagentEffort].some(given)
-  return new Map(isFree ? reg.names.flatMap(name => {
+  return new Map(isFree ? [...reg.names, null].flatMap(name => {
     const most = reg.takesOn(name, input.options.agentEffort)
-    return most ? [[name, most] as const] : []
+    return most ? [[name ?? '', most] as const] : []
   }) : [])
 }
 
@@ -171,7 +171,10 @@ function factsOf(setup: Setup, call: Call): Facts {
     agent, toolInput, definition, usable, closed, opened, closedByProject: setup.closedByProject(), ...common, listed: new Set(listed ? [family] : []),
     blocked: names.blocked, unplaced: unplacedOf(setup, call, names),
     teammate: call.kind === 'teammate', workflow, sessionEffort, effortCaps: new Map(caps), effortLock: lists.lockedEffort,
-    takes: takesOf(setup, call, definition),
+    takes: takesOf(setup, call, definition), saved: new Map(reg.names.flatMap(name => {
+      const level = lists.savedEffort(name, null)
+      return level ? [[name, level] as const] : []
+    })),
     isOtherVersion: !!exact && exact === familyIn(reg, parent) && compare(version(own as string, exact), version(parent, exact)) !== 0,
     isGuessed: !!call.isGuessed,
     spawnerEffort: nested && isEffort(call.spawnerEffort) && call.kind !== 'teammate' ? call.spawnerEffort : null,
@@ -194,32 +197,43 @@ function factsOf(setup: Setup, call: Call): Facts {
     // A redo is no first run, so what it names is weighed as a redo would run it.
     const redoes = { ...found, redoes: parseLevel(earlier.level) }
     // Claude names a model on every call, so the same one named again must not repeat the run.
-    const { run: named = null, isOwn = false } = unmarkedRun(setup, redoes) ?? {}
+    const plain = decidedFor(setup, redoes)
+    const named = plain.action === 'deny' ? null : plain.model || plain.was
     // One that names none takes the redo's own steps, as the guide tells Claude, and neither a weaker model that a default sets nor its
     // conversation's, where one before that is for the hardest work.
-    const isDefault = !given(toolInput.model) && !!named && (reg.stronger(common.parent, named.model) || (isOwn && reg.stronger(common.parent, reg.trustedModel('hardest'))))
+    const isDefault = !given(toolInput.model) && (reg.stronger(common.parent, named) || (plain.because?.kind === 'caller' && reg.stronger(common.parent, reg.trustedModel('hardest'))))
     // A weaker one that the person's own words ask for is what they want.
-    const isSaid = found.asked.includes(reg.family(toolInput.model) ?? '') && reg.family(named?.model) !== reg.family(earlier.model)
-    return named && !isDefault && (isSaid || asksMore(reg, found, named, earlier)) ? redoes : { ...found, earlier }
+    const isSaid = found.asked.includes(reg.family(toolInput.model) ?? '') && reg.family(named) !== reg.family(earlier.model)
+    return named && !isDefault && (isSaid || getsMore(setup, redoes, plain, earlier)) ? redoes : { ...found, earlier }
   }
-  const named = unmarkedRun(setup, found)?.run
+  const named = unmarkedRun(setup, found)
   return named?.level ? { ...found, earlier: inherited(named), onRecord: false } : found
 }
 
 const caseOf = (setup: Setup, facts: Facts): Case => ({ facts, reg: setup.reg, settings: setup.settings() })
 
-/** What a redo names for itself asks for more than the run it redoes: a stronger model, or the same at more effort on one that
- *  takes effort, as far as the settings let it. */
-function asksMore(reg: Registry, { effortCaps, effortLock }: Facts, named: Earlier, earlier: Earlier): boolean {
-  const [model, ran] = [reg.family(named.model), reg.family(earlier.model)]
-  if (!model || !ran || !parseLevel(named.level) || !parseLevel(earlier.level)) return false
-  const at = (run: Earlier): string | null => capped(isEffort(run.effort) ? run.effort : DEFAULT_EFFORT, effortCaps.get(model), effortLock)[0]
-  return model === ran ? !earlier.noEffort && above(at(named), at(earlier)) : reg.stronger(model, ran)
+/** Whether a call that goes out as decided surely gets more than the run it redoes: a stronger model, or the same at more effort on one that takes
+ *  effort, as far as the settings let it. Null where nothing here tells its model. Of its effort only one that somebody chose or the router sets
+ *  counts: a redo's own step goes past any other, on the session's model never under the session's, and elsewhere nothing here tells the agent's. */
+function getsMore(setup: Setup, facts: Facts, decision: Decision, earlier: Earlier): boolean | null {
+  const { reg } = setup
+  const effort = decision.isHeld ? null : runsAt(decision.effort, facts, facts.definition, setup.settings())
+  const [model, ran] = [surely(reg, facts, setup.settings(), goesAs(setup, facts, decision)), reg.family(earlier.model)]
+  if (!model || !ran || !parseLevel(earlier.level)) return null
+  const at = (level: string | null): string | null => capped(level, facts.effortCaps.get(model), facts.effortLock)[0]
+  return model === ran ? !earlier.noEffort && above(at(effort), at(isEffort(earlier.effort) ? earlier.effort : DEFAULT_EFFORT)) : reg.stronger(model, ran)
 }
 
-/** The effort a call runs at as far as the router can tell, else the session's level on the session's own model. */
+/** The effort a call runs at as far as the router can tell: one that somebody chose, else what the agent takes over on the session's own model. */
 function effortAt(setup: Setup, facts: Facts, effort: string | null, model: string | null): string | null {
-  return runsAt(effort, facts, facts.definition, setup.settings()) ?? (model && model === facts.parent ? facts.sessionEffort : null)
+  return runsAt(effort, facts, facts.definition, setup.settings()) ?? takenOver(facts, model) ?? null
+}
+
+/** The model that a call decided so goes out naming, null for none. */
+function goesAs(setup: Setup, facts: Facts, decision: Decision): unknown {
+  const { action, model, version, noModel } = decision
+  const id = setup.input.isAliasOnly && !runsUnwritten(setup, facts, decision) ? null : version
+  return noModel ? null : action === 'rewrite' && model ? id ?? model : facts.toolInput.model
 }
 
 /** Whether the exact model the router keeps runs with nothing written, on the settings hooks' path, which can write only an alias: the call names it,
@@ -237,10 +251,8 @@ export function runsUnwritten(setup: Setup, { toolInput, definition, projectPins
 /** Whether an agent that goes out as decided surely runs the very version its conversation runs, whose effort it then takes. An alias of that family
  *  does on the call and in the agent's file. In a variable it goes by its pin, so there only the same ID tells. */
 function isOnOwn(setup: Setup, facts: Facts, decision: Decision): boolean {
-  const { reg, input: { parent, isAliasOnly } } = setup
-  const { action, model, version, noModel } = decision
-  const id = isAliasOnly && !runsUnwritten(setup, facts, decision) ? null : version
-  const goes = noModel ? null : action === 'rewrite' && model ? id ?? model : facts.toolInput.model
+  const { reg, input: { parent } } = setup
+  const goes = goesAs(setup, facts, decision)
   const { name, ran } = surelyDecided(reg, facts, setup.settings(), goes) ?? { name: '', ran: '' }
   if (name === SESSION) return true
   if (facts.isGuessed || !parent || ran !== facts.parent) return false
@@ -254,6 +266,11 @@ function isOnOwn(setup: Setup, facts: Facts, decision: Decision): boolean {
 function decidedFor(setup: Setup, facts: Facts): Decision {
   const out = decide(caseOf(setup, facts))
   const model = out.model ?? out.was
+  if (facts.earlier && setup.settings().mode === 'auto' && out.action !== 'deny' && !isFork(facts.agent, facts.definition) && !leftAlone(facts, setup.reg)) {
+    // Where nothing tells the model, a call that no step was weighed for got none.
+    const isStep = getsMore(setup, facts, out, facts.earlier) ?? (out.escalatedFrom ? !out.noStep : false)
+    Object.assign(out, { noStep: !isStep, ...(['up', 'same'].includes(out.because?.kind ?? '') ? { because: { kind: isStep ? 'up' : 'same' } } : {}) })
+  }
   const most = facts.takes.get(model ?? '')
   const isMore = above(facts.sessionEffort, most) && !above(most, facts.effortCaps.get(model ?? ''))
   if (!isMore || out.effort || out.action === 'deny' || !isOnOwn(setup, facts, out)) return out
@@ -262,36 +279,36 @@ function decidedFor(setup: Setup, facts: Facts): Decision {
 
 /** The most effort the agent may take over on `model` as far as a dry run can tell, and what it is held to there: the session's level and whose file
  *  the agent is show with the first request, and the level of another model or version in the agent's own. */
-function mayTake(setup: Setup, call: Call, facts: Facts, model: string): { level: string | null; most: string | undefined } {
+function mayTake(setup: Setup, call: Call, facts: Facts, model: string | null): { level: string | null; most: string | undefined } {
   const definition = call.definition?.isLost ? { ...call.definition, unread: false } : call.definition
-  const level = model === facts.parent && !facts.isOtherVersion ? facts.sessionEffort ?? 'max' : setup.lists.savedEffort(model, null)
-  return { most: takesOf(setup, { ...call, isUnchosen: !call.turnEffort }, definition).get(model), level: call.turnEffort ?? level }
+  const level = model === facts.parent && !facts.isOtherVersion ? facts.sessionEffort ?? 'max' : model && setup.lists.savedEffort(model, null)
+  return { most: takesOf(setup, { ...call, isUnchosen: !call.turnEffort }, definition).get(model ?? ''), level: call.turnEffort ?? level }
 }
 
 /** The effort the agent is held to where nobody chose one, for a dry run that can't tell whether it is. Null where that is known. */
 export function mayHold(setup: Setup, call: Call, { facts, decision: { action, model: picked, was, effort } }: Routed): string | null {
   const model = picked ?? was
-  if (!model || effort || action === 'deny') return null
+  if (effort || action === 'deny') return null
   const { level, most } = mayTake(setup, call, facts, model)
-  return most && above(level, most) && !above(most, facts.effortCaps.get(model)) ? most : null
+  return most && above(level, most) && !above(most, facts.effortCaps.get(model ?? '')) ? most : null
 }
 
 /** The most that an agent may run at which a rule's level gives an effort: that is the least, and what it takes over there may be more. Null where it
  *  isn't, and on the settings hooks' path, where the call names the effort. */
-export function mayRise(setup: Setup, call: Call, { facts, decision: { model, effort, isFloor } }: Routed): string | null {
+export function mayRise(setup: Setup, call: Call, { facts, decision: { model: picked, was, effort, isFloor } }: Routed): string | null {
+  const model = picked ?? was
   if (!model || !isFloor || setup.input.isAliasOnly) return null
   const { level, most } = mayTake(setup, call, facts, model)
   const [top] = capped(most && above(level, most) ? most : level, facts.effortCaps.get(model), facts.effortLock)
   return above(top, effort) ? top : null
 }
 
-/** What the call would run at without its mark, null where it is refused; a marked redo with no finished run on record redoes that run. `isOwn`: on
- *  its conversation's model, since nothing names another. */
-function unmarkedRun(setup: Setup, facts: Facts): { run: Earlier; isOwn: boolean } | null {
+/** What the call would run at without its mark, null where it is refused; a marked redo with no finished run on record redoes that run. */
+function unmarkedRun(setup: Setup, facts: Facts): Earlier | null {
   const plain = decidedFor(setup, facts)
   if (plain.action === 'deny') return null
   const model = plain.model || plain.was
-  return { run: { level: plain.level, model, effort: effortAt(setup, facts, plain.effort, model) }, isOwn: plain.because?.kind === 'caller' }
+  return { level: plain.level, model, effort: effortAt(setup, facts, plain.effort, model) }
 }
 
 /** What `agent.spawn` changes on the call. */
@@ -310,7 +327,7 @@ export function routeCall(setup: Setup, call: Call): Routed {
   if (decision.action === 'deny') return { facts, decision, sent: null, answer: { deny: decision.reason ?? '', effort: null } }
   const { action, model: picked, version: named } = decision
   // A call left on a version the lists permit keeps it.
-  const listed = picked && !(named && action !== 'rewrite' && setup.lists.permits(picked, named)) ? setup.aliasOf(picked).sent : null
+  const listed = picked && !(named && setup.lists.permits(picked, named)) ? setup.aliasOf(picked).sent : null
   const sent = exactId(setup, decision) ?? wideId(setup, decision) ?? listed
   const dropModel = !!call.toolInput.model && sendsNone(decision)
   const note = redoNote(decision)
@@ -335,10 +352,10 @@ function wideId({ reg, lists, input: { parent } }: Setup, { action, model }: Dec
   return lists.permits(model, parent) ? parent : null
 }
 
-/** What Claude reads after a redo that had no step left, so it doesn't send the same call again expecting more. */
-function redoNote({ noStep, effort, model, was }: Decision): string | null {
-  return noStep ? `This redo ran on ${model || was || 'its model'}${effort ? ` at ${effort}` : ''}. The settings here and the models the user named allow no more, `
-    + 'so the same call again brings nothing new.' : null
+/** What Claude reads after a redo that got no more than the run it redoes, so it doesn't send the same call again expecting more. */
+function redoNote({ noStep, effort, model, was, because, reason }: Decision): string | null {
+  return !noStep ? null : because?.kind === 'settings' ? `This redo got no step up: ${reason}.` : `This redo ran on ${model || was || 'its model'}${effort ? ` at ${effort}` : ''}. The settings here and the models the user named allow no more, `
+    + 'so the same call again brings nothing new.'
 }
 
 /** What a run of this call shows of a model, where the call goes out naming `goes`, or none. */

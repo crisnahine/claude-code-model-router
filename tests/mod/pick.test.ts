@@ -72,6 +72,33 @@ test('a first run goes where its call, its file or its conversation says, and th
   for (const [what, machine, ask, want] of rows) assert.equal(runs(machine, ask), want, what)
 })
 
+test('a rule\'s level lifts an agent already on its model whose saved effort is under it, and lowers none', () => {
+  const at = (level: string, saved: string, more: Machine = {}) => runs({ user: { modelSettings: { sonnet: { effortLevel: saved } } }, own: { agents: { mine: { level } } }, ...more }, { agent: 'mine', model: 'sonnet' })
+  assert.deepEqual([at('standard', 'low'), at('standard', 'medium'), at('standard', 'high')], ['sonnet medium', 'sonnet', 'sonnet'])
+  // Under the force variable every call gets the level's effort, as the least: the mod holds the requests, which show what is saved.
+  const forced = { mine: { [AGENTS]: 'sonnet', [`${AGENTS}_FORCE`]: '1' } }
+  assert.equal(at('standard', 'high', forced), 'sonnet medium')
+  assert.equal(call({ ...forced, own: { agents: { mine: { level: 'standard' } } } }, { agent: 'mine' }).decision.isFloor, true)
+  const gateway = (effort: string) => call({ session: 'my-gateway', effort, options: { agent_effort: 'session' }, mine: { [`${AGENTS}_FORCE`]: '1' }, own: { agents: { mine: { level: 'standard' } } } }, { agent: 'mine' }).effort
+  assert.deepEqual([gateway('low'), gateway('medium'), gateway('high')], ['medium', 'medium', null], 'on a model that nothing places')
+})
+
+test('a project\'s rule for a model that is closed or resting gives way as any other choice does', () => {
+  const at = (more: Machine, ask: Ask = {}) => runs({ repo: { agents: { Explore: { model: 'sonnet' } } }, ...more }, { agent: 'Explore', ...ask })
+  assert.deepEqual([at({}), at({ policy: { deniedModels: ['sonnet'] } }), at({ down: ['sonnet'] })], ['sonnet', 'opus', 'opus'])
+  assert.equal(runs({ repo: { agents: { Explore: { level: 'standard' } } }, policy: { deniedModels: ['sonnet'] } }, { agent: 'Explore' }), 'opus medium', 'as its level does')
+})
+
+test('where the lists name only versions, which no alias runs on Amazon Bedrock, a name that none of them is goes out as the newest listed, and a listed one as it is', () => {
+  const at = (file: Ask['file'], ask: Ask = {}) => call({ mine: { CLAUDE_CODE_USE_BEDROCK: '1' }, user: { availableModels: ['claude-sonnet-6-1', 'claude-sonnet-5-9'] } }, { agent: 'mine', file, ...ask }).sent
+  assert.deepEqual([at({ model: 'sonnet' }), at({ model: ' sonnet ' }), at({ model: 'claude-sonnet-5-9' }), at({}, { model: 'claude-sonnet-5-9' })], ['claude-sonnet-6-1', 'claude-sonnet-6-1', 'claude-sonnet-5-9', null])
+})
+
+test('an agent on a name that a setting moves to another model takes nothing over from the session, though the session\'s ID is that name', () => {
+  const moved = { policy: { modelOverrides: { 'claude-opus-7-1': 'claude-sonnet-7-1' } } }
+  assert.deepEqual([runs({ effort: 'max' }, { model: 'claude-opus-7-1' }), runs({ effort: 'max', ...moved }, { model: 'claude-opus-7-1' })], ['opus high', 'sonnet'])
+})
+
 test('the built-in Explore finds on Haiku, unless its call names a model, a rule leaves it alone or `haiku` is an older one', () => {
   const at = (machine: Machine, ask: Ask = {}): string => runs(machine, { agent: 'Explore', ...ask })
   assert.equal(at({}), 'haiku')
@@ -594,6 +621,9 @@ test('an effort cap for one version holds the call that names it, and a redo wit
 
 test('a redo with no run on record climbs from the run it would get unmarked', () => {
   assert.equal(runs({}, { description: REDO }), 'opus high')
+  const variable = { effort: 'xhigh', mine: { [AGENTS]: 'opus' } }
+  assert.deepEqual([runs(variable, { description: REDO }), runs({ ...variable, options: { agent_effort: 'session' } }, { description: REDO })], ['opus xhigh', 'opus max'], 'at the most it takes over')
+  assert.equal(runs({ effort: 'xhigh' }, { agent: 'mine', file: { model: 'claude-opus-6-1' }, description: REDO }), 'opus high', 'and another version takes nothing over')
 })
 
 test('`opusplan` goes out as its family where a project moves the model it runs agents on', () => {
@@ -1229,14 +1259,45 @@ test('a redo stays on the model of the run it repeats where a list closes the al
   assert.match(reason, /; that is weaker than the opus run it redoes, so it stays on opus$/)
 })
 
-test('a redo with no step left is told so in words that hold whatever held it, and not one of a run on another model', () => {
+test('a redo climbs from what the last run really ran at, whatever the session\'s effort is by now', () => {
+  const redo = (machine: Machine, model: string, effort: string, ask: Ask = {}) => {
+    const { ran, effort: at, note } = call(machine, { ...ask, description: REDO, last: { level: 'complex', model, effort } })
+    return `${ran} ${at}${note ? ', which it is told' : ''}`
+  }
+  const up = (effort: string, options: object = { max_tier: 'opus' }) => redo({ session: 'sonnet', effort, options }, 'sonnet', 'medium')
+  assert.deepEqual([up('medium'), up('high'), up('max')], ['opus medium', 'opus medium', 'opus medium'], 'after /effort too')
+  assert.deepEqual([up('medium', {}), up('xhigh', {}), up('max', { agent_effort: 'session' })], ['sonnet high', 'sonnet high', 'sonnet max'], 'with no step to a stronger model, never under what it takes over')
+  assert.equal(redo({ effort: 'max', options: { max_tier: 'fable' } }, 'opus', 'xhigh'), 'fable high')
+  // What nobody chose and nothing here tells is no more than the last run had: another version of the session's model, one that a variable names, a saved level.
+  const other: Ask = { agent: 'mine', file: { model: 'claude-opus-6-1' } }
+  assert.deepEqual([redo({ effort: 'high' }, 'opus', 'medium', other), redo({ effort: 'high' }, 'opus', 'high', other), redo({ effort: 'high' }, 'opus', 'max', other)], ['opus high', 'opus xhigh', 'opus max, which it is told'])
+  const variable = { effort: 'xhigh', mine: { [AGENTS]: 'opus' } }
+  assert.deepEqual([redo(variable, 'opus', 'high'), redo(variable, 'opus', 'xhigh')], ['opus xhigh', 'opus max'])
+  const saved = { session: 'haiku', user: { modelSettings: { sonnet: { effortLevel: 'low' } } } }
+  assert.equal(redo(saved, 'sonnet', 'low', { agent: 'mine', file: { model: 'sonnet' } }), 'sonnet medium')
+  assert.equal(redo({ ...saved, session: 'opus' }, 'sonnet', 'low', { model: 'sonnet' }), 'opus null')
+  assert.equal(redo({}, 'sonnet', 'low', { model: 'sonnet', effort: 'high' }), 'sonnet null', 'and what the call names is')
+  // An alias that runs a weaker model than its name says is no step up.
+  assert.equal(redo({ mine: { [OPUS]: 'claude-sonnet-7-1' }, options: { max_tier: 'opus' }, session: 'sonnet' }, 'sonnet', 'medium', { model: 'opus' }), 'sonnet high')
+})
+
+test('a redo that nothing weighs a step for is told so too, but not where the user turned the routing off', () => {
+  const note = (machine: Machine, ask: Ask = {}) => call(machine, { description: REDO, last: { level: 'complex', model: 'opus', effort: 'high' }, ...ask }).note
+  assert.match(note({ policy: { availableModels: [] } }) ?? '', /^This redo ran on opus\. The settings here and /)
+  assert.match(note({}, { model: 'my-own' }) ?? '', /^This redo ran on its model\. /)
+  assert.match(note({ project: null }) ?? '', /^This redo got no step up: this folder's \.claude\/settings\.json .*can't be read, so the call is left as it is\.$/)
+  assert.deepEqual([note({ options: { routing_mode: 'off' } }), note({ own: { agents: { mine: { route: false } } } }, { agent: 'mine' })], [undefined, undefined])
+  assert.equal(note({}, { agent: 'fork', file: { source: 'builtin', name: 'fork' } }), undefined, 'nor of a fork, which the router leaves as it is')
+})
+
+test('a redo that gets no more than the run it redoes is told so in words that hold whatever held it', () => {
   const force = { [AGENTS]: 'haiku', [`${AGENTS}_FORCE`]: '1' }
   const note = (machine: Machine, model: string, effort: string, ask: Ask = {}) => call(machine, { ...ask, description: REDO, last: { level: 'complex', model, effort } }).note
   const says = (on: string) => `This redo ran on ${on}. The settings here and the models the user named allow no more, so the same call again brings nothing new.`
   assert.equal(note({ session: 'fable', asked: 'opus' }, 'opus', 'max', { model: 'opus' }), says('opus at max'), 'the user\'s words, with Fable open')
   assert.equal(note({ mine: { CLAUDE_CODE_SUBAGENT_EFFORT: 'medium' } }, 'opus', 'medium'), says('opus at medium'))
   assert.equal(note({ mine: force }, 'haiku', 'max'), says('haiku at max'))
-  assert.equal(note({ mine: force }, 'opus', 'max'), undefined, 'the run it redoes was on another model')
+  assert.equal(note({ mine: force }, 'opus', 'max'), says('haiku at max'), 'the run it redoes was on a stronger model')
 })
 
 test('the `unnamed` setting keeps its model where a variable sets the effort, which then holds', () => {

@@ -36,8 +36,8 @@ export class Registry {
     return typeof name === 'string' && this.data.models.has(name)
   }
 
-  trusted(name: string): boolean {
-    const model = this.data.models.get(name)
+  trusted(name: string | null): boolean {
+    const model = this.data.models.get(name ?? '')
     return !!model && !model.project
   }
 
@@ -98,9 +98,10 @@ export class Registry {
     return step(effort) < step(this.data.models.get(model)?.climbs ?? 'high')
   }
 
-  /** The most effort an agent on `model` takes over where the agent_effort option says `most`; null for all of it. */
-  takesOn(model: string, most: string): string | null {
-    const { starts } = this.data.models.get(model) ?? {}
+  /** The most effort an agent on `model` takes over where the agent_effort option says `most`; null for all of it. A model nobody can place may be the
+   *  strongest. */
+  takesOn(model: string | null, most: string): string | null {
+    const { starts } = this.data.models.get(model ?? this.strongest(this.names)!) ?? {}
     return isEffort(most) ? (above(starts, most) ? starts! : most) : null
   }
 

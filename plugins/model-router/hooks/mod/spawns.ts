@@ -15,7 +15,7 @@ import { whyOf } from '../view/why'
 import { definitionFor } from './agents'
 import { began } from './board'
 import type { Desk } from './board'
-import { aroundOf, edit, look, loopOf, noteChosen, offerOf, OWN, remember, switches } from './live'
+import { aroundOf, edit, look, loopOf, noteRun, offerOf, OWN, remember, switches } from './live'
 import type { Live, Sent } from './live'
 import { count } from './storage'
 
@@ -74,8 +74,9 @@ function wantOf({ facts, decision, answer }: Routed, isStage: boolean): Want | n
  *  a hook sends, so both go through as they are, and each request of theirs is held on its own. */
 export async function spawn($: EngineInterface, live: Live, desk: Desk, e: AgentSpawnInput, next: Next): Promise<Spawned> {
   if (e.resume) {
-    // It takes over this turn's effort, which a skill can have set.
-    if (live.turn.skill !== 'no') noteChosen($, live, e.resume.agentId)
+    // One that a message continues takes over this turn's effort, which a skill can have set. One that Claude Code wakes, since what it waited
+    // for is done, has no call and runs at the session's (measured on 2.1.358).
+    noteRun($, live, e.resume.agentId, !!e.tool_use_id && live.turn.skill !== 'no')
     return next(e)
   }
   if (e.fork) {

@@ -1181,6 +1181,31 @@ test('a run whose own end no hook told of is over with its report, and holds bac
   assert.ok((await m.said('answered', report('a2', { tool_use_id: 't2' }), NOW + 2000)).includes(EARLY))
 })
 
+test('a call that another hook refused after ours holds back no word on a check, whatever comes after it', async () => {
+  const row = (type: string, content: Dict) => JSON.stringify({ type, timestamp: new Date(NOW).toISOString(), message: { content: [content] } })
+  const calls = (isRefused: boolean | null, id: string) => [row('assistant', { type: 'tool_use', id, name: 'Agent', input: {} }), ...(isRefused === null ? [] : [row('user', { type: 'tool_result', tool_use_id: id, content: 'x', is_error: isRefused })])].join('\n')
+  const edit = (m: Machine): Did[] => [['Edit', { file_path: join(m.root, 'repo/a.ts') }, 100, 200]]
+  for (const isBackground of [false, true]) {
+    const said = async (isRefused: boolean | null) => {
+      const m = machine({ files: { 'repo/a.ts': 'x' } })
+      await m.agent({}, { tool_use_id: 't0' })
+      m.write('main.jsonl', calls(isRefused, 't0'))
+      await m.agent({ description: 'Another one' })
+      if (isBackground) await m.said('answered', report('a1', { tool_response: { status: 'async_launched', agentId: 'a1', resolvedModel: 'claude-sonnet-5-6' } }))
+      await stops(m, 'a1', edit(m))
+      const text = isBackground ? await m.said('prompt', { prompt: '<task-notification>\n<task-id>a1</task-id>' }, NOW + 1000) : await m.said('answered', report('a1'), NOW + 1000)
+      return [text.includes(EARLY), Object.keys(m.session().book.runs.out)]
+    }
+    assert.deepEqual([await said(true), await said(null), await said(false)], [[true, []], [false, ['t0']], [false, ['t0']]], `in the background: ${isBackground}`)
+  }
+  // An agent's own call that was refused is over with that agent.
+  const m = machine({ files: { 'repo/a.ts': 'x' } })
+  await m.agent()
+  await m.agent({}, { tool_use_id: 't9', agent_id: 'a1' })
+  await stops(m, 'a1', [], { agent_transcript_path: m.write('nested.jsonl', `${transcript(edit(m), { cwd: join(m.root, 'repo') })}\n${calls(true, 't9')}`) })
+  assert.ok((await m.said('answered', report('a1'), NOW + 1000)).includes(EARLY))
+})
+
 test('of an agent that goes on after it ended, only what it did since is laid to it', async () => {
   const m = machine()
   const repo = join(m.root, 'repo')
@@ -1567,6 +1592,7 @@ test('an agent takes over at most high where it is certain that nobody chose its
   const rule = (model: string) => ({ files: { 'home/.claude/model-router.json': { agents: { 'general-purpose': { model } } } } })
   assert.deepEqual([await goes({ files: { 'repo/.claude/agents/older.md': older } }), await goes({ files, options: { max_tier: 'opus' } }), await goes(rule('claude-opus-5-5'), {})], ['opus high', 'opus high', 'opus high'])
   assert.deepEqual([await goes(rule('claude-sonnet-5-5'), {}), await goes({ files: { 'repo/.claude/agents/older.md': older }, options: { agent_effort: 'session' } })], ['sonnet undefined', 'opus undefined'])
+  assert.deepEqual([await effortAt(machine(), {}, { model: 'my-own-model' }), await effortAt(machine(), {}, { model: 'my-own-model', effort: { level: 'high' } })], ['high', 'as it came'], 'a gateway\'s own model')
   assert.equal(await effortAt(m, {}, { effort: undefined }), 'as it came', 'a hook that names no effort, since the last one seen may be old')
   await m.send('opened', { source: 'resume' })
   assert.deepEqual([await effortAt(m, { model: 'opus' }, { model: undefined }), await effortAt(m, { model: 'opus' })], ['as it came', 'high'], 'a resumed session, before a hook names its model')

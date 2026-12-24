@@ -116,6 +116,9 @@ export const newest = <T>(table: Readonly<Record<string, T>>, key: string, value
 
 export const started = (runs: Runs, agentId: string, run: Run): Runs => ({ ...runs, out: newest(runs.out, agentId, run, OUT) })
 
+/** The runs under way without `calls`, which started none. */
+export const without = (runs: Runs, calls: readonly string[]): Runs => ({ ...runs, out: Object.fromEntries(Object.entries(runs.out).filter(([id]) => !calls.includes(id))) })
+
 /** What the agent's last request carried, which is what its run ran at whatever was set on the call. */
 export function requested(runs: Runs, agentId: string, at: Pick<Earlier, 'level' | 'model' | 'effort'>): Runs {
   const run = runs.out[agentId]

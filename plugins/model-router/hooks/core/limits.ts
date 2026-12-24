@@ -165,7 +165,7 @@ export function pinned(out: Decision, pin: Pin, model: string | null, effort: st
   Object.assign(out, { was: model, because, reason: `${pin.name} pins every ${pin.scope}'s model${kept}` })
   if (!effort) return out
   const [final, held] = effortOn(effort, model, facts)
-  return Object.assign(out, { action: 'rewrite', effort: final, source: 'router',
+  return Object.assign(out, { action: 'rewrite', effort: final, source: 'router', isFloor: !!final && !redo,
     reason: `${out.reason}${redo || '; a rule in model-router.json sets its effort'}${held}` })
 }
 
