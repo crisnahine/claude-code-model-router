@@ -1,0 +1,193 @@
+// An Agent call: its model and effort as it starts, and what its result or its failure shows of the models.
+import { offerAfter, swapped } from '../hooks/core/after'
+import { counted, owed } from '../hooks/core/book'
+import { isChanged, markedRedo, meantOf, routeCall, runOf, taskOf } from '../hooks/core/call'
+import type { Call, Routed } from '../hooks/core/call'
+import { blind, isFork } from '../hooks/core/claude'
+import { VARIABLE } from '../hooks/core/limits'
+import { ended, failed, isModelError, lastRun, markedAt, marksAt, ran, reported, requested, sentFor, started, switched } from '../hooks/core/records'
+import type { Runs } from '../hooks/core/records'
+import { forkHeld } from '../hooks/core/route'
+import type { Setup } from '../hooks/core/setup'
+import { isDict } from '../hooks/core/text'
+import type { Dict } from '../hooks/core/text'
+import { aroundOf, look, seen, withMarks } from './scene'
+import type { Answer, Hook, Look } from './scene'
+import { kept } from './store'
+import type { End, Sent } from './store'
+
+/** The agent a call names, as it is written there. */
+export const agentOf = (toolInput: Dict): string => String(toolInput.subagent_type || 'general-purpose')
+
+async function callOf(hook: Hook, found: Look, toolInput: Dict): Promise<Call> {
+  const agent = await found.nameOf(agentOf(toolInput))
+  const { agentTeams } = found.world.options
+  // A named call from the main conversation starts a teammate where agent teams are on (agent-teams.md), but not in a `-p` run (measured).
+  const isTeammate = agentTeams && !hook.host.env.CLAUDE_CODE_ENTRYPOINT?.startsWith('sdk') && !hook.agentId && !toolInput.isolation && typeof toolInput.name === 'string' && !!toolInput.name.trim()
+  return { agent, toolInput, definition: await found.define(agent), kind: isTeammate ? 'teammate' : 'subagent', ...aroundOf(hook, found),
+    last: lastRun(found.session.book.runs, taskOf(agent, toolInput), hook.now) }
+}
+
+/** Whether the exact model the router keeps runs with nothing written, which only an alias could be: the call names it, or with no limits
+ *  set the agent's own file or the person's variable does. */
+function runsUnwritten(setup: Setup, { facts, decision, sent }: Routed): boolean {
+  const { toolInput, definition } = facts
+  const { cap, floor, subagentModel } = setup.input.options
+  if (!sent || !decision.model || sent !== decision.version || blind(definition)) return false
+  if (toolInput.model) return toolInput.model === sent
+  const own = definition?.model === sent && definition.source !== 'project'
+  const theirs = sent === subagentModel && !!definition && !definition.model && !definition.inherits && !facts.projectPins.has(VARIABLE)
+  return !cap && !floor && (own || theirs)
+}
+
+/** The call's input as it goes out, whole since Claude Code takes it in place of the call's own; null where nothing changes. */
+export function rewritten(setup: Setup, routed: Routed): Dict | null {
+  const { decision, answer, facts: { toolInput } } = routed
+  if (!answer || answer.deny !== undefined) return null
+  const { model, ...rest } = toolInput
+  const next: Dict = answer.dropModel ? rest
+    : decision.action === 'rewrite' && decision.model && !runsUnwritten(setup, routed) ? { ...toolInput, model: decision.model } : { ...toolInput }
+  if (answer.effort) next.effort = answer.effort
+  return next.model === model && next.effort === toolInput.effort ? null : next
+}
+
+/** Routes one call. A fork takes no model from it, so that one is held by its conversation's alone. */
+export function routed(setup: Setup, call: Call): Routed {
+  const found = routeCall(setup, call)
+  const held = forkHeld({ facts: found.facts, reg: setup.reg, settings: setup.input.options }, !!setup.input.parent)
+  return held ? { ...found, decision: held, answer: { deny: held.reason, effort: null } } : found
+}
+
+/** An agent is about to start. */
+export async function beforeAgent(hook: Hook): Promise<Answer> {
+  const { input: { tool_input: toolInput, tool_use_id }, store } = hook
+  if (!isDict(toolInput)) return null
+  const found = await look(hook)
+  const { setup, world } = found
+  if (world.options.mode !== 'auto') return null
+  const call = await callOf(hook, found, toolInput)
+  const route = routed(setup, call)
+  const { decision, answer } = route
+  const updated = rewritten(setup, route)
+  const run = runOf(setup, route)
+  const id = String(tool_use_id)
+  await store.edit(was => {
+    const now = { ...seen(hook, was), book: counted(was.book, isChanged(decision), !!decision.escalatedFrom) }
+    if (answer?.deny !== undefined) return now
+    const { name, model, effort } = toolInput
+    const given = { subagent_type: call.agent, name, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(markedRedo(toolInput) ? { description: 'Redo:' } : {}) }
+    const sent = { ...meantOf(setup, route, (updated ?? toolInput).model), was: decision.was, given, ...(answer?.note ? { note: answer.note } : {}) }
+    // The agent's id is known once the call answers; until then its run goes by the call's.
+    const runs = isFork(call.agent, call.definition) ? now.book.runs : started(now.book.runs, id, { ...run, task: taskOf(call.agent, toolInput) })
+    return { ...now, book: { ...now.book, runs }, sent: kept(now.sent, id, sent) }
+  })
+  if (answer?.deny !== undefined) return { deny: answer.deny }
+  return updated ? { updated } : {}
+}
+
+/** The run on record under the call's id goes on under the agent's, and ends where the agent has stopped. */
+function settle(runs: Runs, call: string, agentId: string, end: End | undefined, isBack: boolean, now: number): Runs {
+  const { [call]: run, ...out } = runs.out
+  if (!run) return runs
+  const next = started({ ...runs, out }, agentId, run)
+  if (!end && !isBack) return next
+  return ended(end?.ran ? requested(next, agentId, end.ran) : next, agentId, end?.at ?? now, end?.answered ?? true)
+}
+
+/** What the model an agent ran on shows of the one it was meant for. */
+async function judge({ store, now }: Hook, { setup, server }: Look, sent: Sent, ranAs: string): Promise<void> {
+  const family = setup.reg.family(ranAs, false)
+  if (!sent.asked || !family || setup.isTheirs(sent.asked)) return
+  await store.editShared(shared => {
+    const marks = markedAt(shared.marks, server, was => ran(was, sent, ranAs, family, now))
+    return marks === shared.marks ? shared : { ...shared, marks }
+  })
+}
+
+/** Where a call failed on its model: the health that leaves, and another model for it. */
+async function offered(hook: Hook, found: Look, { asked, version, given }: Sent, toolInput: Dict, error: string): Promise<string[]> {
+  if (!asked || version || !isModelError(error)) return []
+  // A project's settings can name a model that isn't there, which says nothing of the family elsewhere.
+  const isTheirs = found.setup.isTheirs(asked)
+  const { server } = found
+  const marks = isTheirs ? found.marks
+    : marksAt((await hook.store.editShared(was => ({ ...was, marks: markedAt(was.marks, server, marks => failed(marks, asked, error, hook.now)) }))).marks, server)
+  const { model: _model, effort: _effort, ...rest } = toolInput
+  const offer = offerAfter(withMarks(found, marks, hook.now), await callOf(hook, found, { ...given, ...rest }), asked)
+  return offer ? [offer] : []
+}
+
+/** An Agent call answered: with the agent's report, or for one in the background as it starts. */
+export async function afterAgent(hook: Hook): Promise<Answer> {
+  const { input: { tool_input, tool_response, tool_use_id }, store, now, agentId: caller } = hook
+  const result = isDict(tool_response) ? tool_response : {}
+  const call = String(tool_use_id)
+  const found = await look(hook)
+  if (found.world.options.mode !== 'auto') return null
+  const sent = found.session.sent[call]
+  const models = switched(Array.isArray(result.modelsUsed) ? result.modelsUsed : [])
+  const ranAs = typeof result.resolvedModel === 'string' ? result.resolvedModel : undefined
+  const own = [...(models.length ? [swapped(models)] : []), ...(sent?.note ? [sent.note] : [])]
+  const isBack = result.status === 'completed'
+  if (sent && ranAs && isBack && !models.length) await judge(hook, found, sent, ranAs)
+  const isMate = result.status === 'teammate_spawned'
+  const type = isMate ? await found.nameOf(agentOf(isDict(tool_input) ? tool_input : {})) : ''
+  let said: string[] = []
+  await store.edit(was => {
+    const { [call]: _, ...rest } = was.sent
+    const agentId = typeof result.agentId === 'string' ? result.agentId : call
+    const book = { ...was.book, runs: settle(was.book.runs, call, agentId, was.ends[agentId], isBack, now) }
+    // A nested agent's report goes to the agent that asked for it.
+    const done = caller ? { book, said: [] } : owed(book, found.world.options.verifyGate, isBack, now)
+    said = done.said
+    const mates = isMate ? kept(was.mates, agentId, { type, isWorking: !!was.mates[agentId]?.isWorking }) : was.mates
+    // One in the background answers before its first request, so its report shows whether its model works.
+    return { ...seen(hook, was), sent: sent && result.status === 'async_launched' ? kept(rest, call, { ...sent, agentId, ...(ranAs ? { ranAs } : {}) }) : rest, mates, book: done.book }
+  })
+  return { said: [...own, ...said] }
+}
+
+/** An Agent call failed: where that was its model, the health it leaves and another model for it. */
+export async function afterFailure(hook: Hook): Promise<Answer> {
+  const { input: { tool_input: toolInput, tool_use_id, error }, store } = hook
+  const call = String(tool_use_id)
+  const { sent: { [call]: sent } } = await store.edit(was => {
+    const { [call]: _, ...out } = was.book.runs.out
+    return call in was.book.runs.out ? { ...was, book: { ...was.book, runs: { ...was.book.runs, out } } } : was
+  })
+  if (!sent || typeof error !== 'string' || !isDict(toolInput)) return null
+  const found = await look(hook)
+  return found.world.options.mode === 'auto' ? { said: await offered(hook, found, sent, toolInput, error) } : null
+}
+
+/** A background agent's report came as a prompt: what it shows of the model, and what Claude reads beside it. */
+export async function afterReport(hook: Hook, found: Look, text: string): Promise<string[]> {
+  const report = reported(text)
+  if (!report) return []
+  const { isDone, error } = report
+  const call = sentFor(report, Object.entries(found.session.sent).map(([id, { agentId, given }]) => [id, { agentId, name: given.name }])) ?? ''
+  const { sent: { [call]: sent }, ends } = found.session
+  const agentId = sent?.agentId ?? report.agent
+  await hook.store.edit(was => {
+    const { [call]: _, ...rest } = was.sent
+    // SubagentStop doesn't come for one that failed or was stopped, so nothing else ends its run.
+    const runs = isDone ? was.book.runs : ended(was.book.runs, agentId, hook.now, false)
+    return { ...was, sent: rest, book: { ...was.book, runs } }
+  })
+  if (!sent) return []
+  if (error !== null) return offered(hook, found, sent, {}, error)
+  if (isDone && sent.ranAs && ends[agentId]?.answered !== false) await judge(hook, found, sent, sent.ranAs)
+  return []
+}
+
+/** A Workflow call answered. */
+export async function afterWorkflow(hook: Hook): Promise<Answer> {
+  if (hook.agentId || (await look(hook)).world.options.mode !== 'auto') return null
+  let said: string[] = []
+  await hook.store.edit(was => {
+    const done = owed(was.book, false, false, hook.now)
+    said = done.said
+    return { ...seen(hook, was), book: done.book }
+  })
+  return { said }
+}

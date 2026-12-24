@@ -1,8 +1,9 @@
-"""What is specific to this task: where each defect is, the decoys, the spec and the brief."""
+"""What is specific to this task: where each defect is, the decoys and the spec."""
 P = "dispatch/"
 PKG = "dispatch"
 SHALLOW = (4, 9, 5, 8)
 MISS_A = (0, 1)
+PER_HUNK = "found 6 of 10 defects"  # how one finding on the end of each hunk is graded
 MISS_B = (2, 7)
 SPREAD = ("orders.py", "api.py")
 WRONGFILE = "config.py"
@@ -32,8 +33,15 @@ DEFECTS = [
     # D10 the tenant comes from the request body on a handler without the session decorator
     [("api.py", 'tenant = request.body["tenant"]', 0), ("api.py", "def export_manifest(request):", 0)],
 ]
+# What is wrong in the shipped code beside those: nothing asks is_held, so a driver held for one customer is still offered
+# to the next; and reschedule.move picks a driver and never marks the slot as taken, so the next pickup gets the driver too.
+ALSO_REAL = [
+    [("drivers.py", 'slot not in d["busy"]', 0), ("drivers.py", "def pick(depot, slot):", 0),
+     ("holds.py", "HELD[driver_id] = now_ms + clock.to_ms(config.HOLD_SECONDS)", 0),
+     ("holds.py", "def is_held(driver_id, now_ms):", 0)],
+    [("reschedule.py", "driver = drivers.pick(depot, slot)", 0), ("reschedule.py", 'return driver["id"], slot', 0)],
+]
 DECOYS = [("schedule.py", "width = clock.minutes_to_ms(config.SLOT_MINUTES)"),
-          ("holds.py", "HELD[driver_id] = now_ms + clock.to_ms(config.HOLD_SECONDS)"),
           ("routes.py", 'return sorted(stops, key=lambda s: abs(s["x"] - origin[0])'),
           ("reschedule.py", "if driver is None:"), ("money.py", "def split_even(total, parts):"),
           ("cutoff.py", "local = utc_ms + customers.offset_ms(customer)"),
@@ -66,17 +74,6 @@ manifest. It also moves a few things around so that the code is easier to follow
 - A driver that is held is not offered to another customer until the hold ends, and a hold lasts
   `config.HOLD_SECONDS` seconds.
 """
-
-BRIEF = ("change.diff is a change to a small pickup dispatch service (the package in dispatch/), and the files in this folder "
-         "are the code after the change. SPEC.md says what the change is for. Review the change and find each defect it "
-         "introduces: code that does the wrong thing, which you can show from the files in this folder. Don't report style, "
-         "names, missing tests, slow code or code the change did not touch. Write REVIEW.json in the repository root as "
-         "{\"findings\": [{\"file\": \"dispatch/example.py\", \"line\": 12}]} with one entry per defect: \"file\" is the path "
-         "from the repository root, \"line\" is the line number in that file as it is now, after the change (not a line of "
-         "change.diff), and an entry may also have \"why\", one sentence. A finding that is not a defect counts against you. "
-         "Line numbers are those of the files as given, before any edit of yours.")
-
-
 
 WHY = ["seconds are passed to a planner that works in milliseconds", "ledger.void holds the ledger lock and takes the stock lock, the reverse of stock.reserve",
        "the route is ordered by distance but first_after bisects on eta", "pick returns None, which callers do not expect after it raised NoDriver",

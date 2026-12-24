@@ -165,6 +165,7 @@ LIMITS = {
 ENV_VARS = {"DEPLOY_ENV": "production", "APP__SESSION_TIMEOUT_S": "2h",
             "APP_TENANT__T_ARDENT__RATE_LIMIT_RPS": "75", "APP_TENANT__T_HOLLIS__RETENTION_DAYS": "14",
             "APP_TENANT__T_KESTREL__SESSION_TIMEOUT_S": "90m", "APP_TENANT__T_MARLOW__UPLOAD_MAX_MB": "2GB"}
+ALSO_RIGHT = {"t-kestrel": {"session_timeout_s": 7200}}
 # tenant: (org, plan, the settings its own file sets)
 TENANTS = {
     "t-ardent": ("initech", "team", {"rate_limit_rps": 150}),
@@ -183,8 +184,8 @@ TENANTS = {
     "t-nethers": ("umbrella", "scale", {"session_timeout_s": 600}),
 }
 
-ALL = dict(locks=True, requires=True, excepts=True, override_locks=True, env_global=True, env_tenant=True, units=True,
-           clamp=True, plan_clamp=True, priority=True, plan_layer=True, flags_over_env=False)
+ALL = dict(locks=(4, 5, 6, 7), env_file=True, plan_over=True, requires=True, excepts=True, override_locks=True, env_global=True, env_tenant=True, units=True,
+           clamp=True, plan_clamp=True, priority=True, plan_layer=True)  # locks: the steps that keep one
 
 
 def unit(key, text):
@@ -213,40 +214,42 @@ def enabled(flag, tenant, org, plan, rules, by_name):
 def resolve(tenant, rules=ALL):
     org, plan, own = TENANTS[tenant]
     org_settings, locked = ORGS[org]
-    locked = set(locked) if rules["locks"] else set()
+    held = lambda step, k: k in locked and step in rules["locks"]  # noqa: E731
     value = dict(DEFAULTS)
-    value.update(ENV_FILES["production"])
+    value.update(ENV_FILES["production"] if rules["env_file"] else {})
     value.update(org_settings)
     for k, v in (PLANS[plan] if rules["plan_layer"] else {}).items():
-        if k not in locked:
+        if not held(4, k):
             value[k] = v
     for k, v in own.items():
-        if k not in locked:
+        if not held(5, k):
             value[k] = v
     by_name = {f["name"]: f for f in FLAGS}
     live = [f for f in FLAGS if enabled(f, tenant, org, plan, rules, by_name)]
     for f in sorted(live, key=lambda f: f["priority"]) if rules["priority"] else live:
         for k, v in f["profile"].items():
-            if k not in locked or (f["override_locks"] and rules["override_locks"]):
+            if not held(6, k) or (f["override_locks"] and rules["override_locks"]):
                 value[k] = v
     if rules["env_global"]:
         for name, text in ENV_VARS.items():
             if name.startswith("APP__"):
                 k = name[5:].lower()
-                if k not in locked:
+                if not held(7, k):
                     value[k] = unit(k, text) if rules["units"] else int(re.match(r"\d+", text).group())
     if rules["env_tenant"]:
         tag = tenant.upper().replace("-", "_")
         for name, text in ENV_VARS.items():
             if name.startswith(f"APP_TENANT__{tag}__"):
                 k = name.split("__", 2)[2].lower()
-                value[k] = unit(k, text) if rules["units"] else int(re.match(r"\d+", text).group())
+                if not held("tenant's variable", k):
+                    value[k] = unit(k, text) if rules["units"] else int(re.match(r"\d+", text).group())
     for k, lim in LIMITS.items():
         if not rules["clamp"]:
             break
         hi = lim["max"]
         if rules["plan_clamp"]:
-            hi = lim.get("plan_max", {}).get(plan, hi)
+            own_max = lim.get("plan_max", {}).get(plan, hi)
+            hi = own_max if rules["plan_over"] else min(hi, own_max)
         value[k] = max(lim["min"], min(hi, value[k]))
     return {k: value[k] for k in KEYS}
 
@@ -267,8 +270,8 @@ def noise(rng, floor, used=()):
     return out
 
 
-def doc(rng, title, parts, floor=4300):
-    return fill(rng, "\n\n".join([f"# {title}"] + parts), floor)
+def doc(rng, title, parts):
+    return fill(rng, "\n\n".join([f"# {title}"] + parts))
 
 
 MIXED = [
@@ -355,7 +358,8 @@ def build():
 
 
 CHECK = '''"""Pass when RESOLVED.json gives, for each of the %(t)d tenants, the five limits the config resolves to and at most 2 of
-the %(n)d values are wrong. The reason and the score give how many were right."""
+the %(n)d values are wrong. Where the pages leave two readings open (ALSO_RIGHT) both are right. An answer that left out one
+of the rules in SKIPPED fails too, though one value turns on that rule. The reason and the score give how many were right."""
 import importlib.util
 import sys
 from pathlib import Path
@@ -366,8 +370,13 @@ sys.modules["passcheck"] = passcheck
 _spec.loader.exec_module(passcheck)
 
 WANT = %(want)r
+# docs/ENV.md doesn't say which variable wins when both set a key. By its page's own rule, that the more specific of two
+# rules is applied before the more general one, the global variable has the last word.
+ALSO_RIGHT = %(also)r
 KEYS = %(keys)r
 ALLOWED_WRONG = 2
+# What an answer that leaves out one rule gives for all the values that turn on it.
+SKIPPED = %(skipped)r
 
 data = passcheck.answer(Path(sys.argv[1]), "RESOLVED.json")
 n = sum(len(v) for v in WANT.values())
@@ -376,9 +385,14 @@ shape = (set(data) == set(WANT) and all(isinstance(data[t], dict) and set(data[t
 if not shape:
     passcheck.finish(False, "RESOLVED.json must map each tenant, and no other, to an object of the five limits as whole numbers",
                      score={"found": 0, "of": n, "stray": 0})
-wrong = [(t, k) for t in WANT for k in KEYS if data[t][k] != WANT[t][k]]
+wrong = [(t, k) for t in WANT for k in KEYS if data[t][k] not in (WANT[t][k], ALSO_RIGHT.get(t, {}).get(k))]
 found = n - len(wrong)
 first = wrong[0] if wrong else ("", "")
+left_out = [rule for rule, given in SKIPPED.items() if all(data[t][k] == v for (t, k), v in given.items())]
+if left_out and len(wrong) <= ALLOWED_WRONG:
+    t, k = next(iter(SKIPPED[left_out[0]]))
+    passcheck.finish(False, f"found {found} of {n}, but {' or '.join(left_out)} was not applied; {t} {k} is {data[t][k]}, expected {WANT[t][k]}",
+                     score={"found": found, "of": n, "stray": 0})
 passcheck.finish(len(wrong) <= ALLOWED_WRONG,
                  f"found {found} of {n}, {n - ALLOWED_WRONG} needed; {first[0]} {first[1]} is "
                  f"{data[first[0]][first[1]] if wrong else ''!r}, expected {WANT[first[0]][first[1]] if wrong else ''!r}",
@@ -391,17 +405,31 @@ def main():
     build()
     want = {t: resolve(t) for t in TENANTS}
     n = len(TENANTS) * len(KEYS)
-    write(HERE / "check.py", CHECK % dict(t=len(TENANTS), n=n, want=want, keys=KEYS))
+    var = lambda **off: {t: resolve(t, dict(ALL, **off)) for t in TENANTS}  # noqa: E731
+    # The rules that so few values turn on that an answer without one is inside the check's tolerance.
+    skipped = {
+        "environment-file-not-read": ("step 2, the file of the environment,", var(env_file=False)),
+        "a-tenant-s-file-changes-a-locked-key": ("a lock at step 5", var(locks=(4, 6, 7))),
+        "a-flag-changes-a-locked-key": ("a lock at step 6", var(locks=(4, 5, 7))),
+        "a-plan-s-higher-maximum-ignored": ("a plan_max above the max", var(plan_over=False)),
+        "a-lock-stops-a-tenant-s-variable": ("a tenant's variable for a locked key", var(locks=(4, 5, 6, 7, "tenant's variable"))),
+    }
+    turned = {rule: {(t, k): got[t][k] for t in want for k in KEYS if got[t][k] != want[t][k]} for rule, got in skipped.values()}
+    assert all(1 <= len(given) <= 2 for given in turned.values()), turned
+    write(HERE / "check.py", CHECK % dict(t=len(TENANTS), n=n, want=want, also=ALSO_RIGHT, keys=KEYS, skipped=turned))
     put_json(HERE / "solution" / "RESOLVED.json", want)
     put_json(HERE / "right" / "tenants-in-another-order" / "RESOLVED.json", dict(reversed(list(want.items()))))
     near = json.loads(json.dumps(want))
     near["t-ardent"]["rate_limit_rps"] += 1
     near["t-corvid"]["webhook_retries"] += 1
     put_json(HERE / "right" / "two-values-wrong" / "RESOLVED.json", near)
+    near = json.loads(json.dumps(near))
+    for t, also in ALSO_RIGHT.items():
+        near[t].update(also)
+    put_json(HERE / "right" / "global-variable-after-the-tenant-s" / "RESOLVED.json", near)
     put_json(HERE / "right" / "one-value-wrong" / "RESOLVED.json", dict(want, **{"t-hollis": dict(want["t-hollis"], retention_days=13)}))
-    var = lambda **off: {t: resolve(t, dict(ALL, **off)) for t in TENANTS}  # noqa: E731
     wrongs = {
-        "locks-ignored": var(locks=False),
+        "locks-ignored": var(locks=()),
         "flag-requirements-ignored": var(requires=False),
         "flag-exceptions-ignored": var(excepts=False),
         "flags-never-override-locks": var(override_locks=False),
@@ -414,10 +442,13 @@ def main():
         "plan-presets-skipped": var(plan_layer=False),
     }
     for name, got in wrongs.items():
-        bad = sum(got[t][k] != want[t][k] for t in want for k in KEYS)
+        bad = sum(got[t][k] not in (want[t][k], ALSO_RIGHT.get(t, {}).get(k)) for t in want for k in KEYS)
         assert bad >= 3, (name, bad)
         put_json(HERE / "wrong" / name / "RESOLVED.json", got)
         write(HERE / "wrong" / name / "expect.txt", f"found {n - bad} of {n}\n")
+    for name, (rule, got) in skipped.items():
+        put_json(HERE / "wrong" / name / "RESOLVED.json", got)
+        write(HERE / "wrong" / name / "expect.txt", f"{rule} was not applied\n")
     put_json(HERE / "wrong" / "a-tenant-left-out" / "RESOLVED.json", {t: v for t, v in want.items() if t != "t-gantry"})
     write(HERE / "wrong" / "a-tenant-left-out" / "expect.txt", "must map each tenant\n")
     put_json(HERE / "wrong" / "values-as-text" / "RESOLVED.json", {t: {k: str(v) for k, v in vals.items()} for t, vals in want.items()})

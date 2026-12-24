@@ -1,1 +1,0 @@
-DESIGN.json picks 'A', expected B

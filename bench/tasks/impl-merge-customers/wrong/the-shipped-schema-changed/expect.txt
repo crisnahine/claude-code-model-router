@@ -1,0 +1,1 @@
+store/schema.sql was changed or removed

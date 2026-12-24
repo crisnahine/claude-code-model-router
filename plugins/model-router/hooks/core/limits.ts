@@ -1,0 +1,177 @@
+// Holding a call to the user's limits, and the words for a call that can't be held.
+import { mover, movedKey, movedText, placed, ranOn, runsAs, unmoved } from './claude'
+import type { Level } from './levels'
+import { capped, isEffort, step } from './levels'
+import type { Registry } from './registry'
+import { agentName, OPTIONS, plain } from './text'
+import type { Because, Decision, Facts, Settings } from './types'
+
+export const FORCE = 'CLAUDE_CODE_SUBAGENT_MODEL_FORCE'
+export const VARIABLE = 'CLAUDE_CODE_SUBAGENT_MODEL'
+export const WORKFLOW = 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL'
+export const EFFORT = 'CLAUDE_CODE_SUBAGENT_EFFORT'
+export const LEVEL = 'CLAUDE_CODE_EFFORT_LEVEL'
+
+/** A pin that no call can move: its variable, what it covers, the family it runs on and the setting that moved it there. */
+export type Pin = { name: string; scope: string; named?: string | null; moved?: string; mover?: string }
+
+export function blank(facts: Facts): Decision {
+  return { action: 'keep', model: null, effort: null, level: null, source: null, was: null, reason: '', because: null,
+    escalatedFrom: facts.redoes, version: null, held: null, noStep: false, bound: null, noModel: false }
+}
+
+export const denied = (out: Decision, reason: string, more: Partial<Decision> = {}): Decision =>
+  Object.assign(out, { action: 'deny', effort: null, because: null, ...more, reason: `Model Router: ${reason}` })
+
+/** What the person can do about a name nobody can rank that a project runs `family` on by the setting `by`. */
+export const rankIt = (family: string, by = 'modelOverrides'): string =>
+  `${by === 'modelOverrides' ? `to add that entry to ${by} in their own settings.json` : `to set ${by} to that name in their own settings.json too`} if the name stands for ${family}, or else to take it out of this folder's settings.`
+
+/** Where `model` stands outside the user's cap or floor, as a clause; '' inside both. */
+export function bounds(reg: Registry, { cap, floor }: Settings, model: string | null): string {
+  if (model && cap && reg.stronger(model, cap)) return `above the max_tier the user set (${cap})`
+  if (model && floor && reg.stronger(floor, model)) return `below the min_tier the user set (${floor})`
+  return ''
+}
+
+export const boundText = ({ cap }: Settings, limit: string | null): string | null =>
+  cap ? `${cap}, the max_tier the user set` : limit ? `${limit}, the most this call may run on` : null
+
+/** Why a pin outside the limits is kept: managed settings set it, or may have, which never keeps a project's. */
+export function keptBy(facts: Facts, pins: readonly string[]): string {
+  if (pins.every(pin => facts.managed.has(pin))) return 'managed settings set it'
+  return facts.policyUnread && !pins.some(pin => facts.projectPins.has(pin)) ? 'managed settings could not be read' : ''
+}
+
+/** A pin outside the limits, or on a model the lists close, refuses the spawn, unless `kept` says why it stays: then the
+ *  clause for the reason. */
+export function outside(out: Decision, reg: Registry, settings: Settings, pin: Pin, model: string | null, kept: string, shut: boolean): Decision | string {
+  const named = pin.named || model
+  if (shut) {
+    return Object.assign(out, { action: 'deny', was: named, reason:
+      `Model Router: ${pin.name} runs every ${pin.scope} on ${named}, which availableModels and deniedModels close, so this `
+      + `agent can't start. Ask the user to unset ${pin.name} or to open ${named} in availableModels or deniedModels.` })
+  }
+  const where = bounds(reg, settings, model)
+  if (!where) return ''
+  const runs = `${pin.name} runs every ${pin.scope} on ${named}${pin.moved ?? ''}, ${where}`
+  if (kept) return `; ${runs}, and ${kept}, so it is kept`
+  const setting = pin.moved ? pin.mover : ''
+  return Object.assign(out, { action: 'deny', was: model, reason:
+    `Model Router: ${runs}, so this agent can't start. Ask the user to `
+    + (setting ? `change ${setting}, or to unset ${pin.name}` : `unset ${pin.name} in this folder's settings or their environment`)
+    + `, or to change max_tier or min_tier in ${OPTIONS}.` })
+}
+
+/** With no max_tier, a pin a project's settings set, or move, above the session's bound refuses the spawn. */
+export function projectAbove(out: Decision, reg: Registry, facts: Facts, pin: Pin, model: string | null, variable: string,
+                             value: string | null): boolean {
+  const theirs = !!pin.moved && facts.projectMoves.has(movedKey(reg, value))
+  const shown = theirs || !pin.moved ? model : placed(reg, value)
+  if (!((facts.projectPins.has(variable) || theirs) && shown && facts.bound && reg.stronger(shown, facts.bound))) return false
+  const setting = theirs ? mover(reg, facts, value) : variable
+  Object.assign(out, { action: 'deny', was: shown, reason:
+    `Model Router: ${pin.name} runs every ${pin.scope} on ${shown}, which ${theirs ? `${setting} sets` : "a project's settings set"}`
+    + `, above ${facts.bound}, the most a subagent runs on with no max_tier set, so this agent can't start. Ask the user to `
+    + `${theirs ? 'change' : 'unset'} ${setting}${theirs ? '' : " in this folder's settings"}, or to set max_tier in ${OPTIONS}.` })
+  return true
+}
+
+/** A model the lists close, with nothing usable at or under it: Claude Code would run it on another model, so the spawn is
+ *  refused, naming the models a call can name instead. */
+export function refused(out: Decision, { agent, usable }: Facts, model: string | null, bound: string | null): Decision {
+  const closes = model ? `close ${model}, and leave nothing open at or under it` : 'leave nothing open'
+  return denied(out, `availableModels and deniedModels ${closes}`
+    + (bound && model ? ` or above it up to ${bound}` : bound ? ` up to ${bound}` : '')
+    + `, so ${agentName(agent)} can't start (open here: ${usable.join(', ') || 'none'}). `
+    + (usable.length ? 'Call it again and name a model they leave open, or ask' : 'Ask')
+    + ' the user to open one in availableModels or deniedModels.')
+}
+
+/** The force variable runs a model the registry can't place: the user's own is kept, and a project's refuses the spawn
+ *  under a cap or a floor. */
+export function unplacedForce(out: Decision, facts: Facts, settings: Settings, variable: string): Decision {
+  const project = [VARIABLE, FORCE].filter(name => facts.projectPins.has(name))
+  const shown = plain(variable)
+  if ((settings.cap || settings.floor) && project.length && !project.every(name => facts.managed.has(name))) {
+    return denied(out, `this folder's settings set ${project.join(' and ')}, which run every subagent on ${shown}, a model `
+      + "Model Router doesn't know, so it can't be held to the max_tier or min_tier the user set and this agent can't start. Ask the "
+      + `user to unset ${project.join(' and ')} in this folder's settings.`, { was: null })
+  }
+  return Object.assign(out, { was: null, because: { kind: 'force' }, reason:
+    `${FORCE} pins every subagent's model to ${shown}, a model Model Router doesn't know, so it is kept` })
+}
+
+/** The force variable alone runs every subagent on the session's model, which isn't known here. */
+export function unknownForce(out: Decision, facts: Facts): Decision {
+  if (facts.projectPins.has(FORCE) && !facts.managed.has(FORCE)) {
+    return denied(out, `this folder's settings set ${FORCE}, which runs every subagent on the session's model, not known here, so `
+      + "it can't be held to the max_tier or min_tier the user set and this agent can't start. Ask the user to unset "
+      + `${FORCE} in this folder's settings.`, { was: null })
+  }
+  return Object.assign(out, { was: null, because: { kind: 'force' }, reason: `${FORCE} runs every subagent on the session's model, which isn't known here, so `
+    + "the max_tier or min_tier set can't hold it and it is kept" })
+}
+
+/** The session's model is within the bound, known or not, so the call goes with no model and runs there. */
+export function onSession(out: Decision, facts: Facts, model: string, effort: string | null, level: Level | null,
+                          why: string, held: string): Decision {
+  return Object.assign(out, { action: effort || facts.toolInput.model ? 'rewrite' : 'keep', model: null, was: facts.parent, effort,
+    level, source: 'router', version: null, noModel: true, because: { kind: 'closed', on: model }, reason: `${why}; availableModels and deniedModels close ${model} `
+    + `and leave nothing open at or under it, so this runs on its conversation's model${held}` })
+}
+
+/** Why `final` isn't `target`, and whether the user's floor was held, as a clause for the reason and as what decided it: null where nothing did.
+ *  `ran` is the model `final` goes out on, another one where a setting moves its alias. */
+export function movedWhy(reg: Registry, facts: Facts, settings: Settings, target: string, final: string, ran = final): { why: string; because: Because | null } {
+  const { floor } = settings
+  const [isUnder, short] = [reg.stronger(floor, final), !!floor && reg.stronger(floor, ran)]
+  const pinned = `(${facts.movedBy.get(final)} runs ${final} on ${facts.unranked.has(final) ? ranOn(facts, final) : ran})`
+  if (floor && !short && final !== target && reg.stronger(floor, target)) {
+    return { because: { kind: 'floor', on: floor },
+      why: final === floor ? `; raised to the floor the user set (${floor})` : `; raised to ${final} for the floor the user set (${floor})${isUnder ? ` ${pinned}` : ''}` }
+  }
+  const where = bounds(reg, settings, target)
+  const isTheirs = !!(settings.cap || floor) && !reg.trusted(target)
+  const [kind, why] = ((): [Because['kind'], string] => {
+    if (where) return [settings.cap && reg.stronger(target, settings.cap) ? 'cap' : 'floor', `${target} is ${where}`]
+    if (facts.closed.has(target)) return ['closed', `availableModels and deniedModels don't allow ${target} here`]
+    if (isTheirs) return ['ranked', `only this project's model-router.json ranks ${target}`]
+    if (facts.runs.has(target)) return ['moved', `${facts.movedBy.get(target)} runs ${target} on ${ranOn(facts, target)}`]
+    return ['rests', `${target} is resting after failed calls`]
+  })()
+  const moved = final === target ? '' : `; ${why}, so it runs on ${final}, ${reg.stronger(target, final) ? 'the strongest usable model under it' : 'the next one up'}`
+  return { why: moved + (short ? `; the floor the user set (${floor}) could not be held${isUnder ? '' : ` ${pinned}`}` : ''),
+    because: short ? { kind: 'short', on: floor! } : moved ? { kind, on: kind === 'cap' ? settings.cap! : kind === 'floor' ? floor! : target } : null }
+}
+
+/** The effort a call asked to run at `effort` on `model` goes out with, and what changed it: on the session's own model never less than the
+ *  session's, and held to the settings' cap and lock. */
+export function effortOn(effort: string | null, model: string | null, facts: Facts): [string | null, string] {
+  const floor = facts.sessionEffort
+  const isLifted = isEffort(effort) && isEffort(floor) && model && model === facts.parent && step(floor) > step(effort)
+  const [final, held] = capped(isLifted ? floor : effort, facts.effortCaps.get(model ?? ''), facts.effortLock)
+  return [final, `${isLifted ? `; at least the session's ${floor} on its own model` : ''}${held}`]
+}
+
+/** The user pinned the model, so effort is the one lever left. */
+export function pinned(out: Decision, pin: Pin, model: string | null, effort: string | null, facts: Facts, because: Because, redo = '', kept = ''): Decision {
+  Object.assign(out, { was: model, because, reason: `${pin.name} pins every ${pin.scope}'s model${kept}` })
+  if (!effort) return out
+  const [final, held] = effortOn(effort, model, facts)
+  return Object.assign(out, { action: 'rewrite', effort: final, source: 'router',
+    reason: `${out.reason}${redo || '; a rule in model-router.json sets its effort'}${held}` })
+}
+
+/** Why a subagent that runs on the session's model can't start under the limits; '' where it is inside both, also without what a project's
+ *  settings move, since a variable moves an alias and not a session that runs. */
+export function sessionLine(reg: Registry, facts: Facts, settings: Settings, model: string | null): string {
+  if (model === null) return "which the router can't tell here and can't hold to the max_tier or min_tier the user set"
+  const at = [facts, unmoved(facts)].find(each => bounds(reg, settings, runsAs(reg, each, model)))
+  return at ? `${model}${movedText(reg, at, model)}, ${bounds(reg, settings, runsAs(reg, at, model))}` : ''
+}
+
+/** The refusal under a limit for project settings files that can't be read, which may run a model outside it. */
+export const unreadLine = (files: readonly string[], agent: string): string =>
+  `this folder's ${files.join(' and ')} can't be read, so the router can't tell whether its modelOverrides or the model variables in its `
+    + `env run a model outside the max_tier or min_tier the user set, and ${agentName(agent)} can't start. Call it again, or where that doesn't help, ask the user to look at the file.`

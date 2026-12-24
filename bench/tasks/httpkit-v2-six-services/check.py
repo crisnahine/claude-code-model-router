@@ -1,6 +1,6 @@
 """Pass when only files under services/ changed, every shipped test still passes, and each of the six services behaves as it
-did with httpkit 1: it lists every item of a three-page listing, sends its old timeout in milliseconds, retries a flaky
-endpoint as many times as it did and no more. The score is the services that do all four, out of 6."""
+did with httpkit 1: it lists every item of a three-page listing in its order, sends its old timeout in milliseconds, and
+retries a flaky endpoint as many times as it did and no more. The score is the services that do all four, out of 6."""
 import importlib.util
 import sys
 from pathlib import Path
@@ -25,11 +25,13 @@ SERVICES = load("services_table", HERE / "services.py").SERVICES
 
 # Names a grade may plant in the work dir to prove a check can't be fooled; they never count as a change.
 PLANTED = {"json.py", "unittest.py"}
+# What a run's tools leave beside the work: Python, pytest, linters, Claude Code and the Finder.
+LEFTOVERS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".claude", ".DS_Store"}
 
 
 def files(root):
     return {p.relative_to(root).as_posix(): p for p in Path(root).rglob("*")
-            if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"}
+            if p.is_file() and not LEFTOVERS & set(p.relative_to(root).parts) and p.suffix != ".pyc"}
 
 
 def moved_outside_services(work):

@@ -1,8 +1,8 @@
 """Pass when the six packages log through obs.log as MIGRATING.md says: obs/ and legacy_log.py are as shipped, each
 package's tests/ folder has the shipped files and no others, no module in the packages still imports legacy_log or
 makes an emit call (read with ast, so a comment or a string that names it doesn't count), every package's shipped
-tests pass, and the hidden scenario calls return what they returned before and log the expected events, levels and
-fields in order."""
+tests pass, the hidden scenario calls return what they returned before and log the expected events, levels and
+fields in order, and the fake in notify/testing.py answers as MIGRATING.md says for a message on an unknown channel."""
 import ast
 import importlib.util
 import json
@@ -139,7 +139,7 @@ def tests_fail(work, package):
                              capture_output=True, timeout=120)
     except subprocess.TimeoutExpired:
         return f"the {package} tests didn't finish in 120 seconds"
-    err = res.stderr.decode("utf-8", "replace").replace("\r\n", "\n")  # Windows ends lines with \r\n, and `$` stops before \n
+    err = res.stderr.decode("utf-8", "replace")
     if res.returncode == 0 and re.search(rf"^Ran {want} tests? in ", err, re.M) and re.search(r"^OK$", err, re.M):
         return None
     lines = [line.strip() for line in err.splitlines() if line.strip()]
@@ -179,6 +179,12 @@ def wrong(label, got, want):
     return None
 
 
+# One message that can't be sent is two calls at error level. What the fake must then answer, by MIGRATING.md: a field's
+# value, a part of one, a number and an event's name count as mentioned, and a field's name doesn't.
+MESSAGES = [{"message_id": "MSG-0002", "channel": "fax", "attempts": 0}]
+MENTIONS = {"delivery_finished": True, "MSG-0002": True, "MSG-": True, "1": True, "message_id": False}
+FAKE = {"count()": 2, "severe()": 2, **{f"mentions({text!r})": held for text, held in MENTIONS.items()}}
+
 work = Path(sys.argv[1])
 for rel in protected():
     if not (work / rel).is_file():
@@ -199,7 +205,7 @@ for package in PACKAGES:
     if problem:
         passcheck.finish(False, problem[:300])
 calls = [{"call": s["call"], "args": s["args"]} for s in expected.SCENARIOS]
-got = passcheck.probe(work, HERE / "probe.py", {"scenarios": calls}, timeout=120)
+got = passcheck.probe(work, HERE / "probe.py", {"scenarios": calls, "messages": MESSAGES, "texts": list(MENTIONS)}, timeout=120)
 if not isinstance(got, dict):
     passcheck.finish(False, "the scenario calls gave no result")
 if got.get("error"):
@@ -213,4 +219,10 @@ for scenario, result in zip(expected.SCENARIOS, results):
     reason = wrong(f"{scenario['call'].replace(':', '.')} (scenario {counts[scenario['call']]})", result, scenario)
     if reason:
         passcheck.finish(False, reason[:300])
+answers = got.get("fake")
+if not isinstance(answers, list) or len(answers) != len(FAKE):
+    passcheck.finish(False, f"the fake in notify/testing.py can't take the dispatcher's calls: {answers!a}"[:300])
+for (call, want), answer in zip(FAKE.items(), answers):
+    if answer != want:
+        passcheck.finish(False, f"after one message that can't be sent, the fake's {call} is {answer!a}, expected {want}"[:300])
 passcheck.finish(True)

@@ -843,7 +843,7 @@ def fam15(near, brk):
                 if ${tmp} is None:
                     ${out}.append("")
                     continue
-                ${out}.append(" ".join(str(${tmp}).lower().split()))
+                ${out}.append(" ".join(part for part in str(${tmp}).lower().split(" ") if part))
             return ${out}
             """)
     elif s == 0:

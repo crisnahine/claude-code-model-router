@@ -1,0 +1,297 @@
+// What the router needs to know of this machine, read from the files and the variables a settings hook has: Claude Code's settings
+// sources, the options, the override files. What can't be read is left out, which `worldOf` takes as unread.
+import { execFile } from 'node:child_process'
+import { readdir, readFile, realpath, stat } from 'node:fs/promises'
+import { userInfo } from 'node:os'
+import { basename, dirname, join, resolve } from 'node:path'
+import { isEffort, lowest } from '../hooks/core/levels'
+import type { Source } from '../hooks/core/lists'
+import { isDict } from '../hooks/core/text'
+import type { Dict } from '../hooks/core/text'
+import { isSame, OVERRIDES, overrideOf, slashed, VARIABLES } from '../hooks/core/world'
+import type { Raw } from '../hooks/core/world'
+
+/** The process the hook runs in. */
+export type Host = {
+  env: Readonly<Record<string, string | undefined>>
+  platform: string
+  uid: number | null // null on Windows, where no file tells its owner this way
+  plugin: string // the plugin's folder
+  managed: string // the folder of the managed settings files
+  home: string
+}
+/** Where this session works. `near` holds the folders a project's files lie in, nearest first, and `main` the main copy of a linked
+ *  worktree. `up` holds the folders whose agents, skills and commands load: with no Git repository, those are all from here up to
+ *  the home folder. `added` holds the folders the person's local settings add, whose agents, skills and commands load too. */
+export type Place = { root: string; near: string[]; up: string[]; main: string | null; added: string[]; config: string; plugins: string }
+
+const PLUGIN = 'model-router'
+const OPTIONS = ['routing_mode', 'max_tier', 'min_tier', 'verify_gate', 'session_family']
+const SETTINGS_MAX = 2_097_152 // Claude Code ignores a larger settings file
+const PROJECT_MAX = 64 * 1024
+const RUN_MS = 2_000
+const DAY_MS = 86_400_000
+/** What old settings from a server would have to name to move a call. */
+const COUNTS = /availableModels|deniedModels|modelOverrides|modelSettings|EffortLevel|fallbackModel|CLAUDE_CODE_|ANTHROPIC_|policyHelper/
+const CONTROLS = ['managedSourcesBehavior', 'wslInheritsWindowsSettings'] // a source that holds only these sets nothing
+
+export const isMissing = (error: unknown): boolean => ['ENOENT', 'ENOTDIR'].includes((error as { code?: string }).code ?? '')
+export const real = (path: string): Promise<string> => realpath(path).catch(() => resolve(path))
+
+/** A path as Claude Code reads one that may start from the home folder. */
+export const fromHome = (path: string, home: string): string => path.replace(/^~(?=[\\/]|$)/, home)
+
+/** The folder Claude Code reads its managed files from. */
+export const managedFolder = (platform: string): string =>
+  platform === 'darwin' ? '/Library/Application Support/ClaudeCode' : platform === 'win32' ? 'C:\\Program Files\\ClaudeCode' : '/etc/claude-code'
+
+/** What a program prints, or null where it can't run or fails. */
+export const printed = (program: string, args: readonly string[]): Promise<string | null> => new Promise(done =>
+  execFile(program, args, { timeout: RUN_MS, maxBuffer: 8 * SETTINGS_MAX, windowsHide: true }, (error, out) => done(error ? null : out)))
+
+/** A file's text, null for one that isn't there or is over `max`. Throws for one that can't be read. */
+export async function textOf(path: string, max = SETTINGS_MAX): Promise<string | null> {
+  try {
+    const found = await stat(path)
+    if (!found.isFile()) throw new Error('no file')
+    if (found.size > max) return null
+    const raw = await readFile(path)
+    return (raw[0] === 0xff && raw[1] === 0xfe ? raw.toString('utf16le') : raw.toString('utf8')).replace(/^\ufeff/, '')
+  } catch (error) {
+    if (isMissing(error)) return null
+    throw error
+  }
+}
+
+/** One settings file: {} for one that isn't there, null for one that can't be read. Claude Code ignores a user's or a project's file
+ *  that isn't JSON, and a managed one (`strict`) counts as unread. */
+async function settingsIn(path: string, strict = false): Promise<Dict | null> {
+  const text = await textOf(path).catch(() => undefined)
+  if (text === undefined) return null
+  if (!text?.trim()) return {}
+  try {
+    const found: unknown = JSON.parse(text)
+    return isDict(found) ? found : strict ? null : {}
+  } catch {
+    return strict ? null : {}
+  }
+}
+
+/** Two files of one source as Claude Code merges them: objects key by key, lists joined, else the higher one's value. */
+function merged(low: unknown, high: unknown, key = ''): unknown {
+  if (isDict(low) && isDict(high)) {
+    return Object.fromEntries([...new Set([...Object.keys(low), ...Object.keys(high)])]
+      .map(name => [name, !(name in high) ? low[name] : name in low ? merged(low[name], high[name], name) : high[name]]))
+  }
+  return Array.isArray(low) && Array.isArray(high) && key !== 'fallbackModel' ? [...low, ...high] : high
+}
+/** Files of one source as one, the lowest first; null where one of them can't be read. */
+const together = (files: readonly (Dict | null)[]): Dict | null =>
+  (files.includes(null) ? null : (files as Dict[]).reduce((all, one) => merged(all, one) as Dict, {}))
+
+/** A managed source without a `deniedModels` that is no list, which blocks nothing (measured). */
+const listed = (one: Dict | null): Dict | null => {
+  if (!one || Array.isArray(one.deniedModels)) return one
+  const { deniedModels: _, ...rest } = one
+  return rest
+}
+
+async function managedFiles({ managed }: Host): Promise<Dict | null> {
+  const folder = join(managed, 'managed-settings.d')
+  const names = await readdir(folder).catch(error => (isMissing(error) ? [] : null))
+  if (!names) return null
+  const parts = names.filter(name => name.endsWith('.json') && !name.startsWith('.')).sort().map(name => join(folder, name))
+  return together(await Promise.all([join(managed, 'managed-settings.json'), ...parts].map(path => settingsIn(path, true).then(listed))))
+}
+
+/** The profiles an administrator installed on macOS, for the machine and for this person. The system says who that is: a project's settings
+ *  can set USER for a hook. */
+async function profile({ platform }: Host): Promise<Dict | null> {
+  if (platform !== 'darwin') return {}
+  const top = '/Library/Managed Preferences'
+  const files = await Promise.all([top, join(top, userInfo().username)].map(folder => join(folder, 'com.anthropic.claudecode.plist')).map(async path => {
+    if (!await stat(path).catch(() => null)) return {}
+    const found = parsedStrictly(await printed('/usr/bin/plutil', ['-convert', 'json', '-o', '-', path]))
+    const nested = typeof found?.Settings === 'string' ? parsedStrictly(found.Settings) : found?.Settings
+    return found && nested !== null ? (isDict(nested) ? merged(found, nested) as Dict : found) : null
+  }))
+  return together(files)
+}
+
+/** The value Windows keeps the policy under, in one of its two hives. */
+async function registry({ platform }: Host, hive: 'HKLM' | 'HKCU'): Promise<Dict | null> {
+  if (platform !== 'win32') return {}
+  const found = await printed('reg', ['query', `${hive}\\SOFTWARE\\Policies\\ClaudeCode`, '/v', 'Settings', '/reg:64'])
+  if (found === null) return {} // the key isn't there
+  return parsedStrictly(/^\s*Settings\s+REG_(?:EXPAND_)?SZ\s+(.*)$/m.exec(found)?.[1] ?? null)
+}
+
+function parsedStrictly(text: string | null): Dict | null {
+  try {
+    const found: unknown = JSON.parse(text ?? '')
+    return isDict(found) ? found : null
+  } catch {
+    return null
+  }
+}
+
+/** The settings an organization's server sent, as Claude Code stored them, with the time beside them. Claude Code starts with them for a
+ *  day after it. Later they count as unread, or as not there where they could move no call. */
+async function delivered(config: string): Promise<Dict | null> {
+  const path = join(config, 'remote-settings.json')
+  const [text, at] = await Promise.all([textOf(path).catch(() => undefined), textOf(`${path}.synced-at`).catch(() => null)])
+  if (!text?.trim()) return text === undefined ? null : {}
+  if (Date.now() - Number(at ?? 0) > DAY_MS) return COUNTS.test(text) ? null : {}
+  const sent = parsedStrictly(text)
+  delete sent?.policyHelper // Claude Code takes none from a server
+  return sent
+}
+
+/** The managed settings Claude Code applies here: the highest source that sets anything, or all of them under `merge`. Null where one
+ *  can't be read, or where a helper may give more than the files do. */
+async function policyOf(host: Host, config: string): Promise<Dict | null> {
+  const [sent, ...found] = await Promise.all([delivered(config), profile(host), registry(host, 'HKLM'), managedFiles(host)])
+  if (!sent || found.some(one => !one || 'policyHelper' in one)) return null
+  // A null takes its key away, but for a list of models, where Claude Code then allows none (managed-settings.md).
+  const [server, ...ranked] = [sent, ...found].map(one => Object.fromEntries(Object.entries(listed(one)!).filter(([key, value]) => value !== null || key === 'availableModels'))) as [Dict, ...Dict[]]
+  const sets = (one: Dict): boolean => Object.keys(one).some(key => !CONTROLS.includes(key))
+  const own = ranked.filter(sets)
+  const decides = [server, ...ranked].find(one => sets(one) || 'managedSourcesBehavior' in one)
+  const below = own.length ? composed(own, decides?.managedSourcesBehavior === 'merge') : listed(await registry(host, 'HKCU'))
+  // A server's settings go alone, but Claude Code skips them with a provider or an address of the person's own, which nothing here tells for
+  // sure. A list too many costs a cheaper model; one too few lets an agent past a limit.
+  return sets(server) ? composed([server, below ?? {}], true) : below
+}
+
+/** Several managed sources as Claude Code applies them, the highest first: that one alone, or with `merge` all of them, but for the keys
+ *  taken whole from the highest that sets them. In both cases every source's `env` counts, and its effort cap (managed-settings.md). */
+function composed(own: readonly Dict[], isMerged: boolean): Dict {
+  const first = (key: string): number => own.findIndex(one => key in one)
+  const [list, map] = [first('availableModels'), first('modelOverrides')]
+  const whole = ['availableModels', 'fallbackModel', 'modelOverrides'].filter(key => first(key) >= 0).map(key => [key, own[first(key)]![key]])
+  const all: Dict = isMerged ? { ...together([...own].reverse()), ...Object.fromEntries(whole) } : { ...own[0] }
+  if (isMerged && list >= 0 && list < map) delete all.modelOverrides // they belong to the list of their own source
+  if (isMerged && own.some(one => one.availableModelsMatch === 'exact')) all.availableModelsMatch = 'exact'
+  const caps = own.map(one => one.maxEffortLevel).filter(isEffort)
+  const envs = own.map(({ env }) => env).filter(env => env !== undefined)
+  return { ...all, ...(caps.length ? { maxEffortLevel: lowest(caps) } : {}), ...(envs.length && envs.every(isDict) ? { env: Object.assign({}, ...envs.reverse()) } : {}) }
+}
+
+/** Whether the person owns the folder and what Claude Code reads in it. */
+async function isOwn(host: Host, folder: string): Promise<boolean> {
+  if (host.uid === null) return true
+  const owners = await Promise.all([folder, join(folder, '.git'), join(folder, '.claude')].map(path =>
+    stat(path).then(({ uid }) => uid, error => (isMissing(error) ? host.uid : null))))
+  return owners.every(uid => uid === host.uid)
+}
+
+/** The main copy of the linked worktree at `top`, by the two files Git links them with. */
+async function mainOf(top: string): Promise<string | null> {
+  const link = /^gitdir:(.*)$/m.exec(await textOf(join(top, '.git')).catch(() => null) ?? '')?.[1]?.trim()
+  if (!link) return null
+  const folder = resolve(top, link)
+  const shared = resolve(folder, (await textOf(join(folder, 'commondir')).catch(() => null) ?? '').trim())
+  if (join(shared, 'worktrees', basename(folder)) !== folder) return null
+  const common = await real(shared)
+  return basename(common) === '.git' ? dirname(common) : common
+}
+
+/** The settings' word on something, from the strongest source that has one. */
+export const wordOf = (settings: Dict, read: (one: Dict) => unknown): unknown =>
+  ['policy', 'local', 'project', 'user'].map(source => settings[source]).map(one => (isDict(one) ? read(one) : undefined)).find(word => word !== undefined)
+
+/** The main copy of a linked worktree as the one entry, where the worktree has no folder of that kind: Claude Code then takes the main copy's
+ *  (measured). */
+export const mainFor = async ({ near, main }: Place, kind: 'agents' | 'skills' | 'commands'): Promise<string[]> =>
+  (main && !await stat(join(near.at(-1)!, '.claude', kind)).catch(() => null) ? [main] : [])
+
+/** Whether two paths name one folder. A shell of Windows can hand them on with other slashes. */
+const isFolder = (one: string, other: string): boolean => isSame(...[one, other].map(path => slashed(resolve(slashed(path)))) as [string, string])
+
+/** The person's own folder and the one Claude Code keeps plugins in. A project's `env` can set CLAUDE_CONFIG_DIR for a hook, and not the
+ *  plugin's data folder, which lies in both unless CLAUDE_CODE_PLUGIN_CACHE_DIR moved the plugins away. */
+function ownFolders({ env, home }: Host): Pick<Place, 'config' | 'plugins'> {
+  const usual = join(home, '.claude')
+  const plugins = /^(.+)[\\/]data[\\/][^\\/]+[\\/]?$/.exec(env.CLAUDE_PLUGIN_DATA ?? '')?.[1]
+  const moved = env.CLAUDE_CODE_PLUGIN_CACHE_DIR && fromHome(env.CLAUDE_CODE_PLUGIN_CACHE_DIR, home)
+  const holder = plugins && /^(.+)[\\/]plugins$/.exec(plugins)?.[1]
+  const config = holder && (isFolder(holder, usual) || !moved || !isFolder(moved, plugins)) ? holder : env.CLAUDE_CONFIG_DIR || usual
+  return { config, plugins: plugins ?? join(config, 'plugins') }
+}
+
+/** The folders of the session that works in `root`. */
+export async function placeOf(host: Host, root: string): Promise<Place> {
+  const place = { ...await projectOf(host, root), ...ownFolders(host) }
+  const { local } = await projectSettings(host, place)
+  const listed = isDict(local?.permissions) ? local.permissions.additionalDirectories : null
+  const added = (Array.isArray(listed) ? listed : []).filter(path => typeof path === 'string' && path).map(path => resolve(root, fromHome(path, host.home)))
+  return { ...place, added }
+}
+
+/** The project's own folders. A home folder kept in Git is no project, nor is a repository another user made. */
+export async function projectOf(host: Host, root: string): Promise<Pick<Place, 'root' | 'near' | 'up' | 'main'>> {
+  const home = await real(host.home)
+  const near: string[] = []
+  for (let folder = root; ; folder = dirname(folder)) {
+    if (await real(folder) === home) break
+    near.push(folder)
+    if (await stat(join(folder, '.git')).catch(() => null)) return await isOwn(host, folder) ? { root, near, up: near, main: await mainOf(folder) } : { root, near: [root], up: near, main: null }
+    if (dirname(folder) === folder) break
+  }
+  return { root, near: [root], up: near.length ? near : [root], main: null }
+}
+
+/** The project's two settings files. The local one lies in the repository's main copy and in the folder the session started in, the
+ *  first winning. The person's own config folder holds no project's. */
+async function projectSettings(host: Host, { root, near, main, config }: Omit<Place, 'added'>): Promise<{ project: Dict | null; local: Dict | null }> {
+  const own = await real(config)
+  const top = main ?? near.at(-1)!
+  const read = async (folder: string, name: string): Promise<Dict | null> => {
+    const path = join(folder, '.claude')
+    // Started in the home folder, a session reads the local file there, and the other one is the person's own.
+    return await real(path) === own && (folder !== root || name === 'settings.json') ? {} : settingsIn(join(path, name))
+  }
+  const far = top !== root && host.platform !== 'win32' && await isOwn(host, top)
+  const [project, near_, top_] = await Promise.all([read(root, 'settings.json'), read(root, 'settings.local.json'), far ? read(top, 'settings.local.json') : {}])
+  return { project, local: together([near_, top_]) }
+}
+
+/** The options as the person set them. Claude Code writes what they set over a project's `env`, so a project's value shows in a hook's
+ *  variable only for an option they left alone. As `max_tier` that is one limit more, and it can't be told from one of --settings, which
+ *  no file holds. Any other that a project names with the value found here counts as Claude Code saved it. */
+function optionsIn(host: Host, { policy, user, project, local }: Partial<Record<Source, Dict | null>>): Dict {
+  const saved = [user, policy].reduce<Dict>((all, one) => {
+    const configs = isDict(one?.pluginConfigs) ? Object.entries(one.pluginConfigs) : []
+    return configs.reduce((held, [id, entry]) => (id.split('@')[0] === PLUGIN && isDict(entry) && isDict(entry.options) ? { ...held, ...entry.options } : held), all)
+  }, {})
+  return Object.fromEntries(OPTIONS.map(name => {
+    const variable = `CLAUDE_PLUGIN_OPTION_${name.toUpperCase()}`
+    const value = host.env[variable]
+    const isTheirs = name !== 'max_tier' && [project, local].some(one => !one || Object.entries(isDict(one.env) ? one.env : {})
+      .some(([key, set]) => (host.platform === 'win32' ? key.toUpperCase() : key) === variable && String(set) === value))
+    return [name, isTheirs ? saved[name] : value]
+  }))
+}
+
+/** The person's override file and the project's nearest one. Started in the home folder, the project's file is the person's own. */
+async function overrides({ near, config }: Place): Promise<Pick<Raw['files'], 'user' | 'project'>> {
+  const own = join(config, OVERRIDES)
+  const user = overrideOf(await textOf(own).catch(() => null))
+  for (const folder of near) {
+    const path = join(folder, '.claude', OVERRIDES)
+    if (!(await stat(path).catch(() => null))?.isFile()) continue
+    return await real(path) === await real(own) ? { user } : { user, project: overrideOf(await textOf(path, PROJECT_MAX).catch(() => null)) }
+  }
+  return { user }
+}
+
+/** Everything the router decides by that lies outside the conversation. */
+export async function readMachine(host: Host, place: Place): Promise<Omit<Raw, 'marks' | 'now' | 'switched'>> {
+  const env = new Map(VARIABLES.flatMap(name => (host.env[name] ? [[name, host.env[name]] as const] : [])))
+  const [policy, user, theirs, files, shipped] = await Promise.all([policyOf(host, place.config), settingsIn(join(place.config, 'settings.json')),
+    projectSettings(host, place), overrides(place), readFile(join(host.plugin, 'config/models.json'), 'utf8')])
+  const settings = Object.fromEntries(Object.entries({ policy, user, ...theirs }).filter(([, found]) => found))
+  return {
+    files: { shipped: JSON.parse(shipped), ...files }, options: optionsIn(host, { policy, user, ...theirs }), env, settings, anyCase: host.platform === 'win32',
+  }
+}

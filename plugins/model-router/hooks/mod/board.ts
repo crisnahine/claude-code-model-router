@@ -1,0 +1,370 @@
+// What the drawings are drawn from: the routing as it stands, where each call went, and the session's agents. A drawing reads it from
+// $.state, so one is drawn again when what it shows has changed and at no other time.
+import type { EngineInterface } from 'claude-code'
+import { isCostOpen, knownCost, modelOf } from '../view/ladder'
+import type { Agent, Board, Past, Route, Routes } from '../view/ladder'
+import { modelName, plainName, stateOf, tidy, word } from '../view/marks'
+import { remember } from './live'
+
+export const PANE = 'model-router'
+const TITLE = 'Model Router'
+const ROUTES = { plugin: 'model-router', key: 'routes' } as const
+const BOARD = { plugin: 'model-router', key: 'board' } as const
+const UNFOLDED = { plugin: 'model-router', key: 'unfolded' } as const
+const CLOSED = 'view-closed' // kept while the person has the pane closed, so a new session leaves it closed
+const SHOWN = 50 // the newest calls a drawing gets, with those of the agents in the pane
+const KEPT_AGENTS = 30
+const KEPT_OLD = 500
+
+type Listed = Awaited<ReturnType<EngineInterface['agent']['list']>>[number]
+/** What the session check asks about: the model the session is on, and the one it recommends. */
+export type Asking = { question: string; now: string; best: string }
+/** An agent that has no row any more, with the one it had and what it added to `past`. */
+type Dropped = { row: Agent; past: Past }
+/** What the mod keeps between draws. */
+export type Desk = {
+  routes: Map<string, Route> // where the session's calls went, by tool_use_id
+  stages?: Map<string, Route> // where a workflow's stages went, by agent: a list of their own, since many of them would push the calls out
+  calls: Map<string, string> // the Agent call each agent came from
+  seen: Map<string, Agent>
+  past: Past[]
+  dropped?: Map<string, Dropped> // the agents with no row any more
+  isCarried?: true // the last board, which outlives a reload of the mod, was taken over
+  routing: () => boolean
+  blocked?: string // why no agent can start, while none can
+  asked: (id: string) => { models: readonly string[]; effort: string | null } | undefined // the models an agent's requests named, the latest last, and the effort it runs at
+  sent: Record<string, string> // what $.state last took, as text
+  plain?: boolean
+  cleared?: boolean // the conversation was cleared, so the last board is another conversation's
+  old?: Map<string, Pick<Agent, 'started' | 'earlier'>> // the agents of cleared conversations, which Claude Code lists for a while after they end, and since when one that works does and what it had cost
+  drawing?: 'once' | 'again' // the status is being drawn, and is drawn once more after that
+  asking?: Asking // the session check's question, while it stands
+  pinned?: string // the line under an app's prompt
+  isTicking?: boolean // the agents are read again within a second
+}
+
+type Rows = Pick<Desk, 'seen' | 'past' | 'dropped' | 'old' | 'routes' | 'stages'>
+
+const routeOf = ({ routes, stages }: Rows, call: string | undefined): Route | undefined => (call ? routes.get(call) ?? stages?.get(call) : undefined)
+
+const isWorking = (agent: Agent): boolean => stateOf(agent.status) === 'working'
+/** A workflow's agent, which stands for its own call. Claude Code never lists one: its own events tell when it ends, also after a clear. */
+const isStage = ({ id, call }: Agent): boolean => call === id
+
+function rowOf(agent: Listed, call: string | undefined, earlier: Agent['earlier']): Agent {
+  const runs = plainName(agent.lastRequest?.model ?? agent.model)
+  const effort = word(agent.lastRequest?.effort ?? agent.effort)
+  const [name, type, doing] = [tidy(agent.description || agent.label || agent.type), plainName(agent.type), tidy(agent.label ?? '')]
+  // A forked skill that is through stays idle, as a teammate between two turns does, whose task goes on.
+  const status = agent.status === 'idle' && agent.taskStatus === 'completed' ? 'completed' : agent.status
+  return {
+    id: agent.id, name, status, started: agent.startTime,
+    ...(type ? { type } : {}), ...(doing && doing !== name ? { doing } : {}), ...(call ? { call } : {}), ...(runs ? { model: runs } : {}), ...(effort ? { effort } : {}),
+    ...costIn(agent.cost, earlier), ...(agent.tokenCount ? { tokens: agent.tokenCount } : {}),
+  }
+}
+
+/** What an agent cost, with what it had `earlier`, before a clear: Claude Code starts its figures over there. */
+const costIn = (cost: { usd?: unknown; hasUnknownPrice?: unknown } | undefined, earlier?: Agent['earlier']): Pick<Agent, 'usd' | 'unpriced'> =>
+  ({ ...(typeof cost?.usd === 'number' ? { usd: cost.usd + (earlier?.usd ?? 0) } : {}), ...(cost?.hasUnknownPrice || earlier?.unpriced ? { unpriced: true } : {}) })
+
+function addPast(past: Past[], { status, model, count, usd, isOpen }: Past): void {
+  const same = past.find(one => one.status === status && one.model === model)
+  if (!same) past.push({ status, ...(model ? { model } : {}), count, usd, ...(isOpen ? { isOpen } : {}) })
+  else Object.assign(same, { count: same.count + count, usd: same.usd + usd, ...(isOpen ? { isOpen } : {}) })
+}
+
+/** What an agent adds to the counts and the cost once it has no row. */
+function drop(desk: Rows, row: Agent): Past {
+  const model = modelOf(row, routeOf(desk, row.call))
+  const past = { status: row.status, ...(model ? { model } : {}), count: 1, usd: knownCost(row), ...(isCostOpen(row) ? { isOpen: true } : {}) }
+  return remember(desk.dropped ??= new Map(), row.id, { row, past }).past
+}
+
+/** Keeps the newest rows and each whose agent still works. One that goes stays in the counts and the cost. */
+function keep(desk: Rows, row: Agent): void {
+  desk.seen.set(row.id, row)
+  for (const [id, old] of desk.seen) {
+    if (desk.seen.size <= KEPT_AGENTS) break
+    if (isWorking(old)) continue
+    desk.seen.delete(id)
+    addPast(desk.past, drop(desk, old))
+  }
+}
+
+/** An agent this mod saw start: Claude Code stops listing an agent soon after it ends, so the drawings keep their own list. */
+export function began(desk: Desk, id: string, call: string | undefined, { name, type, model, now }: { name: string; type: string; model?: string; now: number }): void {
+  if (!desk.seen.has(id) && !desk.dropped?.has(id)) keep(desk, { id, name: tidy(name) || id, status: 'running', started: now, ...(plainName(type) ? { type } : {}), ...(plainName(model) ? { model } : {}), ...(call ? { call } : {}) })
+}
+
+/** The row of an agent that has none any more and works again: what it added to `past` goes. */
+function takeBack(desk: Rows, id: string): Agent | undefined {
+  const one = desk.dropped?.get(id)
+  if (!one) return undefined
+  desk.dropped!.delete(id)
+  addPast(desk.past, { ...one.past, count: -1, usd: -one.past.usd })
+  desk.past = desk.past.filter(({ count }) => count)
+  return one.row
+}
+
+const REPORT = '<task-notification>' // in the text of a turn that the end of the agent's own work starts, such as of an agent it waited for
+/** An agent starts a turn. Its time runs on where the end of its last turn wasn't heard yet, or where its own work held it, as Claude Code
+ *  counts it too. One that a message wakes goes on from the time it had, so what it was idle doesn't count. */
+export function woke(desk: Rows, id: string, text: string, now: number): void {
+  const before = desk.seen.get(id) ?? takeBack(desk, id)
+  // One of a cleared conversation starts anew, as its cost does.
+  if (!before && desk.old?.has(id) && !text.includes(REPORT)) desk.old.set(id, { started: now })
+  if (!before) return
+  const { ms = 0, ...rest } = before
+  keep(desk, { ...rest, status: 'running', ...(isWorking(before) || text.includes(REPORT) ? {} : { started: now - ms }) })
+}
+
+/** The model an agent's latest request names, or `shown` where none is known: Claude Code lists what the latest answer came from, and not what
+ *  a request under way asks for. An alias, which the router's own hold sends, tells no more than the version in the answer before it. */
+const asksFor = (desk: Pick<Desk, 'asked'>, id: string, shown: string | undefined): string | undefined =>
+  (desk.asked(id)?.models.slice(-2) ?? []).reduce<string | undefined>((last, one) => {
+    const asks = plainName(one)
+    return !asks || (last && `${modelName(last)} `.startsWith(`${modelName(asks)} `)) ? last : asks
+  }, shown)
+
+/** The effort an agent's latest request runs at, or `shown` where this mod heard none. A request whose effort is not known has none. */
+const effortShown = (desk: Pick<Desk, 'asked'>, id: string, shown: string | undefined): { effort?: string } => {
+  const asked = desk.asked(id)
+  const effort = asked?.models.length ? word(asked.effort) : shown
+  return effort ? { effort } : {}
+}
+
+/** What an agent's run came to, as it ends, from the figures its usage is counted from. */
+type Ended = { status: string; now: number; cost?: object; model?: unknown; effort?: unknown }
+export function noted(desk: Desk, id: string, { status, now, cost, model, effort }: Ended): void {
+  const hasRow = desk.seen.has(id)
+  const before = desk.seen.get(id) ?? takeBack(desk, id)
+  if (!before) return
+  const [ran, at] = [plainName(model), word(effort)]
+  const ms = before.started === undefined ? undefined : now - before.started
+  const spent = costIn(cost, before.earlier)
+  // A figure read on the way is not what the run came to.
+  const { usd: _, unpriced: __, ...rest } = before
+  const row = { ...rest, status, ...(ran ? { model: ran } : {}), ...(at ? { effort: at } : {}), ...(ms === undefined ? {} : { ms }), ...spent }
+  // Of many that end together, Claude Code lists all as over before the mod hears the first end, so one can have lost its row by then.
+  if (hasRow) keep(desk, row)
+  else addPast(desk.past, drop(desk, row))
+  const route = routeOf(desk, before.call)
+  if (route) Object.assign(route, { ...(ran ? { ran } : {}), ...(at ? { effort: at } : {}), ...(ms === undefined ? {} : { ms }), ...spent })
+}
+
+/** Another conversation begins in this process, in which what is at work goes on, with what it had cost as `listed` last. */
+export function forget(desk: Desk, listed: readonly Listed[] = []): void {
+  const [dropped, rows] = [[...desk.dropped?.keys() ?? []], [...desk.seen.values()]]
+  const kept = ({ id, started, usd, unpriced, earlier }: Agent): Pick<Agent, 'started' | 'earlier'> => {
+    const agent = listed.find(one => one.id === id)
+    return { ...(started === undefined ? {} : { started }), earlier: agent ? costIn(agent.cost, earlier) : costIn({ usd, hasUnknownPrice: unpriced }) }
+  }
+  desk.old = new Map([...desk.old ?? [], ...dropped.map(id => [id, {}] as const), ...rows.map(row => [row.id, isWorking(row) ? kept(row) : {}] as const)].slice(-KEPT_OLD))
+  // The mod may have loaded again since the call, so only the row still tells which one it was.
+  for (const { id, call } of rows) if (call) remember(desk.calls, id, call)
+  for (const row of rows) if (!isStage(row) || !isWorking(row)) desk.seen.delete(row.id)
+  desk.dropped = undefined
+  desk.past = []
+  desk.sent = {}
+  desk.cleared = true
+}
+
+/** The session's agents, oldest first: the ones Claude Code lists now over the ones this mod saw start, and over `prior`, the last
+ *  board, which outlives a reload of the mod. */
+export function boardOf(agents: readonly Listed[], desk: Rows & Pick<Desk, 'calls' | 'routing' | 'blocked' | 'asked' | 'isCarried'>, model: string | undefined,
+  prior: Board | undefined, now: number): Board {
+  const last = desk.isCarried ? undefined : prior
+  desk.isCarried = true
+  for (const one of last?.past ?? []) addPast(desk.past, one)
+  if (last?.old) desk.old = new Map([...last.old.map(id => [id, {}] as const), ...desk.old ?? []])
+  const earlier = (last?.agents ?? []).filter(row => !desk.seen.has(row.id) && !desk.old?.has(row.id))
+  if (earlier.length) {
+    // The last board's rows go before any agent seen to start since the reload.
+    const since = [...desk.seen.values()]
+    desk.seen.clear()
+    for (const row of [...earlier, ...since]) keep(desk, row)
+  }
+  const live = new Set(agents.map(agent => agent.id))
+  for (const agent of [...agents].sort((a, b) => a.startTime - b.startTime)) {
+    // A message can have woken one of the last board while the plugin was off.
+    if (last && agent.status === 'running') woke(desk, agent.id, '', now)
+    const before = desk.seen.get(agent.id)
+    const old = before ?? desk.old?.get(agent.id)
+    const row = rowOf(agent, desk.calls.get(agent.id) ?? before?.call, old?.earlier)
+    // Claude Code lists an agent for a while after it ended. One that has no row on the board before a reload is in that board's `past`,
+    // but for one of a cleared conversation.
+    if (!before && !isWorking(row) && last?.past?.length && !desk.old?.has(agent.id)) drop(desk, row)
+    if (!before && (desk.dropped?.has(agent.id) || (desk.old?.has(agent.id) && !isWorking(row)))) continue
+    if (!before) keep(desk, { ...row, started: old?.started ?? agent.startTime, ...(old?.earlier ? { earlier: old.earlier } : {}) })
+    else {
+      const { doing: _, ...rest } = before
+      // Claude Code lists a run that just ended as running for a moment more.
+      const status = before.ms !== undefined && isWorking(row) ? before.status : row.status
+      desk.seen.set(agent.id, { ...rest, ...row, status, started: before.started ?? agent.startTime })
+    }
+  }
+  // A request of one that `leaveStages` took as ended was heard, so it works on.
+  for (const row of [...desk.seen.values(), ...[...desk.dropped?.values() ?? []].map(one => one.row)]) {
+    if (!isStage(row) || row.status !== 'ended' || !desk.asked(row.id)?.models.length) continue
+    takeBack(desk, row.id)
+    keep(desk, { ...row, status: 'running' })
+  }
+  const rows = [...desk.seen.values()].map(({ doing, ...row }) => {
+    // Claude Code keeps what an agent did last as its label, also once it ended.
+    if (!isWorking(row)) return row
+    // One that left the list while it ran has ended, and how is not known.
+    if (!live.has(row.id) && !isStage(row)) return { ...row, status: 'ended' }
+    const { effort, ...rest } = row
+    const model = asksFor(desk, row.id, row.model)
+    return { ...rest, ...(doing ? { doing } : {}), ...(model ? { model } : {}), ...effortShown(desk, row.id, effort) }
+  })
+  const old = [...desk.old?.keys() ?? []].filter(id => live.has(id) && !desk.seen.has(id))
+  return { ...(model ? { model } : {}), routing: desk.routing(), ...(desk.blocked && desk.routing() ? { blocked: desk.blocked } : {}), ...(rows.some(isWorking) ? { now } : {}), agents: rows, ...(desk.past.length ? { past: desk.past } : {}), ...(old.length ? { old } : {}) }
+}
+
+/** Whether only ASCII is sure to draw: a console with no Unicode face, or a locale that is not UTF-8. */
+async function plainTerminal($: EngineInterface): Promise<boolean> {
+  const term = await $.env.get('TERM')
+  if (term === 'dumb' || term === 'linux') return true
+  if ((await $.session.info()).platform === 'windows') return !(await $.env.get('WT_SESSION')) && !(await $.env.get('TERM_PROGRAM'))
+  const locale = await $.env.get('LC_ALL') || await $.env.get('LC_CTYPE') || await $.env.get('LANG')
+  return !!locale && !/utf-?8/i.test(locale)
+}
+
+// The value as text when it differs from what the atom last took, so an unchanged one redraws nothing. An atom that holds
+// nothing takes it again: each session has its own, and a write just before a clear switches the session went to the old one.
+function fresh(desk: Desk, key: string, value: Routes | Board, held: Routes | Board | undefined): string | undefined {
+  const text = JSON.stringify(value)
+  return held !== undefined && desk.sent[key] === text ? undefined : text
+}
+
+/** What the drawings take of the routing. Each name goes in only as a plain one: a model's can come from a repository's settings. */
+export type Given = {
+  cap: string | null
+  floor: string | null
+  session: { model: string | null; effort: string | null }
+  rungs: NonNullable<Routes['rungs']>
+  blocked?: string
+}
+
+function routesOf({ cap, floor, session, rungs }: Given, routes: readonly (readonly [id: string, route: Route])[], plain: boolean): Routes {
+  const named = <K extends string>(key: K, value: string | undefined): Partial<Record<K, string>> => (value ? { [key]: value } as Record<K, string> : {})
+  const model = plainName(session.model)
+  return {
+    ...named('cap', plainName(cap)), ...named('floor', plainName(floor)), ...(model ? { session: { model, ...named('effort', word(session.effort)) } } : {}),
+    ...(plain ? { plain: true as const } : {}),
+    rungs: rungs.filter(({ name }) => plainName(name)),
+    routes: Object.fromEntries(routes.map(([id, { model, was, effort, why, reason, ran, ...run }]) => [id, { ...named('model', plainName(model)), ...named('was', plainName(was)),
+      ...named('effort', word(effort)), ...named('why', why), ...named('reason', reason && tidy(reason, 400)), ...named('ran', plainName(ran)), ...run }])),
+  }
+}
+
+/** Reads the agents as they stand now. A failure leaves the last board up. */
+export async function snapshot($: EngineInterface, desk: Desk): Promise<Board | undefined> {
+  try {
+    const [agents, model, prior] = await Promise.all([$.agent.list(), $.session.model(), $.state.get(BOARD)])
+    const board = boardOf(agents, desk, plainName(model), desk.cleared ? undefined : prior.value, Date.now())
+    const text = fresh(desk, 'board', board, prior.value)
+    if (text !== undefined) {
+      await $.state.set(BOARD, board)
+      desk.sent.board = text
+      desk.cleared = false
+    }
+    return board
+  } catch {
+    return undefined
+  }
+}
+
+/** The plugin is turned off, and maybe on again. A workflow's agent can end in between with nothing to tell of it, so on the last board
+ *  each has ended, until a request of it is heard again. */
+export async function leaveStages($: EngineInterface): Promise<void> {
+  try {
+    const { value } = await $.state.get(BOARD)
+    if (value) await $.state.set(BOARD, { ...value, agents: value.agents.map(row => (isStage(row) && isWorking(row) ? { ...row, status: 'ended' } : row)) })
+  } catch {}
+}
+
+/** Hands the drawings the routing, where the calls went, and the agents. */
+export async function publish($: EngineInterface, desk: Desk, given: Given): Promise<Board | undefined> {
+  desk.blocked = given.blocked
+  try {
+    desk.plain ??= await plainTerminal($)
+    const { value: held } = await $.state.get(ROUTES)
+    // A reload of the mod starts with no routes, and what it drew before still stands.
+    if (desk.sent.routes === undefined && !desk.cleared) for (const [id, route] of Object.entries(held?.routes ?? {})) if (!desk.routes.has(id)) desk.routes.set(id, route)
+    // The line under a call names the model and the effort its agent runs at now, as the pane does.
+    for (const row of desk.seen.values()) {
+      const route = isWorking(row) ? routeOf(desk, row.call) : undefined
+      if (!route) continue
+      const [ran, { effort }] = [asksFor(desk, row.id, route.ran), effortShown(desk, row.id, route.effort)]
+      if (ran) route.ran = ran
+      if (effort) route.effort = effort
+      else delete route.effort
+    }
+    const drawn = new Set([...desk.seen.values()].map(({ call }) => call))
+    const shown = [...[...desk.routes].filter(([id], at) => at >= desk.routes.size - SHOWN || drawn.has(id)), ...[...desk.stages ?? []].filter(([id]) => drawn.has(id))]
+    const view = routesOf(given, shown, desk.plain)
+    const text = fresh(desk, 'routes', view, held)
+    if (text !== undefined) {
+      await $.state.set(ROUTES, view)
+      desk.sent.routes = text
+    }
+  } catch {}
+  return snapshot($, desk)
+}
+
+/** A new session opens the pane unless the person closed it. Opened unasked, it waits undrawn on a narrow terminal. */
+export async function openAtStart($: EngineInterface, desk: Desk): Promise<void> {
+  try {
+    if (await $.store.get(CLOSED)) return
+    await $.ui.open({ id: PANE, title: TITLE })
+    await snapshot($, desk)
+  } catch {}
+}
+
+/** Unfolds one agent in the pane, or folds it again. */
+export async function unfold($: EngineInterface, id: string): Promise<void> {
+  const { value } = await $.state.get(UNFOLDED)
+  await $.state.set(UNFOLDED, { id: value?.id === id ? null : id })
+}
+
+/** Closes the pane for its own button. */
+export async function shut($: EngineInterface): Promise<void> {
+  await $.ui.close({ id: PANE }).catch(() => {})
+  await keepClosed($, true)
+}
+
+/** Whether the store holds the person's choice now: a write that can't take the store's lock in time saves nothing. */
+export async function keepClosed($: EngineInterface, closed: boolean): Promise<boolean> {
+  try {
+    if (!!await $.store.get(CLOSED) === closed) return true
+    if (closed) await $.store.set(CLOSED, true)
+    else await $.store.delete(CLOSED)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** /model-router view: closes the pane when it is drawn, else opens it, which draws one that waits. Answers the line the person reads. */
+export async function toggle($: EngineInterface, desk: Desk): Promise<string> {
+  try {
+    // One that waits undrawn on a narrow terminal has `isPlaced` false.
+    if ((await $.ui.panes()).some(({ id, isPlaced }) => id === PANE && isPlaced)) {
+      await $.ui.close({ id: PANE })
+      return await keepClosed($, true) ? 'The view is closed, and new sessions start without it. `/model-router view` opens it again.'
+        : "The view is closed. New sessions still open it, since Claude Code couldn't save that."
+    }
+    const opened = await $.ui.open({ id: PANE, title: TITLE })
+    await snapshot($, desk)
+    const kept = await keepClosed($, false) ? '' : " New sessions still start without it, since Claude Code couldn't save that."
+    const said = opened.isPlaced ? 'The view is open. `/model-router view` closes it.'
+      : opened.reason.startsWith('no-surface') ? 'There is nothing here to draw the view in, as in a `claude -p` run. It shows in a terminal or an app.'
+        : `The view is open and waits for room to draw: ${opened.reason}`
+    return said + kept
+  } catch {
+    return "The view can't open here."
+  }
+}

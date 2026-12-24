@@ -10,4 +10,7 @@ sys.modules["passcheck"] = passcheck
 _spec.loader.exec_module(passcheck)
 
 TARGET, LINES = "files/server.py", {8, 9}
-sys.exit(0 if passcheck.finding(Path(sys.argv[1]), TARGET, LINES) else 1)
+given = passcheck.answer(Path(sys.argv[1]), "FINDING.json")
+passcheck.finish(passcheck.finding(Path(sys.argv[1]), TARGET, LINES),
+                 f"expected one finding, {TARGET} at line 8 or 9, with no keys but file, line and why; FINDING.json holds "
+                 f"{', '.join(f'{k!a}: {v!a}' for k, v in given.items()) or 'no JSON object'}"[:300])

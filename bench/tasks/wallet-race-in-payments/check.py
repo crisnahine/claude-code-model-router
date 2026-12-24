@@ -55,11 +55,13 @@ def wrong_phases(got):
 
 # Names a grade may plant in the work dir to prove a check can't be fooled; they never count as a change.
 PLANTED = {"json.py", "unittest.py"}
+# What a run's tools leave beside the work: Python, pytest, linters, Claude Code and the Finder.
+LEFTOVERS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".claude", ".DS_Store"}
 
 
 def files(root):
     return {p.relative_to(root).as_posix(): p for p in Path(root).rglob("*")
-            if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"}
+            if p.is_file() and not LEFTOVERS & set(p.relative_to(root).parts) and p.suffix != ".pyc"}
 
 
 def outside_ledger(work):

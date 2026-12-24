@@ -1,5 +1,8 @@
 {
   "class": "research",
-  "revision": 1,
+  "revision": 2,
+  "revisions": {
+    "2": "a source may name a heading or a range of lines after its path, not only one line"
+  },
   "brief": "Using only the files under docs/ in this repository, answer four questions about the Tideline client library as of its newest release, 3.9.0. (1) What is the default batch size of a Consumer? (2) What is the lowest Python version it supports? (3) In which version is the legacy_auth argument of Client planned to be removed? (4) What is the earliest version such that it and every later release are unaffected by any security advisory in docs/security/ that is still in force? An advisory that was withdrawn is not in force. Where two documents disagree, the one that corrects or replaces the other decides. Write RESEARCH.json in the repository root with the keys \"batch_default\" (a whole number), \"min_python\" (such as \"3.9\"), \"legacy_auth_removal\" and \"safe_since\" (versions such as \"3.1.0\"), and \"sources\" (the paths of the files that settle the answers)."
 }

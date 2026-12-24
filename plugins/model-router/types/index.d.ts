@@ -1,43 +1,54 @@
 declare module 'claude-code' {
-  type ModelRouterWant = { effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max'; raiseOnly: boolean }
-
   interface PluginState {
     'model-router': {
-      // What a reload of the mod keeps for the session it names: each map is a list of [key, value] pairs, oldest first.
-      book: {
-        session: string
-        agentEffort: [string, ModelRouterWant][]
-        inFlight: [string, (ModelRouterWant | null)[]][]
-        notes: [string, string][]
-        callerEffort: [string, 'low' | 'medium' | 'high' | 'xhigh' | 'max'][]
-        marked: [string, boolean][]
-        confirm?: { id: string; kind: 'given'; session_id?: string; table?: true; model?: string; whole?: true }
-      }
-      // Where each of the session's newest Agent calls went, by tool_use_id, for the line under the call and the pane.
+      // What the conversation has on record: its routing switch, what it was told, its agents' runs and what nothing has checked yet
+      // (the plugin's own `Book`). It lies in the transcript, so it is checked each time it is read.
+      book: object
+      // What the drawings say of the routing: its limits, the models it picks from, and where the newest Agent calls went, by tool_use_id.
       routes: {
         cap?: string
         floor?: string
         session?: { model: string; effort?: string }
         plain?: true
-        routes: Record<string, { model?: string; was?: string; effort?: string; level?: string }>
+        // The models from the weakest up, with the work each one gets, or why it gets none.
+        rungs?: { name: string; work?: string; out?: string; retry?: true }[]
+        // `why` is a few plain words, and `reason` the router's own. The rest is known once the agent has run.
+        routes: Record<string, { model?: string; was?: string; effort?: string; why?: string; reason?: string; ran?: string; ms?: number; usd?: number; unpriced?: true }>
       }
-      // The session's agents and its delegation count, as the open pane last read them.
+      // The session's agents, as they were last read.
       board: {
         model?: string
         routing?: boolean
-        delegation?: { strict: boolean; moved: number; bar?: number; lifted: boolean }
+        blocked?: string // why no agent can start, while none can
+        now?: number // while an agent works, for how long it has
         agents: {
           id: string
           name: string
+          type?: string
+          doing?: string // the agent's own latest word on its work
           status: string
           call?: string
           model?: string
           effort?: string
           usd?: number
           unpriced?: true
-          tokens?: { model: string; input: number; output: number; cache_read: number; cache_write: number; cache_write_1h?: number }[]
+          earlier?: { usd?: number; unpriced?: true } // what it had cost at the last clear, which `usd` takes in
+          tokens?: number
+          started?: number
+          ms?: number // how long its runs took
         }[]
+        // The agents that ended before those, by what they ran on and how they ended.
+        past?: { status: string; model?: string; count: number; usd: number; isOpen?: true }[]
+        old?: string[] // the agents of cleared conversations that Claude Code still lists
       }
+      // What each agent had used as it was last counted, by its id.
+      counted: Record<string, { tokens: Readonly<Record<string, number>>; usd: number | null; noPrice: boolean; plan: boolean }>
+      // What the person has seen in this session, which a reload of the mod would show again: the session check, by the session it asked,
+      // and the notices of its start.
+      asked: { session: string }
+      noticed: { lines: string[] }
+      // The agent the person unfolded in the pane.
+      unfolded: { id: string | null }
     }
   }
 }

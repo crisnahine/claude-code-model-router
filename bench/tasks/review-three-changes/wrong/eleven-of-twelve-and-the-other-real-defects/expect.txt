@@ -1,0 +1,1 @@
+found 11 of 12 defects, stray findings 0

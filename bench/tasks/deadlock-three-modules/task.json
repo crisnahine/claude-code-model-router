@@ -1,5 +1,10 @@
 {
   "class": "root-cause",
-  "revision": 1,
+  "revision": 4,
+  "revisions": {
+    "2": "two locks made in one file no longer count as one; a small lock that every queue takes for a moment no longer fails",
+    "3": "asking for a lock without waiting for good, as in a try-lock with a back-off, no longer counts as taking it",
+    "4": "a wait for one queue's lock while another queue's is held, as in a reaper that takes them all, fails"
+  },
   "brief": "The job scheduler in jobsched/ hangs for good now and then: INCIDENT.md has the report and a thread dump. Find the cause and fix it so that no sequence of calls to Scheduler can hang it, jobs on different queues never wait for each other, and test_scheduler.py passes unchanged. Keep every public method of Scheduler and its result, and keep what each job handler returns."
 }

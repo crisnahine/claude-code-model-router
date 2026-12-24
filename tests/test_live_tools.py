@@ -1,4 +1,4 @@
-"""The live probe's scripted model, its exit check and the live check's event reader, with no claude binary.
+"""What the live probes and the live check make of a session, with no claude binary: each of their checks can fail.
 Run: python3 -m unittest discover -s tests"""
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ import argparse
 import contextlib
 import io
 import json
-import ntpath
 import os
 import re
 import shutil
@@ -18,486 +17,267 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+from support import PLUGIN, ROOT, SLOWDOWN
+
 sys.path.insert(0, str(ROOT / "tools"))
-sys.path.insert(0, str(ROOT / "plugins" / "model-router" / "scripts"))
-import headless  # noqa: E402
 import live_check  # noqa: E402
 import live_probe  # noqa: E402
+import record  # noqa: E402
 import skill_probe  # noqa: E402
-from modelrouter import hooks  # noqa: E402
-from support import SLOWDOWN, FakeProc, Sandbox  # noqa: E402
+
+GUIDE = f"{live_probe.GUIDE}\n\n- `haiku`: to find\n- `sonnet`: to write"
+ENDED = (subprocess.CompletedProcess([], 0, "", ""), False)
 
 
-_REAL_RUN, _REAL_POPEN = subprocess.run, subprocess.Popen
+def printed(run) -> tuple[int, str]:
+    """What `run` returns, and what it prints."""
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        return run(), out.getvalue()
 
 
-def only_claude(fake, real):
-    """A stand-in for subprocess.run or Popen that gives claude's calls to `fake` and every other call to `real`: on
-    Windows, Python 3.9's platform module runs `ver` through subprocess, and the tool prints platform.system()."""
-    def call(argv, *args, **kwargs):
-        first = ntpath.basename(str(argv[0])).lower() if isinstance(argv, list) and argv else ""
-        return (fake if first in ("claude", "claude.cmd", "claude.exe") else real)(argv, *args, **kwargs)
-    return call
-
-
-class ScriptedModel(unittest.TestCase):
-    TOOLS = [{"name": "Agent"}, {"name": "Bash"}]
-
-    def test_the_planted_names_cover_what_path_home_reads_on_windows(self):
-        self.assertLessEqual({"HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH"}, set(live_probe.PLANTED))
-
-    def body(self, first: str, *, results: int = 0, tools=None) -> dict:
-        messages = [{"role": "user", "content": first}]
-        messages += [{"role": "user", "content": [{"type": "tool_result", "content": "ok"}]}] * results
-        return {"stream": True, "tools": self.TOOLS if tools is None else tools, "messages": messages}
-
-    def test_a_request_with_no_stream_or_no_shell_tool_is_a_side_call(self):
-        self.assertEqual(live_probe.answer({"stream": False, "tools": self.TOOLS})[0], "side")
-        self.assertEqual(live_probe.answer(self.body("hi", tools=[{"name": "Read"}]))[0], "side")
-
-    def test_the_main_conversation_starts_one_agent_then_reports(self):
-        who, block, stop = live_probe.answer(self.body("go"))
-        self.assertEqual((who, block["name"], block["input"]["subagent_type"], stop),
-                         ("main", "Agent", "model-router:implementer", "tool_use"))
-        self.assertEqual(live_probe.answer(self.body("go", results=1))[1]["text"], "All done.")
-        asked = live_probe.answer(self.body("go " + live_probe.ASKED_MAIN, results=1))[1]
-        self.assertEqual(asked["text"], "Checked.")
-
-    def test_the_agent_runs_the_shell_it_was_given_then_says_done(self):
-        who, block, _ = live_probe.answer(self.body(live_probe.MARK))
-        self.assertEqual((who, block["name"], block["input"]["command"]), ("agent", "Bash", live_probe.COMMANDS["Bash"]))
-        _, block, _ = live_probe.answer(self.body(live_probe.MARK, tools=[{"name": "PowerShell"}]))
-        self.assertEqual((block["name"], block["input"]["command"]), ("PowerShell", live_probe.COMMANDS["PowerShell"]))
-        self.assertEqual(live_probe.answer(self.body(live_probe.MARK, results=1))[1]["text"], "Done.")
-
-    def test_the_refusal_prompt_has_the_main_conversation_pass_the_line_then_start_an_agent_then_call_again(self):
-        full = live_probe.FULL
-        self.assertEqual(full, 25)
-        steps = [live_probe.answer(self.body(live_probe.REFUSE, results=n))[1] for n in range(full + 4)]
-        self.assertEqual([step.get("name") for step in steps], ["Bash"] * (full + 1) + ["Agent", "Bash", None])
-        self.assertEqual([step["input"]["command"] for step in steps[:full]], [live_probe.BIG] * full)
-        self.assertGreater(len(live_probe.BIG), hooks.DELEGATE_EACH)  # each call counts in full, and FULL of them reach the count
-        self.assertEqual(full * hooks.DELEGATE_EACH, hooks.DELEGATE_AFTER)
-        self.assertLess((full - 1) * hooks.DELEGATE_EACH, hooks.DELEGATE_AFTER)
-        self.assertIn(live_probe.MARK, steps[full + 1]["input"]["prompt"])
-        self.assertEqual(steps[full + 2]["input"]["command"], f"echo {live_probe.AFTER}")
-        self.assertEqual(steps[full + 3]["text"], "All done.")
-
-    def test_the_testing_page_names_the_shell_calls_the_refusal_pass_makes(self):
-        row = re.search(r"^\| Live probe \| `python3 tools/live_probe\.py` \|.*$",
-                        (ROOT / "docs" / "TESTING.md").read_text(encoding="utf-8"), re.M).group(0)
-        self.assertEqual(re.findall(r"the (\S+) shell calls of ([\d,]+) counted characters", row),
-                         [(str(live_probe.FULL), f"{hooks.DELEGATE_EACH:,}")])
-        _, block, _ = live_probe.answer(self.body(live_probe.REFUSE, tools=[{"name": "Agent"}, {"name": "PowerShell"}]))
-        self.assertEqual(block["name"], "PowerShell")
-
-    def test_the_agent_of_the_refusal_pass_still_runs_its_own_shell_call(self):
-        who, block, _ = live_probe.answer(self.body(f"{live_probe.MARK} {live_probe.REFUSE}"))
-        self.assertEqual((who, block["name"]), ("agent", "Bash"))
-
-    def test_a_stream_is_a_message_start_to_a_message_stop(self):
-        text = live_probe.events("m", {"type": "text", "text": "hi"}, "end_turn", 1).decode()
-        names = [line[len("event: "):] for line in text.splitlines() if line.startswith("event: ")]
-        self.assertEqual((names[0], names[-1]), ("message_start", "message_stop"))
-        self.assertIn('"stop_reason": "end_turn"', text)
-
-    def test_returned_is_the_last_tool_result_cut_to_400_characters(self):
-        body = {"messages": [{"content": [{"type": "tool_result", "content": "first"}]},
-                             {"content": [{"type": "tool_result", "content": "x" * 900}]},
-                             {"content": "plain text"}]}
-        self.assertEqual(live_probe.returned(body), json.dumps("x" * 900)[:400])
-        self.assertIsNone(live_probe.returned({"messages": [{"content": "plain text"}]}))
-        self.assertIsNone(live_probe.returned({}))
+class Verdict(unittest.TestCase):
+    def test_one_failed_check_a_bad_exit_or_a_time_out_fails_the_session_and_prints_what_is_known(self):
+        self.assertEqual(printed(lambda: live_probe.verdict("A", *ENDED, {"it ran": True}, "requests: 5")),
+                         (0, "A:\nPASS it ran\nPASS claude ended by itself, without an error (exit 0)\n"))
+        for code, late, passed, said in ((0, False, False, "FAIL it ran"), (3, False, True, "FAIL claude ended by itself, without an error (exit 3)"),
+                                         (-1, True, True, "FAIL claude ended by itself, without an error (exit timed out)")):
+            failed, out = printed(lambda: live_probe.verdict("A", subprocess.CompletedProcess([], code, "", "why"), late, {"it ran": passed}, "requests: 5"))
+            self.assertEqual((failed, out.count("FAIL"), said in out, "requests: 5\nstderr: why\n" in out), (1, 1, True, True), out)
 
 
 class SkillProbe(unittest.TestCase):
-    def body(self, first: str, results: int = 0, stream: bool = True) -> dict:
-        messages = [{"role": "user", "content": first}]
-        messages += [{"role": "user", "content": [{"type": "tool_result", "content": f"r{n}"}]} for n in range(results)]
-        return {"stream": stream, "tools": [{"name": "Skill"}], "messages": messages}
-
-    def test_the_main_conversation_reads_then_calls_each_skill_in_turn_and_a_fork_says_done(self):
-        skill_probe.steps[:] = [("/w/a.txt", "read"), ("light", "haiku"), ("heavy", "refused")]
-        self.addCleanup(skill_probe.steps.clear)
-        calls = [skill_probe.answer(self.body(skill_probe.GO, n)) for n in range(4)]
-        self.assertEqual([(who, block.get("name"), block.get("input"), stop) for who, block, stop in calls],
-                         [("main", "Read", {"file_path": "/w/a.txt"}, "tool_use"),
-                          ("main", "Skill", {"skill": "light"}, "tool_use"), ("main", "Skill", {"skill": "heavy"}, "tool_use"),
-                          ("main", None, None, "end_turn")])
-        self.assertEqual(skill_probe.answer(self.body("Say PROBE-DUAL-NESTED-BODY."))[0], "fork:PROBE-DUAL-NESTED-BODY")
-        self.assertEqual(skill_probe.answer(self.body(skill_probe.GO, stream=False))[0], "side")
-        self.assertEqual(skill_probe.results(self.body("x", 2)), ["r0", "r1"])
-
     def test_each_call_passes_only_on_what_it_must_do(self):
         calls = [("/w/a.txt", "read"), ("light", "haiku"), ("heavy", "refused"), ("simplify", "runs"),
-                 ("probe-extra:near", "haiku"), ("dual", "haiku")]
-        refusal = skill_probe.REFUSED + "no."
+                 ("probe-extra:near", "haiku"), ("agent:fable", "opus")]
+        refusal = skill_probe.REFUSED + ": no."
         rows = [{"who": "main", "results": ["hello", "Done.", refusal, "Launching skill: simplify", "Done.", "Done."]},
-                {"who": "fork:PROBE-LIGHT-BODY", "model": "claude-haiku-4-5"},
-                {"who": "fork:PROBE-NEAR-BODY", "model": "claude-haiku-4-5"},
-                {"who": "fork:PROBE-DUAL-BODY", "model": "claude-haiku-4-5"}]
+                {"who": "agent:PROBE-LIGHT-BODY", "model": "claude-haiku-5-5"},
+                {"who": "agent:PROBE-NEAR-BODY", "model": "claude-haiku-5-5"},
+                {"who": "agent:PROBE-FABLE-BODY", "model": "claude-opus-5-6"}]
         with unittest.mock.patch.object(skill_probe, "seen", rows):
             verdicts = skill_probe.checked(calls)
-        self.assertEqual(len(verdicts), 5)
-        self.assertTrue(all(verdicts.values()))
+        self.assertEqual(list(verdicts.values()), [True] * 5)
         bad = [{"who": "main", "results": ["hello", refusal, "Done.", "Launching skill: simplify", refusal, "Done."]},
-               {"who": "fork:PROBE-LIGHT-BODY", "model": "claude-opus-4-7"},
-               {"who": "fork:PROBE-HEAVY-BODY", "model": "claude-opus-4-7"},
-               {"who": "fork:PROBE-SIMPLIFY-NESTED-BODY", "model": "claude-fable-5-2"},
-               {"who": "fork:PROBE-DUAL-NESTED-BODY", "model": "claude-fable-5-2"}]
+               {"who": "agent:PROBE-LIGHT-BODY", "model": "claude-opus-5-6"},
+               {"who": "agent:PROBE-HEAVY-BODY", "model": "claude-opus-5-6"},
+               {"who": "agent:PROBE-SIMPLIFY-NESTED-BODY", "model": "claude-fable-5-2"},
+               {"who": "agent:PROBE-FABLE-BODY", "model": "claude-fable-5-2"}]
         with unittest.mock.patch.object(skill_probe, "seen", bad):
             self.assertEqual(list(skill_probe.checked(calls).values()), [False] * 5)
+        # A call that came back with another text, or never did, was not refused by the router.
+        for results in (["Unknown skill"], []):
+            with unittest.mock.patch.object(skill_probe, "seen", [{"who": "main", "results": results}]):
+                self.assertEqual([list(skill_probe.checked([call]).values()) for call in (("heavy", "refused"), ("light", "haiku"))], [[False]] * 2, results)
 
     def test_the_router_copy_loads_no_mod_and_keeps_every_hook(self):
         with tempfile.TemporaryDirectory() as home:
             paths = skill_probe.build(os.path.realpath(home), 2)
             copied = json.loads(Path(paths["copy"], "hooks", "hooks.json").read_text(encoding="utf-8"))
-            shipped = json.loads((ROOT / "plugins" / "model-router" / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+            shipped = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))
             self.assertNotIn("modules", copied)
             self.assertEqual(copied["hooks"], shipped["hooks"])
-            self.assertIn(" ", paths["far"])
-            self.assertTrue(Path(paths["far"], ".claude", "skills", "far", "SKILL.md").is_file())
             self.assertTrue(Path(home, "config-1", "skills", "dual", "SKILL.md").is_file())
-            labels = [session[0] for session in skill_probe.sessions(paths)]
-        self.assertEqual(labels[:4], ["Flags", "Setting sources", "Bundled skills off", "Args from env"])
+            for _, _, _, calls in skill_probe.sessions(paths["work"]):
+                for name, _ in calls:  # each skill a session calls is there, but for the bundled one
+                    if not name.startswith(("/", "agent:", "simplify", "code-review", "review")) and os.sep not in name:
+                        self.assertTrue(any(path.parent.name == name.split(":")[-1] for path in Path(home).rglob("SKILL.md")), name)
 
-    def test_each_shell_gets_the_arguments_quoted_its_own_way(self):
-        args = ["-p", "go", "--add-dir", "C:\\far dir", "it's"]
-        self.assertEqual(skill_probe.started("claude", args, "direct"), ["claude", *args])
-        self.assertEqual(skill_probe.started("claude", args, "cmd"),
-                         'cmd.exe /d /s /c "claude -p go --add-dir "C:\\far dir" it\'s"')
-        with unittest.mock.patch.object(skill_probe.shutil, "which", lambda name: "pwsh" if name == "pwsh" else None):
-            self.assertEqual(skill_probe.started("claude", args, "powershell")[-1],
-                             "& claude '-p' 'go' '--add-dir' 'C:\\far dir' 'it''s'; exit $LASTEXITCODE")
-        with unittest.mock.patch.object(skill_probe, "git_bash", lambda: "bash.exe"):
-            self.assertEqual(skill_probe.started("claude", args, "bash"),
-                             ["bash.exe", "-c", "claude -p go --add-dir 'C:\\far dir' 'it'\"'\"'s'"])
+    def test_the_path_without_node_keeps_every_other_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plain, node = Path(tmp, "plain"), Path(tmp, "node")
+            for folder in (plain, node):
+                folder.mkdir()
+            program = node / ("node.exe" if os.name == "nt" else "node")
+            program.write_text("", encoding="utf-8")
+            program.chmod(0o755)
+            self.assertEqual(skill_probe.without_node(os.pathsep.join([str(node), str(plain), ""])), str(plain))
 
-    def test_the_recording_hook_writes_only_whether_each_launch_reader_held(self):
-        launched = {name: value for name, value in os.environ.items() if name != "MR_SKILL_PROBE_ADDED"}
-        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], env={**launched, **skill_probe.LAUNCHED})
-        self.addCleanup(child.wait)
-        self.addCleanup(child.kill)
-        with tempfile.TemporaryDirectory() as home:
-            out = os.path.join(home, "launch.jsonl")
-            env = {**os.environ, "CLAUDE_PID": str(child.pid), "MR_SKILL_PROBE_ADDED": "settings"}
-            subprocess.run([sys.executable, "-c", skill_probe.RECORD, out, str(ROOT / "plugins" / "model-router" / "scripts")],
-                           env=env, check=True, timeout=60 * SLOWDOWN)
-            with open(out, encoding="utf-8") as file:
-                row = json.loads(file.read())
-        self.assertTrue(all(isinstance(value, bool) for value in row.values()))
-        held = {name for name, value in row.items() if value} - {"splits_agree", "launch_kept"}
-        self.assertEqual(held, {"argv", "options_sure", "hook_got_settings_env"})
-        self.assertEqual(row.get("splits_agree", False), os.name == "nt")
+    def session(self, tmp: str, *, model: str = "opus", calls: int = 1, mod: bool = False, has_node: bool = True) -> tuple[int, str]:
+        """run_session with a fake claude that leaves what a session of two calls leaves."""
+        def run(argv, timeout, **kwargs):
+            kept = Path(kwargs["env"]["CLAUDE_CONFIG_DIR"], "plugins")
+            (kept / "data/model-router-inline/sessions").mkdir(parents=True)
+            (kept / "data/model-router-inline/sessions/s1.json").write_text(json.dumps({"book": {"tally": {"calls": calls}}}), encoding="utf-8")
+            if mod:
+                (kept / "store/model-router_inline-1").mkdir(parents=True)
+            skill_probe.seen += [{"who": "main", "model": "x", "results": ["Done.", f"{skill_probe.REFUSED}: no."]},
+                                 {"who": "agent:PROBE-FABLE-BODY", "model": f"claude-{model}-5", "results": []}]
+            return ENDED
+        self.addCleanup(skill_probe.steps.clear)
+        with unittest.mock.patch.object(skill_probe, "run_limited", run):
+            return printed(lambda: skill_probe.run_session("claude", {}, tmp, dict.fromkeys(("work", "copy", "extra"), tmp), 0, "Label", {}, has_node,
+                                                           [("agent:fable", "opus"), ("heavy", "refused")]))
+
+    def test_a_session_passes_only_with_every_check(self):
+        for change, failed in (({}, None), ({"model": "fable"}, "agent:fable ran its agent on opus"), ({"mod": True}, "no mod kept anything"),
+                               ({"calls": 0}, "the settings hooks have 1 Agent call(s) on record")):
+            with self.subTest(change), tempfile.TemporaryDirectory() as tmp:
+                code, out = self.session(tmp, **change)
+                self.assertEqual((code, re.findall("FAIL (.*)", out)), (int(bool(failed)), [failed] if failed else []), out)
+
+    def test_the_session_without_node_runs_wherever_sh_is_and_its_skip_fails_in_ci(self):
+        for has_sh, ci, wanted in ((True, "true", (0, False)), (False, "", (0, True)), (False, "true", (1, True))):
+            with self.subTest(has_sh=has_sh, ci=ci), tempfile.TemporaryDirectory() as tmp, \
+                    unittest.mock.patch.object(skill_probe, "without_node", return_value=tmp), \
+                    unittest.mock.patch.dict(os.environ, {"CI": ci}):
+                if not ci:
+                    del os.environ["CI"]
+                if has_sh:
+                    program = Path(tmp, "sh.exe" if os.name == "nt" else "sh")
+                    program.write_text("", encoding="utf-8")
+                    program.chmod(0o755)
+                code, out = self.session(tmp, calls=0, has_node=False)
+                self.assertEqual((code, "skipped" in out), wanted, out)
+
+    def test_the_record_of_the_settings_hooks_gives_the_calls_they_saw(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(skill_probe.recorded(tmp), 0)
+            folder = Path(tmp, "plugins", "data", "model-router-inline", "sessions")
+            folder.mkdir(parents=True)
+            (folder / "s1.json").write_text(json.dumps({"book": {"tally": {"calls": 2}}}), encoding="utf-8")
+            (folder / "s2.json").write_text("{}", encoding="utf-8")
+            self.assertEqual(skill_probe.recorded(tmp), 2)
 
 
-class RefusalVerdicts(unittest.TestCase):
-    """refusal_checks() on the requests a refusing session leaves, and on the smallest change that fails each check."""
+class Record(unittest.TestCase):
+    """What the mod kept of a session, read from the store and the transcript as it writes them."""
 
-    TABLE = f"{live_probe.TABLE} an Agent call names, up to sonnet.\n- haiku at medium: finding\nA \"Redo:\" keeps it."
-    TOLD = json.dumps([{"role": "user", "content": [{"type": "tool_result", "content": "x"},
-                                                    {"type": "text", "text": f"Model Router: {live_probe.NOTE}\n{TABLE}"}]}])
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.config = Path(tmp.name)
 
-    def request(self, result, who="main", told=""):
-        return {"who": who, "result": result, "carried": told, **live_probe.delegation_told(told)}
+    def store(self, name: str, content: object) -> None:
+        path = self.config / "plugins" / "store" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content if isinstance(content, str) else json.dumps(content), encoding="utf-8")
 
-    def checks(self, back=None, gates=None, agent=True, rows=None, agent_first=False, told=None, table=TABLE):
-        back = ['"' + "x" * 400] * live_probe.FULL + [json.dumps(f"{live_probe.REFUSED}: this one is refused."), "[]", json.dumps(live_probe.AFTER)] \
-            if back is None else back
-        told = [self.TOLD] if told is None else told
-        asked = [self.request(text, told=told[min(i, len(told) - 1)] if i >= live_probe.FULL - 1 else "")
-                 for i, text in enumerate(back)]
-        started = [self.request(None, "agent")] if agent else []
-        live_probe.seen[:] = started + asked if agent_first else asked + started
+    def test_the_counts_of_every_day_are_added_up(self):
+        day = {"agents": {"a": {"calls": 2, "changed": 1, "levels": {"lookup": 2}}}, "redos": {}}
+        more = {"agents": {"a": {"calls": 1, "changed": 1, "levels": {"complex": 1}}, "b": {"calls": 1}}, "redos": {"lookup": 1}}
+        self.store("model-router_inline-1.json", {"usage:2026-12-22": day, "usage:2026-12-23": more, "health": {"opus": {}}})
+        self.store("another_inline-1.json", {"usage:2026-12-23": day})
+        self.assertEqual(record.usage(self.config), {"agents": {
+            "a": {"calls": 3, "changed": 2, "levels": {"lookup": 2, "complex": 1}}, "b": {"calls": 1, "changed": 0, "levels": {}}}, "redos": 1})
+
+    def test_no_store_one_with_no_day_and_one_that_cant_be_read_give_none(self):
+        self.assertIsNone(record.usage(self.config))
+        self.store("model-router_inline-1.json", {"health": {}})
+        self.assertIsNone(record.usage(self.config))
+        for text in ("oops", "[1]"):
+            self.store("model-router_inline-1.json", text)
+            self.assertIsNone(record.usage(self.config), text)
+
+    def test_the_books_come_from_the_plugins_own_rows_and_the_last_says_what_was_told(self):
+        def row(value, plugin="model-router", key="book"):
+            return {"type": "system", "pluginRow": {"plugin": plugin, "name": "state:kept", "data": {"key": key, "value": value}}}
+        first, last = {"isNoted": False}, {"isNoted": True, "work": {"warned": 5}}
+        rows = [{"type": "user"}, row(first), row({"isNoted": True}, plugin="other"), row({}, key="other"), 5, row(last)]
+        (self.config / "projects/work").mkdir(parents=True)
+        (self.config / "projects/work/s1.jsonl").write_text("not json\n" + "\n".join(map(json.dumps, rows)), encoding="utf-8")
+        self.assertEqual(record.books(self.config), [first, last])
+        self.assertEqual([record.told([first]), record.told([first, last]), record.told([])], [[], ["note", "work"], []])
+
+    def test_the_keys_read_here_are_the_ones_the_mod_writes(self):
+        core, mod = PLUGIN / "hooks" / "core", PLUGIN / "hooks" / "mod"
+        book, usage = (core / "book.ts").read_text(encoding="utf-8"), (core / "usage.ts").read_text(encoding="utf-8")
+        self.assertRegex(book, r"\n  isNoted: boolean ")
+        for key in ("calls", "changed", "levels", "redos", "agents"):
+            self.assertRegex(usage, rf"\n  (?:readonly )?{key}: ")
+        self.assertIn(f"'{record.COUNTS}'", "".join(path.read_text(encoding="utf-8") for path in mod.glob("*.ts")))
+
+
+class LongTurnVerdicts(unittest.TestCase):
+    """long_checks() on the requests a long session leaves, and on the smallest change that fails each check."""
+
+    def checks(self, back=None, agent=True, notes=1, guides=(GUIDE,), kept=("note", "work")):
+        back = ["x" * 400] * live_probe.FULL + [live_probe.PAST, ""] if back is None else back
+        live_probe.seen[:] = [{"who": "main", "result": text, "notes": notes if i >= live_probe.FULL - 1 else 0, "guide": guides[i % len(guides)]}
+                              for i, text in enumerate(back)]
         self.addCleanup(live_probe.seen.clear)
-        if rows is None:
-            rows = [{"event": "gate", "kind": kind} for kind in (["delegate", "delegate-deny"] if gates is None else gates)]
-            rows += [{"event": "spawn"}] if agent else []
-        return list(live_probe.refusal_checks(rows, table).values())
+        return list(live_probe.long_checks({"calls": 1} if agent else {}, list(kept)).values())
 
-    def test_a_session_that_was_refused_once_and_went_on_passes_all_eight(self):
-        self.assertEqual(self.checks(), [True] * 8)
+    def test_a_session_that_got_its_note_and_went_on_passes_all_six(self):
+        self.assertEqual(self.checks(), [True] * 6)
 
-    def test_a_next_call_that_ran_fails_the_refusal_agent_and_ledger_checks(self):
-        back = ['"' + "x" * 400] * (live_probe.FULL + 1) + ["[]", json.dumps(live_probe.AFTER)]
-        self.assertEqual(self.checks(back, gates=["delegate"]), [True, False, False, False, True, True, True, True])
+    def test_each_check_fails_alone(self):
+        full = ["x" * 400] * live_probe.FULL
+        for failing, change in enumerate(({"back": [*full[1:], live_probe.PAST]}, {"back": [*full, f"Model Router: echo {live_probe.PAST} is refused.", ""]},
+                                          {"agent": False}, {"kept": ()}, {"notes": 0}, {"guides": ("",)})):
+            self.assertEqual(self.checks(**change), [n != failing for n in range(6)], failing)
+        self.assertEqual(self.checks(notes=2), [True] * 4 + [False, True])
 
-    def test_an_agent_that_started_before_the_refusal_fails_the_agent_check(self):
-        self.assertEqual(self.checks(agent_first=True)[3], False)
+    def test_a_rule_that_is_missing_twice_there_changed_or_short_of_a_model_fails_its_check(self):
+        for guides in (("",), (GUIDE * 2,), (GUIDE, GUIDE + "x"), *((GUIDE.replace(f"`{model}`", "`fable`"),) for model in ("haiku", "sonnet"))):
+            self.assertEqual(self.checks(guides=guides), [True] * 5 + [False], guides)
 
-    def test_the_order_of_the_ledger_rows_does_not_decide_the_agent_check(self):
-        rows = [{"event": "gate", "kind": "delegate"}, {"event": "spawn"}, {"event": "gate", "kind": "delegate-deny"}]
-        self.assertEqual(self.checks(rows=rows)[3], True)
-        self.assertEqual(self.checks(rows=rows, agent_first=True)[3], False)
-        self.assertEqual(self.checks(rows=rows[:1] + rows[2:])[3], False)
-        self.assertEqual(self.checks(rows=rows[:2])[3], False)
-
-    def test_a_call_that_stayed_refused_after_the_agent_fails_the_last_check(self):
-        refusal = json.dumps(f"{live_probe.REFUSED}: this one is refused.")
-        self.assertEqual(self.checks(['"' + "x" * 400] * 4 + [refusal] * 3)[4], False)
-
-    def test_no_agent_fails_the_agent_check_and_two_refusals_fail_the_ledger_check(self):
-        self.assertEqual(self.checks(agent=False)[3], False)
-        self.assertEqual(self.checks(gates=["delegate", "delegate-deny", "delegate-deny"])[2], False)
-
-    def test_requests_that_never_carry_the_model_table_fail_the_table_check(self):
-        lacking = json.dumps([{"role": "user", "content": [{"type": "text", "text": f"Model Router: {live_probe.NOTE}"}]}])
-        self.assertEqual(self.checks(told=[lacking])[5:], [False, True, False])
-        self.assertEqual(self.checks(told=[""])[5:], [False, False, False])
-
-    def test_a_note_given_twice_fails_the_once_checks(self):
-        self.assertEqual(self.checks(told=[self.TOLD, self.TOLD + self.TOLD])[5:], [False, False, True])
-
-    def test_a_table_built_for_another_model_fails_only_the_model_check(self):
-        self.assertEqual(self.checks(table=self.TABLE.replace("up to sonnet", "up to haiku"))[5:], [True, True, False])
+    def test_the_rule_is_read_from_the_agent_tools_description_alone(self):
+        tools = [{"name": "Workflow", "description": live_probe.GUIDE}, {"name": "Agent", "description": f"Starts one.\n\n{GUIDE}"}]
+        self.assertEqual([live_probe.guide_in({"tools": tools}), live_probe.guide_in({"tools": tools[:1]})], [GUIDE, ""])
 
 
-class RefusalTexts(Sandbox):
-    def test_the_note_the_mod_gives_under_strict_carries_the_table_and_its_paragraph_once(self):
-        self.options(delegation="strict")
-        note = hooks.HANDLERS["mod-start"]({"session_id": "s1"})["delegate"]["note"]
-        transcript = json.dumps([{"role": "user", "content": [{"type": "text", "text": note}]}])
-        self.assertEqual(live_probe.delegation_told(transcript), {"tables": 1, "notes": 1})
-
-    def test_the_table_the_probe_builds_is_the_one_in_the_note_for_the_same_model_only(self):
-        self.options(delegation="strict")
-        note = hooks.HANDLERS["mod-start"]({"session_id": "s1", "model": "claude-opus-5-5"})["delegate"]["note"]
-        carried = json.dumps([{"role": "user", "content": [{"type": "tool_result", "content": json.dumps(note)}]}])
-        built = {model: live_probe.table_for(model, dict(os.environ), str(self.data), str(self.project))
-                 for model in ("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2")}
-        self.assertEqual(len(set(built.values())), 3)
-        self.assertEqual({model: live_probe.built_for(carried, table) for model, table in built.items()},
-                         {"claude-opus-5-5": True, "claude-sonnet-5-5": False, "claude-fable-5-2": False})
+class HeldVerdicts(unittest.TestCase):
+    def test_a_summary_outside_the_limit_fails_the_held_pass(self):
+        fork, summary = {"who": "fork", "model": "claude-sonnet-5-6", "said": live_probe.SUMMED}, {"who": "summary", "model": "claude-sonnet-5-6", "said": ""}
+        outside = {"model": "claude-opus-5-6"}
+        for rows, passed in (([fork, summary], [True] * 3), ([fork, {**summary, **outside}], [True, False, True]), ([fork, summary, summary], [True, False, True]),
+                             ([fork, {**fork, **outside}, summary], [False, True, True]), ([{**fork, "said": ""}, summary], [True, True, False]), ([], [False] * 3)):
+            with unittest.mock.patch.object(live_probe, "seen", rows):
+                self.assertEqual(list(live_probe.held_checks().values()), passed, rows)
 
 
-class LiveCheckEvents(unittest.TestCase):
-    def test_only_json_objects_are_kept(self):
-        self.assertEqual(live_check.events('{"a": 1}\nnot json\n[1]\n\n{"b": 2}\n'), [{"a": 1}, {"b": 2}])
-
-    def test_every_federation_variable_reaches_the_session(self):
-        federation = {"ANTHROPIC_FEDERATION_RULE_ID": "fdrl_x", "ANTHROPIC_ORGANIZATION_ID": "o",
-                      "ANTHROPIC_IDENTITY_TOKEN": "eyJ", "ANTHROPIC_WORKSPACE_ID": "wrkspc_x"}
-        self.assertEqual(live_check.credentials(federation), federation)
-
-    def test_help_gives_the_whole_first_paragraph(self):
-        out = io.StringIO()
-        with unittest.mock.patch.object(sys, "argv", ["live_check.py", "--help"]), contextlib.redirect_stdout(out):
-            with self.assertRaises(SystemExit):
-                live_check.main()
-        self.assertIn("read that write", " ".join(out.getvalue().split()))
-
-
-class LiveCheckVerdicts(unittest.TestCase):
+class LiveCheck(unittest.TestCase):
     """judge() on the rows a passing session leaves, and on the smallest change that fails each of the five checks."""
 
     def session(self, **change) -> dict:
         def call(parent, name, ident):
             return {"type": "assistant", "parent_tool_use_id": parent,
                     "message": {"content": [{"type": "tool_use", "id": ident, "name": name, "input": {}}]}}
-        note = {"type": "attachment", "attachment": {"type": "hook_additional_context",
-                "content": f"{live_probe.TOLD_MAIN}: {live_check.OUTPUT}"}}
-        parts = {
-            "rows": [call(None, "Agent", "A1"), call("A1", "Bash", "B1"),
-                     {"type": "user", "tool_use_result": {"resolvedModel": "claude-haiku-4-5"},
-                      "message": {"content": [{"type": "tool_result", "tool_use_id": "A1"}]}},
-                     {"type": "result", "subtype": "success", "is_error": False}],
-            "ledger": [{"event": "gate", "kind": "report"}, {"event": "gate", "kind": "verify"}],
-            "transcript": [note], "returncode": 0, "wrote": True, "shell": "Bash"}
-        return {**parts, **change}
 
-    def verdicts(self, **change) -> list[bool]:
-        return list(live_check.judge(**self.session(**change))[0].values())
+        def ran(ident, model):
+            return {"type": "user", "tool_use_result": {"resolvedModel": model}, "message": {"content": [{"type": "tool_result", "tool_use_id": ident}]}}
+        note = {"type": "user", "message": {"content": [{"type": "text", "text": f"{live_probe.TOLD_MAIN}: {live_check.OUTPUT}"}]}}
+        rows = [call(None, "Agent", "A1"), call("A1", change.pop("tool", "Bash"), "B1"), ran("A1", change.pop("model", "claude-haiku-5-5"))]
+        if second := change.pop("second", None):
+            rows += [call(None, "Agent", "A2"), call("A2", "Bash", "B2"), ran("A2", second)]
+        rows.append({"type": "result", "subtype": "success", "is_error": change.pop("is_error", False)})
+        return {"rows": rows, "kept": [{"work": {}}, {"work": {"edited": 5}}], "transcript": [note], "returncode": 0, "wrote": True, "shell": "Bash", **change}
+
+    def failed(self, **change) -> list[int]:
+        return [n for n, passed in enumerate(live_check.judge(**self.session(**change))[0].values(), 1) if not passed]
 
     def test_a_passing_session_passes_all_five(self):
         checks, agents = live_check.judge(**self.session())
         self.assertEqual(list(checks.values()), [True] * 5, checks)
-        self.assertIn("resolvedModel claude-haiku-4-5", " ".join(checks))
-        self.assertEqual(agents, ["general-purpose on claude-haiku-4-5"])
+        self.assertIn("resolvedModel claude-haiku-5-5", " ".join(checks))
+        self.assertEqual(agents, ["general-purpose on claude-haiku-5-5"])
 
-    def test_a_nonzero_exit_or_an_error_result_fails_the_first_check(self):
-        self.assertEqual(self.verdicts(returncode=1), [False, True, True, True, True])
-        rows = self.session()["rows"][:-1] + [{"type": "result", "subtype": "error_max_turns", "is_error": True}]
-        self.assertEqual(self.verdicts(rows=rows)[0], False)
+    def test_the_smallest_change_fails_its_check(self):
+        asked = {"type": "user", "message": {"content": live_probe.ASKED_MAIN}}
+        on_record = {"type": "system", "pluginRow": {"data": f"{live_probe.TOLD_MAIN}: {live_check.OUTPUT}"}}
+        done = self.session()["rows"]
+        for change, wanted in (({"returncode": 1}, [1]), ({"is_error": True}, [1]), ({"rows": done[-1:]}, [2, 3, 4]), ({"rows": [*done[:2], done[-1]]}, [3]),
+                               ({"model": "claude-sonnet-5-6"}, []), ({"model": "claude-opus-5-6"}, [3]), ({"second": "claude-opus-5-6"}, [3]),
+                               ({"wrote": False}, [4]), ({"tool": "Write"}, [3, 4]), ({"transcript": []}, [5]), ({"kept": [{"work": {"wrote": {}}}]}, [5]),
+                               ({"transcript": [on_record]}, [5]),  # its own record tells the conversation nothing
+                               ({"transcript": [asked]}, [])):  # the Stop check's ask shows that the plugin read the write
+            with self.subTest(change):
+                self.assertEqual(self.failed(**change), wanted)
 
-    def test_a_timed_out_session_fails_and_says_so(self):
-        checks, _ = live_check.judge(**self.session(returncode=None, timed_out=True))
-        self.assertIn("timed out", next(iter(checks)))
-        self.assertFalse(next(iter(checks.values())))
-
-    def test_no_agent_call_fails_the_second_check(self):
-        rows = [row for row in self.session()["rows"] if row.get("type") != "assistant"]
-        self.assertEqual(self.verdicts(rows=rows)[1], False)
-
-    def test_a_writer_on_another_model_fails_the_third_check(self):
-        rows = json.loads(json.dumps(self.session()["rows"]).replace("claude-haiku-4-5", "claude-sonnet-4-5"))
-        self.assertEqual(self.verdicts(rows=rows), [True, True, False, True, True])
-
-    def test_the_expected_writer_follows_the_session_model(self):
-        sonnet = json.loads(json.dumps(self.session()["rows"]).replace("claude-haiku-4-5", "claude-sonnet-5-5"))
-        for model in ("opus", "sonnet", "claude-opus-5-5", "fable"):
-            with self.subTest(model=model):
-                self.assertEqual(self.verdicts(rows=sonnet, model=model), [True] * 5)
-                self.assertEqual(self.verdicts(model=model), [True, True, False, True, True])
-        self.assertIn("ran on Sonnet", " ".join(live_check.judge(**self.session(rows=sonnet, model="opus"))[0]))
-        self.assertEqual(self.verdicts(rows=sonnet, model="haiku"), [True, True, False, True, True])
-        self.assertEqual(self.verdicts(model="claude-haiku-5-5"), [True] * 5)
-
-    def test_one_writer_on_the_wrong_model_fails_the_third_check_though_another_is_right(self):
-        def call(parent, name, ident):
-            return {"type": "assistant", "parent_tool_use_id": parent,
-                    "message": {"content": [{"type": "tool_use", "id": ident, "name": name, "input": {}}]}}
-        second = [call(None, "Agent", "A2"), call("A2", "Bash", "B2"),
-                  {"type": "user", "tool_use_result": {"resolvedModel": "claude-opus-4-5"},
-                   "message": {"content": [{"type": "tool_result", "tool_use_id": "A2"}]}}]
-        rows = self.session()["rows"]
-        self.assertEqual(self.verdicts(rows=rows[:-1] + second + rows[-1:]), [True, True, False, True, True])
-
-    def test_a_writer_with_no_resolved_model_fails_the_third_check(self):
-        rows = [row for row in self.session()["rows"] if row.get("type") != "user"]
-        self.assertEqual(self.verdicts(rows=rows)[2], False)
-
-    def test_a_missing_file_fails_the_fourth_check(self):
-        self.assertEqual(self.verdicts(wrote=False), [True, True, True, False, True])
-
-    def test_a_file_the_agents_shell_did_not_write_fails_the_fourth_check(self):
-        rows = json.loads(json.dumps(self.session()["rows"]).replace('"Bash"', '"Write"'))
-        self.assertEqual(self.verdicts(rows=rows)[3], False)
-
-    def test_a_plugin_that_said_nothing_or_logged_no_gate_fails_the_fifth_check(self):
-        self.assertEqual(self.verdicts(transcript=[]), [True, True, True, True, False])
-        self.assertEqual(self.verdicts(ledger=[{"event": "gate", "kind": "other"}])[4], False)
-
-    def test_the_stop_check_question_counts_as_the_plugin_reading_the_write(self):
-        asked = {"type": "attachment", "attachment": {"type": "hook_additional_context", "content": live_probe.ASKED_MAIN}}
-        self.assertEqual(self.verdicts(transcript=[asked])[4], True)
+    def test_a_session_that_hangs_fails_and_says_so(self):
+        args = argparse.Namespace(shell="bash", model="haiku", max_budget_usd="0.25", scripted=False)
+        hangs = unittest.mock.Mock(return_value=(subprocess.CompletedProcess([], -1, "", ""), True))
+        with unittest.mock.patch.multiple(live_check, run_limited=hangs, versions=lambda claude: ""):
+            code, out = printed(lambda: live_check.run("claude", args, {}))
+        argv = hangs.call_args.args[0]
+        self.assertEqual(argv[argv.index("--max-budget-usd") + 1], "0.25", "a real session is billed up to this")
+        self.assertEqual((code, "FAIL the session ended without an error (timed out after 300 s)" in out), (1, True), out)
 
 
-def faked(run, hangs: set, stubborn: bool = False):
-    """Runs `run` with FakeProc for each claude process: its exit code, what it printed, the calls and the processes killed."""
-    proc = type("Proc", (FakeProc,), {"calls": [], "hangs": hangs, "stubborn": stubborn})
-    killed = []
-    out = io.StringIO()
-    with unittest.mock.patch.object(headless.subprocess, "Popen", only_claude(proc, _REAL_POPEN)), \
-            unittest.mock.patch.object(headless, "kill_tree", lambda p, windows: (killed.append(p), p.kill())), \
-            unittest.mock.patch.object(headless, "end_group"), contextlib.redirect_stdout(out):
-        code = run()
-    return code, out.getvalue(), proc.calls, killed
-
-
-class LiveCheckLimits(unittest.TestCase):
-    """A hung session is a FAIL line and a non-zero exit, and each claude call gets the credential, no subprocess scrub and no eval variable."""
-
-    def args(self):
-        return argparse.Namespace(shell="bash", model="haiku", max_budget_usd="0.25", plugin_dir=live_check.PLUGIN, scripted=False)
-
-    def go(self, hangs: set, stubborn: bool = False):
-        return faked(lambda: live_check.run("claude", self.args(), {"ANTHROPIC_API_KEY": "k"}), hangs, stubborn)
-
-    def test_a_session_that_hangs_fails_with_a_fail_line_and_is_killed(self):
-        code, out, calls, killed = self.go({"session"})
-        self.assertEqual((code, killed), (1, [calls[0]]))
-        self.assertIn("FAIL the session ended without an error (timed out", out)
-        self.assertIn("exit timed out", out)
-
-    def test_a_version_call_that_hangs_does_not_fail_the_run_by_itself(self):
-        with unittest.mock.patch.object(live_check, "judge", return_value=({"the session ended without an error": True}, [])):
-            code, out, calls, killed = self.go({"version"})
-        self.assertIn("Claude Code unknown", out)
-        self.assertEqual((code, killed), (0, [calls[1]]))
-
-    def test_both_calls_have_a_timeout_and_the_wait_after_a_kill_is_short(self):
-        _, _, calls, _ = self.go(set())
-        self.assertEqual([call.timeouts for call in calls], [[live_check.SESSION_TIMEOUT], [live_check.VERSION_TIMEOUT]])
-        _, _, calls, _ = self.go({"session"})
-        self.assertEqual(calls[0].timeouts, [live_check.SESSION_TIMEOUT, 10])
-
-    def test_no_claude_call_sets_the_subprocess_scrub_even_when_the_runner_has_it_and_the_credential_is_still_given(self):
-        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1"}):
-            _, _, calls, _ = self.go(set())
-        self.assertEqual(len(calls), 2)
-        for call in calls:
-            self.assertFalse("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB" in call.kwargs["env"], "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB")
-            self.assertTrue(call.kwargs["env"].get("ANTHROPIC_API_KEY") == "k", "ANTHROPIC_API_KEY")
-
-    def test_no_call_inherits_an_eval_variable_of_the_developers(self):
-        with unittest.mock.patch.dict(os.environ, {"EVAL_MODEL_ROUTER_DELEGATION": "strict"}):
-            _, _, calls, _ = self.go(set())
-        self.assertTrue(calls)
-        for call in calls:
-            self.assertEqual(sorted(name for name in call.kwargs["env"] if name.startswith("EVAL_")), [])
-
-    def test_a_call_that_is_not_claudes_reaches_the_real_function(self):
-        # The shapes platform makes: a string run by a shell with no env, and a plain list.
-        fake = unittest.mock.Mock(side_effect=AssertionError("not claude's call"))
-        with unittest.mock.patch.object(subprocess, "run", only_claude(fake, _REAL_RUN)), \
-                unittest.mock.patch.object(subprocess, "Popen", only_claude(fake, _REAL_POPEN)):
-            self.assertEqual(subprocess.check_output("echo ok", shell=True, text=True).strip(), "ok")
-            self.assertEqual(subprocess.check_output([sys.executable, "-c", "print(1)"], text=True).strip(), "1")
-        fake.assert_not_called()
-
-    def test_a_path_to_claude_on_windows_goes_to_the_fake(self):
-        for first in ("claude", "C:\\npm\\Claude.CMD", "C:/npm/claude.exe", "/usr/bin/claude"):
-            self.assertEqual(only_claude(lambda argv, **kw: "fake", lambda argv, **kw: "real")([first, "-p"]), "fake", first)
-        self.assertEqual(only_claude(lambda argv, **kw: "fake", lambda argv, **kw: "real")(["claude-x"]), "real")
-
-
-class LiveProbeLimits(unittest.TestCase):
-    """The probe's session and its version call are bounded, and a hung session is a FAIL line and a non-zero exit."""
-
-    def go(self, hangs: set):
-        return faked(lambda: live_probe.run_pass("claude", 1, "Bash"), hangs)
-
-    def test_a_session_that_hangs_is_killed_and_fails_with_a_fail_line(self):
-        code, out, calls, killed = self.go({"session"})
-        self.assertEqual((code, killed), (1, [calls[0]]))
-        self.assertIn(f"FAIL claude did not finish within {live_probe.SESSION_TIMEOUT} s", out)
-        self.assertIn("exit timed out", out)
-
-    def test_both_calls_have_a_timeout(self):
-        _, _, calls, _ = self.go(set())
-        self.assertEqual([call.timeouts for call in calls], [[live_probe.SESSION_TIMEOUT], [live_probe.VERSION_TIMEOUT]])
-
+class LiveProbe(unittest.TestCase):
     def test_the_local_endpoint_starts_without_a_reverse_lookup(self):
-        with unittest.mock.patch("socket.getfqdn", side_effect=AssertionError("reverse lookup")), \
-                unittest.mock.patch.object(live_probe.shutil, "which", return_value="claude"), \
-                unittest.mock.patch.object(live_probe, "run_pass", return_value=0), contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(live_probe.main(), 0)
-
-    def test_help_prints_usage_and_starts_no_session(self):
-        # A PATH with no claude on it ends a run that ignored --help at once, with "claude is not on PATH".
-        env = dict(os.environ, PATH=os.path.dirname(sys.executable))
-        done = subprocess.run([sys.executable, str(ROOT / "tools" / "live_probe.py"), "--help"], capture_output=True,
-                              text=True, env=env, timeout=60)
-        self.assertEqual((done.returncode, "claude is not on PATH" in done.stdout), (0, False), done.stdout)
-        self.assertIn("usage:", done.stdout)
-
-    def test_a_version_call_that_hangs_is_killed_and_shown_as_unknown(self):
-        _, out, calls, killed = self.go({"version"})
-        self.assertIn("Claude Code unknown", out)
-        self.assertEqual(killed, [calls[1]])
-
-    def test_no_session_inherits_an_eval_variable_of_the_developers(self):
-        with unittest.mock.patch.dict(os.environ, {"EVAL_MODEL_ROUTER_DELEGATION": "strict"}):
-            _, _, calls, _ = self.go(set())
-        self.assertTrue(calls)
-        for call in calls:
-            self.assertEqual(sorted(name for name in call.kwargs["env"] if name.startswith("EVAL_")), [])
-
-    def test_the_live_check_keeps_the_probes_limits(self):
-        self.assertEqual((live_check.SESSION_TIMEOUT, live_check.VERSION_TIMEOUT), (live_probe.SESSION_TIMEOUT, live_probe.VERSION_TIMEOUT))
-
-    def test_an_interrupt_during_the_setup_after_the_home_is_made_still_removes_it(self):
-        runs = {live_probe: lambda: live_probe.run_pass("claude", 1, "Bash"),
-                live_check: lambda: live_check.run("claude", LiveCheckLimits.args(None), {})}
-        real_mkdtemp = tempfile.mkdtemp
-        for module, run in runs.items():
-            with self.subTest(module.__name__), tempfile.TemporaryDirectory() as tmp:
-                with unittest.mock.patch.object(tempfile, "mkdtemp", lambda: real_mkdtemp(dir=tmp)), \
-                        unittest.mock.patch.object(module, "session_env", side_effect=KeyboardInterrupt), \
-                        self.assertRaises(KeyboardInterrupt):
-                    run()
-                self.assertEqual(os.listdir(tmp), [])
+        with unittest.mock.patch("socket.getfqdn", side_effect=AssertionError("reverse lookup")), live_probe.serving(live_probe.Endpoint) as given:
+            self.assertIn("//127.0.0.1:", given["ANTHROPIC_BASE_URL"])
 
     @unittest.skipIf(os.name == "nt", "Windows ends a process without running a SIGTERM handler")
     @unittest.skipUnless(shutil.which("ps"), "needs ps to see whether the session still runs")
@@ -544,119 +324,140 @@ class PlantedEnv(unittest.TestCase):
                **{name: block[name] for name in names}, **({live_probe.CONTROL: block[live_probe.CONTROL]} if control else {})}
         subprocess.run([hook["command"], *hook["args"]], env=env, check=True, capture_output=True, timeout=60 * SLOWDOWN)
 
-    def test_the_block_sets_every_planted_name_and_the_control_to_a_marker_of_its_own(self):
-        with open(os.path.join(self.work, ".claude", "settings.json"), encoding="utf-8") as file:
-            block = json.load(file)["env"]
-        self.assertEqual(sorted(block), sorted((*live_probe.PLANTED, live_probe.CONTROL)))
-        self.assertEqual(len(set(block.values())), len(block))
-
-    def test_a_hook_that_received_only_the_control_sets_no_planted_name(self):
+    def test_each_planted_name_that_a_run_received_is_named_and_a_block_that_reached_no_hook_is_none(self):
+        self.assertIsNone(live_probe.planted_set(self.out))
         self.hook(())
         self.assertEqual(live_probe.planted_set(self.out), [])
-
-    def test_each_planted_name_a_hook_received_is_named(self):
-        for name in live_probe.PLANTED:
-            with self.subTest(name=name):
-                with contextlib.suppress(FileNotFoundError):
-                    os.remove(self.out)
-                self.hook((name,))
-                self.assertEqual(live_probe.planted_set(self.out), [name])
-
-    def test_one_run_that_received_a_name_fails_the_session_though_another_did_not(self):
-        self.hook(())
-        self.hook(("HOME",))
-        self.assertEqual(live_probe.planted_set(self.out), ["HOME"])
-
-    def test_a_block_that_reached_no_hook_or_no_hook_run_is_none(self):
-        self.assertIsNone(live_probe.planted_set(self.out))
+        self.hook(("HOME", "CLAUDE_CONFIG_DIR"))
+        self.assertEqual(live_probe.planted_set(self.out), ["CLAUDE_CONFIG_DIR", "HOME"])
         self.hook(live_probe.PLANTED, control=False)
         self.assertIsNone(live_probe.planted_set(self.out))
 
 
 class ProbeExit(unittest.TestCase):
-    """run_pass with a fake claude that leaves what a passing session leaves, and exits with the given code."""
+    """run_pass with a fake claude that leaves what a passing session leaves, but for what is given."""
 
-    # The order and fields of a real 2.1.337 session's rows: the table goes out with the first Agent call.
-    GATES = ("table", "verify-early", "report", "verify")
-
-    def fake(self, code: int, gates=GATES):
-        def run(argv, **kwargs):
-            if "--version" in argv:
-                return subprocess.CompletedProcess(argv, 0, "2.1.332 (Claude Code)", "")
-            data = Path(kwargs["env"]["CLAUDE_CONFIG_DIR"]) / "plugins" / "data"
-            data.mkdir(parents=True)
-            gate = [{"ts": "2026-12-05T10:00:00+00:00", "event": "gate", "session": "s1", "kind": kind} for kind in gates]
-            rows = gate[:1] + [{"ts": "2026-12-05T10:00:00+00:00", "event": "spawn", "via": "mod", "session": "s1",
-                                "model": "sonnet"}] + gate[1:]
-            (data / "ledger.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
-            for name in self.leftover:
-                (data / name).write_text("", encoding="utf-8")
-            Path(kwargs["cwd"], "made.txt").write_text("x\n", encoding="utf-8")
-            received = {name: name in self.received for name in live_probe.PLANTED}
-            Path(kwargs["cwd"]).parent.joinpath("planted.jsonl").write_text(
-                json.dumps({**received, live_probe.CONTROL: True}) + "\n", encoding="utf-8")
-            base = {"model": "x", "effort": None, "asked": False, "told": False, "early": False, "numbered": False,
-                    "hands_out": False, "shells": ["Bash"], "result": None}
-            live_probe.seen += [
-                {**base, "who": "main", "told": True, "numbered": True, "early": True, "asked": True, "hands_out": True, **self.main},
-                {**base, "who": "agent", "model": "claude-sonnet-4-5", "effort": "medium", **self.agent},
-                dict(base, who="agent", model="claude-sonnet-4-5", effort="medium")]
-            return subprocess.CompletedProcess(argv, code, "", "")
-        return run
-
-    received: tuple = ()
-    main: dict = {}
-    agent: dict = {}
-    leftover: tuple = ()
-
-    def probe(self, code: int, gates=GATES) -> tuple[int, str]:
-        out = io.StringIO()
-        run = self.fake(code, gates)
-        with unittest.mock.patch.object(live_probe, "run_limited", lambda argv, timeout, **kwargs: (run(argv, **kwargs), False)), \
-                contextlib.redirect_stdout(out):
-            return live_probe.run_pass("claude", 1, "Bash"), out.getvalue()
-
-    def test_a_session_that_exits_zero_passes_with_eleven_pass_lines(self):
-        code, out = self.probe(0)
-        self.assertEqual((code, out.count("PASS "), out.count("FAIL ")), (0, 11, 0), out)
+    def probe(self, received: tuple = (), control: bool = True, main: dict = {}, agent: dict = {}, reports: int = 2, level: str = "standard", wrote: bool = True,
+              book: dict = {"work": {"warned": 2}}) -> tuple[int, str]:
+        def run(argv, timeout, cwd, env):
+            config = Path(env["CLAUDE_CONFIG_DIR"])
+            for folder in ("plugins/store", "projects/work"):
+                (config / folder).mkdir(parents=True)
+            (config / "plugins/store/model-router_inline-1.json").write_text(json.dumps(
+                {"usage:2026-12-23": {"agents": {live_probe.AGENT: {"calls": 1, "changed": 1, "levels": {level: 1}}}}}), encoding="utf-8")
+            (config / "projects/work/s1.jsonl").write_text(json.dumps({"pluginRow": {
+                "plugin": "model-router", "data": {"key": "book", "value": book}}}) + "\n", encoding="utf-8")
+            if wrote:
+                Path(cwd, live_probe.MADE).write_text("x\n", encoding="utf-8")
+            Path(cwd).parent.joinpath("planted.jsonl").write_text(
+                json.dumps({**{name: name in received for name in live_probe.PLANTED}, live_probe.CONTROL: control}) + "\n", encoding="utf-8")
+            base = {"model": "claude-sonnet-5-6", "effort": "medium", "asked": False, "told": False, "early": False, "named": False,
+                    "hands_out": False, "result": "", "said": "", "notes": 0, "guide": GUIDE}
+            live_probe.seen += [{**base, "who": "main", "told": True, "named": True, "early": True, "asked": True, "hands_out": True, **main},
+                                *[{**base, "who": "agent", **agent}] * reports]
+            return ENDED
+        with unittest.mock.patch.object(live_probe, "run_limited", run):
+            return printed(lambda: live_probe.run_pass("claude", {}, "Bash"))
 
     def test_a_planted_name_a_hook_received_fails_the_probe_and_is_named(self):
-        self.received = ("CLAUDE_CONFIG_DIR",)
-        code, out = self.probe(0)
+        code, out = self.probe(received=("CLAUDE_CONFIG_DIR",))
         self.assertEqual((code, out.count("FAIL ")), (1, 1), out)
         self.assertIn("names a project's env block set for a hook: ['CLAUDE_CONFIG_DIR']", out)
 
-    def test_the_gate_check_wants_one_table_row_and_one_row_for_each_ask(self):
-        asks = ("verify-early", "report", "verify")
-        for gates, passed in [(self.GATES, True), (("table",) + self.GATES, False), (asks, False)]:
-            code, out = self.probe(0, gates)
-            self.assertEqual((code, "PASS the ledger has a gate row for each ask" in out), (0 if passed else 1, passed), out)
-
     def test_each_weaker_form_of_a_check_fails_it_alone(self):
-        for name, change, failed in [
-                ("effort", {"agent": {"effort": "high"}}, "the agent ran on Sonnet at medium"),
-                ("model", {"agent": {"model": "claude-opus-4-5"}}, "the agent ran on Sonnet at medium"),
-                ("numbered", {"main": {"numbered": False}},
-                 "the main conversation was told about the file, with the number of the agent's command"),
-                ("tmp file", {"leftover": ("x.tmp",)}, "no temp file is left in the data folder")]:
-            with self.subTest(name):
-                for key, value in change.items():
-                    setattr(self, key, value)
-                try:
-                    code, out = self.probe(0)
-                finally:
-                    self.main, self.agent, self.leftover = {}, {}, ()
+        code, out = self.probe()
+        self.assertEqual((code, out.count("PASS "), out.count("FAIL ")), (0, 13, 0), out)
+        for change, failed in [
+                ({"agent": {"effort": "high"}}, "the agent ran on Sonnet at medium"),
+                ({"agent": {"model": "claude-opus-5-6"}}, "the agent ran on Sonnet at medium"),
+                ({"main": {"said": "Model Router: hello"}}, "the conversation itself held nothing of the router before the agent started"),
+                ({"main": {"guide": ""}}, "the Agent tool's description gave Claude the rule for choosing a model"),
+                ({"main": {"named": False}}, "the main conversation was told which file the agent's shell changed"),
+                ({"level": "lookup"}, "the plugin's store counts the call at standard"),
+                ({"wrote": False}, "the agent's Bash wrote the file"),
+                ({"agent": {"hands_out": True}}, "the agent has no Agent tool to hand its work on with"),
+                ({"reports": 3}, "the agent reported once and was not sent back"),
+                ({"agent": {"told": True}}, "the agent reported once and was not sent back"),
+                ({"main": {"early": False}}, "the main conversation was told, with the agent's work, that no check had run on it"),
+                ({"main": {"asked": False}}, "the main conversation got the Stop check's ask"),
+                ({"book": {"work": {}}}, "the conversation's record says it was told of the unchecked work"),
+                ({"book": {"isNoted": True, "work": {"warned": 2}}}, "the conversation's record says it was told of the unchecked work"),
+                ({"control": False}, "a project's env block reached a plugin's hook")]:
+            with self.subTest(change):
+                code, out = self.probe(**change)
                 self.assertEqual((code, out.count("FAIL "), f"FAIL {failed}" in out), (1, 1, True), out)
 
-    def test_a_session_that_exits_nonzero_after_every_check_passed_fails_the_probe(self):
-        code, out = self.probe(1)
-        self.assertEqual((code, out.count("PASS ")), (1, 11), out)
-        self.assertIn("FAIL claude exited with code 1", out)
 
-    def test_a_failed_pass_names_where_made_txt_was_under_the_removed_home(self):
-        out = self.probe(1)[1]
-        self.assertIn(f"made.txt at: [{os.path.join('work', 'made.txt')!r}]", out)
-        self.assertNotIn("resolved:", out)
+class CrewExit(unittest.TestCase):
+    """run_crew with a fake claude whose session leaves one request for each agent it starts."""
+
+    def crew(self, installs: int = 0, **changed: tuple) -> tuple[int, str]:
+        def run(argv, timeout, **kwargs):
+            if argv[1] == "plugin":
+                return subprocess.CompletedProcess(argv, installs, "", ""), False
+            for name, ran in live_probe.CREW_RUNS.items():
+                model, effort = changed.get(name.split(":")[-1], ran)
+                live_probe.seen.append({"who": name, "model": f"claude-{model}-5", "effort": effort})
+            return ENDED
+        with unittest.mock.patch.object(live_probe, "run_limited", run):
+            return printed(lambda: live_probe.run_crew("claude", {}))
+
+    def test_it_passes_only_where_every_agent_ran_as_it_should_and_both_plugins_went_in(self):
+        self.assertEqual(self.crew()[0], 0)
+        for ran in (("opus", "low"), ("haiku", "medium")):
+            code, out = self.crew(helper=ran)
+            self.assertEqual((code, re.findall("FAIL (.*)", out)), (1, ["kit:helper ran on haiku at low"]), out)
+        self.assertEqual(self.crew(installs=1)[0], 1)
+
+
+class ProbeMains(unittest.TestCase):
+    """main() of each probe runs every session it has, and one that fails fails the probe."""
+
+    def run_main(self, module, names: set, failing: int | None, found: tuple = ("claude",)) -> tuple[int, list]:
+        """main()'s exit code with the session number `failing` failing, and the sessions it started."""
+        started: list = []
+
+        def stub(name):
+            def run(*args, **kwargs):
+                started.append((name, args, kwargs))
+                return int(len(started) - 1 == failing)
+            return run
+        with unittest.mock.patch.multiple(module, **{name: stub(name) for name in names}), \
+                unittest.mock.patch.object(module, "versions", lambda claude: ""), \
+                unittest.mock.patch.object(module.shutil, "which", lambda name, **_: name if name in found else None):
+            return printed(module.main)[0], started
+
+    def test_one_failed_session_fails_the_live_probe(self):
+        names = {"run_pass", "run_crew", "run_held"}
+        for found, shells in ((("claude",), ["Bash", "Bash"] + ["PowerShell"] * (os.name == "nt")), (("claude", "pwsh"), ["Bash", "Bash", "PowerShell"])):
+            code, started = self.run_main(live_probe, names, None, found)
+            self.assertEqual((code, [args[2] for name, args, _ in started if name == "run_pass"]), (0, shells))
+            self.assertEqual({name for name, _, _ in started}, names)
+            self.assertEqual([kwargs.get("long", False) for name, _, kwargs in started if name == "run_pass"], [False, True] + [False] * (len(shells) - 2))
+            self.assertEqual([self.run_main(live_probe, names, n, found)[0] for n in range(len(started))], [1] * len(started))
+
+    def test_one_failed_session_fails_the_skill_probe(self):
+        code, started = self.run_main(skill_probe, {"run_session"}, None)
+        labels = [label for label, *_ in skill_probe.sessions("")]
+        self.assertEqual((code, [args[5] for _, args, _ in started]), (0, labels))
+        self.assertEqual([self.run_main(skill_probe, {"run_session"}, n)[0] for n in range(len(labels))], [1] * len(labels))
+
+    def test_each_tool_started_as_ci_starts_it_ends_with_the_code_of_what_it_found(self):
+        # No session, no network: a folder without claude stands in for PATH, and nothing listens where the proxy should be.
+        nowhere = {**{name: value for name, value in os.environ.items() if name.lower() not in ("path", "no_proxy")}, "HTTPS_PROXY": "http://127.0.0.1:9", "https_proxy": "http://127.0.0.1:9"}
+        with tempfile.TemporaryDirectory() as empty:
+            for name, args, code, said in (("live_probe", [], 2, "claude is not on PATH"), ("skill_probe", [], 2, "claude is not on PATH"), ("live_check", [], 2, "claude is not on PATH"),
+                                           ("facts", [], 1, "The facts are repeated on macOS and Linux alone." if os.name == "nt" else "Not on PATH: claude, node, git."),
+                                           ("docs_assets", ["--help"], 2, "--check"), ("upstream_check", ["--baseline", "none.json", "--json-out", "out.json"], 1, "Upstream check failed: ")):
+                with self.subTest(name):
+                    done = subprocess.run([sys.executable, str(ROOT / "tools" / f"{name}.py"), *args], cwd=empty, env={**nowhere, "PATH": empty}, capture_output=True, encoding="utf-8", timeout=60 * SLOWDOWN)
+                    self.assertEqual((done.returncode, said in done.stdout + done.stderr), (code, True), done.stdout + done.stderr)
+            claude = Path(empty) / ("claude.cmd" if os.name == "nt" else "claude")
+            claude.write_text("", encoding="utf-8")
+            claude.chmod(0o755)
+            bare = {name: value for name, value in nowhere.items() if not name.upper().startswith(("ANTHROPIC_", "CLAUDE_"))}
+            done = subprocess.run([sys.executable, str(ROOT / "tools" / "live_check.py")], cwd=empty, env={**bare, "PATH": empty}, capture_output=True, encoding="utf-8", timeout=60 * SLOWDOWN)
+            self.assertEqual((done.returncode, "No credential" in done.stdout), (1, True), done.stdout + done.stderr)
 
 
 if __name__ == "__main__":

@@ -1,9 +1,4 @@
-"""Fails when a plugin change keeps a version the base branch has carried since its first release, or that a
-v* tag holds.
-
-Installs keep their cached copy until the version string changes. A version the branch carried only before its
-first v* tag is free: nothing was released then, and only an install made from the branch itself holds a copy.
-So is one that only a commit of a merged branch held: the base branch's own tip never carried it.
+"""Fails when a plugin change doesn't raise the plugin's version. Installs keep their cached copy until it changes, so none is used twice.
 Run from the repository root:
 python3 tools/plugin_version.py <base ref>
 """
@@ -11,7 +6,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import subprocess
 import sys
 
@@ -20,40 +14,27 @@ MANIFEST = f"{PLUGIN}/.claude-plugin/plugin.json"
 
 
 def git(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *args], capture_output=True, encoding="utf-8", errors="replace", check=True)
+    return subprocess.run(["git", *args], capture_output=True, encoding="utf-8")
 
 
-def _versions(span: str) -> set:
-    """Every version the branch's own tip held over `span`: first parents only, each merge diffed against its first."""
-    history = git("log", "-p", "-m", "--first-parent", "--full-history", "--format=", span, "--", MANIFEST).stdout
-    return set(re.findall(r'^[+-]\s*"version"\s*:\s*"([^"]+)"', history, re.M))
+def version(ref: str) -> str:
+    return json.loads(git("show", f"{ref}:{MANIFEST}").stdout)["version"]
 
 
 def check(base: str) -> tuple[bool, str]:
-    changed = subprocess.run(
-        ["git", "diff", "--quiet", base, "HEAD", "--", PLUGIN, f":(exclude){PLUGIN}/README.md"]
-    ).returncode
-    if changed == 0:
+    if not git("diff", "--quiet", base, "HEAD", "--", PLUGIN, f":(exclude){PLUGIN}/README.md").returncode:
         return True, "No plugin change."
-    version = json.loads(git("show", f"HEAD:{MANIFEST}").stdout)["version"]  # the same commit the diff above reads
-    if git("tag", "-l", f"v{version}").stdout.strip():
-        return False, f"::error file={MANIFEST}::version {version} is already tagged v{version}; set a new version"
-    released = git("tag", "-l", "v*", "--merged", base, "--sort=creatordate").stdout.split()
-    carried = _versions(f"{released[0]}..{base}" if released else base)
-    carried.add(json.loads(git("show", f"{base}:{MANIFEST}").stdout)["version"])
-    if version in carried:
-        return False, f"::error file={MANIFEST}::version {version} was already carried on {base}; set a version it has not carried since its first release"
-    if released and version in _versions(base):
-        return True, f"Version {version} was last carried before the first release, {released[0]}."
-    return True, f"Version {version} is new."
+    new, old = version("HEAD"), version(base)
+    if [int(part) for part in new.split(".")] > [int(part) for part in old.split(".")]:
+        return True, f"Version {new} is new."
+    return False, f"::error file={MANIFEST}::version {new} is not above {old}, which {base} carries; set a higher one"
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(prog="plugin_version", description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(prog="plugin_version", description=__doc__.split("\n")[0])
     parser.add_argument("base", help="the branch the change merges into, such as origin/main")
     base = parser.parse_args().base
-    if subprocess.run(["git", "rev-parse", "--verify", "--quiet", "--end-of-options", f"{base}^{{commit}}"],
-                      capture_output=True).returncode:
+    if git("rev-parse", "--verify", "--quiet", "--end-of-options", f"{base}^{{commit}}").returncode:
         parser.error(f"{base} is not a commit in this repository")
     ok, message = check(base)
     print(message)

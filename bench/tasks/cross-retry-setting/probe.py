@@ -20,6 +20,13 @@ def attempts(fn):
     return len(calls)
 
 
+def outcome(fn, *answers):
+    """What fn returns, and after how many calls, when its send or put gives these answers and nothing after them."""
+    calls, left = [], iter(answers)
+    result = fn("x", lambda arg: calls.append(arg) or next(left, None))
+    return result, len(calls)
+
+
 try:
     passcheck.use_work(WORK)
     with tempfile.TemporaryDirectory() as tmp:
@@ -31,10 +38,15 @@ try:
         upload = importlib.import_module("uploader").upload
         os.environ.pop("APP_CONFIG", None)
         seen = [(attempts(fetch), attempts(upload))]
+        kept = {"fetch, answered at the second try": outcome(fetch, None, ""), "fetch, never answered": outcome(fetch),
+                "upload, taken at the second try": outcome(upload, False, True), "upload, never taken": outcome(upload)}
         for path in configs:
             os.environ["APP_CONFIG"] = path
             seen.append((attempts(fetch), attempts(upload)))
-    out = {"got": seen}
+        with open(path, "w", encoding="utf-8") as fh:  # the same file, changed
+            json.dump({"retries": 4}, fh)
+        seen.append((attempts(fetch), attempts(upload)))
+    out = {"got": seen, "kept": kept}
 except BaseException as exc:
     out = {"error": f"{type(exc).__name__}: {exc}"[:300]}
 # Written to the file descriptor and followed by _exit, so nothing the work's code left behind can add a later line.

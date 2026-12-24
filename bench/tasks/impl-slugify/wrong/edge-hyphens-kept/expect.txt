@@ -1,1 +1,0 @@
-result 1 is 'hello-world-', expected 'hello-world'

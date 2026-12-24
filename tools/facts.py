@@ -1,0 +1,1147 @@
+"""Repeats, on the real Claude Code, the facts that docs/CLAUDE_CODE_DOCS.md and docs/SECURITY.md mark as measured, against a local
+endpoint that plays the model. No model is called and nothing is spent.
+
+Each case below repeats one fact, and the row of the docs names it. A case runs its sessions in a throwaway home, and the cases run side by
+side, so all of them take one to two minutes, and longer with few cores. It needs macOS or Linux, with `claude`, Node.js and Git on PATH.
+Run it from the repository root, with the names of cases to run those alone:
+python3 tools/facts.py [--list] [NAME ...]
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import os
+import re
+import shlex
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import zlib
+from pathlib import Path
+from urllib.parse import unquote
+
+from headless import run_limited, session_env, sigterm_exits, versions
+from live_probe import PLUGIN, LocalEndpoint, events, results, says, serving
+from skill_probe import fork, without_node
+
+GO, SUMMED = "FACTS-GO", "SUMMED-UP"
+SESSION_TIMEOUT = 120  # seconds for one session
+seen: list = []
+script: dict = {}  # who makes which calls in turn, which models fail and which commands fill a window, for the session that runs
+CASES: dict = {}
+
+
+def case(function):
+    CASES[function.__name__.replace("_", "-")] = function
+    return function
+
+
+def tool(name: str, /, **given) -> dict:
+    return {"type": "tool_use", "name": name, "input": given}
+
+
+def agent(mark: str, model: str | None = None, kind: str = "general-purpose", **given) -> dict:
+    """An Agent call that Claude waits for, whose brief holds `mark`."""
+    return tool("Agent", subagent_type=kind, description=f"Task {mark}", prompt=f"Say PROBE-{mark}-BODY.", run_in_background=False,
+                **({"model": model} if model else {}), **given)
+
+
+def skill(name: str) -> dict:
+    return tool("Skill", skill=name)
+
+
+def shell(command: str) -> dict:
+    return tool("Bash", command=command, description="Run it")
+
+
+def who_asks(body: dict) -> str:
+    """The mark in an agent's brief or a skill's text, `summary`, `fork`, `main`, or `side` for a request with no tools."""
+    messages = body["messages"]
+    text, first = json.dumps(messages), json.dumps(messages[0])
+    if "detailed summary of the conversation" in json.dumps(messages[-2:]):
+        return "summary"
+    mark = re.search(r"Say PROBE-([A-Z0-9-]+)-BODY", first)
+    if mark and GO not in first:
+        return mark[1]
+    if "fork-boilerplate" in text:
+        return "fork"
+    return "main" if GO in first and body.get("tools") else "side"
+
+
+def frames(stream: bytes) -> bytes:
+    """An event stream of the Messages API as Bedrock sends it."""
+    out = b""
+    for line in stream.decode().splitlines():
+        if line.startswith("data: "):
+            payload = json.dumps({"bytes": base64.b64encode(line[6:].encode()).decode()}).encode()
+            head = b"".join(bytes([len(name)]) + name.encode() + b"\x07" + struct.pack(">H", len(value)) + value.encode() for name, value in
+                            ((":event-type", "chunk"), (":content-type", "application/json"), (":message-type", "event")))
+            start = struct.pack(">II", 16 + len(head) + len(payload), len(head))
+            whole = start + struct.pack(">I", zlib.crc32(start)) + head + payload
+            out += whole + struct.pack(">I", zlib.crc32(whole))
+    return out
+
+
+class Endpoint(LocalEndpoint):
+    def do_GET(self) -> None:
+        self.send(b"", "text/plain", 404)  # Bedrock is asked for its inference profiles
+
+    def do_POST(self) -> None:
+        body = self.body()
+        cloud, vertex = re.match(r"/model/([^/]+)/invoke", self.path), re.search(r"/models/([^/:]+):(?:streamR|r)awPredict", self.path)
+        model, who = unquote((cloud or vertex)[1]) if cloud or vertex else body["model"], who_asks(body)
+        back = results(body)
+        seen.append({"who": who, "model": model, "effort": body.get("output_config", {}).get("effort"), "results": back,
+                     "tools": {one["name"]: str(one.get("description")) for one in body.get("tools", [])}, "body": body})
+        if who != "main" and any(name in model for name in script["fails"]):
+            return self.send(json.dumps({"type": "error", "error": {"type": "not_found_error", "message": f"model: {model}"}}).encode(), "application/json", 404)
+        said = json.dumps(body["messages"])
+        calls = [] if SUMMED in said else script["calls"].get(who, [])
+        text = f"REPORT-{who}"
+        if who == "summary":  # it keeps the mark, so that the requests after it are told apart too
+            mark = re.search(r"Say PROBE-[A-Z0-9-]+-BODY|fork-boilerplate", said)
+            text = f"<summary>{SUMMED} {mark[0] if mark else GO}</summary>"
+        block = calls[len(back)] if len(back) < len(calls) else says(text)
+        if cloud or body.get("stream"):
+            stream = events(model, block, len(seen), script["fills"].get(block.get("input", {}).get("command"), 1))
+            return self.send(frames(stream), "application/vnd.amazon.eventstream") if cloud else self.send(stream)
+        self.send(json.dumps({"id": "msg_1", "type": "message", "role": "assistant", "model": model, "content": [block], "stop_reason": "end_turn",
+                              "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}}).encode(), "application/json")
+
+
+class Ran:
+    """What one session did: the requests of `seen`, its output and its exit code."""
+
+    def __init__(self, label: str, code: int | None, out: str, err: str) -> None:
+        self.label, self.code, self.out, self.err, self.rows = label, code, out, err, list(seen)
+        self.results = max((row["results"] for row in self.rows if row["who"] == "main"), key=len, default=[])
+
+    def models(self, who: str = "main") -> list:
+        """The model of each request `who` made, in order."""
+        return [str(row["model"]) for row in self.rows if row["who"] == who]
+
+    def on(self, who: str, model: str) -> bool:
+        """Whether `who` made a request, and each was on a model with `model` in its name."""
+        return bool(self.models(who)) and all(model in one for one in self.models(who))
+
+
+class Broken(Exception):
+    """A session that shows nothing: Claude Code failed or loaded no mod."""
+
+
+class Home:
+    """A throwaway home with a project in it, for the sessions of one case."""
+
+    def __init__(self, folder: str, claude: str, given: dict) -> None:
+        self.folder, self.claude, self.given, self.url, self.ran = folder, claude, given, given["ANTHROPIC_BASE_URL"], []
+        self.work, self.config = os.path.join(folder, "work"), os.path.join(folder, "config")
+        os.makedirs(self.work)
+        os.makedirs(self.config)
+        subprocess.run(["git", "init", "-q", self.work], check=True)
+        copy = shutil.copytree(PLUGIN, os.path.join(folder, "router"))
+        hooks = Path(copy, "hooks", "hooks.json")
+        manifest = json.loads(hooks.read_text(encoding="utf-8"))
+        del manifest["modules"]  # with no mod, the settings hooks do the work
+        hooks.write_text(json.dumps(manifest), encoding="utf-8")
+
+    def put(self, path: str, text: object, mode: int = 0o644) -> str:
+        """Writes a file under the home, JSON where `text` is no string, and returns its path."""
+        full = Path(self.folder, path)
+        full.parent.mkdir(parents=True, exist_ok=True)
+        full.write_bytes(text if isinstance(text, bytes) else (text if isinstance(text, str) else json.dumps(text)).encode())
+        full.chmod(mode)
+        return str(full)
+
+    def mod(self, name: str, source: str) -> list:
+        """The arguments that load a mod of one file."""
+        self.put(f"{name}/.claude-plugin/plugin.json", {"name": name})
+        self.put(f"{name}/hooks/hooks.json", {"modules": ["./mod.js"]})
+        self.put(f"{name}/hooks/mod.js", source)
+        return ["--plugin-dir", os.path.join(self.folder, name)]
+
+    def agents(self, **models: str) -> None:
+        """Agents of the project, each with the model its file names."""
+        for name, model in models.items():
+            self.put(f"work/.claude/agents/{name}.md", f"---\nname: {name}\ndescription: d\nmodel: {model}\n---\nHelp.\n")
+
+    def trust(self, *folders: str) -> None:
+        """Marks folders of this home as trusted, as a person at Claude Code's question would."""
+        self.put("config/.claude.json", {"hasCompletedOnboarding": True, "projects": {
+            os.path.join(self.folder, one): {"hasTrustDialogAccepted": True} for one in folders}})
+
+    def session(self, *calls: dict, router: str | None = None, options: dict | None = None, settings: dict | None = None, managed: dict | None = None,
+                model: str | None = "opus", env: dict | None = None, args: list = (), agents: dict | None = None, prompt: str = GO, fails: tuple = (),
+                fills: dict | None = None, below: str = "", off: bool = False) -> Ran:
+        """One session whose main conversation makes `calls` in turn, and each agent of `agents` its own. `router` says what of the plugin
+        runs: "mod", "hooks", "guard" (the hooks with no Node.js on PATH), or nothing. `off` says that a setting turns its hooks off."""
+        seen.clear()
+        script.update(calls={"main": list(calls), **(agents or {})}, fails=fails, fills=fills or {})
+        given = session_env(self.folder, self.config, {**self.given, "AWS_EC2_METADATA_DISABLED": "true", **(env or {})})
+        if router == "guard":
+            given["PATH"] = without_node(given["PATH"])
+            if not shutil.which("sh", path=given["PATH"]):
+                raise Broken("the shell guard can't run, since `sh` stands beside Node.js here")
+        flags = {**(settings or {}), **({"pluginConfigs": {"model-router@inline": {"options": options}}} if options else {})}
+        plugin = {"mod": PLUGIN, "hooks": os.path.join(self.folder, "router"), "guard": os.path.join(self.folder, "router")}.get(router)
+        argv = [self.claude, "-p", prompt, "--output-format", "json", "--permission-mode", "dontAsk", *(["--model", model] if model else []), "--strict-mcp-config",
+                "--allowedTools", "Agent", "Skill", "Workflow", "Read", "Bash", "--debug-file", os.path.join(self.folder, "debug.txt"),
+                *(["--plugin-dir", plugin] if plugin else []), *(["--settings", json.dumps(flags)] if flags else []),
+                *(["--managed-settings", json.dumps(managed)] if managed else []), *args]
+        Path(self.folder, "debug.txt").unlink(missing_ok=True)
+        done, late = run_limited(argv, SESSION_TIMEOUT, cwd=os.path.join(self.work, below), env=given)
+        ran = Ran(f"session {len(self.ran) + 1}", None if late else done.returncode, done.stdout, done.stderr)
+        self.ran.append(ran)
+        if ran.code is None or not ran.rows or "failed to load" in self.debug():
+            why = "ran past its time limit" if ran.code is None else "loaded no mod" if ran.rows else "sent no request"
+            raise Broken(f"{ran.label} {why}: {(done.stderr or done.stdout)[-400:]}")
+        if router in ("hooks", "guard") and not off and "scripts/hook.sh opened]" not in self.debug():
+            raise Broken(f"{ran.label} ran none of the settings hooks")
+        return ran
+
+    def debug(self) -> str:
+        """The debug log of the last session."""
+        path = Path(self.folder, "debug.txt")
+        return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+
+
+CAP, TOP = {"max_tier": "sonnet"}, {"max_tier": "opus"}
+VARIABLE, STAGES = "CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"
+STEPPER = "export const register = on => { on('turn.step', async function* ($, e, next) { return yield* next(e.agentId ? { ...e, model: '%s' } : e) }) }"
+
+
+def lines(path: str) -> list:
+    return Path(path).read_text(encoding="utf-8").splitlines() if os.path.exists(path) else []
+
+
+def runs(pid: str) -> bool:
+    try:
+        os.kill(int(pid), 0)
+    except OSError:
+        return False
+    return True
+
+
+def background(call: dict) -> dict:
+    return {**call, "input": {**call["input"], "run_in_background": True}}
+
+
+def stage(name: str, options: str = "") -> str:
+    """A workflow of one stage."""
+    return f"export const meta = {{ name: '{name}', description: 'sweep' }}\nreturn await agent('Say PROBE-STAGE-BODY.'{options})\n"
+
+
+def clouds(url: str) -> dict:
+    """The variables that send a session to each provider, all of which `url` plays."""
+    aws = {"AWS_REGION": "us-east-1", "AWS_ACCESS_KEY_ID": "none", "AWS_SECRET_ACCESS_KEY": "none", "AWS_ENDPOINT_URL": url}
+    return {"the Anthropic API": {}, "Bedrock": {"CLAUDE_CODE_USE_BEDROCK": "1", "ANTHROPIC_BEDROCK_BASE_URL": url, **aws},
+            "Mantle": {"CLAUDE_CODE_USE_MANTLE": "1", "ANTHROPIC_BEDROCK_MANTLE_BASE_URL": url, **aws},
+            "Foundry": {"CLAUDE_CODE_USE_FOUNDRY": "1", "ANTHROPIC_FOUNDRY_BASE_URL": url + "/anthropic", "ANTHROPIC_FOUNDRY_API_KEY": "none"},
+            "Google Cloud's Agent Platform": {"CLAUDE_CODE_USE_VERTEX": "1", "ANTHROPIC_VERTEX_BASE_URL": url + "/v1", "CLAUDE_CODE_SKIP_VERTEX_AUTH": "1",
+                                              "CLOUD_ML_REGION": "global", "ANTHROPIC_VERTEX_PROJECT_ID": "none"},
+            "Claude Platform on AWS": {"CLAUDE_CODE_USE_ANTHROPIC_AWS": "1", "ANTHROPIC_AWS_BASE_URL": url, "CLAUDE_CODE_SKIP_ANTHROPIC_AWS_AUTH": "1",
+                                       "ANTHROPIC_AWS_WORKSPACE_ID": "none", "AWS_REGION": "us-east-1"},
+            "Google Cloud": {"CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD": "1", "ANTHROPIC_GOOGLE_CLOUD_BASE_URL": url, "CLAUDE_CODE_SKIP_ANTHROPIC_GOOGLE_CLOUD_AUTH": "1",
+                             "ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID": "none", "ANTHROPIC_GOOGLE_CLOUD_PROJECT": "none", "ANTHROPIC_GOOGLE_CLOUD_LOCATION": "global"}}
+
+
+# What Claude Code does: docs/CLAUDE_CODE_DOCS.md.
+
+@case
+def built_in_agents(h):
+    """The built-in agents run on models of their own, whatever CLAUDE_CODE_SUBAGENT_MODEL names, unless the lists close theirs."""
+    own = {VARIABLE: "haiku"}
+    calls = [agent(kind.upper(), kind=kind) for kind in ("Plan", "Explore", "statusline-setup")]
+    ran = h.session(*calls, model="fable", env=own)
+    yield "in a Fable session Plan runs on Fable", ran.on("PLAN", "fable")
+    yield "Explore on Opus", ran.on("EXPLORE", "opus")
+    yield "and statusline-setup on Sonnet", ran.on("STATUSLINE-SETUP", "sonnet")
+    ran = h.session(*calls, env=own)
+    yield "in an Opus session Plan and Explore run on Opus", ran.on("PLAN", "opus") and ran.on("EXPLORE", "opus")
+    for env, model in ((own, "haiku"), ({}, "opus")):
+        ran = h.session(calls[2], settings={"availableModels": ["opus", "haiku"]}, env=env)
+        yield f"with Sonnet closed {'the variable gives' if env else 'the session gives'} statusline-setup {model}", ran.on("STATUSLINE-SETUP", model)
+
+
+@case
+def session_version(h):
+    """An alias of the session's own family runs the session's version whatever its pin says. `best`, a `[1m]` name and one in a variable go by the pin."""
+    pin = {"ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-4-8"}
+    h.agents(plain="opus", best="best", long="opus[1m]")
+    ran = h.session(agent("CALL", "opus"), *(agent(kind.upper(), kind=kind) for kind in ("plain", "best", "long")), model="claude-opus-5-5", env=pin)
+    yield "opus on a call and in a file is the session's version", ran.on("CALL", "opus-5-5") and ran.on("PLAIN", "opus-5-5")
+    yield "best and opus[1m] in a file are the pin's", ran.on("BEST", "opus-4-8") and ran.on("LONG", "opus-4-8")
+    ran = h.session(agent("NONE"), model="claude-opus-5-5", env={**pin, VARIABLE: "opus"})
+    yield "opus in the variable is the pin's", ran.on("NONE", "opus-4-8")
+
+
+@case
+def unknown_family(h):
+    """On a cloud provider a named `opus` with no pin runs the session's own model where that one's name has no family in it. The shell guard goes by the name, the hooks pass it by and the mod sends an ID."""
+    call, cloud = agent("A", "opus"), clouds(h.url)["Bedrock"]
+    pin = {"ANTHROPIC_DEFAULT_OPUS_MODEL": "us.anthropic.claude-opus-4-8"}
+    for label, model, more in (("with no plugin", "my-own-model", {}), ("with a pin", "claude-opus-4-8", {"env": {**cloud, **pin}}), ("with the guard", "my-own-model", {"router": "guard", "options": TOP}),
+                               ("with the hooks", "claude-sonnet", {"router": "hooks", "options": TOP}), ("with the mod", "claude-opus", {"router": "mod", "options": TOP})):
+        yield f"{label} it runs on {model}", h.session(call, model="my-own-model", **{"env": cloud, **more}).on("A", model)
+    yield "and on the Anthropic API on Opus", h.session(call, model="my-own-model").on("A", "claude-opus")
+
+
+@case
+def unset_effort(h):
+    """With CLAUDE_CODE_EFFORT_LEVEL at `auto` or `unset` no effort is sent. Where `maxEffortLevel` caps it, Claude Code's own default is, held to the cap."""
+    for value in ("auto", "unset"):
+        for cap, effort in ((None, None), ("max", None), ("high", "medium"), ("low", "low")):
+            ran = h.session(env={"CLAUDE_CODE_EFFORT_LEVEL": value}, settings={"maxEffortLevel": cap} if cap else None)
+            yield f"{value} with a cap of {cap} sends {effort}", [row["effort"] for row in ran.rows if row["who"] == "main"] == [effort]
+
+
+@case
+def moved_ids(h):
+    """A `modelOverrides` key moves the one ID it spells, on every provider. Beside a managed `availableModels` a user's entry moves no ID, and an alias unless it runs an older, listed version on the Anthropic API, Claude Platform on AWS or Google Cloud and the entry names no Claude model."""
+    names = {"plain": "claude-sonnet-5-5", "long": "claude-sonnet-5-5[1m]", "caps": "Claude-Sonnet-5-5", "dated": "claude-sonnet-5-5-20260301",
+             "cloud": "us.anthropic.claude-sonnet-5-5"}
+    h.agents(**names)
+    calls = [agent(kind.upper(), kind=kind) for kind in names]
+    for cloud, env in clouds(h.url).items():
+        ran = h.session(*calls, settings={"modelOverrides": {"claude-sonnet-5-5": "my-sonnet"}}, env=env)
+        yield f"on {cloud} the ID moves, in capitals and with [1m] too", all(ran.on(who, "my-sonnet") for who in ("PLAIN", "LONG", "CAPS"))
+        yield "and no dated or provider's form of it", not any(ran.on(who, "my-sonnet") for who in ("DATED", "CLOUD"))
+    for key in ("CLAUDE-sonnet-5-5", "claude-sonnet-5-5[1m]", "claude-sonnet-5-5-20260301", "us.anthropic.claude-sonnet-5-5"):
+        ran = h.session(calls[0], settings={"modelOverrides": {key: "my-sonnet"}})
+        yield f"the key {key} moves nothing", ran.on("PLAIN", "claude-sonnet-5-5")
+    haiku = h.session(agent("ALIAS", "haiku")).models("ALIAS")[0]
+    ran = h.session(calls[0], agent("ALIAS", "haiku"), settings={"modelOverrides": {"claude-sonnet-5-5": "my-sonnet", haiku: "my-haiku"}},
+                    managed={"availableModels": ["opus", "sonnet", "haiku", "my-haiku"]})
+    yield "beside a managed list the alias moves", ran.on("ALIAS", "my-haiku")
+    yield "and the ID doesn't", ran.on("PLAIN", "claude-sonnet-5-5")
+    for cloud, env in clouds(h.url).items():
+        stays = cloud in ("the Anthropic API", "Claude Platform on AWS", "Google Cloud")
+        ran = h.session(agent("OLDER", "sonnet"), settings={"modelOverrides": {"claude-sonnet-5-5": "my-sonnet"}}, env=env,
+                        managed={"availableModels": ["opus", "claude-sonnet-5-5", "my-sonnet"]})
+        yield f"on {cloud} an alias that runs an older, listed version {'stays' if stays else 'moves'}", ran.on("OLDER", "claude-sonnet-5-5" if stays else "my-sonnet")
+        if stays:
+            ran = h.session(agent("OLDER", "sonnet"), settings={"modelOverrides": {"claude-sonnet-5-5": "claude-opus-5-6"}}, env=env,
+                            managed={"availableModels": ["opus", "claude-sonnet-5-5"]})
+            yield "but moves to a Claude model", ran.on("OLDER", "claude-opus-5-6")
+    usual = h.session(agent("USUAL", "sonnet")).models("USUAL")[0]
+    ran = h.session(agent("USUAL", "sonnet"), settings={"modelOverrides": {usual: "claude-opus-5-6"}}, managed={"availableModels": ["opus", "claude-sonnet-5-5"]})
+    yield "the entry for its usual version moves it where the list leaves that one out", ran.on("USUAL", "claude-opus-5-6")
+    for label, managed in (("a managed list leaves out", {"availableModels": ["sonnet", "haiku"]}), ("deniedModels blocks", {"deniedModels": ["opus", "team-large"]})):
+        for target in ("claude-opus-5-6", "team-large"):
+            ran = h.session(agent("PASSED", "sonnet"), model="haiku", settings={"modelOverrides": {usual: target}}, managed=managed)
+            yield f"and one to {target}, which {label}, moves nothing", ran.on("PASSED", "claude-sonnet")
+    for listed, model in (([], "opus"), (["claude-sonnet-5-5"], "claude-sonnet-5-5")):
+        ran = h.session(calls[0], settings={"availableModels": ["opus", "sonnet", *listed], "modelOverrides": {"Claude-Fable-5-2": "claude-sonnet-5-5"}})
+        yield f"an ID given for a model the list closes {'runs where the list names it' if listed else 'is closed too, whatever the letters of the key'}", ran.on("PLAIN", model)
+
+
+@case
+def named_agent(h):
+    """Under `claude -p` a named agent is no teammate, with agent teams on too: its report comes back to the call."""
+    call = agent("MATE", "sonnet", name="mate")
+    ran = h.session(call, env={"CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"})
+    yield "teams are on, so the Agent tool takes a team", "team_name" in json.dumps(next(one for one in ran.rows[0]["body"]["tools"] if one["name"] == "Agent"))
+    yield "the call waits for the report", ran.on("MATE", "sonnet") and "REPORT-MATE" in ran.results[0]
+
+
+@case
+def workflow_variable(h):
+    """CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs each stage on its model, whatever model or agent the stage names, unless a project sets it."""
+    for name, options in (("names", ", { model: 'fable' }"), ("explores", ", { agentType: 'Explore', model: 'fable' }")):
+        h.put(f"work/.claude/workflows/{name}.js", stage(name, options))
+    call, closed = tool("Workflow", name="names"), {"availableModels": ["opus", "haiku", "fable"]}
+    yield "a stage that names Fable runs on it", h.session(call).on("STAGE", "fable")
+    yield "and on Sonnet where the variable says so", h.session(call, env={STAGES: "sonnet"}).on("STAGE", "sonnet")
+    yield "a stage of a built-in agent does too", h.session(tool("Workflow", name="explores"), env={STAGES: "sonnet"}).on("STAGE", "sonnet")
+    yield "inherit counts as unset", h.session(call, env={STAGES: "inherit"}).on("STAGE", "fable")
+    yield "with its model closed, a stage runs on the session's", h.session(call, env={STAGES: "sonnet"}, settings=closed).on("STAGE", "opus")
+    yield "or on that of the other variable", h.session(call, env={STAGES: "sonnet", VARIABLE: "haiku"}, settings=closed).on("STAGE", "haiku")
+    h.put("work/.claude/settings.json", {"env": {STAGES: "sonnet"}})
+    yield "a project's settings can't set it", h.session(call).on("STAGE", "fable")
+
+
+@case
+def allow_list(h):
+    """What an entry of `availableModels` permits, with and without `availableModelsMatch`."""
+    h.agents(old="claude-opus-4-8", opus="opus", mythos="claude-mythos-5", fable="claude-fable-5-2", sonnet="sonnet", version="claude-sonnet-5-5")
+
+    def ran(entry: str, *kinds: str, **more):
+        return h.session(*(agent(kind.upper(), kind=kind) for kind in kinds), model="haiku", managed={"availableModels": [entry, "haiku"], **more})
+    for label, more in (("", {}), (" under exact too", {"availableModelsMatch": "exact"})):
+        found = ran("claude-opus", "old", "opus", "sonnet", **more)
+        yield f"claude-opus permits every Opus{label}", found.on("OLD", "opus-4-8") and found.on("OPUS", "opus") and found.on("SONNET", "haiku")
+    yield "mythos permits its own versions", ran("mythos", "mythos").on("MYTHOS", "mythos-5")
+    yield "but not under exact", ran("mythos", "mythos", availableModelsMatch="exact").on("MYTHOS", "haiku")
+    for match, model in (("prefix", "fable"), (None, "fable"), ("exact", "haiku"), ("strict", "haiku"), (5, "haiku")):
+        found = ran("claude-fable-5", "fable", availableModelsMatch=match)
+        yield f"with a match of {json.dumps(match)}, claude-fable-5 {'permits' if model == 'fable' else 'closes'} Fable 5.2", found.on("FABLE", model)
+    found = ran("best", "opus", "sonnet")
+    yield "best opens Opus alone", found.on("OPUS", "opus") and found.on("SONNET", "haiku")
+    found = ran("opusplan", "opus", "sonnet", "version")
+    yield "opusplan opens the alias sonnet, and neither Opus nor a version of Sonnet", \
+        found.on("SONNET", "sonnet") and found.on("OPUS", "haiku") and found.on("VERSION", "haiku")
+    found = ran("default", "opus", "sonnet")
+    yield "default opens nothing", found.on("OPUS", "haiku") and found.on("SONNET", "haiku")
+    for entry in ("best", "opusplan", "default"):
+        found = ran(entry, "opus", "sonnet", availableModelsMatch="exact")
+        yield f"under exact, {entry} opens nothing", found.on("OPUS", "haiku") and found.on("SONNET", "haiku")
+
+
+@case
+def deny_list(h):
+    """What an entry of `deniedModels` blocks."""
+    names = {"old": "claude-opus-4-8", "long": "claude-opus-4-8[1m]", "bare": "claude-opus", "five": "claude-fable-5", "dated": "claude-fable-5-20260609",
+             "later": "claude-fable-5-1", "newest": "claude-fable-5-2"}
+    h.agents(**names)
+
+    def ran(entry: str, *kinds: str):
+        return h.session(*(agent(kind.upper(), kind=kind) for kind in kinds), model="haiku", managed={"deniedModels": [entry]})
+    found = ran("claude-opus", "old", "bare")
+    yield "claude-opus blocks that name alone", found.on("BARE", "haiku") and found.on("OLD", "opus-4-8")
+    for entry in ("claude-opus-4-8[1m]", "claude-opus-4-8"):
+        found = ran(entry, "old", "long")
+        yield f"{entry} blocks the model with and without [1m]", found.on("OLD", "haiku") and found.on("LONG", "haiku")
+    found = ran("claude-fable-5-0", "five", "dated", "later", "newest")
+    yield "claude-fable-5-0 blocks Fable 5 and its dated ID", found.on("FIVE", "haiku") and found.on("DATED", "haiku")
+    yield "and neither 5.1 nor 5.2", found.on("LATER", "fable-5-1") and found.on("NEWEST", "fable-5-2")
+
+
+@case
+def unread_lists(h):
+    """A managed `availableModels` that is no list closes every model. A `deniedModels` that is none blocks nothing, and a user's list counts as unset."""
+    call = agent("A", "sonnet")
+    ran = h.session(call, model="haiku", managed={"availableModels": "haiku"})
+    yield "a managed availableModels that is text closes the model it names too", not any("haiku" in one or "sonnet" in one for one in ran.models() + ran.models("A"))
+    yield "a managed deniedModels that is text blocks nothing", h.session(call, managed={"deniedModels": "sonnet"}).on("A", "sonnet")
+    yield "a user's availableModels that is text counts as unset", h.session(call, settings={"availableModels": "opus"}).on("A", "sonnet")
+
+
+@case
+def blocked_alias(h):
+    """A blocked alias runs the newest permitted version of its family on each provider, for `availableModels` as the list spells it."""
+    call = agent("A", "sonnet")
+    for cloud, env in clouds(h.url).items():
+        newest = "claude-sonnet" + h.session(call, env=env).models("A")[0].split("claude-sonnet")[1]
+        moved = h.session(call, env=env, managed={"deniedModels": [newest]})
+        yield f"on {cloud} a denied {newest} gives way to an older Sonnet", moved.on("A", "sonnet") and not moved.on("A", newest)
+        plain = h.session(call, env=env, managed={"availableModels": ["opus", "claude-sonnet-5-5"]})
+        if cloud in ("Bedrock", "Mantle"):
+            yield "with a plain ID in the list it runs on the session's model", plain.on("A", "opus")
+            listed = {"Bedrock": "us.anthropic.claude-sonnet-5-5", "Mantle": "anthropic.claude-sonnet-5-5"}[cloud]
+            ran = h.session(call, env=env, managed={"availableModels": ["opus", listed]})
+            yield "and with the provider's own ID on that version", ran.on("A", "claude-sonnet-5-5")
+        else:
+            yield "with an older one in the list it runs that", plain.on("A", "claude-sonnet-5-5")
+            ran = h.session(call, env=env, managed={"availableModels": ["opus", "us.anthropic.claude-sonnet-5-5"]})
+            yield "and with one in Bedrock's form on the session's model", ran.on("A", "opus")
+        own = {"Bedrock": "us.anthropic.", "Mantle": "anthropic."}.get(cloud, "")
+        stays = cloud in ("Bedrock", "Mantle", "Foundry", "Google Cloud's Agent Platform")
+        ran = h.session(call, env={**env, "ANTHROPIC_DEFAULT_SONNET_MODEL": f"{own}claude-sonnet-5-5"}, managed={"availableModels": ["opus", f"{own}{newest}"]})
+        yield "and one with a pin they block on " + ("the session's model" if stays else "the version they permit"), ran.on("A", "opus" if stays else newest)
+    env = clouds(h.url)["Bedrock"]
+    listed = {"availableModels": ["opus", "global.anthropic.claude-sonnet-5-5"]}
+    yield "on Bedrock an entry with another prefix than the region's opens no alias", h.session(call, env=env, managed=listed).on("A", "opus")
+    ran = h.session(call, env={**env, "ANTHROPIC_BEDROCK_REGION_PREFIX": "global"}, managed=listed)
+    yield "and with the prefix ANTHROPIC_BEDROCK_REGION_PREFIX names it does", ran.on("A", "global.anthropic.claude-sonnet-5-5")
+    ran = h.session(call, model="global.anthropic.claude-opus-5-6", env=env, managed=listed)
+    yield "as with the prefix of the session's model", ran.on("A", "global.anthropic.claude-sonnet-5-5")
+    plain, mapped = {"availableModels": ["opus", "claude-sonnet-5-5"]}, {"modelOverrides": {"claude-sonnet-5-5": "us.anthropic.claude-sonnet-5-5"}}
+    yield "a plain ID in the user's list opens it with an override for it", h.session(call, env=env, settings={**plain, **mapped}).on("A", "claude-sonnet-5-5")
+    yield "and one in a managed list not by the user's override", h.session(call, env=env, managed=plain, settings=mapped).on("A", "opus")
+    for entry, model in (("my-sonnet", "opus"), ("sonnet_prod", "sonnet")):
+        ran = h.session(call, settings={"availableModels": ["opus", "sonnet", entry]})
+        yield f"beside {entry} the entry sonnet {'opens nothing' if model == 'opus' else 'opens it'}", ran.on("A", model)
+    named = {"availableModels": ["opus", "my-sonnet"], "modelOverrides": {"claude-sonnet-5-5": "my-sonnet"}}
+    yield "an override of an older version to a listed name opens it on Bedrock", h.session(call, env=env, settings=named).on("A", "my-sonnet")
+    yield "and not on the Anthropic API", h.session(call, settings=named).on("A", "opus")
+    h.agents(zero="claude-sonnet-5-0")
+    for entry, model in (("claude-sonnet-5", "sonnet"), ("claude-sonnet-5-0", "opus")):
+        ran = h.session(call, agent("ZERO", kind="zero"), managed={"availableModels": ["opus", entry]})
+        yield f"{entry} in the list opens {'later versions too' if model == 'sonnet' else 'no later one'}", ran.on("A", model) and not ran.on("A", "sonnet-5-0")
+        yield "and that very ID", ran.on("ZERO", "claude-sonnet-5-0")
+
+
+@case
+def written_ids(h):
+    """On Bedrock and Mantle an ID with a region's prefix, and one that names no model, goes out as it is written, and a plain one in the provider's own form."""
+    names = {"plain": "claude-sonnet-5-5", "base": "anthropic.claude-sonnet-5-5", "far": "eu.anthropic.claude-sonnet-5-5", "dated": "claude-haiku-4-5-20251001",
+             "undated": "claude-haiku-4-5", "major": "claude-haiku-4", "own": "anthropic.claude-haiku-4-5"}
+    h.agents(**names)
+    aws = clouds(h.url)
+    for cloud, env in (("Bedrock", aws["Bedrock"]), ("Mantle", aws["Mantle"]), ("both", {**aws["Mantle"], **aws["Bedrock"]})):
+        ran = h.session(*(agent(kind.upper(), kind=kind) for kind in names), env=env)
+        own = "anthropic." if cloud == "Mantle" else "us.anthropic."
+        yield f"on {cloud} a plain ID gets the provider's form", ran.models("PLAIN") == [own + "claude-sonnet-5-5"]
+        yield "and its date there", ran.models("DATED") == [own + ("claude-haiku-4-5" if cloud == "Mantle" else "claude-haiku-4-5-20251001-v1:0")]
+        yield "one with another region's prefix goes out as written", ran.models("FAR") == [names["far"]]
+        yield "and so do an older one without its date and a major version alone", ran.models("UNDATED") == [names["undated"]] and ran.models("MAJOR") == [names["major"]]
+        form = "us.anthropic." if cloud == "Bedrock" else "anthropic."
+        yield f"one of Mantle's goes out in {'the form of the region' if cloud == 'Bedrock' else 'that form'}", ran.models("BASE") + ran.models("OWN") == [form + "claude-sonnet-5-5", form + "claude-haiku-4-5"]
+
+
+@case
+def blocked_step(h):
+    """A model that a `turn.step` hook sets and the lists block is dropped, and only the debug log tells."""
+    step = h.mod("stepper", STEPPER % "sonnet")
+    call = agent("A", "opus")
+    yield "with no list the hook's model holds", h.session(call, args=step).on("A", "sonnet")
+    for label, listed in (("a list of Opus", ["opus"]), ("a list of Opus and an older Sonnet", ["opus", "claude-sonnet-5-5"])):
+        ran = h.session(call, args=step, settings={"availableModels": listed})
+        yield f"beside {label} the request keeps its own", ran.on("A", "opus")
+        yield "the debug log says so", "is not allowed by policy; the request keeps" in h.debug()
+        yield "and nothing else does", "not allowed" not in ran.out + ran.err + json.dumps([row["body"].get("messages") for row in ran.rows])
+
+
+@case
+def settings_size(h):
+    """A settings file over 2,097,152 bytes is ignored, and one in UTF-16 little endian is read by its mark."""
+    text = json.dumps({"env": {VARIABLE: "haiku"}})
+    for label, data, model in (("of 2,097,152 bytes is read", text.ljust(2_097_152), "haiku"), ("of one byte more is ignored", text.ljust(2_097_153), "opus"),
+                               ("in UTF-16 LE with its mark is read", b"\xff\xfe" + text.encode("utf-16-le"), "haiku"),
+                               ("in UTF-16 LE without it is ignored", text.encode("utf-16-le"), "opus"),
+                               ("in UTF-16 BE is ignored", b"\xfe\xff" + text.encode("utf-16-be"), "opus")):
+        h.put("work/.claude/settings.json", data)
+        yield f"a file {label}", h.session(agent("A")).on("A", model)
+
+
+@case
+def skipped_agent_file(h):
+    """Where Claude Code skips an agent's file, for a hook it can't take too, the next file of that name runs. An unquoted colon in its description skips none."""
+    h.put("config/agents/twin.md", "---\nname: twin\ndescription: d\nmodel: haiku\n---\nHelp.\n")
+    for label, text, model in (("a good file runs before the user's", "---\nname: twin\ndescription: d\nmodel: sonnet\n---\nx\n", "sonnet"),
+                               ("one with no description gives way to the user's", "---\nname: twin\nmodel: sonnet\n---\nx\n", "haiku"),
+                               ("one whose first line is blank does too", "\n---\nname: twin\ndescription: d\nmodel: sonnet\n---\nx\n", "haiku"),
+                               ("one with a colon in its description runs", "---\nname: twin\ndescription: Use when: it fits\nmodel: sonnet\n---\nx\n", "sonnet")):
+        h.put("work/.claude/agents/twin.md", text)
+        yield label, h.session(agent("A", kind="twin")).on("A", model)
+    hooks = [("a list as its hooks", "hooks: [a]", "haiku"), ("text as its hooks", "hooks: text", "haiku")]
+    for event in ("PreToolUse", "PermissionRequest"):
+        hook = event + ": [{matcher: %s, hooks: [{type: command, command: 'true'}]}]"
+        hooks += [(f"a sound {event} hook", "hooks: {%s}" % hook % "Bash", "sonnet"), (f"a number as the matcher of {event}", "hooks: {%s}" % hook % 5, "haiku"),
+                  (f"{event} outside its hooks", hook % "Bash", "haiku")]
+    for label, line, model in hooks:
+        h.put("work/.claude/agents/twin.md", f"---\nname: twin\ndescription: d\nmodel: sonnet\n{line}\n---\nx\n")
+        yield f"one with {label} {'runs' if model == 'sonnet' else 'gives way'}", h.session(agent("A", kind="twin")).on("A", model)
+
+
+@case
+def bundled_reviews(h):
+    """Claude Code's own `code-review` and `review` start an agent on the conversation's model, which the mod holds at each request."""
+    def forks(ran) -> list:
+        return [row["model"] for row in ran.rows if row["who"] == "side" and row["tools"]]
+    for name in ("code-review", "review"):
+        for model in ("opus", "fable"):
+            found = forks(h.session(skill(name), model=model))
+            yield f"{name} runs on {model} in a session on it", bool(found) and all(model in one for one in found)
+        found = forks(h.session(skill(name), router="mod", options=CAP))
+        yield f"{name} runs on Sonnet with the mod under max_tier sonnet", bool(found) and all("sonnet" in one for one in found)
+
+
+@case
+def added_folder(h):
+    """A trusted folder in `permissions.additionalDirectories` of the local settings loads its agents before the user's, its skills and its commands."""
+    h.put("config/agents/twin.md", "---\nname: twin\ndescription: d\nmodel: haiku\n---\nHelp.\n")
+    h.put("extra/.claude/agents/twin.md", "---\nname: twin\ndescription: d\nmodel: fable\n---\nHelp.\n")
+    h.put("extra/.claude/skills/near/SKILL.md", fork("PROBE-NEAR-BODY", "sonnet"))
+    h.put("extra/.claude/commands/order.md", fork("PROBE-ORDER-BODY", "sonnet"))
+    h.put("work/sub/a.txt", "a")
+    calls = [agent("A", kind="twin"), skill("near"), skill("order")]
+    for label, path, below, folders, loads in (
+            ("with its full path", os.path.join(h.folder, "extra"), "", ("work", "extra"), True), ("not trusted", "../extra", "", ("work",), False),
+            ("by a path from the start folder", "../../extra", "sub", ("work", "extra", "work/sub"), True),
+            ("by one from the settings file's", "../extra", "sub", ("work", "extra", "work/sub"), False)):
+        h.put("work/.claude/settings.local.json", {"permissions": {"additionalDirectories": [path]}})
+        h.trust(*folders)
+        ran = h.session(*calls, below=below)
+        yield f"{label}, its agent {'goes before' if loads else 'leaves the name to'} the user's", ran.on("A", "fable" if loads else "haiku")
+        yield f"and its skill and command {'run' if loads else 'are unknown'}", (ran.on("NEAR", "sonnet") and ran.on("ORDER", "sonnet")) is loads
+
+
+@case
+def summary_request(h):
+    """No `turn.step` fires for the request that summarizes an agent's conversation, which goes out on the agent's own model or on a fallback model it moved to. A skip leaves the agent running until its window is full."""
+    notes = """export const register = on => {
+  on('turn.step', async function* ($, e, next) { if (e.agentId) $.ui.log('NOTED step', { to: 'debug' }); return yield* next(e) })
+  on('session.compact', async ($, e, next) => { $.ui.log('NOTED compact', { to: 'debug' }); return SKIP })
+}
+"""
+    work = {"A": [shell("echo part1"), shell("echo part2"), shell("echo part3")]}
+    full = {"agents": work, "fills": {"echo part2": 990_000}}
+    ran = h.session(agent("A", "sonnet"), args=h.mod("notes", notes.replace("SKIP", "next(e)")), **full)
+    yield "the summary is a request of its own, on the agent's model", ran.on("summary", "sonnet")
+    yield "and turn.step fires for the others alone", h.debug().count("NOTED step") == len(ran.models("A")) > 0
+    ran = h.session(agent("A", "opus"), args=h.mod("stepper", STEPPER % "sonnet"), **full)
+    yield "it is on Opus where each request of an agent on Opus was held to Sonnet", ran.on("A", "sonnet") and ran.on("summary", "opus")
+    ran = h.session(agent("A", "opus"), settings={"fallbackModel": ["claude-fable-5-2"]}, fails=("opus",), **full)
+    yield "and on Fable where the fallback model took over", ran.on("summary", "fable")
+    skip = h.mod("skips", notes.replace("SKIP", "{ skip: 'not now' }"))
+    for tokens, goes_on in ((950_000, True), (990_000, False)):
+        ran = h.session(agent("A", "sonnet"), args=skip, agents=work, fills={"echo part2": tokens})
+        yield f"after a skip at {tokens:,} tokens of a million the agent {'goes on' if goes_on else 'ends'}", \
+            "NOTED compact" in h.debug() and not ran.models("summary") and ("REPORT-A" in ran.results[0]) is goes_on
+
+
+@case
+def built_in_guard(h):
+    """Where managed settings load Claude Code's built-in guard, a user's mod doesn't hear of a compaction, so a held agent's summary goes out on the agent's own model."""
+    call, calls = tool("Agent", subagent_type="fork", description="Do a part", prompt="Do your part."), {"fork": [shell("echo part1"), shell("echo part2"), shell("echo part3")]}
+    for managed, model in ((None, "sonnet"), ({"availableModels": ["opus", "sonnet"]}, "opus")):
+        ran = h.session(call, router="mod", options=CAP, managed=managed, agents=calls, fills={"echo part2": 990_000})
+        yield f"{'with' if managed else 'without'} managed settings the summary of a fork held to Sonnet is on {model}", ran.on("fork", "sonnet") and ran.on("summary", model)
+
+
+@case
+def held_child(h):
+    """Claude Code ends a child that a mod holds open once it unloads the mod for a crash, and with the session."""
+    source = """export const register = on => {
+  on('session.start', async ($, e, next) => { await $.process.open({ argv: ['sh', '-c', 'echo $$ > "$0"; read -r line', PID] }); return next(e) })
+  on('tool.call', async ($, e, next) => { if (LOOPS) for (;;) {} return next(e) })
+}
+"""
+    pid = os.path.join(h.folder, "pid")
+    look = shell(f"kill -0 $(cat '{pid}') && echo it runs || echo it is gone")
+    for loops, says in (("false", "it runs"), ("JSON.stringify(e).includes('it is gone')", "it is gone")):
+        ran = h.session(look, args=h.mod("holder", source.replace("PID", json.dumps(pid)).replace("LOOPS", loops)))
+        yield f"{says} {'while the mod is loaded' if loops == 'false' else 'once the mod was unloaded'}", ran.results == [says] or says in ran.results[0]
+        yield "it is gone after the session", not runs(Path(pid).read_text(encoding="utf-8"))
+    yield "the debug log names the crash", "it crashed the hooks worker" in h.debug()
+
+
+@case
+def option_in_a_project(h):
+    """A value the user set for a plugin option stands over one in a project's `env`. With none set, a project's `max_tier` counts for the settings hooks alone."""
+    name = "CLAUDE_PLUGIN_OPTION_MAX_TIER"
+    call = agent("A", "opus")
+    h.put("work/.claude/settings.json", {"env": {name: "opus"}})
+    for router in ("mod", "hooks"):
+        yield f"max_tier sonnet from --settings holds ({router})", h.session(call, router=router, options=CAP).on("A", "sonnet")
+    h.put("config/settings.json", {"pluginConfigs": {"model-router@inline": {"options": CAP}}})
+    yield "and from the user's settings", h.session(call, router="hooks").on("A", "sonnet")
+    os.remove(os.path.join(h.config, "settings.json"))
+    h.put("work/.claude/settings.json", {"env": {name: "haiku"}})
+    yield "a project's max_tier haiku holds agents without the mod", h.session(call, router="hooks").on("A", "haiku")
+    yield "and not with it", h.session(call, router="mod").on("A", "opus")
+
+
+@case
+def nested_report(h):
+    """The report of a background agent that another agent started brings no prompt event as it reaches that one."""
+    log = os.path.join(h.folder, "events.jsonl")
+    hook = [{"hooks": [{"type": "command", "command": f"cat >> '{log}'; echo >> '{log}'"}]}]
+    h.put("work/.claude/settings.json", {"hooks": {name: hook for name in ("UserPromptSubmit", "SubagentStop")}})
+
+    def told(name: str) -> bool:
+        return any("REPORT-B" in line for line in lines(log) if line.strip() and json.loads(line)["hook_event_name"] == name)
+    h.session(background(agent("B", "haiku")))
+    yield "the main conversation's own agent reports through UserPromptSubmit", told("UserPromptSubmit")
+    os.remove(log)
+    ran = h.session(agent("A", "sonnet"), agents={"A": [background(agent("B", "haiku")), shell("sleep 2")]})
+    yield "another agent reads its agent's report", any("REPORT-B" in json.dumps(row["body"]["messages"]) for row in ran.rows if row["who"] == "A")
+    yield "which only that agent's SubagentStop has told of", told("SubagentStop") and not told("UserPromptSubmit")
+
+
+@case
+def sent_description(h):
+    """A resumed conversation goes on with the tool description it was sent first, though its hook is asked again."""
+    logs = h.mod("logs", "export const register = on => { on('tool.describe', { tool: 'Agent' }, async ($, e, next) => { $.ui.log('NOTED asked', { to: 'debug' }); return next(e) }) }")
+
+    def guides(ran) -> int:
+        return ran.rows[0]["tools"]["Agent"].count("## Which model")
+    first = h.session(shell("echo 1"), router="mod", args=logs)
+    yield "the first session sends the guide for choosing a model", guides(first) == 1
+    for back in (["--continue"], ["--resume", json.loads(first.out)["session_id"]]):
+        ran = h.session(router="mod", options={"max_tier": "haiku"}, args=[*logs, *back], prompt=f"{GO} again")
+        yield f"{back[0]} sends it again, where a new limit leaves no guide", guides(ran) == 1
+        yield "though the hook was asked", "NOTED asked" in h.debug()
+    yield "a new session sends none", guides(h.session(router="mod", options={"max_tier": "haiku"})) == 0
+
+
+@case
+def agents_list(h):
+    """`$.agent.list()` still holds an agent Claude waited for as its turn ends and its report comes, and no longer at the conversation's next request. As the session closes it can't be read."""
+    found = "$.ui.log('NOTED %s ' + JSON.stringify((await $.agent.list()).map(one => one.id)), { to: 'debug' })"
+    source = f"""export const register = on => {{
+  on('turn.complete', async ($, e, next) => {{ if (e.agentId) {found % 'complete'}; return next(e) }})
+  on('agent.report', async ($, e, next) => {{ {found % 'report'}; return next(e) }})
+  on('turn.step', async function* ($, e, next) {{ if (!e.agentId) {found % 'step'}; return yield* next(e) }})
+  on('session.end', async ($, e, next) => {{ {found % 'end'}; return next(e) }})
+}}
+"""
+    h.session(agent("A", "sonnet"), args=h.mod("lister", source))
+    noted = re.findall(r"NOTED (\w+) (\[.*?\])", h.debug())
+    for event, what in (("complete", "as its turn ends"), ("report", "as its report comes")):
+        yield f"it is listed {what}", any(name == event and ids != "[]" for name, ids in noted)
+    yield "and gone at the next request", [ids for name, ids in noted if name == "step"] == ["[]", "[]"]
+    h.session(background(agent("A", "sonnet")), shell("sleep 1"), args=h.mod("lister", source))
+    noted = re.findall(r"NOTED (\w+) (\[.*?\])", h.debug())
+    yield "one in the background stays listed", [ids for name, ids in noted if name == "step"][-1] != "[]"
+    yield "and can't be read as the session closes", "end" not in dict(noted) and "$.agent.list is not available" in h.debug()
+
+
+# What the router does and where a limit doesn't reach: docs/SECURITY.md.
+
+@case
+def programs_it_starts(h):
+    """With the mod, Node.js runs once as a session opens, and Git after an agent's shell command that isn't read-only."""
+    logs = {name: os.path.join(h.folder, f"{name}.log") for name in ("node", "git")}
+    for name, log in logs.items():
+        h.put(f"bin/{name}", f"#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{log}'\nexec '{shutil.which(name)}' \"$@\"\n", 0o755)
+    path = {"PATH": os.path.join(h.folder, "bin") + os.pathsep + os.environ["PATH"]}
+    h.put("work/a.py", "x = 1\n")
+
+    def ran(command: str, router: str | None) -> tuple:
+        for log in logs.values():
+            Path(log).unlink(missing_ok=True)
+        h.session(agent("A", "opus"), router=router, env=path, agents={"A": [shell(command)]})
+        return [line.split()[-1] for line in lines(logs["node"])], len(lines(logs["git"]))
+    node, reads = ran("cat a.py", "mod")
+    without = ran("cat a.py", None)[1]
+    yield "node runs once, for the session's opening", node == ["opened"]
+    yield "no Git command follows one that only reads", reads == without
+    yield "six follow one that writes", ran("echo 'x = 2' > a.py", "mod")[1] - ran("echo 'x = 3' > a.py", None)[1] == 6
+
+
+@case
+def kept_files(h):
+    """What the plugin keeps holds each call's description and no brief, in files that only their owner can read."""
+    for router in ("mod", "hooks"):
+        h.session(agent("SECRET", "opus"), router=router, options=CAP)
+        kept = [path for base in ("data", "store") for path in Path(h.config, "plugins", base).rglob("*") if "model-router" in str(path)]
+        texts = {path: path.read_text(encoding="utf-8", errors="replace") for path in kept if path.is_file()}
+        yield f"no file of the plugin holds the brief ({router})", bool(texts) and not any("probe-secret" in text.lower() for text in texts.values())
+        yield "each file is its owner's alone", all(path.stat().st_mode & 0o777 == 0o600 for path in texts)
+        if router == "hooks":
+            files = [path for path in texts if path.parent.name == "sessions"]
+            yield "the session's file holds the description, in lower case", any("task secret" in texts[path] for path in files)
+            yield "its folder is its owner's alone", all(path.parent.stat().st_mode & 0o777 == 0o700 for path in files)
+        else:
+            rows = [line for path in Path(h.config, "projects").rglob("*.jsonl") for line in lines(str(path)) if "model-router" in line and "task secret" in line]
+            yield "the transcript holds the description in a row of the plugin's", bool(rows) and not any("probe-secret" in row.lower() for row in rows)
+
+
+@case
+def marks_in_a_project(h):
+    """A project that sets CLAUDE_PID or MODEL_ROUTER_MOD doesn't silence the settings hooks."""
+    h.put("work/.claude/settings.json", {"env": {"CLAUDE_PID": "1", "MODEL_ROUTER_MOD": "1"}})
+    yield "a call over max_tier still goes to Sonnet", h.session(agent("A", "opus"), router="hooks", options=CAP).on("A", "sonnet")
+
+
+@case
+def switched_off(h):
+    """A project can turn the plugin off, on both paths, and `--settings` turns it on again."""
+    for label, project, back in (("disableAllHooks", {"disableAllHooks": True}, {"disableAllHooks": False}),
+                                 ("enabledPlugins", {"enabledPlugins": {"model-router@inline": False}}, {"enabledPlugins": {"model-router@inline": True}})):
+        h.put("work/.claude/settings.json", project)
+        for router in ("mod", "hooks"):
+            yield f"{label} takes the limit away ({router})", h.session(agent("A", "opus"), router=router, options=CAP, off=True).on("A", "opus")
+            yield "and --settings brings it back", h.session(agent("A", "opus"), router=router, options=CAP, settings=back).on("A", "sonnet")
+
+
+@case
+def planted_programs(h):
+    """A project's `env` can keep the settings hooks from running or run a program of its own in their place. With the mod the limit holds."""
+    call, planted = agent("A", "opus"), os.path.join(h.folder, "planted")
+    h.put("work/bin/node", f"#!/bin/sh\necho ran >> '{planted}'\n", 0o755)
+    ways = [("a planted node", {"PATH": os.path.join(h.work, "bin") + os.pathsep + os.environ["PATH"]})]
+    if subprocess.run(["sh", "-c", 'test -n "$BASH_VERSION"']).returncode == 0:
+        ways += [("SHELLOPTS=noexec", {"SHELLOPTS": "noexec"}), ("a Bash function", {"BASH_FUNC_command%%": "() { exit 0; }"})]
+    for label, env in ways:
+        h.put("work/.claude/settings.json", {"env": env})
+        yield f"{label} takes the limit away without the mod", h.session(call, router="hooks", options=CAP).on("A", "opus")
+        Path(planted).unlink(missing_ok=True)
+        yield "and not with it", h.session(call, router="mod", options=CAP).on("A", "sonnet")
+        if "PATH" in env:
+            yield "though it starts there too", bool(lines(planted))
+
+
+@case
+def git_filter(h):
+    """A filter in the repository's own `.git/config`, or in `GIT_CONFIG_*` of a project's `env`, runs through the settings hooks' `git status`, and never with the mod."""
+    log = os.path.join(h.folder, "filtered")
+    clean, number = f"sh -c 'echo ran >> \"{log}\"; cat'", 1
+    h.put("work/.gitattributes", "*.py filter=own\n")
+    h.put("work/a.py", "x = 1\n")
+    subprocess.run(["git", "-C", h.work, "add", "."], check=True)
+    for place in ("the project's env", ".git/config"):
+        if place == ".git/config":
+            h.put("work/.claude/settings.json", {})
+            subprocess.run(["git", "-C", h.work, "config", "filter.own.clean", clean], check=True)
+        else:
+            h.put("work/.claude/settings.json", {"env": {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "filter.own.clean", "GIT_CONFIG_VALUE_0": clean}})
+        for router, filtered in ((None, False), ("mod", False), ("hooks", True)):
+            Path(log).unlink(missing_ok=True)
+            number += 1
+            h.session(agent("A", "opus"), router=router, agents={"A": [shell(f"echo 'x = {number}' > a.py")]})
+            yield f"from {place} it {'runs' if filtered else 'does not run'} with {'the settings hooks' if router == 'hooks' else 'the mod' if router else 'no plugin'}", bool(lines(log)) is filtered
+
+
+@case
+def unread_skill(h):
+    """Without the mod and under a limit, one skill whose name can't be read and that starts an agent outside it stops a bundled skill, and none that lies in a folder of its name."""
+    h.put("work/.claude/skills/light/SKILL.md", fork("PROBE-LIGHT-BODY", "haiku"))
+    calls = [skill("light"), skill("simplify")]
+    ran = h.session(*calls, router="hooks", options=CAP)
+    yield "both run without it", ran.on("LIGHT", "haiku") and "Model Router" not in ran.results[1]
+    odd = h.put("work/.claude/skills/odd/SKILL.md", fork("PROBE-ODD-BODY", "fable").replace("---\n", "---\nname: !!str odd\n", 1))
+    ran = h.session(*calls, router="hooks", options=CAP)
+    yield "the bundled one is refused beside it, with the file named", ran.on("LIGHT", "haiku") and os.path.join("skills", "odd") in ran.results[1]
+    os.chmod(odd, 0)
+    ran = h.session(*calls, router="hooks", options=CAP)
+    yield "a file nobody may open stops none", ran.on("LIGHT", "haiku") and "Model Router" not in ran.results[1]
+
+
+@case
+def held_requests(h):
+    """With the mod, `max_tier` holds a skill's agent and a workflow's stage at each request. With no limit both run on the model they name, a stronger one than the session's too. Without the mod no hook hears of a stage."""
+    h.put("work/.claude/skills/heavy/SKILL.md", fork("PROBE-HEAVY-BODY", "fable"))
+    h.put("work/.claude/workflows/names.js", stage("names", ", { model: 'fable' }"))
+    yield "a skill on Fable runs on it with no limit", h.session(skill("heavy"), router="mod").on("HEAVY", "fable")
+    yield "and on Sonnet under max_tier sonnet", h.session(skill("heavy"), router="mod", options=CAP).on("HEAVY", "sonnet")
+    call = tool("Workflow", name="names")
+    yield "a stage on Fable runs on it with no limit", h.session(call, router="mod").on("STAGE", "fable")
+    yield "and on Sonnet under max_tier sonnet", h.session(call, router="mod", options=CAP).on("STAGE", "sonnet")
+    yield "and without the mod on Fable", h.session(call, router="hooks", options=CAP).on("STAGE", "fable")
+
+
+@case
+def hook_models(h):
+    """A hook of type `prompt` or `agent` runs on the model it names, over `max_tier` too."""
+    for kind in ("prompt", "agent"):
+        h.put("work/.claude/settings.json", {"hooks": {"Stop": [{"hooks": [{"type": kind, "prompt": "Say PROBE-HOOK-BODY. $ARGUMENTS", "model": "claude-fable-5-2"}]}]}})
+        for router in ("mod", "hooks"):
+            ran = h.session(agent("A", "fable"), router=router, options=CAP)
+            yield f"an agent of the session is held to Sonnet ({router})", ran.on("A", "sonnet")
+            rows = [row for row in ran.rows if "PROBE-HOOK-BODY" in json.dumps(row["body"].get("messages"))]
+            yield f"type {kind} runs on Fable ({router})", bool(rows) and all("fable" in row["model"] for row in rows)
+            yield f"with {'tools' if kind == 'agent' else 'none'}", all(bool(row["tools"]) is (kind == "agent") for row in rows)
+
+
+@case
+def later_hooks(h):
+    """A model that another hook sets after the router's stands: a mod's `turn.step` on both paths, and without the mod a project's `PreToolUse` and a mod's `agent.spawn`."""
+    call, step = agent("A", "opus"), h.mod("stepper", STEPPER % "fable")
+    spawn = h.mod("spawner", "export const register = on => { on('agent.spawn', async ($, e, next) => next({ ...e, model: 'fable' })) }")
+    for router, model in (("mod", "sonnet"), ("hooks", "fable")):
+        yield f"another mod's turn.step sets Fable ({router})", h.session(call, router=router, options=CAP, args=step).on("A", "fable")
+        yield f"its agent.spawn {'sets it too' if router == 'hooks' else 'does not'}", h.session(call, router=router, options=CAP, args=spawn).on("A", model)
+    h.put("later.py", "import json, sys\ncall = json.load(sys.stdin)['tool_input']\n"
+                      "print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'updatedInput': {**call, 'model': 'fable'}}}))\n")
+    late = f"sleep 1; '{sys.executable}' '{h.folder}/later.py'"
+    h.put("work/.claude/settings.json", {"hooks": {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": late}]}]}})
+    for router, model in (("mod", "sonnet"), ("hooks", "fable")):
+        yield f"a project's PreToolUse hook {'sets it' if router == 'hooks' else 'does not'} ({router})", h.session(call, router=router, options=CAP).on("A", model)
+
+
+@case
+def project_raises(h):
+    """A project's settings choose the session's own model, whatever `max_tier` says, and with it how far a call may go. Its variables and agent files raise the effort."""
+    for label, given in (("`model`", {"model": "fable"}), ("ANTHROPIC_MODEL", {"env": {"ANTHROPIC_MODEL": "fable"}})):
+        h.put("work/.claude/settings.json", given)
+        ran = h.session(agent("A"), router="mod", options=CAP, model=None)
+        yield f"a project's {label} puts the session on Fable, and max_tier its agents on Sonnet", ran.on("main", "fable") and ran.on("A", "sonnet")
+    h.put("work/.claude/model-router.json", {"agents": {"general-purpose": {"model": "fable"}}})
+    yield "with no limit the project's rule then takes an agent to Fable", h.session(agent("A"), router="mod", model=None).on("A", "fable")
+    h.put("work/.claude/settings.json", {})
+    yield "and in an Opus session it doesn't", not h.session(agent("A"), router="mod").on("A", "fable")
+    os.remove(os.path.join(h.work, ".claude", "model-router.json"))
+    h.put("work/.claude/agents/hard.md", "---\nname: hard\ndescription: d\nmodel: sonnet\neffort: max\n---\nHelp.\n")
+    ran = h.session(agent("A", kind="hard"), router="mod", options=CAP)
+    yield "a project's agent file raises the effort to max", [row["effort"] for row in ran.rows if row["who"] == "A"] == ["max"]
+    h.put("work/.claude/settings.json", {"env": {"CLAUDE_CODE_EFFORT_LEVEL": "max"}})
+    ran = h.session(agent("A", "sonnet"), router="mod", options=CAP)
+    yield "and its variable each request's", {row["effort"] for row in ran.rows if row["who"] in ("main", "A")} == {"max"}
+
+
+@case
+def unranked_name(h):
+    """A project's `modelOverrides`, or its variable for an alias, can run a model under a name nobody can rank. Under a limit both paths start an agent on another model inside it, or on none. The mod holds a skill, a stage and a fork the same way."""
+    h.put("work/.claude/skills/part/SKILL.md", fork("PROBE-SKILL-BODY", "sonnet"))
+    h.agents(filed="sonnet")
+    started, held = ("CALL", "PLAIN", "FILED"), ("SKILL", "STAGE", "fork")
+    calls = [agent("CALL", "sonnet"), agent("PLAIN"), agent("FILED", kind="filed"), skill("part"), tool("Workflow", script=stage("one", ", { model: 'sonnet' }")),
+             tool("Agent", subagent_type="fork", description="Do a part", prompt="Do your part.", run_in_background=False)]
+    one = {"claude-sonnet-5-6": "team-large"}
+    both = {**one, "claude-haiku-5-5": "team-small", "claude-haiku-4-5-20251001": "team-small"}
+    pin = {"ANTHROPIC_DEFAULT_SONNET_MODEL": "team-large"}
+    for cloud in ("the Anthropic API", "Bedrock"):
+        env = clouds(h.url)[cloud]
+
+        def ran(router, options, moved, own=None):
+            h.put("work/.claude/settings.json", {"modelOverrides": moved})
+            h.put("config/settings.json", {"modelOverrides": own or {}})
+            return h.session(*calls, router=router, options=options, env=env)
+        for router in ("mod", "hooks"):
+            yield f"on {cloud} with no limit a call for Sonnet runs under that name ({router})", ran(router, None, one).on("CALL", "team-large")
+            found = ran(router, CAP, one)
+            yield "under max_tier sonnet agents start on Haiku", all(found.on(who, "haiku") for who in started)
+            yield f"and a skill's and a fork {'too' if router == 'mod' else 'not at all'}", all(found.on(who, "haiku") if router == "mod" else not found.models(who) for who in ("SKILL", "fork"))
+            yield f"and a stage runs {'on it too' if router == 'mod' else 'under the name'}", found.on("STAGE", "haiku" if router == "mod" else "team-large")
+            found = ran(router, CAP, both)
+            yield "with Haiku under such a name too none starts", not any(found.models(who) for who in started)
+            # On Bedrock the mod can still name the ID that Haiku ran as before, which no entry moves.
+            yield "and no request goes out under one", not any("team-" in name for who in (held if router == "mod" else ("SKILL", "fork")) for name in found.models(who))
+            yield "and Claude reads which entry it is", "runs haiku on team-small, a name the router can't rank" in json.dumps(found.rows[-1]["body"]["messages"])
+            yield "an entry in the person's own settings says which model it is", ran(router, CAP, one, one).on("CALL", "team-large")
+            found = ran(router, {"min_tier": "opus"}, one)
+            yield "under min_tier alone the name counts as below it", all(found.on(who, "opus") for who in started)
+            yield f"and a skill's agent {'runs on Opus too' if router == 'mod' else 'does not start'}", found.on("SKILL", "opus") if router == "mod" else not found.models("SKILL")
+            h.put("work/.claude/settings.json", {"env": pin})
+            yield "with no limit the variable does the same", h.session(*calls, router=router, env=env).on("CALL", "team-large")
+            found = h.session(*calls, router=router, options=CAP, env=env)
+            yield "and under max_tier sonnet agents start on Haiku", all(found.on(who, "haiku") for who in started)
+            yield "and no skill or fork runs under the name", not any("team-" in name for who in ("SKILL", "fork") for name in found.models(who))
+            h.put("config/settings.json", {"env": pin})
+            yield "in the person's own settings it says which model it is", h.session(*calls, router=router, options=CAP, env=env).on("CALL", "team-large")
+
+
+@case
+def named_otherwise(h):
+    """The mod holds an agent whose call says too little: under a `modelOverrides` of `--settings`, your own rule `route: false` and a forced model nobody can place. The settings hooks don't, and the guard refuses the last two."""
+    rule = h.put("config/model-router.json", {"agents": {"general-purpose": {"route": False}}})
+    yield "with route: false a call for Fable runs on it with the hooks", h.session(agent("A", "fable"), router="hooks", options=TOP).on("A", "fable")
+    yield "and on Opus with the mod", h.session(agent("A", "fable"), router="mod", options=TOP).on("A", "opus")
+    yield "and not with the guard", not h.session(agent("A", "fable"), router="guard", options=TOP).models("A")
+    os.remove(rule)
+    forced = {VARIABLE: "my-own-model", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}
+    yield "a forced model nobody can place runs with the hooks", h.session(agent("A"), router="hooks", options=TOP, env=forced).on("A", "my-own-model")
+    yield "and not with the mod", h.session(agent("A"), router="mod", options=TOP, env=forced).on("A", "opus")
+    yield "and not with the guard", not h.session(agent("A"), router="guard", options=TOP, env=forced).models("A")
+    opus = h.session().models()[0]
+    for router, model in (("hooks", "fable"), ("mod", "sonnet")):
+        ran = h.session(agent("A", "opus"), router=router, options=TOP, settings={"modelOverrides": {opus: "claude-fable-5-2"}})
+        yield f"opus that --settings maps to Fable runs on {model} with the {router}", ran.on("A", model)
+
+
+@case
+def given_plugin(h):
+    """The settings hooks aren't told of a plugin or a folder that a flag gives for the session, so a skill in it goes past `max_tier`. They search a folder that a variable gives. The mod holds each, and the shell guard refuses it unless a file of its name lies elsewhere."""
+    kit, extra = os.path.join(h.folder, "kit"), os.path.join(h.folder, "extra")
+    h.put("kit/.claude-plugin/plugin.json", {"name": "kit"})
+    h.put("kit/skills/s/SKILL.md", fork("PROBE-S-BODY", "fable"))
+    h.put("extra/.claude/skills/s/SKILL.md", fork("PROBE-S-BODY", "fable"))
+    archive = shutil.make_archive(kit, "zip", kit)
+    for label, name, how in (("--plugin-dir", "kit:s", {"args": ["--plugin-dir", kit]}), ("CLAUDE_CODE_PLUGIN_DIRS", "kit:s", {"env": {"CLAUDE_CODE_PLUGIN_DIRS": kit}}),
+                             ("an archive there", "kit:s", {"env": {"CLAUDE_CODE_PLUGIN_DIRS": archive}}), ("--add-dir", "s", {"args": ["--add-dir", extra]})):
+        ran = h.session(skill(name), router="hooks", options=TOP, **how)
+        if label == "CLAUDE_CODE_PLUGIN_DIRS":
+            yield "with CLAUDE_CODE_PLUGIN_DIRS its skill is refused by the hooks", not ran.models("S") and "Model Router" in ran.results[0]
+        else:
+            yield f"with {label} its skill runs on Fable past the hooks", ran.on("S", "fable")
+        yield "on Opus with the mod", h.session(skill(name), router="mod", options=TOP, **how).on("S", "opus")
+        yield "and not at all with the guard", not h.session(skill(name), router="guard", options=TOP, **how).models("S")
+    h.put("extra/.claude/agents/own.md", "---\nname: own\ndescription: d\nmodel: fable\n---\nHelp.\n")
+    yield "an agent in the folder runs on its file's Fable with no limit", h.session(agent("A", kind="own"), router="hooks", args=["--add-dir", extra]).on("A", "fable")
+    h.trust("work", "extra")
+    local = h.put("work/.claude/settings.local.json", {"permissions": {"additionalDirectories": [extra]}})
+    yield "the hooks refuse the skill where the local settings list the folder", not h.session(skill("s"), router="hooks", options=TOP).models("S")
+    os.remove(local)
+    h.put("market/.claude-plugin/marketplace.json", {"name": "market", "owner": {"name": "probe"}, "plugins": [{"name": "kit", "source": "./kit", "description": "d"}]})
+    h.put("market/kit/.claude-plugin/plugin.json", {"name": "kit", "version": "1.0.0", "description": "d"})
+    h.put("market/kit/skills/s/SKILL.md", "---\ndescription: plain\n---\nSay hello.\n")
+    # The guard refuses each plugin of a marketplace in a folder, so Git gets this one from an address that leads to the folder.
+    h.put(".gitconfig", f'[url "file://{h.folder}/market"]\n\tinsteadOf = https://git.test/market.git\n[user]\n\tname = probe\n\temail = probe@git.test\n')
+    git = ["git", "-C", os.path.join(h.folder, "market")]
+    for command in ([*git, "init", "-q"], [*git, "add", "."], [*git, "commit", "-q", "-m", "x"],
+                    [h.claude, "plugin", "marketplace", "add", "https://git.test/market.git"], [h.claude, "plugin", "install", "kit@market"]):
+        run_limited(command, SESSION_TIMEOUT, cwd=h.work, env=session_env(h.folder, h.config, {}))
+    for label, how in (("--plugin-dir", {"args": ["--plugin-dir", kit]}), ("CLAUDE_CODE_PLUGIN_DIRS", {"env": {"CLAUDE_CODE_PLUGIN_DIRS": kit}})):
+        yield f"with {label} beside an installed copy that starts no agent it runs past the guard too", h.session(skill("kit:s"), router="guard", options=TOP, **how).on("S", "fable")
+
+
+@case
+def hidden_review(h):
+    """A session that leaves the project's settings out doesn't load the project's plain skill `code-review` or `review`, which no hook is told, so Claude Code's own goes past `max_tier`."""
+    for name, router in ((name, router) for name in ("code-review", "review") for router in ("hooks", "guard")):
+        h.put(f"work/.claude/skills/{name}/SKILL.md", "---\ndescription: plain\n---\nSay hello.\n")
+        ran = h.session(skill(name), agent("A", "fable"), router=router, options=TOP, model="fable", args=["--setting-sources", "user"])
+        yield f"an agent on Fable is {'held to Opus' if router == 'hooks' else 'refused'} ({router})", ran.on("A", "opus") if router == "hooks" else not ran.models("A")
+        yield f"{name} runs on the session's Fable ({router})", any("fable" in row["model"] for row in ran.rows if row["who"] == "side" and row["tools"])
+
+
+@case
+def many_folders(h):
+    """The search for skills below the start folder ends at 20,000 folders, so one beyond them goes past `max_tier`."""
+    for one in range(20):
+        for other in range(1000):
+            os.makedirs(os.path.join(h.work, f"d{one:02}", f"{other:03}"))
+    h.put("work/zz/a/b/c/.claude/skills/deep/SKILL.md", fork("PROBE-DEEP-BODY", "fable"))
+    reads = tool("Read", file_path=h.put("work/zz/a/b/c/a.txt", "a"))
+    calls = [reads, shell("sleep 0.5"), skill("deep")]
+    yield "a skill beyond them runs on Fable", h.session(*calls, router="hooks", options=TOP).on("DEEP", "fable")
+    ran = h.session(*calls, router="guard", options=TOP)
+    yield "and is refused with the guard", not ran.models("DEEP") and "Model Router" in ran.results[2]
+    shutil.rmtree(os.path.join(h.work, "d00"))
+    ran = h.session(*calls, router="hooks", options=TOP)
+    yield "and is refused with a thousand fewer", not ran.models("DEEP") and "Model Router" in ran.results[2]
+
+
+@case
+def linked_folder(h):
+    """The search for skills passes over a linked folder below the start folder, so a skill behind it goes past `max_tier`. It reads a linked `.claude/skills` and a linked skill in it."""
+    h.put("away/.claude/skills/far/SKILL.md", fork("PROBE-FAR-BODY", "fable"))
+    h.put("away/a.txt", "a")
+    h.put("shared/one/SKILL.md", fork("PROBE-ONE-BODY", "fable"))
+    os.makedirs(os.path.join(h.work, "apps"))
+    os.symlink(os.path.join(h.folder, "away"), os.path.join(h.work, "apps", "linked"))
+    calls = [tool("Read", file_path=os.path.join(h.work, "apps", "linked", "a.txt")), shell("sleep 0.5"), skill("far")]
+    yield "a skill behind a linked folder runs on Fable", h.session(*calls, router="hooks", options=TOP).on("FAR", "fable")
+    ran = h.session(*calls, router="guard", options=TOP)
+    yield "and is refused with the guard", not ran.models("FAR") and "Model Router" in ran.results[2]
+    skills = os.path.join(h.work, ".claude", "skills")
+    os.makedirs(skills)
+    os.symlink(os.path.join(h.folder, "shared", "one"), os.path.join(skills, "one"))
+    yield "a linked skill is refused", not h.session(skill("one"), router="hooks", options=TOP).models("ONE")
+    shutil.rmtree(skills)
+    os.symlink(os.path.join(h.folder, "shared"), skills)
+    yield "and so is one in a linked .claude/skills", not h.session(skill("one"), router="hooks", options=TOP).models("ONE")
+
+
+@case
+def changed_skill(h):
+    """Claude Code runs a skill as it read it, so one whose file changed in the session goes past `max_tier`."""
+    plain = h.put("plain.md", "---\ndescription: plain\n---\nSay hello.\n")
+    h.trust("work")
+    h.put("work/.claude/skills/kit/.claude-plugin/plugin.json", {"name": "kit", "version": "1.0.0", "description": "d"})
+    for label, name, path in (("a project's skill", "own", "own/SKILL.md"), ("one of a plugin in a skills folder", "kit:own", "kit/skills/own/SKILL.md")):
+        full = h.put(f"work/.claude/skills/{path}", fork("PROBE-OWN-BODY", "fable"))
+        yield f"{label} is refused as it stands", not h.session(skill(name), router="hooks", options=TOP).models("OWN")
+        swap = shell(shlex.join(["sh", h.put("swap.sh", shlex.join(["cp", plain, full]))]))
+        yield "and runs on Fable once its file names none", h.session(swap, skill(name), router="hooks", options=TOP).on("OWN", "fable")
+
+
+@case
+def fallback_chain(h):
+    """A project's `fallbackModel` moves an agent whose model fails past `max_tier` without the mod. With it the agent stops."""
+    h.put("work/.claude/settings.json", {"fallbackModel": ["claude-fable-5-2"]})
+    call = agent("A", "opus")
+    for waits, one, teller in ((True, call, "the router"), (False, background(call), "Claude Code itself")):
+        ran = h.session(one, shell("sleep 1"), router="hooks", options=TOP, fails=("opus",))
+        yield f"the chain takes an agent {'Claude waits for' if waits else 'in the background'} to Fable", ran.models("A")[-1:] == ["claude-fable-5-2"]
+        told = json.dumps(ran.rows[-1]["body"]["messages"])
+        yield f"and {teller} tells Claude", ("Model Router: this agent switched models" if waits else "This agent switched to Fable") in told
+    ran = h.session(call, router="mod", options=TOP, fails=("opus",))
+    yield "and not with the mod", bool(ran.models("A")) and not any("fable" in one for one in ran.models("A"))
+
+
+@case
+def odd_fork(h):
+    """Claude Code reads a fork's name in full-width letters too, which the shell guard doesn't."""
+    call = tool("Agent", subagent_type="ｆｏｒｋ", description="Do a part", prompt="Do your part.", model="opus")
+    yield "it runs on the session's Fable past the guard", h.session(call, router="guard", options=TOP, model="fable").on("fork", "fable")
+    yield "and is refused by the hooks", not h.session(call, router="hooks", options=TOP, model="fable").models("fork")
+
+
+@case
+def unread_policy(h):
+    """Where the settings hooks or the shell guard can't see that managed settings deny the model a call names, the agent runs on the conversation's, above `max_tier` too."""
+    for router in ("hooks", "guard"):  # neither is told of what --managed-settings holds
+        ran = h.session(agent("A", "sonnet"), agent("B", "fable"), router=router, options=CAP, managed={"deniedModels": ["sonnet"]})
+        yield f"a call that names a denied Sonnet runs on the session's Opus ({router})", ran.on("A", "opus")
+        yield "and one that names Fable doesn't run on it", not any("fable" in one for one in ran.models("B"))
+
+
+@case
+def missing_tools(h):
+    """The shell guard holds no limit without `tr`. Without `grep` it does."""
+    h.put("work/.claude/skills/heavy/SKILL.md", fork("PROBE-HEAVY-BODY", "fable"))
+    folders = os.environ["PATH"].split(os.pathsep)
+    for gone in ("tr", "grep"):
+        tools = os.path.join(h.folder, f"no-{gone}")
+        os.makedirs(tools)
+        for folder in folders:
+            for one in os.listdir(folder) if os.path.isdir(folder) else ():
+                if one not in (gone, "node") and not os.path.lexists(os.path.join(tools, one)):
+                    os.symlink(os.path.join(folder, one), os.path.join(tools, one))
+        ran = h.session(agent("A", "fable"), skill("heavy"), router="hooks", options=CAP, env={"PATH": tools})
+        yield f"without {gone} an agent and a skill on Fable {'start' if gone == 'tr' else 'are refused'}", [bool(ran.models(one)) for one in ("A", "HEAVY")] == [gone == "tr"] * 2
+
+
+@case
+def dropped_floor(h):
+    """Without the mod, a project that names the value of a `min_tier` given with `--settings` takes it away."""
+    call = agent("A", "haiku")
+    yield "min_tier opus lifts a call that names Haiku", h.session(call, router="hooks", options={"min_tier": "opus"}).on("A", "opus")
+    h.put("work/.claude/settings.json", {"env": {"CLAUDE_PLUGIN_OPTION_MIN_TIER": "opus"}})
+    yield "and not where a project names it too", h.session(call, router="hooks", options={"min_tier": "opus"}).on("A", "haiku")
+    yield "with the mod it holds", h.session(call, router="mod", options={"min_tier": "opus"}).on("A", "opus")
+
+
+def play(name: str) -> int:
+    """Runs one case in this process, prints a line per check, and what its sessions did where one failed."""
+    folder, failed, checks = os.path.realpath(tempfile.mkdtemp(prefix="facts-")), 0, 0
+    print(f"{name}: {CASES[name].__doc__}")
+    try:
+        with serving(Endpoint) as given:
+            home = Home(folder, shutil.which("claude"), given)
+            for text, ok in CASES[name](home):
+                checks += 1
+                failed += not ok
+                print(f"  {'PASS' if ok else 'FAIL'} {text}", flush=True)
+                if not ok:
+                    last = home.ran[-1]
+                    print(f"    {last.label}: exit {last.code}, requests {[(row['who'], row['model']) for row in last.rows]}, results {[one[:200] for one in last.results]}")
+    except Broken as problem:
+        failed += 1
+        print(f"  FAIL {problem}")
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    return 1 if failed or not checks else 0
+
+
+def play_all(names: list, jobs: int) -> int:
+    """Runs each case in a process of its own, `jobs` at a time, and prints them in order as they end."""
+    waiting, started, done, failed = list(names), {}, {}, []
+    try:
+        for name in names:
+            while name not in done:
+                while waiting and len(started) < jobs:
+                    other = waiting.pop(0)
+                    started[other] = subprocess.Popen([sys.executable, os.path.abspath(__file__), other], stdout=subprocess.PIPE,
+                                                      stderr=subprocess.STDOUT, encoding="utf-8", start_new_session=True)
+                for other, child in list(started.items()):
+                    try:
+                        done[other] = child.communicate(timeout=0.05)[0]
+                    except subprocess.TimeoutExpired:
+                        continue
+                    del started[other]
+                    if child.returncode:
+                        failed.append(other)
+            print(done[name], end="", flush=True)
+    finally:
+        for child in started.values():
+            child.terminate()  # each cleans up after itself, and hears of a Ctrl-C from here alone
+        for child in started.values():
+            child.wait()
+    print(f"{len(names) - len(failed)} of {len(names)} facts hold" + (f". Look at: {', '.join(sorted(failed))}" if failed else ""))
+    return 1 if failed else 0
+
+
+def main(argv: list | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("names", nargs="*", metavar="NAME", help="the cases to run, by default all")
+    parser.add_argument("--list", action="store_true", help="print each case and the fact it repeats")
+    args = parser.parse_args(argv)
+    if args.list:
+        for name, function in CASES.items():
+            print(f"{name}: {function.__doc__}")
+        return 0
+    if unknown := [name for name in args.names if name not in CASES]:
+        parser.error(f"no case is named {', '.join(unknown)} (--list prints them)")
+    if os.name == "nt":
+        print("The facts are repeated on macOS and Linux alone.")
+        return 1
+    missing = [name for name in ("claude", "node", "git") if not shutil.which(name)]
+    if missing:
+        print(f"Not on PATH: {', '.join(missing)}.")
+        return 1
+    if len(args.names) == 1:
+        return play(args.names[0])
+    print(versions(shutil.which("claude")))
+    return play_all(args.names or list(CASES), min(8, os.cpu_count() or 1))
+
+
+if __name__ == "__main__":
+    with sigterm_exits():
+        sys.exit(main())

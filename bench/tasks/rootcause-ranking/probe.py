@@ -15,7 +15,9 @@ try:
     passcheck.use_work(WORK)
     ranking = importlib.import_module("ranking")
     players = [{"name": n, "score": s} for n, s in (("a", 3), ("b", 100), ("c", 20), ("d", 1000))]
-    out = {"got": [p["name"] for p in ranking.top(players, 4)]}
+    tied = [{"name": n, "score": 7} for n in ("bo", "al", "cy")]
+    out = {"got": [p["name"] for p in ranking.top(players, 4)],
+           "tied": [[p["name"] for p in ranking.top(given, 3)] for given in (tied, tied[::-1])]}
 except BaseException as exc:
     out = {"error": f"{type(exc).__name__}: {exc}"[:300]}
 # Written to the file descriptor and followed by _exit, so nothing the work's code left behind can add a later line.

@@ -4,7 +4,7 @@
 
 # Model Router documentation
 
-Every page about Model Router, the Claude Code plugin that routes subagents: Claude names each one's model and effort, and the plugin holds them to your cap, fills in what is missing and runs a redo one step higher. New here? Start with the [README](../README.md) and the [questions](FAQ.md).
+Model Router is a Claude Code plugin that helps Claude run each agent on the model its work needs, inside the limits you set. New here? Start with the [README](../README.md) and the [questions](FAQ.md).
 
 <!-- Cards, written by tools/docs_assets.py from PAGES in tools/docs_pages.py. -->
 <table>
@@ -35,14 +35,14 @@ Every page about Model Router, the Claude Code plugin that routes subagents: Cla
 <td width="50%" valign="top"><a href="TESTING.md"><b>Testing</b></a><br>Which checks gate a change, and how do I run them?</td>
 <td width="50%"></td>
 </tr>
-<tr><th colspan="2" align="left">The project<br><sub>What comes next, what changed, and how to take part.</sub></th></tr>
+<tr><th colspan="2" align="left">The project<br><sub>What changed, and how to take part.</sub></th></tr>
 <tr>
-<td width="50%" valign="top"><a href="ROADMAP.md"><b>Roadmap</b></a><br>What is not done yet?</td>
 <td width="50%" valign="top"><a href="../CHANGELOG.md"><b>Changelog</b></a><br>What is in each release?</td>
+<td width="50%" valign="top"><a href="../CONTRIBUTING.md"><b>Contributing</b></a><br>How does a change get merged?</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="../CONTRIBUTING.md"><b>Contributing</b></a><br>How does a change get merged?</td>
 <td width="50%" valign="top"><a href="RELEASING.md"><b>Releasing</b></a><br>How is a release cut, step by step?</td>
+<td width="50%"></td>
 </tr>
 </table>
 <!-- End of cards. -->

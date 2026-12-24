@@ -353,8 +353,8 @@ def _function_names(body):
     return [line[4:line.index("(")] for line in body.splitlines() if line.startswith("def ")]
 
 
-def test_source(package, module, samples, indent="    "):
-    """Lines for a unittest class that checks a module's samples; `package` and `module` name its import."""
+def test_source(module, samples):
+    """Lines for a unittest class that checks a module's samples; `module` is the name its test imports it by."""
     seen = {}
     lines = [f"class Test{module.title().replace('_', '')}(unittest.TestCase):"]
     for name, args, result in samples:
@@ -362,11 +362,11 @@ def test_source(package, module, samples, indent="    "):
         test = f"test_{name}_{seen[name]}"
         call = f"{module}.{name}({', '.join(repr(a) for a in args)})"
         if isinstance(result, tuple) and result and result[0] == "ValueError":
-            lines.append(f"{indent}def {test}(self):")
-            lines.append(f"{indent}{indent}with self.assertRaises(ValueError):")
-            lines.append(f"{indent}{indent}{indent}{call}")
+            lines.append(f"    def {test}(self):")
+            lines.append("        with self.assertRaises(ValueError):")
+            lines.append(f"            {call}")
         else:
-            lines.append(f"{indent}def {test}(self):")
-            lines.append(f"{indent}{indent}self.assertEqual({call}, {result!r})")
+            lines.append(f"    def {test}(self):")
+            lines.append(f"        self.assertEqual({call}, {result!r})")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"

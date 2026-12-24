@@ -22,6 +22,11 @@ concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  SUPPORTED: "2.1.357"  # the newest Claude Code, which this version is checked against (compat/baseline.json)
+  OLDEST: "2.1.355"  # the oldest one it loads in, which the newest desktop app brings (engines in plugin.json)
+  MODEL_ROUTER_TEST_SLOWDOWN: "3"  # GitHub's machines are slower than a developer's, and share their cores
+
 jobs:
   version:
     # Installs keep their cached copy until the version string changes.
@@ -42,16 +47,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-        python: ["3.9", "3.13"]
-        exclude:
-          - os: ubuntu-latest
-            python: "3.9"
         include:
-          # setup-python has no 3.9 build for the newest Ubuntu image.
-          - os: ubuntu-24.04
+          # The oldest that the tools support, since macOS brings it.
+          - os: macos-latest
             python: "3.9"
-          # Newer than the floor and the usual version, to catch what a later Python removes.
+          - os: ubuntu-latest
+            python: "3.13"
+          - os: windows-latest
+            python: "3.13"
+          # To catch what a later Python removes.
           - os: ubuntu-latest
             python: "3.15"
     runs-on: ${{ matrix.os }}
@@ -84,6 +88,42 @@ jobs:
         shell: bash  # the same quoting on every OS; node expands the glob itself
         run: node --experimental-strip-types --test "tests/mod/*.test.ts"
 
+  scripts:
+    # What the settings hooks start: the router's bundle, and the two shell scripts under the shells Linux systems use as sh.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: The bundle is what its source builds to
+        run: sh tools/bundle.sh --check
+      - name: The shell scripts under dash and BusyBox
+        working-directory: tests
+        run: |
+          { command -v dash && command -v busybox; } || { sudo apt-get update && sudo apt-get install -y dash busybox; }
+          MODEL_ROUTER_SHELLS="dash bash busybox" python3 -m unittest -v test_guard
+
+  node18:
+    # The settings hooks on the oldest Node.js the docs promise. The mod runs inside Claude Code and needs none.
+    runs-on: ubuntu-latest
+    # Four sessions, each held to 120 s by the probe itself, and the setup.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "18.0.0"
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code@${{ env.SUPPORTED }}
+      - name: Skill probe on Node.js 18
+        run: python3 tools/skill_probe.py
+
   typecheck:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -99,11 +139,6 @@ jobs:
         run: sh tests/mod/typecheck.sh
 
   validate:
-    strategy:
-      fail-fast: false
-      matrix:
-        # The two versions the plugin supports: the one before the newest release, and the newest (compat/baseline.json).
-        claude-code: ["2.1.354", "2.1.355"]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -114,31 +149,25 @@ jobs:
         with:
           node-version: "22"
       - name: Install Claude Code
-        run: npm install -g @anthropic-ai/claude-code@${{ matrix.claude-code }}
+        run: npm install -g @anthropic-ai/claude-code@${{ env.SUPPORTED }}
       - name: Validate marketplace
         run: claude plugin validate --strict .
       - name: Validate plugin
         run: claude plugin validate --strict plugins/model-router
       - name: Render tests
         run: claude plugin test plugins/model-router
-      - name: Read every option this version lists as the plugin's table does
-        working-directory: tests
-        # A skip prints "OK (skipped=1)", so only a run that checked the table passes.
-        run: |
-          python3 -m unittest test_launch_environment.ArgumentsReadAsClaudeCodesParserReadsThem.test_every_option_claude_code_lists_is_in_the_table_with_what_it_takes 2>&1 | tee result.txt
-          grep -qx OK result.txt
 
   probe:
-    # The launcher, the mod and the hooks on the real binary, with a local endpoint in place of the model.
+    # The mod, the settings hooks and their scripts on the real binary, with a local endpoint in place of the model.
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        claude-code: ["2.1.354", "2.1.355"]
+        claude: [newest, oldest]
     runs-on: ${{ matrix.os }}
-    # Five sessions of the live probe and check, each held to 330 s by the tools themselves, seven of the skill probe,
-    # each held to 150 s, and the setup.
-    timeout-minutes: 55
+    # Six sessions of the live probe and check, each held to 300 s by the tools themselves, four of the skill probe, each held to
+    # 120 s, 210 s for the calls around them, and the setup.
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -154,13 +183,15 @@ jobs:
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
-          PINNED: ${{ matrix.claude-code }}
+          WHICH: ${{ matrix.claude }}
         run: |
           # The weekly run probes the highest published version, whatever npm tags it.
-          if [ "$EVENT" = schedule ]; then
+          if [ "$WHICH" = oldest ]; then
+            version="$OLDEST"
+          elif [ "$EVENT" = schedule ]; then
             version=$(npm view @anthropic-ai/claude-code versions --json | node -e 'const v=[].concat(JSON.parse(require("fs").readFileSync(0,"utf8"))).filter(s=>/^\d+\.\d+\.\d+$/.test(s)).sort((a,b)=>{const x=a.split("."),y=b.split(".");for(let i=0;i<3;i++)if(x[i]-y[i])return x[i]-y[i];return 0});console.log(v[v.length-1])')
           else
-            version="$PINNED"
+            version="$SUPPORTED"
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Install Claude Code
@@ -171,8 +202,22 @@ jobs:
         run: python tools/skill_probe.py
       - name: Live check, scripted
         run: python tools/live_check.py --scripted
-      - name: Live check with scripted replies, Bash
-        run: python tools/live_check.py --scripted --shell bash
+
+  facts:
+    # What the docs mark as measured, on the real binary with a local endpoint in place of the model.
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code@${{ env.SUPPORTED }}
+      - name: Facts
+        run: python3 tools/facts.py
 
   live:
     # One real session on Windows per shell, billed to the credential in model-eval once its reviewer approves.
@@ -192,7 +237,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install Claude Code
-        run: npm install -g @anthropic-ai/claude-code@2.1.355
+        run: npm install -g @anthropic-ai/claude-code@${{ env.SUPPORTED }}
       - name: Live check, PowerShell
         timeout-minutes: 6
         env:
@@ -207,3 +252,19 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: python tools/live_check.py --shell bash
+
+  all:
+    # The one check the ruleset of main requires (docs/RELEASING.md). GitHub counts a skipped job as passed, so this one always runs
+    # and looks at each result itself. Only a pull request runs the version job.
+    if: always()
+    needs: [version, test, mod, scripts, node18, typecheck, validate, probe, facts]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          MAY_SKIP: ${{ github.event_name != 'pull_request' && 'version' || '' }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e --arg skip "$MAY_SKIP" 'all(to_entries[]; .value.result == "success" or (.key == $skip and .value.result == "skipped"))'

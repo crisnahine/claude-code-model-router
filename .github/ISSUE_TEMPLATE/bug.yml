@@ -6,19 +6,36 @@ body:
     attributes:
       value: Don't put a security problem here. docs/SECURITY.md says how to report one.
   - type: input
-    id: claude-code
+    id: model-router
     attributes:
-      label: Claude Code version
-      description: The output of `claude --version`.
+      label: Model Router version
+      description: "`claude plugin list` prints it, and the plugin's entry in the app shows it."
+      placeholder: 0.3.0
     validations:
       required: true
   - type: input
-    id: python
+    id: claude-code
     attributes:
-      label: Python version
-      description: The output of `python3 --version`, or `python --version` if that is the one on your PATH.
+      label: Claude Code version
+      description: The output of `claude --version`. The desktop app has a copy of its own, so there type `/status` in the Code tab and read the Claude Code row. The VS Code panel has its own copy too, so there give the version that the Extensions view shows for the Claude Code extension.
     validations:
       required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where it happened
+      options:
+        - Terminal
+        - VS Code
+        - Desktop app
+        - "`claude -p` or the Agent SDK"
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Node.js version
+      description: Only where your organization blocks mods. The output of `node --version`, or "none".
   - type: input
     id: os
     attributes:
@@ -29,8 +46,8 @@ body:
   - type: textarea
     id: models
     attributes:
-      label: Output of /model-router:models
-      description: Run it in the session where the problem happened and paste what it prints. It shows file paths, so edit out anything private.
+      label: Output of /model-router models
+      description: Run it in the session where the problem happened and paste what it prints, or say that the command isn't there. It shows file paths, so edit out anything private.
       render: text
     validations:
       required: true

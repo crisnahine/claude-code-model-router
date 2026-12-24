@@ -16,7 +16,6 @@ PAGES = [
     ("docs/CLAUDE_CODE_DOCS.md", "Built on the docs", "Which Claude Code docs does it follow, and where?", 3),
     ("docs/BENCHMARKS.md", "Benchmarks", "How is it measured against Claude Code without it?", 3),
     ("docs/TESTING.md", "Testing", "Which checks gate a change, and how do I run them?", 3),
-    ("docs/ROADMAP.md", "Roadmap", "What is not done yet?", 4),
     ("CHANGELOG.md", "Changelog", "What is in each release?", 4),
     ("CONTRIBUTING.md", "Contributing", "How does a change get merged?", 4),
     ("docs/RELEASING.md", "Releasing", "How is a release cut, step by step?", 4),
@@ -34,25 +33,25 @@ def rel(from_file: str, to_path: str) -> str:
     return posixpath.relpath(to_path, posixpath.dirname(from_file) or ".")
 
 
-def page_head(path: str, pages: list = PAGES) -> str:
-    i = [p[0] for p in pages].index(path)
+def page_head(path: str) -> str:
+    i = [p[0] for p in PAGES].index(path)
     link = lambda p: f'<a href="{rel(path, p[0])}">{p[1]}</a>'  # noqa: E731
     nav = [f'<a href="{rel(path, "README.md")}">Model Router</a>']
     if path != "docs/README.md":
         nav.append(f'<a href="{rel(path, "docs/README.md")}">Documentation</a>')
     if i > 0:
-        nav.append("Previous: " + link(pages[i - 1]))
-    if i + 1 < len(pages):
-        nav.append("Next: " + link(pages[i + 1]))
+        nav.append("Previous: " + link(PAGES[i - 1]))
+    if i + 1 < len(PAGES):
+        nav.append("Next: " + link(PAGES[i + 1]))
     return (f"{HEAD_START}, written by tools/docs_assets.py: edit PAGES in tools/docs_pages.py, then run it. -->\n"
             f'<p align="center">{" &nbsp;&middot;&nbsp; ".join(nav)}</p>\n'
             f"{HEAD_END}")
 
 
-def with_head(path: str, current: str, pages: list = PAGES) -> str:
+def with_head(path: str, current: str) -> str:
     """`current` under the page's own head, whatever head it had."""
     if current.startswith(HEAD_START):
         _, end, current = current.partition(HEAD_END)
         if not end:
             raise SystemExit(f"{path}: the page head has no {HEAD_END.strip()!r} marker")
-    return page_head(path, pages) + current
+    return page_head(path) + current

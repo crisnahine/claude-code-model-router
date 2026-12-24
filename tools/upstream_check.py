@@ -1,6 +1,6 @@
 """Compare Claude Code releases, the docs pages Model Router is built on, the model aliases and the
-model retirements with compat/baseline.json, the last reviewed state. The daily upstream-watch
-workflow runs it; the plugin itself makes no network call.
+model retirements with compat/baseline.json, the last reviewed state, and name the newest version on npm.
+The daily upstream-watch workflow runs it; the plugin itself makes no network call.
 
 Run: python3 tools/upstream_check.py --baseline compat/baseline.json [--json-out FILE] [--write]
 """
@@ -22,12 +22,13 @@ CHANGELOG_PAGE = "https://code.claude.com/docs/en/changelog.md"
 DOCS_INDEX = "https://code.claude.com/docs/llms.txt"
 MODEL_CONFIG_PAGE = "https://code.claude.com/docs/en/model-config.md"
 DEPRECATIONS_PAGE = "https://platform.claude.com/docs/en/about-claude/model-deprecations.md"
+NPM_PACKAGE = "https://registry.npmjs.org/@anthropic-ai/claude-code"
 HTTP_TIMEOUT = 30  # per request: each socket wait, and the body's download as a whole
 # Claude Code docs pages that describe the surfaces this plugin is built on, matched by slug prefix.
 WATCHED_PAGES = ("plugins", "sub-agents", "hooks", "skills", "model-config", "workflows",
                  "plugin-evals", "mcp", "settings", "agent-teams", "costs", "permission-modes", "permissions",
                  "env-vars", "prompt-caching", "fast-mode", "advisor", "headless", "best-practices", "tools-reference",
-                 "errors", "amazon-bedrock")
+                 "errors", "amazon-bedrock", "managed-settings", "server-managed-settings", "worktrees", "cli-reference")
 # The pages bench/prices.json and the registry's strengths and efforts come from.
 PLATFORM_PAGES = ("https://platform.claude.com/docs/en/about-claude/pricing.md",
                   "https://platform.claude.com/docs/en/models/overview.md",
@@ -76,10 +77,16 @@ def parse_deprecations(markdown: str) -> dict[str, dict]:
         state = row.group(2).strip()
         if state.lower() in ("active", "deprecated", "retired", "legacy"):
             out[row.group(1)] = {"state": state, "deprecated": row.group(3).strip(), "retires": row.group(4).strip()}
-    for row in re.finditer(r"^\|[^|\n]*\|\s*`(claude-[a-z0-9.\-]+)`\s*\|\s*`(claude-[a-z0-9.\-]+)`\s*\|", markdown, re.M):
+    # The cell can name more than one: "`claude-opus-5-6` or `claude-opus-5-5`".
+    for row in re.finditer(r"^\|[^|\n]*\|\s*`(claude-[a-z0-9.\-]+)`\s*\|([^|\n]*`claude-[^|\n]*)\|\s*$", markdown, re.M):
         if row.group(1) in out:
-            out[row.group(1)]["replacement"] = row.group(2)
+            out[row.group(1)]["replacement"] = row.group(2).replace("`", "").strip()
     return out
+
+
+def newest_published(package: str) -> str | None:
+    """The highest version in npm's record of the package, whatever its tag: `latest` can sit on an older release."""
+    return max((v for v in json.loads(package)["versions"] if re.fullmatch(r"\d+\.\d+\.\d+", v)), key=version_key, default=None)
 
 
 def watched(url: str) -> bool:
@@ -90,13 +97,12 @@ def watched(url: str) -> bool:
     return any(slug == p or slug.startswith(p + "/") or slug.startswith(p + "-") for p in WATCHED_PAGES)
 
 
-def model_families(aliases: object) -> list[str]:
-    aliases = aliases if isinstance(aliases, list) else []
-    return sorted({a for a in aliases if isinstance(a, str) and a not in NON_FAMILY_ALIASES and "[" not in a})
+def model_families(aliases: list[str]) -> list[str]:
+    return sorted({a for a in aliases if a not in NON_FAMILY_ALIASES and "[" not in a})
 
 
 def version_key(version: str) -> tuple:
-    return tuple(int(p) if p.isdigit() else 0 for p in re.split(r"[.\-]", str(version)))
+    return tuple(int(part) for part in version.split("."))
 
 
 def _digest(text: str) -> str:
@@ -107,48 +113,38 @@ def fetch() -> dict:
     releases = parse_changelog(http_get(CHANGELOG_PAGE))
     pages = parse_llms_index(http_get(DOCS_INDEX))
     texts = {url: http_get(url) for url in [*(u for u in pages if watched(u)), *PLATFORM_PAGES]}
-    aliases = parse_model_aliases(texts.get(MODEL_CONFIG_PAGE) or http_get(MODEL_CONFIG_PAGE))
+    aliases = parse_model_aliases(texts.get(MODEL_CONFIG_PAGE, ""))
     lifecycle = parse_deprecations(http_get(DEPRECATIONS_PAGE))
-    if not releases or not pages or not aliases or not lifecycle:
+    newest = newest_published(http_get(NPM_PACKAGE))
+    if not releases or not pages or not aliases or not lifecycle or not newest:
         # An outage page or a new page layout parses as empty; written as the baseline, it would read as
         # every page and model removed.
-        raise ValueError("the changelog, the docs index, the alias table or the model status table came back empty")
+        raise ValueError("the changelog, the docs index, the alias table, the model status table or npm's versions came back empty")
     return {"releases": releases, "pages": pages, "watched": {url: _digest(t) for url, t in texts.items()},
-            "aliases": aliases, "lifecycle": lifecycle}
+            "aliases": aliases, "lifecycle": lifecycle, "newest": newest}
 
 
-def diff(reviewed: dict, live: dict, routed: list[str] | None = None) -> dict:
-    """`routed` is the registry's model names; by default the ones the plugin ships."""
-    if routed is None:
-        routed = list(json.loads(REGISTRY.read_text(encoding="utf-8"))["models"])
-    reviewed_version = reviewed.get("claude_code_version") or "0"
-    old_pages, new_pages = set(reviewed.get("pages") or ()), set(live.get("pages") or ())
-    old_text, new_text = reviewed.get("watched") or {}, live.get("watched") or {}
-    live_families = model_families(live.get("aliases"))
-    known = set(routed) | set(model_families(reviewed.get("aliases")))
-    lifecycle, was = live.get("lifecycle") or {}, reviewed.get("lifecycle") or {}
-    leaving = [m for m, info in lifecycle.items() if info.get("state", "").lower() in ("deprecated", "retired")]
+def diff(reviewed: dict, live: dict) -> dict:
+    routed = set(json.loads(REGISTRY.read_text(encoding="utf-8"))["models"])
+    pages, was_pages = set(live["pages"]), set(reviewed["pages"])
+    text, was_text = live["watched"], reviewed["watched"]
+    families = set(model_families(live["aliases"]))
+    lifecycle, was = live["lifecycle"], reviewed["lifecycle"]
     return {
-        "reviewed_version": reviewed_version,
-        "new_releases": [r for r in live.get("releases") or []
-                         if r.get("version") and version_key(r["version"]) > version_key(reviewed_version)],
-        "pages_added": sorted(new_pages - old_pages),
-        "pages_removed": sorted(old_pages - new_pages),
-        "watched_pages_touched": sorted(u for u in set(old_text) | set(new_text) if old_text.get(u) != new_text.get(u)),
-        "new_model_families": sorted(f for f in live_families if f not in known),
-        "removed_model_families": sorted(f for f in routed if live_families and f not in live_families),
-        "newly_deprecated": [{"model": m, **lifecycle[m]} for m in sorted(leaving)
-                             if was and (was.get(m) or {}).get("state") != lifecycle[m]["state"]],
-        "retirement_changed": [{"model": m, "was": was[m].get("retires", ""), "now": lifecycle[m].get("retires", "")}
-                               for m in sorted(lifecycle) if m in was and was[m].get("state") == lifecycle[m].get("state")
-                               and was[m].get("retires", "") != lifecycle[m].get("retires", "")],
-        "models_dropped": sorted(set(was) - set(lifecycle)) if lifecycle else [],
+        "reviewed_version": reviewed["claude_code_version"],
+        "newest_published": live["newest"],
+        "new_releases": [r for r in live["releases"] if version_key(r["version"]) > version_key(reviewed["claude_code_version"])],
+        "pages_added": sorted(pages - was_pages),
+        "pages_removed": sorted(was_pages - pages),
+        "watched_pages_touched": sorted(u for u in {*was_text, *text} if was_text.get(u) != text.get(u)),
+        "new_model_families": sorted(families - routed - {*model_families(reviewed["aliases"])}),
+        "removed_model_families": sorted(routed - families),
+        "newly_deprecated": [{"model": m, **info} for m, info in sorted(lifecycle.items())
+                             if info["state"].lower() in ("deprecated", "retired") and was.get(m, {}).get("state") != info["state"]],
+        "retirement_changed": [{"model": m, "was": was[m]["retires"], "now": info["retires"]} for m, info in sorted(lifecycle.items())
+                               if m in was and was[m]["state"] == info["state"] and was[m]["retires"] != info["retires"]],
+        "models_dropped": sorted(set(was) - set(lifecycle)),
     }
-
-
-def snapshot(live: dict) -> dict:
-    return {"claude_code_version": live["releases"][0]["version"], "pages": live["pages"], "watched": live["watched"],
-            "aliases": live["aliases"], "lifecycle": live["lifecycle"]}
 
 
 def has_pending(changes: dict) -> bool:
@@ -158,7 +154,7 @@ def has_pending(changes: dict) -> bool:
 
 
 def report(changes: dict) -> str:
-    out = [f"Last reviewed Claude Code version: {changes['reviewed_version']}"]
+    out = [f"Last reviewed Claude Code version: {changes['reviewed_version']}", f"Newest version published on npm: {changes['newest_published']}"]
     if changes["new_releases"]:
         out.append(f"\nNew releases since then ({len(changes['new_releases'])}), in {CHANGELOG_PAGE}:")
         out += [f"- {r['version']}" + (f" ({r['date']})" if r.get("date") else "") for r in changes["new_releases"]]
@@ -192,7 +188,7 @@ def report(changes: dict) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="upstream_check", description=__doc__.split("\n\n")[0])
     parser.add_argument("--baseline", required=True, type=Path)
-    parser.add_argument("--write", action="store_true", help="overwrite the baseline with live data")
+    parser.add_argument("--write", action="store_true", help="mark the live state as reviewed")
     parser.add_argument("--json-out", type=Path, help="also write the changes, and whether any is pending, as JSON")
     args = parser.parse_args(argv)
     try:
@@ -203,19 +199,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Upstream check failed: {exc}", file=sys.stderr if fails else sys.stdout)
         return int(fails)
     if args.write:
-        baseline = snapshot(live)
-        if args.baseline.exists():
-            # The window is set by hand when a release moves it; a review does not move it.
-            try:
-                old = json.loads(args.baseline.read_text(encoding="utf-8"))
-                kept, reviewed = old.get("supported_claude_code"), old.get("claude_code_version")
-            except (OSError, ValueError, AttributeError):
-                kept = reviewed = None  # a baseline that can't be read is overwritten
-            if kept:
-                baseline["supported_claude_code"] = kept
-            # The docs changelog page can lag the GitHub one a review read, so a write never lowers the version.
-            if isinstance(reviewed, str) and version_key(reviewed) > version_key(baseline["claude_code_version"]):
-                baseline["claude_code_version"] = reviewed
+        # The docs changelog page can lag npm, where a release takes its version from, so a write never lowers it.
+        reviewed = json.loads(args.baseline.read_text(encoding="utf-8"))["claude_code_version"]
+        baseline = {**{key: live[key] for key in ("pages", "watched", "aliases", "lifecycle")},
+                    "claude_code_version": max(reviewed, live["releases"][0]["version"], key=version_key)}
         args.baseline.write_text(json.dumps(baseline, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         print(f"Baseline written for Claude Code {baseline['claude_code_version']} "
               f"({len(live['pages'])} docs pages, {len(live['watched'])} watched).")

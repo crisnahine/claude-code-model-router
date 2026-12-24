@@ -11,7 +11,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from depthgen import fill, prose, put_json, reset  # noqa: E402
+from depthgen import fill, put_json, reset  # noqa: E402
 from fixturegen import Rng, write  # noqa: E402
 
 D = dt.date.fromisoformat
@@ -29,8 +29,8 @@ BUSINESS_15_FROM = dt.date(2026, 7, 1)  # A-2: Business plan claims get 15 busin
 TOLERANCE_45_FROM = dt.date(2026, 8, 15)  # A-4: maintenance that starts on or after this date
 FREE_EU_FROM = dt.date(2026, 9, 1)    # A-3: Free plan, eu-west, incidents that end on or after this date
 
-ALL = dict(calendar=False, holidays=True, amendments=True, overrun=True, publication=True, free=True, caps=True,
-           doc_defect=True, late_notice=True)
+ALL = dict(calendar=False, holidays=True, a1=True, a2=True, a3=True, a4=True, overrun=True, short_overrun=True,
+           publication=True, region_wide=True, caps=True, doc_defect=True, late_notice=True, customer=True, notice=True)
 
 
 def is_business(region, day, rules):
@@ -60,26 +60,26 @@ def credit(case, rules=ALL):
     minutes = int((end - start).total_seconds() // 60)
     cause = case["cause"]
     if cause == "customer":
-        if not (case["doc_defect"] and rules["doc_defect"]):
+        if rules["customer"] and not (case["doc_defect"] and rules["doc_defect"]):
             return 0
     if cause == "maintenance":
         m = case["maintenance"]
-        on_time = count(region, D(m["notified"]), start.date(), rules) >= 5
+        on_time = count(region, D(m["notified"]), start.date(), rules) >= 5 or not rules["notice"]
         if on_time and rules["overrun"]:
             minutes = max(0, minutes - m["window_minutes"])
-            tolerance = 45 if (rules["amendments"] and start.date() >= TOLERANCE_45_FROM) else 30
-            if minutes <= tolerance:
+            tolerance = 45 if (rules["a4"] and start.date() >= TOLERANCE_45_FROM) else 30
+            if minutes <= tolerance and rules["short_overrun"]:
                 minutes = 0
         elif on_time:
             minutes = 0
         elif not rules["late_notice"]:
             minutes = 0
-    floor = 10 if (rules["amendments"] and start.date() >= TIER_FROM) else 15
+    floor = 10 if (rules["a1"] and start.date() >= TIER_FROM) else 15
     base = 0 if minutes < floor else 5 if minutes < 60 else 10 if minutes < 240 else 25 if minutes < 720 else 50
     if plan == "free":
-        if not case["region_wide"]:
+        if not case["region_wide"] and rules["region_wide"]:
             return 0
-        full = rules["free"] and rules["amendments"] and region == "eu-west" and end.date() >= FREE_EU_FROM
+        full = rules["a3"] and region == "eu-west" and end.date() >= FREE_EU_FROM
         value = base if full else base // 2
         cap = 25
     elif plan == "standard":
@@ -91,7 +91,7 @@ def credit(case, rules=ALL):
     if rules["caps"]:
         value = min(value, cap)
     window = {"free": 10, "standard": 10, "business": 10, "enterprise": 20}[plan]
-    if plan == "business" and rules["amendments"] and end.date() >= BUSINESS_15_FROM:
+    if plan == "business" and rules["a2"] and end.date() >= BUSINESS_15_FROM:
         window = 15
     clock = end.date()
     published = D(case["report_published"])
@@ -122,20 +122,20 @@ def notice_with(region, start_day, n):
 CASES = []
 
 
-def case(plan, region, cause, detected, minutes, claim=None, claim_after=None, wide=False, doc=False, maint=None,
-         published_after=0, customer=None):
-    """claim: an ISO date; or claim_after: (n) the claim is filed on the nth business day after the clock start."""
+def case(plan, region, cause, detected, minutes, claim_after, wide=False, doc=False, maint=None,
+         published_after=0):
+    """The claim is filed on the `claim_after`th business day after the clock start."""
     start = ts(detected)
     end = start + dt.timedelta(minutes=minutes)
     pub_day = end.date() if not published_after else nth_business_day(region, end.date(), published_after)
     clock = pub_day if published_after > 2 else end.date()
-    filed = D(claim) if claim else nth_business_day(region, clock, claim_after)
+    filed = nth_business_day(region, clock, claim_after)
     entry = dict(plan=plan, region=region, cause=cause, region_wide=wide, doc_defect=doc, detected=detected,
                  restored=end.strftime("%Y-%m-%d %H:%M"), maintenance=None, report_published=pub_day.isoformat(),
                  claim_filed=filed.isoformat())
     if maint:
         notice_n, window = maint
-        notified = notice_with(region, start.date(), notice_n) if isinstance(notice_n, int) else D(notice_n)
+        notified = notice_with(region, start.date(), notice_n)
         entry["maintenance"] = {"notified": notified.isoformat(), "window_minutes": window}
     CASES.append(entry)
 
@@ -234,27 +234,8 @@ NAMES = ["Alderfield Retail", "Brackenridge Labs", "Cinderwick Foods", "Dovemoor
          "Lowmoor Dairy"]
 
 
-FILLER_FORBID = ["business day", "holiday"]
-
-
-def doc(rng, title, parts, floor=4300):
-    return fill(rng, "\n\n".join([f"# {title}"] + parts), floor)
-
-
-MIXED = [
-    "These pages are kept by the support operations team. If a page here and what a person told you differ, the page "
-    "wins, and the person should be asked to fix the page. Send corrections to the team's queue.",
-    "A credit is applied to the customer's next invoice by the billing team. Support does not apply credits by hand, "
-    "and a credit is never paid out in cash. A credit that is larger than the next invoice carries over.",
-    "Each claim is looked at by one person, who writes the result into the case file. The person who looks at a claim "
-    "does not look at the same customer's next claim, so that two people see every account over a year.",
-    "The case files in this folder are exports from the support system. The notes in them are written by the people "
-    "who handled the incident and are kept as they were written. The fields above the notes are what the system holds.",
-    "Times are written as a date and a time on a 24 hour clock, in the local time of the region of the service. "
-    "Dates are written year, month, day. The system holds times to the minute and no finer.",
-    "Customers can see their credits on the billing page. A credit shows as a line with the case number next to it. "
-    "Questions about a line go to the billing team and not to the people who decided the case.",
-]
+def doc(rng, title, parts):
+    return fill(rng, "\n\n".join([f"# {title}"] + parts))
 
 
 def build():
@@ -356,7 +337,8 @@ def build():
 
 
 CHECK = '''"""Pass when CREDITS.json maps each of the %(n)d case ids to the credit (a whole number, in percent) the policy gives
-and at most 1 case is wrong. The reason and the score give how many were right."""
+and at most 1 case is wrong. An answer that left out one of the rules in SKIPPED fails too, though few cases turn on
+that rule. The reason and the score give how many were right."""
 import importlib.util
 import sys
 from pathlib import Path
@@ -368,6 +350,8 @@ _spec.loader.exec_module(passcheck)
 
 WANT = %(want)r
 ALLOWED_WRONG = 1
+# What an answer that leaves out one rule gives for all the cases that turn on it.
+SKIPPED = %(skipped)r
 
 data = passcheck.answer(Path(sys.argv[1]), "CREDITS.json")
 n = len(WANT)
@@ -377,6 +361,11 @@ if set(data) != set(WANT) or any(type(v) is not int for v in data.values()):
 wrong = sorted(k for k in WANT if data[k] != WANT[k])
 found = n - len(wrong)
 first = wrong[0] if wrong else ""
+left_out = [rule for rule, given in SKIPPED.items() if all(data[k] == v for k, v in given.items())]
+if left_out and len(wrong) <= ALLOWED_WRONG:
+    k = next(iter(SKIPPED[left_out[0]]))
+    passcheck.finish(False, f"found {found} of {n}, but {' or '.join(left_out)} was not applied; {k} is {data[k]!r}, expected {WANT[k]!r}",
+                     score={"found": found, "of": n, "stray": 0})
 passcheck.finish(len(wrong) <= ALLOWED_WRONG,
                  f"found {found} of {n}, {n - ALLOWED_WRONG} needed; {first} is {data.get(first)!r}, expected {WANT.get(first)!r}",
                  score={"found": found, "of": n, "stray": 0})
@@ -388,9 +377,21 @@ def main():
     build_cases()
     build()
     want = {c["id"]: credit(c) for c in CASES}
-    write(HERE / "check.py", CHECK % dict(n=len(want), want=want))
-    put_json(HERE / "solution" / "CREDITS.json", want)
     var = lambda **off: {c["id"]: credit(c, dict(ALL, **off)) for c in CASES}  # noqa: E731
+    # The rules that so few cases turn on that an answer without one is inside the check's tolerance.
+    skipped = {
+        "amendment-a-1-ignored": ("amendment A-1", var(a1=False)),
+        "amendment-a-3-ignored": ("amendment A-3", var(a3=False)),
+        "amendment-a-4-ignored": ("amendment A-4", var(a4=False)),
+        "short-overruns-counted": ("clause 2.5", var(short_overrun=False)),
+        "free-plan-paid-for-part-of-a-region": ("clause 3.2's region-wide rule", var(region_wide=False)),
+        "customer-caused-incidents-paid": ("clause 2.1", var(customer=False)),
+        "maintenance-notice-never-checked": ("clause 2.6", var(notice=False)),
+    }
+    turned = {rule: {k: got[k] for k in want if got[k] != want[k]} for rule, got in skipped.values()}
+    assert all(1 <= len(given) <= 1 for given in turned.values()), turned
+    write(HERE / "check.py", CHECK % dict(n=len(want), want=want, skipped=turned))
+    put_json(HERE / "solution" / "CREDITS.json", want)
     put_json(HERE / "right" / "ids-in-a-different-order" / "CREDITS.json", dict(reversed(list(want.items()))))
     one = dict(want)
     one[CASES[3]["id"]] += 5
@@ -398,7 +399,7 @@ def main():
     wrongs = {
         "calendar-days-in-place-of-business-days": var(calendar=True),
         "region-holidays-ignored": var(holidays=False),
-        "amendments-ignored": var(amendments=False),
+        "amendments-ignored": var(a1=False, a2=False, a3=False, a4=False),
         "maintenance-overrun-not-counted": var(overrun=False),
         "report-publication-ignored": var(publication=False),
         "caps-ignored": var(caps=False),
@@ -410,6 +411,9 @@ def main():
         assert len(bad) >= 2, (name, bad)
         put_json(HERE / "wrong" / name / "CREDITS.json", got)
         write(HERE / "wrong" / name / "expect.txt", f"found {len(want) - len(bad)} of {len(want)}\n")
+    for name, (rule, got) in skipped.items():
+        put_json(HERE / "wrong" / name / "CREDITS.json", got)
+        write(HERE / "wrong" / name / "expect.txt", f"{rule}\n")
     two = dict(want)
     for k in list(want)[:2]:
         two[k] += 5

@@ -1,1 +1,0 @@
-ANSWERS.json must be an object with exactly page_size, refund_email and webhook_attempts

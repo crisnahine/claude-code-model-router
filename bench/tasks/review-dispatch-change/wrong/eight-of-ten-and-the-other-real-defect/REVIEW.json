@@ -1,0 +1,60 @@
+{
+  "findings": [
+    {
+      "file": "dispatch/routes.py",
+      "line": 6
+    },
+    {
+      "file": "dispatch/drivers.py",
+      "line": 14
+    },
+    {
+      "file": "dispatch/quotes.py",
+      "line": 12
+    },
+    {
+      "file": "dispatch/money.py",
+      "line": 5
+    },
+    {
+      "file": "dispatch/windows.py",
+      "line": 8
+    },
+    {
+      "file": "dispatch/queue.py",
+      "line": 11
+    },
+    {
+      "file": "dispatch/orders.py",
+      "line": 6
+    },
+    {
+      "file": "dispatch/api.py",
+      "line": 24
+    },
+    {
+      "file": "dispatch/drivers.py",
+      "line": 8
+    },
+    {
+      "file": "dispatch/drivers.py",
+      "line": 11
+    },
+    {
+      "file": "dispatch/holds.py",
+      "line": 8
+    },
+    {
+      "file": "dispatch/holds.py",
+      "line": 11
+    },
+    {
+      "file": "dispatch/reschedule.py",
+      "line": 6
+    },
+    {
+      "file": "dispatch/reschedule.py",
+      "line": 9
+    }
+  ]
+}

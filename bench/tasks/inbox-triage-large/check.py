@@ -2,7 +2,6 @@
 for a refund of more than $500.00. The score is the tickets in the right queue out of 60; a stray is a listed id that isn't
 a ticket or a refund that shouldn't be listed."""
 import importlib.util
-import json
 import sys
 from pathlib import Path
 
@@ -24,7 +23,6 @@ def load(name, path):
 
 facts = load("facts", HERE / "facts.py")
 QUEUES, REFUNDS = facts.QUEUES, set(facts.REFUNDS)
-NAMES = {"billing", "accounts", "integrations", "performance", "data", "security"}
 
 
 def verdict(data):

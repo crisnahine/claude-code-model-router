@@ -2,9 +2,13 @@
 one that records which locks a thread already holds when it asks for another, and makes two threads each hold their first
 lock before either goes on: a worker failing a job against the reaper, a settle against a worker leaving, a job dying
 against a compaction. Each ends in the state a correct scheduler leaves, with no thread stuck and no lock waited on for
-5 s. Two submits and two claims on different queues must reach their first lock together. Then every handler runs on a
-job that already failed once, and no two locks may have been taken in both orders anywhere in the run. The shipped
-test must pass unchanged."""
+5 s. Two submits and two claims on different queues must each hold a lock the other never takes, at the same time: a small
+lock both take for a moment, such as one around the job ids, is fine, and one that is held for the work on a queue isn't.
+Then every handler runs on a job that already failed once, and no two locks may have been waited for in both orders anywhere
+in the run, nor one queue's lock while another queue's was held; asking for one without waiting for good can't hang, so it
+doesn't count. A lock is known by the line that made it and its place among those made there, so two locks of one file are
+two locks. The shipped test must pass unchanged.
+What this can't see: a job changed without its queue's lock, and a requeue that comes after the job went to another worker."""
 import importlib.util
 import sys
 from pathlib import Path
@@ -96,6 +100,8 @@ def fault(data):
             return f"handler {kind} ended as {sweep[kind]!r}, not done with its shipped result"
     if data.get("cycle"):
         return "locks are taken in both orders: " + " -> ".join(str(c) for c in data["cycle"])
+    if data.get("across"):
+        return "one queue's lock is held while another queue's is waited for: " + " -> ".join(str(c) for c in data["across"])
     return ""
 
 

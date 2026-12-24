@@ -1,0 +1,531 @@
+// Whether a shell command runs a check: a test, lint or type-check tool, a task or script named for one, or the very program that was
+// changed. It reads plain commands, past the usual wrappers, and takes anything it can't read for no check, which costs one reminder at most.
+import { isSame, isWindows, joined, pathIn, under } from './world'
+
+const words = (text: string): ReadonlySet<string> => new Set(text.trim().split(/\s+/))
+const wordsBy = (lists: Record<string, string>): ReadonlyMap<string, ReadonlySet<string>> => new Map(Object.entries(lists).map(([tool, list]) => [tool, words(list)]))
+
+const RUNNERS = words(`pytest py.test unittest tox nox jest vitest mocha rspec phpunit ctest tsc mypy pyright ruff eslint flake8 pylint
+  rubocop basedpyright bandit behave ava jasmine oxlint stylelint vue-tsc svelte-check staticcheck gotestsum ginkgo govulncheck
+  standardrb brakeman cucumber phpstan psalm phpcs pest ktlint detekt clang-tidy cppcheck swiftlint hlint shellcheck bats tflint hadolint
+  actionlint yamllint markdownlint markdownlint-cli2 invoke-pester prove busted tsgo`)
+/** Tools that check only under some subcommands: `playwright install`, `cypress open` and `biome format` don't. */
+const SUBCOMMANDS = wordsBy({
+  playwright: 'test', cypress: 'run', 'pre-commit': 'run', biome: 'check lint ci', ty: 'check', srb: 'tc typecheck', pyre: 'check', ng: 'test lint e2e',
+  dbt: 'test', dune: 'test runtest', forge: 'test', hardhat: 'test', 'wasm-pack': 'test', gleam: 'test check', lein: 'test check',
+  'golangci-lint': 'run', rebar3: 'eunit ct dialyzer', astro: 'check', nuxi: 'typecheck', nuxt: 'typecheck',
+})
+/** A runner's subcommands that check nothing. */
+const NOT_CHECKS = wordsBy({
+  ruff: 'clean rule linter config version server analyze help format', tox: 'list l config c quickstart q depends de devenv d', vitest: 'list init bench', mocha: 'init', jasmine: 'init examples', ava: 'reset-cache',
+  ginkgo: 'bootstrap generate build outline labels unfocus version help', phpstan: 'clear-result-cache dump-parameters diagnose', swiftlint: 'rules reporters docs generate-docs baseline version',
+})
+/** Tools whose first argument names the task, and those that take a task anywhere. */
+const TASK_FIRST = words('cargo go dotnet swift mix deno bazel bazelisk flutter dart rails manage.py artisan hatch stack cabal meson terraform task mage')
+const TASK_ANY = words('make gmake just mvn mvnw gradle gradlew rake sbt zig turbo nx lerna xcodebuild ninja')
+const PACKAGES = words('npm pnpm yarn bun composer')
+const FOREACH = words('--include --exclude --from -j --jobs') // the flags of `yarn workspaces foreach` that take a value
+const SHELLS = words('sh bash zsh dash ksh')
+const RUNS_FILES = words('tsx ts-node bun deno go perl lua julia Rscript java swift') // and node, ruby, php and python, read on their own
+/** Wrappers, with how many words of their own come before the command they run. */
+const WRAPPERS = new Map([
+  ...[...words(`sudo env time nice nohup stdbuf npx pnpx bunx uvx nyc c8 if then else elif do while until ! { command exec eval watch xvfb-run cross-env
+    caffeinate unbuffer chronic ionice arch poe`)].map(name => [name, 0] as const),
+  ...['elixir -S', 'devbox run', 'mise run', 'deno task', 'uv run', 'uv tool run', 'pipx run', 'poetry run', 'pipenv run', 'pdm run', 'hatch run', 'rye run', 'conda run',
+    'mamba run', 'pixi run', 'bundle exec', 'rbenv exec', 'asdf exec'].map(name => [name, 0] as const),
+  ...['timeout', 'gtimeout', 'rvm', 'nvm exec', 'mise exec', 'mise x', 'docker exec', 'docker run', 'docker compose run', 'docker compose exec', 'docker-compose run',
+    'docker-compose exec', 'podman exec', 'podman run', 'kubectl exec', 'direnv exec', 'nix develop', 'nix shell', 'flock', 'script'].map(name => [name, 1] as const),
+])
+const RUNS_TASKS = /^(?!docker|podman)(?:poe|\S+ (?:run|task))$/
+/** A wrapper's flags whose next word is a value even where it reads as a tool, and those of any wrapper that never have one. */
+const TAKES = wordsBy({
+  ...Object.fromEntries(['docker', 'docker-compose', 'podman'].map(name => [name, '-u -w -e -v --user --workdir --env --volume --name'])),
+  ...Object.fromEntries(['uv', 'uvx'].map(name => [name, '-p --python --with --from'])),
+})
+const VALUELESS = /^--(?:no-[\w-]+|frozen|locked|offline|isolated)$/
+/** Flags whose next word is a value, so `make -C test build` runs no `test`. */
+const VALUED = words(`-C -f -I -o -W -d -t -c -F -p -b -g -x -r -u -w --directory --file --makefile --exclude-task --tests --project-dir --build-file --config --justfile
+  --working-directory --working-dir --manifest-path --color --dir --taskfile --workspace --prefix --filter --package --cwd --env-file --profiles-dir --configuration --dependency --task --loglevel --reporter`)
+
+// A task named for setting up, fixing or watching checks nothing: `lint:fix`, `test-setup`, `test:watch`, `test-image`.
+const TASK = /^(?!tests?[:_-](?:[\w.:-]*[:_-])?(?:clear|migrate|image|build|up|down|report|prepare|pre|init|deps|requirements|serve|start|stop|open|copy)$)(?![\w:.-]*[:_-](?:fix|data|setup|clean|seed|env|db|reset|fixtures|install|server|watch|updates|gen|bundle|autofix|fixall|write|staged)(?![a-z\d]))(?![\w:.-]*[:_-](?:format(?:ting)?|fmt|prettier)(?![a-z\d]))(?:tests?|lint|type-?check|check|vet|verify|validate|spec|clippy|nextest|analyze|credo|dialyzer|detekt)(?:[:_-][\w:.-]*)?$/i
+const SUITE = /^(?:ci|(?:unit|e2e)(?:[_:-]tests?)?|integration[_:-]tests?)$/
+const GRADLE = /^(?!(?:clean|compile|process|assemble|bundle|install|package|pre|prepare|uninstall|validateSigning|generate|publish|merge|copy|build|write|setup|skip|list|print|watch)(?![a-z]))(?!\w*(?:Classes|Jar|Resources|Fixtures|Fix|Baseline|Watch|Compile)(?![a-z]))(?:(?:test|lint)(?![a-z])\w*|\w*(?:Tests?|Check))$/
+/** Gradle told to leave out the tests, which can be all that its `build` and `check` would check. */
+const TESTLESS = /(?:^| )(?:-x ?|--exclude-task[ =])(?:\S*:)?(?:check|test\w*|(?:all|jvm)Tests?)(?= |$)/
+const FORMATS = /^(?:[\w-]*:)*(?:spotless|\w*fmt|format)/ // `format:check` and `spotlessCheck` look at the layout alone
+// A script named for a check: test_api.py, run_checks.sh, verify.sh; `checkout.sh`, `verify-token.js` and `lint_fix.py` are not.
+const SCRIPT = /^(?:\S*\/)?(?:(?:tests?|checks?|spec|lint(?![_.-]fix\b)|type-?check)(?:[_.-][\w.-]*)?|[\w.-]*[_.-](?:tests?|checks?|specs?|lint|type-?check)|verify|validate|runtests|ci)\.(?:py|[cm]?[jt]s|rb|sh|ps1|cmd|bat)$/
+const BARE_SCRIPT = /^(?!-|\w*=|\/(?:usr\/(?:local\/)?)?bin\/test$)(?:\S*\/(?:tests?|lint|check|run[_-]?tests)|(?:\S*\/)?tests?\/run(?:\.\w+)?)$/
+const MODULE_FILE = /(?:^|\/)node_modules\/([\w.-]+)\/bin\/\1\.[cm]?js$/
+const LINE = /^(?:\/[ckr]|-c|-command)$/i // the flag before a whole command line
+const POWERSHELL = /^(?:-(?:no\w+|sta|mta|login|(?:ex\w*|ep|w|windowstyle|wd|workingdirectory) \S+) )*(-(?:c|command|f|file)) ([^]+)$/i
+const PYTHON = /^(?:py|python[\d.]*|\$\{?\w+\}?)$/ // a variable too, which can hold the interpreter
+const ASSIGN = /^[A-Za-z_]\w*\+?=/
+// Flags that list, print or set up instead of running.
+const PRINTS = /^(?:-h|-list|-help|--(?:version|help|collect-?only|co|no-run(?:-tests)?|dry-run|just-print|recon|init|setup-(?:only|plan)|fixtures|markers|clear-?[cC]ache|list(?!-different$)[\w-]*|list[A-Z]\w*|show-?(?:only|[cC]onfig|settings|files)|print-(?:config|labels)|env-info|long-help|help-msg|generate-[\w-]+|auto-gen-config|summary|graph))(?:=|$)/
+const PRINTS_FOR = new Map([['tsc', /^--clean$/], ['tox', /^-[vqr]*[la]\w*$|^--notest$/], ['nox', /^-[vrR]*l/], ['ctest', /^-V*N/], ['go', /^--?[nc]$/], ['jest', /^-v$/], ['eslint', /^-v$/], ['pytest', /^-V$/], ['py.test', /^-V$/], ['swift', /^list$/], ['dotnet', /^-t$/],
+  ['task', /^-[a-zA-Z]*[nlaih]|^--(?:status|json)$/], ['rake', /^-[nPTWD]$|^--(?:prereqs|tasks|where|describe)$/], ['just', /^-[nls]$|^--(?:show|evaluate|dump|variables)$/],
+  ['ninja', /^-[nt]$/], ['make', /^-[^-CfIoWjl]*[nqtv]|^--(?:question|touch)$/], ['gmake', /^-[^-CfIoWjl]*[nqtv]|^--(?:question|touch)$/], ['mvn', /^-D(?:skipTests|maven\.test\.skip(?:\.exec)?)(?:=true)?$|^test-compile$/],
+  ['mvnw', /^-D(?:skipTests|maven\.test\.skip(?:\.exec)?)(?:=true)?$|^test-compile$/], ['gradle', /^-m$/], ['gradlew', /^-m$/], ['cargo', /^(?:archive|show-config|list)$/], ['mage', /^-(?:l|clean)$/], ['prove', /^(?:-D|--dry)$/], ['busted', /^-l$/]])
+/** Tools that tell their version by a flag which means something else beside others. */
+const VERSION = wordsBy({ '-v': 'tsc vitest rspec bats tflint rubocop', '-V': 'ruff mypy mocha phpstan shellcheck rubocop', '-version': 'govulncheck' })
+/** Flags before a file that make an interpreter only read or print it, or run code that the line itself gives. */
+const READS = new Map([['node', /^(?:-[cep]|-pe|--(?:check|eval|print)(?:=.*)?)$/], ['ruby', /^-[adlnpsvwy]*[ce]/], ['perl', /^-[\dacfglnpsStTuUwWX]*[ceE]/],
+  ['php', /^(?:-[enqH]*[lrsw]|--(?:syntax-check|syntax-highlight|strip|run)$)/], ['swift', /^-(?:frontend|parse|typecheck)$/]])
+// Python given on the command line checks when it asserts or runs a test tool, and has nothing in it that can write.
+const CODE_CHECKS = /(?:^|[\n;:])[^\S\n]*assert\b|\b(?:unittest\.(?:main|TextTestRunner)|pytest\.main|doctest\.testmod)\b/
+const CODE_WRITES = /\b(?:write\w*|open|dump|save\w*|remove|unlink|rename|replace|mkdir|makedirs|rmtree|copy\w*|move|touch|system|popen|run|call|check_call|check_output|exec\w*|eval|spawn\w*|to_\w+|setattr|getattr|__\w+__|subprocess|shutil|sqlite3|socket|requests|urllib|importlib|ctypes|venv|mailbox|tempfile|fileinput|asyncio|runpy|ensurepip|timeit|logging|zipapp|py_compile|compileall|zipfile|tarfile|gzip|bz2|lzma|cProfile|distutils|tkinter|readline|tofile|memmap|imwrite|mknod|l?chown|chmod)\b/i
+
+const WORDS = 1_000 // words of one command that are looked at: each `npx` of a long row of them starts over with the rest
+const COMMANDS = 1_000 // commands of one line that are looked at
+const BACKSLASHED = /^(?:[A-Za-z]:)?(?:[^\\:*?"'<>|;=\n]*\\)+[^\\*?"'<>|;=\n]*$/ // a path as Windows writes it
+const PATH = 1_024 // characters of the longest folder that a `cd` is followed to, as macOS takes no longer one
+
+/** One simple command: its words with quotes gone, and the heredoc it reads. `isSent`: a lone `&` sends it off, so the line doesn't wait for it.
+ *  `then` is what stands between it and the next one. `isAway`: some of its output goes elsewhere. */
+type Command = { words: string[]; input?: string; piped: boolean; isSent?: true; then?: string; isAway?: true }
+
+/** The simple commands of a line, those inside `$(...)` and `(...)` too, or null when a quote or a bracket never closes. */
+function commandsOf(text: string, posix: boolean): Command[] | null {
+  const found: Command[] = []
+  const outer: { command: Command; word: string | null; quoted: boolean; joined: boolean; list: number; start: number }[] = []
+  let [command, word, quoted, drop]: [Command, string | null, boolean, boolean] = [{ words: [], piped: false }, null, false, false]
+  let heredocs: { command: Command; tag: string; tabs: boolean }[] = []
+  let [list, joint] = [0, -1] // where in `found` the list begins that a `&` sends off, and where its last `&&`, `||` or `|` stands
+  const endWord = (): void => {
+    if (word !== null && !drop && command.words.length < WORDS) command.words.push(word)
+    if (word !== null) drop = false
+    word = null
+  }
+  const endCommand = (then?: string): void => {
+    endWord()
+    if (command.words.length) found.push(command)
+    const last = found.at(-1)
+    if (last && then) last.then ??= then
+    ;[command, drop] = [{ words: [], piped: then === '|' }, false]
+  }
+  const open = (joined: boolean): void => {
+    if (!joined) endCommand()
+    outer.push({ command, word: joined ? word ?? '' : null, quoted, joined, list, start: found.length })
+    ;[command, word, quoted, drop, list] = [{ words: [], piped: false }, null, false, false, found.length]
+  }
+  const sendOff = (): void => {
+    const from = /^(?:\}|fi|done|esac)$/.test(found.at(-1)?.words[0] ?? '') ? outer.at(-1)?.start ?? 0 : list // a whole group or loop
+    for (let n = found.length - 1; n >= from && !found[n]!.isSent; n--) found[n]!.isSent = true
+  }
+  const escape = posix ? '\\' : '`'
+  const closes = text.lastIndexOf('))')
+  for (let i = 0; i < text.length; i++) {
+    const [c, next] = [text[i]!, text[i + 1]]
+    if (c === escape && next !== undefined) {
+      i++
+      if (next !== '\n') word = (word ?? '') + (quoted && posix && !'$`"\\'.includes(next) ? c + next : next)
+    } else if (/^\$?\(\(/.test(text.slice(i, i + 3)) && i <= closes) [word, i] = [`${word ?? ''}0`, text.indexOf('))', i) + 1] // arithmetic
+    else if (c === '$' && next === '(') [i] = [i + 1, open(true)]
+    else if (c === '"') [quoted, word] = [!quoted, word ?? '']
+    else if (quoted) word += c
+    else if (c === "'") {
+      const end = text.indexOf("'", i + 1)
+      if (end < 0) return null
+      ;[word, i] = [(word ?? '') + text.slice(i + 1, end), end]
+    } else if (c === '`') {
+      const end = text.indexOf('`', i + 1)
+      if (end < 0) return null
+      ;[word, i] = [(word ?? '') + text.slice(i, end + 1), end]
+    } else if (c === '#' && word === null) i = (text.indexOf('\n', i) + 1 || text.length + 1) - 2
+    else if (/[<>]/.test(c) || (c === '&' && next === '>')) {
+      const here = c === '<' && next === '<' && text[i + 2] !== '<' ? /^<<(-?)[ \t]*(?:'([^']+)'|"([^"]+)"|\\?([\w.!@%+-]+))(?=[\s;&|<>()]|$)/.exec(text.slice(i, i + 200)) : undefined
+      if (here === null) return null
+      if (/^\d+$/.test(word ?? '')) word = null
+      endWord()
+      if (here) {
+        heredocs.push({ command, tag: here[2] ?? here[3] ?? here[4]!, tabs: here[1] === '-' })
+        i += here[0].length - 1
+      } else if (/^[<>]\(/.test(text.slice(i, i + 2))) [i] = [i + 1, open(true)]
+      else {
+        const [sign] = /^(?:<<<|&>>?|[<>]&|>>|>\||<>|[<>])/.exec(text.slice(i, i + 3))!
+        if (/^&?>(?!&)/.test(sign)) (command.words.length ? command : found.at(-1) ?? command).isAway = true
+        ;[i, drop] = [i + sign.length - 1, true]
+      }
+    } else if (c === '(' && word?.endsWith('=')) { // an array's words are no command
+      i = text.indexOf(')', i)
+      if (i < 0) return null
+    } else if (c === '(') open(false)
+    else if (c === ')') {
+      const back = outer.pop()
+      if (!back) [command, word] = [{ words: [], piped: false }, null] // a pattern of a `case`
+      else {
+        endCommand(back.joined ? '$(' : undefined) // `$(npm test)` hands on its output, and not its exit code
+        ;({ command, word, quoted, list } = back)
+      }
+    } else if (c === '\n') {
+      endCommand(';')
+      if (found.length !== joint) list = found.length
+      for (const { command: reader, tag, tabs } of heredocs) {
+        const from = i + 1
+        for (let at = from; ;) {
+          const end = text.indexOf('\n', at)
+          const line = text.slice(at, end < 0 ? text.length : end)
+          if ((tabs ? line.replace(/^\t+/, '') : line) === tag) {
+            ;[reader.input, i] = [text.slice(from, Math.max(from, at - 1)), at + line.length]
+            break
+          }
+          if (end < 0) return null
+          at = end + 1
+        }
+      }
+      heredocs = []
+    } else if (/[;&|]/.test(c)) {
+      const pipe = c === '|' && next !== '|'
+      endCommand(next === c ? c + c : c)
+      if (posix && c === '&' && next !== '&') sendOff()
+      if (pipe || (next === c && c !== ';')) joint = found.length
+      else list = found.length
+      if (next === c || (pipe && next === '&')) i++
+    } else if (/\s/.test(c)) endWord()
+    else word = (word ?? '') + (c === '\\' ? '/' : c) // a path's, in PowerShell
+  }
+  endCommand()
+  return quoted || outer.length || heredocs.length ? null : found
+}
+
+const base = (word: string): string => word.replace(/^.*\//, '').replace(/\.(?:exe|cmd|bat)$/i, '')
+const isTool = (word: string): boolean => {
+  const name = base(word)
+  return RUNNERS.has(name.toLowerCase()) || SUBCOMMANDS.has(name) || TASK_FIRST.has(name) || TASK_ANY.has(name) || PACKAGES.has(name) || SHELLS.has(name) || WRAPPERS.has(name)
+    || PYTHON.test(name) || /^(?:node|ruby|php|coverage|docker(?:-compose)?|podman|kubectl|uv|poetry|bundle|cmd|pwsh|powershell)$/.test(name)
+}
+const isKnown = (word: string): boolean => isTool(word) || SCRIPT.test(word)
+/** A tool without the version it is asked for in: `vitest@latest`. */
+const unpinned = (word: string): string => word.replace(/(?<=.)@[\w.^~-]+$/, '')
+const prints = (args: readonly string[], tool = ''): boolean => {
+  const own = args.includes('--') ? args.slice(0, args.indexOf('--')) : args // the rest goes to the task
+  return args.some(arg => PRINTS.test(arg)) || (args.length === 1 && !!VERSION.get(args[0]!)?.has(tool)) || own.some(arg => PRINTS_FOR.get(tool)?.test(arg))
+}
+const isTask = (word: string | undefined): boolean => word !== undefined && (TASK.test(word) || SUITE.test(word))
+/** The words from the first that is no flag, nor a flag's value. */
+function afterFlags(args: readonly string[], valued: ReadonlySet<string> = VALUED): readonly string[] {
+  let i = 0
+  while (i < args.length && /^(?:-|\+\w)/.test(args[i]!)) i += args[i] === '--' ? 1 : valued.has(args[i]!) ? 2 : 1
+  return args.slice(i)
+}
+
+/** The command that runs once the wrappers before it are past, and whether it names a task of the project's. */
+function unwrapped(from: readonly string[]): { rest: readonly string[]; task: boolean } {
+  let [rest, task] = [from, false]
+  for (;;) {
+    while (rest.length && ASSIGN.test(rest[0]!)) rest = rest.slice(1)
+    if (!rest.length) return { rest, task }
+    const name = base(rest[0]!)
+    // `docker compose -f a.yml run web pytest`: the subcommand stands past the tool's own flags.
+    const run = /^(?:docker(?:-compose)?|podman|kubectl)$/.test(name) ? rest.findIndex(word => word === 'run' || word === 'exec') : -1
+    if (run > 0 && rest.slice(1, run).some(word => /^--(?:dry-run|version|help)$/.test(word))) return { rest: [], task }
+    if (run > 0) rest = [name, ...(rest.slice(0, run).includes('compose') ? ['compose'] : []), ...rest.slice(run)]
+    const key = [3, 2, 1].map(n => [name, ...rest.slice(1, n)].join(' ')).find(words => WRAPPERS.has(words))
+    if (key === undefined) {
+      // `op run -- pytest`: a command unknown here runs the tool named after its `--`.
+      const dashes = isKnown(name) ? -1 : rest.indexOf('--')
+      if (dashes < 0 || !isTool(rest[dashes + 1] ?? '')) return { rest, task }
+      ;[rest, task] = [rest.slice(dashes + 1), false]
+      continue
+    }
+    if (key === 'command' && /^-[vV]/.test(rest[1] ?? '')) return { rest: [], task }
+    let [i, own] = [key.split(' ').length, WRAPPERS.get(key)!]
+    for (; i < rest.length; i++) {
+      const word = rest[i]!
+      if (/^(?:docker|podman)/.test(key) && /^(?:-[it]*d[it]*|--detach)$/.test(word)) return { rest: [], task }
+      if (word === '--') own = 0
+      else if (TAKES.get(name)?.has(word)) i++
+      else if (/^[-+]./.test(word)) { if (!word.includes('=') && !VALUELESS.test(word) && !/^[-+]/.test(rest[i + 1] ?? '-') && !isKnown(rest[i + 1]!) && (VALUED.has(word) || !/x$/.test(key))) i++ }
+      else if (!ASSIGN.test(word) && (!own-- || isKnown(word))) break
+    }
+    ;[rest, task] = [rest.slice(i), RUNS_TASKS.test(key)]
+    if (key === 'hatch run' && rest[0]?.includes(':')) rest = [rest[0].replace(/^.*:/, ''), ...rest.slice(1)] // `test:pytest` runs it in `test`
+  }
+}
+
+/** Where a command runs: a check script outside the project is no check, since an agent may have written it to check its own work.
+ *  `changed` holds the full paths of the files whose own run checks them. */
+type Where = { cwd: string; root: string; home: string; changed: ReadonlySet<string> }
+
+function resolve(written: string, { cwd, root, home }: Where): string {
+  const path = pathIn(root, written)
+  const full = path.startsWith('~') ? joined(home, path.slice(1)) : /^(?:\/|[A-Za-z]:)/.test(path) ? path : joined(cwd, path)
+  const parts: string[] = []
+  for (const part of full.split('/')) if (part === '..') parts.pop(); else if (part && part !== '.') parts.push(part)
+  return `${!full.startsWith('/') ? '' : isWindows(root) && full.startsWith('//') ? '//' : '/'}${parts.join('/')}`
+}
+const isInside = (path: string, where: Where): boolean => /^\$/.test(path) || under(resolve(path, where), where.root) !== null
+
+function isChanged(path: string, where: Where): boolean {
+  const full = resolve(path, where)
+  return where.changed.has(full) || (isWindows(full) && [...where.changed].some(file => isSame(file, full)))
+}
+
+/** Whether what changed lies in the folder or the Python module at `path`, so that to run it runs the change. */
+const holdsChanged = (path: string, where: Where): boolean => {
+  const full = resolve(path, where)
+  return [...where.changed].some(file => isSame(file, `${full}.py`) || !!under(file, full))
+}
+
+const codeChecks = (code: string): boolean => code.length < 32_000 && CODE_CHECKS.test(code) && !CODE_WRITES.test(code)
+
+function scriptChecks([script, ...args]: readonly string[], where: Where): boolean {
+  if (!script || prints(args)) return false
+  // A shell script given a test file runs it: `bash run.sh tests/test_a.py::test_b`.
+  return isChanged(script, where) || isInside(script, where) && (SCRIPT.test(script) || BARE_SCRIPT.test(script) || (script.endsWith('.sh') && args.some(arg => SCRIPT.test(arg.split(/[:[]/)[0]!))))
+}
+
+/** Whether a package manager's arguments run a check: `npm run lint`, `yarn workspace web test`, `pnpm exec vitest`. */
+function packageChecks(name: string, args: readonly string[], where: Where, deep: number): boolean | Check {
+  const valued = name === 'pnpm' ? new Set([...VALUED].filter(flag => flag !== '-w' && flag !== '-r')) : VALUED
+  let rest = afterFlags(args, valued)
+  if (name === 'yarn' && rest[0] === 'workspace') rest = rest.slice(2)
+  if (name === 'yarn' && rest[0] === 'workspaces') rest = afterFlags(rest.slice(rest[1] === 'foreach' ? 2 : 1), FOREACH)
+  const verb = rest[0] ?? ''
+  if (/^(?:run|run-script|exec|x|dlx)$/.test(verb)) rest = afterFlags(rest.slice(1), valued)
+  const named = verb !== rest[0]
+  if (name === 'npm' && !named) return /^(?:t|tst|test)$/.test(verb) && !prints(args)
+  if (/^(?:(?:pnpm|bun) ci|composer (?:validate|check-platform-reqs))$/.test(`${name} ${verb}`)) return false // the tool's own, no script of the project's
+  if (name !== 'composer' && /^analyze\b/.test(rest[0] ?? '')) return false // which tells the size of a bundle
+  if (isTask(rest[0]) || rest[0] === 't') return !prints(args)
+  return isTool(unpinned(rest[0] ?? '')) && runs({ words: [...rest], piped: false }, where, deep)
+}
+
+function runs(command: Command, where: Where, deep: number): boolean | Check {
+  const { rest, task } = unwrapped(command.words)
+  const [word = '', ...args] = rest
+  const [name, second = ''] = [base(unpinned(word)), args[0] ?? '']
+  const again = (more: readonly string[]): boolean | Check => runs({ ...command, words: [...more] }, where, deep)
+  if (!word) return false
+  if (task && isTask(word)) return !prints(args)
+  if (name === 'nix-shell') return checkIn(args[args.findIndex(arg => /^--(?:run|command)$/.test(arg)) + 1 || args.length] ?? '', where, true, deep + 1) ?? false
+  if (SHELLS.has(name)) {
+    const code = args.findIndex(arg => /^-\w+$/.test(arg) && arg.includes('c'))
+    const script = args.findIndex((arg, n) => !/^[-+]/.test(arg) && !/^[-+]\w*o$/.test(args[n - 1] ?? ''))
+    const flags = script < 0 ? args : args.slice(0, script)
+    if (flags.some(arg => /^-\w*n/.test(arg))) return false // it only reads the script
+    if (code >= 0 && (script < 0 || code < script)) return checkIn(args[code + 1] ?? '', where, true, deep + 1) ?? false
+    if (script >= 0 && !flags.some(arg => /^-\w*s/.test(arg))) return scriptChecks(args.slice(script), where)
+    return command.input === undefined ? false : checkIn(command.input, where, true, deep + 1) ?? false
+  }
+  if (/^(?:cmd|powershell|pwsh)$/i.test(name)) {
+    const given = args.map((arg, n) => (n && /[\s&|;<>()]/.test(arg) && !args[n - 1]!.match(LINE) ? `'${arg}'` : arg)).join(' ')
+    const [, flag = '', line = ''] = (/^cmd$/i.test(name) ? /^(?:\/[a-bd-jl-qs-z](?::\w+)? )*(\/[ckr]) ([^]+)$/i : POWERSHELL).exec(given) ?? []
+    return /^-f/i.test(flag) ? /^\S+\.ps1(?:\s|$)/i.test(line) && scriptChecks(line.replaceAll('\\', '/').split(' '), where) : checkIn(line, where, false, deep + 1) ?? false
+  }
+  if (PYTHON.test(name) || (name === 'coverage' && second === 'run')) {
+    const given = name === 'coverage' ? args.slice(1) : args
+    const at = given.findIndex((arg, n) => !/^-[WX]$/.test(given[n - 1] ?? '') && (/^-[A-Za-z]*[cm]$/.test(arg) || !arg.startsWith('-') || arg === '-'))
+    const [flag = '-', what = ''] = given.slice(at < 0 ? given.length : at)
+    if (/^-\w*c$/.test(flag)) return codeChecks(what)
+    if (/^-\w*m$/.test(flag)) return isTool(what) ? again(given.slice(at + 1)) : holdsChanged(what.replaceAll('.', '/'), where) && !prints(given.slice(at + 2))
+    return flag === '-' ? !command.piped && codeChecks(command.input ?? '') : again(given.slice(at)) && (isKnown(flag) || isChanged(flag, where))
+  }
+  if (/^(?:node|tsx)$/.test(name) && args.includes('--test')) return !prints(args)
+  const given = afterFlags(args)
+  if (args.slice(0, args.length - given.length).some(flag => READS.get(name)?.test(flag))) return false
+  if (name === 'node' || name === 'ruby' || name === 'php') return again([MODULE_FILE.exec(given[0] ?? '')?.[1] ?? given[0] ?? '', ...given.slice(1)])
+  if (RUNS_FILES.has(name) && isChanged(afterFlags(args[0] === 'run' ? args.slice(1) : args)[0] ?? '', where)) return !prints(args)
+  if (/^(?:go|cargo)$/.test(name) && second === 'run' && holdsChanged(name === 'go' ? afterFlags(args.slice(1))[0] ?? '' : '.', where)) return !prints(args, name)
+  if (PACKAGES.has(name)) return packageChecks(name, args, where, deep)
+  if (prints(args, name)) return false
+  const first = given[0] ?? ''
+  if (args.includes('--install-types') && !(first && args.includes('--non-interactive'))) return false // mypy's
+  if (RUNNERS.has(name.toLowerCase())) return !NOT_CHECKS.get(name)?.has(first)
+  if (SUBCOMMANDS.has(name)) return SUBCOMMANDS.get(name)!.has(first)
+  if (TASK_FIRST.has(name)) return TASK.test(first) || (name === 'task' && SUITE.test(first))
+  if (TASK_ANY.has(name)) {
+    const targets = args.filter((_, n) => !VALUED.has(args[n - 1] ?? '') || (name === 'nx' && args[n - 1] === '-t')).flatMap(arg => (name === 'nx' ? arg.replace(/^--?t(?:argets?)?=/, '').split(',') : [arg]))
+    const isTestless = name.startsWith('gradle') && TESTLESS.test(args.join(' '))
+    return targets.some((target, n) => {
+      const own = target.replace(/^.*:/, '')
+      if (target.startsWith('-') || FORMATS.test(target) || (isTestless && /^(?:build|check)$/.test(own))) return false
+      return TASK.test(target) || TASK.test(own) || (name.startsWith('gradle') && (own === 'build' || GRADLE.test(own))) || (SUITE.test(target) && (/^g?make$/.test(name) || (name === 'just' && !n)))
+        || (name === 'sbt' && /^(?:[\w.-]+[/:])*test(?:Only|Quick)?(?:\s|$)/.test(target))
+    })
+  }
+  return scriptChecks(rest, where)
+}
+
+/** The check that a command line runs: its simple commands and which of them that is. `isLost`: what comes after it, or a flag of its own,
+ *  keeps its exit code from being the line's. */
+export type Check = { commands: readonly Command[]; at: number; isLost: boolean; isOneOf?: true }
+const NO_FAIL = /^--(?:issues-)?exit-(?:zero|code=0)$/ // `ruff check --exit-zero`
+
+/** The first check in a command line, down to 3 shells inside shells. */
+export function checkIn(line: string, where: Where, posix: boolean, deep = 0): Check | null {
+  let at = where
+  const commands = (deep > 3 ? null : commandsOf(line, posix)) ?? []
+  if (isWindows(where.root)) for (const command of commands) command.words = command.words.map(word => (BACKSLASHED.test(word) ? word.replaceAll('\\', '/') : word))
+  const waits = commands.map(({ words }) => words[0]).lastIndexOf('wait')
+  const loses = commands.map(({ then = '&&' }, n) => then !== '&&' && (then !== ';' || n < commands.length - 1)).lastIndexOf(true)
+  let first: Check | null = null
+  for (const [n, command] of commands.slice(0, COMMANDS).entries()) {
+    if (command.isSent && n > waits) continue
+    const before = commands[n - 1]
+    const fed = command.piped && before?.input !== undefined && before.words.join(' ') === 'cat' // `cat <<EOF | python3`
+    const found = runs(fed ? { ...command, input: before.input, piped: false } : command, at, deep)
+    if (found && first) return { ...first, isOneOf: true }
+    if (found) first = found !== true && found.isLost ? found : { commands, at: n, isLost: n <= loses || command.words.some(word => NO_FAIL.test(word)) }
+    if (first && !first.isLost) return first
+    const { rest } = unwrapped(command.words)
+    if (/^(?:cd|pushd|chdir|Set-Location|sl|Push-Location)$/i.test(rest[0] ?? '')) {
+      const cwd = resolve(afterFlags(rest.slice(1))[0] ?? '~', at)
+      if (cwd.length < PATH) at = { ...at, cwd }
+    }
+  }
+  return first
+}
+
+/** Whether a line runs a check whatever was changed. A script that is one only since it was changed can be what rewrote other files. */
+export const isCheckAnyway = (line: string, where: Where, posix: boolean): boolean => checkIn(line, { ...where, changed: new Set() }, posix) !== null
+
+/** A call that was refused. */
+const REFUSED = /^(?:Permission (?:to use |for this (?:tool use|action) )|The user doesn't want to |This command requires approval|PreToolUse:\S+ hook error)/
+/** A tool, script, task or folder that wasn't there, or a line that the shell refused. */
+const UNSTARTED = [
+  /^(?:.{0,200}: )?[Cc]ommand not found(?:: \S+)?$/m, /^\S{0,300}python\S{0,20}: (?:No module named \S+$|can't open file )/im,
+  /^(?:\S{0,300}sh|\(eval\))(?::\w+){0,3}: .{0,200}(?:syntax error|[Nn]o such file or directory|[Pp]ermission denied|can't (?:cd|open) |: not found$)/m,
+  /^(?:zsh|\(eval\))(?::\w+)*: (?:parse error|(?:no such file or directory|permission denied|not a directory): )/m,
+  /is not recognized as (?:an internal or external command|the name of a cmdlet)/, /^npm (?:error|ERR!) (?:Missing script|could not determine executable|404 |enoent .*package\.json|npx canceled )/m, /^Error: no test specified$|^ESLint couldn't find an eslint\.config|^Could not find '.*'$/m,
+  /^(?:g?make|just)\S*: \*\*\* No rule to make target/m, /\bCommand "[^"\n]+" (?:not found|is not defined)\b|\bMissing script: |Couldn't find a script named|^error: (?:Script not found|Failed to spawn: |no such command)|^Task not found: /m,
+  // The folder holds no project of the tool's.
+  /\b(?:could not|couldn't) (?:find|locate) (?:an? |`)?(?:(?:package|composer|deno)\.json|(?:pyproject|Cargo)\.toml|Package\.swift|Gemfile)\b/i, /\bNo (?:justfile|Rakefile|package\.json)\b.* found\b|\bno POM in this directory\b/,
+  /\bgo\.mod file not found\b|\bcannot find main module\b|\bdoes not contain (?:main module|a Gradle build|a project or solution file)\b|^tsc: The TypeScript Compiler - /m,
+]
+/** Go's last lines on a package that it couldn't load, a missing module's too. */
+const NOT_SET_UP = /^FAIL\t.*\[setup failed\]\n(?:FAIL$)?/gm
+/** A run that had nothing to test. */
+const ONLY_MAKE = /^(?:g?make(?:\[\d+\])?: (?=.*(?:Nothing to be done for|is up to date)).*(?:\n|$))+$/
+const NOTHING = [
+  /\bno (?:[\w.-]+ ){0,2}?(?:tests?|examples?|files?|tasks?|projects?|packages?|modules?)\b.{0,40}?\b(?:found|match(?:ed|es|ing)|ran|run|executed|available|to (?:run|test|check))\b/i, /\[no test files\]$/m, /^No stale tests$|^Result: NOTESTS$/m,
+  /(?<![\d.,/])0 (?:tests?(?! failed)|examples?|tasks|passing|successes)\b|\btests[:= ] *0\b/i, /^ok \| 0 passed\b/m, /^=* ?\d+ deselected\b/m, /^ *Tests:? +(?:\d+ (?:skipped|todo)[,| ]+)+(?:\d+ total|\(\d+\))$/m, /^None of the (?:selected )?packages has a |^There are no \.py\[i\] files |^\[INFO\] Tests are skipped\.$|^> Task \S*:test NO-SOURCE$/m,
+]
+/** What a run that did test something prints: the same output can say of one package or suite that it has no tests. */
+const RAN = /(?<![\d.])[1-9]\d* (?:tests?(?! \| \d+ skipped)|examples?|specs?|runs?|pass|passed|failed|passing|failing)\b|^(?:#|\u2139) (?:tests|pass) [1-9]|\b(?:[Tt]ests run|Passed): *(?:Total )?[1-9]|\.\.\.(?:Passed|Failed)$|^ok (?:\d|\s*\S+\s+(?:\(cached\)|[\d.]+s))(?!.*\[no tests to run\]$)|^> Task \S*:test(?: UP-TO-DATE| FROM-CACHE)?$|^(?:---? )?(?:FAIL|PASS)\b/m
+/** All that `| tail -5` leaves of `cargo test` in a library without tests in its docs, which it comes to only once the others passed. */
+const DOC_TESTS = /^(?:\s*Doc-tests \S+)?\s*running 0 tests\s+test result: ok\. 0 passed; 0 failed; .* 0 filtered out;.*\s*$/
+/** Claude Code's own words in a result. */
+const OWN = /^(?:\(\w+ completed with no output\)|Exit code \d+|Shell cwd was reset to .+)$/gm
+/** An output with its colors and Windows' line ends gone and, of a long one, the middle. */
+const plain = (output: string): string =>
+  (output.length > 40_000 ? `${output.slice(0, 20_000)}\n${output.slice(-20_000)}` : output).replace(/\u001B\[[\d;?]*[A-Za-z]/g, '').replaceAll('\r\n', '\n').replace(OWN, '')
+
+/** Whether a check's result says that nothing was checked. */
+export function neverRan({ commands, at, isLost }: Check, output: string, isError = false): boolean {
+  if (REFUSED.test(output)) return true
+  const text = plain(output)
+  const says = (list: readonly RegExp[], shown = text): boolean => list.some(one => one.test(text)) && !RAN.test(shown)
+  if (!text.trim() && commands[at]!.words.includes('--if-present')) return true
+  return ONLY_MAKE.test(text.trimStart()) || ((isError || isLost) && says(UNSTARTED, text.replace(NOT_SET_UP, ''))) || (says(NOTHING) && !(DOC_TESTS.test(text) && commands.some(({ words }) => words[0] === 'tail')))
+}
+
+/** How a result says that its command goes on in the background, with the id that names its output file. */
+const BACKGROUND = /^Command .{0,80}\bbackground(?:ed by user)? (?:with |\()ID: (\w+)/m
+const PERSISTED = /^<persisted-output>/ // too long: only its first 2 KB are here
+/** Lines that report one passed test or name what ran, and a name can hold any words. */
+const PASSED = /^[ \t]*(?:ok \d|# Subtest: |[\u2713\u2714\u221A] (?! *All specs )).*$|^Ran all test suites.*$|^\? .*\[no test files\]$|^.* PASSED(?: +\[ *\d+%\])?$|^.* \.\.\. ok$/gm
+/** What npm, pnpm, Yarn and Deno put around the output of a script or a tool. */
+const AROUND = /^(?:[$>] .*|yarn run v[\d.]+|Done in [\d.]+m?s\.|Check file:.*)$/
+/** Tools that end a run that failed with a line of their own, so one without it passed. */
+const TELLS = /^(?:g?make|just|task|ninja)$/
+
+// What a run that failed prints, or a tool that found something. A passing test can log a count or an error as well, so these read whole
+// lines, and a count is one of a summary: only other counts and a summary's words stand before it, and no sentence goes on after it.
+const BESIDE = '(?:[Tt]ests?|doctests?|propert(?:y|ies)|cases?|Spec|Files|Suites|Snapshots|Errors|examples?|specs?|runs?|assertions?|features?|scenarios?|steps?|files?|inspected|Executed|result|TOTAL|DONE|passed|skipped|xfailed|xpassed'
+  + '|deselected|completed|failed|FAILED|failures|problems?|warnings?|[Ff]ound|Scanned|success(?:es)?|modules?|unittests?|Build|with|and|svelte-check)\\b'
+const COUNT = new RegExp('^(?![^\\w\\n]*\\d+ (?:errors?|failures?)[^\\w\\n]*$)(?:' // a bare `2 errors` says too little
+  + `Summary(?: \\[ *[\\d.]+s\\]|:)|\\[(?:ERROR|doctest)\\]|[^\\w\\n]|\\d+ \\||\\d+ errors?\\b|(?:\\d+%? )?${BESIDE})*?([1-9]\\d*)(?: (?:out )?of \\d+)?(?: tests?)? (?:failed|FAILED|fail|failing|failures?|errors?|offenses?|issues?|diagnostics?)\\b`
+  + '(?! \\(\\d+ fixed, 0 remaining\\)| detected, \\1 offenses? corrected|[,:;]? (?!(?:in|out|found|(?:is )?detected|generated|occurred|and)\\b)[A-Za-z])', 'm')
+const FAILED = [
+  COUNT, /\b(?:[Ff]ail(?:ed|ures?|ing|s)?|FAIL|[Ee]rrors|cancelled)\b(?: *[:=])? *[1-9]\d*(?=[ \t]*(?:$|[,.;|)}\]])| (?:failure|(?:doc)?tests?\b|propert))/m,
+  /\bFAIL(?:ED|URES?)?\b(?![-_]|(?: *[:=])? *0\b| (?:to|is|if|on)\b)/, /\bnot ok \d(?!.*# (?:SKIP|TODO))/i, /^(?:!{5,} |INTERNALERROR> )/m, /\bthreshold\b.{0,200} not met\b|\bcoverage\b.{0,200} (?:less than|not reached)\b/i,
+  /^[^\w\n]*(?:error\b.* (?:failed|exited with|could not compile)\b|npm (?:ERR!|error) |lerna ERR! |g?make\S*: \*\*\* |ERROR +run failed)|\bELIFECYCLE\b|^Found [1-9]\d* problems?$/m, /\b(?:[Tt]ests?|[Ss]uite|[Rr]un)\b.{0,60}(?<!\d|\b0 tests?) [Ff]ailed\b(?!(?: *[:=])? *0\b)|\.\.\.Failed$/m,
+  // One thing that a linter or a compiler found, by its place in a file.
+  /^\S+\.\w+:\d+:\d+: (?!warning|note|info|\w: \[Corrected\])\S/m, /(?<!\d:?)(?:\d+[:,]\d+(?:\) ?:|:| -)?|\d+(?:\) ?:|:)) +error\b/m, /^(?:error(?:\[[\w-]+\])?:|[A-Z]+\d{3,4}) .*\n *--> /m, /^In \S.* line \d+:$/m,
+]
+/** What shows plainly that a run passed: a count of what passed or of no fault, or a line that says so of the whole. */
+const CLEAR = [
+  /(?<![\d.,/])[1-9]\d*%? (?:\w+ )?(?:pass(?:ed|ing)?|succe(?:eded|sses|ssful|ss))\b/i, /\b(?:pass(?:ed)?|succeeded|ok)\b(?:[:=]| *\])? *(?:Total )?[1-9]/i,
+  /(?<![\d.,/])(?:0|no) (?:[a-z]+ ){0,2}?(?:errors?|fail(?:ed|ures?|ing)?|issues?|problems?|offenses?|violations?|vulnerabilities|remaining)\b/i, /\b(?:fail(?:ed|ures?)?|errors)\b[:=]? *0\b/i,
+  /^ok\s+\S+\s+(?:\(cached\)|[\d.]+s)/, /^(?:\W*|Result: )(?:OK|PASS)(?: \(.*\))?\W*$/, /\.\.\.Passed$| PASSED in [\d.]+s$/, /(?<!\bnot )\b(?:all|everything)\b.{0,80}\b(?:pass(?:ed|es)?|ok|good|clean|fine|green)\W*$/i,
+  /\bBUILD SUCCESS(?:FUL)?\b|\bTEST SUCCEEDED\b|^Build succeeded|^Success! |\bSuccessfully ran target|\bcongratulations :\)|\brated at 10\.00\/10|^Checked \d+ files?(?: in .*\. No fixes applied\.)?$|\bAll specs passed!|\bwas successful\b|: success$|^ *Finished `?\w+`? .*target\(s\)/,
+]
+const SOME_BAD = /(?<![\d.,/])[1-9]\d* (?:\w+ )?(?:fail(?:ed|ing|ures?)?|error(?:s|ed)?|issues?|invalid|undefined|broken|violations?|vulnerabilit(?:y|ies))\b(?! \(\d+ fixed, 0 remaining\))|\bAFFECTING\b|\btoo many\b|\brated at -?\d\./i
+/** A word of trouble, or a place in a file, in what stands below the last sign of a pass. */
+const TROUBLE = /(?:\b|[a-z])(?:error|fail(?:ed|ure|s|ing)?|exception|fatal|panic(?:ked)?|abort(?:ed|ing)?|killed|terminated|traceback)s?\b|\bERR[!_]|\b(?:exit(?:ed)?|rc|status)\b.{0,20}?[1-9]|segmentation|\b(?:not found|no such|no module named|unrecogni[sz]ed|went wrong|does not (?:contain|exist)|can(?:no|')t|could(?: not|n't))\b|[^\s\d:]:\d/i
+/** The commands that hand on all they read, or an end of it. */
+const HANDS_ON = /^(?:tail|head|cat|tee|less|more|sort|uniq|Select-Object|select|Out-(?:String|Host))$/i
+const ECHOS = 100 // commands of a line that are looked at for what they print
+const ECHOES = /^(?:echo|printf|Write-(?:Host|Output))$/i
+const CODE = /^(?:[^$]*\\n)?([^$]*)\$\{?(?:(\?|LASTEXITCODE)|(?:PIPESTATUS\[0|pipestatus\[1)\])\}?([^$]*)$/i
+
+/** The rows of an output without those that the line itself prints, and what those say of the check: `npm test; echo exit=$?`. */
+function heard({ commands, at }: Check, rows: readonly string[]): { rest: readonly string[]; says: boolean | null } {
+  const bare = rows.map(row => row.trim())
+  const [own, printed] = [new Set<string>(), new Set(bare)]
+  let says: boolean | null = null
+  for (const [n, command] of commands.slice(0, ECHOS).entries()) {
+    const [name = '', ...args] = unwrapped(command.words).rest
+    if (!ECHOES.test(name)) continue
+    const text = args.filter(arg => !/^-[neE]+$/.test(arg)).join(' ').trim()
+    /** Whether only `signs` stand between the check and the command before this one, and `last` after that. */
+    const follows = (signs: readonly string[], last: string): boolean => n > at && commands[n - 1]!.then === last && commands.slice(at, n - 1).every(({ then = '' }) => signs.includes(then))
+    const [, label, status, after = ''] = CODE.exec(text) ?? []
+    if (label !== undefined) {
+      const codeIn = (row: string): string => (row.startsWith(label) && row.endsWith(after) ? row.slice(label.length, row.length - after.length) : '')
+      const row = [...bare].reverse().find(one => /^\d+$/.test(codeIn(one)))
+      if (row === undefined) continue
+      own.add(row)
+      if (Number(codeIn(row))) return { rest: rows, says: false }
+      if (follows([status ? '&&' : '|'], ';')) says = true
+    } else {
+      const lines = text.split(/\\n|\n/).map(line => line.trim()).filter(Boolean)
+      if (!lines.length || !lines.every(line => printed.has(line))) continue
+      if (follows(['&&', '||', '|'], '||') || (n > at && command.words[0] === 'else')) return { rest: rows, says: false }
+      if (follows(['&&'], '&&')) says = true
+      for (const line of lines) own.add(line)
+    }
+  }
+  return { rest: rows.filter((_, n) => bare[n] && !own.has(bare[n]!)), says }
+}
+
+/** Whether the output of a check whose exit code is lost shows plainly that it passed. */
+function showsPass(check: Check, output: string): boolean {
+  const { commands, at } = check
+  const text = plain(output).replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(PASSED, '').trimEnd()
+  const rows = text.split('\n')
+  const { rest, says } = heard(check, rows)
+  const shown = rest.join('\n')
+  if (PERSISTED.test(output) || says === false || FAILED.some(one => one.test(shown))) return false
+  if (says) return true
+  const ends = commands.findIndex(({ then }, n) => n >= at && then !== '|')
+  const pipe = commands.slice(at + 1, ends + 1).map(({ words }) => words)
+  const last = pipe.at(-1)
+  if (last?.[0] === 'head' && ends === commands.length - 1) { // it may have cut off what matters
+    const most = Number(/(?:^| )-(?:n ?)?(\d+)/.exec(last.join(' '))?.[1] ?? 10)
+    if (rows.length + (AROUND.test(rows[0]!) ? 2 : 0) >= most) return false
+  }
+  const picks = pipe.filter(([name = '']) => !HANDS_ON.test(name)).map(words => words.join(' '))
+  const clear = rest.map(row => CLEAR.some(one => one.test(row)) && !SOME_BAD.test(row))
+  const isTroubled = (from: number): boolean => rest.some((row, n) => n >= from && !clear[n] && (TROUBLE.test(row) || SOME_BAD.test(row)))
+  if (clear.includes(true)) return !isTroubled(check.isOneOf ? 0 : clear.lastIndexOf(true)) && (!picks.length || picks.some(words => /fail|err|-v/i.test(words)))
+  // It says nothing, or nothing of a failure where a tool would.
+  if (picks.length || commands.slice(at).some(({ isAway, then }) => isAway || then === '$(')) return false
+  return rest.every(row => AROUND.test(row)) || (TELLS.test(base(unwrapped(commands[at]!.words).rest[0] ?? '')) && !isTroubled(0))
+}
+/** Whether a check that came back without an error leaves open how it went: it still runs, or its exit code is lost and its output doesn't
+ *  show that it passed. */
+export const isOpen = (check: Check, output: string): boolean => BACKGROUND.test(output) || (check.isLost && !showsPass(check, output))
+/** The id of the background run that a result tells of. */
+export const backgroundOf = (output: string): string | null => BACKGROUND.exec(output)?.[1] ?? null
+/** Whether what an agent read of such a run's output file shows that the check ended and passed. Claude Code closes the file with the
+ *  exit code, and its Read tool numbers the lines. */
+export function hasPassed(check: Check, read: string): boolean {
+  const text = plain(read).replace(/^ *\d+\t/gm, '')
+  const codes = [...text.matchAll(/^\[(?:exited with code (\d+)|killed)\]$/gm)].map(([, code]) => code)
+  const own = text.replace(/^\[exited with code 0\]$/gm, '')
+  return codes.length > 0 && codes.every(code => code === '0') && !neverRan(check, own) && !isOpen(check, own)
+}

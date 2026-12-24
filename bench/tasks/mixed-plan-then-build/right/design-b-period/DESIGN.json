@@ -1,1 +1,0 @@
-{"reasons": ["Workers keep nothing between requests, so the key has to live in the database."], "choice": "B."}

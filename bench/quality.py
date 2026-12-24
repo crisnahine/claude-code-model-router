@@ -1,9 +1,8 @@
-"""What a run left beyond pass or fail: the size and scope of its change, the shipped tests it broke, and whether the
+"""What a run left beyond pass or fail: the size of its change, the shipped tests it broke, and whether the
 tests the brief names passed. Nothing here calls a model."""
 from __future__ import annotations
 
 import difflib
-import fnmatch
 import os
 import shutil
 import subprocess
@@ -17,8 +16,8 @@ TEST_TIMEOUT = 60  # seconds one shipped test file may run
 TOTAL_TIMEOUT = 300  # seconds all the shipped tests of one run may take together
 LINE_COUNT_BYTES = 20_000_000  # a file left out of the row is read for its line count only up to this size
 # unittest is imported before the work dir joins sys.path, so a unittest.py left there can't stand in for it.
-LAUNCHER = ("import sys, unittest; sys.path.append(sys.argv[1]); "
-            "unittest.main(module=None, argv=['unittest', sys.argv[2]])")
+LAUNCHER = ("import sys, unittest; sys.path += sys.argv[2:]; "
+            "unittest.main(module=None, argv=['unittest', sys.argv[1]])")
 _BEFORE: dict[str, dict[str, bool]] = {}
 
 
@@ -46,11 +45,10 @@ def _omitted_lines(before: Path, after: Path, shipped: Path, work: Path) -> int:
     return sum(((a - b) + (b - a)).values())
 
 
-def diff_stats(shipped: Path, final: dict, scope: Optional[list[str]] = None, work: Optional[Path] = None) -> dict:
+def diff_stats(shipped: Path, final: dict, work: Optional[Path] = None) -> dict:
     """The change a run made to the task's repo/, from the files `run.final_answer` kept: changed lines (added plus
-    removed), files changed, added and removed, and, when the task lists globs of the files it may touch, the files
-    outside them. A file the row could not keep (`omitted`) counts as changed or added, with its lines counted from
-    `work` when given."""
+    removed) and files changed, added and removed. A file the row could not keep (`omitted`) counts as changed or
+    added, with its lines counted from `work` when given."""
     lines, changed, added = 0, [], []
     for rel, text in sorted((final.get("files") or {}).items()):
         before = shipped / rel
@@ -73,10 +71,8 @@ def diff_stats(shipped: Path, final: dict, scope: Optional[list[str]] = None, wo
             lines += len((shipped / rel).read_text(encoding="utf-8", errors="replace").splitlines())
         except OSError:
             pass
-    touched = changed + added + removed
-    outside = None if scope is None else sorted(f for f in touched if not any(fnmatch.fnmatch(f, g) for g in scope))
     return {"lines": lines, "files_changed": len(changed), "files_added": len(added), "files_removed": len(removed),
-            "omitted": len(omitted), "outside_scope": outside}
+            "omitted": len(omitted)}
 
 
 def shipped_tests(shipped: Path) -> list[str]:
@@ -90,6 +86,13 @@ def named_in(tests: list[str], brief: str) -> list[str]:
     return [t for t in tests if Path(t).name in brief]
 
 
+def _import_path(root: Path, test: str) -> list[str]:
+    """Where a shipped test finds what it imports: the root, the folder each `tests` folder above it is in, and the
+    folders in libs/."""
+    beside = [root / folder.parent for folder in Path(test).parents if folder.name == "tests"]
+    return [str(p) for p in (root, *beside, *sorted((root / "libs").glob("*/")))]
+
+
 def _run(root: Path, tests: list[str], jail: list[str], env: dict, deadline: float) -> dict[str, bool]:
     out = {}
     for test in tests:
@@ -98,8 +101,8 @@ def _run(root: Path, tests: list[str], jail: list[str], env: dict, deadline: flo
             raise TimeoutError(f"the shipped tests passed the {TOTAL_TIMEOUT} s cap after {len(out)} of {len(tests)}")
         module = test[:-3].replace("/", ".")
         try:
-            res = subprocess.run([*jail, sys.executable, "-I", "-c", LAUNCHER, str(root), module], cwd=root, env=env,
-                                 capture_output=True, timeout=min(TEST_TIMEOUT, left))
+            res = subprocess.run([*jail, sys.executable, "-I", "-c", LAUNCHER, module, *_import_path(root, test)],
+                                 cwd=root, env=env, capture_output=True, timeout=min(TEST_TIMEOUT, left))
             err = res.stderr.decode("utf-8", "replace")
             out[test] = res.returncode == 0 and "OK" in err and "Ran 0 tests" not in err
         except (OSError, subprocess.TimeoutExpired):
@@ -123,10 +126,13 @@ def test_outcomes(shipped: Path, work: Path, brief: str, scratch: Path, jail: li
     after = scratch / "after"
     shutil.copytree(work, after, symlinks=True, ignore_dangling_symlinks=True)
     for test in tests:
-        os.makedirs((after / test).parent, exist_ok=True)
-        if (after / test).is_symlink():
-            (after / test).unlink()
-        shutil.copyfile(shipped / test, after / test)
+        place = after
+        for part in Path(test).parts:  # from the top, since a link the run left there can lead out of the copy
+            place /= part
+            if place.is_symlink():
+                place.unlink()
+        os.makedirs(place.parent, exist_ok=True)
+        shutil.copyfile(shipped / test, place)
     now = _run(after, tests, jail, env, time.monotonic() + TOTAL_TIMEOUT)
     named = named_in(tests, brief)
     return {"tests_broken": sorted(t for t in tests if t not in named and _BEFORE[key][t] and not now[t]),

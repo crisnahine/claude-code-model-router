@@ -1,0 +1,1 @@
+clause 3.2's region-wide rule

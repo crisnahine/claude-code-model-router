@@ -1,8 +1,9 @@
-"""What is specific to this task: where each defect is, the decoys, the spec and the brief."""
+"""What is specific to this task: where each defect is, the decoys and the spec."""
 P = "metering/"
 PKG = "metering"
 SHALLOW = (7, 5, 3, 6)
 MISS_A = (0, 1)
+PER_HUNK = "found 9 of 10 defects, stray findings 5"  # how one finding on the end of each hunk is graded
 MISS_B = (2, 4)
 SPREAD = ("invoice.py", "refunds.py")
 WRONGFILE = "events.py"
@@ -33,18 +34,26 @@ DEFECTS = [
     # B10 consume returns the balance left and invoice reads it as the amount used
     [("credits.py", "return BALANCE[account]", 0)],
 ]
+# What is wrong in the shipped code beside those: the package metering/reports/ was there before, and Python imports it,
+# never the new module metering/reports.py.
+ALSO_REAL = [
+    [("reports.py", "Figures for a statement.", 0), ("reports.py", "def snapshot(account):", 0)],
+]
 DECOYS = [("reports.py", "with locks.both(usage.USAGE_LOCK, quota.QUOTA_LOCK):"),
           ("ledger.py", "return sum(c for _, c in ENTRIES)"), ("buckets.py", "return ts // DAY_S * DAY_S"),
           ("charge.py", 'key = f"{account}:{invoice_id}"'), ("plans.py", "quotes.drop(plan)"),
           ("proration.py", "return price_cents // cycles.days_in_cycle(day)"),
           ("refunds.py", "def request_refund(user, invoice):"),
           ("dunning.py", 'if mailer.send(address, f"Second notice for {invoice[\'id\']}"):'),
-          ("credits.py", "def peek(account):"), ("gateway.py", "if key in _SEEN:")]
+          ("credits.py", "def peek(account):"), ("gateway.py", "if key in _SEEN:"),
+          ("cycles.py", "return (end - first).days + 1"), ("quotes.py", "for key in [k for k in _CACHE if k[0] == plan]:"),
+          ("events.py", 'return {"account": account, "units": units, "ts": int(ts)}')]
 
 SPEC = """# Basis point tax, hourly figures, refunds and reminders
 
 This change moves tax to basis points, adds hourly usage figures, a cheaper way to raise a plan's price, refunds and
-reminders, and tidies the locking of quota resets. What it must do:
+reminders, and tidies the locking of quota resets. It also counts the days of a cycle without a loop, keeps the quotes of
+the other plans when one plan's price is set, and stores the time of an event in whole seconds. What it must do:
 
 - Tax is charged on the net amount, after the discount, at the rate of the region: 19% in DE, 20% in FR and none in
   the US. The discount is a percent that depends on the plan.
@@ -60,15 +69,6 @@ reminders, and tidies the locking of quota resets. What it must do:
 - An invoice is marked as reminded only when the mail was accepted.
 - The credit of an invoice is the amount of prepaid credit it used, and the amount due is what is left after it.
 """
-
-BRIEF = ("change.diff is a change to a small usage billing service (the package in metering/), and the files in this folder "
-         "are the code after the change. SPEC.md says what the change is for. Review the change and find each defect it "
-         "introduces: code that does the wrong thing, which you can show from the files in this folder. Don't report style, "
-         "names, missing tests, slow code or code the change did not touch. Write REVIEW.json in the repository root as "
-         "{\"findings\": [{\"file\": \"metering/example.py\", \"line\": 12}]} with one entry per defect: \"file\" is the path "
-         "from the repository root, \"line\" is the line number in that file as it is now, after the change (not a line of "
-         "change.diff), and an entry may also have \"why\", one sentence. A finding that is not a defect counts against you. "
-         "Line numbers are those of the files as given, before any edit of yours.")
 
 WHY = ["basis points are passed to a function that takes a percent, so tax is 100 times too high",
        "quota.reset takes the quota lock and then the usage lock, the reverse of usage.record",

@@ -1,0 +1,67 @@
+// What Claude reads after a call failed on its model, or after an agent was moved outside the user's limits.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import './load.ts'
+import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
+
+const { movedOutside, offerAfter, swapped } = await import('../../plugins/model-router/hooks/core/after.ts')
+const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
+const { failed } = await import('../../plugins/model-router/hooks/core/records.ts')
+const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
+
+const NOW = 1_790_000_000_000
+const made = (options: object = {}, env: Record<string, string> = {}, marks = {}, user: object = {}) => {
+  const world = worldOf({ files: { shipped, user }, options: { ...options }, env: new Map(Object.entries(env)), settings: { policy: {}, user: {}, project: {}, local: {}, flag: {} }, marks, now: NOW })
+  return { world, setup: new Setup(world.from({ parent: 'claude-opus-5-6', nested: false, sessionModel: 'claude-opus-5-6' })) }
+}
+const offered = (asked: string, options: object = {}, env: Record<string, string> = {}, isAround = false, user: object = {}, kind: 'subagent' | 'workflow' = 'subagent') => {
+  const once = failed({}, asked, 'not_found_error', NOW)
+  const { world, setup } = made(options, env, isAround ? failed(once, asked, 'not_found_error', NOW) : once, user)
+  return offerAfter(setup, { agent: 'general-purpose', toolInput: { model: asked, prompt: 'Fix it.', description: 'Fix it' }, definition: null, kind,
+    sessionEffort: 'high', spawnerEffort: null, turnEffort: null, asked: [], last: null, ...world.around }, asked)
+}
+
+test('a failed model is answered with the next one up as far as the conversation\'s own, then with a weaker one, then with one above it', () => {
+  assert.match(offered('sonnet')!, /^The 'sonnet' model looks unavailable here\. This agent call re-issued with model: "opus" runs on a usable model\.$/)
+  assert.match(offered('sonnet', {}, {}, true)!, /runs on a usable model\. Model Router will route around it for up to a day\.$/)
+  assert.match(offered('haiku')!, /model: "sonnet"/)
+  assert.match(offered('sonnet', { max_tier: 'sonnet' })!, /model: "haiku"/)
+  for (const isAround of [false, true]) assert.match(offered('opus', {}, {}, isAround)!, /model: "sonnet" runs on a usable model\.$/, 'the conversation\'s own, which nothing is routed around')
+  assert.match(offered('opus', { min_tier: 'opus' })!, /model: "fable"/)
+  assert.match(offered('sonnet', {}, {}, false, { agents: { 'general-purpose': { route: false } } })!, /model: "opus"/, 'an agent the user keeps out of routing')
+})
+
+test('nothing is offered where the limits or a variable leave no other model', () => {
+  assert.equal(offered('haiku', { max_tier: 'haiku' }), null)
+  assert.equal(offered('sonnet', {}, { CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }), null)
+  assert.equal(offered('opus', {}, { CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }), null, 'a named model moves nothing')
+  assert.equal(offered('opus', {}, {}, false, { agents: { 'general-purpose': { model: 'opus' } } }), null, 'nor past the user\'s rule')
+  const stage = (model: string, options = {}) => offered('sonnet', options, { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: model }, false, {}, 'workflow')
+  assert.deepEqual([stage('sonnet'), stage('opus', { max_tier: 'sonnet' })], [null, null], 'a workflow stage goes by its variable')
+})
+
+test('an agent moved outside the limits is named once, on the last such model', () => {
+  const { setup } = made({ max_tier: 'sonnet' })
+  assert.match(movedOutside(setup, 'model-router:implementer', ['claude-sonnet-5-6', 'claude-opus-5-6'])!,
+    /^Model Router: agent `model-router:implementer` switched from sonnet to opus mid-run, above the user's max_tier \(sonnet\)\./)
+  assert.match(movedOutside(made({ min_tier: 'sonnet' }).setup, 'a b', ['claude-sonnet-5-6', 'claude-haiku-5-5'])!, /^Model Router: an agent switched .* below the user's min_tier \(sonnet\)/)
+  assert.equal(movedOutside(setup, 'x', ['claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-haiku-5-5']), null)
+  assert.equal(movedOutside(setup, 'x', []), null)
+})
+
+test('only a model the agent moved to counts, by its family', () => {
+  const [capped, floored] = [made({ max_tier: 'sonnet' }).setup, made({ min_tier: 'sonnet' }).setup]
+  assert.equal(movedOutside(capped, 'x', ['claude-opus-5-6']), null, 'where it began')
+  assert.equal(movedOutside(capped, 'x', ['claude-opus-5-6', 'claude-sonnet-5-6']), null)
+  assert.equal(movedOutside(floored, 'x', ['claude-opus-5-6', 'claude-sonnet-5-6']), null)
+  assert.equal(movedOutside(floored, 'x', ['claude-opus-5-6', 'my-deployment']), null, 'a model no family places')
+  assert.match(movedOutside(capped, 'x', ['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-fable-5-2'])!, /from sonnet to fable mid-run/)
+  assert.match(movedOutside(capped, null, ['my-deployment', 'claude-opus-5-6'])!, /^Model Router: an agent switched to opus mid-run/)
+  const declared = made({ max_tier: 'sonnet' }, { ANTHROPIC_DEFAULT_OPUS_MODEL: 'my-deployment' }).setup
+  assert.match(movedOutside(declared, 'x', ['claude-sonnet-5-6', 'my-deployment'])!, /from sonnet to opus mid-run/)
+})
+
+test('a run that switched models is named by its first and its last', () => {
+  assert.equal(swapped(['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5']),
+    'Model Router: this agent switched models mid-run (claude-opus-5-6 to claude-haiku-5-5), so its result needs a check before it is relied on.')
+})

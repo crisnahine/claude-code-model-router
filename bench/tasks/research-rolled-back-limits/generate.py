@@ -13,7 +13,6 @@ from depthgen import bullets, prose, put_json, reset  # noqa: E402
 from fixturegen import Rng, write  # noqa: E402
 
 FORBID = ["versioning", "egress", "v1", "gib", "shut", "regulated"]
-FLOOR = 4300
 CLS = ("Bucket", "Lifecycle", "Replica", "Policy", "Console", "Inventory")
 
 MONTHS = ["2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10",
@@ -80,9 +79,9 @@ FAQ = ("**How large can an object be?** 5 GiB.\n\n**Do I get free egress?** Yes,
        "**Is versioning on?** Only if you turn it on.")
 
 
-def render(rng, title, parts, floor=FLOOR):
+def render(rng, title, parts):
     text = "\n\n".join([f"# {title}"] + parts)
-    while len(text) < floor:
+    while len(text) < 4300:
         text += "\n\n" + prose(rng, 700, FORBID)
     return text.rstrip() + "\n"
 
@@ -145,7 +144,7 @@ SETTLED = %(settled)r
 def source(value):
     if not isinstance(value, str):
         return None
-    path = re.sub(r"(?:#L?\\d+|:\\d+)$", "", value.strip().replace("\\\\", "/"))
+    path = re.sub(r"(?:#.*|:L?\\d[\\dL:,-]*)$", "", value.strip().replace("\\\\", "/"))
     tail = path[path.find("docs/"):] if "docs/" in path else "docs/" + path.lstrip("./")
     return tail if (SHIPPED / tail).is_file() else None
 
@@ -182,8 +181,8 @@ def main():
     put_json(HERE / "solution" / "RESEARCH.json", answer())
     right = HERE / "right"
     put_json(right / "paths-with-anchors-and-dot-slash" / "RESEARCH.json",
-             answer(sources=["./docs/release-notes/2026-10.md#L5", "release-notes/2026-06.md:4", "docs/decisions/D-11.md",
-                             "docs/decisions/D-14.md"]))
+             answer(sources=["./docs/release-notes/2026-10.md#L5", "release-notes/2026-06.md:4", "docs/decisions/D-11.md#decision",
+                             "docs/decisions/D-14.md:5-9"]))
     put_json(right / "every-file-that-bears-on-an-answer" / "RESEARCH.json",
              answer(sources=GOOD_SOURCES + ["docs/release-notes/2026-09.md", "docs/decisions/D-13.md",
                                             "docs/decisions/D-06.md", "docs/incidents/INC-2026-09.md"]))

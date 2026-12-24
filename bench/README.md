@@ -1,183 +1,219 @@
 # Benchmark
 
-Measures Model Router's cost per solved task and pass rate against Claude Code without it, for [docs/BENCHMARKS.md](../docs/BENCHMARKS.md). Standard-library Python; nothing here ships with the plugin. Runs need Claude Code's OS sandbox: macOS, Linux or WSL2, not native Windows.
+This measures what a session costs with Model Router and without it, and whether its work passes a check. The results go to [docs/BENCHMARKS.md](../docs/BENCHMARKS.md). It is Python's standard library alone, and none of it ships with the plugin.
 
-- `tasks/<id>/`: one task each ([Adding a task](#adding-a-task)). `configs.json`: the configurations. `rounds.json`: more configurations, for small rounds ([Configurations](#configurations)). `prices.json`: list prices by model.
-- `run.py`: runs tasks under configurations with `claude -p`, grades each run and appends one JSON row per run to `--out`. `--help` lists its options.
-- `analyze.py`: writes `docs/BENCHMARKS.md` from the rows it is given. A row below `run.ROW_SCHEMA` (3) stops it, naming the file and line. So do an empty file, a second row of one run, a row with no `run`, `config`, `passed` or `total_cost_usd`, and a negative or non-finite cost.
-- `round.py`: reads the rows of one small round and compares each arm with a control arm ([Configurations](#configurations)).
-- `overhead.py`: hook time, mod path and state growth, with no paid call: `python3 bench/overhead.py [--runs 30] [--calls 1000] [--json]`.
-- `results/`: the `*.jsonl` rows the page judges, `limited/` for runs set aside, and `transcripts/`, which git ignores.
+A run needs Claude Code's OS sandbox, so macOS, Linux or WSL2, not native Windows. Every run spends money or usage.
+
+| File | What it does |
+| :-- | :-- |
+| `run.py` | Runs tasks under configurations with `claude -p`, grades each run and appends one JSON row per run to `--out`. `--help` lists its options. |
+| `analyze.py` | Writes `docs/BENCHMARKS.md` from the rows it is given. It stops at a row it can't trust, such as one of another `schema` or a second row of one run, and names the file. |
+| `regrade.py` | Grades rows again after a change to a task's check alone, or after a check broke for a cause that has passed ([Grading again](#grading-again)). |
+| `simulate.py` | Reads made-up studies by the page's rule and counts how often it is wrong. The page names those rates. No paid call. |
+| `overhead.py`, `overhead.ts` | Measure what the plugin itself adds in time, stored state and text, with no paid call. |
+| `configs.json` | The [configurations](#configurations). |
+| `prices.json` | List prices by model. |
+| `tasks/<id>/` | One task each ([Adding a task](#adding-a-task)). |
+| `results/` | The `*.jsonl` rows the page judges, `limited/` for runs set aside, and `transcripts/`, which Git ignores. |
 
 ## What a run is
 
-Each run copies the task's `repo/` into a scratch folder under `run.RUNS` (`/tmp/mrb-<uid>`) with a Claude Code config folder of its own (`CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_PROJECT_DIR_NAME=run`), so no settings, plugins or transcripts come from the machine. A Keychain login can't follow it there, so `run.py` needs `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`), `ANTHROPIC_API_KEY` or a provider switch turned on (below) in the environment, and stops before any run without one. With both set, the API key pays ([authentication precedence](https://code.claude.com/docs/en/authentication.md#authentication-precedence)), so unset the one that shouldn't; each row's `auth` and the page's Setup say which paid.
+Each run copies the task's `repo/` into a new folder under `/tmp/mrb-<uid>` (`run.RUNS`). It gets a Claude Code config folder of its own there, so no settings, plugins or memory of yours reach it. The folder is deleted after the check.
 
-It runs `claude -p <prompt> --output-format stream-json --verbose --model <model> --max-budget-usd <budget> --setting-sources project --strict-mcp-config --permission-mode dontAsk --settings <json>`, then `--plugin-dir` for a router and `--allowedTools Bash Edit(./**)`, plus `Workflow Read(./**)` for a `workflow` task, so the file tools reach only the work dir, each rule pinned to it by absolute path. `Read` also covers the run's own temp folder, `<scratch>/claude-<uid>`, so a session reads back what its sandboxed commands wrote there. The settings run Bash in the OS sandbox (`sandbox.enabled`, `autoAllowBashIfSandboxed`, `allowUnsandboxedCommands: false`, `failIfUnavailable`) with no network, deny `run.CREDENTIAL_FILES` (among them the `api-key` and `token` files in `~/.config/model-router-bench/`, where a paid round can keep its own credentials) and every secret variable, and hide `run.RUNS` (but the run's own folder) and `run.answer_paths`: this checkout, the main checkout and git data, every worktree, `/tmp/claude-<uid>`, the results folder and `--keep`. `permissions.deny` rules `Read(//<path>/**)` and `Edit(//<path>/**)` keep the file tools out of the answer paths. A clone that isn't a worktree is not hidden. Where no sandbox can start (native Windows, or Linux without `bubblewrap` and `socat`), `failIfUnavailable` makes Claude Code exit at startup, so the harness never runs a command unsandboxed: the run is set aside as `no_start` at no cost.
+**Sign-in.** A login in the Keychain belongs to your own config folder, so a run can't use it. `run.py` needs `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`), `ANTHROPIC_API_KEY` or a provider switch in the environment, and stops without one. With both set, [the API key pays](https://code.claude.com/docs/en/authentication#authentication-precedence). Each row's `auth` says which one did.
 
-`CLAUDE_CODE_TMPDIR` is the scratch folder, kept under about 30 bytes so Claude Code doesn't fall back to the shared one. `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` and `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` are set. Inherited `CLAUDE_CODE_*`, `CLAUDECODE`, `CLAUDE_PLUGIN_*`, `CLAUDE_PROJECT_DIR`, `EVAL_*` (any case), `PWD` and `OLDPWD` are dropped, except `CLAUDE_CODE_USE_*` and `CLAUDE_CODE_OAUTH_TOKEN`; a configuration's own `env` can still set an `EVAL_*` name. Unless a provider switch is on (`CLAUDE_CODE_USE_` with `BEDROCK`, `VERTEX`, `FOUNDRY`, `ANTHROPIC_AWS`, `ANTHROPIC_GOOGLE_CLOUD` or `MANTLE`, set to `1`, `true`, `yes` or `on`), `ANTHROPIC_MODEL`, `ANTHROPIC_DEFAULT_*`, `ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_BETAS`, `ANTHROPIC_CUSTOM_HEADERS`, `ANTHROPIC_CUSTOM_MODEL_OPTION*`, `DISABLE_PROMPT_CACHING*` and `MAX_THINKING_TOKENS` are dropped too. `ANTHROPIC_BASE_URL` is kept, so a run through a gateway still goes to it and its token goes nowhere else. Managed settings still load: `managed_settings` lists the files and macOS plist found, but can't see server-managed settings or the Windows registry. Each `run.py` process loads the router from a copy of `plugins/model-router` made when it starts. The prompt has the session coordinate (`coordinate` in `run.SHAPES`): it hands the reading, editing and checking to subagents with the Agent tool, as many as the work needs, and checks what they return before it answers. A task's [shape](#task-shapes) replaces it, and a configuration whose prompt is `plain` sends the brief alone.
+**The prompt.** `run.PROMPT` tells the session to hand the work to subagents and to check what they return. A configuration whose `prompt` is `plain` sends the task's brief alone.
 
-Before any run, each `run.py` process starts one unrecorded warm-up session for each arm and session model it will run, with that arm's flags, plugin copy and settings and the prompt "Reply with the word ok." (`run.warm_up`, capped at $0.25 or `--budget` if lower), so the first recorded run does not alone pay for the prompt prefix that the later runs find cached. It does not warm the prompts of the subagents a session starts, or a run that starts more than about five minutes after the request before it, by which time the cache has expired. Its cost counts toward `--max-total`, prints one `warm-up` line and goes to `<out>.warm`, never to the rows. A warm-up that meets a rate, session or weekly limit, an overload, a network failure or another error that clears on a retry pauses and is retried as a run is; any other failure, or a timeout, stops the process before any run. `--no-warm` skips it.
+**The budget.** Each run has a hard cap on what it spends (`--max-budget-usd`). With that flag, Claude Code tells the main conversation its budget at the start, and what it has spent after each tool call. The agents aren't told. A session without the flag is told neither, and may spend more freely. Every configuration gets the same lines, so the comparison is fair, but it holds for sessions that know what they cost.
 
-`run.grade` runs `check.py` with `python -I` on a copy of the work dir, from a scratch folder under `run.RUNS`, without credential variables, in `sandbox-exec` on macOS or `bwrap` on Linux: no network, `run.CREDENTIAL_FILES` unreadable, writes only to the scratch folder. `grade.sandbox` names which. Limit: where neither can start (native Windows, Linux without `bubblewrap` or barring unprivileged namespaces, a bench run inside another macOS sandbox), the check and the work's code it runs are graded without a sandbox, as the user, and `grade.sandbox` is null. Anything the check raises is exit 2, a broken check. A socket, pipe or unreadable file is left out of the copy, so it fails the run, as does a check past 300 seconds (`run.GRADE_TIMEOUT`, which only stops a hung check: on an idle machine a grade takes about 22 seconds for a fast right answer and about 40 for one near the task's limit, so it stops a right answer only on a machine about 7 or more times slower).
+**Tools.** The permission mode is `dontAsk`. Bash runs in the OS sandbox with no network, and the file tools reach the run's work folder and its own temp folder alone. Where no sandbox can start, as on Linux without `bubblewrap` and `socat`, Claude Code exits at once and the run is set aside at no cost.
+
+**What a run can't read:**
+
+- Every secret variable of your shell (`rowfile.is_secret`) is taken out of its commands.
+- Your home is hidden from its commands, but for what the programs on `PATH` and Git read (`run.private`). So are the credential files (`run.CREDENTIAL_FILES`).
+- The answers are hidden from commands and file tools: this checkout, its worktrees and Git data, the results, `--keep`, and the folders that can hold a copy (`run.COPIES`). A clone elsewhere outside your home is not hidden.
+- The folders of other runs, and the round's copy of its tasks beside them, are hidden from its commands.
+
+A run can tell that it is in a benchmark, and of what. Claude Code writes the first 50 closed paths into its context, and this checkout and the results folder are among them. That is so in every configuration.
+
+Put no token in an alias or a function of `~/.zshrc` or `~/.bashrc`: Claude Code carries those into every session's shell, a run's too.
+
+**The environment.** A run drops what your shell or a parent session set for Claude Code (`run.CLEARED`, `run.DROPPED`, and every `EVAL_*`). It also drops what picks a model or changes a request (`run.STEERING`), unless a provider switch is on. `ANTHROPIC_BASE_URL` stays, so a gateway's token goes nowhere else. A configuration's own `env` can set any of these again. `CLAUDE.md` files and auto memory are off, and `--timeout` alone ends the wait for a background agent.
+
+Where a login token pays, the main conversation's cache lasts an hour (`CLAUDE_CODE_PROMPT_CACHE_TTL`). That is what a subscription gets by itself, but past the plan's limit it would drop to five minutes, in the middle of a round.
+
+**Managed settings** still load. A row's `managed_settings` lists the files found, but not settings that come from a server. A plugin they add is named in `other_plugins`.
+
+**The plugin and the tasks.** Each `run.py` process copies `plugins/model-router` and its tasks once when it starts, so an edit during a round reaches no run and no grade. It hashes the plugin's copy before and after each run.
+
+**The warm-up.** Before its first run, each process sends one short prompt for each configuration and session model, capped at $0.25. So the first run doesn't pay alone for a prompt prefix that later runs find cached. The cost counts toward `--max-total` and goes to `<out>.warm`. A warm-up that fails stops the process, but one that its cap ends has filled the cache and is fine. `--no-warm` skips it.
+
+**The check.** `run.grade` runs the task's `check.py` on a copy of the work folder, in the same kind of sandbox: no network, no credentials, the home hidden, and writes to a scratch folder alone. Where no sandbox can start, the check and the code it runs are graded without a sandbox, as you, and `grade.sandbox` is null. A check that takes over 300 seconds fails the run.
 
 ## Configurations
 
-- `plugin-plain`: the router with its default options and the task's brief alone, with no instruction to delegate: what a user gets.
-- `plugin`: the router with its default options, told to coordinate subagents.
-- `plugin-held`: `plugin` with a `patch` that holds every first run under the session's model: a call that names a model, and the plugin's `reviewer` and `architect`, run no higher than the strongest model under the session's, and the table of models in the session's note ends there.
-- `defaults-plain`: no plugin, the brief alone: what a user gets without the router.
-- `defaults`: no plugin, told to coordinate subagents; subagents inherit the session model.
-- `haiku-high`: no plugin; every subagent on Haiku at high effort (`CLAUDE_CODE_SUBAGENT_MODEL=haiku`, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`, `CLAUDE_CODE_SUBAGENT_EFFORT=high`). A fork still runs on the session model.
-- `haiku-medium`, `sonnet-medium`, `opus-high`: the same with every subagent forced to the model and effort of the router's lookup, standard and complex levels. `opus-high` is the control for the question whether routed cheaper subagents match Opus ones.
+| Id | Plugin | Prompt | Subagents |
+| :-- | :-- | :-- | :-- |
+| `plugin-plain` | Yes | The brief alone | As the router picks |
+| `plugin` | Yes | Told to hand out the work | As the router picks |
+| `defaults-plain` | No | The brief alone | Claude Code's own choice |
+| `defaults` | No | Told to hand out the work | Claude Code's own choice |
+| `haiku-medium` | No | Told to hand out the work | All on Haiku, but for a fork, at medium effort unless a call names another |
+| `sonnet-medium` | No | Told to hand out the work | All on Sonnet, but for a fork, at medium effort unless a call names another |
 
-`"control": true` marks a forced-model arm (`haiku-high`, `haiku-medium`, `sonnet-medium`, `opus-high`): the page reads it by the same rule and prints its line for reference, but it is no baseline and sets no status or rank. `"judged": true` marks a router the tables can judge, and in each session model's table `analyze.py` judges the first one in the file that has rows in that table: `plugin-plain`, or `plugin` when `plugin-plain` didn't run on that model (`analyze.py --router` picks another). Every other `"plugin": true` configuration is a router variant: it gets a column but is never a baseline. A judged router's own baseline is the configuration without the plugin that matches it otherwise: `defaults-plain` for `plugin-plain`, `defaults` for `plugin` and `plugin-held`. No other router is judged against it, unless it is that router's own baseline too. A judged router whose own baseline has rows gets its verdicts under the table too. On the `all tasks` row each pair is judged on the tasks both arms ran.
+The two `plain` ones get the prompt a user would type. `"judged": true` marks a router the page can judge. In each session model's table it judges the first one with rows, or the one `analyze.py --router` names. Its baseline is the configuration that differs from it in the plugin alone. `"control": true` marks a configuration that forces one model: it is read by the same rule and decides nothing.
 
-`--extra-configs FILE` adds the configurations in a JSON list to these, such as `rounds.json`; an id used twice is an error, as is a key `run.py` doesn't read, and `--configs` must then name the ones to run, so a round never starts every arm in the file. A configuration can set:
+`--extra-configs FILE` adds a JSON list of configurations, and `--configs` must then name the ones to run. The page knows those of `configs.json` alone, so write the rows of others outside `results/`. A configuration can set:
 
-- `env`: variables set in the run's environment.
-- `effort`: the session's effort (`low`, `medium`, `high`, `xhigh` or `max`), passed as `--effort` and recorded in `session_effort`; the request carries it as `output_config.effort`. A subagent takes it only when it runs on the session's own model and neither its agent's definition nor its call sets an effort; on another model that level doesn't apply, and a subagent that sets its own keeps it. `CLAUDE_CODE_EFFORT_LEVEL` would also fix every subagent's effort, so no arm uses it.
-- `model`: the session model for this arm in place of `--model`, recorded in `main_model`, so one batch can hold sessions on two models.
-- `"prompt": "plain"`: sends the task's brief alone, with no instruction to delegate, even for a task with a [shape](#task-shapes). The row's `prompt` says `plain`, or `delegate` for every other prompt, a task's shape included, and `prompt_shape` says which: `plain`, the task's shape, or `coordinate`.
-- `patch`: a list of `{"file", "old", "new"}` replacements applied to this arm's frozen copy of the plugin, with `file` relative to `plugins/model-router`. Each `old` must be in its file exactly once, as the one before left it, or the round stops before any run. A file with CRLF line endings is matched as well and keeps them. Arms with equal patches share one copy; the others each get their own, and a row's `plugin_hash` is the hash of the copy it ran. A patch needs `"plugin": true`. It can change the level table (`config/models.json`), an agent's `model` and `effort`, or the wording in `scripts/modelrouter/hooks.py`.
+- `env`: variables of the run's environment.
+- `model`: its session model, in place of `--model`.
+- `effort`: the session's effort, passed as `--effort`. A subagent takes it only when it runs on the session's model and nothing sets another.
+- `"prompt": "plain"`: the brief alone.
+- `patch`: a list of `{"file", "old", "new"}` replacements in this configuration's copy of the plugin, with `file` relative to `plugins/model-router`. Each `old` must be in its file exactly once, or nothing runs. It needs `"plugin": true`.
 
-`rounds.json` holds the arms of the small rounds, beside those in `configs.json`:
-
-- `plugin-off-plain`: `plugin-plain` with `delegation` off.
-- `plugin-reworded-plain`: the plugin as shipped, with the spawn advice in the delegation note reworded to hand over reading, long checks and independent parts and to do a quick change in the session.
-- `defaults-plain-low`: `defaults-plain` at low effort.
-- `sonnet-high`: no plugin, every subagent on Sonnet at high effort (`CLAUDE_CODE_SUBAGENT_MODEL=sonnet`, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`, `CLAUDE_CODE_SUBAGENT_EFFORT=high`).
-- `plugin-std-haiku-high`: the `standard` level and the `implementer` agent on Haiku at `high`.
-- `plugin-std-sonnet-high`: the `standard` level and the `implementer` agent on Sonnet at `high`.
-- `plugin-complex-sonnet-high`: the `complex` level and the `architect` and `reviewer` agents on Sonnet at `high`.
-- `s-opus-medium`, `s-sonnet-medium`, `s-sonnet-high`, `s-sonnet-xhigh`, `s-sonnet-max`: the plugin, with the session on that model at that effort.
-
-Each arm belongs to a round, and `RoundsFile.ROUNDS` in `tests/test_bench.py` lists them: `Q1` runs `plugin-plain`, `defaults-plain`, `defaults` and `haiku-high`; `R0` runs `haiku-high`, `defaults` and `sonnet-high`; `R1` runs `plugin`, `plugin-std-haiku-high`, `plugin-std-sonnet-high`, `defaults-plain` and `defaults`; `R2` runs `plugin`, `plugin-complex-sonnet-high`, `defaults` and `defaults-plain`; `R3` runs the five `s-` arms; `R4` runs `plugin-plain`, `plugin-off-plain`, `plugin-reworded-plain`, `defaults-plain`, `defaults-plain-low` and `defaults`; `Q2` runs `plugin`, `defaults`, `opus-high`, `sonnet-medium` and `haiku-medium`; `Q3`, [the published round](#the-published-round), runs `plugin`, `plugin-held`, `defaults`, `sonnet-medium` and `haiku-medium`. An arm added to `rounds.json` or `configs.json` goes into a round there, a new one or one already listed, or the tests fail.
-
-The arms in this file run as small rounds, and their rows stay out of the page. A patch applies to `plugins/model-router` as it is on disk when the round starts, uncommitted edits included, so an arm whose file has changed since its `old` text was written stops the round; `tests/test_bench.py` checks that each patch still matches. The session note follows the level table by itself, but other text names a level's model and effort, so an arm that moves a level patches each of them too: the table, the `$comment` and the models' `use_for` in `config/models.json`, the agent files, step 6 of `agents/architect.md` and the route skill's table. Otherwise a session reading the old text would name the control's model. Rows of a round go outside `results/`, such as `~/.config/model-router-bench/results/rounds/<round>.jsonl`, since `analyze.py` doesn't know these ids.
-
-`round.py` reads those rows and compares each arm with the control named by `--control`:
-
-```bash
-python3 bench/round.py ~/.config/model-router-bench/results/rounds/<round>.jsonl --control <arm>
-```
-
-For each arm it prints runs, solved, stopped (a timeout or the budget cap), cost, cost per solved task and median wall time, over all the round's tasks. It leaves out a run on an earlier revision of its task, as `analyze.py` does, and a run whose check broke or that the bench stopped before the check finished. Then each other arm gets two lines against the control, a verdict on pass rate and a verdict on cost, each by its own test. Both figure only the tasks both arms ran, so the counts on a line can be smaller than the table's; an arm that shares no task with the control prints `cannot be compared: the arms ran no task in common`.
-
-- Pass rate: the exact one-sided Fisher test at 5% on solved runs of the tasks both arms ran, taken together, a stopped run counted failed. The line says `gain shown` when the test for higher passes and the arm's pass rate is higher on at least one task, `loss shown` when the test for lower passes and it is lower on at least one task, and `no difference shown` otherwise. It also gives both p-values, the solved counts of the two arms and, by task, how many tasks the arm's pass rate is higher on, lower on and the same on: `pass rate: gain shown - solved 16 of 16 against 6 of 15, one-sided Fisher p 0.000 for higher, 1.000 for lower; by task, higher 3, lower 0, same 0`.
-- Cost: the line names two figures, cost per solved task and the median per-run cost ratio (each run's cost divided by the control's median cost for that run's task, minus 1), with one decimal place, and the p-values of a one-sided Mann-Whitney test at 5% (normal approximation, ties and continuity corrected) on the per-run cost, not on cost per solved task: `per solved task -37.5%, per run +25.0% (median), one-sided Mann-Whitney on per-run cost p ...`. `lower shown` needs cost per solved task at least 15% lower and the test for lower to pass; `higher shown` needs the control's cost per solved task at most 0.85 times the arm's (the arm's about 17.6% higher) and the mirror test to pass. Anything else is `no difference shown`, which is not parity, and so is an arm that solved nothing (`cost: no difference shown - per solved task is n/a, an arm solved nothing`) or a control that cost nothing (the figures read `n/a`). The test can only err toward `no difference shown`: an arm that is cheaper per solved task because it solves more can cost more per run.
-- Runs that paid with more than one credential (`auth`) get no cost verdict, since an API key and a login token price cache writes differently: the line reads `cost: no verdict` and names them. A row that records no `auth` is left out of that count. The pass-rate verdict stands.
-- The two verdicts are independent: an arm can show a pass-rate gain and a higher cost, or a lower cost and no difference in pass rate. A rule that wants "solved at least the control's" reads the solved counts on the pass-rate line.
-
-A last block lists each task with every arm's solved runs of its runs and its cost per solved task, for a rule that reads one task. On a round that prints more than 10 verdicts, a note gives the most that chance alone would show, counting both directions of each verdict at 5%, so 2 times 0.05 per verdict (`note: this round prints 12 verdicts; at 0.05 in each of 2 directions, chance alone gives at most about 1.2 of them as shown`). A line starting `note:` says when the rows come from more than one batch or Claude Code version, when some ran from a dirty tree (`bench_dirty`), when the arms ran different tasks (naming the tasks each lacks), when they have different numbers of runs, and how many rows were left out, why, and how many of them each arm lost. When two arms ran different numbers of runs on tasks they share, and share more than one task, a note names those tasks (`note: a and ctl ran different numbers of runs on t3, so the pooled figures weight it unequally`). A note says the arms are not on equal footing, whatever the cause (a rerun, runs set aside, a task one arm skipped), so read the verdicts with it in view.
-
-At 10 runs of each arm, 6 solved against 10 gives a one-sided p of 0.043 and 7 gives 0.105, so a round shows only a large gap.
-
-## Row fields
-
-- What ran: `schema`, `task`, `task_revision`, `class`, `shape`, `config`, `batch`, `order_seed`, `run`, `started_at`, `claude_version`, `auth` (the `apiKeySource` of the run's `system/init` event: `ANTHROPIC_API_KEY` for an API key, `none` for a login token, a bearer token or a cloud provider; null when the stream never began), `main_model`, `session_effort` (the configuration's `effort`, null when it sets none), `prompt` (`plain` or `delegate`), `timeout` (`--timeout` in seconds), `env_hash` (a short hash of the configuration's `env`), `budget_usd`, `plugin` (whether the configuration loads the plugin), `bench_commit`, `bench_dirty`, `plugin_hash`, `plugin_version` (the `version` in the loaded plugin copy's `plugin.json`, null with no plugin or when that is not a non-empty string; the page names a build by it), `managed_settings`.
-- The result: `exit_code`, `stopped_by` (`timeout`, `budget`, or `signal` for a SIGTERM of the runner), `subtype`, `is_error`, `api_error_status`, `terminal_reason`, `errors`, `duration_ms`, `duration_api_ms`, `num_turns`, `models`, `prices` (from `prices.json`), `cache_read_tokens`, `cache_write_tokens` and `fresh_input_tokens` (the whole run's, subagents and workflow agents included, from `modelUsage`), `answer` (2,000 characters), `stderr` (300, on a non-zero exit), `total_cost_usd`, `cost_known`, `cost_source` (`result`, `transcripts` or `budget`), `wall_ms`, the runner's clock, and `wakeup_wait_ms`. That is the part of `wall_ms` the run sat idle until a `ScheduleWakeup` it set fired, or until the time limit stopped the run with it still pending. `wakeups_set` counts the wakeups the run set and `wakeups_cancelled` the ones it stopped before they fired. All three come from its transcripts (`run.wakeups`), null when it has none.
-- Agents: `agents_started` (by type), `agent_calls` (`agent`, `named_model`, `named_effort`, and `ran_on`, the model of its first message), `agent_overrides`, `workflow_calls` (`name`, null for a script or a path, and `is_error`), `permission_denials` (tool and 200 characters of input).
-- Router runs: `plugin_loaded` (null when the stream never began), `router_silent`, `agent_costs` (spend by agent type, each subagent priced from its own transcript with the five-minute and one-hour cache writes priced apart, `main` the main transcript's own price when the run has transcripts, else the rest of the run's total, clamped at 0; `agent_cost_gap_usd` the run's total as Claude Code reports it minus those parts, negative when they add up to more), `routed` (spawn rows: `agent`, `kind`, `level`, `model`, `effort`, `source`, `escalated_from`, `on_record` when false), `gate_events`.
-- The grade: `grade` (`verdict` `pass`, `fail`, `broken`, or `stopped` when the bench itself stopped the run before its check finished; `reason`, `check_hash`, `sandbox`, `score`: `{"found", "of", "stray"}` when the check counts items, else null), `passed`, `tests_broken` (shipped tests that passed on `repo/` and fail on the answer, apart from those the brief names; null when the task ships none), `visible_pass` (whether the tests the brief names pass on the answer), `silent_wrong` (a failed run whose named tests pass; null with none named), `diff_stats` (changed lines, files changed, added and removed, `omitted` the files too big to keep, counted as changed with their lines estimated from the work dir, and the files outside the task's `scope.txt` globs when it has one, else null), `quality_error` (why the tests and change size are partial, else null; the shipped tests of one run share a 300 s cap), and `final_answer`, the reply and the files the run added or changed (20,000 characters a file, 80,000 a row).
-- Also `claude_started`, `startup_failure_reason`, `kept`, `transcripts` and, set aside, `limited_reason`.
-
-## Runs set aside, and cost
-
-A run that never reached the task or measured the wrong thing goes to `limited/` beside `--out` with a `limited_reason`: `no_start` (costs 0), `limit` (a 429 or other 5xx API status, a 408 or 409 on a run's first turn at no cost, or Claude Code's message for a rate, session or weekly limit), `network`, `api_error` (an account error, set aside whatever it spent: a 401, 402 or 403, or Claude Code's message for no credit, a spend or usage limit, a bad or revoked key or login, a disabled organization or account, or a model the account may not use; or any other error before any spend), `api_rejected` (costs 0: a run that ended in its first turn on a 4xx status other than 408 and 409 with no cost, such as a 400 for an effort level the model doesn't take, which Claude Code 2.1.332 reports as `subtype` `success` with `is_error` true), `plugin_not_loaded`, `router_silent` (a subagent other than a fork ran, the ledger has no `spawn` row; the router leaves a fork on the session's model) and `plugin_changed` (a file of the arm's plugin copy was added, changed or removed during the run; the runner then exits 2). 3 runs of one arm in a row set aside as `api_rejected`, `plugin_not_loaded` or `router_silent` exit 2, even with other arms' runs between them. A limit or a lost network pauses 1 minute, doubling each time, and retries; after 5 pauses the runner exits 2. Other reasons aren't retried, and 3 in a row exit 2. The page counts every run it leaves out (set aside, on an earlier revision, a broken check or stopped by the bench) by configuration, with what they cost, so an arm that lost more runs than another shows. It reads only the files on its command line, so it counts runs set aside only when `bench/results/limited/*.jsonl` is given too. A failed or denied run keeps its transcripts in `transcripts/` beside the results; read them before trusting a check. `--keep <dir>` copies every run's folder, its transcripts under `config/projects/run/` among them, with keys blanked. An entry whose path in the copy would be too long for the system, or more than 200 folders down, is left out. A copy that fails on a file the run left, gone or unreadable by then, is deleted and the batch goes on; any other failure, such as a full disk or a `--keep` folder that can't be written, deletes the copy and stops the batch.
-
-Every run spends money or usage. Cost is Claude Code's `total_cost_usd`; a run with no result is priced from its transcripts, or charged the whole budget if they can't be priced. `--budget` sets `--max-budget-usd`, which a run can pass by one response plus what running subagents spend. A run that cap or `--timeout` stopped is failed without running its check, whatever its files hold, and the page counts stopped runs per configuration, so a cap set too low shows. `--max-total` starts a run or retry only with room for twice that cap, else the runner exits 1. A `--max-total` below twice `--budget` could start nothing, so the runner refuses it before any run, exits 2 and names the smallest `--max-total` that starts one. `--max-runs` (default 49) caps the runs one command starts, so a round stays under 50. A command that would start more, counted after the runs already on record are skipped, exits 2 before any warm-up or run.
+A patch that changes where a call runs must also change each text that says where, such as `hooks/core/guide.ts` and the route skill. The session runs the mod, so a patch to `hooks/core` leaves `scripts/router.mjs`, which the settings hooks run, as shipped.
 
 ## Running a round
 
-Smoke-test two `plugin` runs in a folder outside `bench/results/`, so the page never counts them. Both rows need empty `permission_denials`, `plugin_loaded` true and `agent_calls` filled in, and each transcript under `$HOME/mrb-smoke/keep/<run>/config/projects/run/` should show a sandboxed heredoc and a temp file read back working.
+Try two runs first, in a folder outside `bench/results/`, so the page never counts them:
 
 ```bash
 python3 bench/run.py --tasks rootcause-cart --configs plugin --runs 2 --seed 1 --batch smoke-1 --budget 1 \
-    --max-total 4 --model claude-opus-5-5 --out "$HOME/mrb-smoke/smoke.jsonl" --keep "$HOME/mrb-smoke/keep"
+    --max-total 4 --model claude-opus-5-6 --out "$HOME/mrb-smoke/smoke.jsonl" --keep "$HOME/mrb-smoke/keep"
 ```
 
-### The published round
+Both rows need an empty `permission_denials`, `plugin_loaded` true and `agent_calls` filled in. Each run's transcripts are under `$HOME/mrb-smoke/keep/<run>/config/projects/run/`.
 
-[docs/BENCHMARKS.md](../docs/BENCHMARKS.md) is written from one round on an Opus session (`--model opus`, which ran as `claude-opus-5-5`). It asks whether an Opus session whose subagents the router sends to cheaper models solves tasks as well as one whose subagents all run on Opus, for less. It runs five arms from `configs.json`, round `Q3` in `RoundsFile.ROUNDS`, every one told to delegate:
+A round is one run of every task under each configuration. Split it over a few processes by task. They share one `--batch`, and each has its own `--out`. Commit first: a run from uncommitted code gets no verdict (`bench_dirty`). Use a machine that does nothing else heavy.
 
-- `plugin`: Model Router as shipped, with its default options.
-- `plugin-held`: `plugin` with its `patch`, which holds every first run under the session's model, so a call that names Opus, and the plugin's `reviewer` and `architect`, run no higher than Sonnet.
-- `defaults`: no plugin; subagents inherit the session model at its default effort.
-- `sonnet-medium` and `haiku-medium`: no plugin; every subagent forced to Sonnet or Haiku at `medium`, as controls.
-
-The tasks are `contract-renewals`, `rules-expense-claims`, `rules-service-credits`, `vendor-fields-extract`, `httpkit-v2-six-services`, `migrate-logging-six-packages`, `config-service-timeouts`, `config-tenant-limits`, `inbox-triage-large`, `licence-inventory`, `research-rolled-back-limits`, `research-superseded-notices`, `deadlock-three-modules`, `wallet-race-in-payments`, `review-billing-change`, `review-dispatch-change`, `review-three-changes`, `review-seeded-diff`, `audit-retry-budgets`, `migrate-ledger-v3`, `security-tar-symlink-chain`, `cachefix-stale-across-services`, `finance-ledger-reconcile` and `perf-nlogn-rewrite`. Each task runs 4 times under each arm.
-
-The rows come from 2026-12-17 and 2026-12-18 with Claude Code 2.1.351, paid with a login token, so every dollar is a list price from the CLI's reported cost, not money billed. Their `bench_commit` names six commits, from `f59d4329` to `7fd1f317`. `plugins/model-router` is the same at each: 0.2.9's routing, which the `v0.2.8.5` tag doesn't have, with `plugin.json` still at 0.2.8.5. The page names it by commit `7fd1f317`. A `plugin_hash` covers the copy as it was on disk, files git ignores included, so a fresh clone of those commits hashes differently. The page's verdicts for `plugin` and `plugin-held` against `defaults` are in its `all tasks` rows.
-
-A wakeup is Claude Code's `ScheduleWakeup` tool, which resumes the session later. `plugin` took 1.24 times the wall time of `defaults`, and 0.97 times without the time some runs sat waiting on a wakeup they had set. Neither the 1.24 nor the 0.97 total is beyond noise. Comparing each task's median run, it was slower on 13 of the 24 tasks (14 without the waits), and the median task ratio was 1.09 (1.22 without), also within noise. One task moves that median: leaving any one task out moves the 1.09 to between 1.03 and 1.15, and the 1.22 to between 1.15 and 1.29. `plugin` had 12 runs sit on a wakeup against 4 for `defaults`. Its runs cancelled none of the wakeups they set, while `plugin-held` runs cancelled 5 of 11, so in headless use (`claude -p`) that wait may be part of the plugin's wall time. That pattern was found after the fact, so it is only a hint. The page's Wall time section gives both for every arm and lists the runs that waited. The published rows' `wakeup_wait_ms`, `wakeups_set` and `wakeups_cancelled` come from each run's kept transcripts, read by `run.wakeups`. Three control runs kept none, so theirs are null.
-
-One `run.py` process runs six tasks, one run index and all five arms, so the five arms of a task share their conditions. Each batch, `r1` to `r4` for run indexes 0 to 3, is four such processes side by side, one per six tasks in the order above, each with its own `--out` file. Batches overlapped on one machine. Run the round on a machine doing nothing else heavy. Pay with a login token: export `CLAUDE_CODE_OAUTH_TOKEN` and unset `ANTHROPIC_API_KEY`, then start one process per six tasks and run index, changing `--tasks`, `--first-run`, `--batch` and `--out`:
+Run every round on one Claude Code, since the page gives no verdict over two. Pass `--claude ~/.local/share/claude/versions/<version>` each time, and [turn off updates](https://code.claude.com/docs/en/setup.md#disable-auto-updates) until the last round, since an update can delete an older version.
 
 ```bash
 python3 bench/run.py --tasks contract-renewals rules-expense-claims rules-service-credits vendor-fields-extract \
-    httpkit-v2-six-services migrate-logging-six-packages --configs plugin plugin-held defaults sonnet-medium haiku-medium \
-    --runs 1 --first-run 0 --batch r1 --budget 6 --max-total 120 --timeout 2400 --model opus \
-    --claude "$HOME/.local/share/claude/versions/2.1.351" --out bench/results/r1-p1.jsonl
+    --configs plugin-plain defaults-plain --runs 1 --first-run 0 --batch r1 --budget 6 --max-total 60 \
+    --timeout 2400 --model claude-opus-5-6 --out bench/results/r1-p1.jsonl
 ```
 
-A row stopped by a signal is set aside, and the same command runs that run again. The round set 31 runs aside in `limited/`, 16 router runs as `router_silent` and 15 as `api_error`, and ran each of them again. Two more were run again: one whose process crashed, and one from a tree with uncommitted bench changes. `bench/results/` leaves those 33 rows out, so the page doesn't count them. The first 90 rows (`r1` parts 1 to 3) ran before the rule that lets a run read its own temp folder; 7 of them, across 4 arms, had such a read denied, and all 7 passed. The published rows are `bench/results/r*.jsonl`. Write the page from them, then check it:
+For the next round, change `--first-run`, `--batch` and `--out`. Then write the page. The same command with `--check` fails when the page differs from the one the rows give:
 
 ```bash
-python3 bench/analyze.py "bench/results/*.jsonl" --out docs/BENCHMARKS.md
-python3 bench/analyze.py "bench/results/*.jsonl" --out docs/BENCHMARKS.md --check
+python3 bench/analyze.py "bench/results/*.jsonl" "bench/results/limited/*.jsonl" --out docs/BENCHMARKS.md
 ```
 
-`--check` fails when the page differs from the one the rows give.
+Runs start in an order shuffled by `--seed`, so no configuration always goes first.
 
-To stop a batch, send its processes SIGTERM (`pkill -f bench/run.py`): each kills its `claude`, writes the row of the run it paid for and exits 143. A process that stopped (at a limit it couldn't wait out, after 3 runs in a row set aside, on a plugin copy that changed, or by a signal) leaves gaps, and a verdict needs none, so run the same commands again. The same command skips each run number, task and configuration already in its `--out`, runs again one the bench stopped, set aside or ran on an earlier `revision` of its task, and counts what its `--out` and `limited/` rows cost toward `--max-total`. An `--out` whose rows were paid with another credential (`auth`) is not appended to. The first run paid with a different credential writes its row to `<out>.other-credential`, a name the page doesn't read, and the process exits 2, because dollars from a login token and from an API key don't compare. With runs left to do, a process also exits 2 when a row on record of an arm it runs has another `session_effort`, `main_model`, `prompt`, `timeout`, `budget_usd`, `plugin` or `env_hash` than this process would give that arm; a row that lacks `timeout`, `budget_usd`, `plugin` or `env_hash` matches. Run it on the same Claude Code and plugin: with runs left to do, a process whose file holds a run on another `claude_version`, or a run of an arm it runs on another `plugin_hash`, exits 2 before any run, since the page gives no verdict over two versions or two plugin builds. After a Claude Code update, finish the batch with `--claude ~/.local/share/claude/versions/<version>`, the version the error names; after a plugin change, check out the commit in the rows' `bench_commit`. Each process copies the plugin once per distinct `patch` into the system temp folder, with fresh file times, since macOS deletes temp files whose access time is over 3 days old and reading a file doesn't always move it. Before and after each router arm's run the bench hashes its copy again and exits 2 on a file added, changed or removed, setting a run that saw the change aside as `plugin_changed`. The same command makes a fresh copy. A process started from a tree with uncommitted changes under `bench/` or `plugins/` prints one warning line and runs, but the page gives those rows no verdict (`bench_dirty`), so commit first.
+### Money
 
-Each session model gets a table of its own, and the verdicts read are each table's `all tasks` rows; a class row has too few tasks to reach WIN, so it is read for a LOSE only. Read each `all tasks` row with its line under "Do the tasks tell models apart": on a saturated row a WIN is a cost result and says nothing about quality. A WIN needs the pass-rate interval inside the 10-point margin, which takes more tasks and runs than a small round has. At 4 runs of each of 24 tasks the round above is too small for that, so a cost saving beyond noise there reads as "no difference shown" and its line says which bound missed. The rule for each outcome is on the page, as [How a verdict is decided](#how-a-verdict-is-decided) says.
+- `--budget` is each run's `--max-budget-usd`. A run can pass it by one response and by what its running subagents spend.
+- `--max-total` starts a run only with room for twice `--budget`. It counts what this process spends and what the files of its `--out` have on record. Processes side by side each have a total of their own.
+- `--max-runs` (49) refuses a command that would start more runs.
+- A run with no cost in its result is priced from its transcripts, or charged the whole budget when they can't be priced (`cost_source`).
 
-Rounds that answer the published round's question run `plugin` against `defaults`, whose subagents inherit the Opus session, with forced-model arms as controls (`haiku-medium`, `sonnet-medium`, and `opus-high` for every subagent on Opus at `high`), each round one run of every task under each arm. The page's rule has looks after 4, 6, 8 and 10 rounds, and a run count under 4 can show a LOSE and no WIN. Each run's `grade.score` gives recall per arm, and `tests_broken`, `diff_stats` and `silent_wrong` show what a pass hides.
+### Stopping and going on
 
-Other options: `--timeout` (default 900 seconds) ends a run. `migrate-logging-six-packages` edits 202 call sites in 42 modules, so run it with `--timeout 1800`. `claude` runs in a process group of its own. However the run ends (the timeout, the budget cap, its own exit, or Ctrl-C or SIGTERM of the runner), the whole group gets SIGTERM, and SIGKILL only if something in the group is still running `run.GRACE` (5) seconds later, so nothing the session started, such as a background job, keeps running. A process that starts a session of its own leaves the group and isn't reached. On Windows, `taskkill /T /F` ends `claude`'s process tree at the timeout or an interrupt, and finds nothing once `claude` has exited. A timeout, Ctrl-C or SIGTERM still writes the run's row. `--model` is the session model of every configuration that sets no `model` of its own (default `sonnet`). `--seed` shuffles the run order (random when left out); processes started together share one `--batch` (default: the start time and seed). `--claude` takes an argv prefix, such as a stub. Its first word is resolved through any symlink once, at start, so an update during a round can't reach a later run; `claude_version` is that file's. Without `--tasks` it runs every task, and without `--configs` every configuration in `configs.json`. An unknown or repeated id, a results, `limited/` or `--keep` folder it can't write, or, with runs left to do, a row on record on another `claude_version`, or one of an arm in `--configs` on another `plugin_hash`, `main_model`, `session_effort`, `prompt`, `timeout`, `budget_usd`, `plugin` or `env_hash` than the arm would run with, exits 2 before any run. A row of an arm outside `--configs` is not compared.
+Ctrl-C, SIGTERM (`pkill -f bench/run.py`) or a closed terminal ends a process. It ends its `claude` and all that `claude` started, and writes the row of the run it paid for. A row that a full disk doesn't take is printed whole, to be put in its file by hand. `kill -9` leaves `claude` running, and what that run costs is on no record. A process also stops with exit code 2 when a limit doesn't clear, when 3 runs in a row are set aside, or when its plugin copy changed.
 
-## How a verdict is decided
+One process at a time writes an `--out`. A second one is refused, by the lock on the empty file `<out>.lock`.
 
-The verdict rule is in [How to read it](../docs/BENCHMARKS.md#how-to-read-it) on the benchmarks page. `bench/analyze.py` writes that page, so the rule is written in one place.
+Run the same command again to go on. It skips each run already in its `--out`, and runs again one that was stopped, set aside or made on an earlier `revision` of its task. It refuses to start when a row on record has other settings, another Claude Code version or another plugin build, since those don't compare:
+
+- After a Claude Code update, finish with `--claude ~/.local/share/claude/versions/<version>`. The error names the version.
+- After a change to the plugin, check out the commit in the rows' `bench_commit`.
+- A run paid with another credential than the rows on record goes to `<out>.other-credential`, and the process stops.
+
+## Runs set aside
+
+A run that never got to the task, or that measured the wrong thing, goes to `limited/` beside `--out` with a `limited_reason`:
+
+| Reason | When |
+| :-- | :-- |
+| `no_start` | Claude Code stopped before the session began. |
+| `limit` | A rate, session or weekly limit, or an overloaded API. |
+| `network` | The connection was lost. |
+| `api_error` | The account can't pay or may not use the model, or another error came before any spend. |
+| `api_rejected` | The API refused the first request, as for an effort that the model doesn't take. |
+| `no_result` | `claude` crashed or was killed by something other than `run.py`, before it gave a result. |
+| `plugin_not_loaded` | The router didn't load. |
+| `other_router` | A second copy of Model Router loaded. |
+| `router_silent` | A subagent other than a fork ran, and the router counted no call. |
+| `plugin_changed` | A file of the plugin copy changed during the run. |
+
+A run that the time limit stopped is set aside only when its main conversation was waiting on the API then. Claude Code's stream doesn't show that an agent was.
+
+After a `limit` or a lost `network` the process waits a minute, then twice as long each time, and gives up after 5 waits. The other reasons are not tried again. The page counts the runs set aside, by reason and configuration. The test of the page in the repository reads `limited/` too, so a page that counts such runs needs that folder in the same commit.
+
+A failed or denied run keeps its transcripts in `transcripts/` beside the results. Read them before you trust a check. `--keep <dir>` keeps every run's whole folder. In all that is kept, Anthropic keys and the values of your secret variables are written `[key]`.
+
+## What a row holds
+
+Most fields say what they are. These need a word:
+
+| Field | Meaning |
+| :-- | :-- |
+| `passed`, `grade` | Whether the check passed, with its `verdict`, `reason`, `check_hash` and `sandbox`. `score` counts items `found` and `stray` where the check does. |
+| `stopped_by` | `timeout`, `budget` or `signal`. A run stopped by the first two counts as failed, whatever its files hold. |
+| `cost_known`, `cost_source` | Whether Claude Code gave the cost, and where it came from: `result`, `transcripts` or `budget`. |
+| `wakeup_wait_ms` | The part of `wall_ms` that the run sat idle until a `ScheduleWakeup` it had set. |
+| `agent_calls` | Each Agent call: the agent, the model and effort it named, and the model it ran on. |
+| `agent_costs` | Spend by agent type at list price, from the transcripts. `agent_cost_gap_usd` is Claude Code's total minus those parts. |
+| `routed`, `redos` | Each call the router counted, with its level, and how many were redos. |
+| `router_told` | What the router told the main conversation. |
+| `tests_broken` | Shipped tests that passed before the run and fail after it, but for those the brief names. |
+| `visible_pass`, `silent_wrong` | Whether the tests that the brief names pass, and whether a failed run passes them. |
+| `diff_stats` | The size of the change. |
+| `final_answer` | The reply and the files the run added or changed, up to 20,000 characters a file and 160,000 a row. |
+| `graded_before` | The first grade of a row that `regrade.py` graded again. |
+
+## Reading the page
+
+[How a verdict is reached](../docs/BENCHMARKS.md#how-a-verdict-is-reached) has the rule. `analyze.py` writes it, so it is in one place.
+
+Each session model gets a table, and its `all tasks` row gives the verdict. Where every run is solved, a WIN needs at least 18 tasks at 6 rounds, 9 at 8 or 6 at 10. Most classes have fewer tasks. So write the page after rounds 4, 6, 8 and 10, and stop at the first that decides.
+
+Where every configuration solves nearly every run, a WIN is a cost result and says nothing about quality. Where `defaults` and `haiku-medium` ran at least 10 times each too, the page calls such a row "saturated".
+
+## Grading again
+
+```bash
+python3 bench/regrade.py bench/results/*.jsonl --tasks review-three-changes
+```
+
+This rebuilds each run's work from its row and runs today's check on it, in every configuration. The new grade goes in the row, and the first stays in `graded_before`. A row whose work isn't whole is named and left. A file that a round is still writing is refused. A task whose brief or `repo/` changed needs new runs.
 
 ## Adding a task
 
 Make `tasks/<id>/` with:
 
-- `task.json`: `class` (one of `run.CLASSES`), `brief`, `revision` (an integer, 0 or more: `run.load_tasks` refuses a `task.json` without one, naming the file), and as needed `revisions` (a line per raise), `shape` (one of `run.SHAPES`), `reference_answer` and `wrong_answer` (for an answer in the reply), `"posix_only": true` (needs POSIX symlinks; the tests skip it on Windows). Raise `revision` whenever a change could change a run's outcome.
-- `repo/`, the starting files, and `check.py <workdir> <answer-file>`: exit 0 when solved, 1 when not, 2 only by raising.
-- `solution/` (laid over `repo/`) or `reference_answer`.
-- `wrong/<name>/` per mistake and `right/<name>/` per fair right answer, laid over `repo/` and `solution/` (`answer.txt` is the reply, `remove.txt` lists paths to delete). A `wrong/` can hold `expect.txt`, a substring the reason must contain.
+- `task.json`: `class` (one of `run.CLASSES`), `brief` and `revision`. Raise `revision` whenever a change could change a run's outcome. A stricter check alone may keep it, once every row on record at that revision was graded again with the new check and kept its result.
+- `repo/`: the files the run starts from.
+- `check.py <workdir> <answer-file>`: exits 0 when solved and 1 when not.
+- `solution/`: the right answer, laid over `repo/`.
+- `wrong/<name>/`: one folder for each mistake the check must turn down. Its `expect.txt` holds a text that the reason must contain.
+- `right/<name>/`: other answers the check must take.
 
-An answer that is one choice among candidates goes in a JSON file with fixed keys, so a list or a second finding fails. `python3 -m unittest test_bench`, from `tests/`, checks that each check fails on `repo/` and passes on the known-good answer, that every `wrong/` fails (with "the check exited 1" unless it has `expect.txt`) and every `right/` passes, never as broken, and that each task has a `wrong_answer` or a `wrong/`.
+In an answer folder, `answer.txt` is the reply and `remove.txt` lists files to delete. `python3 -m unittest test_bench`, from `tests/`, grades every one of them, and `repo/` as shipped, which must fail.
 
-A check is deterministic and exits 0 for a solved task, 1 for an unsolved one. A new check loads `tasks/passcheck.py` by path and ends with `passcheck.finish(ok, reason)`, which prints the reason a failed row records. The older checks that end with a bare `sys.exit` record only `the check exited 1`; editing one changes its `check_hash`, so raise the task's `revision` with it. It reads a JSON answer with `passcheck.answer` or `passcheck.finding`, or catches `ValueError` and `RecursionError` itself, so JSON nested too deep fails the run instead of breaking the check. Lines that run the work's code sit in `with passcheck.agent_code():`, so whatever that code raises fails the task, while an error in the check exits 2; no check catches `Exception` or `BaseException`. A check runs the work's code in a child, a `probe.py` called through `passcheck.probe(work, script, payload)` on fixed or seeded data, and decides from its last JSON line, since imported code could exit 0 for the check. A probe never holds the answer. `passcheck.tests_pass` runs the work's copy of a shipped test, False if the run changed, removed or hid it, it hangs, or its output isn't UTF-8.
+Rules for a check:
 
-## Task shapes
+- It gives the same grade every time, and names what is wrong in the last line it prints. End it with `passcheck.finish(ok, reason)`.
+- It reads a JSON answer with `passcheck.answer` or `passcheck.finding`, with fixed keys, so a list of guesses fails.
+- It exits 2 only by raising, which means that the check itself broke. So it never catches `Exception`.
+- It runs the work's code in a child, through `passcheck.probe`, since that code could exit 0 for the check. A probe never holds the answer.
+- `passcheck.tests_pass` runs a shipped test, and fails when the run changed, removed or hid it.
 
-A `shape` picks another prompt, and each row records it (`single` otherwise): `redo` may run the check the brief names and send the work back, `fanout` gives each question its own subagent at once, `plan-build` hands out the steps in order, `workflow` has the session write a script with one `agent()` stage per step, run it with the Workflow tool and relay what it returns. Accuracy by level counts single-agent rows only, and the redo rate counts runs that started one agent type twice or more. An agent-team shape can't exist: a headless or Agent SDK session never starts teammates ([agent teams](https://code.claude.com/docs/en/agent-teams.md#enable-agent-teams)).
+A task with a `generate.py` has its files written by it, the same bytes on every system. `reviewgen.py` does that for two of the reviews.
 
-- `redo-failing-check` (`redo`, the class's only task): the visible `tools/check_changelog.py` enforces a rule CONTRIBUTING.md leaves out, so an answer from the doc fails it, but one that reads the script can pass with no redo. The check also refuses a commit hash, a pasted commit subject or a commit-type prefix, which the script allows, and doesn't grade what a line says. Measure how often the first try fails before reading the verdict.
-- `fanout-three-lookups` (`fanout`).
-- `mixed-plan-then-build` (`plan-build`): the check fails a `test_idempotency.py` that passes with any of the six broken builds in `mutants.py`. DESIGN.json's reasons need only be non-empty text.
-- `workflow-two-stage-report` (`workflow`): the session writes a workflow that finds the version and the upload limit as the code ships them (the README gives stale ones), then writes REPORT.json from them. The check grades REPORT.json and fails a changed shipped file.
-
-For a workflow, `workflow_calls` holds its calls, and the run's totals (`models`, the three cache counts, `total_cost_usd`) include its agents. `agents_started` and `agent_calls` count Agent calls only, since stream-json doesn't document a workflow agent's messages. For a router configuration each stage the mod routed is a `routed` row with `kind` `workflow` and the `level`, `model` and `effort` the router gave it, and its spend falls in `agent_costs`' `main`, since Claude Code gives no cost estimate for a workflow agent. Without the router, no field says which model a stage ran on.
+A review's shipped code can hold a real defect that nobody seeded. Three checks list theirs in `ALSO_REAL`, where a finding is neither needed nor stray. `ReviewKeys` in `tests/test_bench.py` makes each one happen, so a new entry needs its proof there.
 
 ## The hard tasks
 
-`cachefix-stale-across-services` (root-cause), `perf-nlogn-rewrite` and `migrate-ledger-v3` (implementation), and `security-tar-symlink-chain` and `review-seeded-diff` (security-review) tell a small model from a strong one: 1,000 lines or more over 10 or more files and a brief that gives the goal but not the cause. Four of the five have a test the agent can run, which its brief names (`test_checkout.py`, `test_report.py`, `test_migrate.py` and `test_extract.py`). The check runs that test unchanged and far more, so a wrong answer can pass it and still fail (`HardTasks` in `tests/test_bench.py`). `review-seeded-diff` has no test that tells the agent whether it found everything: its `repo/` ships `test_boxoffice.py` and `test_orders.py`, which the brief doesn't name and which pass with all 10 defects in, so a pass says nothing about the review. Read `permission_denials` before a verdict, since each other task expects its test to run.
+These five tell a small model from a strong one. The brief gives the goal, not the cause. In the first four it names a test, and the check runs that test and far more, so a wrong answer can pass the test and still fail.
 
-- Cache: the report blames the order service; the cause is the shared cache's invalidation. Limit: the check runs one thread, so dropping the cache just before the commit passes.
-- Report: 200,000 rows through `reports.render` and `python3 -m reports`, matching the shipped code's output and errors on awkward input. Speed is graded against the task's own `solution/` in the same grade: on 20,000 rows and then on 200,000, for both paths, the check runs the solution and then the answer on the same input and fails an answer that takes over 4.3 times as long through `reports.render` or over 3 times through the command, unless its CPU time is at most the brief's 10 seconds at 200,000 rows (1 second at 20,000). The two multiples are the brief's 10 seconds over the solution's CPU time at 200,000 rows on the machine the task was written on, 2.3 and 3.4 seconds. A comparison over its limits runs again, up to 3 tries, and fails only when every try is over. A probe of the answer is given up on after 100 seconds, or ten times the solution's wall time on the same input when that is more. `run.check_hash` covers `solution/` for a check that names it, and this check also pins its files by their SHA-256 (`SOLUTION_SHA256`), so a grade with a changed solution is broken. On an idle machine right answers measure 0.7 to 1.6 times the solution, answers that slow down at scale 3.6 to 16 times at 200,000 rows, and quadratic ones 6.7 to 32 times at 20,000. The times are CPU time the check reads for its child processes once each has ended, so nothing the answer's process reports counts; on Windows, which reports no CPU time for children, they are wall time. `test_report.py` runs unchanged except for its 10-second wall-clock test. Limits: the multiples match the brief's 10 seconds only on a machine as fast as the one the task was written on; on a slower one the time allowed grows with it, and on a faster one an answer inside the 10 seconds still passes. An answer that hands its work to a process nobody waits for is not counted. On Windows, load that comes and goes between the two runs counts too. One grade of a right answer takes about 22 seconds on an idle machine.
-- Migration: an export with every v2 quirk many times over, amounts past 2**53 minor units kept exact, and an amount with too many places refused with no v3 file left. Limits: the docs name every quirk. The 80,225-line probe has a limit of 40 seconds of CPU time, which the check reads for its child once it has ended, against the solution's 2.0 seconds on an idle machine and 6.5 at a load average of 40; on Windows, which reports no CPU time for children, it is wall time. A probe still running after 100 seconds of wall-clock time is given up on, so a right answer fails only on a machine about 6 times slower than one at a load average of 40, where the solution took 16 seconds. The CPU time counts only the child and the children it waits for: work an answer hands to a process nobody waits for is not counted, and the 100 seconds of wall-clock time is what bounds it.
-- Archive: 24 symlink chains through `safe_extract` and both callers, and 4 normal archives that must unpack as they are, watched by an audit hook. Limits: a child process's writes and undone writes inside the folder aren't seen.
-- Review (`review-seeded-diff`): a change to a ticketing service, 605 lines added and 6 removed over 10 files, with 10 seeded defects (a lock order that can deadlock, a refund retried with no key, an expiry that skips the seats-left cache, a ticket transfer that never checks the holder, and others) and 13 decoys, code that looks wrong and is safe. The answer is REVIEW.json with a file and a line per defect. It passes when every defect has a finding in its file within 2 lines of one of its lines, and at most 2 findings fall outside every defect's window. The check finds each defect's lines by their text in the shipped `repo/`, and a finding's `why` is not read. Limit: it grades where a finding points, not what it says.
-
-## Work that isn't code
-
-`legal-services-agreement` and `contract-renewals` (class `document`), `finance-ledger-reconcile` and `finance-runway-forecast` (`analysis`), `research-study-synthesis` (`research`) and `ops-inbox-triage` (`operations`) give the agent documents or data and grade an answer file with fixed keys. Each `wrong/` is a mistake a careless reading makes. The finance checks work their answer out from the shipped `repo/` data, never from the agent's copy. `operations` has one task, so its verdict rests on one task.
-
-`contract-renewals` is the one too large to read quickly: 30 vendor contracts with their amendments, order forms and letters, about 370,000 characters, where the answer is the 12 that renew by themselves before a cutoff, with each renewal date and notice deadline. The other 18 are near misses that only a careful reading rules out, such as a renewal removed by an amendment, a term that starts on a date set in another document, or a contract already ended by a letter. The check grades the list as an exact set in any order and names each missing, extra or wrong-dated contract. `generate.py` writes `repo/`, `solution/`, `right/` and `wrong/` from one table of facts, the same bytes on every system.
+| Task | What decides it | What its check can't see |
+| :-- | :-- | :-- |
+| `cachefix-stale-across-services` | The report blames one service, and the cause is the shared cache. | It runs one thread, so a cache dropped just before the commit passes. |
+| `perf-nlogn-rewrite` | The same output for 200,000 rows, within a few times the CPU time of the task's own `solution/`. | Work handed to a process that nobody waits for. |
+| `migrate-ledger-v3` | Every quirk of the old format, exact amounts, and 80,000 lines in 40 seconds of CPU time. | Work handed to a process that nobody waits for. |
+| `security-tar-symlink-chain` | 24 chains of links that must not escape, a link out that was in the folder before, two links that lead to each other, and 4 archives that must unpack. | What a child process writes. |
+| `review-seeded-diff` | A finding within 2 lines of each of 10 seeded defects, with at most 2 others. | What a finding says: it grades where one points. |

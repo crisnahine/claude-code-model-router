@@ -1,0 +1,1 @@
+one queue's lock is held while another queue's is waited for

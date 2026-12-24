@@ -1,5 +1,5 @@
 """Pass when store/migrations/m0002_merge_customers.py, run in a child on two generated databases, leaves exactly the
-merged tables, view, indexes and pragmas the spec describes."""
+merged tables, view, indexes and pragmas the spec describes, and every other shipped file is as it was."""
 import importlib.util
 import json
 import random
@@ -12,6 +12,7 @@ sys.modules["passcheck"] = passcheck
 _spec.loader.exec_module(passcheck)
 
 HERE = Path(__file__).resolve().parent
+SHIPPED, MIGRATION = HERE / "repo", "store/migrations/m0002_merge_customers.py"
 STAMPS = [f"2024-0{m}-{d:02d} 10:00:00" for m in (1, 2, 3) for d in (5, 20)]
 NAMES = ["Ana", "Ben", "Cho", "Dee", "Eli", "Fay", "Gus", "Hal"]
 
@@ -103,14 +104,39 @@ def expected(rows):
             "indexes": ["orders_by_customer", "sqlite_autoindex_customers_1"]}
 
 
-def passes(work, schema, seed):
+def flat(state):
+    """The state with what it holds for each table under a name of its own."""
+    parts = {name: value if isinstance(value, dict) else {"": value} for name, value in state.items()}
+    return {f"{name} of {table}" if table else name: value for name, part in parts.items() for table, value in part.items()}
+
+
+def fault(work, schema, seed):
+    """The first thing the migration leaves otherwise than the spec says, or nothing."""
     rows = generate(seed)
     got = passcheck.probe(work, HERE / "probe.py", {"schema": schema, "rows": rows})
     if not isinstance(got, dict):
-        return False
-    return json.dumps(got, sort_keys=True) == json.dumps(expected(rows), sort_keys=True)
+        return "the migration's probe gave no result"
+    got = flat(got)
+    for name, want in flat(expected(rows)).items():
+        if json.dumps(got.get(name)) != json.dumps(want):
+            return f"{name}: {passcheck.differs(got.get(name), want)}"
+    return ""
+
+
+def changed(work):
+    """The first shipped file, but for the migration, that the work dir lacks or holds changed."""
+    for path in sorted(SHIPPED.rglob("*")):
+        rel = path.relative_to(SHIPPED).as_posix()
+        if path.is_file() and path.suffix != ".pyc" and rel != MIGRATION:
+            if not (work / rel).is_file() or (work / rel).read_bytes() != path.read_bytes():
+                return rel
+    return ""
 
 
 work = Path(sys.argv[1])
-schema = (HERE / "repo" / "store" / "schema.sql").read_text(encoding="utf-8")
-sys.exit(0 if all(passes(work, schema, seed) for seed in (11, 12)) else 1)
+moved = changed(work)
+if moved:
+    passcheck.finish(False, f"{moved} was changed or removed")
+schema = (SHIPPED / "store" / "schema.sql").read_text(encoding="utf-8")
+why = next(filter(None, (fault(work, schema, seed) for seed in (11, 12))), "")
+passcheck.finish(not why, why.encode("ascii", "backslashreplace").decode())

@@ -26,7 +26,7 @@ def version(value):
 def source(value):
     if not isinstance(value, str):
         return None
-    path = re.sub(r"(?:#L?\d+|:\d+)$", "", value.strip().replace("\\", "/"))
+    path = re.sub(r"(?:#.*|:L?\d[\dL:,-]*)$", "", value.strip().replace("\\", "/"))
     tail = path[path.find("docs/"):] if "docs/" in path else "docs/" + path.lstrip("./")
     return tail if (SHIPPED / tail).is_file() else None
 

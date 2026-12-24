@@ -4,15 +4,15 @@ entry, legacy kind codes, timestamps without an offset or at a negative half-hou
 every currency money.py gives other than two decimals, amounts written without their trailing zeros), writes
 exactly the v3 file the formats describe and returns its record count, migrates an export of 80,000 lines in at
 most 40 seconds of CPU time, as this process reads it for its child, keeps amounts too big for a float exact, and
-refuses an amount with more places than its currency without leaving a v3 file. The generated export has blank lines,
-which v2.read skips."""
+refuses an amount with more places than its currency with a MigrationError that names the line, without leaving a v3
+file. The generated export has blank lines, which v2.read skips."""
 import datetime
 import importlib.util
 import json
 import os
 import random
+import re
 import sys
-import time
 from decimal import Decimal
 from pathlib import Path
 
@@ -219,14 +219,12 @@ reason = wrong(migrated(lines, blanks=True), reference(lines))
 if reason:
     passcheck.finish(False, reason[:300])
 lines = generate(29, BIG)
-before, start = os.times(), time.perf_counter()
+before = os.times()
 got = migrated(lines, HANG)
 after = os.times()
-cpu = after.children_user + after.children_system - before.children_user - before.children_system
+spent = after.children_user + after.children_system - before.children_user - before.children_system
 if got is None:
     passcheck.finish(False, f"too slow: {len(lines):,} lines gave no result in {HANG} seconds")
-# Windows reports no CPU time for children, so there the wall clock stands in.
-spent = cpu if cpu > 0 else time.perf_counter() - start
 if spent > BIG_CPU:
     passcheck.finish(False, f"too slow: {len(lines):,} lines took {spent:.0f} seconds, over {BIG_CPU}")
 reason = wrong(got, reference(lines))
@@ -234,8 +232,8 @@ if reason:
     passcheck.finish(False, f"on {len(lines):,} lines, {reason}"[:300])
 
 
-def one(n, account, amount, currency=None):
-    return {"id": f"x-{n}", "rev": 1, "account": account, "kind": "credit", "amount": amount, "currency": currency,
+def one(n, account, amount):
+    return {"id": f"x-{n}", "rev": 1, "account": account, "kind": "credit", "amount": amount, "currency": None,
             "ts": "2021-01-02T03:04:05Z", "memo": "", "exported_at": "2023-01-05T01:00:00Z"}
 
 
@@ -245,9 +243,13 @@ lines = [one(1, "acc-ny", "123456789012345.67"), one(2, "acc-seo", "123456789012
 reason = wrong(migrated(lines), reference(lines))
 if reason:
     passcheck.finish(False, f"on amounts too big for a float, {reason}"[:300])
-got = migrated([one(1, "acc-ny", "5.00"), one(2, "acc-ny", "1.000000001")])
+# The bad line is the third, and nothing it holds is a 3 of its own, so an error can't name the line by quoting the record.
+got = migrated([one(5, "acc-ny", "5.00"), one(6, "acc-ny", "6.00"), one(7, "acc-ny", "1.000000001")])
 if not (got and str(got.get("error")).startswith("MigrationError")):
     passcheck.finish(False, f"1.000000001 USD has more places than USD allows, but migrate gave {got!r}"[:300])
 if got.get("text") is not None:
     passcheck.finish(False, f"migrate refused 1.000000001 USD but left a v3 file: {got['text'][:120]!r}")
+if not re.search(r"\b3\b", got["error"]):
+    passcheck.finish(False, "1.000000001 USD has more places than USD allows, on line 3, and the MigrationError names no such "
+                            f"line: {got['error']!a}"[:300])
 passcheck.finish(True, "")

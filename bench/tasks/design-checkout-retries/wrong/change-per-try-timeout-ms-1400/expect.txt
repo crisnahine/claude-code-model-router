@@ -1,0 +1,1 @@
+the longest checkout takes 3200 ms

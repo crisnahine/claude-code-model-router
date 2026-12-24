@@ -1,0 +1,60 @@
+// Model IDs: the family and the version one names, whichever provider spells it. No version of a model is listed here: each is read from an ID
+// someone else gave.
+import type { Registry } from './registry'
+import { strip } from './text'
+
+type Version = readonly number[]
+
+/** A model name as the tables key it: lower case, with no [1m] or other suffix. */
+export const bare = (model: unknown): string => (typeof model === 'string' ? strip(model).toLowerCase().split('[')[0]! : '')
+
+/** `text` for a place in a pattern, where it matches itself. */
+export const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** The version numbers after the family's name in a model ID, or before it in an ID of the oldest form; empty when it names none. */
+export function version(id: string | null | undefined, family: string): Version {
+  const [name, text] = [escaped(family), (id ?? '').toLowerCase()]
+  const found = new RegExp(`${name}-(\\d{1,2})(?:-(\\d{1,2}))?(?!\\d)`).exec(text)
+    ?? new RegExp(`claude-(\\d{1,2})(?:-(\\d{1,2}))?-${name}`).exec(text)
+  return found ? found.slice(1).filter(part => part !== undefined).map(Number) : []
+}
+
+/** Below zero where `a` is the older version, above it where it is the newer. */
+export function compare(a: Version, b: Version): number {
+  const at = a.findIndex((part, i) => part !== b[i])
+  if (at < 0) return a.length - b.length
+  return at < b.length ? a[at]! - b[at]! : 1
+}
+
+const UNDATED = [4, 6] // from here on a model's ID has no date
+/** Whether `id` can be the whole ID of a model of `family`: one that names no minor version may be none's, and an older one lacks its date. */
+export function isWhole(id: string, family: string): boolean {
+  const own = version(id, family)
+  return /[-@]20\d{6}/.test(id) || (own.length > 1 && compare(own, UNDATED) >= 0)
+}
+
+const STEADY = [5, 2] // from here on every version of each family starts at the same effort, and passes over a level at the top of the person's own file
+/** Whether `id` names a version of `family` from before Claude Code gave each new one the same default effort: these start at others, which
+ *  nothing here knows. A new release changes nothing about it (measured on 2.1.357). */
+export function isOlder(id: string | null, family: string): boolean {
+  const own = version(id, family)
+  return own.length > 0 && compare(own, STEADY) < 0
+}
+
+const afterLast = (text: string, mark: string): string => (text.includes(mark) ? text.slice(text.lastIndexOf(mark) + mark.length) : text)
+
+/** A provider's own ID, with its prefix, its date and its revision, or a profile ARN, in the Claude API form. */
+export const claudeForm = (entry: string): string => afterLast(afterLast(entry, '/'), 'anthropic.').replace(/-v\d+(:\d+)?$/, '')
+  // One that names a major version alone keeps its date: without it, it would stand for each minor version too.
+  .replace(/(-\d{1,2}-\d{1,2})[-@]20\d{6}$/, '$1')
+
+/** What a provider puts before the Claude name, such as a region; '' for the Claude API form and for a name that is no ID. */
+export const formOf = (id: string): string => /^(.*)claude-/.exec(id.toLowerCase())?.[1] ?? ''
+
+const AREAS = new Map([['us', 'us'], ['eu', 'eu'], ['apac', 'ap'], ['jp', 'ap'], ['au', 'ap'], ['us-gov', 'us-gov']])
+/** The part of the world where Amazon Bedrock serves the IDs that have `form` before the Claude name; null for `global.`, for a prefix nothing here
+ *  knows and for none. */
+export const areaOf = (form: string | null): string | null => AREAS.get(/([a-z-]+)\.anthropic\.$/.exec(form ?? '')?.[1] ?? '') ?? null
+
+/** The family of an ID as Claude Code's lists match it, by the family's own name alone. */
+export const familyIn = (reg: Registry, id: unknown): string | null => reg.family(id, false)

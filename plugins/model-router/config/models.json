@@ -1,27 +1,23 @@
 {
-  "$comment": "The model registry and routing policy. Models are data: add or adjust one in your own ~/.claude/model-router.json, or add one in a project's .claude/model-router.json. A project's file can add a model but never change one, and its levels and rules can only raise. strength and cost are relative ranks. A model's name must be an alias the Agent tool accepts (haiku, sonnet, opus, fable); `twins` are other names the same model is offered under, so an ID with one is held to the cap as that model, while availableModels and deniedModels match it by its own name. Levels pair a strength with an effort: a level runs on the cheapest model at or above its strength, so lookup runs on Haiku at medium, standard on Sonnet at medium, complex and hardest on Opus at high and frontier on Fable at high. An `unnamed` object (`needs` and `effort`) in your own file, never a project's, runs a subagent call that names nothing and lands on standard on the cheapest model at `needs`, at `effort`, in a session on a stronger model (docs/GUIDE.md). A model named on a call stands for its lowest level, or the level its named effort reaches, and gets that level's effort when nobody chose one; a model no level picks stands for the highest level it is strong enough for. A model weaker than a level needs runs it one effort step higher, up to xhigh. Routing uses no prices: /model-router:usage shows Claude Code's own estimate, and only the pane's saving estimate prices tokens, from the list-price table in hooks/view.ts. `schema` is the version of this shape; an override may carry it too, and docs/ARCHITECTURE.md \"Compatibility\" says what changes it.",
+  "$comment": "The models and levels Model Router decides by. To change one, write your own ~/.claude/model-router.json, and see docs/GUIDE.md, \"Rules files\". `strength` and `cost` are ranks, not prices. A model's name is an alias the Agent tool accepts, and Claude Code's alias of that name runs its newest version, so a release changes nothing here. `twins` are other names of the same model: the limits treat them as one, and availableModels and deniedModels match each by its own name. A level runs on the cheapest model at or above the strength it `needs`, at its `effort`. `schema` is the version of this shape, and docs/ARCHITECTURE.md, \"Compatibility\", says what changes it.",
   "schema": 1,
   "models": {
     "haiku": {
       "strength": 1,
-      "cost": 1,
-      "use_for": "Finding, reading and listing at medium effort."
+      "cost": 1
     },
     "sonnet": {
       "strength": 2,
-      "cost": 2,
-      "use_for": "Writing and fixing code, figures and documents to a brief that settles the approach, at medium effort."
+      "cost": 2
     },
     "opus": {
       "strength": 3,
-      "cost": 3,
-      "use_for": "Complex and hardest work, at high effort. Complex: a judgment call with an open approach or no check to run, such as a design, a review, a rewrite. Hardest: a level a rule sets, Opus named above high, or a redo the cap holds on Opus."
+      "cost": 3
     },
     "fable": {
       "strength": 4,
       "cost": 4,
-      "twins": ["mythos"],
-      "use_for": "The top level: a redo of work Opus fell short on, or a level a rule raises to it."
+      "twins": ["mythos"]
     }
   },
   "aliases": {
@@ -32,34 +28,6 @@
     "opus": "medium",
     "fable": "medium",
     "sonnet": "high"
-  },
-  "newest": {
-    "$comment": "The newest full model ID of each family, which an older ID or a lagging alias is measured against, on every supported Claude Code version. Every provider in older_aliases takes this Claude API form: Bedrock and Agent Platform map it to their own ID, Foundry sends it as the deployment name, and Claude Platform on AWS and Claude Models on Google Cloud use it as is (https://platform.claude.com/docs/en/about-claude/models/overview.md).",
-    "opus": "claude-opus-5-5",
-    "sonnet": "claude-sonnet-5-5",
-    "haiku": "claude-haiku-5-5"
-  },
-  "older_aliases": {
-    "$comment": "Per provider, each family whose alias resolves to an older model than newest names, and the ID of that model (the alias table in https://code.claude.com/docs/en/model-config.md, or https://code.claude.com/docs/en/changelog.md where the two disagree). The mod sends the newest ID for these instead of the alias, except on mantle and a Claude apps gateway (`gateway`, a `forceLoginMethod` or `forceLoginGatewayUrl` sign-in with no `CLAUDE_CODE_USE_*` provider), which serve only some versions: there the alias goes through.",
-    "anthropic_aws": {"sonnet": "claude-sonnet-4-6", "haiku": "claude-haiku-4-5"},
-    "anthropic_google_cloud": {"haiku": "claude-haiku-4-5"},
-    "bedrock": {"sonnet": "claude-sonnet-4-5", "haiku": "claude-haiku-4-5"},
-    "mantle": {"sonnet": "claude-sonnet-5", "haiku": "claude-haiku-4-5"},
-    "vertex": {"haiku": "claude-haiku-4-5"},
-    "foundry": {"haiku": "claude-haiku-4-5"},
-    "gateway": {"fable": "claude-fable-5", "haiku": "claude-haiku-4-5"}
-  },
-  "later_aliases": {
-    "$comment": "The families whose alias runs a later model than newest names from the Claude Code version in `from` on (version history in https://code.claude.com/docs/en/model-config.md). There the alias goes through, and these IDs are what it is judged by. Only the step guard sends one, where a variable or a list keeps it from the alias. They don't apply on a gateway, and on mantle only the step guard judges the alias by them. On Bedrock where the region is in the EU or Asia Pacific or isn't named, or where the Claude Code version isn't known, the alias can keep the older_aliases row, and the model a run reports decides.",
-    "from": "2.1.354",
-    "opus": "claude-opus-5-6",
-    "sonnet": "claude-sonnet-5-6"
-  },
-  "blocked_aliases": {
-    "$comment": "The versions Claude Code moves a family's alias to where availableModels or deniedModels blocks the one it runs, newest first. Where the lists permit none of them, the call runs on the conversation's model. Read off live requests on 2.1.352 and 2.1.354 on the Anthropic API, Claude Platform on AWS, Claude Models on Google Cloud, Bedrock, Mantle, Agent Platform and Foundry. Mantle moves to no Opus before 4.7 and no Sonnet before 5.",
-    "opus": ["claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-opus-4-5"],
-    "sonnet": ["claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6"],
-    "haiku": ["claude-haiku-5-5", "claude-haiku-4-5"]
   },
   "levels": {
     "lookup": {

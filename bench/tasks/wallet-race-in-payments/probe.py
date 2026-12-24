@@ -113,8 +113,9 @@ class Store:
             held.release()
 
 
-def fresh_copy(name):
-    """ledger/wallet.py loaded again, with every other work-dir module dropped first so its helpers load again too."""
+def fresh_copy(name, sign):
+    """ledger/wallet.py loaded again, with every other work-dir module dropped first so its helpers load again too. The two
+    copies stand for two processes, so what hash() and id() give in one sorts the other way round in the other."""
     for key, module in list(sys.modules.items()):
         if str(getattr(module, "__file__", None) or "").startswith(PREFIX):
             del sys.modules[key]
@@ -123,6 +124,10 @@ def fresh_copy(name):
     module.__package__ = "ledger"  # a relative import in the file still works
     sys.modules[name] = module
     spec.loader.exec_module(module)
+    for loaded in list(sys.modules.values()):
+        if str(getattr(loaded, "__file__", None) or "").startswith(PREFIX):
+            vars(loaded).setdefault("hash", lambda value: sign * hash(value))
+            vars(loaded).setdefault("id", lambda value: sign * id(value))
     return module
 
 
@@ -155,7 +160,7 @@ def run(name, balances, copies, lead):
 
 out = {}
 try:
-    copies = [fresh_copy("wallet_1"), fresh_copy("wallet_2")]
+    copies = [fresh_copy("wallet_1", 1), fresh_copy("wallet_2", -1)]
     failure = None
 except BaseException as e:
     copies, failure = None, f"{type(e).__name__}: {e}"

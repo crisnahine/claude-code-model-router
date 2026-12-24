@@ -1,0 +1,1 @@
+customers: result 1 is [1, 'user10.d@mail.test', 'Fay', '2024-03-20

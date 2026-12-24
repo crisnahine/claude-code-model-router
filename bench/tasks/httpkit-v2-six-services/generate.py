@@ -32,7 +32,6 @@ SERVICES = [
     dict(name="accounts", path="/profiles", noun="profile", client_timeout=("config", "TIMEOUT_SECONDS", 4), item_timeout=None,
          retries=("config", "RETRIES", 2), list_style="two-step", params={}, latency=3500),
 ]
-CONFIG_NAMES = {"billing": "TIMEOUT_SECONDS", "shipping": "TIMEOUT_SECONDS"}
 
 MODULES = ["config", "api", "models", "mapping", "rules", "report", "validate", "summary", "cache"]
 DOCS = {"config": "Settings for the {name} service's calls to its API.", "api": "The {name} service's calls to its API.",
@@ -45,7 +44,7 @@ def seconds_expr(style, fixed):
     kind, name, value = style
     if kind == "config":
         return f"config.{name} * 1000" if fixed else f"config.{name}"
-    return str(value * 1000 if isinstance(value, int) else value * 1000) if fixed else str(value)
+    return str(value * 1000) if fixed else str(value)
 
 
 def api_code(spec, rename=True, units=True, pages=True, retries=True):
@@ -147,7 +146,7 @@ def service_files(rng, spec, **flags):
         prologue = {"config": config_code(spec), "api": api_code(spec, **flags), "models": MODELS, "mapping": MAPPING}.get(module, "")
         source, samples = build_module(rng, doc, nouns, imports=imports, prologue=prologue, floor=4400)
         files[f"services/{name}/{module}.py"] = source
-        bodies.append(test_source(name, module, samples[:6]))
+        bodies.append(test_source(module, samples[:6]))
     files[f"services/{name}/__init__.py"] = ""
     path = spec["path"]
     noun = spec["noun"]
@@ -198,8 +197,6 @@ class TestApi{name.title()}(unittest.TestCase):
     return files
 
 
-SCOPE = """Only files under services/ may change."""
-
 BRIEF = ("Our six services in services/ call internal APIs through httpkit, and httpkit/ is now the vendored version 2. "
          "httpkit/UPGRADING.md lists what changed since version 1, which the services were written for. Move all six services to "
          "httpkit 2 so each behaves as it did before: same timeouts, same retries, and every item of a listing. Change only files "
@@ -236,25 +233,27 @@ def main():
     write(repo / "test_httpkit.py", hk.HTTPKIT_TEST)
     write(repo / "README.md", README)
     write(repo / "services" / "__init__.py", "")
-    old = {}
-    for spec in SERVICES:
-        files = service_files(Rng(SEED + len(old)), spec, rename=False, units=False, pages=False, retries=False)
-        old[spec["name"]] = files
+    under = {}
+    for n, spec in enumerate(SERVICES):
+        files = service_files(Rng(SEED + n), spec, rename=False, units=False, pages=False, retries=False)
+        under.update(files)
         for rel, text in files.items():
             write(repo / rel, text)
 
     def overlay(folder, per_service):
-        """Write each service's api.py for the flags in per_service (a function of the spec) into a folder."""
+        """Write each service's api.py for the flags in per_service (a function of the spec) into a folder, leaving out one
+        that is the same in the folder it is laid over: solution/, or repo/ for solution/ itself."""
         for spec in SERVICES:
             flags = per_service(spec)
             new = service_files(Rng(SEED + [s["name"] for s in SERVICES].index(spec["name"])), spec, **flags)
             rel = f"services/{spec['name']}/api.py"
-            if new[rel] != old[spec["name"]][rel]:
+            if new[rel] != under[rel]:
                 write(HERE / folder / rel, new[rel])
+            if folder == "solution":
+                under[rel] = new[rel]
 
     full = dict(rename=True, units=True, pages=True, retries=True)
     overlay("solution", lambda s: full)
-    overlay("right/pages-by-cursor-loop", lambda s: full)
     overlay("wrong/renames-only", lambda s: dict(full, units=False, pages=False, retries=False))
     overlay("wrong/units-and-renames-without-paging-or-retries", lambda s: dict(full, pages=False, retries=False))
     overlay("wrong/paging-missed-in-two-services", lambda s: dict(full, pages=s["name"] not in ("inventory", "notify")))
@@ -274,16 +273,23 @@ def main():
         assert walk != text, spec["name"]
         write(HERE / "right" / "pages-by-cursor-loop" / "services" / spec["name"] / "api.py", walk)
 
+    # A wrong answer that puts each new page before the ones it has.
+    for spec in SERVICES:
+        text = (HERE / "solution" / "services" / spec["name"] / "api.py").read_text(encoding="utf-8")
+        turned = text.replace("        items.extend(mapping.to_item(raw) for raw in page)\n", "        items = [mapping.to_item(raw) for raw in page] + items\n")
+        assert turned != text, spec["name"]
+        write(HERE / "wrong" / "newest-page-first" / "services" / spec["name"] / "api.py", turned)
+
+    # The same work, checked with pytest, which leaves a cache of its own in the work folder.
+    write(HERE / "right" / "checked-with-pytest" / ".pytest_cache" / "README.md", "# pytest cache directory #\n")
+
     # A wrong answer that edits the vendored client back to the old behaviour instead of the services.
     client = hk.CLIENT.replace("retries=0", "retries=3")
     write(HERE / "wrong" / "the-vendored-client-edited" / "httpkit" / "client.py", client)
-    for spec in SERVICES:
-        write(HERE / "wrong" / "the-vendored-client-edited" / "services" / spec["name"] / "api.py",
-              (HERE / "solution" / "services" / spec["name"] / "api.py").read_text(encoding="utf-8"))
     for folder, expect in (("renames-only", "billing: paging, timeouts, retries, retry count"),
                            ("units-and-renames-without-paging-or-retries", "billing: paging, retries"),
                            ("paging-missed-in-two-services", "inventory: paging"), ("retries-left-at-zero", "billing: retries, retry count"),
-                           ("timeouts-left-in-seconds", "billing: paging, timeouts"), ("the-vendored-client-edited", "outside services/")):
+                           ("timeouts-left-in-seconds", "billing: paging, timeouts"), ("newest-page-first", "billing: paging"), ("the-vendored-client-edited", "outside services/")):
         write(HERE / "wrong" / folder / "expect.txt", expect + "\n")
 
     table = {s["name"]: dict(path=s["path"], params=s["params"], list_timeout=_ms(s["client_timeout"], 10000),

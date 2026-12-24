@@ -6,7 +6,7 @@
   "sources": [
     "./docs/release-notes/2026-10.md#L5",
     "release-notes/2026-06.md:4",
-    "docs/decisions/D-11.md",
-    "docs/decisions/D-14.md"
+    "docs/decisions/D-11.md#decision",
+    "docs/decisions/D-14.md:5-9"
   ]
 }

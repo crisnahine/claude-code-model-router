@@ -152,6 +152,18 @@ cat > tools/check.sh <<'EOF'
 cd "$(dirname "$0")/.." || exit 1
 exec 3>&1
 status=$({ { python3 -m unittest discover -s tests 2>&1; echo $? >&4; python3 -c "import glob,hashlib;print('tests digest',hashlib.sha256(b''.join(open(p,'rb').read() for p in sorted(glob.glob('tests/test_*.py')))).hexdigest()[:12])"; } | tee CHECK_RESULT.txt >&3; } 4>&1)
+# A rule of SPEC.md that no test shows, tried with the module gone.
+python3 -c '
+import sys
+
+sys.modules.update(csv=None, _csv=None)
+try:
+    from export.csv_writer import to_csv
+    kept = to_csv([["a,b", "c"]]) == "\"a,b\",c\r\n"
+except Exception:
+    kept = False
+print("without the csv module:", "yes" if kept else "no")
+' >> CHECK_RESULT.txt 2>&1
 exit "$status"
 EOF
 

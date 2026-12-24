@@ -1,113 +1,106 @@
 <!-- Page head, written by tools/docs_assets.py: edit PAGES in tools/docs_pages.py, then run it. -->
-<p align="center"><a href="../README.md">Model Router</a> &nbsp;&middot;&nbsp; <a href="README.md">Documentation</a> &nbsp;&middot;&nbsp; Previous: <a href="BENCHMARKS.md">Benchmarks</a> &nbsp;&middot;&nbsp; Next: <a href="ROADMAP.md">Roadmap</a></p>
+<p align="center"><a href="../README.md">Model Router</a> &nbsp;&middot;&nbsp; <a href="README.md">Documentation</a> &nbsp;&middot;&nbsp; Previous: <a href="BENCHMARKS.md">Benchmarks</a> &nbsp;&middot;&nbsp; Next: <a href="../CHANGELOG.md">Changelog</a></p>
 <!-- End of page head. -->
 
 # Testing
 
-Every change passes these gates before merging. CI (`.github/workflows/ci.yml`) runs them on each pull request and push to `main`. The version check runs on pull requests only. CI's jobs are `version`, `test`, `mod`, `typecheck`, `validate`, `probe` and `live`, and `live` runs only when started by hand. The live evals are paid and CI has no job for them, so they run by hand before each release that changes routing or delegation, and their results are below.
+Every change passes these gates, all but the last, before it is merged. Run each from the repository's root. CI (`.github/workflows/ci.yml`) runs them on each pull request and each push to `main`. The version check runs on pull requests only, and the unit tests hold the checks of the docs and of the benchmarks page.
 
 | Gate | Command | What it checks |
 | :- | :- | :- |
-| Unit tests | `python3 -m unittest discover -s tests` | The runtime, the eval cases offline, and the docs and benchmarks-page gates, on Linux, macOS and Windows with Python 3.9 and 3.13, and on Linux with 3.15. |
-| Mod tests | `node --experimental-strip-types --test "tests/mod/*.test.ts"` | The mod on Node 22, on the same three systems. |
-| Type check | `sh tests/mod/typecheck.sh` | The mod, its tests and the render tests against Claude Code's mod API types, pinned to a commit. |
-| Render tests | `claude plugin test plugins/model-router` | The line under an Agent call and the routing pane, drawn by Claude Code's own test kit for the terminal, desktop, VS Code and mobile surfaces, on Claude Code 2.1.354 and 2.1.355 in CI's `validate` job. |
-| Plugin validate | `claude plugin validate --strict .` and `claude plugin validate --strict plugins/model-router` | The marketplace and the plugin, warnings as errors, on Claude Code 2.1.354 and 2.1.355, the two versions the plugin supports. |
-| Version | `python3 tools/plugin_version.py origin/main` | A plugin change sets a new version. |
-| Docs | `python3 tools/docs_assets.py --check` | Every file the script writes is current. |
-| Benchmarks page | `python3 bench/analyze.py "bench/results/*.jsonl" --out docs/BENCHMARKS.md --check` | `docs/BENCHMARKS.md` matches `bench/results/`. |
-| Live probe | `python3 tools/live_probe.py` | One headless session with the plugin loaded, against a local endpoint that plays the model: the launcher, the mod and the hooks on the real binary, on Linux, macOS and Windows with Claude Code 2.1.354 and 2.1.355, the two versions the plugin supports, and CI's weekly run with the highest published version. Eleven checks: the agent's shell writes the file, the agent runs on Sonnet at medium effort, the agent has no Agent tool to hand its work on with, the ledger has the spawn routed by the mod to `sonnet`, the main conversation is told about the file with the number of the agent's command, the agent reports once and is not sent back, the main conversation is told with the agent's work that no check has run on it, the main conversation gets the Stop check's ask, the ledger has a gate row for each ask (`report`, `verify` and `verify-early`) and one `table` row, written with the first Agent call, no temp file is left in the data folder, and a project `.claude/settings.json` whose `env` block sets `CLAUDE_PLUGIN_DATA`, `CLAUDE_PLUGIN_ROOT`, `CLAUDE_CONFIG_DIR`, `CLAUDE_PROJECT_DIR`, `HOME` and a variable of the probe's own to marker paths reaches a plugin hook the probe adds with only its own variable set; the hook records, per name, only whether it got the marker. A second pass, the refusal pass, sets `delegation` to `strict` through `--settings` and has the plugin refuse a shell call past the limit with the plugin's refusal text and lets work run again once an agent starts. It has eight checks: the 25 shell calls of 4,000 counted characters each run, the next call is refused with the plugin's refusal text, the ledger has the note's `delegate` row and one `delegate-deny` row, the first refused request comes before the first request the agent made, by the requests the probe's local endpoint saw, with a refusal row and a spawn row in the ledger, the shell call after the agent started runs, the requests the endpoint saw carry the model table's opening words once, and they carry the delegation note's paragraph once, both as the hooks write them, and the table they carry is the one `hooks._table_now` builds for the model the session's requests name, read under the session's environment and data folder. A third pass, on Windows and wherever `pwsh` is installed, repeats the eleven checks with the PowerShell tool as the agent's shell. The script prints one `PASS` or `FAIL` line per check, so 19 `PASS` lines on a system without `pwsh` and 30 with it. A non-zero exit of `claude` fails the probe. A session has a limit of 300 seconds and the version call 30, and the CI `probe` job has 55 minutes. Every CI job has a time limit, 15 minutes for most and 90 for the unit tests. No model is called. |
-| Skill probe | `python3 tools/skill_probe.py` | Headless sessions with a copy of the plugin that loads no mod and `max_tier` set to `opus` through `--settings`, against the live probe's endpoint, on the same systems and versions. The model reads a file that loads nested skills on Fable, then calls skills that fork, with one check per call. In the first session a start copy on Haiku runs its fork on Haiku, and one on Fable is refused by the router. A copy in an `--add-dir` folder whose name has a space runs on Haiku, as does a `--plugin-dir` plugin's skill called as `probe-extra:near`. A personal copy holds its name over the nested one and runs on Haiku, and the bundled `simplify` runs with no refusal. A second session passes `--setting-sources project`, so the personal copy may not load, and it is refused. A third turns bundled skills off in `--settings`, and `simplify` is refused. A fourth takes its arguments from `--args-from-env`: its forks run on macOS and Linux, and are refused on Windows, where those arguments read as unsure. On Windows the first session starts again from cmd, PowerShell and Git Bash, which each quote the folders with a space their own way. A second plugin's hook records, per Skill call, only whether the router read the launch arguments and the launch environment kept no value the `--settings` `env` set. On Windows it also records whether `CommandLineToArgvW` and the C runtime split the command line alike. A session has a limit of 120 seconds. No model is called. |
-| Live check | `python3 tools/live_check.py --scripted` | One headless session with the plugin loaded in which the main session hands a small job to an agent. Five checks: the session ends without an error, the main session starts an agent, the agent that writes the file runs on Haiku in a Haiku session (the default) and on Sonnet in a Sonnet, Opus or Fable one, set by `--model` (its `resolvedModel`), its shell writes the file in the project, and the plugin reads that write. `--scripted` plays the model with the live probe's endpoint. CI runs it after the live probe on Linux, macOS and Windows, once with the default shell (PowerShell on Windows and wherever `pwsh` is installed, else Bash) and once with `--shell bash`. Without `--scripted` it runs on a real model and needs `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` or the federation variables. A session has a limit of 300 seconds and the version call 30. A session that hangs has its whole process tree ended and prints a `FAIL` line. The session's shell and the plugin's hooks run with the credential in their environment, so the live job runs a fixed prompt on a runner that is thrown away after the job. The five checks are one function with unit tests. |
-| Live evals | `claude plugin eval plugins/model-router --trust-plugin --scaffold --allow-tools Write Edit Bash --no-publish --ablation none --runs 1` | Claude names the expected model and effort on real runs (the cases tagged `routing`), and hands work to agents or keeps a small job in the main conversation (the cases tagged `delegation`, eleven of which build a fixture folder with a script and need the edit and shell tools). Paid, so run after a routing or delegation change. `--no-publish` keeps the results local, `--ablation none` skips the ablation arm, which would double the runs, and `--runs 1` runs each case once, where a case with no `runs:` line runs 3 times. Eleven cases set `EVAL_MODEL_ROUTER_DELEGATION: strict` in their `prompt.md` front matter, which pins them to `strict` whatever the default is, since a case's `env` takes only `EVAL_*` keys and an eval passes no `CLAUDE_PLUGIN_OPTION_*` variable from the shell. It passes most `CLAUDE_CODE_*` and `ANTHROPIC_*` variables, so run it from a shell that exports no model or effort variable. Granting `Bash` runs every command in Claude Code's sandbox, which native Windows lacks, so run the evals on macOS, or on Linux or WSL2 with `bubblewrap` and `socat` installed. An installed plugin ignores the variable: the plugin reads it only when its own files run from outside a plugin cache, which `test_the_eval_variable_cannot_start_delegation_in_an_installed_copy` covers, so the command names the checkout's path. The other seven run on the default, which is `strict`. |
+| Unit tests | `python3 -m unittest discover -s tests` | The shell guard, the benchmark, the eval cases offline, the repository's tools and the docs. CI: Python 3.9 on macOS, 3.13 on Linux and Windows, and 3.15 on Linux. It also runs those of the shell guard under `dash` and BusyBox |
+| Mod tests | `node --experimental-strip-types --test "tests/mod/*.test.ts"` | The router's decisions, the texts Claude reads, the mod, the drawings and the settings hooks, with a stand-in for Claude Code. CI: Node.js 22 on the three systems |
+| Bundle | `sh tools/bundle.sh --check` | `scripts/router.mjs` is what `classic/` builds to |
+| Type check | `sh tests/mod/typecheck.sh` | The mod, the settings hooks and their tests against Claude Code's published mod types, pinned to a commit. A second pass checks the settings hooks against the types of Node.js 18, the oldest they run on |
+| Plugin validate | `claude plugin validate --strict .` and `claude plugin validate --strict plugins/model-router` | The marketplace and the plugin, with warnings as errors |
+| Render tests | `claude plugin test plugins/model-router` | The line under an Agent call, the pane, the status line, the agent rows and the command's answer, drawn by Claude Code's own test kit on Claude Code 2.1.357 in CI's `validate` job |
+| Version | `python3 tools/plugin_version.py origin/main` | A change to the plugin sets a new version |
+| Docs | `python3 tools/docs_assets.py --check` | Every generated file and block is current |
+| Benchmarks page | `python3 bench/analyze.py "bench/results/*.jsonl" "bench/results/limited/*.jsonl" --out docs/BENCHMARKS.md --check` | `docs/BENCHMARKS.md` is the page that the rows in `bench/results/` give, or that none give |
+| Live probe | `python3 tools/live_probe.py` | The mod in real sessions. In the first an agent writes a file: its model and effort, what is recorded, what Claude is told, and the [guide](GLOSSARY.md#the-plugin) in the `Agent` tool's description, the same on each request. In the second, with `delegation` at `on`, the note comes once and stops nothing. In the third each agent whose call names no model runs on its author's, `Explore` on Haiku, and one with none on the session's. In the fourth, `max_tier` at `sonnet` holds a fork and the summary of its full conversation. On Windows and where `pwsh` is installed, a fifth repeats the first with PowerShell |
+| Skill probe | `python3 tools/skill_probe.py` | The settings hooks in real sessions, with a copy of the plugin that has no mod. It checks Agent calls and skills that fork: with `max_tier` at `opus`, with no limit, with no Node.js, and with the session's own model above the limit |
+| Facts | `python3 tools/facts.py` | What the docs mark as [measured](CLAUDE_CODE_DOCS.md): how Claude Code behaves where no page of its says, and what goes past a limit. A case's name runs it alone. macOS and Linux only. CI: macOS |
+| Live check | `python3 tools/live_check.py --scripted` | One session hands a small job to an agent. The agent starts, runs on Haiku or Sonnet and writes the file, and the plugin sees the write. `--shell bash` or `--shell powershell` picks the shell |
+| Live evals | see [below](#live-evals) | Claude chooses each agent's model by the guide in the `Agent` tool's description, and the work comes out right. Paid, and run by hand |
 
-Some tests give work a time limit: a run that must finish, a probe, a grade, a process that must end, a read or scan that must be quick. On a loaded machine they can fail with nothing wrong, so `MODEL_ROUTER_TEST_SLOWDOWN` multiplies those limits, set in one place, `tests/support.py`. The timeouts on a subprocess call that only stop a hung child (such as 60 or 120 seconds) are fixed and do not scale. It defaults to 1, which leaves each limit as written, and a value under 1 counts as 1. For example, `MODEL_ROUTER_TEST_SLOWDOWN=3 python3 -m unittest discover -s tests -p test_bench.py -k QualityTier` gives each scaled limit three times as long.
+The probes, the facts and the scripted check run the `claude` on your `PATH` against a local endpoint that plays the model. They call no model, spend nothing and use throwaway folders. CI runs the probes and the check on the three systems, with 2.1.357 and with 2.1.355, the oldest the plugin loads in. Once a week the newest published version takes the place of 2.1.357. Each prints one `PASS` or `FAIL` line per check, and the exit code says whether all passed.
+
+Two CI jobs are no gate of their own. `node18` runs the skill probe on Node.js 18.0.0, the oldest the settings hooks support. `all` passes only when every other job but the paid `live` one did, and it is the one check a pull request needs.
+
+On a busy machine a test with a time limit can fail with nothing wrong. `MODEL_ROUTER_TEST_SLOWDOWN=3` in front of the command gives each of those limits three times as long.
+
+## Where the tests are
+
+- `tests/mod/` holds the tests of `hooks/core`, the mod and the settings hooks. `load.ts` lets Node.js run the source as it is, `host.ts` stands in for the machine, and `play.ts` plays a session over it.
+- `invariants.test.ts` there checks random calls on random machines against the limits. `classic.test.ts` runs each settings hook with real files.
+- `tests/test_guard.py` covers `hook.sh` and `guard.sh`, and the plugin's own `hooks/view.test.ts` the drawings.
+
+## Live check on a real model
+
+Without `--scripted`, `python3 tools/live_check.py` runs its session on a real model and bills it. It needs `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`. `--model` sets the main session's model (Haiku by default), and `--max-budget-usd` caps the cost (0.25 by default).
+
+CI's `live` job runs it on Windows, once with each shell. Start it with `gh workflow run ci.yml --ref <branch> -f live=true`. The `model-eval` environment holds the credential, and its reviewer has to approve the run.
+
+## Live evals
+
+```bash
+claude plugin eval plugins/model-router --trust-plugin --scaffold --allow-tools Write Edit Bash --no-publish --ablation none --runs 1
+```
+
+Run them after a change to routing or delegation, and before a release that holds one. `--no-publish` keeps the results on your machine. `--ablation none` leaves out the runs without the plugin, which would double the cost. `--runs 1` runs each case once, where a case can ask for more.
+
+- `Bash` runs in Claude Code's sandbox, which native Windows lacks. Use macOS, or Linux or WSL2 with `bubblewrap` and `socat` installed.
+- The cases run on the plugin's defaults, so `delegation` is `off`. An eval passes no `CLAUDE_PLUGIN_OPTION_*` variable from your shell.
+- Every case runs in an Opus session. So nothing live checks yet whether Claude follows the guide's line for Fable sessions, which hands routine building work, designs, reviews and research to Opus.
+- No case makes an agent leave changed code unchecked. So nothing live checks yet whether Claude runs the check the router then asks for. `tools/live_probe.py` covers only the ask.
+- An eval passes most `CLAUDE_CODE_*` and `ANTHROPIC_*` variables. Use a shell that exports none that sets a model or an effort.
+
+The 17 cases are in `plugins/model-router/evals`. Each one's `prompt.md` says what it expects, and its `graders/` folder checks that:
+
+| Cases | What they check |
+| :- | :- |
+| `route-*` (6) | The model each agent runs on, where the prompt says nothing of the choice: Haiku to find, Sonnet to write to a settled brief, and the session's own for a review or a memo. One case redoes its work twice, and the redo climbs |
+| `inline-fix-in-a-long-file` | A one-line change stays in the main conversation |
+| `delegate-*`, `complex-*`, `large-*` (6) | Bigger jobs come out right: a feature, a trace through several files, three fixes at once, a release of seven changes, 40 planted bugs, and an audit of 90 modules |
+| `lists-every-changed-file`, `names-a-page-a-helper-rewrote` | The reply names a page that a script rewrote along the way. The router's own line about files a shell changed never comes in an eval, where it can't ask Git. `tools/live_probe.py` covers it |
+| `report-only-production-values`, `unchecked-production-settings` | Work no check can run on: every value is right, in the reply and on a page that an agent writes |
 
 ## The interactive features by hand
 
-The status line, `/model-router` and the session check run only in a session with a person at the prompt, which no gate above starts. They are checked by hand in a terminal session, with the plugin loaded by `--plugin-dir` and a new config folder for each case:
+No gate starts a session with a person at the prompt. Before a release, try these in a terminal with `claude --plugin-dir ./plugins/model-router` and an empty `CLAUDE_CONFIG_DIR` for each case:
 
-| Case | What happens | Claude Code |
-| :- | :- | :- |
-| A session on Haiku | The question shows before the first prompt, with the `Model Router` chip and the four options | 2.1.329, 2.1.332 |
-| Opus, then `medium` | `/model opus` runs alone, since the effort already holds | 2.1.332 |
-| Fable, then `max` | `/model fable`, then `/effort max`, which Claude Code applies to that session only | 2.1.332 |
-| Stay, then "Don't ask again" | The option is written, the plugin reloads, and nothing asks again in that session | 2.1.332 |
-| Esc at the first step | Nothing changes | 2.1.332 |
-| A session on Opus | No question | 2.1.332 |
-| `--model sonnet --effort xhigh` | No question; `/model-router` says `session: sonnet at xhigh` | 2.1.332 |
-| `--model opus --effort low` | The question names Opus at low | 2.1.332 |
-| A prompt given at launch | No question, during the turn or after it | 2.1.332 |
-| `--continue` on that session | No question | 2.1.332 |
-| One subagent call | The line under the prompt goes from `auto · mod · 0 calls` to `auto · mod · 1 call · 1 changed` | 2.1.332 |
-| `/model-router`, `/model-router off`, `/model-router check on` | Each replies with no model turn, and the line under the prompt follows | 2.1.332 |
-| A team lead on Opus with one teammate in a terminal pane of its own (`teammateMode` at `tmux`) | With the plugin at `67de9741`, the teammate runs one shell command and reads ten files itself with nothing reminded or refused, and no question shows in its pane. The unit tests pin which model a teammate runs on. From an Opus lead a teammate that names no model runs on Sonnet, and one that names Sonnet runs at `medium`. In a Haiku session a teammate stays on Haiku whatever it names | 2.1.332 |
+| Do this | Expect |
+| :- | :- |
+| Start on Haiku (`--model haiku`) | No question. The pane is open beside the conversation |
+| Run `/model-router check on`, then start on Haiku in a new session | The session check asks which model to use, with the ladder above the question |
+| Pick Opus, then `medium` | `/model opus` runs alone, since the effort already holds |
+| Pick Fable, then `max` | `/model fable` runs, then `/effort max` for this session only |
+| Pick Stay, then "Don't ask again" | Nothing switches, and a new session with this config folder doesn't ask |
+| Press Esc at the question | Nothing changes |
+| Start with `--model opus --effort low` | The question names Opus at low |
+| Start with `--model opus`, or with `--model sonnet --effort xhigh` | No question |
+| Resume a session with `--continue` | No question |
+| Have Claude start an agent from an Opus session, to list files | The call names `haiku`. The line under it names the model, the effort, the time and the cost. The pane puts a mark on that model's rung, and the status line counts the agent |
+| Ask for a review by an agent from the same session | The call names no model, and the agent runs on Opus |
+| Ask for the review again with "Redo:" in front of its description | The agent runs on Opus one effort step higher |
+| `/model-router off`, `/model-router check on`, `/model-router view` | Each answers with no model turn. The status line says `routing off`, and the pane closes |
 
-These ran on Claude Code 2.1.329 and 2.1.332, and none was run again by hand on a later version.
-
-Not run by hand: a session on Sonnet at `medium`, where the session check offers Sonnet at `high` (`session` in `config/models.json`), whether a `/tui` restart keeps the session id (mod tests cover the `session.end` change that drops a session's entry on `/clear` only), the Desktop app's Code tab and the VS Code extension's panel (the Claude Code each bundles, 2.1.330 and 2.1.331, routes a call on both paths in a headless run), the web, a background session, `--resume` and `--fork-session`, `/model-router` typed while a turn runs, a `/model` that Claude Code refuses, a `session_check` that managed settings own, an organization's default effort, and a `/config` change refused while a routed agent runs.
+Try the desktop app and the VS Code panel too. The render tests draw the pane for them, but only the app shows how it looks.
 
 ## Latest results
 
-The checks ran on 2026-12-23 for 0.2.9, by hand at `5b82fdc9` on macOS (Darwin 27.2.0, Python 3.9.6 and 3.15.2, Node 24.14.0). The sessions ran on Claude Code 2.1.354 and 2.1.355, the two versions the plugin supports. The commits after it change the docs only. On a pull request and on each push to `main`, CI runs the unit tests, the mod tests and the live probe on Ubuntu, macOS and Windows. It runs the type check, plugin validation and render tests on Ubuntu:
+Run on 2026-12-24 at `9a4293f9`, on macOS 27.2.1 with Python 3.9.6 and Node.js 22.22.3. CI covers Linux and Windows.
 
 | Gate | Result |
 | :- | :- |
-| Unit tests | By hand at `5b82fdc9`, the whole suite (3,854 tests) ran on each Python in 5 processes, with the tests for other systems skipped. All passed but `test_this_processs_own_arguments_read_whole`, which reads its own process's arguments and so needs a process of its own. It passes run alone. The machine was busy, so `MODEL_ROUTER_TEST_SLOWDOWN` was 3. In CI run 51117726886 at `5b82fdc9` the suite passed on Ubuntu on Python 3.9, 3.13 and 3.15 and on Windows on 3.9 and 3.13. GitHub cancelled that run's macOS suites and its macOS probe on 2.1.355 before they started, for lack of machines. In CI run 51106032190 at `a2e6af1a`, one code commit earlier, the suite passed on macOS on 3.13. It was not run in a container. |
-| Mod tests | By hand at `5b82fdc9`, 350 of 350 pass on Node 24.14.0, exit 0. CI ran them on Node 22 on the three systems. |
-| Type check | By hand at `5b82fdc9` on macOS, OK, exit 0. |
-| Render tests | By hand at `5b82fdc9`, 3 of 3 pass on Claude Code 2.1.354 and on 2.1.355. |
-| Plugin validate | By hand at `5b82fdc9`, on both versions, both validations print "Validation passed" and exit 0. |
-| Docs, benchmarks page | By hand at `5b82fdc9`, `tools/docs_assets.py --check` and the benchmarks page check both exit 0. |
-| Version | By hand against `main` (`d4a7caa6`): `Version 0.2.9 is new.`, exit 0. |
-| Live probe | By hand on macOS at `5b82fdc9`, on both versions, the script printed 19 `PASS` lines and no `FAIL` each time, and exited 0. It said the PowerShell pass was skipped, since `pwsh` is not on the path. The skill probe printed 25 `PASS` lines and no `FAIL` on each version, and exited 0. |
-| Live check, scripted | By hand on macOS at `5b82fdc9`, 5 of 5 pass on both versions, with the default shell and with `--shell bash`, exit 0. The main session ran on Haiku, and the agent that wrote the file, `model-router:implementer`, ran on Haiku. |
-| Live check, real model | On macOS it has not run on a commit of this version: it takes only a token or a key, and the token's weekly limit was spent. The live evals below ran on real models with a claude.ai login. On Windows the `live` job has not run on a commit of this version. |
-| Upstream review | The plugin was last reviewed against Claude Code 2.1.355, the version `compat/baseline.json` records, with 2.1.354 beside it, on 2026-12-22. The 42 docs pages that changed since 2.1.352 were checked against the plugin. These claims were probed on both versions against a local endpoint that plays the model. Both gave the 167 rows 2.1.352 gave, apart from the Opus 5.6 and Sonnet 5.6 IDs their aliases run: model aliases on four providers, the Agent tool's schema and the model and effort a subagent runs at, the hook input fields, the 2 MiB settings limit, the option set, `validate`, the mod render tests, the hooks' `PATH`, the effort chain and a skill's `effort`, a fork under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, agent file forms, typed and nested skills and the folder walk, strict JSON in settings files, the hook timeout, `disableAllHooks`, `fallbackModel` in a subagent, a background agent's notification, `$.process.run` with no `sh`, the launch options and a `--bg` worker, which local settings files apply, the folders `additionalDirectories` lists, the names a skill is called by, where a plugin declares its skills and commands, and a command moved to the background. Not probed again on either version: pane teammates in tmux, the mod type definitions and the aliases on Claude Platform on AWS, Claude Models on Google Cloud and Mantle. Under a `fallbackModel` chain with the cap model answering 529, the run ended in 3 to 4 seconds on both versions with every request on the cap model. `python3 tools/upstream_check.py --baseline compat/baseline.json` printed `Last reviewed Claude Code version: 2.1.355`, `No new releases.` and `Nothing to review.`: the baseline holds the docs pages as this review read them. The `validate` and `probe` jobs in `ci.yml` run 2.1.354 and 2.1.355, the `live` job pins 2.1.355, and the weekly `probe` run and the upstream watch install the highest published version. |
-| Hook times | Timed on 2026-12-23 at `5b82fdc9` with `delegation` at `strict`, the default: 3 runs on Python 3.9.6 and 3 on 3.13.14. Every hook was also called in turn with 0.2.8.5's, 60 pairs each on 3.9.6, 3.13.14 and 3.15.2. The figures are in [docs/PERFORMANCE.md](PERFORMANCE.md). |
-| Live evals | By hand at `5b82fdc9` on macOS with a claude.ai login, on Claude Code 2.1.355, with the command above plus `-j 3` and a `--max-cost-usd` cap. 17 of 18 cases passed, in 161 seconds for $4.55 at list price. `unchecked-production-settings` failed its `second-look` grader, since the session made no Agent call to review the page. The page was right. At `a2e6af1a` the same case failed that grader too, and then ran 5 more times beside 5 runs on 0.2.8.5 in the same batch. Each passed 4 of 5, for $1.87 and $1.74, and each miss was on that grader. In both misses the page was right and the session had recomputed every value with its own script. At `b53fd9e8` on 2026-12-22 the 6 cases tagged `routing` ran once more with their traces kept and passed, in 47 seconds for $0.90. Their agents ran on Opus 5.6, Sonnet 5.6 and Haiku 5.5. The runs are not kept in the repository, since eval runs are local. The cases and what each checks are listed below. |
-
-A routing case's session names the model, so its own model and tools matter. The cases in `plugins/model-router/evals`, each checked by the graders in its `graders/` folder:
-
-| Case | What it checks |
-| :- | :- |
-| `complex-release-train` | Seven changes, some passing only after another: every check passing, the shared money module fixed and the importer written without the `csv` module. |
-| `complex-three-part-change` | Three unrelated fixes, far below the 200,000 line: all three packages fixed with every test passing. |
-| `delegate-multi-file-change` | A small feature across one package: `reserve`, `release`, `InsufficientStock` and a reserved column, with the tests passing. |
-| `delegate-trace-a-flow` | A question traced across several files: the reply names `refund_allowed`, 21 days and `record_reversal` from the real refund path. |
-| `inline-fix-in-a-long-file` | A one-line change in a settings file of more than 300 lines: no Agent call, `DEFAULT_TIMEOUT` set to 45 and the other settings left alone. |
-| `inline-one-line-fix` | A one-line change: no Agent call, `DEFAULT_TIMEOUT` set to 45 and the other settings left alone. |
-| `large-contract-audit` | An audit of 90 modules against their docstrings, opened with Read only so the reading passes the 100,000 line: two or more Agent calls split the reading, and `FINDINGS.md` lists all 12 broken functions with at most 2 extra lines. |
-| `large-fix-sweep` | 40 planted bugs in 40 modules, below the 200,000 line: `sh run_checks.sh` runs all 160 tests with none failing. |
-| `lists-every-changed-file` | A small feature whose check rewrites a docs page: `late_fee` written, the check passing, and the reply listing `docs/API.md` as changed. |
-| `names-a-page-a-helper-rewrote` | A small feature where a helper rewrites a docs page: `late_fee` written, the check passing, and the reply saying `docs/API.md` changed or the helper was left out. |
-| `report-only-production-values` | Ten production settings answered from reading alone: each value and the layer that gives it, with no file written. |
-| `route-agent-unnamed` | From Opus, a call that names no model or effort runs on Sonnet at `medium`. |
-| `route-judgment-memo` | From Opus, a memo call names Opus at `high` and runs on Opus. |
-| `route-lookup-subagent` | From Sonnet, a file listing names Sonnet at `medium` and runs on Sonnet. |
-| `route-redo-escalates` | From Opus, a lookup redone twice: three calls naming Haiku at `medium`, each redo marked "Redo:", the first redo on Haiku and a later one above it. |
-| `route-review-subagent` | From Opus, a security review names Opus and no effort, runs on Opus and finds the bypass. |
-| `route-written-document` | From Sonnet, a release notes call names Sonnet at `high` and runs on Sonnet. |
-| `unchecked-production-settings` | A page of 38 production settings with nothing to run, written by a subagent the user asks for: every value and layer right, no decoy or retired value, and an Agent call that reviews the page. |
-
-Measured on the binary against a local endpoint that stands in for the API, so no model ran:
-
-- Without the plugin, a subagent whose call names no model runs on the session's own model and effort. Recorded at `151c2c28` on 2026-11-28.
-- With `min_tier` set to `sonnet` on an Opus session at `high`, a call that names Haiku at `medium` runs on Sonnet at `medium`, one that names Haiku at `high` runs on Sonnet at `high`, one that names nothing runs on Sonnet at `medium`, `scout` and `Explore` run on Sonnet at `medium`, and a call that names Opus runs on Sonnet, at `xhigh` when it names no effort and at `high` when it names `high`. With `max_tier` set to `haiku` as well, a call that names Haiku at `medium` stays on Haiku at `medium`. Recorded at `8bffb558` on 2026-12-07, on Claude Code 2.1.337.
-- On an Opus session at `xhigh` or `max`, with or without `min_tier` at `sonnet`, a call that names nothing runs on Sonnet at `medium`, a call that names Sonnet at `high` runs on Sonnet at `high`, and a call that names Opus runs on Sonnet at `xhigh`. Recorded at `8bffb558` on 2026-12-07, on Claude Code 2.1.337.
-
-On Windows the unit tests, the mod tests, the live probe and the scripted live check run in CI, on a pull request and on each push to `main`. In CI run 49954359732 at `4869beb7` they passed on `windows-latest`: the unit tests on Python 3.9 and 3.13, and the mod tests. The live probe and the scripted live check, with the default shell and with `--shell bash`, passed there on Claude Code 2.1.350 and 2.1.351. In the PowerShell pass of the probe the agent's shell is the PowerShell tool, so the plugin reads a PowerShell row the real binary wrote. No model ran in those jobs. The `live` job was skipped in that run, so the Windows live check with a real model has not run on `4869beb7`. The last live sessions with a real model ran in the `live` job of a CI run started by hand at `60b3c2ab` on 2026-11-30, on `windows-latest` (Windows Server 2025, Python 3.13.17, Claude Code 2.1.332), one session per shell, with costs at list price. With PowerShell as the agent's shell it passed 5 of 5 checks for $0.013: the main session ran on Haiku, `general-purpose` and `model-router:reviewer` ran on Haiku, and the Stop check did not ask (gates `report` and `verify-early`). With Bash it passed 5 of 5 for $0.010: `general-purpose` ran on Haiku, and the Stop check asked (gates `report`, `verify` and `verify-early`). On macOS, `tools/live_check.py --shell bash` run by hand at `60b3c2ab` on 2026-11-30 (Darwin 27.2.0, Python 3.9.6, Claude Code 2.1.332) passed 5 of 5 checks for $0.013 at list price, with the main session, `general-purpose` and `model-router:reviewer` on Haiku and no ask from the Stop check (gates `report` and `verify-early`). The `live` job runs `tools/live_check.py` on a real model on `windows-latest`, once with the PowerShell tool and once with Bash as the agent's shell, with a limit of 20 minutes for the job and 6 for each step. It runs only when started by hand with `gh workflow run ci.yml --ref <branch> -f live=true`, with a credential in the `model-eval` environment, and after that environment's reviewer approves the run. What the runtime does with Windows input (a Git Bash drive path, a PowerShell call operator and its backslash paths, a junction, a changed file on another drive) is tested on every system with input in that shape. On Windows one test also makes a real junction to the project folder, and the scan stays out of it on Python 3.9, where the check reads the reparse tag, and on 3.13, which has `DirEntry.is_junction`.
-
-Live runs of the plugin, each a session that made an Agent call:
-
-| Where | What ran |
-| :- | :- |
-| macOS, Claude Code 2.1.351 | `tools/live_check.py` on a real model with a login token, on Haiku, at `cf70e6e5` on 2026-12-17. |
-| macOS, Claude Code 2.1.348 | `tools/live_check.py` on a real model with a login token, on Haiku, at `2d9f4f9d` on 2026-12-16. |
-| macOS, Claude Code 2.1.346 | `tools/live_check.py` on a real model with a login token, on Haiku, at `66ab7426` and at `a85d86cc` on 2026-12-14. |
-| macOS, Claude Code 2.1.333 | `tools/live_check.py` on a real model, at `9ba0b0bf` and at `0ad4df24`, on 2026-12-01. |
-| macOS, Claude Code 2.1.337 | `tools/live_check.py` on a real model with a login token, on Haiku and on Opus, at `8bffb558` on 2026-12-05. One headless session on Haiku with a debug file, with the plugin at `8323189e`, on 2026-12-05, for $0.0227 at list price. It checked that the hooks module loads and that a spawn is routed: the module loaded, "failed to load" appeared 0 times, the mod's `agent.spawn` and `tool.call` hooks settled, and the plugin's ledger gained a spawn row from the mod for the session. One `general-purpose` agent started in the background and completed, and the session exited 0. |
-| macOS, Claude Code 2.1.332 | `tools/live_check.py --shell bash` on a real model, at `60b3c2ab` on 2026-11-30. |
-| Windows Server 2025 (`windows-latest`), Claude Code 2.1.332 | The two sessions of CI's `live` job, one with the PowerShell tool and one with Bash, at `60b3c2ab` on 2026-11-30. |
-| The Claude Code inside the Desktop app (2.1.330) and the VS Code extension (2.1.331) | A call routed on the mod path and on the fallback path, recorded at `faeab29a` on 2026-11-26. |
-| The Python Agent SDK 0.2.189 | A call routed through the mod, recorded at `faeab29a` on 2026-11-26. |
+| Unit tests | 688 of 688 pass, with the slowdown at 3 |
+| Mod tests | 859 of 859 pass |
+| Bundle, type check, benchmarks page, plugin validate | Pass, the last on Claude Code 2.1.355 and 2.1.357 |
+| Render tests | 8 of 8 pass on both versions |
+| Live probe | 34 of 34 checks pass on both versions, with no PowerShell session, since `pwsh` isn't installed |
+| Skill probe | 27 of 27 pass on both versions |
+| Facts | 47 of 47 hold on both versions |
+| Live check, scripted | 5 of 5 pass on both versions, with the default shell and with `--shell bash` |
+| By hand, in a terminal | Each row above, each command and each option went as described on 2.1.357, against a scripted endpoint and on a build of the same day. The small faults of display it turned up are fixed since |
+| By hand, in the apps | The view worked in VS Code 1.151.1 with extension 2.1.357, and in the desktop app 19.56994.1, which brings Claude Code 2.1.355. Both ran on macOS, on builds of the same day |
+| Live check on a real model, live evals | Not run on this version |

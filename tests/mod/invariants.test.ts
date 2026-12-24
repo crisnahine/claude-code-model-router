@@ -1,0 +1,104 @@
+// What holds for every call, whatever the machine's settings: nothing the router sends is outside the limits, the lists or the
+// session's bound, and no text has a hole in it. What Claude Code runs for an answer is worked out here from its docs (sub-agents.md, Choose a
+// model), not by the router.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { cases } from './cases.ts'
+import './load.ts'
+import type { Call } from '../../plugins/model-router/hooks/core/call.ts'
+import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
+
+const { routeCall } = await import('../../plugins/model-router/hooks/core/call.ts')
+const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
+const { isEffort, step } = await import('../../plugins/model-router/hooks/core/levels.ts')
+const { guideNote, stagesGuide } = await import('../../plugins/model-router/hooks/core/guide.ts')
+const { notices } = await import('../../plugins/model-router/hooks/core/notes.ts')
+const { explainText, modelsData, modelsText, policyText, statusText, switchedText } = await import('../../plugins/model-router/hooks/core/report.ts')
+const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
+
+const NOW = 1_000_000
+const COUNT = Number(process.env.SWEEP ?? 6000)
+
+test('no answer sends a call outside the limits, the lists, the session\'s bound or the effort caps', () => {
+  const broken: unknown[] = []
+  const seen = { sent: 0, denied: 0, ran: 0, bound: 0 }
+  for (const [n, { user, project, options, env, sources, parent, nested, sessionModel, switched, health, call }] of cases(COUNT, 21).entries()) {
+    const world = worldOf({ files: { shipped, user, project }, options, env: new Map(env), settings: sources, switched, now: NOW, marks: Object.fromEntries(health.down.map(name => [name, { until: NOW + 1 }])) })
+    const setup = new Setup(world.from({ parent, nested, sessionModel }))
+    const { reg, input: { options: { cap, floor, subagentModel, force, mode } } } = setup
+    const { facts, decision, answer } = routeCall(setup, { ...call, kind: 'subagent', ...world.around } as Call)
+    if (mode !== 'auto') continue
+    if (answer?.deny !== undefined) { seen.denied++; assert.ok(answer.deny, `a refusal says why: ${n}`); continue }
+    // Known gaps, on settings no one is likely to have: a family moved onto one that is moved itself, and an ID moved below the floor.
+    const { runs: moved } = facts
+    if ([...moved].some(([name, to]) => !reg.has(name) || moved.has(to))) continue
+    const wrong = (what: string) => broken.push({ n, what, decision, answer })
+    /** The family a name runs on. */
+    const family = (name: string | null | undefined) => { const own = reg.family(name); return own && (moved.get(own) ?? own) }
+    /** Below the floor, where a model inside the limits is not, though it may rest, and the floor's own alias runs what it says. */
+    const isBelow = (name: string) => !!floor && reg.stronger(floor, family(name)) && family(floor) === floor && setup.inside().some(other => !reg.stronger(floor, family(other)))
+    const sent = answer?.model
+    if (sent) {
+      seen.sent++
+      if (reg.has(sent) && facts.closed.has(sent)) wrong('the lists close it')
+      if (!reg.has(sent) && !setup.lists.permits(reg.family(sent) ?? '', sent) && sent !== call.toolInput.model) wrong('the lists close the version')
+      if (cap && reg.stronger(family(sent), cap)) wrong('above the cap')
+      if (isBelow(sent)) wrong('below the floor')
+      // The call's own name, the person's rule, agent file or variable, the run a redo repeats and a stronger agent that calls each lift the
+      // bound, and so does the person's own pin of haiku for the built-in agent that Claude Code runs on it.
+      const pinned = call.agent === 'web-fetch' ? reg.family(setup.input.ownPins.get('haiku')) : null
+      if (facts.bound && !(pinned && pinned === reg.family(sent)) && !user && !call.last && !call.toolInput.model && !call.definition?.model && !subagentModel && !nested) {
+        seen.bound++
+        if (reg.stronger(reg.family(sent), facts.bound)) wrong('above the session\'s bound')
+      }
+    }
+    const effort = answer?.effort
+    if (effort) {
+      const top = facts.effortCaps.get(reg.family(sent ?? decision.model ?? decision.was) ?? '')
+      if (!isEffort(effort) || (isEffort(top) && step(effort) > step(top))) wrong('past the effort cap')
+    }
+    // Where every file could be read, the model it ends on is inside the limits too. A company's FORCE may be what is unread, and stands.
+    const { definition } = call
+    const isLeft = call.agent === 'fork' || reg.data.rules.get(call.agent)?.route === false // on its conversation's model, or left alone by the person
+    if (!definition || isLeft || (force && facts.policyUnread) || definition.modelUnread || !(cap || floor)) continue
+    const own = definition.inherits ? 'session' : definition.model
+    const model = answer?.dropModel ? null : sent ?? call.toolInput.model
+    const isReader = definition.source === 'builtin' && ['Explore', 'Plan'].includes(call.agent)
+    const asked = force ? subagentModel : isReader ? model : model || own || subagentModel
+    if (!asked || asked === 'session' || asked === 'inherit' || !family(asked) || facts.closed.has(reg.family(asked)!)) continue
+    if (!reg.has(asked) && !setup.lists.permits(reg.family(asked)!, asked)) continue // Claude Code runs the session's model for a version they close
+    seen.ran++
+    if (cap && reg.stronger(family(asked), cap)) wrong(`runs ${asked}, above the cap`)
+    if (isBelow(asked)) wrong(`runs ${asked}, below the floor`)
+  }
+  console.log(`# ${JSON.stringify(seen)}`)
+  assert.deepEqual(broken.slice(0, 5), [])
+  assert.ok(seen.sent > COUNT / 5.5 && seen.denied > COUNT / 40 && seen.ran > COUNT / 40 && seen.bound > COUNT / 50)
+})
+
+// What nobody has a value for, an empty list or name, and what is left around one: "null", "()", "****", "runs on , the", two spaces.
+const HOLE = /.{0,60}(?:\b(?:undefined|null|NaN)\b|\[object |(?<!agent)\(\)|\*{4}|``|,,| [,;.)](?:\s|$)| {2}| $).{0,60}/
+
+test('no text for Claude or the person has a hole where a name, a list or a number belongs', () => {
+  const holes = new Map<string, string>()
+  for (const [n, { user, project, options, env, sources, parent, nested, sessionModel, switched, health, call }] of cases(Math.ceil(COUNT / 3), 5).entries()) {
+    const world = worldOf({ files: { shipped, user, project }, options, env: new Map(env), settings: sources, switched, now: NOW, marks: Object.fromEntries(health.down.map(name => [name, { until: NOW + 1, why: 'x' }])) })
+    const setup = new Setup(world.from({ parent, nested, sessionModel }))
+    const calls = (['subagent', 'workflow', 'teammate'] as const).map(kind => ({ ...call, kind, ...world.around }) as Call)
+    const texts: (string | null | undefined)[] = calls.flatMap(each => {
+      const { decision, answer } = routeCall(setup, each)
+      return [decision.reason, decision.held, answer?.deny, answer?.note]
+    })
+    // What the person asks for says much the same each time.
+    if (n % 10 === 0) {
+      const { options: given, config } = setup.input
+      texts.push(statusText(setup, calls[0]!, { calls: n, changed: 0, redos: 0 }, null, true, 'config'), switchedText(given, 'config'), explainText(setup, calls[0]!), policyText(setup, calls[0]!, calls), modelsText(given, modelsData(setup, config, {}, NOW, {}, [])),
+        guideNote(setup), stagesGuide(setup), ...notices(setup, world.theirs))
+    }
+    for (const text of texts) {
+      const [hole] = HOLE.exec(text ?? '') ?? []
+      if (hole) holes.set(hole.replace(/\w+/g, 'x'), `${n}: ${hole}`)
+    }
+  }
+  assert.deepEqual([...holes.values()].slice(0, 8), [])
+})

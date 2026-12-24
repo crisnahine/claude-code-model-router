@@ -20,20 +20,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
       - name: Compare upstream with baseline
         run: |
-          python tools/upstream_check.py \
-            --baseline compat/baseline.json --json-out changes.json > report.md
+          python3 tools/upstream_check.py --baseline compat/baseline.json --json-out changes.json > report.md
           cat report.md
       - name: Open or update the review issue
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          pending=$(python -c "import json;print(int(json.load(open('changes.json'))['pending']))")
-          if [ "$pending" != "1" ]; then echo "Nothing to review."; exit 0; fi
+          if [ "$(jq .pending changes.json)" != true ]; then echo "Nothing to review."; exit 0; fi
           title="Upstream Claude Code changes to review"
           {
             echo "The daily upstream check found changes since \`compat/baseline.json\` was last updated."

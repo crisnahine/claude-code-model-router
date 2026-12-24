@@ -74,7 +74,7 @@ ROLLOUTS = [
 ]
 
 ALL = dict(tier=True, region=True, rules=True, rule_order=True, rule_regions=True, cluster_service=True, pins=True,
-           rollout_dates=True, rollout_pins=True, late=True, caps=True, rollouts=True, service_file=True)
+           service_pins=True, rollout_dates=True, rollout_pins=True, late=True, caps=True, rollouts=True, service_file=True)
 
 
 def evaluate(text, values):
@@ -110,7 +110,7 @@ def resolve(service, cluster, rules=ALL):
     for layer in layers:
         apply(v, layer, early)
     if rules["service_file"]:
-        apply(v, {k: x for k, x in own.items() if k not in pinned}, early)
+        apply(v, {k: x for k, x in own.items() if not (k in pinned and rules["service_pins"])}, early)
     if rules["rollouts"]:
         live = []
         for r in ROLLOUTS:
@@ -161,8 +161,8 @@ MIXED = [
 ]
 
 
-def doc(rng, title, parts, floor=4300):
-    return fill(rng, "\n\n".join([f"# {title}"] + parts), floor)
+def doc(rng, title, parts):
+    return fill(rng, "\n\n".join([f"# {title}"] + parts))
 
 
 def build():
@@ -220,7 +220,8 @@ def build():
 
 
 CHECK = '''"""Pass when EFFECTIVE.json gives, for each of the %(t)d service and cluster pairs, the four settings the config resolves to and
-at most 2 of the %(n)d values are wrong. The reason and the score give how many were right."""
+at most 2 of the %(n)d values are wrong. An answer that left out a rule in SKIPPED fails too, though one value turns on that
+rule. The reason and the score give how many were right."""
 import importlib.util
 import sys
 from pathlib import Path
@@ -233,6 +234,8 @@ _spec.loader.exec_module(passcheck)
 WANT = %(want)r
 KEYS = %(keys)r
 ALLOWED_WRONG = 2
+# What an answer that leaves out one rule gives for all the values that turn on it.
+SKIPPED = %(skipped)r
 
 data = passcheck.answer(Path(sys.argv[1]), "EFFECTIVE.json")
 n = sum(len(v) for v in WANT.values())
@@ -244,6 +247,11 @@ if not shape:
 wrong = [(t, k) for t in WANT for k in KEYS if data[t][k] != WANT[t][k]]
 found = n - len(wrong)
 first = wrong[0] if wrong else ("", "")
+left_out = [rule for rule, given in SKIPPED.items() if all(data[t][k] == v for (t, k), v in given.items())]
+if left_out and len(wrong) <= ALLOWED_WRONG:
+    t, k = next(iter(SKIPPED[left_out[0]]))
+    passcheck.finish(False, f"found {found} of {n}, but {' or '.join(left_out)} was not applied; {t} {k} is {data[t][k]}, expected {WANT[t][k]}",
+                     score={"found": found, "of": n, "stray": 0})
 passcheck.finish(len(wrong) <= ALLOWED_WRONG,
                  f"found {found} of {n}, {n - ALLOWED_WRONG} needed; {first[0]} {first[1]} is "
                  f"{data[first[0]][first[1]] if wrong else ''!r}, expected {WANT[first[0]][first[1]] if wrong else ''!r}",
@@ -257,14 +265,18 @@ def main():
     pairs = [f"{s}@{c}" for s, cs in DEPLOY.items() for c in cs]
     want = {p: resolve(*p.split("@")) for p in pairs}
     n = len(pairs) * len(KEYS)
-    write(HERE / "check.py", CHECK % dict(t=len(pairs), n=n, want=want, keys=KEYS))
+    var = lambda **off: {p: resolve(*p.split("@"), dict(ALL, **off)) for p in pairs}  # noqa: E731
+    # The rules that so few values turn on that an answer without one is inside the check's tolerance.
+    skipped = {"a-service-s-file-changes-a-pinned-key": ("a pin at step 7", var(service_pins=False))}
+    turned = {rule: {(p, k): got[p][k] for p in want for k in KEYS if got[p][k] != want[p][k]} for rule, got in skipped.values()}
+    assert all(1 <= len(given) <= 2 for given in turned.values()), turned
+    write(HERE / "check.py", CHECK % dict(t=len(pairs), n=n, want=want, keys=KEYS, skipped=turned))
     put_json(HERE / "solution" / "EFFECTIVE.json", want)
     put_json(HERE / "right" / "pairs-in-another-order" / "EFFECTIVE.json", dict(reversed(list(want.items()))))
     near = json.loads(json.dumps(want))
     near[pairs[0]]["max_retries"] += 1
     near[pairs[3]]["pool_size"] += 1
     put_json(HERE / "right" / "two-values-wrong" / "EFFECTIVE.json", near)
-    var = lambda **off: {p: resolve(*p.split("@"), dict(ALL, **off)) for p in pairs}  # noqa: E731
     wrongs = {
         "tier-presets-skipped": var(tier=False),
         "region-files-skipped": var(region=False),
@@ -278,12 +290,16 @@ def main():
         "rollouts-skipped": var(rollouts=False),
         "computed-values-worked-out-where-written": var(late=False),
         "caps-ignored": var(caps=False),
+        "service-files-ignored": var(service_file=False),
     }
     for name, got in wrongs.items():
         bad = sum(got[p][k] != want[p][k] for p in want for k in KEYS)
         assert bad >= 3, (name, bad)
         put_json(HERE / "wrong" / name / "EFFECTIVE.json", got)
         write(HERE / "wrong" / name / "expect.txt", f"found {n - bad} of {n}\n")
+    for name, (rule, got) in skipped.items():
+        put_json(HERE / "wrong" / name / "EFFECTIVE.json", got)
+        write(HERE / "wrong" / name / "expect.txt", f"{rule} was not applied\n")
     put_json(HERE / "wrong" / "a-pair-left-out" / "EFFECTIVE.json", {p: v for p, v in want.items() if p != pairs[4]})
     write(HERE / "wrong" / "a-pair-left-out" / "expect.txt", "must map each pair\n")
     put_json(HERE / "wrong" / "values-as-text" / "EFFECTIVE.json", {p: {k: str(x) for k, x in v.items()} for p, v in want.items()})

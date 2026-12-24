@@ -3,7 +3,6 @@
 Run `python3 generate.py` from anywhere; it replaces those. The facts are in FACTS below: each answer is settled by a
 chain of documents in which a later one overrides an earlier one. check.py holds the answer as a literal.
 """
-import json
 import sys
 from pathlib import Path
 
@@ -13,7 +12,6 @@ from depthgen import bullets, prose, put_json, reset  # noqa: E402
 from fixturegen import Rng, write  # noqa: E402
 
 FORBID = ["batch", "python", "legacy", "tls", "ssl", "certificate", "proxy", "credential"]
-FLOOR = 4300
 CLS = ("Producer", "Consumer", "Admin", "Topic", "Stream", "Cursor")
 
 VERSIONS = ["3.0.0", "3.1.0", "3.2.0", "3.3.0", "3.4.0", "3.5.0", "3.6.0", "3.6.1", "3.7.0", "3.7.1", "3.8.0", "3.9.0"]
@@ -119,9 +117,9 @@ FAQ = """# Questions
 """
 
 
-def render(rng, title, parts, floor=FLOOR):
+def render(rng, title, parts):
     text = "\n\n".join([f"# {title}"] + parts)
-    while len(text) < floor:
+    while len(text) < 4300:
         text += "\n\n" + prose(rng, 700, FORBID)
     return text.rstrip() + "\n"
 
@@ -190,7 +188,7 @@ def version(value):
 def source(value):
     if not isinstance(value, str):
         return None
-    path = re.sub(r"(?:#L?\\d+|:\\d+)$", "", value.strip().replace("\\\\", "/"))
+    path = re.sub(r"(?:#.*|:L?\\d[\\dL:,-]*)$", "", value.strip().replace("\\\\", "/"))
     tail = path[path.find("docs/"):] if "docs/" in path else "docs/" + path.lstrip("./")
     return tail if (SHIPPED / tail).is_file() else None
 
@@ -232,13 +230,14 @@ def main():
              answer(min_python="v3.9.0", legacy_auth_removal="4.0", safe_since="v3.8"))
     put_json(right / "paths-with-anchors-and-dot-slash" / "RESEARCH.json",
              answer(sources=["./docs/errata.md#L3", "docs/changelog/3.7.1.md:4", "decisions/ADR-016.md",
-                             "docs/changelog/3.8.0.md", "docs/changelog/3.9.0.md", "docs/security/SA-2026-04.md"]))
+                             "docs/changelog/3.8.0.md:5-9", "docs/changelog/3.9.0.md#planned-removals",
+                             "docs/security/SA-2026-04.md#L5-L9"]))
     put_json(right / "every-settling-file-and-more" / "RESEARCH.json",
              answer(sources=GOOD_SOURCES + ["docs/decisions/ADR-013.md", "docs/security/SA-2026-02.md",
                                             "docs/changelog/3.6.0.md"]))
 
-    def wrong(name, data, expect, file="RESEARCH.json"):
-        put_json(HERE / "wrong" / name / file, data)
+    def wrong(name, data, expect):
+        put_json(HERE / "wrong" / name / "RESEARCH.json", data)
         write(HERE / "wrong" / name / "expect.txt", expect + "\n")
 
     wrong("batch-from-the-3-3-0-notes", answer(batch_default=250), "batch_default is 250")

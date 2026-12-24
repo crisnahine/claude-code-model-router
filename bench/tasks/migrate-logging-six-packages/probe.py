@@ -40,6 +40,12 @@ if out["error"] is None:
             result = {"returns": None, "error": f"{type(e).__name__}: {e}"[:200]}
         result["events"] = list(seen)
         out["results"].append(result)
+    try:  # the tests' fake, given the calls the dispatcher makes
+        fake = importlib.import_module("notify.testing").RecordingLog()
+        importlib.import_module("notify.dispatch").Dispatcher(log=fake).deliver(payload["messages"])
+        out["fake"] = [fake.count(), fake.severe()] + [bool(fake.mentions(text)) for text in payload["texts"]]
+    except BaseException as e:
+        out["fake"] = f"{type(e).__name__}: {e}"[:200]
 # Written to the file descriptor and followed by _exit, so nothing the task code left behind can add a later line.
 os.write(1, ("\n" + json.dumps(out) + "\n").encode())
 os._exit(0)

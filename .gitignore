@@ -1,10 +1,8 @@
 __pycache__/
-*.pyc
 plugins/model-router/evals/results/
 .DS_Store
 site/assets/
 bench/results/**/transcripts/
+bench/results/**/*.lock
 .claude/settings.local.json
 .claude/worktrees/
-.pytest_cache/
-node_modules/
