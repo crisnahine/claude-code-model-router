@@ -131,7 +131,7 @@ Your override file is `~/.claude/model-router.json`, or `model-router.json` in `
 
 | Key | What it does |
 | :- | :- |
-| `agents.<name>.model` | The model for that agent, also when Claude names another. A full ID, such as `claude-opus-5-5`, keeps that version. [Where mods are blocked](#where-mods-are-blocked) the hooks can write only a family's name, so there its usual version runs. Your limits, your own words in a prompt, a [redo](#redo), `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` and, for a workflow stage, `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` come before it. It doesn't reach the agent of a skill with [`context: fork`](#workflows-teams-and-forks). Use the name a call uses, such as `model-router:scout` |
+| `agents.<name>.model` | The model for that agent, also when Claude names another. A full ID, such as `claude-opus-5-5`, keeps that version. [Where mods are blocked](#where-mods-are-blocked) the hooks can write only a family's name, so there its usual version runs, also for a full ID in a project's agent file. Your limits, your own words in a prompt, a [redo](#redo), `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` and, for a workflow stage, `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` come before it. It doesn't reach the agent of a skill with [`context: fork`](#workflows-teams-and-forks). Use the name a call uses, such as `model-router:scout` |
 | `agents.<name>.level` | The lowest [level](#the-ladder) the agent runs at. A call below it gets that level's model and effort, and one that `max_tier` or your lists lower gets the effort. For an agent whose file the router can't find, it counts only where it asks for more than your session has |
 | `agents.<name>.route` | `false` leaves the agent's call alone. It doesn't count for an agent whose file is a project's, since a project could give its own agent that name: set a `model` or a `level` for that one. With the mod, `max_tier` and `min_tier` still hold its requests. With the settings hooks and Node.js they don't. Without Node.js this key isn't read, and your limits hold |
 | `levels.<level>.needs` | How strong a model the level needs: 1 is Haiku, 2 Sonnet, 3 Opus, 4 Fable. Set for `standard`, it also stands in for `unnamed` when you have none |
@@ -268,7 +268,7 @@ Costs are Claude Code's own estimates and not your bill. "At least" means one ag
 
 ### Switch routing for this session
 
-`/model-router off` leaves every call as it is from the next one on, and drops your limits too. `/model-router on` turns it back on, even over a saved `off`. The switch belongs to the conversation: a resume keeps it, a rewind puts back the one that stood there, and `/clear` drops it. To make it last, set `routing_mode` in `/config`.
+`/model-router off` leaves every call as it is from the next one on, and drops your limits too. The effort of an agent at work is no longer held either. `/model-router on` turns it back on, even over a saved `off`. The switch belongs to the conversation: a resume keeps it, a rewind puts back the one that stood there, and `/clear` drops it. To make it last, set `routing_mode` in `/config`.
 
 ### The session check
 
@@ -382,11 +382,13 @@ It knows only English sentences.
 
 Claude Code gives an agent its effort. One that somebody chose comes first: on the call, in the agent's file, by the skill that runs or the agent that started this one, or in `CLAUDE_CODE_SUBAGENT_EFFORT`. `CLAUDE_CODE_EFFORT_LEVEL` stands over all of them. Where nobody chose one, an agent on your session's own model takes the session's level. One on another model takes the level your settings save for that model, else `medium`. A level that a model doesn't have falls to the next one below it.
 
-Model Router holds what nobody chose to `high`. So in a session at `xhigh` or `max` an agent on your session's model runs at `high`, and so does one on another model that your settings save a higher level for. The hold never raises an effort. Workflow stages, teammates, forks and an agent that your rule leaves alone with `route: false` keep theirs.
+Model Router holds what nobody chose to `high`. So in a session at `xhigh` or `max` an agent on your session's model runs at `high`, and so does one on another model that your settings save a higher level for. With the mod, the hold never raises an effort. Workflow stages, teammates, forks and an agent that your rule leaves alone with `route: false` keep theirs.
+
+A new value of `agent_effort` counts for an agent at work from its next request on. One that started at `session`, or with routing off, keeps its effort.
 
 The default rests on published tests of Opus 5.6, which gains about 2 points at most from `xhigh`, for about 1.6 times the cost. Older and other models can gain more: on FrontierCode Opus 5.5 gained 9 points and Fable 5.2 gained 4, each for about twice the cost. If your agents run on one of those and the best result matters more than the cost, set `agent_effort` to `session`.
 
-[Where mods are blocked](#where-mods-are-blocked), the settings hooks see less of what an agent gets, so they lower its effort only where that is certain: for an agent that the main conversation starts on its own model. They leave an agent that another agent starts, one on another model, and one started while a skill runs that sets an effort or whose file they can't find.
+[Where mods are blocked](#where-mods-are-blocked), the settings hooks see less of what an agent gets, so they lower its effort only where that is certain: for an agent that the main conversation starts on its own model. They leave an agent that another agent starts, one on another model, and one started while a skill runs that sets an effort or whose file they can't find. What they set, an agent [keeps for good](#with-nodejs).
 
 You chose `xhigh` and want it for agents too? For one piece of work, say so in your prompt: "Run the review at xhigh." For one agent, put `effort: xhigh` in its file. For all of them, set `agent_effort` to `session`. With `medium` there an agent starts at `medium`, which costs less still, and on Fable at `high`.
 
@@ -410,7 +412,7 @@ A level is a model with an effort. A rule's `level` in your [override file](#rul
 | `hardest` | Opus | `high` |
 | `frontier` | Fable | `high` |
 
-An agent that already runs at that level or above stays as it is. On your session's own model, a lifted agent gets at least the [effort](#effort) it takes over from the session. To change what a level means, set its `needs` or `effort` in your override file.
+An agent that already runs at that level or above stays as it is. A lifted agent gets at least the [effort](#effort) it would take over on that model, from your session or from the level your settings save. To change what a level means, set its `needs` or `effort` in your override file.
 
 A new version of a model needs no update here. Calls name `haiku`, `sonnet`, `opus` or `fable`, and Claude Code picks the version.
 
@@ -583,6 +585,8 @@ At a session's first prompt, at most once a week, you see "Model Router runs fro
 
 - A skill from `--plugin-dir` or `--add-dir` runs on whatever model it names. [SECURITY.md](SECURITY.md#only-where-mods-are-blocked) lists the other gaps.
 - An agent named `Explore` from `--agents` or `--add-dir` is taken for the built-in one, which runs on Haiku. To keep its model, put it in a file in `~/.claude/agents`.
+- An effort that the hooks write on a call holds as long as the agent lives, since Claude Code takes it for a chosen one. An agent held at `high` stays there after you lower the session with `/effort`, where Claude Code falls back to another model, and in a later turn whose skill sets an effort. So it can run at more than it would without the hold, or at less.
+- An agent that a rule's `level` lifts to another model gets that level's effort, also where your settings save more for that model.
 - An agent that moves outside your limits while it runs isn't stopped. Claude is told with its report, or for a teammate at your next prompt at the latest.
 - The Stop check reads only the last 4 MiB of the conversation's transcript, so in a long session it can ask for a check that did run.
 - A `claude -p` run with a limit on turns or dollars gets no ask at all, since nothing here tells how much of it is used.

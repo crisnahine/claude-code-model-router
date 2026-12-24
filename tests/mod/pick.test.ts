@@ -1111,10 +1111,25 @@ test('a redo runs at no less than the effort its call or its agent\'s file names
   assert.equal(runs({ effort: 'high', mine: { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1', CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet' } }, { description: REDO, effort: 'max', last: { level: 'standard', model: 'sonnet', effort: 'medium' } }), 'sonnet max', 'where a setting pins the model too')
 })
 
+test('a redo of an agent whose call or file names an effort takes none over from the session: it gets one step more, and never less than is named', () => {
+  const rows: [string, Ask, string, string][] = [
+    ['its file, from Sonnet', { agent: 'mine', file: { model: 'sonnet', effort: 'medium' } }, 'sonnet medium', 'opus'],
+    ['then on the session\'s model', { agent: 'mine', file: { model: 'sonnet', effort: 'medium' } }, 'opus medium', 'opus high'],
+    ['and once more', { agent: 'mine', file: { model: 'sonnet', effort: 'medium' } }, 'opus high', 'opus xhigh'],
+    ['its call', { effort: 'low' }, 'opus low', 'opus medium'],
+    ['where nothing names one, the step is from what it took over', {}, 'opus high', 'opus xhigh'],
+  ]
+  for (const [what, ask, last, want] of rows) {
+    const [model, effort] = last.split(' ') as [string, string]
+    assert.equal(runs({ effort: 'max' }, { description: REDO, last: { level: 'complex', model, effort }, ...ask }), want, what)
+  }
+})
+
 test('a nested call isn\'t held to the effort of the main conversation, though its own runs on the same model', () => {
   const redo: Ask = { agent: 'mine', file: { effort: 'medium' }, description: REDO, last: { level: 'complex', model: 'opus', effort: 'high' } }
-  assert.equal(runs({ effort: 'max' }, redo), 'opus max', 'one the main conversation makes')
-  assert.equal(runs({ effort: 'max' }, { ...redo, file: {} }), 'opus xhigh', 'which takes over no more than high where nobody chose its effort')
+  assert.equal(runs({ effort: 'max' }, redo), 'opus xhigh', 'nor is one the main conversation makes, whose agent\'s file names one')
+  const lifted: Machine = { effort: 'xhigh', options: { agent_effort: 'session' }, own: { agents: { mine: { level: 'complex' } } } }
+  assert.deepEqual([runs(lifted, { agent: 'mine', model: 'haiku' }), runs({ ...lifted, parent: 'opus' }, { agent: 'mine', model: 'haiku' })], ['opus xhigh', 'opus high'])
   assert.equal(runs({ effort: 'max', parent: 'opus' }, redo), 'opus xhigh')
 })
 

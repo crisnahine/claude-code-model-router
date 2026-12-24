@@ -186,10 +186,10 @@ export function policyText(setup: Setup, about: About, agents: readonly Call[]):
     '', '| A call that names no model, to | Runs on | Effort |', '| :- | :- | :- |',
     ...agents.map(call => {
       const routed = routeCall(setup, call)
-      const { action, model, effort, isStopped, isOpen, isEffortOpen } = endOf(setup, call, routed)
+      const { action, model, effort, isStopped, isOpen, isEffortOpen, isLeast } = endOf(setup, call, routed)
       const own = effort ? null : inFile(setup, call, model)
       const unknown = surelyDecided(reg, routed.facts, setup.settings(), call.toolInput.model)?.ran === SESSION ? "its conversation's model" : AS_IS
-      return `| ${plain(call.agent)} | ${action === 'deny' ? 'refused' : isStopped ? 'stopped at its first request' : model ?? (isOpen ? OPEN : unknown)} | ${effort ?? own?.effort ?? (isEffortOpen || (isOpen && !model) ? OPEN : AS_IS)}${own?.held ? ` (${own.held})` : ''} |`
+      return `| ${plain(call.agent)} | ${action === 'deny' ? 'refused' : isStopped ? 'stopped at its first request' : model ?? (isOpen ? OPEN : unknown)} | ${effort && isLeast ? `${effort} at least` : effort ?? own?.effort ?? (isEffortOpen || (isOpen && !model) ? OPEN : AS_IS)}${own?.held ? ` (${own.held})` : ''} |`
     }),
     ...(isOn ? ['', "| A rule's level | Lifts a call to | At least at |", '| :- | :- | :- |', ...LEVELS.map(level => {
       const { model, effort, held } = atLevel(setup, level)
@@ -238,7 +238,7 @@ export function explainText(setup: Setup, call: Call): string {
     action === 'deny' ? `The router refuses this call of \`${agent}\`, so the agent doesn't start.`
       : end.isStopped ? `\`${agent}\` starts and is stopped before its first request.${does}`
       : end.isOpen && !model ? `Nothing here tells yet what \`${agent}\` runs on${end.isEffortOpen ? ', nor at what effort' : ''}.`
-      : `\`${agent}\` runs on ${model ? `**${model}**` : 'a model nothing here can tell'}, ${effort ? `at **${effort}** effort` : end.isEffortOpen ? 'at an effort nothing here can tell' : effortText(setup, call, model)}.${does}`,
+      : `\`${agent}\` runs on ${model ? `**${model}**` : 'a model nothing here can tell'}, ${effort ? `at **${effort}** effort${end.isLeast ? ' at least' : ''}` : end.isEffortOpen ? 'at an effort nothing here can tell' : effortText(setup, call, model)}.${does}`,
     `Why: ${reason}`,
     ...(mode === 'auto' ? [`Models in use: ${usable.join(', ') || none}.`] : cap || floor ? [NO_LIMITS] : []),
   ].join('\n')

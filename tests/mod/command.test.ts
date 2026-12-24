@@ -87,6 +87,67 @@ test('an effort or a model the person changes shows at once, in the answer and i
   assert.deepEqual(await says(), ['low', true])
 })
 
+test('explain and the policy go by the effort the next agent takes over, and not by the last request once another was set', async () => {
+  const s = await play({ effort: 'xhigh' })
+  const run = async (args: string): Promise<string> => (await s.fire('command.run', { command: 'model-router', args })).text
+  const says = async (): Promise<unknown[]> => {
+    const { effort, reason } = JSON.parse(await run('explain --json'))
+    const [, shown] = / at (\w+) effort/.exec(await run(''))!
+    return [effort, /not at the session's (\w+)|runs at (\w+ at most)/.exec(reason)?.slice(1).find(Boolean) ?? null, /\n\| general-purpose \| opus \| ([^|]*) \|/.exec(await run('policy'))![1], shown]
+  }
+  const sets = async (args: string): Promise<void> => { await s.fire('command.run', { command: 'effort', args }); s.engine.effort = args }
+  const next = async (): Promise<unknown> => { let ran; await s.turn(async () => { ran = (await s.agent({})).steps[0]!.effort }); return ran }
+  const asSet = 'as Claude Code sets it'
+  assert.equal(await next(), 'high')
+  assert.deepEqual(await says(), ['high', 'xhigh', 'high', 'xhigh'])
+  await sets('medium')
+  assert.deepEqual([await says(), await next()], [[null, null, asSet, 'medium'], 'medium'])
+  await sets('max')
+  assert.deepEqual([await says(), await next()], [['high', 'max', 'high', 'max'], 'high'])
+  // The turn of a skill leaves the session's own effort as it was.
+  const skilled = async (own: string, during = async () => {}): Promise<void> => {
+    await s.loads('deep', { effort: 'max' })
+    s.engine.effort = 'max'
+    await s.turn(during, { text: s.typed('deep') })
+    s.engine.effort = own
+  }
+  await s.fire('command.run', { command: 'effort', args: 'auto' })
+  s.engine.effort = 'low' // as a flag sets it, which nothing here sees
+  await next()
+  await skilled('low')
+  assert.deepEqual([await says(), await next()], [[null, null, asSet, 'low'], 'low'])
+  await skilled('xhigh', async () => { await s.fire('command.run', { command: 'effort', args: 'xhigh' }); await s.step({ effort: 'max' }) })
+  assert.deepEqual([await says(), await next()], [['high', 'xhigh', 'high', 'xhigh'], 'high'], 'unless another was set in it')
+  // One of Claude Code's own that tells nothing, or a settings file that somebody edited: which of the two isn't known.
+  s.engine.effort = 'xhigh'
+  await s.fire('command.run', { command: 'effort', args: 'auto' })
+  await next()
+  s.engine.effort = 'max'
+  await s.turn()
+  assert.deepEqual((await says()).slice(0, 3), [null, 'high at most', asSet])
+  assert.deepEqual([await next(), (await says()).slice(0, 2)], ['high', ['high', 'max']])
+  // A terminal's logo names the effort anew, also one that the slider of /effort set.
+  const terminal = await play({ effort: 'medium', isInteractive: true })
+  const logo = (effort: string) => terminal.fire('ui.render', { component: 'Welcome', props: { model: `Opus 5.6 with ${effort} effort`, agent: null, isLive: true } })
+  const reason = async (): Promise<string> => JSON.parse((await terminal.fire('command.run', { command: 'model-router', args: 'explain --json' })).text).reason
+  await terminal.turn()
+  await terminal.fire('command.run', { command: 'effort', args: 'max' })
+  assert.match(await reason(), /not at the session's max/)
+  await logo('low')
+  assert.doesNotMatch(await reason(), /effort/)
+  await terminal.step({ effort: 'low' })
+  await terminal.loads('deep', { effort: 'max' })
+  await terminal.turn(async () => { await logo('xhigh'); await terminal.step({ effort: 'max' }) }, { text: terminal.typed('deep') })
+  assert.match(await reason(), /not at the session's xhigh/)
+  // A level that a flag may stand over tells nothing for sure, and neither does one for an older version, which may not have it.
+  const fresh = await play({ settings: { user: { modelSettings: { opus: { effortLevel: 'low' } } } } })
+  assert.match((await fresh.fire('command.run', { command: 'model-router', args: 'explain' })).text, /; where nobody chose its effort, it runs at high at most, /)
+  const older = await play({ model: 'claude-opus-4-8', effort: 'medium', isInteractive: true })
+  await older.turn()
+  await older.fire('command.run', { command: 'effort', args: 'xhigh' })
+  assert.match((await older.fire('command.run', { command: 'model-router', args: 'explain' })).text, /; where nobody chose its effort, it runs at high at most, /)
+})
+
 test('on and off switch this session, kept with the conversation, and say whether it lasts', async () => {
   const { $, live, desk, run } = session()
   assert.deepEqual(await runCommand($, live, desk, 'OFF'), { text: 'Routing is off for this session. To keep it off, set Routing mode in /config.', isSwitched: true })

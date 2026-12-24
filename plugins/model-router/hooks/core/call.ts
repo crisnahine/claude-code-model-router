@@ -3,7 +3,7 @@ import { blind, isFork, meantBy, runsAs, runsAt, sendsNone, SESSION, surelyDecid
 import type { Meant } from './claude'
 import { bare, compare, escaped, familyIn, version } from './ids'
 import { above, capped, DEFAULT_EFFORT, highest, isEffort, parseLevel } from './levels'
-import { bounds } from './limits'
+import { bounds, VARIABLE } from './limits'
 import { MODES } from './lists'
 import type { Lists } from './lists'
 import type { Registry } from './registry'
@@ -222,10 +222,24 @@ function effortAt(setup: Setup, facts: Facts, effort: string | null, model: stri
   return runsAt(effort, facts, facts.definition, setup.settings()) ?? (model && model === facts.parent ? facts.sessionEffort : null)
 }
 
+/** Whether the exact model the router keeps runs with nothing written, on the settings hooks' path, which can write only an alias: the call names it,
+ *  or with no limits set the agent's own file or the person's variable does. */
+export function runsUnwritten(setup: Setup, { toolInput, definition, projectPins }: Facts, decision: Decision): boolean {
+  const { cap, floor, subagentModel } = setup.input.options
+  const sent = exactId(setup, decision)
+  if (!sent || !decision.model || blind(definition)) return false
+  if (toolInput.model) return toolInput.model === sent
+  const own = definition?.model === sent && definition.source !== 'project'
+  const theirs = sent === subagentModel && !!definition && !definition.model && !definition.inherits && !projectPins.has(VARIABLE)
+  return !cap && !floor && (own || theirs)
+}
+
 /** Whether an agent that goes out as decided surely runs the very version its conversation runs, whose effort it then takes. An alias of that family
  *  does on the call and in the agent's file. In a variable it goes by its pin, so there only the same ID tells. */
-function isOnOwn(setup: Setup, facts: Facts, { action, model, version: id, noModel }: Decision): boolean {
-  const { reg, input: { parent } } = setup
+function isOnOwn(setup: Setup, facts: Facts, decision: Decision): boolean {
+  const { reg, input: { parent, isAliasOnly } } = setup
+  const { action, model, version, noModel } = decision
+  const id = isAliasOnly && !runsUnwritten(setup, facts, decision) ? null : version
   const goes = noModel ? null : action === 'rewrite' && model ? id ?? model : facts.toolInput.model
   const { name, ran } = surelyDecided(reg, facts, setup.settings(), goes) ?? { name: '', ran: '' }
   if (name === SESSION) return true
@@ -246,15 +260,29 @@ function decidedFor(setup: Setup, facts: Facts): Decision {
   return { ...out, effort: most!, isHeld: true, reason: `${out.reason}; nobody chose its effort, so it runs at ${most}, the most that the option agent_effort allows, and not at the session's ${facts.sessionEffort}` }
 }
 
-/** The effort the agent is held to where nobody chose one, for a dry run that can't tell whether it is: the session's level and whose file the agent
- *  is show with the first request, and the level of another model or version in the agent's own. Null where that is known. */
+/** The most effort the agent may take over on `model` as far as a dry run can tell, and what it is held to there: the session's level and whose file
+ *  the agent is show with the first request, and the level of another model or version in the agent's own. */
+function mayTake(setup: Setup, call: Call, facts: Facts, model: string): { level: string | null; most: string | undefined } {
+  const definition = call.definition?.isLost ? { ...call.definition, unread: false } : call.definition
+  const level = model === facts.parent && !facts.isOtherVersion ? facts.sessionEffort ?? 'max' : setup.lists.savedEffort(model, null)
+  return { most: takesOf(setup, { ...call, isUnchosen: !call.turnEffort }, definition).get(model), level: call.turnEffort ?? level }
+}
+
+/** The effort the agent is held to where nobody chose one, for a dry run that can't tell whether it is. Null where that is known. */
 export function mayHold(setup: Setup, call: Call, { facts, decision: { action, model: picked, was, effort } }: Routed): string | null {
   const model = picked ?? was
   if (!model || effort || action === 'deny') return null
-  const definition = call.definition?.isLost ? { ...call.definition, unread: false } : call.definition
-  const most = takesOf(setup, { ...call, isUnchosen: !call.turnEffort }, definition).get(model)
-  const level = model === facts.parent ? facts.sessionEffort ?? 'max' : setup.lists.savedEffort(model, null)
+  const { level, most } = mayTake(setup, call, facts, model)
   return most && above(level, most) && !above(most, facts.effortCaps.get(model)) ? most : null
+}
+
+/** The most that an agent may run at which a rule's level gives an effort: that is the least, and what it takes over there may be more. Null where it
+ *  isn't, and on the settings hooks' path, where the call names the effort. */
+export function mayRise(setup: Setup, call: Call, { facts, decision: { model, effort, isFloor } }: Routed): string | null {
+  if (!model || !isFloor || setup.input.isAliasOnly) return null
+  const { level, most } = mayTake(setup, call, facts, model)
+  const [top] = capped(most && above(level, most) ? most : level, facts.effortCaps.get(model), facts.effortLock)
+  return above(top, effort) ? top : null
 }
 
 /** What the call would run at without its mark, null where it is refused; a marked redo with no finished run on record redoes that run. `isOwn`: on

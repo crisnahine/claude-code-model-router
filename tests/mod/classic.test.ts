@@ -1555,6 +1555,15 @@ test('an agent takes over at most high where it is certain that nobody chose its
   const m = machine({ files })
   assert.deepEqual([await effortAt(m), await effortAt(m, { subagent_type: 'ninety' }), await effortAt(m, { subagent_type: 'older' }), await effortAt(m, { model: 'claude-opus-5-5' }), await effortAt(m, {}, { agent_id: 'a1' })],
     ['high', 'as it came', 'as it came', 'as it came', 'as it came'])
+  // The hooks write an alias in place of another version that a project's file or a rule names, so the agent runs on the session's own after all.
+  const older = '---\nname: older\ndescription: x\nmodel: claude-opus-5-5\n---\n'
+  const goes = async (made: Parameters<typeof machine>[0], toolInput: Dict = { subagent_type: 'older' }) => {
+    const { model, effort } = (await machine(made).agent(toolInput, over))?.hookSpecificOutput.updatedInput ?? {}
+    return `${model} ${effort}`
+  }
+  const rule = (model: string) => ({ files: { 'home/.claude/model-router.json': { agents: { 'general-purpose': { model } } } } })
+  assert.deepEqual([await goes({ files: { 'repo/.claude/agents/older.md': older } }), await goes({ files, options: { max_tier: 'opus' } }), await goes(rule('claude-opus-5-5'), {})], ['opus high', 'opus high', 'opus high'])
+  assert.deepEqual([await goes(rule('claude-sonnet-5-5'), {}), await goes({ files: { 'repo/.claude/agents/older.md': older }, options: { agent_effort: 'session' } })], ['sonnet undefined', 'opus undefined'])
   assert.equal(await effortAt(m, {}, { effort: undefined }), 'as it came', 'a hook that names no effort, since the last one seen may be old')
   await m.send('opened', { source: 'resume' })
   assert.deepEqual([await effortAt(m, { model: 'opus' }, { model: undefined }), await effortAt(m, { model: 'opus' })], ['as it came', 'high'], 'a resumed session, before a hook names its model')

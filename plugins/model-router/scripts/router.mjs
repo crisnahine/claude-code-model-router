@@ -312,7 +312,7 @@ function effortOn(effort, model, facts) {
   const { toolInput, definition, sessionEffort, effortCaps, effortLock } = facts;
   const named2 = [toolInput.effort, definition?.effort].find(given) ?? null;
   if (!isEffort(effort) || named2 !== null && !isEffort(named2)) return [null, ""];
-  const own2 = takenOver(facts, model);
+  const own2 = named2 === null ? takenOver(facts, model) : null;
   const [least, why] = above(named2, own2 ?? effort) ? [named2, `the ${named2} that ${toolInput.effort ? "the call" : "the agent's file"} names`] : [own2, `at least ${own2 === sessionEffort ? `the session's ${own2}` : `the ${own2} it takes over from the session`} on its own model`];
   const isLifted = isEffort(least) && above(least, effort);
   const [final, held2] = capped(isLifted ? least : effort, effortCaps.get(model ?? ""), effortLock);
@@ -1488,8 +1488,19 @@ function asksMore(reg, { effortCaps, effortLock }, named2, earlier) {
 function effortAt(setup, facts, effort, model) {
   return runsAt(effort, facts, facts.definition, setup.settings()) ?? (model && model === facts.parent ? facts.sessionEffort : null);
 }
-function isOnOwn(setup, facts, { action, model, version: id, noModel: noModel2 }) {
-  const { reg, input: { parent } } = setup;
+function runsUnwritten(setup, { toolInput, definition, projectPins }, decision) {
+  const { cap, floor, subagentModel } = setup.input.options;
+  const sent = exactId(setup, decision);
+  if (!sent || !decision.model || blind(definition)) return false;
+  if (toolInput.model) return toolInput.model === sent;
+  const own2 = definition?.model === sent && definition.source !== "project";
+  const theirs = sent === subagentModel && !!definition && !definition.model && !definition.inherits && !projectPins.has(VARIABLE);
+  return !cap && !floor && (own2 || theirs);
+}
+function isOnOwn(setup, facts, decision) {
+  const { reg, input: { parent, isAliasOnly } } = setup;
+  const { action, model, version: version2, noModel: noModel2 } = decision;
+  const id = isAliasOnly && !runsUnwritten(setup, facts, decision) ? null : version2;
   const goes = noModel2 ? null : action === "rewrite" && model ? id ?? model : facts.toolInput.model;
   const { name, ran: ran2 } = surelyDecided(reg, facts, setup.settings(), goes) ?? { name: "", ran: "" };
   if (name === SESSION) return true;
@@ -1506,13 +1517,22 @@ function decidedFor(setup, facts) {
   if (!isMore || out.effort || out.action === "deny" || !isOnOwn(setup, facts, out)) return out;
   return { ...out, effort: most, isHeld: true, reason: `${out.reason}; nobody chose its effort, so it runs at ${most}, the most that the option agent_effort allows, and not at the session's ${facts.sessionEffort}` };
 }
+function mayTake(setup, call, facts, model) {
+  const definition = call.definition?.isLost ? { ...call.definition, unread: false } : call.definition;
+  const level = model === facts.parent && !facts.isOtherVersion ? facts.sessionEffort ?? "max" : setup.lists.savedEffort(model, null);
+  return { most: takesOf(setup, { ...call, isUnchosen: !call.turnEffort }, definition).get(model), level: call.turnEffort ?? level };
+}
 function mayHold(setup, call, { facts, decision: { action, model: picked, was, effort } }) {
   const model = picked ?? was;
   if (!model || effort || action === "deny") return null;
-  const definition = call.definition?.isLost ? { ...call.definition, unread: false } : call.definition;
-  const most = takesOf(setup, { ...call, isUnchosen: !call.turnEffort }, definition).get(model);
-  const level = model === facts.parent ? facts.sessionEffort ?? "max" : setup.lists.savedEffort(model, null);
+  const { level, most } = mayTake(setup, call, facts, model);
   return most && above(level, most) && !above(most, facts.effortCaps.get(model)) ? most : null;
+}
+function mayRise(setup, call, { facts, decision: { model, effort, isFloor } }) {
+  if (!model || !isFloor || setup.input.isAliasOnly) return null;
+  const { level, most } = mayTake(setup, call, facts, model);
+  const [top] = capped(most && above(level, most) ? most : level, facts.effortCaps.get(model), facts.effortLock);
+  return above(top, effort) ? top : null;
 }
 function unmarkedRun(setup, facts) {
   const plain3 = decidedFor(setup, facts);
@@ -3659,20 +3679,11 @@ async function callOf(hook, found, toolInput) {
     last: lastRun(found.session.book.runs, taskOf(agent, toolInput), hook.now)
   };
 }
-function runsUnwritten(setup, { facts, decision, sent }) {
-  const { toolInput, definition } = facts;
-  const { cap, floor, subagentModel } = setup.input.options;
-  if (!sent || !decision.model || sent !== decision.version || blind(definition)) return false;
-  if (toolInput.model) return toolInput.model === sent;
-  const own2 = definition?.model === sent && definition.source !== "project";
-  const theirs = sent === subagentModel && !!definition && !definition.model && !definition.inherits && !facts.projectPins.has(VARIABLE);
-  return !cap && !floor && (own2 || theirs);
-}
 function rewritten(setup, routed3) {
   const { decision, answer: answer2, facts: { toolInput } } = routed3;
   if (!answer2 || answer2.deny !== void 0) return null;
   const { model, ...rest } = toolInput;
-  const next = answer2.dropModel ? rest : decision.action === "rewrite" && decision.model && !runsUnwritten(setup, routed3) ? { ...toolInput, model: decision.model } : { ...toolInput };
+  const next = answer2.dropModel ? rest : decision.action === "rewrite" && decision.model && !runsUnwritten(setup, routed3.facts, decision) ? { ...toolInput, model: decision.model } : { ...toolInput };
   if (answer2.effort) next.effort = answer2.effort;
   return next.model === model && next.effort === toolInput.effort ? null : next;
 }
@@ -4697,17 +4708,18 @@ function sparedRun(setup, call, { facts, decision }, model) {
 function oneEnd(setup, call, routed3) {
   const { decision } = routed3;
   const { action, level, effort } = decision;
-  const [spared, most] = [sparedRun(setup, call, routed3), mayHold(setup, call, routed3)];
+  const [spared, most, top] = [sparedRun(setup, call, routed3), mayHold(setup, call, routed3), mayRise(setup, call, routed3)];
   return {
     action: decision.isHeld ? "rewrite" : action,
     level,
     effort,
     model: action === "deny" ? null : spared ? spared.model : decision.model || decision.was,
-    reason: `${spared?.reason ?? decision.reason}${most ? `; where nobody chose its effort, it runs at ${most} at most, as the option agent_effort says` : ""}`,
+    reason: `${spared?.reason ?? decision.reason}${most ? `; where nobody chose its effort, it runs at ${most} at most, as the option agent_effort says` : ""}${top ? `; where it takes over more there, it runs at that, up to ${top}` : ""}`,
     isChanged: isChanged(decision) || (most ? null : false),
     isStopped: !!spared?.isStopped,
     isOpen: false,
-    isEffortOpen: false
+    isEffortOpen: false,
+    isLeast: !!top
   };
 }
 function endOf(setup, call, routed3) {
@@ -4727,6 +4739,7 @@ function endOf(setup, call, routed3) {
     isStopped: false,
     isOpen: true,
     isEffortOpen: end.effort !== other.effort,
+    isLeast: end.isLeast,
     reason: `your rule's route: false leaves this agent alone unless its file is a project's, and nothing here tells yet whose file it is${cap || floor ? "; your limits hold it either way" : ""}` + (most ? `; a project's runs at ${most} at most where nobody chose its effort` : "")
   };
 }
@@ -4793,10 +4806,10 @@ function policyText(setup, about, agents) {
     "| :- | :- | :- |",
     ...agents.map((call) => {
       const routed3 = routeCall(setup, call);
-      const { action, model, effort, isStopped, isOpen: isOpen2, isEffortOpen } = endOf(setup, call, routed3);
+      const { action, model, effort, isStopped, isOpen: isOpen2, isEffortOpen, isLeast } = endOf(setup, call, routed3);
       const own2 = effort ? null : inFile(setup, call, model);
       const unknown = surelyDecided(reg, routed3.facts, setup.settings(), call.toolInput.model)?.ran === SESSION ? "its conversation's model" : AS_IS;
-      return `| ${plain(call.agent)} | ${action === "deny" ? "refused" : isStopped ? "stopped at its first request" : model ?? (isOpen2 ? OPEN : unknown)} | ${effort ?? own2?.effort ?? (isEffortOpen || isOpen2 && !model ? OPEN : AS_IS)}${own2?.held ? ` (${own2.held})` : ""} |`;
+      return `| ${plain(call.agent)} | ${action === "deny" ? "refused" : isStopped ? "stopped at its first request" : model ?? (isOpen2 ? OPEN : unknown)} | ${effort && isLeast ? `${effort} at least` : effort ?? own2?.effort ?? (isEffortOpen || isOpen2 && !model ? OPEN : AS_IS)}${own2?.held ? ` (${own2.held})` : ""} |`;
     }),
     ...isOn ? ["", "| A rule's level | Lifts a call to | At least at |", "| :- | :- | :- |", ...LEVELS.map((level) => {
       const { model, effort, held: held2 } = atLevel(setup, level);

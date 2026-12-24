@@ -1,10 +1,9 @@
 // An Agent call: its model and effort as it starts, and what its result or its failure shows of the models.
 import { offerAfter, swapped } from '../hooks/core/after'
 import { counted, owed } from '../hooks/core/book'
-import { isChanged, markedRedo, meantOf, routeCall, runOf, taskOf } from '../hooks/core/call'
+import { isChanged, markedRedo, meantOf, routeCall, runOf, runsUnwritten, taskOf } from '../hooks/core/call'
 import type { Call, Routed } from '../hooks/core/call'
-import { blind, isFork } from '../hooks/core/claude'
-import { VARIABLE } from '../hooks/core/limits'
+import { isFork } from '../hooks/core/claude'
 import { ended, failed, isModelError, lastRun, markedAt, marksAt, ran, reported, requested, sentFor, started, switched } from '../hooks/core/records'
 import type { Runs } from '../hooks/core/records'
 import { forkHeld } from '../hooks/core/route'
@@ -28,25 +27,13 @@ async function callOf(hook: Hook, found: Look, toolInput: Dict): Promise<Call> {
     last: lastRun(found.session.book.runs, taskOf(agent, toolInput), hook.now) }
 }
 
-/** Whether the exact model the router keeps runs with nothing written, which only an alias could be: the call names it, or with no limits
- *  set the agent's own file or the person's variable does. */
-function runsUnwritten(setup: Setup, { facts, decision, sent }: Routed): boolean {
-  const { toolInput, definition } = facts
-  const { cap, floor, subagentModel } = setup.input.options
-  if (!sent || !decision.model || sent !== decision.version || blind(definition)) return false
-  if (toolInput.model) return toolInput.model === sent
-  const own = definition?.model === sent && definition.source !== 'project'
-  const theirs = sent === subagentModel && !!definition && !definition.model && !definition.inherits && !facts.projectPins.has(VARIABLE)
-  return !cap && !floor && (own || theirs)
-}
-
 /** The call's input as it goes out, whole since Claude Code takes it in place of the call's own; null where nothing changes. */
 export function rewritten(setup: Setup, routed: Routed): Dict | null {
   const { decision, answer, facts: { toolInput } } = routed
   if (!answer || answer.deny !== undefined) return null
   const { model, ...rest } = toolInput
   const next: Dict = answer.dropModel ? rest
-    : decision.action === 'rewrite' && decision.model && !runsUnwritten(setup, routed) ? { ...toolInput, model: decision.model } : { ...toolInput }
+    : decision.action === 'rewrite' && decision.model && !runsUnwritten(setup, routed.facts, decision) ? { ...toolInput, model: decision.model } : { ...toolInput }
   if (answer.effort) next.effort = answer.effort
   return next.model === model && next.effort === toolInput.effort ? null : next
 }

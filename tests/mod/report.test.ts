@@ -204,12 +204,35 @@ test('an effort held to agent_effort is said in the policy and in a dry run, but
   // Where nothing tells yet whether it is held, that is said, and only there.
   const may = (more: object = {}, options: object = {}, rest: More = {}) => /; where nobody chose its effort, it runs at (\S+) at most, as the option agent_effort says\.\n/.exec(explainText(setup(options, undefined, rest), { ...taken, ...more }))?.[1]
   const file = (more: object) => ({ definition: { source: 'user', name: 'mine', ...more } })
-  const saved = (level: string) => ({ settings: { user: { modelSettings: { sonnet: { effortLevel: level } } } } })
+  const saved = (level: string, model = 'sonnet') => ({ settings: { user: { modelSettings: { [model]: { effortLevel: level } } } } })
   assert.deepEqual([may({ sessionEffort: null }), may({ sessionEffort: null }, { agent_effort: 'medium' }), may({ sessionEffort: 'medium' })], ['high', 'medium', undefined], 'before the first request nothing tells the session\'s')
   assert.deepEqual([may(file({ source: 'project', unread: true, isLost: true })), may(file({ source: 'project', unread: true, isLost: true }), { agent_effort: 'session' }), may(file({ model: 'opus', unread: true })), may(file({ effort: 'low' }))], ['high', undefined, undefined, undefined], 'one with a file nobody can read keeps its effort')
-  assert.deepEqual([may({ toolInput: { model: 'claude-opus-5-5' } }), may({ toolInput: { model: 'sonnet' } }), may({ toolInput: { model: 'sonnet' } }, {}, saved('high')), may({ toolInput: { model: 'sonnet' } }, {}, saved('xhigh'))], ['high', undefined, undefined, 'high'], 'another version or model, by what is saved for it')
+  assert.deepEqual([may({ toolInput: { model: 'claude-opus-5-5' } }), may({ toolInput: { model: 'claude-opus-5-5' } }, {}, saved('xhigh', 'claude-opus-5-5')), may({ toolInput: { model: 'sonnet' } }), may({ toolInput: { model: 'sonnet' } }, {}, saved('high')), may({ toolInput: { model: 'sonnet' } }, {}, saved('xhigh'))], [undefined, 'high', undefined, undefined, 'high'], 'another version or model, by what is saved for it')
   assert.deepEqual([may({ sessionEffort: null, toolInput: { effort: 'max' } }), may({ sessionEffort: null, turnEffort: 'max' }), may({ sessionEffort: null }, { routing_mode: 'off' }), may({ sessionEffort: null }, {}, { settings: { user: { maxEffortLevel: 'medium' } } })], [undefined, undefined, undefined, undefined])
   assert.doesNotMatch(explainText(made, { ...taken, sessionEffort: null }), /The router/)
+})
+
+test('a dry run says that a rule\'s level is the least effort where the agent may take over more, and how much', () => {
+  const at = (more: object = {}, options: object = {}, rest: More = {}, isAliasOnly = false) => {
+    const { input } = setup(options, undefined, { user: { agents: { mine: { level: 'standard' } } }, ...rest })
+    const made = new Setup({ ...input, isAliasOnly })
+    const one = { ...call('mine', { model: 'haiku' }), definition: { source: 'user', name: 'mine' }, sessionEffort: 'medium', isUnchosen: true, ...more }
+    const [text, { effort, action }] = [explainText(made, one), explainData(made, one)]
+    assert.deepEqual([effort, action], ['medium', 'rewrite'])
+    return [/, at \*\*(\w+)\*\* effort( at least)?\. /.exec(text)!.slice(1).join(''), /; where it takes over more there, it runs at that, up to (\w+)\.\n/.exec(text)?.[1]]
+  }
+  const saved = (level: string, more: object = {}) => ({ settings: { user: { modelSettings: { sonnet: { effortLevel: level } }, ...more } } })
+  assert.deepEqual(at(), ['medium', undefined], 'nothing is saved for the model')
+  assert.deepEqual(at({}, {}, saved('low')), ['medium', undefined])
+  assert.deepEqual(at({}, {}, saved('xhigh')), ['medium at least', 'high'])
+  assert.deepEqual(at({}, { agent_effort: 'medium' }, saved('xhigh')), ['medium', undefined])
+  assert.deepEqual(at({}, { agent_effort: 'session' }, saved('xhigh')), ['medium at least', 'xhigh'])
+  assert.deepEqual(at({}, { agent_effort: 'session' }, saved('xhigh', { maxEffortLevel: 'high' })), ['medium at least', 'high'])
+  assert.deepEqual(at({ turnEffort: 'max' }), ['medium at least', 'max'], 'what a skill set for the turn')
+  assert.deepEqual(at({}, {}, saved('xhigh'), true), ['medium', undefined], 'the settings hooks write the effort on the call')
+  const [one, lifted] = [{ ...call('mine'), definition: { source: 'user' as const, model: 'sonnet' } }, { user: { agents: { mine: { level: 'complex' } } } }]
+  assert.match(policyText(setup({}, undefined, lifted), [one]), /\n\| mine \| opus \| high \|\n/)
+  assert.match(policyText(setup({ agent_effort: 'session' }, undefined, lifted), [one]), /\n\| mine \| opus \| high at least \|\n/, 'nothing tells the session\'s effort yet')
 })
 
 test('a dry run for a program names the agent only where its name is plain, and a refused call no model', () => {

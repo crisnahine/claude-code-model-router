@@ -19,7 +19,7 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 
 ### New
 
-- **The option `agent_effort`**: the most effort an agent takes over from your session, or from the level you saved for its model, when nobody chose one for it. `high` is the default. `medium` holds it to `medium`, and on Fable to `high`. `session` holds nothing. It never raises an effort. One that you, a skill, an agent's file, a call or a variable chose stays as it is. Workflow stages, teammates, forks and an agent that your rule leaves alone (`route: false`) keep theirs. Where mods are blocked, it holds only an agent that the main conversation starts on its own model.
+- **The option `agent_effort`**: the most effort an agent takes over from your session, or from the level you saved for its model, when nobody chose one for it. `high` is the default. `medium` holds it to `medium`, and on Fable to `high`. `session` holds nothing. With the mod it never raises an effort. One that you, a skill, an agent's file, a call or a variable chose stays as it is. Workflow stages, teammates, forks and an agent that your rule leaves alone (`route: false`) keep theirs. Where mods are blocked, it holds only an agent that the main conversation starts on its own model, and that agent keeps the effort for good, also after you lower the session's.
 
 ### Changed
 
@@ -33,11 +33,12 @@ It changes which model Claude picks for some work, the effort an agent takes ove
   - After a run on Haiku or Sonnet it goes to your session's model, as before, but in a Fable session to Opus first.
   - After one on Opus it gets more effort, up to `xhigh`, and only then goes to Fable, in a Fable session or where your `max_tier` is `fable`. Before, it went to Fable at once in a Fable session, and from `high` in the other case.
   - In a Sonnet or Haiku session, a run at `medium` or above goes to the next stronger model that your `max_tier` allows.
-- **An agent that a rule's `level` lifts on your session's own model** gets at least the effort it would take over from the session, and no longer all of the session's.
+- **An agent that a rule's `level` lifts** gets at least the effort it would take over on that model. On your session's own that is no longer all of the session's. On another one, a higher level that your settings save for it now counts, up to `agent_effort`.
 - `model-router:scout` is for finding one thing. Its description no longer offers it for every call site.
 
 ### Fixed
 
+- A redo of an agent whose file or call names an effort gets one step more, as the guide says. In a session at `max` it went from `medium` to `max` at once, as `model-router:implementer` did.
 - `/model-router explain` names the model that an agent with `route: false` runs on under `max_tier` or `min_tier`, and the limit that holds it there. It named the model the call asked for, which could be outside the limit. `/model-router policy` and the pane tell the same now ([#49](https://github.com/crisnahine/claude-code-model-router/issues/49)).
 - Before a session's first request, `/model-router explain` no longer says that an agent with `route: false` has a project's file. Nothing tells whose file it is by then, so it says that, and names only what holds either way ([#50](https://github.com/crisnahine/claude-code-model-router/issues/50)).
 

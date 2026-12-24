@@ -23,6 +23,7 @@ export function noteLogo(live: Live, { model, agent, isLive }: { model: string; 
   const [was, named] = [live.logo, / with (\w+) effort$/.exec(model)?.[1]]
   live.logo = isEffort(named) ? named : null
   if (live.logo === was) return false
+  live.own = undefined
   if (live.logo !== live.effort) live.isShown = false
   return true
 }
@@ -36,7 +37,7 @@ function forgetPicks({ loops }: Live): void {
  *  on another model too, and until /effort names another or `auto`. */
 export function noteChange(live: Live, typed = ''): void {
   const effort = typed.trim().toLowerCase()
-  live.isShown = false
+  Object.assign(live, { isShown: false, own: undefined })
   forgetPicks(live)
   if (isEffort(effort) || effort === 'auto') live.typed = isEffort(effort) ? effort : null
 }

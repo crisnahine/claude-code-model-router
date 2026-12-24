@@ -1,5 +1,5 @@
 // Where an agent ends whose call the user's rule `route: false` leaves as it came: the mod still holds each of its requests to the user's limits.
-import { isChanged, mayHold, routeCall } from './call'
+import { isChanged, mayHold, mayRise, routeCall } from './call'
 import type { Call, Routed } from './call'
 import { builtInModel, runsAs, SESSION, surelyDecided } from './claude'
 import type { Setup } from './setup'
@@ -47,15 +47,16 @@ export type End = Pick<Decision, 'level' | 'model' | 'effort' | 'reason'> & {
   isStopped: boolean
   isOpen: boolean // whether the user's rule counts isn't known, so what goes by that is null
   isEffortOpen: boolean // the effort is null for that, and not since the router sets none
+  isLeast: boolean // the agent may run at more than `effort`
 }
 
 function oneEnd(setup: Setup, call: Call, routed: Routed): End {
   const { decision } = routed
   const { action, level, effort } = decision
-  const [spared, most] = [sparedRun(setup, call, routed), mayHold(setup, call, routed)]
+  const [spared, most, top] = [sparedRun(setup, call, routed), mayHold(setup, call, routed), mayRise(setup, call, routed)]
   return { action: decision.isHeld ? 'rewrite' : action, level, effort, model: action === 'deny' ? null : spared ? spared.model : decision.model || decision.was,
-    reason: `${spared?.reason ?? decision.reason}${most ? `; where nobody chose its effort, it runs at ${most} at most, as the option agent_effort says` : ''}`,
-    isChanged: isChanged(decision) || (most ? null : false), isStopped: !!spared?.isStopped, isOpen: false, isEffortOpen: false }
+    reason: `${spared?.reason ?? decision.reason}${most ? `; where nobody chose its effort, it runs at ${most} at most, as the option agent_effort says` : ''}${top ? `; where it takes over more there, it runs at that, up to ${top}` : ''}`,
+    isChanged: isChanged(decision) || (most ? null : false), isStopped: !!spared?.isStopped, isOpen: false, isEffortOpen: false, isLeast: !!top }
 }
 
 /** Where the call ends. The rule doesn't count for an agent whose file is a project's, so until something tells whose it is, only what holds both
@@ -68,7 +69,7 @@ export function endOf(setup: Setup, call: Call, routed: Routed): End {
   const other = oneEnd(setup, own, routeCall(setup, own))
   const most = mayHold(setup, call, routed)
   const both = <K extends keyof End>(key: K): End[K] | null => (end[key] === other[key] ? end[key] : null)
-  return { action: both('action'), level: both('level'), model: both('model'), effort: both('effort'), isChanged: both('isChanged'), isStopped: false, isOpen: true, isEffortOpen: end.effort !== other.effort,
+  return { action: both('action'), level: both('level'), model: both('model'), effort: both('effort'), isChanged: both('isChanged'), isStopped: false, isOpen: true, isEffortOpen: end.effort !== other.effort, isLeast: end.isLeast,
     reason: `your rule's route: false leaves this agent alone unless its file is a project's, and nothing here tells yet whose file it is${cap || floor ? '; your limits hold it either way' : ''}`
       + (most ? `; a project's runs at ${most} at most where nobody chose its effort` : '') }
 }

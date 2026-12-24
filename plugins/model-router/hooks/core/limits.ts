@@ -152,7 +152,7 @@ export function effortOn(effort: string | null, model: string | null, facts: Fac
   const { toolInput, definition, sessionEffort, effortCaps, effortLock } = facts
   const named = [toolInput.effort, definition?.effort].find(given) ?? null
   if (!isEffort(effort) || (named !== null && !isEffort(named))) return [null, '']
-  const own = takenOver(facts, model)
+  const own = named === null ? takenOver(facts, model) : null // one that names its effort takes none over
   const [least, why] = above(named, own ?? effort) ? [named, `the ${named} that ${toolInput.effort ? 'the call' : "the agent's file"} names`]
     : [own, `at least ${own === sessionEffort ? `the session's ${own}` : `the ${own} it takes over from the session`} on its own model`]
   const isLifted = isEffort(least) && above(least, effort)

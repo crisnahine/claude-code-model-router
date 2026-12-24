@@ -10,6 +10,7 @@ import type { Check } from '../core/checks'
 import type { Meant } from '../core/claude'
 import type { Around } from '../core/notes'
 import type { Place } from '../core/report'
+import { sureEffort } from '../core/session'
 import { healthOf, marksAt, settled } from '../core/records'
 import type { Marks, Servers } from '../core/records'
 import type { Hold } from '../core/steps'
@@ -109,6 +110,7 @@ export type Live = {
   turn: { steps: number; skill: Sets } // the main conversation's: its requests, and whether a skill set its effort, which nothing tells where none began here
   skills: Map<string, Sets> // the skills loaded so far, as each last was
   isShown: boolean // that request still shows the effort: no other was set since, nor another model, and no skill set it for a turn that is over
+  own?: string | null | undefined // the effort of its latest request that no skill set one for, until another is set
   typed: string | null // the effort /effort or an app's own control set, for an app that draws no logo
   flagged?: unknown // the effort in the settings given for this session alone, as Claude Code last read them
 }
@@ -270,5 +272,9 @@ export async function optionsAt($: EngineInterface): Promise<Place> {
 export async function sceneOf($: EngineInterface, live: Live, names: readonly string[] = []): Promise<Look & { around: Around }> {
   const found = await look($, live)
   const known = await definitionsOf($, live, ['general-purpose', ...names, ...found.setup.reg.data.rules.keys()])
-  return { ...found, around: { ...aroundOf(live, found.world), define: name => known.get(name) ?? null } }
+  const { setup, world } = found
+  const model = setup.input.sessionModel
+  // Its latest request tells nothing of the next one's effort once another was set.
+  const sessionEffort = live.isShown ? live.effort : model ? sureEffort(setup, model, live.logo ?? live.typed) : null
+  return { ...found, around: { ...aroundOf(live, world), sessionEffort, define: name => known.get(name) ?? null } }
 }

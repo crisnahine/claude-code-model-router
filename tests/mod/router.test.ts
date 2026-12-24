@@ -215,6 +215,46 @@ test('a rule\'s level is the least its agent runs at, and nobody\'s effort is he
   assert.equal((await whole.step({ agentId: own.id, effort: 'xhigh' })).sent!.effort, 'xhigh', 'one the person saved for the model stands')
 })
 
+test('explain says what an agent that a rule\'s level lifts runs at where the settings save more for that model', async () => {
+  for (const [agent_effort, want] of [['high', 'high'], ['session', 'xhigh'], ['medium', 'medium']] as const) {
+    const s = await inTurn({ ...ruled({ 'general-purpose': { level: 'standard' } }), effort: 'medium', options: { agent_effort }, settings: { user: { modelSettings: { 'claude-sonnet-5-6': { effortLevel: 'xhigh' } } } } })
+    const { text } = await s.fire('command.run', { command: 'model-router', args: 'explain --model haiku' })
+    assert.match(text, want === 'medium' ? /\*\*sonnet\*\*, at \*\*medium\*\* effort\. / : new RegExp(`\\*\\*sonnet\\*\\*, at \\*\\*medium\\*\\* effort at least\\. [^]*, up to ${want}\\.\n`))
+    s.engine.effort = 'xhigh' // what Claude Code gives it there
+    const { sent, steps } = await s.agent({ model: 'haiku' }, { runs: () => 'claude-sonnet-5-6' })
+    assert.deepEqual([sent.model, steps[0]!.effort], ['sonnet', want])
+  }
+})
+
+test('an agent at work goes by the options as they stand: held no more once routing or the option is off, and to less where that says less', async () => {
+  const after = async (change: (s: Awaited<ReturnType<typeof inTurn>>) => unknown, how: Parameters<typeof play>[0] = {}, ask: object = {}): Promise<unknown[]> => {
+    const s = await inTurn(how)
+    const first = await s.agent(ask)
+    await change(s)
+    await s.begins('go on')
+    return [first.steps[0]!.effort, (await s.resumes(first)).effort, await s.at(ask)]
+  }
+  const run = (...words: string[]) => async (s: Awaited<ReturnType<typeof inTurn>>) => { for (const args of words) await s.fire('command.run', { command: 'model-router', args }) }
+  const option = (agent_effort: string) => (s: Awaited<ReturnType<typeof inTurn>>) => s.load({ agent_effort })
+  assert.deepEqual(await after(run('off')), ['high', 'xhigh', 'xhigh'])
+  assert.deepEqual(await after(run('off', 'on')), ['high', 'high', 'high'])
+  assert.deepEqual(await after(option('session')), ['high', 'xhigh', 'xhigh'])
+  assert.deepEqual(await after(option('medium')), ['high', 'medium', 'medium'])
+  assert.deepEqual(await after(option('medium'), { model: 'claude-fable-5-2' }), ['high', 'high', 'high'], 'Fable not under high')
+  assert.deepEqual(await after(option('high'), { options: { agent_effort: 'medium' } }), ['medium', 'high', 'high'])
+  assert.deepEqual(await after(option('medium'), {}, { effort: 'max' }).then(efforts => efforts[0]), 'max')
+  // What nothing held as it started keeps its effort, since nobody looked then whether somebody chose it.
+  assert.deepEqual(await after(option('high'), { options: { agent_effort: 'session' } }), ['xhigh', 'xhigh', 'high'])
+  assert.deepEqual(await after(run('on'), { options: { routing_mode: 'off' } }), ['xhigh', 'xhigh', 'high'])
+})
+
+test('a number that a call names as its effort is somebody\'s too, so the line under the call tells of no hold', async () => {
+  const s = await inTurn({ isInteractive: true })
+  const reason = async (input: object): Promise<string> => { await s.agent(input); await s.rest(); return Object.values((await s.state.get('model-router.routes') as any).routes as Record<string, any>).at(-1).reason }
+  assert.match(await reason({}), /; nobody chose its effort, so it runs at high, /)
+  assert.doesNotMatch(await reason({ effort: 90 }), /nobody chose/)
+})
+
 test('the efforts that two calls with one brief name at once are kept', async () => {
   const { agent } = await play()
   const [low, high] = await Promise.all([agent({ model: 'sonnet', effort: 'low' }), agent({ model: 'sonnet', effort: 'xhigh' })])

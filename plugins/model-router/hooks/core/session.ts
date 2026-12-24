@@ -37,6 +37,14 @@ export function startEffort(setup: Setup, model: string, flag: string | null = n
   return capped(lists.lockedEffort ?? chosen, cap)[0]
 }
 
+/** The same where that is certain, else null: a flag that nothing shows may stand over a saved level or a default, and an older version may not have
+ *  the effort. `set` is the one that the session shows was set for it. */
+export function sureEffort(setup: Setup, model: string, set: string | null): string | null {
+  const family = setup.reg.family(model)
+  const isSet = !!setup.lists.lockedEffort || isPinned(setup) || !!set
+  return isSet && family && !isOlder(setup.runsAs(model), family) ? startEffort(setup, model, set) : null
+}
+
 /** What the main conversation runs on, and whether the registry recommends it, as it may at an effort not known; null for a model no family
  *  places. */
 export function running(setup: Setup, model: string, effort: string | null): Running | null {

@@ -1,7 +1,7 @@
 // The main conversation's prompts and turns, and each agent's requests.
 import type { ClassicResultOf, EngineInterface, HookStream, PromptSubmitInput, SessionStartInput, SkillPromptInput, TurnStartInput, TurnStepInput, TurnStepResult } from 'claude-code'
 import { asking, atRule, atStop, delegates, heldEffort, howStarted, limitsIn, owed, unread } from '../core/book'
-import type { Book } from '../core/book'
+import type { Book, Want } from '../core/book'
 import { isEffort } from '../core/levels'
 import { notices } from '../core/notes'
 import { isHandBack } from '../core/records'
@@ -99,9 +99,9 @@ export function notRead($: EngineInterface, live: Live, before: Book): void {
   void edit($, live, book => unread(book, before))
 }
 
-/** The main conversation's turn is over, and with it the effort a skill set for it. */
+/** The main conversation's turn is over, and with it the effort a skill set for it: the next one runs at the session's own again. */
 export function turnOver(live: Live): void {
-  if (live.turn.skill !== 'no') live.isShown = false
+  if (live.turn.skill !== 'no') Object.assign(live, live.own === undefined ? { isShown: false } : { effort: live.own })
   live.turn.skill = 'no'
 }
 
@@ -139,11 +139,14 @@ export function skillLoaded($: EngineInterface, live: Live, { skill, frontmatter
 }
 
 /** A request of the main conversation: how many the turn has, and the effort it runs at. Where nothing else set another one since the last, a
- *  skill did, such as one of Claude Code's own, which tells nothing of its effort. */
+ *  skill did, such as one of Claude Code's own, which tells nothing of its effort. Or somebody edited a settings file, so what the session had
+ *  before doesn't count on. */
 export function mainStep(live: Live, { effort: sent, index }: TurnStepInput): void {
   const effort = isEffort(sent) ? sent : null
   live.turn.steps = index + 1
-  if (live.isShown && effort !== live.effort) live.turn.skill = 'yes'
+  const isOther = live.isShown && effort !== live.effort
+  if (live.turn.skill === 'no') live.own = isOther ? undefined : effort
+  if (isOther) live.turn.skill = 'yes'
   live.effort = effort
   live.isShown = true
 }
@@ -178,6 +181,18 @@ async function askList($: EngineInterface, live: Live, agentId: string, loop: Lo
   if (given((await agents($)).find(({ id }) => id === agentId)?.effort)) noteChosen($, live, agentId)
 }
 
+/** What a request of an agent on `model` goes out at now: the options may have changed since its call, and with routing off nothing is held. */
+async function wantNow($: EngineInterface, live: Live, want: Want | undefined, model: string): Promise<Want | undefined> {
+  if (!want?.most) return want
+  const { most, ...set } = want
+  const { mode, agentEffort } = switches(live)
+  if (mode !== 'auto' || agentEffort === 'session') return set
+  if (agentEffort === most) return want
+  const reg = await look($, live).then(({ setup }) => setup.reg, () => null)
+  const family = reg?.family(model)
+  return { ...want, most: (family && reg!.takesOn(family, agentEffort)) || most }
+}
+
 /** A request of an agent, held to the limits and to the effort its call was given. */
 export async function* agentStep($: EngineInterface, live: Live, desk: Desk, e: AgentStep, next: Sends): AsyncGenerator<any, TurnStepResult, unknown> {
   const held = await holdRequest($, live, e)
@@ -186,9 +201,13 @@ export async function* agentStep($: EngineInterface, live: Live, desk: Desk, e: 
   const current = isEffort(e.effort) ? e.effort : null
   loop.isWorking = true
   loop.want = wantFor(live, e.agentId)
-  if (heldEffort(loop.want, current) && !loop.isListed && loop.want?.most) await askList($, live, e.agentId, loop)
-  const effort = heldEffort(loop.want, current)
   const model = held?.model ?? e.model
+  let want = await wantNow($, live, loop.want, model)
+  if (heldEffort(want, current) && !loop.isListed && want?.most) {
+    await askList($, live, e.agentId, loop)
+    want = await wantNow($, live, loop.want, model)
+  }
+  const effort = heldEffort(want, current)
   const [shown, like] = [effortNow(loop), `${e.model} ${model} ${current}`]
   const picked = model === e.model || effort ? undefined : { like, at: Date.now(), effort: loop.picked?.like === like ? loop.picked.effort : null }
   Object.assign(loop, { effort: effort ?? current, picked })
