@@ -17,7 +17,7 @@ Every change passes these gates, all but the last, before it is merged. Run each
 | Version | `python3 tools/plugin_version.py origin/main` | A change to the plugin sets a new version |
 | Docs | `python3 tools/docs_assets.py --check` | Every generated file and block is current |
 | Benchmarks page | `python3 bench/analyze.py "bench/results/*.jsonl" "bench/results/limited/*.jsonl" --out docs/BENCHMARKS.md --check` | `docs/BENCHMARKS.md` is the page that the rows in `bench/results/` give, or that none give |
-| Live probe | `python3 tools/live_probe.py` | The mod in real sessions. In the first an agent writes a file: its model and effort, what is recorded, what Claude is told, and the [guide](GLOSSARY.md#the-plugin) in the `Agent` tool's description, the same on each request. In the second, with `delegation` at `on`, the note comes once and stops nothing. In the third each agent whose call names no model runs on its author's, `Explore` on Haiku, and one with none on the session's. The fourth is the same at `xhigh`, where an agent on the session's model goes out at `high`. In the fifth, `max_tier` at `sonnet` holds a fork and the summary of its full conversation. On Windows and where `pwsh` is installed, a fifth repeats the first with PowerShell |
+| Live probe | `python3 tools/live_probe.py` | The mod in real sessions. In the first an agent writes a file: its model and effort, what is recorded, what Claude is told, and the [guide](GLOSSARY.md#the-plugin) in the `Agent` tool's description, the same on each request. In the second, with `delegation` at `on`, the note comes once and stops nothing. In the third each agent whose call names no model runs on its author's, `Explore` on Haiku, and one with none on the session's. The fourth is the same at `xhigh`, where an agent on the session's model goes out at `high`. In the fifth, `max_tier` at `sonnet` holds a fork and the summary of its full conversation. On Windows and where `pwsh` is installed, one more repeats the first with PowerShell |
 | Skill probe | `python3 tools/skill_probe.py` | The settings hooks in real sessions, with a copy of the plugin that has no mod. It checks Agent calls and skills that fork: with `max_tier` at `opus`, with no limit, with no Node.js, at `xhigh`, and with the session's own model above the limit |
 | Facts | `python3 tools/facts.py` | What the docs mark as [measured](CLAUDE_CODE_DOCS.md): how Claude Code behaves where no page of its says, and what goes past a limit. A case's name runs it alone. macOS and Linux only. CI: macOS |
 | Live check | `python3 tools/live_check.py --scripted` | One session hands a small job to an agent. The agent starts, runs on Haiku or Sonnet and writes the file, and the plugin sees the write. `--shell bash` or `--shell powershell` picks the shell |
@@ -59,7 +59,7 @@ The 17 cases are in `plugins/model-router/evals`. Each one's `prompt.md` says wh
 
 | Cases | What they check |
 | :- | :- |
-| `route-*` (6) | The model each agent runs on, where the prompt says nothing of the choice: Haiku to find, Sonnet to write to a settled brief, and the session's own for a review or a memo. One case redoes its work twice, and the redo climbs |
+| `route-*` (6) | The model each agent runs on, where the prompt says nothing of the choice: Haiku to find one thing, Sonnet to write to a settled brief, and the session's own for a review or a memo. One case redoes its work twice, and the redo climbs |
 | `inline-fix-in-a-long-file` | A one-line change stays in the main conversation |
 | `delegate-*`, `complex-*`, `large-*` (6) | Bigger jobs come out right: a feature, a trace through several files, three fixes at once, a release of seven changes, 40 planted bugs, and an audit of 90 modules |
 | `lists-every-changed-file`, `names-a-page-a-helper-rewrote` | The reply names a page that a script rewrote along the way. The router's own line about files a shell changed never comes in an eval, where it can't ask Git. `tools/live_probe.py` covers it |
@@ -80,7 +80,7 @@ No gate starts a session with a person at the prompt. Before a release, try thes
 | Start with `--model opus --effort low` | The question names Opus at low |
 | Start with `--model opus`, or with `--model sonnet --effort xhigh` | No question |
 | Resume a session with `--continue` | No question |
-| Have Claude start an agent from an Opus session, to list files | The call names `haiku`. The line under it names the model, the effort, the time and the cost. The pane puts a mark on that model's rung, and the status line counts the agent |
+| Have Claude start an agent from an Opus session, to find where one setting is read | The call names `haiku`. The line under it names the model, the effort, the time and the cost. The pane puts a mark on that model's rung, and the status line counts the agent |
 | Ask for a review by an agent from the same session | The call names no model, and the agent runs on Opus |
 | Ask for the review again with "Redo:" in front of its description | The agent runs on Opus one effort step higher |
 | `/model-router off`, `/model-router check on`, `/model-router view` | Each answers with no model turn. The status line says `routing off`, and the pane closes |

@@ -12,7 +12,7 @@ A free, open-source plugin for Claude Code. It helps Claude choose a model for e
 
 ## Does it pick the model, or does Claude?
 
-Claude does, since Claude knows the work. The plugin gives it a short guide: Haiku to find things and run checks, Sonnet to apply written rules and to write to a clear brief, and no model for the rest, which then runs on your session's own. The plugin never reads the brief to decide. It moves one agent by itself: the built-in Explore goes to Haiku when its call names no model ([who decides](GUIDE.md#who-decides-the-model)).
+Claude does, since Claude knows the work. The plugin gives it a short guide: Haiku to find single things and run checks, Sonnet to make complete lists, apply written rules and write to a clear brief. The rest gets no model, so it runs on your session's own. The plugin never reads the brief to decide. It moves one agent by itself: the built-in Explore goes to Haiku when its call names no model ([who decides](GUIDE.md#who-decides-the-model)).
 
 ## Why did an agent run on Sonnet when I wanted Opus?
 

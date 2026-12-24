@@ -40,7 +40,7 @@ export type Session = {
   model: string | null // the main conversation's, from the last hook that named it
   effort: string | null
   isResumed: boolean // it goes on in another Claude Code, where `model` may be another: nothing has named it there yet
-  turn: { prompt: string; effort: string } | null // the level a skill set, for the prompt it came with
+  turn: { prompt: string; effort: string | null } | null // the prompt a skill came with that set an effort, or may have: null where nothing tells which
   sent: Readonly<Record<string, Sent>> // by tool_use_id
   ends: Readonly<Record<string, End>> // by agent
   mates: Readonly<Record<string, Mate>> // by agent
@@ -55,7 +55,7 @@ const text = (value: unknown): string | null => (typeof value === 'string' && va
 
 function sessionIn(raw: unknown): Session {
   const found = isDict(raw) ? raw : {}
-  const turn = isDict(found.turn) && isPlain(found.turn.prompt) && isPlain(found.turn.effort) ? { prompt: found.turn.prompt, effort: found.turn.effort } : null
+  const turn = isDict(found.turn) && isPlain(found.turn.prompt) ? { prompt: found.turn.prompt, effort: text(found.turn.effort) } : null
   const { line, by, files } = isDict(found.shell) ? found.shell : {}
   const shell = typeof line === 'string' && [by, files].every(all => Array.isArray(all) && all.every(one => typeof one === 'string')) ? { line, by: by as string[], files: files as string[] } : null
   const { at, rule } = isDict(found.stood) ? found.stood : {}

@@ -5,8 +5,8 @@ import { hashOf } from './text'
 
 /** The work a weaker model gets, as the rule says it and in a few words for the view. */
 const LINES = [
-  ['haiku', 'to find something, to list or extract what plainly stands in a few files or pages, or to run checks and report what they print', 'finding, listing, running checks'],
-  ['sonnet', 'to find or list every one of something, to apply written rules to records or settings, sort by given criteria, answer what given files settle or check a stated figure or quote against its source, however much there is to read, or to write, move or fix something to a brief that settles the approach, where tests or a comparison would show a fault', 'applying rules, clear briefs'],
+  ['haiku', 'to find one thing, read out what plainly stands in a few files or pages, or run checks and report what they print', 'finding one thing, running checks'],
+  ['sonnet', 'to find or list every one of something, apply written rules to records or settings, sort by given criteria, answer what given files settle, check a stated figure or quote against its source, or write, move or fix something to a brief that settles the approach, where tests or a comparison would show a fault', 'full lists, rules, clear briefs'],
   ['opus', 'for all other work, a design, a review or research too', 'builds, designs, reviews'],
 ] as const
 
@@ -36,23 +36,27 @@ export function guideOf(setup: Setup): string | null {
   const own = reg.data.unnamed ? 'name your own model' : 'leave `model` out'
   // The built-in Explore goes to the weakest model of all, unless the user has a rule for it. A settings hook may write this before anything
   // names the session's model, and the hook that starts Explore is told that.
-  const finds = (reg.family(parent) || (isAliasOnly && !parent)) && !setup.hasOldHaiku() && !reg.data.rules.has('Explore') ? ` The built-in \`Explore\` runs on \`${lines[0]![0]}\`, so don't take it for these.` : ''
-  const runs = reg.data.unnamed ? '' : ` An agent type with no model of its own, such as \`general-purpose\`, then runs on yours${cap || floor ? ', within the limits the user set' : ''}.`
+  const [[explores]] = lines as [(typeof lines)[number]]
+  // From a search for every one of something Haiku comes back with much of it missing, so it is never asked for a full list.
+  const isHaiku = explores === 'haiku'
   // In a Fable session judgment goes to Opus, which scores as well or better at the same effort on most published tests, for much less.
   const hasOpus = lines.some(([name]) => name === 'opus')
+  const isKnown = (reg.family(parent) || (isAliasOnly && !parent)) && !setup.hasOldHaiku() && !reg.data.rules.has('Explore')
+  const finds = isKnown && explores !== 'opus' ? ` The built-in \`Explore\` runs on \`${explores}\`, so don't take it for these${isHaiku ? ' or a full list' : ''}.` : ''
+  const runs = reg.data.unnamed ? '' : ` An agent type with no model of its own, such as \`general-purpose\`, then runs on yours${cap || floor ? ', within the limits the user set' : ''}.`
   // Every agent that can start agents reads the same text, and one on a weaker model must not take such work for its own. The note a settings
   // hook gives reaches the conversation alone.
   const strong = reg.family(parent) && reg.clamp(reg.family(parent)!, setup.inside())
   const agents = strong && !isAliasOnly ? ` If you are an agent on a weaker model than \`${strong}\`, name \`${strong}\` for these.` : ''
-  const then = hasOpus ? `${finds} ${own[0]!.toUpperCase()}${own.slice(1)} only for work that one agent carries for hours by itself, or that \`opus\` fell short on.${runs}` : `${runs}${reg.data.unnamed ? '' : finds}${agents}`
+  const then = hasOpus ? `${finds} ${own[0]!.toUpperCase()}${own.slice(1)} only for work that one agent carries for hours by itself.${runs}` : `${runs}${reg.data.unnamed ? '' : finds}${agents}`
   return `## Which model
 
-If the user, CLAUDE.md, a skill or the agent's file names a model, use that one. Otherwise name one of these where it is cheaper than yours and fits the work. Where you would name a cheaper model without this rule, name that one.
+If the user, CLAUDE.md, a skill or the agent's file names a model, use that one. Otherwise ${hasOpus ? 'name one of these where it is cheaper than yours and fits the work' : `${own}, unless one of these is cheaper than yours and fits the work`}. Where you would name a cheaper model anyway, do${isHaiku ? ', but never `haiku` for a list that must be complete' : ''}.
 ${lines.map(([name, work]) => `- \`${name}\`: ${work}`).join('\n')}
 
-For a design or review and each part of one (a search for defects too, however mechanical, and whether a finding is real), open research, a cause nobody has found, work on security or concurrency, and other judgment that no written rule or brief settles, ${hasOpus ? 'name `opus`' : own}, even where you would name a cheaper model: what a weaker model misses there nobody else would see.${then}
+For a design or review and each part of one (a search for defects too, however mechanical, and whether a finding is real), open research, a cause nobody has found, work on security or concurrency, and any judgment that no written rule or brief settles, ${hasOpus ? 'name `opus`' : own}, even where you would name a cheaper one: what a weaker model misses there nobody else would see.${then}
 
-If an agent's work falls short, send it again with "Redo:" in front of its \`description\` and no \`model\`: the router then gives it a stronger model or more effort.`
+If an agent's work falls short, send it again with "Redo:" in front of its \`description\` and no \`model\`: the router gives it a stronger model or more effort.`
 }
 
 /** The same for the stages of a workflow script, or null where a variable chooses their model. */

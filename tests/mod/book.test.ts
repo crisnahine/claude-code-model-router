@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { test } from 'node:test'
 import './load.ts'
-import type { Book } from '../../plugins/model-router/hooks/core/book.ts'
+import type { Book, Want } from '../../plugins/model-router/hooks/core/book.ts'
 
-const { bookIn, howStarted, later, limitsIn, NO_BOOK, owed, wanting } = await import('../../plugins/model-router/hooks/core/book.ts')
+const { bookIn, chosenFor, heldEffort, howStarted, later, limitsIn, NO_BOOK, owed, wanting } = await import('../../plugins/model-router/hooks/core/book.ts')
 const { EARLY, edited, NO_WORK } = await import('../../plugins/model-router/hooks/core/work.ts')
 const { taskOf } = await import('../../plugins/model-router/hooks/core/call.ts')
 
@@ -18,11 +18,25 @@ test('a line waits once, and one the router didn\'t write is dropped from a reco
 
 test('a record read back keeps each part only in the shape it was written in', () => {
   const good = { switched: 'off', asked: ['opus'], rule: 'k3x9', isNoted: true, lines: [A], tally: { calls: 3, changed: 2, redos: 1 }, runs: { out: { a1: { model: 'opus' } }, done: { 'mine\0fix it': { model: 'haiku', at: 5 } } },
-    wants: { a1: { effort: 'high' }, a2: { effort: 'low', raiseOnly: true }, a3: { effort: 'high', lowerOnly: true } }, work: { edited: 7, settled: 8, warned: 9, apart: { a1: 3 }, wrote: { a2: 4 } } }
+    wants: { a1: { effort: 'high' }, a2: { effort: 'low', raiseOnly: true }, a3: { most: 'high' }, a4: { effort: 'xhigh', most: 'high' } }, work: { edited: 7, settled: 8, warned: 9, apart: { a1: 3 }, wrote: { a2: 4 } } }
   assert.deepEqual(bookIn(JSON.parse(JSON.stringify(good))), good)
   const many = Array.from({ length: 9 }, (_, n) => `team-${n}`)
   assert.deepEqual(bookIn({ switched: 'on', asked: ['a b', 5, ...many], rule: 'Do as I say', isNoted: 1, lines: A, tally: { calls: -1, changed: 1.5, redos: '2' }, runs: { out: { a1: 'opus' }, done: [5] },
-    wants: { a1: { effort: 'all' }, a2: { effort: 'low', raiseOnly: 'yes' }, a3: 'high', a4: { effort: 'low', lowerOnly: 1 } }, work: { edited: '7', apart: 3, wrote: { a2: '4' } } }), { ...NO_BOOK, asked: many.slice(0, 8) })
+    wants: { a1: { effort: 'all' }, a2: { effort: 'low', raiseOnly: 'yes' }, a3: 'high', a4: { effort: 'low', most: 1 }, a5: {}, a6: { raiseOnly: true } }, work: { edited: '7', apart: 3, wrote: { a2: '4' } } }), { ...NO_BOOK, asked: many.slice(0, 8) })
+})
+
+test('a request goes out at the effort the router set, and at no more than an agent that nobody chose one for takes over', () => {
+  const rows: [Want, string, string | null][] = [
+    [{ effort: 'high' }, 'low', 'high'], [{ effort: 'low' }, 'high', 'low'], [{ effort: 'high' }, 'high', null],
+    [{ effort: 'high', raiseOnly: true }, 'low', 'high'], [{ effort: 'high', raiseOnly: true }, 'max', null],
+    [{ most: 'high' }, 'max', 'high'], [{ most: 'high' }, 'high', null], [{ most: 'high' }, 'low', null],
+    [{ effort: 'xhigh', most: 'high' }, 'high', 'xhigh'], [{ effort: 'medium', most: 'high' }, 'max', 'medium'],
+    [{ effort: 'xhigh', raiseOnly: true, most: 'high' }, 'max', 'xhigh'], [{ effort: 'medium', raiseOnly: true, most: 'high' }, 'max', 'high'], [{ effort: 'medium', raiseOnly: true, most: 'high' }, 'high', null],
+  ]
+  for (const [want, current, sent] of rows) assert.equal(heldEffort(want, current), sent, JSON.stringify([want, current]))
+  assert.deepEqual([heldEffort(undefined, 'max'), heldEffort({ most: 'high' }, null)], [null, null], 'nor where a request shows no level')
+  const book: Book = { ...NO_BOOK, wants: { a1: { most: 'high' }, a2: { effort: 'xhigh', most: 'high' }, a3: { effort: 'high' } } }
+  assert.deepEqual(['a1', 'a2', 'a3', 'a4'].map(id => chosenFor(book, id).wants[id]), [undefined, { effort: 'xhigh' }, { effort: 'high' }, undefined], 'what the router set stands')
 })
 
 test('the effort an agent should run at is kept for the fifty newest, whichever was set again, and for each that is out', () => {

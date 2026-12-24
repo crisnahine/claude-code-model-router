@@ -1,12 +1,13 @@
 // One Agent call: the facts its routing needs, and what the mod sets on it.
-import { blind, isFork, meantBy, runsAs, runsAt, sendsNone } from './claude'
+import { blind, isFork, meantBy, runsAs, runsAt, sendsNone, SESSION, surelyDecided } from './claude'
 import type { Meant } from './claude'
-import { bare, escaped, familyIn, version } from './ids'
+import { bare, compare, escaped, familyIn, version } from './ids'
 import { above, capped, DEFAULT_EFFORT, highest, isEffort, parseLevel } from './levels'
 import { bounds } from './limits'
 import { MODES } from './lists'
 import type { Lists } from './lists'
 import type { Registry } from './registry'
+import { leftAlone } from './pick'
 import { decide } from './route'
 import type { Setup } from './setup'
 import { given, strip } from './text'
@@ -21,8 +22,9 @@ export type Call = {
   kind: 'subagent' | 'workflow' | 'teammate'
   sessionEffort: string | null // the main conversation's level, for a call made from it
   spawnerEffort: string | null // that of the subagent the call comes from
-  isSpawnerFree?: boolean // nobody chose that one's, so what it starts takes the main conversation's level and not the one it runs at
   turnEffort: string | null // the level a skill set for this turn
+  isUnchosen?: boolean // it is certain that nobody chose the effort an agent of this conversation takes over: no skill in this turn, and nobody for the agent that calls
+  isGuessed?: boolean // the conversation's model is the one it ran on before it was resumed, which nothing has named since
   managed: ReadonlySet<string> // the model variables managed settings set
   policyUnread: boolean
   projectPins: ReadonlySet<string> // those a project's settings set
@@ -125,14 +127,16 @@ function unplacedOf({ reg, settings }: Setup, { projectPins }: Call, { blocked, 
     || blocked.has(strip(set)) || doubtful.has(strip(set)) ? null : set
 }
 
-/** The most effort the call takes over on each model where nobody chose one. A stage, a teammate and a fork take all of it, as does an agent whose
- *  file nobody here can read, and one whose effort managed settings or the user's environment set. A cap under it is the one that holds. */
-function takesOf({ reg, lists, settings, input }: Setup, { kind, agent }: Call, definition: Definition | null, caps: Facts['effortCaps']): Facts['takes'] {
-  const isFree = kind !== 'subagent' || isFork(agent, definition) || blind(definition) || !!lists.lockedEffort || !!settings().effortLevel
-  return new Map(isFree ? [] : reg.names.flatMap(name => {
+/** The most effort the agent takes over on each model, as agent_effort says. It takes all of it where it isn't certain that nobody chose its effort,
+ *  as with a file nobody here can read, and so do a stage, a teammate and a fork. */
+function takesOf({ reg, lists, settings, input }: Setup, { kind, agent, toolInput, isUnchosen }: Call, definition: Definition | null): Facts['takes'] {
+  const { effortLevel, subagentEffort } = settings()
+  const isFree = !!isUnchosen && kind === 'subagent' && !!definition && !isFork(agent, definition) && !blind(definition)
+    && ![toolInput.effort, definition.effort, definition.effortUnread, lists.lockedEffort, effortLevel, subagentEffort].some(given)
+  return new Map(isFree ? reg.names.flatMap(name => {
     const most = reg.takesOn(name, input.options.agentEffort)
-    return most && !above(most, caps.get(name)) ? [[name, most] as const] : []
-  }))
+    return most ? [[name, most] as const] : []
+  }) : [])
 }
 
 function factsOf(setup: Setup, call: Call): Facts {
@@ -145,16 +149,10 @@ function factsOf(setup: Setup, call: Call): Facts {
   const common = commonOf(setup)
   const own = toolInput.model || definition?.model // a version it names is the one its family's cap is for
   const exact = typeof own === 'string' && version(own, reg.family(own) ?? '').length ? familyIn(reg, own) : null
-  const versionOf = (name: string): string | null => (name === exact ? own as string : setup.runsAs(name))
   const caps = reg.names.flatMap(name => {
-    const cap = lists.effortCap(name, versionOf(name))
+    const cap = lists.effortCap(name, name === exact ? own as string : setup.runsAs(name))
     return cap ? [[name, cap] as const] : []
   })
-  const effortCaps = new Map(caps)
-  const savedEfforts = new Map(reg.names.flatMap(name => {
-    const [saved] = capped(lists.savedEffort(name, versionOf(name)), effortCaps.get(name))
-    return saved ? [[name, saved] as const] : []
-  }))
   const sessionEffort = !nested && isEffort(call.sessionEffort) ? call.sessionEffort : null
   const { closed, opened, usable: inUse } = usableFor(setup, call)
   let usable = inUse
@@ -172,9 +170,11 @@ function factsOf(setup: Setup, call: Call): Facts {
   const found: Facts = {
     agent, toolInput, definition, usable, closed, opened, closedByProject: setup.closedByProject(), ...common, listed: new Set(listed ? [family] : []),
     blocked: names.blocked, unplaced: unplacedOf(setup, call, names),
-    teammate: call.kind === 'teammate', workflow, sessionEffort, effortCaps, savedEfforts, takes: takesOf(setup, call, definition, effortCaps), effortLock: lists.lockedEffort,
+    teammate: call.kind === 'teammate', workflow, sessionEffort, effortCaps: new Map(caps), effortLock: lists.lockedEffort,
+    takes: takesOf(setup, call, definition),
+    isOtherVersion: !!exact && exact === familyIn(reg, parent) && compare(version(own as string, exact), version(parent, exact)) !== 0,
+    isGuessed: !!call.isGuessed,
     spawnerEffort: nested && isEffort(call.spawnerEffort) && call.kind !== 'teammate' ? call.spawnerEffort : null,
-    mainEffort: nested && call.isSpawnerFree && isEffort(call.sessionEffort) ? call.sessionEffort : null,
     turnEffort: call.turnEffort && !nested ? sessionEffort ?? call.turnEffort : null, // the session's level is the turn's, held to any cap
     managed: call.managed, policyUnread: call.policyUnread,
     projectPins: call.projectPins,
@@ -222,10 +222,34 @@ function effortAt(setup: Setup, facts: Facts, effort: string | null, model: stri
   return runsAt(effort, facts, facts.definition, setup.settings()) ?? (model && model === facts.parent ? facts.sessionEffort : null)
 }
 
+/** Whether an agent that goes out as decided surely runs the very version its conversation runs, whose effort it then takes. An alias of that family
+ *  does on the call and in the agent's file. In a variable it goes by its pin, so there only the same ID tells. */
+function isOnOwn(setup: Setup, facts: Facts, { action, model, version: id, noModel }: Decision): boolean {
+  const { reg, input: { parent } } = setup
+  const goes = noModel ? null : action === 'rewrite' && model ? id ?? model : facts.toolInput.model
+  const { name, ran } = surelyDecided(reg, facts, setup.settings(), goes) ?? { name: '', ran: '' }
+  if (name === SESSION) return true
+  if (facts.isGuessed || !parent || ran !== facts.parent) return false
+  const isNamed = !setup.settings().force && [goes, facts.definition?.model].includes(name)
+  const own = bare(name) // with the 1M window too (measured on 2.1.358)
+  return own === bare(parent) || (isNamed && own === ran && setup.runsAs(ran) === setup.parents().get(ran))
+}
+
+/** The decision, with the agent held to the most effort it takes over from its conversation. Only where it is certain that nobody chose its effort
+ *  and certain that it would get more: in every other case nothing changes. The mod holds the others at their requests, which show what they get. */
+function decidedFor(setup: Setup, facts: Facts): Decision {
+  const out = decide(caseOf(setup, facts))
+  const model = out.model ?? out.was
+  const most = facts.takes.get(model ?? '')
+  const isMore = above(facts.sessionEffort, most) && !above(most, facts.effortCaps.get(model ?? ''))
+  if (!isMore || out.effort || out.action === 'deny' || setup.input.options.mode !== 'auto' || leftAlone(facts, setup.reg) || !isOnOwn(setup, facts, out)) return out
+  return { ...out, effort: most!, isHeld: true, reason: `${out.reason}; nobody chose its effort, so it runs at ${most}, the most that the option agent_effort allows, and not at the session's ${facts.sessionEffort}` }
+}
+
 /** What the call would run at without its mark, null where it is refused; a marked redo with no finished run on record redoes that run. `isOwn`: on
  *  its conversation's model, since nothing names another. */
 function unmarkedRun(setup: Setup, facts: Facts): { run: Earlier; isOwn: boolean } | null {
-  const plain = decide(caseOf(setup, facts))
+  const plain = decidedFor(setup, facts)
   if (plain.action === 'deny') return null
   const model = plain.model || plain.was
   return { run: { level: plain.level, model, effort: effortAt(setup, facts, plain.effort, model) }, isOwn: plain.because?.kind === 'caller' }
@@ -243,7 +267,7 @@ export type Routed = { facts: Facts; decision: Decision; sent: string | null; an
 
 export function routeCall(setup: Setup, call: Call): Routed {
   const facts = factsOf(setup, call)
-  const decision = decide(caseOf(setup, facts))
+  const decision = decidedFor(setup, facts)
   if (decision.action === 'deny') return { facts, decision, sent: null, answer: { deny: decision.reason ?? '', effort: null } }
   const { action, model: picked, version: named } = decision
   // A call left on a version the lists permit keeps it.

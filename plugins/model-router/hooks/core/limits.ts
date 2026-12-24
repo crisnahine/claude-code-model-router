@@ -1,9 +1,9 @@
 // Holding a call to the user's limits, and the words for a call that can't be held.
-import { mover, movedKey, movedText, placed, ranOn, runsAs, unmoved } from './claude'
+import { mover, movedKey, movedText, placed, ranOn, runsAs, takenOver, unmoved } from './claude'
 import type { Level } from './levels'
-import { above, capped, isEffort, step } from './levels'
+import { above, capped, isEffort } from './levels'
 import type { Registry } from './registry'
-import { agentName, OPTIONS, plain } from './text'
+import { agentName, given, OPTIONS, plain } from './text'
 import type { Because, Decision, Facts, Settings } from './types'
 
 export const FORCE = 'CLAUDE_CODE_SUBAGENT_MODEL_FORCE'
@@ -17,7 +17,7 @@ export type Pin = { name: string; scope: string; named?: string | null; moved?: 
 
 export function blank(facts: Facts): Decision {
   return { action: 'keep', model: null, effort: null, level: null, source: null, was: null, reason: '', because: null,
-    escalatedFrom: facts.redoes, version: null, held: null, noStep: false, bound: null, noModel: false, isHeld: false }
+    escalatedFrom: facts.redoes, version: null, held: null, noStep: false, bound: null, noModel: false, isHeld: false, isFloor: false }
 }
 
 export const denied = (out: Decision, reason: string, more: Partial<Decision> = {}): Decision =>
@@ -145,15 +145,19 @@ export function movedWhy(reg: Registry, facts: Facts, settings: Settings, target
     because: short ? { kind: 'short', on: floor! } : moved ? { kind, on: kind === 'cap' ? settings.cap! : kind === 'floor' ? floor! : target } : null }
 }
 
-/** The effort a call asked to run at `effort` on `model` goes out with, and what changed it: on the session's own model never less than an agent
- *  takes over from the session, and held to the settings' cap and lock. */
+/** The effort a call asked to run at `effort` on `model` goes out with, and what changed it: never less than the call or the agent's file names,
+ *  nor on the session's own model than an agent takes over from the session, and held to the settings' cap and lock. A name that is no level, such
+ *  as a number, stays as it is. */
 export function effortOn(effort: string | null, model: string | null, facts: Facts): [string | null, string] {
-  const [most, own] = [facts.takes.get(model ?? ''), facts.sessionEffort]
-  const isHeld = isEffort(own) && !!most && above(own, most)
-  const floor = isHeld ? most : own
-  const isLifted = isEffort(effort) && isEffort(floor) && model && model === facts.parent && step(floor) > step(effort)
-  const [final, held] = capped(isLifted ? floor : effort, facts.effortCaps.get(model ?? ''), facts.effortLock)
-  return [final, `${isLifted ? `; at least ${isHeld ? `the ${floor} it takes over from the session` : `the session's ${floor}`} on its own model` : ''}${held}`]
+  const { toolInput, definition, sessionEffort, effortCaps, effortLock } = facts
+  const named = [toolInput.effort, definition?.effort].find(given) ?? null
+  if (!isEffort(effort) || (named !== null && !isEffort(named))) return [null, '']
+  const own = takenOver(facts, model)
+  const [least, why] = above(named, own ?? effort) ? [named, `the ${named} that ${toolInput.effort ? 'the call' : "the agent's file"} names`]
+    : [own, `at least ${own === sessionEffort ? `the session's ${own}` : `the ${own} it takes over from the session`} on its own model`]
+  const isLifted = isEffort(least) && above(least, effort)
+  const [final, held] = capped(isLifted ? least : effort, effortCaps.get(model ?? ''), effortLock)
+  return [final, `${isLifted ? `; ${why}` : ''}${held}`]
 }
 
 /** The user pinned the model, so effort is the one lever left. */

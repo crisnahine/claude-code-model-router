@@ -371,7 +371,8 @@ async function outside(hook: Hook, found: Look, file: File, where = ''): Promise
   return answer?.deny ?? null
 }
 
-/** What a skill's start brings: a refusal, and for one that runs in the conversation the effort it sets for the turn. */
+/** What a skill's start brings: a refusal, and for one that runs in the conversation the effort it sets for the
+ *  turn, null for one that may set another than the levels, or whose file nothing shows. */
 export async function startsSkill(hook: Hook, name: string): Promise<string | null> {
   const found = await look(hook, true)
   const { mode, cap, floor } = found.world.options
@@ -388,8 +389,11 @@ export async function startsSkill(hook: Hook, name: string): Promise<string | nu
       if (refused) return refused
     }
   }
-  const { forks, effort } = (typeof files === 'string' ? undefined : files[0]?.skill) ?? {}
+  const skills = typeof files === 'string' ? [] : files.map(({ skill }) => skill)
+  const [first] = skills
+  const isPlain = skills.length > 0 && skills.every(({ forks, effort }) => forks || effort === null)
   const prompt = hook.input.prompt_id
-  if (!forks && isEffort(effort) && !hook.agentId && typeof prompt === 'string') await hook.store.edit(was => ({ ...was, turn: { prompt, effort } }))
+  const effort = first && !first.forks && isEffort(first.effort) ? first.effort : null
+  if (!isPlain && !hook.agentId && typeof prompt === 'string') await hook.store.edit(was => ({ ...was, turn: { prompt, effort } }))
   return null
 }

@@ -1540,6 +1540,27 @@ test('a skill that starts an agent runs only inside the limits, called or typed,
   assert.deepEqual(['general-purpose', 'Explore', 'scout', 'implementer', 'verifier', 'architect', 'reviewer', 'my-agent'].filter(name => !policy.includes(name)), [])
 })
 
+test('an agent takes over at most high where it is certain that nobody chose its effort, and all of it in the prompt of a skill that did or may have', async () => {
+  const skill = (more: string) => `---\nname: s\ndescription: x\n${more}---\nGo.\n`
+  const files = { ...Object.fromEntries(Object.entries({ plain: '', same: 'effort: xhigh\n', number: 'effort: 90\n', odd: 'effort: [a]\n', apart: 'context: fork\neffort: max\n' }).map(([name, more]) => [`repo/.claude/skills/${name}/SKILL.md`, skill(more)])),
+    'home/.claude/agents/ninety.md': '---\nname: ninety\ndescription: x\neffort: 90\n---\n', 'home/.claude/agents/older.md': '---\nname: older\ndescription: x\nmodel: claude-opus-5-5\n---\n' }
+  const over = { effort: { level: 'xhigh' } }
+  const effortAt = async (m: Machine, toolInput: Dict = {}, more: Dict = {}): Promise<unknown> => (await m.agent(toolInput, { ...over, ...more }))?.hookSpecificOutput.updatedInput?.effort ?? 'as it came'
+  const after = async (name: string) => {
+    const m = machine({ files })
+    await m.send('skill', { tool_name: 'Skill', tool_input: { skill: name }, model: 'claude-opus-5-6', ...over })
+    return [await effortAt(m), await effortAt(m, {}, { prompt_id: 'p2' })]
+  }
+  for (const [name, held] of [['plain', true], ['apart', true], ['same', false], ['number', false], ['odd', false], ['of-its-own', false]] as const) assert.deepEqual(await after(name), [held ? 'high' : 'as it came', 'high'], name)
+  const m = machine({ files })
+  assert.deepEqual([await effortAt(m), await effortAt(m, { subagent_type: 'ninety' }), await effortAt(m, { subagent_type: 'older' }), await effortAt(m, { model: 'claude-opus-5-5' }), await effortAt(m, {}, { agent_id: 'a1' })],
+    ['high', 'as it came', 'as it came', 'as it came', 'as it came'])
+  assert.equal(await effortAt(m, {}, { effort: undefined }), 'as it came', 'a hook that names no effort, since the last one seen may be old')
+  await m.send('opened', { source: 'resume' })
+  assert.deepEqual([await effortAt(m, { model: 'opus' }, { model: undefined }), await effortAt(m, { model: 'opus' })], ['as it came', 'high'], 'a resumed session, before a hook names its model')
+  assert.deepEqual([await effortAt(machine({ options: { agent_effort: 'session' } })), await effortAt(machine({ options: { agent_effort: 'medium' } }))], ['as it came', 'medium'])
+})
+
 test('a folder that the person\'s local settings add is searched for skills, commands and agents too', async () => {
   const forks = (name: string, more: string) => `---\nname: ${name}\ndescription: x\ncontext: fork\n${more}---\nGo.\n`
   const dev = (model: string) => `---\nname: dev\ndescription: x\nmodel: ${model}\n---\n`
@@ -2361,6 +2382,8 @@ const MACHINES: Machines = {
   'a model for every subagent': { env: { CLAUDE_CODE_SUBAGENT_MODEL: FULL.opus } },
   'the project\'s model for every subagent': { env: { CLAUDE_CODE_SUBAGENT_MODEL: 'opus' }, local: { env: { CLAUDE_CODE_SUBAGENT_MODEL: 'opus' } }, mine: { env: { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' } }, options: { max_tier: 'sonnet' } },
   'a forced model': { env: { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1', CLAUDE_CODE_SUBAGENT_MODEL: 'fable' } },
+  'all of the session\'s effort': { options: { agent_effort: 'session' } },
+  'at most medium of it': { options: { agent_effort: 'medium' } },
   'an effort for every subagent': { env: { CLAUDE_CODE_SUBAGENT_EFFORT: 'low' } },
   'the project\'s effort for every subagent': { env: { CLAUDE_CODE_SUBAGENT_EFFORT: 'low' }, theirs: { env: { CLAUDE_CODE_SUBAGENT_EFFORT: 'low' } } },
   'efforts in the settings': { policy: { maxEffortLevel: 'medium' }, theirs: { effortLevel: 'high' }, mine: { modelSettings: { opus: { effortLevel: 'xhigh' } } } },
@@ -2378,7 +2401,7 @@ const CALLS: { agent: string; model?: unknown; effort?: string; description?: st
   ...['general-purpose', 'Explore', 'fork', 'model-router:scout', 'model-router:architect', 'nowhere', ...Object.keys(AGENTS)].map(agent => ({ agent })),
   { agent: 'general-purpose', model: 'haiku' }, { agent: 'general-purpose', model: 'opus', effort: 'max' }, { agent: 'plain', model: 'claude-opus-5-5' }, { agent: 'reader', model: 'best' },
   { agent: 'their-strong', model: 'sonnet' }, { agent: 'general-purpose', model: 'team-model' }, { agent: 'plain', model: 7 }, { agent: 'plain', effort: 'xhigh' },
-  { agent: 'plain', from: 'claude-haiku-5-5' }, { agent: 'strong', from: 'claude-sonnet-5-6', level: 'max' }, { agent: 'plain', from: 'claude-opus-5-6[1m]' }, { agent: 'same', from: 'team-model' },
+  { agent: 'plain', from: 'claude-haiku-5-5' }, { agent: 'strong', from: 'claude-sonnet-5-6', level: 'max' }, { agent: 'plain', from: 'claude-opus-5-6[1m]' }, { agent: 'plain', level: 'xhigh' }, { agent: 'strong', level: 'max' }, { agent: 'plain', level: 'xhigh', turn: 'xhigh' }, { agent: 'plain', level: 'max', nested: FULL.opus }, { agent: 'same', from: 'team-model' },
   { agent: 'plain', model: 'opus', nested: 'claude-haiku-5-5' }, { agent: 'same', nested: 'claude-sonnet-5-6' }, { agent: 'plain', asked: ['fable'] }, { agent: 'plain', turn: 'low' },
   { agent: 'plain', description: 'Redo: Fix it', last: { level: 'standard', model: 'sonnet', effort: 'medium' } }, { agent: 'plain', description: 'Redo: Fix it', last: { level: 'frontier', model: 'fable', effort: 'xhigh' } },
   { agent: 'reader', model: 'haiku', description: 'Redo: Fix it', last: { level: 'lookup', model: 'haiku', effort: 'medium' } }, { agent: 'plain', description: 'Redo: Fix it' },
@@ -2421,7 +2444,7 @@ test('each call on each machine gets the answer the core gives it, inside the pe
       const toolInput = { description, prompt: 'x', subagent_type: agent, ...(model === undefined ? {} : { model }), ...(effort ? { effort } : {}) }
       const setup = new Setup(world.from({ parent: nested ?? from, nested: !!nested, sessionModel: from }))
       const wanted = routed(setup, { agent, toolInput, definition: definition(agent), kind: 'subagent', sessionEffort: nested ? null : level, spawnerEffort: nested ? level : null,
-        turnEffort: turn ?? null, asked, last, ...world.around })
+        turnEffort: turn ?? null, isUnchosen: !nested && !turn, asked, last, ...world.around })
       const updated = rewritten(setup, wanted)
       const { deny, note } = wanted.answer ?? {}
       const want = world.options.mode === 'off' ? null : deny !== undefined ? { permissionDecision: 'deny', permissionDecisionReason: deny }

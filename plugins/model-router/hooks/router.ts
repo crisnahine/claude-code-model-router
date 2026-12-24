@@ -17,7 +17,7 @@ import { spawn } from './mod/spawns'
 import { again, refresh } from './mod/status'
 import { written } from './mod/storage'
 import { FETCHER, isOwn, toolCall } from './mod/tools'
-import { afterTurn, agentStep, agentTurn, beforePrompt, beforeStop, handedOver, mainStep, mainTurn, notRead, opened } from './mod/turns'
+import { afterTurn, agentStep, agentTurn, beforePrompt, beforeStop, handedOver, mainStep, mainTurn, notRead, opened, skillLoaded, turnOver } from './mod/turns'
 import { drawAnswer, drawCall, drawPane, drawQuestion, drawStatus, labelled } from './view/draw'
 import type { Acts } from './view/facts'
 
@@ -133,6 +133,12 @@ export const register: Register = (on, options) => {
     return done
   }).catch(($, e, next) => next(e))
 
+  on('skill.prompt', async ($, e, next) => {
+    await wake($, live)
+    skillLoaded($, live, e)
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
   on('turn.start', async ($, e, next) => {
     await wake($, live)
     if (e.agentId !== undefined) {
@@ -140,7 +146,7 @@ export const register: Register = (on, options) => {
       woke(desk, e.agentId, e.text, Date.now())
       refresh($, live, desk)
     } else {
-      await mainTurn($, live, counter)
+      await mainTurn($, live, counter, e)
     }
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -173,6 +179,7 @@ export const register: Register = (on, options) => {
       return next(e)
     }
     const done = await next(e)
+    turnOver(live)
     if (e.reason === 'answer') await afterTurn($, live)
     refresh($, live, desk)
     return done

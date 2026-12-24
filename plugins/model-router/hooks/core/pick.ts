@@ -1,5 +1,5 @@
 // The model and effort one call gets, before a project's values are weighed (route.ts does that).
-import { authored, blind, builtInModel, claudeRuns, envEffort, inVariable, isFork, isShut, movedKey, movedText, mover, ranOn, runsAs, runsAt, SESSION, surely, takesVariable, unmoved, unplacedDefault, usualEffort } from './claude'
+import { authored, blind, builtInModel, claudeRuns, envEffort, inVariable, isFork, isShut, movedKey, movedText, mover, ranOn, runsAs, runsAt, SESSION, surely, takenOver, takesVariable, unmoved, unplacedDefault } from './claude'
 import { bare } from './ids'
 import { above, below, capped, DEFAULT_EFFORT, isEffort, LEVELS, oneStep, parseLevel, rank, step } from './levels'
 import type { Level } from './levels'
@@ -68,7 +68,10 @@ function isUnder(reg: Registry, facts: Facts, settings: Settings, { rule, decide
   const level = reg.rung(model, sets ?? effort)
   if (level ? lower(level, floor) : !lower(floor, 'complex')) return true // a model nobody knows may be Opus
   if (!rule.level || decided || level !== floor) return false
-  return above(reg.effort(floor), sets ?? runsAt(null, facts, facts.definition, settings) ?? usualEffort(facts, model))
+  const own = takenOver(facts, model)
+  // Claude Code runs an agent on another model than its conversation's at that model's own default, or at a level saved for the version that runs,
+  // which nothing here knows for sure.
+  return above(reg.effort(floor), sets ?? runsAt(null, facts, facts.definition, settings) ?? (own === undefined ? DEFAULT_EFFORT : own))
 }
 
 const redoLevel = (reg: Registry, model: string | null, effort: string | null, done: Level): Level =>
@@ -511,7 +514,7 @@ function held(facts: Facts, reg: Registry, settings: Settings, start: Weighed): 
   Object.assign(out, { model: clamped, source, level, because, reason: why + changed + heldClause(out) })
   if (own) return unnamed(out, clamped, last, own.noModel)
   if (isThere(out, reg, facts, settings, rule, clamped) && !last && !start.unsure) return out
-  return Object.assign(out, { action: 'rewrite', effort: last })
+  return Object.assign(out, { action: 'rewrite', effort: last, isFloor: !!last && last !== start.sets })
 }
 
 /** A marked redo climbs from the run it redoes. From a weaker model it goes to its conversation's own, or first to the one for the hardest work where

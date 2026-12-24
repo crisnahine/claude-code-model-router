@@ -198,7 +198,7 @@ class DocsAssets(unittest.TestCase):
 
     def test_a_rule_whose_words_or_model_moved_away_from_the_picture_stops_the_build(self):
         docs_assets.check_works_against_guide(self.snap.guide)
-        for old, new in (("to find something, to list", "to search, to list"), ("['sonnet', 'to find or list", "['opus', 'to find or list"), ("a cause nobody has found", "an unknown cause")):
+        for old, new in (("to find one thing, read out", "to search, read out"), ("['sonnet', 'to find or list", "['opus', 'to find or list"), ("a cause nobody has found", "an unknown cause")):
             self.assertIn(old, self.snap.guide)
             with self.assertRaises(SystemExit) as raised:
                 docs_assets.check_works_against_guide(self.snap.guide.replace(old, new))
@@ -288,6 +288,18 @@ class CitedTests(unittest.TestCase):
 
 
 class Diagrams(unittest.TestCase):
+    def test_no_line_of_a_diagram_runs_over_the_edge_of_its_card(self):
+        for draw in (docs_assets.diagram_works, docs_assets.diagram_redo, docs_assets.diagram_precedence, docs_assets.diagram_stop_checks):
+            root = ET.fromstring(draw())
+            boxes = [[float(box.get(k)) for k in ("x", "y", "width", "height")] for box in root.iter(f"{SVG}rect") if "card" in box.get("class", "")]
+            for line in root.iter(f"{SVG}text"):
+                x, y, kind = float(line.get("x")), float(line.get("y")), line.get("class", "").split()
+                if line.get("text-anchor"):
+                    continue
+                _, left, across = min((w * h, left, w) for left, top, w, h in boxes if left <= x <= left + w and top <= y <= top + h)
+                end = x + docs_assets.width_of(line.text, float(line.get("font-size")), "mono" in kind, "b" in kind)
+                self.assertLessEqual(end, left + across - 4, f"{draw.__name__}: {line.text}")
+
     def test_each_diagram_is_a_titled_svg_that_its_page_links(self):
         for page, names in (("ARCHITECTURE.md", ("two-paths.svg", "works.svg", "redo-escalation.svg")),
                             ("GUIDE.md", ("precedence.svg", "stop-checks.svg"))):

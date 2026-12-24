@@ -58,13 +58,13 @@ The guide is a short text that the plugin adds to the description of Claude's Ag
 
 | Work | Model |
 | :- | :- |
-| Finding something, listing or extracting what plainly stands in a few files or pages, or running checks and reporting | Haiku |
+| Finding one thing, reading out what plainly stands in a few files or pages, or running checks and reporting | Haiku |
 | Finding or listing every one of something | Sonnet |
-| Applying written rules to records or settings, sorting by given criteria, answering what given files settle, or checking a stated figure or quote against its source, however much there is to read | Sonnet |
+| Applying written rules to records or settings, sorting by given criteria, answering what given files settle, or checking a stated figure or quote against its source | Sonnet |
 | Writing, moving or fixing something to a brief that settles the approach, where tests or a comparison would show a fault | Sonnet |
-| Everything else: designs, reviews, open research, a cause nobody has found, work on security or concurrency, and other judgment that no written rule or brief settles, such as a build whose approach is open. Each part of a review counts as one, a search for defects too, and so does the question whether a finding is real | Your session's own model. In a Fable session it is Opus, save for work that one agent carries for hours by itself, or that Opus fell short on |
+| Everything else: designs, reviews, open research, a cause nobody has found, work on security or concurrency, and any judgment that no written rule or brief settles, such as a build whose approach is open. Each part of a review counts as one, a search for defects too, and so does the question whether a finding is real | Your session's own model. In a Fable session it is Opus, save for work that one agent carries for hours by itself |
 
-If you, your `CLAUDE.md`, a skill or the agent's file names a model, the guide tells Claude to use that one. The guide only moves work to cheaper models: where Claude would have named a cheaper one without it, that one stands, but not for the work in the last row.
+If you, your `CLAUDE.md`, a skill or the agent's file names a model, the guide tells Claude to use that one. The guide only moves work to cheaper models: where Claude would have named a cheaper one without it, that one stands, but not for the work in the last row, and Haiku never gets a list that must be complete.
 
 To see what is going on, run `/model-router`. [Commands](#commands) lists what else it can tell you.
 
@@ -162,10 +162,11 @@ Start with `/model-router explain`, and give it what the call named: `--agent NA
 | What you see | Why, and what to do |
 | :- | :- |
 | Claude starts no agent | That is Claude's own choice. Ask for agents in your prompt, or set [`delegation`](#delegation) to `on` |
-| An agent ran on Sonnet or Haiku and you wanted Opus | Claude took the work for something a check can test, or for a search. Say "Use opus for this.", add a rule for the agent, or set `min_tier` |
+| An agent ran on Sonnet or Haiku and you wanted Opus | Claude took the work for a search or a run of checks, or for work that written rules, given files or a clear brief settle. Say "Use opus for this.", add a rule for the agent, or set `min_tier` |
 | Claude never picks a cheaper model | Claude may have had no work for one, or it has no guide because [there is nothing to choose](#the-guide-claude-reads). `/model-router policy` prints the guide where there is one |
 | A project's rule or agent file names a stronger model than your session's, and the agent doesn't get it | With no `max_tier`, a project raises no agent above your session's model. Set `max_tier` to the model you allow |
 | An agent runs on a stronger model than you want | Claude or the agent's file named it, or it is a [redo](#redo). Set `max_tier` |
+| An agent runs at a lower effort than your session, or than the level you saved for its model | Nobody chose an effort for it, so Model Router holds it to `high`, or to what [`agent_effort`](#effort) says. Ask for the effort in your prompt, put it in the agent's file, or set `agent_effort` to `session` |
 | Every agent runs on one model | `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` is `1`, and the model is in `CLAUDE_CODE_SUBAGENT_MODEL`. Unset both. With the second alone, only agents that nothing names a model for run on it |
 | "… can't start" | The message names the setting that would run the agent outside your limits, or the list that leaves no model open. Change that one, or `max_tier` or `min_tier` |
 | "this folder's … can't be read" | You set a limit, and a project's settings file that can't be opened could hide a model setting. Make the file readable. Where the mod runs, Claude Code's read of it failed or took too long, so try again first |
@@ -211,7 +212,7 @@ Where the router refuses every call, such as when a variable forces all agents o
 ### The line under an Agent call
 
 ```text
-⏺ Explore(find every webhook caller)
+⏺ Explore(find the webhook endpoint)
   ▁ Haiku 5.5 · from Opus: it only finds and reads · medium effort · 21s · $0.004 est.
 ```
 
@@ -353,7 +354,7 @@ An agent whose file the router can't find, such as one given with `--agents`, ke
 
 ### The guide Claude reads
 
-[Your first session](#your-first-session) shows what the guide says, and `/model-router policy` prints it as it stands for you. It is part of the Agent tool's description, so a session carries it from the start. It is about 1,000 characters long. The Workflow tool's description points to it for a script's `agent()` calls.
+[Your first session](#your-first-session) shows what the guide says, and `/model-router policy` prints it as it stands for you. It is part of the Agent tool's description, so a session carries it from the start. It is about 1,500 characters long. The Workflow tool's description points to it for a script's `agent()` calls.
 
 The guide follows your settings. It names only models inside your limits and lists that are weaker than your session's own, and it leaves out Haiku where your settings or a cloud provider make `haiku` a version older than 5.5. It isn't there when Claude has nothing to choose:
 
@@ -381,7 +382,11 @@ It knows only English sentences.
 
 Claude Code gives an agent its effort. One that somebody chose comes first: on the call, in the agent's file, by the skill that runs or the agent that started this one, or in `CLAUDE_CODE_SUBAGENT_EFFORT`. `CLAUDE_CODE_EFFORT_LEVEL` stands over all of them. Where nobody chose one, an agent on your session's own model takes the session's level. One on another model takes the level your settings save for that model, else `medium`. A level that a model doesn't have falls to the next one below it.
 
-Model Router holds what nobody chose to `high`. So in a session at `xhigh` or `max` an agent runs at `high`, and in one at `high` or below nothing changes. On the published tests Opus 5.6 gains about 2 points at most from `xhigh`, for about 1.6 times the cost. The hold never raises an effort. Workflow stages, teammates and forks keep theirs.
+Model Router holds what nobody chose to `high`. So in a session at `xhigh` or `max` an agent on your session's model runs at `high`, and so does one on another model that your settings save a higher level for. The hold never raises an effort. Workflow stages, teammates and forks keep theirs.
+
+The default rests on published tests of Opus 5.6, which gains about 2 points at most from `xhigh`, for about 1.6 times the cost. Older and other models can gain more: on FrontierCode Opus 5.5 gained 9 points and Fable 5.2 gained 4, each for about twice the cost. If your agents run on one of those and the best result matters more than the cost, set `agent_effort` to `session`.
+
+[Where mods are blocked](#where-mods-are-blocked), the settings hooks see less of what an agent gets, so they lower its effort only where that is certain: for an agent that the main conversation starts on its own model. They leave an agent that another agent starts, one on another model, and one started while a skill runs that sets an effort or whose file they can't find.
 
 You chose `xhigh` and want it for agents too? For one piece of work, say so in your prompt: "Run the review at xhigh." For one agent, put `effort: xhigh` in its file. For all of them, set `agent_effort` to `session`. With `medium` there an agent starts at `medium`, which costs less still, and on Fable at `high`.
 
@@ -489,11 +494,11 @@ The plugin brings five agents. Claude picks them when they fit, and you can name
 
 | Agent | For | Model | Effort |
 | :- | :- | :- | :- |
-| `model-router:scout` | finding files, symbols and settings | Haiku | `medium` |
+| `model-router:scout` | finding a file, a symbol or a setting | Haiku | `medium` |
 | `model-router:verifier` | running tests, linters and builds | Haiku | `medium` |
 | `model-router:implementer` | writing code to a settled plan | Sonnet | `medium` |
-| `model-router:architect` | a design, or a cause nobody has found | Opus | as Claude Code sets it |
-| `model-router:reviewer` | risky changes, and work no command can check | Opus | as Claude Code sets it |
+| `model-router:architect` | a design, or a cause nobody has found | Opus | as Claude Code sets it, [at most `high`](#effort) |
+| `model-router:reviewer` | risky changes, and work no command can check | Opus | as Claude Code sets it, at most `high` |
 
 None of them can start agents of its own. Your limits hold for them too.
 
@@ -556,6 +561,7 @@ Model Router runs as a mod, which is plugin code inside Claude Code. An organiza
 | Your limits, as an agent starts | yes | yes | yes, by refusing |
 | Your limits, on agents already running | yes | no | no |
 | Redos and the Stop check | yes | yes | no |
+| [`agent_effort`](#effort) | yes | for an agent the main conversation starts on its own model | no |
 | Workflow stages | yes | no | no |
 | The delegation note | yes | no | no |
 | `/model-router`, status line, pane, session check | yes | no | no |
@@ -582,7 +588,7 @@ At a session's first prompt, at most once a week, you see "Model Router runs fro
 - A `claude -p` run with a limit on turns or dollars gets no ask at all, since nothing here tells how much of it is used.
 - A conversation forked with `--fork-session` starts without the first one's record: the runs a redo climbs from, the models you asked for and the unchecked work.
 
-**In Claude Code's auto mode**, the hook sets an agent's model and effort after the call was reviewed. Claude Code can then deny the call with "a hook changed this call's input after auto mode reviewed it", and Claude sends it again with both in place ([changed calls](https://code.claude.com/docs/en/hooks#pretooluse-updatedinput-in-auto-mode)). A call that names a model inside your limits and an effort goes out as it is.
+**In Claude Code's auto mode**, the hook sets an agent's model and effort after the call was reviewed. Claude Code can then deny the call with "a hook changed this call's input after auto mode reviewed it", and Claude sends it again with both in place ([changed calls](https://code.claude.com/docs/en/hooks#pretooluse-updatedinput-in-auto-mode)). In a session above `high` this goes for each agent whose effort the hook holds. A call that names a model inside your limits and an effort goes out as it is.
 
 ### Without Node.js
 

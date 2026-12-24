@@ -1,6 +1,6 @@
 ---
 name: scout
-description: Finds files, symbols, call sites and config when that takes more than a few searches. Writes nothing.
+description: Finds a file, a symbol or a setting when that takes more than a few searches. Not for a list that must be complete. Writes nothing.
 model: haiku
 effort: medium
 tools: Read, Grep, Glob

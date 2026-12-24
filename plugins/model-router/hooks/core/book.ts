@@ -1,7 +1,7 @@
 // What one conversation has on record, and what Claude reads in it as each thing happens. Nothing here does I/O: each function gives
 // the record as it stands after.
 import { guideNote, ruleOf } from './guide'
-import { above, isEffort } from './levels'
+import { above, highest, isEffort } from './levels'
 import { handOff } from './notes'
 import { NO_RUNS } from './records'
 import type { Runs } from './records'
@@ -14,9 +14,10 @@ import type { Dict } from './text'
 import { ASK, checked, EARLY, isUnchecked, isUnwarned, NO_WORK, warned } from './work'
 import type { Work } from './work'
 
-/** The effort an agent's requests go out at. `agent.spawn` doesn't carry the one a workflow script set, so a stage's is only raised
- *  (`raiseOnly`). One that only holds what the agent takes over never raises (`lowerOnly`). */
-export type Want = { effort: string; raiseOnly?: boolean; lowerOnly?: boolean }
+/** The effort an agent's requests go out at. `effort` is what the router set for it. One that is only a least (`raiseOnly`) leaves more as it is: a
+ *  rule's level, and a workflow stage's, since `agent.spawn` doesn't carry the one its script set. `most` stands where it is certain that nobody
+ *  chose the agent's effort: no request takes over more, and what the agent starts has nobody's either. */
+export type Want = { effort?: string; raiseOnly?: boolean; most?: string }
 export type Book = {
   switched: 'auto' | 'off' | null // /model-router on or off
   asked: readonly string[] // the models the person's own words asked for
@@ -42,8 +43,8 @@ const numbers = (value: unknown): Record<string, number> =>
   Object.fromEntries(Object.entries(isDict(value) ? value : {}).filter((entry): entry is [string, number] => Number.isFinite(entry[1])))
 const time = (raw: Dict, key: string): object => (Number.isFinite(raw[key]) ? { [key]: raw[key] } : {})
 
-const isWant = (value: unknown): value is Want => isDict(value) && isEffort(value.effort)
-  && [value.raiseOnly, value.lowerOnly].every(only => ['boolean', 'undefined'].includes(typeof only))
+const isWant = (value: unknown): value is Want => isDict(value) && !!(value.effort || value.most)
+  && [value.effort, value.most].every(effort => effort === undefined || isEffort(effort)) && ['boolean', 'undefined'].includes(typeof value.raiseOnly)
 
 /** The record as it was kept, each part only in the shape it was written in: it lies in the transcript, which anything can edit. */
 export function bookIn(raw: unknown): Book {
@@ -77,11 +78,19 @@ export function wanting(book: Book, agentId: string, want: Want): Book {
   return { ...book, wants: Object.fromEntries(wants.filter(entry => !back.includes(entry))) }
 }
 
+/** The agent's effort is somebody's from here on, such as a skill's that it ran, so nothing holds it any more. */
+export function chosenFor(book: Book, agentId: string): Book {
+  const { [agentId]: { most, ...want } = {}, ...wants } = book.wants
+  return most ? { ...book, wants: want.effort ? { ...wants, [agentId]: want } : wants } : book
+}
+
 /** The effort a request goes out at when its agent's own isn't what it should run at, else null. */
-export function heldEffort(want: Want | undefined, current: string | null): string | null {
-  if (!want || !current || want.effort === current) return null
-  const isWanted = want.raiseOnly ? above(want.effort, current) : !want.lowerOnly || above(current, want.effort)
-  return isWanted ? want.effort : null
+export function heldEffort({ effort, raiseOnly, most }: Want = {}, current: string | null): string | null {
+  if (!current) return null
+  const own = effort && (!raiseOnly || above(effort, current)) ? effort : current
+  const top = most && highest([most, effort ?? most]) // what the router set may be more than an agent takes over
+  const held = top && above(own, top) ? top : own
+  return held === current ? null : held
 }
 
 export const later = (book: Book, line: string | null): Book =>

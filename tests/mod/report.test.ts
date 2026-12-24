@@ -188,6 +188,21 @@ test('a dry run says what a cap, a managed level or a variable makes of the effo
   assert.match(explainText(setup(), mine), /, at the effort the call names\./)
 })
 
+test('an effort held to agent_effort is said in the policy and in a dry run, but not where a managed level or the variable sets each one', () => {
+  const held = (options: object = {}, more: More = {}, isAliasOnly = false) => {
+    const { input } = setup(options, undefined, more)
+    return /by model-router\.json(.*?)\.\n/.exec(policyText(new Setup({ ...input, isAliasOnly }), []))?.[1]
+  }
+  assert.equal(held(), ', and where nobody chose one, an agent runs at high at most, as the option agent_effort says')
+  assert.equal(held({ agent_effort: 'medium' }), ', and where nobody chose one, an agent runs at medium at most, or high on fable, as the option agent_effort says')
+  assert.equal(held({}, {}, true), ', and where nobody chose one, an agent that the main conversation starts on its own model runs at high at most, as the option agent_effort says', 'settings hooks hold no other')
+  assert.deepEqual([held({ agent_effort: 'session' }), held({}, { settings: { policy: { lockedEffortLevel: 'xhigh' } } }), held({}, { env: { CLAUDE_CODE_EFFORT_LEVEL: 'max' } })], ['', '', ''])
+  const [made, taken] = [setup(), { ...call('general-purpose'), sessionEffort: 'max', isUnchosen: true }]
+  assert.match(explainText(made, taken), /^`general-purpose` runs on \*\*opus\*\*, at \*\*high\*\* effort\. The router changes the call\.\nWhy: .*nobody chose its effort, so it runs at high, the most that the option agent_effort allows, and not at the session's max\.\n/)
+  assert.deepEqual([explainData(made, taken).action, explainData(made, taken).effort], ['rewrite', 'high'])
+  assert.deepEqual([explainData(setup({ agent_effort: 'session' }), taken).action, explainData(made, { ...taken, isUnchosen: false }).action], ['keep', 'keep'])
+})
+
 test('a dry run for a program names the agent only where its name is plain, and a refused call no model', () => {
   const made = setup({ max_tier: 'sonnet' })
   assert.deepEqual(explainData(made, call('general-purpose', { model: 'opus', effort: 'high' })), { schema: 'model-router.explain/1', agent: 'general-purpose', level: 'complex',

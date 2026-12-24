@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { cases } from './cases.ts'
+import type { Case } from './cases.ts'
 import './load.ts'
 import type { Call } from '../../plugins/model-router/hooks/core/call.ts'
 import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
@@ -17,7 +18,29 @@ const { explainText, modelsData, modelsText, policyText, statusText, switchedTex
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
 
 const NOW = 1_000_000
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 const COUNT = Number(process.env.SWEEP ?? 6000)
+
+/** The effort Claude Code surely gives an agent that nobody chose one for, null where that isn't sure: its conversation's, on that one's own version
+ *  (model-config.md, Adjust effort level, and sub-agents.md, Choose a model). An alias in the call or the agent's file runs that version where it is
+ *  one of its family, and in a variable by its own pin. A name the lists close gives way to its conversation's. What the settings save for another version tells nothing, since no hook names the one that runs. */
+function usualIn({ env, sources, parent, nested, call }: Pick<Case, 'env' | 'sources' | 'parent' | 'nested' | 'call' | 'options'>, answer: ReturnType<typeof routeCall>['answer'],
+                 isClosed: (name: string) => boolean): string | null {
+  const { definition, toolInput } = call
+  const set = new Map(env)
+  const isChosen = nested || !call.isUnchosen || !definition || call.agent === 'fork' || definition.modelUnread || toolInput.effort || definition.effort
+    || set.has('CLAUDE_CODE_EFFORT_LEVEL') || set.has('CLAUDE_CODE_SUBAGENT_EFFORT') || EFFORTS.slice(0, -1).includes(sources.policy?.lockedEffortLevel) // max can't be locked
+  if (isChosen || !EFFORTS.includes(call.sessionEffort)) return null
+  const variable = set.get('CLAUDE_CODE_SUBAGENT_MODEL')
+  const isForced = set.get('CLAUDE_CODE_SUBAGENT_MODEL_FORCE') === '1'
+  const written = answer?.model ?? (answer?.dropModel ? null : toolInput.model) ?? definition.model
+  const name = isForced ? variable : written ?? (definition.inherits || ['Explore', 'Plan'].includes(call.agent) ? null : variable)
+  if (!name || name === 'inherit' || isClosed(name)) return call.sessionEffort
+  if (call.isGuessed || !parent) return null
+  const bareId = (id: string) => id.trim().toLowerCase().replace(/\[1m\]$/, '')
+  const isAlias = !isForced && !!written && ['haiku', 'sonnet', 'opus', 'fable'].includes(bareId(name)) && bareId(parent).includes(bareId(name))
+  return isAlias || bareId(name) === bareId(parent) ? call.sessionEffort : null
+}
 
 test('no answer sends a call outside the limits, the lists, the session\'s bound or the effort caps', () => {
   const broken: unknown[] = []
@@ -57,10 +80,10 @@ test('no answer sends a call outside the limits, the lists, the session\'s bound
       const top = facts.effortCaps.get(reg.family(sent ?? decision.model ?? decision.was) ?? '')
       if (!isEffort(effort) || (isEffort(top) && step(effort) > step(top))) wrong('past the effort cap')
     }
-    if (decision.isHeld) {
-      const model = decision.model ?? decision.was
-      const usual = model === facts.parent ? call.sessionEffort : facts.savedEfforts.get(model ?? '') ?? 'medium'
-      if (!isEffort(usual) || !isEffort(effort) || step(effort) >= step(usual) || call.toolInput.effort || call.definition?.effort) wrong('an effort held to no less, or one somebody chose')
+    // Nothing but a redo and a rule in a model-router.json sets an effort, but one that lowers what Claude Code surely gives the agent.
+    if (effort && !/redo:/i.test(call.toolInput.description) && !user && !project) {
+      const usual = usualIn({ options, env, sources, parent, nested, call }, answer, name => facts.blocked.has(name) || facts.closed.has(reg.family(name) ?? ''))
+      if (!usual || !isEffort(effort) || step(effort) >= step(usual)) wrong(`an effort in place of ${usual}`)
       seen.held++
     }
     // Where every file could be read, the model it ends on is inside the limits too. A company's FORCE may be what is unread, and stands.
@@ -79,7 +102,7 @@ test('no answer sends a call outside the limits, the lists, the session\'s bound
   }
   console.log(`# ${JSON.stringify(seen)}`)
   assert.deepEqual(broken.slice(0, 5), [])
-  assert.ok(seen.sent > COUNT / 5.5 && seen.denied > COUNT / 40 && seen.ran > COUNT / 40 && seen.bound > COUNT / 50)
+  assert.ok(seen.sent > COUNT / 5.5 && seen.denied > COUNT / 40 && seen.ran > COUNT / 40 && seen.bound > COUNT / 50 && seen.held > COUNT / 400)
 })
 
 // What nobody has a value for, an empty list or name, and what is left around one: "null", "()", "****", "runs on , the", two spaces.

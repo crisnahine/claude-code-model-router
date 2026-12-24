@@ -68,7 +68,7 @@ The two `plain` ones get the prompt a user would type. `"judged": true` marks a 
 
 - `env`: variables of the run's environment.
 - `model`: its session model, in place of `--model`.
-- `effort`: the session's effort, passed as `--effort`. A subagent takes it only when it runs on the session's model and nothing sets another.
+- `effort`: the session's effort, passed as `--effort`. A subagent takes it only when it runs on the session's model and nothing sets another. With the plugin it then takes `high` at most, unless the plugin's `agent_effort` is `session`.
 - `"prompt": "plain"`: the brief alone.
 - `patch`: a list of `{"file", "old", "new"}` replacements in this configuration's copy of the plugin, with `file` relative to `plugins/model-router`. Each `old` must be in its file exactly once, or nothing runs. It needs `"plugin": true`.
 

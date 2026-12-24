@@ -57,10 +57,14 @@ export async function look({ host, store, place, now, agentId, model }: Hook, is
 export const withMarks = ({ setup }: Look, marks: Marks, now: number): Setup => new Setup({ ...setup.input, health: healthOf(marks, now) })
 
 /** What any call of this conversation has, whatever it asks for. */
-export const aroundOf = ({ input, agentId, effort }: Hook, { world, session }: Look): Omit<Call, 'agent' | 'toolInput' | 'definition' | 'kind' | 'last'> => ({
-  sessionEffort: agentId ? null : effort ?? session.effort, spawnerEffort: agentId ? effort : null,
-  turnEffort: session.turn && session.turn.prompt === input.prompt_id ? session.turn.effort : null, asked: session.book.asked, ...world.around,
-})
+export function aroundOf({ input, agentId, model, effort }: Hook, { world, session }: Look): Omit<Call, 'agent' | 'toolInput' | 'definition' | 'kind' | 'last'> {
+  const turn = session.turn?.prompt === input.prompt_id ? session.turn : null
+  return {
+    sessionEffort: agentId ? null : effort ?? session.effort, spawnerEffort: agentId ? effort : null, turnEffort: turn?.effort ?? null,
+    // No hook tells whether somebody chose the effort of a subagent that calls, so `spawnerEffort` counts as chosen.
+    isUnchosen: !!effort && !turn, isGuessed: !model && session.isResumed, asked: session.book.asked, ...world.around,
+  }
+}
 
 /** The main conversation's model and effort, as far as this hook tells them. */
 export const seen = ({ agentId, model, effort }: Hook, session: Session): Session => {

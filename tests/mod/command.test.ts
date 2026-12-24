@@ -329,7 +329,7 @@ test('the routes and an app\'s line are drawn after the hook, once for all that 
   assert.deepEqual(did.lines, ['routing on'])
   const { value } = await $.state.get({ key: 'routes' })
   assert.deepEqual([value.cap, value.session, Object.keys(value.routes).length], ['opus', { model: 'opus', effort: 'medium' }, 50])
-  assert.deepEqual(value.rungs, [{ name: 'haiku', work: 'finding, listing, running checks' }, { name: 'sonnet', out: 'resting after failed calls', retry: true },
+  assert.deepEqual(value.rungs, [{ name: 'haiku', work: 'finding one thing, running checks' }, { name: 'sonnet', out: 'resting after failed calls', retry: true },
     { name: 'opus', work: 'design, review, research' }, { name: 'fable', out: 'above your limit' }])
   assert.ok(value.routes.toolu_59 && !value.routes.toolu_9)
   desk.routing = () => false

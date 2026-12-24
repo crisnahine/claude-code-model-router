@@ -1,18 +1,19 @@
 // The main conversation's prompts and turns, and each agent's requests.
-import type { ClassicResultOf, EngineInterface, HookStream, PromptSubmitInput, SessionStartInput, TurnStartInput, TurnStepInput, TurnStepResult } from 'claude-code'
+import type { ClassicResultOf, EngineInterface, HookStream, PromptSubmitInput, SessionStartInput, SkillPromptInput, TurnStartInput, TurnStepInput, TurnStepResult } from 'claude-code'
 import { asking, atRule, atStop, delegates, heldEffort, howStarted, limitsIn, owed, unread } from '../core/book'
 import type { Book } from '../core/book'
 import { isEffort } from '../core/levels'
 import { notices } from '../core/notes'
 import { isHandBack } from '../core/records'
 import { modelsIn } from '../core/request'
+import { given } from '../core/text'
 import { ASK, atEnd, isUnchecked } from '../core/work'
 import type { Desk } from './board'
 import type { Counter } from './delegation'
 import { agents, dropGone, keepRow, takeStock } from './ends'
 import { hasNewRule } from './guide'
-import { edit, effortNow, load, look, loopOf, switches, tell } from './live'
-import type { Live, Picked } from './live'
+import { edit, effortNow, load, look, loopOf, noteChosen, switches, tell, wantFor } from './live'
+import type { Live, Loop, Picked } from './live'
 import { answered, holdRequest, requestDone } from './requests'
 import { afterReport } from './results'
 import { firstWant } from './spawns'
@@ -72,7 +73,6 @@ export async function beforePrompt($: EngineInterface, live: Live, { text, origi
   const { setup } = await look($, live)
   const isPersons = PERSONS.includes(origin.kind)
   if (isOn && isPersons && modelsIn(setup.reg, text).length) void edit($, live, book => asking(book, setup.reg, text))
-  if (command) live.turn.isTyped = true // one that starts a turn, such as a skill: Claude Code raises no prompt for /cost or /model
   const isReport = isOn && (origin.kind === 'task-notification' || (origin.kind === 'peer' && isHandBack(text)))
   const offers = isReport ? await afterReport($, live, text) : []
   const isMoved = await hasNewRule($, live, setup)
@@ -99,12 +99,20 @@ export function notRead($: EngineInterface, live: Live, before: Book): void {
   void edit($, live, book => unread(book, before))
 }
 
-/** The main conversation's turn begins. */
-export async function mainTurn($: EngineInterface, live: Live, counter: Counter): Promise<void> {
+/** The main conversation's turn is over, and with it the effort a skill set for it. */
+export function turnOver(live: Live): void {
+  if (live.turn.skill !== 'no') live.isShown = false
+  live.turn.skill = 'no'
+}
+
+/** The main conversation's turn begins. The text of one that a skill starts opens with that skill's name. */
+export async function mainTurn($: EngineInterface, live: Live, counter: Counter, { text }: TurnStartInput): Promise<void> {
   counter.restart()
   live.hasPrompt = true
   live.heardStop = false
-  live.turn = { isTyped: live.turn.isTyped, own: null, steps: 0 }
+  turnOver(live)
+  const [, skill] = /^\s*<command-message>([^<]*)</.exec(text) ?? []
+  live.turn = { steps: 0, skill: skill === undefined ? 'no' : live.skills.get(skill) ?? 'unknown' }
   await load($, live)
   void dropGone($, live)
   counter.isOn = delegates((await look($, live)).world.options, live.runsAsAgent)
@@ -116,16 +124,26 @@ export function agentTurn($: EngineInterface, live: Live, agentId: string, { tex
   Object.assign(loop, { turnId, models: [], startedAt: Date.now(), hasRead: false, isToldMoved: false })
 }
 
-/** A request of the main conversation: how many the turn has, and the effort it runs at, which a skill can set for the turn. */
+/** Claude Code loads a skill: for the turn that it starts, for what calls the Skill tool now, or for an agent whose file lists it, where its effort
+ *  doesn't count. One with `context: fork` sets it for an agent of its own. */
+export function skillLoaded($: EngineInterface, live: Live, { skill, frontmatter, frontmatterProblem }: SkillPromptInput): void {
+  const { effort, context } = frontmatter
+  const sets = context === 'fork' ? 'no' : given(effort) ? 'yes' : frontmatterProblem ? 'unknown' : 'no'
+  live.skills.set(skill, sets)
+  if (sets === 'no') return
+  for (const { agentId, isSkill } of live.underWay) {
+    if (!isSkill) continue
+    if (agentId === undefined) live.turn.skill = sets
+    else noteChosen($, live, agentId)
+  }
+}
+
+/** A request of the main conversation: how many the turn has, and the effort it runs at. Where nothing else set another one since the last, a
+ *  skill did, such as one of Claude Code's own, which tells nothing of its effort. */
 export function mainStep(live: Live, { effort: sent, index }: TurnStepInput): void {
   const effort = isEffort(sent) ? sent : null
-  const { turn } = live
-  turn.steps = index + 1
-  if (turn.effort === undefined) {
-    if (turn.isTyped && live.effort && effort !== live.effort) turn.own = effort
-    turn.isTyped = false
-    turn.effort = effort
-  } else if (effort !== turn.effort) turn.own = effort
+  live.turn.steps = index + 1
+  if (live.isShown && effort !== live.effort) live.turn.skill = 'yes'
   live.effort = effort
   live.isShown = true
 }
@@ -154,6 +172,12 @@ async function* streamed(reply: HookStream<any, TurnStepResult>, begun: () => vo
   return reply.result
 }
 
+/** Asks Claude Code once, before an agent is first held, whether somebody set its effort after all, such as another mod. */
+async function askList($: EngineInterface, live: Live, agentId: string, loop: Loop): Promise<void> {
+  loop.isListed = true
+  if (given((await agents($)).find(({ id }) => id === agentId)?.effort)) noteChosen($, live, agentId)
+}
+
 /** A request of an agent, held to the limits and to the effort its call was given. */
 export async function* agentStep($: EngineInterface, live: Live, desk: Desk, e: AgentStep, next: Sends): AsyncGenerator<any, TurnStepResult, unknown> {
   const held = await holdRequest($, live, e)
@@ -161,7 +185,8 @@ export async function* agentStep($: EngineInterface, live: Live, desk: Desk, e: 
   const loop = loopOf(live, e.agentId)
   const current = isEffort(e.effort) ? e.effort : null
   loop.isWorking = true
-  loop.want = live.book.wants[e.agentId] ?? loop.want
+  loop.want = wantFor(live, e.agentId)
+  if (heldEffort(loop.want, current) && !loop.isListed && loop.want?.most) await askList($, live, e.agentId, loop)
   const effort = heldEffort(loop.want, current)
   const model = held?.model ?? e.model
   const [shown, like] = [effortNow(loop), `${e.model} ${model} ${current}`]

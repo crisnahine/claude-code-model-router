@@ -3,7 +3,7 @@
 import { update } from 'claude-code'
 import type { AgentInfo, EngineInterface, ModelUsage, PluginOptions } from 'claude-code'
 import type { Offer } from '../core/agents'
-import { bookIn, NO_BOOK } from '../core/book'
+import { bookIn, chosenFor, NO_BOOK } from '../core/book'
 import type { Book, Said, Want } from '../core/book'
 import type { Call } from '../core/call'
 import type { Check } from '../core/checks'
@@ -68,7 +68,8 @@ export type Loop = {
   spent: Spent | null // what it had used at its last stop
   isCounted: boolean
   isWorking: boolean // a request of it went out and its run hasn't ended
-  want?: Want // the effort its call was given
+  want?: Want | undefined // the effort its requests go out at
+  isListed?: boolean // Claude Code's list was asked whether somebody set its effort
   row?: AgentInfo // how Claude Code listed it after its latest answer or report
   held: Hold | undefined // what its last request was held to; undefined for one this mod saw no request of
   isLeft: boolean // its last compaction left the conversation as it was, since no summary could be asked for
@@ -77,7 +78,9 @@ export type Loop = {
 /** An agent as Claude Code offers it, with the plugin it comes from. */
 type Offered = Offer & { plugin: string }
 /** An edit or a shell command that hasn't answered yet. */
-export type Doing = { agentId: string | undefined; path?: string; command?: string }
+export type Doing = { agentId: string | undefined; path?: string; command?: string; isSkill?: true }
+/** Whether a skill sets the effort of what runs it. */
+export type Sets = 'yes' | 'no' | 'unknown'
 export type Live = {
   options: PluginOptions
   seen: Seen
@@ -87,7 +90,7 @@ export type Live = {
   loading?: Promise<void>
   saving: Promise<void> // the reads and writes of the record, one at a time
   pending: ((book: Book) => Book)[] // the changes not written yet; another conversation starts another list
-  named: Map<string, string> // the effort each Agent call names, which its spawn doesn't carry, by tool_use_id
+  named: Map<string, unknown> // the effort each Agent call names, which its spawn doesn't carry, by tool_use_id
   sent: Map<string, Sent> // by tool_use_id
   underWay: Set<Doing>
   shellLine?: ShellLine // the last one said or waiting
@@ -103,15 +106,16 @@ export type Live = {
   heardStop: boolean // `classic.Stop` was heard in this turn, which Claude Code passes over in some setups
   logo: string | null // the effort Claude Code's logo names, which --effort or a saved level set
   effort: string | null // the main conversation's, from its latest request
-  turn: { effort?: string | null; isTyped: boolean; own: string | null; steps: number } // the level the turn began at, one a skill set in it, and its requests
-  isShown: boolean // that request still shows the effort: no other was set since, nor another model
+  turn: { steps: number; skill: Sets } // the main conversation's: its requests, and whether a skill set its effort, which nothing tells where none began here
+  skills: Map<string, Sets> // the skills loaded so far, as each last was
+  isShown: boolean // that request still shows the effort: no other was set since, nor another model, and no skill set it for a turn that is over
   typed: string | null // the effort /effort or an app's own control set, for an app that draws no logo
   flagged?: unknown // the effort in the settings given for this session alone, as Claude Code last read them
 }
 
 export const begin = (options: PluginOptions): Live => ({
   options, seen: nothingSeen(), offers: new Map(), book: NO_BOOK, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), early: new Map(), waiting: new Map(), loops: new Map(),
-  isInteractive: false, runsAsAgent: false, isMarked: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { isTyped: false, own: null, steps: 0 }, isShown: false, typed: null,
+  isInteractive: false, runsAsAgent: false, isMarked: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { steps: 0, skill: 'unknown' }, skills: new Map(), isShown: false, typed: null,
 })
 
 export function remember<V>(map: Map<string, V>, key: string, value: V): V {
@@ -221,10 +225,25 @@ export async function look($: EngineInterface, live: Live, { parent, isNested = 
 /** The setup with another record of what earlier runs showed. */
 export const withMarks = ({ setup }: Look, marks: Marks, now: number): Setup => new Setup({ ...setup.input, health: healthOf(marks, now) })
 
-/** What any call has, whatever it asks for. `spawner` is the effort of the subagent it comes from. */
-export const aroundOf = (live: Live, world: World, spawner: string | null = null): Omit<Call, 'agent' | 'toolInput' | 'definition' | 'kind' | 'last'> => ({
-  sessionEffort: live.effort, spawnerEffort: spawner, turnEffort: live.turn.own, asked: live.book.asked, ...world.around,
-})
+/** What an agent's requests go out at. The record keeps that of the latest agents only. */
+export const wantFor = (live: Live, agentId: string): Want | undefined => live.book.wants[agentId] ?? live.loops.get(agentId)?.want
+
+/** Somebody chose the agent's effort after all, so nothing holds it from here on. */
+export function noteChosen($: EngineInterface, live: Live, agentId: string): void {
+  if (!wantFor(live, agentId)?.most) return
+  void edit($, live, book => chosenFor(book, agentId))
+  loopOf(live, agentId).want = live.book.wants[agentId]
+}
+
+/** What any call has, whatever it asks for. `from` is the subagent it comes from. Where nobody chose that one's effort it hands on none: Claude Code
+ *  hands on what somebody set for an agent, and not what a mod sends in its requests. */
+export function aroundOf(live: Live, world: World, from?: string): Omit<Call, 'agent' | 'toolInput' | 'definition' | 'kind' | 'last'> {
+  const isFree = !!from && !!wantFor(live, from)?.most
+  return {
+    sessionEffort: live.effort, spawnerEffort: from && !isFree ? loopOf(live, from).effort : null, turnEffort: live.turn.skill === 'yes' ? live.effort : null,
+    isUnchosen: live.turn.skill === 'no' && (!from || isFree), asked: live.book.asked, ...world.around,
+  }
+}
 
 /** Where `agent` comes from. Claude Code offers its agents before the first request lists them, so until then its own are taken for its own. */
 export const offerOf = (live: Live, agent: string): Offered | undefined => live.offers.get(agent)

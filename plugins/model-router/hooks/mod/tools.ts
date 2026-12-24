@@ -1,7 +1,6 @@
 // One tool call: the count of the main conversation's own work, and what Claude reads beside a result.
 import type { EngineInterface, ToolCallInput, ToolCallResult } from 'claude-code'
 import { atHandOff } from '../core/book'
-import { isEffort } from '../core/levels'
 import { EDITS, LOOKS, SHELLS } from '../core/work'
 import { afterTool, whileUnderWay } from './changes'
 import type { Counter } from './delegation'
@@ -50,16 +49,17 @@ async function beside($: EngineInterface, live: Live, counter: Counter, e: Call,
 
 export async function toolCall($: EngineInterface, live: Live, counter: Counter, e: Call, next: Next): Promise<ToolCallResult> {
   const { tool, tool_use_id: id, agentId } = e
-  if (tool === 'Agent' && id && isEffort(e.effort)) remember(live.named, id, e.effort)
+  if (tool === 'Agent' && id && e.effort !== undefined) remember(live.named, id, e.effort)
   await wake($, live)
-  if (switches(live).mode !== 'auto') return next(e)
+  const isOn = switches(live).mode === 'auto'
   const done = await whileUnderWay(live, { tool, agentId, command: e.command, path: e.file_path ?? e.notebook_path }, async ran => {
+    if (!isOn) return next(e)
     const startedAt = Date.now()
     const done = await next(e)
     await afterTool($, live, ran, done, startedAt)
     return done
   })
-  if (done.deny !== undefined) return done
+  if (!isOn || done.deny !== undefined) return done
   // What waits for Claude would reach only the mod whose call this is.
   const said = await beside($, live, counter, e, isOwn(agentId, next), done).catch(() => [])
   return said.length ? { ...done, context: [...(done.context ?? []), ...said] } : done

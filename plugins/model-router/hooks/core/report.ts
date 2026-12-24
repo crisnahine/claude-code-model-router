@@ -134,14 +134,17 @@ function atLevel(setup: Setup, level: Level): { model: string | null } & Held {
   return { model, ...heldFor(setup, model, reg.effort(level)) }
 }
 
-/** How an agent comes by its model and effort here, and which of the person's variables decides over that. */
-/** What the router holds the effort to that an agent takes over, after what else it sets one for. */
-function takesText({ reg, input: { options } }: Setup): string {
-  const { agentEffort: most } = options
-  const more = reg.byStrength().filter(name => ![null, most].includes(reg.takesOn(name, most)))
-  return isEffort(most) ? `, and where nobody chose one, an agent takes over at most ${most} from the session${more.map(name => `, or ${reg.takesOn(name, most)} on ${name}`).join('')}` : ''
+/** What the router holds the effort to that nobody chose, after what else it sets one for: nothing where one level is set for every request. */
+function takesText(setup: Setup): string {
+  const { reg, lists, input: { isAliasOnly, options: { agentEffort: most } } } = setup
+  if (!isEffort(most) || lists.lockedEffort || isPinned(setup)) return ''
+  const more = reg.byStrength().filter(name => reg.takesOn(name, most) !== most).map(name => `, or ${reg.takesOn(name, most)} on ${name}`)
+  // The settings hooks can hold only what the main conversation starts, at an effort they know.
+  const what = isAliasOnly ? 'an agent that the main conversation starts on its own model' : 'an agent'
+  return `, and where nobody chose one, ${what} runs at ${most} at most${more.join('')}, as the option agent_effort says`
 }
 
+/** How an agent comes by its model and effort here, and which of the person's variables decides over that. */
 function orderText(setup: Setup, about: About): string[] {
   const { reg, input: { options } } = setup
   const { mode, force, effortLevel } = options
@@ -203,7 +206,7 @@ export function explainData(setup: Setup, call: Call, { decision } = routeCall(s
   const isSame = !isChanged(decision) && !cap && !floor && !blind(call.definition)
   const reason = isSame ? decision.reason?.replace(WRITTEN, '') : decision.reason
   return {
-    schema: 'model-router.explain/1', agent: plain(call.agent), level, action: isSame ? 'keep' : action, model: action === 'deny' ? null : model || was, effort,
+    schema: 'model-router.explain/1', agent: plain(call.agent), level, action: isSame ? 'keep' : decision.isHeld ? 'rewrite' : action, model: action === 'deny' ? null : model || was, effort,
     reason: `${(reason ?? '').replace(/\.+$/, '')}.`, models_in_use: setup.usable(),
   }
 }

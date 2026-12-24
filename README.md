@@ -36,10 +36,10 @@ An agent is a helper Claude starts for a part of the work: a subagent, a teammat
 
 ## What it does
 
-- **Claude picks, by a short guide.** The plugin adds the guide to the tool Claude starts agents with. Haiku finds things and runs checks. Sonnet applies written rules, answers from given files and writes to a clear brief. Everything else stays on your session's model, or in a Fable session goes to Opus.
+- **Claude picks, by a short guide.** The plugin adds the guide to the tool Claude starts agents with. Haiku finds single things and runs checks. Sonnet makes complete lists, applies written rules, answers from given files and writes to a clear brief. Everything else stays on your session's model, or in a Fable session goes to Opus.
 - **Your limits hold.** You set the strongest and the weakest model an agent may use, and the router holds agents to them as they start and while they run.
-- **A second try gets more.** When Claude sends failed work out again, the new run goes to your session's model, or gets more effort if it was there already.
-- **Agents don't take over your highest effort.** In a session at `xhigh` or `max`, an agent nobody chose an effort for runs at `high`. `agent_effort` changes that.
+- **A second try gets more.** When Claude sends failed work out again, the new run goes to your session's model, in a Fable session to Opus first, or gets more effort if it was there already.
+- **Agents don't take over your highest effort.** In a session at `xhigh` or `max`, an agent nobody chose an effort for runs at `high`, and so does one on a model you saved a higher level for. `agent_effort` changes that.
 - **Agents' code gets a check.** When an agent changed code and no check has run on it since, Claude is asked once to run the project's own.
 
 ## What you see
@@ -63,7 +63,7 @@ This session: ▅ Opus 5.6, medium effort
 ✓ fix the flaky webhook test                         1m 37s    $0.061
   ▃ Sonnet 5.6 · Claude picked it · medium effort
 
-✓ find every webhook caller                             21s    $0.004
+✓ find the webhook endpoint                             21s    $0.004
   ▁ Haiku 5.5 · from Opus: it only finds and reads · medium effort
 
 Costs are Claude Code's own estimates.

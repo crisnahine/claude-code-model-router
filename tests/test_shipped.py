@@ -206,6 +206,14 @@ class Shipped(unittest.TestCase):
         for path in VIEW:
             self.assertNotRegex(path.read_text(encoding="utf-8"), r"\$\.(?:process|prompt|agent\.spawn)\b", path.name)
 
+    def test_each_page_that_says_nothing_measured_this_version_names_it(self):
+        for name, times in (("README.md", 1), ("docs/FAQ.md", 1), ("docs/BENCHMARKS.md", 1), ("site/index.html", 2), ("site/llms.txt", 1)):
+            page = (ROOT / name).read_text(encoding="utf-8")
+            said = re.findall(r"(\d+\.\d+\.\d+) (?:\[|<a [^>]*>)?(?:isn't|has not been) measured", page)
+            self.assertEqual(said, [MANIFEST["version"]] * times, name)
+        form = (ROOT / ".github/ISSUE_TEMPLATE/bug.yml").read_text(encoding="utf-8")
+        self.assertIn(f"placeholder: {MANIFEST['version']}\n", form)
+
 
 if __name__ == "__main__":
     unittest.main()

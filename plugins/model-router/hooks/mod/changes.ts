@@ -18,7 +18,7 @@ type Ran = { tool: string; agentId?: string; command?: unknown; path?: unknown }
 /** Runs one tool call, known as under way until what it changed is on record. */
 export async function whileUnderWay<T>(live: Live, ran: Ran, run: (ran: Ran) => Promise<T>): Promise<T> {
   const { tool, agentId, path, command } = ran
-  const doing: Doing = { agentId, ...(EDITS.includes(tool) && typeof path === 'string' ? { path } : {}), ...(SHELLS.includes(tool) && typeof command === 'string' ? { command } : {}) }
+  const doing: Doing = { agentId, ...(EDITS.includes(tool) && typeof path === 'string' ? { path } : {}), ...(SHELLS.includes(tool) && typeof command === 'string' ? { command } : {}), ...(tool === 'Skill' ? { isSkill: true } : {}) }
   live.underWay.add(doing)
   try {
     return await run(ran)

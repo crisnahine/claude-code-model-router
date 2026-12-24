@@ -691,7 +691,7 @@ test('each open model says when it gets work, also one stronger than the session
     const world = worldOf({ files: { shipped }, options, env: new Map(Object.entries(env)), now: NOW, marks: {}, settings: { policy, user: {}, project: {}, local: {}, flag: {} } })
     return rungsOf(new Setup(world.from({ parent: session, nested: false, sessionModel: session })), aroundOf(begin(options), world), {}, NOW).map(({ work, out }) => out ?? work)
   }
-  const [checks, brief, rest, named] = ['finding, listing, running checks', 'applying rules, clear briefs', 'agents no model is named for', 'when Claude names it']
+  const [checks, brief, rest, named] = ['finding one thing, running checks', 'full lists, rules, clear briefs', 'agents no model is named for', 'when Claude names it']
   assert.deepEqual(says('claude-opus-5-6'), [checks, brief, 'design, review, research', named])
   assert.deepEqual(says('claude-sonnet-5-6'), [checks, 'everything else', named, named])
   assert.deepEqual(says('claude-haiku-5-5', { max_tier: 'opus' }), [rest, `${named}, or a redo`, `${named}, or a redo`, 'above your limit'])
@@ -1297,7 +1297,7 @@ test('the picture of a terminal on the site is what the plugin draws of the same
 
   const [haiku, sonnet, opus] = ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6']
   const redo = { description: 'Redo: x', last: { level: 'standard', model: 'sonnet', effort: 'medium' } }
-  const calls = ([['find every webhook caller', haiku, 21, 0.004, { agent: 'Explore' }], ['write the retry helper', sonnet, 184, 0.118, { model: 'sonnet' }], ['fix the flaky webhook test', sonnet, 97, 0.061, { model: 'sonnet' }],
+  const calls = ([['find the webhook endpoint', haiku, 21, 0.004, { agent: 'Explore' }], ['write the retry helper', sonnet, 184, 0.118, { model: 'sonnet' }], ['fix the flaky webhook test', sonnet, 97, 0.061, { model: 'sonnet' }],
     ['review the retry design', opus, 263, 0.412, {}], ['Redo: fix the flaky webhook test', opus, 72, 0.136, redo, true], ['update the API docs', sonnet, 41, 0.034, { model: 'sonnet' }, true]] as const)
     .map(([name, ran, seconds, usd, call, isWorking]) => ({ name, usd, ms: seconds * 1000, isWorking, route: { ...routed(opus, {}, call), ran, effort: 'medium' } }))
   const view = { ...VIEW, routes: Object.fromEntries(calls.map(({ route }, at) => [`c${at}`, route])) }

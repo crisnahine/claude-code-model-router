@@ -166,7 +166,7 @@ export function agentIn(path: string, text: string): AgentFile {
   return {
     stem: path.split(/[\\/]/).at(-1)!.replace(/\.md$/i, ''), name: ownName(keys?.get('name')) ?? null, description: textOf(keys?.get('description')),
     definition: {
-      model: inherits ? null : model ?? null, inherits, effort: effort ?? null, ...(keys && model !== undefined ? {} : { modelUnread: true }),
+      model: inherits ? null : model ?? null, inherits, effort: effort ?? null, ...(keys && model !== undefined ? {} : { modelUnread: true }), ...(effort === undefined ? { effortUnread: true } : {}),
     },
   }
 }
@@ -306,7 +306,7 @@ export function definitionAmong(agent: string, offer: Offer, folders: readonly (
   // A description this reader can't take whole says nothing; another one is a file Claude Code hasn't loaded as it is now.
   const fits = nearest(own => offered === null || (own !== null && plain(own) === offered)) ?? nearest(own => own === null) ?? []
   const [first, ...others] = fits.map(file => file.definition)
-  const alike = others.every(other => ['model', 'inherits', 'effort', 'modelUnread'].every(key =>
+  const alike = others.every(other => ['model', 'inherits', 'effort', 'modelUnread', 'effortUnread'].every(key =>
     other[key as keyof Definition] === first![key as keyof Definition]))
   return first && alike ? { ...first, source, name: leaf } : { ...unseen(agent), source }
 }

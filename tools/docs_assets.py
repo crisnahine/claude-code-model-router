@@ -152,11 +152,11 @@ def badge_assets(version: str, floor: str) -> dict:
 
 
 WORKS = [  # the work as the guide in hooks/core/guide.ts has it, the model Claude names for it, what it is called here, and examples
-    ("to find something, to list or extract what plainly stands in a few files or pages, or to run checks and report what they print", "haiku", "Haiku",
-     "Files that import a module, invoices still open, a test run and what failed"),
-    ("to find or list every one of something, to apply written rules to records or settings, sort by given criteria, answer what given files settle or check a stated figure or quote against its source, however much there is to read, or to write, move or fix something to a brief that settles the approach, where tests or a comparison would show a fault", "sonnet", "Sonnet",
-     "Claims by a policy, requests into queues, a function to its spec, an upgrade by its notes"),
-    ("design or review and each part of one (a search for defects too, however mechanical, and whether a finding is real), open research, a cause nobody has found, work on security or concurrency, and other judgment that no written rule or brief settles", None, "Your own model",
+    ("to find one thing, read out what plainly stands in a few files or pages, or run checks and report what they print", "haiku", "Haiku",
+     "Where a setting is read, the total on an invoice, a test run and what failed"),
+    ("to find or list every one of something, apply written rules to records or settings, sort by given criteria, answer what given files settle, check a stated figure or quote against its source, or write, move or fix something to a brief that settles the approach, where tests or a comparison would show a fault", "sonnet", "Sonnet",
+     "Claims by a policy, every use of a setting, a function to its spec"),
+    ("design or review and each part of one (a search for defects too, however mechanical, and whether a finding is real), open research, a cause nobody has found, work on security or concurrency, and any judgment that no written rule or brief settles", None, "Your own model",
      "Two designs compared, a security review, a bug nobody can reproduce, advice"),
 ]
 
@@ -172,7 +172,7 @@ def diagram_works() -> str:
     w, h = 920, 432
     out = [frame(w, h), text(32, 42, "Which model an agent runs on", "ink b", 17),
            text(32, 66, "Claude chooses by the work, from a short guide in the Agent tool's own description.", "mut", 13.5)]
-    rows = [(["Find something, extract what plainly stands there,", "or run checks and report what they print"], "r1", "names haiku"),
+    rows = [(["Find one thing, read out what plainly stands there,", "or run checks and report what they print"], "r1", "names haiku"),
             (["List every one, apply written rules, answer from files,", "or write to a brief that settles the approach"], "r2", "names sonnet"),
             (["Everything else: design, review, open research, security,", "concurrency, and judgment that no rule or brief settles"], "r4", "names none")]
     for k, ((heading, rung, call), (*_, model, examples)) in enumerate(zip(rows, WORKS)):
@@ -186,11 +186,11 @@ def diagram_works() -> str:
         out.append(f'<circle cx="676" cy="{y + 30}" r="6" class="{rung}"/>' + text(692, y + 35, model, "ink b", 15))
         out.append(text(676, y + 61, f"the call {call}", "mut", 12.5))
     out.append(lines(32, 392, ["In a Fable session, the call names opus for the last row too, save for hours of work by one agent alone.",
-                               "Your limits, your own words, your rule for an agent, and a stronger model in the agent's own file come before Claude's choice."],
+                               "Your limits, your own words, your rule for an agent and a stronger model in the agent's file come before Claude's choice."],
                      "mut", 13, 20))
     title = "Which model an agent runs on, by its work"
-    label = ("Claude names Haiku to find something, to list or extract what plainly stands in a few files or pages, or to run checks and report what they print, "
-             "and Sonnet to find or list every one of something, to apply written rules to records or settings, sort by given criteria, answer what given files settle or check a stated figure or quote against its source, however much there is to read, or to write, move or fix something to a brief that settles the approach, where tests or a comparison would show a fault. "
+    label = ("Claude names Haiku to find one thing, read out what plainly stands in a few files or pages, or run checks and report what they print, "
+             "and Sonnet to find or list every one of something, apply written rules to records or settings, sort by given criteria, answer what given files settle, check a stated figure or quote against its source, or write, move or fix something to a brief that settles the approach, where tests or a comparison would show a fault. "
              "For everything else, such as design, review and research, it names no model, so the agent runs on the conversation's own. In a Fable "
              "session it names Opus for that too, save for hours of work by one agent alone. Your limits, your own words, your rule for an "
              "agent, and a stronger model in the agent's own file come before Claude's choice.")
@@ -203,7 +203,7 @@ def diagram_redo() -> str:
            text(32, 66, "A call Claude marks as a redo climbs from the run it redoes. Here, in an Opus session.", "mut", 13.5)]
     steps = [
         ("1. Agent call", ["Runs on the model", "that fits the work:"], "sonnet, medium", 2),
-        ("2. Claude marks it", ["The result fell short:", 'its description gets "Redo:"'], None, -1),
+        ("2. Claude marks it", ["The result fell short:", '"Redo:" goes in front'], None, -1),
         ("3. Your own model", ["The redo runs on the", "conversation's model:"], "opus, medium", 4),
         ("4. Then the effort", ["Short again: the same", "model, one step up:"], "opus, high", 4),
     ]
@@ -336,8 +336,7 @@ def diagram_precedence() -> str:
     out.append(card(632, ey, 256, 143, rx=12))
     out.append(f'<rect x="633" y="{ey + 16}" width="4" height="111" rx="2" class="r3"/>')
     out.append(text(652, ey + 28, "And the effort", "ink b", 14.5))
-    out.append(lines(652, ey + 54, ["Claude Code's own, held to high where", "nobody chose one. The router sets one", "only on a redo and by what",
-                                    "model-router.json says."], "mut", 13, 19))
+    out.append(lines(652, ey + 54, ["Claude Code's own, held to high", "where nobody chose one. The", "router sets one only on a redo", "and by model-router.json."], "mut", 13, 19))
     out.append(text(32, 476, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL, when it is set, decides the model of every workflow agent.", "mut", 13))
     out.append(text(32, 496, "The call's model is the one Claude names by the work, from the guide in the Agent tool's description.", "mut", 13))
     title = "Who decides the model: the order of authority"
@@ -377,8 +376,8 @@ def diagram_stop_checks() -> str:
     out.append(text(52, 212, "Documents, data, and", "ink b", 13))
     out.append(text(52, 232, "Claude's own edits", "ink b", 13))
     out.append(lines(52, 258, ["bring no ask. The turn", "ends as usual."], "ink", 13, 20))
-    out.append(text(32, 464, "A subagent, workflow or teammate still running holds the check, since the turn is "
-                    "paused, not done. A shell or monitor task doesn't.", "mut", 13))
+    out.append(text(32, 464, "A subagent, workflow or teammate still at work holds the check back, since the turn "
+                    "isn't done. A shell or monitor doesn't.", "mut", 13))
     title = "The check before a turn ends: verify_gate"
     label = ("When Claude is about to end a turn, the Stop hook runs one check. verify_gate, on by default, asks "
              "once for the project's own check when an agent changed code and no check ran after it. Where none "

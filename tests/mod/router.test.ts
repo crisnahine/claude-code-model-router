@@ -45,7 +45,7 @@ test('an effort the call names is kept, and the caller sees no change of its bri
   await under.step({})
   assert.equal((await under.agent({ model: 'opus', effort: 'low' })).steps[0]!.effort, 'low', 'also under a rule with a level of its own')
   assert.match(sent.prompt, /^List the files\.\n\nA change to code that can be run/)
-  const description = 'Finds files, symbols, call sites and config when that takes more than a few searches. Writes nothing.'
+  const description = 'Finds a file, a symbol or a setting when that takes more than a few searches. Not for a list that must be complete. Writes nothing.'
   const own = await agent({ subagent_type: 'model-router:scout', prompt: 'Look.' }, { kind: { offer: { source: 'plugin', description, provider: { plugin: 'model-router@inline' } } } })
   assert.equal(own.sent.prompt, 'Look.')
   assert.equal(own.sent.model, 'haiku')
@@ -65,25 +65,154 @@ test('an agent whose file can\'t be found keeps its author\'s choice, except und
   assert.deepEqual(await sent({ min_tier: 'opus' }), ['opus', 'opus', 'opus'])
 })
 
-test('in a session over high an agent on its model goes out at high in each request, and one with an effort of its own at that', async () => {
-  const { agent, step, book } = await play({ effort: 'xhigh' })
-  await step({})
+/** A play in a turn of the main conversation, which a skill can have started. */
+const inTurn = async (how: Parameters<typeof play>[0] = {}, text = 'go') => {
+  const s = await play({ effort: 'xhigh', ...how })
+  const begins = async (text: string) => { await s.fire('turn.start', { text, turnId: 't' }); await s.step({}) }
+  await begins(text)
+  /** What an agent's first request goes out at. */
+  const at = async (...how: Parameters<typeof s.agent>): Promise<unknown> => (await s.agent(...how)).steps[0]!.effort
+  /** The same of one that `outer` starts. */
+  const nested = async (outer: object, inner: object = {}, before = async (_: string) => {}): Promise<unknown> => {
+    let ran: unknown
+    await s.agent(outer, { work: async (from: string) => { await before(from); ran = await at({ description: 'Part', ...inner }, { from }) } })
+    return ran
+  }
+  return { ...s, begins, at, nested }
+}
+
+test('in a session over high an agent nobody chose an effort for goes out at high in each request, and one with an effort of its own at that', async () => {
+  const { agent, step, book, at, nested, engine } = await inTurn()
   const { sent, steps, id } = await agent({ prompt: 'List the files.' })
   assert.deepEqual([sent.model, steps.map(({ effort }) => effort)], [undefined, steps.map(() => 'high')])
-  assert.deepEqual((await book()).wants[id], { effort: 'high', lowerOnly: true })
+  assert.deepEqual((await book()).wants[id], { most: 'high' })
   assert.equal((await step({ agentId: id, effort: 'medium' })).sent!.effort, 'medium', 'it never raises, as after /effort')
-  assert.equal((await agent({ effort: 'xhigh' })).steps[0]!.effort, 'xhigh')
-  const nested = async (input: object, inner: object = {}) => {
-    const ran: unknown[] = []
-    await agent(input, { work: async (from: string) => { ran.push((await agent({ description: 'Part', ...inner }, { from })).steps[0]!.effort) } })
-    return ran[0]
-  }
+  assert.equal(await at({ effort: 'xhigh' }), 'xhigh')
   assert.equal(await nested({}), 'high', 'what it starts would take the session\'s, since nobody set its own')
   assert.equal(await nested({ effort: 'max' }), 'max', 'and else takes what somebody set for it')
   assert.equal(await nested({}, { effort: 'xhigh' }), 'xhigh')
-  const whole = await play({ effort: 'xhigh', options: { agent_effort: 'session' } })
-  await whole.step({})
-  assert.equal((await whole.agent({})).steps[0]!.effort, 'xhigh')
+  assert.equal(await at({ subagent_type: 'kit:helper', model: 'opus' }, { kind: { offer: { source: 'plugin', provider: { plugin: 'kit@inline' } } } }), 'xhigh', 'a file that nobody here can read may name one')
+  const grand: unknown[] = []
+  await agent({ effort: 'max' }, { work: async (from: string) => { await agent({ description: 'Part' }, { from, work: async (from: string) => { grand.push(await at({ description: 'Smaller' }, { from })) } }) } })
+  assert.deepEqual(grand, ['max'], 'also what an agent before its own caller was given')
+  engine.effort = 'medium'
+  assert.equal(await at({}), 'medium')
+  assert.equal(await (await inTurn({ options: { agent_effort: 'session' } })).at({}), 'xhigh')
+  assert.equal(await (await inTurn({ options: { agent_effort: 'medium' } })).at({}), 'medium')
+  assert.equal(await (await inTurn({ options: { routing_mode: 'off' } })).at({}), 'xhigh')
+})
+
+test('an agent is held by what each of its requests would run at, whichever version runs and whatever is saved for it', async () => {
+  const { agent, step } = await inTurn({ effort: 'medium' })
+  const { id } = await agent({ model: 'sonnet' }, { runs: () => 'claude-sonnet-5-5', background: true })
+  assert.deepEqual(await Promise.all(['low', 'medium', 'high', 'xhigh', 'max'].map(async effort => (await step({ agentId: id, model: 'claude-sonnet-5-5', effort })).sent!.effort)), ['low', 'medium', 'high', 'high', 'high'])
+})
+
+test('after /effort goes up, an agent that somebody goes on with and one that an agent at work starts are held as well', async () => {
+  const s = await inTurn({ effort: 'high' })
+  const first = await s.agent({})
+  assert.equal(await s.nested({}, {}, async () => { s.engine.effort = 'xhigh'; await s.fire('command.run', { command: 'effort', args: 'xhigh' }) }), 'high')
+  assert.equal((await s.resumes(first)).effort, 'high')
+  const [low, high] = [await s.agent({ effort: 'max' }), await s.agent({})]
+  assert.equal((await s.resumes(low, 'max')).effort, 'max')
+  s.load()
+  await s.begins('go on')
+  assert.equal((await s.resumes(high)).effort, 'high', 'and after a reload of the mod')
+})
+
+test('an agent keeps the effort a skill set for the turn, also one equal to the session\'s, and the next turn\'s is held again', async () => {
+  const deep = { name: 'deep', effort: 'max' }
+  const typed = async (skill: string, frontmatter: object, effort = 'max', more: object = {}) => {
+    const s = await play({ effort: 'xhigh' })
+    await s.prompt(`/${skill}`, { command: { name: skill } })
+    await s.loads(skill, frontmatter, more)
+    s.engine.effort = effort
+    await s.fire('turn.start', { text: s.typed(skill), turnId: 't' })
+    await s.step({})
+    return s
+  }
+  const sent = async (...how: Parameters<typeof typed>) => (await (await typed(...how)).agent({})).steps[0]!.effort
+  assert.equal(await sent('deep', deep), 'max', 'typed as the first prompt')
+  assert.equal(await sent('deep', { effort: 'xhigh' }, 'xhigh'), 'xhigh', 'at the session\'s own level')
+  assert.equal(await sent('deep', {}, 'xhigh', { frontmatterProblem: 'effort: not read' }), 'xhigh', 'a file Claude Code could not take whole may set one')
+  assert.equal(await sent('plain', { name: 'plain' }, 'xhigh'), 'high', 'one that sets none')
+  assert.equal(await sent('apart', { context: 'fork', effort: 'max' }, 'xhigh'), 'high', 'nor one that sets it for an agent of its own')
+  const s = await typed('deep', deep)
+  assert.equal(await s.agent({}, { work: async () => {} }).then(({ steps }) => steps[0]!.effort), 'max')
+  await s.fire('turn.complete', { turnId: 't', reason: 'answer', answer: 'done', durationMs: 1, isAborted: false })
+  s.engine.effort = 'xhigh'
+  await s.turn(async () => assert.equal((await s.agent({})).steps[0]!.effort, 'high'))
+
+  const called = async (effort: string, frontmatter: object) => {
+    const s = await inTurn()
+    const first = await s.agent({})
+    await s.tool('Skill', { skill: 'deep' }, { run: () => s.loads('deep', frontmatter) })
+    s.engine.effort = effort
+    await s.step({})
+    return [await s.at({}), (await s.resumes(first)).effort]
+  }
+  assert.deepEqual(await called('max', deep), ['max', 'max'], 'Claude called it, and an agent it goes on with takes that too')
+  assert.deepEqual(await called('xhigh', { effort: 'xhigh' }), ['xhigh', 'xhigh'])
+  assert.deepEqual(await called('xhigh', { context: 'fork', effort: 'max' }), ['high', 'high'])
+  assert.deepEqual(await called('max', {}), ['max', 'max'], 'one of Claude Code\'s own that tells nothing, by the request after it')
+  assert.equal(await (await inTurn({}, '<command-message>gone</command-message>')).at({}), 'xhigh', 'one that nothing was heard of')
+  const { at, step, fire, engine } = await inTurn()
+  engine.effort = 'max'
+  await fire('command.run', { command: 'effort', args: 'max' })
+  await step({})
+  assert.equal(await at({}), 'high', 'and /effort in a turn is no skill')
+})
+
+test('an agent that runs a skill keeps the effort of that one, with what it starts, and one whose file lists a skill is held', async () => {
+  const s = await inTurn()
+  const runs = (frontmatter: object, agentId?: string) => async (id: string) => { await s.tool('Skill', { skill: 'deep' }, { agentId: agentId ?? id, run: () => s.loads('deep', frontmatter) }); if ('effort' in frontmatter) s.engine.given[id] = 'max' }
+  assert.equal(await s.nested({}, {}, runs({ effort: 'max' })), 'max')
+  assert.equal(await s.nested({}, {}, runs({})), 'high')
+  let later: unknown
+  await s.agent({}, { work: async (id: string) => { await runs({ effort: 'max' })(id); later = (await s.step({ agentId: id, effort: 'max' })).sent!.effort } })
+  assert.equal(later, 'max')
+  assert.equal(await s.nested({}, {}, async () => { await s.loads('deep', { effort: 'max' }) }), 'high', 'its effort doesn\'t count there')
+  assert.equal(await s.at({}), 'high', 'nor does an agent\'s skill for the turn')
+})
+
+test('once the turn of a skill that set an effort is over, an agent of a background agent from before it is held again', async () => {
+  const s = await inTurn()
+  const { id } = await s.agent({}, { background: true })
+  const part = () => s.at({ description: 'Part' }, { from: id })
+  await s.tool('Skill', { skill: 'deep' }, { run: () => s.loads('deep', { effort: 'max' }) })
+  assert.equal(await part(), 'xhigh', 'in the turn it isn\'t certain')
+  await s.fire('turn.complete', { turnId: 't', reason: 'answer', answer: 'done', durationMs: 1, isAborted: false })
+  assert.equal(await part(), 'high')
+})
+
+test('an agent whose effort something else set, as Claude Code lists it, is not held', async () => {
+  const s = await inTurn()
+  const { id, steps } = await s.agent({}, { background: true, waits: async () => {} })
+  assert.equal(steps[0]!.effort, 'high')
+  const other = await s.agent({ effort: 90 }, { background: true })
+  assert.equal(other.steps[0]!.effort, 90, 'a number the call names')
+  s.load()
+  Object.assign(s.engine.agents.find(one => one.id === id)!, { effort: 'max' })
+  await s.fire('turn.start', { text: 'more', turnId: 'x', agentId: id })
+  assert.equal((await s.step({ agentId: id, effort: 'max' })).sent!.effort, 'max', 'another mod did')
+})
+
+test('where nothing tells how the turn began, as after a reload of the mod in it, an agent keeps its effort', async () => {
+  const s = await inTurn()
+  s.load()
+  await s.step({})
+  assert.equal(await s.at({}), 'xhigh')
+  await s.turn(async () => assert.equal(await s.at({}), 'high'))
+})
+
+test('a rule\'s level is the least its agent runs at, and nobody\'s effort is held to the more of the two', async () => {
+  const s = await inTurn({ ...ruled({ 'general-purpose': { level: 'complex' } }), effort: 'medium' })
+  const { id, steps } = await s.agent({ model: 'opus' }, { background: true })
+  assert.equal(steps[0]!.effort, 'high')
+  assert.deepEqual((await s.book()).wants[id], { effort: 'high', raiseOnly: true, most: 'high' })
+  const whole = await inTurn({ ...ruled({ 'general-purpose': { level: 'complex' } }), effort: 'medium', options: { agent_effort: 'session' } })
+  const own = await whole.agent({ model: 'opus' }, { background: true })
+  assert.equal((await whole.step({ agentId: own.id, effort: 'xhigh' })).sent!.effort, 'xhigh', 'one the person saved for the model stands')
 })
 
 test('the efforts that two calls with one brief name at once are kept', async () => {
@@ -1422,7 +1551,7 @@ test('what the record keeps of agents that ended stays small, since each turn ad
   for (let n = 0; n < 60; n++) await agent({ model: 'opus', description: `part ${n}` })
   const { wants } = await book()
   assert.equal(Object.keys(wants).length, 50)
-  assert.deepEqual(Object.values(wants).at(-1), { effort: 'high' })
+  assert.deepEqual(Object.values(wants).at(-1), { effort: 'high', raiseOnly: true })
 })
 
 test('what an agent used counts once, whether Claude Code lists it, lists it still after a reload, or has no price for it', async () => {
@@ -1767,10 +1896,14 @@ test('an agent with a user limit and a broken machine still goes out inside it, 
 const NO_SONNET = { fails: 'API Error: 404 model: sonnet not_found_error' }
 
 /** What agents started at once run at, by name, each with the brief `briefs` gives it, where each run's first request goes out before its spawn answers, once all of them
- *  are called. The first runs last. `sort` is what they are, and `before` names one that came and went with the first brief. */
-async function early(names: readonly string[], { briefs = names.map(() => 'look'), sort = {}, before }: { briefs?: string[]; sort?: any; before?: string } = {}): Promise<Record<string, string>> {
-  const s = await play(ruled({ careful: { level: 'complex' }, thorough: { level: 'complex' } }))
+ *  are called. The first runs last. `sort` is what they are, and `before` names one that came and went with the first brief. `efforts` has what each call names, in a
+ *  session at xhigh. */
+async function early(names: readonly string[], { briefs = names.map(() => 'look'), sort = {}, before, efforts }: { briefs?: string[]; sort?: any; before?: string; efforts?: (string | undefined)[] } = {}): Promise<Record<string, string>> {
+  const s = await play({ ...ruled({ careful: { level: 'complex' }, thorough: { level: 'complex' } }), ...(efforts ? { effort: 'xhigh' } : {}) })
+  if (efforts) await s.fire('turn.start', { text: 'go', turnId: 't' })
+  for (const agent of efforts ? names : []) await s.fire('agent.offer', { agent, description: 'x', source: 'built-in', provider: { plugin: 'engine' } }, async () => ({ isOffered: true }))
   await s.step({}) // the session's effort is known from its first request
+  for (const [n, effort] of (efforts ?? []).entries()) await s.fire('tool.call', { tool: 'Agent', tool_use_id: `toolu_${names[n]}`, effort }, async () => ({ result: {}, text: 'ok' }))
   if (before) await s.agent({ subagent_type: before, prompt: briefs[0], description: 'look', model: 'opus' }, { background: true })
   const ran: Record<string, string> = {}
   const [called, ended] = [names.map(gate), names.map(gate)]
@@ -1780,7 +1913,7 @@ async function early(names: readonly string[], { briefs = names.map(() => 'look'
     await all(called)
     if (!n) await all(ended.slice(1)).then(s.rest)
     await s.fire('turn.start', { text: firstText(sent.prompt, sort), turnId: name, agentId: name })
-    ran[name] = (await s.step({ agentId: name, model: 'claude-opus-5-6' })).sent!.effort
+    ran[name] = (await s.step({ agentId: name, model: 'claude-opus-5-6', ...(efforts?.[n] ? { effort: efforts[n] } : {}) })).sent!.effort
     ended[n]!.open()
     return { agentId: name }
   })))
@@ -1798,6 +1931,8 @@ test('a run that starts before its spawn answers goes out at the effort of its o
     assert.deepEqual(await early(['careful', 'plain'], { sort, briefs: ['look', ''] }), { careful: 'high', plain: 'medium' }, say)
     assert.deepEqual(await early(['careful'], { sort, before: 'plain' }), { careful: 'high' }, `${say}, after one with its brief`)
   }
+  assert.deepEqual(await early(['Explore', 'Plan'], { efforts: [undefined, undefined] }), { Explore: 'high', Plan: 'high' }, 'held, where nobody chose an effort for either')
+  assert.deepEqual(await early(['Explore', 'Plan'], { efforts: [undefined, 'max'] }), { Explore: 'high', Plan: 'max' }, 'and never for the hold of another where its own call names one')
 })
 
 test('a model that ran as another twice is routed around', async () => {

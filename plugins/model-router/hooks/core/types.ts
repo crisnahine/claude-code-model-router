@@ -29,6 +29,7 @@ export type Definition = {
   effort?: string | null
   unread?: boolean // a stand-in for a file no reader could read
   modelUnread?: boolean // a file whose `model` value couldn't be read
+  effortUnread?: boolean // the same of its `effort`
 }
 
 /** Where settings run a name on another family's model than its own: that family, the setting that does it, and for the names a project's settings
@@ -62,11 +63,11 @@ export type Facts = Moves & {
   workflow: boolean
   sessionEffort: string | null
   spawnerEffort: string | null
-  mainEffort: string | null // the main conversation's level, for a call from a subagent nobody chose an effort for: what it starts takes that
   turnEffort: string | null
   effortCaps: ReadonlyMap<string, string> // maxEffortLevel per registry model
-  savedEfforts: ReadonlyMap<string, string> // the level the settings save for sessions on a model, held to that cap
-  takes: ReadonlyMap<string, string> // the most effort this call takes over on a model where nobody chose one; empty where it takes all of it
+  takes: ReadonlyMap<string, string> // the most effort the agent takes over on each model; empty where it takes all, as where somebody chose its effort or may have
+  isOtherVersion: boolean // the call or its agent's file names another version of the model that `parent` is of
+  isGuessed: boolean // nothing tells for sure that the conversation runs on `parent`
   effortLock: string | null // lockedEffortLevel
   managed: ReadonlySet<string> // the model variables managed settings set
   policyUnread: boolean
@@ -105,7 +106,8 @@ export type Decision = {
   version: string | null // an exact model ID the caller, the agent or the user's rule named
   held: string | null // what a project's rule asked for that this call didn't take, and why
   noStep: boolean // a redo that gets no more than the run it redoes
-  isHeld: boolean // nobody chose its effort, and `effort` is the most it takes over from the session or a saved level
+  isHeld: boolean // nobody chose its effort, and `effort` is the most it takes over from the session
+  isFloor: boolean // `effort` is that of a rule's level, which the agent may run over
   bound: string | null
   noModel: boolean // the call goes out with no model and runs on the session's
 }
