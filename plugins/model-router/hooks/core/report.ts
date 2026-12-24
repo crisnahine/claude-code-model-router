@@ -165,6 +165,7 @@ function orderText(setup: Setup, about: About): string[] {
 }
 
 const AS_IS = 'as Claude Code sets it'
+const OPEN = 'not known yet' // whether the user's rule counts for the agent
 /** The effort the agent's own file names, which it runs at on `model` where nothing sets another. */
 const inFile = (setup: Setup, { definition }: Call, model: string | null): Held | null => {
   const effort = definition?.effort?.toLowerCase()
@@ -185,10 +186,10 @@ export function policyText(setup: Setup, about: About, agents: readonly Call[]):
     '', '| A call that names no model, to | Runs on | Effort |', '| :- | :- | :- |',
     ...agents.map(call => {
       const routed = routeCall(setup, call)
-      const { action, model, effort, isStopped } = endOf(setup, call, routed)
+      const { action, model, effort, isStopped, isOpen, isEffortOpen } = endOf(setup, call, routed)
       const own = effort ? null : inFile(setup, call, model)
       const unknown = surelyDecided(reg, routed.facts, setup.settings(), call.toolInput.model)?.ran === SESSION ? "its conversation's model" : AS_IS
-      return `| ${plain(call.agent)} | ${action === 'deny' ? 'refused' : isStopped ? 'stopped at its first request' : model ?? unknown} | ${effort ?? own?.effort ?? AS_IS}${own?.held ? ` (${own.held})` : ''} |`
+      return `| ${plain(call.agent)} | ${action === 'deny' ? 'refused' : isStopped ? 'stopped at its first request' : model ?? (isOpen ? OPEN : unknown)} | ${effort ?? own?.effort ?? (isEffortOpen || (isOpen && !model) ? OPEN : AS_IS)}${own?.held ? ` (${own.held})` : ''} |`
     }),
     ...(isOn ? ['', "| A rule's level | Lifts a call to | At least at |", '| :- | :- | :- |', ...LEVELS.map(level => {
       const { model, effort, held } = atLevel(setup, level)
@@ -232,11 +233,12 @@ export function explainText(setup: Setup, call: Call): string {
   const { mode, cap, floor } = setup.input.options
   const isMoved = [...setup.permitted()].some(name => setup.named().runs.has(name) && !setup.reg.stronger(name, cap))
   const none = `none${isMoved ? ' is sure to run inside the limits' : ': availableModels and deniedModels leave no model open'}`
-  const does = end.isChanged ? ' The router changes the call.' : WRITTEN.test(reason) ? '' : ' The router leaves the call as it is.'
+  const does = end.isChanged ? ' The router changes the call.' : end.isChanged === null || WRITTEN.test(reason) ? '' : ' The router leaves the call as it is.'
   return [
     action === 'deny' ? `The router refuses this call of \`${agent}\`, so the agent doesn't start.`
       : end.isStopped ? `\`${agent}\` starts and is stopped before its first request.${does}`
-      : `\`${agent}\` runs on ${model ? `**${model}**` : 'a model nothing here can tell'}, ${effort ? `at **${effort}** effort` : effortText(setup, call, model)}.${does}`,
+      : end.isOpen && !model ? `Nothing here tells yet what \`${agent}\` runs on${end.isEffortOpen ? ', nor at what effort' : ''}.`
+      : `\`${agent}\` runs on ${model ? `**${model}**` : 'a model nothing here can tell'}, ${effort ? `at **${effort}** effort` : end.isEffortOpen ? 'at an effort nothing here can tell' : effortText(setup, call, model)}.${does}`,
     `Why: ${reason}`,
     ...(mode === 'auto' ? [`Models in use: ${usable.join(', ') || none}.`] : cap || floor ? [NO_LIMITS] : []),
   ].join('\n')

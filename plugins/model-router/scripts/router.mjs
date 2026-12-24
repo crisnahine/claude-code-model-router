@@ -89,7 +89,7 @@ var SESSION = "session";
 var OWN = { "web-fetch": "haiku", "claude-code-guide": "haiku", "statusline-setup": "sonnet" };
 var blind = (definition) => !!(definition?.unread || definition?.modelUnread);
 var authored = ({ definition, toolInput }, { cap, floor }) => blind(definition) && ["user", "plugin"].includes(definition.source ?? "") && !given(toolInput.model) && !cap && !floor;
-var unseen = (name) => ({ source: "project", name, unread: true });
+var unseen = (name, source) => ({ source: source ?? "project", name, unread: true, ...source ? {} : { isLost: true } });
 var isFork = (agent, definition) => agent === "fork" && (!definition || definition.source === "builtin");
 function placed(reg, model) {
   const found = reg.family(model);
@@ -1184,7 +1184,7 @@ function decide(call) {
   const { facts, reg, settings } = call;
   const out = freed(decided2(call), call);
   const isPassed = settings.mode === "auto" && out.action !== "deny" && reg.data.rules.get(facts.agent)?.route === false && !leftAlone(facts, reg);
-  return isPassed ? { ...out, reason: `${out.reason}; your rule's route: false doesn't count for an agent whose file is a project's` } : out;
+  return isPassed ? { ...out, reason: `${out.reason}; your rule's route: false doesn't count for an agent whose file ${facts.definition?.isLost ? "may be a project's, and nothing here tells whose this one's is" : "is a project's"}` } : out;
 }
 function freed(out, call) {
   const { facts, reg, settings } = call;
@@ -2882,7 +2882,7 @@ function definitionAmong(agent, offer, folders) {
   const fits = nearest((own2) => offered2 === null || own2 !== null && plain3(own2) === offered2) ?? nearest((own2) => own2 === null) ?? [];
   const [first, ...others] = fits.map((file) => file.definition);
   const alike2 = others.every((other) => ["model", "inherits", "effort", "modelUnread", "effortUnread"].every((key) => other[key] === first[key]));
-  return first && alike2 ? { ...first, source, name: leaf } : { ...unseen(agent), source };
+  return first && alike2 ? { ...first, source, name: leaf } : unseen(agent, source);
 }
 var definitionOf = (agent, offer, files) => definitionAmong(agent, offer, [files.map(({ path, text: text2 }) => agentIn(path, text2))]);
 
@@ -4686,7 +4686,7 @@ function sparedRun(setup, call, { facts, decision }, model) {
     reason: `${decision.reason}, and ${holds.join(" and ")} ${holds.length > 1 ? "hold" : "holds"} each of its requests`
   };
 }
-function endOf(setup, call, routed3) {
+function oneEnd(setup, call, routed3) {
   const { decision } = routed3;
   const { action, level, effort } = decision;
   const spared = sparedRun(setup, call, routed3);
@@ -4697,7 +4697,28 @@ function endOf(setup, call, routed3) {
     model: action === "deny" ? null : spared ? spared.model : decision.model || decision.was,
     reason: spared?.reason ?? decision.reason,
     isChanged: isChanged(decision),
-    isStopped: !!spared?.isStopped
+    isStopped: !!spared?.isStopped,
+    isOpen: false,
+    isEffortOpen: false
+  };
+}
+function endOf(setup, call, routed3) {
+  const { reg, input: { isAliasOnly, options: { mode, cap, floor } } } = setup;
+  const end = oneEnd(setup, call, routed3);
+  if (!call.definition?.isLost || reg.data.rules.get(call.agent)?.route !== false || mode !== "auto" || isAliasOnly) return end;
+  const own2 = { ...call, definition: { ...call.definition, source: "user" } };
+  const other = oneEnd(setup, own2, routeCall(setup, own2));
+  const both = (key) => end[key] === other[key] ? end[key] : null;
+  return {
+    action: both("action"),
+    level: both("level"),
+    model: both("model"),
+    effort: both("effort"),
+    isChanged: both("isChanged"),
+    isStopped: false,
+    isOpen: true,
+    isEffortOpen: end.effort !== other.effort,
+    reason: `your rule's route: false leaves this agent alone unless its file is a project's, and nothing here tells yet whose file it is${cap || floor ? "; your limits hold it either way" : ""}`
   };
 }
 
@@ -4744,6 +4765,7 @@ function orderText(setup, about) {
   ];
 }
 var AS_IS = "as Claude Code sets it";
+var OPEN = "not known yet";
 var inFile = (setup, { definition }, model) => {
   const effort = definition?.effort?.toLowerCase();
   return isEffort(effort) && !isPinned(setup) ? heldFor(setup, model, effort) : null;
@@ -4762,10 +4784,10 @@ function policyText(setup, about, agents) {
     "| :- | :- | :- |",
     ...agents.map((call) => {
       const routed3 = routeCall(setup, call);
-      const { action, model, effort, isStopped } = endOf(setup, call, routed3);
+      const { action, model, effort, isStopped, isOpen: isOpen2, isEffortOpen } = endOf(setup, call, routed3);
       const own2 = effort ? null : inFile(setup, call, model);
       const unknown = surelyDecided(reg, routed3.facts, setup.settings(), call.toolInput.model)?.ran === SESSION ? "its conversation's model" : AS_IS;
-      return `| ${plain(call.agent)} | ${action === "deny" ? "refused" : isStopped ? "stopped at its first request" : model ?? unknown} | ${effort ?? own2?.effort ?? AS_IS}${own2?.held ? ` (${own2.held})` : ""} |`;
+      return `| ${plain(call.agent)} | ${action === "deny" ? "refused" : isStopped ? "stopped at its first request" : model ?? (isOpen2 ? OPEN : unknown)} | ${effort ?? own2?.effort ?? (isEffortOpen || isOpen2 && !model ? OPEN : AS_IS)}${own2?.held ? ` (${own2.held})` : ""} |`;
     }),
     ...isOn ? ["", "| A rule's level | Lifts a call to | At least at |", "| :- | :- | :- |", ...LEVELS.map((level) => {
       const { model, effort, held: held2 } = atLevel(setup, level);

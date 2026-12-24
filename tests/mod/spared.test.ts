@@ -15,10 +15,10 @@ const ALONE = 'a rule in model-router.json leaves this agent alone'
 const ruled = (agent = 'mine', more: object = {}, rest: object = {}) => ({ agents: { [agent]: { route: false, ...more } }, ...rest })
 const file = (head = ''): string => `---\nname: mine\ndescription: Says done.\n${head}---\nSay done.\n`
 
-/** A session where the person's file has `route: false` for an agent whose own file is theirs or a project's (`at`). */
-async function session({ options = {}, at = 'home', head = '', rule, agent = 'mine', ...more }: { options?: Record<string, string>; at?: 'home' | 'repo' | null; head?: string; rule?: object; agent?: string } & Parameters<typeof play>[0] = {}) {
-  const s = await play({ isInteractive: true, options, files: { 'home/.claude/model-router.json': rule ?? ruled(agent), ...(at ? { [`${at}/.claude/agents/mine.md`]: file(head) } : {}) }, ...more })
-  const offer = { agent, description: 'Says done.', source: at === 'repo' ? 'projectSettings' : at ? 'userSettings' : 'built-in', provider: { plugin: 'engine' } }
+/** A session where the person's file has `route: false` for an agent whose own file is theirs or a project's (`whose`). */
+async function session({ options = {}, whose = 'home', head = '', rule, agent = 'mine', ...more }: { options?: Record<string, string>; whose?: 'home' | 'repo' | 'nobody'; head?: string; rule?: object; agent?: string } & Parameters<typeof play>[0] = {}) {
+  const s = await play({ isInteractive: true, options, files: { 'home/.claude/model-router.json': rule ?? ruled(agent), ...(whose === 'nobody' ? {} : { [`${whose}/.claude/agents/mine.md`]: file(head) }) }, ...more })
+  const offer = { agent, description: 'Says done.', source: whose === 'repo' ? 'projectSettings' : 'userSettings', provider: { plugin: 'engine' } }
   const offers = (): Promise<unknown> => s.fire('agent.offer', offer, async () => ({ isOffered: true }))
   const run = async (args: string): Promise<string> => (await s.fire('command.run', { command: 'model-router', args })).text
   const explain = async (input: Record<string, string> = {}): Promise<any> => JSON.parse(await run(`explain --agent ${agent} ${Object.entries(input).map(([key, value]) => `--${key} ${value}`).join(' ')} --json`))
@@ -104,4 +104,63 @@ test('where nothing tells the model of an agent with route: false, explain names
   const forced = setup({ max_tier: 'sonnet' }, { env: { CLAUDE_CODE_SUBAGENT_MODEL: 'opus', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } })
   assert.equal(explainData(forced, call('mine', user)).model, 'sonnet')
   assert.equal(explainData(forced, call('mine', user, {}, { managed: new Set(['CLAUDE_CODE_SUBAGENT_MODEL']) })).model, 'opus')
+})
+
+const OPEN = "your rule's route: false leaves this agent alone unless its file is a project's, and nothing here tells yet whose file it is"
+const unnamed = { unnamed: { needs: 2, effort: 'medium' } }
+
+test('until a request tells whose file an agent is, explain and the policy say that route: false may not count, and claim nothing that goes by it', async () => {
+  const s = await session({ rule: ruled('mine', {}, unnamed) })
+  const none = "A model in this agent's own file isn't counted here: no request has gone out since this session opened or an option changed.\n\n"
+  assert.equal(await s.run('explain --agent mine'), `${none}Nothing here tells yet what \`mine\` runs on, nor at what effort.\nWhy: ${OPEN}.\nModels in use: haiku, sonnet, opus, fable.`)
+  const { action, level, model, effort, reason, agent_known: isKnown } = await s.explain()
+  assert.deepEqual([action, level, model, effort, reason, isKnown], [null, null, null, null, `${OPEN}.`, false])
+  assert.match(await s.run('policy'), /\n\| mine \| not known yet \| not known yet \|\n/)
+  await s.offers()
+  assert.match(await s.run('explain --agent mine'), new RegExp(`^\`mine\` runs on \\*\\*opus\\*\\*, at the effort Claude Code sets\\. The router leaves the call as it is\\.\nWhy: ${ALONE}\\.\n`))
+  assert.match(await s.run('policy'), /\n\| mine \| opus \| as Claude Code sets it \|\n/)
+  assert.equal(familyOf((await s.start({}, 'claude-opus-5-6')).steps[0]!.model), 'opus')
+  // An option that changes midway loads the mod again, which then knows of no agent.
+  s.load({ max_tier: 'haiku' })
+  assert.deepEqual([(await s.explain()).model, (await s.explain()).reason], ['haiku', `${OPEN}; your limits hold it either way.`])
+  await s.offers()
+  assert.deepEqual([(await s.explain()).model, (await s.explain()).reason], ['haiku', `${ALONE}, and max_tier, haiku, holds each of its requests.`])
+})
+
+test("a project's own agent is said to be one only once that is known, and a name that no file has never is", async () => {
+  const theirs = await session({ whose: 'repo', rule: ruled('mine', {}, unnamed) })
+  assert.equal((await theirs.explain()).reason, `${OPEN}.`)
+  await theirs.offers()
+  const said = await theirs.explain()
+  assert.deepEqual([said.model, said.effort, said.action], ['sonnet', 'medium', 'rewrite'])
+  assert.match(said.reason, /; your rule's route: false doesn't count for an agent whose file is a project's\.$/)
+  assert.equal(familyOf((await theirs.start()).sent.model), 'sonnet')
+  const nobody = await session({ whose: 'nobody', rule: ruled('nobody', {}, unnamed), agent: 'nobody' })
+  assert.equal((await nobody.explain()).reason, `${OPEN}.`)
+  await nobody.fire('agent.offer', { agent: 'Plan', description: 'x', source: 'built-in', provider: { plugin: 'engine' } }, async () => ({ isOffered: true }))
+  assert.match(await nobody.run('explain --agent nobody'), /^A model in this agent's own file isn't counted here: the latest request offered no agent of this name\.\n\nNothing here tells yet what `nobody` runs on, nor at what effort\.\n/)
+})
+
+test('what holds whether route: false counts or not is still said', () => {
+  const lost = { source: 'project', unread: true, isLost: true }
+  const says = (options: object, input: object = {}, more: object = {}, rest: object = {}) => {
+    const { action, model, effort } = explainData(setup(options, { rule: ruled('mine', more, rest) }), call('mine', lost, input))
+    return [action, model, effort]
+  }
+  assert.deepEqual(says({}, { model: 'opus' }), ['keep', 'opus', null])
+  assert.match(explainText(setup({}), call('mine', lost, { model: 'opus' })), /^`mine` runs on \*\*opus\*\*, at the effort Claude Code sets\. The router leaves the call as it is\.\nWhy: your rule's route: false leaves this agent alone unless /)
+  assert.deepEqual(says({ max_tier: 'haiku' }, { model: 'opus' }), [null, 'haiku', null], 'the call is changed, or its requests are held')
+  assert.match(explainText(setup({ max_tier: 'haiku' }), call('mine', lost, { model: 'opus' })), /^`mine` runs on \*\*haiku\*\*, at the effort Claude Code sets\.\nWhy: .*; your limits hold it either way\.\n/)
+  assert.deepEqual(says({}, {}, { model: 'haiku' }), [null, null, null], 'a model beside it counts only where route: false does not')
+  assert.deepEqual(says({}, { model: 'opus', effort: 'low' }, { level: 'complex' }), ['keep', 'opus', null], 'the effort a call names stands')
+  assert.deepEqual(says({}, { model: 'haiku' }, { level: 'complex' }), [null, null, null])
+  assert.deepEqual(says({ routing_mode: 'off' }, { model: 'opus' }), ['keep', 'opus', null])
+  assert.doesNotMatch(explainText(setup({ routing_mode: 'off' }), call('mine', lost)), /route: false/)
+  // Refused as a project's, and stopped at its first request as the person's own.
+  const closed = setup({ max_tier: 'haiku' }, { settings: { user: { availableModels: ['opus', 'sonnet'] } } })
+  assert.match(explainText(closed, call('mine', lost)), /^Nothing here tells yet what `mine` runs on\.\n/)
+  // The settings hooks take one they can't place for a project's when it starts too.
+  assert.equal(explainData(setup({ max_tier: 'sonnet' }, { isAliasOnly: true, rule: ruled('mine', { model: 'haiku' }) }), call('mine', lost)).model, 'haiku')
+  // Without the rule nothing goes by whose file it is.
+  assert.equal(explainData(setup({}, { rule: unnamed }), call('mine', lost)).model, 'sonnet')
 })

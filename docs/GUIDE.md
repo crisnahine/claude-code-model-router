@@ -298,7 +298,7 @@ It doesn't ask while `routing_mode` is `off`, in a resumed session, in one that 
 | `/model-router help` | Lists these commands |
 | `/model-router:route [task]` | A skill, so it takes a model turn: Claude says which model fits the task, or hands it out. Only you can start it |
 
-The effort in the first answer is an estimate until the next request shows it. `explain` counts the model in an agent's own file only once a request has gone out, and says so where it doesn't.
+The effort in the first answer is an estimate until the next request shows it. `explain` counts the model in an agent's own file only once a request has gone out, and says so where it doesn't. Until then it can't tell either whether your `route: false` counts for an agent, since its file could be a project's. It then names only what holds both ways.
 
 `usage` leaves out two things: a workflow's agent that still works as you quit, and the cost of [a summary the router makes](SECURITY.md#what-it-sends) for an agent held to a limit.
 
@@ -310,7 +310,7 @@ The effort in the first answer is an estimate until the next request shows it. `
 claude -p "/model-router models --json" | sed '1s/^model-router: //'
 ```
 
-Each answer has a `schema` key: `model-router.usage/2`, `model-router.models/4` or `model-router.explain/1`. Any of them can have an `ignored` list, with each word the command didn't take, such as a misspelled one. In the first, `calls` counts the calls routed and `routed` those it changed. In the second, `option_problems` and `config_problems` list the mistakes in your options and in a `model-router.json`. In the last, `agent_known` is `false` where no request has named the agent yet, as in `claude -p`. A model in its file is then left out of the answer.
+Each answer has a `schema` key: `model-router.usage/2`, `model-router.models/4` or `model-router.explain/1`. Any of them can have an `ignored` list, with each word the command didn't take, such as a misspelled one. In the first, `calls` counts the calls routed and `routed` those it changed. In the second, `option_problems` and `config_problems` list the mistakes in your options and in a `model-router.json`. In the last, `agent_known` is `false` where no request has named the agent yet, as in `claude -p`. A model in its file is then left out of the answer, and with `route: false` in your rule for it, `action`, `level`, `model` and `effort` are each `null` where they go by whose file it is.
 
 ## Delegation
 

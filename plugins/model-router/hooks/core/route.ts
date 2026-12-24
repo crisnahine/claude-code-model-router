@@ -9,7 +9,7 @@ export function decide(call: Case): Decision {
   const { facts, reg, settings } = call
   const out = freed(decided(call), call)
   const isPassed = settings.mode === 'auto' && out.action !== 'deny' && reg.data.rules.get(facts.agent)?.route === false && !leftAlone(facts, reg)
-  return isPassed ? { ...out, reason: `${out.reason}; your rule's route: false doesn't count for an agent whose file is a project's` } : out
+  return isPassed ? { ...out, reason: `${out.reason}; your rule's route: false doesn't count for an agent whose file ${facts.definition?.isLost ? "may be a project's, and nothing here tells whose this one's is" : "is a project's"}` } : out
 }
 
 /** With no max_tier and no min_tier a call goes on as it came wherever Claude Code would start it, but where a project's files would raise it past

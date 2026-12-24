@@ -1,5 +1,5 @@
 // Where an agent ends whose call the user's rule `route: false` leaves as it came: the mod still holds each of its requests to the user's limits.
-import { isChanged } from './call'
+import { isChanged, routeCall } from './call'
 import type { Call, Routed } from './call'
 import { builtInModel, runsAs, SESSION, surelyDecided } from './claude'
 import type { Setup } from './setup'
@@ -41,12 +41,31 @@ export function sparedRun(setup: Setup, call: Call, { facts, decision }: Routed,
 }
 
 /** Where a call ends, for a dry run of it. */
-export type End = Pick<Decision, 'action' | 'level' | 'model' | 'effort' | 'reason'> & { isChanged: boolean; isStopped: boolean }
+export type End = Pick<Decision, 'level' | 'model' | 'effort' | 'reason'> & {
+  action: Decision['action'] | null // null where it isn't known
+  isChanged: boolean | null // the same
+  isStopped: boolean
+  isOpen: boolean // whether the user's rule counts isn't known, so what goes by that is null
+  isEffortOpen: boolean // the effort is null for that, and not since the router sets none
+}
 
-export function endOf(setup: Setup, call: Call, routed: Routed): End {
+function oneEnd(setup: Setup, call: Call, routed: Routed): End {
   const { decision } = routed
   const { action, level, effort } = decision
   const spared = sparedRun(setup, call, routed)
   return { action: decision.isHeld ? 'rewrite' : action, level, effort, model: action === 'deny' ? null : spared ? spared.model : decision.model || decision.was, reason: spared?.reason ?? decision.reason,
-    isChanged: isChanged(decision), isStopped: !!spared?.isStopped }
+    isChanged: isChanged(decision), isStopped: !!spared?.isStopped, isOpen: false, isEffortOpen: false }
+}
+
+/** Where the call ends. The rule doesn't count for an agent whose file is a project's, so until something tells whose it is, only what holds both
+ *  ways is said. The settings hooks look for that file themselves, and what they can't place they take for a project's. */
+export function endOf(setup: Setup, call: Call, routed: Routed): End {
+  const { reg, input: { isAliasOnly, options: { mode, cap, floor } } } = setup
+  const end = oneEnd(setup, call, routed)
+  if (!call.definition?.isLost || reg.data.rules.get(call.agent)?.route !== false || mode !== 'auto' || isAliasOnly) return end
+  const own = { ...call, definition: { ...call.definition, source: 'user' } }
+  const other = oneEnd(setup, own, routeCall(setup, own))
+  const both = <K extends keyof End>(key: K): End[K] | null => (end[key] === other[key] ? end[key] : null)
+  return { action: both('action'), level: both('level'), model: both('model'), effort: both('effort'), isChanged: both('isChanged'), isStopped: false, isOpen: true, isEffortOpen: end.effort !== other.effort,
+    reason: `your rule's route: false leaves this agent alone unless its file is a project's, and nothing here tells yet whose file it is${cap || floor ? '; your limits hold it either way' : ''}` }
 }

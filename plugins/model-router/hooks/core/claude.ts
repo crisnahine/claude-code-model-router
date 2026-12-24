@@ -16,8 +16,8 @@ export const blind = (definition: Definition | null): boolean => !!(definition?.
 export const authored = ({ definition, toolInput }: Pick<Facts, 'definition' | 'toolInput'>, { cap, floor }: Settings): boolean =>
   blind(definition) && ['user', 'plugin'].includes(definition!.source ?? '') && !given(toolInput.model) && !cap && !floor
 
-/** The stand-in for an agent Claude Code may know that no file was found for. */
-export const unseen = (name: string): Definition => ({ source: 'project', name, unread: true })
+/** The stand-in for an agent Claude Code may know that no file was found for. Where nothing tells its source either, it counts as a project's. */
+export const unseen = (name: string, source?: string): Definition => ({ source: source ?? 'project', name, unread: true, ...(source ? {} : { isLost: true }) })
 
 /** A call Claude Code runs as a fork of the conversation: `fork` with no project or user file of that name. */
 export const isFork = (agent: string, definition: Definition | null): boolean =>

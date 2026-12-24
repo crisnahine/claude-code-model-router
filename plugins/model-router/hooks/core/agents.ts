@@ -308,7 +308,7 @@ export function definitionAmong(agent: string, offer: Offer, folders: readonly (
   const [first, ...others] = fits.map(file => file.definition)
   const alike = others.every(other => ['model', 'inherits', 'effort', 'modelUnread', 'effortUnread'].every(key =>
     other[key as keyof Definition] === first![key as keyof Definition]))
-  return first && alike ? { ...first, source, name: leaf } : { ...unseen(agent), source }
+  return first && alike ? { ...first, source, name: leaf } : unseen(agent, source)
 }
 
 /** The same from the text of files that lie in one folder. */
