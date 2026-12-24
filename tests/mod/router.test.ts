@@ -522,6 +522,16 @@ test('a background agent that Claude Code runs on an older version of its model 
   assert.equal((await store.get('health') as any)[USUAL].opus.ranAs, 'claude-opus-5')
 })
 
+test('a background agent says nothing of its model where the router stopped it, and names the version it began on where its last request got no reply', async () => {
+  const shows = async (options: Record<string, string>, model: string) => {
+    const { agent, step, store } = await play({ options })
+    const { report } = await agent({ model: 'sonnet' }, { background: true, runs: () => 'claude-sonnet-5-6', work: (id: string) => step({ agentId: id, model }, { answer: '', stopReason: null, usage: null }) })
+    await report()
+    return (await store.get('health') as any)?.[USUAL].sonnet.ranAs
+  }
+  assert.deepEqual([await shows({ max_tier: 'sonnet' }, 'claude-opus-5-6'), await shows({}, 'sonnet')], [undefined, 'claude-sonnet-5-6'])
+})
+
 test('an agent whose last request failed on a version that Claude Code fell back to shows no effort, since nothing tells it', async () => {
   const { agent, step, state, rest } = await play({ isInteractive: true })
   const effort = async (id: string) => { await rest(); return ((await state.get('model-router.board')) as any).agents.find((row: any) => row.id === id).effort }

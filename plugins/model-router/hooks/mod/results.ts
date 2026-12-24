@@ -73,9 +73,11 @@ export async function afterReport($: EngineInterface, live: Live, text: string):
   if (!report || !call || !sent) return []
   live.sent.delete(call)
   if (report.error !== null) return afterFailure($, live, sent, report.error)
-  const { models } = loopOf(live, sent.agentId ?? report.agent)
-  // Claude Code can have fallen back to another version than the one its call named as it started.
-  if (report.isDone && sent.ranAs) await judge($, live, sent, models.at(-1) ?? sent.ranAs, [sent.ranAs, ...models])
+  const { models, isStopped } = loopOf(live, sent.agentId ?? report.agent)
+  if (!report.isDone || !sent.ranAs || isStopped) return []
+  // Claude Code can have fallen back to another version than the one its call named as it started. A request with no reply leaves an alias here.
+  const { setup: { reg } } = await look($, live)
+  await judge($, live, sent, models.filter(name => !reg.has(name)).at(-1) ?? sent.ranAs, [sent.ranAs, ...models])
   return []
 }
 

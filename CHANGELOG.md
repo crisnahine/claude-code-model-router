@@ -51,7 +51,7 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 - A redo of a task that you or Claude went on with by a message climbs from that later run too. It went by the first one.
 - A redo that an agent starts climbs from the effort its own agents really get. In a session above `agent_effort` the mod could take it a step too high.
 - A redo that a new limit puts on a weaker model says that it got less than the last run. It said that the settings allow no more, where another redo would still get more effort.
-- The line that an agent switched models in mid-run names only models that it ran on, and it stays away for an agent that the router stopped.
+- The line that an agent switched models in mid-run names only models that it ran on, and it stays away for an agent that the router stopped. Nor does such a run count any more as a sign that its model works here.
 - Before a session's first request, `/model-router policy` and `explain` go by the model and the effort in an agent's file. For an agent with a rule's `level` they said `high` where its file says `low`.
 - Where mods are blocked, the work of an agent that failed, was stopped or ran out of turns brings the ask too. Claude Code tells no hook of such an end, so its changes went unseen.
 - Where mods are blocked, the agent of a skill with `context: fork` starts with the skill's own text alone, as with the mod.
