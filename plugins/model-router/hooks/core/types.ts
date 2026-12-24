@@ -3,7 +3,8 @@ import type { Level, LevelSpec } from './levels'
 import type { Registry } from './registry'
 
 export type Model = { name: string; strength: number; cost?: number | null; project: boolean; twins: readonly string[]
-  climbs?: string } // the effort from which a redo goes to the next stronger model
+  climbs?: string // the effort from which a redo goes to the next stronger model
+  starts?: string } // the effort that agent_effort holds no agent on it under
 
 /** What an override file says about one agent. The user's `model` and `route` apply in full and its `level` is a floor;
  *  a project's only raises: `floor`, and a `suggested` model no weaker than the call's own. */
@@ -64,6 +65,7 @@ export type Facts = Moves & {
   turnEffort: string | null
   effortCaps: ReadonlyMap<string, string> // maxEffortLevel per registry model
   savedEfforts: ReadonlyMap<string, string> // the level the settings save for sessions on a model, held to that cap
+  takes: ReadonlyMap<string, string> // the most effort this call takes over on a model where nobody chose one; empty where it takes all of it
   effortLock: string | null // lockedEffortLevel
   managed: ReadonlySet<string> // the model variables managed settings set
   policyUnread: boolean
@@ -102,6 +104,7 @@ export type Decision = {
   version: string | null // an exact model ID the caller, the agent or the user's rule named
   held: string | null // what a project's rule asked for that this call didn't take, and why
   noStep: boolean // a redo that gets no more than the run it redoes
+  isHeld: boolean // nobody chose its effort, and `effort` is the most it takes over from the session or a saved level
   bound: string | null
   noModel: boolean // the call goes out with no model and runs on the session's
 }

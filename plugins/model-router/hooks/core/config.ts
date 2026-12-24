@@ -32,7 +32,7 @@ type RuleEntry = { model?: string; level?: Level; route?: boolean }
 type Clean = { models: Specs<ModelEntry>; levels: Map<Level, LevelEntry>; agents: Specs<RuleEntry> }
 /** config/models.json. */
 type Shipped = {
-  models: Record<string, { strength: number; cost: number; twins?: string[]; climbs?: string }>
+  models: Record<string, { strength: number; cost: number; twins?: string[]; climbs?: string; starts?: string }>
   levels: Record<Level, LevelSpec>
   aliases: Record<string, string>
   session: Record<string, string> // with a `$comment` among them

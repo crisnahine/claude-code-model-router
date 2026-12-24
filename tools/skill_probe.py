@@ -4,8 +4,8 @@ called and nothing is spent.
 
 Under `max_tier` opus the model starts an agent that names Fable, then calls skills that fork: one on Haiku, one on Fable, a
 `--plugin-dir` plugin's, a personal one that holds its name over a nested one, and the bundled `simplify`. A second session
-sets no limit, a third has no Node.js on PATH, where guard.sh holds the limit alone, and a fourth runs above its limit, where
-the bundled skills that fork are refused. Run from the repository root, with
+sets no limit, a third has no Node.js on PATH, where guard.sh holds the limit alone, a fourth is at xhigh, where an agent on
+its model goes out at high, and a fifth runs above its limit, where the bundled skills that fork are refused. Run from the repository root, with
 `claude` on PATH: python3 tools/skill_probe.py
 """
 from __future__ import annotations
@@ -57,7 +57,7 @@ class Endpoint(LocalEndpoint):
     def do_POST(self) -> None:
         body = self.body()
         who, block = answer(body)
-        seen.append({"who": who, "model": body["model"], "results": results(body) if who == "main" else []})
+        seen.append({"who": who, "model": body["model"], "effort": body.get("output_config", {}).get("effort"), "results": results(body) if who == "main" else []})
         self.send(events(body["model"], block, len(seen)))
 
 
@@ -88,13 +88,14 @@ def build(home: str, count: int) -> dict:
 
 def sessions(work: str) -> list:
     """Each session as its label, its settings, whether it has Node.js, and its calls with what each must do: run an agent on
-    that model, run with no refusal and no agent, or be refused."""
+    that model, and at an effort where it names one, run with no refusal and no agent, or be refused."""
     read = (os.path.join(work, *READ.split("/")), "read")
     return [
         ("Node.js", LIMIT, True, [read, ("agent:fable", "opus"), ("light", "haiku"), ("heavy", "refused"), ("probe-extra:near", "haiku"),
                                   ("dual", "haiku"), ("simplify", "runs")]),
         ("No limit", {}, True, [("heavy", "fable")]),
         ("No Node.js", LIMIT, False, [("agent:fable", "refused"), ("agent:opus", "opus"), ("light", "refused"), ("simplify", "refused")]),
+        ("At xhigh", {"effortLevel": "xhigh"}, True, [("agent:opus", "opus at high")]),
         ("Above the limit", LOW, True, [("code-review", "refused"), ("review", "refused"), ("light", "haiku"), ("simplify", "runs")]),
     ]
 
@@ -113,14 +114,16 @@ def checked(calls: list) -> dict:
             continue
         result = back[n] if n < len(back) else None
         mark = f"agent:PROBE-{name.split(':')[-1].upper()}-"
-        ran = [row["model"] for row in seen if row["who"].startswith(mark)]
+        ran = [row for row in seen if row["who"].startswith(mark)]
         refused = result is not None and REFUSED in result
         if outcome == "refused":
             lines[f"{name} was refused by the router"] = refused and not ran
         elif outcome == "runs":
             lines[f"{name} ran with no refusal and no agent"] = result is not None and not refused and not ran
         else:
-            lines[f"{name} ran its agent on {outcome}"] = not refused and bool(ran) and all(outcome in model for model in ran)
+            model, _, effort = outcome.partition(" at ")
+            lines[f"{name} ran its agent on {outcome}"] = not refused and bool(ran) and all(
+                model in row["model"] and effort in ("", row.get("effort")) for row in ran)
     return lines
 
 

@@ -12,20 +12,21 @@ export const MANTLE = 'anthropic.'
 
 /** What the user set in /config, `off` or `auto` from this session's switch first. */
 export type Options = Settings & { savedMode: string; delegation: string; sessionCheck: string; sessionFamily: string | null
-  verifyGate: boolean; agentTeams: boolean; floorIgnored: string | null }
+  verifyGate: boolean; agentTeams: boolean; floorIgnored: string | null; agentEffort: string }
 
 /** An option as the user set it, null where it is empty. */
 export const chosen = (options: Readonly<Record<string, unknown>>, name: string): string | null => strip(String(options[name] ?? '')).toLowerCase() || null
 
 /** The options that take no model, which need nothing read to be known. `switched` is this session's own routing switch. */
 export function switchesOf(options: Readonly<Record<string, unknown>>, switched: string | null = null):
-  Pick<Options, 'mode' | 'savedMode' | 'delegation' | 'sessionCheck' | 'verifyGate'> {
+  Pick<Options, 'mode' | 'savedMode' | 'delegation' | 'sessionCheck' | 'verifyGate' | 'agentEffort'> {
   const mode = (value: string | null): string | null => (value === 'auto' || value === 'off' ? value : null)
   const savedMode = mode(chosen(options, 'routing_mode')) ?? 'auto'
   return {
     mode: mode(switched) ?? savedMode, savedMode,
     delegation: chosen(options, 'delegation') === 'on' ? 'on' : 'off',
     sessionCheck: chosen(options, 'session_check') === 'ask' ? 'ask' : 'off',
+    agentEffort: ['session', 'medium'].find(value => value === chosen(options, 'agent_effort')) ?? 'high',
     verifyGate: !['false', '0', 'no', 'off'].includes(chosen(options, 'verify_gate') ?? ''),
   }
 }

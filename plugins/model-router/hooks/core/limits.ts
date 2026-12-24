@@ -1,7 +1,7 @@
 // Holding a call to the user's limits, and the words for a call that can't be held.
 import { mover, movedKey, movedText, placed, ranOn, runsAs, unmoved } from './claude'
 import type { Level } from './levels'
-import { capped, isEffort, step } from './levels'
+import { above, capped, isEffort, step } from './levels'
 import type { Registry } from './registry'
 import { agentName, OPTIONS, plain } from './text'
 import type { Because, Decision, Facts, Settings } from './types'
@@ -17,7 +17,7 @@ export type Pin = { name: string; scope: string; named?: string | null; moved?: 
 
 export function blank(facts: Facts): Decision {
   return { action: 'keep', model: null, effort: null, level: null, source: null, was: null, reason: '', because: null,
-    escalatedFrom: facts.redoes, version: null, held: null, noStep: false, bound: null, noModel: false }
+    escalatedFrom: facts.redoes, version: null, held: null, noStep: false, bound: null, noModel: false, isHeld: false }
 }
 
 export const denied = (out: Decision, reason: string, more: Partial<Decision> = {}): Decision =>
@@ -145,13 +145,15 @@ export function movedWhy(reg: Registry, facts: Facts, settings: Settings, target
     because: short ? { kind: 'short', on: floor! } : moved ? { kind, on: kind === 'cap' ? settings.cap! : kind === 'floor' ? floor! : target } : null }
 }
 
-/** The effort a call asked to run at `effort` on `model` goes out with, and what changed it: on the session's own model never less than the
- *  session's, and held to the settings' cap and lock. */
+/** The effort a call asked to run at `effort` on `model` goes out with, and what changed it: on the session's own model never less than an agent
+ *  takes over from the session, and held to the settings' cap and lock. */
 export function effortOn(effort: string | null, model: string | null, facts: Facts): [string | null, string] {
-  const floor = facts.sessionEffort
+  const [most, own] = [facts.takes.get(model ?? ''), facts.sessionEffort]
+  const isHeld = isEffort(own) && !!most && above(own, most)
+  const floor = isHeld ? most : own
   const isLifted = isEffort(effort) && isEffort(floor) && model && model === facts.parent && step(floor) > step(effort)
   const [final, held] = capped(isLifted ? floor : effort, facts.effortCaps.get(model ?? ''), facts.effortLock)
-  return [final, `${isLifted ? `; at least the session's ${floor} on its own model` : ''}${held}`]
+  return [final, `${isLifted ? `; at least ${isHeld ? `the ${floor} it takes over from the session` : `the session's ${floor}`} on its own model` : ''}${held}`]
 }
 
 /** The user pinned the model, so effort is the one lever left. */

@@ -195,7 +195,8 @@ test('a redo goes from a weaker model to its conversation\'s own, and there one 
   assert.equal(redo({}, 'opus'), 'opus high')
   assert.equal(redo({}, 'opus', 'high'), 'opus xhigh', 'nothing stronger is inside the session\'s bound')
   assert.equal(redo({ session: 'fable' }, 'opus', 'high'), 'opus xhigh', 'Opus at more effort does better than Fable at the session\'s')
-  assert.equal(redo({ session: 'fable', effort: 'xhigh' }, 'opus', 'xhigh'), 'fable xhigh')
+  assert.equal(redo({ session: 'fable', effort: 'xhigh' }, 'opus', 'xhigh'), 'fable high')
+  assert.equal(redo({ session: 'fable', effort: 'xhigh', options: { agent_effort: 'session' } }, 'opus', 'xhigh'), 'fable xhigh')
   assert.equal(redo({ session: 'sonnet' }, 'sonnet'), 'sonnet high')
   assert.equal(redo({ asked: 'sonnet' }, 'sonnet', 'medium', { model: 'sonnet' }), 'sonnet high', 'the person asked for that model')
   assert.equal(redo({ options: { max_tier: 'sonnet' } }, 'haiku'), 'sonnet')
@@ -557,7 +558,7 @@ test('a call the lists leave no model for goes on record with the model and leve
 
 test('a redo under the force variable that gets more effort isn\'t told as one with no step left', () => {
   const mine = { CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1', CLAUDE_CODE_SUBAGENT_EFFORT: 'low' }
-  const redo = (effort: string) => call({ session: 'sonnet', effort: 'max', mine }, { description: 'Redo: x', last: { level: 'standard', model: 'sonnet', effort } })
+  const redo = (effort: string) => call({ session: 'sonnet', effort: 'max', mine, options: { agent_effort: 'session' } }, { description: 'Redo: x', last: { level: 'standard', model: 'sonnet', effort } })
   const [lifted, same] = [redo('xhigh'), redo('max')]
   assert.deepEqual([lifted.effort, lifted.decision.noStep, same.effort, same.decision.noStep], ['max', false, 'max', true])
   assert.match(lifted.reason, /a redo of the standard run, at more effort; at least the session's max on its own model$/)
@@ -663,7 +664,7 @@ test('a refusal names no model that only the project ranks', () => {
 })
 
 test('a rule\'s level never lowers an effort the person saved for the model', () => {
-  const saved = (effortLevel: string): Machine => ({ session: 'opus', user: { modelSettings: { sonnet: { effortLevel } } },
+  const saved = (effortLevel: string): Machine => ({ session: 'opus', options: { agent_effort: 'session' }, user: { modelSettings: { sonnet: { effortLevel } } },
     own: { levels: { standard: { effort: 'high' } }, agents: { mine: { level: 'standard' } } } })
   const ask: Ask = { agent: 'mine', file: { model: 'sonnet' } }
   assert.deepEqual(['low', 'medium', 'high', 'xhigh'].map(level => runs(saved(level), ask)), ['sonnet high', 'sonnet high', 'sonnet', 'sonnet'])
@@ -1033,9 +1034,53 @@ test('a nested redo of a run whose effort nothing tells gets no less than the se
   assert.deepEqual([undefined, 'low', 'medium', 'high', 'xhigh', 'max'].map(redo), ['haiku high', 'haiku high', 'haiku high', 'haiku xhigh', 'haiku max', 'haiku max'])
 })
 
+test('an agent nobody chose an effort for takes over at most high from the session, or what agent_effort says', () => {
+  const [max, own, less] = [{ effort: 'max' }, { agent_effort: 'session' }, { agent_effort: 'medium' }]
+  const mine = (file: Ask['file'] = {}): Ask => ({ agent: 'mine', file })
+  const rows: [string, Machine, Ask, string][] = [
+    ['from xhigh', { effort: 'xhigh' }, {}, 'opus high'],
+    ['from max', max, {}, 'opus high'],
+    ['on Fable too', { ...max, session: 'fable' }, {}, 'fable high'],
+    ['where the call names the session\'s model', max, { model: 'opus' }, 'opus high'],
+    ['or the file does', max, mine({ model: 'opus' }), 'opus high'],
+    ['not from high', { effort: 'high' }, {}, 'opus'],
+    ['and never up', { effort: 'low' }, {}, 'opus'],
+    ['nor where nothing tells the session\'s effort', {}, {}, 'opus'],
+    ['a level saved for the model, in a session on another one', { session: 'fable', user: { modelSettings: { opus: { effortLevel: 'xhigh' } } } }, { model: 'opus' }, 'opus high'],
+    ['whose default is under it', { ...max, session: 'fable' }, { model: 'opus' }, 'opus'],
+    ['on Sonnet', { ...max, session: 'sonnet' }, {}, 'sonnet high'],
+    ['and Haiku', { ...max, session: 'haiku' }, {}, 'haiku high'],
+    ['what the call names stands', max, { effort: 'xhigh' }, 'opus'],
+    ['what the file names', max, mine({ effort: 'xhigh' }), 'opus'],
+    ['a file nobody could read may name one', max, mine({ unread: true }), 'opus'],
+    ['the variable for agents', { ...max, mine: { CLAUDE_CODE_SUBAGENT_EFFORT: 'xhigh' } }, {}, 'opus'],
+    ['the one for every request', { ...max, mine: { CLAUDE_CODE_EFFORT_LEVEL: 'xhigh' } }, {}, 'opus'],
+    ['one that sends no effort', { ...max, mine: { CLAUDE_CODE_EFFORT_LEVEL: 'auto' } }, {}, 'opus'],
+    ['a managed lock', { ...max, policy: { lockedEffortLevel: 'xhigh' } }, {}, 'opus'],
+    ['a lower cap, which Claude Code holds by itself', { ...max, policy: { maxEffortLevel: 'medium' } }, {}, 'opus'],
+    ['a rule\'s level at more', { ...max, own: { levels: { hardest: { effort: 'xhigh' } }, agents: { mine: { level: 'hardest' } } } }, mine(), 'opus xhigh'],
+    ['a rule that leaves the agent alone', { ...max, own: { agents: { mine: { route: false } } } }, mine(), 'opus'],
+    ['the option for all of it', { ...max, options: own }, {}, 'opus'],
+    ['and for less', { effort: 'high', options: less }, {}, 'opus medium'],
+    ['on Sonnet too', { effort: 'high', session: 'sonnet', options: less }, {}, 'sonnet medium'],
+    ['where Fable keeps high', { ...max, session: 'fable', options: less }, {}, 'fable high'],
+    ['which no call goes under', { effort: 'low', options: less }, {}, 'opus'],
+    ['a workflow stage', max, { kind: 'workflow' }, 'opus'],
+    ['a teammate', max, { kind: 'teammate' }, 'opus'],
+    ['routing off', { ...max, options: { routing_mode: 'off' } }, {}, 'opus'],
+    ['an agent moved to Opus by a cap, from a Fable session', { ...max, session: 'fable', options: { max_tier: 'opus' } }, {}, 'opus'],
+  ]
+  for (const [what, machine, ask, want] of rows) assert.equal(runs(machine, ask), want, what)
+  assert.equal(call(max, { agent: 'fork', file: null }).effort, null, 'a fork runs as its conversation does')
+  const { sent, reason, decision } = call(max)
+  assert.deepEqual([sent, decision.isHeld], [null, true], 'the call still names no model')
+  assert.match(reason, /, opus; at high, the most effort an agent on opus takes over from the session$/)
+})
+
 test('a nested call isn\'t held to the effort of the main conversation, though its own runs on the same model', () => {
   const redo: Ask = { agent: 'mine', file: { effort: 'medium' }, description: REDO, last: { level: 'complex', model: 'opus', effort: 'high' } }
-  assert.equal(runs({ effort: 'max' }, redo), 'opus max', 'one the main conversation makes')
+  assert.equal(runs({ effort: 'max', options: { agent_effort: 'session' } }, redo), 'opus max', 'one the main conversation makes')
+  assert.equal(runs({ effort: 'max' }, redo), 'opus xhigh', 'which takes over no more than high')
   assert.equal(runs({ effort: 'max', parent: 'opus' }, redo), 'opus xhigh')
 })
 

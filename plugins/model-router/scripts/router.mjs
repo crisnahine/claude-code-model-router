@@ -185,7 +185,12 @@ function runsAt(effort, facts, definition, settings) {
   ];
   return chosen2.filter(given).map((value) => String(value).toLowerCase()).find(isEffort) ?? null;
 }
-var usualEffort = ({ parent, sessionEffort, savedEfforts }, model) => model && model === parent ? sessionEffort : savedEfforts.get(model ?? "") ?? DEFAULT_EFFORT;
+var givenEffort = ({ parent, sessionEffort, savedEfforts }, model) => model && model === parent ? sessionEffort : savedEfforts.get(model ?? "") ?? DEFAULT_EFFORT;
+function heldTo(facts, model) {
+  const [most, usual] = [facts.takes.get(model ?? ""), givenEffort(facts, model)];
+  return most && usual && above(usual, most) ? most : null;
+}
+var usualEffort = (facts, model) => heldTo(facts, model) ?? givenEffort(facts, model);
 var envEffort = (settings, teammate) => !!(settings.effortLevel || settings.subagentEffort && !teammate);
 var sendsNone = (decision) => decision.action !== "deny" && decision.model === null && decision.noModel;
 
@@ -210,7 +215,8 @@ function blank(facts) {
     held: null,
     noStep: false,
     bound: null,
-    noModel: false
+    noModel: false,
+    isHeld: false
   };
 }
 var denied = (out, reason, more = {}) => Object.assign(out, { action: "deny", effort: null, because: null, ...more, reason: `Model Router: ${reason}` });
@@ -303,10 +309,12 @@ function movedWhy(reg, facts, settings, target, final, ran2 = final) {
   };
 }
 function effortOn(effort, model, facts) {
-  const floor = facts.sessionEffort;
+  const [most, own2] = [facts.takes.get(model ?? ""), facts.sessionEffort];
+  const isHeld2 = isEffort(own2) && !!most && above(own2, most);
+  const floor = isHeld2 ? most : own2;
   const isLifted = isEffort(effort) && isEffort(floor) && model && model === facts.parent && step(floor) > step(effort);
   const [final, held2] = capped(isLifted ? floor : effort, facts.effortCaps.get(model ?? ""), facts.effortLock);
-  return [final, `${isLifted ? `; at least the session's ${floor} on its own model` : ""}${held2}`];
+  return [final, `${isLifted ? `; at least ${isHeld2 ? `the ${floor} it takes over from the session` : `the session's ${floor}`} on its own model` : ""}${held2}`];
 }
 function pinned(out, pin, model, effort, facts, because, redo = "", kept2 = "") {
   Object.assign(out, { was: model, because, reason: `${pin.name} pins every ${pin.scope}'s model${kept2}` });
@@ -675,6 +683,11 @@ var Registry = class {
   /** Whether a failed run of `model` at `effort` may gain from one effort step more there, before the next stronger model. */
   climbsOn(model, effort) {
     return step(effort) < step(this.data.models.get(model)?.climbs ?? "high");
+  }
+  /** The most effort an agent on `model` takes over where the agent_effort option says `most`; null for all of it. */
+  takesOn(model, most) {
+    const { starts } = this.data.models.get(model) ?? {};
+    return isEffort(most) ? above(starts, most) ? starts : most : null;
   }
   /** The model `level` runs on without a project's file. */
   trustedModel(level) {
@@ -1166,9 +1179,16 @@ var shown = (model) => model === SESSION ? "its conversation's model" : plain(mo
 // hooks/core/route.ts
 function decide(call) {
   const { facts, reg, settings } = call;
-  const out = freed(decided2(call), call);
+  const out = effortHeld(freed(decided2(call), call), call);
   const isPassed = settings.mode === "auto" && out.action !== "deny" && reg.data.rules.get(facts.agent)?.route === false && !leftAlone(facts, reg);
   return isPassed ? { ...out, reason: `${out.reason}; your rule's route: false doesn't count for an agent whose file is a project's` } : out;
+}
+function effortHeld(out, { facts, reg, settings }) {
+  const model = out.model ?? out.was;
+  const most = heldTo(facts, model);
+  if (!most || out.effort || out.action === "deny" || settings.mode !== "auto" || leftAlone(facts, reg)) return out;
+  if (runsAt(null, facts, facts.definition, settings)) return out;
+  return { ...out, effort: most, isHeld: true, reason: `${out.reason}; at ${most}, the most effort an agent on ${model} takes over from ${model === facts.parent ? "the session" : "the level saved for it"}` };
 }
 function freed(out, call) {
   const { facts, reg, settings } = call;
@@ -1379,6 +1399,13 @@ function unplacedOf({ reg, settings }, { projectPins }, { blocked, doubtful }) {
   const { subagentModel: set, cap, floor } = settings();
   return !set || ["inherit", "default"].includes(set.toLowerCase()) || reg.family(set) || projectPins.has("CLAUDE_CODE_SUBAGENT_MODEL") || cap || floor || blocked.has(strip(set)) || doubtful.has(strip(set)) ? null : set;
 }
+function takesOf({ reg, lists, settings, input }, { kind, agent }, definition, caps) {
+  const isFree = kind !== "subagent" || isFork(agent, definition) || blind(definition) || !!lists.lockedEffort || !!settings().effortLevel;
+  return new Map(isFree ? [] : reg.names.flatMap((name) => {
+    const most = reg.takesOn(name, input.options.agentEffort);
+    return most && !above(most, caps.get(name)) ? [[name, most]] : [];
+  }));
+}
 function factsOf(setup, call) {
   const { reg, lists, input: { nested, parent, sessionModel } } = setup;
   const options = setup.settings();
@@ -1427,6 +1454,7 @@ function factsOf(setup, call) {
     sessionEffort,
     effortCaps,
     savedEfforts,
+    takes: takesOf(setup, call, definition, effortCaps),
     effortLock: lists.lockedEffort,
     spawnerEffort: nested && isEffort(call.spawnerEffort) && call.kind !== "teammate" ? call.spawnerEffort : null,
     turnEffort: call.turnEffort && !nested ? sessionEffort ?? call.turnEffort : null,
@@ -1483,11 +1511,11 @@ function routeCall(setup, call) {
   const sent = exactId(setup, decision) ?? wideId(setup, decision) ?? listed5;
   const dropModel = !!call.toolInput.model && sendsNone(decision);
   const note = redoNote(decision);
-  if (action !== "rewrite" && !listed5 && !dropModel) return { facts, decision, sent, answer: note ? { effort: null, note } : null };
-  const model = sent ?? picked;
+  if (action !== "rewrite" && !listed5 && !dropModel && !decision.isHeld) return { facts, decision, sent, answer: note ? { effort: null, note } : null };
+  const model = sent ?? (action === "rewrite" || listed5 ? picked : null);
   return { facts, decision, sent, answer: { effort: decision.effort, ...model ? { model } : {}, ...dropModel ? { dropModel } : {}, ...note ? { note } : {} } };
 }
-var isChanged = ({ action, model, was, effort }) => action === "deny" || action === "rewrite" && (model !== was || !!effort);
+var isChanged = ({ action, model, was, effort, isHeld: isHeld2 }) => action === "deny" || isHeld2 || action === "rewrite" && (model !== was || !!effort);
 function exactId({ lists }, { action, model, version: id }) {
   return action === "rewrite" && id && lists.permits(model ?? "", id) ? id : null;
 }
@@ -1857,7 +1885,7 @@ var ASKED = 8;
 var count = (value) => Number.isSafeInteger(value) && value > 0 ? value : 0;
 var numbers = (value) => Object.fromEntries(Object.entries(isDict(value) ? value : {}).filter((entry) => Number.isFinite(entry[1])));
 var time = (raw, key) => Number.isFinite(raw[key]) ? { [key]: raw[key] } : {};
-var isWant = (value) => isDict(value) && isEffort(value.effort) && ["boolean", "undefined"].includes(typeof value.raiseOnly);
+var isWant = (value) => isDict(value) && isEffort(value.effort) && [value.raiseOnly, value.lowerOnly].every((only) => ["boolean", "undefined"].includes(typeof only));
 function bookIn(raw) {
   if (!isDict(raw)) return NO_BOOK;
   const [tally, runs2, work] = [raw.tally, raw.runs, raw.work].map((part) => isDict(part) ? part : {});
@@ -1913,6 +1941,7 @@ function switchesOf(options, switched2 = null) {
     savedMode,
     delegation: chosen(options, "delegation") === "on" ? "on" : "off",
     sessionCheck: chosen(options, "session_check") === "ask" ? "ask" : "off",
+    agentEffort: ["session", "medium"].find((value) => value === chosen(options, "agent_effort")) ?? "high",
     verifyGate: !["false", "0", "no", "off"].includes(chosen(options, "verify_gate") ?? "")
   };
 }
@@ -2848,7 +2877,7 @@ import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 var PLUGIN = "model-router";
-var OPTIONS2 = ["routing_mode", "max_tier", "min_tier", "verify_gate", "session_family"];
+var OPTIONS2 = ["routing_mode", "max_tier", "min_tier", "agent_effort", "verify_gate", "session_family"];
 var SETTINGS_MAX = 2097152;
 var PROJECT_MAX = 64 * 1024;
 var RUN_MS = 2e3;
@@ -4571,6 +4600,11 @@ function atLevel(setup, level) {
   const model = usable.length ? reg.clamp(reg.modelFor(level), usable, commonOf(setup).parent) : null;
   return { model, ...heldFor(setup, model, reg.effort(level)) };
 }
+function takesText({ reg, input: { options } }) {
+  const { agentEffort: most } = options;
+  const more = reg.byStrength().filter((name) => ![null, most].includes(reg.takesOn(name, most)));
+  return isEffort(most) ? `, and where nobody chose one, an agent takes over at most ${most} from the session${more.map((name) => `, or ${reg.takesOn(name, most)} on ${name}`).join("")}` : "";
+}
 function orderText(setup, about) {
   const { reg, input: { options } } = setup;
   const { mode, force, effortLevel } = options;
@@ -4579,7 +4613,7 @@ function orderText(setup, about) {
   const isVariables = isPinned(setup) && !setup.lists.lockedEffort;
   const { runs: runs2, refusal } = byVariable(setup, about);
   return [
-    force ? `${FORCE} is set, ${refusal ? `and no agent can start: ${refusal}` : `so every agent runs on ${runs2 ?? CONVERSATIONS}, whatever a call, a file or a rule names.`}` : mode !== "auto" ? "An agent runs on the model its call names, else on its file's, else on CLAUDE_CODE_SUBAGENT_MODEL, else on its conversation's own." : `An agent runs on the model its call names, inside the limits. A rule in your model-router.json comes before that name, and so does a stronger model in the agent's own file, unless your own words asked for the model. With no model on the call it runs on its file's, else on CLAUDE_CODE_SUBAGENT_MODEL, else ${small ? `on ${small}${unnamed2.effort ? ` at ${unnamed2.effort} effort` : ""}, which your model-router.json gives where the conversation's own is stronger, else ` : ""}on its conversation's own. The router sets an effort only on a redo and by model-router.json.`,
+    force ? `${FORCE} is set, ${refusal ? `and no agent can start: ${refusal}` : `so every agent runs on ${runs2 ?? CONVERSATIONS}, whatever a call, a file or a rule names.`}` : mode !== "auto" ? "An agent runs on the model its call names, else on its file's, else on CLAUDE_CODE_SUBAGENT_MODEL, else on its conversation's own." : `An agent runs on the model its call names, inside the limits. A rule in your model-router.json comes before that name, and so does a stronger model in the agent's own file, unless your own words asked for the model. With no model on the call it runs on its file's, else on CLAUDE_CODE_SUBAGENT_MODEL, else ${small ? `on ${small}${unnamed2.effort ? ` at ${unnamed2.effort} effort` : ""}, which your model-router.json gives where the conversation's own is stronger, else ` : ""}on its conversation's own. The router sets an effort only on a redo and by model-router.json${takesText(setup)}.`,
     ...isVariables ? [`CLAUDE_CODE_EFFORT_LEVEL is ${plain(effortLevel)}, and it stands over every effort that a call, a file, a rule or a redo names.`] : []
   ];
 }

@@ -75,6 +75,7 @@ Find your task here. Options are set in `/config`: type the option's name, such 
 | :- | :- |
 | Keep agents off costly models | Set `max_tier`, for example to `sonnet` |
 | Keep agents off Haiku | Set `min_tier` to `sonnet` |
+| Have agents run at your session's own effort, also over `high` | Set `agent_effort` to `session` ([more](#effort)) |
 | Use a certain model for one piece of work | Say so in your prompt: "Use opus for the review." ([More](#asking-for-a-model)) |
 | Have Claude told what agents are good for, on long work | Set `delegation` to `on` |
 | Leave the built-in Explore on the model Claude Code gives it: your session's own, or from Fable mostly Opus | `{"agents": {"Explore": {"route": false}}}` in your [override file](#rules-files) |
@@ -95,6 +96,7 @@ Find your task here. Options are set in `/config`: type the option's name, such 
 | `routing_mode` | `auto`, `off` | `off` leaves every call as it is. Your limits, the guide, the notes and the checks stop too |
 | `max_tier` | `none`, `haiku`, `sonnet`, `opus`, `fable` | The strongest model an agent may run on. A stronger one is lowered to it |
 | `min_tier` | `none`, `sonnet`, `opus`, `fable` | The weakest model an agent may run on. A weaker one is raised to it. If `max_tier` is weaker, `max_tier` wins |
+| `agent_effort` | `high`, `medium`, `session` | The most [effort](#effort) an agent takes over from your session when nobody chose one for it. `session` is all of it |
 | `verify_gate` | `true`, `false` | [The check before a turn ends](#the-check-before-a-turn-ends), and the notes about unchecked work |
 | `session_check` | `off`, `ask` | [The question](#the-session-check) when a session starts |
 | `delegation` | `off`, `on` | Whether Claude is told what [agents are good for](#delegation) |
@@ -376,13 +378,19 @@ It knows only English sentences.
 
 ### Effort
 
-Model Router leaves the effort to Claude Code. An agent on your session's own model runs at the session's effort, and one on another model at that model's default. The router sets an effort in three cases:
+Claude Code gives an agent its effort. One that somebody chose comes first: on the call, in the agent's file, by the skill that runs or the agent that started this one, or in `CLAUDE_CODE_SUBAGENT_EFFORT`. `CLAUDE_CODE_EFFORT_LEVEL` stands over all of them. Where nobody chose one, an agent on your session's own model takes the session's level. One on another model takes the level your settings save for that model, else `medium`. A level that a model doesn't have falls to the next one below it.
+
+Model Router holds what nobody chose to `high`. So in a session at `xhigh` or `max` an agent runs at `high`, and in one at `high` or below nothing changes. On the published tests Opus 5.6 gains about 2 points at most from `xhigh`, for about 1.6 times the cost. The hold never raises an effort. Workflow stages, teammates and forks keep theirs.
+
+You chose `xhigh` and want it for agents too? For one piece of work, say so in your prompt: "Run the review at xhigh." For one agent, put `effort: xhigh` in its file. For all of them, set `agent_effort` to `session`. With `medium` there an agent starts at `medium`, which costs less still, and on Fable at `high`.
+
+The router sets an effort of its own in three cases:
 
 - a [redo](#redo) that needs more
 - a rule's `level`, which brings that level's effort
 - your `unnamed` setting
 
-An effort you chose comes before the last two: on the call, in the agent's file, or in `CLAUDE_CODE_EFFORT_LEVEL` or `CLAUDE_CODE_SUBAGENT_EFFORT`. With one of these variables set, a redo adds no effort step of its own. On your session's own model it can still be lifted to the session's effort where only `CLAUDE_CODE_SUBAGENT_EFFORT` is set. `maxEffortLevel` in your settings caps every effort the router sets.
+An effort you chose comes before the last two. With one of the two variables set, a redo adds no effort step of its own. On your session's own model it can still be lifted to what an agent takes over from the session, where only `CLAUDE_CODE_SUBAGENT_EFFORT` is set. `maxEffortLevel` in your settings caps every effort the router sets.
 
 ## The ladder
 
@@ -396,7 +404,7 @@ A level is a model with an effort. A rule's `level` in your [override file](#rul
 | `hardest` | Opus | `high` |
 | `frontier` | Fable | `high` |
 
-An agent that already runs at that level or above stays as it is. On your session's own model, a lifted agent gets at least the session's effort. To change what a level means, set its `needs` or `effort` in your override file.
+An agent that already runs at that level or above stays as it is. On your session's own model, a lifted agent gets at least the [effort](#effort) it takes over from the session. To change what a level means, set its `needs` or `effort` in your override file.
 
 A new version of a model needs no update here. Calls name `haiku`, `sonnet`, `opus` or `fable`, and Claude Code picks the version.
 

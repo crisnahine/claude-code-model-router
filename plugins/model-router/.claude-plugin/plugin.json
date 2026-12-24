@@ -64,6 +64,17 @@
         "fable"
       ]
     },
+    "agent_effort": {
+      "type": "string",
+      "title": "Agent effort",
+      "description": "The most effort an agent takes over from your session, or from the level you saved for its model, when nobody chose one for it. high: in a session at xhigh or max, an agent runs at high, which solves nearly as much for much less. medium: it runs at medium, and on Fable at high. session: it runs at the session's own level. None of them raises an effort. One you ask for, or one that a skill, the agent's file or a variable sets, holds with each.",
+      "default": "high",
+      "options": [
+        "high",
+        "medium",
+        "session"
+      ]
+    },
     "verify_gate": {
       "type": "boolean",
       "title": "Check before finishing",

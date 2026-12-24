@@ -135,6 +135,13 @@ function atLevel(setup: Setup, level: Level): { model: string | null } & Held {
 }
 
 /** How an agent comes by its model and effort here, and which of the person's variables decides over that. */
+/** What the router holds the effort to that an agent takes over, after what else it sets one for. */
+function takesText({ reg, input: { options } }: Setup): string {
+  const { agentEffort: most } = options
+  const more = reg.byStrength().filter(name => ![null, most].includes(reg.takesOn(name, most)))
+  return isEffort(most) ? `, and where nobody chose one, an agent takes over at most ${most} from the session${more.map(name => `, or ${reg.takesOn(name, most)} on ${name}`).join('')}` : ''
+}
+
 function orderText(setup: Setup, about: About): string[] {
   const { reg, input: { options } } = setup
   const { mode, force, effortLevel } = options
@@ -148,7 +155,7 @@ function orderText(setup: Setup, about: About): string[] {
       : "An agent runs on the model its call names, inside the limits. A rule in your model-router.json comes before that name, and so does a stronger model in the agent's own file, unless your own words "
       + "asked for the model. With no model on the call it runs on its file's, else on CLAUDE_CODE_SUBAGENT_MODEL, else "
       + `${small ? `on ${small}${unnamed.effort ? ` at ${unnamed.effort} effort` : ''}, which your model-router.json gives where the conversation's own is stronger, else ` : ''}on its conversation's own. `
-      + 'The router sets an effort only on a redo and by model-router.json.',
+      + `The router sets an effort only on a redo and by model-router.json${takesText(setup)}.`,
     ...(isVariables ? [`CLAUDE_CODE_EFFORT_LEVEL is ${plain(effortLevel!)}, and it stands over every effort that a call, a file, a rule or a redo names.`] : []),
   ]
 }

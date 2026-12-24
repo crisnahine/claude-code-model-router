@@ -110,8 +110,8 @@ jobs:
   node18:
     # The settings hooks on the oldest Node.js the docs promise. The mod runs inside Claude Code and needs none.
     runs-on: ubuntu-latest
-    # Four sessions, each held to 120 s by the probe itself, and the setup.
-    timeout-minutes: 15
+    # Five sessions, each held to 120 s by the probe itself, and the setup.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -165,9 +165,9 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
         claude: [newest, oldest]
     runs-on: ${{ matrix.os }}
-    # Six sessions of the live probe and check, each held to 300 s by the tools themselves, four of the skill probe, each held to
-    # 120 s, 210 s for the calls around them, and the setup.
-    timeout-minutes: 50
+    # Seven sessions of the live probe and check, each held to 300 s by the tools themselves, five of the skill probe, each held to
+    # 120 s, 330 s for the calls around them, and the setup.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

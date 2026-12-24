@@ -21,7 +21,7 @@ const COUNT = Number(process.env.SWEEP ?? 6000)
 
 test('no answer sends a call outside the limits, the lists, the session\'s bound or the effort caps', () => {
   const broken: unknown[] = []
-  const seen = { sent: 0, denied: 0, ran: 0, bound: 0 }
+  const seen = { sent: 0, denied: 0, ran: 0, bound: 0, held: 0 }
   for (const [n, { user, project, options, env, sources, parent, nested, sessionModel, switched, health, call }] of cases(COUNT, 21).entries()) {
     const world = worldOf({ files: { shipped, user, project }, options, env: new Map(env), settings: sources, switched, now: NOW, marks: Object.fromEntries(health.down.map(name => [name, { until: NOW + 1 }])) })
     const setup = new Setup(world.from({ parent, nested, sessionModel }))
@@ -56,6 +56,12 @@ test('no answer sends a call outside the limits, the lists, the session\'s bound
     if (effort) {
       const top = facts.effortCaps.get(reg.family(sent ?? decision.model ?? decision.was) ?? '')
       if (!isEffort(effort) || (isEffort(top) && step(effort) > step(top))) wrong('past the effort cap')
+    }
+    if (decision.isHeld) {
+      const model = decision.model ?? decision.was
+      const usual = model === facts.parent ? call.sessionEffort : facts.savedEfforts.get(model ?? '') ?? 'medium'
+      if (!isEffort(usual) || !isEffort(effort) || step(effort) >= step(usual) || call.toolInput.effort || call.definition?.effort) wrong('an effort held to no less, or one somebody chose')
+      seen.held++
     }
     // Where every file could be read, the model it ends on is inside the limits too. A company's FORCE may be what is unread, and stands.
     const { definition } = call

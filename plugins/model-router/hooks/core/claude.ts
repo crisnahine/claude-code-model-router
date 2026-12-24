@@ -1,6 +1,6 @@
 // What Claude Code itself does with a call: which model a name means here and which model a subagent runs on.
 import { bare } from './ids'
-import { DEFAULT_EFFORT, isEffort } from './levels'
+import { above, DEFAULT_EFFORT, isEffort } from './levels'
 import type { Registry } from './registry'
 import { given, isPlain, strip } from './text'
 import type { Decision, Definition, Facts, Moves, Settings } from './types'
@@ -162,10 +162,21 @@ export function runsAt(effort: string | null, facts: Pick<Facts, 'toolInput' | '
   return chosen.filter(given).map(value => String(value).toLowerCase()).find(isEffort) ?? null
 }
 
+type Usual = Pick<Facts, 'parent' | 'sessionEffort' | 'savedEfforts' | 'takes'>
+
 /** The effort Claude Code gives an agent on `model` where nobody chose one for it: its conversation's on that one's own model, null where nothing
  *  tells that, else the level the settings save for the model, or its default. */
-export const usualEffort = ({ parent, sessionEffort, savedEfforts }: Pick<Facts, 'parent' | 'sessionEffort' | 'savedEfforts'>, model: string | null): string | null =>
+const givenEffort = ({ parent, sessionEffort, savedEfforts }: Usual, model: string | null): string | null =>
   (model && model === parent ? sessionEffort : savedEfforts.get(model ?? '') ?? DEFAULT_EFFORT)
+
+/** What the router holds that effort to on `model`, null where it is no more than that. */
+export function heldTo(facts: Usual, model: string | null): string | null {
+  const [most, usual] = [facts.takes.get(model ?? ''), givenEffort(facts, model)]
+  return most && usual && above(usual, most) ? most : null
+}
+
+/** The effort an agent on `model` runs at where nobody chose one for it. */
+export const usualEffort = (facts: Usual, model: string | null): string | null => heldTo(facts, model) ?? givenEffort(facts, model)
 
 /** The user's environment sets the effort. CLAUDE_CODE_SUBAGENT_EFFORT skips teammates. */
 export const envEffort = (settings: Settings, teammate: boolean): boolean =>

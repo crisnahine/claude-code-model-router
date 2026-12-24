@@ -320,8 +320,8 @@ class Workflows(unittest.TestCase):
     def test_the_probe_job_has_a_time_limit_that_fits_every_session_it_can_start(self):
         limit = {name: int(re.search(r"^    timeout-minutes: (\d+)$", self.jobs()[name], re.M).group(1)) * 60 for name in ("probe", "node18")}
         skill = len(skill_probe.sessions("x")) * skill_probe.SESSION_TIMEOUT + VERSION_TIMEOUT
-        # The live probe's five passes, with the version call and the four that install the crew pass's plugins, then the live check.
-        live = 6 * live_probe.SESSION_TIMEOUT + 6 * VERSION_TIMEOUT
+        # The live probe's six passes, with the version calls and the four that install the plugins of each crew pass, then the live check.
+        live = 7 * live_probe.SESSION_TIMEOUT + 10 * VERSION_TIMEOUT
         self.assertGreaterEqual(limit["probe"], live + skill + 300)
         self.assertGreaterEqual(limit["node18"], skill + 300)
 

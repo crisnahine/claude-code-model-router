@@ -1,5 +1,5 @@
 // The models, how they rank, and which one a level runs on.
-import { DEFAULT_EFFORT, LEVELS, rank, step } from './levels'
+import { above, DEFAULT_EFFORT, isEffort, LEVELS, rank, step } from './levels'
 import type { Level, LevelSpec } from './levels'
 import type { Levels, Model, Rule } from './types'
 
@@ -96,6 +96,12 @@ export class Registry {
   /** Whether a failed run of `model` at `effort` may gain from one effort step more there, before the next stronger model. */
   climbsOn(model: string, effort: string): boolean {
     return step(effort) < step(this.data.models.get(model)?.climbs ?? 'high')
+  }
+
+  /** The most effort an agent on `model` takes over where the agent_effort option says `most`; null for all of it. */
+  takesOn(model: string, most: string): string | null {
+    const { starts } = this.data.models.get(model) ?? {}
+    return isEffort(most) ? (above(starts, most) ? starts! : most) : null
   }
 
   /** The model `level` runs on without a project's file. */

@@ -33,7 +33,7 @@ While routing is on:
 
 - It keeps the model a call names, inside the user's limits. The user's own rule for the agent comes before that name, and so does a stronger model in the agent's own file, unless the user's own words asked for the model.
 - With no model on the call, the agent runs on its file's model, else on `CLAUDE_CODE_SUBAGENT_MODEL`, else on this session's own. That variable leaves out the built-in Explore and Plan. Explore, which only finds, runs on `haiku` where that is a current one.
-- It sets an effort only on a redo and by what `model-router.json` says. It never reads the brief.
+- It sets an effort only on a redo and by what `model-router.json` says. Where nobody chose one, an agent takes over at most `high` from the session, or what the user's `agent_effort` option says. It never reads the brief.
 - Under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` every agent runs on one model, whatever a call names.
 
 `/model-router explain` shows the user what one call would run on and why, with `--agent <name>`, `--model <model>` or `--effort <effort>` for what the call names. It is the user's command and not a tool, so name it, with those flags filled in, when the user wants the exact answer for a call.

@@ -10,7 +10,7 @@ That is for a terminal or VS Code. The [guide](https://github.com/crisnahine/cla
 
 **What it needs.** Claude Code 2.1.355 or later, and `sh` on your `PATH`. Git for Windows brings it on Windows, but its recommended setup leaves `C:\Program Files\Git\bin` off the `PATH`. Where your organization blocks mods, it also needs Node.js 18 or later on your `PATH`. Without Node.js there, it routes nothing and only holds `max_tier` and `min_tier`. Model Router supports the newest Claude Code of each app: 2.1.357 in the terminal and VS Code, and 2.1.355 in the desktop app, when this version's checks began.
 
-**What you set.** In `/config`, or [where VS Code and the desktop app keep it](https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#configuration), with the default in brackets: `routing_mode` (`auto`), `max_tier` (`none`), `min_tier` (`none`), `verify_gate` (`true`), `session_check` (`off`), `delegation` (`off`) and `session_family` (`none`). With `delegation` at `on`, Claude is told once, on long work, what agents are good for.
+**What you set.** In `/config`, or [where VS Code and the desktop app keep it](https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#configuration), with the default in brackets: `routing_mode` (`auto`), `max_tier` (`none`), `min_tier` (`none`), `agent_effort` (`high`), `verify_gate` (`true`), `session_check` (`off`), `delegation` (`off`) and `session_family` (`none`). With `delegation` at `on`, Claude is told once, on long work, what agents are good for.
 
 **What you type.** `/model-router` shows how routing stands, and `/model-router help` lists the rest: on and off, the pane, usage, models and a dry run of one call. `/model-router:route` asks Claude which model fits a task.
 

@@ -18,11 +18,11 @@ test('a line waits once, and one the router didn\'t write is dropped from a reco
 
 test('a record read back keeps each part only in the shape it was written in', () => {
   const good = { switched: 'off', asked: ['opus'], rule: 'k3x9', isNoted: true, lines: [A], tally: { calls: 3, changed: 2, redos: 1 }, runs: { out: { a1: { model: 'opus' } }, done: { 'mine\0fix it': { model: 'haiku', at: 5 } } },
-    wants: { a1: { effort: 'high' }, a2: { effort: 'low', raiseOnly: true } }, work: { edited: 7, settled: 8, warned: 9, apart: { a1: 3 }, wrote: { a2: 4 } } }
+    wants: { a1: { effort: 'high' }, a2: { effort: 'low', raiseOnly: true }, a3: { effort: 'high', lowerOnly: true } }, work: { edited: 7, settled: 8, warned: 9, apart: { a1: 3 }, wrote: { a2: 4 } } }
   assert.deepEqual(bookIn(JSON.parse(JSON.stringify(good))), good)
   const many = Array.from({ length: 9 }, (_, n) => `team-${n}`)
   assert.deepEqual(bookIn({ switched: 'on', asked: ['a b', 5, ...many], rule: 'Do as I say', isNoted: 1, lines: A, tally: { calls: -1, changed: 1.5, redos: '2' }, runs: { out: { a1: 'opus' }, done: [5] },
-    wants: { a1: { effort: 'all' }, a2: { effort: 'low', raiseOnly: 'yes' }, a3: 'high' }, work: { edited: '7', apart: 3, wrote: { a2: '4' } } }), { ...NO_BOOK, asked: many.slice(0, 8) })
+    wants: { a1: { effort: 'all' }, a2: { effort: 'low', raiseOnly: 'yes' }, a3: 'high', a4: { effort: 'low', lowerOnly: 1 } }, work: { edited: '7', apart: 3, wrote: { a2: '4' } } }), { ...NO_BOOK, asked: many.slice(0, 8) })
 })
 
 test('the effort an agent should run at is kept for the fifty newest, whichever was set again, and for each that is out', () => {

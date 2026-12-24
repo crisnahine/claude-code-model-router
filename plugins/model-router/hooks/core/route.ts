@@ -1,5 +1,5 @@
 // Where a call runs: the whole decision, from the facts an adapter gathered to the answer it acts on.
-import { authored, blind, claudeRuns, isFork, isShut, movedKey, placed, ranOn, runsAs, SESSION, surely, surelyDecided, takesVariable, unmoved, unplacedDefault, unseen } from './claude'
+import { authored, blind, claudeRuns, heldTo, isFork, isShut, movedKey, placed, ranOn, runsAs, runsAt, SESSION, surely, surelyDecided, takesVariable, unmoved, unplacedDefault, unseen } from './claude'
 import { blank, boundText, denied, FORCE, rankIt, sessionLine, unreadLine, VARIABLE, WORKFLOW } from './limits'
 import { canLeave, exactly, leftAlone, pickFor, shown } from './pick'
 import { agentName, given, OPTIONS, plain } from './text'
@@ -7,9 +7,19 @@ import type { Because, Case, Decision } from './types'
 
 export function decide(call: Case): Decision {
   const { facts, reg, settings } = call
-  const out = freed(decided(call), call)
+  const out = effortHeld(freed(decided(call), call), call)
   const isPassed = settings.mode === 'auto' && out.action !== 'deny' && reg.data.rules.get(facts.agent)?.route === false && !leftAlone(facts, reg)
   return isPassed ? { ...out, reason: `${out.reason}; your rule's route: false doesn't count for an agent whose file is a project's` } : out
+}
+
+/** Where nobody chose the agent's effort, it takes over no more of the session's, or of the level saved for its model, than `takes` says for that
+ *  model. This only ever lowers. */
+function effortHeld(out: Decision, { facts, reg, settings }: Case): Decision {
+  const model = out.model ?? out.was
+  const most = heldTo(facts, model)
+  if (!most || out.effort || out.action === 'deny' || settings.mode !== 'auto' || leftAlone(facts, reg)) return out
+  if (runsAt(null, facts, facts.definition, settings)) return out
+  return { ...out, effort: most, isHeld: true, reason: `${out.reason}; at ${most}, the most effort an agent on ${model} takes over from ${model === facts.parent ? 'the session' : 'the level saved for it'}` }
 }
 
 /** With no max_tier and no min_tier a call goes on as it came wherever Claude Code would start it, but where a project's files would raise it past

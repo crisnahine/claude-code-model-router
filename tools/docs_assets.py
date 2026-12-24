@@ -336,8 +336,8 @@ def diagram_precedence() -> str:
     out.append(card(632, ey, 256, 143, rx=12))
     out.append(f'<rect x="633" y="{ey + 16}" width="4" height="111" rx="2" class="r3"/>')
     out.append(text(652, ey + 28, "And the effort", "ink b", 14.5))
-    out.append(lines(652, ey + 54, ["Claude Code's own for the model.", "The router sets one only on a redo", "and by what model-router.json",
-                                    "says, under your effort limits."], "mut", 13, 19))
+    out.append(lines(652, ey + 54, ["Claude Code's own, held to high where", "nobody chose one. The router sets one", "only on a redo and by what",
+                                    "model-router.json says."], "mut", 13, 19))
     out.append(text(32, 476, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL, when it is set, decides the model of every workflow agent.", "mut", 13))
     out.append(text(32, 496, "The call's model is the one Claude names by the work, from the guide in the Agent tool's description.", "mut", 13))
     title = "Who decides the model: the order of authority"
@@ -348,7 +348,7 @@ def diagram_precedence() -> str:
              "settings set it. Any other winner must be inside max_tier, no weaker than min_tier and allowed by your settings, else the "
              "next usable model up runs, as far as your session's own, or the strongest one under it. A project's rule can only raise a call. A redo "
              "that names no stronger model climbs past the last four. CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL, when it is set, decides the model of every "
-             "workflow agent. The effort is Claude Code's own for the model, and the router sets one only on a redo and by what model-router.json says.")
+             "workflow agent. The effort is Claude Code's own, held to high where nobody chose one, and the router sets one only on a redo and by what model-router.json says.")
     return svg(w, h, title, label, "".join(out))
 
 

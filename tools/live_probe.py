@@ -5,8 +5,8 @@ In the first pass the main conversation starts a `model-router:implementer` agen
 plants a project `env` block and checks that it sets none of PLANTED for a plugin's hook. The second, with delegation on, moves 100,000
 characters with the main session's own shell calls, which only read, and checks that one note comes and nothing is refused. The third
 starts an agent of this plugin for each kind of work, one of another installed plugin and one given with --agents, and checks the model
-and effort each runs on. The fourth fills the conversation of a fork that `max_tier` holds, and checks the model its summary is asked
-of. The last offers PowerShell in place of Bash where it is installed. The settings hooks stand aside while the mod runs, so
+and effort each runs on. The fourth does the same in a session at xhigh, where an agent on the session's own model goes out at high. The
+fifth fills the conversation of a fork that `max_tier` holds, and checks the model its summary is asked of. The last offers PowerShell in place of Bash where it is installed. The settings hooks stand aside while the mod runs, so
 tools/skill_probe.py covers them. Run from the repository root, with `claude` on PATH:
 python3 tools/live_probe.py
 """
@@ -42,6 +42,9 @@ CREW = "CREW-PASS-5520"
 CREW_RUNS = {"model-router:scout": ("haiku", "medium"), "model-router:verifier": ("haiku", "medium"), "model-router:implementer": ("sonnet", "medium"),
              "model-router:reviewer": ("opus", "medium"), "model-router:architect": ("opus", "medium"), "Explore": ("haiku", "medium"),
              "general-purpose": ("opus", "medium"), "kit:helper": ("haiku", "low"), "mine": ("haiku", "high")}
+# The same in a session at xhigh, where an agent on the conversation's own model takes over no more than high.
+OVER = "xhigh"
+CREW_OVER = {name: (model, "high" if model == "opus" else effort) for name, (model, effort) in CREW_RUNS.items()}
 # One of the agents, given for the session with --agents, which no file holds.
 MINE = json.dumps({"mine": {"description": "Helps.", "prompt": "Help.", "model": "haiku", "effort": "high"}})
 # The held pass: a fork of an Opus session under a Sonnet cap, whose third reply says its conversation fills the window.
@@ -283,9 +286,9 @@ def kit(folder: str) -> str:
     return folder
 
 
-def run_crew(claude: str, given: dict) -> int:
-    """One session with this plugin and another one installed from marketplaces, as a user has them, that starts each agent of CREW_RUNS;
-    returns the exit code."""
+def run_crew(claude: str, given: dict, effort: str | None = None) -> int:
+    """One session with this plugin and another one installed from marketplaces, as a user has them, that starts each agent of CREW_RUNS,
+    at Claude Code's own effort or at `effort`; returns the exit code."""
     seen.clear()
     with throwaway(given) as (home, work, env):
         for argv in (["marketplace", "add", ROOT], ["marketplace", "add", kit(os.path.join(home, "market"))],
@@ -294,11 +297,13 @@ def run_crew(claude: str, given: dict) -> int:
             if added.returncode:
                 print("FAIL claude plugin", *argv, (added.stdout + added.stderr)[-500:])
                 return 1
-        done, timed_out = run_limited(session(claude, CREW, "--allowedTools", "Agent", "--agents", MINE), SESSION_TIMEOUT, cwd=work, env=env)
+        done, timed_out = run_limited(session(claude, CREW, "--allowedTools", "Agent", "--agents", MINE, *(["--effort", effort] if effort else [])),
+                                      SESSION_TIMEOUT, cwd=work, env=env)
     ran = {row["who"]: (row["model"], row["effort"]) for row in seen if row["who"] in CREW_RUNS}
-    return verdict("Crew pass", done, timed_out, {
-        f"{name} ran on {model} at {effort}": name in ran and model in ran[name][0] and ran[name][1] == effort
-        for name, (model, effort) in CREW_RUNS.items()}, f"ran: {ran}")
+    return verdict(f"Crew pass{f' at {effort}' if effort else ''}", done, timed_out, {
+        **({f"the conversation ran at {effort}": {row["effort"] for row in seen if row["who"] == "main"} == {effort}} if effort else {}),
+        **{f"{name} ran on {model} at {level}": name in ran and model in ran[name][0] and ran[name][1] == level
+           for name, (model, level) in (CREW_OVER if effort else CREW_RUNS).items()}}, f"ran: {ran}")
 
 
 def run_held(claude: str, given: dict) -> int:
@@ -345,7 +350,8 @@ def main(argv: list = ()) -> int:
         return 2
     print(versions(claude))
     with serving(Endpoint) as given:
-        codes = [run_pass(claude, given, "Bash"), run_pass(claude, given, "Bash", long=True), run_crew(claude, given), run_held(claude, given)]
+        codes = [run_pass(claude, given, "Bash"), run_pass(claude, given, "Bash", long=True), run_crew(claude, given),
+                 run_crew(claude, given, OVER), run_held(claude, given)]
         if os.name == "nt" or shutil.which("pwsh"):
             codes.append(run_pass(claude, given, "PowerShell"))
         else:

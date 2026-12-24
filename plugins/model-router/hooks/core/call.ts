@@ -1,5 +1,5 @@
 // One Agent call: the facts its routing needs, and what the mod sets on it.
-import { isFork, meantBy, runsAs, runsAt, sendsNone } from './claude'
+import { blind, isFork, meantBy, runsAs, runsAt, sendsNone } from './claude'
 import type { Meant } from './claude'
 import { bare, escaped, familyIn, version } from './ids'
 import { above, capped, DEFAULT_EFFORT, highest, isEffort, parseLevel } from './levels'
@@ -124,6 +124,16 @@ function unplacedOf({ reg, settings }: Setup, { projectPins }: Call, { blocked, 
     || blocked.has(strip(set)) || doubtful.has(strip(set)) ? null : set
 }
 
+/** The most effort the call takes over on each model where nobody chose one. A stage, a teammate and a fork take all of it, as does an agent whose
+ *  file nobody here can read, and one whose effort managed settings or the user's environment set. A cap under it is the one that holds. */
+function takesOf({ reg, lists, settings, input }: Setup, { kind, agent }: Call, definition: Definition | null, caps: Facts['effortCaps']): Facts['takes'] {
+  const isFree = kind !== 'subagent' || isFork(agent, definition) || blind(definition) || !!lists.lockedEffort || !!settings().effortLevel
+  return new Map(isFree ? [] : reg.names.flatMap(name => {
+    const most = reg.takesOn(name, input.options.agentEffort)
+    return most && !above(most, caps.get(name)) ? [[name, most] as const] : []
+  }))
+}
+
 function factsOf(setup: Setup, call: Call): Facts {
   const { reg, lists, input: { nested, parent, sessionModel } } = setup
   const options = setup.settings()
@@ -161,7 +171,7 @@ function factsOf(setup: Setup, call: Call): Facts {
   const found: Facts = {
     agent, toolInput, definition, usable, closed, opened, closedByProject: setup.closedByProject(), ...common, listed: new Set(listed ? [family] : []),
     blocked: names.blocked, unplaced: unplacedOf(setup, call, names),
-    teammate: call.kind === 'teammate', workflow, sessionEffort, effortCaps, savedEfforts, effortLock: lists.lockedEffort,
+    teammate: call.kind === 'teammate', workflow, sessionEffort, effortCaps, savedEfforts, takes: takesOf(setup, call, definition, effortCaps), effortLock: lists.lockedEffort,
     spawnerEffort: nested && isEffort(call.spawnerEffort) && call.kind !== 'teammate' ? call.spawnerEffort : null,
     turnEffort: call.turnEffort && !nested ? sessionEffort ?? call.turnEffort : null, // the session's level is the turn's, held to any cap
     managed: call.managed, policyUnread: call.policyUnread,
@@ -239,13 +249,14 @@ export function routeCall(setup: Setup, call: Call): Routed {
   const sent = exactId(setup, decision) ?? wideId(setup, decision) ?? listed
   const dropModel = !!call.toolInput.model && sendsNone(decision)
   const note = redoNote(decision)
-  if (action !== 'rewrite' && !listed && !dropModel) return { facts, decision, sent, answer: note ? { effort: null, note } : null }
-  const model = sent ?? picked
+  if (action !== 'rewrite' && !listed && !dropModel && !decision.isHeld) return { facts, decision, sent, answer: note ? { effort: null, note } : null }
+  const model = sent ?? (action === 'rewrite' || listed ? picked : null)
   return { facts, decision, sent, answer: { effort: decision.effort, ...(model ? { model } : {}), ...(dropModel ? { dropModel } : {}), ...(note ? { note } : {}) } }
 }
 
 /** Whether the call runs otherwise than it would without the router: refused, on another model or at an effort the router set. */
-export const isChanged = ({ action, model, was, effort }: Decision): boolean => action === 'deny' || (action === 'rewrite' && (model !== was || !!effort))
+export const isChanged = ({ action, model, was, effort, isHeld }: Decision): boolean =>
+  action === 'deny' || isHeld || (action === 'rewrite' && (model !== was || !!effort))
 
 /** The exact model the caller, the agent or the user's rule named, which a rewrite keeps in place of its family's alias. */
 function exactId({ lists }: Setup, { action, model, version: id }: Decision): string | null {

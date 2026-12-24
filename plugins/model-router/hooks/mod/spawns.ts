@@ -91,7 +91,7 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
   const model = answer?.dropModel ? undefined : answer?.model ?? e.model
   const said = startNote(call.agent, world.options.verifyGate)
   const prompt = said ? `${e.prompt}\n\n${said}` : e.prompt
-  const want: Want | null = answer?.effort ? { effort: answer.effort, ...(e.workflow ? { raiseOnly: true } : {}) } : null
+  const want: Want | null = answer?.effort ? { effort: answer.effort, ...(e.workflow ? { raiseOnly: true } : decision.isHeld ? { lowerOnly: true } : {}) } : null
   const run = runOf(setup, routed)
   // The agent's first request can go out before its id is known here, so the prompt it starts with finds what it should run at.
   const waiting = live.waiting.get(prompt) ?? []
@@ -140,7 +140,7 @@ function waitingFor(live: Live, text: string): (Want | null)[] {
 /** The effort of an agent whose first run starts before its spawn has said its id: that of its prompt, where every spawn with it got the same. */
 export function firstWant($: EngineInterface, live: Live, agentId: string, text: string): void {
   const [want, ...others] = live.book.wants[agentId] ? [] : waitingFor(live, text)
-  if (want && others.every(other => other?.effort === want.effort && other.raiseOnly === want.raiseOnly)) void edit($, live, book => wanting(book, agentId, want))
+  if (want && others.every(other => other?.effort === want.effort && other.raiseOnly === want.raiseOnly && other.lowerOnly === want.lowerOnly)) void edit($, live, book => wanting(book, agentId, want))
 }
 
 /** What a run ran at, as its last request carried it, for the redo that may follow. */

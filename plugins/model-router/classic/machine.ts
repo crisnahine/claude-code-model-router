@@ -26,7 +26,7 @@ export type Host = {
 export type Place = { root: string; near: string[]; up: string[]; main: string | null; added: string[]; config: string; plugins: string }
 
 const PLUGIN = 'model-router'
-const OPTIONS = ['routing_mode', 'max_tier', 'min_tier', 'verify_gate', 'session_family']
+const OPTIONS = ['routing_mode', 'max_tier', 'min_tier', 'agent_effort', 'verify_gate', 'session_family']
 const SETTINGS_MAX = 2_097_152 // Claude Code ignores a larger settings file
 const PROJECT_MAX = 64 * 1024
 const RUN_MS = 2_000

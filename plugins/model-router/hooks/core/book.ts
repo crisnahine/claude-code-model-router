@@ -14,8 +14,9 @@ import type { Dict } from './text'
 import { ASK, checked, EARLY, isUnchecked, isUnwarned, NO_WORK, warned } from './work'
 import type { Work } from './work'
 
-/** The effort an agent's requests go out at. `agent.spawn` doesn't carry the one a workflow script set, so a stage's is only raised. */
-export type Want = { effort: string; raiseOnly?: boolean }
+/** The effort an agent's requests go out at. `agent.spawn` doesn't carry the one a workflow script set, so a stage's is only raised
+ *  (`raiseOnly`). One that only holds what the agent takes over never raises (`lowerOnly`). */
+export type Want = { effort: string; raiseOnly?: boolean; lowerOnly?: boolean }
 export type Book = {
   switched: 'auto' | 'off' | null // /model-router on or off
   asked: readonly string[] // the models the person's own words asked for
@@ -41,7 +42,8 @@ const numbers = (value: unknown): Record<string, number> =>
   Object.fromEntries(Object.entries(isDict(value) ? value : {}).filter((entry): entry is [string, number] => Number.isFinite(entry[1])))
 const time = (raw: Dict, key: string): object => (Number.isFinite(raw[key]) ? { [key]: raw[key] } : {})
 
-const isWant = (value: unknown): value is Want => isDict(value) && isEffort(value.effort) && ['boolean', 'undefined'].includes(typeof value.raiseOnly)
+const isWant = (value: unknown): value is Want => isDict(value) && isEffort(value.effort)
+  && [value.raiseOnly, value.lowerOnly].every(only => ['boolean', 'undefined'].includes(typeof only))
 
 /** The record as it was kept, each part only in the shape it was written in: it lies in the transcript, which anything can edit. */
 export function bookIn(raw: unknown): Book {
@@ -78,7 +80,8 @@ export function wanting(book: Book, agentId: string, want: Want): Book {
 /** The effort a request goes out at when its agent's own isn't what it should run at, else null. */
 export function heldEffort(want: Want | undefined, current: string | null): string | null {
   if (!want || !current || want.effort === current) return null
-  return !want.raiseOnly || above(want.effort, current) ? want.effort : null
+  const isWanted = want.raiseOnly ? above(want.effort, current) : !want.lowerOnly || above(current, want.effort)
+  return isWanted ? want.effort : null
 }
 
 export const later = (book: Book, line: string | null): Book =>

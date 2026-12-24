@@ -65,6 +65,19 @@ test('an agent whose file can\'t be found keeps its author\'s choice, except und
   assert.deepEqual(await sent({ min_tier: 'opus' }), ['opus', 'opus', 'opus'])
 })
 
+test('in a session over high an agent on its model goes out at high in each request, and one with an effort of its own at that', async () => {
+  const { agent, step, book } = await play({ effort: 'xhigh' })
+  await step({})
+  const { sent, steps, id } = await agent({ prompt: 'List the files.' })
+  assert.deepEqual([sent.model, steps.map(({ effort }) => effort)], [undefined, steps.map(() => 'high')])
+  assert.deepEqual((await book()).wants[id], { effort: 'high', lowerOnly: true })
+  assert.equal((await step({ agentId: id, effort: 'medium' })).sent!.effort, 'medium', 'it never raises, as after /effort')
+  assert.equal((await agent({ effort: 'xhigh' })).steps[0]!.effort, 'xhigh')
+  const whole = await play({ effort: 'xhigh', options: { agent_effort: 'session' } })
+  await whole.step({})
+  assert.equal((await whole.agent({})).steps[0]!.effort, 'xhigh')
+})
+
 test('the efforts that two calls with one brief name at once are kept', async () => {
   const { agent } = await play()
   const [low, high] = await Promise.all([agent({ model: 'sonnet', effort: 'low' }), agent({ model: 'sonnet', effort: 'xhigh' })])

@@ -134,7 +134,12 @@ The model is then held:
 - With no `max_tier`, a bound applies: the session's model, or Opus where that isn't known. What the user or Claude named for the call can lift it. A project's rule, agent file or variable can't, and is held down to it.
 - `clamp` moves a pick that isn't usable to the next usable model up, as far as the conversation's own, else to the strongest one under it. Usable means inside `max_tier` and `min_tier`, open in the model lists, and not routed around.
 
-The router leaves the effort to Claude Code, which gives the session's effort on the session's own model and the model's default on another. It sets one in three cases only: for a redo, by a rule's `level`, and by `unnamed`. On the session's own model that effort is at least the session's. `maxEffortLevel` and `lockedEffortLevel` hold it.
+Claude Code gives the effort: what the call, the agent's file, the turn's skill, the agent that started it or `CLAUDE_CODE_SUBAGENT_EFFORT` names. Else it is the session's on the session's own model, and on another model the level saved for that one, or its default. The router changes that in two ways.
+
+- It sets one for a redo, by a rule's `level`, and by `unnamed`. On the session's own model that effort is at least what an agent takes over from the session.
+- Where nobody chose one, the last step of `decide` (`effortHeld`) holds it to what `agent_effort` says, `high` by default, and never under the effort that `starts` names for a model in `config/models.json`. It only lowers, and the mod lowers each request on its own (`lowerOnly`). A workflow stage, a teammate, a fork, an agent whose file can't be read and one with `route: false` keep theirs.
+
+`maxEffortLevel` and `lockedEffortLevel` hold every effort the router sets.
 
 A project's `model-router.json` can raise a call and never lower it. Its settings and agent files choose a model as they do in Claude Code, a weaker one too, which `min_tier` holds. [SECURITY.md](SECURITY.md) has the full rules on whom the router trusts.
 
@@ -145,7 +150,7 @@ A project's `model-router.json` can raise a call and never lower it. Its setting
 A call whose `description` starts with "Redo:" climbs from the run it redoes, found by the agent and the rest of the description. The run must have answered in the last 30 minutes, on one model all through. With none on record, the call climbs from what it would have run at unmarked.
 
 1. From a model weaker than the conversation's own, the redo runs on the conversation's. Where that is stronger than the model of the `hardest` level, as Fable is than Opus, it runs on that level's model first. Where a limit or an outage keeps agents off the conversation's, it runs on the strongest usable model under it, one effort step lower where the last run was above `high`.
-2. There it gets one more step of effort, as long as the last run was below the effort that `climbs` names for its model in `config/models.json`: `xhigh` for Opus, and `medium` for Haiku and Sonnet, whose failed work does better on a stronger model than at more effort. A model with no `climbs` counts as `high`.
+2. There it gets one more step of effort, as long as the last run was below the effort that `climbs` names for its model in `config/models.json`. That is `xhigh` for Opus and `medium` for Haiku and Sonnet, whose failed work does better on a stronger model than at more effort. A model with no `climbs` counts as `high`.
 3. From that effort up it moves to the next stronger usable model, one effort step lower and never under `medium`. With no `max_tier` that model is no stronger than the bound.
 4. With no stronger model it gets one more effort step, up to `max`. Where no step is left, Claude is told so with the result.
 
