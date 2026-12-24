@@ -299,7 +299,7 @@ def unset_effort(h):
 
 @case
 def handed_effort(h):
-    """An agent hands on an effort somebody set for it. Where nobody did, the one it starts takes the session's, whatever a mod sends for its own requests. The router holds that one too."""
+    """An agent hands on an effort somebody set for it. Where nobody did, the one it starts takes the session's, whatever a mod sends for its own requests. The router holds that one too. One on another model takes its own level, but the effort the settings hooks wrote on the first one's call goes on to it."""
     calls = {"A": [agent("B")]}
 
     def ran(first: dict, **more) -> dict:
@@ -307,6 +307,10 @@ def handed_effort(h):
     for label, more, kept in (("with no plugin", {}, "xhigh"), ("with the mod", {"router": "mod"}, "high"), ("with the hooks", {"router": "hooks"}, "high"),
                               ("with agent_effort at session", {"router": "mod", "options": {"agent_effort": "session"}}, "xhigh")):
         yield f"{label} both run at {kept} in a session at xhigh", ran(agent("A"), **more) == {"main": "xhigh", "A": kept, "B": kept}
+    for own, other in (("opus", "sonnet"), ("opus", "haiku"), ("fable", "opus")):
+        for label, router, first, second in (("with no plugin", None, "xhigh", "medium"), ("with the mod", "mod", "high", "medium"), ("with the hooks", "hooks", "high", "high")):
+            rows = h.session(agent("A"), agents={"A": [agent("B", other)]}, model=own, args=["--effort", "xhigh"], router=router).rows
+            yield f"{label} an agent on {other} that one on {own} starts runs at {second}", {row["who"]: row["effort"] for row in rows} == {"main": "xhigh", "A": first, "B": second}
     h.put("work/.claude/agents/boss.md", "---\nname: boss\ndescription: d\neffort: max\n---\nHelp.\n")
     for router in (None, "mod", "hooks"):
         yield f"max in the agent's file holds for both with {router or 'no plugin'}", ran(agent("A", kind="boss"), router=router) == {"main": "xhigh", "A": "max", "B": "max"}

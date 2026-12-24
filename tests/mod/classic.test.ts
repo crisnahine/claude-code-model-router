@@ -1546,12 +1546,15 @@ test('an agent takes over at most high where it is certain that nobody chose its
     'home/.claude/agents/ninety.md': '---\nname: ninety\ndescription: x\neffort: 90\n---\n', 'home/.claude/agents/older.md': '---\nname: older\ndescription: x\nmodel: claude-opus-5-5\n---\n' }
   const over = { effort: { level: 'xhigh' } }
   const effortAt = async (m: Machine, toolInput: Dict = {}, more: Dict = {}): Promise<unknown> => (await m.agent(toolInput, { ...over, ...more }))?.hookSpecificOutput.updatedInput?.effort ?? 'as it came'
-  const after = async (name: string) => {
-    const m = machine({ files })
+  const after = async (name: string, how: Parameters<typeof machine>[0] = { files }) => {
+    const m = machine(how)
     await m.send('skill', { tool_name: 'Skill', tool_input: { skill: name }, model: 'claude-opus-5-6', ...over })
     return [await effortAt(m), await effortAt(m, {}, { prompt_id: 'p2' })]
   }
   for (const [name, held] of [['plain', true], ['apart', true], ['same', false], ['number', false], ['odd', false], ['of-its-own', false]] as const) assert.deepEqual(await after(name), [held ? 'high' : 'as it came', 'high'], name)
+  // Of two copies in a project, which one runs hangs on what Claude has read.
+  const copies = (inner: string, outer: string) => after('two', { files: { 'repo/a/.claude/skills/two/SKILL.md': skill(inner), 'repo/.claude/skills/two/SKILL.md': skill(outer) }, at: 'repo/a' })
+  assert.deepEqual([await copies('', ''), await copies('', 'effort: max\n'), await copies('effort: max\n', '')], [['high', 'high'], ['as it came', 'high'], ['as it came', 'high']])
   const m = machine({ files })
   assert.deepEqual([await effortAt(m), await effortAt(m, { subagent_type: 'ninety' }), await effortAt(m, { subagent_type: 'older' }), await effortAt(m, { model: 'claude-opus-5-5' }), await effortAt(m, {}, { agent_id: 'a1' })],
     ['high', 'as it came', 'as it came', 'as it came', 'as it came'])

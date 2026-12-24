@@ -334,7 +334,7 @@ To choose a model yourself, use one of these places. A place higher in the table
 
 | Where | Good for |
 | :- | :- |
-| `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` set to `1`, with the model in `CLAUDE_CODE_SUBAGENT_MODEL` | Every agent on one model. Nothing is chosen then, and the router sets only the effort of a redo or a rule's level |
+| `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` set to `1`, with the model in `CLAUDE_CODE_SUBAGENT_MODEL` | Every agent on one model. No model is chosen then. The router still sets the effort of a redo or a rule's level, and [holds](#effort) the one that nobody chose |
 | [Your own words](#asking-for-a-model) in a prompt | One piece of work |
 | `agents.<name>.model` in your [override file](#rules-files) | One agent, everywhere |
 | `model` in the agent's own file | An agent you wrote. `inherit` means the model of the conversation that starts it. When Claude names a weaker model for the agent, the file wins. When Claude names a stronger one, Claude wins |
@@ -382,11 +382,11 @@ It knows only English sentences.
 
 Claude Code gives an agent its effort. One that somebody chose comes first: on the call, in the agent's file, by the skill that runs or the agent that started this one, or in `CLAUDE_CODE_SUBAGENT_EFFORT`. `CLAUDE_CODE_EFFORT_LEVEL` stands over all of them. Where nobody chose one, an agent on your session's own model takes the session's level. One on another model takes the level your settings save for that model, else `medium`. A level that a model doesn't have falls to the next one below it.
 
-Model Router holds what nobody chose to `high`. So in a session at `xhigh` or `max` an agent on your session's model runs at `high`, and so does one on another model that your settings save a higher level for. With the mod, the hold never raises an effort. Workflow stages, teammates, forks and an agent that your rule leaves alone with `route: false` keep theirs.
+Model Router holds what nobody chose to `high`. So in a session at `xhigh` or `max` an agent on your session's model runs at `high`, and so does one on another model that your settings save a higher level for. With the mod, the hold never raises an effort. These keep theirs: workflow stages, teammates, a fork of your conversation, the agent of a skill with `context: fork` and the agents it starts, and an agent that your rule leaves alone with `route: false`.
 
 A new value of `agent_effort` counts for an agent at work from its next request on. One that started at `session`, or with routing off, keeps its effort.
 
-The default rests on published tests of Opus 5.6, which gains about 2 points at most from `xhigh`, for about 1.6 times the cost. Older and other models can gain more: on FrontierCode Opus 5.5 gained 9 points and Fable 5.2 gained 4, each for about twice the cost. If your agents run on one of those and the best result matters more than the cost, set `agent_effort` to `session`.
+The default rests on published tests of Opus 5.6, which gains about 2 points at most from `xhigh`, for about 1.6 times the cost. At `max` it gains more on some of them, for five times the cost and up. Older and other models can gain more from `xhigh`: on FrontierCode Opus 5.5 gained 8 points and Fable 5.2 gained 4, each for about twice the cost. If your agents run on one of those, or your session at `max`, and the best result matters more than the cost, set `agent_effort` to `session`.
 
 [Where mods are blocked](#where-mods-are-blocked), the settings hooks see less of what an agent gets, so they lower its effort only where that is certain: for an agent that the main conversation starts on its own model. They leave an agent that another agent starts, one on another model, and one started while a skill runs that sets an effort or whose file they can't find. What they set, an agent [keeps for good](#with-nodejs).
 
@@ -585,7 +585,7 @@ At a session's first prompt, at most once a week, you see "Model Router runs fro
 
 - A skill from `--plugin-dir` or `--add-dir` runs on whatever model it names. [SECURITY.md](SECURITY.md#only-where-mods-are-blocked) lists the other gaps.
 - An agent named `Explore` from `--agents` or `--add-dir` is taken for the built-in one, which runs on Haiku. To keep its model, put it in a file in `~/.claude/agents`.
-- An effort that the hooks write on a call holds as long as the agent lives, since Claude Code takes it for a chosen one. An agent held at `high` stays there after you lower the session with `/effort`, where Claude Code falls back to another model, and in a later turn whose skill sets an effort. So it can run at more than it would without the hold, or at less.
+- An effort that the hooks write on a call holds as long as the agent lives, since Claude Code takes it for a chosen one. An agent held at `high` stays there after you lower the session with `/effort`, where Claude Code falls back to another model, and in a later turn whose skill sets an effort. It also hands that effort on to an agent it starts, on another model too, which would run at `medium` there. So an agent can run at more than it would without the hold, or at less.
 - An agent that a rule's `level` lifts to another model gets that level's effort, also where your settings save more for that model.
 - An agent that moves outside your limits while it runs isn't stopped. Claude is told with its report, or for a teammate at your next prompt at the latest.
 - The Stop check reads only the last 4 MiB of the conversation's transcript, so in a long session it can ask for a check that did run.

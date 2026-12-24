@@ -136,9 +136,10 @@ function atLevel(setup: Setup, level: Level): { model: string | null } & Held {
 }
 
 /** What the router holds the effort to that nobody chose, after what else it sets one for: nothing where one level is set for every request. */
-function takesText(setup: Setup): string {
-  const { reg, lists, input: { isAliasOnly, options: { agentEffort: most } } } = setup
+function takesText(setup: Setup, about: About): string {
+  const { reg, lists, input: { isAliasOnly, options: { agentEffort: most, force } } } = setup
   if (!isEffort(most) || lists.lockedEffort || isPinned(setup)) return ''
+  if (isAliasOnly && force && !tried(setup, { ...about, sessionEffort: 'max', isUnchosen: true }).decision.isHeld) return ''
   const more = reg.byStrength().filter(name => reg.takesOn(name, most) !== most).map(name => `, or ${reg.takesOn(name, most)} on ${name}`)
   // The settings hooks can hold only what the main conversation starts, at an effort they know.
   const what = isAliasOnly ? 'an agent that the main conversation starts on its own model' : 'an agent'
@@ -153,13 +154,14 @@ function orderText(setup: Setup, about: About): string[] {
   const small = unnamed && reg.select(unnamed.needs)
   const isVariables = isPinned(setup) && !setup.lists.lockedEffort // the managed level comes before the variable
   const { runs, refusal } = byVariable(setup, about)
+  const efforts = `The router sets an effort only on a redo and by model-router.json${takesText(setup, about)}.`
   return [
-    force ? `${FORCE} is set, ${refusal ? `and no agent can start: ${refusal}` : `so every agent runs on ${runs ?? CONVERSATIONS}, whatever a call, a file or a rule names.`}`
+    force ? `${FORCE} is set, ${refusal ? `and no agent can start: ${refusal}` : `so every agent runs on ${runs ?? CONVERSATIONS}, whatever a call, a file or a rule names.${mode === 'auto' ? ` ${efforts}` : ''}`}`
       : mode !== 'auto' ? "An agent runs on the model its call names, else on its file's, else on CLAUDE_CODE_SUBAGENT_MODEL, else on its conversation's own."
       : "An agent runs on the model its call names, inside the limits. A rule in your model-router.json comes before that name, and so does a stronger model in the agent's own file, unless your own words "
       + "asked for the model. With no model on the call it runs on its file's, else on CLAUDE_CODE_SUBAGENT_MODEL, else "
       + `${small ? `on ${small}${unnamed.effort ? ` at ${unnamed.effort} effort` : ''}, which your model-router.json gives where the conversation's own is stronger, else ` : ''}on its conversation's own. `
-      + `The router sets an effort only on a redo and by model-router.json${takesText(setup)}.`,
+      + efforts,
     ...(isVariables ? [`CLAUDE_CODE_EFFORT_LEVEL is ${plain(effortLevel!)}, and it stands over every effort that a call, a file, a rule or a redo names.`] : []),
   ]
 }

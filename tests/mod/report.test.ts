@@ -196,6 +196,11 @@ test('an effort held to agent_effort is said in the policy and in a dry run, but
   assert.equal(held(), ', and where nobody chose one, an agent runs at high at most, as the option agent_effort says')
   assert.equal(held({ agent_effort: 'medium' }), ', and where nobody chose one, an agent runs at medium at most, or high on fable, as the option agent_effort says')
   assert.equal(held({}, {}, true), ', and where nobody chose one, an agent that the main conversation starts on its own model runs at high at most, as the option agent_effort says', 'settings hooks hold no other')
+  const force = { env: { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1', CLAUDE_CODE_SUBAGENT_MODEL: 'opus' } }
+  assert.equal(held({}, force), held(), 'also where one model is forced for all')
+  const ownId = { env: { ...force.env, CLAUDE_CODE_SUBAGENT_MODEL: 'claude-opus-5-6' } }
+  assert.deepEqual([held({}, force, true), held({}, ownId, true)], ['', held({}, {}, true)], 'the hooks hold it where that surely is the session\'s own version')
+  assert.doesNotMatch(policyText(setup({}, undefined, { ...force, switched: 'off' }), []), /sets an effort/)
   assert.deepEqual([held({ agent_effort: 'session' }), held({}, { settings: { policy: { lockedEffortLevel: 'xhigh' } } }), held({}, { env: { CLAUDE_CODE_EFFORT_LEVEL: 'max' } })], ['', '', ''])
   const [made, taken] = [setup(), { ...call('general-purpose'), sessionEffort: 'max', isUnchosen: true }]
   assert.match(explainText(made, taken), /^`general-purpose` runs on \*\*opus\*\*, at \*\*high\*\* effort\. The router changes the call\.\nWhy: .*nobody chose its effort, so it runs at high, the most that the option agent_effort allows, and not at the session's max\.\n/)
@@ -230,6 +235,8 @@ test('a dry run says that a rule\'s level is the least effort where the agent ma
   assert.deepEqual(at({}, { agent_effort: 'session' }, saved('xhigh', { maxEffortLevel: 'high' })), ['medium at least', 'high'])
   assert.deepEqual(at({ turnEffort: 'max' }), ['medium at least', 'max'], 'what a skill set for the turn')
   assert.deepEqual(at({}, {}, saved('xhigh'), true), ['medium', undefined], 'the settings hooks write the effort on the call')
+  const unnamed = { user: { unnamed: { needs: 2, effort: 'medium' } }, ...saved('xhigh') }
+  assert.deepEqual(at({ ...call('mine') }, {}, unnamed), ['medium', undefined], 'an effort that no level gives is what it runs at')
   const [one, lifted] = [{ ...call('mine'), definition: { source: 'user' as const, model: 'sonnet' } }, { user: { agents: { mine: { level: 'complex' } } } }]
   assert.match(policyText(setup({}, undefined, lifted), [one]), /\n\| mine \| opus \| high \|\n/)
   assert.match(policyText(setup({ agent_effort: 'session' }, undefined, lifted), [one]), /\n\| mine \| opus \| high at least \|\n/, 'nothing tells the session\'s effort yet')
