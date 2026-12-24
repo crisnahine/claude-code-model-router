@@ -6,7 +6,7 @@
 
 What Model Router costs in time, disk and context. The times and sizes come from `python3 bench/overhead.py`, which needs Node.js 22.15 or later and Git, calls no model and works in throwaway folders. `--json` prints JSON.
 
-Measured on 2026-12-24 at commit `9a4293f9`: Apple M3 Pro (11 cores), macOS 27.2.1, Node.js 22.22.3, Claude Code 2.1.357. Each time is the median of 30 runs, and of 200 for the mod's handlers. The one-minute load was 2.2 as it began and 2.9 as it ended.
+Measured on 2026-12-24 at commit `f59410a0`: Apple M3 Pro (11 cores), macOS 27.2.1, Node.js 22.22.3, Claude Code 2.1.358. Each time is the median of 30 runs, and of 200 for the mod's handlers. The one-minute load was 4.3 as it began and 3.3 as it ended. 0.3.0, timed just before and after, takes as long: no hook with Node.js differs by more than 3 ms.
 
 None of these is what a person waits in a real session: Claude Code's own part is left out. Nobody has measured that on this version yet.
 
@@ -22,9 +22,9 @@ These are its handlers, timed in Node.js with a stand-in for Claude Code. So the
 | `prompt.submit`, at a prompt of yours | 0.09 |
 | `agent.spawn`, as an agent starts | 0.6 |
 | `turn.step`, at a request of the main conversation | 0.002 |
-| `turn.step`, at a request of an agent under `max_tier` | 0.07 |
+| `turn.step`, at a request of an agent under `max_tier` | 0.08 |
 | `tool.call`, at a Read of the main conversation | 0.002 |
-| `tool.call`, at a shell command of an agent | 8 |
+| `tool.call`, at a shell command of an agent | 9 |
 
 The last one runs a `git log`, which takes nearly all of its time. The mod's own part is about 0.1 ms.
 
@@ -44,21 +44,21 @@ Each settings hook starts `sh` and Node.js, which take 26 ms with nothing to run
 
 | Hook | Cold, ms | Warm, ms |
 | :- | -: | -: |
-| `opened`, at a session's start | 43 | 43 |
-| `compacted`, after a compaction | 48 | 48 |
-| `switched`, at a change of model | 43 | 42 |
-| `prompt`, at each prompt | 50 | 51 |
-| `command`, at a typed command or skill | 50 | 49 |
-| `agent`, before an `Agent` call | 51 | 50 |
-| `skill`, before a `Skill` call | 50 | 50 |
-| `answered`, after an `Agent` call | 47 | 48 |
-| `workflow`, after a `Workflow` call | 48 | 47 |
-| `failed`, after an `Agent` call failed | 43 | 42 |
-| `started`, as an agent starts | 47 | 46 |
-| `stopped`, as an agent stops | 76 | 76 |
-| `stop`, before a turn ends | 48 | 48 |
+| `opened`, at a session's start | 44 | 43 |
+| `compacted`, after a compaction | 49 | 48 |
+| `switched`, at a change of model | 44 | 43 |
+| `prompt`, at each prompt | 52 | 52 |
+| `command`, at a typed command or skill | 51 | 51 |
+| `agent`, before an `Agent` call | 52 | 53 |
+| `skill`, before a `Skill` call | 52 | 53 |
+| `answered`, after an `Agent` call | 49 | 49 |
+| `workflow`, after a `Workflow` call | 48 | 48 |
+| `failed`, after an `Agent` call failed | 44 | 44 |
+| `started`, as an agent starts | 48 | 48 |
+| `stopped`, as an agent stops | 78 | 78 |
+| `stop`, before a turn ends | 49 | 48 |
 
-So an `Agent` call takes 221 ms in all (`agent`, `started`, `stopped`, `answered`), and a turn takes 99 ms more (`prompt`, `stop`). An edit, a read or a shell command starts no hook.
+So an `Agent` call takes 228 ms in all (`agent`, `started`, `stopped`, `answered`), and a turn takes 99 ms more (`prompt`, `stop`). An edit, a read or a shell command starts no hook.
 
 Three hooks read transcripts, so their times grow with those:
 
@@ -68,7 +68,7 @@ Three hooks read transcripts, so their times grow with those:
 
 The script times `stopped` and `prompt` on a transcript of 1 MB, and none of the rest.
 
-Node.js gets 6 seconds to answer. After that `guard.sh` answers in its place for `prompt`, `command`, `agent` and `skill`. Without Node.js, `guard.sh` answers alone. The whole hook then takes 32 to 82 ms, `hook.sh` included.
+Node.js gets 6 seconds to answer. After that `guard.sh` answers in its place for `prompt`, `command`, `agent` and `skill`. Without Node.js, `guard.sh` answers alone. The whole hook then takes 33 to 88 ms, `hook.sh` included.
 
 ## On disk
 

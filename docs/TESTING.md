@@ -13,7 +13,7 @@ Every change passes these gates, all but the last, before it is merged. Run each
 | Bundle | `sh tools/bundle.sh --check` | `scripts/router.mjs` is what `classic/` builds to |
 | Type check | `sh tests/mod/typecheck.sh` | The mod, the settings hooks and their tests against Claude Code's published mod types, pinned to a commit. A second pass checks the settings hooks against the types of Node.js 18, the oldest they run on |
 | Plugin validate | `claude plugin validate --strict .` and `claude plugin validate --strict plugins/model-router` | The marketplace and the plugin, with warnings as errors |
-| Render tests | `claude plugin test plugins/model-router` | The line under an Agent call, the pane, the status line, the agent rows and the command's answer, drawn by Claude Code's own test kit on Claude Code 2.1.357 in CI's `validate` job |
+| Render tests | `claude plugin test plugins/model-router` | The line under an Agent call, the pane, the status line, the agent rows and the command's answer, drawn by Claude Code's own test kit on Claude Code 2.1.358 in CI's `validate` job |
 | Version | `python3 tools/plugin_version.py origin/main` | A change to the plugin sets a new version |
 | Docs | `python3 tools/docs_assets.py --check` | Every generated file and block is current |
 | Benchmarks page | `python3 bench/analyze.py "bench/results/*.jsonl" "bench/results/limited/*.jsonl" --out docs/BENCHMARKS.md --check` | `docs/BENCHMARKS.md` is the page that the rows in `bench/results/` give, or that none give |
@@ -23,7 +23,7 @@ Every change passes these gates, all but the last, before it is merged. Run each
 | Live check | `python3 tools/live_check.py --scripted` | One session hands a small job to an agent. The agent starts, runs on Haiku or Sonnet and writes the file, and the plugin sees the write. `--shell bash` or `--shell powershell` picks the shell |
 | Live evals | see [below](#live-evals) | Claude chooses each agent's model by the guide in the `Agent` tool's description, and the work comes out right. Paid, and run by hand |
 
-The probes, the facts and the scripted check run the `claude` on your `PATH` against a local endpoint that plays the model. They call no model, spend nothing and use throwaway folders. CI runs the probes and the check on the three systems, with 2.1.357 and with 2.1.355, the oldest the plugin loads in. Once a week the newest published version takes the place of 2.1.357. Each prints one `PASS` or `FAIL` line per check, and the exit code says whether all passed.
+The probes, the facts and the scripted check run the `claude` on your `PATH` against a local endpoint that plays the model. They call no model, spend nothing and use throwaway folders. CI runs the probes and the check on the three systems, with 2.1.358 and with 2.1.355, the oldest the plugin loads in. Once a week the newest published version takes the place of 2.1.358. Each prints one `PASS` or `FAIL` line per check, and the exit code says whether all passed.
 
 Two CI jobs are no gate of their own. `node18` runs the skill probe on Node.js 18.0.0, the oldest the settings hooks support. `all` passes only when every other job but the paid `live` one did, and it is the one check a pull request needs.
 
@@ -89,18 +89,17 @@ Try the desktop app and the VS Code panel too. The render tests draw the pane fo
 
 ## Latest results
 
-Run on 2026-12-24 at `9a4293f9`, on macOS 27.2.1 with Python 3.9.6 and Node.js 22.22.3. CI covers Linux and Windows.
+Run on 2026-12-24 at `f59410a0`, on macOS 27.2.1 with Python 3.9.6 and Node.js 22.22.3. CI covers Linux and Windows.
 
 | Gate | Result |
 | :- | :- |
-| Unit tests | 688 of 688 pass, with the slowdown at 3 |
-| Mod tests | 859 of 859 pass |
-| Bundle, type check, benchmarks page, plugin validate | Pass, the last on Claude Code 2.1.355 and 2.1.357 |
+| Unit tests | 691 of 691 pass, with the slowdown at 3 |
+| Mod tests | 882 of 882 pass |
+| Bundle, type check, benchmarks page, plugin validate | Pass, the last on Claude Code 2.1.355 and 2.1.358 |
 | Render tests | 8 of 8 pass on both versions |
-| Live probe | 34 of 34 checks pass on both versions, with no PowerShell session, since `pwsh` isn't installed |
-| Skill probe | 27 of 27 pass on both versions |
-| Facts | 47 of 47 hold on both versions |
+| Live probe | 45 of 45 checks pass on both versions, with no PowerShell session, since `pwsh` isn't installed |
+| Skill probe | 31 of 31 pass on both versions |
+| Facts | 48 of 48 hold on both versions |
 | Live check, scripted | 5 of 5 pass on both versions, with the default shell and with `--shell bash` |
-| By hand, in a terminal | Each row above, each command and each option went as described on 2.1.357, against a scripted endpoint and on a build of the same day. The small faults of display it turned up are fixed since |
-| By hand, in the apps | The view worked in VS Code 1.151.1 with extension 2.1.357, and in the desktop app 19.56994.1, which brings Claude Code 2.1.355. Both ran on macOS, on builds of the same day |
+| By hand, in a terminal and in the apps | Not run on this version. What 0.3.1 changed was tried on 2.1.358 against a scripted endpoint: the effort of agents after a skill, a rule, `/effort`, `/resume` and a saved level, with the mod and with the settings hooks |
 | Live check on a real model, live evals | Not run on this version |

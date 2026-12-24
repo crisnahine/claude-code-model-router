@@ -298,7 +298,7 @@ It doesn't ask while `routing_mode` is `off`, in a resumed session, in one that 
 | `/model-router help` | Lists these commands |
 | `/model-router:route [task]` | A skill, so it takes a model turn: Claude says which model fits the task, or hands it out. Only you can start it |
 
-The effort in the first answer is an estimate until the next request shows it. `explain` counts the model in an agent's own file only once a request has gone out, and says so where it doesn't. Until then it can't tell either whether your `route: false` counts for an agent, since its file could be a project's. It then names only what holds both ways. Where it can't tell yet whether [`agent_effort`](#effort) holds an agent's effort, it says at what.
+The effort in the first answer is an estimate until the next request shows it. `explain` counts the model in an agent's own file only once a request has gone out, and says so where it doesn't. Until then it can't tell either whether your `route: false` counts for an agent, since its file could be a project's. It then names only what holds both ways. Where it can't tell yet whether [`agent_effort`](#effort) will hold an agent's effort, it names the most the agent can get.
 
 `usage` leaves out two things: a workflow's agent that still works as you quit, and the cost of [a summary the router makes](SECURITY.md#what-it-sends) for an agent held to a limit.
 
