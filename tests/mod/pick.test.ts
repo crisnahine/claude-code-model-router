@@ -194,7 +194,8 @@ test('a redo goes from a weaker model to its conversation\'s own, and there one 
   assert.equal(redo({ effort: 'high' }, 'haiku'), 'opus')
   assert.equal(redo({}, 'opus'), 'opus high')
   assert.equal(redo({}, 'opus', 'high'), 'opus xhigh', 'nothing stronger is inside the session\'s bound')
-  assert.equal(redo({ session: 'fable' }, 'opus', 'high'), 'fable')
+  assert.equal(redo({ session: 'fable' }, 'opus', 'high'), 'opus xhigh', 'Opus at more effort does better than Fable at the session\'s')
+  assert.equal(redo({ session: 'fable', effort: 'xhigh' }, 'opus', 'xhigh'), 'fable xhigh')
   assert.equal(redo({ session: 'sonnet' }, 'sonnet'), 'sonnet high')
   assert.equal(redo({ asked: 'sonnet' }, 'sonnet', 'medium', { model: 'sonnet' }), 'sonnet high', 'the person asked for that model')
   assert.equal(redo({ options: { max_tier: 'sonnet' } }, 'haiku'), 'sonnet')
@@ -702,8 +703,17 @@ test('each step a redo can take, from what, and what it says of it', () => {
     ['no step where the effort is capped', { policy: { modelSettings: { 'claude-opus-7-1': { maxEffortLevel: 'medium' } } } }, again, 'opus medium', /^a redo of the run it would get unmarked \(opus at medium\): no stronger model is usable, and opus gets no more effort; .* climbs no higher than opus$/],
     ['a step on a model above the session\'s', {}, after('fable', 'low'), 'fable medium', /^a redo of the run that came back before \(fable at low\): one effort step up on fable$/],
     ['the effort first, though Fable is inside the cap', { options: { max_tier: 'fable' } }, again, 'opus high', /: one effort step up on opus$/],
-    ['from high on the model, one effort lower', { options: { max_tier: 'fable' } }, after('opus', 'high'), 'fable medium', /: the next stronger model, fable$/],
-    ['the cap holds it under the session\'s model', { options: { max_tier: 'sonnet' } }, again, 'sonnet high', /: one effort step up on sonnet$/],
+    ['and still from high, where a weaker effort on Fable does worse', { options: { max_tier: 'fable' } }, after('opus', 'high'), 'opus xhigh', /: one effort step up on opus$/],
+    ['from xhigh on Opus the next model, one effort lower', { options: { max_tier: 'fable' } }, after('opus', 'xhigh'), 'fable high', /: the next stronger model, fable$/],
+    ['from medium on Sonnet the next model, where max_tier opens it', { session: 'sonnet', options: { max_tier: 'opus' } }, after('sonnet', 'medium'), 'opus medium', /: the next stronger model, opus$/],
+    ['and else more effort', { session: 'sonnet' }, after('sonnet', 'medium'), 'sonnet high', /: no stronger model is usable, so it runs one effort step up;/],
+    ['in a Fable session to Opus before Fable', { session: 'fable' }, after('sonnet', 'medium'), 'opus', /: opus, the model for the hardest work, before its conversation's own, fable$/],
+    ['there more effort', { session: 'fable' }, after('opus', 'medium'), 'opus high', /: one effort step up on opus$/],
+    ['up to xhigh, and then Fable', { session: 'fable' }, after('opus', 'xhigh'), 'fable high', /: the next stronger model, fable$/],
+    ['to Fable at once where Opus is closed', { session: 'fable', ...closed('opus') }, after('sonnet', 'medium'), 'fable', /: its conversation's own model, fable$/],
+    ['or where the user\'s levels say it is for the hardest work', { session: 'fable', own: { levels: { hardest: { needs: 4 } } } }, after('opus', 'medium'), 'fable', /, so it runs on its conversation's model, fable$/],
+    ['which a project\'s can\'t', { session: 'fable', repo: { levels: { hardest: { needs: 4 } } } }, after('opus', 'medium'), 'opus high', /: one effort step up on opus$/],
+    ['the cap holds it under the session\'s model', { options: { max_tier: 'sonnet' } }, again, 'sonnet high', /: no stronger model is usable, so it runs one effort step up$/],
     ['a run from before the cap', { options: { max_tier: 'sonnet' } }, after('opus', 'medium'), 'sonnet high', /: one effort step up on opus; opus is above the max_tier the user set \(sonnet\), so it runs on sonnet,/],
     ['a list that closes what the cap closes too', { ...closed('fable'), options: { max_tier: 'sonnet' } }, after('sonnet', 'high'), 'sonnet xhigh', /: no stronger model is usable, so it runs one effort step up$/],
     ['a nested run may have had the step', { parent: 'sonnet' }, again, 'opus medium', /\(sonnet at its conversation's effort\): the next stronger model, opus;/],
@@ -735,7 +745,7 @@ test('each step a redo can take, from what, and what it says of it', () => {
     ['and more effort named on one is no more', {}, { ...NONE, model: 'haiku', effort: 'high' }, 'opus', /\(haiku at no effort\): its conversation's own model, opus;/],
     ['whatever the effort for agents', { asked: 'haiku', mine: kept }, { ...NONE, model: 'haiku' }, 'haiku', /\(haiku at no effort\): the user's own words name haiku/],
     ['a file nobody could read may name another model', {}, after('haiku', 'low', { agent: 'mine', file: { modelUnread: true } }), 'opus', /: its conversation's own model, opus;/, 'opus'],
-    ['an agent\'s own agent, whose file names a weaker model, climbs no higher than the session\'s', { parent: 'fable' }, after('opus', 'high', { agent: 'mine', file: { model: 'sonnet' } }), 'opus xhigh', /, so it runs one effort step up; with no max_tier set, a redo climbs no higher than opus$/],
+    ['an agent\'s own agent, whose file names a weaker model, climbs no higher than the session\'s', { parent: 'fable' }, after('opus', 'high', { agent: 'mine', file: { model: 'sonnet' } }), 'opus xhigh', /: one effort step up on opus; with no max_tier set, a redo climbs no higher than opus$/],
     ['the session\'s effort says nothing of a run on another model', { effort: 'high' }, { ...again, model: 'sonnet' }, 'opus', /unmarked \(sonnet at medium\): its conversation's own model, opus;/],
     ['a strongest model that Claude named beats the rule\'s', { own: { agents: { mine: { model: 'opus' } } } }, { ...again, agent: 'mine', model: 'default', effort: 'max' }, 'fable max', /unmarked \(fable at max\): no stronger model is usable, and fable gets no more effort$/],
   ])
@@ -756,7 +766,7 @@ test('a redo whose model the lists close runs on the next one up that is stronge
     ['up to the cap, and on none only a project ranks', { ...closed('opus'), ...past, repo: titan }, after('sonnet', 'max', { agent: 'mine', file: { model: 'titan' } }), 'fable xhigh', /so it runs on fable, the next one up$/],
     ['nothing under it is open', { ...closed('haiku', 'sonnet'), parent: 'sonnet' }, after('haiku', 'medium', { agent: 'mine', file: { modelUnread: true } }), 'opus medium', /don't allow sonnet here, so it runs on opus, the next one up;/],
     ['nor in the limits, which the session\'s own model is under', { session: 'sonnet', ...closed('opus'), options: { min_tier: 'opus' } }, after('sonnet', 'medium'), 'refused', / close opus, .* up to opus, the most this call may run on, so /],
-    ['a resting model\'s redo keeps its step on another name for it', { session: 'fable', options: { max_tier: 'haiku' }, mine: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-haiku-7-1' }, down: ['haiku'] }, after('haiku', 'medium'), 'haiku high', /: one effort step up on haiku; haiku is resting after failed calls, so it runs on opus, the next one up$/],
+    ['a resting model\'s redo keeps its step on another name for it', { session: 'fable', options: { max_tier: 'haiku' }, mine: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-haiku-7-1' }, down: ['haiku'] }, after('haiku', 'medium'), 'haiku high', /: no stronger model is usable, so it runs one effort step up; haiku is resting after failed calls, so it runs on opus, the next one up$/],
     ['a project\'s list goes no further than the parent\'s model either', { session: 'sonnet', parent: 'opus', project: { availableModels: ['haiku'] } }, after('haiku', 'medium', { model: 'sonnet' }), 'haiku high', /, opus; availableModels and deniedModels don't allow sonnet here, so it runs on haiku, the strongest usable model under it$/],
     ['a project\'s list leaves the call on the session\'s model, where it gets its step', { session: 'sonnet', project: { availableModels: ['haiku'] } }, after('sonnet', 'high', { agent: 'mine', file: { model: 'opus' } }), 'sonnet xhigh', /: the next stronger model, opus; a project's availableModels leaves open nothing over haiku, so this runs on its conversation's model$/, null],
   ])
@@ -1120,8 +1130,8 @@ test('the exact version the user\'s rule names goes out whatever else is set, an
 test('a redo stays on the model of the run it repeats where a list closes the alias it would go to', () => {
   // `haiku` runs Fable here, which makes it the next step up, and the list closes it.
   const at = { policy: { modelOverrides: { 'claude-haiku-7-1': 'claude-fable-7-1' }, availableModels: ['sonnet', 'opus'] } }
-  const { ran, effort, reason } = call(at, { description: REDO, last: { level: 'complex', model: 'opus', effort: 'high' } })
-  assert.deepEqual([ran, effort], ['opus', 'xhigh'])
+  const { ran, effort, reason } = call(at, { description: REDO, last: { level: 'complex', model: 'opus', effort: 'xhigh' } })
+  assert.deepEqual([ran, effort], ['opus', 'max'])
   assert.match(reason, /; that is weaker than the opus run it redoes, so it stays on opus$/)
 })
 

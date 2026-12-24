@@ -514,8 +514,9 @@ function held(facts: Facts, reg: Registry, settings: Settings, start: Weighed): 
   return Object.assign(out, { action: 'rewrite', effort: last })
 }
 
-/** A marked redo climbs from the run it redoes: from a weaker model to its conversation's own, there one effort step up while that run's
- *  effort was below high, else the next stronger usable model one level below it, else one more step, at most max. */
+/** A marked redo climbs from the run it redoes. From a weaker model it goes to its conversation's own, or first to the one for the hardest work where
+ *  that is weaker, as Opus is under Fable. There it gets one effort step more as long as the model `climbs`, then the next stronger usable
+ *  model one level below that run, else one more step, at most max. */
 function climb(out: Decision, facts: Facts, reg: Registry, settings: Settings, redo: Redo, heldBy: string, bound: string | null,
                rule: Rule): Decision {
   const { done, level, free, keeps } = redo
@@ -545,12 +546,15 @@ function climb(out: Decision, facts: Facts, reg: Registry, settings: Settings, r
   let effort: string | null = own
   let how: string
   // Where a limit or an outage keeps agents off the parent's model, the strongest one under it stands in.
-  const main = stays || !facts.parent || !opened.length ? null : reg.clamp(facts.parent, opened)
+  const hardest = reg.trustedModel('hardest')!
+  const aim = reg.stronger(facts.parent, hardest) && usable.includes(hardest) ? hardest : facts.parent
+  const main = stays || !aim || !opened.length ? null : reg.clamp(aim, opened)
   if (main && isUp(main) && !reg.stronger(main, facts.parent)) {
     [model, effort, how] = main === facts.parent ? [main, null, `its conversation's own model, ${main}`]
-      : [main, step(before) > step('high') ? below(before) : null, `${main}, the strongest usable model under its conversation's own, ${facts.parent}`]
+      : [main, step(before) > step('high') ? below(before) : null, main === aim ? `${main}, the model for the hardest work, before its conversation's own, ${facts.parent}`
+        : `${main}, the strongest usable model under its conversation's own, ${facts.parent}`]
   // A nested run at its parent's effort may already have run at the step up.
-  } else if (gains && !done.inherited && step(before) < step('high') && (opened.includes(ran) || !stronger)) {
+  } else if (gains && !done.inherited && reg.climbsOn(ran, before) && (opened.includes(ran) || !stronger)) {
     [effort, how] = [up, `one effort step up on ${ran}`]
   } else if (stronger) {
     [model, effort, how] = [stronger, below(before), `the next stronger model, ${stronger}`]

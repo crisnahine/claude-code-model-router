@@ -421,7 +421,7 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; padd
         <figcaption>The guide Claude reads. Being small is no reason to give work to a weaker model.</figcaption>
       </figure>
       <figure>
-        <div class="figure"><a href="assets/redo-escalation.svg"><img src="assets/redo-escalation.svg" width="920" height="336" loading="lazy" alt="A call runs on the model that fits its work, for example Sonnet at medium effort. When its result falls short, Claude marks a redo by starting the call's description with Redo. The redo runs on the conversation's own model, here Opus at medium. When that falls short too, the next redo runs the same model one effort step up, Opus at high. From high, a redo goes to the next stronger model where a max_tier you set allows one, else one more effort step."></a></div>
+        <div class="figure"><a href="assets/redo-escalation.svg"><img src="assets/redo-escalation.svg" width="920" height="336" loading="lazy" alt="A call runs on the model that fits its work, for example Sonnet at medium effort. When its result falls short, Claude marks a redo by starting the call's description with Redo. The redo runs on the conversation's own model, here Opus at medium. When that falls short too, the next redo runs the same model one effort step up, Opus at high. From xhigh on Opus, a redo goes to the next stronger model where a max_tier you set allows one, else one more effort step."></a></div>
         <figcaption>A redo, in an Opus session at <code>medium</code>. It climbs from the last run of the same agent and description that answered in the past 30 minutes. It stays inside your limits, and a workflow stage is never redone.</figcaption>
       </figure>
       <figure>

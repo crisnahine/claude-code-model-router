@@ -404,11 +404,12 @@ A new version of a model needs no update here. Calls name `haiku`, `sonnet`, `op
 
 When a check fails or a report has a gap, Claude sends the call again with "Redo:" in front of its description, and names no model. The new run gets more than the last one:
 
-1. The last run was on a weaker model than your session's: the redo runs on your session's own model.
-2. It was there already, below `high` effort: one effort step more.
-3. It was there at `high` or above: more effort, up to `max`. Where your `max_tier` is a stronger model, the redo goes to the next stronger one first, one effort level lower.
+1. The last run was on a weaker model than your session's: the redo runs on your session's own model. In a Fable session it runs on Opus first.
+2. It was there already: one effort step more, on Opus up to `xhigh` and on Fable up to `max`.
+3. It was on Opus at `xhigh` or above: the redo goes to Fable, one effort level lower, in a Fable session or where your `max_tier` is `fable`. Else it gets more effort, up to `max`.
+4. In a Sonnet or Haiku session, a run at `medium` or above goes to the next stronger model that your `max_tier` allows. With no `max_tier` it stays on your session's model and gets more effort.
 
-So in an Opus session at `medium`, work that began on Sonnet goes to Opus at `medium`, then to Opus at `high`. Where a limit keeps agents off your session's model, the strongest model inside it stands in. A redo that names a stronger model than the last run had runs on that one, unless your rule sets the agent's model. So does one that names the model you asked for in your own words, a weaker one too.
+So in an Opus session at `medium`, work that began on Sonnet goes to Opus at `medium`, then to Opus at `high`. The order follows Anthropic's [published numbers for hard coding](https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6): Opus 5.6 at `medium` solves more than Sonnet 5.6 at `high` for about 40% more, and more than Fable 5.2 at any effort for less. In a Sonnet session `max_tier` at `opus` is what buys the better second try. Where a limit keeps agents off your session's model, the strongest model inside it stands in. A redo that names a stronger model than the last run had runs on that one, unless your rule sets the agent's model. So does one that names the model you asked for in your own words, a weaker one too.
 
 The router finds the last run by its agent and description, once it has answered and for 30 minutes, in the same session. Where it finds none, the redo climbs from the run the call would get without the mark. A redo goes past your rule for the agent and the model in its file, so to keep agents off a costly model for good, set `max_tier`. When no step is left, Claude is told that the redo ran the same as before. Workflow stages are never redone.
 

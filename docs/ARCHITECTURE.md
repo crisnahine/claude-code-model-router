@@ -144,9 +144,9 @@ A project's `model-router.json` can raise a call and never lower it. Its setting
 
 A call whose `description` starts with "Redo:" climbs from the run it redoes, found by the agent and the rest of the description. The run must have answered in the last 30 minutes, on one model all through. With none on record, the call climbs from what it would have run at unmarked.
 
-1. From a model weaker than the conversation's own, the redo runs on the conversation's. Where a limit or an outage keeps agents off that one, it runs on the strongest usable model under it, one effort step lower where the last run was above `high`.
-2. There, below `high`, it gets one more step of effort.
-3. From `high` up it moves to the next stronger usable model, one effort step lower and never under `medium`. With no `max_tier` that model is no stronger than the bound.
+1. From a model weaker than the conversation's own, the redo runs on the conversation's. Where that is stronger than the model of the `hardest` level, as Fable is than Opus, it runs on that level's model first. Where a limit or an outage keeps agents off the conversation's, it runs on the strongest usable model under it, one effort step lower where the last run was above `high`.
+2. There it gets one more step of effort, as long as the last run was below the effort that `climbs` names for its model in `config/models.json`: `xhigh` for Opus, and `medium` for Haiku and Sonnet, whose failed work does better on a stronger model than at more effort. A model with no `climbs` counts as `high`.
+3. From that effort up it moves to the next stronger usable model, one effort step lower and never under `medium`. With no `max_tier` that model is no stronger than the bound.
 4. With no stronger model it gets one more effort step, up to `max`. Where no step is left, Claude is told so with the result.
 
 A redo that names a model stronger than the one it redoes, or the same model at more effort, runs like a first call that names it, so the user's rule for the agent's model comes first. So does one that names another model than the last run's because the user's own words asked for it. One that names none goes by the steps above, whatever a setting or the agent's file gives a call without one, unless that is as strong as the conversation's own. Where they named the model that ran, the redo stays on it and only the effort climbs. Workflow stages are never redone.

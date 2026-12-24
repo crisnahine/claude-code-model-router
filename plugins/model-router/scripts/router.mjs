@@ -672,6 +672,10 @@ var Registry = class {
   modelFor(level) {
     return this.select(this.data.levels.get(level).needs);
   }
+  /** Whether a failed run of `model` at `effort` may gain from one effort step more there, before the next stronger model. */
+  climbsOn(model, effort) {
+    return step(effort) < step(this.data.models.get(model)?.climbs ?? "high");
+  }
   /** The model `level` runs on without a project's file. */
   trustedModel(level) {
     return level ? this.select(this.data.trustedLevels.get(level).needs) : null;
@@ -1091,10 +1095,12 @@ function climb(out, facts, reg, settings, redo, heldBy, bound, rule) {
   let model = ran2;
   let effort = own2;
   let how;
-  const main = stays || !facts.parent || !opened.length ? null : reg.clamp(facts.parent, opened);
+  const hardest = reg.trustedModel("hardest");
+  const aim = reg.stronger(facts.parent, hardest) && usable.includes(hardest) ? hardest : facts.parent;
+  const main = stays || !aim || !opened.length ? null : reg.clamp(aim, opened);
   if (main && isUp(main) && !reg.stronger(main, facts.parent)) {
-    [model, effort, how] = main === facts.parent ? [main, null, `its conversation's own model, ${main}`] : [main, step(before) > step("high") ? below(before) : null, `${main}, the strongest usable model under its conversation's own, ${facts.parent}`];
-  } else if (gains && !done.inherited && step(before) < step("high") && (opened.includes(ran2) || !stronger)) {
+    [model, effort, how] = main === facts.parent ? [main, null, `its conversation's own model, ${main}`] : [main, step(before) > step("high") ? below(before) : null, main === aim ? `${main}, the model for the hardest work, before its conversation's own, ${facts.parent}` : `${main}, the strongest usable model under its conversation's own, ${facts.parent}`];
+  } else if (gains && !done.inherited && reg.climbsOn(ran2, before) && (opened.includes(ran2) || !stronger)) {
     [effort, how] = [up, `one effort step up on ${ran2}`];
   } else if (stronger) {
     [model, effort, how] = [stronger, below(before), `the next stronger model, ${stronger}`];
@@ -1444,12 +1450,12 @@ function factsOf(setup, call) {
   if (call.last) {
     const earlier = inherited(call.last);
     const redoes = { ...found, redoes: parseLevel(earlier.level) };
-    const named3 = unmarkedRun(setup, redoes);
-    const isDefault = !given(toolInput.model) && !!named3 && reg.stronger(common.parent, named3.model);
+    const { run: named3 = null, isOwn: isOwn2 = false } = unmarkedRun(setup, redoes) ?? {};
+    const isDefault = !given(toolInput.model) && !!named3 && (reg.stronger(common.parent, named3.model) || isOwn2 && reg.stronger(common.parent, reg.trustedModel("hardest")));
     const isSaid = found.asked.includes(reg.family(toolInput.model) ?? "") && reg.family(named3?.model) !== reg.family(earlier.model);
     return named3 && !isDefault && (isSaid || asksMore(reg, found, named3, earlier)) ? redoes : { ...found, earlier };
   }
-  const named2 = unmarkedRun(setup, found);
+  const named2 = unmarkedRun(setup, found)?.run;
   return named2?.level ? { ...found, earlier: inherited(named2), onRecord: false } : found;
 }
 var caseOf = (setup, facts) => ({ facts, reg: setup.reg, settings: setup.settings() });
@@ -1466,7 +1472,7 @@ function unmarkedRun(setup, facts) {
   const plain3 = decide(caseOf(setup, facts));
   if (plain3.action === "deny") return null;
   const model = plain3.model || plain3.was;
-  return { level: plain3.level, model, effort: effortAt(setup, facts, plain3.effort, model) };
+  return { run: { level: plain3.level, model, effort: effortAt(setup, facts, plain3.effort, model) }, isOwn: plain3.because?.kind === "caller" };
 }
 function routeCall(setup, call) {
   const facts = factsOf(setup, call);
@@ -2372,7 +2378,7 @@ function build(shipped, user = {}, project2 = {}) {
   const base2 = shipped;
   const mine = clean(user, USER_FILE, problems);
   const theirs = clean(project2, PROJECT_FILE, problems, true);
-  const models = new Map(Object.entries(base2.models).map(([name, { strength, cost, twins = [] }]) => [name, { name, strength, cost, project: false, twins }]));
+  const models = new Map(Object.entries(base2.models).map(([name, { twins = [], ...model }]) => [name, { name, ...model, project: false, twins }]));
   const vouched = [...models.keys(), ...mine.models.keys(), ...[...models.values()].flatMap(({ twins }) => twins)];
   const added = /* @__PURE__ */ new Map();
   for (const [name, spec] of theirs.models) {

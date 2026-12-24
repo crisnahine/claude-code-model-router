@@ -229,14 +229,14 @@ def diagram_redo() -> str:
     last = 32 + 3 * (cw + gap) + cw / 2
     out.append(f'<circle cx="{last}" cy="{track}" r="11" class="halo" fill="none" stroke-width="5"/>'
                f'<circle cx="{last}" cy="{track}" r="9" class="rt"/>')
-    note = ["From high, a redo goes to the next stronger model where a max_tier you set allows one, else one more effort step, at most max.",
+    note = ["From xhigh on Opus, a redo goes to the next stronger model where a max_tier you set allows one, else one more effort step.",
             "Not a redo: the same call sent again unmarked. Runs as named: a redo that names a stronger model than the run it redoes.",
             "Never redone: a workflow stage. A background agent's run counts once the agent stops with an answer."]
     out.append(lines(32, 264, note, "mut", 13, 20))
     title = "Redo escalation: your own model, then more effort"
     label = ("A call runs on the model that fits its work, for example Sonnet at medium effort. When its result falls short, Claude marks a redo by "
              "starting the call's description with Redo. The redo runs on the conversation's own model, here Opus at medium. When that falls short "
-             "too, the next redo runs the same model one effort step up, Opus at high. From high, a redo goes to the next stronger model "
+             "too, the next redo runs the same model one effort step up, Opus at high. From xhigh on Opus, a redo goes to the next stronger model "
              "where a max_tier you set allows one, else one more effort step.")
     return svg(w, h, title, label, "".join(out))
 

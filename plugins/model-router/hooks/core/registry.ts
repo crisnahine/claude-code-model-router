@@ -93,6 +93,11 @@ export class Registry {
     return this.select(this.data.levels.get(level)!.needs)
   }
 
+  /** Whether a failed run of `model` at `effort` may gain from one effort step more there, before the next stronger model. */
+  climbsOn(model: string, effort: string): boolean {
+    return step(effort) < step(this.data.models.get(model)?.climbs ?? 'high')
+  }
+
   /** The model `level` runs on without a project's file. */
   trustedModel(level: Level | null | undefined): string | null {
     return level ? this.select(this.data.trustedLevels.get(level)!.needs) : null

@@ -182,14 +182,15 @@ function factsOf(setup: Setup, call: Call): Facts {
     // A redo is no first run, so what it names is weighed as a redo would run it.
     const redoes = { ...found, redoes: parseLevel(earlier.level) }
     // Claude names a model on every call, so the same one named again must not repeat the run.
-    const named = unmarkedRun(setup, redoes)
-    // One that names none goes to its conversation's own model, as the guide tells Claude, and not to a weaker one a default sets.
-    const isDefault = !given(toolInput.model) && !!named && reg.stronger(common.parent, named.model)
+    const { run: named = null, isOwn = false } = unmarkedRun(setup, redoes) ?? {}
+    // One that names none takes the redo's own steps, as the guide tells Claude, and neither a weaker model that a default sets nor its
+    // conversation's, where one before that is for the hardest work.
+    const isDefault = !given(toolInput.model) && !!named && (reg.stronger(common.parent, named.model) || (isOwn && reg.stronger(common.parent, reg.trustedModel('hardest'))))
     // A weaker one that the person's own words ask for is what they want.
     const isSaid = found.asked.includes(reg.family(toolInput.model) ?? '') && reg.family(named?.model) !== reg.family(earlier.model)
     return named && !isDefault && (isSaid || asksMore(reg, found, named, earlier)) ? redoes : { ...found, earlier }
   }
-  const named = unmarkedRun(setup, found)
+  const named = unmarkedRun(setup, found)?.run
   return named?.level ? { ...found, earlier: inherited(named), onRecord: false } : found
 }
 
@@ -209,12 +210,13 @@ function effortAt(setup: Setup, facts: Facts, effort: string | null, model: stri
   return runsAt(effort, facts, facts.definition, setup.settings()) ?? (model && model === facts.parent ? facts.sessionEffort : null)
 }
 
-/** What the call would run at without its mark, null where it is refused; a marked redo with no finished run on record redoes that run. */
-function unmarkedRun(setup: Setup, facts: Facts): Earlier | null {
+/** What the call would run at without its mark, null where it is refused; a marked redo with no finished run on record redoes that run. `isOwn`: on
+ *  its conversation's model, since nothing names another. */
+function unmarkedRun(setup: Setup, facts: Facts): { run: Earlier; isOwn: boolean } | null {
   const plain = decide(caseOf(setup, facts))
   if (plain.action === 'deny') return null
   const model = plain.model || plain.was
-  return { level: plain.level, model, effort: effortAt(setup, facts, plain.effort, model) }
+  return { run: { level: plain.level, model, effort: effortAt(setup, facts, plain.effort, model) }, isOwn: plain.because?.kind === 'caller' }
 }
 
 /** What `agent.spawn` changes on the call. */

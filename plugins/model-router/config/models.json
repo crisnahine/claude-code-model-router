@@ -1,18 +1,21 @@
 {
-  "$comment": "The models and levels Model Router decides by. To change one, write your own ~/.claude/model-router.json, and see docs/GUIDE.md, \"Rules files\". `strength` and `cost` are ranks, not prices. A model's name is an alias the Agent tool accepts, and Claude Code's alias of that name runs its newest version, so a release changes nothing here. `twins` are other names of the same model: the limits treat them as one, and availableModels and deniedModels match each by its own name. A level runs on the cheapest model at or above the strength it `needs`, at its `effort`. `schema` is the version of this shape, and docs/ARCHITECTURE.md, \"Compatibility\", says what changes it.",
+  "$comment": "The models and levels Model Router decides by. To change one, write your own ~/.claude/model-router.json, and see docs/GUIDE.md, \"Rules files\". `strength` and `cost` are ranks, not prices. A model's name is an alias the Agent tool accepts, and Claude Code's alias of that name runs its newest version, so a release changes nothing here. `twins` are other names of the same model: the limits treat them as one, and availableModels and deniedModels match each by its own name. `climbs` is the effort from which failed work does better on the next stronger model than at more effort on this one, and where nothing says it, that is high. Read from this file only. A level runs on the cheapest model at or above the strength it `needs`, at its `effort`. `schema` is the version of this shape, and docs/ARCHITECTURE.md, \"Compatibility\", says what changes it.",
   "schema": 1,
   "models": {
     "haiku": {
       "strength": 1,
-      "cost": 1
+      "cost": 1,
+      "climbs": "medium"
     },
     "sonnet": {
       "strength": 2,
-      "cost": 2
+      "cost": 2,
+      "climbs": "medium"
     },
     "opus": {
       "strength": 3,
-      "cost": 3
+      "cost": 3,
+      "climbs": "xhigh"
     },
     "fable": {
       "strength": 4,

@@ -2,7 +2,8 @@
 import type { Level, LevelSpec } from './levels'
 import type { Registry } from './registry'
 
-export type Model = { name: string; strength: number; cost?: number | null; project: boolean; twins: readonly string[] }
+export type Model = { name: string; strength: number; cost?: number | null; project: boolean; twins: readonly string[]
+  climbs?: string } // the effort from which a redo goes to the next stronger model
 
 /** What an override file says about one agent. The user's `model` and `route` apply in full and its `level` is a floor;
  *  a project's only raises: `floor`, and a `suggested` model no weaker than the call's own. */

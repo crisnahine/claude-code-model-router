@@ -32,7 +32,7 @@ type RuleEntry = { model?: string; level?: Level; route?: boolean }
 type Clean = { models: Specs<ModelEntry>; levels: Map<Level, LevelEntry>; agents: Specs<RuleEntry> }
 /** config/models.json. */
 type Shipped = {
-  models: Record<string, { strength: number; cost: number; twins?: string[] }>
+  models: Record<string, { strength: number; cost: number; twins?: string[]; climbs?: string }>
   levels: Record<Level, LevelSpec>
   aliases: Record<string, string>
   session: Record<string, string> // with a `$comment` among them
@@ -180,7 +180,7 @@ export function build(shipped: unknown, user: unknown = {}, project: unknown = {
   const base = shipped as Shipped
   const mine = clean(user, USER_FILE, problems)
   const theirs = clean(project, PROJECT_FILE, problems, true)
-  const models = new Map<string, Model>(Object.entries(base.models).map(([name, { strength, cost, twins = [] }]) => [name, { name, strength, cost, project: false, twins }]))
+  const models = new Map<string, Model>(Object.entries(base.models).map(([name, { twins = [], ...model }]) => [name, { name, ...model, project: false, twins }]))
   const vouched = [...models.keys(), ...mine.models.keys(), ...[...models.values()].flatMap(({ twins }) => twins)]
   const added: Clean['models'] = new Map()
   for (const [name, spec] of theirs.models) {
