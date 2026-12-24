@@ -48,6 +48,7 @@ export type Raw = {
   settings: Partial<Record<Source, unknown>> // each settings source that could be read
   anyCase?: boolean // Windows reads a variable's name in any case
   switched?: string | null // this session's routing switch
+  sessionModel?: string | null
   marks: Marks
   now: number
 }
@@ -145,9 +146,15 @@ export function serverOf({ env, settings }: Pick<Raw, 'env' | 'settings'>): stri
   return `${provider || 'anthropic'}:${hashOf(address === 'https://api.anthropic.com' ? '' : address)}`
 }
 
+/** The settings sources that are the person's or stand over theirs, and the keys there that hold names of models. */
+const MINE = ['user', 'flag', 'policy'] as const
+const NAMING = ['model', 'fallbackModel', 'advisorModel', 'modelOverrides', 'modelSettings']
+/** Each text in `value`, its keys too. */
+const textsIn = (value: unknown): string[] =>
+  (typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.entries(value).flatMap(([key, one]) => [key, ...textsIn(one)]) : [])
+
 export function worldOf(raw: Raw): World {
   const { env, now } = raw
-  const config = build(raw.files.shipped, raw.files.user, raw.files.project)
   const settings = Object.fromEntries(Object.entries(raw.settings).filter(([, read]) => isDict(read))) as Sources
   /** The variables each source sets, null for one that wasn't read or whose `env` is no map. */
   const sets = Object.fromEntries(PRECEDENCE.map(source => {
@@ -163,7 +170,11 @@ export function worldOf(raw: Raw): World {
   const byProject = (name: string): boolean => !text('policy', name) && !text('flag', name)
     && THEIRS.some(source => !sets[source] || ![undefined, null, ''].includes(sets[source].get(name) as null))
 
-  const options = optionsOf(config.registry, raw.options, env, raw.switched ?? null)
+  const theirOwn = [...env].filter(([name, value]) => !THEIRS.some(source => text(source, name) === value)).map(([, value]) => value)
+  const whole = build(raw.files.shipped, raw.files.user, raw.files.project, textsIn([raw.sessionModel, theirOwn, MINE.map(source => NAMING.map(key => settings[source]?.[key]))]))
+  const options = optionsOf(whole.registry, raw.options, env, raw.switched ?? null)
+  // Under a limit only models whose strength the person vouches for count, and any other name is one that nobody can place.
+  const config = options.cap || options.floor ? { ...whole, registry: whole.registry.own(), idle: whole.registry.names.filter(name => !whole.registry.trusted(name)) } : whole
   const layers: Layers = Object.fromEntries(Object.entries(settings).map(([source, read]) => [source, layerOf(read, source === 'policy')]))
 
   const pins = new Map<string, string>(), ownPins = new Map<string, string>(), declared = new Map<string, string>()
@@ -173,7 +184,7 @@ export function worldOf(raw: Raw): World {
     declared.set(strip(model).toLowerCase(), family)
     declared.set(bare(model), family)
   }
-  for (const source of ['user', 'flag', 'policy'] as const) {
+  for (const source of MINE) {
     const map = settings[source]?.modelOverrides
     for (const [id, to] of Object.entries(isDict(map) ? map : {})) {
       const family = config.registry.family(id)

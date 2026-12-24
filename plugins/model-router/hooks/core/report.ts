@@ -246,17 +246,19 @@ export function explainText(setup: Setup, call: Call): string {
   ].join('\n')
 }
 
+/** Each model there is a state of, the weakest first. */
+export const modelsOf = ({ reg, input: { config: { idle = [] } } }: Setup): string[] => [...reg.byStrength(), ...idle]
+
 type State = readonly [status: string, detail: string]
 /** What a model does here: in use or not, and why. */
 export function stateOf(setup: Setup, marks: Marks, name: string, now: number): State {
-  const { reg, input: { options: { cap, floor } } } = setup
+  const { reg, input: { options: { cap, floor }, config: { idle } } } = setup
+  if (idle?.includes(name)) return cap ? ['project_model_under_cap', 'added by this project, so not used while a limit is set'] : ['project_model_under_floor', 'added by this project, so not used while a minimum is set']
   const why = name === setup.own() ? null : whyOut(marks, name, now) // the session runs on it right now
   const ran = runsHere(setup, name)
   const moved = ran === name ? '' : 'set to another model here, which counts as '
   if (cap && reg.stronger(ran, cap)) return ['above_cap', `${moved}above your limit`]
   if (floor && reg.stronger(floor, ran) && !setup.usable().includes(name)) return ['below_floor', `${moved}below your minimum`]
-  if (cap && !reg.trusted(name)) return ['project_model_under_cap', 'added by this project, so not used while a limit is set']
-  if (floor && !reg.trusted(name)) return ['project_model_under_floor', 'added by this project, so not used while a minimum is set']
   if (!setup.permitted().has(name)) return ['not_permitted', 'not permitted by the availableModels or deniedModels setting']
   if (why) return ['routed_around', `resting until it is tried again (${why})`]
   return marks[name]?.ranAs ? ['working', 'open, and has run'] : ['not_used', 'open, no Agent call on record']
@@ -267,11 +269,11 @@ export const HELD_DAYS = 7 // how far back a project's asks that weren't followe
  *  files a newer Model Router wrote. `optionProblems`: what `optionsWrong` found. */
 export function modelsData(setup: Setup, { problems, held }: Config, marks: Marks, now: number, asks: Readonly<Record<string, string>>, newer: readonly string[],
   optionProblems: readonly string[] = []) {
-  const { reg, input: { options } } = setup
+  const { options } = setup.input
   const past = Object.entries(asks).sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, reason]) => ({ kind: 'rule' as const, name, reason, within_days: HELD_DAYS }))
   return {
     schema: 'model-router.models/4', cap: options.cap, floor: options.floor, floor_ignored: options.floorIgnored, strongest_in_use: strongest(setup),
-    models: reg.byStrength().map(name => {
+    models: modelsOf(setup).map(name => {
       const [status, detail] = stateOf(setup, marks, name, now)
       return { model: name, last_ran_as: marks[name]?.ranAs ?? null, status, detail }
     }),

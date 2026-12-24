@@ -46,9 +46,9 @@ export async function look({ host, store, place, now, agentId, model }: Hook, is
   const [machine, session, shared] = await Promise.all([readMachine(host, place), store.load(), store.loadShared()])
   const server = serverOf(machine)
   const marks = settled(marksAt(shared.marks, server), now)
-  const world = worldOf({ ...machine, marks, now, switched: session.book.switched })
   const last = isSure && session.isResumed ? null : session.model
   const sessionModel = agentId ? last : model ?? last
+  const world = worldOf({ ...machine, marks, now, switched: session.book.switched, sessionModel })
   const from: SetupInput = { ...world.from({ parent: agentId ? model : sessionModel, nested: !!agentId, sessionModel }), isAliasOnly: true }
   return { machine, world, setup: new Setup(from), session, server, marks, ...finder(host, place, machine.settings) }
 }

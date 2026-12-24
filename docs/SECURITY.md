@@ -162,6 +162,8 @@ A repository that another user owns, and a home folder kept in Git, don't count 
 - **Lower your work or rewrite your rules with its override file.** Its `unnamed` setting counts for nothing. Tests:
   - Node "the person's setting for unnamed calls is theirs alone, and a standard level they moved stands in for it".
   - Node "a project's file adds a model, and neither ranks another anew nor takes its name".
+  - Node "no name that something of the person's uses means another model than without a project's model-router.json".
+  - Node "a word that names no model of its own is none that a file can rank".
   - Node "a project's file raises a level and never lowers one below the person's own value".
   - Node "the person's rule for an agent stands over a project's, which else is a floor and a suggestion".
   - Node "a folder's own agent can't name a model that only the folder ranks".

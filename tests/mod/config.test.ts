@@ -192,3 +192,14 @@ test('no file can change the recommended setups of the main session', () => {
   const file = { session: { haiku: 'low' } }
   assert.deepEqual(plain(build(shipped, file, file).session), plain(build(shipped).session))
 })
+
+test('a word that names no model of its own is none that a file can rank', () => {
+  const words = ['', 'none', 'default', 'inherit', 'session', 'opusplan', 'best']
+  const models = Object.fromEntries(words.map(name => [name, { strength: 9 }]))
+  const [mine, theirs] = [build(shipped, { models }), build(shipped, {}, { models })]
+  assert.deepEqual([mine.registry.names, theirs.registry.names], [Object.keys(shipped.models), Object.keys(shipped.models)])
+  assert.match(mine.problems.join(), /models\.none is a word that names no model of its own, so it is left out/)
+  // The empty name isn't plain, and `opusplan` holds a shipped model's name.
+  assert.deepEqual(theirs.held.map(({ name, reason }) => [name, reason]), ['none', 'default', 'inherit', 'session', 'opusplan', 'best'].map(name =>
+    [name, name === 'opusplan' ? "its name overlaps a shipped or your own model's, so it is ignored" : 'it is a word that names no model of its own, so it is ignored']))
+})

@@ -36,7 +36,7 @@ const stagePin = (value: string | null | undefined): string | null => (value && 
 
 export function optionsOf(reg: Registry, options: Readonly<Record<string, unknown>>, env: ReadonlyMap<string, string>,
                           switched: string | null): Options {
-  const model = (name: string): string | null => (reg.has(chosen(options, name)) ? chosen(options, name) : null)
+  const model = (name: string): string | null => (reg.trusted(chosen(options, name)) ? chosen(options, name) : null)
   const cap = model('max_tier')
   // The weakest model is no floor, and a cap weaker than the floor wins.
   const weakest = reg.byStrength().find(n => reg.trusted(n))

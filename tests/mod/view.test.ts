@@ -714,7 +714,7 @@ test('a model that only the project ranks gets no work under a limit, and is not
     return rungsOf(new Setup(world.from({ parent: 'claude-opus-5-6', nested: false, sessionModel: 'claude-opus-5-6' })), aroundOf(begin({ ...options }), world), {}, NOW).find(({ name }) => name === 'nova')
   }
   assert.deepEqual([nova({ max_tier: 'opus' }), nova({ min_tier: 'sonnet' }), nova({})], [{ name: 'nova', out: 'not used while a limit is set' }, { name: 'nova', out: 'not used while a minimum is set' }, { name: 'nova' }])
-  assert.deepEqual(nova({ max_tier: 'opus' }, { models: { nova: { strength: 5 } } }), { name: 'nova', out: 'above your limit' })
+  assert.deepEqual(nova({ max_tier: 'opus' }, { models: { nova: { strength: 5 } } }), { name: 'nova', out: 'not used while a limit is set' })
 })
 
 test('a model that rests after failed calls is named, with a button that tries it again', async () => {

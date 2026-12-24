@@ -221,7 +221,7 @@ export async function look($: EngineInterface, live: Live, { parent, isNested = 
   const now = Date.now()
   const server = serverOf(machine)
   const marks = settled(marksAt(all, server), now)
-  const world = worldOf({ ...machine, marks, now, switched: live.book.switched })
+  const world = worldOf({ ...machine, marks, now, switched: live.book.switched, sessionModel })
   return { world, setup: new Setup(world.from({ parent: parent || (isNested ? null : sessionModel), nested: isNested, sessionModel })), server, marks, now }
 }
 

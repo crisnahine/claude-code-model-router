@@ -2,7 +2,7 @@
 import { UNNAMED, worksOf } from '../core/guide'
 import type { Call } from '../core/call'
 import type { Marks } from '../core/records'
-import { byVariable, stateOf, tried, variableModel } from '../core/report'
+import { byVariable, modelsOf, stateOf, tried, variableModel } from '../core/report'
 import type { About } from '../core/report'
 import type { Setup } from '../core/setup'
 import type { Because, Decision } from '../core/types'
@@ -71,7 +71,7 @@ export function rungsOf(setup: Setup, about: About, marks: Marks, now: number): 
     const { action, model, was } = tried(setup, about, { toolInput: { model: name } }).decision
     return action !== 'deny' && (model ?? was) === name
   }
-  return reg.byStrength().map(name => {
+  return modelsOf(setup).map(name => {
     const [status] = stateOf(setup, marks, name, now)
     const work = works.get(name) ?? (isSpare(name) ? `when Claude names it${cap ? ', or a redo' : ''}` : undefined)
     // One outside the limits has work only where managed settings give it.

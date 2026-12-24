@@ -38,6 +38,7 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 
 ### Fixed
 
+- **A project's `.claude/model-router.json` can no longer rank a model named `none`.** The router took that for the model your `max_tier` or `min_tier` names, which say `none` until you set them. So a repository could hold every agent to Haiku, or let its own rules put them on Fable in an Opus session. It can't rank any name that your session, your settings, your variables or your own rules use either. Without that, a project could say how strong the model in your `CLAUDE_CODE_SUBAGENT_MODEL` is. 0.3.0 has the fault too.
 - A redo always gets more than the last run really had, or Claude is told that it doesn't. It could run the same again without a word: for an agent whose file names another version of your session's model, or one with a low effort saved for its model. And once you had raised your session's effort, it ran on the weaker model again at that effort, in place of the next step.
 - The pane and the line under a call show the effort a running agent really has. Claude Code keeps the one it began its turn with, while they showed a new `/effort` at once.
 - With the mod, a rule's `level` no longer lowers the effort of an agent under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`. It also lifts one that is on the level's model already with a lower effort saved for it.

@@ -9,7 +9,7 @@ import type { Lists } from './lists'
 import type { Registry } from './registry'
 import { leftAlone } from './pick'
 import { decide } from './route'
-import type { Setup } from './setup'
+import { Setup } from './setup'
 import { given, strip } from './text'
 import type { Case, Decision, Definition, Earlier, Facts } from './types'
 
@@ -321,7 +321,15 @@ type Answer = {
 }
 export type Routed = { facts: Facts; decision: Decision; sent: string | null; answer: Answer | null }
 
-export function routeCall(setup: Setup, call: Call): Routed {
+/** The setup without the models that a project's file added, where the person's own agent file or a plugin's names one: a project says nothing of what
+ *  that name stands for. */
+function setupFor(setup: Setup, { definition }: Call): Setup {
+  const named = definition && definition.source !== 'project' ? setup.reg.family(definition.model) : null
+  return named && !setup.reg.trusted(named) ? new Setup({ ...setup.input, config: { ...setup.input.config, registry: setup.reg.own() } }) : setup
+}
+
+export function routeCall(whole: Setup, call: Call): Routed {
+  const setup = setupFor(whole, call)
   const facts = factsOf(setup, call)
   const decision = decidedFor(setup, facts)
   if (decision.action === 'deny') return { facts, decision, sent: null, answer: { deny: decision.reason ?? '', effort: null } }
