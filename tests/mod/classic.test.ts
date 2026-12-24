@@ -1611,6 +1611,17 @@ test('a background agent\'s report, and not its start, counts for or against its
   assert.equal(marksOf(m).opus.substituted, 0)
 })
 
+test('a run on an ARN that the settings give a family shows whether that works, and a redo climbs from it', async () => {
+  const ARN = 'arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc123def456'
+  const m = machine({ env: { CLAUDE_CODE_USE_BEDROCK: '1', ANTHROPIC_DEFAULT_SONNET_MODEL: ARN } })
+  await m.agent({ model: 'sonnet' })
+  // Bedrock answers to it under the model's own name.
+  const did = transcript([['Read', { file_path: 'x' }, 100, 200]]).replace('"requestedModel":"claude-sonnet-5-6"', `"requestedModel":"${ARN}"`)
+  await stops(m, 'a1', [], { model: ARN, agent_transcript_path: m.write('agents/agent-b1.jsonl', did) })
+  await m.send('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: ARN } }), NOW + 950)
+  assert.deepEqual([marksOf(m).sonnet.ranAs, Object.keys(m.session().book.runs.done).length], [ARN, 1])
+})
+
 test('a report that names no call counts for its agent\'s model too: one its own agent woke, or one auto mode hands back', async () => {
   for (const name of [undefined, 'mate']) {
     const m = machine()

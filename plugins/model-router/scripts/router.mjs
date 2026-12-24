@@ -56,6 +56,7 @@ function isOlder(id, family) {
 }
 var afterLast = (text2, mark) => text2.includes(mark) ? text2.slice(text2.lastIndexOf(mark) + mark.length) : text2;
 var claudeForm = (entry) => afterLast(afterLast(entry, "/"), "anthropic.").replace(/-v\d+(:\d+)?$/, "").replace(/(-\d{1,2}-\d{1,2})[-@]20\d{6}$/, "$1");
+var isSame = (a, b) => claudeForm(bare(a)) === claudeForm(bare(b));
 var formOf = (id) => /^(.*)claude-/.exec(id.toLowerCase())?.[1] ?? "";
 var AREAS = /* @__PURE__ */ new Map([["us", "us"], ["eu", "eu"], ["apac", "ap"], ["jp", "ap"], ["au", "ap"], ["us-gov", "us-gov"]]);
 var areaOf = (form) => AREAS.get(/([a-z-]+)\.anthropic\.$/.exec(form ?? "")?.[1] ?? "") ?? null;
@@ -197,10 +198,10 @@ function takenOver({ parent, sessionEffort, takes, isOtherVersion }, model) {
   const most = takes.get(model);
   return most && above(sessionEffort, most) ? most : sessionEffort;
 }
-function replaced({ parent, saved, takes, teammate, turnEffort, sessionEffort, spawnerEffort, isSame: isSame3 }, model) {
+function replaced({ parent, saved, takes, teammate, turnEffort, sessionEffort, spawnerEffort, isSame: isSame4 }, model) {
   if (!saved) return null;
   const [most, isOwn2] = [takes.get(model ?? ""), model === parent];
-  const free2 = [isOwn2 ? sessionEffort : null, isOwn2 && isSame3 ? null : saved.get(model ?? "") ?? DEFAULT_EFFORT].map((effort) => above(effort, most) ? most : effort);
+  const free2 = [isOwn2 ? sessionEffort : null, isOwn2 && isSame4 ? null : saved.get(model ?? "") ?? DEFAULT_EFFORT].map((effort) => above(effort, most) ? most : effort);
   const efforts2 = [...turnEffort && !teammate ? [turnEffort] : free2, spawnerEffort].filter(isEffort);
   return efforts2.length ? highest(efforts2) : null;
 }
@@ -1789,7 +1790,7 @@ function takesOf({ reg, lists, settings, input }, { kind, agent, toolInput, isUn
     return most ? [[name ?? "", most]] : [];
   }) : []);
 }
-function isSame({ reg, settings, input: { parent } }, { toolInput, isGuessed }, definition) {
+function isSame2({ reg, settings, input: { parent } }, { toolInput, isGuessed }, definition) {
   const family = familyIn(reg, parent);
   const named2 = toolInput.model || definition?.model;
   const name = String(named2 || settings().subagentModel || parent);
@@ -1843,7 +1844,7 @@ function factsOf(setup, call) {
     saved,
     isOtherVersion: !!exact && exact === familyIn(reg, parent) && compare(version(own2, exact), version(parent, exact)) !== 0,
     isGuessed: !!call.isGuessed,
-    isSame: isSame(setup, call, definition),
+    isSame: isSame2(setup, call, definition),
     spawnerEffort: nested && isEffort(call.spawnerEffort) && call.kind !== "teammate" ? call.spawnerEffort : null,
     // The session's level is the turn's, held to any cap. An agent whose model takes no effort hands the turn's on, though it shows none (measured).
     turnEffort: call.turnEffort && !(nested && isEffort(call.spawnerEffort)) ? [call.sessionEffort, call.turnEffort].find(isEffort) ?? null : null,
@@ -2216,8 +2217,16 @@ function lastRun(runs2, task, now) {
   return run && now - run.at >= 0 && now - run.at < REDO2 ? run : null;
 }
 function switched(models, family = () => null) {
-  const all = [...new Set(models.filter(isPlain))];
-  const seen2 = all.filter((name) => !all.some((other) => other !== name && family(other) === name));
+  const isOpen2 = (name) => {
+    const own2 = family(name);
+    return !!own2 && !version(name, own2).length;
+  };
+  const seen2 = [];
+  for (const name of models.filter(isPlain)) {
+    const at = seen2.findIndex((was) => isSame(was, name) || (isOpen2(was) || isOpen2(name)) && family(was) === family(name));
+    if (at < 0) seen2.push(name);
+    else if (isOpen2(seen2[at])) seen2[at] = name;
+  }
   return seen2.length > 1 ? seen2 : [];
 }
 
@@ -2388,8 +2397,8 @@ var counted = (book, changed, isRedo) => ({ ...book, tally: { calls: book.tally.
 var later = (book, line) => line && !book.lines.includes(line) ? { ...book, lines: [...book.lines, line].slice(-LINES2) } : book;
 var ruled = (book, setup) => ({ ...book, rule: ruleOf(setup) });
 function atRule(book, setup) {
-  const isSame3 = book.rule === void 0 || book.rule === ruleOf(setup);
-  return { book: isSame3 ? book : ruled(book, setup), said: isSame3 ? [] : [guideNote(setup, true)] };
+  const isSame4 = book.rule === void 0 || book.rule === ruleOf(setup);
+  return { book: isSame4 ? book : ruled(book, setup), said: isSame4 ? [] : [guideNote(setup, true)] };
 }
 function owed(book, verifyGate, isBack, now) {
   const early = isBack && verifyGate && isUnwarned(book.work) && !Object.keys(book.runs.out).length;
@@ -2758,7 +2767,7 @@ function under(path, top) {
     [at, its] = [end + 1, itsEnd + 1];
   }
 }
-var isSame2 = (one, other) => under(one, other) === "";
+var isSame3 = (one, other) => under(one, other) === "";
 var joined = (folder, path) => `${folder.replace(/\/$/, "")}/${path}`;
 var cloudsIn = (env) => CLOUDS.filter((name) => truthy(env.get(name)));
 function serverOf({ env, settings }) {
@@ -3191,11 +3200,11 @@ function resolve(written2, { cwd, root, home }) {
 var isInside = (path, where) => /^\$/.test(path) || under(resolve(path, where), where.root) !== null;
 function isChanged2(path, where) {
   const full = resolve(path, where);
-  return where.changed.has(full) || isWindows(full) && [...where.changed].some((file) => isSame2(file, full));
+  return where.changed.has(full) || isWindows(full) && [...where.changed].some((file) => isSame3(file, full));
 }
 var holdsChanged = (path, where) => {
   const full = resolve(path, where);
-  return [...where.changed].some((file) => isSame2(file, `${full}.py`) || !!under(file, full));
+  return [...where.changed].some((file) => isSame3(file, `${full}.py`) || !!under(file, full));
 };
 var codeChecks = (code) => code.length < 32e3 && CODE_CHECKS.test(code) && !CODE_WRITES.test(code);
 function scriptChecks([script, ...args], where) {
@@ -3584,7 +3593,7 @@ async function mainOf(top) {
 }
 var wordOf = (settings, read2) => ["policy", "local", "project", "user"].map((source) => settings[source]).map((one) => isDict(one) ? read2(one) : void 0).find((word2) => word2 !== void 0);
 var mainFor = async ({ near, main }, kind) => main && !await stat(join(near.at(-1), ".claude", kind)).catch(() => null) ? [main] : [];
-var isFolder = (one, other) => isSame2(...[one, other].map((path) => slashed(resolve2(slashed(path)))));
+var isFolder = (one, other) => isSame3(...[one, other].map((path) => slashed(resolve2(slashed(path)))));
 function ownFolders({ env, home }) {
   const usual = join(home, ".claude");
   const plugins = /^(.+)[\\/]data[\\/][^\\/]+[\\/]?$/.exec(env.CLAUDE_PLUGIN_DATA ?? "")?.[1];
@@ -4502,7 +4511,7 @@ async function project({ host: host2, input, place, agentId }) {
   const copyOf = async ({ near, main: main2 }) => Promise.all([near.at(-1), main2 ?? near.at(-1)].map(real2));
   const [top, main] = await copyOf(place);
   const [other, otherMain] = agentId && typeof input.cwd === "string" ? await copyOf(await projectOf(host2, input.cwd)) : [top, main];
-  const isApart = isSame2(otherMain, main) && !isSame2(other, top);
+  const isApart = isSame3(otherMain, main) && !isSame3(other, top);
   const own2 = isApart ? other : top;
   const root = under(own2, top) === null ? own2 : top;
   return { root, own: own2, isApart, within: async (path) => under(await real2(pathIn(root, path)), root) || null };
@@ -4633,7 +4642,7 @@ async function agentStops(hook, isBack = true, found) {
   const outside3 = isAuto2 && (options.cap || options.floor) ? movedOutside(setup, name, log.models) : null;
   const family = reg.family(model ?? log.models.at(-1));
   const at = log.effort ?? effort;
-  const isOneModel = new Set(log.models.map((one) => reg.family(one) ?? one)).size <= 1;
+  const isOneModel = new Set(log.models.map((one) => reg.family(one) ?? setup.placed(one) ?? one)).size <= 1;
   const end = {
     at: now,
     ran: family ? { model: family, effort: at, level: reg.rung(family, at) } : null,
@@ -4729,7 +4738,7 @@ async function neverStarted({ input }, { book, sent }) {
   return calls.filter((id) => failed2.includes(id));
 }
 async function judge({ store, now }, { setup, server }, sent, ranAs) {
-  const family = setup.reg.family(ranAs, false);
+  const family = setup.reg.family(ranAs, false) ?? setup.placed(ranAs);
   if (!sent.asked || !family || setup.isTheirs(sent.asked)) return;
   await store.editShared((shared) => {
     const marks = markedAt(shared.marks, server, (was) => ran(was, sent, ranAs, family, now));

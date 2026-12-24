@@ -1,6 +1,7 @@
 // What earlier runs showed: which models failed or ran as another, and the runs a redo climbs from. Nothing here writes: each
 // function gives the record as it stands after.
 import type { Meant } from './claude'
+import { isSame, version } from './ids'
 import { isEffort, parseLevel } from './levels'
 import type { Health } from './setup'
 import { isDict, isPlain, plain } from './text'
@@ -140,10 +141,15 @@ export function lastRun(runs: Runs, task: string | null, now: number): Earlier |
   return run && now - run.at >= 0 && now - run.at < REDO ? run : null
 }
 
-/** The models a run switched between, in order, each said once; none for a run that stayed on one. An alias, as the router writes it, and the ID
- *  that answered to it are one, where `family` tells whose the ID is. */
+/** The models a run switched between, in order, each said once; none for a run that stayed on one. One model can have several names there: the
+ *  provider's own, the plain one that answered to it, and an alias, which names no version. `family` tells whose a name is. */
 export function switched(models: readonly unknown[], family: (model: string) => string | null = () => null): string[] {
-  const all = [...new Set(models.filter(isPlain))]
-  const seen = all.filter(name => !all.some(other => other !== name && family(other) === name))
+  const isOpen = (name: string): boolean => { const own = family(name); return !!own && !version(name, own).length }
+  const seen: string[] = []
+  for (const name of models.filter(isPlain)) {
+    const at = seen.findIndex(was => isSame(was, name) || ((isOpen(was) || isOpen(name)) && family(was) === family(name)))
+    if (at < 0) seen.push(name)
+    else if (isOpen(seen[at]!)) seen[at] = name
+  }
   return seen.length > 1 ? seen : []
 }

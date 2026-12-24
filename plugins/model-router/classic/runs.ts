@@ -262,7 +262,7 @@ export async function agentStops(hook: Hook, isBack = true, found?: Log): Promis
 
   const family = reg.family(model ?? log.models.at(-1))
   const at = log.effort ?? effort
-  const isOneModel = new Set(log.models.map(one => reg.family(one) ?? one)).size <= 1
+  const isOneModel = new Set(log.models.map(one => reg.family(one) ?? setup.placed(one) ?? one)).size <= 1
   const end: End = { at: now, ran: family ? { model: family, effort: at, level: reg.rung(family, at) } : null, answered: isBack && isOneModel,
     ...(isWritten || found ? {} : { isEmpty: true }), ...(last?.hasChanged || edits.length || shell.length ? { hasChanged: true } : {}), ...(Object.keys(open).length ? { away: open } : {}) }
   await store.edit(was => {

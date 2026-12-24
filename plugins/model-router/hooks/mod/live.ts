@@ -3,7 +3,7 @@
 import { update } from 'claude-code'
 import type { AgentInfo, EngineInterface, ModelUsage, PluginOptions } from 'claude-code'
 import type { Offer } from '../core/agents'
-import { bookIn, chosenFor, NO_BOOK, runChosen } from '../core/book'
+import { bookIn, chosenFor, NO_BOOK, runChosen, wanting } from '../core/book'
 import type { Book, Said, Want } from '../core/book'
 import type { Call } from '../core/call'
 import type { Check } from '../core/checks'
@@ -63,8 +63,8 @@ export type Loop = {
   hasRead: boolean // that run looked at something
   isStopped?: boolean // the router ended it, since no model it may run on stays inside the limits
   hasChanged: boolean // it changed a project file, or may have before this load of the mod
-  codeAt?: number | undefined // when that run last changed code of the project's copy
-  apart?: { copy: string; at: number } | undefined // the same in a worktree of its own, while no check there has covered it
+  codeAt?: number | undefined // when it last changed code of the project's copy
+  apart?: { copy: string; at: number; isBack?: true } | undefined // the same in a worktree of its own, while no check there has covered it. `isBack`: it reached the project then, as the run ended
   isToldMoved?: boolean // Claude is told that this run left the user's limits
   wrote: Set<string> // the files its shell changed
   checks: Map<string, Started> // those it runs in the background, by the id that names the output file
@@ -198,7 +198,10 @@ export async function tell($: EngineInterface, live: Live, change: (book: Book) 
  *  the agents that `goesOn` tells of. */
 export function forgetSession(live: Live, goesOn: (agentId: string, loop: Loop) => boolean): void {
   const { settled: checkedAt = 0 } = live.book.work
-  for (const loop of live.loops.values()) if ((loop.codeAt ?? 0) <= checkedAt) loop.codeAt = undefined
+  for (const loop of live.loops.values()) {
+    if ((loop.codeAt ?? 0) <= checkedAt) loop.codeAt = undefined
+    if (loop.apart?.isBack && loop.apart.at <= checkedAt) loop.apart = undefined
+  }
   Object.assign(live, { ...begin(live.options), loading: undefined, queued: undefined, hasPrompt: true, turn: { steps: 0, skill: 'no' }, loops: new Map([...live.loops].filter(one => goesOn(...one))), seen: live.seen, offers: live.offers, underWay: live.underWay, saving: live.saving, isInteractive: live.isInteractive, runsAsAgent: live.runsAsAgent, isMarked: live.isMarked, logo: live.logo, typed: live.typed, flagged: live.flagged })
 }
 
@@ -243,7 +246,8 @@ export function noteChosen($: EngineInterface, live: Live, agentId: string): voi
 export function noteRun($: EngineInterface, live: Live, agentId: string, isChosen: boolean): void {
   const want = wantFor(live, agentId)
   if (!want?.most || !!want.isChosen === isChosen) return
-  void edit($, live, book => runChosen(book, agentId, isChosen))
+  // After a clear the record is new and has none for it yet.
+  void edit($, live, book => runChosen(book.wants[agentId] ? book : wanting(book, agentId, want), agentId, isChosen))
   loopOf(live, agentId).want = live.book.wants[agentId]
 }
 

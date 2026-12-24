@@ -215,6 +215,22 @@ test('an agent that Claude Code wakes is held as before where nothing tells how 
   }
 })
 
+test('a skill that an agent runs after a clear holds for that run alone', async () => {
+  const s = await inTurn()
+  const efforts: unknown[] = []
+  await s.agent({}, { background: true, work: async (id: string) => {
+    Object.assign(s.engine.agents.find(one => one.id === id)!, { status: 'waiting', taskStatus: 'completed' })
+    await s.fire('turn.complete', { agentId: id, turnId: id, reason: 'answer', answer: 'waits', durationMs: 1, isAborted: false })
+    await s.rest()
+    await s.fire('session.end', { reason: 'clear', sessionId: 's1', resume: {} })
+    s.state.held.clear()
+    efforts.push((await s.resumes({ id }, 'xhigh', { isWoken: true })).effort)
+    await s.tool('Skill', { skill: 'deep' }, { agentId: id, run: () => s.loads('deep', { effort: 'max' }) })
+    efforts.push((await s.step({ agentId: id, effort: 'max' })).sent!.effort, (await s.resumes({ id }, 'xhigh', { isWoken: true })).effort)
+  } })
+  assert.deepEqual(efforts, ['high', 'max', 'high'])
+})
+
 test('an agent still at work after /clear has its own agents held too, before the new conversation\'s first prompt', async () => {
   const s = await inTurn()
   assert.equal(await s.nested({}, {}, async () => { await s.fire('session.end', { reason: 'clear', sessionId: 's1', resume: {} }) }), 'high')
@@ -546,6 +562,30 @@ test('a background agent says nothing of its model where the router stopped it, 
     return (await store.get('health') as any)?.[USUAL].sonnet.ranAs
   }
   assert.deepEqual([await shows({ max_tier: 'sonnet' }, 'claude-opus-5-6'), await shows({}, 'sonnet')], [undefined, 'claude-sonnet-5-6'])
+})
+
+test('a run whose model answers under another name than the request\'s switched nothing, and shows that the model works by the name the request had', async () => {
+  const ARN = 'arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc123def456'
+  const usage = { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+  for (const [asks, answers] of [['us.anthropic.claude-sonnet-5-6', 'claude-sonnet-5-6'], ['claude-sonnet-5-6', 'claude-sonnet-5-6-20261001'], [ARN, 'claude-sonnet-5-6']] as const) {
+    for (const background of [false, true]) {
+      const s = await play({ env: { CLAUDE_CODE_USE_BEDROCK: '1', ...(asks === ARN ? { ANTHROPIC_DEFAULT_SONNET_MODEL: ARN } : {}) } })
+      const runs = async (how: object = {}) => {
+        const { context, report } = await s.agent({ model: 'sonnet' }, { background, runs: () => asks, work: (id: string) => s.step({ agentId: id, model: asks }, { usage: { model: answers, ...usage } }), ...how })
+        return [...context, ...background ? await report() : []]
+      }
+      await runs({ fails: 'not_found_error' })
+      const marks = async () => Object.values(await s.store.get('health') as Record<string, any>)[0].sonnet
+      assert.equal((await marks()).fails, 1)
+      assert.equal(said(await runs(), 'switched models'), false, asks)
+      assert.deepEqual([(await marks()).fails, (await marks()).ranAs], [0, asks], `${asks}, in the background: ${background}`)
+      assert.equal(Object.keys((await s.book()).runs.done).length, 1, 'a redo climbs from it')
+    }
+  }
+  // An ARN that nobody says the model of.
+  const s = await play({ env: { CLAUDE_CODE_USE_BEDROCK: '1' }, model: ARN })
+  const goes = async (model: string, answers: string, result: object = {}) => (await s.agent({}, { runs: () => ARN, result, work: async (id: string) => { await s.step({ agentId: id, model }, { usage: { model: answers, ...usage } }) } })).context
+  assert.deepEqual([said(await goes(ARN, 'claude-opus-5-6'), 'switched models'), said(await goes('claude-haiku-5-5', 'claude-haiku-5-5', { modelsUsed: [ARN, 'claude-haiku-5-5'] }), 'to claude-haiku-5-5')], [false, true])
 })
 
 test('an agent whose last request failed on a version that Claude Code fell back to shows no effort, since nothing tells it', async () => {
@@ -1820,6 +1860,33 @@ test('an agent that waits for its own agent works on across a clear: its effort,
     const { agents, tokens } = await s.day()
     const { priced, ranOn } = agents['general-purpose']
     assert.deepEqual([after.effort, tokens.opus, priced, Object.values(ranOn)], ['high', clears ? 150 : 110, 1, [1]], how)
+  }
+})
+
+test('code of an agent that begins to wait only once its run is over brings the ask across a clear, unless a check came before that', async () => {
+  for (const [isApart, checks, clears] of [[false, false, true], [false, true, true], [true, false, true], [true, true, true], [false, true, false], [true, true, false]]) {
+    const s = await play()
+    const { agent, engine, fire, state, tool, write, top } = s
+    write('repo/a.ts', '1')
+    const { report } = await agent({}, { background: true, work: async (id: string) => {
+      const row = engine.agents.find(one => one.id === id)!
+      const file = isApart ? `${s.isolate(id).path}/a.ts` : `${top}/repo/a.ts`
+      await tool('Edit', { file_path: file }, { agentId: id, run: async () => write(file.slice(top.length + 1), '2') })
+      await fire('turn.complete', { agentId: id, turnId: id, reason: 'answer', answer: 'waits', durationMs: 1, isAborted: false })
+      Object.assign(row, { status: 'waiting', taskStatus: 'completed' })
+      await s.rest()
+      if (checks) await tool('Bash', { command: 'npm test' })
+      if (clears) {
+        await fire('session.end', { reason: 'clear', sessionId: 's1', resume: {} })
+        state.held.clear()
+      }
+      Object.assign(row, { status: 'running', taskStatus: 'running' })
+      await fire('turn.start', { text: '<task-notification>', turnId: id, agentId: id })
+    } })
+    const how = `in a worktree: ${isApart}, checked: ${checks}, cleared: ${clears}`
+    assert.equal(said(await report(), 'no check has passed on code an agent changed'), !checks, how)
+    assert.equal(said(await s.turn(), 'no check has passed on it since'), !checks, how)
+    assert.deepEqual(await s.turn(), [], how)
   }
 })
 

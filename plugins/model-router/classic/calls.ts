@@ -94,7 +94,7 @@ export async function neverStarted({ input }: Hook, { book, sent }: Session): Pr
 
 /** What the model an agent ran on shows of the one it was meant for. */
 async function judge({ store, now }: Hook, { setup, server }: Look, sent: Sent, ranAs: string): Promise<void> {
-  const family = setup.reg.family(ranAs, false)
+  const family = setup.reg.family(ranAs, false) ?? setup.placed(ranAs)
   if (!sent.asked || !family || setup.isTheirs(sent.asked)) return
   await store.editShared(shared => {
     const marks = markedAt(shared.marks, server, was => ran(was, sent, ranAs, family, now))

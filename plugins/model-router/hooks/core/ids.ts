@@ -48,6 +48,9 @@ export const claudeForm = (entry: string): string => afterLast(afterLast(entry, 
   // One that names a major version alone keeps its date: without it, it would stand for each minor version too.
   .replace(/(-\d{1,2}-\d{1,2})[-@]20\d{6}$/, '$1')
 
+/** Whether two names are one model: a reply can spell it otherwise than the request did, as on Amazon Bedrock. */
+export const isSame = (a: string, b: string): boolean => claudeForm(bare(a)) === claudeForm(bare(b))
+
 /** What a provider puts before the Claude name, such as a region; '' for the Claude API form and for a name that is no ID. */
 export const formOf = (id: string): string => /^(.*)claude-/.exec(id.toLowerCase())?.[1] ?? ''
 

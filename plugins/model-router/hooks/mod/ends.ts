@@ -124,7 +124,7 @@ function ranOn(loop: Loop, agent: AgentInfo | undefined, used?: string): { name:
 function settle($: EngineInterface, live: Live, agentId: string, { setup, agent, used, text }: { setup: Setup; agent: AgentInfo | undefined; used?: string; text: string | null }): Promise<void> {
   const [loop, now, { reg }] = [loopOf(live, agentId), Date.now(), setup]
   const { name, model, effort } = ranOn(loop, agent, used)
-  const oneModel = new Set(loop.models.map(one => reg.family(one) ?? one)).size <= 1
+  const oneModel = new Set(loop.models.map(one => reg.family(one) ?? setup.placed(one) ?? one)).size <= 1
   const at = ranAt(setup, model, effort)
   const { mode, cap, floor } = setup.input.options
   const waiting = live.shellLine && live.book.lines.includes(live.shellLine.line) ? live.shellLine : null
@@ -132,17 +132,18 @@ function settle($: EngineInterface, live: Live, agentId: string, { setup, agent,
   if (shell) live.shellLine = shell
   const moved = mode === 'auto' && (cap || floor) && !loop.isToldMoved ? movedOutside(setup, name, loop.models) : null
   const lines = [moved, shell?.line ?? null]
-  const { startedAt, codeAt, apart } = loop
-  // A clear while it waits for its own agent takes the record's.
-  Object.assign(loop, { codeAt: agent && isWaiting(agent) ? codeAt : undefined, apart: undefined, isToldMoved: loop.isToldMoved || !!moved })
+  const { startedAt, codeAt } = loop
+  // Until it ended, a check of the project could cover nothing of what it changed in its own copy.
+  const apart = loop.apart && { ...loop.apart, at: loop.apart.isBack ? loop.apart.at : now, isBack: true as const }
+  // Both times stay: it can wait for its own work now, and a clear would take the record's.
+  Object.assign(loop, { apart, isToldMoved: loop.isToldMoved || !!moved })
   // One that the router stopped answers with the router's words, and one out of turns with none.
   const isAnswered = text !== null && !loop.isStopped
   const reviewed = isAnswered && !!text.trim() && loop.hasRead && !!name && isReviewer(name)
   loop.wrote.clear()
   return edit($, live, (book: Book) => {
     const known = codeAt === undefined ? book.work : edited(book.work, codeAt) // the record began after that where the conversation was cleared
-    // Until it ended, a check of the project could cover nothing of what it changed in its own copy.
-    const left = apart ? edited(known, now, apart.copy) : known
+    const left = apart ? edited(known, apart.at, apart.copy) : known
     const next = { ...book, lines: shell ? book.lines.filter(line => line !== waiting?.line) : book.lines, runs: ended(at ? requested(book.runs, agentId, at) : book.runs, agentId, now, isAnswered && oneModel),
       work: reviewed ? checked(left, startedAt) : left }
     return lines.reduce(later, next)

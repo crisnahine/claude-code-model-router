@@ -140,6 +140,11 @@ test('each of as many agents as Claude Code runs at once is followed to its end'
 test('a run that stayed on one model switched none', () => {
   assert.deepEqual(switched(['claude-opus-5-6', 'claude-opus-5-6']), [])
   assert.deepEqual(switched(['claude-opus-5-6', 'bad name!', null, 'claude-haiku-5-5', 'claude-opus-5-6']), ['claude-opus-5-6', 'claude-haiku-5-5'])
+  // The names of one model: the provider's, the plain one that answers to it, one with its date and an alias.
+  const [aws, plain, dated] = ['us.anthropic.claude-opus-5-6-v1:0', 'claude-opus-5-6', 'claude-opus-5-6-20261001']
+  const family = (name: string): string | null => (name.includes('opus') ? 'opus' : null)
+  for (const names of [[aws, plain], [plain, dated], ['opus', plain], [plain, 'opus', plain]]) assert.deepEqual(switched(names, family), [], names.join())
+  for (const first of [[aws, plain], ['opus', plain]]) assert.deepEqual(switched([...first, 'claude-opus-5-5'], family), [first[0] === aws ? aws : plain, 'claude-opus-5-5'], first.join())
 })
 
 test('one more failure of a model that is routed around makes that no longer', () => {

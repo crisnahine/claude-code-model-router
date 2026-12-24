@@ -2,6 +2,7 @@
 import type { EngineInterface } from 'claude-code'
 import { offerAfter, swapped } from '../core/after'
 import { owed } from '../core/book'
+import { isSame } from '../core/ids'
 import { failed, isModelError, ran, reported, sentFor, switched } from '../core/records'
 import { failedOnce } from '../core/usage'
 import { look, loopOf, remember, switches, tell, withMarks } from './live'
@@ -34,7 +35,7 @@ async function judge($: EngineInterface, live: Live, sent: Sent, ranAs: string, 
   const { asked, isMoved } = sent
   if (!asked || isMoved) return
   const { setup, server, now } = await look($, live)
-  const family = setup.reg.family(ranAs, false)
+  const family = setup.reg.family(ranAs, false) ?? setup.placed(ranAs)
   if (!family || setup.isTheirs(asked) || models.some(model => (setup.reg.family(model) ?? family) !== family)) return
   void mark($, server, marks => ran(marks, sent, ranAs, family, now))
 }
@@ -55,7 +56,9 @@ export async function afterAgent($: EngineInterface, live: Live, { id, isMain }:
   // Claude Code names every model a request asked for, also one that the router kept the agent off.
   const { models: went = [], isStopped = false } = (typeof agentId === 'string' && live.loops.get(agentId)) || {}
   const { setup: { reg } } = await look($, live)
-  const models = switched(went.length || !Array.isArray(modelsUsed) ? went : modelsUsed, name => reg.family(name))
+  const family = (name: string): string | null => reg.family(name)
+  // It names none where it switched none itself. Then a name with no family in it, such as an ARN, is the model that answered to it.
+  const models = switched(!Array.isArray(modelsUsed) ? went.filter(family) : went.length ? went : modelsUsed, family)
   const ranAs = typeof resolvedModel === 'string' ? resolvedModel : undefined
   if (sent && status === 'async_launched') remember(live.sent, id, { ...sent, ...(typeof agentId === 'string' ? { agentId } : {}), ...(ranAs ? { ranAs } : {}) })
   else if (sent && ranAs && status === 'completed' && !models.length && !isStopped) await judge($, live, sent, ranAs)
@@ -76,8 +79,13 @@ export async function afterReport($: EngineInterface, live: Live, text: string):
   const { models, isStopped } = loopOf(live, sent.agentId ?? report.agent)
   if (!report.isDone || !sent.ranAs || isStopped) return []
   // Claude Code can have fallen back to another version than the one its call named as it started. A request with no reply leaves an alias here.
-  const { setup: { reg } } = await look($, live)
-  await judge($, live, sent, models.filter(name => !reg.has(name)).at(-1) ?? sent.ranAs, [sent.ranAs, ...models])
+  const { setup } = await look($, live)
+  const { reg } = setup
+  const all = [sent.ranAs, ...models]
+  const last = all.filter(name => !reg.has(name)).at(-1) ?? sent.ranAs
+  // The mod can send again what goes on record, so that is the name the provider took and not the one it answered with. An ARN goes by its family.
+  const ranAs = all.find(name => isSame(name, last) || (!reg.family(name) && setup.placed(name) === reg.family(last))) ?? last
+  await judge($, live, sent, ranAs, all)
   return []
 }
 
