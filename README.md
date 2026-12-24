@@ -43,7 +43,7 @@ An agent is a helper Claude starts for a part of the work: a subagent, a teammat
 
 ## What you see
 
-A pane beside the chat draws the models as a ladder, with a mark for each agent on the one it runs on. The figures here are made up:
+A pane beside the chat, or above the prompt in Claude Code's classic renderer, draws the models as a ladder, with a mark for each agent on the one it runs on. The figures here are made up:
 
 ```text
 ▁▃▅▇ Model Router                                          routing on
@@ -74,7 +74,7 @@ A line under each agent call says the same in short. The desktop app and VS Code
 
 ## Requirements
 
-- Claude Code 2.1.355 or later. In a terminal, `claude --version` shows yours and `claude update` updates it. The desktop app has a copy of its own: type `/status` in the Code tab and read the Claude Code row, and update the app if it is older.
+- Claude Code 2.1.355 or later. In a terminal, `claude --version` shows yours and `claude update` updates it. On the `stable` channel or with Homebrew [it takes another step](docs/FAQ.md#what-happens-on-an-older-claude-code). The desktop app has a copy of its own: type `/status` in the Code tab and read the Claude Code row, and update the app if it is older. The VS Code panel has its own copy too, with the version number of the extension: update the extension if it is older.
 - `sh` on your `PATH`. macOS and Linux have it. On Windows, Git for Windows brings it, and [one more step](docs/GUIDE.md#install-update-and-uninstall) may be needed.
 - Node.js 18 or later, only where your organization blocks mods (plugin code that runs inside Claude Code). [Less works there](docs/GUIDE.md#where-mods-are-blocked): your limits hold as an agent starts, but there is no pane and no `/model-router`.
 

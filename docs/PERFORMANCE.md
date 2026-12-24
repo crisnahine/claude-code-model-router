@@ -6,7 +6,7 @@
 
 What Model Router costs in time, disk and context. The times and sizes come from `python3 bench/overhead.py`, which needs Node.js 22.15 or later and Git, calls no model and works in throwaway folders. `--json` prints JSON.
 
-Measured on 2026-12-24 at commit `7082727f`: Apple M3 Pro (11 cores), macOS 27.2.1, Node.js 22.22.3, Claude Code 2.1.357. Each time is the median of 30 runs, and of 200 for the mod's handlers. The one-minute load was 1.9 as it began and 2.2 as it ended.
+Measured on 2026-12-24 at commit `9a4293f9`: Apple M3 Pro (11 cores), macOS 27.2.1, Node.js 22.22.3, Claude Code 2.1.357. Each time is the median of 30 runs, and of 200 for the mod's handlers. The one-minute load was 2.2 as it began and 2.9 as it ended.
 
 None of these is what a person waits in a real session: Claude Code's own part is left out. Nobody has measured that on this version yet.
 
@@ -18,20 +18,22 @@ These are its handlers, timed in Node.js with a stand-in for Claude Code. So the
 
 | Handler | Median, ms |
 | :- | -: |
-| `tool.describe`, for the `Agent` tool, once until a compaction | 0.09 |
-| `prompt.submit`, at a prompt of yours | 0.07 |
-| `agent.spawn`, as an agent starts | 0.5 |
+| `tool.describe`, for the `Agent` tool, once until a compaction | 0.1 |
+| `prompt.submit`, at a prompt of yours | 0.09 |
+| `agent.spawn`, as an agent starts | 0.6 |
 | `turn.step`, at a request of the main conversation | 0.002 |
 | `turn.step`, at a request of an agent under `max_tier` | 0.07 |
 | `tool.call`, at a Read of the main conversation | 0.002 |
-| `tool.call`, at a shell command of an agent | 0.05 |
+| `tool.call`, at a shell command of an agent | 8 |
+
+The last one runs a `git log`, which takes nearly all of its time. The mod's own part is about 0.1 ms.
 
 Claude Code still starts the settings hooks beside the mod. Each sees that the mod runs and ends at once, after about 4 ms. An `Agent` call has four of them.
 
 Three things take longer, and the script doesn't time them:
 
 - The mod waits up to two seconds for Claude Code's settings. A source that misses that is read without waiting from then on.
-- With `verify_gate` on, the result of an agent's shell command waits until the mod knows which files changed. Claude Code runs five Git commands for that, and the mod looks at up to 200 changed files. A command Claude Code marks as read-only skips this, and so does a session where no agent has worked.
+- With `verify_gate` on, the result of an agent's shell command waits until the mod knows which files changed. Claude Code runs five Git commands for that and the mod one more, and the mod looks at up to 200 changed files, code first. A command Claude Code marks as read-only skips this, and so does a session where no agent has worked.
 - Under a limit, the mod asks for the summary itself when an agent it holds to another model runs out of room. That request takes the place of Claude Code's own.
 
 The pane reads the agents once a second, only while it is drawn and an agent works.
@@ -42,21 +44,21 @@ Each settings hook starts `sh` and Node.js, which take 26 ms with nothing to run
 
 | Hook | Cold, ms | Warm, ms |
 | :- | -: | -: |
-| `opened`, at a session's start | 42 | 43 |
-| `compacted`, after a compaction | 47 | 46 |
-| `switched`, at a change of model | 42 | 42 |
-| `prompt`, at each prompt | 50 | 49 |
-| `command`, at a typed command or skill | 46 | 46 |
-| `agent`, before an `Agent` call | 48 | 49 |
-| `skill`, before a `Skill` call | 46 | 45 |
-| `answered`, after an `Agent` call | 45 | 45 |
-| `workflow`, after a `Workflow` call | 45 | 45 |
-| `failed`, after an `Agent` call failed | 42 | 42 |
-| `started`, as an agent starts | 44 | 44 |
-| `stopped`, as an agent stops | 66 | 66 |
-| `stop`, before a turn ends | 45 | 45 |
+| `opened`, at a session's start | 43 | 43 |
+| `compacted`, after a compaction | 48 | 48 |
+| `switched`, at a change of model | 43 | 42 |
+| `prompt`, at each prompt | 50 | 51 |
+| `command`, at a typed command or skill | 50 | 49 |
+| `agent`, before an `Agent` call | 51 | 50 |
+| `skill`, before a `Skill` call | 50 | 50 |
+| `answered`, after an `Agent` call | 47 | 48 |
+| `workflow`, after a `Workflow` call | 48 | 47 |
+| `failed`, after an `Agent` call failed | 43 | 42 |
+| `started`, as an agent starts | 47 | 46 |
+| `stopped`, as an agent stops | 76 | 76 |
+| `stop`, before a turn ends | 48 | 48 |
 
-So an `Agent` call takes 204 ms in all (`agent`, `started`, `stopped`, `answered`), and a turn takes 95 ms more (`prompt`, `stop`). An edit, a read or a shell command starts no hook.
+So an `Agent` call takes 221 ms in all (`agent`, `started`, `stopped`, `answered`), and a turn takes 99 ms more (`prompt`, `stop`). An edit, a read or a shell command starts no hook.
 
 Three hooks read transcripts, so their times grow with those:
 
@@ -66,7 +68,7 @@ Three hooks read transcripts, so their times grow with those:
 
 The script times `stopped` and `prompt` on a transcript of 1 MB, and none of the rest.
 
-Node.js gets 6 seconds to answer. After that `guard.sh` answers in its place for `prompt`, `command`, `agent` and `skill`. Without Node.js, `guard.sh` answers alone. The whole hook then takes 30 to 76 ms, `hook.sh` included.
+Node.js gets 6 seconds to answer. After that `guard.sh` answers in its place for `prompt`, `command`, `agent` and `skill`. Without Node.js, `guard.sh` answers alone. The whole hook then takes 32 to 82 ms, `hook.sh` included.
 
 ## On disk
 
@@ -93,12 +95,12 @@ Every session reads the first three, whether it starts an agent or not. They sta
 | The plugin's five agents: names, descriptions and tools | with the list of agents | 918 |
 | The [guide](GLOSSARY.md#the-plugin) for choosing a model | in the `Agent` tool's description. Without the mod, as a note at the first prompt and after a compaction | 1,080, or 996 to 1,112 under `max_tier` |
 | The line on scripts | in the `Workflow` tool's description (mod only) | 103 |
-| Start note, read by the agent | as an agent starts | 760 for `general-purpose` (183 with `verify_gate` off), 183 for `Explore` and `Plan`, 81 for others, none for the plugin's own |
+| Start note, read by the agent | as an agent starts | 772 for `general-purpose` (183 with `verify_gate` off), 183 for `Explore` and `Plan`, 81 for others, none for the plugin's own |
 | Ask for a check | once for each batch of code an agent changed and nothing checked, before the turn ends | 522 |
-| No check has passed | once for each batch, beside the agent's report | 135 |
-| Files an agent's shell changed | beside the report | about 230 and the names, eight at most |
+| No check has passed | once for each batch, beside the agent's report | 161 |
+| Files an agent's shell changed | beside the report | about 220 and the names, eight at most |
 | Delegation note (mod only) | once in a conversation, with `delegation` at `on`, in a [long turn](ARCHITECTURE.md#what-claude-is-told) | 881 |
 | The guide once it changed | at the next prompt after `/model`, a new limit, or `/model-router on` or `off` | 1,238, or 1,270 under `max_tier: opus`, or 168 where none holds any more |
-| `/model-router:route` | when you type it | 5,870, and 2,279 of policy |
+| `/model-router:route` | when you type it | 6,051, and 2,279 of policy |
 
 The guide isn't there [where Claude has nothing to choose](ARCHITECTURE.md#what-claude-is-told), as in a session on Haiku. With `routing_mode` at `off`, Claude reads only the list of agents, and `/model-router:route` when you type it.

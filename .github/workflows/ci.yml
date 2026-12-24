@@ -25,6 +25,7 @@ concurrency:
 env:
   SUPPORTED: "2.1.357"  # the newest Claude Code, which this version is checked against (compat/baseline.json)
   OLDEST: "2.1.355"  # the oldest one it loads in, which the newest desktop app brings (engines in plugin.json)
+  MODEL_ROUTER_TEST_SLOWDOWN: "3"  # GitHub's machines are slower than a developer's, and share their cores
 
 jobs:
   version:

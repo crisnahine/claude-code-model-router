@@ -40,7 +40,7 @@ What the project's own words mean, as these pages use them.
 
 **Mod**: plugin code that runs inside Claude Code. Model Router's mod does the whole job where Claude Code loads it.
 
-**Model health**: what earlier runs showed of each model: whether it was available, and whether Claude Code ran another one in its place.
+**Model health**: what earlier runs showed of each model on the server they ran on: whether it was available, and whether Claude Code ran another one in its place.
 
 **Override file**: `model-router.json`, in your `~/.claude` folder or in a project's `.claude` folder. It changes models, levels and rules. A project's `model-router.json` can only raise a call.
 
@@ -58,7 +58,7 @@ What the project's own words mean, as these pages use them.
 
 **Role agent**: one of the plugin's five agents: `scout`, `verifier`, `implementer`, `architect` and `reviewer`. Each has its own model.
 
-**Routed around**, or resting: left out for a day, because two calls in a row failed on a model that isn't available to you, or Claude Code twice ran another one in its place. An overload doesn't count.
+**Routed around**, or resting: left out for a day, because two calls in a row failed on a model that isn't available to you, or Claude Code twice ran another one in its place. An overload doesn't count, and the model your conversation runs on is never left out.
 
 **Rule**: an override file's entry for one agent: a `model`, a `level`, or `route: false` to leave the agent alone.
 
@@ -82,7 +82,7 @@ What the project's own words mean, as these pages use them.
 
 **Unchecked work**: code an agent changed that no test, type check, linter or review has covered since.
 
-**Unnamed call**: a call that names no model. It runs on the model in the agent's file, else on `CLAUDE_CODE_SUBAGENT_MODEL`, else on its conversation's. The built-in Explore goes to Haiku, and your `unnamed` setting can put a call on a cheaper model.
+**Unnamed call**: a call that names no model. It runs on the model in the agent's file, else on `CLAUDE_CODE_SUBAGENT_MODEL`, else on its conversation's. The variable leaves out the built-in Explore, which goes to Haiku, and Plan. Your `unnamed` setting can put a call on a cheaper model.
 
 **Usable**: inside the limits, open in your model lists (`availableModels` and `deniedModels`), and not routed around.
 

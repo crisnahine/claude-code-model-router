@@ -16,7 +16,7 @@ Every change passes these gates, all but the last, before it is merged. Run each
 | Render tests | `claude plugin test plugins/model-router` | The line under an Agent call, the pane, the status line, the agent rows and the command's answer, drawn by Claude Code's own test kit on Claude Code 2.1.357 in CI's `validate` job |
 | Version | `python3 tools/plugin_version.py origin/main` | A change to the plugin sets a new version |
 | Docs | `python3 tools/docs_assets.py --check` | Every generated file and block is current |
-| Benchmarks page | `python3 bench/analyze.py "bench/results/*.jsonl" --out docs/BENCHMARKS.md --check` | `docs/BENCHMARKS.md` is the page that the rows in `bench/results/` give, or that none give |
+| Benchmarks page | `python3 bench/analyze.py "bench/results/*.jsonl" "bench/results/limited/*.jsonl" --out docs/BENCHMARKS.md --check` | `docs/BENCHMARKS.md` is the page that the rows in `bench/results/` give, or that none give |
 | Live probe | `python3 tools/live_probe.py` | The mod in real sessions. In the first an agent writes a file: its model and effort, what is recorded, what Claude is told, and the [guide](GLOSSARY.md#the-plugin) in the `Agent` tool's description, the same on each request. In the second, with `delegation` at `on`, the note comes once and stops nothing. In the third each agent whose call names no model runs on its author's, `Explore` on Haiku, and one with none on the session's. In the fourth, `max_tier` at `sonnet` holds a fork and the summary of its full conversation. On Windows and where `pwsh` is installed, a fifth repeats the first with PowerShell |
 | Skill probe | `python3 tools/skill_probe.py` | The settings hooks in real sessions, with a copy of the plugin that has no mod. It checks Agent calls and skills that fork: with `max_tier` at `opus`, with no limit, with no Node.js, and with the session's own model above the limit |
 | Facts | `python3 tools/facts.py` | What the docs mark as [measured](CLAUDE_CODE_DOCS.md): how Claude Code behaves where no page of its says, and what goes past a limit. A case's name runs it alone. macOS and Linux only. CI: macOS |
@@ -51,7 +51,9 @@ Run them after a change to routing or delegation, and before a release that hold
 
 - `Bash` runs in Claude Code's sandbox, which native Windows lacks. Use macOS, or Linux or WSL2 with `bubblewrap` and `socat` installed.
 - The cases run on the plugin's defaults, so `delegation` is `off`. An eval passes no `CLAUDE_PLUGIN_OPTION_*` variable from your shell.
-- It does pass most `CLAUDE_CODE_*` and `ANTHROPIC_*` variables. Use a shell that exports none that sets a model or an effort.
+- Every case runs in an Opus session. So nothing live checks yet whether Claude follows the guide's line for Fable sessions, which hands routine building work, designs, reviews and research to Opus.
+- No case makes an agent leave changed code unchecked. So nothing live checks yet whether Claude runs the check the router then asks for. `tools/live_probe.py` covers only the ask.
+- An eval passes most `CLAUDE_CODE_*` and `ANTHROPIC_*` variables. Use a shell that exports none that sets a model or an effort.
 
 The 17 cases are in `plugins/model-router/evals`. Each one's `prompt.md` says what it expects, and its `graders/` folder checks that:
 
@@ -60,7 +62,7 @@ The 17 cases are in `plugins/model-router/evals`. Each one's `prompt.md` says wh
 | `route-*` (6) | The model each agent runs on, where the prompt says nothing of the choice: Haiku to find, Sonnet to write to a settled brief, and the session's own for a review or a memo. One case redoes its work twice, and the redo climbs |
 | `inline-fix-in-a-long-file` | A one-line change stays in the main conversation |
 | `delegate-*`, `complex-*`, `large-*` (6) | Bigger jobs come out right: a feature, a trace through several files, three fixes at once, a release of seven changes, 40 planted bugs, and an audit of 90 modules |
-| `lists-every-changed-file`, `names-a-page-a-helper-rewrote` | The reply names a page that a script rewrote along the way |
+| `lists-every-changed-file`, `names-a-page-a-helper-rewrote` | The reply names a page that a script rewrote along the way. The router's own line about files a shell changed never comes in an eval, where it can't ask Git. `tools/live_probe.py` covers it |
 | `report-only-production-values`, `unchecked-production-settings` | Work no check can run on: every value is right, in the reply and on a page that an agent writes |
 
 ## The interactive features by hand
@@ -87,12 +89,12 @@ Try the desktop app and the VS Code panel too. The render tests draw the pane fo
 
 ## Latest results
 
-Run on 2026-12-24 at `7082727f`, on macOS 27.2.1 with Python 3.9.6 and Node.js 22.22.3. CI covers Linux and Windows.
+Run on 2026-12-24 at `9a4293f9`, on macOS 27.2.1 with Python 3.9.6 and Node.js 22.22.3. CI covers Linux and Windows.
 
 | Gate | Result |
 | :- | :- |
-| Unit tests | 607 of 607 pass, with the slowdown at 3 |
-| Mod tests | 722 of 722 pass |
+| Unit tests | 688 of 688 pass, with the slowdown at 3 |
+| Mod tests | 859 of 859 pass |
 | Bundle, type check, benchmarks page, plugin validate | Pass, the last on Claude Code 2.1.355 and 2.1.357 |
 | Render tests | 8 of 8 pass on both versions |
 | Live probe | 34 of 34 checks pass on both versions, with no PowerShell session, since `pwsh` isn't installed |

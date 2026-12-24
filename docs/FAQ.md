@@ -24,7 +24,7 @@ No. Claude decides that, and in many sessions it starts none. Then the plugin on
 
 ## Does it save money?
 
-We don't know yet: 0.3.0 [isn't measured](BENCHMARKS.md). The plugin is free, and the agents Claude starts bill to your plan or API account as usual. A turn that ends with [unchecked code](GUIDE.md#the-check-before-a-turn-ends) costs one more turn. To keep agents off costly models, set `max_tier`.
+We don't know yet: 0.3.0 [isn't measured](BENCHMARKS.md). The plugin is free, and the agents Claude starts bill to your plan or API account as usual. A turn that ends with [unchecked code](GUIDE.md#the-check-before-a-turn-ends) costs a check and one more answer. To keep agents off costly models, set `max_tier`.
 
 ## Can I trust work a cheaper model did?
 
@@ -52,7 +52,7 @@ The plugin then runs from settings hooks, which need Node.js 18 or later. The gu
 
 ## What happens on an older Claude Code?
 
-Versions 2.1.323 to 2.1.354 refuse to load the plugin from its GitHub marketplace. Older ones don't check, and the plugin isn't supported there. Run `claude update` first. The `stable` update channel is about a week behind, and `claude install latest` leaves it. With Homebrew, use the `claude-code@latest` cask.
+Versions 2.1.323 to 2.1.354 refuse to load the plugin from its GitHub marketplace. Versions before 2.1.271 can't load it either, and say that its manifest is invalid. The ones between load it without a check, and it isn't supported there. Run `claude update` first. The `stable` update channel is about a week behind, and `claude install latest` leaves it. With Homebrew, use the `claude-code@latest` cask.
 
 ## How do I turn it off?
 

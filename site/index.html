@@ -120,6 +120,7 @@ code { font: 0.88em var(--mono); background: var(--faint); padding: 0.1em 0.35em
 .wrap { max-width: 1120px; margin: 0 auto; padding: 0 16px; }
 .skip { position: absolute; left: -999px; }
 .skip:focus { left: 16px; top: 16px; background: var(--card); padding: 8px 12px; z-index: 10; }
+.spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 header.top { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
 header.top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 64px; }
@@ -169,6 +170,8 @@ figcaption { color: var(--muted); font-size: 16px; max-width: 46em; }
 .steps { display: grid; gap: 40px; }
 .figure a { display: block; }
 .figure img { width: 100%; }
+/* A phone scrolls a diagram sideways, since its words would be too small to read at the width of the screen. */
+@media (max-width: 600px) { .steps { grid-template-columns: minmax(0, 1fr); } .figure { overflow-x: auto; } .figure img { width: 920px; max-width: none; } }
 .notes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px 32px; }
 .notes p { margin: 0; color: var(--muted); font-size: 16px; }
 @media (max-width: 900px) { .notes { grid-template-columns: 1fr; } }
@@ -205,15 +208,15 @@ figcaption { color: var(--muted); font-size: 16px; max-width: 46em; }
   .term .small { display: block; }
   .term .chat { padding: 14px 12px; }
   .term .pane { padding: 14px 1ch 14px 0; }
-  .term .foot > div { padding: 8px 12px; }
+  .term .foot > div { padding: 8px 0 8px 1ch; }
 }
 pre { background: var(--code-bg); color: var(--code-ink); padding: 16px 18px; border-radius: 14px; overflow-x: auto; font: 14px/1.6 var(--mono); }
 pre code { background: none; padding: 0; color: inherit; }
 .faq details { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 0 20px; margin: 0 0 10px; }
 .faq summary { cursor: pointer; list-style: none; padding: 18px 28px 18px 0; position: relative; }
 .faq summary::-webkit-details-marker { display: none; }
-.faq summary::after { content: "+"; position: absolute; right: 0; top: 14px; font: 600 22px var(--mono); color: var(--route); }
-.faq details[open] summary::after { content: "\2212"; }
+.faq summary::after { content: "+"; content: "+" / ""; position: absolute; right: 0; top: 14px; font: 600 22px var(--mono); color: var(--route); }
+.faq details[open] summary::after { content: "\2212"; content: "\2212" / ""; }
 .faq summary h3 { display: inline; font-size: 18px; }
 .faq p { margin: 0 0 18px; color: var(--muted); }
 footer { padding: 40px 0 56px; color: var(--muted); font-size: 15px; border-top: 1px solid var(--line); }
@@ -249,6 +252,7 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; padd
     <div class="install">
       <code id="cmd">/plugin install model-router --marketplace crisnahine/claude-code-model-router</code>
       <button type="button" id="copy" aria-label="Copy the install command">Copy</button>
+      <span class="spoken" role="status" id="copied"></span>
     </div>
     <div class="cta">
       <a class="btn primary" href="https://github.com/crisnahine/claude-code-model-router">View on GitHub</a>
@@ -268,7 +272,7 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; padd
     <h2>What do you see?</h2>
     <p class="intro">Which model each agent ran on, why, for how long and at what cost. The drawings are for you alone: Claude doesn't read them, and they cost no tokens.</p>
     <figure>
-<!-- The plugin's own drawing (hooks/view) of sample data, as it stands in a terminal: the pane at 62 columns, and at 44 for a phone. -->
+<!-- What hooks/view draws of sample data in a terminal: the pane at 62 columns, and at 44 for a phone. tests/mod/view.test.ts compares the two, so change them together. -->
 <div class="term" role="img" aria-label="A Claude Code session on Opus at medium effort with six agents. A line under each agent call names its model and why, such as Haiku, from Opus: it only finds and reads, medium effort, 21 seconds, $0.004. The pane shows the models as a ladder of Fable, Opus, Sonnet and Haiku, with a mark for each agent: two on Opus, three on Sonnet, one on Haiku, and none on Fable. Below it each agent has its state, time and cost. The status line says: routing on, 2 working, 4 done, $0.765 estimated.">
 <div class="chat">
 <div class="ask"><span class="d">❯</span> Retry failed webhook deliveries, and fix the flaky test.</div>
@@ -281,7 +285,7 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; padd
 <div class="call wide"><div><span class="g"><i class="c">●</i></span> <b>Agent</b>(review the retry design)</div>
 <div class="said"><span class="o"><i class="k3"></i> Opus 5.6</span><span class="d"> · its conversation's model · medium effort · 4m 23s · $0.412 est.</span></div></div>
 <div class="call"><div><span class="d"><i class="c">●</i></span> <b>Agent</b>(Redo: fix the flaky webhook test)</div>
-<div class="said"><span class="o"><i class="k3"></i> Opus 5.6</span><span class="d"> · a second try, one step up · medium effort</span></div></div>
+<div class="said"><span class="o"><i class="k3"></i> Opus 5.6</span><span class="d"> · a second try, its conversation's model · medium effort</span></div></div>
 <div class="call wide"><div><span class="d"><i class="c">●</i></span> <b>Agent</b>(update the API docs)</div>
 <div class="said"><span class="s"><i class="k2"></i> Sonnet 5.6</span><span class="d"> · Claude picked it · medium effort</span></div></div>
 </div>
@@ -289,29 +293,30 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; padd
 <div>  <span class="h"><i class="k1"></i></span><span class="s"><i class="k2"></i></span><span class="o"><i class="k3"></i></span><span class="f"><i class="k4"></i></span> <span class="b">Model Router</span>                              <span class="d">routing on</span></div>
 <div>  <span class="d">This session: </span><span class="o"><i class="k3"></i> Opus 5.6</span><span class="d">, medium effort</span></div>
 <div> </div>
-<div>  <span class="f"><i class="k4"></i> Fable   </span><span class="q"><i class="n" style="width:36ch"></i></span>   <span class="d">        </span></div>
+<div>  <span class="f"><i class="k4"></i> Fable   </span><span class="q"><i class="n" style="width:36ch"></i></span></div>
 <div>  <span class="o"><i class="k3"></i> Opus    </span><span class="q"><i class="n" style="width:3ch"></i></span><span class="w"><i class="n t"></i></span><span class="q"><i class="n" style="width:11ch"></i></span><span class="o b"><i class="c">✓</i></span><span class="q"><i class="n" style="width:2ch"></i></span><span class="o"><i class="n m" style="width:1ch"></i></span><span class="o b"><i class="c">●</i></span><span class="q"><i class="n" style="width:16ch"></i></span>  2<span class="d">  $0.548</span></div>
 <div>  <span class="s"><i class="k2"></i> Sonnet  </span><span class="q"><i class="n" style="width:3ch"></i></span><span class="w"><i class="v"></i></span><span class="q"><i class="n" style="width:3ch"></i></span><span class="s b"><i class="c">✓</i></span><span class="q"><i class="n" style="width:3ch"></i></span><span class="s b"><i class="c">✓</i></span><span class="q"><i class="n" style="width:10ch"></i></span><span class="s"><i class="n m" style="width:1ch"></i></span><span class="s b"><i class="c">●</i></span><span class="q"><i class="n" style="width:12ch"></i></span>  3<span class="d">  $0.213</span></div>
 <div>  <span class="h"><i class="k1"></i> Haiku   </span><span class="q"><i class="n" style="width:3ch"></i></span><span class="h b"><i class="c">✓</i></span><span class="q"><i class="n" style="width:32ch"></i></span>  1<span class="d">  $0.004</span></div>
 <div> </div>
 <div>  <span class="b">2 working</span><span class="d"> · 4 done</span>                            <span class="b">$0.765</span><span class="d"> est.</span></div>
 <div> </div>
-<div>  <span class="s"><i class="c">●</i> </span><span class="b">update the API docs</span>                   <span class="d">    41s</span>    $0.034</div>
+<div>  <span class="s"><i class="c">●</i></span> <span class="b">update the API docs</span>                   <span class="d">    41s</span>    $0.034</div>
 <div>    <span class="s"><i class="k2"></i> Sonnet 5.6</span><span class="d"> · Claude picked it · medium effort</span></div>
 <div> </div>
-<div>  <span class="o"><i class="c">●</i> </span><span class="b">Redo: fix the flaky webhook test</span>      <span class="d"> 1m 12s</span>    $0.136</div>
-<div>    <span class="o"><i class="k3"></i> Opus 5.6</span><span class="d"> · a second try, one step up · medium effort</span></div>
+<div>  <span class="o"><i class="c">●</i></span> <span class="b">Redo: fix the flaky webhook test</span>      <span class="d"> 1m 12s</span>    $0.136</div>
+<div>    <span class="o"><i class="k3"></i> Opus 5.6</span><span class="d"> · a second try, its conversation's model ·</span></div>
+<div>    <span class="d">medium effort</span></div>
 <div> </div>
-<div>  <span class="o"><i class="c">✓</i> </span><span class="b">review the retry design</span>               <span class="d"> 4m 23s</span>    $0.412</div>
+<div>  <span class="o"><i class="c">✓</i></span> <span class="b">review the retry design</span>               <span class="d"> 4m 23s</span>    $0.412</div>
 <div>    <span class="o"><i class="k3"></i> Opus 5.6</span><span class="d"> · its conversation's model · medium effort</span></div>
 <div> </div>
-<div>  <span class="s"><i class="c">✓</i> </span><span class="b">fix the flaky webhook test</span>            <span class="d"> 1m 37s</span>    $0.061</div>
+<div>  <span class="s"><i class="c">✓</i></span> <span class="b">fix the flaky webhook test</span>            <span class="d"> 1m 37s</span>    $0.061</div>
 <div>    <span class="s"><i class="k2"></i> Sonnet 5.6</span><span class="d"> · Claude picked it · medium effort</span></div>
 <div> </div>
-<div>  <span class="s"><i class="c">✓</i> </span><span class="b">write the retry helper</span>                <span class="d">  3m 4s</span>    $0.118</div>
+<div>  <span class="s"><i class="c">✓</i></span> <span class="b">write the retry helper</span>                <span class="d">  3m 4s</span>    $0.118</div>
 <div>    <span class="s"><i class="k2"></i> Sonnet 5.6</span><span class="d"> · Claude picked it · medium effort</span></div>
 <div> </div>
-<div>  <span class="h"><i class="c">✓</i> </span><span class="b">find every webhook caller</span>             <span class="d">    21s</span>    $0.004</div>
+<div>  <span class="h"><i class="c">✓</i></span> <span class="b">find every webhook caller</span>             <span class="d">    21s</span>    $0.004</div>
 <div>    <span class="h"><i class="k1"></i> Haiku 5.5</span><span class="d"> · from </span><span class="o">Opus</span><span class="d">: it only finds and reads ·</span></div>
 <div>    <span class="d">medium effort</span></div>
 <div> </div>
@@ -323,49 +328,48 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; padd
 <div>  <span class="h"><i class="k1"></i></span><span class="s"><i class="k2"></i></span><span class="o"><i class="k3"></i></span><span class="f"><i class="k4"></i></span> <span class="b">Model Router</span>            <span class="d">routing on</span></div>
 <div>  <span class="d">This session: </span><span class="o"><i class="k3"></i> Opus 5.6</span><span class="d">, medium effort</span></div>
 <div> </div>
-<div>  <span class="f"><i class="k4"></i> Fable   </span><span class="q"><i class="n" style="width:26ch"></i></span>   </div>
+<div>  <span class="f"><i class="k4"></i> Fable   </span><span class="q"><i class="n" style="width:26ch"></i></span></div>
 <div>  <span class="o"><i class="k3"></i> Opus    </span><span class="q"><i class="n" style="width:3ch"></i></span><span class="w"><i class="n t"></i></span><span class="q"><i class="n" style="width:11ch"></i></span><span class="o b"><i class="c">✓</i></span><span class="q"><i class="n" style="width:2ch"></i></span><span class="o"><i class="n m" style="width:1ch"></i></span><span class="o b"><i class="c">●</i></span><span class="q"><i class="n" style="width:6ch"></i></span>  2</div>
 <div>  <span class="s"><i class="k2"></i> Sonnet  </span><span class="q"><i class="n" style="width:3ch"></i></span><span class="w"><i class="v"></i></span><span class="q"><i class="n" style="width:3ch"></i></span><span class="s b"><i class="c">✓</i></span><span class="q"><i class="n" style="width:3ch"></i></span><span class="s b"><i class="c">✓</i></span><span class="q"><i class="n" style="width:10ch"></i></span><span class="s"><i class="n m" style="width:1ch"></i></span><span class="s b"><i class="c">●</i></span><span class="q"><i class="n" style="width:2ch"></i></span>  3</div>
 <div>  <span class="h"><i class="k1"></i> Haiku   </span><span class="q"><i class="n" style="width:3ch"></i></span><span class="h b"><i class="c">✓</i></span><span class="q"><i class="n" style="width:22ch"></i></span>  1</div>
 <div> </div>
 <div>  <span class="b">2 working</span><span class="d"> · 4 done</span>          <span class="b">$0.765</span><span class="d"> est.</span></div>
 <div> </div>
-<div>  <span class="s"><i class="c">●</i> </span><span class="b">update the API docs</span>       <span class="d">41s</span>  $0.034</div>
+<div>  <span class="s"><i class="c">●</i></span> <span class="b">update the API docs</span></div>
 <div>    <span class="s"><i class="k2"></i> Sonnet 5.6</span><span class="d"> · Claude picked it ·</span></div>
-<div>    <span class="d">medium effort</span></div>
+<div>    <span class="d">medium effort · 41s · $0.034</span></div>
 <div> </div>
-<div>  <span class="o"><i class="c">●</i> </span><span class="b">Redo: fix the flaky</span>    <span class="d">1m 12s</span>  $0.136</div>
-<div>    <span class="b">webhook test</span></div>
-<div>    <span class="o"><i class="k3"></i> Opus 5.6</span><span class="d"> · a second try, one step</span></div>
-<div>    <span class="d">up · medium effort</span></div>
+<div>  <span class="o"><i class="c">●</i></span> <span class="b">Redo: fix the flaky webhook test</span></div>
+<div>    <span class="o"><i class="k3"></i> Opus 5.6</span><span class="d"> · a second try, its</span></div>
+<div>    <span class="d">conversation's model ·</span></div>
+<div>    <span class="d">medium effort · 1m 12s · $0.136</span></div>
 <div> </div>
-<div>  <span class="o"><i class="c">✓</i> </span><span class="b">review the retry</span>       <span class="d">4m 23s</span>  $0.412</div>
-<div>    <span class="b">design</span></div>
+<div>  <span class="o"><i class="c">✓</i></span> <span class="b">review the retry design</span></div>
 <div>    <span class="o"><i class="k3"></i> Opus 5.6</span><span class="d"> · its conversation's</span></div>
-<div>    <span class="d">model · medium effort</span></div>
+<div>    <span class="d">model · medium effort · 4m 23s ·</span></div>
+<div>    <span class="d">$0.412</span></div>
 <div> </div>
-<div>  <span class="s"><i class="c">✓</i> </span><span class="b">fix the flaky webhook</span>  <span class="d">1m 37s</span>  $0.061</div>
-<div>    <span class="b">test</span></div>
+<div>  <span class="s"><i class="c">✓</i></span> <span class="b">fix the flaky webhook test</span></div>
 <div>    <span class="s"><i class="k2"></i> Sonnet 5.6</span><span class="d"> · Claude picked it ·</span></div>
-<div>    <span class="d">medium effort</span></div>
+<div>    <span class="d">medium effort · 1m 37s · $0.061</span></div>
 <div> </div>
-<div>  <span class="s"><i class="c">✓</i> </span><span class="b">write the retry helper</span>  <span class="d">3m 4s</span>  $0.118</div>
+<div>  <span class="s"><i class="c">✓</i></span> <span class="b">write the retry helper</span></div>
 <div>    <span class="s"><i class="k2"></i> Sonnet 5.6</span><span class="d"> · Claude picked it ·</span></div>
-<div>    <span class="d">medium effort</span></div>
+<div>    <span class="d">medium effort · 3m 4s · $0.118</span></div>
 <div> </div>
-<div>  <span class="h"><i class="c">✓</i> </span><span class="b">find every webhook</span>        <span class="d">21s</span>  $0.004</div>
-<div>    <span class="b">caller</span></div>
+<div>  <span class="h"><i class="c">✓</i></span> <span class="b">find every webhook caller</span></div>
 <div>    <span class="h"><i class="k1"></i> Haiku 5.5</span><span class="d"> · from </span><span class="o">Opus</span><span class="d">: it only</span></div>
-<div>    <span class="d">finds and reads · medium effort</span></div>
+<div>    <span class="d">finds and reads · medium effort ·</span></div>
+<div>    <span class="d">21s · $0.004</span></div>
 <div> </div>
 <div>  <span class="d">Costs are Claude Code's own estimates.</span></div>
 <div> </div>
 <div>  [ turn routing off ]   [ close ]</div>
 </div>
 <div class="foot"><div><span class="d">❯</span></div>
-<div class="status"><span class="h"><i class="k1"></i></span><span class="s"><i class="k2"></i></span><span class="o"><i class="k3"></i></span><span class="f"><i class="k4"></i></span> <span class="d">routing on · </span><span class="b">2 working</span><span class="d"> · 4 done · $0.765 est.</span></div></div>
+<div class="status"><span class="h"><i class="k1"></i></span><span class="s"><i class="k2"></i></span><span class="o"><i class="k3"></i></span><span class="f"><i class="k4"></i></span> <span class="d">routing on · </span><span class="b">2 working</span><span class="d"><span class="wide"> · 4 done</span> · $0.765 est.</span></div></div>
 </div>
-      <figcaption>A session on Opus with six agents, drawn by the plugin from sample data. The marks: ●&nbsp;working, ✓&nbsp;done, ✗&nbsp;failed, ■&nbsp;stopped, ○&nbsp;waiting, or its end isn't known. Costs are Claude Code's own estimates, not your bill.</figcaption>
+      <figcaption>A session on Opus with six agents, as the plugin draws it from sample data. The marks: ●&nbsp;working, ✓&nbsp;done, ✗&nbsp;failed, ■&nbsp;stopped, ○&nbsp;waiting, or its end isn't known. Costs are Claude Code's own estimates, not your bill.</figcaption>
     </figure>
     <div class="notes">
       <div><h3>The line under each call</h3><p>The model, the reason, the effort, and once the agent has run, its time and cost. "from Opus" means the call would have run on Opus without the router, or that the agent was moved off Opus after the call. With routing off there is no line.</p></div>
@@ -417,11 +421,11 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; padd
         <figcaption>The guide Claude reads. Being small is no reason to give work to a weaker model.</figcaption>
       </figure>
       <figure>
-        <div class="figure"><a href="assets/redo-escalation.svg"><img src="assets/redo-escalation.svg" width="920" height="336" loading="lazy" alt="A call runs on the model that fits its work, for example Sonnet at medium effort. When its result falls short, Claude marks a redo by starting the call's description with Redo. The redo runs on the conversation's own model, here Opus at medium. When that falls short too, the next redo runs the same model one effort step up, Opus at high. From high, a redo goes to the next stronger model that max_tier allows, else one more effort step."></a></div>
+        <div class="figure"><a href="assets/redo-escalation.svg"><img src="assets/redo-escalation.svg" width="920" height="336" loading="lazy" alt="A call runs on the model that fits its work, for example Sonnet at medium effort. When its result falls short, Claude marks a redo by starting the call's description with Redo. The redo runs on the conversation's own model, here Opus at medium. When that falls short too, the next redo runs the same model one effort step up, Opus at high. From high, a redo goes to the next stronger model where a max_tier you set allows one, else one more effort step."></a></div>
         <figcaption>A redo, in an Opus session at <code>medium</code>. It climbs from the last run of the same agent and description that answered in the past 30 minutes. It stays inside your limits, and a workflow stage is never redone.</figcaption>
       </figure>
       <figure>
-        <div class="figure"><a href="assets/precedence.svg"><img src="assets/precedence.svg" width="920" height="520" loading="lazy" alt="Strongest first: CLAUDE_CODE_SUBAGENT_MODEL_FORCE, then your own words for a call that names the model you asked for, then your rule for the agent in model-router.json, then the model the call or the agent's file names, the stronger one when both do, then CLAUDE_CODE_SUBAGENT_MODEL, then the conversation's own model, or Haiku for the built-in Explore. For all but CLAUDE_CODE_SUBAGENT_MODEL_FORCE, the winner must be inside max_tier, no weaker than min_tier and allowed by your settings, else the next usable model up runs, as far as your session's own, or the strongest one under it. A project's rule can only raise a call. A redo that names no stronger model climbs past the last four. CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL, when it is set, decides the model of every workflow agent. The effort is Claude Code's own for the model, and the router sets one only on a redo and by what model-router.json says."></a></div>
+        <div class="figure"><a href="assets/precedence.svg"><img src="assets/precedence.svg" width="920" height="520" loading="lazy" alt="Strongest first: CLAUDE_CODE_SUBAGENT_MODEL_FORCE, then your own words for a call that names the model you asked for, then your rule for the agent in model-router.json, then the model the call or the agent's file names, the stronger one when both do, then CLAUDE_CODE_SUBAGENT_MODEL, which leaves out the built-in Explore and Plan, then the conversation's own model, or Haiku for Explore. An agent that CLAUDE_CODE_SUBAGENT_MODEL_FORCE puts on a model outside max_tier and min_tier is refused, unless your organization's managed settings set it. Any other winner must be inside max_tier, no weaker than min_tier and allowed by your settings, else the next usable model up runs, as far as your session's own, or the strongest one under it. A project's rule can only raise a call. A redo that names no stronger model climbs past the last four. CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL, when it is set, decides the model of every workflow agent. The effort is Claude Code's own for the model, and the router sets one only on a redo and by what model-router.json says."></a></div>
         <figcaption>Who decides, strongest first. An agent that <code>CLAUDE_CODE_SUBAGENT_MODEL_FORCE</code> would run outside your limits is refused, unless your organization's managed settings set the variable.</figcaption>
       </figure>
     </div>
@@ -453,7 +457,7 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; padd
     <p class="intro">Run this in Claude Code, in a terminal or in VS Code. It installs the plugin for you in every project, and nothing needs setting first. The guide says how to <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#install-update-and-uninstall">install it in the desktop app</a>.</p>
 <pre><code>/plugin install model-router --marketplace crisnahine/claude-code-model-router</code></pre>
     <p>If you paste it, press <code>y</code> to add the marketplace, then Enter on <b>Install for you</b>. If you type it out, it installs at once and asks nothing first.</p>
-    <p>You need Claude Code 2.1.355 or later and <code>sh</code>, which macOS and Linux have. <code>claude --version</code> shows the version in a terminal. The desktop app has a copy of its own: type <code>/status</code> in the Code tab. On Windows, <code>sh</code> comes with Git for Windows, but its recommended setup leaves <code>C:\Program Files\Git\bin</code> off the <code>PATH</code>. Node.js 18 or later is needed only where your organization <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#where-mods-are-blocked">blocks mods</a>. Without it nothing is routed there, only your limits hold, and your first prompt says so. Model Router supports the newest Claude Code of each app: 2.1.357 in the terminal and VS Code, and 2.1.355 in the desktop app, when this version's checks began.</p>
+    <p>You need Claude Code 2.1.355 or later and <code>sh</code>, which macOS and Linux have. <code>claude --version</code> shows the version in a terminal. The desktop app has a copy of its own: type <code>/status</code> in the Code tab. The VS Code panel has its own too, with the version number of the extension. On Windows, <code>sh</code> comes with Git for Windows, but its recommended setup leaves <code>C:\Program Files\Git\bin</code> off the <code>PATH</code>. Node.js 18 or later is needed only where your organization <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#where-mods-are-blocked">blocks mods</a>. Without it nothing is routed there, only your limits hold, and your first prompt says so. Model Router supports the newest Claude Code of each app: 2.1.357 in the terminal and VS Code, and 2.1.355 in the desktop app, when this version's checks began.</p>
     <p>Then run <code>/model-router</code> to see that routing is on. To change something, open <code>/config</code> and type the option's name in the search there: <code>max_tier</code> set to <code>sonnet</code> keeps agents off costly models, and <code>min_tier</code> set to <code>sonnet</code> keeps them off Haiku. The guide lists <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#configuration">every setting by task</a>.</p>
   </div>
 </section>
@@ -467,14 +471,14 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; padd
 <details><summary><h3>Does it pick the model, or does Claude?</h3></summary><p>Claude does, since Claude knows the work. The plugin gives it a short guide: Haiku to find things and run checks, Sonnet to write one well-scoped thing to a clear brief, and no model for the rest, which then runs on your session's own. The plugin never reads the brief to decide. It moves one agent by itself: the built-in Explore goes to Haiku when its call names no model (<a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#who-decides-the-model">who decides</a>).</p></details>
 <details><summary><h3>Why did an agent run on Sonnet when I wanted Opus?</h3></summary><p>Claude took the work for something a check can test, the agent's own file or a rule names Sonnet, or <code>max_tier</code> caps every agent. The line under the call says which. To get Opus, say so in your prompt, such as "Use opus for the review.", or <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#rules-files">write a rule for the agent</a>.</p></details>
 <details><summary><h3>Does it make Claude start more agents?</h3></summary><p>No. Claude decides that, and in many sessions it starts none. Then the plugin only adds its guide and the descriptions of its five agents to what Claude reads. If you want Claude told once, on long work, what agents are good for, set <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#delegation"><code>delegation</code></a> to <code>on</code>.</p></details>
-<details><summary><h3>Does it save money?</h3></summary><p>We don't know yet: 0.3.0 <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/BENCHMARKS.md">isn't measured</a>. The plugin is free, and the agents Claude starts bill to your plan or API account as usual. A turn that ends with <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#the-check-before-a-turn-ends">unchecked code</a> costs one more turn. To keep agents off costly models, set <code>max_tier</code>.</p></details>
+<details><summary><h3>Does it save money?</h3></summary><p>We don't know yet: 0.3.0 <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/BENCHMARKS.md">isn't measured</a>. The plugin is free, and the agents Claude starts bill to your plan or API account as usual. A turn that ends with <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#the-check-before-a-turn-ends">unchecked code</a> costs a check and one more answer. To keep agents off costly models, set <code>max_tier</code>.</p></details>
 <details><summary><h3>Can I trust work a cheaper model did?</h3></summary><p>Trust the check, since an agent's report is only a claim. When an agent changed code and no check has run on it since, Claude is asked once to run the project's own. A document or an answer brings no such ask, so ask for a review where you want one. To keep agents off Haiku, set <code>min_tier</code> to <code>sonnet</code>.</p></details>
 <details><summary><h3>What happens when an agent gets it wrong?</h3></summary><p>Claude sends the call again, marked as a redo. The new run goes to your session's own model, or gets more effort where it was there already. It stays inside your limits (<a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#redo">redo</a>).</p></details>
 <details><summary><h3>Does it change the main conversation's model?</h3></summary><p>Only when you ask for it. After <code>/model-router check on</code>, a new session on a weak setup brings one question, and your pick there switches the model and the effort (<a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#the-session-check">session check</a>).</p></details>
 <details><summary><h3>Which model versions does it use?</h3></summary><p>It asks for <code>haiku</code>, <code>sonnet</code>, <code>opus</code> or <code>fable</code>, and Claude Code picks the version, so a new one needs no plugin update. On a cloud provider that can be an older one, and you can <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#third-party-providers">set the version yourself</a>.</p></details>
 <details><summary><h3>Does anything leave my machine?</h3></summary><p>The plugin opens no network connection of its own. The guide and its notes go to your model provider with the conversation, like everything Claude reads. The records it keeps stay on your machine. They hold each agent call's short description, but no prompt and no brief (<a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/SECURITY.md#what-it-stores">what it stores</a>).</p></details>
 <details><summary><h3>What if my organization blocks mods?</h3></summary><p>The plugin then runs from settings hooks, which need Node.js 18 or later. The guide, your limits as an agent starts, redos and the check still work. The pane and <code>/model-router</code> don't. Without Node.js only your limits hold (<a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#where-mods-are-blocked">the full comparison</a>).</p></details>
-<details><summary><h3>What happens on an older Claude Code?</h3></summary><p>Versions 2.1.323 to 2.1.354 refuse to load the plugin from its GitHub marketplace. Older ones don't check, and the plugin isn't supported there. Run <code>claude update</code> first. The <code>stable</code> update channel is about a week behind, and <code>claude install latest</code> leaves it. With Homebrew, use the <code>claude-code@latest</code> cask.</p></details>
+<details><summary><h3>What happens on an older Claude Code?</h3></summary><p>Versions 2.1.323 to 2.1.354 refuse to load the plugin from its GitHub marketplace. Versions before 2.1.271 can't load it either, and say that its manifest is invalid. The ones between load it without a check, and it isn't supported there. Run <code>claude update</code> first. The <code>stable</code> update channel is about a week behind, and <code>claude install latest</code> leaves it. With Homebrew, use the <code>claude-code@latest</code> cask.</p></details>
 <details><summary><h3>How do I turn it off?</h3></summary><p>For this session, run <code>/model-router off</code>. For every session, set <code>routing_mode</code> to <code>off</code> in <code>/config</code>. Your limits and the checks stop too. To unload or remove the plugin, see <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#install-update-and-uninstall">install, update and uninstall</a>.</p></details>
 <!-- End of FAQ. -->
   </div>
@@ -496,9 +500,11 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; padd
 <script>
 document.getElementById("copy").addEventListener("click", function () {
   var button = this, text = document.getElementById("cmd").textContent;
+  var spoken = document.getElementById("copied");
   var done = function (label) {
     button.textContent = label;
-    setTimeout(function () { button.textContent = "Copy"; }, 1600);
+    spoken.textContent = label === "Copied" ? label : "Not copied. The command is selected.";
+    setTimeout(function () { button.textContent = "Copy"; spoken.textContent = ""; }, 1600);
   };
   (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () {
     done("Copied");

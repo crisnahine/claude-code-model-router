@@ -1,6 +1,6 @@
 {
   "name": "claude-code-model-router",
-  "description": "Marketplace for Model Router, a plugin for Claude Code that runs each agent on the model its work needs, inside the limits you set.",
+  "description": "Marketplace for Model Router, a plugin for Claude Code that helps Claude choose a model for each agent it starts, inside the limits you set.",
   "owner": {
     "name": "Cris Nahine",
     "url": "https://github.com/crisnahine"

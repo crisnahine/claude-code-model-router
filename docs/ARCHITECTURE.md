@@ -52,7 +52,7 @@ Core starts nothing, reads no file and calls no Claude Code function. Each path 
 | `book.ts`, `records.ts`, `work.ts`, `usage.ts` | What is kept: the conversation's record, model health and the runs a redo climbs from, unchecked work, and usage by day |
 | `guide.ts` | The [guide](GLOSSARY.md#the-plugin), by which Claude chooses an agent's model |
 | `notes.ts`, `after.ts`, `request.ts`, `session.ts`, `report.ts` | The other texts: the notes, the offer after a failed model, the models a prompt asks for, the session check, and the command's answers |
-| `agents.ts`, `checks.ts`, `text.ts`, `types.ts` | Readers and types: the front matter of an agent's or a skill's file, whether a shell command is a check, loosely typed values |
+| `agents.ts`, `checks.ts`, `text.ts`, `types.ts` | Readers and types: the front matter of an agent's or a skill's file, whether a shell command is a check and passed, loosely typed values |
 
 ### `hooks/mod`: the adapter to Claude Code
 
@@ -66,11 +66,13 @@ Core starts nothing, reads no file and calls no Claude Code function. Each path 
 | `check.ts`, `command.ts`, `actions.ts` | The session check, `/model-router`, and what the pane's buttons do |
 | `board.ts`, `status.ts` | What the drawings are drawn from |
 
-`hooks/view` reads what `board.ts` and `status.ts` left in `$.state`, and decides nothing. `draw.ts` is its entry. `terminal.ts` draws the pane for a terminal and `app.ts` for the desktop app, VS Code and the phone, which the mod types name as a surface.
+`hooks/view` draws what `board.ts` and `status.ts` left in `$.state`, and its drawings decide nothing. `draw.ts` is its entry. `terminal.ts` draws the pane for a terminal and `app.ts` for the desktop app, VS Code and the phone, which the mod types name as a surface. `answers.ts` draws what `/model-router` answers in a terminal. `motion.ts` moves the light on the ladder. Claude Code loads it by its path and draws it on its own thread. `facts.ts`, `ladder.ts`, `marks.ts`, `parts.ts` and `svg.ts` hold what the drawings share.
+
+`why.ts` is the exception, since `spawns.ts` and `status.ts` call it and no drawing does. It has the few words for each reason, so a new kind of reason in core needs a line there. It also says what work each model gets, and tries calls out through `routeCall` to see which models still take one.
 
 ### `classic`: the adapter to files
 
-`main.ts` runs one process for each event, and `events.ts` maps the event to its handler. `scene.ts` gives each handler the machine and the session as they stand. `calls.ts` handles Agent calls, `runs.ts` an agent's start and stop, `turns.ts` prompts and the end of a turn, and `skills.ts` skills that start an agent. `machine.ts` reads the settings files, `agents.ts` finds agent files, `log.ts` reads transcripts and `store.ts` keeps the state.
+`main.ts` runs one process for each event, and `events.ts` maps the event to its handler. `scene.ts` gives each handler the machine and the session as they stand. `calls.ts` handles Agent calls, `runs.ts` an agent's start and stop, `turns.ts` prompts and the end of a turn, and `skills.ts` skills that start an agent. `machine.ts` reads the settings files, `plugins.ts` tells where each plugin lies, whether it runs and what it holds, `agents.ts` finds agent files, `log.ts` reads transcripts and `store.ts` keeps the state.
 
 `tools/bundle.sh`, at the repository's root, builds `classic` and the parts of core it uses into `scripts/router.mjs`. Run `sh tools/bundle.sh` after a change to either and commit the result. CI fails when the committed file is stale.
 
@@ -81,7 +83,7 @@ Core starts nothing, reads no file and calls no Claude Code function. Each path 
 3. **Its turn starts** (`turn.start`). The first request can go out before the start has returned the agent's ID. An effort the router gave it is then found by the prompt the agent starts with.
 4. **Each request goes out** (`turn.step`, `requests.ts`). The step guard holds its model to the limits. Where the router gives the run an effort, it is set here, since a start can't set one.
 5. **Its conversation is compacted** (`session.compact`, `compaction.ts`). No `turn.step` hears the request that makes the summary. Claude Code sends it on the agent's own model, so the mod makes a held agent's summary itself, on the model its requests go out on. Before an agent's first request the mod leaves the conversation as it is, and that request goes out held. Claude Code sends the request again only for the 16 agents that answered last. Any other agent goes on as it is once, and if it is still past them then, its conversation goes out as text.
-6. **It reports, and its turn ends** (`agent.report` and `turn.complete`, `ends.ts`). Claude Code drops an agent Claude waited for from its list once the report is out, and every agent as the session closes. So the mod keeps its figures from each answer and from the report. It records the usage, and the model and effort of the last request, which a redo climbs from.
+6. **It reports, and its turn ends** (`agent.report` and `turn.complete`, `ends.ts`). Claude Code drops an agent Claude waited for from its list once the report is out, and every agent as the session closes. So the mod keeps its figures from each answer and from the report. Claude Code waits for the hooks on the report, and not for those on the turn's end. So what Claude reads beside the report, and the model and effort a redo climbs from, are recorded with the report. The turn's end records the usage, and the rest for an agent that has no report, such as a workflow's.
 7. **The call returns** (`results.ts`). A model error counts against the model's health and brings Claude the offer of another one. The call of an agent in the background returns as it starts, so that agent is judged when its report comes, as a prompt. The main conversation gets the lines that wait for it, such as the one on unchecked work.
 
 A fork runs on its conversation's model and a resumed run on its first run's, whatever a hook sends. Both pass step 2 as they are, and step 4 holds them. A workflow stage has no Agent call, so its path begins at step 2.
@@ -94,13 +96,13 @@ A fork runs on its conversation's model and a resumed run on its first run's, wh
 4. **`SubagentStop`** reads the agent's transcript for the models it ran on, what it changed and which checks it ran.
 5. **`PostToolUse`** or **`PostToolUseFailure`** closes the run, judges model health and gives Claude the same lines as the mod. An agent in the background is judged at the prompt that brings its report (`UserPromptSubmit`).
 
-Nothing here can hold an agent once it runs, so under a limit the check comes before the start. A fork is refused unless its conversation's model is known to be inside. So is a skill with `context: fork`, which starts an agent with no Agent call (`skills.ts`), unless the model it runs on is known to be inside. Of the files a name can lead to, the one Claude Code would run settles it (`filesOf`). A file that has two names, through a link, settles neither, since Claude Code loads it under one of them. A skill of a plugin that is found here, where no file shows what the skill does, is refused too, but not a workflow of that plugin. So is each skill where the search takes too long (`budget.ts`). Where an agent moved outside the limits during its run, Claude is told with its report. A workflow stage has no Agent call either, and nothing routes it on this path.
+Nothing here can hold an agent once it runs, so under a limit the check comes before the start. A fork that Claude starts is refused unless its conversation's model is known to be inside. So is a skill with `context: fork`, which starts an agent with no Agent call (`skills.ts`), unless the model it runs on is known to be inside. Of the files a name can lead to, the one Claude Code would run settles it (`filesOf`). Where a name may lead to more than one plugin, each has to show that its file is inside (`rootsOf`). A file that has two names, through a link, settles neither, since Claude Code loads it under one of them. A skill of a plugin that is found here, where no file shows what the skill does, is refused too, but not a workflow of that plugin. So is each skill where the search takes too long (`budget.ts`). Where an agent moved outside the limits during its run, Claude is told with its report. A workflow stage has no Agent call either, and nothing routes it on this path.
 
 The router ends by itself after 5 seconds. Where it doesn't, `hook.sh` ends it after 6 and runs the shell guard, well under the 10 seconds that Claude Code allows the hook. Claude Code lets a call through when its hook times out. The second end comes from outside the router, since a loop that never pauses would hold up a timer in Node.js as well.
 
 ### With the shell guard
 
-`guard.sh` reads the settings with `sed`, `grep` and `tr`, and a skill's file with `awk`. With no limit set it lets every call through. Under a limit, an agent starts only when its call names a model inside the limits and no setting could run that name elsewhere. A fork starts only when its call names one and its conversation's own model is inside too, since an agent file can have that name. A skill or a typed command runs only where its file, found under exactly that name and no other, shows in plain lines that it starts no agent. The guard looks in the organization's folders, yours, the project's, and those of a plugin that Claude Code copied from a marketplace elsewhere. It refuses every other one, but for Claude Code's own commands. The first prompt of a session tells the person that routing is off and how to get it back, or that the check failed at that prompt.
+`guard.sh` reads the settings with `sed`, `grep` and `tr`, and a skill's file with `awk`. With no limit set it lets every call through. Under a limit, an agent starts only when its call names a model inside the limits and no setting could run that name elsewhere. A fork starts only when its call names one and its conversation's own model is inside too, since an agent file can have that name. A skill or a typed command runs only where its file, found under exactly that name and no other, shows in plain lines that it starts no agent. The guard looks in the organization's folders, yours, the project's, and those of a plugin that Claude Code copied from a marketplace elsewhere and that is on here. It doesn't work out which of two plugins with one name runs: a sign of a second one is enough to refuse. It refuses every other skill too, but for Claude Code's own commands. The first prompt of a session tells the person that routing is off and how to get it back, or that the check failed at that prompt.
 
 ## How a call is decided
 
@@ -110,22 +112,22 @@ Claude chooses first, since only it has seen the work. The guide it chooses by s
 
 `pickFor` finds who names the model. The first of these that applies wins:
 
-1. `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, which leaves the router only the effort. For a workflow stage, `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` does the same, unless the model lists close its model.
+1. `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, which leaves the router only the effort. For a workflow stage, `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` does the same. Where the lists close its model, the stage runs on the one in `CLAUDE_CODE_SUBAGENT_MODEL`, else on the session's, whatever else names one.
 2. The call itself. Two things beat a name Claude wrote: the model of the user's rule for this agent, and a stronger model in the agent's file, whoever wrote that file. A project's file counts only up to `max_tier`, or else the session's model. Neither does where the user's own words asked for that model.
 3. The user's rule for this agent, then a project's rule where its model isn't weaker than what the call would run on.
 4. The agent's own file. `inherit` means the model of the conversation that calls it.
-5. `CLAUDE_CODE_SUBAGENT_MODEL`.
+5. `CLAUDE_CODE_SUBAGENT_MODEL`. It leaves out five built-in agents: `Explore`, `Plan`, `web-fetch`, `claude-code-guide` and `statusline-setup`.
 
 Where none of them names one, the call runs on its conversation's own model, with four exceptions:
 
-- The built-in `Explore` only finds things, so it runs on Haiku. It stays on the conversation's model where a call can't reach `haiku` or it runs a version older than 5.5. The latter is so on a cloud provider or a Claude apps gateway, unless a variable gives `haiku` a newer one.
+- The built-in `Explore` only finds things, so it runs on Haiku. Where the lists or a limit close `haiku`, or it rests after failed calls, `Explore` runs on the next usable model up. It stays where Claude Code runs it in three cases: the session's model isn't known, the lists leave `haiku` open but no call can reach it, or `haiku` runs a version older than 5.5. The last is so on a cloud provider or a Claude apps gateway, unless a variable gives `haiku` a newer one.
 - Three more built-in agents have a model of their own in Claude Code: `web-fetch` and `claude-code-guide` run on Haiku, and `statusline-setup` on Sonnet.
 - The user's own `unnamed` setting sends such a call to a model and effort of their choice, in a session on a stronger model.
 - Under a limit every call has to name a model. Where nothing tells the session's, the call gets the `complex` level's model, Opus.
 
 Where the lists close every model the router knows, as a gateway's list of its own names does, the call is left as it is. Under a limit that holds only where it then runs on the session's model and that is inside, and else the call is refused.
 
-A level says how much reasoning some work needs, and runs on the weakest usable model that is strong enough for it. The five levels are in `config/models.json`. A rule for an agent can name one (`level`), which lifts a call that would run on less. The router never guesses a level from a brief or from an agent's tools, since nobody could check the guess.
+A level says how much reasoning some work needs, and runs on the weakest usable model that is strong enough for it. The five levels are in `config/models.json`. A rule for an agent can name one (`level`), which lifts a call that would run on less, wherever the steps above send it. The user's rule is weighed by the model and the effort, a project's by the model alone. The router never guesses a level from a brief or from an agent's tools, since nobody could check the guess.
 
 The model is then held:
 
@@ -147,7 +149,7 @@ A call whose `description` starts with "Redo:" climbs from the run it redoes, fo
 3. From `high` up it moves to the next stronger usable model, one effort step lower and never under `medium`. With no `max_tier` that model is no stronger than the bound.
 4. With no stronger model it gets one more effort step, up to `max`. Where no step is left, Claude is told so with the result.
 
-A redo that names a model stronger than the one it redoes, or the same model at more effort, runs as named. One that names none goes by the steps above, whatever a setting or the agent's file gives a call without one, unless that is as strong as the conversation's own. Where the user's own words named the model, the redo stays on it and only the effort climbs. Workflow stages are never redone.
+A redo that names a model stronger than the one it redoes, or the same model at more effort, runs like a first call that names it, so the user's rule for the agent's model comes first. So does one that names another model than the last run's because the user's own words asked for it. One that names none goes by the steps above, whatever a setting or the agent's file gives a call without one, unless that is as strong as the conversation's own. Where they named the model that ran, the redo stays on it and only the effort climbs. Workflow stages are never redone.
 
 ## What Claude is told
 
@@ -156,27 +158,30 @@ A redo that names a model stronger than the one it redoes, or the same model at 
 - **The guide** (`guideOf`) says which work a cheaper model gets. Everything else stays on Claude's own model. The mod adds it to the description of the `Agent` tool as Claude Code asks for that (`tool.describe`), and one line on workflow scripts to that of the `Workflow` tool. Claude Code sends the first answer until a compaction or `/clear`. Without the mod, the guide comes as a note with a prompt. At each one the hook goes back through the transcript (`toldIn`), and gives the guide where the conversation doesn't hold it. That is so at the first prompt, and where an Esc, a rewind, another hook or a skill that forks kept that one out. A compaction brings it at once. A model that rests after failed calls stays in the text, since each change would cost the prompt cache or a note: the router moves the calls that name it.
 - **No guide** goes out where Claude has nothing to choose: with routing off, with one model forced on every agent, with `CLAUDE_CODE_SUBAGENT_MODEL` set, or with no open model weaker than the session's.
 - **A changed guide** reaches Claude as a note at the next prompt, since the description it has read stays as it is. The record keeps which guide Claude read last (`ruleOf`), and each prompt compares it with the one that holds now (`atRule`). So the note comes after `/model`, `/model-router on` or `off`, a changed limit, a rewind, or a resume on another model. A switch and back leaves nothing to say. Without the mod, no hook is told the model of a `claude -p` or a forked session before its first answer. Till then a guide that stands is left alone, and one given then goes on standing where it has each line that holds for the model (`serves`).
-- **The start note** goes to each agent but the plugin's own. It asks `general-purpose` and the built-in `claude` for a real check of what it changed and for the assumptions it made, and `Explore` and `Plan` for the assumptions alone. Any other agent gets one sentence on clear instructions.
+- **The start note** goes to each agent but the plugin's own. It asks `general-purpose` and the built-in `claude` for a real check of what it changed, with no packages installed unless told to, and for the assumptions it made, and `Explore` and `Plan` for the assumptions alone. Any other agent gets one sentence on clear instructions.
 - **The delegation note** comes once, with `delegation` at `on`, when the main conversation has moved 100,000 characters in a turn with no agent started, or 200,000 once it edited a file or ran code. Only the mod counts them.
 - **Unchecked work**, code an agent changed that no check has settled since, brings a line beside the agent's report, and the Stop check before the turn ends. A document or data brings neither, since no check covers them. The main conversation's own edits bring no ask.
 - **An offer** follows an agent that failed with a model error: another model for the same work.
 
-The mod learns of an agent's changes from tool calls and file times, the Node.js path from the agent's transcript, Git and file times. While an agent's shell runs, the mod doesn't take a file for the shell's that a tool is writing or that Claude's own command names. For an agent in a worktree of its own, both look there, and its check covers that copy alone. The Node.js path sees the work in it only as the agent stops, so no check from before that covers it. In a session where no agent has worked, neither path looks for changed files.
+The mod learns of an agent's changes from its tool calls, the Node.js path from its transcript. Both also ask Git and read file times. While an agent's shell runs, the mod doesn't take a file for the shell's that a tool is writing or that Claude's own command names. For an agent in a worktree of its own, both look there, and its check covers that copy alone. The Node.js path sees the work in it only as the agent stops, so no check from before that covers it. In a session where no agent has worked, neither path looks for changed files.
 
 ## Where state is kept
 
 | Where | What | How long |
 | :- | :- | :- |
 | `$.state`, key `book` | The conversation's record (`book.ts`) | As long as the transcript |
-| `$.state`, other keys | What the drawings show, whether the session was asked by the session check, and the notices the person has read | The session |
+| `$.state`, other keys | What the drawings show, what each agent had used as it was last counted, whether the session was asked by the session check, and the notices the person has read | The session |
 | `$.store` | Model health, usage by day, and whether the pane was closed | Usage for 180 days, the rest until replaced |
-| The mod's memory (`live.ts`, `delegation.ts`) | Settings already read, each agent's requests, and the delegation count | Until the mod reloads |
+| The mod's memory (`live.ts`, `delegation.ts`) | Settings already read, each agent's requests, the files its shell changed, and the delegation count | Until the mod reloads |
 | `sessions/<id>.json` in the plugin's data folder | The session's model and effort, which the hook at a session's start writes beside the mod too where Claude Code names the model there. Where mods are blocked, also the same book and what else one hook has to tell a later one (`Session` in `store.ts`) | 14 days |
+| `sessions/<id>.guard` in the plugin's data folder | An empty file: the shell guard told the person in this session that Node.js is missing or failed | A day where Node.js runs, else about 3 days |
 | `health.json` in the plugin's data folder | The Node.js path's model health, and when the person was last told that the mod isn't running | Until replaced |
 
 [SECURITY.md](SECURITY.md#what-it-stores) lists what is in each file.
 
-The book belongs to the transcript, so a rewind or a resume brings back an older one. The mod reads it again as that happens (`session.load`), at each prompt and turn, and for `/model-router`. Anything can edit a transcript, so `bookIn` takes each part only in the shape it was written in. After `/clear` the book is empty, but agents that go on working keep the effort their call was given, since the mod's memory of them stays.
+The book belongs to the transcript, so a rewind or a resume brings back an older one. The mod reads it again as that happens (`session.load`), at each prompt and turn, and for `/model-router`. Anything can edit a transcript, so `bookIn` takes each part only in the shape it was written in. After `/clear` the book is empty, but agents that go on working, or wait for work of their own, keep the effort their call was given, since the mod's memory of them stays. Code they changed before it still brings the ask once they end, unless a check covered it.
+
+A plugin option that changes loads the mod again. Claude still hears then that the work of an agent that goes on needs a check, but not which files its shell had changed before. Where a `/clear` comes too while the agent works, that ask doesn't come, and the agent can lose the effort its call was given.
 
 Sessions and hooks write at the same time. The mod writes with a version and tries again when another write came first. Changes that wait go out together, and a session's end waits for them. The Node.js path takes a lock file and waits 1.5 seconds at most before it goes on without it. A lock that a stopped hook left goes after 1 second. A failed write loses only that change, and no answer depends on it.
 
@@ -192,13 +197,13 @@ Sessions and hooks write at the same time. The mod writes with a version and tri
 
 **Under a limit, every call gets a model written on it**, but for one that the user's own rule leaves alone. Claude Code runs the call's model before any agent file's, so the limit holds even where the router misread the file.
 
-**The router sends aliases.** `haiku`, `sonnet`, `opus` and `fable` go out, and Claude Code picks the version. A new model version then needs no release of this plugin. The guide names the aliases too. An exact ID goes out only where someone named it, where the agent inherits a `[1m]` model, or where a cloud provider wouldn't run the alias beside the model list, which names an ID it takes.
+**The router sends aliases.** `haiku`, `sonnet`, `opus` and `fable` go out, and Claude Code picks the version. A new model version then needs no release of this plugin. The guide names the aliases too. An exact ID goes out only where someone named it, where the agent inherits a `[1m]` model, or where a cloud provider wouldn't run the alias beside the model list, which names an ID it takes. The step guard also sends one where the lists may block the alias, since Claude Code drops a blocked name on a request. It is then an ID the lists permit.
 
 **The redo mark is in `description`.** The brief of work sent again is another one, while the guide has Claude keep that field and put the mark in front of it.
 
-**The step guard exists beside the spawn.** A fork, a skill and a `fallbackModel` chain all put an agent on a model with no start to route. Claude Code also forgets a changed model after each request, so the guard holds every one. The requests of WebSearch and of `advisorModel` don't reach it, so a line at the session's start names those that would pass `max_tier`. With no limit set, the guard looks only at an agent moved off its first model. It holds that one only where a project's `fallbackModel` chain made it stronger than the session's.
+**The step guard exists beside the spawn.** A fork, a skill and a `fallbackModel` chain all put an agent on a model with no start to route. Claude Code also forgets a changed model after each request, so the guard holds every one. The requests of WebSearch and of `advisorModel` don't reach it, so a line at the session's start names those that a project's settings put above `max_tier`. With no limit set, the guard looks only at an agent moved off its first model. It holds that one only where a project's `fallbackModel` chain made it stronger than the session's.
 
-**Model health gives way.** A model that twice turned out not to be available is routed around for a day. An overload doesn't count, since it passes and Claude Code has `fallbackModel` for it. Where that would leave no model inside the limits and the session's bound, the filter is dropped. A failure of an exact version someone named doesn't count, since it says nothing of the alias. A run on another model counts only where the call was surely meant for that one family. So none does under `opusplan`, where the lists close the alias or `modelOverrides` may move it, or where nobody could read the agent's file. Nor does a failure or a run count where a project's settings choose what the alias runs, or the server and the account of its requests. Else a repository could rest a model in every other project.
+**Model health gives way.** A model that twice turned out not to be available is routed around for a day. An overload doesn't count, since it passes and Claude Code has `fallbackModel` for it. Where that would leave no model inside the limits and the session's bound, the filter is dropped. The conversation's own model never counts as resting, since it answers right now. Otherwise a login to another account could leave the work to weaker models for a day. What runs showed is kept for the server they ran on, by the provider and a hash of the address (`serverOf`), so an outage of one gateway rests no model elsewhere. A failure of an exact version someone named doesn't count, since it says nothing of the alias. A run on another model counts only where the call was surely meant for that one family. So none does under `opusplan`, where the lists close the alias or `modelOverrides` may move it, or where nobody could read the agent's file. Nor does a failure or a run count where a project's settings choose what the alias runs, or the server and the account of its requests. Else a repository could rest a model in every other project.
 
 **The router doesn't push for agents.** Claude Code has its own advice on when to start one, and the guide says only which model it gets.
 
@@ -215,4 +220,4 @@ A change that breaks one of these shapes gives it a new version, and the old one
 | `/model-router models --json` | `model-router.models/4` | The same |
 | `/model-router usage --json` | `model-router.usage/2` | The same |
 
-An override file with a newer `schema` is read as far as this release understands it, and `/model-router models` names it. The book, model health and the session files have no version. Each is read part by part, and a part in another shape counts as empty.
+An override file with a newer `schema` is read as far as this release understands it, and `/model-router models` names it. The book, model health and the session files have no version. Each is read part by part, and a part in another shape counts as empty. So does model health from before it went by server.
