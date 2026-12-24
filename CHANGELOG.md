@@ -42,6 +42,13 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 - A redo always gets more than the last run really had, or Claude is told that it doesn't. It could run the same again without a word: for an agent whose file names another version of your session's model, or one with a low effort saved for its model. And once you had raised your session's effort, it ran on the weaker model again at that effort, in place of the next step.
 - The pane and the line under a call show the effort a running agent really has. Claude Code keeps the one it began its turn with, while they showed a new `/effort` at once.
 - With the mod, a rule's `level` no longer lowers the effort of an agent under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`. It also lifts one that is on the level's model already with a lower effort saved for it.
+- A rule's `level` counts also where your model lists or a project's keep a call on its conversation's model. It could lower the effort there, or do nothing.
+- A rule's `level` never takes a call to a weaker model than its own. It could where a `model-router.json` gives that level a weak model with more effort.
+- With no limit set, a project's settings no longer take an agent whose file the router can't find above your session's model.
+- `unnamed` keeps off an agent whose file the router can't find. Under a limit it moved such an agent off its conversation's model.
+- A model that your organization's managed settings force on every agent also runs where their list opens none inside your limits. No agent started there.
+- Where your own words take a redo to a weaker model than the last run had, Claude is told that it got no more.
+- An agent on a model that takes no effort hands on the effort that a skill set for the turn. The router counted `CLAUDE_CODE_SUBAGENT_EFFORT` for the agents it starts.
 - A project's rule that names a closed or resting model gives way to the next usable one up, as every other choice does. It was dropped.
 - An agent that changes code and runs the check in one command, such as `sed -i … src/app.py && pytest -q`, now brings the ask where that check fails. Nothing was asked before.
 - A run of pytest, unittest, Jest, Vitest, `node --test`, RSpec or Minitest that skipped all its tests no longer counts as a check. With any other tool such a run still counts as passed. A check that can't start counts no longer either: `npx tsc` without TypeScript, or a tool that finds no Docker or no Java.

@@ -1,6 +1,6 @@
 // availableModels, deniedModels, modelOverrides and the effort settings, as Claude Code applies them over every settings source.
 import { bare, claudeForm, compare, familyIn, isOlder, version } from './ids'
-import { EFFORTS, highest, lowest } from './levels'
+import { DEFAULT_EFFORT, EFFORTS, highest, lowest } from './levels'
 import type { Registry } from './registry'
 import { isDict, strip } from './text'
 import type { Dict } from './text'
@@ -301,7 +301,7 @@ export class Lists {
    *  request to it by itself, and a level does, since a project may have set it. An entry under the alias is for the version its pin names, else the
    *  newest alone, and on Amazon Bedrock and Foundry for each (measured on 2.1.357). Nothing here knows the newest, so elsewhere it counts for all but
    *  those isOlder knows: an entry named opus still counts for Opus 5.5 beside 5.6. */
-  private levelsFor(layer: Layer, key: keyof Efforts, name: string | null, id: string | null): string[] {
+  private levelsFor(layer: Layer, key: keyof Efforts, name: string | null, id: string | null): { level: string; isOwn: boolean }[] {
     const [ran, pin] = name ? [version(id, name), version(this.pins.get(name), name)] : [[], []]
     const isAliased = !name || !ran.length || (pin.length ? compare(pin, ran) === 0 : this.staysBlocked || !isOlder(id, name))
     const found = [...layer.models].flatMap(([entry, set]) => {
@@ -309,7 +309,7 @@ export class Lists {
       if (!level || !(own.length ? familyIn(this.reg, entry) === name && (ran.length ? compare(own, ran) === 0 : key === 'effortLevel') : isAliased && alias === name)) return []
       return [{ level, isOwn: own.length > 0 }]
     })
-    return [true, false].flatMap(isOwn => found.filter(one => one.isOwn === isOwn).map(({ level }) => level))
+    return [true, false].flatMap(isOwn => found.filter(one => one.isOwn === isOwn))
   }
 
   /** The highest effort `name`'s family may run at as `id`, or null: the lowest cap of any source, where the lowest of its
@@ -318,7 +318,7 @@ export class Lists {
   effortCap(name: string | null, id: string | null): string | null {
     const found = Object.values(this.layers).flatMap(layer => {
       const own = this.levelsFor(layer, 'maxEffortLevel', name, id)
-      const set = own.length ? lowest(own) : layer.maxEffortLevel
+      const set = own.length ? lowest(own.map(({ level }) => level)) : layer.maxEffortLevel
       if (!set) return []
       const lifted = name && !version(id, name).length
         ? [...layer.models].flatMap(([entry, { maxEffortLevel: most }]) => (most && familyIn(this.reg, entry) === name && version(entry, name).length ? [most] : [])) : []
@@ -336,13 +336,16 @@ export class Lists {
   /** The effort the settings set for family `name` running as `id`: that of the first source in precedence order with a level for that model or
    *  a top-level one, which counts in the user's own file for an older version alone. The highest that may apply where no version is known. */
   savedEffort(name: string, id: string | null): string | null {
+    const maybe: string[] = [] // what is saved for one version may not count, and then the next source does, or Claude Code's default
     for (const source of PRECEDENCE) {
       const layer = this.layers[source]
       if (!layer) continue
       const own = this.levelsFor(layer, 'effortLevel', name, id)
-      if (own.length) return version(id, name).length ? own[0]! : highest(own)
-      if (layer.effortLevel && (source !== 'user' || isOlder(id, name))) return layer.effortLevel
+      if (own.length && version(id, name).length) return own[0]!.level
+      maybe.push(...own.map(({ level }) => level))
+      if (own.some(({ isOwn }) => !isOwn)) return highest(maybe)
+      if (layer.effortLevel && (source !== 'user' || isOlder(id, name))) return highest([...maybe, layer.effortLevel])
     }
-    return null
+    return maybe.length ? highest([...maybe, DEFAULT_EFFORT]) : null
   }
 }

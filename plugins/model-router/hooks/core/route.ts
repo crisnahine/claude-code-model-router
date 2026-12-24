@@ -1,7 +1,7 @@
 // Where a call runs: the whole decision, from the facts an adapter gathered to the answer it acts on.
 import { authored, blind, claudeRuns, isFork, isShut, movedKey, placed, ranOn, runsAs, SESSION, surely, surelyDecided, takesVariable, unmoved, unplacedDefault, unseen } from './claude'
 import { blank, boundText, denied, FORCE, rankIt, sessionLine, unreadLine, VARIABLE, WORKFLOW } from './limits'
-import { canLeave, exactly, leftAlone, pickFor, shown } from './pick'
+import { canLeave, exactly, leftAlone, leveled, pickFor, shown } from './pick'
 import { agentName, given, OPTIONS, plain } from './text'
 import type { Because, Case, Decision } from './types'
 
@@ -28,7 +28,7 @@ function freed(out: Decision, call: Case): Decision {
     if (facts.closed.size || facts.blocked.size) return ['none', 'availableModels and deniedModels leave no model open that fits this call']
     return facts.parent ? ['none', 'the settings here leave no model that fits this call'] : ['unknown', "nothing here tells which model this call's conversation runs on"]
   })()
-  return { ...blank(facts), was, level: reg.rung(was), because: { kind }, reason: `${why}, and no limit is set, so it is left as it is${ran && !isHidden ? ` and runs on ${shown(ran)}` : ''}` }
+  return leveled({ ...blank(facts), was, level: reg.rung(was), because: { kind }, reason: `${why}, and no limit is set, so it is left as it is${ran && !isHidden ? ` and runs on ${shown(ran)}` : ''}` }, facts, reg, settings, was)
 }
 
 const CHOSEN: readonly (Because['kind'] | undefined)[] = ['rule', 'agent', 'finder', 'caller', 'claude', 'variable', 'unknown']
@@ -138,7 +138,7 @@ function keepsVersion(out: Decision, { facts, reg, settings }: Case, model: stri
  *  keeps that model's version. */
 function namedOnCall(out: Decision, call: Case): Decision {
   const { facts, reg, settings } = call
-  if (!needsModel(call) || out.action === 'deny' || (authored(facts, settings) && !out.model)) return out
+  if (!needsModel(call) || out.action === 'deny' || (authored(facts, reg, settings) && !out.model)) return out
   const { definition } = facts
   const fork = isFork(facts.agent, definition)
   const model = out.model || out.was

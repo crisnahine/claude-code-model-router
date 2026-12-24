@@ -1,6 +1,6 @@
 // What Claude Code itself does with a call: which model a name means here and which model a subagent runs on.
 import { bare } from './ids'
-import { above, isEffort } from './levels'
+import { above, DEFAULT_EFFORT, highest, isEffort } from './levels'
 import type { Registry } from './registry'
 import { given, isPlain, strip } from './text'
 import type { Decision, Definition, Facts, Moves, Settings } from './types'
@@ -12,9 +12,15 @@ const OWN: Readonly<Record<string, string>> = { 'web-fetch': 'haiku', 'claude-co
 export const blind = (definition: Definition | null): boolean => !!(definition?.unread || definition?.modelUnread)
 
 /** An agent of the person's, of a plugin or of managed settings whose file may name a model or an effort nobody here can see, called with
- *  no model. With no limit to hold it to, its author's choice stands. */
-export const authored = ({ definition, toolInput }: Pick<Facts, 'definition' | 'toolInput'>, { cap, floor }: Settings): boolean =>
-  blind(definition) && ['user', 'plugin'].includes(definition!.source ?? '') && !given(toolInput.model) && !cap && !floor
+ *  no model. With no limit to hold it to, its author's choice stands, but where a project's settings could take it past the session's bound. */
+export function authored(facts: Facts, reg: Registry, { cap, floor, subagentModel }: Settings): boolean {
+  const { definition, toolInput, projectPins, bound } = facts
+  if (!blind(definition) || !['user', 'plugin'].includes(definition!.source ?? '') || given(toolInput.model) || cap || floor) return false
+  const isIn = (ran: string | null = null): boolean => reg.trusted(ran) && !reg.stronger(ran, bound)
+  const moved = [facts, facts.byVariable].flatMap(({ projectMoves, runs }) => [...projectMoves.keys()].map(name => runs.get(name)))
+  const theirs = projectPins.has('CLAUDE_CODE_SUBAGENT_MODEL') ? subagentModel ?? 'inherit' : 'inherit'
+  return moved.every(ran => isIn(ran)) && (['inherit', 'default'].includes(theirs.toLowerCase()) || isIn(runsAs(reg, inVariable(facts), theirs)))
+}
 
 /** The stand-in for an agent Claude Code may know that no file was found for. Where nothing tells its source either, it counts as a project's. */
 export const unseen = (name: string, source?: string): Definition => ({ source: source ?? 'project', name, unread: true, ...(source ? {} : { isLost: true }) })
@@ -168,6 +174,16 @@ export function takenOver({ parent, sessionEffort, takes, isOtherVersion }: Pick
   if (!model || model !== parent || isOtherVersion) return undefined
   const most = takes.get(model)
   return most && above(sessionEffort, most) ? most : sessionEffort
+}
+
+/** The most effort that one which the settings hooks write may take the place of: the turn's, else what the agent takes over, what is saved for the
+ *  model or its default, or the calling agent's, which nothing tells whether somebody chose. */
+export function replaced({ parent, saved, takes, teammate, turnEffort, sessionEffort, spawnerEffort, isSame }: Facts, model: string | null): string | null {
+  if (!saved) return null
+  const [most, isOwn] = [takes.get(model ?? ''), model === parent]
+  const free = [isOwn ? sessionEffort : null, isOwn && isSame ? null : saved.get(model ?? '') ?? DEFAULT_EFFORT].map(effort => (above(effort, most) ? most : effort))
+  const efforts = [...(turnEffort && !teammate ? [turnEffort] : free), spawnerEffort].filter(isEffort)
+  return efforts.length ? highest(efforts) : null
 }
 
 /** The user's environment sets the effort. CLAUDE_CODE_SUBAGENT_EFFORT skips teammates. */

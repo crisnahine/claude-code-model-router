@@ -167,6 +167,9 @@ test('the effort the settings set is the highest source\'s, never max, and a top
   const own = lists({ user: { effortLevel: 'low' } })
   assert.deepEqual(['claude-sonnet-5-6', 'claude-sonnet-5'].map(id => own.savedEffort('sonnet', id)), [null, 'low'])
   assert.equal(saved({ project: { effortLevel: 'low' }, policy: { effortLevel: 'xhigh' } }), 'xhigh')
+  // Where nothing tells the version, a level for one of them may not count: then the next source's does, or the default.
+  const [low, high] = [{ 'claude-sonnet-5': { effortLevel: 'low' } }, { sonnet: { effortLevel: 'high' } }]
+  assert.deepEqual([saved({ project: { modelSettings: low }, user: { modelSettings: high } }), saved({ project: { modelSettings: high }, user: { effortLevel: 'xhigh' } }), saved({ user: { modelSettings: low } })], ['high', 'high', 'medium'])
 })
 
 test('of a source\'s levels for one model, its own version\'s stands before its alias\'s, then the first one written, and the lowest cap holds', () => {

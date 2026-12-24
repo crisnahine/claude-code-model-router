@@ -320,7 +320,7 @@ def unset_effort(h):
 
 @case
 def handed_effort(h):
-    """An agent hands on an effort somebody set for it. Where nobody did, the one it starts takes the session's, whatever a mod sends for its own requests. The router holds that one too. One on another model takes its own level, but the effort the settings hooks wrote on the first one's call goes on to it."""
+    """An agent hands on an effort somebody set for it. Where nobody did, the one it starts takes the session's, whatever a mod sends for its own requests. The router holds that one too. One on another model takes its own level, but the effort the settings hooks wrote on the first one's call goes on to it. One on a model that takes no effort hands on what a skill set for the turn, before CLAUDE_CODE_SUBAGENT_EFFORT."""
     calls = {"A": [agent("B")]}
 
     def ran(first: dict, **more) -> dict:
@@ -335,6 +335,10 @@ def handed_effort(h):
     h.put("work/.claude/agents/boss.md", "---\nname: boss\ndescription: d\neffort: max\n---\nHelp.\n")
     for router in (None, "mod", "hooks"):
         yield f"max in the agent's file holds for both with {router or 'no plugin'}", ran(agent("A", kind="boss"), router=router) == {"main": "xhigh", "A": "max", "B": "max"}
+    h.put("work/.claude/skills/calm/SKILL.md", "---\nname: calm\ndescription: d\neffort: low\n---\nThink.\n")
+    for first, second in (([], "max"), ([skill("calm")], "low")):
+        rows = h.session(*first, agent("A", "haiku"), agents={"A": [agent("B", "sonnet")]}, env={"ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-4-5", "CLAUDE_CODE_SUBAGENT_EFFORT": "max"}).rows
+        yield f"an agent of one on Haiku 4.5 runs at {second} {'in a turn whose skill says so' if first else 'by the variable'}", {row["who"]: row["effort"] for row in rows if row["who"] != "main"} == {"A": None, "B": second}
     rule = h.put("config/model-router.json", {"agents": {"general-purpose": {"route": False}}})
     for router in ("mod", "hooks"):
         yield f"a rule that leaves the agents alone keeps both at xhigh with the {router}", ran(agent("A"), router=router) == {"main": "xhigh", "A": "xhigh", "B": "xhigh"}

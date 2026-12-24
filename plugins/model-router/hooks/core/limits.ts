@@ -1,5 +1,5 @@
 // Holding a call to the user's limits, and the words for a call that can't be held.
-import { mover, movedKey, movedText, placed, ranOn, runsAs, takenOver, unmoved } from './claude'
+import { mover, movedKey, movedText, placed, ranOn, replaced, runsAs, takenOver, unmoved } from './claude'
 import type { Level } from './levels'
 import { above, capped, isEffort } from './levels'
 import type { Registry } from './registry'
@@ -116,7 +116,7 @@ export function unknownForce(out: Decision, facts: Facts): Decision {
 /** The session's model is within the bound, known or not, so the call goes with no model and runs there. */
 export function onSession(out: Decision, facts: Facts, model: string, effort: string | null, level: Level | null,
                           why: string, held: string): Decision {
-  return Object.assign(out, { action: effort || facts.toolInput.model ? 'rewrite' : 'keep', model: null, was: facts.parent, effort,
+  return Object.assign(out, { action: effort || facts.toolInput.model ? 'rewrite' : 'keep', model: null, was: facts.parent, effort, isFloor: !!effort,
     level, source: 'router', version: null, noModel: true, because: { kind: 'closed', on: model }, reason: `${why}; availableModels and deniedModels close ${model} `
     + `and leave nothing open at or under it, so this runs on its conversation's model${held}` })
 }
@@ -146,14 +146,16 @@ export function movedWhy(reg: Registry, facts: Facts, settings: Settings, target
 }
 
 /** The effort a call asked to run at `effort` on `model` goes out with, and what changed it: never less than the call or the agent's file names,
- *  nor on the session's own model than an agent takes over from the session, and held to the settings' cap and lock. A name that is no level, such
- *  as a number, stays as it is. */
-export function effortOn(effort: string | null, model: string | null, facts: Facts): [string | null, string] {
+ *  nor on the session's own model than an agent takes over from the session, and held to the settings' cap and lock. With `isLeast`, as for a rule's
+ *  level, also never less than what it may take the place of. A name that is no level, such as a number, stays as it is. */
+export function effortOn(effort: string | null, model: string | null, facts: Facts, isLeast = false): [string | null, string] {
   const { toolInput, definition, sessionEffort, effortCaps, effortLock } = facts
   const named = [toolInput.effort, definition?.effort].find(given) ?? null
   if (!isEffort(effort) || (named !== null && !isEffort(named))) return [null, '']
   const own = named === null ? takenOver(facts, model) : null // one that names its effort takes none over
+  const other = isLeast && named === null ? replaced(facts, model) : null
   const [least, why] = above(named, own ?? effort) ? [named, `the ${named} that ${toolInput.effort ? 'the call' : "the agent's file"} names`]
+    : other && !(isEffort(own) && !above(other, own)) ? [other, `at least the ${other} it may run at there without that`]
     : [own, `at least ${own === sessionEffort ? `the session's ${own}` : `the ${own} it takes over from the session`} on its own model`]
   const isLifted = isEffort(least) && above(least, effort)
   const [final, held] = capped(isLifted ? least : effort, effortCaps.get(model ?? ''), effortLock)
@@ -164,7 +166,7 @@ export function effortOn(effort: string | null, model: string | null, facts: Fac
 export function pinned(out: Decision, pin: Pin, model: string | null, effort: string | null, facts: Facts, because: Because, redo = '', kept = ''): Decision {
   Object.assign(out, { was: model, because, reason: `${pin.name} pins every ${pin.scope}'s model${kept}` })
   if (!effort) return out
-  const [final, held] = effortOn(effort, model, facts)
+  const [final, held] = effortOn(effort, model, facts, !redo)
   return Object.assign(out, { action: 'rewrite', effort: final, source: 'router', isFloor: !!final && !redo,
     reason: `${out.reason}${redo || '; a rule in model-router.json sets its effort'}${held}` })
 }

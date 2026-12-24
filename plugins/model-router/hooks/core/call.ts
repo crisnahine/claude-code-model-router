@@ -139,6 +139,15 @@ function takesOf({ reg, lists, settings, input }: Setup, { kind, agent, toolInpu
   }) : [])
 }
 
+/** Whether an agent on the model of its conversation runs the very version that one runs. An alias in the call or the agent's file does, and one in
+ *  a variable goes by its pin. */
+function isSame({ reg, settings, input: { parent } }: Setup, { toolInput, isGuessed }: Call, definition: Definition | null): boolean {
+  const family = familyIn(reg, parent)
+  const named = toolInput.model || definition?.model
+  const name = String(named || settings().subagentModel || parent)
+  return !!family && !isGuessed && (bare(name) === bare(parent!) || (!!named && bare(name) === family))
+}
+
 function factsOf(setup: Setup, call: Call): Facts {
   const { reg, lists, input: { nested, parent, sessionModel } } = setup
   const options = setup.settings()
@@ -167,18 +176,18 @@ function factsOf(setup: Setup, call: Call): Facts {
   const suggested = reg.data.rules.get(agent)?.suggested ?? null
   const family = reg.family(suggested)
   const listed = !!family && closed.has(family) && suggested!.toLowerCase() !== family && lists.permits(family, suggested!)
+  const takes = takesOf(setup, call, definition)
+  const saved = setup.input.isAliasOnly ? new Map(reg.names.map(name => [name, lists.savedEffort(name, null)])) : null
   const found: Facts = {
     agent, toolInput, definition, usable, closed, opened, closedByProject: setup.closedByProject(), ...common, listed: new Set(listed ? [family] : []),
     blocked: names.blocked, unplaced: unplacedOf(setup, call, names),
     teammate: call.kind === 'teammate', workflow, sessionEffort, effortCaps: new Map(caps), effortLock: lists.lockedEffort,
-    takes: takesOf(setup, call, definition), saved: new Map(reg.names.flatMap(name => {
-      const level = lists.savedEffort(name, null)
-      return level ? [[name, level] as const] : []
-    })),
+    takes, saved,
     isOtherVersion: !!exact && exact === familyIn(reg, parent) && compare(version(own as string, exact), version(parent, exact)) !== 0,
-    isGuessed: !!call.isGuessed,
+    isGuessed: !!call.isGuessed, isSame: isSame(setup, call, definition),
     spawnerEffort: nested && isEffort(call.spawnerEffort) && call.kind !== 'teammate' ? call.spawnerEffort : null,
-    turnEffort: call.turnEffort && !nested ? sessionEffort ?? call.turnEffort : null, // the session's level is the turn's, held to any cap
+    // The session's level is the turn's, held to any cap. An agent whose model takes no effort hands the turn's on, though it shows none (measured).
+    turnEffort: call.turnEffort && !(nested && isEffort(call.spawnerEffort)) ? [call.sessionEffort, call.turnEffort].find(isEffort) ?? null : null,
     managed: call.managed, policyUnread: call.policyUnread,
     projectPins: call.projectPins,
     ...setup.named(), byVariable: setup.byVariable(), unread: call.unread,
@@ -292,9 +301,11 @@ function listless(setup: Setup, call: Call, facts: Facts, decision: Decision): D
 function decidedFor(setup: Setup, facts: Facts, call: Call): Decision {
   const out = listless(setup, call, facts, decide(caseOf(setup, facts)))
   const model = out.model ?? out.was
-  if (facts.earlier && setup.settings().mode === 'auto' && out.action !== 'deny' && !isFork(facts.agent, facts.definition) && !leftAlone(facts, setup.reg)) {
+  // One that runs as the person's own words name it can get less too.
+  const earlier = facts.earlier ?? (facts.redoes && facts.asked.includes(setup.reg.family(facts.toolInput.model) ?? '') ? call.last : null)
+  if (earlier && setup.settings().mode === 'auto' && out.action !== 'deny' && !isFork(facts.agent, facts.definition) && !leftAlone(facts, setup.reg)) {
     // Where nothing tells the model, a call that no step was weighed for got none.
-    const isStep = getsMore(setup, facts, out, facts.earlier) ?? (out.escalatedFrom ? !out.noStep : false)
+    const isStep = getsMore(setup, facts, out, earlier) ?? (out.escalatedFrom ? !out.noStep : false)
     Object.assign(out, { noStep: !isStep, ...(['up', 'same'].includes(out.because?.kind ?? '') ? { because: { kind: isStep ? 'up' : 'same' } } : {}) })
   }
   const most = facts.takes.get(model ?? '')

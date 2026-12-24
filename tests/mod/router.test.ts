@@ -260,6 +260,16 @@ test('a rule\'s level is the least its agent runs at, and nobody\'s effort is he
   assert.equal((await whole.resumes(own, 'xhigh')).effort, 'xhigh', 'one the person saved for the model stands')
 })
 
+test('an agent that an agent starts gets the level of a rule too, whatever effort its caller or the turn has', async () => {
+  const { nested, ...s } = await inTurn({ ...ruled({ mine: { level: 'complex' } }), effort: 'medium' })
+  assert.equal(await nested({}, { subagent_type: 'mine' }), 'high')
+  const { id } = await s.agent({}, { background: true })
+  await s.tool('Skill', { skill: 'deep' }, { run: () => s.loads('deep', { effort: 'max' }) })
+  await s.step({ effort: 'max' })
+  const { id: part } = await s.agent({ subagent_type: 'mine' }, { from: id, background: true })
+  assert.deepEqual((await s.book()).wants[part], { effort: 'high', raiseOnly: true }, 'the skill\'s effort is the turn\'s, and that agent began before it')
+})
+
 test('explain says what an agent that a rule\'s level lifts runs at where the settings save more for that model', async () => {
   for (const [agent_effort, want] of [['high', 'high'], ['session', 'xhigh'], ['medium', 'medium']] as const) {
     const s = await inTurn({ ...ruled({ 'general-purpose': { level: 'standard' } }), effort: 'medium', options: { agent_effort }, settings: { user: { modelSettings: { 'claude-sonnet-5-6': { effortLevel: 'xhigh' } } } } })

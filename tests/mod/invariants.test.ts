@@ -165,7 +165,8 @@ test('a redo always runs at more than the run it redoes really had, or says that
   const bareId = (id: string) => id.trim().toLowerCase().replace(/\[1m\]$/, '')
   const stuck: unknown[] = []
   const seen = { redos: 0, noted: 0, stronger: 0 }
-  for (const [n, { user, project, options, env, sources, parent, nested, sessionModel, call: drawn }] of cases(COUNT, 34).entries()) {
+  const drawnFrom = [34, 1034, 2034, 3034, 4034, 5034].flatMap(seed => cases(Math.ceil(COUNT / 4), seed).map((one, n) => [`${seed}:${n}`, one] as const))
+  for (const [n, { user, project, options, env, sources, parent, nested, sessionModel, call: drawn }] of drawnFrom) {
     const world = worldOf({ files: { shipped, user, project }, options, env: new Map(env), settings: sources, switched: null, now: NOW, marks: {} })
     // What no hook tells: which version an alias in a variable runs, and the effort saved for each model or version beside the session's own.
     const [isPinned, saved] = [next() < 0.5, new Map(['haiku', 'sonnet', 'opus', 'fable'].map(name => [name, one(EFFORTS)]))]
@@ -213,4 +214,81 @@ test('a redo always runs at more than the run it redoes really had, or says that
   console.log(`# ${JSON.stringify({ ...seen, stuck: stuck.length })}`)
   assert.deepEqual(stuck.slice(0, 3), [])
   assert.ok(seen.redos > COUNT && seen.noted > COUNT / 20 && seen.stronger > COUNT / 5)
+})
+
+test('under a level of the person\'s rule every agent runs at that level\'s effort or more, and at no less than it would take over', () => {
+  const next = random(11)
+  const chance = (p: number): boolean => next() < p
+  const one = <T>(pool: readonly T[]): T => pool[Math.floor(next() * pool.length)]!
+  const newest: Record<string, string> = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-6', opus: 'claude-opus-5-6', fable: 'claude-fable-5-2' }
+  const older: Record<string, string> = { haiku: 'claude-haiku-4-5', sonnet: 'claude-sonnet-5', opus: 'claude-opus-5-5', fable: 'claude-mythos-5-2' }
+  const bareId = (id: unknown) => String(id).trim().toLowerCase().replace(/\[1m\]$/, '')
+  const broken = new Map<string, unknown>()
+  const seen = { calls: 0, nested: 0, saved: 0, over: 0 }
+  for (const [n, drawn] of cases(COUNT, 55).entries()) {
+    const { project, options, env, parent, nested, sessionModel, call } = drawn
+    const [level, spec] = [one(['lookup', 'standard', 'complex', 'hardest', 'frontier']), () => ({ needs: one([1, 2, 3, 4]), effort: one(EFFORTS) })]
+    const user = { agents: { [call.agent]: { level } }, ...(chance(0.2) ? { levels: { [level]: spec() } } : {}), ...(chance(0.2) ? { unnamed: spec() } : {}) }
+    // A level saved for an alias, for the version that runs and for another one, in the person's settings or a project's.
+    const saves = () => Object.fromEntries(Object.keys(newest).flatMap(name => [name, newest[name]!, older[name]!]).filter(() => chance(0.2)).map(name => [name, { effortLevel: one(EFFORTS) }]))
+    const sources = Object.fromEntries(['policy', 'user', 'project', 'local'].map(source => {
+      const set = drawn.sources[source] ?? {}
+      return [source, ['user', 'project'].includes(source) && chance(0.5) ? { ...set, modelSettings: saves() } : set]
+    }))
+    const world = worldOf({ files: { shipped, user, project }, options, env: new Map(env), settings: sources, switched: null, now: NOW, marks: {} })
+    const sessionEffort = one(EFFORTS)
+    const isCallerChosen = nested && chance(0.4) // somebody set the calling agent's effort, which it hands on
+    const isMute = isCallerChosen && chance(0.3)
+    for (const isAliasOnly of [false, true]) {
+      const setup = new Setup({ ...world.from({ parent, nested, sessionModel }), isAliasOnly })
+      const { reg, lists, input: { options: { mode, agentEffort } } } = setup
+      const settings = setup.settings()
+      const savedFor = (family: string, id: string): string => lists.savedEffort(family, id) ?? 'medium'
+      const caller = reg.family(parent)
+      const callerEffort = isCallerChosen || !nested || !caller || bareId(parent) === bareId(sessionModel) ? sessionEffort : savedFor(caller, parent!)
+      // A caller whose model takes no effort shows none, and hands on what a skill set for the turn. That nobody chose a caller's effort the mod
+      // knows only where it holds that one.
+      const spawnerEffort = nested && !isMute && (isAliasOnly || isCallerChosen || agentEffort === 'session') ? callerEffort : null
+      const asked: Call = { ...call, kind: 'subagent', last: null, sessionEffort, spawnerEffort, turnEffort: nested ? (isMute ? sessionEffort : null) : call.turnEffort && sessionEffort, asked: [], isGuessed: false,
+        isUnchosen: !call.turnEffort && !isCallerChosen, toolInput: { ...call.toolInput, description: 'Fix the bug' }, ...world.around } as unknown as Call
+      const { facts, decision, answer } = routeCall(setup, asked)
+      const { definition, toolInput } = asked
+      const isKnown = [toolInput.model, definition?.model, settings.subagentModel].every(name => !name || reg.family(name))
+      const isTold = isKnown && definition && !definition.modelUnread && !toolInput.effort && !definition.effort && !settings.effortLevel && !settings.subagentEffort
+      const ruled = setup.reg.data.rules.get(asked.agent)?.level
+      if (mode !== 'auto' || answer?.deny !== undefined || asked.agent === 'fork' || !isTold || !ruled || asked.unread.length || facts.runs.size) continue
+      /** The model Claude Code runs the call on that goes out naming `goes`, and the effort it gives that by itself. */
+      const usual = (goes: unknown): { model: string; effort: string } | null => {
+        const ran = claudeRuns(reg, facts, settings, goes)
+        const model = ran === SESSION ? facts.parent : ran
+        if (!model || !reg.has(model) || !newest[model]) return null
+        const written = !settings.force && (goes ?? definition.model)
+        const name = written || settings.subagentModel
+        const isOwn = ran === SESSION || !name || bareId(name) === bareId(parent) || (!!written && bareId(name) === reg.family(parent))
+        const id = isOwn ? parent! : reg.has(bareId(name)) ? setup.input.pins.get(model) ?? newest[model]! : String(name)
+        const chosen = nested ? (isCallerChosen ? callerEffort : null) : call.turnEffort && sessionEffort
+        return { model, effort: chosen || (isOwn ? callerEffort : savedFor(model, id)) }
+      }
+      const goes = isAliasOnly ? (rewritten(setup, { facts, decision, answer, sent: null }) ?? toolInput).model : answer?.dropModel ? null : answer?.model ?? toolInput.model
+      const ran = usual(goes)
+      if (!ran) continue
+      const { model } = ran
+      const most = facts.takes.get(decision.model ?? decision.was ?? '')
+      const taken = above(ran.effort, most) ? most! : ran.effort
+      const wrote = answer?.effort ?? null
+      const at = (effort: string | null): string => capped(effort, facts.effortCaps.get(model), lists.lockedEffort)[0]!
+      // The mod holds the requests, which show what the agent takes over. The hooks' effort takes the place of that.
+      const effort = at(isAliasOnly ? wrote ?? ran.effort : !decision.isFloor ? wrote ?? taken : above(wrote, taken) ? wrote! : taken)
+      seen.calls++
+      if (nested) seen.nested++
+      if (ran.effort !== 'medium') seen.saved++
+      const wrong = (what: string): void => { if (process.env.SHOW) console.log(`#! ${what}|${isAliasOnly ? 'hooks' : 'mod'}|${nested ? 'nested' : 'main'}|n${n} ${ruled} asks ${reg.effort(ruled)} on ${model}, usual ${ran.effort} taken ${taken} got ${effort} goes ${goes} parent ${parent} main ${sessionModel} S ${sessionEffort} E ${spawnerEffort} chosen ${isCallerChosen} turn ${asked.turnEffort} most ${agentEffort} call ${toolInput.model} file ${definition.model} var ${settings.subagentModel} force ${settings.force}|${decision.reason}`); broken.set(`${what}, ${isAliasOnly ? 'hooks' : 'mod'}, ${nested ? 'nested' : 'main'}`, { n, reason: decision.reason }) }
+      if (!reg.stronger(model, reg.trustedModel(ruled)) && above(at(reg.effort(ruled)), effort)) wrong('under the level')
+      if (!reg.data.unnamed && above(at(taken), effort)) wrong('under what it takes over')
+      if (above(effort, at(reg.effort(ruled)))) seen.over++
+    }
+  }
+  console.log(`# ${JSON.stringify({ ...seen, broken: broken.size })}`)
+  assert.deepEqual([...broken].slice(0, 8), [])
+  assert.ok(seen.calls > COUNT / 3 && seen.nested > COUNT / 10 && seen.saved > COUNT / 8 && seen.over > COUNT / 20)
 })

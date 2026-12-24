@@ -253,7 +253,7 @@ export function aroundOf(live: Live, world: World, from?: string): Omit<Call, 'a
   const spawner = from ? wantFor(live, from) : undefined
   const isFree = !!spawner?.most && !spawner.isChosen
   return {
-    sessionEffort: live.effort, spawnerEffort: from && !isFree ? loopOf(live, from).effort : null, turnEffort: live.turn.skill === 'yes' ? live.effort : null,
+    sessionEffort: live.effort, spawnerEffort: from && !isFree ? loopOf(live, from).effort : null, turnEffort: live.turn.skill === 'yes' && !isFree ? live.effort : null,
     isUnchosen: live.turn.skill === 'no' && (!from || isFree), asked: live.book.asked, ...world.around,
   }
 }
