@@ -43,6 +43,8 @@ declare module 'claude-code' {
       }
       // What each agent had used as it was last counted, by its id.
       counted: Record<string, { tokens: Readonly<Record<string, number>>; usd: number | null; noPrice: boolean; plan: boolean }>
+      // The type of each workflow's agent, by its id, and of each agent that went on across a clear.
+      types: Record<string, string>
       // What the person has seen in this session, which a reload of the mod would show again: the session check, by the session it asked,
       // and the notices of its start.
       asked: { session: string }

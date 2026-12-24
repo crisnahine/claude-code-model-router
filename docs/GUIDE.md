@@ -499,7 +499,7 @@ If your project's check isn't recognized, give it a name such as `run_checks.sh`
 - where mods are blocked, those in a worktree that the agent removed itself, unless it brought its work into the project first
 - where mods are blocked, what an agent's command changed in a file that Claude edits too before that agent ends
 
-Where mods are blocked, nothing that an agent changed before a `/clear` brings an ask if it ends after it, however it changed the file.
+Where mods are blocked, nothing that an agent changed before a `/clear`, or by a command that was under way then, brings an ask if the agent ends after it, however it changed the file.
 
 Claude also reads a line beside an agent's report when the agent's shell changed files, with up to 8 names, and when work comes back unchecked. An agent of the types `general-purpose` and `claude` starts with a note on what counts as a real check, and to install no packages unless told to. `verify_gate` set to `false` stops all of this.
 

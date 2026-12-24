@@ -8,7 +8,7 @@ import { askAtStart, noteChange, noteFlag, noteLogo } from './mod/check'
 import { ARGUMENTS, COMMAND, DESCRIPTION, runCommand } from './mod/command'
 import { compactAgent, notCompacted } from './mod/compaction'
 import { Counter } from './mod/delegation'
-import { countSoFar, keepCounted, reports, runEnded, waits } from './mod/ends'
+import { countSoFar, keepCounted, keepTypes, reports, runEnded, waits } from './mod/ends'
 import { compacted, described } from './mod/guide'
 import { begin, effortNow, forgetSession, load, switches, wake } from './mod/live'
 import type { Live } from './mod/live'
@@ -97,7 +97,9 @@ export const register: Register = (on, options) => {
     const done = await next(e)
     if (done.skip === undefined) {
       afterwards($, () => {
-        keepCounted($, live) // of the agents that go on in another conversation
+        // Of the agents that go on in another conversation.
+        keepCounted($, live)
+        keepTypes($, live)
         return load($, live).then(() => refresh($, live, desk))
       })
     }
@@ -131,6 +133,7 @@ export const register: Register = (on, options) => {
   on('agent.spawn', async ($, e, next) => {
     await wake($, live)
     const done = await spawn($, live, desk, e, next)
+    if (e.workflow && done?.deny === undefined && done.agentId) keepTypes($, live, [done.agentId])
     // A fork runs on the session's own model, so it is no hand-off, and neither is a page read or another mod's call.
     if (done?.deny === undefined && !e.fork && isOwn(e.parentAgentId, next) && e.subagentType !== FETCHER) counter.restart()
     refresh($, live, desk)

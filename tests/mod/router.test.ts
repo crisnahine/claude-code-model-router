@@ -2050,6 +2050,54 @@ test('what an agent used before a message woke it isn\'t counted again after a r
   assert.equal((await day()).tokens.sonnet, 160)
 })
 
+test('an agent that left Claude Code\'s list before a reload counts once as a message wakes it, and its failed check still settles none of its code', async () => {
+  const s = await play()
+  const { agent, engine, load, fire, tool, write, top, turn, day, book } = s
+  write('repo/a.ts', '1')
+  const helper = await agent({ model: 'sonnet' }, { work: async (id: string) => { await tool('Edit', { file_path: `${top}/repo/a.ts` }, { agentId: id }) } })
+  await book()
+  assert.deepEqual(engine.agents, [])
+  load()
+  await fire('session.start', { cwd: '/', surface: null, isInteractive: false })
+  const asks = await turn(async () => {
+    engine.agents = [{ id: helper.id, type: 'general-purpose', status: 'running', taskStatus: 'running', startTime: 1 }]
+    await s.resumes(helper, undefined, { model: 'sonnet' })
+    await tool('Bash', { command: 'npm test' }, { agentId: helper.id, isError: true, text: '1 failing' })
+    // Claude Code's figures for it are those of both runs.
+    Object.assign(engine.agents[0]!, { status: 'completed', taskStatus: 'completed', usage: [{ model: 'sonnet', input_tokens: 150, output_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }], cost: { usd: 0.03 } })
+    await fire('turn.complete', { agentId: helper.id, turnId: `${helper.id}-2`, reason: 'answer', answer: 'done', durationMs: 1, isAborted: false })
+  })
+  await book()
+  const { agents, tokens } = await day()
+  assert.deepEqual([tokens.sonnet, Object.values(agents['general-purpose'].ranOn), agents['general-purpose'].usd.toFixed(2)], [160, [1], '0.03'])
+  assert.equal(asks.length, 1)
+})
+
+test('a workflow\'s agent at work as the mod loads again counts under its own type, also after a clear, and its failed check settles none of its code', async () => {
+  for (const isCleared of [false, true]) {
+    const { agent, load, fire, tool, write, top, turn, day, book, state } = await play()
+    write('repo/a.ts', '1')
+    await agent({ model: 'haiku', subagent_type: 'Explore' }, { workflow: true, work: async (id: string) => {
+      if (isCleared) {
+        await fire('session.load', { id: 's2', messages: [] }, async () => {
+          await fire('session.end', { reason: 'clear', sessionId: 's1', resume: {} })
+          state.held.clear()
+          return { id: 's2' }
+        })
+      }
+      await tool('Edit', { file_path: `${top}/repo/a.ts` }, { agentId: id })
+      await book()
+      load()
+      await fire('session.start', { cwd: '/', surface: null, isInteractive: false })
+      await tool('Bash', { command: 'npm test' }, { agentId: id, isError: true, text: '1 failing' })
+    } })
+    assert.equal((await turn()).length, 1)
+    await book()
+    const { agents, tokens } = await day()
+    assert.deepEqual([tokens, Object.keys(agents), agents.Explore.ranOn], [{ haiku: 110 }, ['Explore'], { haiku: 1 }], `cleared ${isCleared}`)
+  }
+})
+
 test('all that a fork and an agent a message woke used counts once where the mod loads again while they work, also after a clear', async () => {
   const usage = (tokens: number) => [{ model: 'claude-opus-5-6', input_tokens: tokens, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }]
   for (const isCleared of [false, true]) {

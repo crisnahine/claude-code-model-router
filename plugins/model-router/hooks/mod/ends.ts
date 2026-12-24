@@ -17,6 +17,7 @@ import { ranAt } from './spawns'
 import { count } from './storage'
 
 const COUNTED = { plugin: 'model-router', key: 'counted' } as const
+const TYPES = { plugin: 'model-router', key: 'types' } as const
 const KEPT = 200 // agents
 
 type Used = ModelUsage & { model: string }
@@ -48,19 +49,32 @@ export function keepCounted($: EngineInterface, live: Live, ids: Iterable<string
   if (now.length) live.saving = live.saving.then(() => update($, COUNTED, (was = {}) => now.reduce((all, [id, spent]) => newest(all, id, spent, KEPT), was))).then(() => {}, () => {})
 }
 
+/** Keeps the types of these agents in the same way: of a workflow's, which Claude Code never lists, nothing tells it again. */
+export function keepTypes($: EngineInterface, live: Live, ids: Iterable<string> = live.loops.keys()): void {
+  const now = [...ids].flatMap(id => { const type = live.loops.get(id)?.agent; return type ? [[id, type] as const] : [] })
+  if (now.length) live.saving = live.saving.then(() => update($, TYPES, (was = {}) => now.reduce((all, [id, type]) => newest(all, id, type, KEPT), was))).then(() => {}, () => {})
+}
+
 /** Takes what each agent had used as an earlier load of the mod last counted it. One at work that none counted is on its first run. A clear
  *  or a quit may come before this load hears a request of one at work, so what they need of it is taken too. */
 export async function takeStock($: EngineInterface, live: Live): Promise<void> {
-  const [listed, counted] = await Promise.all([agents($), $.state.get(COUNTED).then(({ value = {} }) => value, () => ({} as Record<string, Spent>))])
+  const kept = <T>(read: Promise<{ value?: Record<string, T> }>): Promise<Record<string, T>> => read.then(({ value = {} }) => value, () => ({}))
+  const [listed, counted, types] = await Promise.all([agents($), kept<Spent>($.state.get(COUNTED)), kept<string>($.state.get(TYPES))])
+  const known = (id: string): Loop => Object.assign(loopOf(live, id), { hasChanged: true }) // for all this load can tell
   for (const agent of listed) {
-    const loop = loopOf(live, agent.id)
-    loop.hasChanged = true // for all this load can tell
+    const loop = known(agent.id)
     const isOver = agent.status !== 'running' && agent.taskStatus !== 'running'
     if (!isOver) Object.assign(loop, { isWorking: true, row: loop.row ?? agent, want: loop.want ?? live.book.wants[agent.id] })
     if (loop.isCounted) continue
     const spent = counted[agent.id] ?? (isOver && agent.usage?.length ? spentOf(agent.usage, agent.cost, false) : null)
     Object.assign(loop, { agent: loop.agent ?? agent.type, spent, isCounted: !!spent })
   }
+  // Claude Code soon drops an agent that Claude waited for from its list, and a message can still wake it.
+  for (const [id, spent] of Object.entries(counted)) {
+    const loop = known(id)
+    if (!loop.isCounted) Object.assign(loop, { spent, isCounted: true })
+  }
+  for (const [id, type] of Object.entries(types)) known(id).agent ??= type
 }
 
 /** Whether an agent's turn is over while its own work in the background goes on, which wakes it. */

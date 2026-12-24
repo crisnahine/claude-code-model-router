@@ -178,7 +178,7 @@ The mod learns of an agent's changes from its tool calls, the Node.js path from 
 | Where | What | How long |
 | :- | :- | :- |
 | `$.state`, key `book` | The conversation's record (`book.ts`) | As long as the transcript. Claude Code writes it only as a turn ends, so a session killed in mid-turn loses what that turn added |
-| `$.state`, other keys | What the drawings show, what each agent had used as it was last counted, whether the session was asked by the session check, and the notices the person has read | The session |
+| `$.state`, other keys | What the drawings show, what each agent had used as it was last counted, the type of each workflow's agent, whether the session was asked by the session check, and the notices the person has read | The session |
 | `$.store` | Model health, usage by day, and whether the pane was closed | Usage for 180 days, the rest until replaced |
 | The mod's memory (`live.ts`, `delegation.ts`, `storage.ts`) | Settings already read, each agent's requests, the files its shell changed, the delegation count, and model health that the store hasn't taken | Until the mod reloads |
 | `sessions/<id>.json` in the plugin's data folder | The session's model and effort, which the hook at a session's start writes beside the mod too where Claude Code names the model there. Where mods are blocked, also the same book and what else one hook has to tell a later one (`Session` in `store.ts`) | 14 days |
