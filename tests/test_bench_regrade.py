@@ -62,6 +62,13 @@ class Rows(unittest.TestCase):
                 self.assertEqual({k: v for k, v in new.items() if k not in changed},
                                  {k: v for k, v in before.items() if k not in changed})
 
+    def test_a_run_that_fails_todays_check_is_a_silent_failure_where_the_briefs_tests_passed(self):
+        for text, visible, was, want in (("wrong", True, False, True), ("right", True, True, False), ("wrong", False, False, False),
+                                         ("wrong", None, None, None)):
+            with self.subTest(text=text, visible=visible):
+                new, _ = regrade.regrade(self.row(text, visible_pass=visible, silent_wrong=was), self.task)
+                self.assertEqual(new["silent_wrong"], want)
+
     def test_a_row_graded_by_todays_check_is_left_and_a_later_check_keeps_the_first_grade(self):
         new, _ = regrade.regrade(self.row(), self.task)
         self.assertIs(regrade.regrade(new, self.task)[0], new)
@@ -110,11 +117,51 @@ class Rows(unittest.TestCase):
         after = path.read_bytes().splitlines(keepends=True)
         self.assertEqual([a == b for a, b in zip(before, after)], [False, False, True, True])
         self.assertEqual([json.loads(line)["passed"] for line in after], [True, False, False, False])
-        self.assertEqual([p.name for p in self.tmp.glob("r.*")], ["r.jsonl"])
+        self.assertEqual(sorted(p.name for p in self.tmp.glob("r.*")), ["r.jsonl", "r.jsonl.lock"])
         said = out.getvalue().splitlines()
         self.assertEqual(said[-3:], ["x: 1 graded again, 1 failed to solved, 0 solved to failed",
                                      "y: 1 graded again, 0 failed to solved, 0 solved to failed", "rows left as they were: 1"])
         self.assertEqual(len(said), 5)
+
+    def test_a_file_that_a_round_is_still_writing_is_refused_before_any_file_is_graded(self):
+        paths = [self.tmp / "r.jsonl", self.tmp / "busy.jsonl"]
+        for path in paths:
+            rowfile.append(path, self.row())
+        before = [path.read_bytes() for path in paths]
+        argv = [*map(str, paths), "--tasks", "t"]
+        with unittest.mock.patch.object(run, "load_tasks", lambda: [self.task]), contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            with rowfile.lock(paths[1]), self.assertRaises(SystemExit) as refused:
+                regrade.main(argv)
+            self.assertEqual((refused.exception.code, [path.read_bytes() for path in paths]), (2, before))
+            self.assertIn("busy.jsonl: grade its rows again once it has ended", err.getvalue())
+            grade = regrade.grade_files
+
+            def held(files, tasks):
+                for path in files:
+                    self.assertRaises(BlockingIOError, rowfile.lock, path)
+                return grade(files, tasks)
+            with unittest.mock.patch.object(regrade, "grade_files", held):
+                self.assertEqual(regrade.main(argv), 0)
+        self.assertTrue(all(rowfile.read(path)[0]["passed"] for path in paths))
+
+    def test_a_stop_as_the_new_rows_go_in_leaves_the_paid_ones_whole(self):
+        path = self.tmp / "r.jsonl"
+        rowfile.append(path, self.row())
+        before = path.read_bytes()
+        with unittest.mock.patch.object(run, "load_tasks", lambda: [self.task]), contextlib.redirect_stdout(io.StringIO()), \
+                unittest.mock.patch.object(regrade.os, "replace", side_effect=OSError("stopped")), self.assertRaisesRegex(OSError, "stopped"):
+            regrade.main([str(path), "--tasks", "t"])
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_the_rows_are_written_without_the_secrets_of_this_process(self):
+        path = self.tmp / "r.jsonl"
+        rowfile.append(path, self.row("planted/value+42"))
+        with unittest.mock.patch.dict("os.environ", {"PLANTED_TOKEN": "planted/value+42"}), \
+                unittest.mock.patch.object(run, "load_tasks", lambda: [self.task]), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(regrade.main([str(path), "--tasks", "t"]), 0)
+        self.assertNotIn("planted/value+42", path.read_text(encoding="utf-8"))
+        self.assertIn("graded_before", path.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

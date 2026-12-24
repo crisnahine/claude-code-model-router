@@ -7,6 +7,7 @@ A task whose brief or repo/ changed needs new runs: its rows answered another qu
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import shutil
@@ -57,7 +58,9 @@ def regrade(row: dict, task: dict) -> tuple[dict, str | None]:
     first = row.get("graded_before") or {key: row[key] for key in ("grade", "passed", "task_revision")}
     if row.get("stopped_by"):
         graded = run.Grade("fail", first["grade"]["reason"] + rowfile.STOPPED_PASSES * graded.passed, graded.check_hash)
-    return {**row, "grade": graded._asdict(), "passed": graded.passed, "task_revision": task["revision"],
+    # A run that kept no result of the brief's tests, as a stopped one, stays unknown.
+    silent = {"silent_wrong": not graded.passed and row["visible_pass"]} if isinstance(row.get("visible_pass"), bool) else {}
+    return {**row, "grade": graded._asdict(), "passed": graded.passed, "task_revision": task["revision"], **silent,
             "graded_before": first}, None
 
 
@@ -71,12 +74,23 @@ def main(argv: list[str] | None = None) -> int:
     names = args.tasks.split(",")
     if unknown := [name for name in names if name not in tasks]:
         parser.error(f"no such task: {', '.join(unknown)}")
-    files = {path: rowfile.read(path) for path in args.results}
+    with contextlib.ExitStack() as locks:  # held until the last file is written, else a row that a round adds meanwhile is lost
+        paths = list(dict.fromkeys(path.resolve() for path in args.results))
+        for path in paths:
+            try:
+                locks.enter_context(rowfile.lock(path))
+            except BlockingIOError:
+                parser.error(f"another process is writing {path}: grade its rows again once it has ended")
+        return grade_files({path: rowfile.read(path) for path in paths}, {name: tasks[name] for name in names})
+
+
+def grade_files(files: dict[Path, list[dict]], tasks: dict[str, dict]) -> int:
+    """Grades the rows of `tasks` in each file again and writes the file anew where one changed."""
     arms, left = Counter(), 0
     for path, rows in files.items():
         after = []
         for row in rows:
-            new, why = regrade(row, tasks[row["task"]]) if row["task"] in names else (row, None)
+            new, why = regrade(row, tasks[row["task"]]) if row["task"] in tasks else (row, None)
             after.append(new)
             where = f"{path.name}: {row['task']}, {row['config']}, run {row['run']}"
             if why:

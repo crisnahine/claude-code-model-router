@@ -2,8 +2,8 @@
 (95% bootstrap interval) for each task class and configuration, and one verdict per baseline from paired per-task
 differences, withheld when the runs can't support one.
 
-  python3 bench/analyze.py bench/results/*.jsonl --out docs/BENCHMARKS.md
-  python3 bench/analyze.py bench/results/*.jsonl --out docs/BENCHMARKS.md --check
+  python3 bench/analyze.py "bench/results/*.jsonl" "bench/results/limited/*.jsonl" --out docs/BENCHMARKS.md
+  python3 bench/analyze.py "bench/results/*.jsonl" "bench/results/limited/*.jsonl" --out docs/BENCHMARKS.md --check
 """
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from datetime import datetime, timedelta
 from dataclasses import dataclass
 from typing import Callable, NamedTuple, Optional
 from fractions import Fraction
+from functools import lru_cache
 from itertools import accumulate
 from pathlib import Path
 
@@ -41,8 +42,13 @@ LOOKS = {4: 2.9, 6: 2.5, 8: 2.2, 10: 2.0}
 FUTILITY = -0.07  # a pass-rate gap below this at a look before the last stops the study with no WIN
 LOSE_Z = 2.5  # the z a pass-rate LOSE needs at the looks before the last; the last uses the 95% level
 LAST_LOSE_Z = 1.96
+# How many of 2,000 made-up studies end in each verdict, by bench/simulate.py: run it again after a change to the rule.
+SIMULATED = {"equal": {"WIN": 0.0255, "LOSE": 0.0745}, "same bill": {"WIN": 0.069, "LOSE": 0.0755},
+             "worse": {"WIN": 0.0045, "LOSE": 0.911}, "cheaper": {"WIN": 0.8815, "LOSE": 0.072},
+             "class": {"WIN": 0.02, "LOSE": 0.044}}
 LABELS = {"WIN": "WIN", "LOSE": "LOSE", "NONE": "no difference shown", "REFUSED": "no verdict"}
 SPLIT_STRONG, SPLIT_WEAK = "defaults", "haiku-medium"  # the pair a task must split to count as telling models apart
+BASES = {"delegate": SPLIT_STRONG, "plain": "defaults-plain"}  # Claude Code without the plugin, by the `prompt` its runs got
 FORCED = {SPLIT_WEAK: "every subagent on Haiku", "sonnet-medium": "every subagent on Sonnet"}
 LEVELS = ("lookup", "standard", "complex", "hardest", "frontier")  # the router's, weakest first (config/models.json)
 ALL = "all tasks"  # the row whose verdicts pair every task in a table, whatever its class
@@ -102,6 +108,7 @@ def t_quantile(p: float, df: int) -> float:
     return (low + high) / 2
 
 
+@lru_cache(maxsize=None)
 def _t_bound(z: float, df: int) -> float:
     """The t quantile with `df` degrees of freedom that has the one-sided tail the normal quantile `z` has."""
     return t_quantile(1 - 0.5 * math.erfc(z / math.sqrt(2)), df)
@@ -188,8 +195,9 @@ class Paired(NamedTuple):
     cost_ci: tuple  # 95% interval of the cost-per-solved gap, shown but never tested
     gap: float  # the mean of the per-task pass-rate differences, router minus baseline, as observed
     sd: float  # the resample's standard deviation of that mean
-    cost: Optional[tuple]  # mean, standard error and degrees of freedom of the per-task log cost ratios, None with fewer than 2 tasks
+    cost: Optional[tuple]  # what `cost_test` gives, None with fewer than 2 tasks
     runs: int  # the fewest runs of any task on either side
+    bill: Optional[float] = None  # the tasks' mean costs a run summed, over the baseline's
 
 
 def look(runs: int) -> Optional[tuple[int, float]]:
@@ -213,26 +221,34 @@ def _blind(ours: list[dict], theirs: list[dict]) -> str | None:
             "everything, so \"no difference shown\" says little here.") if missed else None
 
 
-def _log_cost_ratios(ours: list[dict], theirs: list[dict]) -> list[float]:
-    """Per task, the log of the router's mean cost of a run over the baseline's; a task either side ran at no cost has none."""
-    out = []
-    for task in sorted({r["task"] for r in ours}):
-        a, b = ([float(r["total_cost_usd"]) for r in side if r["task"] == task] for side in (ours, theirs))
-        if a and b and sum(a) > 0 and sum(b) > 0:
-            out.append(math.log((sum(a) / len(a)) / (sum(b) / len(b))))
-    return out
+def _means(runs: list[dict], value: Callable[[dict], float]) -> dict[str, float]:
+    """Each task's mean `value` a run, so that a task which one side ran more often weighs no more there."""
+    by: dict[str, list[float]] = {}
+    for r in runs:
+        by.setdefault(r["task"], []).append(value(r))
+    return {task: sum(values) / len(values) for task, values in by.items()}
 
 
-def cost_test(ours: list[dict], theirs: list[dict]) -> Optional[tuple[float, float, int]]:
-    """A paired test on the per-task log ratios of mean cost per run: their mean, its standard error (the sample
-    standard deviation over the square root of the task count) and the degrees of freedom (tasks less one), for a t
-    bound; None with fewer than 2 tasks."""
-    logs = _log_cost_ratios(ours, theirs)
+def _task_costs(ours: list[dict], theirs: list[dict]) -> list[tuple[float, float]]:
+    """Per task, the router's mean cost of a run and the baseline's."""
+    mine, yours = (_means(side, lambda r: float(r["total_cost_usd"])) for side in (ours, theirs))
+    return [(mine[t], yours[t]) for t in sorted(mine)]
+
+
+def cost_test(costs: list[tuple[float, float]]) -> Optional[tuple[tuple[float, float, int], ...]]:
+    """Two paired tests on the per-task mean costs of a run (`_task_costs`): on their log ratios, where every task weighs the
+    same, and on their differences in dollars, where a dear task weighs more. A saving on small tasks alone moves the first
+    while the bill grows. Each is its mean, its standard error (the sample standard deviation over the square root of the
+    task count) and the degrees of freedom (tasks less one), for a t bound; None with fewer than 2 tasks that cost both
+    sides something."""
+    logs = [math.log(a / b) for a, b in costs if a > 0 and b > 0]
     if len(logs) < 2:
         return None
-    mean = sum(logs) / len(logs)
-    sd = math.sqrt(sum((x - mean) ** 2 for x in logs) / (len(logs) - 1))
-    return mean, sd / math.sqrt(len(logs)), len(logs) - 1
+
+    def test(values: list[float]) -> tuple[float, float, int]:
+        n, mean = len(values), sum(values) / len(values)
+        return mean, math.sqrt(sum((x - mean) ** 2 for x in values) / (n - 1) / n), n - 1
+    return test(logs), test([a - b for a, b in costs])
 
 
 def _convolve(a: list[float], b: list[float]) -> list[float]:
@@ -302,7 +318,9 @@ def _paired(ours: list[dict], theirs: list[dict], rng: random.Random, draws: int
         b = sums[2] / sums[3] if sums[3] else math.inf
         costs.append(math.nan if math.isinf(a) and math.isinf(b) else a - b)
     runs = min(len(c[1]) for pair in cells for c in pair)
-    return Paired(pass_ci, _cost_interval(costs), seen, sd, cost_test(ours, theirs), runs)
+    means = _task_costs(ours, theirs)
+    mine, yours = (sum(side) for side in zip(*means))
+    return Paired(pass_ci, _cost_interval(costs), seen, sd, cost_test(means), runs, mine / yours if yours else None)
 
 
 def _cost_interval(draws: list[float]) -> tuple[float, float]:
@@ -334,13 +352,15 @@ def _refusal(name: str, ours: list[dict], base: str, theirs: list[dict]) -> str 
     if len(paid) > 1:
         why.append(f"the runs paid with {len(paid)} credentials (`auth`): {', '.join(f'`{a}`' for a in paid)}; they "
                    "price cache writes differently")
-    # A task may have its own budget, but both sides must have run it at that one and on one Claude Code.
-    for key, what in (("budget_usd", "budget"), ("claude_version", "Claude Code")):
-        for task in sorted({r["task"] for r in ours} & {r["task"] for r in theirs}):
-            a, b = (", ".join(sorted({str(r.get(key)) for r in side if r["task"] == task})) for side in (ours, theirs))
-            if a != b:
-                why.append(f"`{task}` ran at {what} {a} under `{name}` and {b} under `{base}` (`{key}`)")
-                break
+    versions = sorted({str(r.get("claude_version")) for r in ours + theirs})
+    if len(versions) > 1:
+        why.append(f"the runs ran on {len(versions)} Claude Code versions (`claude_version`): {', '.join(versions)}")
+    # A task may have its own budget, but both sides must have run it at that one.
+    for task in sorted({r["task"] for r in ours} & {r["task"] for r in theirs}):
+        a, b = (", ".join(sorted({str(r["budget_usd"]) for r in side if r["task"] == task})) for side in (ours, theirs))
+        if a != b:
+            why.append(f"`{task}` ran at budget {a} under `{name}` and {b} under `{base}` (`budget_usd`)")
+            break
     dirty = sum(bool(r.get("bench_dirty")) for r in ours + theirs)
     if dirty:
         why.append(f"{dirty} of the runs ran from code with uncommitted changes (`bench_dirty`)")
@@ -355,22 +375,22 @@ def _at(p: Paired, solved: tuple) -> tuple[str, str, bool]:
     """The verdict against one baseline at one look, and whether it ends the study (a WIN, a LOSE or a futility stop);
     `solved` is the router's solved runs and runs, then the baseline's, both over the same runs as `p`. Nothing is
     decided before the first look (`LOOKS`). At a look a WIN needs the pass-rate gap's lower bound at that look's z
-    within the margin and the paired cost test's upper bound at that z (a t bound, tasks less one degrees of freedom)
+    within the margin and the upper bounds of both paired cost tests at that z (t bounds, tasks less one degrees of freedom)
     below zero. A LOSE comes at a look too, from the pass-rate bound or the exact pooled test, a screen for harm."""
     seen = (f"cost per solved task {_fmt(p.cost_ci[0])} to {_fmt(p.cost_ci[1])}, "
             + ("pass rate {:+.0f} to {:+.0f} points (95% intervals".format(*(x * 100 for x in p.pass_ci)) if p.pass_ci else
                "no pass-rate interval on one task (95% interval") + " of the router's minus the baseline's)")
     if p.cost:
-        seen += f"; cost per run {math.exp(p.cost[0]):.2f} times the baseline's, paired over the tasks"
+        seen += f"; cost per run {math.exp(p.cost[0][0]):.2f} times the baseline's as the geometric mean of the tasks' ratios" + (
+            f" and {p.bill:.2f} times in all" if p.bill is not None else "")
     at = look(p.runs)
     if not at:
         return "NONE", (f"no look yet: the first is at {min(LOOKS)} runs of each task (this has {p.runs}); {seen}"), False
     n, z = at
     z_lose = LAST_LOSE_Z if n >= max(LOOKS) else LOSE_Z
     lower, upper = p.gap - z * p.sd, p.gap + z_lose * p.sd
-    reach = _t_bound(z, p.cost[2]) if p.cost else None
-    cheaper = p.cost is not None and p.cost[0] + reach * p.cost[1] < 0
-    dearer = p.cost is not None and p.cost[0] - _t_bound(z_lose, p.cost[2]) * p.cost[1] > 0
+    cheaper, dearer = (p.cost is not None and all(side * mean > _t_bound(bound, df) * error for mean, error, df in p.cost)
+                       for side, bound in ((-1, z), (1, z_lose)))
     behind = _lower_p(*solved)
     if upper < 0 or behind < ALPHA:
         return "LOSE", (f"pass rate behind beyond noise at look {n}: solved {solved[0]} of {solved[1]} runs against "
@@ -379,7 +399,7 @@ def _at(p: Paired, solved: tuple) -> tuple[str, str, bool]:
         return "LOSE", (f"dearer per run beyond noise at look {n}, pass rate shown under {MARGIN_TEXT} ahead; "
                         f"{seen}"), True
     if n < max(LOOKS) and p.runs == n and p.gap < FUTILITY:
-        return "NONE", (f"futility stop at {n} runs of each task: the pass rate is {abs(p.gap) * 100:.0f} points "
+        return "NONE", (f"futility stop at {n} runs of each task: the pass rate is {_gap(p.gap, FUTILITY)} points "
                         f"behind, past {abs(FUTILITY) * 100:.0f}; {seen}"), True
     if cheaper and lower > -MARGIN:
         return "WIN", (f"cheaper beyond noise at look {n} (z {z}), its pass rate shown no more than {MARGIN_TEXT} "
@@ -408,7 +428,8 @@ def sequential(ours: list[dict], theirs: list[dict], seed: str, draws: int) -> t
     """The verdict against one baseline, read as a group-sequential study: at each look reached, in order, on the first
     `k` runs of each task (`LOOKS`, and nothing past the last), and the first look that ends the study decides.
     Without one, the last look reached gives the reading; before the first, all the runs do."""
-    reach = min(Counter(r["task"] for r in ours).values())
+    counts = Counter(r["task"] for r in ours)
+    reach, most = min(counts.values()), max(counts.values())
     steps = [k for k in LOOKS if k <= reach] or [None]
     for k in steps:
         o, t = (ours, theirs) if k is None else (_first_runs(ours, k), _first_runs(theirs, k))
@@ -417,15 +438,17 @@ def sequential(ours: list[dict], theirs: list[dict], seed: str, draws: int) -> t
         code, reason, stop = _at(paired, solved)
         if stop:
             break
-    if k is not None and k < reach:
-        reason += f"; read at look {k}, on the first {k} of {reach} runs of each task"
+    if k is not None and k < most:
+        reason += f"; read at look {k}, on the first {k} of {most} runs of each task"
+        if not stop and look(most)[0] > k:  # more runs of that task would have brought a further look
+            reason += f", since `{min(counts, key=counts.get)}` has {reach}"
     return code, reason, paired
 
 
-def _gap(share: float) -> str:
-    """A pass-rate gap in points, with a decimal (rounded up) where whole points would read as the margin itself."""
+def _gap(share: float, limit: float = MARGIN) -> str:
+    """A pass-rate gap in points, with a decimal (rounded up) where whole points would read as the limit itself."""
     points = abs(share) * 100
-    return f"{points:.0f}" if f"{points:.0f}" != f"{MARGIN * 100:.0f}" else f"{math.ceil(points * 10 - 1e-9) / 10:.1f}"
+    return f"{points:.0f}" if f"{points:.0f}" != f"{abs(limit) * 100:.0f}" else f"{math.ceil(points * 10 - 1e-9) / 10:.1f}"
 
 
 def _fmt(value: float) -> str:
@@ -480,14 +503,13 @@ def _quality(cells: dict, runs: list[dict]) -> dict:
     return {**out, "saturated": False, "reason": f"{seen}, so `{weak}` solved fewer and these tasks tell the agents' models apart"}
 
 
-def _wall(router: str, by: dict[str, list[dict]], verdicts: dict) -> str:
-    """The median wall time a run of the router and of each baseline it was judged against, and which are faster."""
-    theirs = {c: _median([_seconds(r) for r in by[c]]) for c in (router, *sorted(verdicts))}
-    mine = theirs.pop(router)
-    told = [f"`{b}` {s:.0f} s" for b, s in theirs.items()]
+def _wall(router: str, judged_on: dict[str, tuple]) -> str:
+    """The median wall time a run of the router and of each baseline, over the runs it was judged on, and which are faster."""
     # Compared as printed, so two medians that read the same are never called slower.
-    slower = [f"`{b}`" for b, s in theirs.items() if round(mine) > round(s)]
-    return (f"median wall time a run `{router}` {mine:.0f} s, " + ", ".join(told) + f"; `{router}` is "
+    pairs = {b: [round(_median([_seconds(r) for r in side])) for side in judged_on[b]] for b in sorted(judged_on)}
+    slower = [f"`{b}`" for b, (mine, base) in pairs.items() if mine > base]
+    told = [f"{mine} s against {base} s for `{b}`" for b, (mine, base) in pairs.items()]
+    return (f"median wall time a run {', '.join(told)}; `{router}` is "
             + (f"slower than {' and '.join(slower)}" if slower else "not slower than any of them")
             + ", and the verdict does not weigh wall time")
 
@@ -546,7 +568,7 @@ def _summary(cls: str, runs: list[dict], *, routers: frozenset[str], router: str
     return {"class": cls, "configs": cells, "verdicts": verdicts, "status": status, "rank": rank, "among": 1 + len(ranked),
             "blind": next(filter(None, (_blind(*pair) for pair in open_ones)), None) if cls == ALL else None,
             "reason": "no router or baseline runs" if not verdicts else
-            f"{_verdict_text(verdicts)}; {_wall(router, by, verdicts)}",
+            f"{_verdict_text(verdicts)}; {_wall(router, judged_on)}",
             "quality": _quality(cells, runs)}
 
 
@@ -781,8 +803,8 @@ def sign_test(slower: int, n: int) -> float:
 
 def ratio_interval(mine: list[dict], theirs: list[dict], value: Callable[[dict], float], rng: random.Random,
                    draws: int = DRAWS) -> tuple[float, float] | None:
-    """The 95% interval of the summed `value` in `mine` over `theirs`, such as a cost: each draw takes the tasks with
-    replacement, then each drawn task's runs in both, as the verdict rule's resample does."""
+    """The 95% interval of the tasks' mean `value` a run, such as a cost, summed in `mine` over `theirs`: each draw takes the
+    tasks with replacement, then each drawn task's runs in both, as the verdict rule's resample does."""
     tasks = sorted({r["task"] for r in mine} & {r["task"] for r in theirs})
     if not tasks:
         return None
@@ -793,38 +815,47 @@ def ratio_interval(mine: list[dict], theirs: list[dict], value: Callable[[dict],
         a = b = 0.0
         for _ in tasks:
             task = tasks[int(rand() * len(tasks))]
-            a += sum(ours[task][int(rand() * len(ours[task]))] for _ in ours[task])
-            b += sum(base[task][int(rand() * len(base[task]))] for _ in base[task])
+            a += sum(ours[task][int(rand() * len(ours[task]))] for _ in ours[task]) / len(ours[task])
+            b += sum(base[task][int(rand() * len(base[task]))] for _ in base[task]) / len(base[task])
         if b > 0:
             ratios.append(a / b)
     return _interval(ratios) if ratios else None
 
 
-def _ratios(rows: list[dict], configs: list[str]) -> list[str]:
-    """Each configuration's total cost and wall time over the baseline's, and whether each is beyond noise."""
+def _against(rows: list[dict], configs: list[str]) -> list[tuple[str, list[str]]]:
+    """Each baseline with rows here, and the configurations whose runs got its prompt, itself among them."""
+    prompts = {r["config"]: r["prompt"] for r in rows}
+    return [(base, [c for c in configs if c == base or BASES.get(prompts.get(c)) == base]) for base in BASES.values() if base in prompts]
+
+
+def _ratios(rows: list[dict], configs: list[str], base: str) -> list[str]:
+    """Each configuration's cost and wall time a run over those of `base`, and whether each is beyond noise."""
     def told(mine: list[dict], theirs: list[dict], value: Callable[[dict], float], seed: str) -> str:
         span = ratio_interval(mine, theirs, value, random.Random(seed))
-        total = sum(map(value, theirs))
-        if span is None or not total:
+        ours, base_sum = (sum(_means(side, value).values()) for side in (mine, theirs))
+        if span is None or not base_sum:
             return "n/a"
-        return (f"{sum(map(value, mine)) / total:.2f} times ({span[0]:.2f} to {span[1]:.2f}), "
-                f"{'within' if span[0] <= 1 <= span[1] else 'beyond'} noise")
+        runs = [Counter(r["task"] for r in side) for side in (mine, theirs)]
+        few = len(runs[0]) < 2 or not look(min(min(side.values()) for side in runs))
+        return (f"{ours / base_sum:.2f} times ({span[0]:.2f} to {span[1]:.2f}), "
+                + ("too few runs to say" if few else f"{'within' if span[0] <= 1 <= span[1] else 'beyond'} noise"))
     out = []
     for config in configs:
-        pair = [[r for r in rows if r["config"] == c] for c in (config, SPLIT_STRONG)]
+        pair = [[r for r in rows if r["config"] == c] for c in (config, base)]
         both = {r["task"] for r in pair[0]} & {r["task"] for r in pair[1]}
-        if config == SPLIT_STRONG or not both:
+        if config == base or not both:
             continue
         mine, theirs = ([r for r in side if r["task"] in both] for side in pair)
         out.append(f"| `{config}` | {told(mine, theirs, lambda r: float(r['total_cost_usd']), f'cost/{config}')} "
                    f"| {told(mine, theirs, _seconds, f'wall/{config}/False')} |")
-    return [f"Total cost and wall time against `{SPLIT_STRONG}`, over the tasks both ran. Each 95% interval takes the tasks with "
-            f"replacement, then each drawn task's runs, {DRAWS:,} times. A ratio whose interval holds 1 is within noise.", "",
+    return [f"Cost and wall time against `{base}`: each task's mean a run, summed over the tasks both ran. Each 95% interval takes the "
+            f"tasks with replacement, then each drawn task's runs, {DRAWS:,} times. A ratio whose interval holds 1 is within noise. The "
+            "interval is too narrow with few tasks, so the verdict line decides, not this table.", "",
             "| Configuration | Cost | Wall time |", "| :- | :- | :- |", *out, ""] if out else []
 
 
-def _wall_noise(pairs: list[tuple[str, list[dict], list[dict]]]) -> list[str]:
-    """How far each configuration's wall time against the baseline's is from noise: the summed ratio's interval and a
+def _wall_noise(pairs: list[tuple[str, list[dict], list[dict]]], base: str) -> list[str]:
+    """How far each configuration's wall time against that of `base` is from noise: the summed ratio's interval and a
     sign test on the tasks slower, with and without the wakeup waits."""
     rows = []
     for config, mine, theirs in pairs:
@@ -842,22 +873,15 @@ def _wall_noise(pairs: list[tuple[str, list[dict], list[dict]]]) -> list[str]:
         return []
     return ["", "Each interval below takes the tasks with replacement, then each drawn task's runs, "
             f"{DRAWS:,} times, as the verdict rule does. The sign test counts the tasks whose median run was slower than "
-            f"under `{SPLIT_STRONG}`, ties left out. A ratio whose interval holds 1 is within noise.", "",
-            f"| Configuration | Times `{SPLIT_STRONG}`, 95% interval | Without the waits | Tasks slower | Without the waits |",
+            f"under `{base}`, ties left out. A ratio whose interval holds 1 is within noise.", "",
+            f"| Configuration | Times `{base}`, 95% interval | Without the waits | Tasks slower | Without the waits |",
             "| :- | :- | :- | :- | :- |", *rows]
 
 
 def _wall_time(rows: list[dict], configs: list[str]) -> list[str]:
-    """Each configuration's wall time against the baseline's, with and without the time its runs sat waiting on a
-    wakeup they had set, then the runs that waited."""
-    base = [r for r in rows if r["config"] == SPLIT_STRONG]
-    if not base:
-        return []
-
-    def ratio(a: float, b: float) -> str:
-        return f"{a / b:.2f}" if b > 0 else "n/a"
-
-    lines = [
+    """What wall time and a wakeup's wait are, then each configuration's against its baseline's."""
+    tables = [line for base, mine in _against(rows, configs) for line in _wall_against(rows, mine, base)]
+    return [
         "### Wall time", "",
         "Wall time is the runner's clock around each run's `claude` process (`wall_ms`). A wakeup is Claude Code's "
         "`ScheduleWakeup` tool, which resumes the session later. A headless session doesn't "
@@ -865,33 +889,44 @@ def _wall_time(rows: list[dict], configs: list[str]) -> list[str]:
         "answered without cancelling it, sat idle until it fired. `wakeup_wait_ms` is that idle time. It runs from "
         "the last entry any of the run's transcripts wrote to the wakeup's prompt, or to the end of a run the time "
         "limit stopped with the wakeup still pending. It counts only when the session and every subagent had ended "
-        "their turn. A run that left no transcript has none and counts in full.", "",
-        f"Each configuration is set against `{SPLIT_STRONG}` over the tasks both ran. Times `{SPLIT_STRONG}` divides "
-        "the summed wall times. The median task ratio divides each task's median run by its median run under "
-        f"`{SPLIT_STRONG}`, then takes the median over the tasks.", "",
-        f"| Configuration | Runs | Wall time | Times `{SPLIT_STRONG}` | Wakeup waits | Without them | Times "
-        f"`{SPLIT_STRONG}` | Median task ratio | Without the waits |",
+        "their turn. A run that left no transcript has none and counts in full.", "", *tables] if tables else []
+
+
+def _wall_against(rows: list[dict], configs: list[str], base: str) -> list[str]:
+    """The wall time of `configs` against that of `base`, with and without the time their runs sat waiting on a wakeup they
+    had set, then the runs that waited."""
+    def ratio(a: float, b: float) -> str:
+        return f"{a / b:.2f}" if b > 0 else "n/a"
+
+    lines = [
+        f"Each configuration is set against `{base}` over the tasks both ran. Times `{base}` divides "
+        "each task's mean wall time a run, summed over the tasks, by the same sum under it. The median task ratio divides "
+        "each task's median run by its median run under "
+        f"`{base}`, then takes the median over the tasks.", "",
+        f"| Configuration | Runs | Wall time | Times `{base}` | Wakeup waits | Without them | Times "
+        f"`{base}` | Median task ratio | Without the waits |",
         "| :- | -: | -: | -: | :- | -: | -: | -: | -: |"]
-    waited, pairs = [], []
+    waited, pairs, every = [], [], [r for r in rows if r["config"] == base]
     for config in configs:
-        mine = [r for r in rows if r["config"] == config and r["task"] in {b["task"] for b in base}]
-        theirs = [r for r in base if r["task"] in {m["task"] for m in mine}]
+        mine = [r for r in rows if r["config"] == config and r["task"] in {b["task"] for b in every}]
+        theirs = [r for r in every if r["task"] in {m["task"] for m in mine}]
         if not mine:
             continue
         total, bare = sum(map(_seconds, mine)), sum(_seconds(r, True) for r in mine)
-        their_total, their_bare = sum(map(_seconds, theirs)), sum(_seconds(r, True) for r in theirs)
+        times, bare_times = (ratio(*(sum(_means(side, lambda r: _seconds(r, without)).values()) for side in (mine, theirs)))
+                             for without in (False, True))
         held = sorted((r for r in mine if _waited(r) > 0), key=lambda r: -_waited(r))
         unknown = sum(r.get("wakeup_wait_ms") is None for r in mine)
         cell = f"{sum(map(_waited, held)) / 1000:,.0f} s in {len(held)} run{'s' * (len(held) != 1)}" if held else "none"
         cell += f", {unknown} run{'s' * (unknown != 1)} not recorded" if unknown else ""
         by_task = [task_ratio(mine, theirs, without) for without in (False, True)]
-        lines.append(f"| `{config}` | {len(mine)} | {total:,.0f} s | {ratio(total, their_total)} | {cell} | {bare:,.0f} s "
-                     f"| {ratio(bare, their_bare)} | "
+        lines.append(f"| `{config}` | {len(mine)} | {total:,.0f} s | {times} | {cell} | {bare:,.0f} s "
+                     f"| {bare_times} | "
                      + " | ".join("n/a" if r is None else f"{r:.2f}" for r in by_task) + " |")
         waited += [(config, r) for r in held]
-        if config != SPLIT_STRONG:
+        if config != base:
             pairs.append((config, mine, theirs))
-    lines += _wall_noise(pairs)
+    lines += _wall_noise(pairs, base)
     if waited:
         lines += ["", "Runs that waited on a wakeup, the longest wait first in each configuration:", "",
                   "| Configuration | Task | Batch | Wait | Wall time |", "| :- | :- | :- | -: | -: |",
@@ -957,7 +992,7 @@ def render_sessions(parts: list[tuple], meta: dict, routers: frozenset[str]) -> 
         body += [f"## Results: session model `{model}`" + (f" (`{model_id}`)" if model_id else ""), "",
                  f"Every run here had `{model}` as its session model"
                  + (f" (`--model`), which ran as `{model_id}`" if model_id else "") + f"; router: `{router}`.", "",
-                 *_ratios(rows, order), *_table(rows_here), ""]
+                 *(line for base, mine in _against(rows, order) for line in _ratios(rows, mine, base)), *_table(rows_here), ""]
         for name, more, more_every in extra:
             body += [f"Verdicts for `{name}`, by the same rule:", "",
                      *[f"- {row['class']}: {row['reason']}." for row in more + ([more_every] if more_every else [])], ""]
@@ -1074,8 +1109,8 @@ def _per_config(rows: list[dict]) -> str:
                      for c, n in sorted(Counter(r["config"] for r in rows).items()))
 
 
-def _notes(results: Results) -> list[str]:
-    """Page lines on runs set aside or on an earlier revision, and what the counted runs had and hit, by batch too."""
+def _left_out(results: Results) -> list[str]:
+    """Page lines on the runs no table counts: set aside, stopped, with a broken check, or on an earlier revision."""
     rows, found = results.rows, results.aside
     own = {"plugin_not_loaded": "router run(s) are set aside, outside the results, because the plugin did not load: "
                                 "the run's `system/init` event didn't list it or reported a plugin error "
@@ -1084,6 +1119,8 @@ def _notes(results: Results) -> list[str]:
                            "their configuration doesn't have, as managed settings can add one",
            "no_start": "run(s) are set aside, outside the results, because `claude` stopped before its stream began "
                        "(no `system/init` event and no result), as when the sandbox can't start",
+           "no_result": "run(s) are set aside, outside the results, because `claude` ended before it gave a result and the bench "
+                        "hadn't stopped it, as when the machine runs out of memory",
            "router_silent": "router run(s) are set aside, outside the results, because a subagent ran but the "
                             "router has no call on record, so its hooks never acted",
            "plugin_changed": "router run(s) are set aside, outside the results, because a file of the plugin copy "
@@ -1132,6 +1169,12 @@ def _notes(results: Results) -> list[str]:
             lines.append(f"- `{task['id']}` is at revision {task['revision']}; {len(old)} of its runs "
                          f"(${sum(r['total_cost_usd'] for r in old):.2f}) ran on an earlier revision ({changes}), so "
                          f"they are left out of every table. By configuration: {_per_config(old)}.")
+    return lines
+
+
+def _notes(results: Results) -> list[str]:
+    """Page lines on the runs left out, and on what the counted runs had and hit, by batch too."""
+    rows, lines = results.rows, _left_out(results)
     by_config: dict[str, list[dict]] = {}
     for r in rows:
         by_config.setdefault(r["config"], []).append(r)
@@ -1177,24 +1220,28 @@ def _notes(results: Results) -> list[str]:
         lines.append(f"- {len(unseen)} run(s) (${sum(r['total_cost_usd'] for r in unseen):.2f}) have no result and are "
                      "priced from their saved transcripts, which are not published (git ignores `transcripts/`), so "
                      "their cost can't be rechecked from the results files.")
-    inherit = Counter()
+    unknown = [r for r in rows if r.get("cost_source") == "budget"]
+    if unknown:
+        lines.append(f"- {len(unknown)} run(s) (${sum(r['total_cost_usd'] for r in unknown):.2f}) have no known cost and are charged "
+                     f"their whole budget, in the verdicts too (`cost_source`). By configuration: {_per_config(unknown)}.")
+    inherit, bases = Counter(), set(BASES.values())
     # By the model each session model's name ran as, so an alias's own model is not read as another one.
     ran = {m: ran_as([r for r in rows if r.get("main_model") == m]) or m for m in {r.get("main_model") for r in rows}}
     for r in rows:
-        if r["config"] == SPLIT_STRONG:
+        if r["config"] in bases:
             for name, usage in r["models"].items():
                 if name != ran[r.get("main_model")]:
-                    inherit[(r["main_model"], name)] += usage.get("costUSD") or 0.0
-    for (main_model, name), usd in sorted(inherit.items()):
+                    inherit[(r["config"], r["main_model"], name)] += usage.get("costUSD") or 0.0
+    for (base, main_model, name), usd in sorted(inherit.items()):
         if not usd:
             continue
-        every = sum(u.get("costUSD") or 0.0 for r in rows if r["config"] == SPLIT_STRONG and r.get("main_model") == main_model
+        every = sum(u.get("costUSD") or 0.0 for r in rows if r["config"] == base and r.get("main_model") == main_model
                     for u in r["models"].values())
-        who = sorted({a["agent"] for r in rows if r["config"] == SPLIT_STRONG and r.get("main_model") == main_model
+        who = sorted({a["agent"] for r in rows if r["config"] == base and r.get("main_model") == main_model
                       for a in r.get("agent_calls") or [] if a.get("ran_on") == name})
         share = f"{usd / every:.0%}"
         share = f"Under 1% (${usd:.4f})" if share == "0%" else share
-        lines.append(f"- `{SPLIT_STRONG}` on `{main_model}`: not every agent ran on the session model. {share} "
+        lines.append(f"- `{base}` on `{main_model}`: not every agent ran on the session model. {share} "
                      f"of that configuration's cost ran on `{name}`" + (f" ({', '.join(f'`{w}`' for w in who)})" if who else "")
                      + ", so it is not an all-session-model baseline there.")
     return lines
@@ -1253,10 +1300,12 @@ def _names(ids) -> str:
 
 def _regraded(results: Results) -> str | None:
     """What the page says of the runs regrade.py graded again: which checks were mended after them and what changed in
-    each (its task.json's `revisions`), and each arm's solved runs before and now."""
-    again = [r for r in results.rows if r.get("graded_before")]
-    if not again:
+    each (its task.json's `revisions`), on how many runs a check only broke, and each arm's solved runs before and now."""
+    every = [r for r in results.rows if r.get("graded_before")]
+    if not every:
         return None
+    again = [r for r in every if r["graded_before"]["grade"].get("check_hash") != r["grade"]["check_hash"]]
+    broke = len(every) - len(again)
     mended = {t["id"]: t for t in results.tasks if any(r["task"] == t["id"] for r in again)}
     shared: dict[str, list[str]] = {}  # a change and the tasks it was made to
     for name, task in mended.items():
@@ -1264,6 +1313,8 @@ def _regraded(results: Results) -> str | None:
         for n, text in sorted(task.get("revisions", {}).items(), key=lambda item: int(item[0])):
             for change in text.split("; ") if int(n) > since else []:
                 shared.setdefault(change, []).append(name)
+        if since == task["revision"]:
+            shared.setdefault("its check was made stricter with no new revision", []).append(name)
     changes: dict[tuple, list[str]] = {}
     for change, names in shared.items():
         changes.setdefault(tuple(names), []).append(change)
@@ -1275,15 +1326,19 @@ def _regraded(results: Results) -> str | None:
         lost += sum(was and not now for was, now in verdicts)
     several = len(mended) != 1
     return " ".join([
-        f"**The check{'s' * several} of {len(mended)} task{'s' * several} had faults and {'were' if several else 'was'} mended "
-        f"after these runs.** All {len(again)} runs of {'those tasks' if several else 'that task'}, in every arm, were then graded again "
-        "from the work they left, and none was run again.",
+        *[f"**The check{'s' * several} of {len(mended)} task{'s' * several} had faults and {'were' if several else 'was'} mended "
+          f"after these runs.** All {len(again)} runs of {'those tasks' if several else 'that task'}, in every arm, were then graded again "
+          "from the work they left, and none was run again."] * bool(again),
         *[f"{_names(names)}: {'; '.join(texts)}." for names, texts in changes.items()],
+        *[f"The check could not finish on {broke} run{'s' * (broke > 1)}, and the same check graded {'them' if broke > 1 else 'it'} "
+          "later."] * bool(broke),
         f"Solved before and now: {', '.join(arms)}.",
         f"{lost or 'No'} run{'s' * (lost > 1)} went from solved to failed.",
         "Each raw line keeps its first grade in `graded_before`."])
 
 
+BUDGET_TOLD = ("Claude Code tells the main conversation of each run its budget and what it has spent so far, since each has a hard cap "
+               "(`--max-budget-usd`). A session without the cap isn't told, and may spend more freely.")
 OLD_ROUND = "https://github.com/crisnahine/claude-code-model-router/blob/v0.2.9/docs/BENCHMARKS.md"
 
 
@@ -1295,13 +1350,14 @@ def _rule() -> list[str]:
         "The rule is fixed before the first run that counts. The router gets one verdict against each baseline.", "",
         "- A task counts as solved only when its check passes. A run that the time limit or the budget cap stopped counts "
         "as failed, whatever its files hold.",
-        "- The router's runs and the baseline's are paired by task. The pass-rate gap is the mean of the tasks' gaps. The "
-        "cost gap is the mean of the tasks' log ratios of mean cost a run.",
+        "- The router's runs and the baseline's are paired by task. The pass-rate gap is the mean of the tasks' gaps.",
+        "- The cost of a run is compared twice, on each task's mean. The tasks' log ratios weigh every task the same. Their differences in "
+        "dollars say whether all the tasks together cost less.",
         f"- The study is read after {looks} runs of each task, on those first runs, and the first look that decides ends it. "
         f"Runs past {max(LOOKS)} are not read.",
-        f"- **WIN**: a run costs less beyond noise, and the lower bound of the pass-rate gap is above minus {MARGIN_TEXT}. Both "
-        f"bounds use z {bounds} at the four looks.",
-        "- **LOSE**: the pass rate is behind beyond noise, or a run costs more beyond noise and the upper bound of the pass-rate "
+        f"- **WIN**: a run costs less beyond noise in both comparisons, and the lower bound of the pass-rate gap is above minus {MARGIN_TEXT}. "
+        f"All three bounds use z {bounds} at the four looks.",
+        "- **LOSE**: the pass rate is behind beyond noise, or a run costs more beyond noise in both comparisons and the upper bound of the pass-rate "
         f"gap is below plus {MARGIN_TEXT}. The bounds use z {LOSE_Z} before the last look and {LAST_LOSE_Z} at it.",
         f"- As a screen for harm, an exact one-sided test at {ALPHA:.0%} that puts the solved runs behind the baseline's is a LOSE too. "
         "So a gap that the margin allows can still lose.",
@@ -1313,14 +1369,34 @@ def _rule() -> list[str]:
         "were stopped would decide it.",
         "- Pass-rate bounds come from every way to draw the tasks, and then each task's runs, with replacement. Each task's "
         "runs get one solved and one failed run added, so a task solved every time still has spread.",
-        "- The cost bound is a Student t bound with one degree of freedom less than there are tasks, so it needs at least 2 tasks.",
+        "- Each cost bound is a Student t bound with one degree of freedom less than there are tasks, so it needs at least 2 tasks.",
         "- A row is LOSE when any baseline beats the router, and WIN only when the router beats every baseline. A configuration that "
-        "forces one model on every agent is read the same way but decides nothing.", ""]
+        "forces one model on every agent is read the same way but decides nothing.", "",
+        *_error_rates()]
+
+
+def _simulated(case: str, code: str) -> str:
+    share = SIMULATED[case][code]
+    return f"{share:.0%}" if share >= 0.01 else "under 1%"
+
+
+def _error_rates() -> list[str]:
+    """How often the rule is right and wrong, by simulation."""
+    def told(case: str) -> str:
+        return f"WIN in {_simulated(case, 'WIN')} and LOSE in {_simulated(case, 'LOSE')} of the studies."
+    return [
+        "How often this rule is right or wrong, in 2,000 made-up studies of each kind ([`bench/simulate.py`](../bench/simulate.py)). Each has "
+        "35 tasks, a run is solved 9 times in 10, and costs spread as in the round of 0.2.9:", "",
+        "- A router that costs the same and solves as much: " + told("equal") + " The screen for harm is read at every look, "
+        f"so over a whole study a false LOSE is likelier than its {ALPHA:.0%}.",
+        "- One that saves on small tasks and pays as much more on dear ones: " + told("same bill"),
+        "- One that costs 40% less but solves 10 points less: " + told("worse"),
+        "- One that costs 15% less and solves as much: " + told("cheaper"), ""]
 
 
 def _empty_page(results: Results) -> dict:
     """The page while no run of this version is on record: what will be measured, against what and by which rule."""
-    own = pairs(results.configs)
+    own, left_out = pairs(results.configs), _left_out(results)
     return {"header": "\n".join([
         "# Benchmarks", "",
         "Model Router 0.3.0 has not been measured yet, so we claim no saving and no gain in quality for it.", "",
@@ -1331,12 +1407,13 @@ def _empty_page(results: Results) -> dict:
             "## What will be measured", "",
             "Two questions: does a session cost less with the router, and is its work as good? Each task in "
             "[`bench/tasks/`](../bench/tasks) runs several times under each configuration, and a script checks what each run leaves. "
-            "Cost is what Claude Code reports, at list price.", "",
+            f"Cost is what Claude Code reports, at list price. {BUDGET_TOLD}", "",
             *[f"- `{c['id']}`: {c['description']}." for c in results.configs], "",
             "The router is judged against Claude Code without it, given the same prompt: "
             + _joined(f"`{r}` against `{b}`" for r, b in own.items()) + ". The configurations that force one model on every agent show "
             "what a simpler choice would do.", "",
             *_rule(),
+            *(["## Runs left out", "", *left_out, ""] if left_out else []),
             "[bench/README.md](../bench/README.md) says how a run works, and how to run one."])}
 
 
@@ -1349,7 +1426,8 @@ def _reading() -> list[str]:
         f"(Clopper-Pearson) interval. Cost per solved task has a 95% bootstrap interval over the runs ({DRAWS:,} resamples), with n/a for "
         "a bound where too many resamples solved nothing.",
         f"- The `{ALL}` row of each table is judged over every task in it. A class with few tasks can't show the margin, so read that row "
-        "first, and a class for a LOSE only.",
+        f"first, and a class for a LOSE only. That can be chance too: with classes of 4 tasks, {_simulated('class', 'LOSE')} of the simulated studies "
+        "of an equal router have a class that says LOSE.",
         f"- A row is saturated when an exact one-sided test ({ALPHA:.0%}, at least {MIN_RUNS} runs of each) doesn't show `{SPLIT_WEAK}` "
         f"solving fewer runs than `{SPLIT_STRONG}`. Its tasks then don't tell a small model's agents from a strong one's, and an equal pass "
         "rate there says nothing about quality.",
@@ -1368,11 +1446,12 @@ def _reading() -> list[str]:
 COMMANDS = ["```bash",
             "python3 bench/run.py --tasks <ids> --configs <ids> --runs <n> --budget <usd> --max-total <usd> "
             "--out bench/results/<name>.jsonl",
-            "python3 bench/analyze.py bench/results/*.jsonl --out docs/BENCHMARKS.md",
+            'python3 bench/analyze.py "bench/results/*.jsonl" "bench/results/limited/*.jsonl" --out docs/BENCHMARKS.md',
             "```", ""]
 
 
-def _page(results: Results, summary: list[dict]) -> dict:
+def _page(results: Results, summary: list[dict], others: list[dict]) -> dict:
+    """The page's head and body from the rows of each table's own router (`summary`) and of the other judged ones (`others`)."""
     rows, files, tasks = results.rows, results.files, results.tasks
     if not rows:
         return _empty_page(results)
@@ -1408,7 +1487,7 @@ def _page(results: Results, summary: list[dict]) -> dict:
         "",
         "No row here has a verdict against any baseline: the runs can't support one (each row's line says why). "
         "Claim nothing from them beyond what the raw data shows."
-        if summary and all(row["status"] == "REFUSED" for row in summary) else
+        if summary and all(row["status"] == "REFUSED" for row in summary + others) else
         "Claim \"cheaper\" only against a baseline the router has a WIN against, and link its raw data.",
         *(["", regraded] if (regraded := _regraded(results)) else []),
         *(["", f"{saturated} of {len(summary)} rows below are saturated ({sum(bool(r['quality']['saturated']) for r in every)} "
@@ -1443,6 +1522,7 @@ def _page(results: Results, summary: list[dict]) -> dict:
             for c, counts in sorted(prompts.items())) + ".",
         "- Each run starts in a fresh copy of the task's files with a Claude Code config folder of its own, and can't read the answers. "
         "[What a run is](../bench/README.md#what-a-run-is) says what else it gets and what is kept from it.",
+        f"- {BUDGET_TOLD}",
         "- Cost is Claude Code's `total_cost_usd`, subagents included: an [estimate at list "
         "price](https://code.claude.com/docs/en/agent-sdk/cost-tracking) and not a bill. A run with no result is priced from its "
         "transcripts, or charged its whole budget (`cost_source`).",
@@ -1457,7 +1537,7 @@ def _page(results: Results, summary: list[dict]) -> dict:
         "Each task's files and pass check are under `bench/tasks/<id>/`. Each check fails on the files as shipped "
         "and passes on a reference answer (`tests/test_bench.py`).", "",
         "## Raw data and commands", "",
-        *[f"- [`bench/results/{f.name}`](../bench/results/{f.name})" for f in files], "",
+        *[f"- [`{name}`](../{name})" for f in files for name in ["bench/results/" + "limited/" * (f.parent.name == "limited") + f.name]], "",
         *COMMANDS,
         "Defined in `bench/configs.json` but not run here: "
         + (", ".join(f"`{c['id']}`" for c in results.configs if c["id"] not in used) or "none") + ".", "",
@@ -1469,15 +1549,16 @@ def _page(results: Results, summary: list[dict]) -> dict:
 def build_page(results: Results, router: str | None = None, current: str | None = None) -> str:
     parts = sessions(results, router)
     summary = [row for part in parts for row in part[2] + ([part[3]] if part[3] else [])]
+    others = [row for part in parts for _, classes, every in part[5] for row in classes + ([every] if every else [])]
     kept = bool(current and current.startswith(HEAD_START) and HEAD_END in current)
     head = current.split(HEAD_END, 1)[0] + HEAD_END if kept else ""
-    page = head + render_sessions(parts, _page(results, summary), results.routers)
+    page = head + render_sessions(parts, _page(results, summary, others), results.routers)
     return page
 
 
 def check(results: Results, out: Path, current: str | None, router: str | None = None) -> list[str]:
     """Why `out`, whose text is `current`, doesn't match the results."""
-    return [f"{out}: out of date, run python3 bench/analyze.py bench/results/*.jsonl --out {out}"] \
+    return [f'{out}: out of date, run python3 bench/analyze.py "bench/results/*.jsonl" "bench/results/limited/*.jsonl" --out {out}'] \
         if current != build_page(results, router, current) else []
 
 
@@ -1495,6 +1576,9 @@ def main(argv: list[str] | None = None) -> int:
         current = None
     # A shell passes a pattern that matched no file as it is.
     results = load([Path(p) for arg in args.results for p in (glob.glob(arg) or ([] if re.search(r"[*?[]", arg) else [arg]))])
+    ran = {r["config"] for r in results.rows}
+    if args.router and ran and args.router not in ran:
+        raise SystemExit(f"--router {args.router}: these results have no run of it, only of {', '.join(sorted(ran))}")
     if not args.check:
         args.out.write_text(build_page(results, args.router, current), encoding="utf-8")
         return 0

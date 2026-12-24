@@ -6,6 +6,7 @@ import os
 import re
 import stat
 from pathlib import Path
+from typing import IO
 
 SCHEMA = 4  # a row says which row format it has, and a row of another one is refused
 
@@ -70,6 +71,20 @@ def redact_files(folder: Path) -> None:
 
 class RowError(ValueError):
     """A line that isn't a row this harness can read, named by file and line."""
+
+
+def lock(path: Path) -> IO:
+    """The open file that keeps every other process from writing the rows of `path` until it is closed; BlockingIOError
+    when another process has it. A stop of any kind frees it. The empty file stays, since a removed one could be locked twice."""
+    import fcntl  # Windows has none, and reads and writes rows in the tests alone
+    path = path.resolve()
+    held = path.with_name(f"{path.name}.lock").open("a")
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BaseException:
+        held.close()
+        raise
+    return held
 
 
 def append(path: Path, row: dict) -> None:

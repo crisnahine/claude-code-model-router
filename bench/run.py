@@ -15,6 +15,7 @@ import hashlib
 import json
 import math
 import os
+import pwd
 import random
 import re
 import shutil
@@ -40,17 +41,16 @@ CLASSES = ("lookup", "implementation", "bugfix", "cross-module", "security-revie
 
 # Every run starts from one environment: nothing a parent session, its plugins or the shell's subagent and effort settings
 # put there, except provider switches and token auth; a configuration adds its own.
-CLEARED = ("CLAUDE_CODE_", "CLAUDECODE", "CLAUDE_PLUGIN_", "CLAUDE_PROJECT_DIR",
+CLEARED = ("CLAUDE_", "CLAUDECODE",
            # What moves a run's cost or behaviour without a trace in its row: how long the cache lasts, when the
            # conversation is compacted, how long Bash may run and how tools load (https://code.claude.com/docs/en/env-vars.md).
            "ENABLE_PROMPT_CACHING_1H", "FORCE_PROMPT_CACHING_5M", "DISABLE_AUTO_COMPACT", "DISABLE_COMPACT",
-           "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", "BASH_DEFAULT_TIMEOUT_MS", "BASH_MAX_", "DISABLE_INTERLEAVED_THINKING",
-           "ENABLE_TOOL_SEARCH")
-KEPT = ("CLAUDE_CODE_USE_",)
-KEPT_EXACT = ("CLAUDE_CODE_OAUTH_TOKEN",)
-# The switches that pick a provider; other CLAUDE_CODE_USE_* switches pick no provider.
+           "BASH_DEFAULT_TIMEOUT_MS", "BASH_MAX_", "DISABLE_INTERLEAVED_THINKING", "ENABLE_TOOL_SEARCH",
+           "SLASH_COMMAND_TOOL_CHAR_BUDGET")
+# The switches that pick a provider. Others start alike, as CLAUDE_CODE_USE_POWERSHELL_TOOL, which adds a tool.
 PROVIDERS = tuple(f"CLAUDE_CODE_USE_{p}" for p in ("BEDROCK", "VERTEX", "FOUNDRY", "ANTHROPIC_AWS",
                                                     "ANTHROPIC_GOOGLE_CLOUD", "MANTLE"))
+KEPT = ("CLAUDE_CODE_OAUTH_TOKEN", *PROVIDERS)
 # What an arm runs on or sends. A provider switch keeps them: Bedrock and Vertex take model IDs from the pins.
 # ANTHROPIC_BASE_URL stays, so a gateway's token goes nowhere else.
 STEERING = ("ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_", "ANTHROPIC_SMALL_FAST_MODEL", "ANTHROPIC_BETAS",
@@ -205,6 +205,13 @@ def freeze_plugin(source: Path = PLUGIN, patch: list[dict] | tuple = ()) -> tupl
     return str(target), plugin_hash(target)
 
 
+def freeze_tasks(tasks: list[dict], folder: Path) -> list[dict]:
+    """`tasks` from a copy in `folder`, made once for the same reason as the plugin's. The helpers their checks load lie beside them."""
+    for helper in {path for t in tasks for path in t["dir"].parent.glob("*.py")}:
+        shutil.copy(helper, folder)
+    return [{**t, "dir": Path(shutil.copytree(t["dir"], folder / t["id"], copy_function=shutil.copy))} for t in tasks]
+
+
 def patch_key(config: dict) -> str:
     """What names the plugin copy a configuration loads: its patch, so equal patches share one copy."""
     return json.dumps(config.get("patch") or [], sort_keys=True)
@@ -248,8 +255,10 @@ def plugin_version(folder: str | None) -> str | None:
 
 
 def managed_settings() -> list[str]:
-    """The managed settings sources on this machine; a run loads them whatever its own settings say."""
-    return [p for p in MANAGED_SETTINGS if os.path.exists(p)]
+    """The managed settings sources on this machine, a macOS profile for this user alone among them; a run loads them whatever its own
+    settings say."""
+    mine = [f"/Library/Managed Preferences/{pwd.getpwuid(os.getuid()).pw_name}/com.anthropic.claudecode.plist"] if sys.platform == "darwin" else []
+    return [p for p in (*MANAGED_SETTINGS, *mine) if os.path.exists(p)]
 
 
 def _plugin_name() -> str:
@@ -364,8 +373,12 @@ def command(prompt: str, config: dict, options: dict, base_env: dict) -> tuple[l
     provider = provider_on(base_env)
     env = {k: v for k, v in base_env.items()
            if k not in DROPPED and not k.upper().startswith(EVAL)
-           and (k in KEPT_EXACT or k.startswith(KEPT) or not k.startswith(CLEARED)) and (provider or not k.startswith(STEERING))}
+           and (k in KEPT or not k.startswith(CLEARED)) and (provider or not k.startswith(STEERING))}
     env.update(ISOLATION)
+    if env.get("CLAUDE_CODE_OAUTH_TOKEN") and not (provider or env.get("ANTHROPIC_API_KEY") or env.get("ANTHROPIC_AUTH_TOKEN")):
+        # What a subscription's main conversation gets, until its plan's limit is passed: a round can cross that line, and no row would
+        # say so (https://code.claude.com/docs/en/prompt-caching.md#which-ttl-each-request-gets).
+        env["CLAUDE_CODE_PROMPT_CACHE_TTL"] = "1h"
     if options.get("config_dir"):
         # The run's own config folder: ~/.claude.json, settings, plugins and transcripts all live under it.
         env.update({"CLAUDE_CONFIG_DIR": options["config_dir"], "CLAUDE_CODE_PROJECT_DIR_NAME": "run"})
@@ -397,12 +410,16 @@ LIMIT_PAUSE = 60  # seconds before the first retry; each later pause is twice as
 API_ERROR_STOP = 3  # account errors, in a row, that stop the bench: the key or the account is wrong
 # The messages Claude Code prints when the API refuses for a limit (https://code.claude.com/docs/en/errors.md).
 _LIMIT_MESSAGE = (r"API Error: (?:Repeated )?(?:429|529)\b|Request rejected \(429\)|"
-                  r"Server is temporarily limiting requests|You've hit your (?:session|weekly|Opus|Sonnet) limit")
+                  r"Server is temporarily limiting requests|You've hit your (?:session|weekly|Opus|Sonnet) limit|"
+                  r"API Error: Server error mid-response")
 
 
-# What Claude Code prints when the network goes away: an API Error naming a network code, or a dropped connection.
+# What Claude Code prints when the network goes away: an API Error naming a network code, or a response cut off or never begun.
 _NETWORK_MESSAGE = (r"API Error: [^\n]*\((?:ENOTFOUND|ENETUNREACH|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN)\)|"
-                    r"API Error: (?:Can't reach the API server|No internet route)|Connection lost")
+                    r"API Error: (?:Can't reach the API server|No internet route|Unable to connect to API\b(?!:)|"
+                    r"Connection (?:lost|refused|dropped)|Your computer went to sleep|"
+                    r"The response (?:stopped arriving|stalled|stream was malformed)|Part of the response never arrived|"
+                    r"No response from API|Stream idle timeout|Request timed out)|Connection lost|Request timed out(?:\.|\s*$)")
 
 
 # What ends a run when the account can't pay or may not use the model, before or part-way through the task
@@ -981,7 +998,7 @@ def _git_dirty() -> bool:
 
 
 FINAL_FILE_CHARS = 20_000  # kept per file
-FINAL_ROW_CHARS = 80_000  # kept per row, the reply and every file together
+FINAL_ROW_CHARS = 160_000  # kept per row, the reply and every file together, so that each task's right answer fits
 
 
 def final_answer(shipped: Path, work: Path, reply: str) -> dict:
@@ -1075,11 +1092,20 @@ def _sigkill_group(pgid: int) -> None:
 
 def run_claude(cmd: list[str], work: Path, env: dict, timeout: float, timing: dict) -> tuple[str, str, int]:
     """claude's output and exit code, run in a process group of its own that is ended however the run ends; a timeout
-        raises with the output read by then. timing["ended"] is when claude's wait ends, before its group is ended."""
-    # `claude -p` adds what it reads from stdin to the prompt, and waits 3 seconds for an open pipe with nothing in it.
-    proc = subprocess.Popen(cmd, cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True, start_new_session=True)
+        raises with the output read by then. timing["ended"] is when claude's wait ends, before its group is ended, and
+        timing["unstarted"] says that no claude could be started."""
+    held = Held()  # a signal raised inside Popen would leave a claude that nothing here can end
     try:
+        held.start()
+        # `claude -p` adds what it reads from stdin to the prompt, and waits 3 seconds for an open pipe with nothing in it.
+        proc = subprocess.Popen(cmd, cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True, start_new_session=True)
+    except BaseException as exc:
+        timing["unstarted"] = isinstance(exc, OSError)
+        held.drop()
+        raise
+    try:
+        held.end()
         out, err = proc.communicate(timeout=timeout)
     except BaseException:
         timing["ended"] = time.monotonic()
@@ -1164,7 +1190,7 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
             kept = keep_copy(scratch, Path(options["keep"]) / scratch.name)
     except BaseException as exc:
         stopped = exc
-        if isinstance(exc, Terminated):
+        if isinstance(exc, Terminated) and graded is None:  # one that was graded has its result, whatever came after
             stopped_by = "signal"
         if priced is None:
             priced = transcript_cost(session_dir(env))
@@ -1178,7 +1204,7 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
                        check_hash(task["dir"] / "check.py"))
     row = record(task, config, options, result,
                  {"started_at": started, "wall_ms": wall_ms, "exit_code": code, "stderr": stderr, "stopped_by": stopped_by,
-                  "grade": graded._asdict(), "final_answer": final,
+                  "unstarted": timing.get("unstarted"), "grade": graded._asdict(), "final_answer": final,
                   "router": routed, "agent_types": types, "transcript_spend": spent, "quality": extras,
                   "kept": kept and str(kept), "init": init, "agents_started": started_agents,
                   "agent_calls": calls,
@@ -1200,7 +1226,7 @@ def warm_up(config: dict, options: dict) -> tuple[float, str | None, str | None]
     """One session of the arm's own flags, plugin copy and settings, on a prompt that needs no tool, so the arm's first
     recorded run finds the shared prompt prefix cached. Returns its cost, why it failed or None, and the refusal reason
     a real run would get."""
-    scratch = Path(tempfile.mkdtemp(dir=runs_folder()))
+    scratch, timing = Path(tempfile.mkdtemp(dir=runs_folder())), {}
     budget = min(WARM_BUDGET, options["budget"])
 
     def priced() -> float:
@@ -1211,17 +1237,18 @@ def warm_up(config: dict, options: dict) -> tuple[float, str | None, str | None]
         cmd, env = command(WARM_PROMPT, config, {**options, "budget": budget, "config_dir": str(scratch / "config"),
                                                  "scratch": str(scratch)}, dict(os.environ))
         try:
-            stdout, stderr, code = run_claude(cmd, scratch / "work", env, min(WARM_TIMEOUT, options["timeout"]), {})
+            stdout, stderr, code = run_claude(cmd, scratch / "work", env, min(WARM_TIMEOUT, options["timeout"]), timing)
         except subprocess.TimeoutExpired:
             return priced(), "timed out", None
         except BaseException as exc:
-            exc.cost = priced()  # paid for, so main still records it
+            exc.cost = 0.0 if timing.get("unstarted") else priced()  # paid for, so main still records it
             raise
         init, result = read_stream(stdout)[:2]
         cost = result.get("total_cost_usd")
         if not isinstance(cost, (int, float)):
             cost = priced()
-        if code != 0 or result.get("is_error") or result.get("subtype") != "success":
+        # One that its budget stopped after its answer has written the prefix, which on a cold cache can cost more than the budget.
+        if result.get("subtype") != BUDGET_STOP and (code != 0 or result.get("is_error") or result.get("subtype") != "success"):
             said = (str(result.get("result") or "") or stderr).strip()[-200:]
             return cost, f"exit {code}, {result.get('subtype') or 'no result'}: {said}", refusal(
                 {**result, "exit_code": code, "answer": result.get("result"), "stderr": stderr, "total_cost_usd": cost})
@@ -1230,6 +1257,16 @@ def warm_up(config: dict, options: dict) -> tuple[float, str | None, str | None]
         return cost, None, None
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
+
+
+def put(path: Path, row: dict) -> None:
+    """Appends a paid row to `path`, or prints it where the disk takes none, since nothing else would say what it cost."""
+    try:
+        rowfile.append(path, row)
+    except OSError:
+        print(f"can't write {path}. This was paid for and is on no record. Once there is room, put it in that file as one line, "
+              "in place of any part of it that is there:\n" + json.dumps(rowfile.redact(row), sort_keys=True), file=sys.stderr)
+        raise
 
 
 def _denial(d: dict) -> dict:
@@ -1258,12 +1295,13 @@ def arm_settings(config: dict, model: str, timeout: int | None, budget: float) -
             "plugin": bool(config.get("plugin")), "env_hash": hashlib.sha256(env).hexdigest()[:8]}
 
 
-def settings_mismatch(rows: list[dict], configs: dict[str, dict], model: str, timeout: int,
-                      budget: float) -> list[tuple[str, str, str, str]]:
+def settings_mismatch(rows: list[dict], configs: dict[str, dict], model: str, timeout: int, budget: float,
+                      tasks: set[str]) -> list[tuple[str, str, str, str]]:
     """Each (configuration, field, on record, now) where a row's settings differ from what its configuration would run
-    with."""
+    with; the budget counts on `tasks` alone, the ones about to run."""
     return sorted({(r["config"], field, str(r[field]), str(want)) for r in rows
-                   for field, want in arm_settings(configs[r["config"]], model, timeout, budget).items() if r[field] != want})
+                   for field, want in arm_settings(configs[r["config"]], model, timeout, budget).items()
+                   if r[field] != want and (field != "budget_usd" or r["task"] in tasks)})
 
 
 def record(task: dict, config: dict, options: dict, result: dict, facts: dict) -> dict:
@@ -1279,7 +1317,7 @@ def record(task: dict, config: dict, options: dict, result: dict, facts: dict) -
     cost = result.get("total_cost_usd")
     router, code = facts["router"], facts["exit_code"]
     stderr = facts["stderr"][-300:] if code else ""
-    unstarted = never_started(facts.get("init") or {}, result, code is not None)
+    unstarted = bool(facts.get("unstarted")) or never_started(facts.get("init") or {}, result, code is not None)
     if unstarted:
         cost = 0  # the start never reached the API
     refused = refusal({"is_error": result.get("is_error"), "exit_code": code, "stderr": stderr,
@@ -1353,18 +1391,20 @@ def schedule(tasks: list[dict], configs: list[dict], runs: int, first_run: int =
 
 def set_aside(row: dict) -> str | None:
     """Why a row stays out of the results: claude stopped before the session began (so no API call was made), the
-    API never got to the task, a router run's plugin didn't load, a router the arm doesn't have loaded too, or the
+    API never got to the task, something other than the bench ended claude before its result, a router run's plugin didn't load, a router the arm doesn't have loaded too, or the
     arm's router logged nothing for a subagent that ran."""
     strays = [name for name in row.get("other_plugins") or [] if name.split("@")[0] == _plugin_name()]
-    return (("no_start" if row.get("claude_started") is False else None) or refusal(row)
+    killed = row.get("exit_code") and not row.get("subtype") and not row.get("stopped_by")
+    return (("no_start" if row.get("claude_started") is False else None) or refusal(row) or ("no_result" if killed else None)
             or ("plugin_not_loaded" if row.get("plugin_loaded") is False else None)
             or ("other_router" if strays else None) or ("router_silent" if row.get("router_silent") else None))
 
 
 # Set-aside reasons that count toward one arm's own stop, whatever the other arms do between them.
-ARM_STOP = ("api_rejected", "plugin_not_loaded", "other_router", "router_silent")
+ARM_STOP = ("api_rejected", "no_result", "plugin_not_loaded", "other_router", "router_silent")
 # Set-aside reasons a pause can't fix; this many in a row stop the bench.
 NO_RETRY = {"api_error": "the API refused the account", "api_rejected": "the API rejected the request", "no_start": "claude stopped before the session began",
+            "no_result": "claude ended before its result, as when memory runs out",
             "plugin_not_loaded": "the plugin did not load",
             "other_router": "a copy of Model Router that the arm doesn't have loaded",
             "router_silent": "the router counted no call though a subagent ran"}
@@ -1450,8 +1490,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return _round(argv)
     except Terminated as exc:
-        # Only a paid run carries a row; a warm-up, a pause or setup cut short has none with `stopped_by`.
-        cut = "; the run it cut short is on record with `stopped_by` `signal`" if getattr(exc, "row", None) else ""
+        # Only a paid run carries a row, and one that was graded by then isn't cut short.
+        cut = "; the run it cut short is on record with `stopped_by` `signal`" if (getattr(exc, "row", None) or {}).get("stopped_by") == "signal" else ""
         print(f"stopped: {signal.Signals(exc.args[0]).name}{cut}", file=sys.stderr)
         return 128 + exc.args[0]
     finally:
@@ -1491,7 +1531,8 @@ def _round(argv: list[str] | None) -> int:
         if s == signal.SIGTERM or signal.getsignal(s) != signal.SIG_IGN:  # nohup ignores SIGHUP: the round goes on
             signal.signal(s, _terminate)
 
-    tasks = [t for t in load_tasks() if not args.tasks or t["id"] in args.tasks]
+    every = load_tasks()
+    tasks = [t for t in every if not args.tasks or t["id"] in args.tasks]
     if args.extra_configs and not args.configs:
         parser.error("--extra-configs needs --configs naming the configurations to run")
     try:
@@ -1514,7 +1555,7 @@ def _round(argv: list[str] | None) -> int:
     # The file the installer's symlink names now: an update during the round moves the link, never this.
     claude = [os.path.realpath(shutil.which(args.claude[0]) or args.claude[0]), *args.claude[1:]]
     version = subprocess.run([*claude, "--version"], capture_output=True, text=True).stdout.strip()
-    copies = {patch_key({}): freeze_plugin()}
+    copies, writer, frozen_tasks = {patch_key({}): freeze_plugin()}, None, None
     try:
         # One copy per distinct patch; one that doesn't match exactly once stops the round before any run.
         for config in configs:
@@ -1524,6 +1565,8 @@ def _round(argv: list[str] | None) -> int:
                 except ValueError as exc:
                     parser.error(f"`{config['id']}`: {exc}")
         hashes = {c["id"]: copies[patch_key(c)][1] for c in configs if c.get("plugin")}
+        frozen_tasks = Path(tempfile.mkdtemp(prefix="tasks-", dir=runs_folder()))  # there, since no run can read it and it holds the answers
+        tasks = freeze_tasks(tasks, frozen_tasks)
         options = {"claude": claude, "model": args.model, "budget": args.budget, "timeout": args.timeout,
                    "frozen": copies, "claude_version": version, "commit": _git_head(),
                    "dirty": _git_dirty(), "managed": managed_settings(), "seed": seed, "batch": batch,
@@ -1540,6 +1583,8 @@ def _round(argv: list[str] | None) -> int:
         warm, side = (args.out.with_name(f"{args.out.name}.{name}") for name in ("warm", "other-credential"))
         # A run is paid for before its row is written, so every place a row or a kept run goes must take a write first.
         try:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            writer = rowfile.lock(args.out)  # held to the end: a second process would pay for the same runs again
             for target in (args.out, limited, warm):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 new = not target.exists()
@@ -1549,6 +1594,8 @@ def _round(argv: list[str] | None) -> int:
                     target.unlink()
             if args.keep:
                 args.keep.mkdir(parents=True, exist_ok=True)
+        except BlockingIOError:
+            parser.error(f"another process is writing {args.out}: wait until it has ended, or give this one its own --out")
         except OSError as exc:
             parser.error(f"can't write the results or --keep: {exc}")
         try:
@@ -1560,13 +1607,13 @@ def _round(argv: list[str] | None) -> int:
             parser.error(f"can't read the rows already in the results: {exc}")
         # The same command after a stop goes on from there: a run on record is skipped, but not one the bench stopped
         # or one on an earlier revision of its task, which the page leaves out.
-        revision = {t["id"]: t["revision"] for t in tasks}
+        revision = {t["id"]: t["revision"] for t in every}  # of all, since the rows of a file must fit each other whatever their task
         counted = [r for r in before if r["grade"]["verdict"] != "stopped"
-                   and r["task_revision"] == revision.get(r["task"])]
+                   and r["task_revision"] == revision.get(r["task"], r["task_revision"])]
         options["held"] = held = Held()
 
         def write(path: Path, row: dict) -> None:
-            rowfile.append(path, row)
+            put(path, row)
             held.end()
         done = {(r["run"], r["task"], r["config"]) for r in counted}
         paid = set(rowfile.credentials(before))  # the credentials on record; a run's `auth` is known only after it runs
@@ -1579,7 +1626,8 @@ def _round(argv: list[str] | None) -> int:
         ours = {c["id"]: c for c in configs}
         mine = [r for r in counted if r["config"] in ours]
         builds = sorted({r["plugin_hash"] for r in mine if r["plugin_hash"] not in (None, hashes.get(r["config"]))})
-        mixed = settings_mismatch(mine, ours, args.model, args.timeout, args.budget)
+        named = {t["id"] for t in tasks}  # a task may have a budget of its own
+        mixed = settings_mismatch(mine, ours, args.model, args.timeout, args.budget, named)
         if todo and versions:
             parser.error(f"{args.out} holds runs on Claude Code {', '.join(f'`{v}`' for v in versions)} "
                          f"(`claude_version`) and this process resolved `{version}`, and the page gives no verdict over "
@@ -1614,8 +1662,8 @@ def _round(argv: list[str] | None) -> int:
                     cost, error = getattr(exc, "cost", 0.0), f"stopped: {exc!r}"
                     raise
                 finally:
-                    rowfile.append(warm, {"batch": batch, "config": name, "model": model, "started_at": started,
-                                          "total_cost_usd": cost, "error": error})
+                    put(warm, {"batch": batch, "config": name, "model": model, "started_at": started,
+                               "total_cost_usd": cost, "error": error})
                 spent += cost
                 print(f"warm-up {name} {model}: ${cost:.4f}, total ${spent:.4f}")
                 met = retried(reason)
@@ -1647,7 +1695,7 @@ def _round(argv: list[str] | None) -> int:
                         row["run"], reason = run_index, filed_as(row, config, options)
                         if reason:
                             row["limited_reason"] = reason
-                        rowfile.append(limited if reason else args.out, row)
+                        put(limited if reason else args.out, row)
                     held.drop()
                     raise
                 row["run"] = run_index
@@ -1697,8 +1745,10 @@ def _round(argv: list[str] | None) -> int:
                       file=sys.stderr)
         return 0
     finally:
-        for folder, _ in copies.values():
-            shutil.rmtree(Path(folder).parent, ignore_errors=True)
+        for folder in (*(Path(plugin).parent for plugin, _ in copies.values()), *filter(None, [frozen_tasks])):
+            shutil.rmtree(folder, ignore_errors=True)
+        if writer:
+            writer.close()
 
 
 if __name__ == "__main__":

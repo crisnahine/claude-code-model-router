@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -58,6 +59,22 @@ class Files(unittest.TestCase):
         self.path.write_text(good + '\n{"task": "a", "con', encoding="utf-8")
         rowfile.append(self.path, row())
         self.assertEqual(self.path.read_text(encoding="utf-8").splitlines(), [good, '{"task": "a", "con', good])
+
+    @unittest.skipIf(sys.platform == "win32", "the bench runs on macOS, Linux and WSL2 alone")
+    def test_one_process_at_a_time_holds_a_file_and_its_end_of_any_kind_frees_it(self):
+        self.path.parent.mkdir(parents=True)
+        code = ("import sys, time; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import rowfile; "
+                "held = rowfile.lock(Path(sys.argv[2])); print('held', flush=True); time.sleep(600)")
+        other = subprocess.Popen([sys.executable, "-c", code, str(ROOT / "bench"), str(self.path)], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(other.stdout.close)
+        self.assertEqual(other.stdout.readline(), "held\n")
+        self.assertRaises(BlockingIOError, rowfile.lock, self.path)
+        rowfile.lock(self.path.with_name("other.jsonl")).close()
+        other.kill()
+        other.wait()
+        with rowfile.lock(self.path):
+            self.assertRaises(BlockingIOError, rowfile.lock, self.path)
+        rowfile.lock(self.path).close()
 
 
 class Split(unittest.TestCase):
