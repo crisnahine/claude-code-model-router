@@ -310,6 +310,10 @@ def handed_effort(h):
     h.put("work/.claude/agents/boss.md", "---\nname: boss\ndescription: d\neffort: max\n---\nHelp.\n")
     for router in (None, "mod", "hooks"):
         yield f"max in the agent's file holds for both with {router or 'no plugin'}", ran(agent("A", kind="boss"), router=router) == {"main": "xhigh", "A": "max", "B": "max"}
+    rule = h.put("config/model-router.json", {"agents": {"general-purpose": {"route": False}}})
+    for router in ("mod", "hooks"):
+        yield f"a rule that leaves the agents alone keeps both at xhigh with the {router}", ran(agent("A"), router=router) == {"main": "xhigh", "A": "xhigh", "B": "xhigh"}
+    os.remove(rule)
 
 
 @case

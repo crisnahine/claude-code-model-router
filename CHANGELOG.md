@@ -19,7 +19,7 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 
 ### New
 
-- **The option `agent_effort`**: the most effort an agent takes over from your session, or from the level you saved for its model, when nobody chose one for it. `high` is the default. `medium` holds it to `medium`, and on Fable to `high`. `session` holds nothing. It never raises an effort. One that you, a skill, an agent's file, a call or a variable chose stays as it is, and workflow stages, teammates and forks keep theirs. Where mods are blocked, it holds only an agent that the main conversation starts on its own model.
+- **The option `agent_effort`**: the most effort an agent takes over from your session, or from the level you saved for its model, when nobody chose one for it. `high` is the default. `medium` holds it to `medium`, and on Fable to `high`. `session` holds nothing. It never raises an effort. One that you, a skill, an agent's file, a call or a variable chose stays as it is. Workflow stages, teammates, forks and an agent that your rule leaves alone (`route: false`) keep theirs. Where mods are blocked, it holds only an agent that the main conversation starts on its own model.
 
 ### Changed
 
@@ -35,6 +35,11 @@ It changes which model Claude picks for some work, the effort an agent takes ove
   - In a Sonnet or Haiku session, a run at `medium` or above goes to the next stronger model that your `max_tier` allows.
 - **An agent that a rule's `level` lifts on your session's own model** gets at least the effort it would take over from the session, and no longer all of the session's.
 - `model-router:scout` is for finding one thing. Its description no longer offers it for every call site.
+
+### Fixed
+
+- `/model-router explain` names the model that an agent with `route: false` runs on under `max_tier` or `min_tier`, and the limit that holds it there. It named the model the call asked for, which could be outside the limit. `/model-router policy` and the pane tell the same now ([#49](https://github.com/crisnahine/claude-code-model-router/issues/49)).
+- Before a session's first request, `/model-router explain` no longer says that an agent with `route: false` has a project's file. Nothing tells whose file it is by then, so it says that, and names only what holds either way ([#50](https://github.com/crisnahine/claude-code-model-router/issues/50)).
 
 0.3.1 isn't measured yet, so it claims no saving: [BENCHMARKS.md](docs/BENCHMARKS.md) says where that stands.
 

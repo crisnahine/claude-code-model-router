@@ -128,10 +128,10 @@ function unplacedOf({ reg, settings }: Setup, { projectPins }: Call, { blocked, 
 }
 
 /** The most effort the agent takes over on each model, as agent_effort says. It takes all of it where it isn't certain that nobody chose its effort,
- *  as with a file nobody here can read, and so do a stage, a teammate and a fork. */
+ *  as with a file nobody here can read, and so do a stage, a teammate, a fork and an agent that the user's rule leaves alone. */
 function takesOf({ reg, lists, settings, input }: Setup, { kind, agent, toolInput, isUnchosen }: Call, definition: Definition | null): Facts['takes'] {
-  const { effortLevel, subagentEffort } = settings()
-  const isFree = !!isUnchosen && kind === 'subagent' && !!definition && !isFork(agent, definition) && !blind(definition)
+  const { mode, effortLevel, subagentEffort } = settings()
+  const isFree = !!isUnchosen && mode === 'auto' && kind === 'subagent' && !!definition && !isFork(agent, definition) && !blind(definition) && !leftAlone({ agent, definition }, reg)
     && ![toolInput.effort, definition.effort, definition.effortUnread, lists.lockedEffort, effortLevel, subagentEffort].some(given)
   return new Map(isFree ? reg.names.flatMap(name => {
     const most = reg.takesOn(name, input.options.agentEffort)
@@ -242,8 +242,19 @@ function decidedFor(setup: Setup, facts: Facts): Decision {
   const model = out.model ?? out.was
   const most = facts.takes.get(model ?? '')
   const isMore = above(facts.sessionEffort, most) && !above(most, facts.effortCaps.get(model ?? ''))
-  if (!isMore || out.effort || out.action === 'deny' || setup.input.options.mode !== 'auto' || leftAlone(facts, setup.reg) || !isOnOwn(setup, facts, out)) return out
+  if (!isMore || out.effort || out.action === 'deny' || !isOnOwn(setup, facts, out)) return out
   return { ...out, effort: most!, isHeld: true, reason: `${out.reason}; nobody chose its effort, so it runs at ${most}, the most that the option agent_effort allows, and not at the session's ${facts.sessionEffort}` }
+}
+
+/** The effort the agent is held to where nobody chose one, for a dry run that can't tell whether it is: the session's level and whose file the agent
+ *  is show with the first request, and the level of another model or version in the agent's own. Null where that is known. */
+export function mayHold(setup: Setup, call: Call, { facts, decision: { action, model: picked, was, effort } }: Routed): string | null {
+  const model = picked ?? was
+  if (!model || effort || action === 'deny') return null
+  const definition = call.definition?.isLost ? { ...call.definition, unread: false } : call.definition
+  const most = takesOf(setup, { ...call, isUnchosen: !call.turnEffort }, definition).get(model)
+  const level = model === facts.parent ? facts.sessionEffort ?? 'max' : setup.lists.savedEffort(model, null)
+  return most && above(level, most) && !above(most, facts.effortCaps.get(model)) ? most : null
 }
 
 /** What the call would run at without its mark, null where it is refused; a marked redo with no finished run on record redoes that run. `isOwn`: on

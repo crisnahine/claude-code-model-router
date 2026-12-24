@@ -298,7 +298,7 @@ It doesn't ask while `routing_mode` is `off`, in a resumed session, in one that 
 | `/model-router help` | Lists these commands |
 | `/model-router:route [task]` | A skill, so it takes a model turn: Claude says which model fits the task, or hands it out. Only you can start it |
 
-The effort in the first answer is an estimate until the next request shows it. `explain` counts the model in an agent's own file only once a request has gone out, and says so where it doesn't. Until then it can't tell either whether your `route: false` counts for an agent, since its file could be a project's. It then names only what holds both ways.
+The effort in the first answer is an estimate until the next request shows it. `explain` counts the model in an agent's own file only once a request has gone out, and says so where it doesn't. Until then it can't tell either whether your `route: false` counts for an agent, since its file could be a project's. It then names only what holds both ways. Where it can't tell yet whether [`agent_effort`](#effort) holds an agent's effort, it says at what.
 
 `usage` leaves out two things: a workflow's agent that still works as you quit, and the cost of [a summary the router makes](SECURITY.md#what-it-sends) for an agent held to a limit.
 
@@ -382,7 +382,7 @@ It knows only English sentences.
 
 Claude Code gives an agent its effort. One that somebody chose comes first: on the call, in the agent's file, by the skill that runs or the agent that started this one, or in `CLAUDE_CODE_SUBAGENT_EFFORT`. `CLAUDE_CODE_EFFORT_LEVEL` stands over all of them. Where nobody chose one, an agent on your session's own model takes the session's level. One on another model takes the level your settings save for that model, else `medium`. A level that a model doesn't have falls to the next one below it.
 
-Model Router holds what nobody chose to `high`. So in a session at `xhigh` or `max` an agent on your session's model runs at `high`, and so does one on another model that your settings save a higher level for. The hold never raises an effort. Workflow stages, teammates and forks keep theirs.
+Model Router holds what nobody chose to `high`. So in a session at `xhigh` or `max` an agent on your session's model runs at `high`, and so does one on another model that your settings save a higher level for. The hold never raises an effort. Workflow stages, teammates, forks and an agent that your rule leaves alone with `route: false` keep theirs.
 
 The default rests on published tests of Opus 5.6, which gains about 2 points at most from `xhigh`, for about 1.6 times the cost. Older and other models can gain more: on FrontierCode Opus 5.5 gained 9 points and Fable 5.2 gained 4, each for about twice the cost. If your agents run on one of those and the best result matters more than the cost, set `agent_effort` to `session`.
 

@@ -31,7 +31,7 @@ function noModel(reg: Registry, facts: Facts, settings: Settings): boolean {
 }
 
 /** The user's own rule `route: false` names this agent, and no project file of that name may run in its place. */
-export const leftAlone = (facts: Facts, reg: Registry): boolean =>
+export const leftAlone = (facts: Pick<Facts, 'agent' | 'definition'>, reg: Registry): boolean =>
   reg.data.rules.get(facts.agent)?.route === false && facts.definition?.source !== 'project'
 
 const effortOf = (done: Earlier): string => (isEffort(done.effort) ? done.effort : DEFAULT_EFFORT)

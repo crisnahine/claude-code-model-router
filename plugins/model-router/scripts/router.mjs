@@ -1396,8 +1396,8 @@ function unplacedOf({ reg, settings }, { projectPins }, { blocked, doubtful }) {
   return !set || ["inherit", "default"].includes(set.toLowerCase()) || reg.family(set) || projectPins.has("CLAUDE_CODE_SUBAGENT_MODEL") || cap || floor || blocked.has(strip(set)) || doubtful.has(strip(set)) ? null : set;
 }
 function takesOf({ reg, lists, settings, input }, { kind, agent, toolInput, isUnchosen }, definition) {
-  const { effortLevel, subagentEffort } = settings();
-  const isFree = !!isUnchosen && kind === "subagent" && !!definition && !isFork(agent, definition) && !blind(definition) && ![toolInput.effort, definition.effort, definition.effortUnread, lists.lockedEffort, effortLevel, subagentEffort].some(given);
+  const { mode, effortLevel, subagentEffort } = settings();
+  const isFree = !!isUnchosen && mode === "auto" && kind === "subagent" && !!definition && !isFork(agent, definition) && !blind(definition) && !leftAlone({ agent, definition }, reg) && ![toolInput.effort, definition.effort, definition.effortUnread, lists.lockedEffort, effortLevel, subagentEffort].some(given);
   return new Map(isFree ? reg.names.flatMap((name) => {
     const most = reg.takesOn(name, input.options.agentEffort);
     return most ? [[name, most]] : [];
@@ -1503,8 +1503,16 @@ function decidedFor(setup, facts) {
   const model = out.model ?? out.was;
   const most = facts.takes.get(model ?? "");
   const isMore = above(facts.sessionEffort, most) && !above(most, facts.effortCaps.get(model ?? ""));
-  if (!isMore || out.effort || out.action === "deny" || setup.input.options.mode !== "auto" || leftAlone(facts, setup.reg) || !isOnOwn(setup, facts, out)) return out;
+  if (!isMore || out.effort || out.action === "deny" || !isOnOwn(setup, facts, out)) return out;
   return { ...out, effort: most, isHeld: true, reason: `${out.reason}; nobody chose its effort, so it runs at ${most}, the most that the option agent_effort allows, and not at the session's ${facts.sessionEffort}` };
+}
+function mayHold(setup, call, { facts, decision: { action, model: picked, was, effort } }) {
+  const model = picked ?? was;
+  if (!model || effort || action === "deny") return null;
+  const definition = call.definition?.isLost ? { ...call.definition, unread: false } : call.definition;
+  const most = takesOf(setup, { ...call, isUnchosen: !call.turnEffort }, definition).get(model);
+  const level = model === facts.parent ? facts.sessionEffort ?? "max" : setup.lists.savedEffort(model, null);
+  return most && above(level, most) && !above(most, facts.effortCaps.get(model)) ? most : null;
 }
 function unmarkedRun(setup, facts) {
   const plain3 = decidedFor(setup, facts);
@@ -4689,14 +4697,14 @@ function sparedRun(setup, call, { facts, decision }, model) {
 function oneEnd(setup, call, routed3) {
   const { decision } = routed3;
   const { action, level, effort } = decision;
-  const spared = sparedRun(setup, call, routed3);
+  const [spared, most] = [sparedRun(setup, call, routed3), mayHold(setup, call, routed3)];
   return {
     action: decision.isHeld ? "rewrite" : action,
     level,
     effort,
     model: action === "deny" ? null : spared ? spared.model : decision.model || decision.was,
-    reason: spared?.reason ?? decision.reason,
-    isChanged: isChanged(decision),
+    reason: `${spared?.reason ?? decision.reason}${most ? `; where nobody chose its effort, it runs at ${most} at most, as the option agent_effort says` : ""}`,
+    isChanged: isChanged(decision) || (most ? null : false),
     isStopped: !!spared?.isStopped,
     isOpen: false,
     isEffortOpen: false
@@ -4708,6 +4716,7 @@ function endOf(setup, call, routed3) {
   if (!call.definition?.isLost || reg.data.rules.get(call.agent)?.route !== false || mode !== "auto" || isAliasOnly) return end;
   const own2 = { ...call, definition: { ...call.definition, source: "user" } };
   const other = oneEnd(setup, own2, routeCall(setup, own2));
+  const most = mayHold(setup, call, routed3);
   const both = (key) => end[key] === other[key] ? end[key] : null;
   return {
     action: both("action"),
@@ -4718,7 +4727,7 @@ function endOf(setup, call, routed3) {
     isStopped: false,
     isOpen: true,
     isEffortOpen: end.effort !== other.effort,
-    reason: `your rule's route: false leaves this agent alone unless its file is a project's, and nothing here tells yet whose file it is${cap || floor ? "; your limits hold it either way" : ""}`
+    reason: `your rule's route: false leaves this agent alone unless its file is a project's, and nothing here tells yet whose file it is${cap || floor ? "; your limits hold it either way" : ""}` + (most ? `; a project's runs at ${most} at most where nobody chose its effort` : "")
   };
 }
 

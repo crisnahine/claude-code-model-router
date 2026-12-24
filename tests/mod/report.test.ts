@@ -167,7 +167,7 @@ test('a dry run says what a call would run on and why', () => {
   assert.match(text, /^`general-purpose` runs on \*\*sonnet\*\*, at the effort the call names\. The router changes the call\.\nWhy: .+[^.]\.\nModels in use: haiku, sonnet\.$/)
   assert.match(explainText(setup(), call('general-purpose', { model: 'haiku', effort: 'high' })), /^`general-purpose` runs on \*\*haiku\*\*, at the effort the call names\. The router leaves the call as it is\.\n/)
   assert.match(explainText(setup({}, undefined, { user: { agents: { 'general-purpose': { level: 'complex' } } } }), call('general-purpose', { model: 'haiku' })), /^`general-purpose` runs on \*\*opus\*\*, at \*\*high\*\* effort\. The router changes the call\.\n/)
-  assert.match(explainText(setup(), call('general-purpose', {})), /^`general-purpose` runs on \*\*opus\*\*, at the effort Claude Code sets\. The router leaves the call as it is\.\n/)
+  assert.match(explainText(setup(), { ...call('general-purpose', {}), sessionEffort: 'medium' }), /^`general-purpose` runs on \*\*opus\*\*, at the effort Claude Code sets\. The router leaves the call as it is\.\nWhy: [^;]*\.\n/)
   const closed = { settings: { policy: { availableModels: ['opus'] } } }
   assert.match(explainText(setup({ max_tier: 'haiku' }, undefined, closed), call('general-purpose')), /^The router refuses this call of `general-purpose`, so the agent doesn't start\.\nWhy: .+\nModels in use: none: availableModels and deniedModels leave no model open\.$/)
   const moved = { settings: { project: { modelOverrides: { 'claude-haiku-5-5': 'team-small', 'claude-sonnet-5-6': 'claude-opus-5-6' } } } }
@@ -201,6 +201,15 @@ test('an effort held to agent_effort is said in the policy and in a dry run, but
   assert.match(explainText(made, taken), /^`general-purpose` runs on \*\*opus\*\*, at \*\*high\*\* effort\. The router changes the call\.\nWhy: .*nobody chose its effort, so it runs at high, the most that the option agent_effort allows, and not at the session's max\.\n/)
   assert.deepEqual([explainData(made, taken).action, explainData(made, taken).effort], ['rewrite', 'high'])
   assert.deepEqual([explainData(setup({ agent_effort: 'session' }), taken).action, explainData(made, { ...taken, isUnchosen: false }).action], ['keep', 'keep'])
+  // Where nothing tells yet whether it is held, that is said, and only there.
+  const may = (more: object = {}, options: object = {}, rest: More = {}) => /; where nobody chose its effort, it runs at (\S+) at most, as the option agent_effort says\.\n/.exec(explainText(setup(options, undefined, rest), { ...taken, ...more }))?.[1]
+  const file = (more: object) => ({ definition: { source: 'user', name: 'mine', ...more } })
+  const saved = (level: string) => ({ settings: { user: { modelSettings: { sonnet: { effortLevel: level } } } } })
+  assert.deepEqual([may({ sessionEffort: null }), may({ sessionEffort: null }, { agent_effort: 'medium' }), may({ sessionEffort: 'medium' })], ['high', 'medium', undefined], 'before the first request nothing tells the session\'s')
+  assert.deepEqual([may(file({ source: 'project', unread: true, isLost: true })), may(file({ source: 'project', unread: true, isLost: true }), { agent_effort: 'session' }), may(file({ model: 'opus', unread: true })), may(file({ effort: 'low' }))], ['high', undefined, undefined, undefined], 'one with a file nobody can read keeps its effort')
+  assert.deepEqual([may({ toolInput: { model: 'claude-opus-5-5' } }), may({ toolInput: { model: 'sonnet' } }), may({ toolInput: { model: 'sonnet' } }, {}, saved('high')), may({ toolInput: { model: 'sonnet' } }, {}, saved('xhigh'))], ['high', undefined, undefined, 'high'], 'another version or model, by what is saved for it')
+  assert.deepEqual([may({ sessionEffort: null, toolInput: { effort: 'max' } }), may({ sessionEffort: null, turnEffort: 'max' }), may({ sessionEffort: null }, { routing_mode: 'off' }), may({ sessionEffort: null }, {}, { settings: { user: { maxEffortLevel: 'medium' } } })], [undefined, undefined, undefined, undefined])
+  assert.doesNotMatch(explainText(made, { ...taken, sessionEffort: null }), /The router/)
 })
 
 test('a dry run for a program names the agent only where its name is plain, and a refused call no model', () => {
@@ -209,7 +218,7 @@ test('a dry run for a program names the agent only where its name is plain, and 
     action: 'rewrite', model: 'sonnet', effort: null, reason: explainData(made, call('general-purpose', { model: 'opus', effort: 'high' })).reason, models_in_use: ['haiku', 'sonnet'] })
   assert.equal(explainData(made, call('x | y')).agent, 'not a plain name')
   // A model written down for the record alone is no change, as the text says too.
-  const [own, reviewer] = [setup(), { ...call('worker'), definition: { source: 'user' as const, model: 'opus' } }]
+  const [own, reviewer] = [setup(), { ...call('worker'), sessionEffort: 'medium', definition: { source: 'user' as const, model: 'opus' } }]
   assert.match(explainText(own, reviewer), / The router leaves the call as it is\./)
   assert.equal(explainData(own, reviewer).action, 'keep')
   const closed = setup({ max_tier: 'haiku' }, undefined, { settings: { policy: { availableModels: ['opus'] } } })
@@ -316,7 +325,7 @@ test('the effort an agent\'s own file names is shown, and nothing says that a ca
   // A limit or a file nobody could read is what makes the name on the call count.
   const says = /^`mine` runs on \*\*opus\*\*, at [^.]+\.\nWhy: .*; the router writes opus on the call\.\n/
   assert.match(explainText(setup({ max_tier: 'opus' }, 'claude-fable-5-2'), mine), says)
-  assert.match(explainText(setup(), { ...call('mine'), definition: { source: 'project', name: 'mine', unread: true } }), says)
+  assert.match(explainText(setup(), { ...call('mine'), sessionEffort: 'medium', definition: { source: 'project', name: 'mine', unread: true } }), says)
   assert.match(policyText(made, [mine]), /\| mine \| opus \| high \|/)
   // It is held as Claude Code holds it, and a word that is no effort is none.
   for (const [source, text] of [[{ user: { maxEffortLevel: 'medium' } }, 'medium* effort, with its file\'s effort held to medium by maxEffortLevel'], [{ policy: { lockedEffortLevel: 'low' } }, 'low* effort, with its file\'s effort set to low by lockedEffortLevel']] as const) {

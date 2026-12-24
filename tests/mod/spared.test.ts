@@ -148,7 +148,8 @@ test('what holds whether route: false counts or not is still said', () => {
     return [action, model, effort]
   }
   assert.deepEqual(says({}, { model: 'opus' }), ['keep', 'opus', null])
-  assert.match(explainText(setup({}), call('mine', lost, { model: 'opus' })), /^`mine` runs on \*\*opus\*\*, at the effort Claude Code sets\. The router leaves the call as it is\.\nWhy: your rule's route: false leaves this agent alone unless /)
+  assert.match(explainText(setup({}), call('mine', lost, { model: 'opus' }, { sessionEffort: 'medium' })), /^`mine` runs on \*\*opus\*\*, at the effort Claude Code sets\. The router leaves the call as it is\.\nWhy: your rule's route: false leaves this agent alone unless [^;]*\.\n/)
+  assert.match(explainText(setup({}), call('mine', lost, { model: 'opus' })), /^`mine` runs on \*\*opus\*\*, at the effort Claude Code sets\.\nWhy: [^;]*; a project's runs at high at most where nobody chose its effort\.\n/, 'nothing tells yet that the session is at no more')
   assert.deepEqual(says({ max_tier: 'haiku' }, { model: 'opus' }), [null, 'haiku', null], 'the call is changed, or its requests are held')
   assert.match(explainText(setup({ max_tier: 'haiku' }), call('mine', lost, { model: 'opus' })), /^`mine` runs on \*\*haiku\*\*, at the effort Claude Code sets\.\nWhy: .*; your limits hold it either way\.\n/)
   assert.deepEqual(says({}, {}, { model: 'haiku' }), [null, null, null], 'a model beside it counts only where route: false does not')
@@ -163,4 +164,22 @@ test('what holds whether route: false counts or not is still said', () => {
   assert.equal(explainData(setup({ max_tier: 'sonnet' }, { isAliasOnly: true, rule: ruled('mine', { model: 'haiku' }) }), call('mine', lost)).model, 'haiku')
   // Without the rule nothing goes by whose file it is.
   assert.equal(explainData(setup({}, { rule: unnamed }), call('mine', lost)).model, 'sonnet')
+})
+
+test('at xhigh explain says of the effort what the requests go out at: an agent with route: false keeps it, and any other is held where nobody chose one', async () => {
+  const asks = async (whose: 'home' | 'repo', rule: object, options = {}) => {
+    const s = await session({ whose, rule, options, effort: 'xhigh' })
+    const says = async (): Promise<string[]> => [(await s.explain()).effort, /; (?:where nobody|a project's runs).*?(?=\.$)/m.exec(await s.run('explain --agent mine'))?.[0] ?? '']
+    const first = await says()
+    await s.fire('turn.start', { text: 'go', turnId: 't' })
+    await s.step({})
+    const known = await says()
+    await s.offers()
+    return [first, known, await says(), (await s.start()).steps[0]!.effort]
+  }
+  const [may, theirs] = ['; where nobody chose its effort, it runs at high at most, as the option agent_effort says', "; a project's runs at high at most where nobody chose its effort"]
+  assert.deepEqual(await asks('home', {}), [[null, may], [null, may], ['high', ''], 'high'])
+  assert.deepEqual(await asks('home', ruled()), [[null, theirs], [null, theirs], [null, ''], 'xhigh'])
+  assert.deepEqual(await asks('repo', ruled()), [[null, theirs], [null, theirs], ['high', ''], 'high'], 'the rule doesn\'t count for a project\'s')
+  assert.deepEqual(await asks('home', {}, { agent_effort: 'session' }), [[null, ''], [null, ''], [null, ''], 'xhigh'])
 })
