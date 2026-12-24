@@ -284,6 +284,9 @@ test('an agent that an agent starts gets the level of a rule too, whatever effor
   await s.step({ effort: 'max' })
   const { id: part } = await s.agent({ subagent_type: 'mine' }, { from: id, background: true })
   assert.deepEqual((await s.book()).wants[part], { effort: 'high', raiseOnly: true }, 'the skill\'s effort is the turn\'s, and that agent began before it')
+  // What the router held the caller to is no effort that Claude Code hands on.
+  const held = await inTurn({ ...ruled({ outer: { level: 'hardest' }, mine: { level: 'complex' } }), effort: 'medium' })
+  assert.equal(await held.nested({ subagent_type: 'outer' }, { subagent_type: 'mine' }), 'high')
 })
 
 test('explain says what an agent that a rule\'s level lifts runs at where the settings save more for that model', async () => {
@@ -552,6 +555,13 @@ test('a background agent that Claude Code runs on an older version of its model 
   const { report } = await agent({ model: 'opus' }, { background: true, runs: () => 'claude-opus-5-6', work: (id: string) => step({ agentId: id, model: 'claude-opus-5' }) })
   await report()
   assert.equal((await store.get('health') as any)[USUAL].opus.ranAs, 'claude-opus-5')
+  // A request that got no reply before it leaves the alias it went out for.
+  const again = await agent({ model: 'opus' }, { background: true, runs: () => 'claude-opus-5-6', work: async (id: string) => {
+    await step({ agentId: id, model: 'opus' }, { answer: '', stopReason: null, usage: null })
+    await step({ agentId: id, model: 'claude-opus-4-8' })
+  } })
+  await again.report()
+  assert.equal((await store.get('health') as any)[USUAL].opus.ranAs, 'claude-opus-4-8')
 })
 
 test('a background agent says nothing of its model where the router stopped it, and names the version it began on where its last request got no reply', async () => {
@@ -567,7 +577,7 @@ test('a background agent says nothing of its model where the router stopped it, 
 test('a run whose model answers under another name than the request\'s switched nothing, and shows that the model works by the name the request had', async () => {
   const ARN = 'arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc123def456'
   const usage = { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
-  for (const [asks, answers] of [['us.anthropic.claude-sonnet-5-6', 'claude-sonnet-5-6'], ['claude-sonnet-5-6', 'claude-sonnet-5-6-20261001'], [ARN, 'claude-sonnet-5-6']] as const) {
+  for (const [asks, answers] of [['us.anthropic.claude-sonnet-5-6', 'claude-sonnet-5-6'], ['claude-sonnet-5-6', 'claude-sonnet-5-6-20261001'], ['claude-sonnet-5-6', 'claude-sonnet-5.6'], ['prod-sonnet', 'claude-sonnet-5-6'], [ARN, 'claude-sonnet-5-6']] as const) {
     for (const background of [false, true]) {
       const s = await play({ env: { CLAUDE_CODE_USE_BEDROCK: '1', ...(asks === ARN ? { ANTHROPIC_DEFAULT_SONNET_MODEL: ARN } : {}) } })
       const runs = async (how: object = {}) => {

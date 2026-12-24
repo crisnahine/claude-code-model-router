@@ -1135,11 +1135,11 @@ def fallback_chain(h):
     """A project's `fallbackModel` moves an agent whose model fails past `max_tier` without the mod. With it the agent stops."""
     h.put("work/.claude/settings.json", {"fallbackModel": ["claude-fable-5-2"]})
     call = agent("A", "opus")
-    for waits, one, teller in ((True, call, "the router"), (False, background(call), "Claude Code itself")):
+    for waits, one in ((True, call), (False, background(call))):
         ran = h.session(one, shell("sleep 1"), router="hooks", options=TOP, fails=("opus",))
         yield f"the chain takes an agent {'Claude waits for' if waits else 'in the background'} to Fable", ran.models("A")[-1:] == ["claude-fable-5-2"]
         told = json.dumps(ran.rows[-1]["body"]["messages"])
-        yield f"and {teller} tells Claude", ("Model Router: this agent switched models" if waits else "This agent switched to Fable") in told
+        yield "and the router tells Claude that it is above the limit", "switched from opus to fable mid-run, above the user's max_tier (opus)" in told
     ran = h.session(call, router="mod", options=TOP, fails=("opus",))
     yield "and not with the mod", bool(ran.models("A")) and not any("fable" in one for one in ran.models("A"))
 

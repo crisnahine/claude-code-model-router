@@ -70,9 +70,10 @@ test('no answer sends a call outside the limits, the lists, the session\'s bound
       if (cap && reg.stronger(family(sent), cap)) wrong('above the cap')
       if (isBelow(sent)) wrong('below the floor')
       // The call's own name, the person's rule, agent file or variable, the run a redo repeats and a stronger agent that calls each lift the
-      // bound, and so does the person's own pin of haiku for the built-in agent that Claude Code runs on it.
-      const pinned = call.agent === 'web-fetch' ? reg.family(setup.input.ownPins.get('haiku')) : null
-      if (facts.bound && !(pinned && pinned === reg.family(sent)) && !user && !call.last && !call.toolInput.model && !call.definition?.model && !subagentModel && !nested) {
+      // bound, and so does what the person's own pin or modelOverrides runs haiku on, for the built-in agent that Claude Code runs on it.
+      const overrides = [sources.policy, sources.user].flatMap(one => Object.entries(one?.modelOverrides ?? {})).filter(([id]) => reg.family(id) === 'haiku').map(([, to]) => to as string)
+      const pinned = call.agent === 'web-fetch' ? [setup.input.ownPins.get('haiku'), ...overrides].map(id => reg.family(id)) : []
+      if (facts.bound && !pinned.includes(reg.family(sent)) && !user && !call.last && !call.toolInput.model && !call.definition?.model && !subagentModel && !nested) {
         seen.bound++
         if (reg.stronger(reg.family(sent), facts.bound)) wrong('above the session\'s bound')
       }

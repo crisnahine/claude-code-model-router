@@ -82,9 +82,10 @@ export async function afterReport($: EngineInterface, live: Live, text: string):
   const { setup } = await look($, live)
   const { reg } = setup
   const all = [sent.ranAs, ...models]
-  const last = all.filter(name => !reg.has(name)).at(-1) ?? sent.ranAs
+  const named = all.filter(name => !reg.has(name))
+  const last = named.at(-1) ?? sent.ranAs
   // The mod can send again what goes on record, so that is the name the provider took and not the one it answered with. An ARN goes by its family.
-  const ranAs = all.find(name => isSame(name, last) || (!reg.family(name) && setup.placed(name) === reg.family(last))) ?? last
+  const ranAs = named.find(name => isSame(name, last, one => reg.family(one) ?? setup.placed(one))) ?? last
   await judge($, live, sent, ranAs, all)
   return []
 }

@@ -233,7 +233,7 @@ The mod and the settings hooks share one decision. A test sends 6,000 random cal
 | A call from an agent | The same | Node "a call from a subagent runs on that agent's model, a redo goes no higher, and a named one runs as named" |
 | A fork that Claude starts | Refused unless the session's model is known to be inside | Node "a fork starts only where its conversation's model is inside the limits" |
 | A skill with `context: fork`, called or typed, and Claude Code's own `code-review` and `review`, which fork too | Refused unless its model is known to be inside | Node "a skill that starts an agent runs only inside the limits, called or typed, and one that doesn't sets the turn's effort". Node "the model a skill's agent runs on is told as Claude Code picks it" |
-| A running agent | Not held. Claude is told when it moved outside | Node "an agent moved outside the limits mid-run is told of with its report" |
+| A running agent | Not held. Claude is told when it moved outside | Node "an agent moved outside the limits mid-run is told of with its report". Node "an agent whose first request failed over to a model outside the limits is told of once, though its transcript names only that one" |
 | A failure, or no answer in 6 seconds | The shell guard answers in its place | `test_the_guard_holds_the_call_where_node_is_missing_or_fails`, `test_the_guard_answers_where_the_router_never_does` |
 
 The real Claude Code took these answers in the skill probe: `test_each_call_passes_only_on_what_it_must_do`, `test_the_router_copy_loads_no_mod_and_keeps_every_hook`.
@@ -288,7 +288,7 @@ The settings hooks see a call before it starts and nothing after. They find skil
 | Claude Code's own `/code-review` and `/review`, in a project with a plain skill or command of that name | A session started with `--setting-sources` that leaves the project out doesn't load that file, and the hook for Claude's call isn't told. The review then ran on the conversation's Fable, with Node.js or without (`hidden-review`) |
 | A fork you start yourself, with `/subtask`, or with `/fork` where agent view is off | It runs on the conversation's model, since no hook hears of it before it starts. Under a `max_tier` of `sonnet` one ran on Opus, with Node.js or without (**measured** by hand on 2.1.357 for `/subtask`) |
 | A workflow stage | No hook hears it start. A stage that names Fable ran on Fable (`held-requests`) |
-| A running agent | A `fallbackModel` chain moved an agent to Fable after its own model failed. Claude is told afterwards, by the router where it waited for the agent and else by Claude Code (`fallback-chain`) |
+| A running agent | A `fallbackModel` chain moved an agent to Fable after its own model failed. The router tells Claude afterwards (`fallback-chain`), but not where the first request of a teammate, a workflow stage or a skill's agent moved |
 | A `node` that a repository's `PATH` names | It answers for the router (`planted-programs`) |
 | Model lists the hooks can't read: those of a `policyHelper`, and those an organization's server sent more than a day ago | A call can go out for a model they close. Claude Code then runs the agent on your session's model, also above `max_tier` (`unread-policy`) |
 | A model `--settings` maps with `modelOverrides`, or closes with `availableModels` | The hooks don't read that flag, so the name counts as what it says. With `opus` mapped to Fable, a call that names `opus` ran on Fable (`named-otherwise`). With `sonnet` closed, a call that names it ran on the session's Opus (**measured** by hand on 2.1.357) |

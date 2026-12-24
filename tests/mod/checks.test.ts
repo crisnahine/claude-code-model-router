@@ -383,11 +383,16 @@ test('a line that hides its exit code counts only where its output shows a pass,
     for (const text of PASSES) assert.equal(isOpen(check, text), false, `${line}: ${text}`)
     for (const text of SILENCE) assert.equal(isOpen(check, text), !line.startsWith('golangci-lint'), `${line}: ${text}`)
   }
-  for (const line of ['npm run lint', 'yarn lint', 'npx eslint .', 'npx tsc --noEmit', 'npx vue-tsc', 'npm run type-check', 'go vet ./...', 'python3 -m flake8', 'shellcheck a.sh', 'deno check a.ts', 'npx stylelint a.css', 'sh lint.sh']) {
+  for (const line of ['npm run lint', 'yarn lint', 'npx eslint .', 'npx tsc --noEmit', 'npx vue-tsc', 'npm run type-check', 'go vet ./...', 'python3 -m flake8', 'shellcheck a.sh', 'deno check a.ts', 'npx stylelint a.css', 'sh lint.sh', 'pnpm -r lint', 'bash -c "cd web && npx tsc"', 'npx turbo run lint', 'npx nx run web:lint', 'node node_modules/eslint/bin/eslint.js .', 'npx eslint@8 .', 'npx biome lint src', 'npm run lint -- tests', 'tools/typecheck.sh tests/a.test.ts', 'bin/lint', 'cmd /c "npx tsc"']) {
     for (const text of SILENCE) for (const [end, open] of [['tail', false], ['tail -5', false], ['tail -n 30', false], ['tail -1', true], ['tail -n 3', true], ['tail -n2', true], ['tail --lines=1', true], ['Select-Object -Last 3', true]] as const) {
       assert.equal(isOpen(checkOf(`${line} | ${end}`), text), open, `${line} | ${end}: ${text}`)
     }
   }
+  // What a runner is given says nothing of the runner: a file, a folder, a filter or a flag's value that is named as a linter is.
+  for (const line of ['pytest -q tests/test_types.py', 'npx vitest run src/types.test.ts', 'pytest -k types', 'npm test -- src/lint.test.ts', 'npm --prefix lint test', 'python3 -m pytest types', 'python3 tests/test_types.py', 'node node_modules/jest/bin/jest.js types.test.ts',
+    'node --test tests/lint.js', 'bash -c "pytest tests/test_types.py"', 'go test ./types', 'npx turbo run lint test', 'sh lint/run_checks.sh', 'npx nx run types:test']) assert.equal(isOpen(checkOf(`${line} 2>&1 | tail -20`), ''), true, line)
+  for (const file of ['src/types.test.ts', 'src/a.test.ts']) assert.equal(isOpen(checkOf(`(npx vitest run ${file}; pytest -q) 2>&1 | tail -3`), '3 passed in 0.02s'), true, file)
+  assert.equal(isOpen(checkOf('(npx tsc --noEmit; pytest -q) 2>&1 | tail -3'), '3 passed in 0.02s'), false)
   for (const line of ['npx mocha | tail -20', 'bundle exec rspec | tail', 'npx vitest run | tail', 'sh run_checks.sh | tail', 'pytest -q | tail -5', 'npx playwright test | tail', 'bats t | tail', 'go test ./... | tail']) for (const text of SILENCE) assert.equal(isOpen(checkOf(line), text), true, `${line}: ${text}`)
   // Playwright counts what passed below what failed.
   for (const text of ['  1 passed (1.2s)', '    [chromium] \u203A a.spec.ts:3:1 \u203A b\n  1 passed (1.2s)', '  1 flaky\n    [chromium] \u203A a.spec.ts:3:1 \u203A b\n  1 passed (1.2s)', '    [chromium] \u203A a.spec.ts:3:1 \u203A b\n  1 skipped\n  1 passed (2.0m)']) assert.equal(isOpen(checkOf('npx playwright test | tail -3'), text), true, text)

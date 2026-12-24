@@ -48,8 +48,15 @@ export const claudeForm = (entry: string): string => afterLast(afterLast(entry, 
   // One that names a major version alone keeps its date: without it, it would stand for each minor version too.
   .replace(/(-\d{1,2}-\d{1,2})[-@]20\d{6}$/, '$1')
 
-/** Whether two names are one model: a reply can spell it otherwise than the request did, as on Amazon Bedrock. */
-export const isSame = (a: string, b: string): boolean => claudeForm(bare(a)) === claudeForm(bare(b))
+/** Whether two names can be one model. A reply can spell it otherwise than the request did, as Amazon Bedrock and gateways do: with a prefix, a
+ *  date or a dot in its version, or by a name of their own that tells no version. `family` tells whose a name is. */
+export function isSame(a: string, b: string, family: (name: string) => string | null): boolean {
+  const [one, other] = [a, b].map(name => claudeForm(bare(name).replace(/(\d)[._](?=\d)/g, '$1-'))) as [string, string]
+  const own = family(a)
+  if (one === other || !own || own !== family(b)) return one === other
+  const [was, now] = [one, other].map(name => (name.includes('claude') ? version(name, own) : []).join().replace(/,0$/, ''))
+  return !was || !now || was === now
+}
 
 /** What a provider puts before the Claude name, such as a region; '' for the Claude API form and for a name that is no ID. */
 export const formOf = (id: string): string => /^(.*)claude-/.exec(id.toLowerCase())?.[1] ?? ''

@@ -46,6 +46,13 @@ function mateType({ mates, sent }: Session, agentId: string | null, name: string
 const atWork = (was: Session, agentId: string, type: string | null, isWorking: boolean): Session =>
   (type === null ? was : { ...was, mates: kept(was.mates, agentId, { type, isWorking }) })
 
+/** Whether the agent of this type that starts can be one that an Agent call waits for. No hook tells of a call that another one refused. */
+async function isCalled({ input, agentId }: Hook, { sent, book }: Session, name: string): Promise<boolean> {
+  const calls = Object.entries(sent).filter(([id, one]) => (one.agentId ? one.agentId === agentId : agentOf(one.given) === name && (name === 'fork' || Object.hasOwn(book.runs.out, id)))).map(([id]) => id)
+  const failed = calls.length ? failedIn(await logOf(input.transcript_path, 0, TAIL)) : []
+  return calls.some(id => !failed.includes(id))
+}
+
 export async function agentStarts(hook: Hook): Promise<Answer> {
   const { store, agentId } = hook
   const { world: { options: { mode, verifyGate } }, session } = await look(hook)
@@ -56,9 +63,10 @@ export async function agentStarts(hook: Hook): Promise<Answer> {
   const isContinued = !!agentId && !!session.ends[agentId]
   const about = isContinued && type === null ? await aboutAgent(agentsIn(hook), agentId) : null
   if (about && agentId) await store.edit(was => ({ ...was, book: { ...was.book, runs: started(was.book.runs, agentId, { task: taskOf(name, { description: about.description }) }) } }))
-  // The agent of a skill has the skill's own text for its brief, and the mod isn't told of its start. No call waits for it.
-  const isSkills = session.forks && type === null && !Object.values(session.sent).some(one => (one.agentId ? one.agentId === agentId : agentOf(one.given) === name))
-  if (isSkills) await store.edit(was => ({ ...was, forks: false }))
+  // The agent of a skill has the skill's own text for its brief, and the mod isn't told of its start. No call names it, so it goes on record here:
+  // where nothing tells of its end, `Stop` looks for its work.
+  const isSkills = session.forks && type === null && !isContinued && !await isCalled(hook, session, name)
+  if (isSkills) await store.edit(was => ({ ...was, forks: false, book: { ...was.book, runs: started(was.book.runs, agentId!, { task: null }) } }))
   const note = mode === 'auto' && name !== 'fork' && !isSkills && !isContinued ? startNote(type ?? name, verifyGate) : null
   return note ? { said: [note] } : null
 }
@@ -152,8 +160,9 @@ async function changedIn(own: string, since: number): Promise<string[]> {
  *  under way, and the main conversation's shell commands. */
 async function besides({ input }: Hook, since: number): Promise<{ edits: Step[]; commands: Step[] }> {
   const own = String(input.agent_transcript_path)
-  const folder = dirname(own)
-  const names = (await readdir(folder).catch(() => [])).filter(name => name.endsWith('.jsonl') && join(folder, name) !== own)
+  // A workflow's agents have a folder of their own below that of the others.
+  const folder = /^(.*[\\/]subagents)[\\/]/.exec(own)?.[1] ?? dirname(own)
+  const names = (await readdir(folder, { recursive: true }).catch(() => [])).filter(name => name.endsWith('.jsonl') && join(folder, name) !== own)
   const live = await Promise.all(names.map(async name => ({ path: join(folder, name), at: await stat(join(folder, name)).then(({ mtimeMs }) => mtimeMs, () => 0) })))
   const paths = live.filter(({ at }) => at >= since).sort((a, b) => b.at - a.at).slice(0, SIBLINGS).map(({ path }) => path)
   const calls = (await Promise.all([input.transcript_path, ...paths].map(path => logOf(path, since, TAIL)))).map(({ steps, underWay }) => [...steps, ...underWay])
@@ -258,13 +267,17 @@ export async function agentStops(hook: Hook, isBack = true, found?: Log): Promis
   // Its work in a worktree of its own reaches the project after its report, so no check that ran elsewhere before now covers that.
   const [copy, latest] = [isApart ? own : undefined, Math.max(0, ...settled)]
   const code = [...edits, ...shell].filter(({ path }) => isCode(path)).map(({ at }) => (isApart && at > latest ? now : at))
-  const outside = isAuto && (options.cap || options.floor) ? movedOutside(setup, name, log.models) : null
+  // A first request that failed leaves no row in the transcript. What the agent was to run on is what its last run ended on, and for a call in the
+  // background what its answer named.
+  const from = last?.ran?.model ?? Object.values(session.sent).find(one => one.agentId === agentId)?.ranAs ?? null
+  const isPlaced = !!(reg.family(from) ?? setup.placed(from))
+  const outside = isAuto ? movedOutside(setup, name, log.models) ?? (isPlaced ? movedOutside(setup, name, [from!, ...log.models]) : null) : null
 
   const family = reg.family(model ?? log.models.at(-1))
   const at = log.effort ?? effort
   const isOneModel = new Set(log.models.map(one => reg.family(one) ?? setup.placed(one) ?? one)).size <= 1
   const end: End = { at: now, ran: family ? { model: family, effort: at, level: reg.rung(family, at) } : null, answered: isBack && isOneModel,
-    ...(isWritten || found ? {} : { isEmpty: true }), ...(last?.hasChanged || edits.length || shell.length ? { hasChanged: true } : {}), ...(Object.keys(open).length ? { away: open } : {}) }
+    ...(isWritten || found ? {} : { isEmpty: true }), ...(last?.hasChanged || edits.length || shell.length ? { hasChanged: true } : {}), ...(outside ? { isToldMoved: true } : {}), ...(Object.keys(open).length ? { away: open } : {}) }
   await store.edit(was => {
     let work: Work = was.book.work
     for (const { path, at } of [...edits, ...changed]) work = wrote(work, path, at, at, false)

@@ -144,6 +144,13 @@ test('a run that stayed on one model switched none', () => {
   const [aws, plain, dated] = ['us.anthropic.claude-opus-5-6-v1:0', 'claude-opus-5-6', 'claude-opus-5-6-20261001']
   const family = (name: string): string | null => (name.includes('opus') ? 'opus' : null)
   for (const names of [[aws, plain], [plain, dated], ['opus', plain], [plain, 'opus', plain]]) assert.deepEqual(switched(names, family), [], names.join())
+  // What gateways and cloud providers answer with, each beside the ID that the request named.
+  for (const name of ['claude-opus-5.6', 'anthropic/claude-opus-5.6', 'us.anthropic.claude-opus-5-6-20261001-v1:0', 'claude-opus-5-6@20261001', 'Claude-Opus-5-6[1m]', 'claude-opus-5_6', 'claude-5.6-opus', 'anthropic/claude-opus-5.6:beta', 'prod-opus-2'])
+    for (const names of [[plain, name], [name, plain]]) assert.deepEqual(switched(names, family), [], names.join())
+  assert.deepEqual(switched(['claude-opus-4-0', 'claude-opus-4-20250514'], family), [])
+  // Another version is another model, however it is spelled, and so is a name of another family.
+  for (const name of ['claude-opus-5.5', 'claude-opus-5', 'anthropic/claude-opus-5.5', 'claude-opus-5-20260301', 'claude-opus-5-60', 'claude-haiku-5.6', 'gpt-5.6']) assert.deepEqual(switched([plain, name], family), [plain, name], name)
+  assert.deepEqual([switched(['gpt-5.6', 'gpt-5-6']), switched(['gpt-5.6', 'gpt-5.5'])], [[], ['gpt-5.6', 'gpt-5.5']])
   for (const first of [[aws, plain], ['opus', plain]]) assert.deepEqual(switched([...first, 'claude-opus-5-5'], family), [first[0] === aws ? aws : plain, 'claude-opus-5-5'], first.join())
 })
 

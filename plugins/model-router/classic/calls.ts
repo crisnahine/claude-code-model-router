@@ -1,6 +1,6 @@
 // An Agent call: its model and effort as it starts, and what its result or its failure shows of the models.
-import { offerAfter, swapped } from '../hooks/core/after'
-import { counted, owed } from '../hooks/core/book'
+import { movedOutside, offerAfter, swapped } from '../hooks/core/after'
+import { counted, later, owed } from '../hooks/core/book'
 import { isChanged, markedRedo, meantOf, routeCall, runOf, runsUnwritten, taskOf } from '../hooks/core/call'
 import type { Call, Routed } from '../hooks/core/call'
 import { isFork } from '../hooks/core/claude'
@@ -123,22 +123,26 @@ export async function afterAgent(hook: Hook): Promise<Answer> {
   const isBack = result.status === 'completed'
   if (isBack && typeof result.agentId === 'string' && !(result.agentId in (await store.load()).ends)) await endsUntold(hook, { agentId: result.agentId, isBack, calls: Number(result.totalToolUseCount ?? Infinity) })
   const found = await look(hook)
-  if (found.world.options.mode !== 'auto') return null
+  const { mode, verifyGate } = found.world.options
+  if (mode !== 'auto') return null
   const sent = found.session.sent[call]
   const models = switched(Array.isArray(result.modelsUsed) ? result.modelsUsed : [])
+  // It names the model of a first request that failed too, which the agent's transcript doesn't.
+  const outside = movedOutside(found.setup, String(result.agentType ?? ''), models)
   const ranAs = typeof result.resolvedModel === 'string' ? result.resolvedModel : undefined
   const own = [...(models.length ? [swapped(models)] : []), ...(sent?.note ? [sent.note] : [])]
   if (sent && ranAs && isBack && !models.length) await judge(hook, found, sent, ranAs)
-  const refused = isBack && !caller && found.world.options.verifyGate ? await neverStarted(hook, found.session) : []
+  const refused = isBack && !caller && verifyGate ? await neverStarted(hook, found.session) : []
   const isMate = result.status === 'teammate_spawned'
   const type = isMate ? await found.nameOf(agentOf(isDict(tool_input) ? tool_input : {})) : ''
   let said: string[] = []
   await store.edit(was => {
     const { [call]: _, ...rest } = was.sent
     const agentId = typeof result.agentId === 'string' ? result.agentId : call
-    const book = { ...was.book, runs: settle(without(was.book.runs, refused), call, agentId, was.ends[agentId], isBack, now) }
+    const end = was.ends[agentId]
+    const book = later({ ...was.book, runs: settle(without(was.book.runs, refused), call, agentId, end, isBack, now) }, end?.isToldMoved ? null : outside)
     // A nested agent's report goes to the agent that asked for it.
-    const done = caller ? { book, said: [] } : owed(book, found.world.options.verifyGate, isBack, now)
+    const done = caller ? { book, said: [] } : owed(book, verifyGate, isBack, now)
     said = done.said
     const mates = isMate ? kept(was.mates, agentId, { type, isWorking: !!was.mates[agentId]?.isWorking }) : was.mates
     // One in the background answers before its first request, so its report shows whether its model works.
@@ -167,18 +171,23 @@ export async function afterReport(hook: Hook, found: Look, text: string): Promis
   if (!report) return []
   const { isDone, error } = report
   const call = sentFor(report, Object.entries(found.session.sent).map(([id, { agentId, given }]) => [id, { agentId, name: given.name }])) ?? ''
-  const { sent: { [call]: sent }, ends } = found.session
+  const sent = found.session.sent[call]
   const agentId = sent?.agentId ?? report.agent
   await endsUntold(hook, { agentId, isBack: isDone, calls: Number([...text.matchAll(/<tool_uses>(\d+)</g)].at(-1)?.[1] ?? Infinity) })
+  let end: End | undefined
   await hook.store.edit(was => {
     const { [call]: _, ...rest } = was.sent
+    end = was.ends[agentId]
     // SubagentStop doesn't come for one that failed or was stopped, so nothing else ends its run.
     const runs = isDone ? was.book.runs : ended(was.book.runs, agentId, hook.now, false)
     return { ...was, sent: rest, book: { ...was.book, runs } }
   })
   if (!sent) return []
   if (error !== null) return offered(hook, found, sent, {}, error)
-  if (isDone && sent.ranAs && ends[agentId]?.answered !== false && !ends[agentId]?.isEmpty) await judge(hook, found, sent, sent.ranAs)
+  const { reg } = found.setup
+  // One whose first request failed ran on another model all through.
+  const hasMoved = !!sent.ranAs && !!end?.ran && end.ran.model !== (reg.family(sent.ranAs) ?? found.setup.placed(sent.ranAs))
+  if (isDone && sent.ranAs && !hasMoved && end?.answered !== false && !end?.isEmpty) await judge(hook, found, sent, sent.ranAs)
   return []
 }
 

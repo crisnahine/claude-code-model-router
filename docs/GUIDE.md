@@ -42,7 +42,7 @@ The rest runs in your shell:
 
 After one of these, run `/reload-plugins` in a session that is already open. To get updates on their own, turn on auto-update for the marketplace in the **Marketplaces** tab of `/plugin`.
 
-The install ends by saying that some options are not yet set. You can leave them: each has a default.
+In a shell, the install ends by saying that some options are not yet set. You can leave them: each has a default.
 
 With `--scope project`, commit `.claude/settings.json`. Each teammate then runs the same command once in their clone, and sets their own limits.
 
@@ -602,7 +602,7 @@ At a session's first prompt, at most once a week, you see "Model Router runs fro
 - An effort that the hooks write on a call holds as long as the agent lives, since Claude Code takes it for a chosen one. An agent held at `high` stays there after you lower the session with `/effort`, where Claude Code falls back to another model, and in a later turn whose skill sets an effort. It also hands that effort on to an agent it starts, on another model too, which would run at `medium` there. So an agent can run at more than it would without the hold, or at less.
 - The effort of a rule's `level` stands for good too. The hooks write that level's, or a higher one that the agent might run at without it, up to `agent_effort`. They can't tell which version of a model runs, so a level saved for another version counts as well.
 - Claude Code also drops your own settings file for one wrong value, and the hooks notice only one in `availableModels`. Where a project sets a list too, a model that only your file opens then runs on your session's model, also above `max_tier`.
-- An agent that moves outside your limits while it runs isn't stopped. Claude is told with its report, or for a teammate at your next prompt at the latest.
+- An agent that moves outside your limits while it runs isn't stopped. Claude is told with its report, or for a teammate at your next prompt at the latest. Where the very first request of a teammate, a workflow stage or a skill's agent moved, nothing tells the hooks.
 - The Stop check reads only the last 4 MiB of the conversation's transcript, so in a long session it can ask for a check that did run.
 - A `claude -p` run with a limit on turns or dollars gets no ask at all, since nothing here tells how much of it is used.
 - A conversation forked with `--fork-session` starts without the first one's record: the runs a redo climbs from, the models you asked for and the unchecked work.

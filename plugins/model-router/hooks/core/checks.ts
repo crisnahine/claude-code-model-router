@@ -451,7 +451,26 @@ const AROUND = /^(?:[$>] .*|yarn run v[\d.]+|Done in [\d.]+m?s\.|Check file:.*)$
 const TELLS = /^(?:g?make|just|task|ninja)$/
 /** Checks that say nothing where all is well, by their tool or the script's name. A test runner always says something, so its silence is no pass. */
 const SILENT = /(?:^|[\s:/._-])(?:\w*lint|(?:vue-)?tsc|type-?check|types|flake8|pyflakes|pycodestyle|shellcheck|jshint|go vet|deno check)(?=[\s:._-]|$)/i
-const isQuiet = ({ commands, at }: Check): boolean => SILENT.test(commands[at]!.words.join(' '))
+/** What a command runs, each by its name: a tool, a script's file or a task, and nothing of what that is given. */
+function namesIn(words: readonly string[]): string[] {
+  const { rest } = unwrapped(words)
+  const tool = base(rest[0] ?? '')
+  const line = /^(?:cmd|powershell|pwsh)$/i.test(tool) || SHELLS.has(tool) ? rest.find(word => /\s/.test(word)) : undefined
+  if (line !== undefined) return (commandsOf(line, SHELLS.has(tool)) ?? []).flatMap(one => namesIn(one.words))
+  if (rest.includes('--test')) return [] // Node's own runner
+  const names = rest.filter((_, n) => !VALUED.has(rest[n - 1] ?? '') || (tool === 'pnpm' && /^-[rw]$/.test(rest[n - 1]!))).flatMap((word, n, all) => {
+    const name = MODULE_FILE.exec(word)?.[1] ?? base(unpinned(word))
+    const own = [word, word.replace(/^.*:/, '')].find(isTask)
+    if (SUBCOMMANDS.has(name)) return [`${name} ${afterFlags(all.slice(n + 1))[0]}`]
+    return RUNNERS.has(name.toLowerCase()) || SCRIPT.test(word) || BARE_SCRIPT.test(word) ? [name] : own ? [TASK_FIRST.has(tool) ? `${tool} ${own}` : own] : []
+  })
+  return TASK_ANY.has(tool) ? names : names.slice(0, 1)
+}
+const TESTS = /(?:^|[_.-])(?:tests?|specs?)[\w.-]*\.\w+$/i // a file of tests, whose runner says something
+function isQuiet({ commands, at }: Check): boolean {
+  const names = namesIn(commands[at]!.words)
+  return names.length > 0 && names.every(name => SILENT.test(name) && !TESTS.test(name))
+}
 /** An end of the output so short that the blank row which many tools put last can be all of it, and one that is a single row. */
 const endOf = (rows: string): RegExp => new RegExp(`^(?:tail|Select-Object|select) .*(?:-|-n ?|--lines[= ]|-Last )${rows}(?!\\S)`, 'i')
 const [SHORT, ROW] = [endOf('[1-3]'), endOf('1')]
@@ -546,8 +565,7 @@ function showsPass(check: Check, output: string): boolean {
   if (clear.includes(true)) return !isTroubled(check.isOneOf ? 0 : clear.lastIndexOf(true)) && (!pipe.some(one => ROW.test(one)) || rest.some(row => TOLD.test(row)))
   // It says nothing, or nothing of a failure where a tool would.
   if (picks.length || isAway || commands.slice(at).some(({ then }) => then === '$(')) return false
-  const own = commands[at]!.words.join(' ')
-  return (rest.every(row => AROUND.test(row)) && SILENT.test(own) && !pipe.some(one => SHORT.test(one))) || (TELLS.test(base(unwrapped(commands[at]!.words).rest[0] ?? '')) && !isTroubled(0))
+  return (rest.every(row => AROUND.test(row)) && isQuiet(check) && !pipe.some(one => SHORT.test(one))) || (TELLS.test(base(unwrapped(commands[at]!.words).rest[0] ?? '')) && !isTroubled(0))
 }
 /** Whether a check that came back without an error leaves open how it went: it still runs, or its exit code is lost and its output doesn't
  *  show that it passed. */

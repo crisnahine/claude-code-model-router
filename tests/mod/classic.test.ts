@@ -482,6 +482,11 @@ test('links that lead back to their own folder of agents end the search', { skip
 
 test('no change of parallel hooks is lost, and neither a left lock nor a folder that takes no file holds one up', async () => {
   const FILE = 'home/.claude/plugins/data/model-router-x/sessions/s1.json'
+  // One hook can have hundreds to make, as at the end of a turn that left many agents without a word.
+  const one = machine()
+  const store = new Store(one.data, 's1')
+  await Promise.all(Array.from({ length: 300 }, (_, n) => store.edit((was: Dict) => ({ ...was, sent: { ...was.sent, [`t${n}`]: {} } }))))
+  assert.deepEqual([Object.keys(one.session().sent).length, readdirSync(join(one.data, 'sessions'))], [300, ['s1.json']])
   // With no lock, with one a hook left long ago, and with one a hook has just left.
   for (const [left, most] of [[null, 40], [60_000, 40], [60_000, 40], [60_000, 40], [0, 10]] as const) {
     const m = machine()
@@ -794,15 +799,15 @@ test('the work of an agent that no SubagentStop told of is found in its transcri
   const prompt = (status: string) => `<task-notification>\n<task-id>a1</task-id>\n<tool-use-id>t1</tool-use-id>\n<output-file>/x</output-file>\n<status>${status}</status>\n<summary>Agent "Fix it" ${status === 'failed' ? failed : 'finished'}</summary>\n</task-notification>`
   const launched = report('a1', { tool_response: { status: 'async_launched', agentId: 'a1', resolvedModel: 'claude-sonnet-5-6' } })
   /** What Claude reads of the agent's end and at Stop. `about` is what Claude Code keeps beside the transcript. */
-  const life = async (how: 'front' | 'fails' | 'completed' | 'failed' | 'killed', { about = { finished: true }, own = [], told = false }: { about?: Dict | null; own?: Did[]; told?: boolean } = {}) => {
+  const life = async (how: 'front' | 'fails' | 'completed' | 'failed' | 'killed', { about = { finished: true }, own = [], told = false, movesTo }: { about?: Dict | null; own?: Did[]; told?: boolean; movesTo?: string } = {}) => {
     const m = machine()
     const repo = join(m.root, 'repo')
     rmSync(join(repo, '.git'), { recursive: true })
     execFileSync('git', ['init', '-q', repo])
     m.write('main.jsonl', transcript(own, { cwd: repo }))
     utimesSync(m.write('repo/made.py', 'x'), new Date(NOW + 150), new Date(NOW + 150))
-    await m.agent()
-    const path = m.write('main/subagents/agent-a1.jsonl', transcript([['Bash', { command: 'echo 1 > made.py' }, 100, 200]], { cwd: repo }))
+    await m.agent({ model: 'sonnet' })
+    const path = m.write('main/subagents/agent-a1.jsonl', [transcript([['Bash', { command: 'echo 1 > made.py' }, 100, 200]], { cwd: repo }), ...(movesTo ? [transcript([['Read', {}, 300, 400]], { cwd: repo, model: movesTo })] : [])].join('\n'))
     if (about) m.write('main/subagents/agent-a1.meta.json', { agentType: 'general-purpose', toolUseId: 't1', ...about })
     m.write('main/subagents/agent-a0.meta.json', { agentType: 'Explore', toolUseId: 't0', finished: true })
     if (told) await m.send('stopped', { agent_id: 'a1', agent_type: 'general-purpose', last_assistant_message: 'Done.', agent_transcript_path: path }, NOW + 900)
@@ -812,13 +817,16 @@ test('the work of an agent that no SubagentStop told of is found in its transcri
       : await m.said('prompt', { prompt: prompt(how), source: 'system' }, NOW + 1000)
     const { ends, book: { runs } } = m.session()
     const stop = await m.said('stop', {}, NOW + 9000)
-    return { said, hasLine: [said, stop].map(text => text.includes('`made.py`')), isAsked: stop.endsWith(ASK), ends: Object.keys(ends), done: Object.keys(runs.done).length, out: Object.keys(runs.out).length, end: ends.a1 }
+    return { said, hasLine: [said, stop].map(text => text.includes('`made.py`')), isAsked: stop.endsWith(ASK), ends: Object.keys(ends), done: Object.keys(runs.done).length, out: Object.keys(runs.out).length, end: ends.a1, works: existsSync(join(m.data, 'health.json')) ? marksOf(m).sonnet?.ranAs : undefined }
   }
   for (const [how, about] of [['front', { finished: true }], ['fails', { finished: true }], ['completed', { finished: true }], ['failed', { finished: true }], ['killed', {}]] as const) {
     const { hasLine, isAsked, ends, done, out } = await life(how, { about })
     // A call that failed brings its line with the next word to the main conversation, and a run that came back is what a redo climbs from.
     assert.deepEqual([hasLine, isAsked, ends, done, out], [[how !== 'fails', how === 'fails'], true, ['a1'], Number(['front', 'completed'].includes(how)), 0], how)
   }
+  // The run it came back from shows that its model works, though no hook told of its end.
+  const { said, works } = await life('completed')
+  assert.deepEqual([said.includes('`made.py`'), works, (await life('completed', { movesTo: 'claude-haiku-5-5' })).works], [true, 'claude-sonnet-5-6', undefined])
   // What the main conversation checked before it heard of the end counts.
   const early = async (own: Did[]) => { const { said, isAsked } = await life('killed', { about: {}, own }); return [said.includes(EARLY), isAsked] }
   assert.deepEqual([await early([['Bash', { command: 'npm test' }, 500, 600, '3 passed']]), await early([])], [[false, false], [true, true]])
@@ -861,7 +869,7 @@ test('the last rows of an agent that is over are waited for, since they can come
 
 test('the work of an agent that was cut off is found as the turn ends, once nothing is at work any more', async () => {
   const [ls, makes]: Did[] = [['Bash', { command: 'ls' }, 100, 200], ['Bash', { command: 'echo 1 > made.py && sleep 60' }, 300, 400, 'Exit code 137\nInterrupted']]
-  const life = async ({ hasAnswered = false, isOpen = false, isNested = false, at = 350 } = {}) => {
+  const life = async ({ hasAnswered = false, isOpen = false, isNested = false, at = 350, timeout = 0 } = {}) => {
     const m = machine()
     const repo = join(m.root, 'repo')
     rmSync(join(repo, '.git'), { recursive: true })
@@ -871,7 +879,7 @@ test('the work of an agent that was cut off is found as the turn ends, once noth
     await m.agent()
     if (hasAnswered) await m.send('answered', report('a1', { tool_response: { status: 'async_launched', agentId: 'a1' } }), NOW + 50)
     m.write('main/subagents/agent-a1.meta.json', { agentType: 'general-purpose', toolUseId: 't1' })
-    m.write('main/subagents/agent-a1.jsonl', transcript([ls!, makes!], { cwd: repo }).split('\n').slice(0, isOpen ? -1 : undefined).join('\n'))
+    m.write('main/subagents/agent-a1.jsonl', transcript([ls!, timeout ? ['Bash', { ...makes![1], timeout }, 300, 400] : makes!], { cwd: repo }).split('\n').slice(0, isOpen ? -1 : undefined).join('\n'))
     // An agent that another waits for isn't on the list, so it may still be at work.
     const paused = isNested ? await m.said('stop', { background_tasks: [{ id: 'a0', type: 'subagent' }] }, NOW + 5000) : ''
     const before = Object.keys(m.session().ends).length
@@ -883,6 +891,25 @@ test('the work of an agent that was cut off is found as the turn ends, once noth
   for (const how of [{}, { hasAnswered: true }, { isNested: true }, { hasAnswered: true, isNested: true }]) assert.deepEqual(await life(how), found, JSON.stringify(how))
   // Claude Code was killed while the command ran, so it has no result. It may have gone on for as long as a command can.
   assert.deepEqual([await life({ isOpen: true }), (await life({ isOpen: true, at: 119_000 }))[3], (await life({ isOpen: true, at: 121_000 }))[3]], [found, true, false])
+  assert.deepEqual([(await life({ isOpen: true, at: 121_000, timeout: 600_000 }))[3], (await life({ isOpen: true, at: 3000, timeout: 2000 }))[3]], [true, false], 'or as long as its call says')
+})
+
+test('the work of a skill\'s agent that ran out of turns is found as the turn ends, and one that ended leaves nothing under way', async () => {
+  const life = async (hasEnded: boolean) => {
+    const m = machine({ files: { 'repo/.claude/skills/own/SKILL.md': '---\ndescription: x\ncontext: fork\n---\nGo.\n' } })
+    m.write('main.jsonl', '')
+    await m.send('skill', { tool_name: 'Skill', tool_input: { skill: 'own' } })
+    await m.send('started', { agent_id: 'a1', agent_type: 'general-purpose' })
+    const steps: Did[] = [['Write', { file_path: join(m.root, 'repo/made.py'), content: 'x' }, 100, 200]]
+    if (hasEnded) await stops(m, 'a1', steps)
+    else {
+      m.write('main/subagents/agent-a1.meta.json', { agentType: 'general-purpose' })
+      m.write('main/subagents/agent-a1.jsonl', transcript(steps, { cwd: join(m.root, 'repo') }))
+    }
+    const { out } = m.session().book.runs
+    return [Object.keys(out), (await m.said('stop', {}, NOW + 9000)).endsWith(ASK), Object.keys(m.session().ends), m.session().book.runs]
+  }
+  for (const hasEnded of [false, true]) assert.deepEqual(await life(hasEnded), [hasEnded ? [] : ['a1'], true, ['a1'], { out: {}, done: {} }], String(hasEnded))
 })
 
 test('a check that was cut off with its agent covers nothing that another one changed', async () => {
@@ -1279,7 +1306,7 @@ test('what an agent\'s shell changed is found among hundreds of other changes, a
 
 test('a file that a tool still writes, or that Claude\'s own command changes, is blamed on no agent\'s shell beside it', async () => {
   const rest = { isDone: false }
-  const note = async (own: Did[], sibling: Did[], { isDone = true } = {}) => {
+  const note = async (own: Did[], sibling: Did[], { isDone = true, at: [one, other] = ['others/agent-a1.jsonl', 'others/agent-b.jsonl'] }: { isDone?: boolean; at?: string[] } = {}) => {
     const m = machine()
     const repo = join(m.root, 'repo')
     rmSync(join(repo, '.git'), { recursive: true })
@@ -1287,14 +1314,17 @@ test('a file that a tool still writes, or that Claude\'s own command changes, is
     utimesSync(m.write('repo/a.ts', 'x'), new Date(NOW + 150), new Date(NOW + 150))
     const log = (steps: Did[]) => transcript(steps.map(([tool, input, ...more]) => [tool, input.file_path ? { file_path: join(repo, input.file_path) } : input, ...more] as Did)).split('\n').slice(0, isDone ? undefined : -1).join('\n')
     m.write('main.jsonl', log(own))
-    m.write('agents/agent-b.jsonl', log(sibling))
-    await stops(m, 'a1', [['Bash', { command: './slow.sh' }, 100, 300]])
+    m.write(other!, log(sibling))
+    await stops(m, 'a1', [], { agent_transcript_path: m.write(one!, transcript([['Bash', { command: './slow.sh' }, 100, 300]], { cwd: repo })) })
     return [/not through a file tool: `a\.ts`/.test(await m.said('answered', report('a1'), NOW + 1000)), await m.said('stop', {}, NOW + 9000) === ASK]
   }
   const [write, sed]: Did[] = [['Write', { file_path: 'a.ts' }, 120, 5000], ['Bash', { command: "sed -i '' s/1/2/ ./a.ts" }, 120, 200]]
   assert.deepEqual(await note([], []), [true, true])
   assert.deepEqual(await note([], [write!], rest), [false, false], 'the Write of another agent has not answered yet')
   assert.deepEqual(await note([write!], [], rest), [false, false])
+  // A workflow's agents have their transcripts below the others', in a folder for each run.
+  const [agents, run] = ['main/subagents/agent-a1.jsonl', 'main/subagents/workflows/wf_1/agent-b.jsonl']
+  for (const at of [[agents, run], [run, agents], [run, run.replace('wf_1', 'wf_2')]]) assert.deepEqual(await note([], [write!], { at }), [false, false], at.join())
   assert.deepEqual([await note([sed!], []), await note([sed!], [], rest)], [[false, false], [false, false]])
   assert.deepEqual(await note([['Bash', { command: 'cat a.ts; make' }, 400, 500]], []), [true, true], 'a command that ran at another time changed nothing here')
   assert.deepEqual(await note([], [sed!]), [true, true])
@@ -1738,6 +1768,63 @@ test('an agent moved outside the limits mid-run is told of with its report', asy
   assert.match(await m.said('workflow'), MOVED, 'or with a workflow\'s answer')
 })
 
+test('an agent whose first request failed over to a model outside the limits is told of once, though its transcript names only that one', async () => {
+  const MOVED = /agent `general-purpose` switched (?:from sonnet )?to opus mid-run, above the user's max_tier \(sonnet\)/g
+  const count = (said: string): number => said.match(MOVED)?.length ?? 0
+  const opus = 'claude-opus-5-6'
+  const ends = (m: Machine, id: string, model: string, now = NOW + 900) =>
+    stops(m, id, [], { model, agent_transcript_path: m.write(`${id}.jsonl`, transcript([['Read', {}, 1, 2]], { model, from: now - 900 })) }, now)
+  const answer = (id: string, modelsUsed?: string[]) => ({ tool_response: { status: 'completed', agentId: id, agentType: 'general-purpose', resolvedModel: 'claude-sonnet-5-6', ...(modelsUsed ? { modelsUsed } : {}) } })
+  // Claude waits for it: the answer names each model that a request asked for.
+  const m = machine({ options: { max_tier: 'sonnet' } })
+  await m.agent({ model: 'sonnet' })
+  await ends(m, 'a1', opus)
+  assert.equal(count(await m.said('answered', report('a1', answer('a1', ['claude-sonnet-5-6', opus])))), 1)
+  await ends(m, 'a1', opus, NOW + 5000)
+  assert.equal(count(await m.said('prompt', { prompt: 'go on' }, NOW + 6000)), 0, 'nor again where a message continues it')
+  // One whose transcript shows the switch was told of as it stopped.
+  await stops(m, 'a2', [], { model: opus, agent_transcript_path: movedTo(m, opus) })
+  assert.equal(count(await m.said('answered', report('a2', answer('a2', ['claude-sonnet-5-6', opus])))), 1)
+  // One that began inside them and moves only where a message continues it.
+  await ends(m, 'a4', 'claude-sonnet-5-6')
+  assert.equal(count(await m.said('answered', report('a4', answer('a4')))), 0)
+  await ends(m, 'a4', opus, NOW + 5000)
+  assert.equal(count(await m.said('prompt', { prompt: 'go on' }, NOW + 6000)), 1)
+  // Another agent's answer brought the line of one that had stopped, and that one's own answer doesn't bring it again.
+  await stops(m, 'a5', [], { model: opus, agent_transcript_path: movedTo(m, opus) })
+  assert.deepEqual([count(await m.said('answered', report('a6', answer('a6')))), count(await m.said('answered', report('a5', answer('a5', ['claude-sonnet-5-6', opus]))))], [1, 0])
+  // An answer to another agent, whose own agent this was, leaves the line to the main conversation.
+  await ends(m, 'a3', opus)
+  assert.equal(count(await m.said('answered', report('a3', { ...answer('a3', ['claude-sonnet-5-6', opus]), agent_id: 'a9' }))), 0)
+  assert.equal(count(await m.said('prompt', { prompt: 'go on' }, NOW + 7000)), 1)
+  // In the background its call answered with the model it was to run on.
+  for (const [ran, resolvedModel, told] of [[opus, 'claude-sonnet-5-6', 1], ['claude-sonnet-5-6', 'claude-sonnet-5-6', 0], [opus, opus, 0], [opus, undefined, 0], [opus, 'arn:aws:bedrock:us-east-1:1:application-inference-profile/x', 0]] as const) {
+    const s = machine({ options: { max_tier: 'sonnet' } })
+    await s.agent({ model: 'haiku' }, { tool_use_id: 'tb0' })
+    await s.send('answered', report('b0', { tool_use_id: 'tb0', tool_response: { status: 'async_launched', agentId: 'b0', resolvedModel: resolvedModel === opus ? 'claude-sonnet-5-6' : opus } }))
+    await s.agent({ model: 'sonnet' }, { tool_use_id: 'tb1' })
+    await s.send('answered', report('b1', { tool_use_id: 'tb1', tool_response: { status: 'async_launched', agentId: 'b1', resolvedModel } }))
+    await ends(s, 'b1', ran)
+    assert.equal(count(await s.said('prompt', { prompt: 'go on' }, NOW + 1000)), told, `${resolvedModel} to ${ran}`)
+    // Continued, it is told of where it moves only then.
+    await ends(s, 'b1', opus, NOW + 5000)
+    assert.equal(count(await s.said('prompt', { prompt: 'go on' }, NOW + 6000)), ran === opus ? 0 : 1, `${resolvedModel} to ${ran}, continued`)
+  }
+  // Nor does such a run show that the model it was to run on works.
+  for (const [ran, resolvedModel, works] of [['claude-sonnet-5-6', 'claude-sonnet-5-6', 'claude-sonnet-5-6'], [opus, 'claude-sonnet-5-6', undefined], ['claude-sonnet-5-6', 'prod-5', 'prod-5']] as const) {
+    const s = machine({ env: resolvedModel === 'prod-5' ? { CLAUDE_CODE_USE_FOUNDRY: '1', ANTHROPIC_DEFAULT_SONNET_MODEL: 'prod-5' } : {} })
+    const did = { model: ran, agent_transcript_path: s.write('c1.jsonl', transcript([['Read', {}, 1, 2]], { model: ran })) }
+    await inBackground(s, 'c1', 'completed', { given: { model: 'sonnet' }, did, resolvedModel })
+    assert.equal(existsSync(join(s.data, 'health.json')) ? marksOf(s).sonnet?.ranAs : undefined, works, `${resolvedModel} to ${ran}`)
+  }
+  const off = machine({ options: { max_tier: 'sonnet', routing_mode: 'off' } })
+  await stops(off, 'a1', [], { model: opus, agent_transcript_path: movedTo(off, opus) })
+  assert.deepEqual(off.session().book.lines, [], 'nor where the router is off')
+  const free = machine()
+  await ends(free, 'a1', opus)
+  assert.doesNotMatch(await free.said('answered', report('a1', answer('a1', ['claude-sonnet-5-6', opus]))), /max_tier/, 'with no limit there is nothing to be outside of')
+})
+
 test('the record counts each call, the ones changed or refused, and the second tries', async () => {
   const m = machine({ options: { max_tier: 'sonnet' } })
   const call = (tool_use_id: string, toolInput: Dict) => m.agent(toolInput, { tool_use_id })
@@ -1781,6 +1868,25 @@ test('the agent a skill runs in starts with the skill\'s own text alone, and one
   assert.equal(await starts('a6'), true)
   await m.send('answered', report('a6'))
   assert.equal(await starts('a7'), false)
+  // A call that failed, or that another hook refused, starts no agent that this one could be.
+  await call('own')
+  await m.agent({}, { tool_use_id: 't2' })
+  await m.send('failed', { ...report('a8'), tool_use_id: 't2', tool_response: undefined, error: 'failed: API Error: 404 not_found_error' })
+  assert.equal(await starts('a9'), false, 'after a failed call')
+  await call('own')
+  await m.agent({}, { tool_use_id: `u0-${NOW}` })
+  m.write('main.jsonl', transcript([['Agent', {}, 100, 200, 'Exit code 2']]))
+  assert.equal(await starts('b1'), false, 'after a refused one')
+  // Nor is it one that a message continues, whose task stays on record.
+  await call('own')
+  await stops(m, 'b2', [])
+  await starts('b2')
+  assert.equal(await starts('b3'), false)
+  // Nor a fork that Claude started beside it.
+  await call('own')
+  await m.agent({ subagent_type: 'fork' }, { tool_use_id: 't4' })
+  await m.send('started', { agent_id: 'b4', agent_type: 'fork' })
+  assert.equal(await starts('b5'), false)
 })
 
 test('before Claude has answered once, the policy names a model only where an agent ends on it in any session', async () => {
@@ -1793,6 +1899,7 @@ test('before Claude has answered once, the policy names a model only where an ag
   const { 'general-purpose': any, Explore, lab, hard, 'model-router:scout': scout } = await rows()
   assert.deepEqual([any, Explore, lab, hard, scout], ['not known yet', 'haiku', 'haiku', 'opus', 'haiku'], 'a Fable session comes down to Opus')
   assert.equal((await rows({ model: 'claude-sonnet-5-6' }))['general-purpose'], 'sonnet')
+  assert.match(await machine().said('command', { command_name: 'model-router:route' }), /\n\| general-purpose \| its conversation's model \|/, 'with no limit it stays there, whichever that is')
   const many = machine({ files: { 'home/.claude/model-router.json': { agents: Object.fromEntries(Array.from({ length: 300 }, (_, n) => [`agent-number-${n}`, { model: 'haiku' }])) } } })
   assert.equal((await many.said('command', { command_name: 'model-router:route' })).length, 10_000, 'as much as Claude Code takes from a hook')
 })

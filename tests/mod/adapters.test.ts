@@ -144,6 +144,33 @@ test('what is damaged in a record counts for nothing and is written over, and th
   assert.deepEqual(await marksIn($), {})
 })
 
+test('a mark counts from the moment it is made, while the one before it is written and where the store refused that one', async () => {
+  const { $, store } = host()
+  for (const isRefused of [false, true]) {
+    const [one, two] = [`one:${isRefused}`, `two:${isRefused}`]
+    const lets: (() => void)[] = []
+    const waits = [1, 2].map(() => new Promise<void>(done => lets.push(done)))
+    let writes = 0
+    $.store = { ...store, set: async (...args: Parameters<typeof store.set>) => {
+      const at = writes++
+      await waits[at]
+      if (isRefused && !at) throw new Error('EIO')
+      return store.set(...args)
+    } }
+    const known = async () => { const marks = await marksIn($); return [one, two].map(server => server in marks) }
+    const first = mark($, one, marks => ({ ...marks, opus: {} }))
+    while (!writes) await new Promise(setImmediate)
+    const second = mark($, two, marks => ({ ...marks, opus: {} }))
+    assert.deepEqual(await known(), [true, true], `both under way, the first refused: ${isRefused}`)
+    lets[0]!()
+    await first
+    assert.deepEqual(await known(), [true, true], `the second under way, the first refused: ${isRefused}`)
+    lets[1]!()
+    await second
+    assert.deepEqual([await known(), one in (await store.get('health') as object)], [[true, true], !isRefused])
+  }
+})
+
 test('usage is kept by day and dropped after half a year', async () => {
   const { $ } = host()
   const DAY = 86_400_000

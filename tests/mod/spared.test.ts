@@ -157,7 +157,7 @@ test('before the first request explain takes a built-in agent for what it is, un
   // A file that names no model leaves it to the variable, and the project's comes before the person's own.
   const sonnet = { CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet' }
   assert.deepEqual((await says('mine', { 'home/.claude/agents/mine.md': own('mine'), 'home/.claude/model-router.json': '{}' }, sonnet))[0], 'sonnet')
-  assert.deepEqual((await says('mine', { 'repo/.claude/agents/mine.md': own('mine'), 'home/.claude/agents/mine.md': own('mine', 'model: haiku\n'), 'home/.claude/model-router.json': '{}' }))[0], 'opus')
+  for (const head of ['', 'model: inherit\n']) assert.deepEqual((await says('mine', { 'repo/.claude/agents/mine.md': own('mine', head), 'home/.claude/agents/mine.md': own('mine', 'model: haiku\n'), 'home/.claude/model-router.json': '{}' }))[0], 'opus', head)
   // One whose model can't be read is left alone, as it is once the request has named it.
   assert.deepEqual((await says('mine', { 'home/.claude/agents/mine.md': own('mine', 'model: [haiku]\n') })), [null, null, false])
   assert.deepEqual((await says('mine', { 'repo/.claude/agents/mine.md': own('mine', 'model: [haiku]\n') })), ['opus', null, false])
