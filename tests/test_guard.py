@@ -891,6 +891,7 @@ class Hook(Guarded):
         self.assertIn("ran on opus, above", ran(opus, {opus: sonnet}, theirs), "nothing tells whether Claude Code loaded a project's")
         self.assertEqual(ran(sonnet, {sonnet: "my-gateway"}, own), "", "as with any name nobody can place")
         self.assertIn("this agent may run on any model by the modelOverrides of a settings file, also above the max_tier the user set (sonnet)", ran(sonnet, {sonnet: "my-gateway"}, theirs))
+        self.assertIn("this agent may run on any model", ran(sonnet, {sonnet: "claude-haiku-team"}, theirs), "a family's name in it shows nothing")
         self.assertEqual(ran(sonnet, {f"{sonnet}[1m]": opus}, theirs), "", "Claude Code takes a key as it is written")
         for path in (theirs, own):
             self.assertIn("this agent may run on any model", ran(sonnet, {"claude-opus-5-5": opus, "x": "x" * 262144}, path), "a file too large to read here")
@@ -923,7 +924,7 @@ class Hook(Guarded):
         node, held = "cat >/dev/null; echo '{\"ran\":true}'", {CAP: "sonnet"}
         for model in ("claude-haiku-5-5", "claude-haiku-5", "claude-sonnet-5-6[1m]", "claude-haiku-4-5-20251001", "claude-haiku-4-5@20251001", "anthropic.claude-sonnet-5-6", "us.anthropic.claude-haiku-4-5-20251001-v1:0", "us-gov.anthropic.claude-haiku-4-5-v1"):
             self.assertIsNone(self.hook("step", self.step(model), node, **held), model)
-        for model in ("claude-haiku-team", "claude-haiku-5-5-team", "claude-haiku-5-5-v1x", "claude-haiku-5-5-v1:0-v1", "claude-haiku-555", "claude-haiku", "haiku-5-5", "haiku", "team.claude-haiku-5-5", "team/claude-haiku-5-5", "x.us.anthropic.claude-haiku-5-5",
+        for model in ("claude-haiku-team", "claude-haikuopus-5-5", "claude-haiku-5-5-team", "claude-haiku-5-5-v1x", "claude-haiku-5-5-v1:0-v1", "claude-haiku-555", "claude-haiku", "haiku-5-5", "haiku", "team.claude-haiku-5-5", "team/claude-haiku-5-5", "x.us.anthropic.claude-haiku-5-5",
                       "claude-haiku-5-5-claude-opus-5-6", "claude-opus-5-6-claude-haiku-5-5", "claude-opus-5-6", "claude-mythos-5-2", "claude-[1m]opus-5-6", "claude-[1m]haiku-5-5", "claude-[1M]opus-5-6", "CLAUDE-HAIKU-5-5", "team-x", ""):
             self.assertEqual(self.hook("step", self.step(model), node, **held), {"ran": True}, model)
 
@@ -1041,6 +1042,7 @@ class Hook(Guarded):
         for name in ("CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"):
             pinned = {**held, name: "opus"}
             self.assertIsNone(self.hook("step", self.step(), **pinned), "managed settings can pin it")
+            self.assertIsNone(self.hook("step", self.step(), **{**held, name: "Claude-Opus-5-6"}))
             self.assertIsNotNone(self.hook("step", self.step("claude-fable-5-2"), **pinned))
             theirs = self.write(self.repo / ".claude/settings.json", {"env": {name: "opus"}})
             self.assertIsNotNone(self.hook("step", self.step(), **pinned), "a project's pin lifts no limit")
