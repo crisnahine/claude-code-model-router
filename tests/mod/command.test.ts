@@ -214,7 +214,10 @@ test('words it does not take get the list of those it does', async () => {
   const { run, did } = session()
   const help = await run('help')
   assert.match(help, /^`\/model-router` alone says how the routing stands\./)
-  for (const words of ['chekc on', 'check', 'check Maybe', 'check off tomorrow', 'on now', 'policy --json']) assert.equal(await run(words), `There is no \`/model-router ${words}\`.\n\n${help}`)
+  for (const words of ['chekc on', 'on now', 'policy --json']) assert.equal(await run(words), `There is no \`/model-router ${words}\`.\n\n${help}`)
+  for (const words of ['check', 'check Maybe', 'check off tomorrow']) {
+    assert.equal(await run(words), '`/model-router check` takes `on` or `off`: whether a new session below the recommended setups asks about its model and effort.')
+  }
   for (const word of ARGUMENTS.slice(1, -1).split(' | ')) assert.ok(help.includes(word), word)
   assert.deepEqual(did.set, [])
 })
@@ -256,8 +259,31 @@ test('usage says that its record can\'t be read, and not that nothing went on', 
     await store.set(dayOf(Date.now()), finished(called(NO_DAY, { agent: 'Explore', level: 'lookup', changed: true }), 'Explore', 'claude-haiku-5-5', 'medium'))
     Object.assign($.store, { [damaged]: async () => { throw new Error('store.json is malformed') } })
     assert.equal(await run('usage'), "The usage record can't be read, and nothing is counted while that lasts: store.json is malformed", damaged)
-    assert.deepEqual(JSON.parse(await run('usage --json 3')), { days: 3, error: 'store.json is malformed' })
+    assert.deepEqual(JSON.parse(await run('usage --json 3 days')), { schema: 'model-router.usage/2', days: 3, error: 'store.json is malformed', ignored: ['days'] })
+    assert.match(await run('usage 3 days'), /: store\.json is malformed\n\nIgnored days: usage takes only a number of days and --json\.$/)
   }
+})
+
+test('models says that the record of earlier runs can\'t be read, and a reset not that there is nothing to clear', async () => {
+  const { $, run, store } = session({ options: { max_tier: 'opus' } })
+  await store.set('health', { [USUAL]: { haiku: { ranAs: 'claude-haiku-5-5' } } })
+  assert.equal(JSON.parse(await run('models --json')).error, undefined)
+  Object.assign($.store, Object.fromEntries(['keys', 'get', 'set'].map(name => [name, async () => { throw new Error('store.json is malformed') }])))
+  const why = "The record of earlier runs can't be read, so neither a resting model nor what projects asked for in vain shows here: store.json is malformed"
+  const text = await run('models')
+  assert.match(text, /^Strongest model allowed: \*\*opus\*\*\.[^]*\| haiku \| - \| open \|\n[^]*\| fable \| - \| above your limit \|/)
+  assert.ok(text.endsWith(`\n\n${why}`), text)
+  const data = JSON.parse(await run('models --json x'))
+  assert.deepEqual([data.schema, data.error, data.ignored, data.models.length], ['model-router.models/4', 'store.json is malformed', ['x'], 4])
+  const cleared = "Nothing is cleared, since the record of earlier runs can't be read."
+  assert.ok((await run('models reset')).startsWith(`${cleared}\n\nStrongest model allowed: `))
+  assert.equal(JSON.parse(await run('models reset --json')).cleared, cleared)
+})
+
+test('no subcommand goes without an answer where the store can\'t be read', async () => {
+  const { $, run } = session()
+  Object.assign($.store, Object.fromEntries(['keys', 'get', 'set', 'delete'].map(name => [name, async () => { throw new Error('store.json is malformed') }])))
+  for (const words of ['', 'on', 'off', 'view', 'models', 'models reset', 'usage', 'explain', 'policy', 'check', 'check on', 'check off', 'help']) assert.ok(await run(words), words)
 })
 
 test("a day of the usage is the person's own, from midnight to midnight, also where the clock is set forward or back", async () => {

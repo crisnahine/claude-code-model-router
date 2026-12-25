@@ -295,7 +295,7 @@ It doesn't ask while `routing_mode` is `off`, in the permission mode `dontAsk`, 
 | `/model-router` | Routing on or off, your limits, the session's model and effort, and this session's calls |
 | `/model-router on`, `off` | [Switches routing](#switch-routing-for-this-session) for this session |
 | `/model-router view` | Opens or closes [the pane](#the-routing-pane) |
-| `/model-router usage [days]` | Calls routed and changed, models and estimated cost for each agent, and tokens for each model, over 7 days or the number you give. It goes back 180 days |
+| `/model-router usage [days]` | Calls routed, those of them changed or refused, models and estimated cost for each agent, and tokens for each model, over 7 days or the number you give. It goes back 180 days |
 | `/model-router models` | Each model: open, outside your limits, blocked, or resting. Also what an override file or an option has wrong |
 | `/model-router models reset` | Clears model health for every provider and address, so a resting model is tried again |
 | `/model-router explain` | What one call would run on, and why. Add `--agent NAME`, `--model MODEL` or `--effort EFFORT`. Put a name with a blank in quotes. The answers write such a name as `not a plain name`, since a repository can put any text there, and `usage` counts all of them in one row |
@@ -320,7 +320,7 @@ The effort in the first answer is an estimate until the next request shows it. C
 claude -p "/model-router models --json" | sed '1s/^model-router: //'
 ```
 
-Each answer has a `schema` key: `model-router.usage/2`, `model-router.models/4` or `model-router.explain/1`. Any of them can have an `ignored` list, with each word the command didn't take, such as a misspelled one. In the first, `calls` counts the calls routed and `routed` those it changed. In the second, `option_problems` and `config_problems` list the mistakes in your options and in a `model-router.json`. In the last, `agent_known` is `false` for an agent that no request has named yet, as in `claude -p`, unless it is built in or this plugin's own. The model and the effort in a file of yours or the project's then count as they stand on disk, and only what no such file names is left out. With `route: false` in your rule for the agent, `action`, `level`, `model` and `effort` are each `null` where they go by whose file it is.
+Each answer has a `schema` key: `model-router.usage/2`, `model-router.models/4` or `model-router.explain/1`. Any of them can have an `ignored` list, with each word the command didn't take, such as a misspelled one. In the first, `calls` counts the calls routed and `routed` those of them that it changed or refused. In the second, `option_problems` and `config_problems` list the mistakes in your options and in a `model-router.json`. Where the plugin's record can't be read, both have an `error` that says why. The first then has no figures, and the second shows no model as resting. In the last, `agent_known` is `false` for an agent that no request has named yet, as in `claude -p`, unless it is built in or this plugin's own. The model and the effort in a file of yours or the project's then count as they stand on disk, and only what no such file names is left out. With `route: false` in your rule for the agent, `action`, `level`, `model` and `effort` are each `null` where they go by whose file it is.
 
 ## Delegation
 

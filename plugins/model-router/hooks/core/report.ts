@@ -288,19 +288,21 @@ export function stateOf(setup: Setup, marks: Marks, name: string, now: number): 
 
 export const HELD_DAYS = 7 // how far back a project's asks that weren't followed are listed
 /** The `model-router.models/4` shape. `asks`: what projects' files asked for in those days and didn't get, by agent. `newer`: the override
- *  files a newer Model Router wrote. `optionProblems`: what `optionsWrong` found. */
+ *  files a newer Model Router wrote. `optionProblems`: what `optionsWrong` found. `unread`: why the record of earlier runs can't be read, so that
+ *  `marks` and `asks` tell of none, or null. */
 export function modelsData(setup: Setup, { problems, held }: Config, marks: Marks, now: number, asks: Readonly<Record<string, string>>, newer: readonly string[],
-  optionProblems: readonly string[] = []) {
+  optionProblems: readonly string[] = [], unread: string | null = null) {
   const { options } = setup.input
   const past = Object.entries(asks).sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, reason]) => ({ kind: 'rule' as const, name, reason, within_days: HELD_DAYS }))
   return {
     schema: 'model-router.models/4', cap: options.cap, floor: options.floor, floor_ignored: options.floorIgnored, strongest_in_use: strongest(setup),
     models: modelsOf(setup).map(name => {
       const [status, detail] = stateOf(setup, marks, name, now)
-      return { model: name, last_ran_as: marks[name]?.ranAs ?? null, status, detail }
+      return { model: name, last_ran_as: marks[name]?.ranAs ?? null, status, detail: unread !== null && status === 'not_used' ? 'open' : detail }
     }),
     workflow_model: options.workflowModel === null ? null : plain(options.workflowModel),
     config_problems: problems, option_problems: optionProblems, held_back: [...held, ...past] as (Dropped & { within_days?: number })[], newer_config: newer,
+    ...(unread === null ? {} : { error: unread }),
   }
 }
 
@@ -328,5 +330,6 @@ export function modelsText(options: Options, data: ReturnType<typeof modelsData>
   if (data.newer_config.length) {
     lines.push('', `Written for a newer Model Router, so only the settings this release understands apply: ${data.newer_config.join(', ')}. Update the plugin to use the rest.`)
   }
+  if (data.error !== undefined) lines.push('', `The record of earlier runs can't be read, so neither a resting model nor what projects asked for in vain shows here: ${data.error}`)
   return lines.join('\n')
 }

@@ -137,6 +137,13 @@ export async function usageOf($: EngineInterface, now: number, days: number): Pr
   return Promise.all(keys.map(async key => [key.slice(USAGE.length), whole(kept(await $.store.get(key), NO_DAY))] as [string, Day]))
 }
 
+/** An error in its own words. */
+export const wordsOf = (error: unknown): string => String(error instanceof Error ? error.message : error)
+/** Why nothing can be read from the store, as Claude Code says it, or null where it can. */
+export async function whyUnread($: EngineInterface): Promise<string | null> {
+  return $.store.get(HEALTH).then(() => null, wordsOf)
+}
+
 type Open = Readonly<Record<string, number>>
 /** When an agent of the session changed code that waited for a check as the session was last heard of, else null. */
 export async function openIn($: EngineInterface, id: string): Promise<number | null> {

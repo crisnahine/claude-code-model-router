@@ -5,7 +5,7 @@ import { isCostOpen, knownCost, modelOf } from '../view/ladder'
 import type { Agent, Board, Gone, Past, Route, Routes } from '../view/ladder'
 import { modelName, plainName, stateOf, tidy, word } from '../view/marks'
 import { AGENTS, remember } from './live'
-import { saves } from './storage'
+import { saves, whyUnread } from './storage'
 
 export const PANE = 'model-router'
 const TITLE = 'Model Router'
@@ -363,7 +363,8 @@ export async function toggle($: EngineInterface, desk: Desk): Promise<string> {
     if ((await $.ui.panes()).some(({ id, isPlaced }) => id === PANE && isPlaced)) {
       await $.ui.close({ id: PANE })
       return await keepClosed($, true) ? 'The view is closed, and new sessions start without it. `/model-router view` opens it again.'
-        : "The view is closed. New sessions still open it, since Claude Code couldn't save that."
+        : await whyUnread($) === null ? "The view is closed. New sessions still open it, since Claude Code couldn't save that."
+          : "The view is closed. New sessions start without it while Claude Code can't read what it saved for Model Router." // see `openAtStart`
     }
     const opened = await $.ui.open({ id: PANE, title: TITLE })
     await snapshot($, desk)

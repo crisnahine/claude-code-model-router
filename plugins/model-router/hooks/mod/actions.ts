@@ -10,7 +10,7 @@ import type { Live } from './live'
 import { giveBack } from './searches'
 import { holdAdvisor } from './settings'
 import type { Named } from './settings'
-import { clearMarks, marksIn } from './storage'
+import { clearMarks, marksIn, whyUnread } from './storage'
 
 /** Turns the routing on or off for this session, and says so. */
 export async function switchTo($: EngineInterface, live: Live, mode: 'auto' | 'off'): Promise<string> {
@@ -29,6 +29,7 @@ export async function switchTo($: EngineInterface, live: Live, mode: 'auto' | 'o
 
 /** Clears what earlier runs showed of the models, on whatever server, and says what that changes. */
 export async function reset($: EngineInterface): Promise<string> {
+  if (await whyUnread($) !== null) return "Nothing is cleared, since the record of earlier runs can't be read."
   const before = await marksIn($)
   if (!Object.keys(before).length) return 'Nothing to clear: no earlier run has shown anything about a model.'
   if (!await clearMarks($)) return "What earlier runs showed could not be cleared, since Claude Code didn't save the change. Run it again."

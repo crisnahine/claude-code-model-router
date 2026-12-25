@@ -1067,6 +1067,22 @@ test('Claude Code\'s own list of agents names the model each runs on', async () 
   assert.deepEqual([await label('claude-sonnet-5-5'), await label('claude-sonnet-5-5', 'desktop'), await label('odd\u001b[2J'), await label(undefined)], ['▃ Sonnet 5.5 · fix it', 'Sonnet 5.5 · fix it', 'fix it', 'fix it'])
 })
 
+test('that list names the model the pane shows for an agent, and not the one that a held agent started with', async () => {
+  const moved = { ...WORKING, id: 'a4', call: 't2', model: undefined } // nothing but its route tells of it yet
+  const { $ } = engine({ routes: VIEW, board: { ...BOARD, agents: [{ ...DONE, model: 'claude-sonnet-5-6' }, { ...WORKING, model: 'claude-sonnet-5-6' }, moved] } })
+  const label = async (id: string, lastRequest?: object) => plainly(await labelled($, { surface: 'desktop', props: { id, model: 'claude-opus-5-6', label: 'fix it', lastRequest } } as any))
+  assert.deepEqual([await label('a1'), await label('a3'), await label('a4')], ['Sonnet 5.6 · fix it', 'Sonnet 5.6 · fix it', 'Sonnet · fix it'], 'one that ended, one at work and one the call moved')
+  assert.deepEqual([await label('a9'), await label('a9', { model: 'claude-sonnet-5-6' })], ['Opus 5.6 · fix it', 'Sonnet 5.6 · fix it'], 'one the pane has no row for goes by its latest request')
+
+  // A fork starts on its conversation's model, whatever a hook says, and a limit holds each of its requests.
+  const s = await play({ isInteractive: true, options: { max_tier: 'sonnet' } })
+  const rows: string[] = []
+  const row = async (id: string): Promise<void> => { await s.rest(); rows.push(plainly(await labelled(s.$, { surface: 'desktop', props: { id, model: 'claude-opus-5-6', label: 'fix it' } } as any))) }
+  const { id, steps } = await s.agent({ subagent_type: 'fork' }, { runs: () => 'claude-opus-5-6', background: true, work: row })
+  await row(id)
+  assert.deepEqual([steps[0]!.model, ...rows], ['sonnet', 'Sonnet · fix it', 'Sonnet · fix it'])
+})
+
 test('an answer is drawn from its Markdown: bold, code, models and tables, with no marks left over', () => {
   const text = 'This session runs on **opus**.\nSo far: **3 calls**.\n\n| Agent | Ran on | Cost |\n| :- | :- | -: |\n| Explore | claude-haiku-5-5 x2, sonnet | $0.02 |\n\n- `off` turns it off'
   assert.deepEqual(said(terminalAnswer(kit(), text, 'bars', 80)), ['▁▃▅▇ Model Router', 'This session runs on ▅ Opus.', 'So far: 3 calls.', 'Agent', 'Ran on', 'Cost', 'Explore', '▁ Haiku 5.5 x2, ▃ Sonnet', '$0.02', '·', 'off turns it off'])
@@ -1877,6 +1893,9 @@ test('the view command says when the pane waits for room, when it can\'t open, a
   const { $, did } = engine({ board: BOARD }, { panes: [{ id: PANE, isPlaced: true }] })
   $.store.set = async () => { throw new Error('store busy') }
   assert.equal(await toggle($, desk()), "The view is closed. New sessions still open it, since Claude Code couldn't save that.")
+  const { $: unread } = engine({ board: BOARD }, { panes: [{ id: PANE, isPlaced: true }] })
+  unread.store.get = async () => { throw new Error('store.json is malformed') }
+  assert.equal(await toggle(unread, desk()), "The view is closed. New sessions start without it while Claude Code can't read what it saved for Model Router.", 'which keeps the pane from opening')
   $.ui.open = async () => { throw new Error('no panes here') }
   assert.equal(await toggle($, desk()), "The view can't open here.")
   $.agent.list = async () => { throw new Error('no list') }

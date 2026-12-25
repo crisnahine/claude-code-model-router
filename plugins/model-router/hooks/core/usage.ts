@@ -6,7 +6,7 @@ import { plain } from './text'
 type Counts = Readonly<Record<string, number>>
 type AgentDay = {
   calls: number
-  changed: number // calls whose model or effort the router wrote
+  changed: number // calls that `isChanged` holds for, the refused ones among them
   levels: Counts
   efforts: Counts // the effort each run's last request carried
   ranOn: Counts
@@ -96,13 +96,14 @@ const ordered = (table: Counts, order: readonly string[] = []): Rows =>
   Object.entries(table).sort(([a], [b]) => order.indexOf(a) - order.indexOf(b) || (a < b ? -1 : 1))
 const EFFORT_ORDER = [...EFFORTS, 'unset']
 
-/** The `model-router.usage/2` shape. A new key keeps the version; removing or renaming one raises it. */
+export const USAGE_SCHEMA = 'model-router.usage/2'
+/** The shape of that name. A new key keeps the version; removing or renaming one raises it. */
 export function usageData(days: number, since: string | null, day: Day) {
   const agents = Object.entries(day.agents).sort(([, a], [, b]) => b.calls - a.calls)
   const rows = agents.filter(([, a]) => a.priced || a.usd).sort(([, a], [, b]) => b.usd - a.usd).map(([agent, a]) => ({ agent, runs: a.priced, usd: a.usd }))
   const redos = ordered(day.redos, LEVELS)
   return {
-    schema: 'model-router.usage/2', days, ...(since ? { since } : {}),
+    schema: USAGE_SCHEMA, days, ...(since ? { since } : {}),
     agents: agents.map(([agent, a]) => ({ agent, calls: a.calls, routed: a.changed, levels: Object.fromEntries(ordered(a.levels, LEVELS)),
       ran_on: Object.fromEntries(ordered(a.ranOn)), efforts: Object.fromEntries(ordered(a.efforts, EFFORT_ORDER)) })),
     ...(redos.length ? { redos: Object.fromEntries(redos) } : {}),
