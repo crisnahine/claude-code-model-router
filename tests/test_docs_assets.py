@@ -340,6 +340,16 @@ class Diagrams(unittest.TestCase):
                 end = x + docs_assets.width_of(line.text, float(line.get("font-size")), "mono" in kind, "b" in kind)
                 self.assertLessEqual(end, left + across - 4, f"{draw.__name__}: {line.text}")
 
+    def test_no_line_of_a_diagram_runs_into_a_card_beside_it(self):
+        for draw in (docs_assets.diagram_works, docs_assets.diagram_redo, docs_assets.diagram_precedence, docs_assets.diagram_stop_checks, docs_assets.diagram_two_paths):
+            root = ET.fromstring(draw())
+            boxes = [[float(box.get(k)) for k in ("x", "y", "width", "height")] for box in root.iter(f"{SVG}rect") if "card" in box.get("class", "")]
+            for line in root.iter(f"{SVG}text"):
+                x, y, size, kind = float(line.get("x")), float(line.get("y")), float(line.get("font-size")), line.get("class", "").split()
+                end = x + docs_assets.width_of(line.text, size, "mono" in kind, "b" in kind)
+                hit = [box for box in boxes if x < box[0] < end and box[1] < y and y - size < box[1] + box[3]]
+                self.assertFalse(hit if not line.get("text-anchor") else [], f"{draw.__name__}: {line.text}")
+
     def test_each_diagram_is_a_titled_svg_that_its_page_links(self):
         for page, names in (("ARCHITECTURE.md", ("two-paths.svg", "works.svg", "redo-escalation.svg")),
                             ("GUIDE.md", ("precedence.svg", "stop-checks.svg"))):

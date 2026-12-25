@@ -12,7 +12,7 @@ A free, open-source plugin for Claude Code. It helps Claude choose a model for e
 
 ## Does it pick the model, or does Claude?
 
-Claude does, since Claude knows the work. The plugin gives it a short guide: Haiku to find single things and run checks, Sonnet to make complete lists, apply written rules and write to a clear brief. The rest gets no model, so it runs on your session's own. In a Fable session Claude names Opus for it. The plugin never reads the brief to decide. It moves one agent by itself: the built-in Explore goes to Haiku when its call names no model ([who decides](GUIDE.md#who-decides-the-model)).
+Claude does, since Claude knows the work. The plugin gives it a short guide: Haiku to find single things and run checks, Sonnet to make complete lists, apply written rules and write to a clear brief (the task as Claude words it for the agent). The rest gets no model, so it runs on your session's own. In a Fable session Claude names Opus for it. The plugin never reads the brief to decide. It moves one agent by itself: the built-in Explore goes to Haiku when its call names no model ([who decides](GUIDE.md#who-decides-the-model)).
 
 ## Why did an agent run on Sonnet when I wanted Opus?
 
@@ -36,7 +36,7 @@ Claude sends the call again, marked as a redo. The new run goes to your session'
 
 ## Does it change the main conversation's model?
 
-Only when you ask for it. After `/model-router check on`, a new session on a weak setup brings one question, and your pick there switches the model and the effort ([session check](GUIDE.md#the-session-check)).
+Only when you ask for it. After `/model-router check on`, a new session on a model or effort too low for planning brings one question, and your pick there switches the model and the effort ([session check](GUIDE.md#the-session-check)).
 
 ## Which model versions does it use?
 
@@ -48,7 +48,7 @@ The plugin opens no network connection of its own. The guide and its notes go to
 
 ## What if my organization blocks mods?
 
-The plugin then runs from settings hooks, which need Node.js 18 or later. The guide, your limits as an agent starts, redos and the check still work. The pane and `/model-router` don't. Without Node.js only your limits hold ([the full comparison](GUIDE.md#where-mods-are-blocked)).
+A mod is plugin code that runs inside Claude Code. Without it the plugin works through settings hooks, commands that Claude Code runs at set moments, and these need Node.js 18 or later. The guide, redos and the check still work, and your limits hold as an agent starts. One that runs outside them all the same is stopped at its next tool call. The pane, the status line and `/model-router` are gone. Without Node.js only your limits hold ([the full comparison](GUIDE.md#where-mods-are-blocked)).
 
 ## What happens on an older Claude Code?
 
