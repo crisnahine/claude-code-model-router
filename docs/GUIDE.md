@@ -511,6 +511,7 @@ If your project's check isn't recognized, give it a name such as `run_checks.sh`
 - with the mod, what is left once it has looked at 200 of the files Git lists as changed. It looks at code first
 - a new file or folder whose name starts with a dot, such as `.coverage`, unless it is under `.github`
 - with the mod, those in a worktree that a `WorktreeCreate` hook of yours makes outside the project
+- what a teammate in a terminal pane of its own changes, since that pane is a session of its own
 - where mods are blocked, those in a worktree that the agent removed itself, unless it brought its work into the project first
 - where mods are blocked, what an agent's command changed in a file that Claude edits too before that agent ends
 
