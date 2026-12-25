@@ -11,9 +11,8 @@ import type { Answered } from './results'
 
 const MOST = 200 // changed files looked at after one shell call
 const GIT_MS = 4000
-/** The calls of Git that can put code back to a commit or move the working copy to another one. */
-const MOVES = /\bgit\b.*\b(?:am|checkout|cherry-pick|commit|merge|pull|rebase|reset|restore|revert|stash|switch)\b/s
-const TWICE = new RegExp(`${MOVES.source}.*${MOVES.source}`, 's')
+/** Git, or one of its commands that can put code back to a commit or move the working copy to another one. */
+const MOVES = /\b(?:(git)|am|checkout|cherry-pick|commit|merge|pull|rebase|reset|restore|revert|stash|switch)\b/g
 
 type Done = Answered & { isReadOnly?: true }
 type Ran = { tool: string; agentId?: string; command?: unknown; path?: unknown }
@@ -90,6 +89,16 @@ function gitIn($: EngineInterface, own: string, args: readonly string[]): Promis
 }
 const namesIn = ({ stdout }: ProcessRunResult): string[] => stdout.split('\0').slice(0, -1)
 
+/** How many calls of Git that can do so a line may hold: each such command after a `git` of its own. It reads the line once, however long that is. */
+export function movesIn(line: string): number {
+  let [count, isGit] = [0, false]
+  for (const [, git] of line.matchAll(MOVES)) {
+    if (!git && isGit) count++
+    isGit = !!git
+  }
+  return count
+}
+
 type Told = { changes?: readonly VcsChange[] | undefined; revision?: string | undefined }
 /** What Git says of the working copy `own`. Claude Code can't read one with a repository inside that `.gitmodules` doesn't name, as where somebody
  *  committed a clone. There Git is asked itself, with each filter and file monitor of the repository's settings set to nothing and the one inside left
@@ -129,8 +138,8 @@ const listedIn = ({ changes, revision }: Told, was: Listed | null, moved?: Liste
 export type Before = { place: Place; listed: Listed | null }
 
 /** What holds before an agent's next command, or null outside Git. Git takes 0.2 s to say what is changed in a repository of 50,000 files. So it is
- *  asked as an agent starts, while nothing waits, and from then on the look after each command tells the next one. Before one of `MOVES` it is asked
- *  again, since the person may have changed or committed some code meanwhile. Never throws. */
+ *  asked as an agent starts, while nothing waits, and from then on the look after each command tells the next one. Before one that `movesIn` counts
+ *  it is asked again, since the person may have changed or committed some code meanwhile. Never throws. */
 export async function beforeShell($: EngineInterface, live: Live, agentId: string, command?: unknown): Promise<Before | null> {
   const { mode, verifyGate } = switches(live)
   if (mode !== 'auto' || !verifyGate) return null
@@ -139,7 +148,7 @@ export async function beforeShell($: EngineInterface, live: Live, agentId: strin
     if (!place.isCopy) return null
     const { own } = place
     const was = await live.listed.get(own) ?? null
-    if (!live.listed.has(own) || MOVES.test(String(command))) live.listed.set(own, statusOf($, live, own).then(now => listedIn(now, was), () => null))
+    if (!live.listed.has(own) || movesIn(String(command))) live.listed.set(own, statusOf($, live, own).then(now => listedIn(now, was), () => null))
     return { place, listed: await live.listed.get(own)! }
   } catch {
     return null
@@ -181,11 +190,11 @@ async function droppedIn($: EngineInterface, own: string, now: string, from: str
  *  no longer lists, the command can have put back, and the times tell: to commit a file leaves its own. An agent that undoes its own change or commit
  *  leaves the code as it found it. */
 async function changedIn($: EngineInterface, live: Live, { root, own, isApart }: Place, since: number, was: Listed | null, agentId: string | undefined, line: string): Promise<Changed[]> {
-  const [status, commits, passed] = await Promise.all([statusOf($, live, own), committedIn($, own, since).catch(() => []), !isApart && TWICE.test(line) ? passedIn($, own, since).catch(() => []) : []])
+  const [status, commits, passed] = await Promise.all([statusOf($, live, own), committedIn($, own, since).catch(() => []), !isApart && movesIn(line) > 1 ? passedIn($, own, since).catch(() => []) : []])
   const { revision } = status
   const cameTo = was?.moved && was.moved.by === agentId ? was.moved.from : undefined
   const from = commits.length ? [...cameTo ?? [was?.revision], ...passed] : [revision]
-  const now = listedIn(status, was, agentId !== undefined && MOVES.test(line) ? { by: agentId, from: from.filter(commit => commit !== undefined) } : undefined)
+  const now = listedIn(status, was, agentId !== undefined && movesIn(line) ? { by: agentId, from: from.filter(commit => commit !== undefined) } : undefined)
   live.listed.set(own, Promise.resolve(now))
   const undone = now && was ? [...was.changes].filter(([path, { by }]) => by !== agentId && !now.changes.has(path)).map(([path]) => path) : []
   // A worktree of the agent's own holds nobody else's work, and many a task starts there with a reset to another branch.

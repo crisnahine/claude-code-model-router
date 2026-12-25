@@ -120,7 +120,7 @@ async function walk($: EngineInterface, live: Live, { question, header, options 
 
 /** The session's model once it is the one picked, else as it stands after two seconds: an app's session names the new one a moment
  *  after /model ran. Null where it can't be read. */
-export async function modelNow($: EngineInterface, isPicked: (model: string) => boolean): Promise<string | null> {
+async function modelNow($: EngineInterface, isPicked: (model: string) => boolean): Promise<string | null> {
   for (let tries = 40; ; tries--) {
     const now = await $.session.model().catch(() => null)
     if (now === null || isPicked(now) || !tries) return now

@@ -41,6 +41,8 @@ export type Desk = {
   asking?: Asking // the session check's question, while it stands
   pinned?: string // the line under an app's prompt
   isTicking?: boolean // the agents are read again within a second
+  model?: string | null // the session's model as it was drawn last
+  isWatching?: boolean // that is compared again within two seconds
   isQuiet?: () => boolean // this mod has Claude Code's summaries of what agents are at turned off
   stale?: Map<string, string> // the one that each agent had then, which stands until the next
 }

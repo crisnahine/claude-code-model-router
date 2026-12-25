@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import { reset, switchTo } from './mod/actions'
 import { forget, keepClosed, labelNow, leaveStages, openAtStart, PANE, shut, unfold, woke } from './mod/board'
 import type { Desk } from './mod/board'
-import { askAtStart, modelNow, noteChange, noteFlag, noteLogo } from './mod/check'
+import { askAtStart, noteChange, noteFlag, noteLogo } from './mod/check'
 import { ARGUMENTS, COMMAND, DESCRIPTION, runCommand } from './mod/command'
 import { compactAgent, notCompacted } from './mod/compaction'
 import { Counter } from './mod/delegation'
@@ -17,7 +17,7 @@ import { closedRequest, isLimited } from './mod/requests'
 import { giveBack } from './mod/searches'
 import { spawn } from './mod/spawns'
 import { heldSettings, holdAdvisor } from './mod/settings'
-import { again, refresh } from './mod/status'
+import { again, refresh, watchModel } from './mod/status'
 import { written } from './mod/storage'
 import { FETCHER, isOwn, toolCall } from './mod/tools'
 import { afterTurn, agentStep, agentTurn, beforePrompt, beforeStop, checkAdvisor, handedOver, mainStep, mainTurn, mateStep, notRead, opened, skillLoaded, turnOver } from './mod/turns'
@@ -206,7 +206,6 @@ export const register: Register = (on, options) => {
     const done = await next(e)
     noteChange(live)
     refresh($, live, desk)
-    if (!live.isTerminal) afterwards($, () => modelNow($, model => model === e.to_model).then(() => refresh($, live, desk)))
     return done
   }).catch(($, e, next) => next(e))
 
@@ -258,7 +257,10 @@ export const register: Register = (on, options) => {
   // Drawn for the person only.
   on('ui.render', { component: 'ToolUse', props: { tool: 'Agent' } }, async ($, e, next) => drawCall($, e, await next(e)))
     .catch(($, e, next) => next(e))
-  on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => drawPane($, e, actsOf($, live, desk), () => again($, desk)))
+  on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => {
+    if (e.surface === 'desktop') watchModel($, live, desk)
+    return drawPane($, e, actsOf($, live, desk), () => again($, desk))
+  })
     .catch(($, e, next) => next(e))
   on('ui.render', { component: 'StatusLine' }, async ($, e, next) => drawStatus($, e, await next(e)))
     .catch(($, e, next) => next(e))

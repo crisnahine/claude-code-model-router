@@ -5,8 +5,10 @@ import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { WINDOWS } from './host.ts'
-import './load.ts'
+import { SLOWDOWN } from './load.ts'
 import { play } from './play.ts'
+
+const { movesIn } = await import('../../plugins/model-router/hooks/mod/changes.ts')
 
 /** What `/model-router` says the session runs at, and whether that is estimated. */
 const says = async ({ fire }: Awaited<ReturnType<typeof play>>): Promise<string> => {
@@ -257,6 +259,16 @@ test('code that an agent puts back to a commit brings the ask, but not where it 
     const name = `${own && `${own}, then `}${other.length ? `another agent's ${other.join(', ')}, then ` : ''}${lines.join(', ')}${claude ? ` beside Claude's own ${claude}` : ''}${isApart ? ' in a worktree' : ''}${onBranch ? " where the person's commit is on feature" : ''}`
     assert.equal(said.some(line => line.includes(ASKS)), isAsked, name)
     assert.equal(new Set(compared).size, compared.length, `${name}: two commits are compared once`)
+  }
+})
+
+test('how often a line can move the commit is counted, and however long it is in no time', () => {
+  for (const [line, count] of [['git switch feature', 1], ['git -C x reset --hard && git status', 1], ['git fetch; reset', 1], ['reset; git fetch', 0], ['git status', 0], ['gitk merge', 0], ['git committed', 0], ['git commit -m "merge and reset"', 1],
+    ['git switch feature && git reset --hard HEAD~1', 2], ['git add .\ngit commit -m x\ngit pull', 2]] as const) assert.equal(movesIn(line), count, line)
+  for (const line of [`git commit ${'commit '.repeat(10_000)}${'git x '.repeat(10_000)}`, 'git '.repeat(25_000), 'commit '.repeat(15_000), 'git commit '.repeat(10_000), 'cherry-'.repeat(15_000), 'a'.repeat(100_000)]) {
+    const from = performance.now()
+    movesIn(line)
+    assert.ok(performance.now() - from < 200 * SLOWDOWN, line.slice(0, 30))
   }
 })
 

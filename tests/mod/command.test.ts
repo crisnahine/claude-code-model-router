@@ -85,14 +85,45 @@ test('an effort or a model the person changes shows at once, in the answer and i
   s.engine.model = 'claude-sonnet-5-6'
   await s.fire('classic.PostModelSwitch', {})
   assert.deepEqual(await says(), ['low', true])
-  // An app's session names the new model a moment after this event.
-  const app = await play()
-  await app.fire('session.attach', { surface: 'desktop' })
-  const shown = async (): Promise<string> => { await app.rest(); return (await app.state.get('model-router.routes') as any).session.model }
-  assert.equal(await shown(), 'opus')
-  app.$.clock.sleep = async () => { app.engine.model = 'claude-sonnet-5-6' }
-  await app.fire('classic.PostModelSwitch', { to_model: 'claude-sonnet-5-6' })
-  assert.equal(await shown(), 'sonnet')
+})
+
+test('in the desktop app, which tells the mod of no typed /model, the open pane names the new one within two seconds and is drawn for nothing else', async () => {
+  const s = await play({ effort: 'high', settings: { user: { modelSettings: { 'claude-sonnet-5-6': { effortLevel: 'low' } } } } })
+  await s.fire('session.attach', { surface: 'desktop' })
+  await s.turn()
+  await s.rest()
+  const { clock, session, ui, agent } = s.$
+  const [{ after }, { model }, { list }] = [clock, session, agent]
+  const beats: (() => void)[] = []
+  let drawn = 0
+  clock.after = (ms: number, run: () => void) => {
+    if (ms !== 2000) return after(ms, run)
+    beats.push(run)
+    return { cancel: () => { beats.splice(beats.indexOf(run), 1) } }
+  }
+  agent.list = async () => { drawn++; return list() }
+  ui.panes = async () => [{ id: 'model-router' }]
+  ui.resolve = () => Object.fromEntries(['Box', 'Text', 'Button', 'Client', 'Svg'].map(type => [type, (props: object) => ({ type, props })]))
+  const draw = (surface: string): Promise<unknown> => s.fire('ui.render', { component: 'Pane', requestId: 'model-router', surface, props: { placement: 'dock', bodyColumns: 80, scroll: { offset: 0, bodyRows: 40 }, view: {} } })
+  const beat = async (): Promise<unknown[]> => {
+    for (const run of beats.splice(0)) run()
+    await s.rest()
+    const { session: { model, effort } } = await s.state.get('model-router.routes') as any
+    return [`${model} at ${effort}`, drawn, beats.length]
+  }
+  for (const surface of ['terminal', 'vscode', 'mobile']) await draw(surface)
+  assert.deepEqual(await beat(), ['opus at high', 0, 0], 'the others tell of it')
+  await draw('desktop')
+  await draw('desktop')
+  assert.deepEqual([beats.length, await beat(), await beat()], [1, ['opus at high', 0, 1], ['opus at high', 0, 1]])
+  s.engine.model = 'claude-sonnet-5-6'
+  assert.deepEqual([await beat(), await beat()], [['sonnet at low', 1, 1], ['sonnet at low', 1, 1]])
+  session.model = async () => { throw new Error('no model') }
+  assert.deepEqual(await beat(), ['sonnet at low', 1, 1])
+  session.model = model
+  s.engine.model = 'claude-opus-5-6'
+  ui.panes = async () => []
+  assert.deepEqual(await beat(), ['sonnet at low', 1, 0], 'nobody sees it')
 })
 
 test('explain and the policy go by the effort the next agent takes over, and not by the last request once another was set', async () => {
