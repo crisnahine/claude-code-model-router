@@ -102,7 +102,7 @@ async function statusOf($: EngineInterface, live: Live, own: string): Promise<To
     const status = await gitIn($, own, [...off, 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=normal', '--ignore-submodules=all'])
     if (status.exitCode) return told
     const changes = namesIn(status).map((row): VcsChange => ({ path: row.slice(3), state: row.startsWith('??') ? 'untracked' : row.slice(0, 2).includes('D') ? 'deleted' : 'modified' }))
-    return { changes, revision: (await $.vcs.detect({ path: own }))?.revision }
+    return { changes, revision: (await $.vcs.detect({ path: own }))?.revision ?? undefined }
   } catch {
     live.slow.add(own)
     return told
