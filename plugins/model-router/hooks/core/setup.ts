@@ -437,11 +437,17 @@ export class Setup {
     return ends
   }
 
-  /** What an agent on its conversation's model may end on. */
+  /** The family that a project's setting runs on the conversation's own model, null where none gives it. What `session_family` says may be another. */
+  renamed(): string | null {
+    return this.reg.names.find(name => this.near && bare(this.named().unranked.get(name)) === bare(this.near)) ?? null
+  }
+
+  /** What an agent on its conversation's model may end on. `session_family` speaks for no name that a project's variable or override gives that model, but for
+   *  one that the person chose too. */
   private readonly parentEnds = lazy((): Ends => {
     const [ends, own]: [Ends, string | null] = [new Map(), this.own()]
-    const by = this.unrankable().get(bare(this.near))
-    if (own) this.run(ends, this.lists, own, bare(this.near), false)
+    const by = this.input.ownNames.has(bare(this.near)) ? null : this.unrankable().get(bare(this.near))
+    if (own && !by) this.run(ends, this.lists, own, bare(this.near), false)
     else add(ends, this.reg.names, by ? { by, to: this.near, isTheirs: true } : { by: '' })
     return ends
   })

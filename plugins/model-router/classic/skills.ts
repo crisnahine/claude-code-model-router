@@ -359,7 +359,7 @@ async function outside(hook: Hook, found: Look, file: File, starts = 'starts', w
   if (past || below) {
     const [one, from, to] = (past ?? below)!
     const limit = past ? `max_tier you set (${cap})` : `min_tier you set (${floor})`
-    const own = placed(reg, name ?? null) ?? facts.parent
+    const own = placed(reg, name ?? null) ?? setup.renamed() ?? facts.parent
     if (to !== undefined) {
       return `Model Router: ${byTheirs(facts, from)} runs ${own} on ${unrankedText(reg, to)}, so nothing shows that the agent this skill starts stays inside the ${limit}, and it can't run. ${change}`
         + (plainly(reg, to) ? '' : ` So does ${from === MAPS ? `that entry in ${from}` : `${from} set to that name`} in your own settings.json, if the name stands for ${own}.`)

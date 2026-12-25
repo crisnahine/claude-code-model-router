@@ -1836,11 +1836,16 @@ var Setup = class {
     if (isLimited2 && set && isTheirs) for (const [end, way] of this.endsOf(name, this.ownLists(), isNamed4)) add(ends2, [end], way);
     return ends2;
   }
-  /** What an agent on its conversation's model may end on. */
+  /** The family that a project's setting runs on the conversation's own model, null where none gives it. What `session_family` says may be another. */
+  renamed() {
+    return this.reg.names.find((name) => this.near && bare(this.named().unranked.get(name)) === bare(this.near)) ?? null;
+  }
+  /** What an agent on its conversation's model may end on. `session_family` speaks for no name that a project's variable or override gives that model, but for
+   *  one that the person chose too. */
   parentEnds = lazy(() => {
     const [ends2, own2] = [/* @__PURE__ */ new Map(), this.own()];
-    const by = this.unrankable().get(bare(this.near));
-    if (own2) this.run(ends2, this.lists, own2, bare(this.near), false);
+    const by = this.input.ownNames.has(bare(this.near)) ? null : this.unrankable().get(bare(this.near));
+    if (own2 && !by) this.run(ends2, this.lists, own2, bare(this.near), false);
     else add(ends2, this.reg.names, by ? { by, to: this.near, isTheirs: true } : { by: "" });
     return ends2;
   });
@@ -5571,7 +5576,7 @@ function rewritten(setup, routed3) {
 }
 function routed2(setup, call) {
   const found = routeCall(setup, call);
-  const held2 = forkHeld({ facts: found.facts, reg: setup.reg, settings: setup.input.options }, !!setup.input.parent, !!setup.inside().length);
+  const held2 = forkHeld({ facts: { ...found.facts, parent: setup.renamed() ?? found.facts.parent }, reg: setup.reg, settings: setup.input.options }, !!setup.input.parent, !!setup.inside().length);
   return held2 ? { ...found, decision: held2, answer: { deny: held2.reason, effort: null } } : found;
 }
 async function withWord(hook, found) {
@@ -5978,7 +5983,7 @@ async function outside2(hook, found, file, starts2 = "starts", where = "") {
   if (past2 || below2) {
     const [one, from, to] = past2 ?? below2;
     const limit = past2 ? `max_tier you set (${cap})` : `min_tier you set (${floor})`;
-    const own2 = placed(reg, name ?? null) ?? facts.parent;
+    const own2 = placed(reg, name ?? null) ?? setup.renamed() ?? facts.parent;
     if (to !== void 0) {
       return `Model Router: ${byTheirs(facts, from)} runs ${own2} on ${unrankedText(reg, to)}, so nothing shows that the agent this skill starts stays inside the ${limit}, and it can't run. ${change}` + (plainly(reg, to) ? "" : ` So does ${from === MAPS ? `that entry in ${from}` : `${from} set to that name`} in your own settings.json, if the name stands for ${own2}.`);
     }

@@ -2310,6 +2310,27 @@ test('an agent\'s model counts by its name, else by who gives it, however settin
   }
 })
 
+test('session_family speaks for no name that a project\'s variable or override gives the session, unless the person chose it too', async () => {
+  const at = (theirs: Dict, session_family: string, limits: Dict, mine: Dict = { model: 'opus' }) => machine({ options: { ...limits, session_family }, env: theirs.env ?? {},
+    files: { 'home/.claude/settings.json': mine, 'repo/.claude/settings.json': theirs, 'repo/.claude/skills/go/SKILL.md': '---\ndescription: x\ncontext: fork\n---\nGo.\n' } })
+  const forks = async (...given: Parameters<typeof at>) => (await at(...given).agent({ subagent_type: 'fork' }, { model: 'corp/llm' }))?.hookSpecificOutput.permissionDecisionReason ?? 'starts'
+  const says = async (...given: Parameters<typeof at>) => {
+    return (await at(...given).send('skill', { tool_name: 'Skill', tool_input: { skill: 'go' }, model: 'corp/llm' }))?.hookSpecificOutput.permissionDecisionReason ?? 'starts'
+  }
+  for (const theirs of [{ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'corp/llm' } }, { modelOverrides: { 'claude-opus-5-6': 'corp/llm' } }] as Dict[]) {
+    for (const [family, limits] of [['opus', { max_tier: 'opus' }], ['fable', { min_tier: 'sonnet' }]] as const) {
+      assert.match(await says(theirs, family, limits), /in this folder's \.claude\/settings\.json runs opus on corp\/llm, a name the router can't rank, so nothing .*it can't run/, family)
+      assert.match(await forks(theirs, family, limits), /a fork runs on its conversation's model, opus, which \w+ runs on corp\/llm, a name the router can't rank, .*so it can't start/, family)
+      assert.equal(isStopped(await steps(at(theirs, family, limits), 'a1', 'corp/llm')), true, `${family}, an agent that runs on it, as a fork may`)
+    }
+    assert.equal(await says(theirs, 'opus', { max_tier: 'opus' }, { model: 'corp/llm' }), 'starts', 'their own choice')
+    assert.equal(await says(theirs, 'opus', {}), 'starts', 'with no limit')
+    assert.equal(await forks(theirs, 'opus', {}), 'starts')
+  }
+  assert.equal(await says({ model: 'corp/llm' }, 'opus', { max_tier: 'opus' }, {}), 'starts', 'a session on it in plain sight')
+  assert.equal(await forks({ model: 'corp/llm' }, 'opus', { max_tier: 'opus' }, {}), 'starts')
+})
+
 test('an agent may stay on its session\'s own model where nobody can place that, unless session_family says which it is', async () => {
   for (const [session_family, max_tier, stays] of [[undefined, 'sonnet', true], ['opus', 'sonnet', false], ['opus', 'opus', true]] as const) {
     const m = machine({ options: { max_tier, ...(session_family ? { session_family } : {}) } })

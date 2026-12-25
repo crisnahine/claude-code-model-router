@@ -45,7 +45,7 @@ export function rewritten(setup: Setup, routed: Routed): Dict | null {
 /** Routes one call. A fork takes no model from it, so that one is held by its conversation's alone. */
 export function routed(setup: Setup, call: Call): Routed {
   const found = routeCall(setup, call)
-  const held = forkHeld({ facts: found.facts, reg: setup.reg, settings: setup.input.options }, !!setup.input.parent, !!setup.inside().length)
+  const held = forkHeld({ facts: { ...found.facts, parent: setup.renamed() ?? found.facts.parent }, reg: setup.reg, settings: setup.input.options }, !!setup.input.parent, !!setup.inside().length)
   return held ? { ...found, decision: held, answer: { deny: held.reason, effort: null } } : found
 }
 
