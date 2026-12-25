@@ -497,7 +497,7 @@ A filter can still leave out what went wrong: `node --test | grep -E "pass|fail"
 
 If your project's check isn't recognized, give it a name such as `run_checks.sh`, or run it through `make check` or `npm test`.
 
-**Files changed by a shell command** are found through Git. A file that you, your editor or another session changes while an agent's command runs counts as that agent's. With the mod, so can one that you deleted since that agent's last command. So can the files that differ once an agent checks out a bare commit or a remote branch, as with `git checkout origin/main`, or comes back from there. These changes go unnoticed, so they bring no ask:
+**Files changed by a shell command** are found through Git. A file that you, your editor or another session changes while an agent's command runs counts as that agent's. With the mod, so can one that you deleted since that agent's last command. So can the files that differ once an agent checks out a bare commit or a remote branch, as with `git checkout origin/main`, or comes back from there. An agent that goes back to an earlier commit of its own after its check can bring the ask again too. These changes go unnoticed, so they bring no ask:
 
 - any in a folder that is no Git working copy
 - any outside the project, also those that an agent made with a file tool
