@@ -129,7 +129,7 @@ Where an agent changed code that no check has covered, Claude is asked for one b
 - A check that you stopped, that ended with its agent or that never started settles nothing. It settled the ask for all that agents had changed.
 - A check in the background settles the ask only once its agent has read that it passed, also where that agent changed nothing itself.
 - A reviewer that couldn't read the files, ran out of turns or was stopped by the router doesn't count as a review. With the mod, what a reviewer changes in its own worktree waits for a check too.
-- With the mod, code that an agent's command deletes, moves or renames brings the ask, where Git tracks it. It went unnoticed before.
+- With the mod, code that an agent's command deletes, moves or renames brings the ask, where Git tracks it. So does code that it puts back to a commit, as `git checkout`, `git stash` and `git reset --hard` do, which can cost you work of your own.
 - With the mod, code that an agent changed as the session was killed, as by closing its window, brings the ask once you go on with that session. Nothing told of it before.
 - With the mod, code from before a `/clear` brings the ask also where its agent waits for a command of its own. After a changed option, an agent's failed check no longer settles the ask for its own code.
 - On a busy Windows, a run with `--max-turns` or `--max-budget-usd` could get the ask close to its limit, since the look at how it was started took too long. That look gets a second try.
@@ -162,6 +162,7 @@ Where an agent changed code that no check has covered, Claude is asked for one b
 - A model in your own `model-router.json` can't have a word for its name that is no model's, such as `none` or `opusplan`. `/model-router models` names one that is left out for it.
 - `/model-router` shows the effort that Claude Code really takes from `modelSettings`, where a version's own entry goes before its alias.
 - The session check no longer asks where you start Claude Code with a prompt, as in `claude "fix the tests"`. It also no longer says that a level is set that your settings only save for another version of the model.
+- With the mod, where your organization manages Claude Code, Claude could read the same note twice: beside a prompt that you typed while it worked, and again beside your next one.
 
 0.3.1 isn't measured yet, so it claims no saving: [the benchmarks page](https://github.com/crisnahine/claude-code-model-router/blob/main/docs/BENCHMARKS.md) says where that stands.
 

@@ -101,8 +101,9 @@ export type Chosen = 'yes' | 'no' | 'unknown'
 /** One of the main conversation's: its requests, the model the last one names, and whether a skill or the person's word set its effort, also later on. An
  *  agent that it started goes back to that when it is over, so each turn is an object of its own. */
 export type Turn = { steps: number; chosen: Chosen; model?: string }
-/** The tracked files that are gone from a working copy, or null where Git can't say. */
-export type Deleted = ReadonlySet<string> | null
+/** The tracked files of a working copy that differ from its commit, each with the agent that changed it first, or null for the person's own work and
+ *  where nothing tells. `base` is the commit that stood there at the first look. */
+export type Listed = { base: string | undefined; changes: Map<string, { isGone: boolean; by: string | null }> }
 
 export type Live = {
   options: PluginOptions
@@ -120,7 +121,7 @@ export type Live = {
   underWay: Set<Doing>
   shellLine?: ShellLine // the last one said or waiting
   byShells: Map<string, number> // when each project file was found changed by an agent's shell
-  deleted: Map<string, Promise<Deleted>> // by working copy, as Git last told
+  listed: Map<string, Promise<Listed | null>> // by working copy, as Git last told, null where it can't say
   early: Map<string, number> // when Claude itself last edited each file while no agent had worked, as the call named it
   waiting: Map<string, (Want | null)[]> // the spawns under way, by the prompt each agent starts with
   loops: Map<string, Loop>
@@ -133,7 +134,8 @@ export type Live = {
   noticed: Set<string> // the notices the person got in this session
   mate?: Held | undefined // this session is a teammate in a terminal pane of its own, whose requests are held as an agent's
   isMarked: boolean // the settings hooks were told that this load of the mod does their work
-  queued?: { said: string; before: Book } | undefined // what the last prompt typed over a turn carries, until Claude Code hands it over
+  // What the last prompt typed over a turn carries, until Claude Code hands it over, and how many messages the conversation had by then.
+  queued?: { said: string; before: Book; from: number } | undefined
   hasPrompt: boolean // the conversation got its first prompt, or began a turn
   heardStop: boolean // `classic.Stop` was heard in this turn, which Claude Code passes over in some setups
   logo: string | null // the effort Claude Code's logo names, which --effort or a saved level set
@@ -149,7 +151,7 @@ export type Live = {
 }
 
 export const begin = (options: PluginOptions): Live => ({
-  options, seen: nothingSeen(), noticed: new Set(), offers: new Map(), book: NO_BOOK, id: null, open: null, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), deleted: new Map(), early: new Map(), waiting: new Map(), loops: new Map(), searches: noSearches(), merged: nothingMerged(),
+  options, seen: nothingSeen(), noticed: new Set(), offers: new Map(), book: NO_BOOK, id: null, open: null, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), listed: new Map(), early: new Map(), waiting: new Map(), loops: new Map(), searches: noSearches(), merged: nothingMerged(),
   isInteractive: false, isTerminal: false, runsAsAgent: false, isMarked: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { steps: 0, chosen: 'unknown' }, hearsSkills: false, isAsked: false, loaded: null, isShown: false, typed: null,
 })
 

@@ -73,14 +73,14 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   }
   Object.assign($.process, {
     hookEnv: async () => ({ CLAUDE_PID: '4242' }), open: async ({ argv }: Input) => { seen.children.push(argv); return { token: String(seen.children.length) } },
-    run: async (argv: string[]) => ({ exitCode: 0, stdout: argv.includes('log') ? execFileSync('git', ['-C', disk(argv[2]!), ...argv.slice(3)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) : argv[0] === 'sh' && argv.includes('4242') ? `--max-turns=\n${engine.args}` : '', stderr: '' }),
+    run: async (argv: string[]) => ({ exitCode: 0, stdout: argv.includes('log') || argv.includes('diff') ? execFileSync('git', ['-C', disk(argv[2]!), ...argv.slice(3)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) : argv[0] === 'sh' && argv.includes('4242') ? `--max-turns=\n${engine.args}` : '', stderr: '' }),
     read: async ({ token }: Input) => ({ stream: 'stdout', text: `900${token}\n` }),
   })
   const { detect } = $.vcs
   // However a path is spelled, it is one folder to Git. A worktree's file names its main copy as Git spells it.
   const isCopy = (path: string): boolean => [...engine.copies.values()].some(copy => slashed(disk(copy)) === slashed(disk(path)))
   $.vcs.detect = async (how: Input) => (isCopy(how.path) ? { vcs: 'git', root: how.path, mainRoot: `${machine.windows?.git ?? top}/repo` } : detect(how))
-  $.vcs.status = async ({ path }: Input) => ({ changes: isCopy(path)
+  $.vcs.status = async ({ path }: Input) => ({ ...(isCopy(path) ? { revision: git(disk(path), 'rev-parse', 'HEAD').trim() } : {}), changes: isCopy(path)
     ? git(disk(path), 'status', '--porcelain', '--no-renames', '-z').split('\0').filter(Boolean).map(row => ({ path: row.slice(3), state: row.startsWith('??') ? 'untracked' : /^(?:D|.D)/.test(row) ? 'deleted' : 'modified' })) : engine.changes })
   /** Gives an agent a worktree of its own at `at`, and runs git there. */
   const isolate = (id: string, at = `repo/.claude/worktrees/agent-${id}`) => {

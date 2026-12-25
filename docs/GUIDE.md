@@ -503,7 +503,9 @@ If your project's check isn't recognized, give it a name such as `run_checks.sh`
 - files Git ignores, and build or install folders such as `node_modules` and `dist`
 - a file that was copied with its old time, as by `cp -p`, or moved into the project
 - a file that was deleted, moved or renamed before Git tracked it. Where mods are blocked, that goes for every file
-- code that a `git merge` or `git pull` brings in from older commits
+- a file renamed only between upper and lower case, as `a.ts` to `A.ts`, on a disk that takes both for one name, as on macOS and Windows
+- code that an agent's command puts back to a commit, as `git checkout`, `git restore`, `git stash` and `git reset --hard` do, where mods are blocked. With the mod, only where the agent undoes its own change
+- code that a `git merge`, a `git pull` or a change of branch brings in from older commits
 - code in a Git submodule: only the folder is named, and no ask comes
 - with the mod, what an agent's command changed that was still under way as the session was killed, as by closing its window. All that was changed before brings the ask once you go on with that session, as with `--resume`
 - with the mod, what is left once it has looked at 200 of the files Git lists as changed. It looks at code first

@@ -1094,6 +1094,30 @@ test('a prompt typed over a turn and taken back before Claude Code hands it over
   assert.deepEqual(await (await queued('peer')).prompt('hello'), [], 'a message of another session')
 })
 
+test('where no row tells that a prompt typed over a turn was handed over, the messages since then do', async () => {
+  const row = (text: string) => ({ role: 'user', content: [{ type: 'text', text: `<system-reminder>\n${text}\n</system-reminder>` }] })
+  const answer = { role: 'assistant', content: [] }
+  for (const [name, isAgain, since, fails = false] of [
+    ['handed over', false, (note: string) => [row('go'), row('old'), answer, row(note), answer]],
+    ['taken back', true, () => [row('go'), row('old'), answer, answer]],
+    ['taken back, where the same was said long before', true, (note: string) => [row('go'), row(note), answer, answer]],
+    ['compacted since', true, (note: string) => [row(note), answer]],
+    ['not read as it was typed', true, (note: string) => [row('go'), row('old'), answer, row(note), answer], true],
+  ] as [string, boolean, (note: string) => object[], boolean?][]) {
+    const s = await play({ guard: true })
+    await s.turn()
+    await s.fire('command.run', { command: 'model-router', args: 'off' })
+    const { messages } = s.$.session
+    s.engine.messages = [row('go'), row('old'), answer]
+    if (fails) s.$.session.messages = async () => { throw new Error('no') }
+    const first = await s.prompt('hello', { turnId: 't' })
+    assert.match(first.join(), NO_RULE)
+    s.$.session.messages = messages
+    s.engine.messages = since(first[0]!)
+    assert.deepEqual([await s.prompt('and now'), await s.prompt('and then')], [isAgain ? first : [], []], name)
+  }
+})
+
 test('a dropped report brings back what waited', async () => {
   const { agent, tool, write, top } = await play()
   write('repo/a.ts', '1')
@@ -2253,6 +2277,23 @@ test('code an agent changed in a turn that a kill cut off brings the ask once th
   await early.tool('Edit', { file_path: `${early.top}/repo/a.ts` }, { agentId: 'x', run: async () => early.write('repo/a.ts', '2') })
   answers()
   assert.deepEqual(await open(early), ['s1'], 'changed before the store answered')
+  /** A session that goes on, with the store's answer held back until `during` is over. */
+  const waits = async (during: (s: Session) => Promise<unknown>): Promise<Session> => {
+    const s = await killed(edits)
+    const { get } = s.$.store
+    let answers = (): void => {}
+    const answered = new Promise<void>(open => { answers = open })
+    s.$.store.get = async (...args: Parameters<typeof get>) => { if (args[0] === 'open') await answered; return get(...args) }
+    await starts(s)
+    await during(s)
+    answers()
+    await s.rest()
+    return s
+  }
+  const settled = await waits(async s => { await edits(s); await checks(s) })
+  assert.deepEqual([await open(settled), await settled.turn()], [[], []], 'a check before the store answered')
+  const left = await waits(async s => { await s.fire('session.end', { reason: 'clear', sessionId: 's1', resume: {} }); s.state.held.clear(); s.engine.id = 's2' })
+  assert.deepEqual([await left.turn(), await open(left)], [[], ['s1']], 'a /clear before the store answered')
   const rewound = await play()
   rewound.write('repo/a.ts', '1')
   await edits(rewound)

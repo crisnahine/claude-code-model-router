@@ -204,6 +204,43 @@ test('code that an agent deletes or moves brings the ask, and what was gone befo
   }
 })
 
+test('code that an agent puts back to a commit brings the ask, but not where it undoes its own change', async () => {
+  const me = '-c user.name=x -c user.email=x@x'
+  const [mine, edits, checks, back, reset] = ['echo mine > src/a.ts', 'echo 3 > src/a.ts', 'npm test', 'git checkout -- src/a.ts', 'git reset -q --hard HEAD~1']
+  type Other = { mine?: string; other?: string[]; claude?: string; isApart?: boolean }
+  for (const [lines, isAsked, { mine: own = '', other = [], claude, isApart = false } = {}] of [
+    [[back], true, { mine }], [['git restore src/a.ts'], true, { mine }], [[`git ${me} stash`], true, { mine }], [['git reset -q --hard'], true, { mine }],
+    [[back], true, { mine: 'rm src/a.ts' }], [['git reset -q --hard'], true, { mine: 'echo 1 > src/new.ts; git add src/new.ts' }], [[back], false], [['ls'], false, { mine }],
+    [[reset], true], [['git checkout -q HEAD~1'], true], [[reset], false, { isApart: true }], [['git reset -q --soft HEAD~1'], false], [['git checkout -q -b other'], false, { mine }],
+    [['git add src', `git ${me} commit -qm mine`], false, { mine }], [[`git ${me} commit -qam mine`], false, { mine: 'rm src/a.ts' }],
+    [[edits, checks, back], false], [['Edit', back], true], [['Edit', checks, back], false], [[`${edits}; git ${me} commit -qam more`, checks, reset], false],
+    [[edits, checks, back], true, { mine }], [['Edit', checks, back], true, { mine }],
+    [[back], true, { other: [edits, checks] }], [[back], true, { other: ['Edit', checks] }], [['touch log.txt', checks, back], true, { other: ['Edit'] }],
+    [['sleep 0.1'], false, { mine, claude: back }],
+  ] as [string[], boolean, Other?][]) {
+    const s = await play()
+    const { path, git } = isApart ? s.isolate('one') : { path: `${s.top}/repo`, git: (...args: string[]) => execFileSync('git', args, { cwd: `${s.top}/repo`, encoding: 'utf8' }) }
+    s.engine.copies.set('project', `${s.top}/repo`)
+    const at = path.slice(s.top.length + 1)
+    const sh = (line: string): void => { if (line !== checks) execFileSync('sh', ['-c', line], { cwd: path }) }
+    for (const text of ['1', '2']) { s.write(`${at}/src/a.ts`, text); s.write(`${at}/src/keep.ts`, 'keep'); git('add', '-A'); sh(`GIT_COMMITTER_DATE=2020-01-01T00:00:00Z git ${me} commit -qm ${text}`) }
+    if (own) sh(own)
+    const works = (all: string[], beside?: string) => async (id: string): Promise<void> => {
+      if (isApart) s.engine.copies.set(id, path)
+      for (const line of all) {
+        await new Promise(done => setTimeout(done, 30)) // a file's time counts from 20 ms before the command
+        if (line === 'Edit') await s.tool('Edit', { file_path: `${path}/src/a.ts` }, { agentId: id, run: async () => { s.write(`${at}/src/a.ts`, '4') } })
+        else await s.tool('Bash', { command: line }, { agentId: id, text: line === checks ? '# pass 1' : '', run: async () => { sh(line); if (beside) await s.tool('Bash', { command: beside }, { run: async () => { sh(beside) } }) } })
+      }
+    }
+    const said = await s.turn(async () => {
+      if (other.length) await s.agent({ description: 'other' }, { background: true, work: works(other) })
+      await s.agent({}, { background: true, work: works(lines, claude) })
+    })
+    assert.equal(said.some(line => line.includes(ASKS)), isAsked, `${own && `${own}, then `}${other.length ? `another agent's ${other.join(', ')}, then ` : ''}${lines.join(', ')}${claude ? ` beside Claude's own ${claude}` : ''}${isApart ? ' in a worktree' : ''}`)
+  }
+})
+
 test('Git is asked once as agents start and once after each command that writes, and again only where Claude ran one meanwhile', async () => {
   const s = await play()
   const { $, engine, top, tool, write, rest } = s

@@ -1,5 +1,5 @@
 // The main conversation's prompts and turns, and each agent's requests.
-import type { ClassicResultOf, EngineInterface, HookStream, PromptSubmitInput, SessionStartInput, SkillPromptInput, TurnStartInput, TurnStepInput, TurnStepResult } from 'claude-code'
+import type { ApiMessage, ClassicResultOf, EngineInterface, HookStream, PromptSubmitInput, SessionStartInput, SkillPromptInput, TurnStartInput, TurnStepInput, TurnStepResult } from 'claude-code'
 import { asking, atRule, atStop, delegates, heldEffort, limitsIn, owed, startedAs, unread } from '../core/book'
 import type { Book, Want } from '../core/book'
 import { isEffort } from '../core/levels'
@@ -105,6 +105,7 @@ async function notice($: EngineInterface, live: Live, lines: readonly string[]):
 
 /** What Claude reads beside a prompt that enters the main conversation, and the record as it was before that was said. */
 export async function beforePrompt($: EngineInterface, live: Live, { text, origin, command, turnId }: PromptSubmitInput): Promise<{ said: string[]; before?: Book }> {
+  if (live.queued) handedOver(live, (await messagesNow($)).slice(live.queued.from))
   if (live.queued) notRead($, live, live.queued.before)
   const isPersons = PERSONS.includes(origin.kind)
   // Claude Code notes the word in a row of its own. It writes none in a turn under way that the word doesn't raise, and in some setups this mod
@@ -127,11 +128,18 @@ export async function beforePrompt($: EngineInterface, live: Live, { text, origi
     const due = owed(rule.book, verifyGate, isReport, Date.now())
     return { book: due.book, said: [...rule.said, ...due.said] }
   })
-  if (before && said.length && isPersons && turnId !== undefined) live.queued = { said: said.at(-1)!, before }
+  if (before && said.length && isPersons && turnId !== undefined) live.queued = { said: said.at(-1)!, before, from: (await messagesNow($)).length || Infinity }
   return { said: [...policy, ...offers, ...said], before }
 }
 
-/** Claude Code hands Claude what hooks put beside a prompt. One typed over a turn waits until then, and the person can take it back. */
+/** The conversation as Claude gets it, none where it can't be read. */
+async function messagesNow($: EngineInterface): Promise<ApiMessage[]> {
+  return $.session.messages({ as: 'api' }).catch(() => [])
+}
+
+/** Claude Code hands Claude what hooks put beside a prompt. One typed over a turn waits until then, and the person can take it back. A row tells of
+ *  it, which this mod doesn't hear of in some setups. There the messages since then show it at the next prompt, and not those before, where the
+ *  same may have been said. */
 export function handedOver(live: Live, content: unknown): void {
   if (live.queued && JSON.stringify(content).includes(JSON.stringify(live.queued.said).slice(1, -1))) live.queued = undefined
 }
@@ -156,7 +164,7 @@ export async function mainTurn($: EngineInterface, live: Live, counter: Counter,
   const chosen = /^\s*<command-message>/.test(text) ? live.loaded ?? 'unknown' : 'no'
   turnOver(live)
   live.turn = { steps: 0, chosen }
-  live.deleted.clear()
+  live.listed.clear()
   await load($, live)
   void dropGone($, live)
   counter.isOn = delegates((await look($, live)).world.options, live.runsAsAgent)
