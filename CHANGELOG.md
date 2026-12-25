@@ -122,6 +122,7 @@ Where an agent changed code that no check has covered, Claude is asked for one b
 - The pane and the line under a call show the effort a running agent really has. They showed a new `/effort` at once, which an agent takes only with its next turn.
 - The pane shows an agent that the router stopped as stopped, on the model it ran on. The line that an agent switched models names only models it ran on.
 - `/model-router usage` and the pane count an agent's work once where a message wakes it after a changed option or many agents later. A workflow's agent at work during that change keeps its tokens in the usage.
+- `/model-router usage` says so where its record is damaged or can't be read. It said "No activity recorded".
 - Before a session's first request, `policy` and `explain` go by the model and the effort in an agent's file. Where mods are blocked, `/model-router:route` then names only a model that is the same in any session.
 - `/model-router` shows the effort that Claude Code really takes from `modelSettings`, where a version's own entry goes before its alias.
 - The session check no longer asks where you start Claude Code with a prompt, as in `claude "fix the tests"`. It also no longer says that a level is set that your settings only save for another version of the model.

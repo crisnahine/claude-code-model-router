@@ -127,11 +127,11 @@ export async function count($: EngineInterface, now: number, edit: (day: Day) =>
   await change($, USAGE + dayOf(now), NO_DAY, day => edit(whole(day)))
 }
 
-/** The usage of the last `days` days, by day, oldest first. */
+/** The usage of the last `days` days, by day, oldest first. Throws where the store can't be read. */
 export async function usageOf($: EngineInterface, now: number, days: number): Promise<[string, Day][]> {
   const since = dayOf(now, days - 1)
-  const keys = (await $.store.keys().catch(() => [])).filter(key => key.startsWith(USAGE) && key.slice(USAGE.length) >= since).sort()
-  return Promise.all(keys.map(async key => [key.slice(USAGE.length), whole(await read($, key, NO_DAY))] as [string, Day]))
+  const keys = (await $.store.keys()).filter(key => key.startsWith(USAGE) && key.slice(USAGE.length) >= since).sort()
+  return Promise.all(keys.map(async key => [key.slice(USAGE.length), whole(kept(await $.store.get(key), NO_DAY))] as [string, Day]))
 }
 
 /** Drops the days past what is kept. */

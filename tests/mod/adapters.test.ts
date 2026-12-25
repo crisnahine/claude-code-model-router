@@ -121,7 +121,8 @@ test('a store that fails costs the count alone', async () => {
   $.store = { get: async () => { throw new Error('full') }, keys: async () => { throw new Error('full') } }
   await count($, NOW, day => ({ ...day, errors: 1 }))
   await sweep($, NOW)
-  assert.deepEqual([await marksIn($), await usageOf($, NOW, 7)], [{}, []])
+  assert.deepEqual(await marksIn($), {})
+  await assert.rejects(usageOf($, NOW, 7), /full/, 'who asks for the usage hears of it')
 })
 
 test('what is damaged in a record counts for nothing and is written over, and the rest stands', async () => {

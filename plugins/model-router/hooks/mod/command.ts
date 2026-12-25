@@ -60,7 +60,8 @@ async function usage($: EngineInterface, words: readonly string[], isJson: boole
   const days = Math.min(Number(typed ?? DAYS), MOST_DAYS)
   const now = Date.now()
   const from = dayOf(now, days - 1)
-  const all = await usageOf($, now, MOST_DAYS)
+  const all = await usageOf($, now, MOST_DAYS).catch((error: unknown) => String(error instanceof Error ? error.message : error))
+  if (typeof all === 'string') return isJson ? json({ days, error: all }, []) : `The usage record can't be read, and nothing is counted while that lasts: ${all}`
   const [first] = all[0] ?? []
   const day = together(all.filter(([date]) => date >= from).map(([, one]) => one))
   const since = first && first > from ? first : null

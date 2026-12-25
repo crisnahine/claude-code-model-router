@@ -250,6 +250,16 @@ test('a damaged row of an agent in the usage stops neither command, and the next
   assert.match(await run('usage'), /\| cut \| 4 \|/)
 })
 
+test('usage says that its record can\'t be read, and not that nothing went on', async () => {
+  for (const damaged of ['keys', 'get'] as const) {
+    const { $, run, store } = session()
+    await store.set(dayOf(Date.now()), finished(called(NO_DAY, { agent: 'Explore', level: 'lookup', changed: true }), 'Explore', 'claude-haiku-5-5', 'medium'))
+    Object.assign($.store, { [damaged]: async () => { throw new Error('store.json is malformed') } })
+    assert.equal(await run('usage'), "The usage record can't be read, and nothing is counted while that lasts: store.json is malformed", damaged)
+    assert.deepEqual(JSON.parse(await run('usage --json 3')), { days: 3, error: 'store.json is malformed' })
+  }
+})
+
 test("a day of the usage is the person's own, from midnight to midnight, also where the clock is set forward or back", async () => {
   const [zone, clock] = [process.env.TZ, Date.now]
   try {
