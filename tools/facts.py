@@ -1015,7 +1015,7 @@ def unread_skill(h):
 
 @case
 def held_requests(h):
-    """With the mod, `max_tier` holds a skill's agent and a workflow's stage at each request. With no limit both run on the model they name, a stronger one than the session's too. Without the mod a workflow is refused where the session's own model is outside too and the script plainly names none inside. Else a stage outside stops after one request."""
+    """With the mod, `max_tier` holds a skill's agent and a workflow's stage at each request. With no limit both run on the model they name, a stronger one than the session's too. Without the mod a workflow is refused where its script plainly gives a stage a model outside. Any other stage outside stops after one request."""
     h.put("work/.claude/skills/heavy/SKILL.md", fork("PROBE-HEAVY-BODY", "fable"))
     h.put("work/.claude/workflows/names.js", stage("names", ", { model: 'fable' }"))
     yield "a skill on Fable runs on it with no limit", h.session(skill("heavy"), router="mod").on("HEAVY", "fable")
@@ -1023,10 +1023,12 @@ def held_requests(h):
     call = tool("Workflow", name="names")
     yield "a stage on Fable runs on it with no limit", h.session(call, router="mod").on("STAGE", "fable")
     yield "and on Sonnet under max_tier sonnet", h.session(call, router="mod", options=CAP).on("STAGE", "sonnet")
-    ran = h.session(call, router="hooks", options=CAP, agents={"STAGE": [TRY]})
-    yield "without the mod it is refused in an Opus session", not ran.models("STAGE") and ran.told("on line 2 would run on fable, above the max_tier the user set (sonnet)")
-    ran = h.session(call, shell("sleep 1"), router="hooks", options=CAP, model="sonnet", agents={"STAGE": [TRY]})
-    yield "and in a Sonnet session it stops after one request on Fable", ran.stopped("STAGE", "fable") and ran.told(STOPPED)
+    for model in ("opus", "sonnet"):
+        ran = h.session(call, router="hooks", options=CAP, model=model, agents={"STAGE": [TRY]})
+        yield f"without the mod it is refused in a session on {model}", not ran.models("STAGE") and ran.told("on line 2 names `fable`, so it would run on fable, above the max_tier the user set (sonnet)")
+    hidden = tool("Workflow", script=stage("hidden", ", { model: ['fable'][0] }"))
+    ran = h.session(hidden, shell("sleep 1"), router="hooks", options=CAP, model="sonnet", agents={"STAGE": [TRY]})
+    yield "and one whose model only a run shows stops after one request on Fable", ran.stopped("STAGE", "fable") and ran.told(STOPPED)
     ran = h.session(call, shell("sleep 1"), router="guard", options=CAP, agents={"STAGE": [TRY]})
     yield "as it does with the guard", ran.stopped("STAGE", "fable")
 
@@ -1256,8 +1258,10 @@ def named_otherwise(h):
     for router, model in (("hooks", "fable"), ("mod", "sonnet")):
         ran = h.session(agent("A", "opus"), router=router, options=TOP, settings={"modelOverrides": {opus: "claude-fable-5-2"}})
         yield f"opus that --settings maps to Fable runs on {model} with the {router}", ran.on("A", model)
-    ran = h.session(agent("A", "opus"), router="hooks", options=TOP, settings={"modelOverrides": {opus: "claude-fable-5-2"}}, agents={"A": [TRY]})
+    calls = [agent("A", "opus", name="worker"), tool("SendMessage", to="worker", message="Go on.", summary="go on"), shell("sleep 2")]
+    ran = h.session(*calls, router="hooks", options=TOP, settings={"modelOverrides": {opus: "claude-fable-5-2"}}, agents={"A": [TRY] * 5}, args=["--allowedTools", "SendMessage"])
     yield "and with the hooks it stops there after one request if it uses a tool", ran.stopped("A", "fable") and ran.told(STOPPED)
+    yield "and a message that would wake it there is refused", ran.told("A message would wake it there")
 
 
 @case

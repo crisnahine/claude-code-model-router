@@ -4,7 +4,7 @@ import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { strayedTo } from '../hooks/core/after'
 import { leftAlone } from '../hooks/core/pick'
-import { isDict, listed, OPTIONS } from '../hooks/core/text'
+import { isDict, listed, OPTIONS, plain } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
 import { textOf } from './machine'
 import { look } from './scene'
@@ -131,26 +131,28 @@ async function scriptOf({ place }: Hook, given: Dict): Promise<{ script: string;
   return null
 }
 
-/** Refuses a workflow with a stage that would plainly run outside the limits, where the session's own model does. The step guard stops what this can't
- *  see. A run that is taken up again goes on: a stage whose options change runs anew, and so does all after it. */
+/** Refuses a workflow with a stage that would plainly run outside the limits. The step guard stops what this can't see. A run that is taken up again
+ *  goes on: a stage whose options change runs anew, and so does all after it. */
 export async function beforeWorkflow(hook: Hook): Promise<Answer> {
   const given = hook.input.tool_input
   if (hook.agentId || !isDict(given) || given.resumeFromRunId) return null
   const { setup, world, world: { options } } = await look(hook, true)
   const own = setup.input.sessionModel
   const strays = (model: string): string | null => strayedTo(setup, world, model)
-  if (options.mode !== 'auto' || options.workflowModel || options.force || !own || !strays(own) || leftAlone({ agent: STAGE, definition: null }, setup.reg)) return null
+  if (options.mode !== 'auto' || !(options.cap || options.floor) || options.workflowModel || options.force || leftAlone({ agent: STAGE, definition: null }, setup.reg)) return null
   const found = await scriptOf(hook, given)
   const variable = options.subagentModel?.toLowerCase() === 'inherit' ? null : options.subagentModel
   const outside = new Map<string, Set<string>>()
   for (const { line, model } of found ? stagesIn(found.script) : []) {
-    const named = model?.toLowerCase() === 'inherit' ? own : model
-    const where = strays(named ?? (variable || own))
-    if (where) outside.set(where, (outside.get(where) ?? new Set()).add(`${line}`))
+    const runs = (model?.toLowerCase() === 'inherit' ? own : model ?? (variable || own))
+    const where = runs && strays(runs)
+    if (!where) continue
+    const what = `${model ? `\`${plain(model)}\`` : 'no model'}, so it would run on ${where}`
+    outside.set(what, (outside.get(what) ?? new Set()).add(`${line}`))
   }
   if (!outside.size) return null
   const names = setup.inside().filter(name => setup.reg.trusted(name) && !strays(name))
-  const which = [...outside].map(([where, lines]) => `\`agent()\` on line ${listed([...lines])} would run on ${where}`).join('; ')
+  const which = [...outside].map(([what, lines]) => `\`agent()\` on line ${listed([...lines])} names ${what}`).join('; ')
   const change = names.length ? `Give each of these stages the model that fits its work in its options, ${names.map(name => `\`model: '${name}'\``).join(' or ')}, and call Workflow again`
     + (found!.path ? ` with the whole text as \`script\`. Leave ${found!.path} as it is unless the user wants it changed.` : '.') : `Ask the user to change the limits in ${OPTIONS}.`
   return { deny: `Model Router: in this workflow's script, ${which}. ${change}` }

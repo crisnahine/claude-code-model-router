@@ -176,7 +176,7 @@ class Shipped(unittest.TestCase):
     def test_the_agent_hooks_match_the_agent_tool(self):
         matchers = {h["args"][-1]: g.get("matcher") for groups in HOOKS["hooks"].values() for g in groups for h in g["hooks"]}
         self.assertEqual({name: matcher for name, matcher in matchers.items() if matcher},
-                         {"opened": "startup|resume|clear|fork", "compacted": "compact", "agent": "Agent", "answered": "Agent", "failed": "Agent", "skill": "Skill", "workflow": "Workflow|Skill", "stages": "Workflow"})
+                         {"opened": "startup|resume|clear|fork", "compacted": "compact", "agent": "Agent", "answered": "Agent", "failed": "Agent", "skill": "Skill", "workflow": "Workflow|Skill", "stages": "Workflow", "message": "SendMessage"})
 
     def test_the_shell_scripts_are_plain_sh_files_with_unix_line_ends(self):
         # Windows' sh reads a carriage return as part of the command.

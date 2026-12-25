@@ -24,7 +24,7 @@ const ROUTE = 'model-router:route'
 /** The agents the policy names, beside those the person's rules do. */
 const AGENTS = ['general-purpose', 'Explore', ...['scout', 'implementer', 'verifier', 'architect', 'reviewer'].map(name => `model-router:${name}`)]
 const MODLESS = "Model Router runs from settings hooks here, since its mod isn't loaded: your organization may allow only its own mods, or your settings may give `verify_gate` a value other than true or false, such as one in quotes. Each agent's model and effort, your limits and the check "
-  + 'before finishing work as usual. An agent outside your limits stops only at its first tool call there. The pane, the session check, the note about agents, and rules for workflow agents need the mod.'
+  + 'before finishing work as usual. An agent that runs outside your limits is stopped before its next tool call, after one request there. Only the mod holds every request. The pane, `/model-router`, the session check, the note about agents, and your rules for workflow agents need it too.'
 const UNKEPT = "Model Router can't write to its data folder, so it keeps no record of this session: a redo starts as any other agent, and nothing asks for a check before finishing."
 
 // Text Claude Code writes itself or delivers for another session comes as a prompt too.

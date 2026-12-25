@@ -2,7 +2,7 @@
 import { execFile } from 'node:child_process'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
-import { movedOutside, ranText, stoppedText, strayedTo } from '../hooks/core/after'
+import { movedOutside, ranText, stoppedText, strayedTo, wakesText } from '../hooks/core/after'
 import { later } from '../hooks/core/book'
 import type { Book } from '../hooks/core/book'
 import { backgroundOf, checkIn, hasPassed, isCheckAnyway, isOpen, neverRan } from '../hooks/core/checks'
@@ -195,12 +195,14 @@ async function aboutAgent(folder: string, agentId: string): Promise<Dict | null>
   return isDict(found) ? found : null
 }
 
-/** The agent that an Agent call started, null where none did. A call that failed doesn't say. */
-async function startedBy(folder: string, call: string): Promise<string | null> {
+/** The agents of which Claude Code keeps `value` under `key`. */
+async function agentsWith(folder: string, key: 'toolUseId' | 'name', value: string): Promise<string[]> {
   const ids = (await readdir(folder).catch(() => [])).flatMap(name => /^agent-([\w-]+)\.meta\.json$/.exec(name)?.[1] ?? [])
-  const calls = await Promise.all(ids.map(async id => (await aboutAgent(folder, id))?.toolUseId))
-  return ids[calls.indexOf(call)] ?? null
+  const values = await Promise.all(ids.map(async id => (await aboutAgent(folder, id))?.[key]))
+  return ids.filter((_, at) => values[at] === value)
 }
+/** The agent that an Agent call started, null where none did. A call that failed doesn't say. */
+const startedBy = async (folder: string, call: string): Promise<string | null> => (await agentsWith(folder, 'toolUseId', call))[0] ?? null
 
 /** The log of a run that is over, once its last rows are there: those of the `calls` that Claude Code counted, or the one that closes it. */
 async function wholeLog(path: string, since: number, calls = Infinity): Promise<Log> {
@@ -235,18 +237,41 @@ export async function onStep(hook: Hook): Promise<Answer> {
   const name = mateType(session, agentId, String(called)) ?? String(called)
   const where = await strayOf(hook, found, name, model, path ? dirname(path) : null)
   if (!where) return null
-  const log = await logOf(path, session.ends[agentId]?.at ?? 0)
+  const last = session.ends[agentId]
+  const log = await logOf(path, last?.at ?? 0)
   const { setup, setup: { reg, input: { options: { floor } } } } = found
   const familyOf = (one: string): string | null => reg.family(one) ?? setup.placed(one)
   const now = familyOf(model)
   // An Agent call goes out inside the limits. Where its agent runs under the floor from its first request, a policy that nothing here can read leaves no
   // more open, and the next one would run there too. Claude reads of it with the report.
   const isCalls = !!path && typeof (await aboutAgent(dirname(path), agentId))?.toolUseId === 'string'
-  if (reg.stronger(floor, now) && isCalls && log.models.every(one => familyOf(one) === now)) return null
+  const isFirst = log.models.every(one => familyOf(one) === now)
+  if (reg.stronger(floor, now) && isCalls && isFirst) return null
   const line = stoppedText(name, where)
   // No SubagentStop comes after this, so its run ends here. None of the calls it made with this one runs.
-  await agentStops({ ...hook, input: { ...hook.input, agent_transcript_path: path, last_assistant_message: undefined } }, false, { ...log, underWay: [] }, line)
+  await agentStops({ ...hook, input: { ...hook.input, agent_transcript_path: path, last_assistant_message: undefined } }, false, { ...log, underWay: [] },
+    { line, ...(isFirst && (!last || last.stays) ? { stays: model } : {}) })
   return { deny: line }
+}
+
+/** A message is about to go to an agent. One that was stopped and never ran inside the limits would wake on the same model, for two or three requests
+ *  more, so the message is refused: it has done no work that would be lost. One that a fallback had moved wakes on its own model and goes on there
+ *  (both measured on 2.1.358). */
+export async function beforeMessage(hook: Hook): Promise<Answer> {
+  const given = hook.input.tool_input
+  if (!isDict(given) || typeof given.to !== 'string') return null
+  const found = await look(hook)
+  const { ends } = found.session
+  if (!Object.values(ends).some(({ stays }) => stays)) return null
+  const folder = agentsIn(hook)
+  // Of two agents with one name nothing here tells which gets it.
+  const ids = Object.hasOwn(ends, given.to) ? [given.to] : await agentsWith(folder, 'name', given.to)
+  const [agentId] = ids
+  const stays = ids.length === 1 ? ends[agentId!]?.stays : null
+  if (!stays) return null
+  const name = String((await aboutAgent(folder, agentId!))?.agentType ?? '')
+  const where = await strayOf({ ...hook, agentId: agentId! }, found, name, stays, null)
+  return where ? { deny: wakesText(name, where) } : null
 }
 
 /** Puts a run on record that no SubagentStop told of: that of an agent which failed, was stopped or ran out of turns (measured on 2.1.358). It
@@ -267,8 +292,10 @@ export async function endsUntold(hook: Hook, { agentId, call, isBack, calls }: {
 }
 
 /** An agent stopped. Its report reaches the conversation after this, an empty one too. `isBack`: false for a run that failed or was cut off, which
- *  no hook told of. `found`: its log, where that was read. `stopped`: what Claude reads of one that the router stopped. */
-export async function agentStops(hook: Hook, isBack = true, found?: Log, stopped?: string): Promise<Answer> {
+ *  no hook told of. `found`: its log, where that was read. `stop`: what Claude reads of one that the router stopped, and
+ *  the model it `stays` on. */
+export async function agentStops(hook: Hook, isBack = true, found?: Log, stop?: { line: string; stays?: string }): Promise<Answer> {
+  const stopped = stop?.line
   const { input, store, now, agentId, model, effort } = hook
   // Claude Code's own side runs, such as the one that suggests a prompt, stop with no type. In a session started with --agent they stop with
   // that agent's, and then leave an entry in `ends` that nothing reads.
@@ -320,7 +347,7 @@ export async function agentStops(hook: Hook, isBack = true, found?: Log, stopped
   const at = log.effort ?? effort
   const isOneModel = new Set(log.models.map(one => reg.family(one) ?? setup.placed(one) ?? one)).size <= 1
   const end: End = { at: now, ran: family ? { model: family, effort: at, level: reg.rung(family, at) } : null, answered: isBack && isOneModel,
-    ...(isWritten || found ? {} : { isEmpty: true }), ...(last?.hasChanged || edits.length || shell.length ? { hasChanged: true } : {}), ...(outside ? { isToldMoved: true } : {}), ...(stopped ? { stopped } : {}), ...(ranOut || last?.strayed ? { strayed: ranOut || last!.strayed! } : {}), ...(Object.keys(open).length ? { away: open } : {}) }
+    ...(isWritten || found ? {} : { isEmpty: true }), ...(last?.hasChanged || edits.length || shell.length ? { hasChanged: true } : {}), ...(outside ? { isToldMoved: true } : {}), ...(stopped ? { stopped } : {}), ...(stop?.stays ? { stays: stop.stays } : {}), ...(ranOut || last?.strayed ? { strayed: ranOut || last!.strayed! } : {}), ...(Object.keys(open).length ? { away: open } : {}) }
   await store.edit(was => {
     let work: Work = was.book.work
     for (const { path, at } of [...edits, ...changed]) work = wrote(work, path, at, at, false)

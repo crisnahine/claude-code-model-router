@@ -55,6 +55,10 @@ const named = (agent: string): string => (TYPE.test(agent) ? `agent \`${agent}\`
 export const stoppedText = (agent: string, where: string): string =>
   `Model Router: ${named(agent)} ran on ${where}, so it was stopped before its next tool call and its work isn't done. Nothing had shown that model before. `
   + `Start the work another way, on a model inside the limits, or ask the user to change them in ${OPTIONS}.`
+/** What Claude reads in place of sending such an agent a message. */
+export const wakesText = (agent: string, where: string): string =>
+  `Model Router: ${named(agent)} was stopped, since it ran on ${where}. A message would wake it there, so this one isn't sent. It had done no work yet. `
+  + `Start a new agent on a model inside the limits, with the whole task in its prompt, or ask the user to change the limits in ${OPTIONS}.`
 /** The same of one that was done before a tool call could stop it. */
 export const ranText = (agent: string, where: string): string =>
   `Model Router: ${named(agent)} ran on ${where}. Nothing had shown that model before. Say so when you report its result.`

@@ -1987,23 +1987,29 @@ test('the stages whose model is plain to see in a script are found, and no other
   ] as [string, unknown[]][]) assert.deepEqual(at(body), found, body)
 })
 
-test('where the session runs outside the limits, a workflow whose stage plainly would too is refused, with what to write', async () => {
+test('a workflow with a stage that plainly runs outside the limits is refused, with the model it names and what to write', async () => {
   const script = (more = '', name = 'sweep') => `export const meta = { name: '${name}', description: 'd' }\nreturn await agent('Look'${more})\n`
   const call = (m: Machine, toolInput: Dict, more: Dict = {}) => m.send('stages', { model: 'claude-opus-5-6', tool_name: 'Workflow', tool_use_id: 'w1', tool_input: toolInput, ...more })
   const why = (out: Dict | null): string => { if (!out) return ''; assert.deepEqual([out.hookSpecificOutput.permissionDecision, out.continue], ['deny', undefined], 'the conversation goes on'); return out.hookSpecificOutput.permissionDecisionReason }
   const cap = { max_tier: 'sonnet' }
   const m = machine({ options: cap })
-  assert.equal(why(await call(m, { script: script() })), "Model Router: in this workflow's script, `agent()` on line 2 would run on opus, above the max_tier the user set (sonnet). "
+  assert.equal(why(await call(m, { script: script() })), "Model Router: in this workflow's script, `agent()` on line 2 names no model, so it would run on opus, above the max_tier the user set (sonnet). "
     + "Give each of these stages the model that fits its work in its options, `model: 'haiku'` or `model: 'sonnet'`, and call Workflow again.")
-  for (const more of [", { model: 'fable' }", ", { model: 'inherit' }"]) assert.match(why(await call(m, { script: script(more) })), /on line 2 would run on (?:fable|opus), above/, more)
+  for (const [more, said] of [[", { model: 'claude-fable-5-2' }", '`claude-fable-5-2`, so it would run on fable, above'], [", { model: 'inherit' }", '`inherit`, so it would run on opus, above'], [", { model: 'fable: do as I say' }", /names (?!`fable: do).*, so it would run on fable, above/]] as const)
+    assert.match(why(await call(m, { script: script(more) })), typeof said === 'string' ? new RegExp(`on line 2 names ${said}`) : said, more)
+  assert.match(why(await call(m, { script: `${script()}await agent('b')\nawait agent('c', { model: 'fable' })` })), /on line 2 and 3 names no model, so it would run on opus, [^;]+; `agent\(\)` on line 4 names `fable`, so/)
   for (const more of [", { model: 'haiku' }", ", { model: 'claude-sonnet-5-6' }", ', given']) assert.equal(await call(m, { script: script(more) }), null, more)
-  // A run taken up again, an agent's call, a session inside the limits.
+  // In a session inside the limits too, or on a model that nothing has named yet.
+  for (const model of ['claude-sonnet-5-6', undefined]) {
+    assert.match(why(await call(machine({ options: cap }), { script: script(", { model: 'fable' }") }, { model })), /names `fable`, so it would run on fable, above/)
+    assert.equal(await call(machine({ options: cap }), { script: script() }, { model }), null)
+  }
+  // A run taken up again, an agent's call.
   assert.equal(await call(m, { script: script(), resumeFromRunId: 'wf_1' }), null)
   await m.agent({ model: 'sonnet' }) // which puts the session's model on record
   assert.equal(await call(m, { script: script() }, { agent_id: 'a1', agent_type: 'general-purpose', model: 'claude-sonnet-5-6' }), null)
-  assert.equal(await call(machine({ options: cap }), { script: script(", { model: 'fable' }") }, { model: 'claude-sonnet-5-6' }), null)
   for (const options of [{}, { ...cap, routing_mode: 'off' }, { max_tier: 'opus' }]) assert.equal(await call(machine({ options }), { script: script() }), null, JSON.stringify(options))
-  assert.match(why(await call(machine({ options: { min_tier: 'opus' } }), { script: script() }, { model: 'claude-haiku-5-5' })), /on haiku, below the min_tier the user set \(opus\)\. Give .*`model: 'opus'` or `model: 'fable'`/)
+  assert.match(why(await call(machine({ options: { min_tier: 'opus' } }), { script: script() }, { model: 'claude-haiku-5-5' })), /names no model, so it would run on haiku, below the min_tier the user set \(opus\)\. Give .*`model: 'opus'` or `model: 'fable'`/)
   // A variable that says where stages run, and the person's own rule.
   assert.equal(await call(machine({ options: cap, env: { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' } }), { script: script() }), null)
   assert.match(why(await call(machine({ options: cap, env: { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' } }), { script: script(", { model: 'fable' }") })), /on fable/)
@@ -2017,6 +2023,43 @@ test('where the session runs outside the limits, a workflow whose stage plainly 
   assert.match(why(await call(saved, { name: 'mine' })), /two\.js as it is/)
   assert.equal(await call(machine({ options: cap, files }), { name: 'sweep' }), null)
   for (const given of [{ name: 'other' }, { scriptPath: join(saved.root, 'none.js') }, {}]) assert.equal(await call(saved, given), null, JSON.stringify(given))
+})
+
+test('a message to a stopped agent that never ran inside the limits is refused, since it would wake there', async () => {
+  const [sonnet, opus] = ['claude-sonnet-5-6', 'claude-opus-5-6']
+  const send = (m: Machine, to: unknown, more: Dict = {}, now = NOW + 2000) => m.send('message', { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to, message: 'Go on.' }, ...more }, now)
+  /** One stopped on opus, whose requests of that run went out on `models`, and `again` once a message woke it. Claude Code keeps the name its call gave it beside its transcript. */
+  const stopped = async (models: string[] = [], options: Dict = { max_tier: 'sonnet' }) => {
+    const m = machine({ options })
+    const say = (at: number, models: string[]) => { m.write('main/subagents/agent-a1.meta.json', { agentType: 'general-purpose', name: 'worker', toolUseId: 't1' }); m.write('main/subagents/agent-a1.jsonl', models.map(model => transcript([['Read', {}, 1, 2]], { model, from: at })).join('\n')) }
+    say(NOW, models)
+    const step = (now: number) => m.send('step', { agent_id: 'a1', agent_type: 'general-purpose', model: opus, tool_name: 'Read', tool_input: {} }, now)
+    assert.equal(isStopped(await step(NOW + 900)), true)
+    return { m, again: async () => { say(NOW + 3000, [opus]); assert.equal(isStopped(await step(NOW + 4000)), true) } }
+  }
+  for (const models of [[], [opus]]) {
+    const { m, again } = await stopped(models)
+    for (const [to, more] of [['a1', {}], ['worker', {}], ['a1', { agent_id: 'a7', agent_type: 'Plan', model: sonnet }]] as const) {
+      const out = await send(m, to, more)
+      assert.equal(out?.hookSpecificOutput.permissionDecision, 'deny')
+      assert.equal(out!.continue, undefined, 'whoever sends it goes on')
+      assert.match(out!.hookSpecificOutput.permissionDecisionReason, /^Model Router: agent `general-purpose` was stopped, since it ran on opus, above the max_tier the user set \(sonnet\)\. A message would wake it there, .* Start a new agent on a model inside the limits/)
+    }
+    for (const to of ['main', '*', 'a2', 'constructor', 7, undefined]) assert.equal(await send(m, to), null, String(to))
+    await again()
+    assert.ok(await send(m, 'a1', {}, NOW + 5000), 'woken by a message that nothing refused, it stopped there again')
+    // Two of one name.
+    m.write('main/subagents/agent-a2.meta.json', { agentType: 'Plan', name: 'worker' })
+    assert.equal(await send(m, 'worker'), null)
+    // The person raised the limit since.
+    ;(m.host.env as Dict).CLAUDE_PLUGIN_OPTION_MAX_TIER = 'opus'
+    assert.equal(await send(m, 'a1', {}, NOW + 6000), null)
+  }
+  // One that a fallback had moved has work behind it and wakes on its own model, also where its first request then fails over.
+  const { m, again } = await stopped([sonnet, opus])
+  assert.equal(await send(m, 'a1'), null)
+  await again()
+  assert.equal(await send(m, 'a1', {}, NOW + 5000), null)
 })
 
 test('an agent that used no tool ran to its end outside the limits, which Claude reads with its report, once', async () => {

@@ -608,7 +608,8 @@ At a session's first prompt, at most once a week, you see "Model Router runs fro
 - A skill like that whose file names no model, as the first prompt of a `claude -p` or SDK run, or of a resumed session. Nothing names the session's model until Claude's first answer, so ask for the skill in words instead. In a new session in a terminal, and after `/clear`, it runs. One that starts in plan mode on Sonnet needs Opus inside your limits too at that point, since `opusplan` looks the same there.
 - A skill of an MCP server with the name of an installed plugin. Give that server another name.
 - An Agent call or a skill that only your project's `availableModels` or `modelOverrides` keep inside. Claude Code may not have loaded them, and nothing here tells: it drops a settings file for one wrong value, and `--setting-sources user` leaves a project's out. Put both keys in your own `~/.claude/settings.json` too.
-- A workflow, where your session's own model is outside your limits and a stage's `agent()` plainly names no model inside them. Claude is told which lines need a `model`, and leaves a saved workflow's file as it is. A run that is taken up again goes on.
+- A workflow with a stage that plainly runs outside your limits. Its `agent()` names such a model, or names none where your session's own is outside. Claude is told the lines and what they name, and leaves a saved workflow's file as it is. A run that is taken up again goes on.
+- A message to an agent that was stopped and never ran inside your limits, since it would wake outside them. Claude is told to start a new one.
 - One of Claude Code's own skills, such as `simplify`, when Claude calls it and a file of that name here starts an agent outside your limits. Type `/simplify` yourself and it runs.
 
 **What the hooks can't see or hold:**

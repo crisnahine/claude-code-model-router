@@ -134,8 +134,8 @@ class DocsAssets(unittest.TestCase):
         def count(tool: str, *more: str) -> str:
             groups = [group for event in ("PreToolUse", "PostToolUse") for group in hooks[event] if re.fullmatch(group.get("matcher") or ".*", tool)]
             return words[sum(len(group["hooks"]) for group in [*groups, *(group for event in more for group in hooks[event])])]
-        self.assertIn(f"An `Agent` call has {count('Agent', 'SubagentStart', 'SubagentStop')} of them, a `Skill` call {count('Skill')} and a `Workflow` call "
-                      f"{count('Workflow')}. Every other tool call has {count('Read')}, `step`.", (ROOT / "docs/PERFORMANCE.md").read_text(encoding="utf-8"))
+        self.assertIn(f"An `Agent` call has {count('Agent', 'SubagentStart', 'SubagentStop')} of them, a `Skill` call {count('Skill')}, a `Workflow` call "
+                      f"{count('Workflow')} and a `SendMessage` call {count('SendMessage')}. Every other tool call has {count('Read')}, `step`.", (ROOT / "docs/PERFORMANCE.md").read_text(encoding="utf-8"))
 
     def test_the_contributing_page_lists_the_command_of_every_free_gate(self):
         rows = re.findall(r"^\| ([^|]+) \| (`[^|]+`) \|", (ROOT / "docs/TESTING.md").read_text(encoding="utf-8").split("\n## ", 1)[0], re.M)

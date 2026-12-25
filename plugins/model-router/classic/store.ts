@@ -35,8 +35,8 @@ export type Sent = Meant & {
 export type Away = Readonly<Record<string, { check: Check; at: number }>>
 /** How an agent's last run ended. `isEmpty`: with no word of its own, which proves nothing of its model. `hasChanged`: that run or one before it changed the project's files.
  *  `isToldMoved`: Claude is told that it moved outside the limits. `stopped`: what Claude reads where the router stopped it for that,
- *  and `strayed` where it ran outside them to its end. */
-export type End = { at: number; ran: { model: string; effort: string | null; level: string | null } | null; answered: boolean; isEmpty?: true; hasChanged?: true; isToldMoved?: true; stopped?: string; strayed?: string; away?: Away }
+ *  `stays` the model of one that never ran inside, on which a message would wake it, and `strayed` where it ran outside them to its end. */
+export type End = { at: number; ran: { model: string; effort: string | null; level: string | null } | null; answered: boolean; isEmpty?: true; hasChanged?: true; isToldMoved?: true; stopped?: string; stays?: string; strayed?: string; away?: Away }
 /** A teammate, by the type it was started as. Claude Code lists it as running also while it waits for work. */
 type Mate = { type: string; isWorking: boolean }
 /** `other` where only a session's start has named the model: of `opusplan` it says Sonnet in plan mode too, where that runs Opus (measured on 2.1.358). */

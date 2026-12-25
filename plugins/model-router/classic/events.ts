@@ -3,7 +3,7 @@ import { isDict } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
 import { afterAgent, afterFailure, afterWorkflow, beforeAgent } from './calls'
 import type { Host } from './machine'
-import { agentStarts, agentStops, onStep } from './runs'
+import { agentStarts, agentStops, beforeMessage, onStep } from './runs'
 import { hookOf } from './scene'
 import type { Answer, Hook } from './scene'
 import { beforeWorkflow } from './stages'
@@ -13,7 +13,7 @@ const MOST = 10_000 // characters Claude Code takes from one hook
 
 /** What runs for each event, and the name Claude Code gives it. */
 const EVENTS: Readonly<Record<string, readonly [(hook: Hook) => Promise<Answer>, string]>> = {
-  agent: [beforeAgent, 'PreToolUse'], skill: [onSkill, 'PreToolUse'], step: [onStep, 'PreToolUse'], stages: [beforeWorkflow, 'PreToolUse'],
+  agent: [beforeAgent, 'PreToolUse'], skill: [onSkill, 'PreToolUse'], step: [onStep, 'PreToolUse'], stages: [beforeWorkflow, 'PreToolUse'], message: [beforeMessage, 'PreToolUse'],
   answered: [afterAgent, 'PostToolUse'], failed: [afterFailure, 'PostToolUseFailure'], workflow: [afterWorkflow, 'PostToolUse'],
   started: [agentStarts, 'SubagentStart'], stopped: [agentStops, 'SubagentStop'],
   prompt: [onPrompt, 'UserPromptSubmit'], command: [onCommand, 'UserPromptExpansion'], stop: [onStop, 'Stop'], compacted: [onCompact, 'SessionStart'],

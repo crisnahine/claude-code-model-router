@@ -2114,6 +2114,7 @@ function strayedTo(setup, { around: around2 }, model) {
 }
 var named = (agent) => TYPE.test(agent) ? `agent \`${agent}\`` : "an agent";
 var stoppedText = (agent, where) => `Model Router: ${named(agent)} ran on ${where}, so it was stopped before its next tool call and its work isn't done. Nothing had shown that model before. Start the work another way, on a model inside the limits, or ask the user to change them in ${OPTIONS}.`;
+var wakesText = (agent, where) => `Model Router: ${named(agent)} was stopped, since it ran on ${where}. A message would wake it there, so this one isn't sent. It had done no work yet. Start a new agent on a model inside the limits, with the whole task in its prompt, or ask the user to change the limits in ${OPTIONS}.`;
 var ranText = (agent, where) => `Model Router: ${named(agent)} ran on ${where}. Nothing had shown that model before. Say so when you report its result.`;
 function movedOutside(setup, agent, models) {
   const { reg, input: { options: { cap, floor } } } = setup;
@@ -4891,11 +4892,12 @@ async function aboutAgent(folder, agentId) {
   const found = await readFile3(join6(folder, `agent-${agentId}.meta.json`), "utf8").then(JSON.parse).catch(() => null);
   return isDict(found) ? found : null;
 }
-async function startedBy(folder, call) {
+async function agentsWith(folder, key, value) {
   const ids = (await readdir5(folder).catch(() => [])).flatMap((name) => /^agent-([\w-]+)\.meta\.json$/.exec(name)?.[1] ?? []);
-  const calls = await Promise.all(ids.map(async (id) => (await aboutAgent(folder, id))?.toolUseId));
-  return ids[calls.indexOf(call)] ?? null;
+  const values = await Promise.all(ids.map(async (id) => (await aboutAgent(folder, id))?.[key]));
+  return ids.filter((_, at) => values[at] === value);
 }
+var startedBy = async (folder, call) => (await agentsWith(folder, "toolUseId", call))[0] ?? null;
 async function wholeLog(path, since, calls = Infinity) {
   return late(() => logOf(path, since), (log) => {
     const isTold = !!since && !log.startedAt;
@@ -4921,15 +4923,37 @@ async function onStep(hook) {
   const name = mateType(session, agentId, String(called)) ?? String(called);
   const where = await strayOf(hook, found, name, model, path ? dirname4(path) : null);
   if (!where) return null;
-  const log = await logOf(path, session.ends[agentId]?.at ?? 0);
+  const last = session.ends[agentId];
+  const log = await logOf(path, last?.at ?? 0);
   const { setup, setup: { reg, input: { options: { floor } } } } = found;
   const familyOf = (one) => reg.family(one) ?? setup.placed(one);
   const now = familyOf(model);
   const isCalls = !!path && typeof (await aboutAgent(dirname4(path), agentId))?.toolUseId === "string";
-  if (reg.stronger(floor, now) && isCalls && log.models.every((one) => familyOf(one) === now)) return null;
+  const isFirst = log.models.every((one) => familyOf(one) === now);
+  if (reg.stronger(floor, now) && isCalls && isFirst) return null;
   const line = stoppedText(name, where);
-  await agentStops({ ...hook, input: { ...hook.input, agent_transcript_path: path, last_assistant_message: void 0 } }, false, { ...log, underWay: [] }, line);
+  await agentStops(
+    { ...hook, input: { ...hook.input, agent_transcript_path: path, last_assistant_message: void 0 } },
+    false,
+    { ...log, underWay: [] },
+    { line, ...isFirst && (!last || last.stays) ? { stays: model } : {} }
+  );
   return { deny: line };
+}
+async function beforeMessage(hook) {
+  const given2 = hook.input.tool_input;
+  if (!isDict(given2) || typeof given2.to !== "string") return null;
+  const found = await look(hook);
+  const { ends: ends2 } = found.session;
+  if (!Object.values(ends2).some(({ stays: stays2 }) => stays2)) return null;
+  const folder = agentsIn2(hook);
+  const ids = Object.hasOwn(ends2, given2.to) ? [given2.to] : await agentsWith(folder, "name", given2.to);
+  const [agentId] = ids;
+  const stays = ids.length === 1 ? ends2[agentId]?.stays : null;
+  if (!stays) return null;
+  const name = String((await aboutAgent(folder, agentId))?.agentType ?? "");
+  const where = await strayOf({ ...hook, agentId }, found, name, stays, null);
+  return where ? { deny: wakesText(name, where) } : null;
 }
 async function endsUntold(hook, { agentId, call, isBack, calls }) {
   const folder = agentsIn2(hook);
@@ -4943,7 +4967,8 @@ async function endsUntold(hook, { agentId, call, isBack, calls }) {
   if (!last) return;
   await agentStops({ ...hook, agentId: id, model: null, effort: null, input: { ...hook.input, agent_type: about.agentType, agent_transcript_path: path, cwd: last.cwd || void 0, last_assistant_message: void 0 } }, isBack, { ...log, underWay });
 }
-async function agentStops(hook, isBack = true, found, stopped) {
+async function agentStops(hook, isBack = true, found, stop) {
+  const stopped = stop?.line;
   const { input, store, now, agentId, model, effort } = hook;
   if (!agentId || !input.agent_type) return null;
   const seen2 = await look(hook);
@@ -4988,6 +5013,7 @@ async function agentStops(hook, isBack = true, found, stopped) {
     ...last?.hasChanged || edits.length || shell.length ? { hasChanged: true } : {},
     ...outside3 ? { isToldMoved: true } : {},
     ...stopped ? { stopped } : {},
+    ...stop?.stays ? { stays: stop.stays } : {},
     ...ranOut || last?.strayed ? { strayed: ranOut || last.strayed } : {},
     ...Object.keys(open3).length ? { away: open3 } : {}
   };
@@ -5306,18 +5332,20 @@ async function beforeWorkflow(hook) {
   const { setup, world, world: { options } } = await look(hook, true);
   const own2 = setup.input.sessionModel;
   const strays = (model) => strayedTo(setup, world, model);
-  if (options.mode !== "auto" || options.workflowModel || options.force || !own2 || !strays(own2) || leftAlone({ agent: STAGE, definition: null }, setup.reg)) return null;
+  if (options.mode !== "auto" || !(options.cap || options.floor) || options.workflowModel || options.force || leftAlone({ agent: STAGE, definition: null }, setup.reg)) return null;
   const found = await scriptOf(hook, given2);
   const variable2 = options.subagentModel?.toLowerCase() === "inherit" ? null : options.subagentModel;
   const outside3 = /* @__PURE__ */ new Map();
   for (const { line, model } of found ? stagesIn(found.script) : []) {
-    const named3 = model?.toLowerCase() === "inherit" ? own2 : model;
-    const where = strays(named3 ?? (variable2 || own2));
-    if (where) outside3.set(where, (outside3.get(where) ?? /* @__PURE__ */ new Set()).add(`${line}`));
+    const runs3 = model?.toLowerCase() === "inherit" ? own2 : model ?? (variable2 || own2);
+    const where = runs3 && strays(runs3);
+    if (!where) continue;
+    const what = `${model ? `\`${plain(model)}\`` : "no model"}, so it would run on ${where}`;
+    outside3.set(what, (outside3.get(what) ?? /* @__PURE__ */ new Set()).add(`${line}`));
   }
   if (!outside3.size) return null;
   const names = setup.inside().filter((name) => setup.reg.trusted(name) && !strays(name));
-  const which = [...outside3].map(([where, lines]) => `\`agent()\` on line ${listed([...lines])} would run on ${where}`).join("; ");
+  const which = [...outside3].map(([what, lines]) => `\`agent()\` on line ${listed([...lines])} names ${what}`).join("; ");
   const change = names.length ? `Give each of these stages the model that fits its work in its options, ${names.map((name) => `\`model: '${name}'\``).join(" or ")}, and call Workflow again` + (found.path ? ` with the whole text as \`script\`. Leave ${found.path} as it is unless the user wants it changed.` : ".") : `Ask the user to change the limits in ${OPTIONS}.`;
   return { deny: `Model Router: in this workflow's script, ${which}. ${change}` };
 }
@@ -5860,7 +5888,7 @@ async function startsSkill(hook, name) {
 var WEEK = 7 * 864e5;
 var ROUTE = "model-router:route";
 var AGENTS = ["general-purpose", "Explore", ...["scout", "implementer", "verifier", "architect", "reviewer"].map((name) => `model-router:${name}`)];
-var MODLESS = "Model Router runs from settings hooks here, since its mod isn't loaded: your organization may allow only its own mods, or your settings may give `verify_gate` a value other than true or false, such as one in quotes. Each agent's model and effort, your limits and the check before finishing work as usual. An agent outside your limits stops only at its first tool call there. The pane, the session check, the note about agents, and rules for workflow agents need the mod.";
+var MODLESS = "Model Router runs from settings hooks here, since its mod isn't loaded: your organization may allow only its own mods, or your settings may give `verify_gate` a value other than true or false, such as one in quotes. Each agent's model and effort, your limits and the check before finishing work as usual. An agent that runs outside your limits is stopped before its next tool call, after one request there. Only the mod holds every request. The pane, `/model-router`, the session check, the note about agents, and your rules for workflow agents need it too.";
 var UNKEPT = "Model Router can't write to its data folder, so it keeps no record of this session: a redo starts as any other agent, and nothing asks for a check before finishing.";
 var DELIVERED = /^\s*Another Claude session sent a message:\s*<(?:teammate|cross-session)-message/;
 var MACHINE = /^\s*<(?:task-notification|command-[\w-]+|bash-[\w-]+|local-command-[\w-]+|system-reminder|agent-message)(?![\w-])/;
@@ -6021,6 +6049,7 @@ var EVENTS = {
   skill: [onSkill, "PreToolUse"],
   step: [onStep, "PreToolUse"],
   stages: [beforeWorkflow, "PreToolUse"],
+  message: [beforeMessage, "PreToolUse"],
   answered: [afterAgent, "PostToolUse"],
   failed: [afterFailure, "PostToolUseFailure"],
   workflow: [afterWorkflow, "PostToolUse"],
