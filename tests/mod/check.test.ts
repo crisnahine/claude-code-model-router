@@ -93,13 +93,18 @@ test('words typed while a question stands go back into the prompt box, and into 
     const { did } = await open({ answers })
     assert.deepEqual([did.box, did.logged, did.ran], [words, [], []], answers.join())
   }
-  const { did: begun } = await open({ answers: ['the tests.'] }, ({ $, did }) => {
-    const { ask } = $.ui
-    $.ui.ask = async (...args: unknown[]) => { did.box = 'Fix '; return ask(...args) }
-  })
-  assert.equal(begun.box, 'Fix the tests.', 'the rest of a prompt whose beginning the box holds')
+  // In an app the box can hold words while the question stands.
+  for (const [held, isRead, box] of [['Fix ', true, 'Fix the tests.'], ['Fix\n', true, 'Fix\nthe tests.'], ['Fix', true, 'Fix the tests.'], ['Fix', false, 'Fix the tests.']] as const) {
+    const { did } = await open({ answers: ['the tests.'] }, ({ $, did }) => {
+      const { ask } = $.ui
+      if (!isRead) $.prompt.read = async () => { throw new Error('no box') }
+      $.ui.ask = async (...args: unknown[]) => { did.box = held; return ask(...args) }
+    })
+    assert.equal(did.box, box, JSON.stringify([held, isRead]))
+  }
   const refused = async () => ({ isFilled: false, refusal: 'no_composer', text: '', cursor: 0 })
-  for (const prompt of [{ fill: refused }, { fill: async () => { throw new Error('no box') } }, undefined]) {
+  const read = async () => ({ text: '', cursor: 0 })
+  for (const prompt of [{ read, fill: refused }, { read, fill: async () => { throw new Error('no box') } }, undefined]) {
     const { did } = await open({ answers: [words] }, ({ $ }) => { $.prompt = prompt })
     assert.deepEqual([did.asked.length, did.logged, did.ran], [1, [`Model Router's question took these words, so they were not sent: ${words}`], []])
   }

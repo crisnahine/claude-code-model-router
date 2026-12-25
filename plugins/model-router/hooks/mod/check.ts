@@ -91,10 +91,12 @@ async function isTyping($: EngineInterface): Promise<boolean> {
   }
 }
 
-/** Puts the prompt that a question took for its answer into the prompt box, after what that holds, or where no box takes it into the transcript. */
+/** Puts the prompt that a question took for its answer into the prompt box, after what that holds and a space, or where no box takes it into the
+ *  transcript. */
 async function handBack($: EngineInterface, text: string): Promise<void> {
   try {
-    if ((await $.prompt.fill({ text, mode: 'append' })).isFilled) return
+    const needsSpace = await $.prompt.read().then(box => /\S$/.test(box.text), () => true)
+    if ((await $.prompt.fill({ text: needsSpace ? ` ${text}` : text, mode: 'append' })).isFilled) return
   } catch {}
   $.ui.log(`Model Router's question took these words, so they were not sent: ${text}`)
 }
