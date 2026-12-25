@@ -74,6 +74,7 @@ The ones that matter most:
   - rest Sonnet for a day in your other projects, by a model list that sent two calls to your session's model
 - Your `unnamed` leaves an agent alone whose file the router can't find or read. A project's rule no longer takes away the effort that `unnamed` gives where it leaves the model as it was.
 - A project's settings no longer put an agent under your `min_tier` where `max_tier` names the same model.
+- Your own model lists can close every model from `min_tier` up. With the mod, the agent of a skill then runs on the strongest one they leave open, as other agents do. It stayed on its own weaker model.
 - Where mods are blocked, a project's `max_tier` no longer takes the place of a `min_tier` that you saved. Nor do its settings take an agent past your session's model where your rule names an exact version.
 - An agent's file is read in more of the forms that YAML has: a key in quotes, twice or with a blank before its colon, an anchor, and text or a list in brackets that goes on over several lines. Where the router still can't tell the model and no limit is set, the agent runs as in Claude Code, but for a project's file that may name a model above your session's.
 - A broken agent file no longer hides the model of a sound one. A plugin's agent whose file YAML can't take further in now runs on your session's model, as in Claude Code.

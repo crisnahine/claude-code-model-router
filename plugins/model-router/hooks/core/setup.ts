@@ -388,7 +388,7 @@ export class Setup {
    *  (`isNamed`) runs the parent's version whatever its pin says, and one in a variable, in a skill's file or in a `turn.step` answer goes by the pin (measured
    *  on 2.1.357). The person's own lists stand for their own settings alone. */
   private endsOf(name: string, lists: Lists, isNamed: boolean): Ends {
-    const { reg, isLimited, input: { ownPins } } = this
+    const { reg, near, isLimited, input: { ownPins, isAliasOnly, sessionModel } } = this
     const pins = lists === this.ownLists() ? ownPins : this.input.pins
     const [ends, own, text]: [Ends, string, string] = [new Map(), this.familyOf(name)!, bare(name)]
     if (!(reg.has(text) || reg.data.aliases.has(text) || text === 'default')) {
@@ -402,6 +402,10 @@ export class Setup {
       add(ends, lost, { by: 'the unset ANTHROPIC_DEFAULT_OPUS_MODEL' })
       return ends
     }
+    // Claude Code may run an alias on the conversation's own model where its family's name stands in that one, whatever a project's settings call so (measured on
+    // 2.1.358). An alias that the mod puts on a request goes by its usual version there.
+    const given = isLimited && isAliasOnly && lists !== this.ownLists() ? [near, sessionModel ?? ''].find(on => this.unrankable().has(bare(on)) && this.namesIn(on).includes(own)) : null
+    if (given) add(ends, reg.names, { by: this.unrankable().get(bare(given))!, to: given, isTheirs: true })
     const { ids, sent } = this.aliasOf(own, lists)
     const version = isNamed && !ids.length ? this.parents().get(own) ?? null : null
     const [set, variable] = [version ? '' : pins.get(own)?.trim() ?? '', variableOf(own)]

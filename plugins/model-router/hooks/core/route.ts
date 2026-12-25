@@ -63,14 +63,14 @@ const isOver = ({ facts, reg, settings }: Case, ran: string | null): boolean => 
 const isUnder = ({ reg, settings }: Case, ran: string | null): boolean => reg.stronger(settings.floor, ran)
 
 /** What to do about a call no name holds to the limits: the models a call can name instead, else what the user can change, which for a family that
- *  runs as a name nobody can rank (`unranked`) is `setting` itself. */
-function advice(call: Case, setting: string | null, isLow = false, unranked: string | null = null): string {
+ *  runs as a name nobody can rank is that setting itself (`rank`). */
+function advice(call: Case, setting: string | null, isLow = false, rank: string | null = null): string {
   const { facts, reg, settings } = call
   const others = facts.usable.filter(name => reg.trusted(name) && !facts.projectMoves.has(name)
     && ![isOver, isUnder].some(is => is(call, runsAs(reg, facts, name))))
   const change = isLow ? 'to change min_tier' : settings.cap ? 'to raise max_tier' : 'to set max_tier'
   return `${others.length ? `Call it again and name ${others.join(' or ')}, or ask` : 'Ask'} the user `
-    + (unranked && setting ? rankIt(unranked, setting) : `${setting ? `${setting === LIST ? ownToo(facts, LIST) : `to change ${setting}`}, or ` : ''}${change} in ${OPTIONS}.`)
+    + (rank ?? `${setting ? `${setting === LIST ? ownToo(facts, LIST) : `to change ${setting}`}, or ` : ''}${change} in ${OPTIONS}.`)
 }
 
 /** A name that a project's settings run past the cap or the session's bound, or under the floor, refuses the spawn: every limit up to here
@@ -93,8 +93,8 @@ function movedPast(out: Decision, call: Case): Decision {
   const past = lost ? isOver(call, to!) : isPast
   const setting = at?.movedBy.get(name!) ?? 'modelOverrides'
   if (at?.unranked.has(name!)) {
-    return denied(out, `${byTheirs(facts, setting)} runs ${from} on ${ranOn(at, name!)}, so nothing holds ${agentName(facts.agent)} to `
-      + `${past ? boundText(settings, facts.bound) : `${settings.floor}, the min_tier the user set`}, and it can't start on that. ${advice(call, setting, !past, from)}`)
+    return denied(out, `${byTheirs(facts, setting)} runs ${from} on ${ranOn(reg, at, name!)}, so nothing holds ${agentName(facts.agent)} to `
+      + `${past ? boundText(settings, facts.bound) : `${settings.floor}, the min_tier the user set`}, and it can't start on that. ${advice(call, setting, !past, rankIt(reg, from!, at.unranked.get(name!)!, setting))}`)
   }
   return denied(out, `${byTheirs(facts, setting)} ${setting === LIST ? 'may run' : 'runs'} ${from} on ${to}, ${past ? `past ${boundText(settings, facts.bound)}` : `under ${settings.floor}, the min_tier the user set`}, `
     + `so ${agentName(facts.agent)} can't start on it. ${advice(call, setting, !past)}`)

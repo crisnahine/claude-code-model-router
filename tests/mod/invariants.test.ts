@@ -146,7 +146,7 @@ test('without the mod, no call under a limit rests on a project\'s settings, whi
     // under `max_tier`", so with `max_tier` at the strongest and no min_tier it is inside, and nowhere else.
     const isIn = (name: string | null | undefined, low = floor): boolean => (reg.has(name) ? [name] : reg.names).every(one => !(cap && reg.stronger(one, cap)) && !(low && reg.stronger(low, one)))
     // min_tier alone is let go, and only where the person's own settings, with every project file left out, leave no model from it up. GUIDE.md, Organization allowlists:
-    // "Under `min_tier`, where every model from it up is closed, the strongest open one below it runs." A project's list never lets it go.
+    // "Under `min_tier`, where your own and managed lists close every model from it up, the strongest open one below it runs." A project's list never lets it go.
     if (isIn(runs) && !isIn(other, dropped.setup.isShort() ? null : floor)) broken.push({ n, goes, runs, other, cap, floor })
     // Nor past the session's bound, but where the person's own settings move the name. A session on an ID that an override moves runs on what it moves to.
     const { decision: { bound: most }, facts: { parent: main, projectMoves } } = loaded.routed

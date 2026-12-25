@@ -248,6 +248,19 @@ test('where a project moves the one model inside both limits, an agent under min
   assert.equal(held({ cap: 'opus', floor: 'opus', session: SONNET, ...by(FABLE), settings: { user: by(HAIKU), project: by(FABLE) } }, { model: SONNET }), null, 'nor where their own variable runs it below the limits')
 })
 
+test('where the user\'s own lists close every model from min_tier up, a request goes to the strongest open one below it, as a call does', () => {
+  const at = (model: string, project: object = {}, more: Case = {}) => goes({ floor: 'opus', session: FABLE, settings: { user: { availableModels: ['haiku', 'sonnet'] }, project }, ...more }, model)
+  assert.equal(at(HAIKU), 'sonnet')
+  assert.equal(at(HAIKU, { availableModels: ['claude-fable', 'claude-haiku', 'team-large'] }), 'sonnet', 'beside entries of a project\'s that nobody can read')
+  assert.equal(at(SONNET), null, 'the strongest itself goes on')
+  assert.equal(at(FABLE), null, 'and one from min_tier up')
+  assert.equal(at(HAIKU, {}, { cap: 'haiku' }), null, 'max_tier wins')
+  assert.equal(at(HAIKU, { modelOverrides: { [SONNET]: FABLE } }, { cap: 'opus', session: SONNET }), null, 'nor does it go to one that a project may move past max_tier')
+  // What it runs on may be weaker or stronger, and going down is no raise.
+  assert.equal(at('opus', { env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'opus' } }, { env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'opus' } }), null, 'one that a project\'s variable gives stays')
+  assert.equal(at('my-opus', { modelOverrides: { [OPUS]: 'my-opus' } }), 'stopped', 'and nobody can rank this one')
+})
+
 test('a model managed settings pinned stays, and one the user or a project pinned does not', () => {
   // Claude Code takes the workflow variable from no project, so one a project names too may still be the managed settings'.
   for (const [name, unread] of [['CLAUDE_CODE_SUBAGENT_MODEL', 'sonnet'], ['CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL', null]] as const) {

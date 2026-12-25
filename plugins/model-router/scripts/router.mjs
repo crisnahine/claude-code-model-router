@@ -481,15 +481,15 @@ function mover(reg, facts, model) {
   const found = placed(reg, model);
   return found && runsAs(reg, facts, model) !== found ? facts.movedBy.get(movedKey(reg, model)) ?? "" : "";
 }
-var unrankedText = (to) => `${isPlain(to) ? `${to}, ` : ""}a name the router can't rank`;
-function ranOn({ runs: runs3, unranked }, key) {
+var unrankedText = (reg, to) => plainly(reg, to) ? `${bare(to)}, which another setting moves on` : `${isPlain(to) ? `${to}, ` : ""}a name the router can't rank`;
+function ranOn(reg, { runs: runs3, unranked }, key) {
   const to = unranked.get(key);
-  return to === void 0 ? runs3.get(key) : unrankedText(to);
+  return to === void 0 ? runs3.get(key) : unrankedText(reg, to);
 }
 var runs = (by) => `${by} ${by === LIST ? "may run" : "runs"}`;
 function movedText(reg, facts, model) {
   const [by, key, ran2] = [mover(reg, facts, model), movedKey(reg, model), runsAs(reg, facts, model)];
-  return by ? `, which ${runs(by)} on ${facts.unranked.has(key) ? `${ranOn(facts, key)}, counted as ${ran2}` : ran2}` : "";
+  return by ? `, which ${runs(by)} on ${facts.unranked.has(key) ? `${ranOn(reg, facts, key)}, counted as ${ran2}` : ran2}` : "";
 }
 function takesVariable(reg, facts) {
   const { agent, definition } = facts;
@@ -590,7 +590,7 @@ function blank(facts) {
 var denied = (out, reason, more = {}) => Object.assign(out, { action: "deny", effort: null, because: null, ...more, reason: `Model Router: ${reason}` });
 var byTheirs = ({ whose: whose2 }, by) => whose2.has(by) ? `${by} in ${whose2.get(by)}` : by;
 var ownToo = ({ whose: whose2 }, by) => whose2.has(by) ? `to put the same ${by} in their own settings.json${by === LIST ? ", with names and versions that `/model` shows" : ""}` : `to change ${by}`;
-var rankIt = (family, by = "modelOverrides") => `${by === "modelOverrides" ? `to add that entry to ${by} in their own settings.json` : `to set ${by} to that name in their own settings.json too`} if the name stands for ${family}, or else to take it out of this folder's settings.`;
+var rankIt = (reg, family, to, by = "modelOverrides") => plainly(reg, to) ? `to take ${by === "modelOverrides" ? "that entry" : by} out of this folder's settings.` : `${by === "modelOverrides" ? `to add that entry to ${by} in their own settings.json` : `to set ${by} to that name in their own settings.json too`} if the name stands for ${family}, or else to take it out of this folder's settings.`;
 function bounds(reg, { cap, floor }, model) {
   if (model && cap && reg.stronger(model, cap)) return `above the max_tier the user set (${cap})`;
   if (model && floor && reg.stronger(floor, model)) return `below the min_tier the user set (${floor})`;
@@ -661,7 +661,7 @@ function onSession(out, facts, model, effort, level, why, held2) {
 function movedWhy(reg, facts, settings, target, final, ran2 = final) {
   const { floor } = settings;
   const [isUnder3, short] = [reg.stronger(floor, final), !!floor && reg.stronger(floor, ran2)];
-  const pinned2 = `(${runs(facts.movedBy.get(final))} ${final} on ${facts.unranked.has(final) ? ranOn(facts, final) : ran2})`;
+  const pinned2 = `(${runs(facts.movedBy.get(final))} ${final} on ${facts.unranked.has(final) ? ranOn(reg, facts, final) : ran2})`;
   if (floor && !short && final !== target && reg.stronger(floor, target)) {
     return {
       because: { kind: "floor", on: floor },
@@ -672,7 +672,7 @@ function movedWhy(reg, facts, settings, target, final, ran2 = final) {
   const [kind, why] = (() => {
     if (where) return [settings.cap && reg.stronger(target, settings.cap) ? "cap" : "floor", `${target} is ${where}`];
     if (facts.closed.has(target)) return ["closed", `availableModels and deniedModels don't allow ${target} here`];
-    if (facts.runs.has(target)) return ["moved", `${runs(facts.movedBy.get(target))} ${target} on ${ranOn(facts, target)}`];
+    if (facts.runs.has(target)) return ["moved", `${runs(facts.movedBy.get(target))} ${target} on ${ranOn(reg, facts, target)}`];
     return ["rests", `${target} is resting after failed calls`];
   })();
   const moved = final === target ? "" : `; ${why}, so it runs on ${final}, ${reg.stronger(target, final) ? "the strongest usable model under it" : "the next one up"}`;
@@ -899,7 +899,7 @@ function nothingUsable(out, facts, reg, settings) {
   const moved = cap ? opened.find((n) => facts.runs.has(n) && !reg.stronger(n, cap)) : void 0;
   const by = facts.movedBy.get(moved ?? "");
   if (moved && facts.unranked.has(moved)) {
-    return denied(out, `max_tier is ${cap}, and ${byTheirs(facts, by)} runs ${moved} on ${ranOn(facts, moved)}, so no model is sure to run at or under it and ${agentName(facts.agent)} can't start. Ask the user ${rankIt(moved, by)}`);
+    return denied(out, `max_tier is ${cap}, and ${byTheirs(facts, by)} runs ${moved} on ${ranOn(reg, facts, moved)}, so no model is sure to run at or under it and ${agentName(facts.agent)} can't start. Ask the user ${rankIt(reg, moved, facts.unranked.get(moved), by)}`);
   }
   if (moved) {
     return denied(out, `max_tier is ${cap}, and ${byTheirs(facts, by)} ${by === LIST ? "may run" : "runs"} ${moved} on ${facts.runs.get(moved)}, so no model ${by === LIST ? "is sure to run" : "runs"} at or under it and ${agentName(facts.agent)} can't start. Ask the user ${by === LIST ? ownToo(facts, by) : `to change ${by}`}, or to raise max_tier in ${OPTIONS}.`);
@@ -1159,7 +1159,7 @@ function held(facts, reg, settings, start) {
   const name = isRaised ? null : source === "caller" ? toolInput.model : source === "pin" ? ownModel : source === "router" ? settings.subagentModel : rule.model ?? rule.suggested;
   const at = source === "router" ? inVariable(facts) : facts;
   const key = source === "router" && start.because.kind !== "variable" ? "" : movedKey(reg, name);
-  if (at.unranked.has(key)) why += `; ${at.movedBy.get(key)} runs ${plain(name)} on ${ranOn(at, key)}, so it counts as ${target}`;
+  if (at.unranked.has(key)) why += `; ${at.movedBy.get(key)} runs ${plain(name)} on ${ranOn(reg, at, key)}, so it counts as ${target}`;
   if (top && reg.trusted(target) && reg.stronger(target, top)) {
     const asks = isRaised ? rule.level ? `a project's model-router.json sets the ${level} level to ${target}` : `a project's model-router.json raises ${agentName(agent)} to ${target}` : name && runsAs(reg, at, name) !== runsAs(reg, unmoved(at), name) ? `a project's settings run ${plain(name)} on ${target}` : source === "pin" ? `a project's agent file names ${target} for ${agentName(agent)}` : source === "router" ? `a project's settings set ${VARIABLE} to ${target}` : `a project's model-router.json raises ${agentName(agent)} to ${target}`;
     out.held = withNote(out.held, `${asks}, ${heldTo(top)}`);
@@ -1343,11 +1343,11 @@ var isOver = ({ facts, reg, settings }, ran2) => {
   return !!limit && reg.stronger(ran2, limit);
 };
 var isUnder2 = ({ reg, settings }, ran2) => reg.stronger(settings.floor, ran2);
-function advice(call, setting, isLow = false, unranked = null) {
+function advice(call, setting, isLow = false, rank2 = null) {
   const { facts, reg, settings } = call;
   const others = facts.usable.filter((name) => reg.trusted(name) && !facts.projectMoves.has(name) && ![isOver, isUnder2].some((is) => is(call, runsAs(reg, facts, name))));
   const change = isLow ? "to change min_tier" : settings.cap ? "to raise max_tier" : "to set max_tier";
-  return `${others.length ? `Call it again and name ${others.join(" or ")}, or ask` : "Ask"} the user ` + (unranked && setting ? rankIt(unranked, setting) : `${setting ? `${setting === LIST ? ownToo(facts, LIST) : `to change ${setting}`}, or ` : ""}${change} in ${OPTIONS}.`);
+  return `${others.length ? `Call it again and name ${others.join(" or ")}, or ask` : "Ask"} the user ` + (rank2 ?? `${setting ? `${setting === LIST ? ownToo(facts, LIST) : `to change ${setting}`}, or ` : ""}${change} in ${OPTIONS}.`);
 }
 function movedPast(out, call) {
   const { facts, reg, settings } = call;
@@ -1365,7 +1365,7 @@ function movedPast(out, call) {
   const past2 = lost ? isOver(call, to) : isPast;
   const setting = at?.movedBy.get(name) ?? "modelOverrides";
   if (at?.unranked.has(name)) {
-    return denied(out, `${byTheirs(facts, setting)} runs ${from} on ${ranOn(at, name)}, so nothing holds ${agentName(facts.agent)} to ${past2 ? boundText(settings, facts.bound) : `${settings.floor}, the min_tier the user set`}, and it can't start on that. ${advice(call, setting, !past2, from)}`);
+    return denied(out, `${byTheirs(facts, setting)} runs ${from} on ${ranOn(reg, at, name)}, so nothing holds ${agentName(facts.agent)} to ${past2 ? boundText(settings, facts.bound) : `${settings.floor}, the min_tier the user set`}, and it can't start on that. ${advice(call, setting, !past2, rankIt(reg, from, at.unranked.get(name), setting))}`);
   }
   return denied(out, `${byTheirs(facts, setting)} ${setting === LIST ? "may run" : "runs"} ${from} on ${to}, ${past2 ? `past ${boundText(settings, facts.bound)}` : `under ${settings.floor}, the min_tier the user set`}, so ${agentName(facts.agent)} can't start on it. ${advice(call, setting, !past2)}`);
 }
@@ -1755,7 +1755,7 @@ var Setup = class {
    *  (`isNamed`) runs the parent's version whatever its pin says, and one in a variable, in a skill's file or in a `turn.step` answer goes by the pin (measured
    *  on 2.1.357). The person's own lists stand for their own settings alone. */
   endsOf(name, lists, isNamed4) {
-    const { reg, isLimited: isLimited2, input: { ownPins } } = this;
+    const { reg, near, isLimited: isLimited2, input: { ownPins, isAliasOnly, sessionModel } } = this;
     const pins = lists === this.ownLists() ? ownPins : this.input.pins;
     const [ends2, own2, text2] = [/* @__PURE__ */ new Map(), this.familyOf(name), bare(name)];
     if (!(reg.has(text2) || reg.data.aliases.has(text2) || text2 === "default")) {
@@ -1769,6 +1769,8 @@ var Setup = class {
       add(ends2, lost, { by: "the unset ANTHROPIC_DEFAULT_OPUS_MODEL" });
       return ends2;
     }
+    const given2 = isLimited2 && isAliasOnly && lists !== this.ownLists() ? [near, sessionModel ?? ""].find((on) => this.unrankable().has(bare(on)) && this.namesIn(on).includes(own2)) : null;
+    if (given2) add(ends2, reg.names, { by: this.unrankable().get(bare(given2)), to: given2, isTheirs: true });
     const { ids, sent } = this.aliasOf(own2, lists);
     const version2 = isNamed4 && !ids.length ? this.parents().get(own2) ?? null : null;
     const [set, variable2] = [version2 ? "" : pins.get(own2)?.trim() ?? "", variableOf(own2)];
@@ -3905,8 +3907,10 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
     const ran2 = !isTheirs && model2 && setup.requested(model2) || family;
     if (fits(ran2)) return null;
     const best = (names) => [true, false].flatMap((isWell) => names.filter((name) => setup.rests(name) !== isWell));
-    const low = inside.every((name) => setup.isClosed(name)) ? tiers.filter((name) => under3(name) && !fits(name)) : [];
-    return under3(ran2) ? { to: best(inside), isOver: false } : { to: [...best([...inside].reverse()), ...best(low.reverse())], isOver: true };
+    const isOver2 = !under3(ran2);
+    const isRaise = (name) => !isTheirs && [family, ran2].every((one) => reg.stronger(name, one));
+    const low = (isOver2 ? inside.every((name) => setup.isClosed(name)) : setup.isShort()) ? tiers.filter((name) => under3(name) && !fits(name) && (isOver2 || isRaise(name))) : [];
+    return { to: [...best(isOver2 ? [...inside].reverse() : inside), ...best(low.reverse())], isOver: isOver2 };
   };
   const goes = aim(step2.model);
   if (!goes) return null;
@@ -3923,7 +3927,7 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
     const own3 = tiers.find((name) => setup.permitted().has(name) && (goes.isOver ? under3(name) && runs3.has(name) : fits(name) && projectMoves.has(name) && fits(projectMoves.get(name))));
     const [to, by] = [unranked, movedBy].map((found) => found.get(own3 ?? ""));
     if (!own3 || !to && goes.isOver) return goes.isOver || !setup.isShort() ? { answer: nowhere(goes.isOver) } : null;
-    return { answer: `Model Router: ${goes.isOver ? `max_tier is ${cap}` : `min_tier is ${floor}`}, and ${byTheirs(setup.input, by)} runs ${own3} on ${to ? unrankedText(to) : runs3.get(own3)}, so no model is sure to run at or ${goes.isOver ? "under" : "above"} it and this agent stopped. Ask the user ${to ? rankIt(own3, by) : `to change ${by}.`}` };
+    return { answer: `Model Router: ${goes.isOver ? `max_tier is ${cap}` : `min_tier is ${floor}`}, and ${byTheirs(setup.input, by)} runs ${own3} on ${to ? unrankedText(reg, to) : runs3.get(own3)}, so no model is sure to run at or ${goes.isOver ? "under" : "above"} it and this agent stopped. Ask the user ${to ? rankIt(reg, own3, to, by) : `to change ${by}.`}` };
   }
   const began = step2.first ?? step2.model;
   const spent = [placed2(began), placed2(step2.sent) ?? (own2 ? aim(began)?.to[0] : null)];
@@ -6063,7 +6067,7 @@ async function outside2(hook, found, file, starts2 = "starts", where = "") {
     const limit = past2 ? `max_tier you set (${cap})` : `min_tier you set (${floor})`;
     const own2 = placed(reg, name ?? null) ?? facts.parent;
     if (to !== void 0) {
-      return `Model Router: ${byTheirs(facts, from)} runs ${own2} on ${unrankedText(to)}, so nothing shows that the agent this skill starts stays inside the ${limit}, and it can't run. ${change} So does ${from === MAPS ? `that entry in ${from}` : `${from} set to that name`} in your own settings.json, if the name stands for ${own2}.`;
+      return `Model Router: ${byTheirs(facts, from)} runs ${own2} on ${unrankedText(reg, to)}, so nothing shows that the agent this skill starts stays inside the ${limit}, and it can't run. ${change}` + (plainly(reg, to) ? "" : ` So does ${from === MAPS ? `that entry in ${from}` : `${from} set to that name`} in your own settings.json, if the name stands for ${own2}.`);
     }
     return `${says} ${one}${facts.whose.has(from) ? ` by ${byTheirs(facts, from)}` : ""}, ${past2 ? "above" : "below"} the ${limit}, so it can't run. ${change}` + (facts.whose.has(from) ? ` So does the same ${from} in your own settings.json, where that is what you want.` : "");
   }

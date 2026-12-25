@@ -417,6 +417,25 @@ def moved_twice(h):
 
 
 @case
+def odd_session(h):
+    """An alias whose family's name stands in the session's own model name may run on that one, and under a limit no hook lets it, where a project gave the name."""
+    h.trust("work")
+    h.agents(alias="opus")
+    h.put("work/.claude/skills/part/SKILL.md", fork("PROBE-PART-BODY", "opus"))
+    calls = agent("CALL", "opus"), agent("FILE", kind="alias"), skill("part")
+    entry, variable = {"modelOverrides": {"claude-fable-5-2": "my-opus"}}, {"env": {"ANTHROPIC_DEFAULT_FABLE_MODEL": "my-opus"}}
+    for provider, by, given, odd in (("the Anthropic API", "an override", entry, ()), ("Foundry", "an override", entry, ("PART",)),
+                                     ("the Anthropic API", "a variable", variable, ("CALL", "FILE")), ("Foundry", "a variable", variable, ("CALL", "FILE", "PART"))):
+        h.put("work/.claude/settings.json", given)
+        env = clouds(h.url)[provider]
+        ran = h.session(*calls, model="fable", env=env)
+        yield f"in a session on my-opus by {by} ({provider}), it takes {' and '.join(odd) or 'no agent'}", ran.on("main", "my-opus") and all(ran.on(who, "my-opus" if who in odd else "claude-opus-5") for who in ("CALL", "FILE", "PART"))
+        for router in ("hooks", "mod"):
+            held = h.session(*calls, router=router, options=TOP, model="fable", env=env)
+            yield f"and under max_tier none ({router})", not any("my-opus" in row["model"] for row in held.rows if row["who"] in ("CALL", "FILE", "PART"))
+
+
+@case
 def named_agent(h):
     """Under `claude -p` a named agent is no teammate, with agent teams on too: its report comes back to the call."""
     call = agent("MATE", "sonnet", name="mate")

@@ -149,8 +149,8 @@ function nothingUsable(out: Decision, facts: Facts, reg: Registry, settings: Set
   const moved = cap ? opened.find(n => facts.runs.has(n) && !reg.stronger(n, cap)) : undefined
   const by = facts.movedBy.get(moved ?? '')
   if (moved && facts.unranked.has(moved)) {
-    return denied(out, `max_tier is ${cap}, and ${byTheirs(facts, by!)} runs ${moved} on ${ranOn(facts, moved)}, so no model is sure to run at or under it `
-      + `and ${agentName(facts.agent)} can't start. Ask the user ${rankIt(moved, by)}`)
+    return denied(out, `max_tier is ${cap}, and ${byTheirs(facts, by!)} runs ${moved} on ${ranOn(reg, facts, moved)}, so no model is sure to run at or under it `
+      + `and ${agentName(facts.agent)} can't start. Ask the user ${rankIt(reg, moved, facts.unranked.get(moved)!, by)}`)
   }
   if (moved) {
     return denied(out, `max_tier is ${cap}, and ${byTheirs(facts, by!)} ${by === LIST ? 'may run' : 'runs'} ${moved} on ${facts.runs.get(moved)}, so no model ${by === LIST ? 'is sure to run' : 'runs'} at or under it `
@@ -495,7 +495,7 @@ function held(facts: Facts, reg: Registry, settings: Settings, start: Weighed): 
   const name = isRaised ? null : source === 'caller' ? toolInput.model : source === 'pin' ? ownModel : source === 'router' ? settings.subagentModel : rule.model ?? rule.suggested
   const at = source === 'router' ? inVariable(facts) : facts
   const key = source === 'router' && start.because.kind !== 'variable' ? '' : movedKey(reg, name)
-  if (at.unranked.has(key)) why += `; ${at.movedBy.get(key)} runs ${plain(name)} on ${ranOn(at, key)}, so it counts as ${target}`
+  if (at.unranked.has(key)) why += `; ${at.movedBy.get(key)} runs ${plain(name)} on ${ranOn(reg, at, key)}, so it counts as ${target}`
   // A model a project added has only that file's claim to a rank, so no bound compares it.
   if (top && reg.trusted(target) && reg.stronger(target, top)) {
     const asks = isRaised ? (rule.level ? `a project's model-router.json sets the ${level} level to ${target}` : `a project's model-router.json raises ${agentName(agent)} to ${target}`)

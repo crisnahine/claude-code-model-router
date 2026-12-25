@@ -1,5 +1,6 @@
 // Holding a call to the user's limits, and the words for a call that can't be held.
 import { mover, movedKey, movedText, placed, ranOn, replaced, runs, runsAs, takenOver, unmoved } from './claude'
+import { plainly } from './ids'
 import type { Level } from './levels'
 import { above, capped, isEffort } from './levels'
 import { LIST } from './lists'
@@ -30,9 +31,10 @@ export const byTheirs = ({ whose }: Pick<Facts, 'whose'>, by: string): string =>
 export const ownToo = ({ whose }: Pick<Facts, 'whose'>, by: string): string =>
   whose.has(by) ? `to put the same ${by} in their own settings.json${by === LIST ? ', with names and versions that `/model` shows' : ''}` : `to change ${by}`
 
-/** What the person can do about a name nobody can rank that a project runs `family` on by the setting `by`. */
-export const rankIt = (family: string, by = 'modelOverrides'): string =>
-  `${by === 'modelOverrides' ? `to add that entry to ${by} in their own settings.json` : `to set ${by} to that name in their own settings.json too`} if the name stands for ${family}, or else to take it out of this folder's settings.`
+/** What the person can do where a project runs `family` on the name `to` by the setting `by`, and nobody can tell its model. */
+export const rankIt = (reg: Registry, family: string, to: string, by = 'modelOverrides'): string => plainly(reg, to)
+  ? `to take ${by === 'modelOverrides' ? 'that entry' : by} out of this folder's settings.`
+  : `${by === 'modelOverrides' ? `to add that entry to ${by} in their own settings.json` : `to set ${by} to that name in their own settings.json too`} if the name stands for ${family}, or else to take it out of this folder's settings.`
 
 /** Where `model` stands outside the user's cap or floor, as a clause; '' inside both. */
 export function bounds(reg: Registry, { cap, floor }: Settings, model: string | null): string {
@@ -143,7 +145,7 @@ export function onSession(out: Decision, facts: Facts, model: string, effort: st
 export function movedWhy(reg: Registry, facts: Facts, settings: Settings, target: string, final: string, ran = final): { why: string; because: Because | null } {
   const { floor } = settings
   const [isUnder, short] = [reg.stronger(floor, final), !!floor && reg.stronger(floor, ran)]
-  const pinned = `(${runs(facts.movedBy.get(final))} ${final} on ${facts.unranked.has(final) ? ranOn(facts, final) : ran})`
+  const pinned = `(${runs(facts.movedBy.get(final))} ${final} on ${facts.unranked.has(final) ? ranOn(reg, facts, final) : ran})`
   if (floor && !short && final !== target && reg.stronger(floor, target)) {
     return { because: { kind: 'floor', on: floor },
       why: final === floor ? `; raised to the floor the user set (${floor})` : `; raised to ${final} for the floor the user set (${floor})${isUnder ? ` ${pinned}` : ''}` }
@@ -152,7 +154,7 @@ export function movedWhy(reg: Registry, facts: Facts, settings: Settings, target
   const [kind, why] = ((): [Because['kind'], string] => {
     if (where) return [settings.cap && reg.stronger(target, settings.cap) ? 'cap' : 'floor', `${target} is ${where}`]
     if (facts.closed.has(target)) return ['closed', `availableModels and deniedModels don't allow ${target} here`]
-    if (facts.runs.has(target)) return ['moved', `${runs(facts.movedBy.get(target))} ${target} on ${ranOn(facts, target)}`]
+    if (facts.runs.has(target)) return ['moved', `${runs(facts.movedBy.get(target))} ${target} on ${ranOn(reg, facts, target)}`]
     return ['rests', `${target} is resting after failed calls`]
   })()
   const moved = final === target ? '' : `; ${why}, so it runs on ${final}, ${reg.stronger(target, final) ? 'the strongest usable model under it' : 'the next one up'}`

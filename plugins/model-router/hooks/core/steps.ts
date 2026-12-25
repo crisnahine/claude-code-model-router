@@ -58,9 +58,12 @@ export function holdStep(setup: Setup, { layers, theirs, around }: Pick<World, '
     if (fits(ran)) return null
     // One that rests after failed calls comes after the others.
     const best = (names: string[]): string[] => [true, false].flatMap(isWell => names.filter(name => setup.rests(name) !== isWell))
-    // Over the cap, the tiers under the floor come last, and only where the lists surely close each one inside.
-    const low = inside.every(name => setup.isClosed(name)) ? tiers.filter(name => under(name) && !fits(name)) : []
-    return under(ran) ? { to: best(inside), isOver: false } : { to: [...best([...inside].reverse()), ...best(low.reverse())], isOver: true }
+    // The tiers under the floor come last, strongest first: over the cap only where the lists surely close each one inside, and else only
+    // where the user's own settings leave none from the floor up, and to raise what is weaker by its name and by what it runs.
+    const isOver = !under(ran)
+    const isRaise = (name: string): boolean => !isTheirs && [family, ran].every(one => reg.stronger(name, one))
+    const low = (isOver ? inside.every(name => setup.isClosed(name)) : setup.isShort()) ? tiers.filter(name => under(name) && !fits(name) && (isOver || isRaise(name))) : []
+    return { to: [...best(isOver ? [...inside].reverse() : inside), ...best(low.reverse())], isOver }
   }
   const goes = aim(step.model)
   if (!goes) return null
@@ -78,8 +81,8 @@ export function holdStep(setup: Setup, { layers, theirs, around }: Pick<World, '
     const own = tiers.find(name => setup.permitted().has(name) && (goes.isOver ? under(name) && runs.has(name) : fits(name) && projectMoves.has(name) && fits(projectMoves.get(name)!)))
     const [to, by] = [unranked, movedBy].map(found => found.get(own ?? ''))
     if (!own || (!to && goes.isOver)) return goes.isOver || !setup.isShort() ? { answer: nowhere(goes.isOver) } : null
-    return { answer: `Model Router: ${goes.isOver ? `max_tier is ${cap}` : `min_tier is ${floor}`}, and ${byTheirs(setup.input, by!)} runs ${own} on ${to ? unrankedText(to) : runs.get(own)}, `
-      + `so no model is sure to run at or ${goes.isOver ? 'under' : 'above'} it and this agent stopped. Ask the user ${to ? rankIt(own, by) : `to change ${by}.`}` }
+    return { answer: `Model Router: ${goes.isOver ? `max_tier is ${cap}` : `min_tier is ${floor}`}, and ${byTheirs(setup.input, by!)} runs ${own} on ${to ? unrankedText(reg, to) : runs.get(own)}, `
+      + `so no model is sure to run at or ${goes.isOver ? 'under' : 'above'} it and this agent stopped. Ask the user ${to ? rankIt(reg, own, to, by) : `to change ${by}.`}` }
   }
   // Claude Code forgets a rewrite, so each request comes back on its own model. One moved off the agent's first model, or sent again,
   // means that what was sent before didn't answer: it takes a model of the chain that is inside the limits, or none.

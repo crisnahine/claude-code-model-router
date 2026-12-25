@@ -227,6 +227,9 @@ const FAULTS: Fault[] = [
     user: { availableModels: ['claude'], modelOverrides: { 'claude-sonnet-5-6': `${ARN}sonnet`, 'claude-opus-5-6': `${ARN}opus` } } }, call: { haiku: /^sonnet$/, 'as it is': /^sonnet$/ }, skill: { haiku: REFUSED, 'as it is': REFUSED, opus: /^starts$/ } },
   { of: 'an own entry that opens an alias by a project\'s override', at: { provider: 'bedrock', limits: { max_tier: 'sonnet' }, session: 'us.anthropic.claude-sonnet-5-6', user: { availableModels: ['claude-opus', 'us.anthropic.claude-sonnet'] },
     project: { modelOverrides: { 'claude-opus-5-6': `${ARN}abc` } } }, call: { opus: /^sonnet$/ }, skill: { opus: REFUSED, sonnet: /^starts$/ } },
+  ...([['override', 'foundry', { modelOverrides: { 'claude-fable-5-2': 'my-opus' } }], ['variable', 'anthropic', { env: { ANTHROPIC_DEFAULT_FABLE_MODEL: 'my-opus' } }], ['override to Opus\'s own name', 'foundry', { modelOverrides: { 'claude-fable-5-2': 'claude-opus' } }]] as const)
+    .map(([by, provider, project]): Fault => ({ of: `a family's name in the odd one that a project's ${by} gives the session`, at: { provider, limits: { max_tier: 'opus' }, session: Object.values(Object.values(project)[0]!)[0] as string, project },
+      call: { opus: /^(haiku|sonnet)$|^refused/, fable: /^(haiku|sonnet)$|^refused/, 'as it is': /^(haiku|sonnet)$|^refused/, sonnet: /^sonnet$/ }, skill: { opus: REFUSED, 'as it is': REFUSED, sonnet: /^starts$/ }, path: 'hooks' })),
   { of: 'a skill\'s alias in a session on another version', at: { limits: { max_tier: 'sonnet' }, session: 'claude-sonnet-5-5', project: { modelOverrides: { 'claude-sonnet-5-6': 'opus' } } }, skill: { sonnet: REFUSED } },
 ]
 
@@ -282,6 +285,25 @@ test('what the text of a refusal tells the person to do lets the agent start: th
     assert.match(alone, REFUSED)
     assert.match(alone, 'availableModels' in theirs ? /put the same availableModels in their own settings\.json/ : /add that entry to modelOverrides in their own settings\.json/)
     assert.doesNotMatch(both, REFUSED, JSON.stringify(theirs))
+  }
+})
+
+test('where a project\'s override gives the session itself a name nobody can rank, a refusal names that override', async () => {
+  const at: Machine = { limits: { max_tier: 'sonnet' }, session: 'team-large', user: { availableModels: ['haiku'] }, project: { modelOverrides: { 'claude-haiku-5-5': 'team-large' }, availableModels: ['sonnet'] } }
+  for (const model of [undefined, 'haiku', 'sonnet']) assert.match(await hooks(at).call(model), /^refused: Model Router: modelOverrides in this folder's/)
+})
+
+test('where one setting of a project\'s moves on what another gives, a refusal says so, and tells the person to take it out', async () => {
+  const [to, limits, session] = ['claude-sonnet-5-6', { min_tier: 'opus', max_tier: 'opus' }, 'claude-opus-5-6']
+  const chain: Machine = { limits, session, project: { modelOverrides: { 'claude-opus-5-6': to, [to]: 'claude-haiku-5-5' } } }
+  const variable: Machine = { limits, session: 'claude-fable-5-2', project: { env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'sonnet', ANTHROPIC_DEFAULT_SONNET_MODEL: 'haiku' } } }
+  for (const [at, name, out] of [[chain, to, 'that entry'], [variable, 'sonnet', 'ANTHROPIC_DEFAULT_OPUS_MODEL']] as const) {
+    const [skill, ...others] = [await hooks(at).skill('opus'), mod(at).call('opus'), mod(at).request('claude-haiku-5-5'), await hooks(at).call('opus')]
+    for (const one of [skill, ...others]) {
+      assert.ok(one.includes(`runs opus on ${name}, which another setting moves on, so`), one)
+      assert.doesNotMatch(one, /can't rank|stands for/, one)
+    }
+    for (const one of others) assert.ok(one.endsWith(`Ask the user to take ${out} out of this folder's settings.`), one)
   }
 })
 

@@ -8,6 +8,7 @@ import type { Skill } from '../hooks/core/agents'
 import { routeCall } from '../hooks/core/call'
 import type { Call } from '../hooks/core/call'
 import { blind, placed, SESSION, surelyDecided, unrankedText } from '../hooks/core/claude'
+import { plainly } from '../hooks/core/ids'
 import { isEffort } from '../hooks/core/levels'
 import { byTheirs } from '../hooks/core/limits'
 import { MAPS } from '../hooks/core/lists'
@@ -359,8 +360,8 @@ async function outside(hook: Hook, found: Look, file: File, starts = 'starts', w
     const limit = past ? `max_tier you set (${cap})` : `min_tier you set (${floor})`
     const own = placed(reg, name ?? null) ?? facts.parent
     if (to !== undefined) {
-      return `Model Router: ${byTheirs(facts, from)} runs ${own} on ${unrankedText(to)}, so nothing shows that the agent this skill starts stays inside the ${limit}, and it can't run. `
-        + `${change} So does ${from === MAPS ? `that entry in ${from}` : `${from} set to that name`} in your own settings.json, if the name stands for ${own}.`
+      return `Model Router: ${byTheirs(facts, from)} runs ${own} on ${unrankedText(reg, to)}, so nothing shows that the agent this skill starts stays inside the ${limit}, and it can't run. ${change}`
+        + (plainly(reg, to) ? '' : ` So does ${from === MAPS ? `that entry in ${from}` : `${from} set to that name`} in your own settings.json, if the name stands for ${own}.`)
     }
     return `${says} ${one}${facts.whose.has(from) ? ` by ${byTheirs(facts, from)}` : ''}, ${past ? 'above' : 'below'} the ${limit}, so it can't run. ${change}`
       + (facts.whose.has(from) ? ` So does the same ${from} in your own settings.json, where that is what you want.` : '')
