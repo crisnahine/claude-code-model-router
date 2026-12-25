@@ -67,7 +67,7 @@
     "agent_effort": {
       "type": "string",
       "title": "Agent effort",
-      "description": "The most effort an agent takes over from your session, or from the level you saved for its model, when nobody chose one for it. high: in a session at xhigh or max, an agent runs at high. On published tests of Opus 5.6, xhigh solves little more than high and costs much more. Opus 5.5 and Fable gain more from xhigh, so for them consider session. medium: it runs at medium, and on Fable at high. session: it runs at the session's own level. Where mods run, none of them raises an effort. One you ask for, or one that a skill, the agent's file or a variable sets, holds with each. Forks and the agent of a skill with context: fork keep theirs.",
+      "description": "The most effort an agent takes over from your session, or from the level you saved for its model, when nobody chose one for it. high: in a session at xhigh or max, an agent runs at high. On published tests of Opus 5.6, xhigh solves little more than high and costs much more. Opus 5.5 and Fable gain more from xhigh, so for them consider session. medium: it runs at medium, and at high on Fable or a model Model Router can't place. session: it runs at the session's own level. Where mods run, none of them raises an effort. One you ask for, or one that a skill, the agent's file or a variable sets, holds with each. These keep theirs: workflow stages, teammates, forks, the agent of a skill with context: fork, one your rule leaves alone, and one whose file can't be read.",
       "default": "high",
       "options": [
         "high",

@@ -12,11 +12,13 @@ That is for a terminal or VS Code. The [guide](https://github.com/crisnahine/cla
 
 **What you set.** In `/config`, or [where VS Code and the desktop app keep it](https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#configuration), with the default in brackets: `routing_mode` (`auto`), `max_tier` (`none`), `min_tier` (`none`), `agent_effort` (`high`), `verify_gate` (`true`), `session_check` (`off`), `delegation` (`off`) and `session_family` (`none`). With `delegation` at `on`, Claude is told once, on long work, what agents are good for.
 
-**What you type.** `/model-router` shows how routing stands, and `/model-router help` lists the rest: on and off, the pane, usage, models and a dry run of one call. `/model-router:route` asks Claude which model fits a task.
+**What you type.** `/model-router` shows how routing stands, and `/model-router help` lists the rest: on and off, the pane, usage, models, a dry run of one call, your policy and the session check. `/model-router:route` asks Claude which model fits a task.
 
-**What it runs.** The mod in `hooks/router.ts`, inside Claude Code. The settings hooks in `hooks/hooks.json` start `sh`, and end at once where the mod runs. Where it doesn't, they start `scripts/router.mjs` with Node.js, or `scripts/guard.sh` without it. With `session_check` at `ask`, a new session on a weak setup brings a question, and when you pick a setup there, the mod runs Claude Code's `/model` and `/effort`. It writes one option, `session_check`, when you ask it to.
+**What it adds.** Five agents: `model-router:scout` and `model-router:verifier` on Haiku, `model-router:implementer` on Sonnet, and `model-router:architect` and `model-router:reviewer` on Opus. Claude reads their descriptions in each session, and the guide for choosing a model.
 
-**What it keeps.** Counts, models, token and cost figures, the names of changed files, and each agent call's short description, which a redo is found by. No prompt and no brief. It opens no network connection of its own.
+**What it runs.** The mod in `hooks/router.ts`, inside Claude Code. The settings hooks in `hooks/hooks.json` start `sh`. Where the mod runs, they end at once, but for the one at a session's start: it comes before the mod is up, and notes the session where Node.js is there. Where the mod doesn't run, they start `scripts/router.mjs` with Node.js, or `scripts/guard.sh` without it. With `session_check` at `ask`, a new session on a weak setup brings a question, and when you pick a setup there, the mod runs Claude Code's `/model` and `/effort`. It writes one option, `session_check`, when you ask it to.
+
+**What it keeps.** Counts, models, token and cost figures, the names of changed files, and each agent call's short description, which a redo is found by. No prompt and no brief. It opens no network connection of its own. [SECURITY.md](https://github.com/crisnahine/claude-code-model-router/blob/main/docs/SECURITY.md) lists each file it writes and each program it starts.
 
 `evals/` holds the cases that `claude plugin eval` runs, and `tsconfig.json` is for an editor. `classic/` is the source of `scripts/router.mjs`. None of them runs in a session.
 

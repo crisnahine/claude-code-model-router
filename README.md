@@ -39,8 +39,9 @@ An agent is a helper Claude starts for a part of the work: a subagent, a teammat
 - **Claude picks, by a short guide.** The plugin adds the guide to the tool Claude starts agents with. Haiku finds single things and runs checks. Sonnet makes complete lists, applies written rules, answers from given files and writes to a clear brief. Everything else stays on your session's model, or in a Fable session goes to Opus.
 - **Your limits hold.** You set the strongest and the weakest model an agent may use, and the router holds agents to them as they start and while they run.
 - **A second try gets more.** When Claude sends failed work out again, the new run goes to your session's model, in a Fable session to Opus first, or gets more effort if it was there already.
-- **Agents don't take over your highest effort.** In a session at `xhigh` or `max`, an agent nobody chose an effort for runs at `high`, and so does one on a model you saved a higher level for. `agent_effort` changes that.
+- **Agents don't take over your highest effort.** In a session at `xhigh` or `max`, a subagent nobody chose an effort for runs at `high`, and so does one on a model you saved a higher level for. `agent_effort` changes that. [Forks, teammates and workflow stages](docs/GUIDE.md#effort) keep theirs.
 - **Agents' code gets a check.** When an agent changed code and no check has run on it since, Claude is asked once to run the project's own.
+- **Five agents come with it.** `scout` and `verifier` run on Haiku, `implementer` on Sonnet, and `architect` and `reviewer` on Opus. Claude picks one when it fits, and [you can name them](docs/GUIDE.md#role-agents).
 
 ## What you see
 
@@ -71,7 +72,7 @@ Costs are Claude Code's own estimates.
 [ turn routing off ]   [ close ]   Ctrl+X, then Tab to a button
 ```
 
-A line under each agent call says the same in short. The desktop app and VS Code show it all as cards and buttons. Claude reads none of it, so it costs no tokens. The guide says [what each part means](docs/GUIDE.md#in-a-session).
+A line under each agent call says the same in short, and one under the prompt counts the agents and what they cost. The desktop app and VS Code show it all as cards and buttons. Claude reads none of it, so it costs no tokens. The guide says [what each part means](docs/GUIDE.md#in-a-session).
 
 ## Requirements
 

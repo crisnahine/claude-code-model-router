@@ -70,7 +70,7 @@ What the project's own words mean, as these pages use them.
 
 **Shell guard**: the script that keeps to the limits where neither the mod nor Node.js runs. It routes nothing, and refuses a call it can't tell is inside.
 
-**Start note**: the lines the router adds for an agent as it starts, such as what counts as a real check. The role agents get none.
+**Start note**: the lines the router adds for an agent as it starts, such as what counts as a real check. The role agents, forks and the agent of a skill with `context: fork` get none.
 
 **Step guard**: the part of the mod that holds each request of a running agent to the limits, whatever started the agent.
 
@@ -82,7 +82,7 @@ What the project's own words mean, as these pages use them.
 
 **Unchecked work**: code an agent changed that no test, type check, linter or review has covered since.
 
-**Unnamed call**: a call that names no model. It runs on the model in the agent's file, else on `CLAUDE_CODE_SUBAGENT_MODEL`, else on its conversation's. The variable leaves out the built-in Explore, which goes to Haiku, and Plan. Your `unnamed` setting can put a call on a cheaper model.
+**Unnamed call**: a call that names no model. It runs on the model in the agent's file, else on `CLAUDE_CODE_SUBAGENT_MODEL`, else on its conversation's. The variable alone doesn't move five built-in agents: Explore, which the router puts on Haiku, Plan, `web-fetch`, `claude-code-guide` and `statusline-setup`. Your `unnamed` setting can put a call on a cheaper model.
 
 **Usable**: inside the limits, open in your model lists (`availableModels` and `deniedModels`), and not routed around.
 
@@ -106,4 +106,4 @@ What the project's own words mean, as these pages use them.
 
 **Task revision**: the `revision` in a task's `task.json`, an integer, 0 or more, that every task has (`run.load_tasks` refuses a task without one), kept on each row as `task_revision`. Rows on an earlier revision are left out of the tables.
 
-**Verdict**: the router against one baseline in one class, from paired per-task resampling (`analyze.sequential`): WIN, LOSE, "no difference shown", or "no verdict" when the runs can't support one (`analyze._refusal`).
+**Verdict**: the router against one baseline, in one class or over all tasks, from tests on the pass rate and the cost at fixed numbers of runs (`analyze.sequential`). It is WIN, LOSE, "no difference shown", or "no verdict" when the runs can't support one (`analyze._refusal`).

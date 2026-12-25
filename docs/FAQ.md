@@ -12,7 +12,7 @@ A free, open-source plugin for Claude Code. It helps Claude choose a model for e
 
 ## Does it pick the model, or does Claude?
 
-Claude does, since Claude knows the work. The plugin gives it a short guide: Haiku to find single things and run checks, Sonnet to make complete lists, apply written rules and write to a clear brief. The rest gets no model, so it runs on your session's own. The plugin never reads the brief to decide. It moves one agent by itself: the built-in Explore goes to Haiku when its call names no model ([who decides](GUIDE.md#who-decides-the-model)).
+Claude does, since Claude knows the work. The plugin gives it a short guide: Haiku to find single things and run checks, Sonnet to make complete lists, apply written rules and write to a clear brief. The rest gets no model, so it runs on your session's own. In a Fable session Claude names Opus for it. The plugin never reads the brief to decide. It moves one agent by itself: the built-in Explore goes to Haiku when its call names no model ([who decides](GUIDE.md#who-decides-the-model)).
 
 ## Why did an agent run on Sonnet when I wanted Opus?
 
@@ -44,7 +44,7 @@ It asks for `haiku`, `sonnet`, `opus` or `fable`, and Claude Code picks the vers
 
 ## Does anything leave my machine?
 
-The plugin opens no network connection of its own. The guide and its notes go to your model provider with the conversation, like everything Claude reads. The records it keeps stay on your machine. They hold each agent call's short description, but no prompt and no brief ([what it stores](SECURITY.md#what-it-stores)).
+The plugin opens no network connection of its own. The guide and its notes go to your model provider with the conversation, like everything Claude reads. When an agent's context is full, the plugin can ask that provider for its summary [in Claude Code's place](SECURITY.md#what-it-sends). The records it keeps stay on your machine. They hold each agent call's short description, but no prompt and no brief ([what it stores](SECURITY.md#what-it-stores)).
 
 ## What if my organization blocks mods?
 
@@ -56,4 +56,4 @@ Versions 2.1.323 to 2.1.354 refuse to load the plugin from its GitHub marketplac
 
 ## How do I turn it off?
 
-For this session, run `/model-router off`. For every session, set `routing_mode` to `off` in `/config`. Your limits and the checks stop too. To unload or remove the plugin, see [install, update and uninstall](GUIDE.md#install-update-and-uninstall).
+For this session, run `/model-router off`. For every session, set `routing_mode` to `off` in `/config`, or [where your app keeps the options](GUIDE.md#configuration). Your limits and the checks stop too. To unload or remove the plugin, see [install, update and uninstall](GUIDE.md#install-update-and-uninstall).

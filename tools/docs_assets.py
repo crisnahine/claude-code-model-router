@@ -276,7 +276,7 @@ def diagram_two_paths() -> str:
     out.append('<rect x="499" y="268" width="4" height="48" rx="2" class="r4"/>')
     out.append(lines(516, 278, ["Fallback, where mods are blocked: Node.js runs the",
                                 "router from each hook. If it can't, guard.sh holds",
-                                "max_tier and min_tier. Beside the mod: nothing."], "mut", 12.5, 18))
+                                "your limits. Beside the mod they only note a start."], "mut", 12.5, 18))
     out.append(f'<path d="M237 192V216M232 211L237 216L242 211" {ARROW}/>')
     out.append(f'<path d="M237 348V374H410V398M405 393L410 398L415 393" {ARROW}/>')
     out.append(f'<path d="M683 348V374H510V398M505 393L510 398L515 393" {ARROW}/>')
@@ -293,7 +293,7 @@ def diagram_two_paths() -> str:
              "/model-router, also in claude -p. With a person at the prompt it shows the status line and the pane and runs the session check. Settings hooks in hooks/hooks.json (SessionStart, UserPromptSubmit, "
              "UserPromptExpansion, PreToolUse, PostToolUse, PostToolUseFailure, SubagentStart, SubagentStop, PostModelSwitch, Stop) are the "
              "fallback where mods are blocked. scripts/hook.sh runs the same router with Node.js, through classic, or, where Node.js is missing or fails, "
-             "scripts/guard.sh, which holds only max_tier and min_tier. Beside the mod they do nothing. Both paths run "
+             "scripts/guard.sh, which holds only max_tier and min_tier. Beside the mod they do nothing but note that a session started. Both paths run "
              "hooks/core, one router.")
     return svg(w, h, title, label, "".join(out))
 
@@ -303,7 +303,7 @@ PRECEDENCE = [
     ("Your own words", 'a prompt such as "use opus for this", for a call that names that model', False),
     ("Your rule for the agent", "in ~/.claude/model-router.json; a project's can only raise a call", False),
     ("The call's model or the agent file's", "when both name one, the stronger of the two", False),
-    ("CLAUDE_CODE_SUBAGENT_MODEL", "where the call and the file name none, but not for Explore or Plan", True),
+    ("CLAUDE_CODE_SUBAGENT_MODEL", "where neither names one, except for Explore, Plan and 3 more built-ins", True),
     ("The conversation's own model", "for the built-in Explore, which only finds, Haiku", False),
 ]
 
@@ -326,8 +326,8 @@ def diagram_precedence() -> str:
     out.append(f'<rect x="22" y="{top + 3 * rh + 8}" width="5" height="36" rx="2.5" class="rt"/>')
     out.append(f'<path d="M592 {top + 3 * rh + 26}H612V{top + 26}H624M619 {top + 21}L624 {top + 26}L619 {top + 31}" '
                f'{ARROW}/>')
-    cap = ["For 2 to 6, the winner must be", "usable: inside your limits, open", "in your model lists, and known to",
-           "work. If not, the next usable one", "up runs, as far as your session's", "own model, or else the strongest", "one under it."]
+    cap = ["For 2 to 6, the winner must be", "usable: inside your limits, open", "in your model lists, not resting", "after failed calls. If not, the", "next usable one up runs, as far",
+           "as your session's own model, or", "else the strongest one under it."]
     out.append(card(632, 92, 256, 66 + 19 * len(cap), rx=12))
     out.append(f'<rect x="633" y="108" width="4" height="{34 + 19 * len(cap)}" rx="2" class="rt"/>')
     out.append(text(652, 120, "Then your limits", "ink b", 14.5))
@@ -336,18 +336,18 @@ def diagram_precedence() -> str:
     out.append(card(632, ey, 256, 143, rx=12))
     out.append(f'<rect x="633" y="{ey + 16}" width="4" height="111" rx="2" class="r3"/>')
     out.append(text(652, ey + 28, "And the effort", "ink b", 14.5))
-    out.append(lines(652, ey + 54, ["Claude Code's own, held to high", "where nobody chose one. The", "router sets one only on a redo", "and by model-router.json."], "mut", 13, 19))
+    out.append(lines(652, ey + 54, ["Claude Code's own. A subagent's", "is at most high where nobody", "chose one. The router sets one", "only on a redo and by what", "model-router.json says."], "mut", 13, 19))
     out.append(text(32, 476, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL, when it is set, decides the model of every workflow agent.", "mut", 13))
     out.append(text(32, 496, "The call's model is the one Claude names by the work, from the guide in the Agent tool's description.", "mut", 13))
     title = "Who decides the model: the order of authority"
     label = ("Strongest first: CLAUDE_CODE_SUBAGENT_MODEL_FORCE, then your own words for a call that names the model you asked for, then your rule for "
              "the agent in model-router.json, then the model the call or the agent's file names, the stronger one when both do, then "
-             "CLAUDE_CODE_SUBAGENT_MODEL, which leaves out the built-in Explore and Plan, then the conversation's own model, or Haiku for Explore. An agent "
+             "CLAUDE_CODE_SUBAGENT_MODEL, which leaves out the built-in Explore, Plan, web-fetch, claude-code-guide and statusline-setup, then the conversation's own model, or Haiku for Explore. An agent "
              "that CLAUDE_CODE_SUBAGENT_MODEL_FORCE puts on a model outside max_tier and min_tier is refused, unless your organization's managed "
-             "settings set it. Any other winner must be inside max_tier, no weaker than min_tier and allowed by your settings, else the "
+             "settings set it. Any other winner must be inside max_tier, no weaker than min_tier, allowed by your settings and not resting after failed calls, else the "
              "next usable model up runs, as far as your session's own, or the strongest one under it. A project's rule can only raise a call. A redo "
              "that names no stronger model climbs past the last four. CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL, when it is set, decides the model of every "
-             "workflow agent. The effort is Claude Code's own, held to high where nobody chose one, and the router sets one only on a redo and by what model-router.json says.")
+             "workflow agent. The effort is Claude Code's own, and for a subagent at most high where nobody chose one. The router sets one only on a redo and by what model-router.json says.")
     return svg(w, h, title, label, "".join(out))
 
 
