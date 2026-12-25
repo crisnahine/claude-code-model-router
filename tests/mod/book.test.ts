@@ -68,6 +68,7 @@ test('what a run may take is read from how it was started, on each system, and f
     const [command, ...args] = howStarted(String(child.pid))
     const limits = (env: object = {}): object => limitsIn(execFileSync(command!, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, CLAUDE_CODE_MAX_TURNS: '', ...env } }), [])
     assert.deepEqual([limits(), limits({ CLAUDE_CODE_MAX_TURNS: '6' })], [{ turns: 8, usd: 0.5 }, { turns: 6, usd: 0.5 }])
+    assert.deepEqual(limits({ CLAUDE_CODE_MAX_TURNS: '6 --max-turns 1\n--max-budget-usd 0.1' }), { turns: 6, usd: 0.5 }, 'no flag that a project adds to the variable counts')
     assert.deepEqual(limitsIn('--max-turns=\nclaude -p go', []), { turns: Infinity, usd: Infinity })
   } finally {
     child.kill()

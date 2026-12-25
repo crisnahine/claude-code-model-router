@@ -2722,7 +2722,7 @@ function owed(book, verifyGate, isBack, now) {
   const early = isBack && verifyGate && isUnwarned(book.work) && !Object.keys(book.runs.out).length;
   return { book: { ...book, lines: [], work: early ? warned(book.work, now) : book.work }, said: [...book.lines, ...early ? [EARLY] : []] };
 }
-var howStarted = (pid) => ["sh", "-c", `echo "--max-turns=$CLAUDE_CODE_MAX_TURNS"
+var howStarted = (pid) => ["sh", "-c", `echo "--max-turns=\${CLAUDE_CODE_MAX_TURNS%%[!0-9]*}"
 { [ "$OS" = Windows_NT ] && powershell.exe -NoProfile -Command "(Get-CimInstance Win32_Process -Filter ProcessId=$1).CommandLine" 2>/dev/null; } ||
   tr '\\0' ' ' 2>/dev/null <"/proc/$1/cmdline" || ps -ww -o args= -p "$1" 2>/dev/null`, "sh", pid];
 async function startedAs(pid, run) {

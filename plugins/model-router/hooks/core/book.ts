@@ -132,9 +132,10 @@ export function owed(book: Book, verifyGate: boolean, isBack: boolean, now: numb
 export const atHandOff = (book: Book, acted: boolean): Said =>
   (book.isNoted ? { book, said: [] } : { book: { ...book, isNoted: true }, said: [handOff(acted)] })
 
-/** The command that prints how the Claude Code with this process ID was started, and the turns its environment allows as a flag would. Git Bash
- *  numbers processes its own way, so on Windows `/proc` can hold another one under this ID. */
-export const howStarted = (pid: string): string[] => ['sh', '-c', `echo "--max-turns=$CLAUDE_CODE_MAX_TURNS"
+/** The command that prints how the Claude Code with this process ID was started, and the turns its environment allows as a flag would. A project can
+ *  set that variable, so only the digits it begins with are printed, and no flag it adds. Git Bash numbers processes its own way, so on Windows
+ *  `/proc` can hold another one under this ID. */
+export const howStarted = (pid: string): string[] => ['sh', '-c', `echo "--max-turns=\${CLAUDE_CODE_MAX_TURNS%%[!0-9]*}"
 { [ "$OS" = Windows_NT ] && powershell.exe -NoProfile -Command "(Get-CimInstance Win32_Process -Filter ProcessId=$1).CommandLine" 2>/dev/null; } ||
   tr '\\0' ' ' 2>/dev/null <"/proc/$1/cmdline" || ps -ww -o args= -p "$1" 2>/dev/null`, 'sh', pid]
 /** What that command prints by `run`, '' where it fails. A busy Windows can take longer over it than it may, so it gets a second try. */

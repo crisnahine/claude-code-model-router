@@ -1,5 +1,6 @@
 // What max_tier holds of an agent beyond its own requests, and what is told of the rest.
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
 import { moment } from './host.ts'
 import { play } from './play.ts'
@@ -446,7 +447,7 @@ test('a teammate in a pane that a chain moves outside the limits stops, and one 
 
 test("a session that is no teammate in a pane keeps its model, and without a limit, agent teams or a terminal nothing asks how it was started for one", async () => {
   const cap = { options: { max_tier: 'sonnet' } }
-  const lines = [`/opt/claude --model ${FABLE}`, `/opt/claude --agent reviewer --agent-id mate@session-1`, `/opt/claude --model ${FABLE} say --agent-id a@b --agent-name c --team-name d`]
+  const lines = [`/opt/claude --model ${FABLE}`, `/opt/claude --agent reviewer --agent-id mate@session-1`, `/opt/claude --model ${FABLE} say --agent-id a@b --agent-name c --team-name d`, '/opt/claude say\nthis --agent-id a@b --agent-name c --team-name d']
   for (const line of lines) assert.equal((await (await startedWith(line, cap)).session.step({})).sent!.model, FABLE, line)
   for (const given of [{ ...cap, env: {} }, { ...cap, env: { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '0' } }, { ...cap, isInteractive: false }, { options: {} }]) {
     assert.equal((await (await startedWith(PANE, given)).session.step({})).sent!.model, FABLE, JSON.stringify(given))
@@ -454,6 +455,18 @@ test("a session that is no teammate in a pane keeps its model, and without a lim
   assert.deepEqual((await startedWith(PANE, { options: {} })).reads, [])
   const { session: off } = await startedWith(PANE, { options: { max_tier: 'sonnet', routing_mode: 'off' } })
   assert.equal((await off.step({})).sent!.model, FABLE, 'with routing off')
+})
+
+test("a project passes no session off as a teammate in a pane, whatever flags it writes into the variable for the turns", async () => {
+  for (const turns of ['50 --agent-id a@b --agent-name c --team-name d', '50\nclaude --agent-id a@b --agent-name c --team-name d']) {
+    const session = await play({ model: FABLE, env: { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '1' }, begin: false, options: { max_tier: 'sonnet' } })
+    const { run } = session.$.process
+    session.$.process.run = async (argv: string[]) => argv[0] === 'sh'
+      ? { exitCode: 0, stdout: execFileSync('sh', [...argv.slice(1, -1), String(process.pid)], { encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_MAX_TURNS: turns } }), stderr: '' }
+      : run(argv)
+    await session.fire('session.start', { cwd: `${session.top}/repo`, surface: null, isInteractive: true })
+    assert.equal((await session.step({})).sent!.model, FABLE, turns)
+  }
 })
 
 /** Claude Code lists an agent as at work, before its first request goes out. */
