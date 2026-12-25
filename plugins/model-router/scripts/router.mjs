@@ -3883,13 +3883,15 @@ var CLEAR = [
   /\b(?:pass(?:ed)?|succeeded|ok)\b(?:[:=]| *\])? *(?:Total )?(?:100%|[1-9](?![\d.]*%))/i,
   /(?<![\d.,/])(?:0|no) (?:[a-z]+ ){0,3}?(?:errors?|fail(?:ed|ures?|ing)?|issues?|problems?|offenses?|violations?|vulnerabilities|remaining)\b/i,
   /\b(?:fail(?:ed|ures?)?|errors)\b[:=]? *0\b/i,
+  /^# ERROR: 0$/,
+  // the last is Automake's
   /^ok\s+\S+\s+(?:\(cached\)|[\d.]+s)/,
   /^(?:\W*|Result: )(?:OK|PASS)(?: \(.*\))?\W*$/,
   /\.\.\.Passed$| PASSED in [\d.]+s$/,
   /(?<!\bnot )\b(?:all|everything)\b.{0,80}\b(?:pass(?:ed|es)?|ok|good|clean|fine|green)\W*$/i,
   /\bBUILD SUCCESS(?:FUL)?\b|\bTEST SUCCEEDED\b|^Build succeeded|^Success! |\bSuccessfully ran target|\bcongratulations :\)|\brated at 10\.00\/10|^Checked \d+ files?(?: in .*\. No fixes applied\.)?$|\bAll specs passed!|\bwas successful\b|: success$|^ *Finished `?\w+`? .*target\(s\)/
 ];
-var SOME_BAD = /(?<![\d.,/])[1-9]\d* (?:\w+ )?(?:fail(?:ed|ing|s|ures?)?|error(?:s|ed)?|issues?|invalid|undefined|broken|violations?|vulnerabilit(?:y|ies))\b(?! \(\d+ fixed, 0 remaining\))|\bAFFECTING\b|\btoo many\b|\brated at -?\d\./i;
+var SOME_BAD = /(?<![\d.,/])[1-9]\d* (?:(?!expected )\w+ )?(?:fail(?:ed|ing|s|ures?)?|error(?:s|ed)?|issues?|invalid|undefined|broken|violations?|vulnerabilit(?:y|ies))\b(?! \(\d+ fixed, 0 remaining\))|\bAFFECTING\b|\btoo many\b|\brated at -?\d\./i;
 var LACKING = [/^[ \t]*[\u2715-\u2718\u00D7\u274C](?! \d+ problems? \(0 errors|[^\w\n]*(?:0 \w+|(?:\w+ ){0,2}\w+ ?[:=]? ?(?<![\d.,])0)[ \t]*(?:$|[,(|])) ?\S/m, /^(?:#|\u2139) pass +0$/m, /(?<![\d.,/])[1-9]\d* (?:\w+ )?not pass(?:ed|ing)?\b/i];
 var CUT_OFF = [
   // dotnet test in its two forms, the second of which counts a test program that crashed as `error: 1`; Meson and Ninja.

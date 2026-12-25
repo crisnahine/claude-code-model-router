@@ -208,8 +208,8 @@ test('code that an agent puts back to a commit brings the ask, but not where it 
   const me = '-c user.name=x -c user.email=x@x'
   const [mine, edits, checks, back, reset] = ['echo mine > src/a.ts', 'echo 3 > src/a.ts', 'npm test', 'git checkout -- src/a.ts', 'git reset -q --hard HEAD~1']
   const [commits, again, twoBack] = [`${edits}; git ${me} commit -qam more`, `echo 4 > src/a.ts; git ${me} commit -qam again`, 'git reset -q --hard HEAD~2']
-  type Other = { mine?: string; other?: string[]; claude?: string; isApart?: boolean }
-  for (const [lines, isAsked, { mine: own = '', other = [], claude, isApart = false } = {}] of [
+  type Other = { mine?: string; other?: string[]; claude?: string; isApart?: boolean; onBranch?: boolean }
+  for (const [lines, isAsked, { mine: own = '', other = [], claude, isApart = false, onBranch = false } = {}] of [
     [[back], true, { mine }], [['git restore src/a.ts'], true, { mine }], [[`git ${me} stash`], true, { mine }], [['git reset -q --hard'], true, { mine }],
     [[back], true, { mine: 'rm src/a.ts' }], [['git reset -q --hard'], true, { mine: 'echo 1 > src/new.ts; git add src/new.ts' }], [[back], false], [['ls'], false, { mine }],
     [[reset, 'touch log.txt', 'touch log.txt'], true], [['git checkout -q HEAD~1'], true], [[reset], false, { isApart: true }], [['git reset -q --soft HEAD~1'], false], [['git checkout -q -b other'], false, { mine }],
@@ -219,6 +219,11 @@ test('code that an agent puts back to a commit brings the ask, but not where it 
     [[commits, checks, reset], false], [[commits, checks, 'touch log.txt', reset], false], [[commits, again, checks, twoBack], false],
     [['touch log.txt', 'person commits', reset], true], [['touch log.txt', 'person commits', 'touch log.txt', reset], true], [['touch log.txt', 'person commits', 'git add src', reset], true],
     [['touch log.txt', 'person commits', commits, checks, twoBack], true], [['./slow.sh', reset], true, { mine }], [[commits, checks, 'person commits', reset], true], [[reset], true, { other: [commits, checks] }], [[again, checks, twoBack], true, { other: [commits, checks] }],
+    // The person's commit stands on a branch of theirs, which a switch leaves as it is and a reset shortens.
+    ...[['git switch -q feature', reset], ['git switch -q feature', 'git reset -q --hard main'], [`git switch -q feature && ${reset}`], ['git switch -q feature && git reset -q --hard main'], ['git checkout -q feature', commits, checks, twoBack],
+      [`git switch -q feature; ${commits}`, checks, twoBack]].map((lines): [string[], boolean, Other] => [lines, true, { onBranch: true }]),
+    ...[['git switch -q feature', 'git switch -q main'], ['git switch -q feature && git switch -q main'], ['git switch -q feature', commits, checks, reset], ['git switch -q feature', commits, checks, 'git switch -q main'],
+      [`git switch -q feature; ${commits}; ${reset}`], ['git merge -q feature', reset]].map((lines): [string[], boolean, Other] => [lines, false, { onBranch: true }]),
     [[edits, checks, back], true, { mine }], [['Edit', checks, back], true, { mine }],
     [[back], true, { other: [edits, checks] }], [[back], true, { other: ['Edit', checks] }], [['touch log.txt', checks, back], true, { other: ['Edit'] }],
     [['Claude', './undo.sh'], true, { other: ['ls'] }], [['touch log.txt', 'person', back], true], [['Edit', 'Claude', checks, back], true], [['sleep 0.1'], false, { mine, claude: back }],
@@ -232,6 +237,7 @@ test('code that an agent puts back to a commit brings the ask, but not where it 
     const at = path.slice(s.top.length + 1)
     const sh = (line: string): void => { if (line !== checks) execFileSync('sh', ['-c', line.replace('./undo.sh', back).replace('./slow.sh', `git ${me} commit -qam mine`)], { cwd: path }) }
     for (const text of ['1', '2']) { s.write(`${at}/src/a.ts`, text); s.write(`${at}/src/keep.ts`, 'keep'); git('add', '-A'); sh(`GIT_COMMITTER_DATE=2020-01-01T00:00:00Z git ${me} commit -qm ${text}`) }
+    if (onBranch) { git('switch', '-q', '-c', 'feature'); s.write(`${at}/src/theirs.ts`, 'theirs'); git('add', '-A'); sh(`GIT_COMMITTER_DATE=2021-01-01T00:00:00Z git ${me} commit -qm theirs`); git('switch', '-q', 'main') }
     if (own) sh(own)
     const works = (all: string[], beside?: string) => async (id: string): Promise<void> => {
       if (isApart) s.engine.copies.set(id, path)
@@ -248,7 +254,7 @@ test('code that an agent puts back to a commit brings the ask, but not where it 
       if (other.length) await s.agent({ description: 'other' }, { background: true, work: works(other) })
       await s.agent({}, { background: true, work: works(lines, claude) })
     })
-    const name = `${own && `${own}, then `}${other.length ? `another agent's ${other.join(', ')}, then ` : ''}${lines.join(', ')}${claude ? ` beside Claude's own ${claude}` : ''}${isApart ? ' in a worktree' : ''}`
+    const name = `${own && `${own}, then `}${other.length ? `another agent's ${other.join(', ')}, then ` : ''}${lines.join(', ')}${claude ? ` beside Claude's own ${claude}` : ''}${isApart ? ' in a worktree' : ''}${onBranch ? " where the person's commit is on feature" : ''}`
     assert.equal(said.some(line => line.includes(ASKS)), isAsked, name)
     assert.equal(new Set(compared).size, compared.length, `${name}: two commits are compared once`)
   }

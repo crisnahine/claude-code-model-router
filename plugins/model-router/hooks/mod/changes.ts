@@ -13,6 +13,7 @@ const MOST = 200 // changed files looked at after one shell call
 const GIT_MS = 4000
 /** The calls of Git that can put code back to a commit or move the working copy to another one. */
 const MOVES = /\bgit\b.*\b(?:am|checkout|cherry-pick|commit|merge|pull|rebase|reset|restore|revert|stash|switch)\b/s
+const TWICE = new RegExp(`${MOVES.source}.*${MOVES.source}`, 's')
 
 type Done = Answered & { isReadOnly?: true }
 type Ran = { tool: string; agentId?: string; command?: unknown; path?: unknown }
@@ -115,11 +116,11 @@ const makerOf = (was: Listed | null, path: string, agentId: string | undefined):
   return one && one.by !== agentId ? null : agentId ?? null
 }
 
-/** What Git lists now. A file that `was` listed too keeps whose it is. `mover` is the agent whose command ran since then, where that can have moved
- *  the commit. Without one, somebody else did. */
-const listedIn = ({ changes, revision }: Told, was: Listed | null, mover?: string): Listed | null => changes ? {
+/** What Git lists now. A file that `was` listed too keeps whose it is. `moved` is for a command since then that can have moved the commit. Without one,
+ *  somebody else did. */
+const listedIn = ({ changes, revision }: Told, was: Listed | null, moved?: Listed['moved']): Listed | null => changes ? {
   revision,
-  moved: revision === was?.revision ? was?.moved : mover ? { by: mover, from: was?.moved?.by === mover ? was.moved.from : was?.revision } : undefined,
+  moved: revision === was?.revision ? was?.moved : moved,
   changes: new Map(changes.filter(({ state }) => state !== 'untracked').map(({ path, state }) => [path, { isGone: state === 'deleted', by: was?.changes.get(path)?.by ?? null }])),
 } : null
 
@@ -157,6 +158,19 @@ async function committedIn($: EngineInterface, own: string, since: number): Prom
   return namesIn(await gitIn($, own, ['log', `--max-age=${Math.floor(since / 1000)}`, '--no-show-signature', '--name-only', '--no-renames', '--format=', '-z'])).filter(Boolean)
 }
 
+/** The commits that a command run since `since` came to, but its own, as `git switch feature && git reset --hard HEAD~1` does. The reflog tells. */
+async function passedIn($: EngineInterface, own: string, since: number): Promise<string[]> {
+  const at = Math.floor(since / 1000)
+  const rows = namesIn(await gitIn($, own, ['log', '-g', `--max-age=${at}`, '--no-show-signature', '--format=%ct %H', '-z'])).map(row => row.split(' '))
+  return rows.filter(([made]) => Number(made) < at).map(([, commit]) => commit!)
+}
+
+/** The files of the commits that led to `from` and that neither `now` nor a branch holds any more. An agent that only leaves a branch again loses none. */
+async function lostIn($: EngineInterface, own: string, now: string, from: readonly string[]): Promise<string[]> {
+  const left = [...new Set(from)].filter(commit => commit !== now)
+  return left.length ? namesIn(await gitIn($, own, ['log', '--no-show-signature', '--name-only', '--no-renames', '--format=', '-z', ...left, '--not', now, '--branches'])).filter(Boolean) : []
+}
+
 /** The files of the commits that `from` holds and `now` doesn't, as after `git reset --hard` to an earlier one. */
 async function droppedIn($: EngineInterface, own: string, now: string, from: string): Promise<string[]> {
   return namesIn(await gitIn($, own, ['diff', '--name-only', '--no-renames', '-z', `${now}...${from}`]))
@@ -167,13 +181,18 @@ async function droppedIn($: EngineInterface, own: string, now: string, from: str
  *  no longer lists, the command can have put back, and the times tell: to commit a file leaves its own. An agent that undoes its own change or commit
  *  leaves the code as it found it. */
 async function changedIn($: EngineInterface, live: Live, { root, own, isApart }: Place, since: number, was: Listed | null, agentId: string | undefined, line: string): Promise<Changed[]> {
-  const [status, commits] = await Promise.all([statusOf($, live, own), committedIn($, own, since).catch(() => [])])
-  const now = listedIn(status, was, MOVES.test(line) ? agentId : undefined)
+  const [status, commits, passed] = await Promise.all([statusOf($, live, own), committedIn($, own, since).catch(() => []), !isApart && TWICE.test(line) ? passedIn($, own, since).catch(() => []) : []])
+  const { revision } = status
+  const cameTo = was?.moved && was.moved.by === agentId ? was.moved.from : undefined
+  const from = commits.length ? [...cameTo ?? [was?.revision], ...passed] : [revision]
+  const now = listedIn(status, was, agentId !== undefined && MOVES.test(line) ? { by: agentId, from: from.filter(commit => commit !== undefined) } : undefined)
   live.listed.set(own, Promise.resolve(now))
   const undone = now && was ? [...was.changes].filter(([path, { by }]) => by !== agentId && !now.changes.has(path)).map(([path]) => path) : []
   // A worktree of the agent's own holds nobody else's work, and many a task starts there with a reset to another branch.
-  const from = was?.moved && was.moved.by === agentId ? was.moved.from : was?.revision
-  const dropped = !isApart && from && status.revision && status.revision !== was?.revision && status.revision !== from ? await droppedIn($, own, status.revision, from).catch(() => []) : []
+  const hasMoved = !isApart && was?.revision !== undefined && revision !== was.revision
+  const dropped = !revision ? [] : (await Promise.all([
+    hasMoved && !cameTo ? droppedIn($, own, revision, was.revision!).catch(() => []) : [], lostIn($, own, revision, [...(hasMoved && cameTo) || [], ...passed]).catch(() => []),
+  ])).flat()
   let left = MOST
   type Found = Changed & { isNew: boolean }
   const filesIn = async (folder: string): Promise<Found[]> => {
