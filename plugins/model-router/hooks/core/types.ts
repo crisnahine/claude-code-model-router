@@ -29,6 +29,7 @@ export type Definition = {
   effort?: string | null
   unread?: boolean // a stand-in for a file no reader could read
   modelUnread?: boolean // a file whose `model` value couldn't be read
+  among?: readonly string[] // with either of these, the only models that its text can name
   passed?: string | null // the model its file names, passed over since nothing here can place it
   effortUnread?: boolean // the same of its `effort`
   isLost?: boolean // nothing tells for sure whose file it is: `source` is the likely one, or with no file found the one that is trusted least

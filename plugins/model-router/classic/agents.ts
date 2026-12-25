@@ -191,18 +191,26 @@ export function finder(host: Host, place: Place, settings: Dict = { policy: {} }
 
   const define = async (agent: string, by?: string | null): Promise<Defined | null> => {
     const isStarted = by !== undefined
+    // The files that may give the name, down to the first folder where one surely does, and the source that is trusted least of theirs.
+    const [maybe, held]: [Found[], { from: string }] = [[], { from: '' }]
+    const made = (files: Found[]): Definition => definitionOf(agent, { source: held.from, description: null }, files)
     if (agent.includes(':')) return isStarted ? heldBy(agent, by) : definitionOf(agent, OFFER, await inPlugins(agent.split(':')[0]!))
     for (const [folder, source] of await folders()) {
       const texts = await textsIn(folder, isStarted)
       const near = texts?.filter(({ name }) => name === agent || name === undefined) ?? []
-      const isOwn = await eachOf(near, ({ text, isAside }) => defines(text, agent, isStarted && !isAside))
+      const isOwn = await eachOf(near, ({ text, isAside }) => defines(text, agent, !isAside))
       const all = near.filter((_, n) => isOwn[n] !== false)
       const fits = all.some(file => !file.isAside) ? all.filter(file => !file.isAside) : all
       if (texts && !fits.length) continue
       // Claude Code leaves an added folder out where the person doesn't trust it or Git has tracked the settings, which nothing here tells.
       if (!source || (isStarted && source !== 'policySettings' && await lock() === undefined)) return unseen(agent)
-      return definitionOf(agent, { source, description: null }, isOwn.includes(undefined) ? [] : fits)
+      const isSure = !isOwn.includes(undefined)
+      if (held.from !== 'projectSettings') held.from = source
+      if (!texts || (isStarted && !isSure)) return made([])
+      maybe.push(...fits)
+      if (isSure) return made(maybe)
     }
+    if (maybe.length) return made(maybe)
     // Where this session has no such built-in agent, Claude Code runs a file's whose name reads alike.
     const isBuiltIn = builtIn(host).includes(agent)
     if (!(isBuiltIn && COMMON.includes(agent)) && (await names()).some(name => loose(name) === loose(agent))) return unseen(agent)

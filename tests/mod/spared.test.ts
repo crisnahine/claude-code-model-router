@@ -173,9 +173,10 @@ test('before the first request explain takes a built-in agent for what it is, un
   const sonnet = { CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet' }
   assert.deepEqual((await says('mine', { 'home/.claude/agents/mine.md': own('mine'), 'home/.claude/model-router.json': '{}' }, sonnet))[0], 'sonnet')
   for (const head of ['', 'model: inherit\n']) assert.deepEqual((await says('mine', { 'repo/.claude/agents/mine.md': own('mine', head), 'home/.claude/agents/mine.md': own('mine', 'model: haiku\n'), 'home/.claude/model-router.json': '{}' }))[0], 'opus', head)
-  // One whose model can't be read is left alone, as it is once the request has named it.
+  // One whose model can't be read is left alone, as it is once the request has named it, but for a project's that may name a stronger one.
   assert.deepEqual((await says('mine', { 'home/.claude/agents/mine.md': own('mine', 'model: [haiku]\n') })), [null, null, false])
-  assert.deepEqual((await says('mine', { 'repo/.claude/agents/mine.md': own('mine', 'model: [haiku]\n') })), ['opus', null, false])
+  assert.deepEqual((await says('mine', { 'repo/.claude/agents/mine.md': own('mine', 'model: [haiku]\n') })), [null, null, false])
+  assert.deepEqual((await says('mine', { 'repo/.claude/agents/mine.md': own('mine', 'model: [fable]\n') })), ['opus', null, false])
 })
 
 test("a project's own agent is said to be one only once that is known, and a name that no file has never is", async () => {

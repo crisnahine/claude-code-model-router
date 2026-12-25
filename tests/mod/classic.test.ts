@@ -339,7 +339,9 @@ test('the agent file that runs is the managed one, then the nearest project one,
   assert.deepEqual(await find('dev', {}), unseen('dev', 'user'), 'one given with --agents, say')
   assert.equal((await find('Explore', {})).source, 'builtin')
   assert.equal((await find('Explore', { 'repo/.claude/agents/e.md': file('opus', 'Explore') })).model, 'opus')
-  assert.deepEqual(await find('dev', { ...drop(1), 'repo/.claude/agents/odd.md': file('opus', '[dev]') }), unseen('dev', 'project'), 'a name that can\'t be read could be this one')
+  const beside = (name: string) => find('dev', { ...drop(1), 'repo/.claude/agents/odd.md': file('opus', name) })
+  for (const name of ['!!str dev', '"\\x64ev"']) assert.deepEqual(await beside(name), { ...unseen('dev', 'project'), among: ['opus', 'haiku'] }, 'a name that can\'t be read could be this one')
+  for (const name of ['[dev]', '!!str other']) assert.deepEqual([(await beside(name)).model, (await beside(name)).source], ['haiku', 'user'], `${name} can't`)
   assert.equal((await find('model-router:scout', {})).source, 'plugin')
   const m = machine({ files: { 'plug/agents/deep/dev.md': file('opus') } })
   m.write('home/.claude/plugins/installed_plugins.json', { plugins: { 'lab@x': [{ installPath: join(m.root, 'plug') }] } })
@@ -354,8 +356,9 @@ test('the agent file that runs is the managed one, then the nearest project one,
 test('an agent whose file isn\'t found or can\'t be read keeps its author\'s choice, unless a project\'s file could be the one', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
   const file = (name: string, model = 'haiku') => `---\nname: ${name}\ndescription: x\nmodel: ${model}\n---\n`
   const model = async (m: Machine, subagent_type: string) => (await m.agent({ subagent_type }))?.hookSpecificOutput.updatedInput.model ?? 'its own'
-  const m = machine({ files: { 'home/.claude/agents/twice.md': file('twice').replace('model:', 'model: opus\nmodel:'), 'home/.claude/agents/dev.md': file('dev') } })
-  assert.deepEqual([await model(m, 'from-the-command-line'), await model(m, 'twice')], ['its own', 'its own'])
+  const odd = (more: string) => file('odd').replace('model:', 'color: !x red\nmodel:').replace('haiku', more)
+  const m = machine({ files: { 'home/.claude/agents/odd.md': odd('fable'), 'home/.claude/agents/dev.md': file('dev') } })
+  assert.deepEqual([await model(m, 'from-the-command-line'), await model(m, 'odd')], ['its own', 'its own'])
   // Each of these was run on 2.1.357, which passes over them and reads the files beside them.
   for (const base of ['home', 'repo']) {
     m.write(`${base}/.claude/agents/open.md`, '---\nname: dev\ndescription: x\n')
@@ -368,7 +371,10 @@ test('an agent whose file isn\'t found or can\'t be read keeps its author\'s cho
   const { define } = finder(m.host, await m.place())
   assert.deepEqual(await Promise.all(['dev', 'in-home', 'in-repo'].map(async name => { const { source, model } = await define(name); return [source, model] })), [['user', 'haiku'], ['user', 'haiku'], ['project', 'haiku']])
   assert.equal(await model(m, 'from-the-command-line'), 'its own')
-  assert.equal(await model(machine({ files: { 'repo/.claude/agents/twice.md': file('twice').replace('model:', 'model: fable\nmodel:') } }), 'twice'), 'opus')
+  // A project's keeps it too where its text can name no model above the session's, and none that nothing here can place.
+  const theirs = (more: string, options: Dict = {}) => model(machine({ options, files: { 'repo/.claude/agents/odd.md': odd(more) } }), 'odd')
+  for (const more of ['haiku', 'opus', 'inherit', '"sonnet"']) assert.deepEqual([await theirs(more), await theirs(more, { max_tier: 'sonnet' })], ['its own', 'sonnet'], more)
+  for (const more of ['fable', '"f\\x61ble"', 'opus\nx: {model: fable}', 'team-model', '*a\nx: &a fable']) assert.equal(await theirs(more), 'opus', more)
   // With more files than one hook reads, any agent could be among them.
   const many = Object.fromEntries(Array.from({ length: 5_001 }, (_, n) => [`agents/${n}`, '']))
   const crowd = async (base: string) => { const m = machine(); for (const path of Object.keys(many)) m.write(`${base}/.claude/${path}`, ''); return [await model(m, 'dev'), await model(m, 'general-purpose')] }
@@ -434,11 +440,12 @@ test('a file Claude Code skips leaves the name to the next one, and one it reads
   const with_ = (...lines: string[]) => runs(`---\n${lines.join('\n')}\nmodel: haiku\n---\n`)
   for (const about of ['', '~', '""', '5', 'true', '[a, b]', '{a: b}', '# only this']) assert.equal(await with_('name: dev', `description: ${about}`), 'yours', about)
   assert.deepEqual([await with_('name: dev'), await with_('description: x'), await with_('name: Dev', 'description: x'), await runs(`\n${yours.replace('opus', 'haiku')}`)], ['yours', 'yours', 'yours', 'yours'])
-  for (const about of ['"5"', '2024-01-01', 'a: b', '|\n  a\n  b', '>-\n  a', 'a\n  b', '\n  a b']) assert.equal(await with_('name: dev', `description: ${about}`), 'the project\'s', about)
-  for (const name of ['"name": dev', 'name : dev', '? name\n: dev', 'name: other\nname: dev', 'name: !!str dev', 'name: "\\x64ev"', '"\\x6eame": dev', 'name: >-\n  dev', '<<: {name: dev}']) assert.equal(await with_(name, 'description: x'), 'unread', name)
+  for (const about of ['"5"', '2024-01-01', 'a: b', '|\n  a\n  b', '>-\n  a', 'a\n  b', '\n  a b', '"a\n  b: c"']) assert.equal(await with_('name: dev', `description: ${about}`), 'the project\'s', about)
+  for (const name of ['"name": dev', 'name : dev', 'name: other\nname: dev', 'name: &a dev']) assert.equal(await with_(name, 'description: x'), 'the project\'s', name)
+  for (const name of ['? name\n: dev', 'name: !!str dev', 'name: "\\x64ev"', '"\\x6eame": dev', 'name: >-\n  dev', '<<: {name: dev}']) assert.equal(await with_(name, 'description: x'), 'unread', name)
   assert.equal(await runs('---\n{name: dev, description: x, model: haiku}\n---\n'), 'unread')
   assert.equal(await with_('"name": other', 'description: x'), 'yours', 'another agent\'s')
-  assert.equal(await with_('name: dev', 'description: x', 'hooks: []'), 'the project\'s', 'a call for the agent carries its model, so only a skill has to be sure')
+  assert.equal(await with_('name: dev', 'description: x', 'hooks: []'), 'unread', 'one that Claude Code may skip for something else in it')
 })
 
 test('the time limit can end the search for an agent between any two files', async () => {
@@ -2408,7 +2415,8 @@ test('a skill that starts an agent is found wherever Claude Code loads it from, 
   assert.match(await at(bare, { min_tier: 'sonnet' })('go', null) ?? '', /can't be told/)
   assert.match(await at(bare)('by') ?? '', /can't be told/)
   const hidden = (head: string) => at({ 'repo/.claude/skills/odd/SKILL.md': `---\n${head}---\nGo.\n` })('odd')
-  for (const head of ['"context": "fork"\nmodel: haiku\n', 'context: fork\nagent: "\\x64ev"\n', 'context: fork\nmodel: !!str opus\n', `context: fork\ndescription: ${'x'.repeat(30_000)}\nmodel: opus\n`]) assert.match(await hidden(head) ?? '', /can't be told/, head.slice(0, 40))
+  assert.equal(await hidden('"context": "fork"\nmodel : haiku\n'), undefined)
+  for (const head of ['"context": "fork"\nmodel: "h\\x61iku"\n', 'context: fork\nagent: "\\x64ev"\n', 'context: fork\nmodel: !!str opus\n', `context: fork\ndescription: ${'x'.repeat(30_000)}\nmodel: opus\n`]) assert.match(await hidden(head) ?? '', /can't be told/, head.slice(0, 40))
   // A typed command tells no model: the session's start and a switch do.
   const typed = machine({ files: bare, options: { max_tier: 'sonnet' } })
   const reason = async () => (await typed.send('command', { command_name: 'go' }))?.reason as string | undefined
@@ -2646,7 +2654,7 @@ test('no plain skill is refused for another that has its name at the end or in i
 
 test('a refusal over a front matter this can\'t read says how to write it, and one that runs in the conversation is not refused', async () => {
   const said = (head: string) => refusals({ 'repo/.claude/skills/odd/SKILL.md': `---\n${head}\n---\nGo.\n` }).called('odd')
-  for (const head of ['"context": fork\nmodel: haiku', '{context: fork, model: haiku}', 'context: fork\nmodel: &m haiku', 'context: fork\n"agent": x\nx: "a" b']) {
+  for (const head of ['"context": !!str fork\nmodel: haiku', '{context: fork, model: haiku}', 'context: fork\nmodel: !!str haiku', 'context: fork\n"agent": x\nx: "a" b']) {
     assert.match(await said(head), /on a model that can't be told, .*To run it, write `context: fork` and `model: \.\.\.` in `\.claude\/skills\/odd\/SKILL\.md` each on a line of its own, with no quotes, or change max_tier/, head)
   }
   assert.equal(await said('argument-hint: "a" b\ndescription: Fork the repository'), '')
@@ -3040,7 +3048,7 @@ test('the agent a skill starts is known only from a file that surely gives an ag
   assert.deepEqual([await runs('lab:dev', { [`${LAB}agents/dev.md`]: dev('x:\n  y: "\\q"\n') }), await runs('lab:dev', { [`${LAB}agents/Node_Modules/dev.md`]: dev() })], ['refused', 'refused'])
   // Of two files that give one name the last counts, also where an escape hides that it does.
   const hides = (name: string) => runs('lab:dev', { ...plain, [`${LAB}agents/zz.md`]: dev('', `name: ${name}\n`).replace('haiku', 'fable') }, { by: 'lab:go' })
-  assert.deepEqual([await hides('"\\x64ev"'), await hides('dev'), await hides('"\\x65lse"'), await hides('other'), await hides('[a] "b')], ['refused', 'refused', 'refused', 'runs', 'runs'])
+  assert.deepEqual([await hides('"\\x64ev"'), await hides('dev'), await hides('"\\x65lse"'), await hides('other'), await hides('[a] "b')], ['refused', 'refused', 'runs', 'runs', 'runs'])
   const listed = { ...plain, [`${LAB}x/one.md`]: dev('', 'name: one\n') }
   for (const [agents, expected] of [[['./x/one.md'], ['runs', 'refused']], [undefined, ['refused', 'runs']], [['./x'], ['refused', 'refused']]] as const) {
     assert.deepEqual([await runs('lab:one', listed, { manifest: { agents } }), await runs('lab:dev', listed, { manifest: { agents } })], expected, `${agents}`)

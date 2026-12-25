@@ -62,6 +62,8 @@ The ones that matter most:
 #### Limits and other people's projects
 
 - With no limit set, a project's settings no longer take an agent whose file the router can't find above your session's model. Your `unnamed` leaves such an agent alone too.
+- An agent's file is read in more of the forms that YAML has: a key in quotes, twice or with a blank before its colon, an anchor, and text or a list in brackets that goes on over several lines. Where the router still can't tell the model and no limit is set, the agent runs as in Claude Code, but for a project's file that may name a model above your session's.
+- A broken agent file no longer hides the model of a sound one. A plugin's agent whose file YAML can't take further in runs on your session's model again, as in Claude Code.
 - A project's settings no longer take away the effort of your `unnamed`, or put an agent under your `min_tier` where `max_tier` names the same model. Where mods are blocked, they no longer take one past your session's model where your rule names an exact version.
 - With no limit set, a project's model list can no longer rest Sonnet for a day in your other projects. Two calls that it had sent to your session's model did that.
 - With the mod, hundreds of entries in a project's `modelOverrides` could take a skill or a workflow stage past your limits. That took a `deniedModels` of your organization's too.

@@ -398,8 +398,9 @@ var BUILT_IN = [...COMMON, "claude", ...Object.keys(OWN)];
 var blind = (definition) => !!(definition?.unread || definition?.modelUnread);
 function authored(facts, reg, { cap, floor, subagentModel }) {
   const { definition, toolInput, projectPins, bound } = facts;
-  if (!blind(definition) || !["user", "plugin"].includes(definition.source ?? "") || given(toolInput.model) || cap || floor) return false;
+  if (!blind(definition) || given(toolInput.model) || cap || floor) return false;
   const isIn = (ran2 = null) => reg.trusted(ran2) && !reg.stronger(ran2, bound);
+  if (!["user", "plugin"].includes(definition.source ?? "") && !definition.among?.every((name) => isIn(runsAs(reg, facts, name)))) return false;
   const moved = [facts, facts.byVariable].flatMap(({ projectMoves, runs: runs3 }) => [...projectMoves.keys()].map((name) => runs3.get(name)));
   const theirs = projectPins.has("CLAUDE_CODE_SUBAGENT_MODEL") ? subagentModel ?? "inherit" : "inherit";
   return moved.every((ran2) => isIn(ran2)) && (["inherit", "default"].includes(theirs.toLowerCase()) || isIn(runsAs(reg, inVariable(facts), theirs)));
@@ -453,7 +454,7 @@ function isShut(reg, facts, name) {
   const family = reg.family(name);
   return !!family && (facts.closed.has(family) || facts.opened.has(family) && bare(name) === family) || facts.blocked.has(name.trim());
 }
-var mayRun = (reg, { closed: closed2 }, name) => reg.data.aliases.has(bare(name)) && !closed2.has(reg.family(name));
+var mayRun = (reg, { closed }, name) => reg.data.aliases.has(bare(name)) && !closed.has(reg.family(name));
 function decided(reg, facts, settings, model) {
   const definition = facts.definition;
   if (!definition) return null;
@@ -1026,9 +1027,9 @@ function raisedStart(reg, floor, start, base2) {
   const to = byRule(reg.stronger(base2, own2) ? base2 : own2, `${start ? `${start.why}; a rule in model-router.json raises it` : "a rule in model-router.json raises this agent"} to ${floor}`);
   return { ...to, ...start && { source: start.source }, ...start?.target === to.target && { because: start.because }, level: floor, isRaised: true };
 }
-function heldLevel({ agent, parent }, reg, { rule, effort }, floor, base2, ends) {
+function heldLevel({ agent, parent }, reg, { rule, effort }, floor, base2, ends2) {
   if (rule.level || !lower(reg.rung(base2, effort), floor)) return null;
-  return `a project rule raises ${agentName(agent)} to ${floor}, ${!ends ? "and the model the call would run on isn't known" : `whose model here is no stronger than ${ends === parent ? `its conversation's ${ends}` : `the ${ends} it runs on`}`}`;
+  return `a project rule raises ${agentName(agent)} to ${floor}, ${!ends2 ? "and the model the call would run on isn't known" : `whose model here is no stronger than ${ends2 === parent ? `its conversation's ${ends2}` : `the ${ends2} it runs on`}`}`;
 }
 function namedElsewhere(facts, reg, settings, { ownModel, pinned: pinned2, envDefault }) {
   if (ownModel && !pinned2) {
@@ -1813,7 +1814,7 @@ function usableFor(setup, { agent, toolInput, definition }) {
   const { reg, lists, input: { parent, isAliasOnly } } = setup;
   const { cap, floor, subagentModel } = setup.settings();
   const { runs: runs3 } = setup.named();
-  const closed2 = new Set(reg.names.filter((n) => !setup.permitted().has(n)));
+  const closed = new Set(reg.names.filter((n) => !setup.permitted().has(n)));
   const opened = /* @__PURE__ */ new Map();
   const named3 = [toolInput.model, reg.data.rules.get(agent)?.model, definition?.model, subagentModel].filter(given);
   const isOut = (id) => !!bounds(reg, setup.settings(), runsAs(reg, { runs: runs3, byVariable: setup.byVariable() }, id));
@@ -1821,15 +1822,15 @@ function usableFor(setup, { agent, toolInput, definition }) {
   const isOwn2 = setup.usable().length > 0 && (!named3.length || reg.family(named3[0]) === reg.family(parent) && !(isAliasOnly && subagentModel));
   for (const id of [...isAliasOnly ? unwritten : named3, isOwn2 ? parent : null]) {
     const family = reg.family(id);
-    if (typeof id !== "string" || !family || !closed2.has(family) || id.toLowerCase() === family || !lists.permits(family, id)) continue;
-    closed2.delete(family);
+    if (typeof id !== "string" || !family || !closed.has(family) || id.toLowerCase() === family || !lists.permits(family, id)) continue;
+    closed.delete(family);
     opened.set(family, id);
   }
   const fits = [...opened].filter(([family, id]) => {
     const ran2 = runs3.get(id.trim().toLowerCase()) ?? runs3.get(family) ?? family;
     return !(cap && reg.stronger(ran2, cap)) && !(floor && reg.stronger(floor, ran2));
   }).map(([family]) => family);
-  return { usable: fits.length ? reg.byStrength([...setup.usable(), ...fits]) : setup.usable(), closed: closed2, opened };
+  return { usable: fits.length ? reg.byStrength([...setup.usable(), ...fits]) : setup.usable(), closed, opened };
 }
 function unplacedOf({ reg, settings }, { projectPins }, { blocked, doubtful }) {
   const { subagentModel: set, cap, floor } = settings();
@@ -1863,7 +1864,7 @@ function factsOf(setup, call) {
     return cap ? [[name, cap]] : [];
   });
   const sessionEffort = !nested && isEffort(call.sessionEffort) ? call.sessionEffort : null;
-  const { closed: closed2, opened, usable: inUse } = usableFor(setup, call);
+  const { closed, opened, usable: inUse } = usableFor(setup, call);
   let usable = inUse;
   const { bound } = common;
   if (bound) {
@@ -1873,7 +1874,7 @@ function factsOf(setup, call) {
   const names = blockedNames(reg, lists, [toolInput.model, definition?.model, options.subagentModel, options.workflowModel, reg.data.rules.get(agent)?.model]);
   const suggested2 = reg.data.rules.get(agent)?.suggested ?? null;
   const family = reg.family(suggested2);
-  const listed5 = !!family && closed2.has(family) && suggested2.toLowerCase() !== family && lists.permits(family, suggested2);
+  const listed5 = !!family && closed.has(family) && suggested2.toLowerCase() !== family && lists.permits(family, suggested2);
   const takes = takesOf(setup, call, definition);
   const savedOn = (name) => [own2, options.subagentModel].filter((id) => typeof id === "string" && version(id, name).length > 0).map((id) => lists.savedEffort(name, id)).reduce((most, its) => above(its, most ?? DEFAULT_EFFORT) ? its : most, lists.savedEffort(name, null));
   const saved = setup.input.isAliasOnly ? new Map(reg.names.map((name) => [name, savedOn(name)])) : null;
@@ -1882,7 +1883,7 @@ function factsOf(setup, call) {
     toolInput,
     definition,
     usable,
-    closed: closed2,
+    closed,
     opened,
     closedByProject: setup.closedByProject(),
     ...common,
@@ -3866,7 +3867,10 @@ import { setImmediate as turn } from "node:timers/promises";
 
 // hooks/core/agents.ts
 var OPENER = /^\ufeff?---[^\S\n]*\n/;
-var KEY = /^([A-Za-z_][\w-]*):(?:[ \t]+(?![ \t])(.*))?$/;
+var KEY = /^(?:([A-Za-z_][\w-]*)|"([\w-]+)"|'([\w-]+)')([ \t]*):(?:[ \t]+(?![ \t])(.*))?$/;
+var BLOCK = /(?:^|[: -])[|>](?:[+-]?[1-9]?|[1-9][+-])(?:[ \t]+#.*)?$/;
+var ANCHOR = /^&([\w-]+)[ \t]+(?=[\w"'])/;
+var UNSURE = "? ";
 var NO_VALUE = /^(?:null|Null|NULL|~)?$/;
 var BREAKS = /^(?:[,\]}&!]|[-?:](?:\s|$))/;
 var NESTED = /:(?:\s|$)/;
@@ -3881,12 +3885,23 @@ function cut2(text2) {
 }
 function entries(text2, isInner = false) {
   if (/[\0\r]/.test(text2)) return null;
-  const found = /* @__PURE__ */ new Map();
+  const [found, all, anchors] = [/* @__PURE__ */ new Map(), [], /* @__PURE__ */ new Map()];
   let last;
-  let [block, first, isOver2] = [-1, 0, false];
+  let [block, first, isOver2, open3] = [-1, 0, false, ""];
   for (const raw of text2.split("\n")) {
     const line = cut2(raw);
+    if (open3) {
+      if (line && !line.startsWith(" ")) return null;
+      last.below.push(line);
+      if (ends(open3, line)) open3 = "";
+      continue;
+    }
+    if (!line && raw && last && (block >= 0 && !(first && last.below.length) || raw.includes("	"))) return null;
     if (!line) continue;
+    if (last && /^[[{]/.test(last.value) && /^(?: |[\]}][\]} ]*(?:$| #))/.test(line)) {
+      last.below.push(line);
+      continue;
+    }
     if (last && block >= 0 && indent(line) > block) {
       first ||= indent(line);
       if (isOver2 || indent(line) < first) return null;
@@ -3897,8 +3912,9 @@ function entries(text2, isInner = false) {
       isOver2 = block >= 0 || !!last?.value;
       continue;
     }
-    block = /(?:^|[: -])[|>][+-]?$/.test(line) ? line.search(/[^ -]/) : -1;
-    first = 0;
+    const opener = BLOCK.exec(line);
+    block = opener ? line.search(/[^ -]/) : -1;
+    first = block ? 0 : Number(/\d/.exec(opener[0].slice(0, 4))?.[0] ?? 0);
     const key = KEY.exec(line);
     if (!key) {
       if (!last || isOver2 || /^[|>]/.test(last.value) || !/^(?: |-(?: |$))/.test(line)) return null;
@@ -3906,38 +3922,57 @@ function entries(text2, isInner = false) {
       continue;
     }
     isOver2 = false;
-    if (found.has(key[1])) return null;
-    const value = uncommented(key[2] ?? "");
-    found.set(key[1], last = { value, isCut: value !== (key[2] ?? ""), isMarked: /[{}[\]*&#!|>%@`]|: /.test(raw.slice(key[1].length + 2)), below: [] });
+    const [name, written2] = [key[1] ?? key[2] ?? key[3], key[5] ?? ""];
+    if (found.has(name) && (isInner || found.get(name).below.length)) return null;
+    const anchor = ANCHOR.exec(written2);
+    const value = uncommented(written2.slice(anchor?.[0].length ?? 0));
+    last = anchors.get(value.slice(1)) && value.startsWith("*") ? { ...anchors.get(value.slice(1)), isCut: true } : { value, isCut: value !== written2, isMarked: key[1] !== void 0 && !key[4] && !/\d/.test(name) && /[{}[\]*&#!|>%@`]|: /.test(raw.slice(raw.indexOf(":") + 2)), below: [] };
+    if (anchor) anchors.set(anchor[1], last);
+    found.set(name, last);
+    all.push(last);
+    if (/^["']/.test(value) && !ends(value[0], value.slice(1))) open3 = value[0];
   }
-  const all = [...found.values()];
-  if (!all.every(sound) || all.some(({ value, isCut, below: below2 }) => (isCut || isInner) && /^[^|>]/.test(value) && below2.length)) return null;
-  const again = [...found].filter(([, { value }]) => needsQuotes(value));
+  if (open3 || !all.every(sound) || all.some(({ value, isCut, below: below2 }) => (isCut || isInner) && /^[^|>"'[{]/.test(value) && below2.length)) return null;
+  const again = all.filter(({ value, below: below2 }) => needsQuotes(value) && !(below2.length && /^[[{]/.test(value)));
   if (again.length && all.some(({ value, below: below2 }) => /^[|>]/.test(value) || value && below2.length)) return null;
-  if (again.some(([key, { isMarked }]) => isInner || !isMarked || /\d/.test(key))) return null;
+  if (again.some(({ isMarked }) => isInner || !isMarked)) return null;
   if (again.length) {
-    for (const entry of all) if (entry.isCut || /^[[{]/.test(entry.value)) entry.value = "?";
+    for (const entry of all) if (entry.isCut || /^[[{]/.test(entry.value)) entry.value = isText(entry) ? `${UNSURE}text` : UNSURE;
   }
   return found;
 }
+var ends = (quote, line) => (quote === '"' ? /^(?:[^"\\]|\\.)*"/ : /^(?:[^']|'')*'(?!')/).test(line);
 function sound({ value, below: below2 }) {
   if (BREAKS.test(value)) return false;
-  if (/^["'[{]/.test(value)) return (closed(value) || needsQuotes(value)) && !below2.length;
-  if (/^[|>]/.test(value)) return /^[|>][+-]?$/.test(value);
-  if (value) return !below2.some((line) => NESTED.test(line) || !line.startsWith(" "));
+  if (/^["']/.test(value)) return WRITTEN.test([value, ...below2].join("\n"));
+  if (/^[[{]/.test(value)) return !below2.length || isFlow([value, ...below2].join("\n"));
+  if (/^[|>]/.test(value)) return /^.(?:[+-]?[1-9]?|[1-9][+-])$/.test(value);
+  if (value) return !below2.some((line, n) => NESTED.test(line) || !line.startsWith(" ") || /[ \t]#/.test(line) && n < below2.length - 1);
   const [first] = below2;
   return !first || !/^\s*-/.test(first) || below2.every((line) => /^\s*-(?:\s|$)/.test(line) ? indent(line) >= indent(first) : indent(line) > indent(first));
 }
 var indent = (line) => line.search(/[^ ]/);
-var needsQuotes = (value) => /^[*@`%]/.test(value) || (/^[[{]/.test(value) ? TOKEN.test(value) && !closed(value) : !/^["']/.test(value) && NESTED.test(value));
-var STRING = /"(?:[^"\\]|\\(?:[0abt\tnvfre "/\\N_LP]|x[\da-fA-F]{2}|u(?![dD][89a-fA-F])[\da-fA-F]{4}|u[dD][89abAB][\da-fA-F]{2}\\u[dD][c-fC-F][\da-fA-F]{2}))*"/;
-var TOKEN = new RegExp(`^(?:${STRING.source}|${/'(?:[^']|'')*'|\[(?:[^[\]{}"']|"[^"\\]*"|'[^']*')*\]|\{[^[\]{}"']*\}/.source})`);
-var closed = (value) => TOKEN.exec(value)?.[0] === value;
+var needsQuotes = (value) => /^[*@`%]/.test(value) || (/^[[{]/.test(value) ? !isFlow(value) : !/^["']/.test(value) && NESTED.test(value));
+var STRING = /"(?:[^"\\]|\\(?:[0abt\tnvfre "/\\N_LP\n]|x[\da-fA-F]{2}|u(?![dD][89a-fA-F])[\da-fA-F]{4}|u[dD][89abAB][\da-fA-F]{2}\\u[dD][c-fC-F][\da-fA-F]{2}))*"|'(?:[^']|'')*'/;
+var WRITTEN = new RegExp(`^(?:${STRING.source})(?:[ \\t]+#.*)?$`);
+var QUOTED = /"(?:[^"\\]|\\[^])*(?:"|\\?$)|'(?:[^']|'')*'/g;
+var ITEM = String.raw`(?:"" *|(?:[\w$/.~(]|-(?=[\w-]))(?:[^\0,:#[\]{}"']|:(?=[\w*/]))*)`;
+var PAIR = String.raw`(?:"" *:|[\w-]+ *:(?= )) *${ITEM}`;
+var FLOW = new RegExp(String.raw`\[ *(?:${ITEM}(?:, *${ITEM})*(?:, *)?)?\]|\{ *(?:${PAIR}(?:, *${PAIR})*(?:, *)?)?\}`, "g");
+var DEEP = 12;
+function isFlow(text2) {
+  let now = text2.replace(QUOTED, (own2) => WRITTEN.test(own2) && !/\n[^ \n]/.test(own2) ? '""' : "?").replace(/(^|[ \t\n])#.*/g, "$1\0").replace(/[ \t\n]+/g, " ").replace(/(?:\0 ?)+/g, "\0").replace(/([,[{] ?)\0|\0(?=[,\]}]|$)/g, "$1").replace(/ $/, "");
+  for (let n = 0; n < DEEP && now !== '""'; n++) now = now.replace(FLOW, '""');
+  return now === '""';
+}
 function uncommented(text2) {
-  const token = TOKEN.exec(text2)?.[0];
-  if (token) return /^[ \t]+#/.test(text2.slice(token.length)) ? token : text2;
+  if (/^["'[{]/.test(text2)) {
+    const token = TOKEN.exec(text2)?.[0];
+    return token && /^[ \t]+#/.test(text2.slice(token.length)) ? token : text2;
+  }
   return cut2(text2.replace(/(?:^|[ \t])#[^]*/, ""));
 }
+var TOKEN = new RegExp(`^(?:${STRING.source}|${/\[(?:[^[\]{}"']|"[^"\\]*"|'[^']*')*\]|\{[^[\]{}"']*\}/.source})`);
 function textOf2(entry) {
   if (!entry?.value || entry.below.length || /^[[{|>*?]/.test(entry.value)) return null;
   if (entry.value.startsWith("'")) return entry.value.slice(1, -1).replaceAll("''", "'");
@@ -3950,7 +3985,7 @@ function textOf2(entry) {
 }
 function word(entry) {
   if (!entry) return null;
-  if (entry.below.length) return void 0;
+  if (entry.below.length) return entry.below.length === 1 && /^(?:[|>]-)?$/.test(entry.value) ? word({ ...entry, value: entry.below[0].trim(), below: [] }) ?? void 0 : void 0;
   if (NO_VALUE.test(entry.value)) return null;
   const quoted = /^["']/.test(entry.value);
   const text2 = quoted ? entry.value.slice(1, -1) : entry.value;
@@ -3986,20 +4021,42 @@ function skillIn(text2) {
     effort: word(keys.get("effort"))
   };
 }
+var [COLON, ANCHORED, ALIASED] = [/\n[ \t]*:/, /(?:^|[\s,[{:])&[\w-]/, /\*[\w-]+ *:/];
+function wordsAfter(head, key) {
+  const hasAnchor = ANCHORED.test(head);
+  if (COLON.test(head) && head.includes("#") || hasAnchor && ALIASED.test(head)) return null;
+  const search = new RegExp(String.raw`(?<![\w-])${key}["']?\s*:(?=\s*(?:[&!|>][^\s:,{}"']*\s+)*["']?\s*([^\s:,{}"']*)([ \t]+[A-Za-z])?)`, "g");
+  const all = [head, spelled(head)].flatMap((text2) => [...text2.matchAll(search)].map(([, word2, more]) => ({ word: word2, isMore: !!more })));
+  return hasAnchor && all.some(({ word: word2 }) => word2.startsWith("*")) ? null : all;
+}
+var spelled = (head) => head.replace(/\\(?:\\|x([\da-fA-F]{2})|u([\da-fA-F]{4})|U0{3}([\da-fA-F]{5})|\n[ \t]*)/g, (own2, ...codes) => {
+  const code = codes.slice(0, 3).find(Boolean);
+  return code ? String.fromCodePoint(parseInt(code, 16)) : own2 === "\\\\" ? own2 : "";
+});
+function modelsIn2(head) {
+  const all = wordsAfter(head, "model")?.filter(({ word: word2, isMore }) => word2 && !isMore && word2.toLowerCase() !== "inherit");
+  return all ? [...new Set(all.map(({ word: word2 }) => word2))] : null;
+}
+var mayName = (head, name) => wordsAfter(head, "name")?.some(({ word: word2 }) => loose(name).startsWith(loose(word2))) ?? loose(spelled(head)).includes(loose(name));
 function agentIn(path, text2) {
   const head = headIn(text2);
   const keys = head ? entries(head) : /* @__PURE__ */ new Map();
-  const [model, effort] = [word(keys?.get("model")), word(keys?.get("effort"))];
+  const [name, model, effort] = [keys ? ownName(keys.get("name")) : void 0, keys ? word(keys.get("model")) : void 0, keys ? word(keys.get("effort")) : void 0];
   const inherits = model?.toLowerCase() === "inherit";
+  const among2 = model === void 0 && modelsIn2(head);
   return {
     stem: path.split(/[\\/]/).at(-1).replace(/\.md$/i, ""),
-    name: ownName(keys?.get("name")) ?? null,
+    name,
+    ...name === void 0 ? { may: (other) => mayName(head, other) } : {},
     description: textOf2(keys?.get("description")),
+    isSound: isWhole2(keys),
+    isSure: !!keys && isLoaded(keys),
     definition: {
       model: inherits ? null : model ?? null,
       inherits,
       effort: effort ?? null,
-      ...keys && model !== void 0 ? {} : { modelUnread: true },
+      ...model === void 0 ? { modelUnread: true } : {},
+      ...among2 ? { among: among2 } : {},
       ...effort === void 0 ? { effortUnread: true } : {}
     }
   };
@@ -4008,9 +4065,11 @@ function isText(entry) {
   if (!entry) return false;
   const { value, below: below2 } = entry;
   if (!value && below2.some((line) => /^\s*-(?:\s|$)/.test(line) || NESTED.test(line))) return void 0;
-  if (!value || /^[|>]/.test(value) || below2.length) return below2.length > 0;
+  if (value === UNSURE) return void 0;
+  if (/^[[{]/.test(value)) return false;
+  if (!value || /^[|>]/.test(value) || below2.length) return below2.length > 0 || (value.includes("+") ? void 0 : false);
   if (/^["']/.test(value)) return value.length > 2;
-  if (/^[[{]/.test(value) || NO_VALUE.test(value) || /^(?:true|True|TRUE|false|False|FALSE)$/.test(value) || NUMBER.test(value)) return false;
+  if (NO_VALUE.test(value) || /^(?:true|True|TRUE|false|False|FALSE)$/.test(value) || NUMBER.test(value)) return false;
   return NOT_TEXT.test(value) ? void 0 : true;
 }
 function ownName(entry) {
@@ -4038,14 +4097,16 @@ function inner(lines) {
   const at = indent(lines[0] ?? "");
   return lines.every((line) => indent(line) >= at) ? entries(lines.map((line) => line.slice(at)).join("\n"), true) : null;
 }
-var ITEM = String.raw`(?:(?:${STRING.source}|'(?:[^']|'')*') *|(?:[\w$/.~(]|-(?=[\w-]))(?:[^,:#[\]{}"']|:(?=[\w*]))*)`;
-var FLOW = new RegExp(String.raw`^(?:\[ *(?:${ITEM}(?:, *${ITEM})*)?\]|\{ *(?:[\w-]+: +${ITEM}(?:, *[\w-]+: +${ITEM})*)?\})$`);
-var isTaken2 = (value) => sound({ value, below: [] }) && (!/^[[{]/.test(value) || FLOW.test(value));
-var isWhole2 = (keys) => !!keys && [...keys.values()].every(({ value, below: below2 }) => value ? value === "?" || isTaken2(value) : !below2.length || areWhole(below2));
+var isTaken2 = (entry) => sound(entry) && (!/^[[{]/.test(entry.value) || isFlow([entry.value, ...entry.below].join("\n")));
+var isWhole2 = (keys) => !!keys && [...keys.values()].every((entry) => entry.value ? entry.value.startsWith(UNSURE) || isTaken2(entry) : !entry.below.length || areWhole(entry.below));
 function areWhole(below2) {
   const isAlone = (item) => item.length === 1 && !KEY.test(item[0].trim());
-  const isOne = (value) => isTaken2(value) && !needsQuotes(value);
-  return itemsOf(below2)?.every((item) => isAlone(item) ? isOne(uncommented(item[0].trim())) : isWhole2(inner(item))) ?? isWhole2(inner(below2));
+  const isOne = (value, more = []) => isTaken2({ value, below: more }) && !needsQuotes(value);
+  const isTextBelow = ([line = "", ...more]) => {
+    const [first, value] = [line.trim(), uncommented(line.trim())];
+    return !KEY.test(first) && !/^[|>]/.test(first) && (!more.length || value === first) && isOne(value, more);
+  };
+  return itemsOf(below2)?.every((item) => isAlone(item) ? isOne(uncommented(item[0].trim())) : isWhole2(inner(item))) ?? (isTextBelow(below2) || isWhole2(inner(below2)));
 }
 var HOOKS = new Map(Object.entries({ command: ["command"], prompt: ["prompt"], agent: ["prompt"], http: ["url"], mcp_tool: ["server", "tool"] }));
 var isWritten = (entry) => isText(entry) === true || /^(?:""|'')$/.test(entry?.value ?? "");
@@ -4074,7 +4135,7 @@ function isLoaded(keys) {
   const { hooks, ...others } = Object.fromEntries(keys);
   const holds = ({ value, below: below2 }, mark) => [/^[[{]/.test(value) ? value : "", ...below2].some((text2) => mark.test(text2));
   if (!isWhole2(keys) || Object.entries(others).some(([name, entry]) => DECIDING.test(`${name}:`) || holds(entry, DECIDING) || holds(entry, /hooks["']? *:/))) return false;
-  if (!hooks?.below.length) return !hooks || NO_VALUE.test(hooks.value) || /^\{ *\}$/.test(hooks.value);
+  if (!hooks?.below.length || hooks.value) return !hooks || !hooks.below.length && (NO_VALUE.test(hooks.value) || /^\{ *\}$/.test(hooks.value));
   const isHook = (keys2) => !!HOOKS.get(word(keys2.get("type")) ?? "")?.every((key) => isWritten(keys2.get(key)));
   return [...inner(hooks.below) ?? [["hooks", hooks]]].every(([name, event]) => name !== "hooks" && /^ *-|^$/.test(event.below[0] ?? "") && !holds(event, DECIDING) && (!DECIDING.test(`${name}:`) || !event.value && !event.below.length || areAll(event, (group) => !!group.get("hooks") && areAll(group.get("hooks"), isHook))));
 }
@@ -4086,7 +4147,7 @@ function defines(text2, name, isSure = false) {
     return isSure && !isLoaded(keys) ? void 0 : isText(keys.get("description"));
   }
   const head = headIn(text2);
-  return head === void 0 || loose(head).includes(loose(name)) || /\\[xuU\n]/.test(head) ? void 0 : false;
+  return head === void 0 || mayName(head, name) ? void 0 : false;
 }
 function leafIn(text2, stem) {
   const head = headIn(text2);
@@ -4100,14 +4161,23 @@ function definitionAmong(agent, offer, folders) {
   const source = SOURCES[offer.source] ?? "user";
   const leaf = agent.split(":").at(-1);
   if (source === "builtin") return { source, name: agent, model: null, effort: null };
-  const named3 = folders.map((files) => files.filter((file) => file.name === leaf || source === "plugin" && file.stem === leaf));
+  const named3 = folders.map((files) => files.filter((file) => file.name === leaf || (source === "plugin" ? file.stem === leaf : file.may?.(leaf))));
   const plain3 = (text2) => text2.replaceAll("\\n", "\n").trim();
   const offered2 = offer.description === null ? null : plain3(offer.description);
-  const nearest = (fits2) => named3.map((files) => files.filter((file) => fits2(file.description))).find((files) => files.length);
-  const fits = nearest((own2) => offered2 === null || own2 !== null && plain3(own2) === offered2) ?? nearest((own2) => own2 === null) ?? [];
-  const [first, ...others] = fits.map((file) => file.definition);
-  const alike2 = others.every((other) => ["model", "inherits", "effort", "modelUnread", "effortUnread"].every((key) => other[key] === first[key]));
-  return first && alike2 ? { ...first, source, name: leaf } : unseen(agent, source);
+  const last = (files) => files.some(({ isSure }) => isSure || source === "plugin");
+  const nearest = (fits2) => {
+    const own2 = named3.map((files) => files.filter((file) => fits2(file.description))).filter((files) => files.length);
+    const end = own2.findIndex(last);
+    return own2.length ? own2.slice(0, end < 0 ? void 0 : end + 1).flat() : void 0;
+  };
+  const near = nearest((own2) => offered2 === null || own2 !== null && plain3(own2) === offered2) ?? nearest((own2) => own2 === null) ?? [];
+  const isKnown2 = near.every((file) => file.name !== void 0 || source === "plugin");
+  const fits = (isKnown2 ? near : named3.flat().filter((file) => near.includes(file) || file.description === null || offered2 === null)).map(({ definition, isSound }) => !isSound && source === "plugin" ? { model: null, effort: null, modelUnread: true, effortUnread: true } : definition);
+  const [first, ...others] = fits;
+  const alike2 = others.every((other) => ["model", "inherits", "effort", "among", "modelUnread", "effortUnread"].every((key) => String(other[key]) === String(first[key])));
+  if (first && alike2 && isKnown2) return { ...first, source, name: leaf };
+  const models = fits.flatMap(({ model, modelUnread, among: among2 }) => modelUnread ? among2 ?? [] : model ?? []);
+  return { ...unseen(agent, source), ...first && !fits.some(({ modelUnread, among: among2 }) => modelUnread && !among2) ? { among: models } : {} };
 }
 var definitionOf = (agent, offer, files) => definitionAmong(agent, offer, [files.map(({ path, text: text2 }) => agentIn(path, text2))]);
 
@@ -4408,17 +4478,24 @@ function finder(host2, place, settings = { policy: {} }) {
   });
   const define = async (agent, by) => {
     const isStarted = by !== void 0;
+    const [maybe, held2] = [[], { from: "" }];
+    const made = (files) => definitionOf(agent, { source: held2.from, description: null }, files);
     if (agent.includes(":")) return isStarted ? heldBy(agent, by) : definitionOf(agent, OFFER, await inPlugins(agent.split(":")[0]));
     for (const [folder, source] of await folders()) {
       const texts = await textsIn2(folder, isStarted);
       const near = texts?.filter(({ name }) => name === agent || name === void 0) ?? [];
-      const isOwn2 = await eachOf(near, ({ text: text2, isAside }) => defines(text2, agent, isStarted && !isAside));
+      const isOwn2 = await eachOf(near, ({ text: text2, isAside }) => defines(text2, agent, !isAside));
       const all = near.filter((_, n) => isOwn2[n] !== false);
       const fits = all.some((file) => !file.isAside) ? all.filter((file) => !file.isAside) : all;
       if (texts && !fits.length) continue;
       if (!source || isStarted && source !== "policySettings" && await lock() === void 0) return unseen(agent);
-      return definitionOf(agent, { source, description: null }, isOwn2.includes(void 0) ? [] : fits);
+      const isSure = !isOwn2.includes(void 0);
+      if (held2.from !== "projectSettings") held2.from = source;
+      if (!texts || isStarted && !isSure) return made([]);
+      maybe.push(...fits);
+      if (isSure) return made(maybe);
     }
+    if (maybe.length) return made(maybe);
     const isBuiltIn = builtIn(host2).includes(agent);
     if (!(isBuiltIn && COMMON.includes(agent)) && (await names()).some((name) => loose(name) === loose(agent))) return unseen(agent);
     if (agent === "fork") return null;
@@ -5150,14 +5227,14 @@ function sparedRun(setup, call, { facts, decision }, model) {
   const found = surelyDecided(reg, facts, setup.settings(), call.toolInput.model);
   const named3 = model ?? (found?.name === SESSION ? parent : reg.has(found?.ran) ? `claude-${found.ran}` : found?.name);
   const asks = named3 ? [named3] : (builtInModel(reg, facts) === null ? ["opus", "fable"] : [...reg.names, ANY]).map((name) => name === ANY ? name : `claude-${name}`);
-  const ends = asks.map((asked) => {
+  const ends2 = asks.map((asked) => {
     const from2 = reg.family(asked) ?? setup.placed(asked, asked === sessionModel);
     const held2 = holdStep(setup, { layers, theirs: {}, around: call }, { model: asked, first: null, sent: null, again: false });
     if (!held2 || "answer" in held2) return { from: from2, to: held2 ? null : from2, isMoved: !!held2 };
     const moves = setup.byVariable();
     return { from: from2, to: runsAs(reg, { runs: moves.runs, byVariable: moves }, held2.model) ?? setup.placed(held2.model), isMoved: true };
   });
-  const [{ from, to, isMoved }] = ends;
+  const [{ from, to, isMoved }] = ends2;
   if (named3 && !isMoved) return null;
   const [most, least] = [cap && `max_tier, ${cap},`, floor && `min_tier, ${floor},`];
   if (named3 && !to) {
@@ -5166,7 +5243,7 @@ function sparedRun(setup, call, { facts, decision }, model) {
   const isRaised = !cap || !!floor && !!from && reg.stronger(to, from);
   const holds = named3 ? [isRaised ? least : most] : [most, least].filter(Boolean);
   return {
-    model: ends.every((end) => end.to === to) ? to : null,
+    model: ends2.every((end) => end.to === to) ? to : null,
     isStopped: false,
     because: !named3 ? decision.because : isRaised ? { kind: "floor", on: floor } : { kind: "cap", on: cap },
     reason: `${decision.reason}, and ${holds.join(" and ")} ${holds.length > 1 ? "hold" : "holds"} each of its requests`
@@ -5221,9 +5298,9 @@ var refusalOf = ({ action, reason }) => action !== "deny" ? null : reason.replac
 function byVariable(setup, about) {
   const { reg, input: { options } } = setup;
   const { decision } = tried(setup, about);
-  const [set, ends] = [variableModel(options), decision.model ?? decision.was];
-  const isNamed4 = !set || !ends || reg.family(set) === ends && bare(set) !== "opusplan";
-  return { runs: isNamed4 ? set : ends, ends, isNamed: isNamed4, refusal: refusalOf(decision) };
+  const [set, ends2] = [variableModel(options), decision.model ?? decision.was];
+  const isNamed4 = !set || !ends2 || reg.family(set) === ends2 && bare(set) !== "opusplan";
+  return { runs: isNamed4 ? set : ends2, ends: ends2, isNamed: isNamed4, refusal: refusalOf(decision) };
 }
 var limitsText = ({ cap, floor, floorIgnored }) => `Strongest model allowed: **${cap ?? "any"}**.` + (floorIgnored ? ` The weakest one allowed, **${floorIgnored}**, is ignored, because it is stronger than that.` : floor ? ` Weakest model allowed: **${floor}**.` : "");
 function heldFor(setup, model, named3) {
@@ -5266,12 +5343,12 @@ var inFile = (setup, { definition }, model) => {
 function knownEnd(setup, call, end) {
   const { reg, input } = setup;
   if (input.parent || input.sessionModel) return end;
-  const ends = reg.names.map((model) => new Setup({ ...input, parent: model, sessionModel: model })).map((one) => endOf2(one, call, routeCall(one, call)));
-  const [first] = ends;
-  const [isOne, isOwn2] = [ends.every(({ model }) => model === first.model), ends.every(({ model }, n) => model === reg.names[n])];
-  const isLevel = ends.every(({ effort, isLeast }) => effort === first.effort && isLeast === first.isLeast);
+  const ends2 = reg.names.map((model) => new Setup({ ...input, parent: model, sessionModel: model })).map((one) => endOf2(one, call, routeCall(one, call)));
+  const [first] = ends2;
+  const [isOne, isOwn2] = [ends2.every(({ model }) => model === first.model), ends2.every(({ model }, n) => model === reg.names[n])];
+  const isLevel = ends2.every(({ effort, isLeast }) => effort === first.effort && isLeast === first.isLeast);
   return {
-    ...ends.every(({ action }) => action === "deny") ? first : end,
+    ...ends2.every(({ action }) => action === "deny") ? first : end,
     model: isOne ? first.model : null,
     isOpen: !isOne && !isOwn2,
     effort: isLevel ? first.effort : null,

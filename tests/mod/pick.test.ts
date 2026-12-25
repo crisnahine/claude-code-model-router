@@ -253,6 +253,14 @@ test('where nobody can read an agent\'s file and no limit is set, a project\'s s
   assert.deepEqual([at({ [AGENTS]: 'sonnet' }), at({ [AGENTS]: 'inherit' }), at({ [AGENTS]: 'fable' }, { session: 'fable' }), at({}, { mine: { [AGENTS]: 'fable' } })], ['as it came', 'as it came', 'as it came', 'as it came'])
 })
 
+test('a project\'s file that nobody can read is left alone where its text can name nothing above the session\'s model, and else held to that', () => {
+  const at = (among: string[] | undefined, more: Machine = {}) => goes(more, { agent: 'mine', file: { source: 'project', unread: true, among } })
+  for (const among of [[], ['haiku'], ['opus', 'claude-sonnet-5-6']]) assert.deepEqual([at(among), at(among, { options: { max_tier: 'sonnet' } })], ['as it came', 'sonnet null'], `${among}`)
+  for (const among of [undefined, ['fable'], ['haiku', 'claude-fable-5-2'], ['gpt-5']]) assert.equal(at(among), 'opus null', `${among}`)
+  assert.deepEqual([at(['fable'], { session: 'fable' }), at(['opus'], { session: 'sonnet' })], ['as it came', 'sonnet null'])
+  assert.equal(at(['sonnet'], { theirs: { ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-fable-5-2' } }), 'opus null', 'where the project moves the name')
+})
+
 test('a rule\'s level is weighed on the model and the effort that the `unnamed` setting gives', () => {
   const at = (needs: number, effort: string, level: string, session = 'opus', at = 'high') => runs({ session, effort: at, own: { agents: { mine: { level } }, unnamed: { needs, effort } } }, { agent: 'mine' })
   for (const session of ['opus', 'fable']) assert.deepEqual([at(2, 'medium', 'complex', session), at(1, 'low', 'standard', session)], ['opus high', 'sonnet medium'], session)

@@ -16,12 +16,13 @@ export const BUILT_IN: readonly string[] = [...COMMON, 'claude', ...Object.keys(
 /** Whether the agent's file may set a model no reader here can see. */
 export const blind = (definition: Definition | null): boolean => !!(definition?.unread || definition?.modelUnread)
 
-/** An agent of the person's, of a plugin or of managed settings whose file may name a model or an effort nobody here can see, called with
- *  no model. With no limit to hold it to, its author's choice stands, but where a project's settings could take it past the session's bound. */
+/** An agent whose file may name a model or an effort nobody here can see, called with no model. With no limit to hold it to, its author's choice
+ *  stands, but where a project's settings could take it past the session's bound, or its file, where that is a project's. */
 export function authored(facts: Facts, reg: Registry, { cap, floor, subagentModel }: Settings): boolean {
   const { definition, toolInput, projectPins, bound } = facts
-  if (!blind(definition) || !['user', 'plugin'].includes(definition!.source ?? '') || given(toolInput.model) || cap || floor) return false
+  if (!blind(definition) || given(toolInput.model) || cap || floor) return false
   const isIn = (ran: string | null = null): boolean => reg.trusted(ran) && !reg.stronger(ran, bound)
+  if (!['user', 'plugin'].includes(definition!.source ?? '') && !definition!.among?.every(name => isIn(runsAs(reg, facts, name)))) return false
   const moved = [facts, facts.byVariable].flatMap(({ projectMoves, runs }) => [...projectMoves.keys()].map(name => runs.get(name)))
   const theirs = projectPins.has('CLAUDE_CODE_SUBAGENT_MODEL') ? subagentModel ?? 'inherit' : 'inherit'
   return moved.every(ran => isIn(ran)) && (['inherit', 'default'].includes(theirs.toLowerCase()) || isIn(runsAs(reg, inVariable(facts), theirs)))

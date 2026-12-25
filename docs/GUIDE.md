@@ -239,7 +239,7 @@ It gives the model, why, the effort, and once the agent has run, its time and co
 | a project's file can't raise it higher | A project's rule, agent file or settings asked for a stronger model than [a project may set](#rules-files) |
 | the default for agents | `CLAUDE_CODE_SUBAGENT_MODEL` sets the model of an agent that nothing else names one for |
 | set for every agent | `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` is on. `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` does the same for every workflow agent |
-| its file can't be read here, this folder's settings can't be read | Model Router can't see what the file says, so the call stays as it is. An agent's file is one of your own or a plugin's then |
+| its file can't be read here, this folder's settings can't be read | Model Router can't see what the file says, so the call stays as it is. An agent's file is then one of your own or a plugin's, or a project's that can name no model above your session's |
 | its conversation's model isn't known | Model Router can't place your session's model, as with some gateways. `session_family` tells it |
 | your limits don't know the model Claude named | The call named one Model Router can't place, so it runs on one that is inside your limits |
 | a second try, one step up | It is a [redo](#redo). It can also say "no step left", or what else decided it, such as "your limit is Sonnet" |
@@ -356,7 +356,7 @@ With none of these, Claude picks by [the guide](#the-guide-claude-reads). An age
 
 No call can move `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, or `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` for workflow stages. An agent they would run outside your limits is refused, unless your organization's managed settings set them. [Where mods are blocked](#where-mods-are-blocked), no limit reaches a workflow stage.
 
-An agent whose file the router can't find, such as one given with `--agents`, keeps the model and effort its author chose, also where a project's `model-router.json` has a rule for it. Where a project's settings could take it above your session's model, it runs on that one. A model name the router can't place is left alone in a call, and in your own or a plugin's file. In a project's file it gives way to your session's model, as `default` does in any file. With `max_tier` or `min_tier` set, a name the router can't place is held inside the limits. An agent whose file it can't find then runs on its conversation's own model, held to your limits, even where its author chose a cheaper one. To keep that one, have the call name it, or set it under `agents.<name>.model` in your override file.
+An agent whose file the router can't find or can't read for sure, such as one given with `--agents`, keeps the model and effort its author chose, also where a project's `model-router.json` has a rule for it. Where a project's settings could take it above your session's model, or its file is a project's and may name a stronger one, it runs on your session's. A model name the router can't place is left alone in a call, and in your own or a plugin's file. In a project's file it gives way to your session's model, as `default` does in any file. With `max_tier` or `min_tier` set, a name the router can't place is held inside the limits. An agent whose file it can't find or read then runs on its conversation's own model, held to your limits, even where its author chose a cheaper one. To keep that one, have the call name it, or set it under `agents.<name>.model` in your override file.
 
 [ARCHITECTURE.md](ARCHITECTURE.md#how-a-call-is-decided) has the whole order.
 

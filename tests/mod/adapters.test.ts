@@ -389,6 +389,10 @@ test('of two project folders with an agent of one name, the nearer one\'s file r
   assert.equal(await its({ [near]: one('sonnet', '|\n  Does one.'), [far]: one('haiku') }), 'haiku', 'before one whose description can\'t be read')
   assert.equal(await its({ [near]: one('sonnet', '|\n  Does one.'), [far]: one('haiku', '|\n  Does one.') }), 'sonnet')
   assert.equal(await its({ [near]: one('sonnet'), 'repo/a/.claude/agents/sub/one.md': one('haiku'), [far]: one('haiku') }), 'unread, project', 'nothing tells which of two in one folder runs')
+  // Claude Code skips a file for what YAML breaks at further in, and one that this reader can't take leaves a sound one alone.
+  assert.equal(await its({ [near]: one('sonnet\nskills:\n  - *'), [far]: one('haiku') }), 'unread, project')
+  assert.equal(await its({ [near]: one('haiku\nskills:\n  - *'), [far]: one('haiku') }), 'haiku', 'either way')
+  for (const odd of [one('sonnet', '"Does" one.'), one('sonnet', '"Does" one.').replace('name: one', 'name: one-more')]) assert.equal(await its({ [near]: odd, [far]: one('haiku') }), 'haiku', odd)
   const many = Object.fromEntries(Array.from({ length: 5001 }, (_, i) => [`repo/a/.claude/agents/${i}.txt`, '']))
   assert.equal(await its({ ...many, [far]: one('haiku') }), 'unread, project', 'it could be among those too many to look at')
 })
