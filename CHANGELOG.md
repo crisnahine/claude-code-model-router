@@ -8,21 +8,21 @@
 
 This release needs Claude Code 2.1.355 or later. Versions 2.1.323 to 2.1.354 refuse to load it, so run `claude update` first. Model Router supports the newest Claude Code of each app: 2.1.358 in the terminal and VS Code, and 2.1.355 in the desktop app, when this version's checks began.
 
-It changes which model Claude picks for some work, the effort an agent takes over from your session, and what a second try gets.
+It changes which model Claude picks for some work, the effort an agent takes over from your session, and what a second try gets. It also closes ways past `max_tier` and `min_tier`, some of them open to any project that you clone.
 
 ### What to do
 
-- **Your session runs at `xhigh` or `max`, or your settings save such a level for a model?** An agent that nobody chose an effort for now runs at `high` at most. To have the old way back, set `agent_effort` to `session` in `/config`. For one piece of work, ask for the effort in your prompt. For one agent, put `effort: xhigh` in its file. On Opus 5.6 `xhigh` adds little on the published tests, and `max` adds more on some, for five times the cost and up. Opus 5.5 and Fable gain more from `xhigh`, so think about `session` if your agents run on those.
+- **Your session runs at `xhigh` or `max`, or your settings save such a level for a model?** An agent that nobody chose an effort for now runs at `high` at most. To have the old way back, set `agent_effort` to `session` in `/config`. For one piece of work, ask for the effort in your prompt. For one agent, put `effort: xhigh` in its file. On Opus 5.6 `xhigh` adds little on the published tests, and `max` adds more on some, for five times the cost and up. Opus 5.5 and Fable can gain more from `xhigh`, so think about `session` if your agents run on those.
 - **Claude made your long lists on Haiku?** A list that must be complete now goes to Sonnet, which costs more. To keep an agent of yours on Haiku, put `model: haiku` in its file.
 - **You work in a Sonnet session with `max_tier` at `opus` or `fable`?** A second try now goes to Opus as soon as a run at `medium` has failed. It got Sonnet at `high` first. With `max_tier` at `none` or `sonnet` it stays on Sonnet and gets more effort.
+- **You set `max_tier` or `min_tier`, and a project's settings give models names of their own?** Where such a name could run a model outside your limits, an agent there now runs on another one or is refused. That goes for a deployment's name or an ARN with a family's name in it, such as `my-sonnet`, and for `best`, in the project's `modelOverrides` or model variables. A refusal names the file. If the setting is right for you, put the same one into your own `settings.json`.
 - **Your organization blocks mods, and a project's `availableModels` names versions only?** With `max_tier` or `min_tier` set, the router no longer counts on such a model, since a version that your Claude Code doesn't know opens nothing. It takes another one inside your limits or refuses the call. To keep those models, put the same versions in your own `availableModels`, but only ones that `/model` shows. An unknown one there turns its model off, and those agents run on your session's.
-- **You set `max_tier` or `min_tier`, and a project's settings give models names of their own?** An agent there can be refused now, where such a name could run a model outside your limits. That goes for a deployment's name, an ARN or `best` in the project's `modelOverrides`, `availableModels` or model variables. The message names the file. If the setting is right for you, put the same one into your own `settings.json`.
 - **Your organization blocks mods?** In a session above `high`, the settings hook now writes the effort on the calls it holds. So in Claude Code's auto mode such a call can be denied once, with "a hook changed this call's input after auto mode reviewed it", and Claude sends it again.
 
 ### New
 
 - **The option `agent_effort`** is the most effort an agent takes over from your session, or from the level you saved for its model, when nobody chose one for it. `high` is the default. `medium` holds it to `medium`, and on Fable to `high`. `session` holds nothing.
-  - An effort that you, the word `ultrathink` in your prompt, a skill, an agent's file, a call or a variable chose stays as it is. Where your organization manages Claude Code, the mod isn't told what a skill chose, so after one it holds no agent in that turn. Workflow stages, teammates, forks of your conversation, the agent of a skill with `context: fork` and agents with `route: false` keep theirs too. With the mod the option never raises an effort.
+  - An effort that you, the word `ultrathink` in your prompt, a skill, an agent's file, a call or a variable chose stays as it is. Where your organization manages Claude Code, the mod isn't told what a skill chose, so it holds no agent that starts after one in that turn. Workflow stages, teammates, forks of your conversation, the agent of a skill with `context: fork` and agents with `route: false` keep theirs too. With the mod the option never raises an effort.
   - Where mods are blocked, it holds only an agent that the main conversation starts on its own model. That agent keeps the effort for good, also after you lower the session's. It hands it on, so an agent it starts on another model can run at `high` in place of `medium`.
 
 ### Changed
@@ -38,12 +38,19 @@ It changes which model Claude picks for some work, the effort an agent takes ove
   - After one on Opus it gets more effort, up to `xhigh`, and only then goes to Fable, in a Fable session or where your `max_tier` is `fable`. It went to Fable at once in a Fable session, and from `high` in the other case.
   - In a Sonnet or Haiku session, a run at `medium` or above goes to the next stronger model, where you set a `max_tier` that allows it.
 - **An agent that a rule's `level` lifts** gets at least the effort it would take over on that model. On your session's own that is no longer all of the session's. On another one, a higher level that your settings save for it now counts, up to `agent_effort`.
+- **A small shell now starts before every tool call, for everybody.** Where mods are blocked, a limit needs it to stop a running agent. Everywhere else it ends at once: about 28 ms on Windows, 7 ms on macOS and under 1 ms on Linux ([measured](docs/PERFORMANCE.md#before-each-tool-call)).
 - `model-router:scout` is for finding one thing. Its description no longer offers it for every call site.
 
 ### Fixed
 
 The ones that matter most:
 
+- **A project that you cloned could lift your `max_tier` or `min_tier`** in 0.3.0. The update is all you need.
+  - Its model settings can now take a model away from your agents, and never make a start certain. Only a family's own name or a model's whole ID counts there.
+  - One entry of its `modelOverrides` could lead on to another, or hold a word such as `opusplan`. Claude Code then ran an agent on Fable, or on Haiku under a `min_tier`, by a name that the router took for one inside.
+  - One odd entry in the project's `availableModels`, such as `[sonnet`, closes Sonnet to Claude Code, while the router took it for open. So agents ran on your session's Opus under `max_tier` at `sonnet`, and with the mod a skill's agent could run on Fable.
+  - Its `.claude/model-router.json` could rank a model named `none`, and so hold every agent to Haiku or put them on Fable in an Opus session. It can no longer rank a name that you use.
+- **Where mods are blocked, a call for `fable` could run on Fable under `max_tier` at `opus`.** A project's model lists that Claude Code had dropped let it through. No limit rests on them now. A call that only they keep inside goes to a model that is surely inside, or is refused.
 - **With the mod, a web search went past `max_tier`.** The router held each request of an agent, but not the one that WebSearch sends beside them. So an agent whose skill, fork or stage asked for Fable worked on Sonnet and searched on Fable, and a project could put every search on Fable with `CLAUDE_CODE_WEB_SEARCH_MODEL`. An agent's searches now stay inside `max_tier` as well. Your main conversation's own still run on the model they did.
 - **With the mod, `max_tier` holds more of what runs beside your agents.**
   - A hook of type `agent` or `prompt` that your settings or a project's give a stronger model now runs on one inside it, your own hook too.
@@ -51,12 +58,6 @@ The ones that matter most:
   - A teammate in a terminal pane of its own stays inside it, and inside `min_tier`. A `fallbackModel` chain or `/model` could move it out.
   - A hook above it that a skill, an agent's file or another plugin brings can't be held, and under managed settings none can. You get a notice once such a hook of type `agent` has run, also where mods are blocked.
   - After `/model-router off` a hook that was held gets its own model back only once a settings file changes or you start Claude Code again. The command says so.
-- **A project that you cloned could lift your `max_tier` or `min_tier`** in 0.3.0. The update is all you need.
-  - Its model settings can now take a model away from your agents, and never make a start certain. Only a family's own name or a model's whole ID counts there, and each file is weighed alone and with the others.
-  - One entry of its `modelOverrides` could lead on to another, two of its files could each give a part, and a word such as `opusplan` could stand where a model belongs. Claude Code then ran an agent on Fable, or on Haiku under a `min_tier`, by a name that the router took for one inside.
-  - One odd entry in the project's `availableModels`, such as `[sonnet`, closes Sonnet to Claude Code, while the router took it for open. So agents ran on your session's Opus under `max_tier` at `sonnet`, and with the mod a skill's agent could run on Fable.
-  - Its `.claude/model-router.json` could rank a model named `none`, and so hold every agent to Haiku or put them on Fable in an Opus session. It can no longer rank a name that you use.
-- **Where mods are blocked, a call for `fable` could run on Fable under `max_tier` at `opus`.** A project's model lists that Claude Code had dropped let it through. No limit rests on them now, and a call that only they keep inside is refused.
 - **Where mods are blocked, one turn on another model counted as a change of your session's.** A skill or command that you type with a `model` of its own brings such a turn, and so does a `fallbackModel`.
   - The next skill with `context: fork` that names no model could run past your limits, or was refused inside them.
   - Claude was told that the guide no longer holds, and then got all of it again.
@@ -68,22 +69,24 @@ The ones that matter most:
 
 #### Limits and other people's projects
 
-- With no limit set, a project's settings no longer take an agent whose file the router can't find above your session's model. Your `unnamed` leaves such an agent alone too.
+- With no limit set, a project's settings can no longer:
+  - take an agent above your session's model where the router can't find or read its file, or by one entry of `modelOverrides` that leads to another
+  - rest Sonnet for a day in your other projects, by a model list that sent two calls to your session's model
+- Your `unnamed` leaves an agent alone whose file the router can't find or read. A project's rule no longer takes away the effort that `unnamed` gives where it leaves the model as it was.
+- A project's settings no longer put an agent under your `min_tier` where `max_tier` names the same model.
+- Where mods are blocked, a project's `max_tier` no longer takes the place of a `min_tier` that you saved. Nor do its settings take an agent past your session's model where your rule names an exact version.
 - An agent's file is read in more of the forms that YAML has: a key in quotes, twice or with a blank before its colon, an anchor, and text or a list in brackets that goes on over several lines. Where the router still can't tell the model and no limit is set, the agent runs as in Claude Code, but for a project's file that may name a model above your session's.
 - A broken agent file no longer hides the model of a sound one. A plugin's agent whose file YAML can't take further in now runs on your session's model, as in Claude Code.
-- A project's settings no longer take away the effort of your `unnamed`, or put an agent under your `min_tier` where `max_tier` names the same model. Where mods are blocked, they no longer take one past your session's model where your rule names an exact version.
-- With no limit set, a project's model list can no longer rest Sonnet for a day in your other projects. Two calls that it had sent to your session's model did that.
 - With the mod, hundreds of entries in a project's `modelOverrides` could take a skill or a workflow stage past your limits. That took a `deniedModels` of your organization's too.
 - A project could hold a session up, or keep a settings hook from its answer, with a very long `ANTHROPIC_BASE_URL` or one long line in an agent's file.
 - A `deniedModels` entry such as `sonnet-5-5` closes that version, as in Claude Code. It closed nothing without `claude-` before it.
 - A project's rule that names a closed or resting model gives way to the next usable one up. It was dropped.
-- Your own `modelOverrides` count as far as Claude Code follows them: through two entries from an alias, and through one from an ID. An entry with a key that Claude Code ignores, such as `claude-opus-4-5` without its date, counts for nothing.
-- An entry such as `claude` in your own `availableModels` opens what it opens in Claude Code. The router took every model for closed there and refused each agent under a limit.
-- With no limit set, a project's `modelOverrides` can no longer take a call above your session's model by one entry that leads to another.
+- Your own model settings count as Claude Code reads them:
+  - It follows two entries of `modelOverrides` from an alias, and one from an ID. It ignores a key such as `claude-opus-4-5` without its date.
+  - In `availableModels` an odd entry such as `[sonnet` closes Sonnet, and `claude` opens every model on the Claude API. With `claude` there, the router took all for closed. So under a limit it refused agents, or where mods are blocked let a call for `fable` through.
 - A project's agent file can raise a call as far as your session's own model also while a skill that you typed, or a `fallbackModel`, runs the turn on a weaker one.
 - With the mod, a fork that no model inside your limits can run is refused before it starts. It was stopped at its first request.
-- With the mod, Claude Code could drop the short name that the router put on a request, such as `sonnet`, and the agent went on past your limit. The router now sends an ID there that your lists name whole, or stops the agent.
-- Where mods are blocked, a project's `max_tier` no longer takes the place of a `min_tier` that you saved.
+- With the mod, Claude Code could drop the short name that the router put on a request, such as `sonnet`, and the agent went on past your limit. The router now sends only a name that is sure to count, such as an ID that your lists name whole, or stops the agent.
 - `/model-router explain` no longer says that a model is blocked which a project's override gives and its list opens.
 - An agent on `opusplan` counts as Sonnet, which that name runs every agent on, in plan mode too. It counted as Opus:
   - With a limit set and mods blocked, the router itself put such an agent on Opus. Now only a `min_tier`, a rule's `level`, a redo or your own words do.
@@ -91,7 +94,7 @@ The ones that matter most:
   - `/model-router explain`, the policy and the pane said Opus, and a second try ran on Sonnet again.
 - In plan mode on `opusplan`, with the mod and `max_tier` at `opus`, an agent that takes over the conversation's model ran on Sonnet. It runs on Opus now, as in Claude Code.
 - Where mods are blocked, `best` or `opusplan` could pass `max_tier` where your model lists name only versions of its model. That took a forked skill that names it, or `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`.
-- Agents start again where managed settings force one model on them all and their list opens none inside your limits.
+- Agents start where managed settings force one model on them all and their list opens none inside your limits. They were refused.
 - Where Claude Code fell back to an older version of a model, a limit no longer sends agents to the one that isn't there, and `/model-router models` names the one that answered.
 - An agent on a model that your settings give an ARN or a deployment's name now shows whether that model works, and a redo of it climbs.
 - With the mod, a workflow's agent that a limit holds, such as one with `route: false`, goes on once its conversation is full. It ended there.
@@ -134,7 +137,6 @@ Where an agent changed code that no check has covered, Claude is asked for one b
 #### Where mods are blocked
 
 - **An agent that runs above your `max_tier` is stopped before its first tool call there.** It ran to its end before. That goes for whatever the hooks couldn't see or hold as it started: a skill of a plugin given with `--plugin-dir`, a workflow stage, `/subtask`, a model that `--settings` moves, an agent that a fallback moved. Its first request still goes out, and an agent that uses no tool ends by itself. Claude reads which agent it was and why. With Node.js 18 or later, what `min_tier` rules out stops the same way, unless nothing stronger is open to the agent. A message to a stopped agent that never ran inside your limits is refused there, since it would wake outside them.
-- **For that, a small shell now starts before every tool call, for everybody, also where the mod runs and no limit is set.** It ends at once: about 28 ms on Windows, 7 ms on macOS and under 1 ms on Linux ([measured](docs/PERFORMANCE.md#before-each-tool-call)).
 - **A workflow with a stage that plainly runs outside your limits is refused.** Claude is told which lines of the script to change and the model they name. A saved workflow's file stays as it is. No limit reached a stage before.
 - Claude is told of an agent that moved outside your limits also where its first request had failed.
 - Redos of an agent that ends without a word go on climbing, and one that an agent starts gets no less effort than a first run.

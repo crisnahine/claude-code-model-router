@@ -127,6 +127,13 @@ class DocsAssets(unittest.TestCase):
         told = (ROOT / "bench/README.md").read_text(encoding="utf-8").split("\n## ", 1)[0]
         self.assertEqual({path.name for path in (ROOT / "bench").glob("*.*")} - set(re.findall(r"`([\w.]+)`", told)), {"README.md"})
 
+    def test_each_function_that_the_architecture_page_places_in_a_file_is_there(self):
+        page, plugin = (ROOT / "docs/ARCHITECTURE.md").read_text(encoding="utf-8"), ROOT / "plugins/model-router"
+        placed = re.findall(r"`([A-Za-z]+)` in `(\w+\.ts)`", page)
+        self.assertGreater(len(placed), 10)
+        self.assertEqual([f"{name} in {file}" for name, file in placed
+                          if not any(re.search(rf"\b{name}\b", path.read_text(encoding="utf-8")) for path in plugin.rglob(file))], [])
+
     def test_the_performance_page_counts_the_hooks_of_a_tool_call(self):
         hooks = json.loads((ROOT / "plugins/model-router/hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]
         words = ("no", "one", "two", "three", "four", "five", "six")
