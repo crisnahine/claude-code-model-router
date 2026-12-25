@@ -97,7 +97,7 @@ function offer(setup: Setup, current: string, name: string, flag: string | null,
     return { ...choice, ...only }
   }
   return { ...choice, then: { header: HEADER, options: picks,
-    question: `Which effort for ${titled(name)}? ${isKept ? 'Claude Code keeps this model and effort as your default for new sessions.' : 'This model and effort are for this session only.'}` } }
+    question: `Which effort for ${titled(name)}? ${isKept ? 'Claude Code keeps this model and effort as your default for new sessions.' : 'This model and effort are for this session, and the model only until you close the app.'}` } }
 }
 
 /** The question for a session that starts on `model` at `effort`, below the recommended setups; null to ask nothing. `locked`:

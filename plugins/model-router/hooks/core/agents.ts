@@ -20,7 +20,7 @@ const NUMBER = /^[-+]?(?:0x[\da-fA-F]+|0o[0-7]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-
 const SOURCES: Readonly<Record<string, string>> = { 'built-in': 'builtin', plugin: 'plugin', projectSettings: 'project', localSettings: 'project' }
 
 /** One top-level key: the text on its line, whether a comment or an anchor was cut from it, whether Claude Code quotes it where YAML breaks, and
- *  the lines under it, for text in quotes or brackets those it goes on over. */
+ *  the lines under it, for text in quotes or brackets those it goes on over. A blank row is among them only where a text below begins with it. */
 type Entry = { value: string; isCut: boolean; isMarked: boolean; below: string[] }
 
 /** The text without the blanks at its end that YAML passes over, which are fewer than `trimEnd` takes. */
@@ -39,7 +39,8 @@ function entries(text: string, isInner = false): Map<string, Entry> | null {
   const [found, all, anchors] = [new Map<string, Entry>(), [] as Entry[], new Map<string, Entry>()]
   let last: Entry | undefined
   // The column of a key or a dash whose text goes on below, that of the text, whether a comment ended the value, and the quote that is open.
-  let [block, first, isOver, open] = [-1, 0, false, '']
+  // Whether a blank row stands before that text, too.
+  let [block, first, isOver, open, isLow] = [-1, 0, false, '', false]
   for (const raw of text.split('\n')) {
     const line = cut(raw)
     if (open) {
@@ -49,7 +50,10 @@ function entries(text: string, isInner = false): Map<string, Entry> | null {
       continue
     }
     if (!line && raw && last && ((block >= 0 && !(first && last.below.length)) || raw.includes('\t'))) return null // blanks before a text say how far in it stands
-    if (!line) continue
+    if (!line) {
+      isLow ||= block >= 0 && !!last && !last.below.length && /^[|>]/.test(last.value)
+      continue
+    }
     if (last && /^[[{]/.test(last.value) && /^(?: |[\]}][\]} ]*(?:$| #))/.test(line)) {
       last.below.push(line)
       continue
@@ -57,13 +61,15 @@ function entries(text: string, isInner = false): Map<string, Entry> | null {
     if (last && block >= 0 && indent(line) > block) {
       first ||= indent(line)
       if (isOver || indent(line) < first) return null
-      last.below.push(line)
+      last.below.push(...(isLow ? [''] : []), line)
+      isLow = false
       continue
     }
     if (/^[ \t]*#/.test(line)) {
       isOver = block >= 0 || !!last?.value
       continue
     }
+    isLow = false
     const opener = BLOCK.exec(line)
     block = opener ? line.search(/[^ -]/) : -1
     first = block ? 0 : Number(/\d/.exec(opener![0].slice(0, 4))?.[0] ?? 0)
@@ -150,9 +156,11 @@ function textOf(entry: Entry | undefined): string | null {
   }
 }
 
-/** A key's one word, on its line or alone on the next: null where it has none, undefined where this reader can't tell. */
-function word(entry: Entry | undefined): string | null | undefined {
+/** A key's one word, on its line or alone on the next: null where it has none, undefined where this reader can't tell. Claude Code trims a
+ *  model alone, so any other word that begins with a blank row is none that it knows (measured). */
+function word(entry: Entry | undefined, isModel = false): string | null | undefined {
   if (!entry) return null
+  if (isModel && entry.below[0] === '') return word({ ...entry, below: entry.below.slice(1) })
   if (entry.below.length) return entry.below.length === 1 && /^(?:[|>]-)?$/.test(entry.value) ? word({ ...entry, value: entry.below[0]!.trim(), below: [] }) ?? undefined : undefined
   if (NO_VALUE.test(entry.value)) return null
   const quoted = /^["']/.test(entry.value)
@@ -192,7 +200,7 @@ export function skillIn(text: string): Skill {
   const typed = keys.get('disable-model-invocation')
   return { name: nameOf(keys.get('name')), forks: context === undefined || context === 'fork', waits: keys.has('paths'),
     typed: !!typed && (typed.value !== 'false' || typed.below.length > 0),
-    agent: word(keys.get('agent')), model: word(keys.get('model')), effort: word(keys.get('effort')) }
+    agent: word(keys.get('agent')), model: word(keys.get('model'), true), effort: word(keys.get('effort')) }
 }
 
 // What can keep a key or its value from standing in the text in its own letters: a comment before the colon, and an alias of an anchor.
@@ -226,12 +234,12 @@ export type AgentFile = { stem: string; name: string | null | undefined; may?: (
 export function agentIn(path: string, text: string): AgentFile {
   const head = headIn(text)
   const keys = head ? entries(head) : new Map<string, Entry>()
-  const [name, model, effort] = [keys ? ownName(keys.get('name')) : undefined, keys ? word(keys.get('model')) : undefined, keys ? word(keys.get('effort')) : undefined]
+  const [name, model, effort] = [keys ? ownName(keys.get('name')) : undefined, keys ? word(keys.get('model'), true) : undefined, keys ? word(keys.get('effort')) : undefined]
   const inherits = model?.toLowerCase() === 'inherit'
   const among = model === undefined && modelsIn(head!)
   return {
     stem: path.split(/[\\/]/).at(-1)!.replace(/\.md$/i, ''), name, ...(name === undefined ? { may: other => mayName(head!, other) } : {}),
-    description: textOf(keys?.get('description')), isSound: isWhole(keys), isSure: !!keys && isLoaded(keys),
+    description: textOf(keys?.get('description')), isSound: isWhole(keys), isSure: !!keys && isText(keys.get('description')) === true && isLoaded(keys),
     definition: {
       model: inherits ? null : model ?? null, inherits, effort: effort ?? null, ...(model === undefined ? { modelUnread: true } : {}), ...(among ? { among } : {}), ...(effort === undefined ? { effortUnread: true } : {}),
     },
@@ -242,7 +250,14 @@ export function agentIn(path: string, text: string): AgentFile {
 function isText(entry: Entry | undefined): boolean | undefined {
   if (!entry) return false
   const { value, below } = entry
-  if (!value && below.some(line => /^\s*-(?:\s|$)/.test(line) || NESTED.test(line))) return undefined
+  if (!value && below.length) {
+    // A list, a map and a value that is no text are none on the lines below either (measured).
+    const first = uncommented(below[0]!.trim())
+    const isQuoted = /^["']/.test(first)
+    if (/^(?:[-?](?:\s|$)|[[{])/.test(first) || (isQuoted ? KEY : NESTED).test(first)) return false
+    if (below.length === 1) return BREAKS.test(first) || (isQuoted && !WRITTEN.test(first)) ? undefined : isText({ ...entry, value: first, below: [] })
+    if (below.some(line => /^\s*-(?:\s|$)/.test(line) || NESTED.test(line))) return undefined
+  }
   if (value === UNSURE) return undefined
   if (/^[[{]/.test(value)) return false
   if (!value || /^[|>]/.test(value) || below.length) return below.length > 0 || (value.includes('+') ? undefined : false) // which keeps blank lines

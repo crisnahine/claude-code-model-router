@@ -77,6 +77,7 @@ The ones that matter most:
 - Your own model lists can close every model from `min_tier` up. With the mod, the agent of a skill then runs on the strongest one they leave open, as other agents do. It stayed on its own weaker model.
 - Where mods are blocked, a project's `max_tier` no longer takes the place of a `min_tier` that you saved. Nor do its settings take an agent past your session's model where your rule names an exact version.
 - An agent's file is read in more of the forms that YAML has: a key in quotes, twice or with a blank before its colon, an anchor, and text or a list in brackets that goes on over several lines. Where the router still can't tell the model and no limit is set, the agent runs as in Claude Code, but for a project's file that may name a model above your session's.
+- An agent's file whose `description` is a list, a map or a number no longer stands in for the one of that name that Claude Code runs. An `effort` in a block of text that begins with a blank row no longer counts, as in Claude Code.
 - A broken agent file no longer hides the model of a sound one. A plugin's agent whose file YAML can't take further in now runs on your session's model, as in Claude Code.
 - With the mod, hundreds of entries in a project's `modelOverrides` could take a skill or a workflow stage past your limits. That took a `deniedModels` of your organization's too.
 - A project could hold a session up, or keep a settings hook from its answer, with a very long `ANTHROPIC_BASE_URL` or one long line in an agent's file.
@@ -125,7 +126,7 @@ Where an agent changed code that no check has covered, Claude is asked for one b
 - An agent that changes code and runs the check in one command, such as `sed -i … src/app.py && pytest -q`, brings the ask where that check fails.
 - A run of pytest, unittest, `node --test`, RSpec or Minitest that skipped all its tests is no check. Nor is one that can't start, such as `npx tsc` without TypeScript.
 - An empty output passes for linters and type checkers alone, and nothing passes behind `head` or where two checks in one line both print a result.
-- Where the exit code is hidden, counts such as `Passed: 1/2`, `1 of 2 tests passed` and `2 not passed`, a row that starts with `✗`, and Node's `# pass 0` show no pass. Nor does the help that `make` prints for a flag it doesn't know, and after `! npm test` the output decides.
+- Where the exit code is hidden, counts such as `Passed: 1/2`, `3 passed, 4 total`, `1 timed out` and `2 not passed`, a row that starts with `✗`, and Node's `# pass 0` show no pass. Nor does the help that `make` prints for a flag it doesn't know, and after `! npm test` the output decides.
 - A check that you stopped, that ended with its agent or that never started settles nothing. It settled the ask for all that agents had changed.
 - A check in the background settles the ask only once its agent has read that it passed, also where that agent changed nothing itself.
 - A reviewer that couldn't read the files, ran out of turns or was stopped by the router doesn't count as a review. With the mod, what a reviewer changes in its own worktree waits for a check too.
@@ -161,6 +162,7 @@ Where an agent changed code that no check has covered, Claude is asked for one b
 - Before a session's first request, `policy` and `explain` go by the model and the effort in an agent's file. What nothing tells yet is `not known yet` in the policy, and `null` in `explain --json`. Where mods are blocked, `/model-router:route` then names only a model that is the same in any session.
 - A model in your own `model-router.json` can't have a word for its name that is no model's, such as `none` or `opusplan`. `/model-router models` names one that is left out for it.
 - `/model-router` shows the effort that Claude Code really takes from `modelSettings`, where a version's own entry goes before its alias.
+- In an app, the session check says that a picked model holds only until you close the app. It said that the model holds for the session.
 - The session check no longer asks where you start Claude Code with a prompt, as in `claude "fix the tests"`. It also no longer says that a level is set that your settings only save for another version of the model.
 - With the mod, where your organization manages Claude Code, Claude could read the same note twice: beside a prompt that you typed while it worked, and again beside your next one.
 

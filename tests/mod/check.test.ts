@@ -57,7 +57,7 @@ test('in an app, whose session names the new model a moment after /model ran, th
   })
   assert.deepEqual([did.ran, did.toasts], [['/model opus', '/effort high'], ['This session is now on Opus at high.']])
   const effort = (await open({ answers: ['Opus', 'high'] })).did.asked[1]!.question
-  assert.deepEqual([did.asked[1]!.question, effort], ['Which effort for Opus? This model and effort are for this session only.',
+  assert.deepEqual([did.asked[1]!.question, effort], ['Which effort for Opus? This model and effort are for this session, and the model only until you close the app.',
     'Which effort for Opus? Claude Code keeps this model and effort as your default for new sessions.'])
 })
 

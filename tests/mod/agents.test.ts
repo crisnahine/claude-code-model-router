@@ -55,6 +55,32 @@ test('a file is read in the other forms that YAML has for a key, a text and a li
   assert.equal(definitionOf('scout', { ...PROJECT, source: 'plugin' }, [{ path: '/lab/agents/scout.md', text: '---\ndescription: "Reads\n  code"\nmodel: opus\n---\n' }]).model, 'opus')
 })
 
+// Each form went through 2.1.358, on an agent that a project's file and the user's own both define, and in a skill.
+test('a description that is a list, a map or a number has its file skipped, on the key\'s line or below it', () => {
+  const text = (line: string) => `---\nname: scout\n${line}\nmodel: opus\n---\n`
+  const own = { path: '/me/.claude/agents/scout.md', text: file('model: haiku').text }
+  const says = (line: string) => [nameIn(text(line)), defines(text(line), 'scout', true), agentIn('/a.md', text(line)).isSure]
+  for (const line of ['color: red', 'description:', 'description: [a, b]', 'description: {a: b}', 'description: []', 'description:\n  - a\n  - b', 'description:\n- a', 'description:\n  - a: b\n    c: d', 'description:\n  a: b', 'description:\n  a: b\n  c: d', 'description:\n  Use this: when',
+    "description:\n  'a': b", 'description:\n  ? a\n  : b', 'description:\n  [a, b]', 'description:\n  {a: b}', 'description:\n  5', 'description:\n  true', 'description:\n  null', 'description:\n  # why\n  - a', 'description:\n  - a\ncolor: a: b']) {
+    assert.deepEqual(says(line), [null, false, false], line)
+    const among = [text(line), own.text].map((text, n) => [agentIn(`/${n}.md`, text)])
+    assert.equal(definitionAmong('scout', PROJECT, among).model, 'haiku', line)
+    assert.notEqual(definitionAmong('scout', { ...PROJECT, description: null }, among).model, 'opus', line)
+  }
+  for (const line of ['description: a', 'description:\n  a', 'description:\n  "quoted: text"', 'description:\n  "quoted\n  text"', 'description:\n  https://a.b/c', 'description:\n  a:b', 'description: >-\n\n  text', 'description:\n  a # why: so', 'description:\n  5\n  a']) assert.deepEqual(says(line), ['scout', true, true], line)
+  for (const line of ['description:\n  Reads code\n  - and lists', 'description:\n  Reads code\n  note: this', 'description:\n  "a: b\n  c"', 'description:\n  "a b": c', 'description:\n  yes']) assert.deepEqual(says(line).slice(1), [undefined, false], line)
+})
+
+test('a text that begins with a blank row is no effort and no other word, while a model is trimmed', () => {
+  for (const mark of ['>-', '|-']) for (const gap of ['\n', '\n\n']) {
+    const found = read(`model: ${mark}\n${gap}  opus\neffort: ${mark}\n${gap}  low`)
+    assert.deepEqual([found.model, blind(found), found.effort, found.effortUnread], ['opus', false, null, true], JSON.stringify(mark + gap))
+    const { model, effort, agent, forks } = skillIn(`---\nname: x\nmodel: ${mark}\n\n  haiku\neffort: ${mark}\n\n  low\nagent: ${mark}\n\n  scout\ncontext: fork\n---\n`)
+    assert.deepEqual([model, effort, agent, forks], ['haiku', undefined, undefined, true], mark)
+  }
+  for (const effort of ['\n\n  low', ' >-\n  low\n\n']) assert.equal(read(`effort:${effort}`).effort, 'low', effort)
+})
+
 test('a file that can\'t be read tells which models it can name, and none where one may be hidden', () => {
   const among = (body: string) => { const { among, model } = agentIn('/a.md', file(`color: !x red\n${body}`).text).definition; return [model, among && [...among].sort()] }
   for (const [body, models] of [['model: opus', ['opus']], ['tools: Read', []], ['model: inherit', []], ['model: "opus" # why', ['opus']], ['"model": opus', ['opus']], ['model: !!str opus', ['opus']], ['? model\n: opus', ['opus']], ['model: opus\nx: {model: fable}', ['fable', 'opus']], ['<<: {model: opus}', ['opus']], ['"mod\\x65l": opus', ['opus']],

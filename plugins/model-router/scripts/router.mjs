@@ -2668,14 +2668,14 @@ var time = (raw, key) => Number.isFinite(raw[key]) ? { [key]: raw[key] } : {};
 var isWant = (value) => isDict(value) && !!(value.effort || value.most) && [value.effort, value.most].every((effort) => effort === void 0 || isEffort(effort)) && ["boolean", "undefined"].includes(typeof value.raiseOnly);
 function bookIn(raw) {
   if (!isDict(raw)) return NO_BOOK;
-  const [tally, runs3, work] = [raw.tally, raw.runs, raw.work].map((part) => isDict(part) ? part : {});
+  const [tally2, runs3, work] = [raw.tally, raw.runs, raw.work].map((part) => isDict(part) ? part : {});
   return {
     switched: raw.switched === "auto" || raw.switched === "off" ? raw.switched : null,
     asked: (Array.isArray(raw.asked) ? raw.asked : []).filter(isPlain).slice(0, ASKED),
     ...raw.rule === null || typeof raw.rule === "string" && /^\w{1,8}$/.test(raw.rule) ? { rule: raw.rule } : {},
     isNoted: raw.isNoted === true,
     lines: (Array.isArray(raw.lines) ? raw.lines : []).filter((line) => typeof line === "string" && line.startsWith("Model Router: ")).map((line) => line.slice(0, LINE)).slice(-LINES2),
-    tally: { calls: count(tally.calls), changed: count(tally.changed), redos: count(tally.redos) },
+    tally: { calls: count(tally2.calls), changed: count(tally2.changed), redos: count(tally2.redos) },
     runs: { out: dicts(runs3.out), done: dicts(runs3.done) },
     wants: Object.fromEntries(Object.entries(isDict(raw.wants) ? raw.wants : {}).filter((entry) => isWant(entry[1]))),
     work: { ...time(work, "edited"), ...time(work, "settled"), ...time(work, "warned"), ...isDict(work.apart) ? { apart: numbers(work.apart) } : {}, wrote: numbers(work.wrote) }
@@ -3782,23 +3782,51 @@ var CLEAR = [
 ];
 var SOME_BAD = /(?<![\d.,/])[1-9]\d* (?:\w+ )?(?:fail(?:ed|ing|s|ures?)?|error(?:s|ed)?|issues?|invalid|undefined|broken|violations?|vulnerabilit(?:y|ies))\b(?! \(\d+ fixed, 0 remaining\))|\bAFFECTING\b|\btoo many\b|\brated at -?\d\./i;
 var LACKING = [/^[ \t]*[\u2715-\u2718\u00D7\u274C](?! \d+ problems? \(0 errors|[^\w\n]*(?:0 \w+|(?:\w+ ){0,2}\w+ ?[:=]? ?(?<![\d.,])0)[ \t]*(?:$|[,(|])) ?\S/m, /^(?:#|\u2139) pass +0$/m, /(?<![\d.,/])[1-9]\d* (?:\w+ )?not pass(?:ed|ing)?\b/i];
-var SOME = String.raw`(?<![\w./,-]|\b(?:attempt|try|run|step|stage|phase|shard|part|round|iteration|job|batch|task|test|suite|check) #?)(\d[\d,]*)`;
-var [ALL, GOOD] = [String.raw`(?:the )?(\d[\d,]*)(?![\d/-]|\.\d)`, String.raw`\b(?:pass(?:e[ds]|ing)?|succe(?:eded|ssful|ss))\b`];
+var SOME = String.raw`(?<![\w./,-]|\b(?:attempt|try|run|step|stage|phase|shard|part|round|iteration|job|batch|task|test|suite|check) #?)(\d+(?:,\d{3})*)`;
+var PASSES = "pass(?:e[ds]|ing)?|succe(?:eded|ssful|ss)";
+var [ALL, GOOD] = [String.raw`(?:the )?(\d[\d,]*)(?![\d/-]|\.\d)`, String.raw`\b(?:${PASSES})\b`];
 var COUNTS = [
   String.raw`${SOME}(?: ?/ ?| (?:\w+ ){0,2}of )${ALL}(?: \([\d.]+ ?%\))? (?:(?!all\b|every|\d)[\w-]+ ){0,3}(?:${GOOD}|ok\b)`,
   String.raw`(?:${GOOD}|\bok(?=:))[:=]? *${SOME}(?: ?/ ?| (?:\w+ ){0,2}of )${ALL}`,
   String.raw`${SOME} (?:\w+ )?${GOOD} (?:out )?of ${ALL}`
 ].map((source) => new RegExp(source, "gi"));
+var LOST = "timed[ -]?out|timeouts|crashed|hung";
+var LEFT = String.raw`skip(?:s|ped)?|todos?|pending|disabled|ignored|excluded|deselected|omitted|not ?run|inconclusive|incomplete|risky|warn(?:ed|ings?)?|no-op|reused|cached|written|updated|expected fail(?:ures?)?|failed as expected` + String.raw`|x(?:fail|pass)(?:ed)?|flaky|retr(?:y|ies)|(?<=\bfailures?, \d+ )exceptions?`;
+var [COUNTED, NOUN] = [`(${PASSES}|${LOST}|${LEFT}|fail(?:ed|ures?)?|errors?)`, "(?:tests?|specs?|scenarios?|examples?|(?:test )?cases?)"];
+var AFTER2 = String.raw`(\d+(?:,\d{3})*)(?![\w%/]|[.,]\d)`;
+var TALLY = new RegExp(String.raw`${SOME} (?:${NOUN} )?(?:was |were )?${COUNTED}\b(?! ?[:=])|\b${COUNTED}[ :=]*${AFTER2}`, "gi");
+var END = String.raw`(?= *(?:$|[,;|()\]]|[.:](?!\w)|[a-z]+ *[:=]))`;
+var TOTAL = new RegExp([
+  String.raw`${SOME} (?:total(?: ${NOUN})?|${NOUN}(?: (?:run|total|in total|executed))?)${END}`,
+  String.raw`\b(?:total(?: ${NOUN})?(?: run)?\b[ :=]*|${NOUN}(?: (?:run|count|total))? *[:=] *)${AFTER2}${END}`,
+  String.raw`^\W*Test(?:s| Files) .*\((\d+)\) *$`
+].join("|"), "gi");
+var numberOf = (text2) => Number(text2.replaceAll(",", ""));
+var isAll = (words2) => new RegExp(`^(?:${words2})$`, "i");
+var [IS_PASSED, IS_LOST, IS_BAD] = [isAll(PASSES), isAll(LOST), /^(?:fail(?:ed|ures?)?|errors?)$/i];
+function tally(row) {
+  let [passed, left, isLost] = [null, 0, false];
+  for (const { 1: before, 2: first, 3: last, 4: after, index } of row.matchAll(TALLY)) {
+    const [word2, count2] = [first ?? last, numberOf(before ?? after)];
+    if (IS_PASSED.test(word2)) passed = (passed ?? 0) + count2;
+    else if (IS_LOST.test(word2)) isLost ||= count2 > 0 && !/\([^()]*$/.test(row.slice(Math.max(0, index - 80), index));
+    else if (!IS_BAD.test(word2)) left += count2;
+  }
+  return { passed, left, isLost: isLost && (passed !== null || !/[a-z]/i.test(row.replace(TALLY, ""))) };
+}
 function isShort2(rows) {
   const totals = /* @__PURE__ */ new Map();
   for (const row of [...rows].reverse()) {
     const words2 = row.replace(/[\d.,]+/g, "");
     const whole = totals.get(words2) ?? /* @__PURE__ */ new Set();
     totals.set(words2, whole);
-    for (const [, some, all] of COUNTS.flatMap((count2) => [...row.matchAll(count2)])) {
-      const [passed, total] = [some, all].map((text2) => Number(text2.replaceAll(",", "")));
-      if (passed === total) whole.add(total);
-      else if (passed < total && !whole.has(total)) return true;
+    const { passed, left, isLost } = tally(row);
+    if (isLost) return true;
+    const pairs = COUNTS.flatMap((count2) => [...row.matchAll(count2)].map(([, some, all]) => [numberOf(some), numberOf(all)]));
+    if (passed !== null) for (const [, before, after, own2] of row.matchAll(TOTAL)) pairs.push([passed, numberOf(before ?? after ?? own2)]);
+    for (const [some, total] of pairs) {
+      if (some + left >= total) whole.add(total);
+      else if (!whole.has(total)) return true;
     }
   }
   return false;
@@ -4176,7 +4204,7 @@ function entries(text2, isInner = false) {
   if (/[\0\r]/.test(text2)) return null;
   const [found, all, anchors] = [/* @__PURE__ */ new Map(), [], /* @__PURE__ */ new Map()];
   let last;
-  let [block, first, isOver2, open3] = [-1, 0, false, ""];
+  let [block, first, isOver2, open3, isLow] = [-1, 0, false, "", false];
   for (const raw of text2.split("\n")) {
     const line = cut2(raw);
     if (open3) {
@@ -4186,7 +4214,10 @@ function entries(text2, isInner = false) {
       continue;
     }
     if (!line && raw && last && (block >= 0 && !(first && last.below.length) || raw.includes("	"))) return null;
-    if (!line) continue;
+    if (!line) {
+      isLow ||= block >= 0 && !!last && !last.below.length && /^[|>]/.test(last.value);
+      continue;
+    }
     if (last && /^[[{]/.test(last.value) && /^(?: |[\]}][\]} ]*(?:$| #))/.test(line)) {
       last.below.push(line);
       continue;
@@ -4194,13 +4225,15 @@ function entries(text2, isInner = false) {
     if (last && block >= 0 && indent(line) > block) {
       first ||= indent(line);
       if (isOver2 || indent(line) < first) return null;
-      last.below.push(line);
+      last.below.push(...isLow ? [""] : [], line);
+      isLow = false;
       continue;
     }
     if (/^[ \t]*#/.test(line)) {
       isOver2 = block >= 0 || !!last?.value;
       continue;
     }
+    isLow = false;
     const opener = BLOCK.exec(line);
     block = opener ? line.search(/[^ -]/) : -1;
     first = block ? 0 : Number(/\d/.exec(opener[0].slice(0, 4))?.[0] ?? 0);
@@ -4272,8 +4305,9 @@ function textOf2(entry) {
     return null;
   }
 }
-function word(entry) {
+function word(entry, isModel = false) {
   if (!entry) return null;
+  if (isModel && entry.below[0] === "") return word({ ...entry, below: entry.below.slice(1) });
   if (entry.below.length) return entry.below.length === 1 && /^(?:[|>]-)?$/.test(entry.value) ? word({ ...entry, value: entry.below[0].trim(), below: [] }) ?? void 0 : void 0;
   if (NO_VALUE.test(entry.value)) return null;
   const quoted = /^["']/.test(entry.value);
@@ -4306,7 +4340,7 @@ function skillIn(text2) {
     waits: keys.has("paths"),
     typed: !!typed && (typed.value !== "false" || typed.below.length > 0),
     agent: word(keys.get("agent")),
-    model: word(keys.get("model")),
+    model: word(keys.get("model"), true),
     effort: word(keys.get("effort"))
   };
 }
@@ -4330,7 +4364,7 @@ var mayName = (head, name) => wordsAfter(head, "name")?.some(({ word: word2 }) =
 function agentIn(path, text2) {
   const head = headIn(text2);
   const keys = head ? entries(head) : /* @__PURE__ */ new Map();
-  const [name, model, effort] = [keys ? ownName(keys.get("name")) : void 0, keys ? word(keys.get("model")) : void 0, keys ? word(keys.get("effort")) : void 0];
+  const [name, model, effort] = [keys ? ownName(keys.get("name")) : void 0, keys ? word(keys.get("model"), true) : void 0, keys ? word(keys.get("effort")) : void 0];
   const inherits = model?.toLowerCase() === "inherit";
   const among2 = model === void 0 && modelsIn2(head);
   return {
@@ -4339,7 +4373,7 @@ function agentIn(path, text2) {
     ...name === void 0 ? { may: (other) => mayName(head, other) } : {},
     description: textOf2(keys?.get("description")),
     isSound: isWhole2(keys),
-    isSure: !!keys && isLoaded(keys),
+    isSure: !!keys && isText(keys.get("description")) === true && isLoaded(keys),
     definition: {
       model: inherits ? null : model ?? null,
       inherits,
@@ -4353,7 +4387,13 @@ function agentIn(path, text2) {
 function isText(entry) {
   if (!entry) return false;
   const { value, below: below2 } = entry;
-  if (!value && below2.some((line) => /^\s*-(?:\s|$)/.test(line) || NESTED.test(line))) return void 0;
+  if (!value && below2.length) {
+    const first = uncommented(below2[0].trim());
+    const isQuoted = /^["']/.test(first);
+    if (/^(?:[-?](?:\s|$)|[[{])/.test(first) || (isQuoted ? KEY : NESTED).test(first)) return false;
+    if (below2.length === 1) return BREAKS.test(first) || isQuoted && !WRITTEN.test(first) ? void 0 : isText({ ...entry, value: first, below: [] });
+    if (below2.some((line) => /^\s*-(?:\s|$)/.test(line) || NESTED.test(line))) return void 0;
+  }
   if (value === UNSURE) return void 0;
   if (/^[[{]/.test(value)) return false;
   if (!value || /^[|>]/.test(value) || below2.length) return below2.length > 0 || (value.includes("+") ? void 0 : false);

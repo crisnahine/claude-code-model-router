@@ -692,10 +692,12 @@ def dropped_settings(h):
 
 @case
 def skipped_agent_file(h):
-    """Where Claude Code skips an agent's file, for a hook it can't take too, the next file of that name runs. An unquoted colon in its description skips none."""
+    """Where Claude Code skips an agent's file, for a hook it can't take or a description that is no text too, the next file of that name runs. An unquoted colon in its description skips none."""
     h.put("config/agents/twin.md", "---\nname: twin\ndescription: d\nmodel: haiku\n---\nHelp.\n")
     for label, text, model in (("a good file runs before the user's", "---\nname: twin\ndescription: d\nmodel: sonnet\n---\nx\n", "sonnet"),
                                ("one with no description gives way to the user's", "---\nname: twin\nmodel: sonnet\n---\nx\n", "haiku"),
+                               ("one whose description is a list does too", "---\nname: twin\ndescription:\n  - d\nmodel: sonnet\n---\nx\n", "haiku"),
+                               ("one whose description is a map does too", "---\nname: twin\ndescription:\n  Use this: when\nmodel: sonnet\n---\nx\n", "haiku"),
                                ("one whose first line is blank does too", "\n---\nname: twin\ndescription: d\nmodel: sonnet\n---\nx\n", "haiku"),
                                ("one with a colon in its description runs", "---\nname: twin\ndescription: Use when: it fits\nmodel: sonnet\n---\nx\n", "sonnet")):
         h.put("work/.claude/agents/twin.md", text)

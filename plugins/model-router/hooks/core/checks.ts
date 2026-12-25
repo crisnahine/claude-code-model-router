@@ -505,21 +505,52 @@ const SOME_BAD = /(?<![\d.,/])[1-9]\d* (?:\w+ )?(?:fail(?:ed|ing|s|ures?)?|error
 // A row with a cross, but for ESLint's count of warnings alone and one that says 0; Node's count where nothing passed; and `2 not passed`.
 const LACKING = [/^[ \t]*[\u2715-\u2718\u00D7\u274C](?! \d+ problems? \(0 errors|[^\w\n]*(?:0 \w+|(?:\w+ ){0,2}\w+ ?[:=]? ?(?<![\d.,])0)[ \t]*(?:$|[,(|])) ?\S/m, /^(?:#|\u2139) pass +0$/m, /(?<![\d.,/])[1-9]\d* (?:\w+ )?not pass(?:ed|ing)?\b/i]
 // A count of what passed out of a total. A step or a try has a number and no count: `Attempt 1 of 3 passed`.
-const SOME = String.raw`(?<![\w./,-]|\b(?:attempt|try|run|step|stage|phase|shard|part|round|iteration|job|batch|task|test|suite|check) #?)(\d[\d,]*)`
-const [ALL, GOOD] = [String.raw`(?:the )?(\d[\d,]*)(?![\d/-]|\.\d)`, String.raw`\b(?:pass(?:e[ds]|ing)?|succe(?:eded|ssful|ss))\b`]
+const SOME = String.raw`(?<![\w./,-]|\b(?:attempt|try|run|step|stage|phase|shard|part|round|iteration|job|batch|task|test|suite|check) #?)(\d+(?:,\d{3})*)`
+const PASSES = 'pass(?:e[ds]|ing)?|succe(?:eded|ssful|ss)'
+const [ALL, GOOD] = [String.raw`(?:the )?(\d[\d,]*)(?![\d/-]|\.\d)`, String.raw`\b(?:${PASSES})\b`]
 const COUNTS = [String.raw`${SOME}(?: ?/ ?| (?:\w+ ){0,2}of )${ALL}(?: \([\d.]+ ?%\))? (?:(?!all\b|every|\d)[\w-]+ ){0,3}(?:${GOOD}|ok\b)`, String.raw`(?:${GOOD}|\bok(?=:))[:=]? *${SOME}(?: ?/ ?| (?:\w+ ){0,2}of )${ALL}`,
   String.raw`${SOME} (?:\w+ )?${GOOD} (?:out )?of ${ALL}`].map(source => new RegExp(source, 'gi'))
-/** Whether a row counts fewer passed than there are, and no row of the same words after it that all of as many did, as the last of a growing count does. */
+// The counts of a summary's row, each before its word or after it, and its total: `3 passed, 4 total` and `Total: 4, Passed: 3`.
+const LOST = 'timed[ -]?out|timeouts|crashed|hung'
+/** What a run that passed can count beside what did, conftest's exceptions among it. */
+const LEFT = String.raw`skip(?:s|ped)?|todos?|pending|disabled|ignored|excluded|deselected|omitted|not ?run|inconclusive|incomplete|risky|warn(?:ed|ings?)?|no-op|reused|cached|written|updated|expected fail(?:ures?)?|failed as expected`
+  + String.raw`|x(?:fail|pass)(?:ed)?|flaky|retr(?:y|ies)|(?<=\bfailures?, \d+ )exceptions?`
+const [COUNTED, NOUN] = [`(${PASSES}|${LOST}|${LEFT}|fail(?:ed|ures?)?|errors?)`, '(?:tests?|specs?|scenarios?|examples?|(?:test )?cases?)']
+const AFTER = String.raw`(\d+(?:,\d{3})*)(?![\w%/]|[.,]\d)`
+const TALLY = new RegExp(String.raw`${SOME} (?:${NOUN} )?(?:was |were )?${COUNTED}\b(?! ?[:=])|\b${COUNTED}[ :=]*${AFTER}`, 'gi')
+const END = String.raw`(?= *(?:$|[,;|()\]]|[.:](?!\w)|[a-z]+ *[:=]))`
+const TOTAL = new RegExp([String.raw`${SOME} (?:total(?: ${NOUN})?|${NOUN}(?: (?:run|total|in total|executed))?)${END}`, String.raw`\b(?:total(?: ${NOUN})?(?: run)?\b[ :=]*|${NOUN}(?: (?:run|count|total))? *[:=] *)${AFTER}${END}`,
+  String.raw`^\W*Test(?:s| Files) .*\((\d+)\) *$`].join('|'), 'gi') // the last is Vitest's
+const numberOf = (text: string): number => Number(text.replaceAll(',', ''))
+const isAll = (words: string): RegExp => new RegExp(`^(?:${words})$`, 'i')
+const [IS_PASSED, IS_LOST, IS_BAD] = [isAll(PASSES), isAll(LOST), /^(?:fail(?:ed|ures?)?|errors?)$/i]
+/** How many a summary's row says passed, null where it doesn't, how many it leaves out, and whether some are lost, which nextest writes in brackets
+ *  behind those that passed for a test that may take longer. */
+function tally(row: string): { passed: number | null; left: number; isLost: boolean } {
+  let [passed, left, isLost]: [number | null, number, boolean] = [null, 0, false]
+  for (const { 1: before, 2: first, 3: last, 4: after, index } of row.matchAll(TALLY)) {
+    const [word, count] = [first ?? last!, numberOf(before ?? after!)]
+    if (IS_PASSED.test(word)) passed = (passed ?? 0) + count
+    else if (IS_LOST.test(word)) isLost ||= count > 0 && !/\([^()]*$/.test(row.slice(Math.max(0, index - 80), index))
+    else if (!IS_BAD.test(word)) left += count
+  }
+  return { passed, left, isLost: isLost && (passed !== null || !/[a-z]/i.test(row.replace(TALLY, ''))) }
+}
+/** Whether a row counts fewer passed than there are, and no row of the same words after it that all of as many did, as the last of a growing count
+ *  does. What the row leaves out isn't missing. */
 function isShort(rows: readonly string[]): boolean {
   const totals = new Map<string, Set<number>>()
   for (const row of [...rows].reverse()) {
     const words = row.replace(/[\d.,]+/g, '')
     const whole = totals.get(words) ?? new Set<number>()
     totals.set(words, whole)
-    for (const [, some, all] of COUNTS.flatMap(count => [...row.matchAll(count)])) {
-      const [passed, total] = [some!, all!].map(text => Number(text.replaceAll(',', ''))) as [number, number]
-      if (passed === total) whole.add(total)
-      else if (passed < total && !whole.has(total)) return true
+    const { passed, left, isLost } = tally(row)
+    if (isLost) return true
+    const pairs = COUNTS.flatMap(count => [...row.matchAll(count)].map(([, some, all]) => [numberOf(some!), numberOf(all!)] as const))
+    if (passed !== null) for (const [, before, after, own] of row.matchAll(TOTAL)) pairs.push([passed, numberOf((before ?? after ?? own)!)])
+    for (const [some, total] of pairs) {
+      if (some + left >= total) whole.add(total)
+      else if (!whole.has(total)) return true
     }
   }
   return false
