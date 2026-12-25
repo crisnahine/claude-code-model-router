@@ -14,6 +14,7 @@ import type { Live } from './live'
 const CHECK = 'model-router.session_check' // the option's /config row
 const [LOOKS, PAUSE] = [6, 50] // the question waits for a prompt that came with the start: so many looks, with so many ms before each
 const ASKED = { plugin: 'model-router', key: 'asked' } as const // the session that was asked, since a reload of the mod starts it over
+const OFF = 'Session check is off. /model-router check on turns it back on.'
 const EFFORT_SKIPPED = "Model Router could not read this session's model, so it did not set the effort. Check /model and /effort."
 const LATE = 'Model Router switched nothing, since you had sent a prompt before you answered. /model and /effort switch this session.'
 const UNCONFIRMED = "Model Router could not read this session's model, so it could not confirm the change. Check /model and /effort."
@@ -70,6 +71,8 @@ export async function setCheck($: EngineInterface, value: 'ask' | 'off', savedMo
   const row = rows?.find(found => found.key === CHECK)
   // Where Claude Code lists no plugin's options, as in `claude -p`, it refuses to write one.
   if (rows && !row) return `Session check stays as it is, since it can't be changed here. To change it, ${toSet('Session check', await optionsAt($))}.`
+  // The change loads the mod again, which would ask in this session if it had no turn yet.
+  if (value === 'ask') await $.session.id().then(session => $.state.set(ASKED, { session })).catch(() => {})
   try {
     const { deny } = await $.config.set({ key: CHECK, value })
     if (deny !== undefined) return row?.isLocked ? `Session check is set by managed settings, so it stays ${String(row.value)}.` : `Session check stays as it is: ${deny}`
@@ -77,7 +80,7 @@ export async function setCheck($: EngineInterface, value: 'ask' | 'off', savedMo
     return 'Session check stays as it is: Claude Code did not take the change.'
   }
   const asks = 'asks once when a new session starts below the recommended setups.'
-  return value === 'off' ? 'Session check is off. /model-router check on turns it back on.'
+  return value === 'off' ? OFF
     : savedMode === 'off' ? `Session check is on, but Model Router asks nothing while Routing mode is off, as it is saved now. Once that is auto, it ${asks}`
     : `Session check is on: Model Router ${asks}`
 }
@@ -117,7 +120,7 @@ async function walk($: EngineInterface, live: Live, { question, header, options 
 
 /** The session's model once it is the one picked, else as it stands after two seconds: an app's session names the new one a moment
  *  after /model ran. Null where it can't be read. */
-async function modelNow($: EngineInterface, isPicked: (model: string) => boolean): Promise<string | null> {
+export async function modelNow($: EngineInterface, isPicked: (model: string) => boolean): Promise<string | null> {
   for (let tries = 40; ; tries--) {
     const now = await $.session.model().catch(() => null)
     if (now === null || isPicked(now) || !tries) return now
@@ -127,7 +130,10 @@ async function modelNow($: EngineInterface, isPicked: (model: string) => boolean
 
 /** Runs what was picked, and gives the line that says so; null where there is nothing to say. */
 async function apply($: EngineInterface, live: Live, familyOf: (model: string) => string | null, picks: readonly Option[]): Promise<string | null> {
-  if (picks.some(choice => choice.check === 'off')) return setCheck($, 'off')
+  if (picks.some(choice => choice.check === 'off')) {
+    const said = await setCheck($, 'off')
+    return said === OFF ? null : said // the change loads the mod again, which drops a line, and the answer named the way back
+  }
   const { family, model, effort, done } = Object.assign({}, ...picks) as Partial<Option>
   if (!family || (!model && !effort)) return null
   const isPicked = (name: string): boolean => familyOf(name) === family

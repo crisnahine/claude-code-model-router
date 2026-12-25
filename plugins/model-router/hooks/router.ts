@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import { reset, switchTo } from './mod/actions'
 import { forget, keepClosed, labelNow, leaveStages, openAtStart, PANE, shut, unfold, woke } from './mod/board'
 import type { Desk } from './mod/board'
-import { askAtStart, noteChange, noteFlag, noteLogo } from './mod/check'
+import { askAtStart, modelNow, noteChange, noteFlag, noteLogo } from './mod/check'
 import { ARGUMENTS, COMMAND, DESCRIPTION, runCommand } from './mod/command'
 import { compactAgent, notCompacted } from './mod/compaction'
 import { Counter } from './mod/delegation'
@@ -206,6 +206,7 @@ export const register: Register = (on, options) => {
     const done = await next(e)
     noteChange(live)
     refresh($, live, desk)
+    if (!live.isTerminal) afterwards($, () => modelNow($, model => model === e.to_model).then(() => refresh($, live, desk)))
     return done
   }).catch(($, e, next) => next(e))
 

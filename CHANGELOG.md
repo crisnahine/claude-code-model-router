@@ -181,6 +181,8 @@ Where an agent changed code that no check has covered, Claude is asked for one b
 - `/model-router` shows the effort that Claude Code really takes from `modelSettings`, where a version's own entry goes before its alias.
 - In an app, the session check says that a picked model holds only until you close the app. It said that the model holds for the session.
 - With `session_check` at `ask`, a prompt that you typed over its question was lost without a word, and a digit in your second prompt could still switch your model. Such words now go back into the prompt box, no question comes once you have begun a prompt, and after a sent one an answer switches nothing.
+- `/model-router check on` could bring its question at once, though its answer spoke of a new session. It now comes in the next one that starts below the recommended setups.
+- In an app, the pane named your old model after `/model` until your next prompt. It now shows the new one a moment later.
 - The session check no longer asks where you start Claude Code with a prompt, as in `claude "fix the tests"`. It also no longer says that a level is set that your settings only save for another version of the model.
 - With the mod, where your organization manages Claude Code, Claude could read the same note twice: beside a prompt that you typed while it worked, and again beside your next one.
 

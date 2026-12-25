@@ -270,7 +270,7 @@ The marks are `●` working, `✓` done, `✗` failed, `■` stopped, and `○` 
 
 In Claude Code's screen reader mode (`claude --ax-screen-reader`) the pane, the lines and the answers are plain text, with a word for each state, each value of a table after its head, and nothing that moves. The pane is read out whole, however low the window is.
 
-Costs are Claude Code's own estimates and not your bill. "At least" means one agent's cost isn't known. "No price" means Claude Code has none for that model. The pane lists the last 30 agents and each that still works. The counts and the costs take in the earlier ones too. After a resume or a restart of the desktop app the pane starts empty, and after `/clear` it lists only agents that still work. `/model-router usage` still counts the agents from before.
+Costs are Claude Code's own estimates and not your bill. "At least" means one agent's cost isn't known. "No price" means Claude Code has none for that model. The pane lists up to 30 agents, and more only while more are at work. Past 30 it drops one that has ended, the first to start of those. The counts and the costs take in the dropped ones too. After a resume or a restart of the desktop app the pane starts empty, and after `/clear` it lists only agents that still work. `/model-router usage` still counts the agents from before.
 
 ### Switch routing for this session
 

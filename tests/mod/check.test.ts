@@ -161,6 +161,14 @@ test('a session is asked once, also where the mod loads again', async () => {
   const other = await open()
   await askAtStart($, begin(ON), {})
   assert.deepEqual([did.asked.length, other.did.asked.length], [2, 1])
+  // To turn the check on loads the mod again too, and its answer speaks of a new session.
+  $.session.id = async () => 's3'
+  await setCheck($, 'ask')
+  await askAtStart($, begin(ON), {})
+  assert.equal(did.asked.length, 2)
+  $.session.id = async () => 's4'
+  await askAtStart($, begin(ON), {})
+  assert.equal(did.asked.length, 3)
 })
 
 test('the effort --effort set is read off the logo, and an effort it would run at anyway is not taken for the flag', async () => {
@@ -203,7 +211,9 @@ test('only the logo of the main conversation counts, and one that names no effor
 
 test("staying and then not asking again turns the check off, which managed settings can't be asked for", async () => {
   const { did } = await open({ answers: ['Stay on', "Don't ask again"] })
-  assert.deepEqual([did.set, did.toasts], [['off'], ['Session check is off. /model-router check on turns it back on.']])
+  assert.deepEqual([did.set, did.toasts], [['off'], []], 'the change loads the mod again, which would drop a line')
+  const { did: denied } = await open({ answers: ['Stay on', "Don't ask again"] }, ({ $ }) => { $.config.set = async () => ({ deny: 'refused by another plugin' }) })
+  assert.deepEqual(denied.toasts, ['Session check stays as it is: refused by another plugin'])
   const { did: owned } = await open({ answers: ['Stay on'] }, ({ did }) => { did.row.isLocked = true })
   assert.equal(owned.asked.length, 1)
   for (const list of [async () => { throw new Error('no list') }, async () => []]) { // `claude -p` lists no plugin's options

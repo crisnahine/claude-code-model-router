@@ -85,6 +85,14 @@ test('an effort or a model the person changes shows at once, in the answer and i
   s.engine.model = 'claude-sonnet-5-6'
   await s.fire('classic.PostModelSwitch', {})
   assert.deepEqual(await says(), ['low', true])
+  // An app's session names the new model a moment after this event.
+  const app = await play()
+  await app.fire('session.attach', { surface: 'desktop' })
+  const shown = async (): Promise<string> => { await app.rest(); return (await app.state.get('model-router.routes') as any).session.model }
+  assert.equal(await shown(), 'opus')
+  app.$.clock.sleep = async () => { app.engine.model = 'claude-sonnet-5-6' }
+  await app.fire('classic.PostModelSwitch', { to_model: 'claude-sonnet-5-6' })
+  assert.equal(await shown(), 'sonnet')
 })
 
 test('explain and the policy go by the effort the next agent takes over, and not by the last request once another was set', async () => {
