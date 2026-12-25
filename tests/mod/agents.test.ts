@@ -60,13 +60,15 @@ test('a description that is a list, a map or a number has its file skipped, on t
   const text = (line: string) => `---\nname: scout\n${line}\nmodel: opus\n---\n`
   const own = { path: '/me/.claude/agents/scout.md', text: file('model: haiku').text }
   const says = (line: string) => [nameIn(text(line)), defines(text(line), 'scout', true), agentIn('/a.md', text(line)).isSure]
-  for (const line of ['color: red', 'description:', 'description: [a, b]', 'description: {a: b}', 'description: []', 'description:\n  - a\n  - b', 'description:\n- a', 'description:\n  - a: b\n    c: d', 'description:\n  a: b', 'description:\n  a: b\n  c: d', 'description:\n  Use this: when',
+  for (const line of ['color: red', 'description:', 'description: null', 'description: ~', 'description: 5', 'description: .inf', 'description: true', 'description: ""', "description: ''", 'description: >-', 'description: # why', 'description: [a, b]', 'description: {a: b}', 'description: []', 'description:\n  - a\n  - b', 'description:\n- a', 'description:\n  - a: b\n    c: d', 'description:\n  a: b', 'description:\n  a: b\n  c: d', 'description:\n  Use this: when',
     "description:\n  'a': b", 'description:\n  ? a\n  : b', 'description:\n  [a, b]', 'description:\n  {a: b}', 'description:\n  5', 'description:\n  true', 'description:\n  null', 'description:\n  # why\n  - a', 'description:\n  - a\ncolor: a: b']) {
     assert.deepEqual(says(line), [null, false, false], line)
     const among = [text(line), own.text].map((text, n) => [agentIn(`/${n}.md`, text)])
-    assert.equal(definitionAmong('scout', PROJECT, among).model, 'haiku', line)
-    assert.notEqual(definitionAmong('scout', { ...PROJECT, description: null }, among).model, 'opus', line)
+    for (const offer of [PROJECT, { ...PROJECT, description: null }]) assert.equal(definitionAmong('scout', offer, among).model, 'haiku', line)
+    const block = agentIn('/b.md', '---\nname: scout\ndescription: >-\n  Reads code\nmodel: fable\n---\n')
+    assert.equal(definitionAmong('scout', PROJECT, [among[0]!, [block]]).model, 'fable', line)
   }
+  assert.equal(definitionOf('lab:scout', { source: 'plugin', description: null }, [{ path: '/lab/agents/scout.md', text: text('color: red') }]).model, 'opus', 'a plugin\'s file is loaded all the same')
   for (const line of ['description: a', 'description:\n  a', 'description:\n  "quoted: text"', 'description:\n  "quoted\n  text"', 'description:\n  https://a.b/c', 'description:\n  a:b', 'description: >-\n\n  text', 'description:\n  a # why: so', 'description:\n  5\n  a']) assert.deepEqual(says(line), ['scout', true, true], line)
   for (const line of ['description:\n  Reads code\n  - and lists', 'description:\n  Reads code\n  note: this', 'description:\n  "a: b\n  c"', 'description:\n  "a b": c', 'description:\n  yes']) assert.deepEqual(says(line).slice(1), [undefined, false], line)
 })

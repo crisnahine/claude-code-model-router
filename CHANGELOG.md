@@ -78,7 +78,7 @@ The ones that matter most:
 - Your own model lists can close every model from `min_tier` up. With the mod, the agent of a skill then runs on the strongest one they leave open, as other agents do. It stayed on its own weaker model.
 - Where mods are blocked, a project's `max_tier` no longer takes the place of a `min_tier` that you saved. Nor do its settings take an agent past your session's model where your rule names an exact version.
 - An agent's file is read in more of the forms that YAML has: a key in quotes, twice or with a blank before its colon, an anchor, and text or a list in brackets that goes on over several lines. Where the router still can't tell the model and no limit is set, the agent runs as in Claude Code, but for a project's file that may name a model above your session's.
-- An agent's file whose `description` is a list, a map or a number no longer stands in for the one of that name that Claude Code runs. An `effort` in a block of text that begins with a blank row no longer counts, as in Claude Code.
+- An agent's file whose `description` is missing, empty, a list, a map or a number no longer stands in for the one of that name that Claude Code runs. An `effort` in a block of text that begins with a blank row no longer counts, as in Claude Code.
 - A broken agent file no longer hides the model of a sound one. A plugin's agent whose file YAML can't take further in now runs on your session's model, as in Claude Code.
 - With the mod, hundreds of entries in a project's `modelOverrides` could take a skill or a workflow stage past your limits. That took a `deniedModels` of your organization's too.
 - A project could hold a session up, or keep a settings hook from its answer, with a very long `ANTHROPIC_BASE_URL` or one long line in an agent's file.
@@ -125,9 +125,10 @@ The ones that matter most:
 Where an agent changed code that no check has covered, Claude is asked for one before its turn ends. That is the ask.
 
 - An agent that changes code and runs the check in one command, such as `sed -i … src/app.py && pytest -q`, brings the ask where that check fails.
-- A run of pytest, unittest, `node --test`, RSpec or Minitest that skipped all its tests is no check. Nor is one that can't start, such as `npx tsc` without TypeScript.
+- A run of pytest, unittest, `node --test`, RSpec or Minitest that skipped all its tests is no check, nor is a Node run with only `todo` ones. Nor is one that can't start, such as `npx tsc` without TypeScript.
+- A check behind `||`, as in `./setup || npm test`, counts only where its output shows that it ran and passed. It counted also where the first command did well and no test ran.
 - An empty output passes for linters and type checkers alone, and nothing passes behind `head` or where two checks in one line both print a result.
-- Where the exit code is hidden, counts such as `Passed: 1/2`, `3 passed, 4 total`, `1 timed out` and `2 not passed`, a row that starts with `✗`, and Node's `# pass 0` show no pass. Nor does the help that `make` prints for a flag it doesn't know, and after `! npm test` the output decides.
+- Where the exit code is hidden, counts such as `Passed: 1/2`, `3 passed, 4 total`, `1 timed out` and `2 not passed`, a row that starts with `✗`, Node's `# pass 0`, and the end of its summary that names skipped tests alone show no pass. Nor does the help that `make` prints for a flag it doesn't know, and after `! npm test` the output decides.
 - A check that you stopped, that ended with its agent or that never started settles nothing. It settled the ask for all that agents had changed.
 - A check in the background settles the ask only once its agent has read that it passed, also where that agent changed nothing itself.
 - A reviewer that couldn't read the files, ran out of turns or was stopped by the router doesn't count as a review. With the mod, what a reviewer changes in its own worktree waits for a check too.

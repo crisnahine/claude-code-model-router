@@ -229,17 +229,18 @@ const mayName = (head: string, name: string): boolean =>
 
 /** What one agent file says, its description where that is one line. A value this reader can't be sure of is marked, never guessed. For a file
  *  whose name it can't tell, `may` says which it could be. `isSound`: YAML surely takes all of it.
- *  `isSure`: Claude Code surely loads it. */
-export type AgentFile = { stem: string; name: string | null | undefined; may?: (name: string) => boolean; description: string | null; isSound: boolean; isSure: boolean; definition: Definition }
+ *  `isSure`: Claude Code surely loads it. `isSkipped`: it doesn't, for want of a description, but for a plugin's (measured). */
+export type AgentFile = { stem: string; name: string | null | undefined; may?: (name: string) => boolean; description: string | null; isSound: boolean; isSure: boolean; isSkipped: boolean; definition: Definition }
 export function agentIn(path: string, text: string): AgentFile {
   const head = headIn(text)
   const keys = head ? entries(head) : new Map<string, Entry>()
   const [name, model, effort] = [keys ? ownName(keys.get('name')) : undefined, keys ? word(keys.get('model'), true) : undefined, keys ? word(keys.get('effort')) : undefined]
   const inherits = model?.toLowerCase() === 'inherit'
   const among = model === undefined && modelsIn(head!)
+  const isDescribed = keys ? isText(keys.get('description')) : undefined
   return {
     stem: path.split(/[\\/]/).at(-1)!.replace(/\.md$/i, ''), name, ...(name === undefined ? { may: other => mayName(head!, other) } : {}),
-    description: textOf(keys?.get('description')), isSound: isWhole(keys), isSure: !!keys && isText(keys.get('description')) === true && isLoaded(keys),
+    description: textOf(keys?.get('description')), isSound: isWhole(keys), isSure: !!keys && isDescribed === true && isLoaded(keys), isSkipped: isDescribed === false,
     definition: {
       model: inherits ? null : model ?? null, inherits, effort: effort ?? null, ...(model === undefined ? { modelUnread: true } : {}), ...(among ? { among } : {}), ...(effort === undefined ? { effortUnread: true } : {}),
     },
@@ -377,7 +378,7 @@ export function leafIn(text: string, stem: string): string | undefined {
 export const loose = (name: string): string => name.normalize('NFKC').toLowerCase().replace(/[\p{White_Space}\p{Pd}_]/gu, '')
 
 /** Whether the file may be that of `leaf`, an agent's name without its plugin's. */
-export const isOf = (file: AgentFile, leaf: string, isPlugin = false): boolean => file.name === leaf || (isPlugin ? file.stem === leaf : !!file.may?.(leaf))
+export const isOf = (file: AgentFile, leaf: string, isPlugin = false): boolean => (isPlugin ? file.name === leaf || file.stem === leaf : !file.isSkipped && (file.name === leaf || !!file.may?.(leaf)))
 
 /** The definition Claude Code runs for `agent`: of the files its source may hold, the one with the offer's name and description, from the
  *  first of `folders` that has one. An agent that comes from no file, or that one folder's files can't tell apart, gives the stand-in,

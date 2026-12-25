@@ -3414,6 +3414,7 @@ function commandsOf(text2, posix) {
   let [command, word2, quoted, drop] = [{ words: [], piped: false }, null, false, false];
   let heredocs = [];
   let [list, joint] = [0, -1];
+  let [isElse, isInElse] = [false, false];
   const endWord = () => {
     if (word2 !== null && !drop && command.words.length < WORDS3) command.words.push(word2);
     if (word2 !== null) drop = false;
@@ -3421,15 +3422,17 @@ function commandsOf(text2, posix) {
   };
   const endCommand = (then) => {
     endWord();
+    const last = command.words.length ? command : found.at(-1);
     if (command.words.length) found.push(command);
-    const last = found.at(-1);
+    if (command.words.length && isElse) command.isElse = true;
+    if (then && (then !== ";" || command.words.length || !/^[|&]/.test(last?.then ?? ""))) isElse = then === "||" || then === "|" && isElse || isInElse;
     if (last && then) last.then ??= then;
     [command, drop] = [{ words: [], piped: then === "|" }, false];
   };
   const open3 = (joined2) => {
     if (!joined2) endCommand();
-    outer.push({ command, word: joined2 ? word2 ?? "" : null, quoted, joined: joined2, list, start: found.length });
-    [command, word2, quoted, drop, list] = [{ words: [], piped: false }, null, false, false, found.length];
+    outer.push({ command, word: joined2 ? word2 ?? "" : null, quoted, joined: joined2, list, start: found.length, isElse, isInElse });
+    [command, word2, quoted, drop, list, isInElse] = [{ words: [], piped: false }, null, false, false, found.length, isElse];
   };
   const sendOff = () => {
     const from = /^(?:\}|fi|done|esac)$/.test(found.at(-1)?.words[0] ?? "") ? outer.at(-1)?.start ?? 0 : list;
@@ -3478,7 +3481,7 @@ function commandsOf(text2, posix) {
       if (!back) [command, word2] = [{ words: [], piped: false }, null];
       else {
         endCommand(back.joined ? "$(" : void 0);
-        ({ command, word: word2, quoted, list } = back);
+        ({ command, word: word2, quoted, list, isElse, isInElse } = back);
       }
     } else if (c === "\n") {
       endCommand(";");
@@ -3665,12 +3668,12 @@ function checkIn(line, where, posix, deep = 0) {
     const before = commands[n - 1];
     const fed = command.piped && before?.input !== void 0 && before.words.join(" ") === "cat";
     const found = runs(fed ? { ...command, input: before.input, piped: false } : command, at, deep);
-    const own2 = !found ? null : found !== true && found.isLost ? found : { commands, at: n, isLost: n <= loses || command.words.some((word2) => word2 === "!" || NO_FAIL.test(word2)) };
+    const own2 = !found ? null : found !== true && found.isLost ? found : { commands, at: n, isLost: n <= loses || command.words.some((word2) => word2 === "!" || NO_FAIL.test(word2)), isElse: !!command.isElse || found !== true && found.isElse };
     if (own2) {
       speak += own2.isMixed ? 2 : Number(!isQuiet(own2));
-      first = first ? among(first, speak > 1) : own2;
+      first = !first || !first.isLost && !own2.isLost && !own2.isElse ? own2 : among(first, speak > 1);
     }
-    if (first && !first.isLost) return first;
+    if (first && !first.isLost && !first.isElse) return first;
     const { rest } = unwrapped(command.words);
     if (/^(?:cd|pushd|chdir|Set-Location|sl|Push-Location)$/i.test(rest[0] ?? "")) {
       const cwd = resolve(afterFlags(rest.slice(1))[0] ?? "~", at);
@@ -3711,7 +3714,7 @@ var NOTHING = [
   /^ *Tests:? +(?:\d+ (?:skipped|todo)[,| ]+)+(?:\d+ total|\(\d+\))$/m,
   /^None of the (?:selected )?packages has a |^There are no \.py\[i\] files |^\[INFO\] Tests are skipped\.$|^> Task \S*:test NO-SOURCE$/m
 ];
-var SKIPPED = /^[= ]*[1-9]\d* skipped(?:, \d+ (?:deselected|warnings?))* in [\d.]+s\b.*$|^Ran ([1-9]\d*) tests? in .*\n+OK \(skipped=\1\)$|^([1-9]\d*) examples?, 0 failures, \2 pending$|^([1-9]\d*) runs, 0 assertions, 0 failures, 0 errors, \3 skips$|^(?:#|\u2139) tests ([1-9]\d*)\n(?:(?:#|\u2139) (?:suites \d+|(?:pass|fail|cancelled) 0)\n)+(?:#|\u2139) skipped \4$/gm;
+var SKIPPED = /^[= ]*[1-9]\d* skipped(?:, \d+ (?:deselected|warnings?))* in [\d.]+s\b.*$|^Ran ([1-9]\d*) tests? in .*\n+OK \(skipped=\1\)$|^([1-9]\d*) examples?, 0 failures, \2 pending$|^([1-9]\d*) runs, 0 assertions, 0 failures, 0 errors, \3 skips$|^(?:#|\u2139) tests ([1-9]\d*)\n(?:(?:#|\u2139) (?:suites \d+|(?:pass|fail|cancelled) 0)\n)+(?:#|\u2139) skipped \4$|^(?:#|\u2139) tests [1-9]\d*\n(?:#|\u2139) suites \d+\n(?:(?:#|\u2139) (?:pass|fail|cancelled) 0\n){3}(?:#|\u2139) skipped \d+\n(?:#|\u2139) todo \d+$/gm;
 var NODES = /^ *ok \d+ .*(?:# SKIP\b.*|\n +---)$/gm;
 var DID = /^[sxu]*\.[.sxu]*\n-{60,}$|\.\.\. ok$|^(?:Success: no issues found\b|All checks passed!$)/m;
 var RAN = /(?<![\d.])[1-9]\d* (?:tests?(?! \| \d+ skipped)|examples?|specs?|runs?|pass|passed|failed|passing|failing)\b|^(?:#|\u2139) (?:tests|pass) [1-9]|\b(?:[Tt]ests run|Passed): *(?:Total )?[1-9]|\.\.\.(?:Passed|Failed)$|^ok (?:\d|\s*\S+\s+(?:\(cached\)|[\d.]+s))(?!.*\[no tests to run\]$)|^> Task \S*:test(?: UP-TO-DATE| FROM-CACHE)?$|^(?:---? )?(?:FAIL|PASS)\b(?!\n(?:coverage: .*\n)?ok .*\[no tests to run\]$)/m;
@@ -3870,6 +3873,7 @@ function heard({ commands, at }, rows) {
   }
   return { rest: rows.filter((_, n) => bare2[n] && !own2.has(bare2[n])), says };
 }
+var LEFT_OUT = /^(?:#|\u2139) (?:skipped|todo) [1-9]/m;
 function showsPass(check, output) {
   const { commands, at } = check;
   const text2 = plain2(output).replace(/\r\n?|[\u2028\u2029]/g, "\n").replace(PASSED, "").replace(LAST_COUNT, " ?").trimEnd();
@@ -3877,8 +3881,8 @@ function showsPass(check, output) {
   const { rest, says } = heard(check, rows);
   const shown2 = rest.join("\n");
   if (PERSISTED.test(output) || says === false || FAILED.some((one) => one.test(shown2))) return false;
-  if (says) return true;
-  if (LACKING.some((one) => one.test(shown2)) || isShort2(rest)) return false;
+  if (says && !check.isElse) return true;
+  if (LACKING.some((one) => one.test(shown2)) || isShort2(rest) || LEFT_OUT.test(shown2) && !RAN.test(shown2)) return false;
   const isAway = commands.slice(at).some((command) => command.isAway);
   let isIn = true;
   const pipe = commands.slice(at + 1).flatMap(({ words: words2 }, n) => {
@@ -3891,9 +3895,10 @@ function showsPass(check, output) {
   const isTroubled = (from) => rest.some((row, n) => n >= from && !clear[n] && (TROUBLE.test(row) || SOME_BAD.test(row)));
   if (clear.includes(true)) return !isTroubled(check.isOneOf ? 0 : clear.lastIndexOf(true)) && (!pipe.some((one) => ROW.test(one)) || rest.some((row) => TOLD.test(row)));
   if (picks.length || isAway || commands.slice(at).some(({ then }) => then === "$(")) return false;
-  return rest.every((row) => AROUND.test(row)) && isQuiet(check) && !pipe.some((one) => SHORT.test(one)) || TELLS.test(base(unwrapped(commands[at].words).rest[0] ?? "")) && !HELP.test(shown2) && !isTroubled(0);
+  if (check.isElse && !rest.length) return false;
+  return rest.every((row) => AROUND.test(row)) && isQuiet(check) && !pipe.some((one) => SHORT.test(one)) || !check.isElse && TELLS.test(base(unwrapped(commands[at].words).rest[0] ?? "")) && !HELP.test(shown2) && !isTroubled(0);
 }
-var isOpen = (check, output) => BACKGROUND.test(output) || check.isLost && !showsPass(check, output);
+var isOpen = (check, output) => BACKGROUND.test(output) || (check.isLost || check.isElse) && !showsPass(check, output);
 var backgroundOf = (output) => BACKGROUND.exec(output)?.[1] ?? null;
 function hasPassed(check, read3) {
   const text2 = plain2(read3).replace(/^ *\d+\t/gm, "");
@@ -4373,13 +4378,15 @@ function agentIn(path, text2) {
   const [name, model, effort] = [keys ? ownName(keys.get("name")) : void 0, keys ? word(keys.get("model"), true) : void 0, keys ? word(keys.get("effort")) : void 0];
   const inherits = model?.toLowerCase() === "inherit";
   const among2 = model === void 0 && modelsIn2(head);
+  const isDescribed = keys ? isText(keys.get("description")) : void 0;
   return {
     stem: path.split(/[\\/]/).at(-1).replace(/\.md$/i, ""),
     name,
     ...name === void 0 ? { may: (other) => mayName(head, other) } : {},
     description: textOf2(keys?.get("description")),
     isSound: isWhole2(keys),
-    isSure: !!keys && isText(keys.get("description")) === true && isLoaded(keys),
+    isSure: !!keys && isDescribed === true && isLoaded(keys),
+    isSkipped: isDescribed === false,
     definition: {
       model: inherits ? null : model ?? null,
       inherits,
@@ -4492,7 +4499,7 @@ function leafIn(text2, stem) {
   return !name || NO_VALUE.test(name.value) && !name.below.length ? stem : isText(name) ? textOf2(name) ?? void 0 : void 0;
 }
 var loose = (name) => name.normalize("NFKC").toLowerCase().replace(/[\p{White_Space}\p{Pd}_]/gu, "");
-var isOf = (file, leaf, isPlugin = false) => file.name === leaf || (isPlugin ? file.stem === leaf : !!file.may?.(leaf));
+var isOf = (file, leaf, isPlugin = false) => isPlugin ? file.name === leaf || file.stem === leaf : !file.isSkipped && (file.name === leaf || !!file.may?.(leaf));
 function definitionAmong(agent, offer, folders) {
   const source = SOURCES[offer.source] ?? "user";
   const leaf = agent.split(":").at(-1);

@@ -471,6 +471,37 @@ test('a total in the row of what passed shows no pass where some are missing tha
   assert.equal(isOpen(checkOf('npm test'), '3 passed, 4 total'), false, 'an exit code that is seen decides')
 })
 
+// Node 22.22.3 printed these for files of skipped tests, of `todo` ones and of both, in each of its two forms.
+test('a Node run that tested nothing shows no pass, whether its tests were skipped or are still to do, and also where `tail` cuts off that none passed', () => {
+  const summary = (mark: string, tests: number, pass: number, skipped: number, todo: number, suites = 0) =>
+    ['tests', 'suites', 'pass', 'fail', 'cancelled', 'skipped', 'todo', 'duration_ms'].map((name, n) => `${mark} ${name} ${[tests, suites, pass, 0, 0, skipped, todo, 44.99][n]}`).join('\n')
+  const [line, cut] = [checkOf('node --test x.test.mjs'), checkOf('node --test x.test.mjs 2>&1 | tail -5')]
+  const last = (text: string) => text.split('\n').slice(-5).join('\n')
+  const rows = '  ---\n  duration_ms: 0.073083\n  type: \'test\'\n  ...\n'
+  for (const text of [`TAP version 13\n# Subtest: later\nnot ok 1 - later # TODO\n${rows}# Subtest: named only\nok 2 - named only # TODO soon\n${rows}1..2\n${summary('#', 2, 0, 0, 2)}`,
+    `\u2716 later (0.412916ms) # TODO\n\u2714 named only (0.073625ms) # soon\n${summary('\u2139', 2, 0, 0, 2)}\n\n\u2716 failing tests:\n\ntest at todo.test.mjs:2:1\n\u2716 later (0.412916ms) # TODO\n  Error: x`,
+    `TAP version 13\n# Subtest: s\n    # Subtest: later\n    ok 1 - later # TODO\n      ---\n      duration_ms: 0.303\n      ...\n    # Subtest: no\n    ok 2 - no # SKIP\n      ---\n      duration_ms: 0.046417\n      ...\n    1..2\nok 1 - s\n${rows}1..1\n${summary('#', 2, 0, 1, 1, 1)}`,
+    `\u25B6 s\n  \u2714 later (0.255208ms) # TODO\n  \uFE63 no (0.044542ms) # SKIP\n\u2714 s (0.767417ms)\n${summary('\u2139', 2, 0, 1, 1, 1)}`]) assert.equal(neverRan(line, text), true, text)
+  for (const mark of ['#', '\u2139']) {
+    for (const [skipped, todo] of [[2, 0], [0, 2], [1, 1]] as const) assert.equal(isOpen(cut, last(summary(mark, 2, 0, skipped, todo))), true, `${mark} ${skipped} ${todo}`)
+    // One that tested something goes on counting, also where another's summary above it is cut.
+    for (const text of [last(summary(mark, 3, 3, 0, 0)), summary(mark, 5, 3, 1, 1), summary(mark, 5, 3, 1, 1).split('\n').slice(2).join('\n'), `${last(summary(mark, 2, 1, 1, 0))}\n${summary(mark, 3, 3, 0, 0)}`]) assert.deepEqual([neverRan(cut, text), isOpen(cut, text)], [false, false], text)
+    assert.deepEqual([neverRan(line, summary(mark, 5, 3, 1, 1)), isOpen(line, last(summary(mark, 3, 1, 1, 1)))], [false, false], 'an exit code that is seen decides')
+  }
+})
+
+test('a check behind `||` counts only where its output shows that it ran and passed', () => {
+  const says = (line: string, text: string) => isOpen(checkOf(line), text)
+  for (const line of ['foo || npm test', 'foo ||\n npm test', 'foo || # why\n npm test', 'foo && bar || npm test', 'foo || bash -c "npm test"', 'bash -c "foo || npm test"', 'foo || (cd a && npm test)', 'foo || (bar; npm test)', '(foo || npm test) && bar', 'foo || npm test && bar', 'foo || make test', 'foo || npx tsc --noEmit', 'foo || npm test; echo $?']) {
+    for (const text of ['', 'foo is there', '0']) assert.equal(says(line, text), true, `${line}: ${text}`)
+    assert.equal(says(line, line.includes('tsc') ? 'No errors found' : '3 passed'), false, line)
+  }
+  assert.equal(says('foo || npm run lint', '> x@1.0.0 lint\n> eslint .'), false, 'npm names what it ran')
+  // Here the exit code still says that the check ran.
+  for (const line of ['npm test', 'foo && npm test', 'foo; npm test', 'foo || bar; npm test', 'foo || bar\nnpm test', 'foo || bar && npm test', '(foo || bar) && npm test', '(foo || bar)\nnpm test', 'foo || (bar; baz) && npm test', '[ -d node_modules ] || npm ci && npm test', 'cd app || exit 1; npm test', 'x=$(foo || bar) && npm test', 'foo | bar && npm test', 'foo || npm run lint && npm test'])
+    for (const text of ['', 'done']) assert.equal(says(line, text), false, `${line}: ${text}`)
+})
+
 test('what an agent read of a run in the background shows whether that ended and passed', () => {
   const numbered = (text: string): string => text.split('\n').map((row, n) => `${n + 1}\t${row}`).join('\n')
   for (const [line, text, passed] of [['npm test', '# pass 1\n# fail 0\n\n[exited with code 0]\n', true], ['npm run lint', '\n[exited with code 0]', true], ['npm test', '# pass 1\n# fail 0', false], ['npm test', '# fail 1\n[exited with code 1]', false], ['npm test', '# pass 1\n[killed]', false],
