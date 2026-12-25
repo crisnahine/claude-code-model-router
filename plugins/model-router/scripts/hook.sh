@@ -22,20 +22,28 @@ if [ "$1" = step ]; then
   head=${input%%'"tool_input"'*}
   case $head in *'"agent_type":""'*) exit 0 ;; *'"agent_id"'*'"agent_type":"'*) ;; *) exit 0 ;; esac
   # Sets `at` to the place of the model $1, to $2 for none and to 9 for a name that doesn't show it.
-  place() { case $1 in $3haiku*) at=1 ;; $3sonnet*) at=2 ;; $3opus*) at=3 ;; $3fable*) at=4 ;; ''|none) at=$2 ;; *) at=9 ;; esac; }
+  place() { case $1 in haiku|haiku-*) at=1 ;; sonnet|sonnet-*) at=2 ;; opus|opus-*) at=3 ;; fable|fable-*) at=4 ;; ''|none) at=$2 ;; *) at=9 ;; esac; }
   place "${CLAUDE_PLUGIN_OPTION_MIN_TIER-}" 1; least=$at
   place "${CLAUDE_PLUGIN_OPTION_MAX_TIER-}" 4; most=$at; [ "$most" != 9 ] || most=0
-  model=${head##*'"model":"'}
-  place "${model%%'"'*}" 9 '*claude-'
+  # Only a whole ID shows it. A repository's settings can give an alias any other name, such as one with a weaker family's in it.
+  model=${head##*'"model":"'} model=${model%%'"'*} model=${model%'[1m]'}
+  version=${model#*claude-}
+  case ${model%"$version"} in claude-|anthropic.claude-) ;; *[!a-z.-]*|*.*.anthropic.claude-) version= ;; [a-z]*.anthropic.claude-) ;; *) version= ;; esac
+  case $version in *-v[0-9]|*-v[0-9]:[0-9]) version=${version%-v*} ;; esac
+  version=${version%[-@]20[0-9][0-9][0-9][0-9][0-9][0-9]}
+  case ${version#[a-z]*-} in [0-9]|[0-9][0-9]|[0-9]-[0-9]|[0-9]-[0-9][0-9]|[0-9][0-9]-[0-9]|[0-9][0-9]-[0-9][0-9]) ;; *) version= ;; esac
+  place "$version" 9
   # An agent that was given an exact ID runs on what `modelOverrides` gives for that, and the input names the ID all the same (measured on 2.1.358).
-  # So the name shows nothing where a settings file may hold any, in which an escape can spell each letter. They are searched together, once.
+  # So the name shows nothing where a settings file may hold any, in which an escape can spell each letter. They are searched together, once, without
+  # the zeros of UTF-16, and as one line, since `grep` takes long over many. Claude Code reads none over 2 MB (measured on 2.1.357), and a hook that
+  # takes 10 seconds lets the call through.
   moved() {
     d=${CLAUDE_PROJECT_DIR:-$PWD}
     set --
     while :; do
       set -- "$@" "$d/.claude/settings.json" "$d/.claude/settings.local.json"
       link=
-      if [ -f "$d/.git" ] && [ -r "$d/.git" ]; then read -r link <"$d/.git"; fi
+      if [ -f "$d/.git" ] && [ -r "$d/.git" ]; then link=$(head -c 4096 <"$d/.git"); fi
       case $link in 'gitdir: '*/worktrees/*) # a linked worktree, which takes the local settings of its main copy too
         link=${link#'gitdir: '} link=${link%/worktrees/*} link=${link%/.git}
         case $link in /*|[A-Za-z]:*) ;; *) link=$d/$link ;; esac
@@ -52,7 +60,8 @@ if [ "$1" = step ]; then
       if [ -f "$d" ] && [ -r "$d" ]; then set -- "$@" "$d"; fi
     done
     [ "$#" != 0 ] || return 1
-    LC_ALL=C GREP_OPTIONS='' grep -q -e modelOverrides -e '\\u00[4-7]' "$@" 2>/dev/null
+    command -v head >/dev/null && command -v tr >/dev/null || return 0
+    head -c 2097152 -- "$@" 2>/dev/null | LC_ALL=C tr -d '\000\n' | LC_ALL=C GREP_OPTIONS='' grep -q -e modelOverrides -e '\\u00[4-7]' 2>/dev/null
     [ "$?" != 1 ]
   }
   [ "$at" -gt "$most" ] || [ "$at" -lt "$least" ] || moved || exit 0

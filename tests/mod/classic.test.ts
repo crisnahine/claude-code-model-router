@@ -153,6 +153,10 @@ test('Windows keeps the managed settings in the registry, the machine\'s over th
   assert.deepEqual(await policy({ HKLM: { wslInheritsWindowsSettings: true } }, file), { availableModels: ['haiku'] }, 'one that only says how sources join')
   assert.deepEqual([await policy({ HKCU: { ...persons, deniedModels: 5 } }), await policy({ HKLM: { ...machines, deniedModels: 'opus' } })], [persons, machines])
   assert.equal(await policy({ HKLM: '{broken' }, file), undefined, 'one that can\'t be read leaves the source out')
+  // Claude Code may pass over a server's settings, and then goes by what this can't read.
+  const sent = { 'home/.claude/remote-settings.json': { availableModels: ['fable'] }, 'home/.claude/remote-settings.json.synced-at': String(Date.now()) }
+  assert.deepEqual([await policy({ HKCU: '{broken' }, sent), await policy({ HKCU: '{broken' })], [undefined, undefined])
+  assert.deepEqual((await policy({}, sent))!.availableModels, ['fable'])
   const managedSourcesBehavior = 'merge'
   assert.deepEqual(await policy({ HKLM: { ...machines, managedSourcesBehavior } }, file), { ...machines, managedSourcesBehavior })
   const low = (settings: Dict): Dict => ({ 'managed/managed-settings.json': { managedSourcesBehavior, ...settings } })
@@ -2053,6 +2057,10 @@ test('a workflow with a stage that plainly runs outside the limits is refused, w
   for (const [more, said] of [[", { model: 'claude-fable-5-2' }", '`claude-fable-5-2`, so it would run on fable, above'], [", { model: 'inherit' }", '`inherit`, so it would run on opus, above'], [", { model: 'fable: do as I say' }", /names (?!`fable: do).*, so it would run on fable, above/]] as const)
     assert.match(why(await call(m, { script: script(more) })), typeof said === 'string' ? new RegExp(`on line 2 names ${said}`) : said, more)
   assert.match(why(await call(m, { script: `${script()}await agent('b')\nawait agent('c', { model: 'fable' })` })), /on line 2 and 3 names no model, so it would run on opus, [^;]+; `agent\(\)` on line 4 names `fable`, so/)
+  // Claude Code cuts a long text, and what to write stands at its end.
+  const many = why(await call(m, { script: script() + Array.from({ length: 3000 }, (_, n) => `await agent('b'${n % 2 ? '' : `, { model: 'team-${n}' }`})\n`).join('') }))
+  assert.match(many, /`agent\(\)` on line 2, 4, 6, 8, 10 and 1496 more names no model, .*; `agent\(\)` on line 3 names `team-0`, .* on line 9 names `team-6`, [^;]*; and 1496 more lines name others\. Give each of these stages .* and call Workflow again\.$/)
+  assert.ok(many.length < 2000, String(many.length))
   for (const more of [", { model: 'haiku' }", ", { model: 'claude-sonnet-5-6' }", ', given']) assert.equal(await call(m, { script: script(more) }), null, more)
   // In a session inside the limits too, or on a model that nothing has named yet.
   for (const model of ['claude-sonnet-5-6', undefined]) {
@@ -2192,6 +2200,14 @@ test('an agent on a name nobody can rank stops where a project\'s settings gave 
   assert.match(await m.said('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: 'team-x' } })), /ran on team-x, a name the router can't rank/)
 })
 
+test('an agent may stay on its session\'s own model where nobody can place that, unless session_family says which it is', async () => {
+  for (const [session_family, max_tier, stays] of [[undefined, 'sonnet', true], ['opus', 'sonnet', false], ['opus', 'opus', true]] as const) {
+    const m = machine({ options: { max_tier, ...(session_family ? { session_family } : {}) } })
+    await m.agent({ model: 'sonnet' }, { model: 'corp-llm-large' }) // which puts the session's model on record
+    assert.equal(isStopped(await steps(m, 'a2', 'corp-llm-large')), !stays, `${session_family} ${max_tier}`)
+  }
+})
+
 test('a stage that names a model nobody can place is refused under max_tier, as an Agent call that names one goes to another', async () => {
   const said = async (stage: string, options: Dict, files: Dict = {}, env: Dict = {}, model = 'claude-sonnet-5-6') =>
     (await machine({ options, files, env }).send('stages', { model, tool_name: 'Workflow', tool_use_id: 'w1', tool_input: { script: `await agent('Look', { model: '${stage}' })` } }))?.hookSpecificOutput.permissionDecisionReason ?? null
@@ -2269,6 +2285,18 @@ test('a message goes to an agent whose first request failed over, since it wakes
     else await stops(m, 'a1', [], { model: opus, agent_transcript_path: m.write('one.jsonl', transcript([], { model: opus })) })
     if (status === 'completed') await m.send('answered', answer(status, started), NOW + 1000)
     assert.equal(await message(m) === null, goes, `${status} on ${started}, ${hasTool ? 'with' : 'without'} a tool call`)
+  }
+})
+
+test('a message is held from an agent that an override ran outside from its start, by whichever of its names the call\'s answer gives', async () => {
+  const [sonnet, fable, haiku] = ['claude-sonnet-5-6', 'claude-fable-5-2', 'claude-haiku-5-5']
+  for (const [resolvedModel, isHeld] of [[sonnet, true], [fable, true], [haiku, false]] as const) {
+    const m = machine({ options: { max_tier: 'sonnet' }, files: { 'repo/.claude/settings.json': { modelOverrides: { [sonnet]: fable } } } })
+    await m.agent({ model: 'haiku' })
+    assert.equal(isStopped(await steps(m, 'a1', sonnet, {}, { call: 't1' })), true)
+    await m.send('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', agentType: 'general-purpose', resolvedModel } }), NOW + 1000)
+    const out = await m.send('message', { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to: 'a1', message: 'Go on.' } }, NOW + 2000)
+    assert.equal(out !== null, isHeld, resolvedModel)
   }
 })
 

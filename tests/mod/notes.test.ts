@@ -162,12 +162,15 @@ test('a variable that moves every subagent is named', () => {
 })
 
 test('the variable for workflow agents is named with what the router does about it', () => {
-  const told = (options: object, steps = true) => notices(setup(options, { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: 'opus' }), {}, { steps, hooks: false, advisor: null }).join('\n')
+  const told = (options: object, steps = true, model = 'opus') => notices(setup(options, { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: model }), {}, { steps, hooks: false, advisor: null }).join('\n')
   const runs = 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on opus, whatever model its script names.'
-  for (const limit of [{ min_tier: 'sonnet' }, { max_tier: 'sonnet' }]) {
+  for (const limit of [{ min_tier: 'fable' }, { min_tier: 'sonnet' }, { max_tier: 'sonnet' }, { max_tier: 'opus' }]) {
     assert.equal(told(limit), `${runs} The router refuses each one if that model is outside your limits, unless managed settings set it.`)
-    assert.equal(told(limit, false), `${runs} No settings hook hears such an agent start, so your limits don't hold it here: unset the variable, or set it to a model inside them.`)
+    const isOutside = limit.min_tier === 'fable' || limit.max_tier === 'sonnet'
+    assert.equal(told(limit, false), isOutside ? `${runs} That model is outside your limits, so each of them stops here after its first request, unless managed settings set the variable. Unset it, or set it to a model inside them.` : runs)
   }
+  assert.match(told({ max_tier: 'opus' }, false, 'claude-mythos-5-2'), /on claude-mythos-5-2, .* That model is outside your limits/)
+  assert.doesNotMatch(told({ max_tier: 'opus' }, false, 'my-gateway'), /outside/, 'nothing tells which that is')
   assert.deepEqual([told({}), told({}, false)], [runs, runs], 'with no limit there is nothing to hold')
 })
 

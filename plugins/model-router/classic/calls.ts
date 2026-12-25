@@ -153,7 +153,8 @@ export async function afterAgent(hook: Hook): Promise<Answer> {
     const end = was.ends[agentId]
     // It names the model the agent was started on, on which a message wakes it. Where a first request that failed moved it, that is another.
     const familyOf = (model: string): string | null => found.setup.reg.family(model) ?? found.setup.placed(model)
-    const isMoved = !!end?.stays && !!ranAs && familyOf(ranAs) !== familyOf(end.stays)
+    // Either name can be the one that `modelOverrides` then run on another.
+    const isMoved = !!end?.stays && !!ranAs && ![end.stays, ranOn(found.setup, end.stays)].map(familyOf).includes(familyOf(ranAs))
     const ends = isMoved ? { ...was.ends, [agentId]: { ...end, stays: undefined } } : was.ends
     // The answer says better how an agent came to run outside the limits than its own end did, unless that was read already.
     const { lines } = was.book

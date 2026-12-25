@@ -162,9 +162,10 @@ async function policyOf(host: Host, config: string): Promise<Dict | null> {
   const own = ranked.filter(sets)
   const decides = [server, ...ranked].find(one => sets(one) || 'managedSourcesBehavior' in one)
   const below = own.length ? composed(own, decides?.managedSourcesBehavior === 'merge') : listed(await registry(host, 'HKCU'))
+  if (!below) return null
   // A server's settings go alone, but Claude Code skips them with a provider or an address of the person's own, which nothing here tells for
   // sure. A list too many costs a cheaper model; one too few lets an agent past a limit.
-  return sets(server) ? composed([server, below ?? {}], true) : below
+  return sets(server) ? composed([server, below], true) : below
 }
 
 /** Several managed sources as Claude Code applies them, the highest first: that one alone, or with `merge` all of them, but for the keys

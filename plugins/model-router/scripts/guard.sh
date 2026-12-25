@@ -62,7 +62,7 @@ while [ -n "$d" ] && { [ -z "$folders" ] || ! [ "$d" -ef "${HOME-}" ]; } && ! [ 
   folders="$folders$d/.claude$nl"
   main=$d
   if [ -f "$d/.git" ]; then
-    link=$(sed -n 's/^gitdir: *//p' "$d/.git" 2>/dev/null)
+    link=$(head -c 4096 2>/dev/null <"$d/.git" | sed -n 's/^gitdir: *//p')
     case $link in ''|/*|[A-Za-z]:*) ;; *) link=$d/$link ;; esac
     case $link in */.git/worktrees/*) main=${link%/.git/worktrees/*} folders="$folders${link%/.git/worktrees/*}/.claude$nl" ;; esac
   fi
@@ -158,6 +158,7 @@ call='s/.*"tool_input" *: *{//'
 family() {
   family=
   for tier in haiku sonnet opus fable; do case $1 in *"$tier"*) family=$family$tier ;; esac; done
+  case $1 in *mythos*) family=${family}fable ;; esac
 }
 
 # An agent is about to use a tool, and the input names the model its last request asked for. One above max_tier stops, whatever started it. It may
@@ -168,35 +169,52 @@ if [ "$event" = step ]; then
   # been loaded, so the strongest it could be counts, and it could be any where nobody can read a file or what a project's gives. Nothing is above
   # the strongest.
   case $cap in 0|4) exit 0 ;; esac
-  told=$(strings 's/"tool_input".*//' | given model | tr 'A-Z' 'a-z')
-  told=${told%'[1m]'}
+  texts() { printf '%s' "$1" | sed 's/" *: *"/":"/g' | tr '"' '\n'; }
+  names() { tr 'A-Z' 'a-z' | sed -e 's/\[1m]//g' -e 's/^ *//' -e 's/ *$//'; } # as Claude Code reads one
+  told=$(strings 's/"tool_input".*//' | given model | names)
   key=$(printf '%s' "$told" | sed 's/[][\\.*^$/]/\\&/g')
-  given_for() { printf '%s' "$1" | sed 's/" *: *"/":"/g' | tr '"' '\n' | given "$key" | tr 'A-Z' 'a-z'; }
+  given_for() { texts "$1" | given "$key" | names; }
+  # The strongest family whose variable, or an ID of which as a key, has the name told as its value in the text $1.
+  gives() {
+    pairs=$nl$(texts "$1" | names | sed -n -e '/fable/{n;/^:$/{n;s/^/fable /p;}' -e b -e '}' -e '/mythos/{n;/^:$/{n;s/^/fable /p;}' -e b -e '}' -e '/opus/{n;/^:$/{n;s/^/opus /p;}' -e b -e '}' \
+      -e '/sonnet/{n;/^:$/{n;s/^/sonnet /p;}' -e b -e '}' -e '/haiku/{n;/^:$/{n;s/^/haiku /p;}' -e b -e '}')$nl
+    for tier in fable opus sonnet haiku; do case $pairs in *"$nl$tier $told$nl"*) printf '%s' "$tier"; return ;; esac; done
+  }
+  holds() { printf '%s\n' "$1" | grep -q -i -E "$2"; }
+  # A name that says by itself which model it is.
+  whole() { holds "$1" '^((([a-z-]+\.)?anthropic\.)?claude-([a-z]+-[0-9]{1,2}(-[0-9]{1,2})?|[0-9]{1,2}(-[0-9]{1,2})?-[a-z]+)([-@]20[0-9]{6})?(-v[0-9]+(:[0-9]+)?)?|haiku|sonnet|opus|fable)$'; }
+  # An escape can spell the word modelOverrides, a key and a model. This is one that a model's name can hold.
+  letter='\\u00(2[def]|3[0-9a]|4[0-9a-f]|5[0-9abdf]|6[1-9a-f]|7[0-9a])'
   most=0 ran= odd= unranked=
   mine=$(given_for "$own") project=$(given_for "$theirs")
+  if [ -z "$mine" ] && [ -n "$told" ] && ! whole "$told"; then
+    # Any other name stands for the family that the person's own settings give it, or their variables, or for the session's own model `session_family`.
+    # One that only a project's settings give stops the agent. The rest go by the name, since a setting that nothing here sees can give one too.
+    mine=$(gives "$own")
+    if [ -z "$mine" ] && { [ -n "$(gives "$theirs")" ] || holds "$theirs" "$letter"; }; then unranked=1; fi
+    [ -n "$mine$unranked" ] || mine=$(gives "\"haiku\":\"${ANTHROPIC_DEFAULT_HAIKU_MODEL-}\",\"sonnet\":\"${ANTHROPIC_DEFAULT_SONNET_MODEL-}\",\"opus\":\"${ANTHROPIC_DEFAULT_OPUS_MODEL-}\",\"fable\":\"${ANTHROPIC_DEFAULT_FABLE_MODEL-}\"")
+    family "$told"
+    if [ -z "$mine$unranked$family" ] && [ -n "${CLAUDE_PLUGIN_OPTION_SESSION_FAMILY-}" ]; then
+      talk=$(printf '%s' "$input" | tr '\n\r' '  ' | sed -n -e 's/"tool_input".*//' -e 's/.*"transcript_path" *: *"\([^"]*\)".*/\1/p' | sed 's/\\\\/\//g')
+      # Its two ends, since a long one takes too long to search.
+      if [ -f "$talk" ] && { head -c 2000000 "$talk"; tail -c 2000000 "$talk"; } 2>/dev/null | grep -q -i -F -e "\"requestedModel\":\"$told\"" -e "\"requestedModel\":\"$told[1m]\""; then
+        mine=$(plain "${CLAUDE_PLUGIN_OPTION_SESSION_FAMILY-}")
+      fi
+    fi
+  fi
   [ -n "$mine" ] || mine=$told
   for one in $mine $project; do
     family "$one"; rank "$family"
     if [ "$rank" -gt "$most" ]; then most=$rank ran=$family; fi
   done
-  for one in $project; do family "$one"; [ -n "$family" ] || odd=1; done
+  for one in $project; do whole "$one" || odd=1; done
   case $theirs$own in *unread-file*) odd=1 ;; esac
-  # An escape can spell the word modelOverrides, a key and a model. `letter` is one that a model's name can hold.
-  holds() { printf '%s\n' "$1" | grep -q -i -E "$2"; }
-  letter='\\u00(2[def]|3[0-9a]|4[0-9a-f]|5[0-9abdf]|6[1-9a-f]|7[0-9a])'
   case $theirs in *\\u00*)
     if holds "$theirs" "\"$(printf modelOverrides | sed 's/./(&|\\\\u00[4-7][0-9a-f])/g')\".*$letter"; then odd=1; fi ;;
   esac
-  # A name nobody can rank stops the agent where a project's override or its variable for a family gives it, and the person's own files don't. Any
-  # other can come from a setting that nothing here sees.
-  family "$told"
-  if [ -z "$family" ] && [ -n "$told" ]; then
-    name="\"$(printf '%s' "$told" | sed 's/[][\\.*^$/+?(){}|]/\\&/g')(\\[1m])?\""
-    if holds "$theirs" "\"[^\"]*(haiku|sonnet|opus|fable)[^\"]*\" *: *$name|$letter" && ! holds "$own" "$name"; then unranked=1; fi
-  fi
   if [ "$most" -le "$cap" ] && [ -z "$odd$unranked" ]; then exit 0; fi
   for name in CLAUDE_CODE_SUBAGENT_MODEL CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL; do
-    if [ "$name" = CLAUDE_CODE_SUBAGENT_MODEL ]; then family "${CLAUDE_CODE_SUBAGENT_MODEL-}"; else family "${CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL-}"; fi
+    if [ "$name" = CLAUDE_CODE_SUBAGENT_MODEL ]; then family "$(plain "${CLAUDE_CODE_SUBAGENT_MODEL-}")"; else family "$(plain "${CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL-}")"; fi
     if [ -z "$odd$unranked" ] && [ "$family" = "$ran" ]; then case $theirs in *"$name"*) ;; *) exit 0 ;; esac; fi
   done
   where="ran on $ran, above the max_tier the user set"

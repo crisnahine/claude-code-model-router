@@ -1,5 +1,6 @@
 // What agents are told as they start, what the conversation is told of handing work to them, and what the person is told as a session opens.
 import type { Call } from './call'
+import { bounds } from './limits'
 import type { Setup } from './setup'
 import { isPlain } from './text'
 import type { Definition } from './types'
@@ -88,7 +89,8 @@ export function notices(setup: Setup, theirs: Theirs, holds: Holds = { steps: tr
   if (workflowModel) {
     found.push(`CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on ${named(workflowModel, 'one model')}, whatever model its script names.${!(cap || floor) ? ''
       : holds.steps ? ' The router refuses each one if that model is outside your limits, unless managed settings set it.'
-        : " No settings hook hears such an agent start, so your limits don't hold it here: unset the variable, or set it to a model inside them."}`)
+        : !bounds(reg, setup.input.options, setup.requested(workflowModel)) ? ''
+          : ' That model is outside your limits, so each of them stops here after its first request, unless managed settings set the variable. Unset it, or set it to a model inside them.'}`)
   }
   if (!cap) return found
   const above = (model: string, moves = false): boolean => isAbove(setup, model, moves)

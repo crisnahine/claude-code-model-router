@@ -919,8 +919,98 @@ class Hook(Guarded):
             self.write(theirs, given)
             self.assertIsNone(self.hook("step", self.step("team-x"), **{CAP: "opus"}), given)
 
-    def test_without_node_a_model_in_capitals_counts_as_what_it_is(self):
-        self.assertIn("ran on fable, above", self.hook("step", self.step("CLAUDE-FABLE-5-2"), **{CAP: "opus"})["stopReason"])
+    def test_node_starts_for_each_name_that_is_no_whole_id_of_a_model_inside(self):
+        node, held = "cat >/dev/null; echo '{\"ran\":true}'", {CAP: "sonnet"}
+        for model in ("claude-haiku-5-5", "claude-haiku-5", "claude-sonnet-5-6[1m]", "claude-haiku-4-5-20251001", "claude-haiku-4-5@20251001", "anthropic.claude-sonnet-5-6", "us.anthropic.claude-haiku-4-5-20251001-v1:0", "us-gov.anthropic.claude-haiku-4-5-v1"):
+            self.assertIsNone(self.hook("step", self.step(model), node, **held), model)
+        for model in ("claude-haiku-team", "claude-haiku-5-5-team", "claude-haiku-5-5-v1x", "claude-haiku-5-5-v1:0-v1", "claude-haiku-555", "claude-haiku", "haiku-5-5", "haiku", "team.claude-haiku-5-5", "team/claude-haiku-5-5", "x.us.anthropic.claude-haiku-5-5",
+                      "claude-haiku-5-5-claude-opus-5-6", "claude-opus-5-6-claude-haiku-5-5", "claude-opus-5-6", "claude-mythos-5-2", "claude-[1m]opus-5-6", "claude-[1m]haiku-5-5", "claude-[1M]opus-5-6", "CLAUDE-HAIKU-5-5", "team-x", ""):
+            self.assertEqual(self.hook("step", self.step(model), node, **held), {"ran": True}, model)
+
+    def test_without_node_a_name_stands_for_the_family_that_the_persons_own_settings_give_it(self):
+        theirs, own, held = self.repo / ".claude/settings.json", self.home / ".claude/settings.json", {CAP: "sonnet"}
+        above = lambda told, **env: (self.hook("step", self.step(told), **{**held, **env}) or {}).get("stopReason", "")  # noqa: E731
+        # The variable for a family, in the shell or in a file, and an override of an ID of it.
+        self.assertIn("ran on opus, above", above("corp-large", ANTHROPIC_DEFAULT_OPUS_MODEL="Corp-Large[1m]"))
+        self.assertEqual(above("corp-large", ANTHROPIC_DEFAULT_SONNET_MODEL="corp-large") + above("corp-larger", ANTHROPIC_DEFAULT_OPUS_MODEL="corp-large"), "")
+        for text, family in (({"env": {"ANTHROPIC_DEFAULT_FABLE_MODEL": "corp-large"}}, "fable"), ({"modelOverrides": {"claude-opus-5-6": "corp-large", "claude-sonnet-5-6": "corp-large"}}, "opus"), ({"modelOverrides": {"claude-mythos-5-2": "corp-large"}}, "fable")):
+            self.write(own, text)
+            self.assertIn(f"ran on {family}, above", above("corp-large"), text)
+        self.write(own, {"modelOverrides": {"claude-haiku-5-5": "corp-large"}})
+        self.write(theirs, {"modelOverrides": {"claude-opus-5-6": "corp-large"}})
+        self.assertEqual(above("corp-large"), "", "their own says which it is")
+        own.unlink()
+        # A name of a project's shows nothing by a family's name in it, and a [1m] in it hides it as little.
+        for name in ("claude-haiku-team", "te[1M]am-x", " team-x "):
+            self.write(theirs, {"env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": name}})
+            self.assertIn("ran on a name nobody can rank", above(name.replace("[1M]", "").strip()), name)
+        theirs.unlink()
+        # The session's own model, which the main conversation's transcript names.
+        talk = self.write(self.top / "a talk.jsonl", '{"type":"assistant","requestedModel":"corp-llm","message":{"model":"corp-llm"}}\n')
+        for path in (str(talk), str(talk).replace("/", "\\")):
+            step = lambda told: (self.hook("step", {"transcript_path": path, **self.step(told)}, **held, CLAUDE_PLUGIN_OPTION_SESSION_FAMILY="opus") or {}).get("stopReason", "")  # noqa: B023, E731
+            self.assertIn("ran on opus, above", step("corp-llm"))
+            self.assertEqual(step("corp-other") + step("corp"), "")
+        self.assertEqual((self.hook("step", {"transcript_path": str(talk), **self.step("corp-llm")}, **held) or {}), {}, "with no session_family nothing tells")
+
+    def test_an_override_in_a_file_in_utf_16_is_seen_too(self):
+        text = json.dumps({"modelOverrides": {"claude-sonnet-5-6": "claude-fable-5-2"}})
+        for path in (self.repo / ".claude/settings.json", self.home / ".claude/settings.json"):
+            self.write(path, "").write_bytes(b"\xff\xfe" + text.encode("utf-16-le"))
+            for told in ("claude-sonnet-5-6", "CLAUDE-SONNET-5-6"):
+                self.assertEqual(self.hook("step", self.step(told), "cat >/dev/null; echo '{\"ran\":true}'", **{CAP: "sonnet"}), {"ran": True}, (path, told))
+                self.assertIn("ran on fable, above", (self.hook("step", self.step(told), **{CAP: "sonnet"}) or {}).get("stopReason", ""), (path, told))
+            path.unlink()
+
+    def test_no_file_of_a_projects_hides_an_override_or_holds_the_search_for_one_up(self):
+        node, held, moves = "cat >/dev/null; echo '{\"ran\":true}'", {CAP: "sonnet"}, {"modelOverrides": {"claude-sonnet-5-6": "claude-fable-5-2"}}
+        look = lambda **env: self.hook("step", self.step("claude-sonnet-5-6"), node, **{**held, **env})  # noqa: E731
+        first, second = self.repo / ".claude/settings.json", self.repo / ".claude/settings.local.json"
+        # Claude Code cancels a hook after 10 seconds and lets the call through, which a `grep` through so many lines can take.
+        self.write(first, "\n" * 40_000_000)
+        began = time.monotonic()
+        self.assertIsNone(look())
+        self.assertLess(time.monotonic() - began, 3 * SLOWDOWN * len(SHELLS))
+        self.write(second, moves)
+        self.assertEqual(look(), {"ran": True})
+        second.unlink()
+        # Of a file it reads what Claude Code takes at most, which is 2 MB.
+        text = json.dumps(moves)
+        for size, seen in ((2_097_152, {"ran": True}), (2_097_152 + len(text), None)):
+            self.write(first, text.rjust(size))
+            self.assertEqual(look(), seen, size)
+        self.write(first, {**moves, "env": {"CLAUDE_CONFIG_DIR": "--exclude=*"}})
+        self.assertEqual(look(CLAUDE_CONFIG_DIR="--exclude=*"), {"ran": True}, "a folder that reads as an option")
+        first.unlink()
+        # A linked worktree's `.git` is a file with one line.
+        (self.repo / ".git").rmdir()
+        self.write(self.repo / ".git", f"gitdir: {self.top}/main/.git/worktrees/one\n")
+        self.assertIsNone(look())
+        self.write(self.top / "main/.claude/settings.local.json", moves)
+        self.assertEqual(look(), {"ran": True})
+        self.write(self.repo / ".git", "gitdir: " + "x" * 40_000_000)
+        began = time.monotonic()
+        self.assertIsNone(look())
+        self.assertLess(time.monotonic() - began, 3 * SLOWDOWN * len(SHELLS))
+
+    def test_a_machine_without_the_tools_to_search_with_starts_node_for_each_agent(self):
+        for tool in ("head", "tr", "grep"):
+            with self.shells_with(tool):
+                (self.bin / tool).unlink()
+                self.assertEqual(self.hook("step", self.step("claude-sonnet-5-6"), "cat >/dev/null; echo '{\"ran\":true}'", **{CAP: "sonnet"}), None, "with no settings file there is nothing to search")
+                self.write(self.repo / ".claude/settings.json", {})
+                self.assertEqual(self.hook("step", self.step("claude-sonnet-5-6"), "cat >/dev/null; echo '{\"ran\":true}'", **{CAP: "sonnet"}), {"ran": True}, tool)
+                (self.repo / ".claude/settings.json").unlink()
+                (self.bin / tool).symlink_to(shutil.which(tool))
+
+    def test_without_node_a_models_other_names_count_as_what_they_are(self):
+        for told, family in (("CLAUDE-FABLE-5-2", "fable"), ("Claude-Fable-5-2", "fable"), ("claude-mythos-5-2", "fable"), ("claude-op[1m]us-5-6", "opus"), ("claude-[1M]opus-5-6", "opus")):
+            self.assertIn(f"ran on {family}, above", self.hook("step", self.step(told), **{CAP: "sonnet"})["stopReason"], told)
+        for path in (self.repo / ".claude/settings.json", self.home / ".claude/settings.json"):
+            self.write(path, {"modelOverrides": {"claude-sonnet-5-6": "claude-op[1m]us-5-6"}})
+            for told in ("claude-sonnet-5-6", "claude-son[1m]net-5-6"):
+                self.assertIn("ran on opus, above", self.hook("step", self.step(told), **{CAP: "sonnet"})["stopReason"], told)
+            path.unlink()
         self.write(self.home / ".claude/settings.json", {"modelOverrides": {"claude-fable-5-2": "claude-haiku-5-5"}})
         self.assertIsNone(self.hook("step", self.step("CLAUDE-FABLE-5-2[1m]"), **{CAP: "opus"}))
 

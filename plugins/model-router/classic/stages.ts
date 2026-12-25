@@ -12,6 +12,7 @@ import type { Answer, Hook } from './scene'
 import { PLAIN } from './skills'
 
 const LARGEST = 1_048_576 // bytes of a script that are looked through
+const SHOWN = 5 // models a refusal names, and lines of each
 const STAGE = 'workflow-subagent' // the type Claude Code gives a stage that names none
 /** A quoted text, and after what a slash begins a pattern instead of dividing. */
 const QUOTED = /'(?:\\[\s\S]|[^'\\\n])*'|"(?:\\[\s\S]|[^"\\\n])*"/y
@@ -184,7 +185,10 @@ export async function beforeWorkflow(hook: Hook): Promise<Answer> {
   }
   if (!outside.size) return null
   const names = setup.inside().filter(name => setup.reg.trusted(name) && ends(name).every(one => !one))
-  const which = [...outside].map(([what, lines]) => `\`agent()\` on line ${listed([...lines])} names ${what}`).join('; ')
+  // Claude Code cuts a long text, and what to write stands at the end.
+  const on = (lines: string[]): string => listed(lines.length > SHOWN ? [...lines.slice(0, SHOWN), `${lines.length - SHOWN} more`] : lines)
+  const rest = [...outside.values()].slice(SHOWN).reduce((sum, lines) => sum + lines.size, 0)
+  const which = [...outside].slice(0, SHOWN).map(([what, lines]) => `\`agent()\` on line ${on([...lines])} names ${what}`).join('; ') + (rest ? `; and ${rest} more ${rest > 1 ? 'lines name' : 'line names'} others` : '')
   const change = names.length ? `Give each of these stages the model that fits its work in its options, ${names.map(name => `\`model: '${name}'\``).join(' or ')}, and call Workflow again`
     + (found!.path ? ` with the whole text as \`script\`. Leave ${fileName(found!.path, [hook.place.near.at(-1)!, hook.place.config, hook.host.home])} as it is unless the user wants it changed.` : '.') : `Ask the user to change the limits in ${OPTIONS}.`
   return { deny: `Model Router: in this workflow's script, ${which}. ${change}` }

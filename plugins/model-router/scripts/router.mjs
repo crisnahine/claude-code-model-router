@@ -2437,7 +2437,7 @@ function notices(setup, theirs, holds = { steps: true, hooks: false, advisor: nu
     found.push(`CLAUDE_CODE_SUBAGENT_MODEL ${isPlain(subagentModel) ? `is ${subagentModel}` : "is set"}, so an agent whose call and file name no model runs on it${cap || floor ? ", inside your limits" : ""}, and Claude isn't told how to choose one. Unset it to let each agent run on the model that fits its work.`);
   }
   if (workflowModel) {
-    found.push(`CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on ${named2(workflowModel, "one model")}, whatever model its script names.${!(cap || floor) ? "" : holds.steps ? " The router refuses each one if that model is outside your limits, unless managed settings set it." : " No settings hook hears such an agent start, so your limits don't hold it here: unset the variable, or set it to a model inside them."}`);
+    found.push(`CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on ${named2(workflowModel, "one model")}, whatever model its script names.${!(cap || floor) ? "" : holds.steps ? " The router refuses each one if that model is outside your limits, unless managed settings set it." : !bounds(reg, setup.input.options, setup.requested(workflowModel)) ? "" : " That model is outside your limits, so each of them stops here after its first request, unless managed settings set the variable. Unset it, or set it to a model inside them."}`);
   }
   if (!cap) return found;
   const above2 = (model, moves = false) => isAbove(setup, model, moves);
@@ -4097,7 +4097,8 @@ async function policyOf(host2, config) {
   const own2 = ranked.filter(sets);
   const decides = [server, ...ranked].find((one) => sets(one) || "managedSourcesBehavior" in one);
   const below2 = own2.length ? composed(own2, decides?.managedSourcesBehavior === "merge") : listed3(await registry(host2, "HKCU"));
-  return sets(server) ? composed([server, below2 ?? {}], true) : below2;
+  if (!below2) return null;
+  return sets(server) ? composed([server, below2], true) : below2;
 }
 function composed(own2, isMerged) {
   const first = (key) => own2.findIndex((one) => key in one);
@@ -5514,7 +5515,7 @@ async function afterAgent(hook) {
     const agentId = typeof result.agentId === "string" ? result.agentId : call;
     const end = was.ends[agentId];
     const familyOf = (model) => found.setup.reg.family(model) ?? found.setup.placed(model);
-    const isMoved = !!end?.stays && !!ranAs && familyOf(ranAs) !== familyOf(end.stays);
+    const isMoved = !!end?.stays && !!ranAs && ![end.stays, ranOn2(found.setup, end.stays)].map(familyOf).includes(familyOf(ranAs));
     const ends2 = isMoved ? { ...was.ends, [agentId]: { ...end, stays: void 0 } } : was.ends;
     const { lines } = was.book;
     const isTold = end?.isToldMoved || !!end?.strayed && !lines.includes(end.strayed);
@@ -5881,6 +5882,7 @@ async function startsSkill(hook, name) {
 
 // classic/stages.ts
 var LARGEST3 = 1048576;
+var SHOWN2 = 5;
 var STAGE = "workflow-subagent";
 var QUOTED2 = /'(?:\\[\s\S]|[^'\\\n])*'|"(?:\\[\s\S]|[^"\\\n])*"/y;
 var PATTERN = /\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/y;
@@ -6034,7 +6036,9 @@ async function beforeWorkflow(hook) {
   }
   if (!outside3.size) return null;
   const names = setup.inside().filter((name) => setup.reg.trusted(name) && ends2(name).every((one) => !one));
-  const which = [...outside3].map(([what, lines]) => `\`agent()\` on line ${listed([...lines])} names ${what}`).join("; ");
+  const on = (lines) => listed(lines.length > SHOWN2 ? [...lines.slice(0, SHOWN2), `${lines.length - SHOWN2} more`] : lines);
+  const rest = [...outside3.values()].slice(SHOWN2).reduce((sum, lines) => sum + lines.size, 0);
+  const which = [...outside3].slice(0, SHOWN2).map(([what, lines]) => `\`agent()\` on line ${on([...lines])} names ${what}`).join("; ") + (rest ? `; and ${rest} more ${rest > 1 ? "lines name" : "line names"} others` : "");
   const change = names.length ? `Give each of these stages the model that fits its work in its options, ${names.map((name) => `\`model: '${name}'\``).join(" or ")}, and call Workflow again` + (found.path ? ` with the whole text as \`script\`. Leave ${fileName(found.path, [hook.place.near.at(-1), hook.place.config, hook.host.home])} as it is unless the user wants it changed.` : ".") : `Ask the user to change the limits in ${OPTIONS}.`;
   return { deny: `Model Router: in this workflow's script, ${which}. ${change}` };
 }
