@@ -380,6 +380,7 @@ export class Setup {
     if (to === undefined || (isAlias && policy?.allow && !policy.ids.has(id!)) || !isWhole(id!, own)) add(ends, [own], way)
     if (to !== undefined) this.follow(ends, lists, own, id!, to, isAlias ? 2 : 1, way)
     if (id === null) for (const [key, target] of lists.idsOf(own)) this.follow(ends, lists, own, key, target, 2)
+    if (id === null && this.input.isAliasOnly) for (const target of lists.byKeys(own)) this.follow(ends, lists, own, '', target, 1, { by: MAPS })
     if (lists !== this.ownLists()) this.claim(ends, own, isAlias ? null : id)
   }
 
@@ -474,9 +475,14 @@ export class Setup {
     if (id) return lists.permits(name, id) && (!isDoubtful || lists.names(id)) ? true : isOdd || isDoubtful || lists.mayPermit(name, id) ? null : false
     if (isDoubtful) return null
     const [isListed, isReached] = [lists.permitted().has(name), this.isReached(name, lists)]
-    if (isListed && isReached && (!isAliasOnly || lists.opensAlias(name, entry => this.ownEntries().has(bare(entry))))) return true
+    if (isListed && isReached && (!isAliasOnly || lists.opensAlias(name, entry => this.ownEntries().has(bare(entry)) && !this.isForOther(lists, entry, name)))) return true
     // What an override gives may be open where the alias isn't, and one of a project's may open the alias too.
-    return isOdd || (lists.allow && this.theirs().claims.has(name)) || (isAliasOnly && lists.idsOf(name).some(([, to]) => lists.takes(name, to))) || (isListed && (isReached || !(isAliasOnly || isOwnForm))) ? null : false
+    return isOdd || (lists.allow && this.theirs().claims.has(name)) || (isAliasOnly && (lists.idsOf(name).some(([, to]) => lists.takes(name, to)) || lists.byKeys(name).length)) || (isListed && (isReached || !(isAliasOnly || isOwnForm))) ? null : false
+  }
+  /** Whether an override gives `entry` for another family than `name`, one of a project's too, which counts beside no managed list. */
+  private isForOther(lists: Lists, entry: string, name: string): boolean {
+    const { policy } = this.input.layers
+    return lists.isForOther(entry, name) || (!policy?.allow && this.theirs().given.some(([key, to]) => to === bare(entry) && this.reg.family(key) !== name))
   }
   /** Whether the lists surely close family `name`. */
   isClosed(name: string): boolean {

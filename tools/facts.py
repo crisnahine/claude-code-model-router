@@ -401,6 +401,15 @@ def moved_ids(h):
     for listed, model in (([], "opus"), (["claude-sonnet-5-5"], "claude-sonnet-5-5")):
         ran = h.session(calls[0], settings={"availableModels": ["opus", "sonnet", *listed], "modelOverrides": {"Claude-Fable-5-2": "claude-sonnet-5-5"}})
         yield f"an ID given for a model the list closes {'runs where the list names it' if listed else 'is closed too, whatever the letters of the key'}", ran.on("PLAIN", model)
+    old, new = "claude-haiku-4-5-20251001", "claude-fable-5-2"
+    for key in (None, usual, f"{usual}[1m]"):
+        ran = h.session(agent("LOW", "haiku"), model="fable", settings={"availableModels": ["fable", old], **({"modelOverrides": {key: old}} if key else {})})
+        yield f"a listed ID {f'given for {key} closes' if key else 'opens'} its own family's alias", ran.on("LOW", "fable" if key else old)
+    ran = h.session(agent("LOW", "haiku"), model="fable", settings={"availableModels": ["fable", "haiku"], "modelOverrides": {f"{usual}[1m]": "haiku"}})
+    yield "a listed alias opens as before", ran.on("LOW", "haiku")
+    for more, model in (([], new), (["sonnet"], usual)):
+        ran = h.session(agent("HIGH", "sonnet"), model="haiku", settings={"availableModels": ["haiku", *more, new], "modelOverrides": {f"{usual}[1m]": new}})
+        yield f"beside a listed ID a key that matches none {'does nothing to a listed alias' if more else 'opens the alias of its family for that ID'}", ran.on("HIGH", model)
 
 
 @case

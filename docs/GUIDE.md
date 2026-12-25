@@ -155,7 +155,7 @@ This file of a project can only raise an agent:
 - Its rule for a model counts only when the call names none. It is ignored for an agent that your own file has a `model` or `level` for.
 - Its `route: false` is ignored.
 - A model it adds is never used while you have a limit set. It can add 100 at most, and none whose name holds a name of Claude's models or yours, or is part of one.
-- It can't rank a name that your session, your settings, your variables or your own rules use for a model, nor one that the calling agent runs on, nor a word such as `none` or `default`. Such a name counts as one the router can't place, as it does without the file.
+- It can't rank a name that your session, your settings, your variables or your own rules use for a model, nor one that the calling agent runs on, nor a word such as `none` or `default`. Such a name counts as one the router can't place, as it does without the file. So a `level` raises no agent that is started by one on a model which only this file ranks.
 
 A project's other files can put an agent on a weaker model: its agent files, and variables such as `CLAUDE_CODE_SUBAGENT_MODEL` in its settings. `min_tier` holds against both. A call its model lists would lower runs on your session's own model, where that is inside your limits. The exception: with no model on the call, an agent runs on the one its file names, where those lists leave that open.
 

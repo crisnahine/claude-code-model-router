@@ -432,11 +432,26 @@ var Lists = class {
     return ids.map(bare).every((id) => id.includes("claude-") ? !this.denies(name, id) : !whole.includes(id));
   }
   keysByTarget = lazy(() => byFamily(overridesOf(this.layers, [], "given"), ([, to]) => bare(to)));
+  /** The keys of modelOverrides that run as `to`, in any spelling. Beside a managed list only managed entries count (measured on 2.1.357). */
+  keysOf(to) {
+    const { policy } = this.layers;
+    return (this.keysByTarget().get(bare(to)) ?? []).map(([key]) => key).filter((key) => !policy?.allow || policy.given.has(key));
+  }
   /** Whether the lists leave out a key of modelOverrides that runs as `to`. Claude Code takes a request for `to` as one for each such key, unless they
-   *  name `to` whole. Beside a managed list only managed entries count (measured on 2.1.357). */
+   *  name `to` whole. */
   isForClosed(to) {
-    const [{ policy }, keys] = [this.layers, this.keysByTarget().get(bare(to)) ?? []];
-    return keys.length > TRIED || keys.some(([key]) => (!policy?.allow || policy.given.has(key)) && !this.lists(familyIn(this.reg, key) ?? "", key));
+    const keys = this.keysOf(to);
+    return keys.length > TRIED || keys.some((key) => !this.lists(familyIn(this.reg, key) ?? "", key));
+  }
+  /** Whether modelOverrides gives `entry` for a model that isn't family `name`'s. Claude Code reads an entry of a list as the key that gives it, so it may open
+   *  the alias of that one's family and no longer its own (measured on 2.1.358). */
+  isForOther(entry, name) {
+    return this.keysOf(entry).some((key) => familyIn(this.reg, key) !== name);
+  }
+  /** What the alias of family `name` may run by a key in any spelling: an entry that such a key gives, where the lists don't name the family itself (measured
+   *  on 2.1.358). */
+  byKeys(name) {
+    return this.isNamed(name) ? [] : [...this.whole()].filter((to) => this.keysOf(to).some((key) => familyIn(this.reg, key) === name)).slice(0, TRIED);
   }
   /** Whether modelOverrides leaves `name`'s alias to a `turn.step` hook: Claude Code takes the alias, and the ID it runs, which nothing here knows, for
    *  what they are given for. */
@@ -1758,6 +1773,7 @@ var Setup = class {
     if (to === void 0 || isAlias2 && policy?.allow && !policy.ids.has(id) || !isWhole(id, own2)) add(ends2, [own2], way);
     if (to !== void 0) this.follow(ends2, lists, own2, id, to, isAlias2 ? 2 : 1, way);
     if (id === null) for (const [key, target] of lists.idsOf(own2)) this.follow(ends2, lists, own2, key, target, 2);
+    if (id === null && this.input.isAliasOnly) for (const target of lists.byKeys(own2)) this.follow(ends2, lists, own2, "", target, 1, { by: MAPS });
     if (lists !== this.ownLists()) this.claim(ends2, own2, isAlias2 ? null : id);
   }
   /** The family that the variable for `name` runs it on by `pin`, null for a name that may be any model under a limit: a mode, and in a project's variable
@@ -1844,8 +1860,13 @@ var Setup = class {
     if (id) return lists.permits(name, id) && (!isDoubtful || lists.names(id)) ? true : isOdd || isDoubtful || lists.mayPermit(name, id) ? null : false;
     if (isDoubtful) return null;
     const [isListed, isReached] = [lists.permitted().has(name), this.isReached(name, lists)];
-    if (isListed && isReached && (!isAliasOnly || lists.opensAlias(name, (entry) => this.ownEntries().has(bare(entry))))) return true;
-    return isOdd || lists.allow && this.theirs().claims.has(name) || isAliasOnly && lists.idsOf(name).some(([, to]) => lists.takes(name, to)) || isListed && (isReached || !(isAliasOnly || isOwnForm)) ? null : false;
+    if (isListed && isReached && (!isAliasOnly || lists.opensAlias(name, (entry) => this.ownEntries().has(bare(entry)) && !this.isForOther(lists, entry, name)))) return true;
+    return isOdd || lists.allow && this.theirs().claims.has(name) || isAliasOnly && (lists.idsOf(name).some(([, to]) => lists.takes(name, to)) || lists.byKeys(name).length) || isListed && (isReached || !(isAliasOnly || isOwnForm)) ? null : false;
+  }
+  /** Whether an override gives `entry` for another family than `name`, one of a project's too, which counts beside no managed list. */
+  isForOther(lists, entry, name) {
+    const { policy } = this.input.layers;
+    return lists.isForOther(entry, name) || !policy?.allow && this.theirs().given.some(([key, to]) => to === bare(entry) && this.reg.family(key) !== name);
   }
   /** Whether the lists surely close family `name`. */
   isClosed(name) {

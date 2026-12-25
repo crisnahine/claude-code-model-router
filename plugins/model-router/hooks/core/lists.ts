@@ -274,11 +274,29 @@ export class Lists {
   }
 
   private readonly keysByTarget = lazy(() => byFamily(overridesOf(this.layers, [], 'given'), ([, to]) => bare(to)))
+  /** The keys of modelOverrides that run as `to`, in any spelling. Beside a managed list only managed entries count (measured on 2.1.357). */
+  private keysOf(to: string): readonly string[] {
+    const { policy } = this.layers
+    return (this.keysByTarget().get(bare(to)) ?? []).map(([key]) => key).filter(key => !policy?.allow || policy.given.has(key))
+  }
+
   /** Whether the lists leave out a key of modelOverrides that runs as `to`. Claude Code takes a request for `to` as one for each such key, unless they
-   *  name `to` whole. Beside a managed list only managed entries count (measured on 2.1.357). */
+   *  name `to` whole. */
   private isForClosed(to: string): boolean {
-    const [{ policy }, keys] = [this.layers, this.keysByTarget().get(bare(to)) ?? []]
-    return keys.length > TRIED || keys.some(([key]) => (!policy?.allow || policy.given.has(key)) && !this.lists(familyIn(this.reg, key) ?? '', key))
+    const keys = this.keysOf(to)
+    return keys.length > TRIED || keys.some(key => !this.lists(familyIn(this.reg, key) ?? '', key))
+  }
+
+  /** Whether modelOverrides gives `entry` for a model that isn't family `name`'s. Claude Code reads an entry of a list as the key that gives it, so it may open
+   *  the alias of that one's family and no longer its own (measured on 2.1.358). */
+  isForOther(entry: string, name: string): boolean {
+    return this.keysOf(entry).some(key => familyIn(this.reg, key) !== name)
+  }
+
+  /** What the alias of family `name` may run by a key in any spelling: an entry that such a key gives, where the lists don't name the family itself (measured
+   *  on 2.1.358). */
+  byKeys(name: string): readonly string[] {
+    return this.isNamed(name) ? [] : [...this.whole()].filter(to => this.keysOf(to).some(key => familyIn(this.reg, key) === name)).slice(0, TRIED)
   }
 
   /** Whether modelOverrides leaves `name`'s alias to a `turn.step` hook: Claude Code takes the alias, and the ID it runs, which nothing here knows, for

@@ -201,6 +201,23 @@ const FAULTS: Fault[] = [
   { of: 'a session whose model an override gave', at: { limits: { max_tier: 'opus' }, session: 'claude-sonnet-5-5', project: { modelOverrides: { 'claude-opus-5-6': 'claude-sonnet-5-5', 'claude-sonnet-5-6': 'claude-fable-5-2' } } },
     call: { 'as it is': /^(none|opus|haiku)$/, sonnet: /^(none|opus|haiku)$/ }, skill: { sonnet: REFUSED } },
   { of: 'a mode in the person\'s own list', at: { limits: { max_tier: 'opus' }, session: 'claude-opus-5-6', user: { availableModels: ['opusplan', 'opus'] }, project: { modelOverrides: { 'claude-sonnet-5-6': 'claude-fable-5-1' } } }, skill: { 'claude-sonnet-5-6': REFUSED } },
+  // Claude Code reads an entry of a list as the key of the override that gives it (measured on 2.1.355 and 2.1.358). With the mod each request is held.
+  ...(['user', 'project'] as const).flatMap(whose => ['claude-sonnet-5-6', 'claude-sonnet-5-6[1m]', 'Claude-Sonnet-4-5-20250929'].flatMap((key): Fault[] => {
+    const at = (user: Dict, to: string, more: Dict): Machine => ({ session: 'claude-fable-5-2', limits: { max_tier: 'opus' }, user, ...more, [whose]: { ...(whose === 'user' ? user : {}), modelOverrides: { [key]: to } } })
+    const [low, high] = ['claude-haiku-4-5-20251001', 'claude-opus-5-5']
+    return [
+      { of: `a listed ID that an override gives for another family, the ${whose}'s ${key}`, at: at({ availableModels: ['fable', low] }, low, {}), call: everywhere(REFUSED), skill: { haiku: REFUSED, sonnet: REFUSED }, path: 'hooks' },
+      { of: `the same under min_tier, the ${whose}'s ${key}`, at: at({ availableModels: ['haiku', high] }, high, { session: 'claude-haiku-5-5', limits: { min_tier: 'sonnet' } }), call: everywhere(REFUSED), skill: { opus: REFUSED, sonnet: REFUSED }, path: 'hooks' },
+      { of: `beside a managed list, the ${whose}'s ${key}`, at: at({}, low, { managed: { availableModels: ['fable', low] } }), call: everywhere(/^haiku$/), skill: { haiku: /^starts$/ }, path: 'hooks' },
+      { of: `an alias that it gives, the ${whose}'s ${key}`, at: at({ availableModels: ['fable', 'haiku'] }, 'haiku', {}), call: { 'as it is': /^haiku$/, haiku: /^haiku$/ }, skill: { haiku: /^starts$/ }, path: 'hooks' },
+    ]
+  })),
+  { of: 'a key that matches no ID, to a listed one above', at: { limits: { max_tier: 'opus' }, session: 'claude-haiku-5-5', user: { availableModels: ['haiku', 'claude-fable-5-2'], modelOverrides: { 'claude-sonnet-5-6[1m]': 'claude-fable-5-2' } } },
+    call: { sonnet: /^haiku$/, haiku: /^haiku$/ }, skill: { sonnet: REFUSED, haiku: /^starts$/ } },
+  { of: 'the same with the mod, which holds the request, beside a listed version', at: { limits: { max_tier: 'opus' }, session: 'claude-haiku-5-5', user: { availableModels: ['haiku', 'claude-sonnet-5-5', 'claude-fable-5-2'], modelOverrides: { 'claude-sonnet-5-6[1m]': 'claude-fable-5-2' } } },
+    call: { sonnet: /sonnet/ }, path: 'mod' },
+  { of: 'the same where the list names the family too', at: { limits: { max_tier: 'opus' }, session: 'claude-haiku-5-5', user: { availableModels: ['haiku', 'sonnet', 'claude-fable-5-2'], modelOverrides: { 'claude-sonnet-5-6[1m]': 'claude-fable-5-2' } } },
+    call: { sonnet: /^sonnet$/ }, skill: { sonnet: /^starts$/ } },
   // These came from random settings, each in real sessions too.
   { of: 'an override to an alias whose own version another moves', at: { limits: { max_tier: 'opus' }, session: 'claude-opus-5-6', project: { modelOverrides: { 'claude-sonnet-5-6': 'opus', 'claude-opus-5-6': 'claude-fable-5-2' } } },
     call: { sonnet: /^haiku$/, opus: /^haiku$/ }, skill: { sonnet: REFUSED, haiku: /^starts$/ } },
@@ -336,7 +353,7 @@ test('no combination of a project\'s model settings that Claude Code reads its o
   assert.deepEqual(wrong, [])
 })
 
-test('an override whose key Claude Code can\'t match changes no answer where it is the person\'s own, and lets nothing start where it is a project\'s', async () => {
+test('an override whose key Claude Code can\'t match lets nothing start, and one of the person\'s own changes no answer where nothing lists what it gives', async () => {
   const wrong: string[] = []
   const on = (at: Machine): Dict => ({ mod: mod(at), hooks: hooks(at) })
   for (const key of ['claude-ID[1m]', 'claude-[1m]ID', 'Claude-ID', ' claude-ID']) for (const [id, to] of [['opus-5-5', 'claude-sonnet-5-6'], ['sonnet-5-6', 'claude-opus-5-6'], ['sonnet-5-6', 'team-s'], ['haiku-5-5', 'claude-opus-5-6']] as const) {
@@ -349,7 +366,7 @@ test('an override whose key Claude Code can\'t match changes no answer where it 
         ...[undefined, 'haiku', 'sonnet'].flatMap(name => ['mod', 'hooks'].map((path): Ask => [`${path} ${name}`, paths => paths[path].call(name)]))]
       for (const [how, ask] of asks) {
         const [before, now] = [await ask(was), await ask(is)].map(said => said.replace(/^(refused|stopped): .*$/s, '$1')) as [string, string]
-        if (whose === 'user' ? now !== before : /^(refused|stopped)$/.test(before) && now !== before) wrong.push(`${whose} ${key.replace('ID', id)} to ${to}, ${JSON.stringify(limits)}, list ${list}, ${how}: ${before}, now ${now}`)
+        if (whose === 'user' && !list ? now !== before : /^(refused|stopped)$/.test(before) && now !== before) wrong.push(`${whose} ${key.replace('ID', id)} to ${to}, ${JSON.stringify(limits)}, list ${list}, ${how}: ${before}, now ${now}`)
       }
     }
   }
