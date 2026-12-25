@@ -1211,8 +1211,8 @@ class Hook(Guarded):
             self.assertIn("took too long", self.hook("agent", call(), "while :; do :; done", **{CAP: "sonnet"})["hookSpecificOutput"]["permissionDecisionReason"])
             self.assertEqual(len(log.read_text(encoding="utf-8").splitlines()), (6 + 2) * len(SHELLS))
             self.assertIn("took too long", self.hook("agent", call(), "exit 1", **{CAP: "sonnet"})["hookSpecificOutput"]["permissionDecisionReason"])
-        ended = pids.read_text(encoding="utf-8").split()
-        self.assertGreater(len(ended), 9 * 2 * len(SHELLS))
+            ended = pids.read_text(encoding="utf-8").split()
+            self.assertGreater(len(ended), 9 * 2 * len(SHELLS))
         self.assert_ended(ended)
 
     def test_nothing_goes_on_once_claude_code_has_ended_the_hook(self):
