@@ -500,7 +500,7 @@ If your project's check isn't recognized, give it a name such as `run_checks.sh`
 - a file that was moved, renamed or copied with its old time
 - code that a `git merge` or `git pull` brings in from older commits
 - code in a Git submodule: only the folder is named, and no ask comes
-- with the mod, code an agent changed in a turn in which the session was killed, as by closing its window. Claude Code stores the mod's record only as a turn ends, so after `--resume` nothing tells of it
+- with the mod, what an agent's command changed that was still under way as the session was killed, as by closing its window. All that was changed before brings the ask once you go on with that session, as with `--resume`
 - with the mod, what is left once it has looked at 200 of the files Git lists as changed. It looks at code first
 - a new file or folder whose name starts with a dot, such as `.coverage`, unless it is under `.github`
 - with the mod, those in a worktree that a `WorktreeCreate` hook of yours makes outside the project

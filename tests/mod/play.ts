@@ -40,7 +40,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   const { $: heard, rest } = watched($)
   const state = table()
   const seen = { toasts: [] as string[], logs: [] as string[], lines: [] as string[], asked: [] as Input[], prompts: [] as string[], commands: [] as Input[], stale: [] as string[], env: {} as Input, children: [] as string[][] }
-  const engine = { model, effort, efforts: {} as Record<string, string>, given: {} as Record<string, string>, // the last: what each agent hands on, which was set for it, handed to it, or came with a skill it ran
+  const engine = { id: 's1', model, effort, efforts: {} as Record<string, string>, given: {} as Record<string, string>, // the last: what each agent hands on, which was set for it, handed to it, or came with a skill it ran
     agents: [] as Input[], tools: ['Agent', 'Read', 'Bash', 'Edit'], check: 'allow', guard, turns: 0, changes: [] as Input[], copies: new Map<string, string>(), messages: [] as Input[], args: '', usd: 0,
     agentType: undefined as string | undefined, answer: async (_: readonly string[]): Promise<string> => { throw new Error('dismissed') } }
   let [hooks, ids, count] = [new Map<string, Hook[]>(), 0, 2]
@@ -50,7 +50,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   const ranAt = new Map<string, { model: string; effort: string }>() // each agent's last request: the model the agents it starts take, where nothing else says. Their effort is what was set for it, else the session's (tools/facts.py, handed-effort)
   const key = ({ plugin, key }: { plugin: string; key: string }): string => `${plugin}.${key}`
   Object.assign($.session, {
-    surfaces: async () => (isInteractive ? ['terminal'] : []), model: async () => engine.model, cwd: async () => engine.copies.get(caller.getStore() ?? '') ?? $.session.root(), id: async () => 's1', turns: async () => engine.turns, usage: async () => ({ rateLimits: [], cost: { usd: engine.usd } }),
+    surfaces: async () => (isInteractive ? ['terminal'] : []), model: async () => engine.model, cwd: async () => engine.copies.get(caller.getStore() ?? '') ?? $.session.root(), id: async () => engine.id, turns: async () => engine.turns, usage: async () => ({ rateLimits: [], cost: { usd: engine.usd } }),
     info: async () => ({ transcriptPath: '', platform: machine.windows ? 'windows' : 'macos', agentType: engine.agentType }), messages: async () => engine.messages,
   })
   Object.assign($, {
@@ -111,6 +111,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     const next: any = (sent: Input) => {
       next.called = true
       trace.push({ plugin: 'engine', received: moved(sent) })
+      if (event === 'session.end' && sent.reason === 'clear') engine.id += '+' // another session
       return answer ??= core(sent)
     }
     Object.assign(next, { origin: { plugin: by }, trace, signal })

@@ -69,6 +69,8 @@ export const warned = (work: Work, now: number): Work => ({ ...work, warned: now
 
 const changedAt = ({ edited = 0, apart = {} }: Work): number => Math.max(edited, ...Object.values(apart))
 export const isUnchecked = (work: Work): boolean => changedAt(work) > (work.settled ?? 0)
+/** When an agent last changed code, where no check covers that yet and no ask was made, else null. */
+export const openSince = (work: Work): number | null => (isUnchecked(work) ? changedAt(work) : null)
 /** Whether an agent's work came back unchecked and nothing has said so. */
 export const isUnwarned = (work: Work): boolean => isUnchecked(work) && changedAt(work) > (work.warned ?? 0)
 

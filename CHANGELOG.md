@@ -103,6 +103,7 @@ Where an agent changed code that no check has covered, Claude is asked for one b
 - A check that you stopped, that ended with its agent or that never started settles nothing. It settled the ask for all that agents had changed.
 - A check in the background settles the ask once its agent has read that it passed, and only for code that stood when it began.
 - A reviewer that couldn't read the files, ran out of turns or was stopped by the router doesn't count as a review. With the mod, what a reviewer changes in its own worktree waits for a check too.
+- With the mod, code that an agent changed as the session was killed, as by closing its window, brings the ask once you go on with that session. Nothing told of it before.
 - With the mod, code from before a `/clear` brings the ask also where its agent waits for a command of its own or worked in its own worktree. After a changed option, an agent's failed check no longer settles the ask for its own code.
 - A `.gql` file counts as code, as a `.graphql` file does.
 

@@ -10,7 +10,7 @@ const { definitionFor } = await import('../../plugins/model-router/hooks/mod/age
 const { begin, look, loopOf } = await import('../../plugins/model-router/hooks/mod/live.ts')
 const { keepCounted } = await import('../../plugins/model-router/hooks/mod/ends.ts')
 const { foldersOf, homes, nothingSeen, readMachine, textOf } = await import('../../plugins/model-router/hooks/mod/machine.ts')
-const { count, mark, marksIn, sweep, usageOf, written } = await import('../../plugins/model-router/hooks/mod/storage.ts')
+const { count, keepOpen, mark, marksIn, openIn, sweep, usageOf, written } = await import('../../plugins/model-router/hooks/mod/storage.ts')
 const { NO_AGENT } = await import('../../plugins/model-router/hooks/core/usage.ts')
 const { slashed, VARIABLES } = await import('../../plugins/model-router/hooks/core/world.ts')
 
@@ -182,6 +182,25 @@ test('usage is kept by day and dropped after half a year', async () => {
   await sweep($, NOW)
   assert.deepEqual(await $.store.get('health'), { kept: true }, 'and what is known of failing models stays')
   assert.deepEqual((await usageOf($, NOW, 365)).map(([day]) => day), ['2026-06-26', '2026-12-16', '2026-12-17', '2026-12-23'])
+})
+
+test('open work is kept for the newest fifty sessions, for half a year at most, and what is damaged there counts for nothing', async () => {
+  const { $, store } = host()
+  const DAY = 86_400_000
+  for (const [id, ago] of [['old', 181], ['last', 180], ['new', 0]] as const) await keepOpen($, id, NOW - ago * DAY)
+  await sweep($, NOW)
+  assert.deepEqual([await openIn($, 'old'), await openIn($, 'last'), await openIn($, 'new'), await openIn($, 'other')], [null, NOW - 180 * DAY, NOW, null])
+  await keepOpen($, 'new', null)
+  assert.deepEqual(await store.get('open'), { last: NOW - 180 * DAY })
+  for (let n = 0; n < 50; n++) await keepOpen($, `s${n}`, NOW)
+  const kept = Object.keys(await store.get('open') as object)
+  assert.deepEqual([kept.length, kept[0]], [50, 's0'])
+  await store.set('open', { text: 'x', none: null, good: NOW })
+  assert.deepEqual([await openIn($, 'text'), await openIn($, 'none'), await openIn($, 'constructor'), await openIn($, 'good')], [null, null, null, NOW])
+  await sweep($, NOW)
+  assert.deepEqual(await store.get('open'), { good: NOW })
+  await store.set('open', 5)
+  assert.equal(await openIn($, 'good'), null)
 })
 
 test('the folders follow the config folder and a linked worktree\'s main copy', async () => {

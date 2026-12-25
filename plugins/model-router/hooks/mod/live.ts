@@ -18,6 +18,7 @@ import type { Hold } from '../core/steps'
 import { Setup, switchesOf } from '../core/setup'
 import type { Definition } from '../core/types'
 import type { Spent } from '../core/usage'
+import { edited, openSince } from '../core/work'
 import type { ShellLine } from '../core/work'
 import { serverOf, worldOf } from '../core/world'
 import type { World } from '../core/world'
@@ -26,7 +27,7 @@ import { nothingSeen, readMachine } from './machine'
 import type { Seen } from './machine'
 import { noSearches } from './searches'
 import type { Searches } from './searches'
-import { marksIn } from './storage'
+import { keepOpen, marksIn, openIn } from './storage'
 
 const BOOK = { plugin: 'model-router', key: 'book' } as const
 const KEPT = 500
@@ -103,6 +104,8 @@ export type Live = {
   offers: Map<string, Offered>
   book: Book
   loading?: Promise<void>
+  id: string | null // the session's, once its record was read
+  open: number | null // since when the store has its work as open
   saving: Promise<void> // the reads and writes of the record, one at a time
   pending: ((book: Book) => Book)[] // the changes not written yet; another conversation starts another list
   named: Map<string, unknown> // the effort each Agent call names, which its spawn doesn't carry, by tool_use_id
@@ -132,7 +135,7 @@ export type Live = {
 }
 
 export const begin = (options: PluginOptions): Live => ({
-  options, seen: nothingSeen(), offers: new Map(), book: NO_BOOK, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), early: new Map(), waiting: new Map(), loops: new Map(), searches: noSearches(),
+  options, seen: nothingSeen(), offers: new Map(), book: NO_BOOK, id: null, open: null, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), early: new Map(), waiting: new Map(), loops: new Map(), searches: noSearches(),
   isInteractive: false, runsAsAgent: false, isMarked: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { steps: 0, chosen: 'unknown' }, isAsked: false, loaded: null, isShown: false, typed: null,
 })
 
@@ -164,23 +167,39 @@ export const switches = (live: Live): ReturnType<typeof switchesOf> => switchesO
 
 /** Runs one read or write of the record after those before it. What it finds stands, with the changes still to be written on top.
  *  Never throws, since every later one waits on it. */
-function inTurn(live: Live, run: () => Promise<Book | null>): Promise<void> {
+function inTurn($: EngineInterface, live: Live, run: () => Promise<Book | null>): Promise<void> {
   const { pending } = live
   return live.saving = live.saving.then(async () => {
     if (live.pending !== pending) return
     const kept = await run()
-    if (kept && live.pending === pending) live.book = pending.reduce((book, change) => change(book), kept)
+    if (live.pending !== pending) return
+    if (kept) live.book = pending.reduce((book, change) => change(book), kept)
+    const at = openSince(live.book.work)
+    if (live.id === null || !at === !live.open) return
+    live.open = at
+    void keepOpen($, live.id, at)
   }).catch(() => {})
 }
 
 /** Reads the record as it is kept. A rewind or a resume puts back an older one, so each prompt and turn reads it again. Never throws. */
 export function load($: EngineInterface, live: Live): Promise<void> {
-  return inTurn(live, () => $.state.get(BOOK).then(({ value }) => bookIn(value), () => null))
+  return inTurn($, live, () => $.state.get(BOOK).then(({ value }) => bookIn(value), () => null))
 }
 
 /** Reads the record once per load of the mod, ahead of the first hook that needs it. */
 export function wake($: EngineInterface, live: Live): Promise<void> {
-  return live.loading ??= load($, live)
+  return live.loading ??= load($, live).then(() => void takeOpen($, live))
+}
+
+/** Takes up the open work of a session that goes on after it was killed, which the record it left doesn't have. Nothing waits for it, since the store
+ *  answers behind its writes: the times say what a check meanwhile covers. Never throws. */
+async function takeOpen($: EngineInterface, live: Live): Promise<void> {
+  const { pending } = live
+  const id = await $.session.id().catch(() => null)
+  const at = id === null ? null : await openIn($, id)
+  if (live.pending !== pending) return
+  Object.assign(live, { id, open: at })
+  await (at ? edit($, live, book => ({ ...book, work: edited(book.work, at) })) : inTurn($, live, async () => null))
 }
 
 /** Changes the record: at once for this load of the mod, then in $.state on what stands there, which an older load that still has a
@@ -189,7 +208,7 @@ export function edit($: EngineInterface, live: Live, change: (book: Book) => Boo
   const { pending } = live
   live.book = change(live.book)
   pending.push(change)
-  return inTurn(live, async () => {
+  return inTurn($, live, async () => {
     // Null where it couldn't be written.
     const kept = await update($, BOOK, was => change(bookIn(was)), { lasts: 'transcript' }).then(bookIn, () => null)
     pending.shift()

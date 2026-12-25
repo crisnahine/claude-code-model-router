@@ -1,16 +1,19 @@
-// What outlives a session, in the plugin's own store: the model health record and each day's usage. Sessions write at the same time.
+// What outlives a session, in the plugin's own store: the model health record, each day's usage and which sessions have open work. Sessions write
+// at the same time.
 import type { EngineInterface } from 'claude-code'
 import { isDict } from '../core/text'
 import { NO_AGENT, NO_DAY } from '../core/usage'
 import type { Day } from '../core/usage'
-import { markedAt } from '../core/records'
+import { markedAt, newest } from '../core/records'
 import type { Marks, Servers } from '../core/records'
 
 const TRIES = 8
 const PAUSE = 25 // ms at most before the second try, and as much more before each later one
-const DAYS = 180 // how long a day's usage is kept
+const DAYS = 180 // how long a day's usage and a session's open work are kept
+const SESSIONS = 50 // with open work
 const HEALTH = 'health'
 const USAGE = 'usage:'
+const OPEN = 'open'
 
 /** The person's own date at `at`, or `back` days before it, as in 2026-03-29. */
 export function dayOf(at: number, back = 0): string {
@@ -134,8 +137,25 @@ export async function usageOf($: EngineInterface, now: number, days: number): Pr
   return Promise.all(keys.map(async key => [key.slice(USAGE.length), whole(kept(await $.store.get(key), NO_DAY))] as [string, Day]))
 }
 
-/** Drops the days past what is kept. */
+type Open = Readonly<Record<string, number>>
+/** When an agent of the session changed code that waited for a check as the session was last heard of, else null. */
+export async function openIn($: EngineInterface, id: string): Promise<number | null> {
+  const at = (await read<Open>($, OPEN, {}))[id]
+  return Number.isFinite(at) ? at! : null
+}
+
+/** Keeps that, or null once nothing waits. Claude Code stores the session's own record only as a turn ends, so a session killed before has it here
+ *  alone. */
+export async function keepOpen($: EngineInterface, id: string, at: number | null): Promise<void> {
+  await change<Open>($, OPEN, {}, ({ [id]: _, ...others }) => (at === null ? others : newest(others, id, at, SESSIONS)))
+}
+
+/** Drops the days past what is kept, and the sessions that had open work before those. */
 export async function sweep($: EngineInterface, now: number): Promise<void> {
+  await change<Open>($, OPEN, {}, all => {
+    const left = Object.entries(all).filter(([, at]) => at >= now - DAYS * 86_400_000)
+    return left.length === Object.keys(all).length ? all : Object.fromEntries(left)
+  })
   const oldest = USAGE + dayOf(now, DAYS)
   for (const key of await $.store.keys().catch(() => [])) if (key.startsWith(USAGE) && key < oldest && !await saves(() => $.store.delete(key))) return
 }

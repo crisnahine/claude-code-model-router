@@ -2131,6 +2131,80 @@ test('code of an agent that begins to wait only once its run is over brings the 
   }
 })
 
+test('code an agent changed in a turn that a kill cut off brings the ask once that session goes on, in no other one, and not where a check covered it', async () => {
+  type Session = Awaited<ReturnType<typeof play>>
+  const edits = (s: Session, isApart = false) => s.agent({}, { background: true, work: async (id: string) => {
+    const file = isApart ? `${s.isolate(id).path}/a.ts` : `${s.top}/repo/a.ts`
+    await s.tool('Edit', { file_path: file }, { agentId: id, run: async () => s.write(file.slice(s.top.length + 1), '2') })
+  } })
+  const checks = (s: Session) => s.tool('Bash', { command: 'npm test' })
+  const open = async (s: Session): Promise<string[]> => { await s.rest(); return Object.keys(await s.store.get('open') ?? {}) }
+  const starts = async (s: Session, id = 's1'): Promise<void> => { s.engine.id = id; s.load(); await s.fire('session.start', { cwd: `${s.top}/repo`, surface: null, isInteractive: false }) }
+  /** A session whose record is still the one of the turn before. */
+  const killed = async (works: (s: Session) => Promise<unknown>): Promise<Session> => {
+    const s = await play()
+    s.write('repo/a.ts', '1')
+    await s.turn()
+    const was = await s.state.get('model-router.book')
+    await works(s)
+    await s.rest()
+    s.state.held.clear()
+    if (was) await s.state.set('model-router.book', was)
+    s.engine.agents = []
+    return s
+  }
+  const asks = (lines: readonly string[]): boolean => said(lines, 'no check has passed on it since')
+  for (const isApart of [false, true]) {
+    const s = await killed(s => edits(s, isApart))
+    await starts(s, 's2')
+    assert.deepEqual(await s.turn(), [], 'another session')
+    await starts(s)
+    assert.deepEqual([asks(await s.turn()), await open(s), await s.turn()], [true, [], []], `in a worktree: ${isApart}`)
+    await starts(s)
+    assert.deepEqual(await s.turn(), [], 'and once alone')
+  }
+  const covered = await killed(async s => { await edits(s); assert.deepEqual(await open(s), ['s1']); await checks(s) })
+  assert.deepEqual(await open(covered), [])
+  await starts(covered)
+  assert.deepEqual(await covered.turn(), [])
+  const later = await killed(edits)
+  await starts(later)
+  assert.deepEqual(await later.turn(() => checks(later)), [], 'a check after it goes on')
+  const twice = await killed(edits)
+  await starts(twice)
+  await twice.prompt('go on')
+  twice.state.held.clear()
+  await starts(twice)
+  assert.ok(asks(await twice.turn()), 'killed once more before the ask')
+  const cleared = await play()
+  cleared.write('repo/a.ts', '1')
+  await edits(cleared)
+  await cleared.rest()
+  await cleared.fire('session.end', { reason: 'clear', sessionId: 's1', resume: {} })
+  cleared.state.held.clear()
+  assert.deepEqual([await cleared.turn(), await open(cleared)], [[], ['s1']], 'after /clear')
+  await cleared.fire('session.end', { reason: 'resume', sessionId: 's2', resume: {} })
+  cleared.engine.id = 's1'
+  assert.ok(asks(await cleared.turn()), 'back in it by /resume')
+  const early = await play()
+  early.write('repo/a.ts', '1')
+  const { get } = early.$.store
+  let answers = (): void => {}
+  const answered = new Promise<void>(open => { answers = open })
+  early.$.store.get = async (...args: Parameters<typeof get>) => { if (args[0] === 'open') await answered; return get(...args) }
+  await starts(early)
+  await early.tool('Edit', { file_path: `${early.top}/repo/a.ts` }, { agentId: 'x', run: async () => early.write('repo/a.ts', '2') })
+  answers()
+  assert.deepEqual(await open(early), ['s1'], 'changed before the store answered')
+  const rewound = await play()
+  rewound.write('repo/a.ts', '1')
+  await edits(rewound)
+  assert.deepEqual(await open(rewound), ['s1'])
+  rewound.state.held.clear()
+  await rewound.fire('session.load', {})
+  assert.deepEqual([await open(rewound), await rewound.turn()], [[], []], 'before the work, by a rewind')
+})
+
 test('what the record keeps of agents that ended stays small, since each turn adds a copy of it to the transcript', async () => {
   const { agent, book, step } = await play(ruled({ 'general-purpose': { level: 'complex' } }))
   await step({})
