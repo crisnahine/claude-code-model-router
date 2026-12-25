@@ -136,6 +136,7 @@ Where an agent changed code that no check has covered, Claude is asked for one b
 - A check behind `||`, as in `./setup || npm test`, counts only where its output shows that it ran and passed. It counted also where the first command did well and no test ran.
 - An empty output passes for linters and type checkers alone, and nothing passes behind `head` or where two checks in one line both print a result.
 - Where the exit code is hidden, counts such as `Passed: 1/2`, `3 passed, 4 total`, `1 timed out` and `2 not passed`, a row that starts with `✗`, Node's `# pass 0`, and the end of its summary that names skipped tests alone show no pass. Nor does the help that `make` prints for a flag it doesn't know, and after `! npm test` the output decides.
+- There, a run that its tool says was cut off shows no pass either, as by `Test Run Aborted.` from `dotnet test`. Nor do Meson's `Timeout: 1` beside `Fail: 0`, or a session that nox lists as failed above one that did well.
 - A check that you stopped, that ended with its agent or that never started settles nothing. It settled the ask for all that agents had changed.
 - A check in the background settles the ask only once its agent has read that it passed, also where that agent changed nothing itself.
 - A reviewer that couldn't read the files, ran out of turns or was stopped by the router doesn't count as a review. With the mod, what a reviewer changes in its own worktree waits for a check too.

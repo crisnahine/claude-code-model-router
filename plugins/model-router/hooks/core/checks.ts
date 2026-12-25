@@ -493,7 +493,7 @@ const COUNT = new RegExp('^(?![^\\w\\n]*\\d+ (?:errors?|failures?)[^\\w\\n]*$)(?
   + `Summary(?: \\[ *[\\d.]+s\\]|:)|\\[(?:ERROR|doctest)\\]|[^\\w\\n]|\\d+ \\||\\d+ errors?\\b|(?:\\d+%? )?${BESIDE})*?([1-9]\\d*)(?: (?:out )?of \\d+)?(?: tests?)? (?:failed|FAILED|fail|failing|failures?|errors?|offenses?|issues?|diagnostics?)\\b`
   + '(?! \\(\\d+ fixed, 0 remaining\\)| detected, \\1 offenses? corrected|[,:;]? (?!(?:in|out|found|(?:is )?detected|generated|occurred|and)\\b)[A-Za-z])', 'm')
 const FAILED = [
-  COUNT, /\b(?:[Ff]ail(?:ed|ures?|ing|s)?|FAIL|[Ee]rrors|cancelled)\b(?: *[:=])? *[1-9]\d*(?=[ \t]*(?:$|[,.;|)}\]]|-->)| (?:failure|(?:doc)?tests?\b|propert))/m,
+  COUNT, /\b(?<!\b[Ee]xpected )(?:[Ff]ail(?:ed|ures?|ing|s)?|FAIL|[Ee]rrors|cancelled)\b(?: *[:=])? *[1-9]\d*(?=[ \t]*(?:$|[,.;|)}\]]|-->)| (?:failure|(?:doc)?tests?\b|propert))/m,
   /\bFAIL(?:ED|URES?)?\b(?![-_]|(?: *[:=])? *0\b| (?:to|is|if|on)\b)/, /\bnot ok \d(?!.*# (?:SKIP|TODO))/i, /^(?:!{5,} |INTERNALERROR> )/m, /\bthreshold\b.{0,200} not met\b|\bcoverage\b.{0,200} (?:less than|not reached)\b/i,
   /^[^\w\n]*(?:error\b.* (?:failed|exited with|could not compile)\b|npm (?:ERR!|error) |lerna ERR! |g?make\S*: \*\*\* |ERROR +run failed)|\bELIFECYCLE\b|^Found [1-9]\d* problems?$/m, /\b(?:[Tt]ests?|[Ss]uite|[Rr]un)\b.{0,60}(?<!\d|\b0 tests?) [Ff]ailed\b(?!(?: *[:=])? *0\b)|\.\.\.Failed$/m,
   // One thing that a linter or a compiler found, by its place in a file.
@@ -509,6 +509,17 @@ const CLEAR = [
 const SOME_BAD = /(?<![\d.,/])[1-9]\d* (?:\w+ )?(?:fail(?:ed|ing|s|ures?)?|error(?:s|ed)?|issues?|invalid|undefined|broken|violations?|vulnerabilit(?:y|ies))\b(?! \(\d+ fixed, 0 remaining\))|\bAFFECTING\b|\btoo many\b|\brated at -?\d\./i
 // A row with a cross, but for ESLint's count of warnings alone and one that says 0; Node's count where nothing passed; and `2 not passed`.
 const LACKING = [/^[ \t]*[\u2715-\u2718\u00D7\u274C](?! \d+ problems? \(0 errors|[^\w\n]*(?:0 \w+|(?:\w+ ){0,2}\w+ ?[:=]? ?(?<![\d.,])0)[ \t]*(?:$|[,(|])) ?\S/m, /^(?:#|\u2139) pass +0$/m, /(?<![\d.,/])[1-9]\d* (?:\w+ )?not pass(?:ed|ing)?\b/i]
+/** The row by which a tool says that its run was cut off, or counts what no failure tells of: a timeout, a crash or a pass that wasn't expected. Such
+ *  words can stand in a log too, so each is as its tool writes it. The count of what passed often stands below, and can be all that looks like an end. */
+const CUT_OFF = [
+  // dotnet test in its two forms, the second of which counts a test program that crashed as `error: 1`; Meson and Ninja.
+  /\bTest Run (?:Aborted|Canceled)(?:\.| with error )|^(?:Total tests: Unknown$| *Test run summary: (?:Aborted|Minimum expected )| {2}error: [1-9]\d*$)/m, /^(?:(?:Timeout|Unexpected Pass): {3,}[1-9]\d* *$|ninja: build stopped: )/m,
+  // Jest, RSpec, Minitest, Jasmine, ExUnit and behave; pytest, Vitest and AVA.
+  /\bTest run was interrupted\.$|^(?:RSpec is shutting down and will print the summary report|Incomplete: [a-z]|Aborting test suite, |[.EFS]*(?:Interrupted\. Exiting\.\.\.$|ABORTED: ))|\b[1-9]\d* (?:hook|cleanup)_error\b/m,
+  /^(?:Tests pass, but maximum allowed warnings exceeded\b| *Leaks +[1-9]| *[1-9]\d* (?:tests? remained pending after a timeout|unhandled rejections?)$)/m,
+  // nextest, which names a total only where it ran fewer; nox; and ScalaTest.
+  /^ *Summary \[ *[\d.]+s\] (?:\d+\/\d+ (?:test|benchmark)s? run: |.*; cancelled due to )/m, /^nox > \* .*: (?:failed|aborted)\b/m, /\*\*\* (?:RUN|\d+ SUITES?) ABORTED \*\*\*|\bSuites: completed \d+, aborted [1-9]|^(?:\[\w+\] )?Run aborted(?:\.$| after )/m,
+]
 // A count of what passed out of a total. A step or a try has a number and no count: `Attempt 1 of 3 passed`.
 const SOME = String.raw`(?<![\w./,-]|\b(?:attempt|try|run|step|stage|phase|shard|part|round|iteration|job|batch|task|test|suite|check) #?)(\d+(?:,\d{3})*)`
 const PASSES = 'pass(?:e[ds]|ing)?|succe(?:eded|ssful|ss)'
@@ -612,7 +623,7 @@ function showsPass(check: Check, output: string): boolean {
   const shown = rest.join('\n')
   if (PERSISTED.test(output) || says === false || FAILED.some(one => one.test(shown))) return false
   if (says && !check.isElse) return true
-  if (LACKING.some(one => one.test(shown)) || isShort(rest) || (LEFT_OUT.test(shown) && !RAN.test(shown))) return false
+  if ([...LACKING, ...CUT_OFF].some(one => one.test(shown)) || isShort(rest) || (LEFT_OUT.test(shown) && !RAN.test(shown))) return false
   const isAway = commands.slice(at).some(command => command.isAway)
   // What the output went through: the rest of the pipe, or what shows the file it went to.
   let isIn = true

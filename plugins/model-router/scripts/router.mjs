@@ -3825,7 +3825,7 @@ var BESIDE = "(?:[Tt]ests?|doctests?|propert(?:y|ies)|cases?|Spec|Files|Suites|S
 var COUNT = new RegExp(`^(?![^\\w\\n]*\\d+ (?:errors?|failures?)[^\\w\\n]*$)(?:Summary(?: \\[ *[\\d.]+s\\]|:)|\\[(?:ERROR|doctest)\\]|[^\\w\\n]|\\d+ \\||\\d+ errors?\\b|(?:\\d+%? )?${BESIDE})*?([1-9]\\d*)(?: (?:out )?of \\d+)?(?: tests?)? (?:failed|FAILED|fail|failing|failures?|errors?|offenses?|issues?|diagnostics?)\\b(?! \\(\\d+ fixed, 0 remaining\\)| detected, \\1 offenses? corrected|[,:;]? (?!(?:in|out|found|(?:is )?detected|generated|occurred|and)\\b)[A-Za-z])`, "m");
 var FAILED = [
   COUNT,
-  /\b(?:[Ff]ail(?:ed|ures?|ing|s)?|FAIL|[Ee]rrors|cancelled)\b(?: *[:=])? *[1-9]\d*(?=[ \t]*(?:$|[,.;|)}\]]|-->)| (?:failure|(?:doc)?tests?\b|propert))/m,
+  /\b(?<!\b[Ee]xpected )(?:[Ff]ail(?:ed|ures?|ing|s)?|FAIL|[Ee]rrors|cancelled)\b(?: *[:=])? *[1-9]\d*(?=[ \t]*(?:$|[,.;|)}\]]|-->)| (?:failure|(?:doc)?tests?\b|propert))/m,
   /\bFAIL(?:ED|URES?)?\b(?![-_]|(?: *[:=])? *0\b| (?:to|is|if|on)\b)/,
   /\bnot ok \d(?!.*# (?:SKIP|TODO))/i,
   /^(?:!{5,} |INTERNALERROR> )/m,
@@ -3852,6 +3852,18 @@ var CLEAR = [
 ];
 var SOME_BAD = /(?<![\d.,/])[1-9]\d* (?:\w+ )?(?:fail(?:ed|ing|s|ures?)?|error(?:s|ed)?|issues?|invalid|undefined|broken|violations?|vulnerabilit(?:y|ies))\b(?! \(\d+ fixed, 0 remaining\))|\bAFFECTING\b|\btoo many\b|\brated at -?\d\./i;
 var LACKING = [/^[ \t]*[\u2715-\u2718\u00D7\u274C](?! \d+ problems? \(0 errors|[^\w\n]*(?:0 \w+|(?:\w+ ){0,2}\w+ ?[:=]? ?(?<![\d.,])0)[ \t]*(?:$|[,(|])) ?\S/m, /^(?:#|\u2139) pass +0$/m, /(?<![\d.,/])[1-9]\d* (?:\w+ )?not pass(?:ed|ing)?\b/i];
+var CUT_OFF = [
+  // dotnet test in its two forms, the second of which counts a test program that crashed as `error: 1`; Meson and Ninja.
+  /\bTest Run (?:Aborted|Canceled)(?:\.| with error )|^(?:Total tests: Unknown$| *Test run summary: (?:Aborted|Minimum expected )| {2}error: [1-9]\d*$)/m,
+  /^(?:(?:Timeout|Unexpected Pass): {3,}[1-9]\d* *$|ninja: build stopped: )/m,
+  // Jest, RSpec, Minitest, Jasmine, ExUnit and behave; pytest, Vitest and AVA.
+  /\bTest run was interrupted\.$|^(?:RSpec is shutting down and will print the summary report|Incomplete: [a-z]|Aborting test suite, |[.EFS]*(?:Interrupted\. Exiting\.\.\.$|ABORTED: ))|\b[1-9]\d* (?:hook|cleanup)_error\b/m,
+  /^(?:Tests pass, but maximum allowed warnings exceeded\b| *Leaks +[1-9]| *[1-9]\d* (?:tests? remained pending after a timeout|unhandled rejections?)$)/m,
+  // nextest, which names a total only where it ran fewer; nox; and ScalaTest.
+  /^ *Summary \[ *[\d.]+s\] (?:\d+\/\d+ (?:test|benchmark)s? run: |.*; cancelled due to )/m,
+  /^nox > \* .*: (?:failed|aborted)\b/m,
+  /\*\*\* (?:RUN|\d+ SUITES?) ABORTED \*\*\*|\bSuites: completed \d+, aborted [1-9]|^(?:\[\w+\] )?Run aborted(?:\.$| after )/m
+];
 var SOME = String.raw`(?<![\w./,-]|\b(?:attempt|try|run|step|stage|phase|shard|part|round|iteration|job|batch|task|test|suite|check) #?)(\d+(?:,\d{3})*)`;
 var PASSES = "pass(?:e[ds]|ing)?|succe(?:eded|ssful|ss)";
 var [ALL, GOOD] = [String.raw`(?:the )?(\d[\d,]*)(?![\d/-]|\.\d)`, String.raw`\b(?:${PASSES})\b`];
@@ -3944,7 +3956,7 @@ function showsPass(check, output) {
   const shown2 = rest.join("\n");
   if (PERSISTED.test(output) || says === false || FAILED.some((one) => one.test(shown2))) return false;
   if (says && !check.isElse) return true;
-  if (LACKING.some((one) => one.test(shown2)) || isShort2(rest) || LEFT_OUT.test(shown2) && !RAN.test(shown2)) return false;
+  if ([...LACKING, ...CUT_OFF].some((one) => one.test(shown2)) || isShort2(rest) || LEFT_OUT.test(shown2) && !RAN.test(shown2)) return false;
   const isAway = commands.slice(at).some((command) => command.isAway);
   let isIn = true;
   const pipe = commands.slice(at + 1).flatMap(({ words: words2 }, n) => {

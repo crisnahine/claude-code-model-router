@@ -471,6 +471,51 @@ test('a total in the row of what passed shows no pass where some are missing tha
   assert.equal(isOpen(checkOf('npm test'), '3 passed, 4 total'), false, 'an exit code that is seen decides')
 })
 
+// Minitest, RSpec and unittest printed theirs here, and each other row is put together from the format strings in its tool's own source.
+test('the row by which a tool says that its run was cut off, or counts what timed out beside no failure, shows no pass, wherever it stands', () => {
+  const meson = (...counts: string[]): string => ['Ok:                 2   ', ...counts, '', 'Full log written to /w/build/meson-logs/testlog.txt'].join('\n')
+  const [none, vstest, platform] = ['Fail:               0   ', 'Total tests: Unknown\n     Passed: 5\n Total time: 1.2345 Seconds', '\n  total: 5\n  failed: 0\n  succeeded: 5\n  skipped: 0\n  duration: 1s 20ms']
+  const passed = (file: string): string => `Passed!  - Failed:     0, Passed:     5, Skipped:     0, Total:     5, Duration: 12 ms - ${file} (net10.0)`
+  const scala = (aborted: number): string => `[info] Total number of tests run: 3\n[info] Suites: completed 2, aborted ${aborted}\n[info] Tests: succeeded 3, failed 0, canceled 0, ignored 0, pending 0`
+  const behave = (left: string): string => `1 feature passed, 0 failed, ${left}\n3 scenarios passed, 0 failed, ${left}\n5 steps passed, 0 failed, 0 skipped\nTook 0min 0.001s`
+  for (const [tool, ...texts] of [
+    ['meson test -C build', `3/3 c        TIMEOUT        30.02s   killed by signal 15 SIGTERM\n\n${meson(none, 'Timeout:            1   ')}`, meson(none, 'Unexpected Pass:    1   '), meson('Expected Fail:      1   ', none, 'Unexpected Pass:    0   ', 'Skipped:            0   ', 'Timeout:           12   ')],
+    ['ninja -C build test', meson(none, 'Timeout:            1   '), '[2/3] cc -c a.c\nninja: build stopped: interrupted by user.'],
+    ['dotnet test', `Test Run Aborted.\n${vstest}`, `Test Run Canceled.\n${vstest}`, `Test Run Aborted with error System.Exception: x.\n${vstest}`, vstest, `${passed('a.dll')}\nTest Run Aborted.\n${passed('b.dll')}`,
+      '/w/a.csproj : error TESTRUNCANCEL: Test Run Canceled.\nTest summary: total: 5, failed: 0, succeeded: 5, skipped: 0, duration: 1.2s',
+      `Test run summary: Aborted${platform}`, `Test run summary: Aborted - bin/x.dll (net10.0|x64)${platform}`, `Test run summary: Minimum expected tests policy violation, tests ran 5, minimum expected 9${platform}`, `Test run summary: Failed!\n  error: 1\n${platform}`, `  error: 1\n${platform}`],
+    ['pytest', 'Tests pass, but maximum allowed warnings exceeded: 4 > 0\n===== 3 passed, 4 warnings in 1.02s =====', '!!!!!!! _pytest.outcomes.Exit: x !!!!!!!\n===== 3 passed in 1.02s ====='],
+    ['npx jest', 'Tests:       3 passed, 3 total\nTime:        1.2 s\nTest run was interrupted.', 'web:test: Test run was interrupted.\napi:test: Tests:       3 passed, 3 total'],
+    ['npx vitest run', ' Test Files  1 passed (1)\n      Tests  3 passed (3)\n      Leaks  2 leaks\n   Start at  21:37:00', ' Test Files  1 passed (1)\n      Tests  3 passed (3)\n     Errors  1 error\n   Start at  21:37:00'],
+    ['npx playwright test', '\u00B7\u00B7\u00B7\n\n  1 interrupted\n    a.spec.ts:3:1 \u203A a\n  3 passed (1.2s)', '\u00B7\u00B7\u00B7\n\n  2 did not run\n  3 passed (1.2s)', '\n  3 passed (1.2s)\n  1 error was not a part of any test, see above for details'],
+    ['bundle exec rspec', '.\nRSpec is shutting down and will print the summary report... Interrupt again to force quit (warning: at_exit hooks will be skipped if you force quit).\n.\n\nFinished in 0.31497 seconds (files took 0.16864 seconds to load)\n2 examples, 0 failures', '3 examples, 0 failures, 1 error occurred outside of examples'],
+    ['rake test', '.Interrupted. Exiting...\n\n\nFinished in 0.006072s, 164.6904 runs/s, 164.6904 assertions/s.\n\n1 runs, 1 assertions, 0 failures, 0 errors, 0 skips'],
+    ['cargo nextest run', '     Summary [   0.105s] 3/5 tests run: 3 passed, 0 skipped\nwarning: 2/5 tests were not run due to interrupt', '     Summary [   0.105s] 3/5 stress run iterations: 3 passed; cancelled due to interrupt', '     Summary [   0.105s] 4 tests run: 3 passed, 1 exec failed, 0 skipped'],
+    ['nox', 'nox > Ran 2 sessions in 3 seconds:\nnox > * lint: failed\nnox > * tests: success', 'nox > Ran 2 sessions in 3 seconds:\nnox > * lint: aborted (x) in 1 second\nnox > * tests: success'],
+    ['behave', `ABORTED: KeyboardInterrupt\n\n${behave('0 skipped, 1 untested')}`, behave('1 hook_error, 0 skipped'), behave('1 cleanup_error, 0 skipped')],
+    ['npx jasmine', '3 specs, 0 failures\nFinished in 0.01 seconds\nIncomplete: fit() or fdescribe() was found'],
+    ['npx ava', '  3 tests passed\n  1 test remained pending after a timeout', '  3 tests passed\n  1 unhandled rejection'],
+    ['mix test', 'Aborting test suite, showing results so far...\n\nFinished in 0.02 seconds\nResult: 3 passed'],
+    ['sbt test', scala(1), `[info] *** RUN ABORTED ***\n${scala(0)}`, `[info] Run aborted.\n${scala(0)}`, `${scala(1)}\n[info] *** 1 SUITE ABORTED ***\n${scala(0)}`],
+  ] as const) for (const text of texts) {
+    assert.equal(isOpen(checkOf(`${tool} | tail -20`), text), true, `${tool}: ${text}`)
+    assert.equal(isOpen(checkOf(tool), text), false, `${tool}: its exit code says it passed`)
+  }
+  for (const [tool, ...texts] of [
+    // Meson printed every count, 0 too, up to 1.7.
+    ['meson test -C build', `1/2 timeout        OK              0.01s\n\n${meson(none)}`, meson('Expected Fail:      0   ', none, 'Unexpected Pass:    0   ', 'Skipped:            0   ', 'Timeout:            0   '), meson('Expected Fail:      1   ', none, 'Skipped:            1   ', 'Ignored:            1   ')],
+    ['dotnet test', 'Test Run Successful.\nTotal tests: 5\n     Passed: 5\n Total time: 1.2345 Seconds', passed('a.dll'), `Test run summary: Passed! - bin/x.dll (net10.0|x64)${platform}`],
+    ['npx vitest run', ' Test Files  1 passed (1)\n      Tests  3 passed (3)\nType Errors  no errors\n   Start at  21:37:00'],
+    ['python3 -m unittest', '.xs\n----------------------------------------------------------------------\nRan 3 tests in 0.001s\n\nOK (skipped=1, expected failures=1)'],
+    ['cargo nextest run', '     Summary [   0.105s] 5/5 stress run iterations: 5 passed', '     Summary [   0.105s] 4 tests run: 4 passed (1 slow, 1 flaky, 1 leaky), 0 skipped'],
+    ['nox', 'nox > Ran 2 sessions in 3 seconds:\nnox > * lint: skipped (Python 3.9 not found)\nnox > * tests: success'],
+    ['behave', behave('0 skipped')], ['npx jasmine', '3 specs, 0 failures\nFinished in 0.01 seconds'], ['sbt test', `[info] Run completed in 1 second.\n${scala(0)}\n[info] All tests passed.`],
+    // A test can log such words.
+    ['npm test', 'Timeout: 30\n3 passed', 'Interrupted: trying again\n3 passed', 'the test run was aborted, as it should be\n3 passed', 'upload aborted\n3 passed', 'Summary: 1/2 parts\n3 passed'],
+  ] as const) for (const text of texts) assert.equal(isOpen(checkOf(`${tool} | tail -20`), text), false, `${tool}: ${text}`)
+  assert.equal(isOpen(checkOf('dotnet test | tail; echo "code ${PIPESTATUS[0]}"'), `Test Run Aborted.\n${vstest}\ncode 0`), false, 'an exit code that is seen decides')
+})
+
 // Node 22.22.3 printed these for files of skipped tests, of `todo` ones and of both, in each of its two forms.
 test('a Node run that tested nothing shows no pass, whether its tests were skipped or are still to do, and also where `tail` cuts off that none passed', () => {
   const summary = (mark: string, tests: number, pass: number, skipped: number, todo: number, suites = 0) =>
@@ -535,7 +580,7 @@ test('a long or odd command gets an answer at once', () => {
   const piped = checkOf('npm test | tail; echo exit=$?')
   const [made, odd] = ['make: a is up to date is up to date is up to date\n', 'x']
   for (const text of [made.repeat(800) + odd, `${'make: is up to date '.repeat(2_000)}\n${odd}`, `exit${' '.repeat(39_000)}x`, `cancelled${' '.repeat(39_000)}x`, `FAIL${' '.repeat(39_000)}x`, `test failed${' '.repeat(39_000)}x`, '\r'.repeat(39_000)]) assert.equal(neverRan(piped, text) || isOpen(checkOf('npm test'), text), false, text.slice(0, 20)), isOpen(piped, text)
-  for (const piece of ['1/2 passed ', '1,1 passed of ', 'passed 1/1.', '1 a a of 2 ', '\n\u2717 a a ', '\n2/2 passed', 'Usage: /', '.s', 's.\n', '  1 skipped\n', 'ok 1 a\n   --', '1 skipped, 2 warnings', '\u00B7', 'make: ', 'make: x\n', '\n', ' ', '=', 'exit ', '1 ', 'sh', 'python', 'a: ', 'error', '\u001B[', 'no tests ', '1', 'Command "', '\r', '\u2028', '1 failed ', '1 error, ', 'with ', 'Summary [ 1', 'a.', 'a:1:2 ', '  a\nb.', "thread '", ' PASSED [', 'error[a', 'a failed ', 'Test run with 1 failed after', '1 | ERROR ', '1 issue found', 'FOUND 1 ', 'Result: 1/', '1 , 1 invalid ', '(no files to check) ', '...Passed', 'Passed: Total ', 'Command background ', '1\t', '[killed]\n', 'all ', 'no a ', '0 a ', 'exit ', 'test ', 'error 1:', '> Task :', '1 skipped, ', 'Tests: 1 skipped, ', '!!!!! ', 'coverage ', '\u001B[1;', 'a: ok ', '1 a ']) for (const text of [piece.repeat(20_000), `x${piece.repeat(20_000)}`]) isOpen(piped, text), neverRan(piped, text), hasPassed(piped, text), backgroundOf(text)
+  for (const piece of ['Summary [ 1.0s] 1/2 ', 'Timeout:   ', '\nTimeout:    1 ', 'nox > * a: ', '*** 1 SUITE ', 'Suites: completed 1', '  1 test remained ', '1 hook_', 'Test Run ', 'Expected Fail: 1', '1/2 passed ','1,1 passed of ', 'passed 1/1.', '1 a a of 2 ', '\n\u2717 a a ', '\n2/2 passed', 'Usage: /', '.s', 's.\n', '  1 skipped\n', 'ok 1 a\n   --', '1 skipped, 2 warnings', '\u00B7', 'make: ', 'make: x\n', '\n', ' ', '=', 'exit ', '1 ', 'sh', 'python', 'a: ', 'error', '\u001B[', 'no tests ', '1', 'Command "', '\r', '\u2028', '1 failed ', '1 error, ', 'with ', 'Summary [ 1', 'a.', 'a:1:2 ', '  a\nb.', "thread '", ' PASSED [', 'error[a', 'a failed ', 'Test run with 1 failed after', '1 | ERROR ', '1 issue found', 'FOUND 1 ', 'Result: 1/', '1 , 1 invalid ', '(no files to check) ', '...Passed', 'Passed: Total ', 'Command background ', '1\t', '[killed]\n', 'all ', 'no a ', '0 a ', 'exit ', 'test ', 'error 1:', '> Task :', '1 skipped, ', 'Tests: 1 skipped, ', '!!!!! ', 'coverage ', '\u001B[1;', 'a: ok ', '1 a ']) for (const text of [piece.repeat(20_000), `x${piece.repeat(20_000)}`]) isOpen(piped, text), neverRan(piped, text), hasPassed(piped, text), backgroundOf(text)
   const far = { cwd: 'C:/w', root: 'C:/w', changed: new Set(Array.from({ length: 2_000 }, (_, n) => `C:/w/src/part/f${n}.py`)) }
   for (let n = 0; n < 200; n++) isCheck(`python3 other${n}.py`, far)
   for (const piece of ['a\\', 'C:\\a', '\\ ', '\\', 'a ']) isCheck(`python3 '${piece.repeat(20_000)}?'`, far)
