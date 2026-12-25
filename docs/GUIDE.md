@@ -159,7 +159,7 @@ This file of a project can only raise an agent:
 
 A project's other files can put an agent on a weaker model: its agent files, and variables such as `CLAUDE_CODE_SUBAGENT_MODEL` in its settings. `min_tier` holds against both. A call its model lists would lower runs on your session's own model, where that is inside your limits. The exception: with no model on the call, an agent runs on the one its file names, where those lists leave that open.
 
-`/model-router models` lists what a file had wrong, such as a misspelt key, or a comma too many, which drops the whole file. It also names your own file when it can't be read or is over 4 MiB, and lists what projects asked for in the last 7 days and didn't get. To accept a project's rule in full, copy it into your own file.
+`/model-router models` lists what a file had wrong, such as a misspelt key, or a comma too many, which drops the whole file. It also names a file that can't be read or is too big, which is over 4 MiB for yours and over 64 KiB for a project's. And it lists what projects asked for in the last 7 days and didn't get. To accept a project's rule in full, copy it into your own file.
 
 ## Fix a surprise
 
@@ -304,7 +304,7 @@ It doesn't ask while `routing_mode` is `off`, in the permission mode `dontAsk`, 
 | `/model-router help` | Lists these commands |
 | `/model-router:route [task]` | A skill, so it takes a model turn: Claude says which model fits the task, or hands it out. Only you can start it |
 
-The effort in the first answer is an estimate until the next request shows it. Claude Code names its agents only with a session's first request. Until then `explain` goes by the model and the effort in an agent's file of yours or the project's, as it stands on disk. It leaves out what no such file names, as for a plugin's agent, and says which of the two it did. It can't tell yet whether your `route: false` counts for an agent, since its file could be a project's. It then names only what holds both ways. Where it can't tell yet whether [`agent_effort`](#effort) will hold an agent's effort, it names the most the agent can get.
+The effort in the first answer is an estimate until the next request shows it. Claude Code names its agents only with a session's first request. Until then `explain` goes by the model and the effort in an agent's file of yours or the project's, as it stands on disk. It leaves out what no such file names, as for a plugin's agent, and what it can't read there, and says which of the two it did. It can't tell yet whether your `route: false` counts for an agent, since its file could be a project's. It then names only what holds both ways. Where it can't tell yet whether [`agent_effort`](#effort) will hold an agent's effort, it names the most the agent can get.
 
 `usage` leaves out three things:
 

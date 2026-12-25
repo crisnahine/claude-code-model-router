@@ -1,6 +1,6 @@
 // The file behind an agent: Claude Code names where the definition it uses comes from, and this reads the files that source may hold.
 import type { EngineInterface, FsEntry } from 'claude-code'
-import { agentIn, definitionAmong } from '../core/agents'
+import { agentIn, definitionAmong, isOf } from '../core/agents'
 import type { AgentFile, Offer } from '../core/agents'
 import { unseen } from '../core/claude'
 import type { Definition } from '../core/types'
@@ -76,10 +76,8 @@ async function addedTo($: EngineInterface): Promise<string[]> {
   return (rules?.value?.directories ?? []).map(({ path }) => slashed(path))
 }
 
-/** What `agent` runs by, from the offer Claude Code made of it; the stand-in, whose model the router takes as unknown, where no file can
- *  be told to be its own. */
-export async function definitionFor($: EngineInterface, seen: Seen, agent: string, offer: Offer & { plugin: string } | undefined): Promise<Definition> {
-  if (!offer) return unseen(agent)
+/** The files that agents of that source come from, by folder, the nearest first. */
+async function filesOf($: EngineInterface, seen: Seen, offer: Offer & { plugin: string }): Promise<AgentFile[][]> {
   const { home, config } = await homes($)
   // Of two project folders the nearer one's file runs. A plugin's places are one, since nothing here tells which of its copies does.
   const places = async (): Promise<string[][]> => {
@@ -94,6 +92,18 @@ export async function definitionFor($: EngineInterface, seen: Seen, agent: strin
     return all.includes(null) ? null : (all as AgentFile[][]).flat()
   }))
   // Where a folder has too many files, the agent's own could be among them, so none farther up is taken for it.
-  const near = found.includes(null) ? found.slice(0, found.indexOf(null)) : found
-  return definitionAmong(agent, offer, near as AgentFile[][])
+  return (found.includes(null) ? found.slice(0, found.indexOf(null)) : found) as AgentFile[][]
+}
+
+/** What `agent` runs by, from the offer Claude Code made of it; the stand-in, whose model the router takes as unknown, where no file can
+ *  be told to be its own. */
+export async function definitionFor($: EngineInterface, seen: Seen, agent: string, offer: Offer & { plugin: string } | undefined): Promise<Definition> {
+  return offer ? definitionAmong(agent, offer, await filesOf($, seen, offer)) : unseen(agent)
+}
+
+/** The same where Claude Code has made no offer yet, from the files of `source`: null where none of them may be the agent's. */
+export async function likelyFrom($: EngineInterface, seen: Seen, agent: string, source: string): Promise<Definition | null> {
+  const offer = { source, description: null, plugin: 'engine' }
+  const folders = await filesOf($, seen, offer)
+  return folders.flat().some(file => isOf(file, agent)) ? definitionAmong(agent, offer, folders) : null
 }

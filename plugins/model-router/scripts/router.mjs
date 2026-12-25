@@ -2684,7 +2684,7 @@ var isNumber = (value) => Number.isFinite(value);
 function clean(file, source, problems, project2 = false) {
   const out = { models: /* @__PURE__ */ new Map(), levels: /* @__PURE__ */ new Map(), agents: /* @__PURE__ */ new Map() };
   const override = dict(file);
-  if (!isDict(file)) problems.push(`${source} can't be read as a JSON object, so none of it is used`);
+  if (!isDict(file)) problems.push(`${source} can't be read as a JSON object of at most ${project2 ? "64 KiB" : "4 MiB"}, so none of it is used`);
   const bad = (where, why) => void problems.push(`${source}: ${where} ${why}, dropped`);
   const known = (at, spec, keys) => {
     if (isNewer(file)) return;
@@ -4182,11 +4182,12 @@ function leafIn(text2, stem) {
   return !name || NO_VALUE.test(name.value) && !name.below.length ? stem : isText(name) ? textOf2(name) ?? void 0 : void 0;
 }
 var loose = (name) => name.normalize("NFKC").toLowerCase().replace(/[\p{White_Space}\p{Pd}_]/gu, "");
+var isOf = (file, leaf, isPlugin = false) => file.name === leaf || (isPlugin ? file.stem === leaf : !!file.may?.(leaf));
 function definitionAmong(agent, offer, folders) {
   const source = SOURCES[offer.source] ?? "user";
   const leaf = agent.split(":").at(-1);
   if (source === "builtin") return { source, name: agent, model: null, effort: null };
-  const named3 = folders.map((files) => files.filter((file) => file.name === leaf || (source === "plugin" ? file.stem === leaf : file.may?.(leaf))));
+  const named3 = folders.map((files) => files.filter((file) => isOf(file, leaf, source === "plugin")));
   const plain3 = (text2) => text2.replaceAll("\\n", "\n").trim();
   const offered2 = offer.description === null ? null : plain3(offer.description);
   const last = (files) => files.some(({ isSure }) => isSure || source === "plugin");

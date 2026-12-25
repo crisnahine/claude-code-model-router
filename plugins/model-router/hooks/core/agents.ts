@@ -361,6 +361,9 @@ export function leafIn(text: string, stem: string): string | undefined {
 /** A name as Claude Code compares one that no agent has to the letter: `General_Purpose` starts general-purpose. */
 export const loose = (name: string): string => name.normalize('NFKC').toLowerCase().replace(/[\p{White_Space}\p{Pd}_]/gu, '')
 
+/** Whether the file may be that of `leaf`, an agent's name without its plugin's. */
+export const isOf = (file: AgentFile, leaf: string, isPlugin = false): boolean => file.name === leaf || (isPlugin ? file.stem === leaf : !!file.may?.(leaf))
+
 /** The definition Claude Code runs for `agent`: of the files its source may hold, the one with the offer's name and description, from the
  *  first of `folders` that has one. An agent that comes from no file, or that one folder's files can't tell apart, gives the stand-in,
  *  whose model the router takes as unknown, with the models that these files can name. */
@@ -368,7 +371,7 @@ export function definitionAmong(agent: string, offer: Offer, folders: readonly (
   const source = SOURCES[offer.source] ?? 'user'
   const leaf = agent.split(':').at(-1)!
   if (source === 'builtin') return { source, name: agent, model: null, effort: null }
-  const named = folders.map(files => files.filter(file => file.name === leaf || (source === 'plugin' ? file.stem === leaf : file.may?.(leaf))))
+  const named = folders.map(files => files.filter(file => isOf(file, leaf, source === 'plugin')))
   const plain = (text: string): string => text.replaceAll('\\n', '\n').trim() // Claude Code reads \n in a description as a line break
   const offered = offer.description === null ? null : plain(offer.description)
   // Past files that Claude Code may skip, the next folder's count too.

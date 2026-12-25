@@ -22,7 +22,7 @@ import { edited, openSince } from '../core/work'
 import type { ShellLine } from '../core/work'
 import { serverOf, worldOf } from '../core/world'
 import type { World } from '../core/world'
-import { definitionFor } from './agents'
+import { definitionFor, likelyFrom } from './agents'
 import { nothingSeen, readMachine } from './machine'
 import type { Seen } from './machine'
 import { noSearches } from './searches'
@@ -309,12 +309,13 @@ export const offerOf = (live: Live, agent: string): Offered | undefined => live.
     : agent === 'general-purpose' || (agent === 'Explore' && !live.offers.size) ? { source: 'built-in', description: null, plugin: 'engine' } : undefined)
 
 /** What an agent runs by, for a dry run. Claude Code names its agents only with the first request, so before that the files of a project's and the
- *  person's own tell, in the order in which it takes them, and then the names of its built-in ones, which such a file stands over. */
+ *  person's own tell, in the order in which it takes them, one that can't be read too, and then the names of its built-in ones, which such a
+ *  file stands over. */
 async function likely($: EngineInterface, live: Live, name: string): Promise<Definition> {
   if (live.offers.size || OWN.includes(name)) return definitionFor($, live.seen, name, offerOf(live, name))
   for (const source of ['projectSettings', 'userSettings']) {
-    const found = await definitionFor($, live.seen, name, { source, description: null, plugin: 'engine' })
-    if (!found.unread) return { ...found, isLost: true }
+    const found = await likelyFrom($, live.seen, name, source)
+    if (found) return { ...found, isLost: true, ...(found.unread ? { modelUnread: true } : {}) }
   }
   return definitionFor($, live.seen, name, BUILT_IN.includes(name) ? { source: 'built-in', description: null, plugin: 'engine' } : undefined)
 }

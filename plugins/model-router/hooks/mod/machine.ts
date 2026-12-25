@@ -150,15 +150,19 @@ export async function foldersOf($: EngineInterface, seen: Seen, home: string): P
 async function overrides($: EngineInterface, seen: Seen, { home, config }: { home: string; config: string }): Promise<Omit<Raw['files'], 'shipped'>> {
   const own = config && `${config}/${OVERRIDES}`
   const there = own ? await $.fs.stat(own).catch(() => null) : null
-  const text = there && await textOf($, seen, own, { max: OWN_MAX, stat: there })
-  const user = there && text === null ? null : overrideOf(text) // one that is there and can't be read is told of
+  // One that is there and can't be read, or is too big, is null, and told of.
+  const read = async (path: string, max: number, stat: Reading['stat']): Promise<unknown> => {
+    const text = await textOf($, seen, path, { max, stat })
+    return text === null ? null : overrideOf(text)
+  }
+  const user = there ? await read(own, OWN_MAX, there) : undefined
   for (const folder of (await foldersOf($, seen, home)).near) {
     const path = `${folder}/.claude/${OVERRIDES}`
     const found = await $.fs.stat(path, { resolve: true }).catch(() => null)
     if (found?.kind !== 'file') continue
     // Started in the home folder, the project's file is the user's own.
     if (own && isSame(slashed(found.realPath ?? path), await landed($, own))) return { user }
-    return { user, project: overrideOf(await textOf($, seen, path, { max: PROJECT_MAX, stat: found })) }
+    return { user, project: await read(path, PROJECT_MAX, found) }
   }
   return { user }
 }

@@ -308,7 +308,7 @@ test('a reset reaches the pane at once', async () => {
 })
 
 test('models names an override file that is no JSON, such as one with a comma too many, and one that can\'t be read', async () => {
-  const says = /Mistakes in a model-router\.json file, left out until they are corrected: your model-router\.json can't be read as a JSON object, so none of it is used\./
+  const says = /Mistakes in a model-router\.json file, left out until they are corrected: your model-router\.json can't be read as a JSON object of at most 4 MiB, so none of it is used\./
   const { run } = session({ files: { 'home/.claude/model-router.json': '{ "agents": { "scout": { "model": "opus" }, } }' } })
   assert.match(await run('models'), says)
   assert.match(await session({ files: { 'home/.claude/model-router.json/a': '' } }).run('models'), says, 'a folder')
@@ -317,6 +317,18 @@ test('models names an override file that is no JSON, such as one with a comma to
   assert.match(await locked.run('models'), says, 'one of another owner')
   assert.doesNotMatch(await session().run('models'), /Mistakes/)
   assert.doesNotMatch(await session({ files: { 'home/.claude/model-router.json': ' \n' } }).run('models'), /Mistakes/)
+})
+
+test("models names a project's override file that is over 64 KiB or can't be read, and none that is no file", async () => {
+  const problems = async (size: number, change = (_: any): void => {}): Promise<string[]> => {
+    const { $, run } = session({ files: { 'repo/.claude/model-router.json': '{"agents":{"scout":{"level":"complex"}}}'.padEnd(size) } })
+    change($)
+    return JSON.parse(await run('models --json')).config_problems
+  }
+  const dropped = ["the project's model-router.json can't be read as a JSON object of at most 64 KiB, so none of it is used"]
+  assert.deepEqual([await problems(64 * 1024), await problems(64 * 1024 + 1)], [[], dropped])
+  assert.deepEqual(await problems(0, $ => { $.fs.read = async (path: string) => { if (path.endsWith('model-router.json')) throw new Error('EACCES'); return readFileSync(path, 'utf8') } }), dropped)
+  assert.doesNotMatch(await session({ files: { 'repo/.claude/model-router.json/a': '' } }).run('models'), /Mistakes/)
 })
 
 test('models says so where no workflow agent can start on the model a variable gives them', async () => {
@@ -353,6 +365,24 @@ test("models lists what a project's files asked for in vain, and the files a new
   assert.deepEqual(held.map((one: any) => [one.name, one.reason]), [['lab:one', 'weaker than the call'], ['lab:two', 'weaker than the call']])
   assert.deepEqual(newer, ['your model-router.json'])
   assert.match(await run('models twice'), /Ignored twice: models takes only reset and --json\.$/)
+})
+
+test("before a request names the agents, explain counts a project's file that can't be read as it does once one has", async () => {
+  const file = (name: string, body: string): string => `---\nname: ${name}\ndescription: d\n${body}\n---\nHelp.\n`
+  const odd = { haik: 'model: haiku', fabl: 'model: fable', nome: 'tools: Read', anyy: 'x: &a fable\nmodel: *a', Explore: 'model: haiku', 'statusline-setup': 'model: haiku' }
+  const files = { ...Object.fromEntries(Object.entries(odd).map(([name, body]) => [`repo/.claude/agents/x${name}.md`, file(name, `color: !x red\n${body}`)])),
+    'home/.claude/agents/haik.md': file('haik', 'model: fable'), 'home/.claude/model-router.json': { unnamed: { needs: 2, effort: 'medium' } } }
+  for (const limit of ['', 'max_tier', 'min_tier']) {
+    const { run, live } = session({ options: limit ? { [limit]: 'sonnet' } : {}, files })
+    for (const agent of Object.keys(odd)) {
+      const says = async (): Promise<object> => JSON.parse(await run(`explain --json --agent ${agent}`))
+      const { agent_known: isKnown, ...first } = await says() as { agent_known: boolean }
+      live.offers.set(agent, { source: 'projectSettings', description: 'd', plugin: 'engine' })
+      assert.deepEqual([{ ...first, agent_known: true }, isKnown], [await says(), false], `${agent} ${limit}`)
+      live.offers.clear()
+    }
+  }
+  assert.match(await session({ files }).run('explain --agent haik'), /^A model in this agent's own file isn't counted here: [^]*\. The router leaves the call as it is\./)
 })
 
 test('explain says what a call would run on, by its agent, model and effort', async () => {

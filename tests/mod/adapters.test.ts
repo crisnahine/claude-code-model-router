@@ -244,7 +244,7 @@ test('a file past its limit is not read, and one read by its head is', async () 
   assert.deepEqual([await text('a.md', { max: 5 }), await text('a.md', { max: 4 }), await text('a.md', { max: 4, head: 3 })], ['12345', null, '123'])
   assert.deepEqual([await text('folder', {}), await text('none.md', {})], [null, null])
   const project = async (size: number) => (await readMachine(host({ files: { 'repo/.claude/model-router.json': '{"schema":1}'.padEnd(size) } }).$, nothingSeen(), {})).files.project
-  assert.deepEqual([await project(64 * 1024), await project(64 * 1024 + 1)], [{ schema: 1 }, undefined])
+  assert.deepEqual([await project(64 * 1024), await project(64 * 1024 + 1)], [{ schema: 1 }, null])
   const { $: big } = host({ files: { 'home/.claude/model-router.json': '{"schema":1}'.padEnd(4 * 1024 * 1024 + 1) } })
   assert.deepEqual((await readMachine(big, nothingSeen(), {})).files.user, null, 'one that is there and can\'t be read')
 })

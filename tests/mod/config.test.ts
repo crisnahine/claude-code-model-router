@@ -104,7 +104,7 @@ test('what a file has wrong is dropped and named, and the rest of it holds', () 
   for (const file of [null, [], 'x', 5]) {
     const { registry, problems } = build(shipped, file, file)
     assert.deepEqual(plain(registry.data.levels), shipped.levels)
-    assert.deepEqual(problems, ['your', "the project's"].map(whose => `${whose} model-router.json can't be read as a JSON object, so none of it is used`))
+    assert.deepEqual(problems, [['your', '4 MiB'], ["the project's", '64 KiB']].map(([whose, most]) => `${whose} model-router.json can't be read as a JSON object of at most ${most}, so none of it is used`))
   }
 })
 

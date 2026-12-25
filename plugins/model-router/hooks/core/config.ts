@@ -45,7 +45,7 @@ type Shipped = {
 function clean(file: unknown, source: string, problems: string[], project = false): Clean {
   const out: Clean = { models: new Map(), levels: new Map(), agents: new Map() }
   const override = dict(file)
-  if (!isDict(file)) problems.push(`${source} can't be read as a JSON object, so none of it is used`)
+  if (!isDict(file)) problems.push(`${source} can't be read as a JSON object of at most ${project ? '64 KiB' : '4 MiB'}, so none of it is used`)
   const bad = (where: string, why: string): void => void problems.push(`${source}: ${where} ${why}, dropped`)
   /** Notes each key nothing reads, as a misspelt one is. A newer release may know it, and `$comment` and its like are for people. */
   const known = (at: string, spec: Dict, keys: string): void => {

@@ -138,6 +138,7 @@ Where an agent changed code that no check has covered, Claude is asked for one b
 - The pane shows an agent that the router stopped as stopped, on the model it ran on. The line that an agent switched models names only models it ran on.
 - `/model-router usage` and the pane count an agent's work once where a message wakes it after a changed option or many agents later. A workflow's agent at work during that change keeps its tokens in the usage.
 - `/model-router usage` says so where its record is damaged or can't be read, with `--json` under `error`. It said "No activity recorded".
+- `/model-router models` names a project's `model-router.json` that is over 64 KiB or can't be read. It was left out without a word.
 - Before a session's first request, `policy` and `explain` go by the model and the effort in an agent's file. What nothing tells yet is `not known yet` in the policy, and `null` in `explain --json`. Where mods are blocked, `/model-router:route` then names only a model that is the same in any session.
 - A model in your own `model-router.json` can't have a word for its name that is no model's, such as `none` or `opusplan`. `/model-router models` names one that is left out for it.
 - `/model-router` shows the effort that Claude Code really takes from `modelSettings`, where a version's own entry goes before its alias.
