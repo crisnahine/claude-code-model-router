@@ -48,7 +48,7 @@ The plugin opens no network connection of its own. The guide and its notes go to
 
 ## What if my organization blocks mods?
 
-A mod is plugin code that runs inside Claude Code. Without it the plugin works through settings hooks, commands that Claude Code runs at set moments, and these need Node.js 18 or later. The guide, redos and the check still work, and your limits hold as an agent starts. One that runs outside them all the same is stopped at its next tool call. The pane, the status line and `/model-router` are gone. Without Node.js only your limits hold ([the full comparison](GUIDE.md#where-mods-are-blocked)).
+A mod is plugin code that runs inside Claude Code. Without it the plugin works through settings hooks, commands that Claude Code runs at set moments, and these need Node.js 18 or later. The guide, redos and the check still work, and your limits hold as an agent starts. One that runs outside them all the same is stopped at its next tool call. The pane, the status line and `/model-router` are gone. Without Node.js only your limits hold ([the full comparison](GUIDE.md#where-mods-are-blocked)). Where your organization blocks plugin hooks too, nothing of the plugin runs and no limit holds. Nobody tells you then, but `/plugin` shows it with `mod off`.
 
 ## What happens on an older Claude Code?
 

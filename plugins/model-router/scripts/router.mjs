@@ -3983,7 +3983,7 @@ function hasPassed(check, read3) {
 
 // classic/machine.ts
 import { execFile } from "node:child_process";
-import { readdir, readFile, realpath, stat } from "node:fs/promises";
+import { access, constants, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { basename, dirname, join, resolve as resolve2 } from "node:path";
 
@@ -4058,11 +4058,13 @@ var RUN_MS = 2e3;
 var DAY_MS = 864e5;
 var COUNTS2 = /availableModels|deniedModels|modelOverrides|modelSettings|EffortLevel|fallbackModel|CLAUDE_CODE_|ANTHROPIC_|policyHelper/;
 var CONTROLS = ["managedSourcesBehavior", "wslInheritsWindowsSettings"];
-var isMissing = (error) => ["ENOENT", "ENOTDIR"].includes(error.code ?? "");
+var isOf = (codes) => (error) => codes.includes(error.code ?? "");
+var isMissing = isOf(["ENOENT", "ENOTDIR"]);
+var isDenied = isOf(["EACCES", "EPERM"]);
 var real = (path) => realpath(path).catch(() => resolve2(path));
 var fromHome = (path, home) => path.replace(/^~(?=[\\/]|$)/, home);
 var managedFolder = (platform) => platform === "darwin" ? "/Library/Application Support/ClaudeCode" : platform === "win32" ? "C:\\Program Files\\ClaudeCode" : "/etc/claude-code";
-var printed = (program, args) => new Promise((done) => execFile(program, args, { timeout: RUN_MS, maxBuffer: 8 * SETTINGS_MAX, windowsHide: true }, (error, out) => done(error ? null : out)));
+var printed = (program, args) => new Promise((done) => execFile(program, args, { cwd: dirname(process.execPath), timeout: RUN_MS, maxBuffer: 8 * SETTINGS_MAX, windowsHide: true }, (error, out) => done(error ? null : out)));
 async function textOf(path, max = SETTINGS_MAX) {
   try {
     const found = await stat(path);
@@ -4077,7 +4079,7 @@ async function textOf(path, max = SETTINGS_MAX) {
 }
 var isTaken = ({ availableModels: list = [] }) => Array.isArray(list) && list.every((one) => typeof one === "string");
 async function settingsIn(path, strict = false) {
-  const text2 = await textOf(path).catch(() => void 0);
+  const text2 = await textOf(path).catch((error) => strict && isDenied(error) ? null : void 0);
   if (text2 === void 0) return null;
   if (!text2?.trim()) return {};
   try {
@@ -4101,7 +4103,7 @@ var listed3 = (one) => {
 };
 async function managedFiles({ managed }) {
   const folder = join(managed, "managed-settings.d");
-  const names = await readdir(folder).catch((error) => isMissing(error) ? [] : null);
+  const names = await readdir(folder).catch((error) => isMissing(error) || isDenied(error) ? [] : null);
   if (!names) return null;
   const parts = names.filter((name) => name.endsWith(".json") && !name.startsWith(".")).sort().map((name) => join(folder, name));
   return together(await Promise.all([join(managed, "managed-settings.json"), ...parts].map((path) => settingsIn(path, true).then(listed3))));
@@ -4110,18 +4112,28 @@ async function profile({ platform }) {
   if (platform !== "darwin") return {};
   const top = "/Library/Managed Preferences";
   const files = await Promise.all([top, join(top, userInfo().username)].map((folder) => join(folder, "com.anthropic.claudecode.plist")).map(async (path) => {
-    if (!await stat(path).catch(() => null)) return {};
+    if (!await access(path, constants.R_OK).then(() => true, () => false)) return {};
     const found = parsedStrictly(await printed("/usr/bin/plutil", ["-convert", "json", "-o", "-", path]));
     const nested = typeof found?.Settings === "string" ? parsedStrictly(found.Settings) : found?.Settings;
     return found && nested !== null ? isDict(nested) ? merged(found, nested) : found : null;
   }));
   return together(files);
 }
+var keyOf = (hive) => `${hive}\\SOFTWARE\\Policies\\ClaudeCode`;
 async function registry({ platform }, hive) {
   if (platform !== "win32") return {};
-  const found = await printed("reg", ["query", `${hive}\\SOFTWARE\\Policies\\ClaudeCode`, "/v", "Settings", "/reg:64"]);
-  if (found === null) return {};
-  return parsedStrictly(/^\s*Settings\s+REG_(?:EXPAND_)?SZ\s+(.*)$/m.exec(found)?.[1] ?? null);
+  const ask = ["query", keyOf(hive), "/v", "Settings", "/reg:64"];
+  const old = await printed("reg", ask);
+  if (old === null) return {};
+  const found = await printed("cmd", ["/d", "/c", `chcp 65001 >nul & reg ${ask.join(" ")}`]) ?? old;
+  return parsedStrictly(/^\s*Settings\s+REG_(?:EXPAND_)?SZ\s+([^]*)$/m.exec(found)?.[1] ?? null);
+}
+async function ownRegistry(host2) {
+  const own2 = await registry(host2, "HKCU") ?? {};
+  if (!Object.keys(own2).length) return own2;
+  const key = keyOf("HKLM");
+  const [opened, above2] = await Promise.all([key, key.replace(/\\ClaudeCode$/, "")].map((one) => printed("reg", ["query", one, "/reg:64"])));
+  return opened === null && /\\ClaudeCode\s*$/m.test(above2 ?? "") ? {} : listed3(own2);
 }
 function parsedStrictly(text2) {
   try {
@@ -4147,8 +4159,7 @@ async function policyOf(host2, config) {
   const sets = (one) => Object.keys(one).some((key) => !CONTROLS.includes(key));
   const own2 = ranked.filter(sets);
   const decides = [server, ...ranked].find((one) => sets(one) || "managedSourcesBehavior" in one);
-  const below2 = own2.length ? composed(own2, decides?.managedSourcesBehavior === "merge") : listed3(await registry(host2, "HKCU"));
-  if (!below2) return null;
+  const below2 = own2.length ? composed(own2, decides?.managedSourcesBehavior === "merge") : await ownRegistry(host2);
   return sets(server) ? composed([server, below2], true) : below2;
 }
 function composed(own2, isMerged) {
@@ -4574,12 +4585,12 @@ function leafIn(text2, stem) {
   return !name || NO_VALUE.test(name.value) && !name.below.length ? stem : isText(name) ? textOf2(name) ?? void 0 : void 0;
 }
 var loose = (name) => name.normalize("NFKC").toLowerCase().replace(/[\p{White_Space}\p{Pd}_]/gu, "");
-var isOf = (file, leaf, isPlugin = false) => isPlugin ? file.name === leaf || file.stem === leaf : !file.isSkipped && (file.name === leaf || !!file.may?.(leaf));
+var isOf2 = (file, leaf, isPlugin = false) => isPlugin ? file.name === leaf || file.stem === leaf : !file.isSkipped && (file.name === leaf || !!file.may?.(leaf));
 function definitionAmong(agent, offer, folders) {
   const source = SOURCES[offer.source] ?? "user";
   const leaf = agent.split(":").at(-1);
   if (source === "builtin") return { source, name: agent, model: null, effort: null };
-  const named3 = folders.map((files) => files.filter((file) => isOf(file, leaf, source === "plugin")));
+  const named3 = folders.map((files) => files.filter((file) => isOf2(file, leaf, source === "plugin")));
   const plain3 = (text2) => text2.replaceAll("\\n", "\n").trim();
   const offered2 = offer.description === null ? null : plain3(offer.description);
   const last = (files) => files.some(({ isSure }) => isSure || source === "plugin");

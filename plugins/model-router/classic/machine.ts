@@ -1,7 +1,7 @@
 // What the router needs to know of this machine, read from the files and the variables a settings hook has: Claude Code's settings
 // sources, the options, the override files. What can't be read is left out, which `worldOf` takes as unread.
 import { execFile } from 'node:child_process'
-import { readdir, readFile, realpath, stat } from 'node:fs/promises'
+import { access, constants, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { userInfo } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { isEffort, lowest } from '../hooks/core/levels'
@@ -35,7 +35,10 @@ const DAY_MS = 86_400_000
 const COUNTS = /availableModels|deniedModels|modelOverrides|modelSettings|EffortLevel|fallbackModel|CLAUDE_CODE_|ANTHROPIC_|policyHelper/
 const CONTROLS = ['managedSourcesBehavior', 'wslInheritsWindowsSettings'] // a source that holds only these sets nothing
 
-export const isMissing = (error: unknown): boolean => ['ENOENT', 'ENOTDIR'].includes((error as { code?: string }).code ?? '')
+const isOf = (codes: readonly string[]) => (error: unknown): boolean => codes.includes((error as { code?: string }).code ?? '')
+export const isMissing = isOf(['ENOENT', 'ENOTDIR'])
+/** Whether the system keeps this person out. Claude Code then goes on as if the managed file weren't there (managed-settings.md). */
+const isDenied = isOf(['EACCES', 'EPERM'])
 export const real = (path: string): Promise<string> => realpath(path).catch(() => resolve(path))
 
 /** A path as Claude Code reads one that may start from the home folder. */
@@ -45,9 +48,9 @@ export const fromHome = (path: string, home: string): string => path.replace(/^~
 export const managedFolder = (platform: string): string =>
   platform === 'darwin' ? '/Library/Application Support/ClaudeCode' : platform === 'win32' ? 'C:\\Program Files\\ClaudeCode' : '/etc/claude-code'
 
-/** What a program prints, or null where it can't run or fails. */
+/** What a program prints, or null where it can't run or fails. Windows looks for one in the folder it starts in first, so that is no project's. */
 export const printed = (program: string, args: readonly string[]): Promise<string | null> => new Promise(done =>
-  execFile(program, args, { timeout: RUN_MS, maxBuffer: 8 * SETTINGS_MAX, windowsHide: true }, (error, out) => done(error ? null : out)))
+  execFile(program, args, { cwd: dirname(process.execPath), timeout: RUN_MS, maxBuffer: 8 * SETTINGS_MAX, windowsHide: true }, (error, out) => done(error ? null : out)))
 
 /** A file's text, null for one that isn't there or is over `max`. Throws for one that can't be read. */
 export async function textOf(path: string, max = SETTINGS_MAX): Promise<string | null> {
@@ -70,7 +73,7 @@ const isTaken = ({ availableModels: list = [] }: Dict): boolean => Array.isArray
 /** One settings file: {} for one that isn't there, null for one that can't be read. Claude Code ignores a user's or a project's file
  *  that isn't JSON or whose list of models is wrong, and a managed one (`strict`) counts as unread where it isn't JSON. */
 async function settingsIn(path: string, strict = false): Promise<Dict | null> {
-  const text = await textOf(path).catch(() => undefined)
+  const text = await textOf(path).catch((error: unknown) => (strict && isDenied(error) ? null : undefined))
   if (text === undefined) return null
   if (!text?.trim()) return {}
   try {
@@ -102,7 +105,7 @@ const listed = (one: Dict | null): Dict | null => {
 
 async function managedFiles({ managed }: Host): Promise<Dict | null> {
   const folder = join(managed, 'managed-settings.d')
-  const names = await readdir(folder).catch(error => (isMissing(error) ? [] : null))
+  const names = await readdir(folder).catch(error => (isMissing(error) || isDenied(error) ? [] : null))
   if (!names) return null
   const parts = names.filter(name => name.endsWith('.json') && !name.startsWith('.')).sort().map(name => join(folder, name))
   return together(await Promise.all([join(managed, 'managed-settings.json'), ...parts].map(path => settingsIn(path, true).then(listed))))
@@ -114,7 +117,7 @@ async function profile({ platform }: Host): Promise<Dict | null> {
   if (platform !== 'darwin') return {}
   const top = '/Library/Managed Preferences'
   const files = await Promise.all([top, join(top, userInfo().username)].map(folder => join(folder, 'com.anthropic.claudecode.plist')).map(async path => {
-    if (!await stat(path).catch(() => null)) return {}
+    if (!await access(path, constants.R_OK).then(() => true, () => false)) return {}
     const found = parsedStrictly(await printed('/usr/bin/plutil', ['-convert', 'json', '-o', '-', path]))
     const nested = typeof found?.Settings === 'string' ? parsedStrictly(found.Settings) : found?.Settings
     return found && nested !== null ? (isDict(nested) ? merged(found, nested) as Dict : found) : null
@@ -122,12 +125,27 @@ async function profile({ platform }: Host): Promise<Dict | null> {
   return together(files)
 }
 
-/** The value Windows keeps the policy under, in one of its two hives. */
+const keyOf = (hive: 'HKLM' | 'HKCU'): string => `${hive}\\SOFTWARE\\Policies\\ClaudeCode`
+
+/** The value Windows keeps the policy under, in one of its two hives. `reg` writes in the console's old code page, which holds few letters, so one
+ *  that is there is read again as UTF-8, in a console of its own. */
 async function registry({ platform }: Host, hive: 'HKLM' | 'HKCU'): Promise<Dict | null> {
   if (platform !== 'win32') return {}
-  const found = await printed('reg', ['query', `${hive}\\SOFTWARE\\Policies\\ClaudeCode`, '/v', 'Settings', '/reg:64'])
-  if (found === null) return {} // the key isn't there
-  return parsedStrictly(/^\s*Settings\s+REG_(?:EXPAND_)?SZ\s+(.*)$/m.exec(found)?.[1] ?? null)
+  const ask = ['query', keyOf(hive), '/v', 'Settings', '/reg:64']
+  const old = await printed('reg', ask)
+  if (old === null) return {} // the key isn't there, or this person may not read it
+  const found = await printed('cmd', ['/d', '/c', `chcp 65001 >nul & reg ${ask.join(' ')}`]) ?? old
+  return parsedStrictly(/^\s*Settings\s+REG_(?:EXPAND_)?SZ\s+([^]*)$/m.exec(found)?.[1] ?? null)
+}
+
+/** The person's own hive. Claude Code takes one that holds no settings for none (measured on 2.1.358). It passes over any where Windows keeps the
+ *  person out of the machine's, which is there then and doesn't open (managed-settings.md). */
+async function ownRegistry(host: Host): Promise<Dict> {
+  const own = await registry(host, 'HKCU') ?? {}
+  if (!Object.keys(own).length) return own
+  const key = keyOf('HKLM')
+  const [opened, above] = await Promise.all([key, key.replace(/\\ClaudeCode$/, '')].map(one => printed('reg', ['query', one, '/reg:64'])))
+  return opened === null && /\\ClaudeCode\s*$/m.test(above ?? '') ? {} : listed(own)!
 }
 
 function parsedStrictly(text: string | null): Dict | null {
@@ -161,8 +179,7 @@ async function policyOf(host: Host, config: string): Promise<Dict | null> {
   const sets = (one: Dict): boolean => Object.keys(one).some(key => !CONTROLS.includes(key))
   const own = ranked.filter(sets)
   const decides = [server, ...ranked].find(one => sets(one) || 'managedSourcesBehavior' in one)
-  const below = own.length ? composed(own, decides?.managedSourcesBehavior === 'merge') : listed(await registry(host, 'HKCU'))
-  if (!below) return null
+  const below = own.length ? composed(own, decides?.managedSourcesBehavior === 'merge') : await ownRegistry(host)
   // A server's settings go alone, but Claude Code skips them with a provider or an address of the person's own, which nothing here tells for
   // sure. A list too many costs a cheaper model; one too few lets an agent past a limit.
   return sets(server) ? composed([server, below], true) : below

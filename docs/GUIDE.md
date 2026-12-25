@@ -582,7 +582,7 @@ Write a list of versions in the IDs your provider uses. On Amazon Bedrock they c
 
 In your own settings an override can lead on to another one. Claude Code follows two of them for an alias and one for an ID, and your limits go by where that ends.
 
-An organization can also stop the plugin's code from running. `allowManagedModsOnly` blocks its mod, and [Where mods are blocked](#where-mods-are-blocked) says what runs then. A managed `disableAllHooks` stops its settings hooks as well, and so does `allowManagedHooksOnly` where managed settings don't turn the plugin on themselves. Then nothing routes and no limit holds.
+An organization can also stop the plugin's code from running. `allowManagedModsOnly`, an option of Claude Code's built-in guard under `pluginConfigs`, blocks its mod. [Where mods are blocked](#where-mods-are-blocked) says what runs then. A managed `disableAllHooks` stops its settings hooks as well, and so does `allowManagedHooksOnly` where managed settings don't turn the plugin on themselves. Then nothing routes, no limit holds, and nobody tells you. `claude plugin list` still says `enabled`, but `/plugin` shows `mod off` and gives the reason under its Errors tab.
 
 ### A project's model settings under a limit
 
@@ -594,7 +594,7 @@ Nothing tells the router which versions your Claude Code knows, and one that it 
 
 ## Where mods are blocked
 
-Model Router runs as a mod, which is plugin code inside Claude Code. An organization can allow only its own mods, with `allowManagedModsOnly`. The plugin then works from settings hooks, which need Node.js 18 or later on your `PATH`. An administrator can also [install Model Router as the organization's own mod](https://code.claude.com/docs/en/plugins/mods/admin#install-your-organizations-mods).
+Model Router runs as a mod, which is plugin code inside Claude Code. An organization can allow only its own mods, with `allowManagedModsOnly` in managed settings. That is an option of Claude Code's built-in guard and stands under `pluginConfigs`, since it does nothing as a key of its own ([where it goes](https://code.claude.com/docs/en/plugins/mods/admin#stop-user-installed-mods-from-loading)). The plugin then works from settings hooks, which need Node.js 18 or later on your `PATH`. An administrator can also [install Model Router as the organization's own mod](https://code.claude.com/docs/en/plugins/mods/admin#install-your-organizations-mods).
 
 | | Mod | Settings hooks with Node.js | Shell guard, without Node.js |
 | :- | :- | :- | :- |

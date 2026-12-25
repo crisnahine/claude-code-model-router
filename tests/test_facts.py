@@ -31,7 +31,7 @@ class Pages(unittest.TestCase):
             self.assertGreater(len(marked), 15, page)
             for line in marked:
                 with self.subTest(page=page, line=line[:90]):
-                    self.assertTrue("by hand" in line or "by that case of" in line or set(re.findall(NAMED, line)) & set(facts.CASES)
+                    self.assertTrue("by hand" in line or "on GitHub's machines" in line or "by that case of" in line or set(re.findall(NAMED, line)) & set(facts.CASES)
                                     or re.findall(r"facts\.py ([\w-]+)`", line))
             named = re.findall(r"[Cc]ases? `([\w-]+)`", text) + re.findall(r"facts\.py ([\w-]+)`", text) + re.findall(r"\(`([a-z]+(?:-[a-z]+)+)`\) \|", text)
             self.assertEqual([name for name in named if name not in facts.CASES], [], page)

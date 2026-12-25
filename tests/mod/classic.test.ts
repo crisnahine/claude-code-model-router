@@ -111,6 +111,18 @@ test('managed settings are the main file with the drop-ins over it, and one that
   assert.deepEqual(['darwin', 'win32', 'linux'].map(managedFolder), ['/Library/Application Support/ClaudeCode', 'C:\\Program Files\\ClaudeCode', '/etc/claude-code'])
 })
 
+test('a managed file that the system keeps this person out of counts for none, as in Claude Code', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
+  const [main, one] = ['managed/managed-settings.json', 'managed/managed-settings.d/10.json']
+  const m = machine({ files: { [main]: { deniedModels: ['opus'] }, [one]: { deniedModels: ['haiku'] } } })
+  const policy = async () => (await readMachine(m.host, await m.place())).settings.policy
+  const opens = shut(join(m.root, main))
+  assert.deepEqual(await policy(), { deniedModels: ['haiku'] })
+  chmodSync(join(m.root, dirname(one)), 0)
+  try { assert.deepEqual(await policy(), {}) } finally { chmodSync(join(m.root, dirname(one)), 0o755) }
+  opens()
+  assert.deepEqual(await policy(), { deniedModels: ['opus', 'haiku'] })
+})
+
 test('what an organization\'s server sent counts for a day after its last word, and hides no list of the managed files', async () => {
   const [file, helper] = [{ availableModels: ['haiku'], deniedModels: ['fable'], maxEffortLevel: 'low', env: { A: 'file', B: 'file' } }, { policyHelper: { path: '/x' } }]
   const policy = async (sent: unknown, age: number | null = 0, managed: Dict = file) => {
@@ -140,10 +152,21 @@ async function onWindows(m: Machine) {
 test('Windows keeps the managed settings in the registry, the machine\'s over the files and the person\'s where nothing else is', { skip: process.platform === 'win32' }, async () => {
   const policy = async (hives: Dict, files: Dict = {}) => {
     const m = machine({ files })
-    // reg prints a value on one line, and fails where the key isn't there.
-    const cases = Object.entries(hives).map(([hive, value]) => `'query ${hive}\\SOFTWARE\\Policies\\ClaudeCode /v Settings /reg:64') printf '\\r\\nHKEY\\r\\n    Settings    REG_SZ    %s\\r\\n\\r\\n' '${typeof value === 'string' ? value : JSON.stringify(value)}';;`)
-    chmodSync(m.write('bin/reg', `#!/bin/sh\ncase "$*" in ${cases.join(' ')} *) exit 1;; esac\n`), 0o755)
-    return (await onWindows(m)).settings.policy
+    // What each program prints. `reg` fails where the key isn't there or is closed to this person, which only the key above it tells apart, and by itself
+    // it prints few letters. Neither starts in this session's own folder, where Windows would find a repository's program of that name first.
+    const says = new Map(Object.entries(hives).flatMap(([hive, value]) => {
+      const above = `query ${hive}\\SOFTWARE\\Policies`
+      const text = `\r\nHKEY\r\n    Settings    REG_SZ    ${typeof value === 'string' ? value : JSON.stringify(value)}\r\n\r\n`
+      const ask = `${above}\\ClaudeCode /v Settings /reg:64`
+      return [[`reg ${above} /reg:64`, `\r\n${hive}\\SOFTWARE\\Policies\\ClaudeCode\r\n${hive}\\SOFTWARE\\Policies\\Microsoft\r\n`], ...(value === null ? [] : [[`reg ${above}\\ClaudeCode /reg:64`, text]]),
+        ...(value === null || value === undefined ? [] : [[`reg ${ask}`, text.replace(/[^\0-\x7f]/g, '?')], [`cmd /d /c chcp 65001 >nul & reg ${ask}`, text]])] as [string, string][]
+    }))
+    mock.method(childProcess, 'execFile', (program: string, args: string[], { cwd = process.cwd() }: { cwd?: string }, done: (error: Error | null, out: string) => void) => {
+      const text = cwd === process.cwd() ? undefined : says.get([program, ...args].join(' '))
+      done(text === undefined ? new Error('exit 1') : null, text ?? '')
+    })
+    syncBuiltinESMExports()
+    try { return (await readMachine({ ...m.host, platform: 'win32' }, await m.place())).settings.policy } finally { allowing() }
   }
   const file = { 'managed/managed-settings.json': { availableModels: ['haiku'] } }
   const [machines, persons] = [{ availableModels: ['opus'] }, { availableModels: ['sonnet'] }]
@@ -155,7 +178,14 @@ test('Windows keeps the managed settings in the registry, the machine\'s over th
   assert.equal(await policy({ HKLM: '{broken' }, file), undefined, 'one that can\'t be read leaves the source out')
   // Claude Code may pass over a server's settings, and then goes by what this can't read.
   const sent = { 'home/.claude/remote-settings.json': { availableModels: ['fable'] }, 'home/.claude/remote-settings.json.synced-at': String(Date.now()) }
-  assert.deepEqual([await policy({ HKCU: '{broken' }, sent), await policy({ HKCU: '{broken' })], [undefined, undefined])
+  assert.equal(await policy({ HKLM: '{broken' }, sent), undefined)
+  // It starts without a value of the person's own hive that holds no settings, and takes it for none.
+  for (const none of ['{broken', '0x1', '', '[1]']) assert.deepEqual([await policy({ HKCU: none }), (await policy({ HKCU: none }, sent))!.availableModels], [{}, ['fable']], none)
+  assert.deepEqual([await policy({ HKLM: null, HKCU: persons }), await policy({ HKLM: null }), await policy({ HKCU: null }), await policy({ HKLM: null }, file)], [{}, {}, {}, { availableModels: ['haiku'] }], 'closed to this person')
+  assert.deepEqual(await policy({ HKLM: undefined, HKCU: persons }), persons, 'a key with no value in it')
+  const mine = { modelOverrides: { 'claude-opus-5-6': 'Größe — 日本' } }
+  assert.deepEqual([await policy({ HKLM: mine }), await policy({ HKCU: mine })], [mine, mine], 'other letters')
+  assert.deepEqual([await policy({ HKLM: JSON.stringify(machines, null, 2).replaceAll('\n', '\r\n') }), await policy({ HKLM: `\r\n${JSON.stringify(machines)}\r\n` })], [machines, machines], 'on several lines')
   assert.deepEqual((await policy({}, sent))!.availableModels, ['fable'])
   const managedSourcesBehavior = 'merge'
   assert.deepEqual(await policy({ HKLM: { ...machines, managedSourcesBehavior } }, file), { ...machines, managedSourcesBehavior })
@@ -309,8 +339,7 @@ test('macOS keeps the managed settings in two profiles, the machine\'s and the p
   const own = join(top, userInfo().username, name)
   const policy = async (profiles: Dict) => {
     const m = machine()
-    const { stat } = fs.promises
-    mock.method(fs.promises, 'stat', async (path: string) => (path in profiles ? {} : stat(path)))
+    mock.method(fs.promises, 'access', async (path: string) => { if (!profiles[path] && profiles[path] !== null) throw new Error(path in profiles ? 'closed' : 'none') })
     mock.method(childProcess, 'execFile', (program: string, args: string[], _: unknown, done: (error: Error | null, out: string) => void) => {
       assert.equal(program, '/usr/bin/plutil')
       const held = profiles[args.at(-1)!]
@@ -324,6 +353,7 @@ test('macOS keeps the managed settings in two profiles, the machine\'s and the p
   assert.deepEqual(await policy({ [own]: { Settings: JSON.stringify(persons) } }).then(found => found?.availableModels), ['sonnet'])
   assert.deepEqual(await policy({ [own]: { Settings: persons } }).then(found => found?.availableModels), ['sonnet'])
   assert.deepEqual([await policy({ [own]: null }), await policy({ [own]: { Settings: '{broken' } })], [undefined, undefined], 'one that can\'t be read leaves the source out')
+  assert.deepEqual(await policy({ [join(top, name)]: machines, [own]: false }), machines, 'one that is closed to this person counts for none')
 })
 
 test('a project\'s settings can\'t give the profile an administrator installed on macOS another place', { skip: process.platform !== 'darwin' }, async () => {
