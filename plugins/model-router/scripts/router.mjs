@@ -1849,10 +1849,9 @@ var Setup = class {
       return ends2;
     }
     const lost = isNamed4 && own2 === "opus" ? this.lostOpus() : null;
-    if (lost) {
-      add(ends2, lost, { by: "the unset ANTHROPIC_DEFAULT_OPUS_MODEL" });
-      return ends2;
-    }
+    const isTheirsToo = !!lost && this.theirKeysOf(near).length > 0;
+    if (lost && !(isTheirsToo && lists === this.ownLists())) add(ends2, lost, { by: "the unset ANTHROPIC_DEFAULT_OPUS_MODEL" });
+    if (lost && !isTheirsToo) return ends2;
     if (isLimited2 && isAliasOnly) {
       const [by, isOwn2] = [this.unrankable().get(bare(near)), lists === this.ownLists()];
       const isGiven = [...lists.keysOf(near), ...isOwn2 ? [] : this.theirKeysOf(near)].some((key) => reg.family(key) === own2);
@@ -1994,12 +1993,12 @@ var Setup = class {
     return strict.find((family) => past(reg, family, cap)) ?? strict.find((family) => reg.stronger(floor, family)) ?? reg.strongest(all);
   }
   /** The families a named `opus` may run as where it runs the conversation's own model: on a cloud provider, with no pin for it, where Claude Code
-   *  can't tell that model's family (sub-agents.md, Which version a model alias selects). An entry of modelOverrides that gives its name tells it,
-   *  a project's too (measured on 2.1.358). The mod sends an ID or holds the request, so this counts on the settings hooks' path alone, and under a limit. */
+   *  can't tell that model's family (sub-agents.md, Which version a model alias selects). An entry of modelOverrides that gives its name tells it.
+   *  A project's may, but not in a file that Claude Code drops, nor for a version that it doesn't know (measured on 2.1.358). The mod sends an ID or holds the request, so this counts on the settings hooks' path alone, and under a limit. */
   lostOpus() {
     const { reg, near, lists, isLimited: isLimited2, input: { isAliasOnly, isCloud, pins } } = this;
     const isKnown2 = [...pins.values(), ...lists.ids.values()].some((id) => bare(id) === bare(near)) || !!reg.family(near);
-    if (!isAliasOnly || !isLimited2 || !isCloud || !near || pins.has("opus") || isKnown2 || this.theirKeysOf(near).length) return null;
+    if (!isAliasOnly || !isLimited2 || !isCloud || !near || pins.has("opus") || isKnown2) return null;
     const family = this.placed(near, this.isMain());
     return family ? [family] : reg.names;
   }
@@ -6091,7 +6090,7 @@ async function outside2(hook, found, file, starts2 = "starts", where = "") {
   const isHidden = model === void 0 || !isParents && (agent === void 0 || !model && blind(definition));
   if (isHidden || ends2.some(([one]) => one === null)) {
     const isEarly = !isHidden && !setup.input.sessionModel;
-    return `${says} a model that can't be told${isEarly ? " before Claude has answered here once" : ""}, so nothing shows it stays inside your max_tier and min_tier, and it can't run${isEarly ? " yet. Ask Claude for it in words, or send another prompt first" : ""}.${isEarly && shown2 === null ? "" : ` ${change}`}`;
+    return `${says} a model that can't be told${isEarly ? " before Claude has answered here once" : ""}, so nothing shows it stays inside your max_tier and min_tier, and it can't run${isEarly ? " yet. Ask Claude for it in words, or send another prompt first" : ""}.${isEarly && shown2 === null ? "" : ` ${change}`}` + (isHidden || !setup.input.sessionModel || setup.own() !== null ? "" : ` So may session_family in ${OPTIONS}, set to the family of this conversation's model.`);
   }
   const [past2, below2] = [ends2.find(([one]) => cap && reg.stronger(one, cap)), ends2.find(([one]) => floor && reg.stronger(floor, one))];
   if (past2 || below2) {

@@ -438,10 +438,10 @@ export class Setup {
       return ends
     }
     const lost = isNamed && own === 'opus' ? this.lostOpus() : null
-    if (lost) {
-      add(ends, lost, { by: 'the unset ANTHROPIC_DEFAULT_OPUS_MODEL' })
-      return ends
-    }
+    const isTheirsToo = !!lost && this.theirKeysOf(near!).length > 0
+    // A project's entry may tell it. That lets no limit go, so what the person's own settings leave open stays as it was.
+    if (lost && !(isTheirsToo && lists === this.ownLists())) add(ends, lost, { by: 'the unset ANTHROPIC_DEFAULT_OPUS_MODEL' })
+    if (lost && !isTheirsToo) return ends
     // Claude Code may run an alias on its conversation's own model where the family's name stands in that one, whatever a project's settings call so, and does
     // where an entry gives that model for one of the family's (measured on 2.1.358). An alias that the mod puts on a request goes by its usual version there.
     if (isLimited && isAliasOnly) {
@@ -592,12 +592,12 @@ export class Setup {
   }
 
   /** The families a named `opus` may run as where it runs the conversation's own model: on a cloud provider, with no pin for it, where Claude Code
-   *  can't tell that model's family (sub-agents.md, Which version a model alias selects). An entry of modelOverrides that gives its name tells it,
-   *  a project's too (measured on 2.1.358). The mod sends an ID or holds the request, so this counts on the settings hooks' path alone, and under a limit. */
+   *  can't tell that model's family (sub-agents.md, Which version a model alias selects). An entry of modelOverrides that gives its name tells it.
+   *  A project's may, but not in a file that Claude Code drops, nor for a version that it doesn't know (measured on 2.1.358). The mod sends an ID or holds the request, so this counts on the settings hooks' path alone, and under a limit. */
   private lostOpus(): readonly string[] | null {
     const { reg, near, lists, isLimited, input: { isAliasOnly, isCloud, pins } } = this
     const isKnown = [...pins.values(), ...lists.ids.values()].some(id => bare(id) === bare(near)) || !!reg.family(near)
-    if (!isAliasOnly || !isLimited || !isCloud || !near || pins.has('opus') || isKnown || this.theirKeysOf(near).length) return null
+    if (!isAliasOnly || !isLimited || !isCloud || !near || pins.has('opus') || isKnown) return null
     const family = this.placed(near, this.isMain())
     return family ? [family] : reg.names
   }

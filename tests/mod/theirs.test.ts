@@ -251,15 +251,24 @@ const FAULTS: Fault[] = [
   // On a cloud `opus` with no variable of its own runs the session's model where Claude Code can't tell that one's family. An entry that gives its name tells
   // it, whoever wrote that (measured on 2.1.358).
   ...(['project', 'user'] as const).flatMap(whose => ['foundry', 'bedrock'].flatMap((provider): Fault[] => {
+    // A project's alone makes nothing sure: Claude Code may drop its file for a wrong value, and passes over a version that it doesn't know. There `session_family` tells it.
+    const [family, isOwn] = [{ session_family: 'sonnet' }, whose === 'user']
     const at = (limits: Dict, more: Dict = {}): Machine => ({ provider, session: 'mid-prod', limits, [whose]: { modelOverrides: { 'claude-sonnet-5-6': 'mid-prod' } }, ...more })
-    const [of, low] = [`a session on a name that an entry of the ${whose}'s gives, ${provider}`, whose === 'user' ? /^sonnet$/ : /^opus$/] // Sonnet is that name, which only the person can place
+    const [of, low] = [`a session on a name that an entry of the ${whose}'s gives, ${provider}`, isOwn ? /^sonnet$/ : REFUSED] // Sonnet is that name, which only the person can place
+    const [opus, starts] = isOwn ? [/^opus$/, /^starts$/] : [/^haiku$/, /^refused: .* So may session_family in .*, set to the family of this conversation's model\.$/]
     return [
       { of: `${of}, max_tier at sonnet`, at: at({ max_tier: 'sonnet', session_family: 'sonnet' }), call: { sonnet: /^(haiku|sonnet)$/, fable: /^(haiku|sonnet)$/, opus: /^(haiku|sonnet)$/ }, skill: { opus: REFUSED }, path: 'hooks' },
-      { of: `${of}, max_tier at opus`, at: at({ max_tier: 'opus' }), call: { opus: /^opus$/, fable: /^opus$/ }, skill: { opus: /^starts$/ }, path: 'hooks' },
-      { of: `${of}, min_tier at sonnet`, at: at({ min_tier: 'sonnet' }), call: { opus: /^opus$/, haiku: low }, skill: { opus: /^starts$/ }, path: 'hooks' },
+      { of: `${of}, max_tier at opus`, at: at({ max_tier: 'opus' }), call: { opus, fable: opus }, skill: { opus: starts }, path: 'hooks' },
+      { of: `${of}, max_tier at opus, with session_family`, at: at({ max_tier: 'opus', ...family }), call: { opus: /^opus$/, fable: /^opus$/ }, skill: { opus: /^starts$/ }, path: 'hooks' },
+      { of: `${of}, min_tier at sonnet`, at: at({ min_tier: 'sonnet' }), call: { opus: isOwn ? /^opus$/ : REFUSED, haiku: low }, skill: { opus: starts }, path: 'hooks' },
+      { of: `${of}, both at opus`, at: at({ min_tier: 'opus', max_tier: 'opus' }), call: everywhere(isOwn ? /^opus$/ : REFUSED), path: 'hooks' }, // nor does it let min_tier go
+      { of: `${of}, min_tier at sonnet, with session_family`, at: at({ min_tier: 'sonnet', ...family }), call: { opus: /^opus$/ }, skill: { opus: /^starts$/ }, path: 'hooks' },
       { of: `${of}, opusplan in an agent's file`, at: at({ min_tier: 'sonnet' }, { file: 'opusplan' }), call: { 'as it is': low }, path: 'hooks' },
     ]
   })),
+  ...[{}, { permissions: { allow: 5 } }].flatMap(more => ['claude-fable-9-9', 'claude-fable-5-2'].flatMap(key => [{}, { session_family: 'fable' }].map((family): Fault => ({ of: `a session on a name that a project gives for ${key}, in a file ${'permissions' in more ? 'with a wrong value' : 'with none'}, ${JSON.stringify(family)}`,
+    at: { provider: 'foundry', session: 'big-prod', limits: { max_tier: 'opus', ...family }, project: { modelOverrides: { [key]: 'big-prod' }, ...more } }, call: { opus: /^(haiku|sonnet)$/ }, skill: { opus: 'session_family' in family ? /^refused: (?!.*session_family)/ : REFUSED }, path: 'hooks' })))),
+  { of: 'a session on a name that nothing gives, with session_family', at: { provider: 'foundry', session: 'mid-prod', limits: { max_tier: 'sonnet', session_family: 'sonnet' } }, call: { opus: /^opus$/ }, skill: { opus: REFUSED }, path: 'hooks' },
   { of: 'a session on a name that nothing gives', at: { provider: 'foundry', session: 'mid-prod', limits: { max_tier: 'opus' } }, call: { opus: /^(haiku|sonnet)$/, fable: /^(haiku|sonnet)$/ }, skill: { opus: REFUSED }, path: 'hooks' },
   // Their entry of modelOverrides opens the model alone, by the name they list. Where a project's gives that key something else, nothing opens it.
   ...[{}, { env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'my-haiku' }, availableModels: ['fable', 'claude-haiku-5-5'] }].flatMap(more => ['bedrock', 'foundry', 'anthropic'].slice(0, 'env' in more ? 3 : 2).flatMap((provider): Fault[] => {

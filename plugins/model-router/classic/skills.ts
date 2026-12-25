@@ -356,6 +356,7 @@ async function outside(hook: Hook, found: Look, file: File, starts = 'starts', w
     const isEarly = !isHidden && !setup.input.sessionModel
     return `${says} a model that can't be told${isEarly ? ' before Claude has answered here once' : ''}, so nothing shows it stays inside your `
       + `max_tier and min_tier, and it can't run${isEarly ? ' yet. Ask Claude for it in words, or send another prompt first' : ''}.${isEarly && shown === null ? '' : ` ${change}`}`
+      + (isHidden || !setup.input.sessionModel || setup.own() !== null ? '' : ` So may session_family in ${OPTIONS}, set to the family of this conversation's model.`)
   }
   const [past, below] = [ends.find(([one]) => cap && reg.stronger(one, cap)), ends.find(([one]) => floor && reg.stronger(floor, one))]
   if (past || below) {

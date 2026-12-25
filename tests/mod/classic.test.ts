@@ -3015,7 +3015,10 @@ test('a skill that starts an agent is found wherever Claude Code loads it from, 
   assert.match(await at(bare)('go', null) ?? '', /can't be told/)
   assert.match(await at(bare, { min_tier: 'sonnet' })('go', null) ?? '', /can't be told/)
   assert.match(await at(bare)('by') ?? '', /can't be told/)
-  const hidden = (head: string) => at({ 'repo/.claude/skills/odd/SKILL.md': `---\n${head}---\nGo.\n` })('odd')
+  const hidden = (head: string, ...on: string[]) => at({ 'repo/.claude/skills/odd/SKILL.md': `---\n${head}---\nGo.\n` })('odd', ...on)
+  // `session_family` helps where the session's model has a name that nobody can place, and not where nothing told it yet or the skill's own line can't be read.
+  const tips = [at(bare)('go', 'mid-prod'), at(bare)('go', null), hidden('context: fork\nmodel: !!str opus\n', 'mid-prod')].map(async text => /can't be told.*session_family/.test(await text ?? ''))
+  assert.deepEqual(await Promise.all(tips), [true, false, false])
   assert.equal(await hidden('"context": "fork"\nmodel : haiku\n'), undefined)
   for (const head of ['"context": "fork"\nmodel: "h\\x61iku"\n', 'context: fork\nagent: "\\x64ev"\n', 'context: fork\nmodel: !!str opus\n', `context: fork\ndescription: ${'x'.repeat(30_000)}\nmodel: opus\n`]) assert.match(await hidden(head) ?? '', /can't be told/, head.slice(0, 40))
   // A typed command tells no model: the session's start and a switch do.
@@ -3614,7 +3617,7 @@ test('the model a skill\'s agent runs on is told as Claude Code picks it', async
     assert.deepEqual([await why({ head: `agent: ${agent}\n`, session: 'claude-sonnet-5-6', env: { CLAUDE_CODE_SUBAGENT_MODEL: 'opus' } }), await why({ head: `agent: ${agent}\n` })], [null, 'opus above'], agent)
   }
   assert.equal(await why({ head: 'agent: Plan\n', session: 'claude-fable-5-2', max_tier: 'opus' }), 'fable above')
-  assert.match(await why({ head: 'agent: Explore\n', session: 'claude-fable-5-2', max_tier: 'opus' }), /can't be told/)
+  assert.match(await why({ head: 'agent: Explore\n', session: 'claude-fable-5-2', max_tier: 'opus' }), /can't be told(?!.*session_family)/)
   // A skill that says inherit runs on the session's model, whatever its agent's file and even a forced variable name.
   const forced = { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }
   assert.deepEqual([await why({ head: 'model: opus\n', env: forced }), await why({ head: 'model: inherit\n', env: forced }), await why({ head: 'model: Inherit\n', env: { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' } })], [null, 'opus above', 'opus above'])
