@@ -145,7 +145,7 @@ test('the name sent is one the lists permit, and with none the agent stops only 
   assert.equal(goes({ cap: 'haiku', ...listed('opus', 'claude-haiku-5'), marks: { haiku: { ranAs: HAIKU } } }, OPUS), HAIKU, 'one that ran, since no model may have the major version alone as its ID')
   assert.equal(goes({ cap: 'opus', floor: 'opus', ...listed('fable', 'haiku', 'sonnet') }, FABLE), 'sonnet')
   const none = held({ cap: 'sonnet', ...listed('opus') }, { model: OPUS })
-  assert.match((none as { answer: string }).answer, /^Model Router: no model runs at or under max_tier/)
+  assert.match((none as { answer: string }).answer, /^Model Router: no model is sure to run at or under max_tier/)
   assert.equal(goes({ floor: 'opus', ...listed('haiku') }, HAIKU), null)
 })
 

@@ -8,6 +8,13 @@ type Version = readonly number[]
  *  (measured on 2.1.358). */
 export const bare = (model: unknown): string => (typeof model === 'string' ? model.trim().toLowerCase().replace(/\[1m\]$/, '') : '')
 
+/** The name of a model to run with any [1m] in it at its end: Claude Code cuts it out wherever it stands, and goes by what is left (measured on 2.1.355 and
+ *  2.1.358). */
+export function tidy(model: string): string {
+  const name = model.replace(/\[1m\]/gi, '')
+  return name === model ? model : `${name}[1m]`
+}
+
 /** `text` for a place in a pattern, where it matches itself. */
 export const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 

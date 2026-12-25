@@ -9,7 +9,7 @@ import { isPlain, OPTIONS } from './text'
 import type { World } from './world'
 
 const SETTING = 'availableModels, deniedModels, an ANTHROPIC_DEFAULT_*_MODEL variable or modelOverrides'
-const nowhere = (isOver: boolean): string => `Model Router: no model ${isOver ? 'runs at or under max_tier' : 'is sure to run at or above min_tier'} here, since ${SETTING} rules each tier out, `
+const nowhere = (isOver: boolean): string => `Model Router: no model is sure to run at or ${isOver ? 'under max_tier' : 'above min_tier'} here, because of ${SETTING}, `
   + `so this agent stopped. Ask the user to change that setting or ${isOver ? 'max_tier' : 'min_tier'} in ${OPTIONS}.`
 
 /** The model to send a request on, or the text that answers it with no request; null leaves it as it is. */

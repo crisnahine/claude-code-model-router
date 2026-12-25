@@ -1,7 +1,7 @@
 // What this machine and session run: the user's options, which models are usable, and which model each name really runs.
 import { placed as placedIn } from './claude'
 import type { Config } from './config'
-import { areaOf, bare, claudeForm, compare, familyIn, formOf, isWhole, plainly, version } from './ids'
+import { areaOf, bare, claudeForm, compare, familyIn, formOf, isWhole, plainly, tidy, version } from './ids'
 import { EMPTY, lazy, LIST, Lists, MODES, MAPS, overridesOf, THEIRS, TRIED } from './lists'
 import type { Layer, Layers } from './lists'
 import type { Registry } from './registry'
@@ -431,8 +431,9 @@ export class Setup {
   private readonly kept = new Map<string, Ends>()
   /** What an agent may end on under a limit that Claude Code starts with `name`, null for none: what the person's own settings make of it, with all that a
    *  project's may make of it. Where a list may leave the name out, that is also what runs in its place: the subagent variable's model, or the conversation's. */
-  mayRun(name: string | null, isNamed = true): Ends {
+  mayRun(given: string | null, isNamed = true): Ends {
     const { reg, input: { options: { subagentModel } } } = this
+    const name = given && tidy(given)
     const known = this.kept.get(`${isNamed} ${name}`)
     if (known) return known
     const ends: Ends = new Map()
@@ -583,7 +584,7 @@ export class Setup {
    *  modelOverrides names, the parent's own and the one the family last ran as, else what modelOverrides runs one as, but for a name nobody can
    *  rank. On Bedrock and Mantle a listed one that the provider doesn't take is left out. Under a limit, for a family that a project's settings touch
    *  beside a list, it is only an ID that an entry names whole: Claude Code takes that one there, and may drop any other (measured on 2.1.358). So
-   *  it is for one with an entry of a project's that nobody can read, which may close it. */
+   *  it is for one with an entry of a project's that nobody can read, which may close it. Where only `best` opens the family, that is the name it takes. */
   stepName(name: string, cap: string | null, floor: string | null): string | null {
     const { reg, lists, isLimited, input: { pins, health, isOwnForm } } = this
     if (!this.permitted().has(name)) return null
@@ -596,6 +597,7 @@ export class Setup {
     const mapped = pins.has(name) ? [] : lists.idsOf(name).slice(0, TRIED).sort(([a], [b]) => newest(a, b))
     const known = [this.parents().get(name), health.ranAs(name)].filter((id): id is string => version(id, name).length > 0)
     return [...listed, ...mapped.map(([id]) => id), ...known].filter(id => lists.permits(name, id) && (!isTouched || lists.names(id))).sort(newest).find(fits)
-      ?? (isTouched ? [] : mapped).find(([id, to]) => (reg.family(to) || this.placed(to)) && fits(to) && lists.permitsTarget(name, id, to))?.[1] ?? null
+      ?? (isTouched ? [] : mapped).find(([id, to]) => (reg.family(to) || this.placed(to)) && fits(to) && lists.permitsTarget(name, id, to))?.[1]
+      ?? (!isTouched && lists.isByBest(name) && fits('best') ? 'best' : null)
   }
 }

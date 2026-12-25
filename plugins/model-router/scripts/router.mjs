@@ -26,6 +26,10 @@ var listed = (items) => items.length < 3 ? items.join(" and ") : `${items.slice(
 
 // hooks/core/ids.ts
 var bare = (model) => typeof model === "string" ? model.trim().toLowerCase().replace(/\[1m\]$/, "") : "";
+function tidy(model) {
+  const name = model.replace(/\[1m\]/gi, "");
+  return name === model ? model : `${name}[1m]`;
+}
 var escaped = (text2) => text2.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 function version(id, family) {
   const [name, text2] = [escaped(family), (id ?? "").toLowerCase()];
@@ -260,7 +264,7 @@ function layerOf(raw, policy) {
   const { availableModels: allow, deniedModels: deny, availableModelsMatch: match, modelOverrides: map, modelSettings } = raw;
   const given2 = /* @__PURE__ */ new Map();
   for (const [key, to] of Object.entries(isDict(map) ? map : {})) if (key && typeof to === "string" && to.trim()) given2.set(key, to.trim());
-  const ids = new Map([...given2].filter(([key]) => key === key.trim().toLowerCase()));
+  const ids = new Map([...given2].filter(([key]) => key === key.trim().toLowerCase() && !key.includes("[1m]")));
   const account = [...Object.entries(isDict(raw.env) ? raw.env : {}).filter(([name]) => ACCOUNT.test(name)), ...HELPERS.filter((key) => key in raw).map((key) => [key, raw[key]])];
   const models = Object.entries(isDict(modelSettings) ? modelSettings : {}).filter(([key]) => key.length <= CHARS).slice(0, ENTRIES);
   return {
@@ -455,6 +459,12 @@ var Lists = class {
     const families = new Set(this.effective().map(bare));
     const shows = (id, to) => !allow || !!own2?.has(id) || to.toLowerCase().split(/[^a-z0-9]+/).some((word2) => families.has(word2));
     return this.idsOf(name).every(([id, to]) => (this.names(to) || shows(id, to)) && this.undenied(name, id, to));
+  }
+  /** Whether a `turn.step` hook can name `best` for family `name`: an entry says so, and nothing else has a say in the family. Claude Code drops the
+   *  family's alias there, though that entry opens it for a call, and `best` too where a variable names another version than its usual one (measured on
+   *  2.1.355 and 2.1.358). */
+  isByBest(name) {
+    return OPENED.best === name && this.entries().has("best") && this.isPlainStep(name) && !this.pins.has(name) && !this.idsOf(name).length && !this.denies(name, "best");
   }
   /** Past an entry and a hyphen, `prefix` takes any ID, else only the entry's dated one. */
   matches(name, entry, asked, prefix) {
@@ -1793,8 +1803,9 @@ var Setup = class {
   kept = /* @__PURE__ */ new Map();
   /** What an agent may end on under a limit that Claude Code starts with `name`, null for none: what the person's own settings make of it, with all that a
    *  project's may make of it. Where a list may leave the name out, that is also what runs in its place: the subagent variable's model, or the conversation's. */
-  mayRun(name, isNamed4 = true) {
+  mayRun(given2, isNamed4 = true) {
     const { reg, input: { options: { subagentModel } } } = this;
+    const name = given2 && tidy(given2);
     const known = this.kept.get(`${isNamed4} ${name}`);
     if (known) return known;
     const ends2 = /* @__PURE__ */ new Map();
@@ -1934,7 +1945,7 @@ var Setup = class {
    *  modelOverrides names, the parent's own and the one the family last ran as, else what modelOverrides runs one as, but for a name nobody can
    *  rank. On Bedrock and Mantle a listed one that the provider doesn't take is left out. Under a limit, for a family that a project's settings touch
    *  beside a list, it is only an ID that an entry names whole: Claude Code takes that one there, and may drop any other (measured on 2.1.358). So
-   *  it is for one with an entry of a project's that nobody can read, which may close it. */
+   *  it is for one with an entry of a project's that nobody can read, which may close it. Where only `best` opens the family, that is the name it takes. */
   stepName(name, cap, floor) {
     const { reg, lists, isLimited: isLimited2, input: { pins, health, isOwnForm } } = this;
     if (!this.permitted().has(name)) return null;
@@ -1946,7 +1957,7 @@ var Setup = class {
     const newest2 = (a, b) => compare(version(b, name), version(a, name));
     const mapped = pins.has(name) ? [] : lists.idsOf(name).slice(0, TRIED).sort(([a], [b]) => newest2(a, b));
     const known = [this.parents().get(name), health.ranAs(name)].filter((id) => version(id, name).length > 0);
-    return [...listed5, ...mapped.map(([id]) => id), ...known].filter((id) => lists.permits(name, id) && (!isTouched || lists.names(id))).sort(newest2).find(fits) ?? (isTouched ? [] : mapped).find(([id, to]) => (reg.family(to) || this.placed(to)) && fits(to) && lists.permitsTarget(name, id, to))?.[1] ?? null;
+    return [...listed5, ...mapped.map(([id]) => id), ...known].filter((id) => lists.permits(name, id) && (!isTouched || lists.names(id))).sort(newest2).find(fits) ?? (isTouched ? [] : mapped).find(([id, to]) => (reg.family(to) || this.placed(to)) && fits(to) && lists.permitsTarget(name, id, to))?.[1] ?? (!isTouched && lists.isByBest(name) && fits("best") ? "best" : null);
   }
 };
 
@@ -3915,7 +3926,7 @@ import { basename, dirname, join, resolve as resolve2 } from "node:path";
 
 // hooks/core/steps.ts
 var SETTING = "availableModels, deniedModels, an ANTHROPIC_DEFAULT_*_MODEL variable or modelOverrides";
-var nowhere = (isOver2) => `Model Router: no model ${isOver2 ? "runs at or under max_tier" : "is sure to run at or above min_tier"} here, since ${SETTING} rules each tier out, so this agent stopped. Ask the user to change that setting or ${isOver2 ? "max_tier" : "min_tier"} in ${OPTIONS}.`;
+var nowhere = (isOver2) => `Model Router: no model is sure to run at or ${isOver2 ? "under max_tier" : "above min_tier"} here, because of ${SETTING}, so this agent stopped. Ask the user to change that setting or ${isOver2 ? "max_tier" : "min_tier"} in ${OPTIONS}.`;
 var movedText2 = (model, bySession) => {
   const name = isPlain(model) ? model : "another model";
   return bySession ? `Model Router stopped this agent before its next request: a fallbackModel chain a project's settings set moved it to ${name}, which is stronger than this session's model. Start it again, or ask the user to review that chain.` : `Model Router stopped this agent before its next request: Claude Code moved it to ${name} after the model it began on failed or was refused, and that is outside the max_tier or min_tier the user set. Start it again naming a model inside them, or ask the user to change max_tier or min_tier in ${OPTIONS}.`;

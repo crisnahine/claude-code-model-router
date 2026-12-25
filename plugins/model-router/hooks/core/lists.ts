@@ -88,8 +88,8 @@ export function layerOf(raw: Dict, policy: boolean): Layer {
   const { availableModels: allow, deniedModels: deny, availableModelsMatch: match, modelOverrides: map, modelSettings } = raw
   const given = new Map<string, string>()
   for (const [key, to] of Object.entries(isDict(map) ? map : {})) if (key && typeof to === 'string' && to.trim()) given.set(key, to.trim())
-  // Claude Code matches a key as written, so one with a capital or a space maps nothing.
-  const ids = new Map([...given].filter(([key]) => key === key.trim().toLowerCase()))
+  // Claude Code matches a key as written, so one with a capital, a space or a [1m] maps nothing (measured on 2.1.358).
+  const ids = new Map([...given].filter(([key]) => key === key.trim().toLowerCase() && !key.includes('[1m]')))
   const account = [...Object.entries(isDict(raw.env) ? raw.env : {}).filter(([name]) => ACCOUNT.test(name)), ...HELPERS.filter(key => key in raw).map(key => [key, raw[key]] as const)]
   const models = Object.entries(isDict(modelSettings) ? modelSettings : {}).filter(([key]) => key.length <= CHARS).slice(0, ENTRIES)
   return {
@@ -303,6 +303,13 @@ export class Lists {
     const families = new Set(this.effective().map(bare))
     const shows = (id: string, to: string): boolean => !allow || !!own?.has(id) || to.toLowerCase().split(/[^a-z0-9]+/).some(word => families.has(word))
     return this.idsOf(name).every(([id, to]) => (this.names(to) || shows(id, to)) && this.undenied(name, id, to))
+  }
+
+  /** Whether a `turn.step` hook can name `best` for family `name`: an entry says so, and nothing else has a say in the family. Claude Code drops the
+   *  family's alias there, though that entry opens it for a call, and `best` too where a variable names another version than its usual one (measured on
+   *  2.1.355 and 2.1.358). */
+  isByBest(name: string): boolean {
+    return OPENED.best === name && this.entries().has('best') && this.isPlainStep(name) && !this.pins.has(name) && !this.idsOf(name).length && !this.denies(name, 'best')
   }
 
   /** Past an entry and a hyphen, `prefix` takes any ID, else only the entry's dated one. */

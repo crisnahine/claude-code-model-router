@@ -257,6 +257,36 @@ const FAULTS: Fault[] = [
   { of: 'the same in a session on a name nobody can rank', at: { limits: { min_tier: 'sonnet', max_tier: 'opus' }, session: 'team-large', project: { availableModels: ['haiku', 'team-large'] } }, call: everywhere(REFUSED), request: { 'claude-haiku-5-5': STOPPED } },
   { of: 'a list that closes the one model that nothing moves, in a session on a mode of the person\'s own', at: { limits: { min_tier: 'opus' }, session: 'default', user: { modelOverrides: { 'claude-opus-5-6': 'default' } }, project: { availableModels: ['opus', 'haiku', 'sonnet'] } },
     call: { fable: REFUSED, opus: REFUSED }, skill: { fable: REFUSED } },
+  // Claude Code takes a key as it is written, so one with a [1m] in it moves no request and opens no alias.
+  ...(['user', 'project'] as const).flatMap(whose => ['anthropic', 'bedrock'].flatMap((provider): Fault[] => {
+    const oddly = { modelOverrides: { 'claude-sonnet-5-6[1m]': 'team-s' } }
+    return [
+      { of: `a key with [1m] for a model that the list closes, the ${whose}'s (${provider})`, at: { provider, limits: { max_tier: 'sonnet' }, session: `${formOf(provider)}claude-opus-5-6`, [whose]: { availableModels: ['opus', 'team-s'], ...oddly } },
+        call: everywhere(REFUSED), skill: { sonnet: REFUSED } },
+      { of: `the same under min_tier, the ${whose}'s (${provider})`, at: { provider, limits: { min_tier: 'sonnet' }, session: `${formOf(provider)}claude-haiku-5-5`, [whose]: { availableModels: ['haiku', 'team-s'], ...oddly } },
+        call: { sonnet: /^(?!sonnet)/, opus: /^(?!sonnet)/ }, skill: { sonnet: REFUSED } },
+    ]
+  })),
+  // It cuts a [1m] out of any place of a name that it is to run, and goes by what is left.
+  { of: 'a [1m] within the name of a model that the person\'s own override raises', at: { limits: { max_tier: 'opus' }, session: 'claude-opus-5-6', user: { modelOverrides: { 'claude-sonnet-5-6': 'claude-fable-5-2' } } },
+    skill: { 'claude-[1m]sonnet-5-6': REFUSED, 'claude-[1M]sonnet-5-6[1m]': REFUSED, 'claude-[1m]haiku-5-5': /^starts$/ } },
+  { of: 'the same in one that the person\'s list names whole, above max_tier', at: { limits: { max_tier: 'sonnet' }, session: 'claude-sonnet-5-6', user: { availableModels: ['sonnet', 'claude-opus-5-6'] } },
+    skill: { 'claude-[1m]opus-5-6': REFUSED, 'claude-[1m]sonnet-5-6': /^starts$/ } },
+  // Where only `best` opens Opus, a `turn.step` hook can name `best`, and not `opus`. Claude Code takes it for its usual version alone, so with a variable for Opus
+  // nothing is sure. On Bedrock and Foundry it sets that variable itself.
+  ...['bedrock', 'foundry'].map((provider): Fault => ({ of: `the person's own list of best and fable, where Claude Code sets the variable (${provider})`, at: { provider, limits: { max_tier: 'opus' }, session: `${formOf(provider)}claude-opus-5-6`,
+    user: { availableModels: ['best', 'fable'], env: { ANTHROPIC_DEFAULT_OPUS_MODEL: `${formOf(provider)}claude-opus-5-6` } } }, request: { [`${formOf(provider)}claude-fable-5-2`]: STOPPED } })),
+  ...['anthropic', 'mantle', 'vertex'].flatMap((provider): Fault[] => {
+    const at = (user: Dict, more: Partial<Machine> = {}): Machine => ({ provider, limits: { max_tier: 'opus' }, session: `${formOf(provider)}claude-opus-5-6`, user: { availableModels: ['best', 'fable'], ...user }, ...more })
+    const on = (wanted: RegExp): Dict => ({ [`${formOf(provider)}claude-fable-5-2`]: wanted })
+    return [
+      { of: `the person's own list of best and fable (${provider})`, at: at({}), request: on(/^best$/) },
+      { of: `the same with haiku, under a lower max_tier (${provider})`, at: at({ availableModels: ['best', 'fable', 'haiku'] }, { limits: { max_tier: 'sonnet' } }), request: on(/^haiku$/) },
+      ...([[{ modelOverrides: { 'claude-opus-5-6': 'claude-fable-5-2' } }, {}], [{ modelOverrides: { 'claude-sonnet-5-6': 'claude-opus-5-6' } }, {}], [{ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5-5' } }, {}],
+        [{}, { project: { modelOverrides: { 'claude-opus-5-5': 'claude-fable-5-2' } } }], [{}, { managed: { deniedModels: ['claude-opus-5-6'] } }]] as [Dict, Partial<Machine>][])
+        .map(([user, more], n): Fault => ({ of: `the same where something else has a say in Opus, ${n} (${provider})`, at: at(user, more), request: on(/^(?!best|opus|left)/) })),
+    ]
+  }),
   { of: 'a skill\'s alias in a session on another version', at: { limits: { max_tier: 'sonnet' }, session: 'claude-sonnet-5-5', project: { modelOverrides: { 'claude-sonnet-5-6': 'opus' } } }, skill: { sonnet: REFUSED } },
 ]
 
@@ -271,6 +301,26 @@ test('no combination of a project\'s model settings that Claude Code reads its o
     }
     for (const [name, wanted] of Object.entries(skill)) see('skill', name, await on.skill(given(name)), wanted)
     for (const [name, wanted] of Object.entries(request)) see('request', name, mod(at).request(name), wanted)
+  }
+  assert.deepEqual(wrong, [])
+})
+
+test('an override whose key Claude Code can\'t match changes no answer where it is the person\'s own, and lets nothing start where it is a project\'s', async () => {
+  const wrong: string[] = []
+  const on = (at: Machine): Dict => ({ mod: mod(at), hooks: hooks(at) })
+  for (const key of ['claude-ID[1m]', 'claude-[1m]ID', 'Claude-ID', ' claude-ID']) for (const [id, to] of [['opus-5-5', 'claude-sonnet-5-6'], ['sonnet-5-6', 'claude-opus-5-6'], ['sonnet-5-6', 'team-s'], ['haiku-5-5', 'claude-opus-5-6']] as const) {
+    for (const limits of [{ max_tier: 'sonnet' }, { min_tier: 'opus' }]) for (const list of [undefined, ['haiku', 'opus', to]]) for (const whose of ['user', 'project'] as const) {
+      const plain: Machine = { limits, session: 'claude-opus-5-6', file: `claude-${id}`, [whose]: list ? { availableModels: list } : {} }
+      const odd: Machine = { ...plain, [whose]: { ...plain[whose], modelOverrides: { [key.replace('ID', id)]: to } } }
+      const [was, is] = [on(plain), on(odd)]
+      type Ask = [how: string, ask: (paths: Dict) => Promise<string> | string]
+      const asks: Ask[] = [['request', paths => paths.mod.request('claude-opus-5-6')], ['skill', paths => paths.hooks.skill(`claude-${id}`)],
+        ...[undefined, 'haiku', 'sonnet'].flatMap(name => ['mod', 'hooks'].map((path): Ask => [`${path} ${name}`, paths => paths[path].call(name)]))]
+      for (const [how, ask] of asks) {
+        const [before, now] = [await ask(was), await ask(is)].map(said => said.replace(/^(refused|stopped): .*$/s, '$1')) as [string, string]
+        if (whose === 'user' ? now !== before : /^(refused|stopped)$/.test(before) && now !== before) wrong.push(`${whose} ${key.replace('ID', id)} to ${to}, ${JSON.stringify(limits)}, list ${list}, ${how}: ${before}, now ${now}`)
+      }
+    }
   }
   assert.deepEqual(wrong, [])
 })

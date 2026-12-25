@@ -361,16 +361,22 @@ def handed_effort(h):
 def moved_ids(h):
     """A `modelOverrides` key moves the one ID it spells, on every provider. Beside a managed `availableModels` a user's entry moves no ID, and an alias unless it runs an older, listed version on the Anthropic API, Claude Platform on AWS or Google Cloud and the entry names no Claude model."""
     names = {"plain": "claude-sonnet-5-5", "long": "claude-sonnet-5-5[1m]", "caps": "Claude-Sonnet-5-5", "dated": "claude-sonnet-5-5-20260301",
-             "cloud": "us.anthropic.claude-sonnet-5-5"}
+             "cloud": "us.anthropic.claude-sonnet-5-5", "within": "claude-[1m]sonnet-5-5"}
     h.agents(**names)
     calls = [agent(kind.upper(), kind=kind) for kind in names]
     for cloud, env in clouds(h.url).items():
         ran = h.session(*calls, settings={"modelOverrides": {"claude-sonnet-5-5": "my-sonnet"}}, env=env)
-        yield f"on {cloud} the ID moves, in capitals and with [1m] too", all(ran.on(who, "my-sonnet") for who in ("PLAIN", "LONG", "CAPS"))
+        yield f"on {cloud} the ID moves, in capitals and with [1m] anywhere in it too", all(ran.on(who, "my-sonnet") for who in ("PLAIN", "LONG", "CAPS", "WITHIN"))
         yield "and no dated or provider's form of it", not any(ran.on(who, "my-sonnet") for who in ("DATED", "CLOUD"))
     for key in ("CLAUDE-sonnet-5-5", "claude-sonnet-5-5[1m]", "claude-sonnet-5-5-20260301", "us.anthropic.claude-sonnet-5-5"):
         ran = h.session(calls[0], settings={"modelOverrides": {key: "my-sonnet"}})
         yield f"the key {key} moves nothing", ran.on("PLAIN", "claude-sonnet-5-5")
+    usual = h.session(agent("ALIAS", "sonnet")).models("ALIAS")[0]
+    for key in (usual, f"{usual}[1m]", usual.replace("claude-", "claude-[1m]"), usual.replace("claude", "Claude"), f" {usual}"):
+        ran = h.session(agent("ALIAS", "sonnet"), settings={"availableModels": ["opus", "team-s"], "modelOverrides": {key: "team-s"}})
+        yield f"beside a list that closes Sonnet the key {json.dumps(key)} opens {'its alias' if key == usual else 'nothing'}", ran.on("ALIAS", "team-s" if key == usual else "opus")
+    h.agents(whole="claude-[1m]opus-5-5")
+    yield "an entry that names an ID whole permits it with a [1m] within", h.session(agent("WHOLE", kind="whole"), settings={"availableModels": ["haiku", "claude-opus-5-5"]}, model="haiku").on("WHOLE", "opus-5-5")
     haiku = h.session(agent("ALIAS", "haiku")).models("ALIAS")[0]
     ran = h.session(calls[0], agent("ALIAS", "haiku"), settings={"modelOverrides": {"claude-sonnet-5-5": "my-sonnet", haiku: "my-haiku"}},
                     managed={"availableModels": ["opus", "sonnet", "haiku", "my-haiku"]})
@@ -642,6 +648,21 @@ def blocked_step(h):
     for label, more in (("", {}), (" beside a variable for the family", {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "team-large"}}), (" beside an entry for another version", {"modelOverrides": {"claude-sonnet-5-6": "team-large"}})):
         ran = h.session(call, args=h.mod("stepper", STEPPER % "claude-sonnet-5-5"), settings={**listed, **more})
         yield f"an ID that the list names whole is taken{label}", ran.on("A", "claude-sonnet-5-5")
+
+
+@case
+def best_step(h):
+    """Where only `best` opens Opus, a `turn.step` hook can name `best` and not `opus`, and `best` only as long as no variable names another version than the usual one. On Bedrock and Foundry Claude Code sets that variable itself."""
+    call, listed = agent("A", "fable"), {"availableModels": ["best", "fable"]}
+    note = "export const register = on => { on('turn.step', async function* ($, e, next) { $.ui.log('NOTED ' + (await $.env.get('ANTHROPIC_DEFAULT_OPUS_MODEL')), { to: 'debug' }); return yield* next(e) }) }"
+    for cloud, env in clouds(h.url).items():
+        first = {"Bedrock": "us.anthropic.", "Mantle": "anthropic."}.get(cloud, "")
+        ran = lambda name, **more: h.session(call, settings=listed, model=f"{first}claude-opus-5-6", args=h.mod("stepper", STEPPER % name), env={**env, **more})
+        yield f"on {cloud} opus is dropped", ran("opus").on("A", "fable")
+        yield "and best runs Opus", ran("best").on("A", "opus-5-6")
+        yield "but not beside a variable for another version", ran("best", ANTHROPIC_DEFAULT_OPUS_MODEL=f"{first}claude-opus-5-5").on("A", "fable")
+        h.session(model=f"{first}claude-opus-5-6", args=h.mod("notes", note), env=env)
+        yield f"Claude Code {'sets the variable itself' if cloud in ('Bedrock', 'Foundry') else 'leaves the variable unset'}", ("NOTED undefined" in h.debug()) is (cloud not in ("Bedrock", "Foundry"))
 
 
 @case

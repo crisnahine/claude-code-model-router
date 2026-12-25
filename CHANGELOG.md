@@ -49,6 +49,7 @@ The ones that matter most:
   - Its model settings can now take a model away from your agents, and never make a start certain. Only a family's own name or a model's whole ID counts there.
   - One entry of its `modelOverrides` could lead on to another, or hold a word such as `opusplan`. Claude Code then ran an agent on Fable, or on Haiku under a `min_tier`, by a name that the router took for one inside.
   - One odd entry in the project's `availableModels`, such as `[sonnet`, closes Sonnet to Claude Code, while the router took it for open. So agents ran on your session's Opus under `max_tier` at `sonnet`, and with the mod a skill's agent could run on Fable.
+  - Where mods are blocked, a `[1m]` in the middle of a name in one of its agent files or skills, such as `claude-[1m]opus-5-6`, hid that model from the router. If your own `availableModels` names the model by its ID, the agent ran on it over `max_tier`.
   - Its `.claude/model-router.json` could rank a model named `none`, and so hold every agent to Haiku or put them on Fable in an Opus session. It can no longer rank a name that you use.
 - **Where mods are blocked, a call for `fable` could run on Fable under `max_tier` at `opus`.** A project's model lists that Claude Code had dropped let it through. No limit rests on them now. A call that only they keep inside goes to a model that is surely inside, or is refused.
 - **With the mod, a web search went past `max_tier`.** The router held each request of an agent, but not the one that WebSearch sends beside them. So an agent whose skill, fork or stage asked for Fable worked on Sonnet and searched on Fable, and a project could put every search on Fable with `CLAUDE_CODE_WEB_SEARCH_MODEL`. An agent's searches now stay inside `max_tier` as well. Your main conversation's own still run on the model they did.
@@ -86,9 +87,11 @@ The ones that matter most:
 - A project's rule that names a closed or resting model gives way to the next usable one up. It was dropped.
 - Your own model settings count as Claude Code reads them:
   - It follows two entries of `modelOverrides` from an alias, and one from an ID. It ignores a key such as `claude-opus-4-5` without its date.
+  - It ignores a key with a `[1m]` in it too. On Amazon Bedrock with mods blocked, one beside a list of your own put agents on your session's Opus under `max_tier` at `sonnet`.
   - In `availableModels` an odd entry such as `[sonnet` closes Sonnet, and `claude` opens every model on the Claude API. With `claude` there, the router took all for closed. So under a limit it refused agents, or where mods are blocked let a call for `fable` through.
 - A project's agent file can raise a call as far as your session's own model also while a skill that you typed, or a `fallbackModel`, runs the turn on a weaker one.
 - With the mod, a fork that no model inside your limits can run is refused before it starts. It was stopped at its first request.
+- With the mod and `max_tier` at `opus`, a skill on Fable was stopped where your `availableModels` opens Opus by `best` alone. It runs on Opus now, except on Amazon Bedrock and Foundry.
 - With the mod, Claude Code could drop the short name that the router put on a request, such as `sonnet`, and the agent went on past your limit. The router now sends only a name that is sure to count, such as an ID that your lists name whole, or stops the agent.
 - `/model-router explain` no longer says that a model is blocked which a project's override gives and its list opens.
 - An agent on `opusplan` counts as Sonnet, which that name runs every agent on, in plan mode too. It counted as Opus:

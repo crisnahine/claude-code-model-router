@@ -543,7 +543,7 @@ test('where the lists open only models over max_tier, a call goes out with none,
   const { step } = await play(machine('opus'))
   const { sent, done } = await step({ agentId: 'a1', model: 'claude-opus-5-6' })
   assert.deepEqual([sent, done.stopReason], [undefined, 'end_turn'])
-  assert.match(done.answer, /no model runs at or under max_tier/)
+  assert.match(done.answer, /no model is sure to run at or under max_tier/)
 })
 
 test('a variable that forces every agent above the cap keeps it from starting, and Claude reads why', async () => {
