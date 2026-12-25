@@ -28,7 +28,20 @@ These are its handlers, timed in Node.js with a stand-in for Claude Code. So the
 
 The last one runs a `git log`, which takes nearly all of its time. The mod's own part is about 0.1 ms.
 
-Claude Code still starts the settings hooks beside the mod. Each sees that the mod runs and ends at once, after about 4 ms. An `Agent` call has four of them.
+Claude Code still starts the settings hooks beside the mod. Each sees that the mod runs and ends at once, after about 4 ms. An `Agent` call has five of them, and every other tool call has one, `step`.
+
+### Before each tool call
+
+`step` is there for a session in which mods are blocked and you set `max_tier` or `min_tier`. Claude Code can't start a hook for those sessions alone, so one `sh` starts before each tool call of everybody. It looks at two or three variables and ends, with no file read and nothing else started. With a limit and no mod it goes on to read the call. Medians of 100 calls, in ms, on GitHub's machines on 2026-12-25, with a Windows that has Git's `bin` folder on its `PATH`:
+
+| | Windows | macOS | Linux |
+| :- | -: | -: | -: |
+| An `sh` that does nothing | 27.9 | 7.9 | 0.6 |
+| No limit set | 28.1 | 7.2 | 0.6 |
+| A limit, and the mod runs | 28.1 | 7.5 | 0.6 |
+| A limit, and mods are blocked | 43.2 | 11.7 | 2.9 |
+
+With Git's `usr\bin` first on the `PATH`, Windows takes 18.9 ms for an `sh` that does nothing, and 34.4 ms in the last row. Only an agent whose model's name doesn't show that it is inside your limits starts Node.js too.
 
 Three things take longer, and the script doesn't time them:
 
@@ -58,7 +71,7 @@ Each settings hook starts `sh` and Node.js, which take 26 ms with nothing to run
 | `stopped`, as an agent stops | 78 | 78 |
 | `stop`, before a turn ends | 49 | 48 |
 
-So an `Agent` call takes 228 ms in all (`agent`, `started`, `stopped`, `answered`), and a turn takes 99 ms more (`prompt`, `stop`). An edit, a read or a shell command starts no hook.
+So an `Agent` call takes 228 ms in all (`agent`, `started`, `stopped`, `answered`), and a turn takes 99 ms more (`prompt`, `stop`). [`step`](#before-each-tool-call) comes before each tool call on top of that. The `workflow` hook now runs after a `Skill` call too.
 
 Four hooks read transcripts, so their times grow with those:
 
@@ -71,7 +84,7 @@ For an agent that ended with no `SubagentStop`, the hook that learns of it reads
 
 The script times `stopped` and `prompt` on a transcript of 1 MB, and none of the rest.
 
-Node.js gets 6 seconds to answer. After that `guard.sh` answers in its place for `prompt`, `command`, `agent` and `skill`. Without Node.js, `guard.sh` answers alone. The whole hook then takes 33 to 88 ms, `hook.sh` included.
+Node.js gets 6 seconds to answer. After that `guard.sh` answers in its place for `prompt`, `command`, `agent` and `skill`. For `step` nobody does, since the agent's next tool call asks again. Without Node.js, or with one older than 18, `guard.sh` answers alone, for `step` too. The whole hook then takes 33 to 88 ms, `hook.sh` included.
 
 ## On disk
 

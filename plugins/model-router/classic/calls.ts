@@ -151,9 +151,13 @@ export async function afterAgent(hook: Hook): Promise<Answer> {
     const { [call]: _, ...rest } = was.sent
     const agentId = typeof result.agentId === 'string' ? result.agentId : call
     const end = was.ends[agentId]
-    const book = later({ ...was.book, runs: settle(without(was.book.runs, refused), call, agentId, end, isBack, now) }, end?.isToldMoved ? null : outside)
-    // A nested agent's report goes to the agent that asked for it.
-    const done = caller ? { book, said: [] } : owed(book, verifyGate, isBack, now)
+    // The answer says better how an agent came to run outside the limits than its own end did, unless that was read already.
+    const { lines } = was.book
+    const isTold = end?.isToldMoved || (!!end?.strayed && !lines.includes(end.strayed))
+    const next = { ...was.book, lines: outside ? lines.filter(line => line !== end?.strayed) : lines, runs: settle(without(was.book.runs, refused), call, agentId, end, isBack, now) }
+    const book = later(next, isTold ? null : outside)
+    // A nested agent's report goes to the agent that asked for it, and so does why it was stopped.
+    const done = caller ? { book, said: isBack && end?.stopped ? [end.stopped] : [] } : owed(book, verifyGate, isBack, now)
     said = done.said
     const mates = isMate ? kept(was.mates, agentId, { type, isWorking: !!was.mates[agentId]?.isWorking }) : was.mates
     // One in the background answers before its first request, so its report shows whether its model works.
@@ -202,7 +206,7 @@ export async function afterReport(hook: Hook, found: Look, text: string): Promis
   return []
 }
 
-/** A Workflow call answered. */
+/** A Workflow or a Skill call answered: what waits to be said, such as that a skill's agent was stopped. */
 export async function afterWorkflow(hook: Hook): Promise<Answer> {
   if (hook.agentId || (await look(hook)).world.options.mode !== 'auto') return null
   let said: string[] = []

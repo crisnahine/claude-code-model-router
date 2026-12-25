@@ -2,12 +2,13 @@
 import { execFile } from 'node:child_process'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
-import { movedOutside } from '../hooks/core/after'
+import { movedOutside, ranText, stoppedText, strayedTo } from '../hooks/core/after'
 import { later } from '../hooks/core/book'
 import type { Book } from '../hooks/core/book'
 import { backgroundOf, checkIn, hasPassed, isCheckAnyway, isOpen, neverRan } from '../hooks/core/checks'
 import { startNote } from '../hooks/core/notes'
 import { taskOf } from '../hooks/core/call'
+import { leftAlone } from '../hooks/core/pick'
 import { ended, requested, started, without } from '../hooks/core/records'
 import { checked, edited, EDITS, isCode, isMemory, isNamed, isReviewer, isWork, LOOKS, shellLine, SHELLS, unsettled, wrote } from '../hooks/core/work'
 import type { Work } from '../hooks/core/work'
@@ -20,7 +21,7 @@ import type { Log, Step } from './log'
 import { projectOf } from './machine'
 import type { Place } from './machine'
 import { look } from './scene'
-import type { Answer, Hook } from './scene'
+import type { Answer, Hook, Look } from './scene'
 import { kept } from './store'
 import type { Away, End, Session } from './store'
 
@@ -209,6 +210,45 @@ async function wholeLog(path: string, since: number, calls = Infinity): Promise<
   })
 }
 
+/** Where the model an agent runs on stands outside the limits, null where it may stay: also one that the person's own rule leaves alone, and one that
+ *  the router itself let its call go out on. `folder` holds its transcript. */
+async function strayOf({ agentId }: Hook, { setup, world, session, nameOf, define }: Look, name: string, model: string, folder: string | null): Promise<string | null> {
+  const where = world.options.mode === 'auto' ? strayedTo(setup, world, model) : null
+  if (!where) return null
+  const agent = await nameOf(name)
+  if (leftAlone({ agent, definition: await define(agent) }, setup.reg)) return null
+  const call = folder && (await aboutAgent(folder, agentId!))?.toolUseId
+  const sent = (typeof call === 'string' ? session.sent[call] : undefined) ?? Object.values(session.sent).find(one => one.agentId === agentId)
+  return sent?.asked && sent.asked === (setup.reg.family(model) ?? setup.placed(model)) ? null : where
+}
+
+/** An agent is about to use a tool. No hook hears of its model as it starts, but each call names the one that its last request went out on, after every
+ *  setting and fallback had a say. One outside the limits stops here, whatever started it. */
+export async function onStep(hook: Hook): Promise<Answer> {
+  const { agentId, model, input: { agent_type: called } } = hook
+  if (!agentId || !model || !called) return null
+  const found = await look(hook)
+  const { session } = found
+  // A workflow's agents have a folder of their own below that of the others.
+  const [folder, file] = [agentsIn(hook), `agent-${agentId}.jsonl`]
+  const path = (await readdir(folder, { recursive: true }).catch(() => [])).filter(one => basename(one) === file).map(one => join(folder, one))[0]
+  const name = mateType(session, agentId, String(called)) ?? String(called)
+  const where = await strayOf(hook, found, name, model, path ? dirname(path) : null)
+  if (!where) return null
+  const log = await logOf(path, session.ends[agentId]?.at ?? 0)
+  const { setup, setup: { reg, input: { options: { floor } } } } = found
+  const familyOf = (one: string): string | null => reg.family(one) ?? setup.placed(one)
+  const now = familyOf(model)
+  // An Agent call goes out inside the limits. Where its agent runs under the floor from its first request, a policy that nothing here can read leaves no
+  // more open, and the next one would run there too. Claude reads of it with the report.
+  const isCalls = !!path && typeof (await aboutAgent(dirname(path), agentId))?.toolUseId === 'string'
+  if (reg.stronger(floor, now) && isCalls && log.models.every(one => familyOf(one) === now)) return null
+  const line = stoppedText(name, where)
+  // No SubagentStop comes after this, so its run ends here. None of the calls it made with this one runs.
+  await agentStops({ ...hook, input: { ...hook.input, agent_transcript_path: path, last_assistant_message: undefined } }, false, { ...log, underWay: [] }, line)
+  return { deny: line }
+}
+
 /** Puts a run on record that no SubagentStop told of: that of an agent which failed, was stopped or ran out of turns (measured on 2.1.358). It
  *  goes by the agent's ID or, where nothing told that, by the call's. `isBack`: a report came back. `calls`: how many it made, where that is known. */
 export async function endsUntold(hook: Hook, { agentId, call, isBack, calls }: { agentId?: string; call?: string; isBack: boolean; calls?: number }): Promise<void> {
@@ -227,13 +267,14 @@ export async function endsUntold(hook: Hook, { agentId, call, isBack, calls }: {
 }
 
 /** An agent stopped. Its report reaches the conversation after this, an empty one too. `isBack`: false for a run that failed or was cut off, which
- *  no hook told of. `found`: its log, where that was read. */
-export async function agentStops(hook: Hook, isBack = true, found?: Log): Promise<Answer> {
+ *  no hook told of. `found`: its log, where that was read. `stopped`: what Claude reads of one that the router stopped. */
+export async function agentStops(hook: Hook, isBack = true, found?: Log, stopped?: string): Promise<Answer> {
   const { input, store, now, agentId, model, effort } = hook
   // Claude Code's own side runs, such as the one that suggests a prompt, stop with no type. In a session started with --agent they stop with
   // that agent's, and then leave an entry in `ends` that nothing reads.
   if (!agentId || !input.agent_type) return null
-  const { setup, world: { options }, session } = await look(hook)
+  const seen = await look(hook)
+  const { setup, world: { options }, session } = seen
   const { reg } = setup
   const last = session.ends[agentId]
   const log = found ?? await logOf(input.agent_transcript_path, last?.at ?? 0)
@@ -267,13 +308,19 @@ export async function agentStops(hook: Hook, isBack = true, found?: Log): Promis
   // background what its answer named.
   const from = last?.ran?.model ?? Object.values(session.sent).find(one => one.agentId === agentId)?.ranAs ?? null
   const isPlaced = !!(reg.family(from) ?? setup.placed(from))
-  const outside = isAuto ? movedOutside(setup, name, log.models) ?? (isPlaced ? movedOutside(setup, name, [from!, ...log.models]) : null) : null
+  const moved = isAuto && !stopped ? movedOutside(setup, name, log.models) ?? (isPlaced ? movedOutside(setup, name, [from!, ...log.models]) : null) : null
+
+  // One that used no tool ran to its end, wherever that was.
+  const isNew = isAuto && !moved && !found && !!model && !last?.isToldMoved && !last?.strayed
+  const strayed = isNew ? await strayOf(hook, seen, name, model, typeof input.agent_transcript_path === 'string' ? dirname(input.agent_transcript_path) : null) : null
+  const ranOut = strayed && ranText(name, strayed)
+  const outside = stopped ?? moved
 
   const family = reg.family(model ?? log.models.at(-1))
   const at = log.effort ?? effort
   const isOneModel = new Set(log.models.map(one => reg.family(one) ?? setup.placed(one) ?? one)).size <= 1
   const end: End = { at: now, ran: family ? { model: family, effort: at, level: reg.rung(family, at) } : null, answered: isBack && isOneModel,
-    ...(isWritten || found ? {} : { isEmpty: true }), ...(last?.hasChanged || edits.length || shell.length ? { hasChanged: true } : {}), ...(outside ? { isToldMoved: true } : {}), ...(Object.keys(open).length ? { away: open } : {}) }
+    ...(isWritten || found ? {} : { isEmpty: true }), ...(last?.hasChanged || edits.length || shell.length ? { hasChanged: true } : {}), ...(outside ? { isToldMoved: true } : {}), ...(stopped ? { stopped } : {}), ...(ranOut || last?.strayed ? { strayed: ranOut || last!.strayed! } : {}), ...(Object.keys(open).length ? { away: open } : {}) }
   await store.edit(was => {
     let work: Work = was.book.work
     for (const { path, at } of [...edits, ...changed]) work = wrote(work, path, at, at, false)
@@ -286,7 +333,7 @@ export async function agentStops(hook: Hook, isBack = true, found?: Log): Promis
     const waits = was.shell && was.book.lines.includes(was.shell.line) ? was.shell : null
     const told = shellLine(waits, agentId, changed.map(({ path }) => path).sort())
     const lines = told ? was.book.lines.filter(line => line !== waits?.line) : was.book.lines
-    const book: Book = [outside, told?.line ?? null].reduce(later, { ...was.book, lines, runs: ended(runs, agentId, now, end.answered), work })
+    const book: Book = [outside, ranOut, told?.line ?? null].reduce(later, { ...was.book, lines, runs: ended(runs, agentId, now, end.answered), work })
     return { ...atWork(was, agentId, type, false), ends: kept(was.ends, agentId, end), book, shell: told ?? was.shell }
   })
   return null

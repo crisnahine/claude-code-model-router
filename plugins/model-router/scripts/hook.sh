@@ -8,6 +8,19 @@
 esac
 dir=${0%/*}
 input=$(cat)
+# `step` comes before each tool call where the person set a limit, which the hook's own command looks at first. Most need no more than this: they
+# are the main conversation's, or of an agent whose model shows by its name that it is inside. The input names the model of the agent's last
+# request ahead of the call. A quote inside a text has a backslash before it there.
+if [ "$1" = step ]; then
+  case $input in *'"agent_type":""'*) exit 0 ;; *'"agent_id"'*) ;; *) exit 0 ;; esac # Claude Code's own side runs have no type
+  # Sets `at` to the place of the model $1, to $2 for none and to 9 for a name that doesn't show it.
+  place() { case $1 in $3haiku*) at=1 ;; $3sonnet*) at=2 ;; $3opus*) at=3 ;; $3fable*) at=4 ;; ''|none) at=$2 ;; *) at=9 ;; esac; }
+  place "${CLAUDE_PLUGIN_OPTION_MIN_TIER-}" 1; least=$at
+  place "${CLAUDE_PLUGIN_OPTION_MAX_TIER-}" 4; most=$at; [ "$most" != 9 ] || most=0
+  model=${input%%'"tool_input"'*} model=${model##*'"model":"'}
+  place "${model%%'"'*}" 9 '*claude-'
+  [ "$at" -gt "$most" ] || [ "$at" -lt "$least" ] || exit 0
+fi
 # Runs the router, and ends it after 6 seconds: Claude Code lets a call through once its hook has taken 10. The router ends by itself after
 # 5, unless a loop that something in a repository made slow holds up its timers too.
 route() {
@@ -35,5 +48,7 @@ if command -v node >/dev/null 2>&1; then
     exit 0
   fi
 fi
+# The next tool call asks again, so one that a Node.js new enough didn't answer in time stops nobody: guard.sh knows less of what may stay.
+[ "$1$why" != stepfailed ] || ! node -e 'process.exit(parseInt(process.versions.node) < 18 ? 1 : 0)' 2>/dev/null || exit 0
 # The other events have no limit to hold and nothing to say.
-case $1 in prompt|agent|skill|command) printf '%s' "$input" | sh "$dir/guard.sh" "$1" "$why" ;; esac
+case $1 in prompt|agent|skill|command|step) printf '%s' "$input" | sh "$dir/guard.sh" "$1" "$why" ;; esac

@@ -156,25 +156,27 @@ class Shipped(unittest.TestCase):
         for groups in HOOKS["hooks"].values():
             for group in groups:
                 for hook in group["hooks"]:
-                    self.assertEqual((hook["command"], hook["args"][0], len(hook["args"])), ("sh", "${CLAUDE_PLUGIN_ROOT}/scripts/hook.sh", 2))
+                    # The one before each tool call looks at the limits first, with nothing but the shell (test_guard.py runs it).
+                    first = 2 if hook["args"][-1] == "step" else 0
+                    self.assertEqual((hook["command"], hook["args"][first], len(hook["args"])), ("sh", "${CLAUDE_PLUGIN_ROOT}/scripts/hook.sh", first + 2))
                     self.assertEqual(10, hook["timeout"])
-                    started.append(hook["args"][1])
+                    started.append(hook["args"][-1])
         events = (PLUGIN / "classic" / "events.ts").read_text(encoding="utf-8")
         table = re.search(r"const EVENTS: .*?= \{\n(.*?)\n\}", events, re.S).group(1)
         known = dict(re.findall(r"(\w+): \[\w+, '(\w+)'\]", table))
         self.assertEqual(sorted(started), sorted(known))
         # Each event comes from the hook whose name the answer carries.
         for name, groups in HOOKS["hooks"].items():
-            self.assertEqual({known[h["args"][1]] for g in groups for h in g["hooks"]}, {name})
+            self.assertEqual({known[h["args"][-1]] for g in groups for h in g["hooks"]}, {name})
 
     def test_the_settings_hooks_tell_the_persons_own_repository_by_their_user_id(self):
         """classic.test.ts checks what comes of it. A repository of another user can't be made there without root."""
         self.assertIn("uid: process.getuid?.() ?? null", (PLUGIN / "classic" / "main.ts").read_text(encoding="utf-8"))
 
     def test_the_agent_hooks_match_the_agent_tool(self):
-        matchers = {h["args"][1]: g.get("matcher") for groups in HOOKS["hooks"].values() for g in groups for h in g["hooks"]}
+        matchers = {h["args"][-1]: g.get("matcher") for groups in HOOKS["hooks"].values() for g in groups for h in g["hooks"]}
         self.assertEqual({name: matcher for name, matcher in matchers.items() if matcher},
-                         {"opened": "startup|resume|clear|fork", "compacted": "compact", "agent": "Agent", "answered": "Agent", "failed": "Agent", "skill": "Skill", "workflow": "Workflow"})
+                         {"opened": "startup|resume|clear|fork", "compacted": "compact", "agent": "Agent", "answered": "Agent", "failed": "Agent", "skill": "Skill", "workflow": "Workflow|Skill"})
 
     def test_the_shell_scripts_are_plain_sh_files_with_unix_line_ends(self):
         # Windows' sh reads a carriage return as part of the command.

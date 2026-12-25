@@ -785,6 +785,61 @@ class Hook(Guarded):
         child.communicate(b"")
         self.assertEqual(self.hook("agent", call(), node, MODEL_ROUTER_MOD=mark), {"ran": True})
 
+    def step(self, model: str = "claude-opus-5-6", kind: str = "general-purpose", **more) -> dict:
+        """An agent's tool call as Claude Code writes it, the model of its last request ahead of the call's own input."""
+        return {"session_id": "s-1", "agent_id": "a1", "agent_type": kind, "effort": {"level": "high"}, "model": model, "hook_event_name": "PreToolUse",
+                "tool_name": "Write", "tool_input": {"file_path": "/x", "content": '"model":"claude-fable-5-2"'}, "tool_use_id": "toolu_2", **more}
+
+    def test_the_command_before_each_tool_call_opens_nothing_where_there_is_nothing_to_hold(self):
+        args = next(hook["args"] for group in json.loads((PLUGIN / "hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]["PreToolUse"] for hook in group["hooks"] if hook["args"][-1] == "step")
+        script = self.write(self.top / "a plugin/hook.sh", "echo \"ran $1 from ${0%/*}\"\n")
+        child = subprocess.Popen(["/bin/sh", "-c", "read -r line"], stdin=subprocess.PIPE)
+        self.addCleanup(child.communicate, b"")
+
+        def ran(path: Path, **env) -> set:
+            """What it prints with no tool on PATH, so with nothing but what the shell itself can do."""
+            command = [args[0], args[1], str(path), *args[3:]]
+            done = [subprocess.run(shell_command(shell, *command), env={"PATH": "/nowhere", **env}, input="{}", capture_output=True, encoding="utf-8", timeout=60 * SLOWDOWN) for shell in SHELLS]
+            return {(one.returncode, one.stdout, one.stderr) for one in done}
+        held, mod = {CAP: "sonnet"}, {"CLAUDE_PID": "77"}
+        for env in ({}, {CAP: "none"}, {CAP: "none", FLOOR: "none"}, {FLOOR: "none"}, {**held, **mod, "MODEL_ROUTER_MOD": "77"}, {**held, **mod, "MODEL_ROUTER_MOD": f"77 {child.pid}"}):
+            self.assertEqual(ran(self.top / "no such file", **env), {(0, "", "")}, env)
+        for env in (held, {FLOOR: "opus"}, {CAP: "none", FLOOR: "opus"}, {**held, **mod, "MODEL_ROUTER_MOD": "78"}, {**held, "MODEL_ROUTER_MOD": ""}, {**held, **mod, "MODEL_ROUTER_MOD": f"78 {child.pid}"}):
+            self.assertEqual(ran(script, **env), {(0, f"ran step from {script.parent}\n", "")}, env)
+        child.communicate(b"")
+        self.assertEqual(ran(script, **held, **mod, MODEL_ROUTER_MOD=f"77 {child.pid}"), {(0, f"ran step from {script.parent}\n", "")}, "the mod is gone")
+
+    def test_node_starts_only_for_an_agent_whose_model_may_be_outside(self):
+        node = 'cat >/dev/null; echo \'{"ran":true}\''
+        for env, inside, others in (({CAP: "sonnet"}, ("haiku-5-5", "sonnet-5-6"), ("opus-5-6", "fable-5-2")), ({FLOOR: "opus"}, ("opus-5-6", "fable-5-2"), ("haiku-5-5", "sonnet-5-6")),
+                                    ({CAP: "opus", FLOOR: "sonnet"}, ("sonnet-5-6", "opus-5-6"), ("haiku-5-5", "fable-5-2")), ({CAP: "Sonnet"}, (), ("haiku-5-5", "opus-5-6"))):
+            for name in inside:
+                self.assertIsNone(self.hook("step", self.step(f"claude-{name}"), node, **env), (env, name))
+                self.assertIsNone(self.hook("step", self.step(f"us.anthropic.claude-{name}-v1:0"), node, **env), (env, name))
+            for given in (*(self.step(f"claude-{name}") for name in others), self.step("my-deployment"), self.step("claude-3-5-haiku-20241022")):
+                self.assertEqual(self.hook("step", given, node, **env), {"ran": True}, (env, given["model"]))
+        for given in (call(), self.step(kind=""), {"tool_input": {"agent_id": 1}}):
+            self.assertIsNone(self.hook("step", given, "exit 1", **{CAP: "sonnet"}), given)
+
+    def test_without_node_an_agent_outside_the_limits_stops_too(self):
+        held = {CAP: "sonnet"}
+        for node in (None, "exit 1"):  # `exit 1` also answers for the version, as a Node.js older than 18 does
+            out = self.hook("step", self.step(), node, **held)
+            self.assertEqual((out["continue"], out["stopReason"], out["hookSpecificOutput"]["permissionDecision"]), (False, out["hookSpecificOutput"]["permissionDecisionReason"], "deny"))
+            self.assertIn("this agent ran on opus, above the max_tier the user set (sonnet)", out["stopReason"])
+        self.assertIsNone(self.hook("step", self.step(), '[ "$1" = -e ]', **held), "a Node.js new enough that gave no answer this once")
+        for model in ("my-deployment", "claude-haiku-to-opus"):
+            self.assertIsNone(self.hook("step", self.step(model), **held), model)
+        for name in ("CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"):
+            pinned = {**held, name: "opus"}
+            self.assertIsNone(self.hook("step", self.step(), **pinned), "managed settings can pin it")
+            self.assertIsNotNone(self.hook("step", self.step("claude-fable-5-2"), **pinned))
+            theirs = self.write(self.repo / ".claude/settings.json", {"env": {name: "opus"}})
+            self.assertIsNotNone(self.hook("step", self.step(), **pinned), "a project's pin lifts no limit")
+            theirs.unlink()
+        self.assertIsNone(self.hook("step", self.step("claude-haiku-5-5"), **{FLOOR: "opus"}), "nothing tells whether a stronger one is open")
+        self.assertIsNotNone(self.hook("step", self.step("claude-fable-5-2"), **{CAP: "opus", FLOOR: "opus"}))
+
     def test_the_guard_holds_the_call_where_node_is_missing_or_fails(self):
         for node, words in ((None, "needs Node.js"), ("exit 1", "check failed"), ("echo '{'; exit 1", "check failed"), ("kill -9 $$", "check failed")):
             out = self.hook("agent", call(), node, **{CAP: "sonnet"})

@@ -1867,6 +1867,111 @@ test('a run on another model than its alias counts against it, and one that swit
 /** The transcript of an agent that ran on Sonnet first and then on `model`. */
 const movedTo = (m: Machine, model: string) => m.write('moved.jsonl', `${transcript([['Read', {}, 1, 2]])}\n${transcript([['Read', {}, 3, 4]], { model, from: NOW + 1 })}`)
 
+/** An agent's tool call, whose last request went out on `model`. Its transcript lies where Claude Code keeps it, a workflow stage's in a folder below. */
+const steps = (m: Machine, agentId: string, model: string, more: Dict = {}, { did = [], call, below = '' }: { did?: Did[]; call?: string; below?: string } = {}, now = NOW + 900) => {
+  const base = `main/subagents/${below}agent-${agentId}`
+  m.write(`${base}.jsonl`, transcript(did, { from: now - 900, cwd: join(m.root, 'repo') }))
+  m.write(`${base}.meta.json`, { agentType: 'general-purpose', ...(call ? { toolUseId: call } : {}) })
+  return m.send('step', { agent_id: agentId, agent_type: 'general-purpose', model, effort: { level: 'medium' }, tool_name: 'Read', tool_use_id: 'u9', tool_input: { file_path: '/x' }, ...more }, now)
+}
+const isStopped = (out: Dict | null): boolean => {
+  if (!out) return false
+  const { permissionDecision, permissionDecisionReason } = out.hookSpecificOutput
+  assert.deepEqual([out.continue, permissionDecision, out.stopReason], [false, 'deny', permissionDecisionReason], 'a refusal alone lets the agent go on')
+  return true
+}
+
+test('an agent whose last request went out on a model outside the limits stops before its next tool call, whatever started it', async () => {
+  const [haiku, sonnet, opus, fable] = ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6', 'us.anthropic.claude-fable-5-2']
+  for (const [options, stopped, goes] of [[{ max_tier: 'sonnet' }, [opus, fable], [haiku, sonnet, 'my-deployment']], [{ min_tier: 'opus' }, [haiku, sonnet], [opus, fable]],
+    [{ max_tier: 'opus', min_tier: 'sonnet' }, [haiku, fable], [sonnet, opus]], [{}, [], [haiku, fable]], [{ max_tier: 'sonnet', routing_mode: 'off' }, [], [fable]]] as const) {
+    const m = machine({ options })
+    for (const model of stopped) assert.equal(isStopped(await steps(m, 'a1', model)), true, `${JSON.stringify(options)} ${model}`)
+    for (const model of goes) assert.equal(await steps(m, 'a1', model), null, `${JSON.stringify(options)} ${model}`)
+  }
+  const m = machine({ options: { max_tier: 'sonnet' } })
+  const out = await steps(m, 'a1', opus)
+  assert.match(out!.stopReason, /^Model Router: agent `general-purpose` ran on opus, above the max_tier the user set \(sonnet\), so it was stopped before its next tool call and its work isn't done\./)
+  // The main conversation, and Claude Code's own side runs, which have no type.
+  for (const more of [{ agent_id: undefined }, { agent_type: '' }, { model: undefined }]) assert.equal(await steps(m, 'a2', opus, more), null, JSON.stringify(more))
+})
+
+test('an agent may stay on a model outside the limits where the router let it out there on purpose', async () => {
+  const [haiku, opus] = ['claude-haiku-5-5', 'claude-opus-5-6']
+  const own = { 'home/.claude/model-router.json': { agents: { mine: { route: false } } }, 'home/.claude/agents/mine.md': '---\nname: mine\ndescription: d\nmodel: opus\n---\nx' }
+  const cap = { max_tier: 'sonnet' }
+  assert.equal(await steps(machine({ options: cap, files: own }), 'a1', opus, { agent_type: 'mine' }), null, "the person's own rule")
+  assert.equal(isStopped(await steps(machine({ options: cap, files: { ...own, 'repo/.claude/agents/mine.md': own['home/.claude/agents/mine.md'] } }), 'a1', opus, { agent_type: 'mine' })), true, "a project's agent of that name")
+  // A pin of managed settings, for a stage or for each agent, and not one of a project's.
+  for (const name of ['CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL']) {
+    const pin = { env: { [name]: 'opus' } }
+    for (const [file, stays] of [['managed/managed-settings.json', true], ['repo/.claude/settings.json', false]] as const)
+      assert.equal(isStopped(await steps(machine({ options: cap, env: pin.env, files: { [file]: pin } }), 'a1', opus)), !stays, `${name} in ${file}`)
+  }
+  // Under the floor, where nothing from there up is open.
+  const lists = (deniedModels: string[]) => machine({ options: { min_tier: 'opus' }, files: { 'managed/managed-settings.json': { deniedModels } } })
+  assert.equal(await steps(lists(['opus', 'fable']), 'a1', haiku), null)
+  assert.equal(isStopped(await steps(lists(['fable']), 'a1', haiku)), true)
+  // An Agent call's own agent there from its first request: a policy that nothing here can read closes the rest. One that moved there stops, as with the mod.
+  const m = machine({ options: { min_tier: 'opus' } })
+  const read = (model: string): string => transcript([['Read', {}, 1, 2]], { model, from: NOW })
+  for (const [models, stays] of [[[haiku], true], [[], true], [[opus, haiku], false]] as const) {
+    m.write('main/subagents/agent-a1.meta.json', { toolUseId: 't1' })
+    m.write('main/subagents/agent-a1.jsonl', models.map(read).join('\n'))
+    const out = await m.send('step', { agent_id: 'a1', agent_type: 'general-purpose', model: haiku, tool_name: 'Read', tool_input: {} })
+    assert.equal(isStopped(out), !stays, models.join())
+  }
+})
+
+test('a stopped agent\'s run is over on record: its work waits for a check, no redo climbs from it, and nothing counts it as at work', async () => {
+  const [opus, wrote] = ['claude-opus-5-6', (m: Machine): Did[] => [['Write', { file_path: join(m.root, 'repo/src/a.ts') }, 1, 2]]]
+  const made = async (options: Dict = {}) => { const m = machine({ options: { max_tier: 'sonnet', ...options } }); await m.agent({ model: 'sonnet' }); return m }
+  const { out, done, work } = await (async () => {
+    const m = await made()
+    assert.equal(isStopped(await steps(m, 'a1', opus, {}, { did: wrote(m), call: 't1' })), true)
+    const said = await m.said('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: opus } }), NOW + 1000)
+    assert.equal(said.match(/ran on opus, above the max_tier/g)?.length, 1)
+    assert.ok(said.includes(EARLY), 'nothing has checked what it wrote')
+    assert.equal(await m.said('prompt', { prompt: 'go on' }, NOW + 2000).then(text => text.includes('ran on opus')), false, 'and that once')
+    const { book } = m.session()
+    return { ...book.runs, work: book.work }
+  })()
+  assert.deepEqual([out, done, Object.keys(work.wrote)], [{}, {}, ['src/a.ts']])
+  // In the background no answer tells of it later than its report. A stage's transcript lies in a folder of its own.
+  for (const below of ['', 'workflows/wf_1/']) {
+    const m = await made()
+    await m.send('answered', report('a1', { tool_response: { status: 'async_launched', agentId: 'a1', resolvedModel: opus } }))
+    assert.deepEqual(Object.keys(m.session().book.runs.out), ['a1'])
+    await steps(m, 'a1', opus, {}, { did: wrote(m), call: 't1', below })
+    const { book: { runs, work }, ends } = m.session()
+    assert.deepEqual([runs.out, runs.done, Object.keys(work.wrote), ends.a1.answered], [{}, {}, ['src/a.ts'], false], below)
+  }
+  // The calls of one answer are asked about side by side: the second finds nothing new.
+  const m = await made()
+  await Promise.all([steps(m, 'a1', opus, {}, { did: wrote(m), call: 't1' }), steps(m, 'a1', opus, { tool_use_id: 'u8' }, { did: wrote(m), call: 't1' })])
+  assert.equal(m.session().book.lines.length, 1)
+  // A teammate is no longer at its turn, which would hold back the word on unchecked work for good.
+  const t = machine({ options: { max_tier: 'sonnet' }, env: { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '1' } })
+  await t.agent({ name: 'mate', model: 'sonnet' })
+  await t.send('answered', report('amate-1', { tool_response: { status: 'teammate_spawned', agentId: 'amate-1' } }))
+  await t.send('started', { agent_id: 'amate-1', agent_type: 'mate' })
+  assert.equal(t.session().mates['amate-1'].isWorking, true)
+  assert.equal(isStopped(await steps(t, 'amate-1', opus, { agent_type: 'mate' })), true)
+  assert.deepEqual([t.session().mates['amate-1'].isWorking, t.session().book.runs.out], [false, {}])
+  // An agent whose own agent was stopped reads why.
+  assert.match(await m.said('answered', report('a1', { agent_id: 'a7', tool_response: { status: 'completed', agentId: 'a1', resolvedModel: opus } })), /ran on opus, above the max_tier/)
+})
+
+test('an agent that used no tool ran to its end outside the limits, which Claude reads with its report, once', async () => {
+  const m = machine({ options: { max_tier: 'sonnet' } })
+  await m.agent({ model: 'sonnet' })
+  const at = { model: 'claude-opus-5-6', agent_transcript_path: m.write('one.jsonl', transcript([], { model: 'claude-opus-5-6' })) }
+  await stops(m, 'a1', [], at)
+  assert.match(await m.said('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: 'claude-opus-5-6' } })), /agent `general-purpose` ran on opus, above the max_tier the user set \(sonnet\)\. Nothing had shown that model before\./)
+  await stops(m, 'a1', [], at, NOW + 5000)
+  assert.equal((await m.said('prompt', { prompt: 'go on' }, NOW + 6000)).includes('ran on opus'), false)
+})
+
 test('an agent moved outside the limits mid-run is told of with its report', async () => {
   const low = machine({ options: { min_tier: 'sonnet' } })
   await stops(low, 'a1', [], { agent_transcript_path: movedTo(low, 'claude-haiku-5-5') })

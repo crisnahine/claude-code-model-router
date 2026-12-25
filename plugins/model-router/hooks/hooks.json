@@ -80,6 +80,21 @@
     ],
     "PreToolUse": [
       {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh",
+            "args": [
+              "-c",
+              "case $CLAUDE_PLUGIN_OPTION_MAX_TIER$CLAUDE_PLUGIN_OPTION_MIN_TIER:$MODEL_ROUTER_MOD in :*|none:*|nonenone:*|*:\"${CLAUDE_PID:-?}\") exit ;; *:\"${CLAUDE_PID:-?} \"*) kill -0 \"${MODEL_ROUTER_MOD##* }\" 2>/dev/null && exit ;; esac; . \"$0\"",
+              "${CLAUDE_PLUGIN_ROOT}/scripts/hook.sh",
+              "step"
+            ],
+            "timeout": 10
+          }
+        ]
+      },
+      {
         "matcher": "Agent",
         "hooks": [
           {
@@ -124,7 +139,7 @@
         ]
       },
       {
-        "matcher": "Workflow",
+        "matcher": "Workflow|Skill",
         "hooks": [
           {
             "type": "command",

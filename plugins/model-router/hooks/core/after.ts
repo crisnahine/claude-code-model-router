@@ -1,7 +1,9 @@
 // What Claude reads after an agent call failed on its model, or after an agent was moved outside the user's limits mid-run.
 import { type Call, routeCall } from './call'
+import { bounds, VARIABLE, WORKFLOW } from './limits'
 import type { Setup } from './setup'
-import { isPlain } from './text'
+import { isPlain, OPTIONS } from './text'
+import type { World } from './world'
 
 const TYPE = /^[\w:-]{1,80}$/ // a plugin's agents are `plugin:agent`
 
@@ -30,6 +32,32 @@ export function offerAfter(setup: Setup, call: Call, asked: string): string | nu
   return offer ? `The '${asked}' model looks unavailable here. This agent call re-issued with model: "${offer}" runs on a usable model.`
     + (setup.rests(asked) ? ' Model Router will route around it for up to a day.' : '') : null
 }
+
+/** Where the model that an agent's last request went out on stands outside the user's limits, as a clause; null where the agent may stay on it: one
+ *  inside or that nobody can place, one that managed settings pin, and one under the floor where the lists leave nothing open from there up. */
+export function strayedTo(setup: Setup, { around }: Pick<World, 'around'>, model: string): string | null {
+  const { reg, input: { options, sessionModel } } = setup
+  const placed = (name: string | null): string | null => {
+    const family = reg.family(name)
+    return (family && reg.trusted(family) ? family : null) ?? setup.placed(name, !!name && name === sessionModel)
+  }
+  const family = placed(model)
+  const where = family && bounds(reg, options, family)
+  if (!where) return null
+  const pins = [[VARIABLE, options.subagentModel], [WORKFLOW, options.workflowModel]] as const
+  if (pins.some(([name, value]) => value && placed(value) === family && (around.managed.has(name) || (around.policyUnread && !around.projectPins.has(name))))) return null
+  const isUnder = reg.stronger(options.floor, family)
+  return isUnder && ![...setup.permitted()].some(name => reg.trusted(name) && !bounds(reg, options, name)) ? null : `${family}, ${where}`
+}
+
+const named = (agent: string): string => (TYPE.test(agent) ? `agent \`${agent}\`` : 'an agent')
+/** What Claude reads of an agent that was stopped for it. */
+export const stoppedText = (agent: string, where: string): string =>
+  `Model Router: ${named(agent)} ran on ${where}, so it was stopped before its next tool call and its work isn't done. Nothing had shown that model before. `
+  + `Start the work another way, on a model inside the limits, or ask the user to change them in ${OPTIONS}.`
+/** The same of one that was done before a tool call could stop it. */
+export const ranText = (agent: string, where: string): string =>
+  `Model Router: ${named(agent)} ran on ${where}. Nothing had shown that model before. Say so when you report its result.`
 
 /** A line for the conversation that gets the report, when the agent's requests or the replies to them, in order, moved to a model
  *  outside the user's limits; null when none did. */

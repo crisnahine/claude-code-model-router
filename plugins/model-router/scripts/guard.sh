@@ -139,9 +139,10 @@ if [ "$event" = prompt ]; then
 fi
 [ "$cap$floor" != 00 ] || exit 0
 
+stops= # what makes a refusal stop the agent whose call it is
 refuse() {
   if [ "$event" = command ]; then printf '%s\n' '{"decision":"block","reason":"'"$1"'"}'
-  else printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"'"$1"'"}}'; fi
+  else printf '%s\n' '{'"$stops"'"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"'"$1"'"}}'; fi
   exit 0
 }
 # The input, cut by the sed command $1, with each string on a line of its own: with a ? for each escaped mark, every quote left opens or
@@ -150,17 +151,34 @@ strings() { printf '%s' "$input" | tr '\n\r' '  ' | sed -e 's/\\\\/?/g' -e 's/\\
 # Prints the text that strings on stdin give each key named $1.
 given() { sed -n '/^'"$1"'$/{n;/^:$/{n;p;};}'; }
 call='s/.*"tool_input" *: *{//'
+# Sets `family` to the tier a model ID names, which is none where it names two.
+family() {
+  family=
+  for tier in haiku sonnet opus fable; do case $1 in *"$tier"*) family=$family$tier ;; esac; done
+}
+
+# An agent is about to use a tool, and the input names the model its last request went out on. One above max_tier stops, whatever started it. It may
+# stay where nobody can place its model, and where a variable that no project's file sets names that one, as managed settings can. Under min_tier
+# nothing here tells whether a stronger one is open to it.
+if [ "$event" = step ]; then
+  family "$(strings 's/"tool_input".*//' | given model)"
+  ran=$family
+  rank "$ran"
+  if [ "$cap" = 0 ] || [ "$rank" -le "$cap" ]; then exit 0; fi
+  for name in CLAUDE_CODE_SUBAGENT_MODEL CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL; do
+    if [ "$name" = CLAUDE_CODE_SUBAGENT_MODEL ]; then family "${CLAUDE_CODE_SUBAGENT_MODEL-}"; else family "${CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL-}"; fi
+    if [ "$family" = "$ran" ]; then case $theirs in *"$name"*|*unread-file*) ;; *) exit 0 ;; esac; fi
+  done
+  reason="Model Router: this agent ran on $ran, above the max_tier the user set ($(plain "$CLAUDE_PLUGIN_OPTION_MAX_TIER")), so it was stopped before its next tool call and its work isn't done. Start the work another way, on a model inside them, or ask the user to change them in Model Router's options (/config in a terminal)."
+  stops='"continue":false,"stopReason":"'"$reason"'",'
+  refuse "$reason"
+fi
 
 if [ "$event" = agent ]; then
   inside=
   for tier in haiku sonnet opus fable; do
     if fits "$tier"; then inside="$inside${inside:+ or }\\\"$tier\\\""; fi
   done
-  # Sets `family` to the tier a model ID names, which is none where it names two.
-  family() {
-    family=
-    for tier in haiku sonnet opus fable; do case $1 in *"$tier"*) family=$family$tier ;; esac; done
-  }
   model=$(strings "$call" | given model)
   # A fork runs on its conversation's model, which the input names ahead of the call, and an agent whose file has that name on the call's, so
   # both have to be inside. Claude Code takes `Fork`, `f-ork` and one with a line break for that name too.
