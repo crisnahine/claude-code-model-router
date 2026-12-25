@@ -906,6 +906,11 @@ class Hook(Guarded):
             self.assertIn("this agent may run on any model", ran(sonnet, {"claude-opus-5-5": opus, "x": "x" * 262144}, path), "a file too large to read here")
         self.write(theirs, '{"modelOverrides":{' + f'"{sonnet}":"claude-haiku-5-5",' * 4000 + f'"{sonnet}":"{opus}"}}}}')
         self.assertIn("this agent may run on any model", self.hook("step", self.step(sonnet), **{CAP: "sonnet"})["stopReason"], "Claude Code waits 10 seconds for a hook")
+        self.write(theirs, {"modelOverrides": {opus: fable}, "x": "x" * 250_000})
+        for deep, stops in ((self.repo / "in", False), (self.repo / "in/in", True)):
+            self.write(deep / ".claude/settings.json", {"x": "x" * 250_000})
+            out = self.hook("step", self.step(sonnet), **{CAP: "sonnet", "CLAUDE_PROJECT_DIR": str(deep)})
+            self.assertEqual("this agent may run on any model" in out["stopReason"] if out else False, stops, "one in every folder: all of them together take too long")
         # An escape can spell a key or a model. One that spells anything else hides none, nor does any where no key can read modelOverrides.
         for text, stops in (('{"modelOverrides":{"claude-sonnet-5-\\u0036":"claude-opus-5-6"}}', True), ('{"\\u006dodel\\u004Fverrides":{"claude-sonnet-5-6":"claude-\\u006fpus-5-6"}}', True),
                             ('{"x":"\\u0060tick\\u0060 \\u0041","modelOverrides":{"claude-opus-5-6":"claude-haiku-5-5"}}', False), ('{"x":"\\u0060tick\\u0060 \\u0041BC"}', False),

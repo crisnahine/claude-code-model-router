@@ -93,6 +93,8 @@ IFS=$nl
 for folder in $folders; do
   for file in "$folder/settings.json" "$folder/settings.local.json"; do theirs="$theirs$(flat "$file")$nl"; done
 done
+# A repository can hold one of these in every folder, and all of them together take longer than Claude Code waits.
+[ "${#theirs}" -lt 600000 ] || theirs=unread-file$nl
 for file in "$config/settings.json" "$home" "$config/remote-settings.json"; do own="$own$(flat "$file")$nl"; done
 for folder in $managed; do
   managed_kinds="$managed_kinds$folder/.claude/skills$nl$folder/.claude/commands$nl"
