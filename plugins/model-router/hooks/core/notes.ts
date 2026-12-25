@@ -75,8 +75,8 @@ export function notices(setup: Setup, theirs: Theirs, holdsSteps = true): string
     found.push(`The advisorModel in this project's ${advisor.file} is ${named(advisor.model, 'a model')}, above the max_tier you set (${cap}): a subagent consults it, `
       + `which the router can't hold. Remove it, or lower it to ${cap} or below, or raise max_tier.`)
   }
-  // Outside plan mode `opusplan` searches on Sonnet, and `default` goes out as that name.
-  if (webSearch && !/^(?:opusplan|default)(?:\[|$)/i.test(webSearch.model.trim()) && above(webSearch.model)) {
+  // `opusplan` searches on Sonnet, in plan mode too, and `default` goes out as that name, which is no model's (measured on 2.1.358).
+  if (webSearch && above(webSearch.model)) {
     found.push(`The CLAUDE_CODE_WEB_SEARCH_MODEL in this project's ${webSearch.file} is ${named(webSearch.model, 'a model')}, above the max_tier you set (${cap}): every `
       + `WebSearch runs on it, a subagent's too, which the router can't hold. Remove it, or set it to inherit or to ${cap} or below, or raise max_tier.`)
   }

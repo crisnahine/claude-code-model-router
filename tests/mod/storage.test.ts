@@ -10,7 +10,7 @@ const { dayOf, sweep } = await import('../../plugins/model-router/hooks/mod/stor
 
 const GONE = 'API Error: 404 {"type":"error","error":{"type":"not_found_error","message":"model: claude-haiku-5-5"}}'
 const REFUSES = 670 // ms that Claude Code takes to say a store can't be written (measured on 2.1.358)
-const HOLDS = 1_500 // ms after which it gives up on a lock that other sessions hold (measured on 2.1.358)
+const HOLDS = 660 // ms after which it gives up on a lock that other sessions hold (measured on 2.1.355 and 2.1.358)
 const QUIET = 500 // turns of the event loop in which work that waits for nothing ends
 
 /** Puts a store under `$` that answers one call after the other, as Claude Code's does. `took` tells how long some work waits: the clock moves

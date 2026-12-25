@@ -554,7 +554,7 @@ function keptBy(facts, pins, isOwn2 = false) {
   if (pins.every((pin) => facts.managed.has(pin))) return `managed settings set it, so ${how}`;
   return facts.policyUnread && !pins.some((pin) => facts.projectPins.has(pin)) ? `managed settings could not be read, so ${how}` : "";
 }
-var holdsAny = (reg, facts, { cap }) => !facts.saved && !!cap && reg.names.some((name) => reg.trusted(name) && reg.stronger(name, cap));
+var holdsAny = (reg, facts, { cap }) => !facts.saved && !!cap && reg.names.some((name) => reg.stronger(name, cap));
 function outside(out, reg, settings, pin, model, kept2, shut) {
   const named2 = pin.named || model;
   if (shut) {
@@ -2200,7 +2200,7 @@ function notices(setup, theirs, holdsSteps = true) {
   if (advisor && above2(advisor.model)) {
     found.push(`The advisorModel in this project's ${advisor.file} is ${named(advisor.model, "a model")}, above the max_tier you set (${cap}): a subagent consults it, which the router can't hold. Remove it, or lower it to ${cap} or below, or raise max_tier.`);
   }
-  if (webSearch && !/^(?:opusplan|default)(?:\[|$)/i.test(webSearch.model.trim()) && above2(webSearch.model)) {
+  if (webSearch && above2(webSearch.model)) {
     found.push(`The CLAUDE_CODE_WEB_SEARCH_MODEL in this project's ${webSearch.file} is ${named(webSearch.model, "a model")}, above the max_tier you set (${cap}): every WebSearch runs on it, a subagent's too, which the router can't hold. Remove it, or set it to inherit or to ${cap} or below, or raise max_tier.`);
   }
   return found;

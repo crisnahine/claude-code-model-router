@@ -47,9 +47,10 @@ export function keptBy(facts: Facts, pins: readonly string[], isOwn = false): st
   return facts.policyUnread && !pins.some(pin => facts.projectPins.has(pin)) ? `managed settings could not be read, so ${how}` : ''
 }
 
-/** Whether the mod holds a request to `cap` whose model nothing places: it counts as the strongest. */
+/** Whether the mod holds a request to `cap` whose model nothing places: it counts as the strongest. No model of a project's stands here under a limit
+ *  (world.ts). */
 const holdsAny = (reg: Registry, facts: Facts, { cap }: Settings): boolean =>
-  !facts.saved && !!cap && reg.names.some(name => reg.trusted(name) && reg.stronger(name, cap))
+  !facts.saved && !!cap && reg.names.some(name => reg.stronger(name, cap))
 
 /** A pin outside the limits, or on a model the lists close, refuses the spawn, unless `kept` says why it stays: then the
  *  clause for the reason. */

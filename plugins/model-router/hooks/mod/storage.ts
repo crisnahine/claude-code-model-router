@@ -35,7 +35,7 @@ let underWay = 0 // writes, before which Claude Code answers no read of the stor
 let isRefused = false // the last write failed, and not since other sessions were writing
 
 const BUSY = 'the store is already being held by other sessions'
-/** Whether a write failed for other sessions' writes alone: Claude Code gives up on the store's lock after some 1.5 seconds. */
+/** Whether a write failed for other sessions' writes alone: Claude Code gives up on the store's lock after about 0.7 seconds. */
 const isBusy = (error: unknown): boolean => /already being held/.test(String(error))
 
 /** Runs what writes to the store, and says whether it is kept there. A store that can't be written takes most of a second to say so. Never throws. */

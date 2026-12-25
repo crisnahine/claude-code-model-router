@@ -259,7 +259,7 @@ The pane opens when a session starts with you at the prompt. Claude Code shows i
 | The top | Whether routing is on, your session's model and effort, and your limits |
 | The ladder | A line for each model, the strongest on top. A long name is cut. Before the first agent it says what work each model gets. Then it has a mark for each agent on the one it runs on. An agent that was moved hangs from the model it would have had. At the right stand the number of agents and their cost, or why the model is out of use. "Not used while a limit is set" is said of one that [only a project's file adds](#rules-files) |
 | What needs you | Routing being off, no agent being able to start, or a model that rests after failed calls |
-| The agents | Those at work first, then the newest: state, task, time, cost, model, reason and effort. A click, or Enter, shows the full reason. In a low window each agent is one line, with a long model name cut, and a click shows the rest. Where the agents need its rows, the ladder is left out. Where they still don't all fit, the list scrolls, with a line under it that counts the rows out of sight. VS Code has one **Show details** button for all |
+| The agents | Those at work first, then the newest: state, task, time, cost, model, reason and effort. A click, or Enter, shows the full reason. In a low window each agent is one line, or more where its task is long, with a long model name cut, and a click shows the rest. Where the agents need its rows, the ladder is left out. Where they still don't all fit, the list scrolls, with a line under it that counts the rows out of sight. VS Code has one **Show details** button for all |
 | Buttons | Turn routing on or off, try a resting model again, and close the pane |
 
 In a terminal, press Ctrl+X, then Tab until the agent or the button is marked, then Enter. A click works too in fullscreen rendering (`/tui fullscreen`), but not in the classic one, which draws the pane above the prompt. Shift+Tab goes the other way, and Escape goes back to the prompt.
@@ -304,7 +304,11 @@ It doesn't ask while `routing_mode` is `off`, in a resumed session, in one that 
 
 The effort in the first answer is an estimate until the next request shows it. Claude Code names its agents only with a session's first request. Until then `explain` goes by the model and the effort in an agent's file of yours or the project's, as it stands on disk. It leaves out what no such file names, as for a plugin's agent, and says which of the two it did. It can't tell yet whether your `route: false` counts for an agent, since its file could be a project's. It then names only what holds both ways. Where it can't tell yet whether [`agent_effort`](#effort) will hold an agent's effort, it names the most the agent can get.
 
-`usage` leaves out two things: a workflow's agent that still works as you quit, and the cost of [a summary the router makes](SECURITY.md#what-it-sends) for an agent held to a limit.
+`usage` leaves out three things:
+
+- a workflow's agent that still works as you quit
+- the agents at work in a session that is killed, as with `kill -9`
+- the cost of [a summary the router makes](SECURITY.md#what-it-sends) for an agent held to a limit
 
 ### In a script
 

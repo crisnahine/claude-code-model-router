@@ -180,7 +180,12 @@ test("a project's settings that run a model above max_tier are named, with the f
   assert.match(found[1]!, /^The advisorModel in this project's \.claude\/a\.json is opus, above/)
   assert.match(found[2]!, /^The CLAUDE_CODE_WEB_SEARCH_MODEL in this project's \.claude\/b\.json is claude-opus-5-6, above/)
   assert.deepEqual(notices(setup({ max_tier: 'opus' }), { advisor: { model: 'opus', file: 'x' }, webSearch: { model: 'haiku', file: 'x' } }), [])
-  for (const model of ['opusplan', 'opusplan[1m]', 'default', 'inherit']) assert.deepEqual(notices(setup({ max_tier: 'haiku' }), { webSearch: { model, file: 'x' } }), [], model)
+  for (const model of ['default', 'inherit']) assert.deepEqual(notices(setup({ max_tier: 'haiku' }), { webSearch: { model, file: 'x' } }), [], model)
+  // `opusplan` searches on Sonnet.
+  for (const model of ['opusplan', 'opusplan[1m]']) {
+    assert.deepEqual(notices(setup({ max_tier: 'sonnet' }), { webSearch: { model, file: 'x' } }), [], model)
+    assert.match(notices(setup({ max_tier: 'haiku' }), { webSearch: { model, file: 'x' } }).join(), /^The CLAUDE_CODE_WEB_SEARCH_MODEL in this project's x is opusplan.*, above the max_tier you set \(haiku\)/)
+  }
 })
 
 test('a fallbackModel alias whose newest version is blocked is named, since Claude Code runs one the lists permit', () => {
