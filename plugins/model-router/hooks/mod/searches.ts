@@ -1,6 +1,9 @@
 // A web search is a request of its own that no `turn.step` hears. Claude Code reads its model from a variable as the search begins, and without
 // one takes the agent's own, whatever the agent's requests are held to. So under `max_tier` the variable names a model inside while an agent searches.
 import type { EngineInterface } from 'claude-code'
+import { PRECEDENCE } from '../core/lists'
+import { isDict } from '../core/text'
+import { look } from './live'
 import type { Live } from './live'
 import { capOf, heldBy, hold } from './requests'
 
@@ -18,6 +21,20 @@ export function inLine<T>({ searches }: Live, change: () => Promise<T>): Promise
   const done = searches.last.then(change)
   searches.last = done.catch(() => {})
   return done
+}
+
+/** What the settings files say of a variable, the highest one that names it, and whether each of them could be read. */
+export async function inSettings($: EngineInterface, live: Live, name: string): Promise<{ says: string | undefined; isKnown: boolean }> {
+  await look($, live)
+  const files = PRECEDENCE.map(source => live.seen.settings[source])
+  const says = files.map(file => (isDict(file) && isDict(file.env) ? file.env[name] : undefined)).find(value => value !== undefined && value !== null)
+  return { says: says === undefined ? undefined : String(says), isKnown: files.every(isDict) }
+}
+
+/** Whether a note that another process wrote came from the `claude` that started this one, with the variable it tells of. A project's settings can
+ *  hold such a note too, to have this mod undo what the person set. */
+export async function isInherited($: EngineInterface, live: Live, name: string): Promise<boolean> {
+  return inSettings($, live, name).then(({ says, isKnown }) => isKnown && says === undefined, () => false)
 }
 
 /** What the variable says without this mod. A value that isn't the one this mod wrote is somebody else's newer one. */

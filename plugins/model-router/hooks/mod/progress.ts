@@ -2,27 +2,44 @@
 // asks for it. That is a request of its own on the agent's own model, whatever the agent's requests are held to, and no `turn.step` hears it. A
 // variable that Claude Code reads before each one turns them off, for all agents at once. So it is set only while an agent runs that is held.
 import type { EngineInterface } from 'claude-code'
+import { closedStep } from '../core/steps'
 import { truthy } from '../core/text'
 import type { Live } from './live'
 import { capOf } from './requests'
-import { inLine } from './searches'
+import { inLine, inSettings, isInherited } from './searches'
 
-/** Whether an agent at work has a model of its own above the limit. One that sent no request under this limit may. */
-const isAnyHeld = (live: Live, running: ReadonlySet<string> | undefined): boolean =>
-  !!capOf(live) && [...live.loops].some(([id, loop]) => loop.isWorking && loop.isOver !== false && (!running || running.has(id)))
+/** Whether an agent whose own model is above the limit runs, by what this mod heard of it and by Claude Code's list. The list has an agent before its
+ *  first request, and names no workflow's agent, for which no summary is made (measured on 2.1.355 and 2.1.358). Of one that sent no request under
+ *  this limit the name of its model tells. */
+async function isAnyHeld($: EngineInterface, live: Live): Promise<boolean> {
+  const cap = capOf(live)
+  const heard = [...live.loops].filter(([, { isWorking, isOver }]) => isWorking && isOver !== false)
+  if (!cap || !heard.length) return false
+  const listed = await $.agent.list().catch(() => null)
+  return heard.some(([id, { isOver }]) => {
+    const agent = listed?.find(one => one.id === id)
+    return listed ? agent?.status === 'running' && (isOver ?? !!closedStep(agent.model ?? '', cap, null)) : true
+  })
+}
 
-/** Turns the summaries off while a held agent runs, and on again after it. Of the agents that seem at work only those of `running` count, where
- *  that is given. A value of the person's that turns them off stays, and any other comes back. The note holds the process ID and that value, so a
- *  `claude` that a shell command starts knows that it inherited both, and drops them. Never throws. */
-export async function holdProgress($: EngineInterface, live: Live, running?: ReadonlySet<string>): Promise<void> {
+/** Takes this mod's value away for what stands in the settings or stood there before. One that somebody set since stays. */
+async function release($: EngineInterface, live: Live, was: string | undefined): Promise<void> {
+  const { says } = await inSettings($, live, 'CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES').catch(() => ({ says: undefined }))
+  if (await $.env.get('CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES') === '1') await $.env.set('CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES', says ?? was)
+}
+
+/** Turns the summaries off while a held agent runs, and on again after it, or at once where `isLast`. A value of the person's that turns them off
+ *  stays, and any other comes back. The note holds the process ID and that value, so a `claude` that a shell command starts knows that it inherited
+ *  both, and drops them. Never throws. */
+export async function holdProgress($: EngineInterface, live: Live, isLast = false): Promise<void> {
   await inLine(live, async () => {
-    const [note, isHeld] = [await $.env.get('MODEL_ROUTER_PROGRESS'), isAnyHeld(live, running)]
+    const [note, isHeld] = [await $.env.get('MODEL_ROUTER_PROGRESS'), !isLast && await isAnyHeld($, live)]
     if (!note && !isHeld) return
     const { CLAUDE_PID: own = '' } = await $.process.hookEnv()
     const [writer, was] = note?.split(/ (.*)/s) ?? []
     const isOurs = !!note && writer === own
     if (note && !(isHeld && isOurs)) {
-      await $.env.set('CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES', isOurs ? was : undefined)
+      if (isOurs || await isInherited($, live, 'MODEL_ROUTER_PROGRESS')) await release($, live, was)
       await $.env.set('MODEL_ROUTER_PROGRESS', undefined)
       live.isQuiet = false
     }
@@ -35,5 +52,6 @@ export async function holdProgress($: EngineInterface, live: Live, running?: Rea
     // The note comes first, so that a load of the mod that ends between the two leaves nothing unnoted.
     await $.env.set('MODEL_ROUTER_PROGRESS', now === undefined ? own : `${own} ${now}`)
     live.isQuiet = !('deny' in await $.env.set('CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES', '1'))
+    if (!live.isQuiet) await $.env.set('MODEL_ROUTER_PROGRESS', undefined)
   }).catch(() => {})
 }

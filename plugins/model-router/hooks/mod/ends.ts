@@ -61,7 +61,7 @@ export function keepTypes($: EngineInterface, live: Live, ids: Iterable<string> 
   if (now.length) live.saving = live.saving.then(() => update($, TYPES, was => withNow(was, now))).then(() => {}, () => {})
 }
 
-export const isRunning = ({ status, taskStatus }: AgentInfo): boolean => status === 'running' || taskStatus === 'running'
+const isRunning = ({ status, taskStatus }: AgentInfo): boolean => status === 'running' || taskStatus === 'running'
 
 /** Takes what each agent had used as an earlier load of the mod last counted it. One at work that none counted is on its first run. A clear
  *  or a quit may come before this load hears a request of one at work, so what they need of it is taken too. */

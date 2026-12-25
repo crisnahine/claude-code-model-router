@@ -2,7 +2,7 @@
 // it came. Claude Code silently drops the whole mod if $ is passed to anything but a function declaration at the top level of a file.
 import type { EngineInterface, Register } from 'claude-code'
 import { reset, switchTo } from './mod/actions'
-import { forget, keepClosed, leaveStages, openAtStart, PANE, shut, unfold, woke } from './mod/board'
+import { forget, keepClosed, labelNow, leaveStages, openAtStart, PANE, shut, unfold, woke } from './mod/board'
 import type { Desk } from './mod/board'
 import { askAtStart, noteChange, noteFlag, noteLogo } from './mod/check'
 import { ARGUMENTS, COMMAND, DESCRIPTION, runCommand } from './mod/command'
@@ -52,7 +52,7 @@ export const register: Register = (on, options) => {
     const loop = live.loops.get(id)
     return loop && { models: loop.models, effort: effortNow(loop) }
   }
-  const desk: Desk = { routes: new Map(), calls: new Map(), seen: new Map(), past: [], routing: () => switches(live).mode === 'auto', asked, sent: {} }
+  const desk: Desk = { routes: new Map(), calls: new Map(), seen: new Map(), past: [], routing: () => switches(live).mode === 'auto', asked, sent: {}, isQuiet: () => !!live.isQuiet }
 
   on('session.start', async ($, e, next) => {
     const done = await next(e)
@@ -80,7 +80,7 @@ export const register: Register = (on, options) => {
     // Turned off, and maybe on again, while an agent is on its first run: that run is counted whole once it ends.
     const listed = await (e.reason === 'unload' ? leaveStages($) : countSoFar($, live, isLast)) ?? []
     await live.saving
-    if (e.reason === 'unload') await Promise.all([giveBack($, live), holdAdvisor($, live), holdProgress($, live, new Set())]) // no variable stays as this mod set it
+    if (e.reason === 'unload') await Promise.all([giveBack($, live), holdAdvisor($, live), holdProgress($, live, true)]) // no variable stays as this mod set it
     if (isLast) {
       await written()
       return next(e)
@@ -187,8 +187,11 @@ export const register: Register = (on, options) => {
     const { agentId } = e
     if (agentId !== undefined) {
       await wake($, live)
-      await runEnded($, live, desk, { ...e, agentId })
-      if (isLimited(live)) await holdProgress($, live)
+      try {
+        await runEnded($, live, desk, { ...e, agentId })
+      } finally {
+        if (isLimited(live)) await holdProgress($, live)
+      }
       refresh($, live, desk)
       return next(e)
     }
@@ -258,7 +261,10 @@ export const register: Register = (on, options) => {
     .catch(($, e, next) => next(e))
   on('ui.render', { component: 'StatusLine' }, async ($, e, next) => drawStatus($, e, await next(e)))
     .catch(($, e, next) => next(e))
-  on('ui.render', { component: 'AgentRow' }, async ($, e, next) => next({ ...e, props: { ...e.props, label: await labelled($, e) } }))
+  on('ui.render', { component: 'AgentRow' }, async ($, e, next) => {
+    const props = { ...e.props, label: labelNow(desk, e.props) }
+    return next({ ...e, props: { ...props, label: await labelled($, { ...e, props }) } })
+  })
     .catch(($, e, next) => next(e))
   on('ui.render', { component: 'CommandOutput', props: { command: COMMAND } }, async ($, e, next) => await drawAnswer($, e) ?? next(e))
     .catch(($, e, next) => next(e))

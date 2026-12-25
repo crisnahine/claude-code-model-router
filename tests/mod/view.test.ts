@@ -15,7 +15,7 @@ import type { Decision } from '../../plugins/model-router/hooks/core/types.ts'
 import { cases } from './cases.ts'
 import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
 
-const { began, boardOf, forget, leaveStages, keepClosed, noted, openAtStart, PANE, publish, shut, snapshot, toggle, unfold, woke } = await import('../../plugins/model-router/hooks/mod/board.ts')
+const { began, boardOf, labelNow, forget, leaveStages, keepClosed, noted, openAtStart, PANE, publish, shut, snapshot, toggle, unfold, woke } = await import('../../plugins/model-router/hooks/mod/board.ts')
 const { again } = await import('../../plugins/model-router/hooks/mod/status.ts')
 const { terminalAnswer } = await import('../../plugins/model-router/hooks/view/answers.ts')
 const { appPane } = await import('../../plugins/model-router/hooks/view/app.ts')
@@ -1538,6 +1538,36 @@ test('what an agent is doing goes once Claude Code no longer says it, and as the
   assert.deepEqual([doing(reads), doing(LISTED('a')), doing(reads)], ['Reading', undefined, 'Reading'])
   noted(mine, 'a', { status: 'completed', now: NOW })
   assert.deepEqual([doing(), doing(reads), doing({ ...reads, status: 'completed' })], [undefined, undefined, undefined], 'the label stays')
+})
+
+test('an agent that ended before its first answer keeps the model its requests went out on', () => {
+  const shown = (before: string | undefined, more: object): string | undefined => {
+    const mine = desk()
+    start(mine, 'a')
+    boardOf([LISTED('a', { model: 'claude-opus-5-6' })], mine, undefined, undefined, NOW)
+    noted(mine, 'a', { status: 'failed', now: NOW + 5, model: before })
+    return boardOf([LISTED('a', { model: 'claude-opus-5-6', status: 'failed', ...more })], mine, undefined, undefined, NOW + 9).agents[0]!.model
+  }
+  assert.equal(shown('claude-sonnet-5-6', {}), 'claude-sonnet-5-6', "Claude Code lists only the agent's own then")
+  assert.equal(shown('claude-sonnet-5-6', { lastRequest: { model: 'claude-haiku-5-5' } }), 'claude-haiku-5-5', 'the request that was answered counts')
+  assert.equal(shown(undefined, {}), 'claude-opus-5-6', 'where nothing else tells')
+})
+
+test("while this mod has Claude Code's summaries off an agent's last one is left out, and comes back with the next", () => {
+  let isQuiet = false
+  const mine = { ...desk(), isQuiet: () => isQuiet }
+  start(mine, 'a')
+  const drawn = (label: string): unknown[] => {
+    const [row] = boardOf([LISTED('a', { label })], mine, undefined, undefined, NOW).agents
+    return [row!.name, row!.doing, labelNow(mine, LISTED('a', { label }))]
+  }
+  const own = ['task a', undefined, 'task a']
+  assert.deepEqual([drawn('task a'), drawn('Reading')], [own, ['task a', 'Reading', 'Reading']])
+  isQuiet = true
+  assert.deepEqual([drawn('Reading'), drawn('Testing')], [own, own], 'one that was under way too')
+  isQuiet = false
+  assert.deepEqual([drawn('Testing'), drawn('Writing'), drawn('Testing')], [own, ['task a', 'Writing', 'Writing'], ['task a', 'Testing', 'Testing']])
+  assert.equal(labelNow({ isQuiet: () => true }, { id: 'b', label: 'Reading', description: '' }), 'Reading', 'one with no description has no other name')
 })
 
 test('an agent Claude Code no longer lists stays as it was last seen, also where the mod loads again', () => {

@@ -41,6 +41,8 @@ export type Desk = {
   asking?: Asking // the session check's question, while it stands
   pinned?: string // the line under an app's prompt
   isTicking?: boolean // the agents are read again within a second
+  isQuiet?: () => boolean // this mod has Claude Code's summaries of what agents are at turned off
+  stale?: Map<string, string> // the one that each agent had then, which stands until the next
 }
 
 type Rows = Pick<Desk, 'seen' | 'past' | 'dropped' | 'old' | 'routes' | 'stages'>
@@ -50,6 +52,14 @@ const routeOf = ({ routes, stages }: Rows, call: string | undefined): Route | un
 const isWorking = (agent: Agent): boolean => stateOf(agent.status) === 'working'
 /** A workflow's agent, which stands for its own call. Claude Code never lists one: its own events tell when it ends, also after a clear. */
 const isStage = ({ id, call }: Agent): boolean => call === id
+
+/** What Claude Code says that an agent does: its latest summary, else its description. One from before this mod turned the summaries off is old, so
+ *  the description stands in for it until another comes. */
+export function labelNow(desk: Pick<Desk, 'isQuiet' | 'stale'>, { id, label, description }: Pick<Listed, 'id' | 'label' | 'description'>): string {
+  if (desk.isQuiet?.()) (desk.stale ??= new Map()).set(id, label)
+  else if (desk.stale?.get(id) !== label) desk.stale?.delete(id)
+  return desk.stale?.has(id) ? description || label : label
+}
 
 function rowOf(agent: Listed, call: string | undefined, earlier: Agent['earlier']): Agent {
   const runs = plainName(agent.lastRequest?.model ?? agent.model)
@@ -172,7 +182,7 @@ export function forget(desk: Desk, listed: readonly Listed[] = []): void {
 
 /** The session's agents, oldest first: the ones Claude Code lists now over the ones this mod saw start, and over `prior`, the last
  *  board, which outlives a reload of the mod, as does `gone`, the agents that had no row on it any more. */
-export function boardOf(agents: readonly Listed[], desk: Rows & Pick<Desk, 'calls' | 'routing' | 'blocked' | 'asked' | 'isCarried'>, model: string | undefined,
+export function boardOf(agents: readonly Listed[], desk: Rows & Pick<Desk, 'calls' | 'routing' | 'blocked' | 'asked' | 'isCarried' | 'isQuiet' | 'stale'>, model: string | undefined,
   prior: Board | undefined, now: number, gone: readonly Gone[] = []): Board {
   const last = desk.isCarried ? undefined : prior
   desk.isCarried = true
@@ -196,7 +206,7 @@ export function boardOf(agents: readonly Listed[], desk: Rows & Pick<Desk, 'call
     if (last && agent.status === 'running') woke(desk, agent.id, '', now)
     const before = desk.seen.get(agent.id)
     const old = before ?? desk.old?.get(agent.id)
-    const row = rowOf(agent, desk.calls.get(agent.id) ?? before?.call, old?.earlier)
+    const row = rowOf({ ...agent, label: labelNow(desk, agent) }, desk.calls.get(agent.id) ?? before?.call, old?.earlier)
     // Claude Code lists an agent for a while after it ended.
     if (!before && (desk.dropped?.has(agent.id) || (desk.old?.has(agent.id) && !isWorking(row)))) continue
     if (!before) keep(desk, { ...row, started: old?.started ?? agent.startTime, ...(old?.earlier ? { earlier: old.earlier } : {}) })
@@ -205,7 +215,9 @@ export function boardOf(agents: readonly Listed[], desk: Rows & Pick<Desk, 'call
       // Claude Code lists a run that just ended as running for a moment more, and one that the router stopped as completed on the model it was refused.
       const isStopped = before.status === 'killed' && row.status === 'completed'
       const status = isStopped || (before.ms !== undefined && isWorking(row)) ? before.status : row.status
-      desk.seen.set(agent.id, { ...rest, ...row, status, ...(isStopped && before.model ? { model: before.model } : {}), started: before.started ?? agent.startTime })
+      // Of one that ended before its first answer it names no request, only the agent's own model.
+      const isUnanswered = before.ms !== undefined && !agent.lastRequest
+      desk.seen.set(agent.id, { ...rest, ...row, status, ...((isStopped || isUnanswered) && before.model ? { model: before.model } : {}), started: before.started ?? agent.startTime })
     }
   }
   // A request of one that `leaveStages` took as ended was heard, so it works on.

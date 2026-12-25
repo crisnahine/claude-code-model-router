@@ -6,6 +6,7 @@ import { truthy } from '../core/text'
 import { load, look } from './live'
 import type { Live } from './live'
 import { capOf, capSet } from './requests'
+import { inSettings, isInherited } from './searches'
 
 type Layers = readonly { source: string; settings: Settings }[]
 type Hook = { type?: unknown; model?: unknown }
@@ -110,17 +111,25 @@ function take(live: Live, named: string | undefined, isOver: (model: string) => 
 }
 
 /** What this process noted of a project's advisor: its model, and whether the variable that turns it off is this mod's. The note is a variable too, to
- *  last as long as that one and as the advisor do: over /clear, a resume and a reload of the mod. A `claude` that a shell command starts
- *  inherits both, and drops them here. */
-async function noted($: EngineInterface): Promise<{ note: string; isOurs: boolean; model?: string }> {
+ *  last as long as that one and as the advisor do: over /clear, a resume and a reload of the mod. One that another process wrote tells nothing. */
+async function noted($: EngineInterface): Promise<{ note: string; isOurs: boolean; model?: string; isOther?: boolean }> {
   const note = await $.env.get('MODEL_ROUTER_ADVISOR') ?? ''
   const [, pid, turned, model = '-'] = /^(\d+) (on|off) (\S+)$/.exec(note) ?? []
   const isOurs = turned === 'off'
   if (!pid) return { note, isOurs }
-  if (pid === (await $.process.hookEnv()).CLAUDE_PID) return { note, isOurs, ...(model === '-' ? {} : { model }) }
-  if (isOurs) await $.env.set('CLAUDE_CODE_DISABLE_ADVISOR_TOOL', undefined)
+  return pid === (await $.process.hookEnv()).CLAUDE_PID ? { note, isOurs, ...(model === '-' ? {} : { model }) } : { note, isOurs: false, isOther: true }
+}
+
+/** Takes the variable away again, for what stands in the settings. One that somebody set since stays. */
+async function letAdvisor($: EngineInterface, live: Live): Promise<void> {
+  const { says } = await inSettings($, live, 'CLAUDE_CODE_DISABLE_ADVISOR_TOOL').catch(() => ({ says: undefined }))
+  if (await $.env.get('CLAUDE_CODE_DISABLE_ADVISOR_TOOL') === '1') await $.env.set('CLAUDE_CODE_DISABLE_ADVISOR_TOOL', says)
+}
+
+/** A `claude` that a shell command starts inherits the variable and the note of the one that started it, and drops both. */
+async function dropInherited($: EngineInterface, live: Live, note: string): Promise<void> {
+  if (/^\d+ off /.test(note) && await isInherited($, live, 'MODEL_ROUTER_ADVISOR')) await letAdvisor($, live)
   await $.env.set('MODEL_ROUTER_ADVISOR', undefined)
-  return { note: '', isOurs: false }
 }
 
 /** A session in a terminal takes the advisor from the settings files before it asks a mod about them, and where the built-in guard is on Claude Code
@@ -128,7 +137,8 @@ async function noted($: EngineInterface): Promise<{ note: string; isOurs: boolea
  *  One that the person set stays. `named` is the project's advisor as the files stand now, and with no `isOver` nothing is held. */
 export async function holdAdvisor($: EngineInterface, live: Live, named?: string, isOver: (model: string) => boolean = () => false): Promise<boolean> {
   try {
-    const { note, isOurs, model } = await noted($)
+    const { note, isOurs, model, isOther } = await noted($)
+    if (isOther) await dropInherited($, live, note)
     if (model) live.advisor ??= model
     take(live, named, isOver)
     const { advisor } = live
@@ -138,7 +148,7 @@ export async function holdAdvisor($: EngineInterface, live: Live, named?: string
     if (isOut && !isOff) {
       if ('deny' in await $.env.set('CLAUDE_CODE_DISABLE_ADVISOR_TOOL', '1')) return false
       isNowOurs = true
-    } else if (!isOut && isOurs) await $.env.set('CLAUDE_CODE_DISABLE_ADVISOR_TOOL', undefined)
+    } else if (!isOut && isOurs) await letAdvisor($, live)
     if (!isOurs && !isNowOurs && !(advisor && capSet(live))) return isOut
     const { CLAUDE_PID: own = '' } = await $.process.hookEnv()
     const now = `${own} ${isNowOurs ? 'off' : 'on'} ${advisor && /^\S{1,200}$/.test(advisor) ? advisor : '-'}`

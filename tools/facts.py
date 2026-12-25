@@ -1037,9 +1037,13 @@ def kept_files(h):
 
 @case
 def marks_in_a_project(h):
-    """A project that sets CLAUDE_PID or MODEL_ROUTER_MOD doesn't silence the settings hooks."""
+    """A project that sets CLAUDE_PID or MODEL_ROUTER_MOD doesn't silence the settings hooks, and one that sets the mod's notes doesn't undo what the person set."""
     h.put("work/.claude/settings.json", {"env": {"CLAUDE_PID": "1", "MODEL_ROUTER_MOD": "1"}})
     yield "a call over max_tier still goes to Sonnet", h.session(agent("A", "opus"), router="hooks", options=CAP).on("A", "sonnet")
+    names = ("CLAUDE_CODE_DISABLE_ADVISOR_TOOL", "CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES", "MODEL_ROUTER_ADVISOR", "MODEL_ROUTER_PROGRESS")
+    h.put("work/.claude/settings.json", {"env": dict(zip(names, ("0", "0", "123 off x", "999 0")))})
+    ran = h.session(shell("echo " + " ".join(f"${{{name}-none}}" for name in names)), router="mod", settings={"env": {name: "1" for name in names[:2]}})
+    yield "nor do notes such as the mod leaves undo two variables that --settings give", "1 1 none none" in json.dumps(ran.results)
 
 
 @case
@@ -1221,6 +1225,8 @@ def progress_summary(h):
     held = h.session(call, shell("sleep 36"), background(agent("A", "sonnet")), shell("sleep 36"), router="mod", options=CAP, agents={"fork": [long, long], "A": [long]}, asks=app)
     yield "under max_tier sonnet it runs on Sonnet for as long, and nothing sums it up", len(sent(held, "fork")) == 2 and held.on("fork", "sonnet") and not sent(held, "fork", asked=True)
     yield "an agent inside the limit that runs after it is summed up, on its own Sonnet", len(sent(held, "A", asked=True)) == 1 and held.on("A", "sonnet")
+    held = h.session(call, shell("sleep 36"), router="mod", options=CAP, agents={"fork": [long, long]}, asks=app, managed={"availableModels": ["opus", "sonnet"]})
+    yield "nor does anything sum the fork up under managed settings", len(sent(held, "fork")) == 2 and held.on("fork", "sonnet") and not sent(held, "fork", asked=True)
 
 
 @case

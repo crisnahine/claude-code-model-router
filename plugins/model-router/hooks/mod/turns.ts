@@ -12,7 +12,7 @@ import { hookModels } from '../core/world'
 import type { Desk } from './board'
 import { beforeShell } from './changes'
 import type { Counter } from './delegation'
-import { agents, dropGone, isRunning, keepRow, takeStock } from './ends'
+import { agents, dropGone, keepRow, takeStock } from './ends'
 import { hasNewRule } from './guide'
 import { edit, effortNow, load, look, loopOf, noteChosen, noteRun, switches, tell, wantFor } from './live'
 import type { Chosen, Held, Live, Loop, Picked } from './live'
@@ -169,8 +169,7 @@ export async function mainTurn($: EngineInterface, live: Live, counter: Counter,
   live.listed.clear()
   await load($, live)
   void dropGone($, live)
-  // One whose end this mod wasn't told of.
-  if (live.isQuiet) void agents($).then(listed => holdProgress($, live, new Set(listed.filter(isRunning).map(({ id }) => id))))
+  if (live.isQuiet) void holdProgress($, live) // in case nothing told of an agent's end
   counter.isOn = delegates((await look($, live)).world.options, live.runsAsAgent)
 }
 

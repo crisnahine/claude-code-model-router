@@ -148,7 +148,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
       const effort = at && !at.isOpen && !e.model.includes('opus-4-8') ? at.effort : asks
       if (at) Object.assign(at, { effort, isOpen: false })
       sent = { ...e, effort }
-      if (row && reply.usage !== null) Object.assign(row, { model: e.model, lastRequest: { at: since, model: e.model, effort } }) // listed once the reply begins
+      if (row && reply.usage !== null) Object.assign(row, { model: event.model, lastRequest: { at: since, model: e.model, effort } }) // listed once the reply begins, its own model too where a hook moved the request
       if (e.agentId !== undefined) ranAt.set(e.agentId, { model: e.model, effort })
       return { answer: 'ok', stopReason: 'end_turn', usage: { model: e.model, input_tokens: 10, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, ...reply }
     }
