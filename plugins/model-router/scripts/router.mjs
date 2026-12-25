@@ -5888,8 +5888,11 @@ var BEFORE_PATTERN = /(?:^|[(,=:[!&|?{};+\-*%~^<>]|\b(?:return|typeof|case|in|of
 var blank2 = (text2) => text2.replace(/[^\n]/g, " ");
 function read2(script) {
   let [code, bare2] = ["", ""];
+  let last = "";
   const open3 = [];
   const take = (text2, shown2 = text2, kept2 = text2) => {
+    const seen2 = shown2.trimEnd();
+    last = (seen2 ? last + seen2 : last.trimEnd()).slice(-40) + (seen2 === shown2 ? "" : " ");
     code += kept2;
     bare2 += shown2;
     return text2.length;
@@ -5918,7 +5921,7 @@ function read2(script) {
       const text2 = sticky(QUOTED2, at);
       if (!text2) return null;
       at += take(text2, one + blank2(text2.slice(1, -1)) + one);
-    } else if (one === "/" && BEFORE_PATTERN.test(bare2.slice(-40))) {
+    } else if (one === "/" && BEFORE_PATTERN.test(last)) {
       const text2 = sticky(PATTERN, at);
       if (!text2) return null;
       at += take(text2, blank2(text2));
@@ -5934,47 +5937,56 @@ function read2(script) {
   }
   return open3.length || code.length !== script.length ? null : { code, bare: bare2 };
 }
-function partsIn(bare2, from) {
-  const parts = [];
-  for (let at = from, depth = 0, start = from + 1; at < bare2.length; at++) {
-    const one = bare2[at];
-    if ("([{".includes(one)) depth++;
-    else if (")]}".includes(one)) depth--;
-    if (depth && (one !== "," || depth > 1)) continue;
+function endsIn(bare2) {
+  const [ends2, open3] = [new Uint32Array(bare2.length), []];
+  for (let at = 0; at < bare2.length; at++) {
+    if ("([{".includes(bare2[at])) open3.push(at);
+    else if (")]}".includes(bare2[at]) && open3.length) ends2[open3.pop()] = at;
+  }
+  return ends2;
+}
+function partsIn(bare2, ends2, from) {
+  const [parts, end] = [[], ends2[from]];
+  if (!end) return null;
+  for (let at = from + 1, start = at; at <= end; at++) {
+    at = ends2[at] || at;
+    if (at < end && bare2[at] !== ",") continue;
     if (bare2.slice(start, at).trim()) parts.push([start, at]);
-    if (!depth) return { parts, end: at };
     start = at + 1;
   }
-  return null;
+  return { parts, end };
 }
 function stagesIn(script) {
   const text2 = read2(script);
   if (!text2) return [];
   const { code, bare: bare2 } = text2;
   if (/(?<![\w$.])agent(?![\w$])(?!\s*[(:])/.test(bare2)) return [];
-  const found = [];
+  const [found, ends2] = [[], endsIn(bare2)];
+  let [line, counted2] = [1, 0];
   for (const { index, 0: call } of bare2.matchAll(/(?<![\w$.])agent\s*\(/g)) {
-    const given2 = partsIn(bare2, index + call.length - 1);
+    for (; counted2 < index; counted2++) if (bare2[counted2] === "\n") line++;
+    const given2 = partsIn(bare2, ends2, index + call.length - 1);
     if (!given2) return [];
     if (/^\s*\{/.test(bare2.slice(given2.end + 1))) return [];
     const [prompt, options] = given2.parts;
     if (!prompt || given2.parts.some(([from, to]) => bare2.slice(from, to).trim().startsWith("..."))) continue;
-    const names = options ? namesIn4(code, bare2, options) : { model: null, type: null };
-    if (names) found.push({ line: code.slice(0, index).split("\n").length, ...names });
+    const names = options ? namesIn4(code, bare2, ends2, options) : { model: null, type: null };
+    if (names) found.push({ line, ...names });
   }
   return found;
 }
-function namesIn4(code, bare2, [from, to]) {
+function namesIn4(code, bare2, ends2, [from, to]) {
   const start = from + bare2.slice(from, to).search(/\S/);
-  const fields = bare2[start] === "{" ? partsIn(bare2, start) : null;
+  const fields = bare2[start] === "{" ? partsIn(bare2, ends2, start) : null;
   if (!fields || bare2.slice(fields.end + 1, to).trim()) return null;
   const names = { model: null, type: null };
   for (const [at, end] of fields.parts) {
-    const [, , quoted, plain3, value] = /^\s*(?:(['"])([\w$-]+)\1|([\w$]+))\s*(?::([\s\S]*))?$/.exec(code.slice(at, end)) ?? [];
+    const field = code.slice(at, end);
+    const [head = "", , quoted, plain3] = /^\s*(?:(['"])([\w$-]+)\1|([\w$]+))\s*(?::|$)/.exec(field) ?? [];
     const key = quoted ?? plain3;
     if (!key) return null;
     if (key !== "model" && key !== "agentType") continue;
-    const [, , name] = /^\s*(['"`])([^'"`$\\]+)\1\s*$/.exec(value ?? "") ?? [];
+    const [, , name] = /^\s*(['"`])([^'"`$\\]+)\1\s*$/.exec(field.slice(head.length)) ?? [];
     if (!name) return null;
     names[key === "model" ? key : "type"] = name;
   }

@@ -2017,7 +2017,29 @@ test('the stages whose model is plain to see in a script are found, and no other
     // An `agent` of the script's own, and a text that doesn't close.
     ["const run = agent\nawait agent('a')", []], ["function agent(p) {}\nawait agent('a')", []], ["const o = { agent(p) { return p } }\nawait agent('a')", []], ["list.map(agent => agent('a'))", []],
     ["await agent('a", []], ["await agent('a'", []], ["await agent('a') }", []], ["`${agent('a')", []],
+    // A slash divides after a value and begins a pattern after a sign, however much blank or comment stands between.
+    ...['', ' '.repeat(60), `/* ${'c'.repeat(60)} */`].flatMap((gap): [string, unknown[]][] => [[`const x = y${gap} / 2, z = '/'\nawait agent('a')`, [[3, null]]], [`const x =${gap} /'/.test(y)\nawait agent('a')`, [[3, null]]]]),
   ] as [string, unknown[]][]) assert.deepEqual(at(body), found, body)
+})
+
+test('a workflow\'s script of 500 KB is read in linear time, whatever it repeats, and a stage behind it is found', () => {
+  const SIZE = 500_000
+  const spent = (script: string): [number, number] => {
+    const from = process.cpuUsage()
+    const { length } = stagesIn(script)
+    const { user, system } = process.cpuUsage(from)
+    return [(user + system) / 1000, length]
+  }
+  const many = (piece: string, start = '', end = ''): string => start + piece.repeat(Math.ceil(SIZE / piece.length)) + end
+  const nested = (open: string, close: string): string => { const deep = Math.floor(SIZE / (open.length + close.length)); return `${open.repeat(deep)}'a'${close.repeat(deep)}` }
+  const isFast = (script: string): number => { const [ms, count] = spent(script); assert.ok(ms < 1_500 * SLOWDOWN, `${script.slice(0, 40)}: ${ms} ms`); return count } // 170 ms at most on a free machine
+  // Those that close, before a stage.
+  for (const text of [many('a/b;'), many('x=/b/;'), many('b', 'x=/', '/'), many('[/]', 'x=/', '/'), many('\\/', 'x=/', '/'), many("'a';"), many('"a";'), many("\\'", "'", "'"), many('`a`;'), many('\\`', '`', '`'), many('${a}', '`', '`'), nested('`${', '}`'), many('/* a */'), many('a/* */ /b;'), many('// a\n'),
+    many('a', '/*', '*/'), many(' '), many('\n'), many('{}'), nested('{', '}'), nested('(', ')'), nested('[', ']'), many(','), many("model:'opus',"), many('agent:')]) assert.equal(isFast(`${text};\nagent('a', { model: 'fable' })`), 1, text.slice(0, 40))
+  // Those with stages of their own, and those that don't close.
+  for (const [text, least] of [[many("agent('a');"), 45_000], [many("agent('a')\n"), 45_000], [many("agent('a', { model: 'opus' })\n"), 16_000], [nested('agent(', ')'), 70_000], [nested("agent('a',{x:", '})'), 30_000], [nested("agent('a',{model:", '})'), 1], [nested('agent(', ",{model:'opus'})"), 20_000], [nested("agent('a',...", ')'), 0], [nested("agent('a',", '){}'), 0],
+    [many(' ', "agent('a')"), 1], [many(',', "agent('a'", ')'), 1], [many("x:'a',", "agent('a',{", '})'), 1], [many("model:'a',", "agent('a',{", '})'), 1], [many('a', "agent('a',{model:'", "'})"), 1], [many(' ', "agent('a',{model:'a'", '})'), 1], [many('a', "agent('a',{", ':1})'), 1], [many(' ', "agent('a',{a", 'x})'), 0], [many(' ', 'agent', "('a')"), 1],
+    [many('agent('), 0], [many('('), 0], [many(')'), 0], [many('`${'), 0], [many('/*/'), 0], [many('[a', 'x=/'), 0], [many('a', "'"), 0], [many('\\'), 0], [many('agent '), 0]] as const) assert.ok(isFast(text) >= least, text.slice(0, 40))
 })
 
 test('a workflow with a stage that plainly runs outside the limits is refused, with the model it names and what to write', async () => {

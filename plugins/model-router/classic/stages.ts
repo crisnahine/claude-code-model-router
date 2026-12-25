@@ -27,8 +27,15 @@ const blank = (text: string): string => text.replace(/[^\n]/g, ' ')
  *  for one that doesn't close what it opens. */
 function read(script: string): { code: string; bare: string } | null {
   let [code, bare] = ['', '']
+  let last = '' // the end of `bare` with each run of blanks as one: a look at `bare` itself would copy all of it, for each slash
   const open: string[] = [] // each brace not yet closed, or the template that a brace stands in
-  const take = (text: string, shown = text, kept = text): number => { code += kept; bare += shown; return text.length }
+  const take = (text: string, shown = text, kept = text): number => {
+    const seen = shown.trimEnd()
+    last = (seen ? last + seen : last.trimEnd()).slice(-40) + (seen === shown ? '' : ' ')
+    code += kept
+    bare += shown
+    return text.length
+  }
   const sticky = (pattern: RegExp, at: number): string | null => { pattern.lastIndex = at; return pattern.exec(script)?.[0] ?? null }
   for (let at = 0, isText = false; at < script.length;) {
     const [one, two] = [script[at]!, script.slice(at, at + 2)]
@@ -45,7 +52,7 @@ function read(script: string): { code: string; bare: string } | null {
       const text = sticky(QUOTED, at)
       if (!text) return null
       at += take(text, one + blank(text.slice(1, -1)) + one)
-    } else if (one === '/' && BEFORE_PATTERN.test(bare.slice(-40))) {
+    } else if (one === '/' && BEFORE_PATTERN.test(last)) {
       const text = sticky(PATTERN, at)
       if (!text) return null
       at += take(text, blank(text))
@@ -62,19 +69,28 @@ function read(script: string): { code: string; bare: string } | null {
   return open.length || code.length !== script.length ? null : { code, bare }
 }
 
-/** The parts between the commas of the bracket that opens at `from`, as places in the text, and where it closes; null where it doesn't. */
-function partsIn(bare: string, from: number): { parts: [number, number][]; end: number } | null {
-  const parts: [number, number][] = []
-  for (let at = from, depth = 0, start = from + 1; at < bare.length; at++) {
-    const one = bare[at]!
-    if ('([{'.includes(one)) depth++
-    else if (')]}'.includes(one)) depth--
-    if (depth && (one !== ',' || depth > 1)) continue
+/** Where each bracket of a text closes, by the place it opens at: 0 for one that doesn't, and for anything else. */
+function endsIn(bare: string): Uint32Array {
+  const [ends, open] = [new Uint32Array(bare.length), [] as number[]]
+  for (let at = 0; at < bare.length; at++) {
+    if ('([{'.includes(bare[at]!)) open.push(at)
+    else if (')]}'.includes(bare[at]!) && open.length) ends[open.pop()!] = at
+  }
+  return ends
+}
+
+/** The parts between the commas of the bracket that opens at `from`, as places in the text, and where it closes; null where it doesn't. A bracket
+ *  inside is passed over at once, so that calls in calls are each read once. */
+function partsIn(bare: string, ends: Uint32Array, from: number): { parts: [number, number][]; end: number } | null {
+  const [parts, end]: [[number, number][], number] = [[], ends[from]!]
+  if (!end) return null
+  for (let at = from + 1, start = at; at <= end; at++) {
+    at = ends[at] || at
+    if (at < end && bare[at] !== ',') continue
     if (bare.slice(start, at).trim()) parts.push([start, at])
-    if (!depth) return { parts, end: at }
     start = at + 1
   }
-  return null
+  return { parts, end }
 }
 
 /** The stages of a script whose model is plain to see: `agent()` with no options, or with options written out there that name one or none. One with an
@@ -85,31 +101,34 @@ export function stagesIn(script: string): Stage[] {
   const { code, bare } = text
   // Handed on, given anew or taken as a parameter: then the name may stand for something else.
   if (/(?<![\w$.])agent(?![\w$])(?!\s*[(:])/.test(bare)) return []
-  const found: Stage[] = []
+  const [found, ends]: [Stage[], Uint32Array] = [[], endsIn(bare)]
+  let [line, counted] = [1, 0]
   for (const { index, 0: call } of bare.matchAll(/(?<![\w$.])agent\s*\(/g)) {
-    const given = partsIn(bare, index + call.length - 1)
+    for (; counted < index; counted++) if (bare[counted] === '\n') line++
+    const given = partsIn(bare, ends, index + call.length - 1)
     if (!given) return []
     if (/^\s*\{/.test(bare.slice(given.end + 1))) return [] // a function or a method of that name
     const [prompt, options] = given.parts
     if (!prompt || given.parts.some(([from, to]) => bare.slice(from, to).trim().startsWith('...'))) continue
-    const names = options ? namesIn(code, bare, options) : { model: null, type: null }
-    if (names) found.push({ line: code.slice(0, index).split('\n').length, ...names })
+    const names = options ? namesIn(code, bare, ends, options) : { model: null, type: null }
+    if (names) found.push({ line, ...names })
   }
   return found
 }
 
 /** What options written out in the script name, null where only a run would show it. */
-function namesIn(code: string, bare: string, [from, to]: [number, number]): Omit<Stage, 'line'> | null {
+function namesIn(code: string, bare: string, ends: Uint32Array, [from, to]: [number, number]): Omit<Stage, 'line'> | null {
   const start = from + bare.slice(from, to).search(/\S/)
-  const fields = bare[start] === '{' ? partsIn(bare, start) : null
+  const fields = bare[start] === '{' ? partsIn(bare, ends, start) : null
   if (!fields || bare.slice(fields.end + 1, to).trim()) return null
   const names: Omit<Stage, 'line'> = { model: null, type: null }
   for (const [at, end] of fields.parts) {
-    const [, , quoted, plain, value] = /^\s*(?:(['"])([\w$-]+)\1|([\w$]+))\s*(?::([\s\S]*))?$/.exec(code.slice(at, end)) ?? []
+    const field = code.slice(at, end)
+    const [head = '', , quoted, plain] = /^\s*(?:(['"])([\w$-]+)\1|([\w$]+))\s*(?::|$)/.exec(field) ?? []
     const key = quoted ?? plain
     if (!key) return null // spread in, or a key worked out as it runs
     if (key !== 'model' && key !== 'agentType') continue
-    const [, , name] = /^\s*(['"`])([^'"`$\\]+)\1\s*$/.exec(value ?? '') ?? []
+    const [, , name] = /^\s*(['"`])([^'"`$\\]+)\1\s*$/.exec(field.slice(head.length)) ?? []
     if (!name) return null
     names[key === 'model' ? key : 'type'] = name
   }
