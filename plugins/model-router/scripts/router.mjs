@@ -1915,11 +1915,18 @@ var Setup = class {
   /** `min_tier`, or where the person's own settings may run that model under it, the weakest one that they leave open and never do. A project's list or
    *  override can't raise it. */
   least = lazy(() => {
-    const { reg, input: { options: { floor } } } = this;
-    const lists = this.ownLists();
-    const holds = (name) => [name, ...this.endsOf(name, lists, true).keys()].every((end) => !reg.stronger(floor, end));
-    return !floor || holds(floor) ? floor : reg.byStrength().find((name) => lists.permitted().has(name) && holds(name)) ?? floor;
+    const { options: { floor } } = this.input;
+    return floor && this.holds(floor) ? floor : this.leastOpen();
   });
+  /** The weakest model that the person's own settings leave open and never run under `min_tier`, or that one where they leave none; null without it. */
+  leastOpen = lazy(() => {
+    const { reg, input: { options: { floor } } } = this;
+    return floor && (reg.byStrength().find((name) => this.ownLists().permitted().has(name) && this.holds(name)) ?? floor);
+  });
+  /** Whether the person's own settings never run `name` under `min_tier`. */
+  holds(name) {
+    return [name, ...this.endsOf(name, this.ownLists(), true).keys()].every((end) => !this.reg.stronger(this.input.options.floor, end));
+  }
   shorts = lazy(() => this.readings().map((reading) => this.leavesNone(reading)));
   /** Whether that holds with every file read, as the mod reads them: then a request under `min_tier` goes on, and else it stops. */
   isShort() {
@@ -4037,7 +4044,7 @@ import { basename, dirname, join, resolve as resolve2 } from "node:path";
 
 // hooks/core/steps.ts
 var SETTING = "availableModels, deniedModels, an ANTHROPIC_DEFAULT_*_MODEL variable or modelOverrides";
-var nowhere = (isOver2) => `Model Router: no model is sure to run at or ${isOver2 ? "under max_tier" : "above min_tier"} here, because of ${SETTING}, so this agent stopped. Ask the user to change that setting or ${isOver2 ? "max_tier" : "min_tier"} in ${OPTIONS}.`;
+var nowhere = (isOver2, most) => `Model Router: no model is sure to run ${isOver2 ? "at or under max_tier" : `from min_tier up to ${most}`} here, because of ${SETTING}, so this agent stopped. Ask the user to change that setting or ${isOver2 ? "max_tier" : "min_tier"} in ${OPTIONS}.`;
 var movedText2 = (model, bySession) => {
   const name = isPlain(model) ? model : "another model";
   return bySession ? `Model Router stopped this agent before its next request: a fallbackModel chain a project's settings set moved it to ${name}, which is stronger than this session's model. Start it again, or ask the user to review that chain.` : `Model Router stopped this agent before its next request: Claude Code moved it to ${name} after the model it began on failed or was refused, and that is outside the max_tier or min_tier the user set. Start it again naming a model inside them, or ask the user to change max_tier or min_tier in ${OPTIONS}.`;
@@ -4049,17 +4056,19 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
     return (family && reg.trusted(family) ? family : null) ?? setup.placed(model2, !!model2 && bare(model2) === bare(sessionModel));
   };
   const own2 = !!(options.cap || options.floor);
-  const isMoved = own2 && step2.again || step2.first !== null && step2.first !== step2.model;
-  if (!own2 && !(isMoved && theirs.fallback)) return null;
-  const session = own2 ? null : reg.family(sessionModel) ?? setup.placed(sessionModel, true);
+  const isOther = step2.first !== null && step2.first !== step2.model;
+  const isMoved = own2 && step2.again || isOther;
+  if (!own2 && !(isOther && theirs.fallback)) return null;
+  const session = reg.family(sessionModel) ?? setup.placed(sessionModel, true);
   const pins = [[VARIABLE, options.subagentModel], [WORKFLOW, options.workflowModel]];
   if (pins.some(([name, value]) => value && placed2(value) === placed2(step2.model) && (around2.managed.has(name) || around2.policyUnread && !around2.projectPins.has(name)))) return null;
-  const [cap, floor] = own2 ? [options.cap, options.floor] : [session, null];
+  const most = options.cap ?? reg.strongest([(setup.unrankable().has(bare(sessionModel)) ? null : session) ?? reg.trustedModel("complex"), setup.leastOpen()]);
+  const [cap, floor] = own2 ? [options.cap ?? (isOther && theirs.fallback ? most : null), options.floor] : [session, null];
   const tiers = reg.byStrength().filter((name) => reg.trusted(name));
   const under3 = (name) => !cap || !reg.stronger(name, cap);
   const fits = (name) => under3(name) && !(floor && reg.stronger(floor, name));
   const { runs: runs2, movedBy, unranked, projectMoves } = setup.byVariable();
-  const inside = tiers.filter(fits);
+  const inside = tiers.filter((name) => fits(name) && !(most && reg.stronger(name, most)));
   const aim = (model2) => {
     const [isTheirs, top] = [own2 && setup.unrankable().has(bare(model2)), reg.strongest(tiers)];
     const family = isTheirs ? under3(top) ? tiers.find((name) => !fits(name)) : top : placed2(model2) ?? (options.cap && top);
@@ -4087,14 +4096,15 @@ function holdStep(setup, { layers, theirs, around: around2 }, step2) {
     if (model2) return { model: model2 };
     const own3 = tiers.find((name) => setup.permitted().has(name) && (goes.isOver ? under3(name) && runs2.has(name) : fits(name) && projectMoves.has(name) && fits(projectMoves.get(name))));
     const [to, by] = [unranked, movedBy].map((found) => found.get(own3 ?? ""));
-    if (!own3 || !to && goes.isOver) return goes.isOver || !setup.isShort() ? { answer: nowhere(goes.isOver) } : null;
-    return { answer: `Model Router: ${goes.isOver ? `max_tier is ${cap}` : `min_tier is ${floor}`}, and ${byTheirs(setup.input, by)} runs ${own3} on ${to ? unrankedText(reg, to) : runs2.get(own3)}, so no model is sure to run at or ${goes.isOver ? "under" : "above"} it and this agent stopped. Ask the user ${to ? rankIt(reg, own3, to, by) : `to change ${by}.`}` };
+    if (!own3 || !to && goes.isOver) return goes.isOver || !setup.isShort() ? { answer: nowhere(goes.isOver, most) } : null;
+    return { answer: `Model Router: ${goes.isOver ? `max_tier is ${cap}` : `min_tier is ${floor}`}, and ${byTheirs(setup.input, by)} runs ${own3} on ${to ? unrankedText(reg, to) : runs2.get(own3)}, so no model is sure to run ${goes.isOver ? "at or under it" : `from it up to ${most}`} and this agent stopped. Ask the user ${to ? rankIt(reg, own3, to, by) : `to change ${by}.`}` };
   }
+  const isByChain = !options.cap && goes.isOver;
   const began = step2.first ?? step2.model;
-  const spent = [placed2(began), placed2(step2.sent) ?? (own2 ? aim(began)?.to[0] : null)];
+  const spent = [placed2(began), placed2(step2.sent) ?? (isByChain ? null : aim(began)?.to[0])];
   const chain = PRECEDENCE.map((source) => layers[source]?.fallback).find((models) => models) ?? [];
   const model = open3([...new Set(chain.map(placed2))].filter((name) => !!name && !spent.includes(name) && fits(name)));
-  return model ? { model } : { answer: movedText2(step2.model, !own2) };
+  return model ? { model } : { answer: movedText2(step2.model, isByChain) };
 }
 var TIERS = ["haiku", "sonnet", "opus", "fable"];
 

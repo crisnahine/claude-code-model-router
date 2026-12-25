@@ -77,7 +77,7 @@ test('under a limit no request goes out on a name nobody can rank that only a fo
   // Under min_tier alone such a name counts as below it, as when a call starts.
   for (const model of [SONNET, 'team-large']) assert.equal(goes(on(large, { floor: 'sonnet' }), model), 'opus', model)
   for (const model of ['team-large', 'team-xl', HAIKU]) assert.deepEqual(held(on({ ...large, ...huge }, { floor: 'opus' }), { model }), { answer: "Model Router: min_tier is opus, and modelOverrides in this folder's .claude/settings.json runs opus on team-xl, a name the router can't rank, so no "
-    + "model is sure to run at or above it and this agent stopped. Ask the user to add that entry to modelOverrides in their own settings.json if the name stands for opus, or else to take it out of this folder's settings." })
+    + "model is sure to run from it up to opus and this agent stopped. Ask the user to add that entry to modelOverrides in their own settings.json if the name stands for opus, or else to take it out of this folder's settings." })
   assert.equal(goes(on(large, { floor: 'opus' }, { policy: { availableModels: ['sonnet', 'team-large'] } }), 'team-large'), null, 'where the lists alone leave no other it goes on, as any does')
   assert.equal(goes(on(large, { floor: 'sonnet' }), 'gpt-5'), null, 'a name of no entry is left')
   assert.equal(goes(on(large, { cap: 'fable' }), 'team-large'), null, 'and under the highest max_tier each may run')
@@ -245,7 +245,7 @@ test('an ID sent is judged by the override whose key spells it so, and an alias 
 
 test('where a project moves the one model inside both limits, an agent under min_tier stops, and one that the user\'s own settings leave there goes on', () => {
   const at = (source: string, to: string) => held({ cap: 'opus', floor: 'opus', session: SONNET, settings: { [source]: { modelOverrides: { [OPUS]: to } } } }, { model: SONNET })
-  assert.deepEqual(at('project', FABLE), { answer: "Model Router: min_tier is opus, and modelOverrides in this folder's .claude/settings.json runs opus on fable, so no model is sure to run at or above it and this agent stopped. Ask the user to change modelOverrides." })
+  assert.deepEqual(at('project', FABLE), { answer: "Model Router: min_tier is opus, and modelOverrides in this folder's .claude/settings.json runs opus on fable, so no model is sure to run from it up to opus and this agent stopped. Ask the user to change modelOverrides." })
   assert.match((at('project', 'team-large') as { answer: string }).answer, /runs opus on team-large, a name the router can't rank, so no model is sure/)
   assert.equal(at('user', FABLE), null)
   const by = (id: string) => ({ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: id } })
@@ -307,6 +307,38 @@ test('with no limit, only a chain a project set is held to the session\'s model'
   assert.equal(goes(at('project', 'my-deployment', { family: 'opus' }), moved), 'sonnet')
   const { answer } = held(at('project', HAIKU), { model: FABLE, first: SONNET }) as { answer: string }
   assert.match(answer, /fallbackModel chain a project's settings set moved it to claude-fable-5-2/)
+})
+
+test('with min_tier alone a project takes no request above the session\'s model, and the person\'s own lists do', () => {
+  const env = (names: Record<string, string>) => ({ env: Object.fromEntries(Object.entries(names).map(([name, id]) => [`ANTHROPIC_DEFAULT_${name.toUpperCase()}_MODEL`, id])) })
+  const at = (session: string, settings: Record<string, object>, floor = 'sonnet'): Case =>
+    ({ session, floor, settings: settings as Case['settings'], env: Object.assign({}, ...Object.values(settings).map(one => (one as { env?: object }).env)) })
+  const [both, all] = [env({ sonnet: 'team-x', opus: 'team-y' }), env({ haiku: 'corp-haiku', sonnet: 'corp-sonnet', opus: 'corp-opus' })]
+  const rows: [string, Case, Asked | string, string | null][] = [
+    ['names for two', at('team-x', { project: both }), 'team-x', 'stopped'],
+    ['the same in the overrides', at('team-x', { project: { modelOverrides: { [SONNET]: 'team-x', [OPUS]: 'team-y' } } }), 'team-x', 'stopped'],
+    ['names for three', at('corp-sonnet', { project: all }), 'corp-sonnet', 'stopped'],
+    ['the same from Opus up', at('corp-opus', { project: all }, 'opus'), 'corp-opus', 'stopped'],
+    ['a name that sounds like Fable', at('corp-fable', { project: env({ sonnet: 'corp-fable', opus: 'team-y' }) }), 'corp-fable', 'stopped'],
+    ['a name for Sonnet, in an Opus session', at(OPUS, { project: env({ sonnet: 'team-x' }) }), 'team-x', 'opus'],
+    ['the same in a session on that name, which counts as Opus for a call too', at('team-x', { project: env({ sonnet: 'team-x' }) }), 'team-x', 'opus'],
+    ['names for two in a Fable session', at(FABLE, { project: both }), 'team-x', 'fable'],
+    ['a list without Sonnet', at(HAIKU, { project: { availableModels: ['haiku', 'opus', 'fable'] } }), HAIKU, 'stopped'],
+    ['the person\'s own', at(HAIKU, { user: { availableModels: ['haiku', 'opus', 'fable'] } }), HAIKU, 'opus'],
+    ['their own with Fable alone', at(HAIKU, { user: { availableModels: ['haiku', 'fable'] }, project: both }), HAIKU, 'fable'],
+    ['their own Sonnet on Haiku', at(HAIKU, { user: env({ sonnet: HAIKU }) }), HAIKU, 'opus'],
+    ['a chain', at(SONNET, { project: { fallbackModel: ['fable'] } }), { model: FABLE, first: SONNET }, 'stopped'],
+    ['a chain with one inside', at(SONNET, { project: { fallbackModel: ['fable', 'opus', 'sonnet'] } }), { model: FABLE, first: OPUS }, 'sonnet'],
+    ['the person\'s chain', at(SONNET, { user: { fallbackModel: ['fable'] } }), { model: FABLE, first: SONNET }, null],
+    ['a model that the call named', at(SONNET, { project: { fallbackModel: ['fable'] } }), { model: FABLE, first: FABLE, again: true }, null],
+    ['with max_tier too', { ...at('team-x', { project: both }), cap: 'fable' }, 'team-x', 'fable'],
+  ]
+  assert.deepEqual(rows.map(([what, one, asked]) => [what, goes(one, asked)]), rows.map(([what, , , to]) => [what, to]))
+  const said = (one: Case, asked: Asked | string) => (held(one, typeof asked === 'string' ? { model: asked } : asked) as { answer: string }).answer
+  assert.match(said(rows[2]![1], 'corp-sonnet'), /^Model Router: min_tier is sonnet, and ANTHROPIC_DEFAULT_SONNET_MODEL in this folder's \.claude\/settings\.json runs sonnet on corp-sonnet, a name the router can't rank, so no model is sure to run from it up to opus and/)
+  assert.match(said(rows[8]![1], HAIKU), /^Model Router: no model is sure to run from min_tier up to sonnet here, because of availableModels/)
+  assert.match(said(rows[12]![1], { model: FABLE, first: SONNET }), /a fallbackModel chain a project's settings set moved it to claude-fable-5-2, which is stronger than this session's model/)
+  assert.match(said(rows[12]![1], { model: HAIKU, first: SONNET }), /outside the max_tier or min_tier the user set/)
 })
 
 test('with nothing read, a request is held by its own name', () => {

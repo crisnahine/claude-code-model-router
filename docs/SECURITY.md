@@ -159,6 +159,7 @@ A repository that another user owns, and a home folder kept in Git, don't count 
   - Node "what the text of a refusal tells the person to do lets the agent start: the same setting in their own settings".
   - Node "with no limit no chain of a project's overrides raises a call over the session's model".
 - **Move an agent past the session's model with a `fallbackModel` chain**, where the mod runs. Tests: Node "with no limit, only a chain a project set is held to the session's model". Node "a chain a project set is held with no limit once it moved the agent".
+- **Have `min_tier` raise your skills and forks past the session's model.** Its settings can rename or close every model from there up to your session's. With no `max_tier` the agent then stops. A stronger model takes over only where your own lists leave nothing weaker. While the session's model isn't known, Opus is the most. Test: Node "with min_tier alone a project takes no request above the session's model, and the person's own lists do".
 - **Lower your work or rewrite your rules with its override file.** Its `unnamed` setting counts for nothing. Tests:
   - Node "the person's setting for unnamed calls is theirs alone, and a standard level they moved stands in for it".
   - Node "a project's file adds a model, and neither ranks another anew nor takes its name".

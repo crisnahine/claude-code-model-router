@@ -521,11 +521,18 @@ export class Setup {
   /** `min_tier`, or where the person's own settings may run that model under it, the weakest one that they leave open and never do. A project's list or
    *  override can't raise it. */
   readonly least = lazy((): string | null => {
-    const { reg, input: { options: { floor } } } = this
-    const lists = this.ownLists()
-    const holds = (name: string): boolean => [name, ...this.endsOf(name, lists, true).keys()].every(end => !reg.stronger(floor, end))
-    return !floor || holds(floor) ? floor : reg.byStrength().find(name => lists.permitted().has(name) && holds(name)) ?? floor
+    const { options: { floor } } = this.input
+    return floor && this.holds(floor) ? floor : this.leastOpen()
   })
+  /** The weakest model that the person's own settings leave open and never run under `min_tier`, or that one where they leave none; null without it. */
+  readonly leastOpen = lazy((): string | null => {
+    const { reg, input: { options: { floor } } } = this
+    return floor && (reg.byStrength().find(name => this.ownLists().permitted().has(name) && this.holds(name)) ?? floor)
+  })
+  /** Whether the person's own settings never run `name` under `min_tier`. */
+  private holds(name: string): boolean {
+    return [name, ...this.endsOf(name, this.ownLists(), true).keys()].every(end => !this.reg.stronger(this.input.options.floor, end))
+  }
   private readonly shorts = lazy(() => this.readings().map(reading => this.leavesNone(reading)))
   /** Whether that holds with every file read, as the mod reads them: then a request under `min_tier` goes on, and else it stops. */
   isShort(): boolean {

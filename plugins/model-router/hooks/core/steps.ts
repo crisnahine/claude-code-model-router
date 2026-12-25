@@ -9,7 +9,7 @@ import { isPlain, OPTIONS } from './text'
 import type { World } from './world'
 
 const SETTING = 'availableModels, deniedModels, an ANTHROPIC_DEFAULT_*_MODEL variable or modelOverrides'
-const nowhere = (isOver: boolean): string => `Model Router: no model is sure to run at or ${isOver ? 'under max_tier' : 'above min_tier'} here, because of ${SETTING}, `
+const nowhere = (isOver: boolean, most: string | null): string => `Model Router: no model is sure to run ${isOver ? 'at or under max_tier' : `from min_tier up to ${most}`} here, because of ${SETTING}, `
   + `so this agent stopped. Ask the user to change that setting or ${isOver ? 'max_tier' : 'min_tier'} in ${OPTIONS}.`
 
 /** The model to send a request on, or the text that answers it with no request; null leaves it as it is. */
@@ -34,20 +34,24 @@ export function holdStep(setup: Setup, { layers, theirs, around }: Pick<World, '
   }
   const own = !!(options.cap || options.floor)
   // With no limit nothing was sent in the first model's place, so one sent again on it is still the user's own choice.
-  const isMoved = (own && step.again) || (step.first !== null && step.first !== step.model)
-  if (!own && !(isMoved && theirs.fallback)) return null
-  const session = own ? null : reg.family(sessionModel) ?? setup.placed(sessionModel, true)
+  const isOther = step.first !== null && step.first !== step.model
+  const isMoved = (own && step.again) || isOther
+  if (!own && !(isOther && theirs.fallback)) return null
+  const session = reg.family(sessionModel) ?? setup.placed(sessionModel, true)
   // Managed settings outrank the user's limits.
   const pins = [[VARIABLE, options.subagentModel], [WORKFLOW, options.workflowModel]] as const
   if (pins.some(([name, value]) => value && placed(value) === placed(step.model)
     && (around.managed.has(name) || (around.policyUnread && !around.projectPins.has(name))))) return null
-  const [cap, floor] = own ? [options.cap, options.floor] : [session, null]
+  // With no `max_tier` a project takes no agent above the session's model, as for a call, or above the weakest that the person's own settings leave from
+  // `min_tier` up. A name that a project gives says nothing of the session's.
+  const most = options.cap ?? reg.strongest([(setup.unrankable().has(bare(sessionModel)) ? null : session) ?? reg.trustedModel('complex'), setup.leastOpen()])
+  const [cap, floor] = own ? [options.cap ?? (isOther && theirs.fallback ? most : null), options.floor] : [session, null]
   const tiers = reg.byStrength().filter(name => reg.trusted(name))
   const under = (name: string | null): boolean => !cap || !reg.stronger(name, cap)
   const fits = (name: string | null): boolean => under(name) && !(floor && reg.stronger(floor, name))
 
   const { runs, movedBy, unranked, projectMoves } = setup.byVariable()
-  const inside = tiers.filter(fits)
+  const inside = tiers.filter(name => fits(name) && !(most && reg.stronger(name, most)))
   /** Where a model may go, best first; null where it may stay. One on no tier counts as the strongest under the user's cap, and one that a
    *  project's settings give counts as outside the floor too. */
   const aim = (model: string | null): { to: string[]; isOver: boolean } | null => {
@@ -81,17 +85,19 @@ export function holdStep(setup: Setup, { layers, theirs, around }: Pick<World, '
     // The weakest tier inside that a setting moves shows what the person can change, as for a call.
     const own = tiers.find(name => setup.permitted().has(name) && (goes.isOver ? under(name) && runs.has(name) : fits(name) && projectMoves.has(name) && fits(projectMoves.get(name)!)))
     const [to, by] = [unranked, movedBy].map(found => found.get(own ?? ''))
-    if (!own || (!to && goes.isOver)) return goes.isOver || !setup.isShort() ? { answer: nowhere(goes.isOver) } : null
+    if (!own || (!to && goes.isOver)) return goes.isOver || !setup.isShort() ? { answer: nowhere(goes.isOver, most) } : null
     return { answer: `Model Router: ${goes.isOver ? `max_tier is ${cap}` : `min_tier is ${floor}`}, and ${byTheirs(setup.input, by!)} runs ${own} on ${to ? unrankedText(reg, to) : runs.get(own)}, `
-      + `so no model is sure to run at or ${goes.isOver ? 'under' : 'above'} it and this agent stopped. Ask the user ${to ? rankIt(reg, own, to, by) : `to change ${by}.`}` }
+      + `so no model is sure to run ${goes.isOver ? 'at or under it' : `from it up to ${most}`} and this agent stopped. Ask the user ${to ? rankIt(reg, own, to, by) : `to change ${by}.`}` }
   }
   // Claude Code forgets a rewrite, so each request comes back on its own model. One moved off the agent's first model, or sent again,
   // means that what was sent before didn't answer: it takes a model of the chain that is inside the limits, or none.
+  // Past the session's model alone, by a project's chain, nothing held the first one.
+  const isByChain = !options.cap && goes.isOver
   const began = step.first ?? step.model
-  const spent = [placed(began), placed(step.sent) ?? (own ? aim(began)?.to[0] : null)]
+  const spent = [placed(began), placed(step.sent) ?? (isByChain ? null : aim(began)?.to[0])]
   const chain = PRECEDENCE.map(source => layers[source]?.fallback).find(models => models) ?? []
   const model = open([...new Set(chain.map(placed))].filter((name): name is string => !!name && !spent.includes(name) && fits(name)))
-  return model ? { model } : { answer: movedText(step.model, !own) }
+  return model ? { model } : { answer: movedText(step.model, isByChain) }
 }
 
 export const TIERS = ['haiku', 'sonnet', 'opus', 'fable']

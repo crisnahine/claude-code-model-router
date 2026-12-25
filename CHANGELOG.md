@@ -77,6 +77,7 @@ The ones that matter most:
 - A project's `.claude/model-router.json` can no longer rank the model that a calling agent runs on. By that it could send the agents of your own agent to Haiku.
 - Your `unnamed` leaves an agent alone whose file the router can't find or read. A project's rule no longer takes away the effort that `unnamed` gives where it leaves the model as it was.
 - A project's settings no longer put an agent under your `min_tier` where `max_tier` names the same model.
+- With the mod, `min_tier` and no `max_tier`, a project's settings no longer take a skill, a fork or a stage of yours above your session's model. Where they renamed or closed the weaker models, or set a `fallbackModel` chain, it could run on Fable. It stops now, and the message names the setting.
 - Your own model lists can close every model from `min_tier` up. With the mod, the agent of a skill then runs on the strongest one they leave open, as other agents do. It stayed on its own weaker model.
 - Where mods are blocked, a project's `max_tier` no longer takes the place of a `min_tier` that you saved. Nor do its settings take an agent past your session's model where your rule names an exact version.
 - An agent's file is read in more of the forms that YAML has: a key in quotes, twice or with a blank before its colon, an anchor, and text or a list in brackets that goes on over several lines. Where the router still can't tell the model and no limit is set, the agent runs as in Claude Code, but for a project's file that may name a model above your session's.
