@@ -101,18 +101,18 @@ export function notRead($: EngineInterface, live: Live, before: Book): void {
 
 /** The main conversation's turn is over, and with it the effort a skill set for it: the next one runs at the session's own again. */
 export function turnOver(live: Live): void {
-  if (live.turn.skill !== 'no') Object.assign(live, live.own === undefined ? { isShown: false } : { effort: live.own })
-  live.turn.skill = 'no'
+  if (live.turn.chosen !== 'no') Object.assign(live, live.own === undefined ? { isShown: false } : { effort: live.own })
+  Object.assign(live, { turn: { ...live.turn, chosen: 'no' }, loaded: null })
 }
 
-/** The main conversation's turn begins. The text of one that a skill starts opens with that skill's name. */
+/** The main conversation's turn begins. The text of one that skills start opens with the name of the last, and each was loaded just before. */
 export async function mainTurn($: EngineInterface, live: Live, counter: Counter, { text }: TurnStartInput): Promise<void> {
   counter.restart()
   live.hasPrompt = true
   live.heardStop = false
+  const chosen = /^\s*<command-message>/.test(text) ? live.loaded ?? 'unknown' : 'no'
   turnOver(live)
-  const [, skill] = /^\s*<command-message>([^<]*)</.exec(text) ?? []
-  live.turn = { steps: 0, skill: skill === undefined ? 'no' : live.skills.get(skill) ?? 'unknown' }
+  live.turn = { steps: 0, chosen }
   await load($, live)
   void dropGone($, live)
   counter.isOn = delegates((await look($, live)).world.options, live.runsAsAgent)
@@ -126,14 +126,14 @@ export function agentTurn($: EngineInterface, live: Live, agentId: string, { tex
 
 /** Claude Code loads a skill: for the turn that it starts, for what calls the Skill tool now, or for an agent whose file lists it, where its effort
  *  doesn't count. One with `context: fork` sets it for an agent of its own. */
-export function skillLoaded($: EngineInterface, live: Live, { skill, frontmatter, frontmatterProblem }: SkillPromptInput): void {
+export function skillLoaded($: EngineInterface, live: Live, { frontmatter, frontmatterProblem }: SkillPromptInput): void {
   const { effort, context } = frontmatter
   const sets = context === 'fork' ? 'no' : given(effort) ? 'yes' : frontmatterProblem ? 'unknown' : 'no'
-  live.skills.set(skill, sets)
+  if (!live.loaded || live.loaded === 'no') live.loaded = sets
   if (sets === 'no') return
   for (const { agentId, isSkill } of live.underWay) {
     if (!isSkill) continue
-    if (agentId === undefined) live.turn.skill = sets
+    if (agentId === undefined) live.turn.chosen = sets
     else noteRun($, live, agentId, true)
   }
 }
@@ -144,11 +144,11 @@ export function skillLoaded($: EngineInterface, live: Live, { skill, frontmatter
 export function mainStep(live: Live, { effort: sent, index, model }: TurnStepInput): void {
   const effort = isEffort(sent) ? sent : null
   Object.assign(live.turn, { steps: index + 1, model })
-  if (live.isAsked && live.turn.skill === 'no') live.turn.skill = 'unknown'
+  if (live.isAsked && live.turn.chosen === 'no') live.turn.chosen = 'unknown'
   live.isAsked = false
   const isOther = live.isShown && effort !== live.effort
-  if (live.turn.skill === 'no') live.own = isOther ? undefined : effort
-  if (isOther) live.turn.skill = 'yes'
+  if (live.turn.chosen === 'no') live.own = isOther ? undefined : effort
+  if (isOther) live.turn.chosen = 'yes'
   live.effort = effort
   live.isShown = true
 }

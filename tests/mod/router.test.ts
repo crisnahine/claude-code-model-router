@@ -177,12 +177,11 @@ test('an agent that runs a skill keeps the effort of that one, with what it star
   assert.equal(await s.at({}), 'high', 'nor does an agent\'s skill for the turn')
 })
 
-test('a skill holds for the run it chose the effort of: the next one is held again, and so is one that Claude Code wakes', async () => {
+test('a skill holds for the run it chose the effort of, and the next one is held again', async () => {
   const s = await inTurn()
   const deep = () => s.tool('Skill', { skill: 'deep' }, { run: () => s.loads('deep', { effort: 'max' }) })
   const [first, file] = [await s.agent({}), await s.agent({ effort: 'max' })]
   await deep()
-  assert.equal((await s.resumes(first, 'xhigh', { isWoken: true })).effort, 'high', 'Claude Code gives it the session\'s, whatever the turn runs at')
   assert.equal((await s.resumes(first, 'max')).effort, 'max', 'a message in the turn')
   await s.begins('go on')
   assert.equal((await s.resumes(first)).effort, 'high')
@@ -196,6 +195,48 @@ test('a skill holds for the run it chose the effort of: the next one is held aga
   await s.begins('go on')
   assert.equal((await s.resumes(first)).effort, 'high', 'also after a reload of the mod')
   assert.equal((await s.resumes(file, 'max')).effort, 'max', 'one that its call gave an effort keeps it')
+})
+
+test('an agent that Claude Code wakes keeps an effort chosen for the turn that started it, also one chosen later on, and is held where nobody chose that one\'s', async () => {
+  const s = await inTurn()
+  const deep = () => s.tool('Skill', { skill: 'deep' }, { run: () => s.loads('deep', { effort: 'max' }) })
+  const woken = async (id: string, effort: string): Promise<unknown> => (await s.resumes({ id }, effort, { isWoken: true })).effort
+  const { id: before } = await s.agent({})
+  await s.begins('go on')
+  const { id: first } = await s.agent({})
+  const [part, fork, late] = [await s.agent({ description: 'Part' }, { from: first }), await s.agent({ subagent_type: 'fork' }, { from: first }), await s.agent({ description: 'Late' }, { from: before })].map(({ id }) => id)
+  assert.equal(await woken(first, 'xhigh'), 'high')
+  await deep()
+  assert.deepEqual([await woken(first, 'max'), await woken(part!, 'max'), await woken(fork!, 'max')], ['max', 'max', 'max'], 'with what it started')
+  assert.deepEqual([await woken(before, 'xhigh'), await woken(late!, 'xhigh')], ['high', 'high'], 'one of the turn before, with what it starts now')
+  await s.fire('turn.complete', { turnId: 't', reason: 'answer', answer: 'done', durationMs: 1, isAborted: false })
+  assert.equal(await woken(first, 'max'), 'max', 'once the turn is over')
+  await s.begins('go on')
+  assert.equal((await s.resumes({ id: first })).effort, 'high', 'a message in the next turn')
+  assert.equal(await woken(first, 'max'), 'max', 'which changes nothing for the run after it')
+  await deep()
+  assert.deepEqual([(await s.resumes({ id: before }, 'max')).effort, await woken(before, 'xhigh')], ['max', 'high'], 'nor does one in the turn of a skill')
+})
+
+test('of skills typed as one prompt each may set the effort of the turn, though its text names the last alone', async () => {
+  const [hard, soft, broken] = [{ effort: 'max' }, {}, { frontmatterProblem: 'effort: not read' }]
+  const s = await play({ effort: 'xhigh' })
+  const sent = async (effort: string, ...skills: object[]): Promise<unknown> => {
+    for (const skill of skills) await s.loads('some', skill === broken ? {} : skill, skill === broken ? broken : {})
+    s.engine.effort = effort
+    await s.fire('turn.start', { text: skills.length ? s.typed('some') : 'go', turnId: 't' })
+    await s.step({})
+    const { steps } = await s.agent({})
+    await s.fire('turn.complete', { turnId: 't', reason: 'answer', answer: 'done', durationMs: 1, isAborted: false })
+    return steps[0]!.effort
+  }
+  assert.deepEqual([await sent('max', hard, soft), await sent('max', soft, hard)], ['max', 'max'])
+  assert.deepEqual([await sent('xhigh', broken, soft), await sent('xhigh', { effort: 'xhigh' }, soft, soft)], ['xhigh', 'xhigh'])
+  assert.deepEqual([await sent('xhigh', soft, soft), await sent('xhigh')], ['high', 'high'])
+  await s.fire('turn.start', { text: 'go', turnId: 't' })
+  await s.loads('listed', hard)
+  await s.fire('turn.complete', { turnId: 't', reason: 'answer', answer: 'done', durationMs: 1, isAborted: false })
+  assert.equal(await sent('xhigh', soft), 'high', 'one that an agent\'s file listed in the turn before')
 })
 
 test('no agent is held in a turn in which the person typed ultrathink, from the first prompt on, and the next turn is held again', async () => {

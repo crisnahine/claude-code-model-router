@@ -76,6 +76,7 @@ export type Loop = {
   isCounted: boolean
   isWorking: boolean // a request of it went out and its run hasn't ended
   want?: Want | undefined // the effort its requests go out at
+  turn?: Turn | undefined // the main conversation's that started it, or that started the agent it comes from
   isListed?: boolean // Claude Code's list was asked whether somebody set its effort
   row?: AgentInfo // how Claude Code listed it after its latest answer or report
   held: Hold | undefined // what its last request was held to; undefined for one this mod saw no request of
@@ -86,8 +87,11 @@ export type Loop = {
 type Offered = Offer & { plugin: string }
 /** An edit or a shell command that hasn't answered yet. */
 export type Doing = { agentId: string | undefined; path?: string; command?: string; isSkill?: true }
-/** Whether a skill sets the effort of what runs it. */
-export type Sets = 'yes' | 'no' | 'unknown'
+/** Whether somebody chose an effort. */
+export type Chosen = 'yes' | 'no' | 'unknown'
+/** One of the main conversation's: its requests, the model the last one names, and whether a skill or the person's word set its effort, also later on. An
+ *  agent that it started goes back to that when it is over, so each turn is an object of its own. */
+export type Turn = { steps: number; chosen: Chosen; model?: string }
 export type Live = {
   options: PluginOptions
   seen: Seen
@@ -113,9 +117,9 @@ export type Live = {
   heardStop: boolean // `classic.Stop` was heard in this turn, which Claude Code passes over in some setups
   logo: string | null // the effort Claude Code's logo names, which --effort or a saved level set
   effort: string | null // the main conversation's, from its latest request
-  turn: { steps: number; skill: Sets; model?: string } // the main conversation's: its requests, the model the last one names, and whether a skill or the person's word set its effort, which nothing tells where none began here
+  turn: Turn // nothing tells who chose its effort where none began here
   isAsked: boolean // the person typed `ultrathink`, which Claude Code notes ahead of the next request. It raises the effort of the turn from there on, but not everywhere
-  skills: Map<string, Sets> // the skills loaded so far, as each last was
+  loaded: Chosen | null // whether one of the skills loaded since the last turn sets an effort; null where none was
   isShown: boolean // that request still shows the effort: no other was set since, nor another model, and no skill set it for a turn that is over
   own?: string | null | undefined // the effort of its latest request that no skill set one for, until another is set
   typed: string | null // the effort /effort or an app's own control set, for an app that draws no logo
@@ -124,7 +128,7 @@ export type Live = {
 
 export const begin = (options: PluginOptions): Live => ({
   options, seen: nothingSeen(), offers: new Map(), book: NO_BOOK, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), early: new Map(), waiting: new Map(), loops: new Map(),
-  isInteractive: false, runsAsAgent: false, isMarked: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { steps: 0, skill: 'unknown' }, isAsked: false, skills: new Map(), isShown: false, typed: null,
+  isInteractive: false, runsAsAgent: false, isMarked: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { steps: 0, chosen: 'unknown' }, isAsked: false, loaded: null, isShown: false, typed: null,
 })
 
 export function remember<V>(map: Map<string, V>, key: string, value: V, most = KEPT): V {
@@ -207,7 +211,7 @@ export function forgetSession(live: Live, goesOn: (agentId: string, loop: Loop) 
     if ((loop.codeAt ?? 0) <= checkedAt) loop.codeAt = undefined
     if (loop.apart?.isBack && loop.apart.at <= checkedAt) loop.apart = undefined
   }
-  Object.assign(live, { ...begin(live.options), loading: undefined, queued: undefined, hasPrompt: true, turn: { steps: 0, skill: 'no' }, loops: new Map([...live.loops].filter(one => goesOn(...one))), seen: live.seen, offers: live.offers, underWay: live.underWay, saving: live.saving, isInteractive: live.isInteractive, runsAsAgent: live.runsAsAgent, isMarked: live.isMarked, logo: live.logo, typed: live.typed, flagged: live.flagged })
+  Object.assign(live, { ...begin(live.options), loading: undefined, queued: undefined, hasPrompt: true, turn: { steps: 0, chosen: 'no' }, loops: new Map([...live.loops].filter(one => goesOn(...one))), seen: live.seen, offers: live.offers, underWay: live.underWay, saving: live.saving, isInteractive: live.isInteractive, runsAsAgent: live.runsAsAgent, isMarked: live.isMarked, logo: live.logo, typed: live.typed, flagged: live.flagged })
 }
 
 type Reads = [machine: Awaited<ReturnType<typeof readMachine>>, marks: Servers, sessionModel: string | null]
@@ -247,7 +251,7 @@ export function noteChosen($: EngineInterface, live: Live, agentId: string): voi
   loopOf(live, agentId).want = live.book.wants[agentId]
 }
 
-/** Whether a skill chose the effort of the agent's run that begins or is under way. */
+/** Whether somebody chose the effort of the agent's run that begins or is under way. */
 export function noteRun($: EngineInterface, live: Live, agentId: string, isChosen: boolean): void {
   const want = wantFor(live, agentId)
   if (!want?.most || !!want.isChosen === isChosen) return
@@ -262,8 +266,8 @@ export function aroundOf(live: Live, world: World, from?: string): Omit<Call, 'a
   const spawner = from ? wantFor(live, from) : undefined
   const isFree = !!spawner?.most && !spawner.isChosen
   return {
-    sessionEffort: live.effort, spawnerEffort: from && !isFree ? loopOf(live, from).effort : null, turnEffort: live.turn.skill === 'yes' && !isFree ? live.effort : null,
-    isUnchosen: live.turn.skill === 'no' && (!from || isFree), asked: live.book.asked, ...world.around,
+    sessionEffort: live.effort, spawnerEffort: from && !isFree ? loopOf(live, from).effort : null, turnEffort: live.turn.chosen === 'yes' && !isFree ? live.effort : null,
+    isUnchosen: live.turn.chosen === 'no' && (!from || isFree), asked: live.book.asked, ...world.around,
   }
 }
 

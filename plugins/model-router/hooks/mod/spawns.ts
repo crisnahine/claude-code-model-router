@@ -97,21 +97,24 @@ async function startAt(live: Live, prompt: string, want: Want | null, start: () 
  *  a hook sends, so both go through as they are, and each request of theirs is held on its own. */
 export async function spawn($: EngineInterface, live: Live, desk: Desk, e: AgentSpawnInput, next: Next): Promise<Spawned> {
   if (e.resume) {
-    // One that a message continues takes over this turn's effort, which a skill can have set. One that Claude Code wakes, since what it waited
-    // for is done, has no call and runs at the session's (measured on 2.1.358).
+    // One that a message continues takes over this turn's effort. One that Claude Code wakes, since what it waited for is done or a message came as it
+    // ended, has no call. With `-p` it runs at that of the turn that started it, and in a terminal at the session's (measured on 2.1.355 and 2.1.358).
     const { agentId } = e.resume
-    noteRun($, live, agentId, !!e.tool_use_id && live.turn.skill !== 'no')
+    const turn = e.tool_use_id ? live.turn : live.loops.get(agentId)?.turn
+    noteRun($, live, agentId, !!turn && turn.chosen !== 'no')
     const done = await next(e)
     // A redo of its task climbs from this run too, once its last request tells what it ran at.
     if (done.deny === undefined) void edit($, live, book => ({ ...book, runs: started(book.runs, agentId, { task: taskOf(e.subagentType, { description: e.description }) }) }))
     return done
   }
+  const turn = e.parentAgentId ? live.loops.get(e.parentAgentId)?.turn : live.turn
   if (e.fork) {
     // One that an agent starts goes on at that agent's effort, or it would find none of its conversation in the prompt cache.
     const want = e.parentAgentId ? wantFor(live, e.parentAgentId) : undefined
     const done = await startAt(live, e.prompt, want ?? null, async () => {
       const done = await next(e)
       const agentId = done.deny === undefined && done.agentId
+      if (agentId) loopOf(live, agentId).turn = turn
       if (agentId && want) void edit($, live, book => wanting(book, agentId, want))
       return done
     })
@@ -151,7 +154,7 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
       remember(live.sent, id, sent)
     }
     if (agentId) {
-      loopOf(live, agentId).agent = call.agent
+      Object.assign(loopOf(live, agentId), { agent: call.agent, turn })
       void edit($, live, book => ({ ...(want ? wanting(book, agentId, want) : book),
         // A stage is never redone, and a fan-out of them would push out the runs that can be.
         runs: e.workflow ? book.runs : started(book.runs, agentId, { ...run, task: taskOf(call.agent, call.toolInput) }) }))

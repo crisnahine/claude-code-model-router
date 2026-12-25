@@ -16,8 +16,8 @@ import type { Work } from './work'
 
 /** The effort an agent's requests go out at. `effort` is what the router set for it. One that is only a least (`raiseOnly`) leaves more as it is: a
  *  rule's level, and a workflow stage's, since `agent.spawn` doesn't carry the one its script set. `most` stands where it is certain that nobody
- *  chose the agent's effort: no request takes over more, and what the agent starts has nobody's either. But a skill chose that of the run under way
- *  where `isChosen`. */
+ *  chose the agent's effort: no request takes over more, and what the agent starts has nobody's either. But somebody chose that of the run under
+ *  way where `isChosen`, as by a skill. */
 export type Want = { effort?: string; raiseOnly?: boolean; most?: string; isChosen?: true }
 export type Book = {
   switched: 'auto' | 'off' | null // /model-router on or off

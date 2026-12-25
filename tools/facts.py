@@ -750,6 +750,16 @@ for row in map(json.loads, rows):
 
 
 @case
+def woken_agent(h):
+    """With `-p`, an agent that Claude Code wakes as its command in the background is done runs at the effort of the turn that started it, also where a skill set that one later."""
+    h.put("work/.claude/skills/hard/SKILL.md", "---\nname: hard\ndescription: d\neffort: max\n---\nDo it well.\n")
+    waits = {"A": [background(shell("sleep 3"))]}
+    for calls, effort in ((lambda started: [started, shell("sleep 7")], "xhigh"), (lambda started: [started, skill("hard"), shell("sleep 7")], "max")):
+        ran = h.session(*calls(background(agent("A"))), model="claude-opus-5-6", args=["--effort", "xhigh"], agents=waits)
+        yield f"it starts at xhigh and wakes at {effort}", [row["effort"] for row in ran.rows if row["who"] == "A"] == ["xhigh", "xhigh", effort]
+
+
+@case
 def built_in_guard(h):
     """Where managed settings load Claude Code's built-in guard, a user's mod doesn't hear of a compaction, so a held agent's summary goes out on the agent's own model."""
     call, calls = tool("Agent", subagent_type="fork", description="Do a part", prompt="Do your part."), {"fork": [shell("echo part1"), shell("echo part2"), shell("echo part3")]}

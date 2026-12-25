@@ -396,7 +396,7 @@ Model Router holds what nobody chose to `high`. So in a session at `xhigh` or `m
 
 Claude Code keeps the effort an agent began its turn with until that turn ends, on every model but Opus 4.8. So `/effort`, or a new value of `agent_effort`, counts for an agent at work from its next turn on, such as after a message to it. One that started at `session`, or with routing off, keeps its effort.
 
-An agent that ended and that a message wakes is held again. The mod remembers how for the last 200 agents that ended, so one from before them can run at your session's effort.
+An agent that ended and that a message wakes is held again. One can also go on without a message, such as when its own command in the background is done. With the mod it then keeps an effort that was chosen for the turn that started it, also one chosen after it started. The mod remembers how for the last 200 agents that ended, so one from before them can run at your session's effort.
 
 The default rests on published tests of Opus 5.6, which gains about 2 points at most from `xhigh`, for about 1.6 times the cost. At `max` it gains more on some of them, for five times the cost and up. Older and other models can gain more from `xhigh`: on FrontierCode Opus 5.5 gained 8 points and Fable 5.2 gained 4, each for about twice the cost. If your agents run on one of those, or your session at `max`, and the best result matters more than the cost, set `agent_effort` to `session`.
 
