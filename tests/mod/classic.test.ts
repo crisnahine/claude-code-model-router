@@ -8,7 +8,7 @@ import { tmpdir, userInfo } from 'node:os'
 import { delimiter, dirname, join, posix, win32 } from 'node:path'
 import { after, mock, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { SLOWDOWN } from './load.ts'
+import { filesUnder, SLOWDOWN } from './load.ts'
 import { handedBack } from './play.ts'
 import type { Host, Place } from '../../plugins/model-router/classic/machine.ts'
 
@@ -3602,8 +3602,7 @@ test('a built-in agent with a model of its own keeps it, whatever the variable f
 
 test('a session writes under the plugin\'s own data folder alone, keeps no word of a brief or a prompt, and approves no call', async () => {
   const m = machine({ files: { 'home/.claude/settings.json': {}, 'repo/.claude/agents/dev.md': '---\nname: dev\ndescription: x\n---\n', 'main.jsonl': '' } })
-  const files = () => readdirSync(m.root, { recursive: true, withFileTypes: true }).filter(file => file.isFile()).map(file => join(file.parentPath, file.name))
-  const others = () => files().filter(path => !path.startsWith(m.data)).map(path => [path, readFileSync(path, 'utf8'), statSync(path).mtimeMs])
+  const others = () => filesUnder(m.root).filter(path => !path.startsWith(m.data)).map(path => [path, readFileSync(path, 'utf8'), statSync(path).mtimeMs])
   m.write('agents/agent-a1.jsonl', transcript([['Read', { file_path: 'payroll.md' }, 10, 20, 'payroll']]))
   const before = others()
   const toolInput = { subagent_type: 'general-purpose', description: 'Fix it', prompt: 'Migrate the payroll ledger' }
@@ -3612,7 +3611,7 @@ test('a session writes under the plugin\'s own data folder alone, keeps no word 
     await m.send('stopped', { agent_id: 'a1', agent_type: 'general-purpose', last_assistant_message: 'The payroll ledger is done.', agent_transcript_path: join(m.root, 'agents/agent-a1.jsonl') }), await m.send('stop', {}),
     await m.agent(toolInput, { session_id: '../../elsewhere' })]
   assert.deepEqual(others(), before)
-  const kept = files().filter(path => path.startsWith(m.data))
+  const kept = filesUnder(m.root).filter(path => path.startsWith(m.data))
   assert.ok(kept.length)
   if (process.platform !== 'win32') assert.deepEqual(['sessions', 'sessions/s1.json'].map(path => statSync(join(m.data, path)).mode & 0o777), [0o700, 0o600], 'no one else on the machine reads it')
   for (const path of kept) assert.doesNotMatch(readFileSync(path, 'utf8'), /payroll/i, path)

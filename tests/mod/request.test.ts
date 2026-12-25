@@ -1,9 +1,9 @@
 // The model a person's own words ask for. A call that names one of them keeps it whatever a rule says, so what someone else wrote never counts.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { join } from 'node:path'
 import { test } from 'node:test'
-import { SLOWDOWN } from './load.ts'
+import { ROOT, SLOWDOWN } from './load.ts'
 import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
 
 const { build } = await import('../../plugins/model-router/hooks/core/config.ts')
@@ -13,7 +13,7 @@ const reg = build(shipped).registry
 
 test('a person\'s own words that put work on a model ask for it, and no one else\'s do', () => {
   // Each prompt, and the models it asks for. A row that ends in "missed" is an ask the reader leaves out, since in doubt none counts.
-  const rows = readFileSync(resolve(import.meta.dirname, '../fixtures/prompts.jsonl'), 'utf8').trim().split('\n').map(row => JSON.parse(row))
+  const rows = readFileSync(join(ROOT, 'tests/fixtures/prompts.jsonl'), 'utf8').trim().split('\n').map(row => JSON.parse(row))
   assert.ok(rows.length > 250)
   assert.deepEqual(rows.map(([prompt]) => [prompt, modelsIn(reg, prompt)]), rows.map(row => row.slice(0, 2)))
 })

@@ -30,6 +30,7 @@ const READS = /^(?:\s*$|\s*(?:cat|head|tail|ls|pwd|wc|grep|rg|git\s+(?:status|di
 const MOST = 200 // changed files of one run that are kept
 const LOOKED = 20_000 // files whose time is read for that, which takes a tenth of a second
 const SIBLINGS = 20 // other agents' transcripts looked at
+const FOLDERS = 1_000 // folders of transcripts looked through, of which each workflow has one
 const LINE = 4_000 // characters of a check in the background that is kept for the agent's next run
 const SLACK = 20 // ms a file's time and a transcript's may lie apart
 const LONGEST = 120_000 // ms that Claude Code lets a command run which names no time of its own
@@ -165,14 +166,24 @@ async function changedIn(own: string, since: number): Promise<string[]> {
   return [...new Set([...open, ...(commits ?? []).filter(path => isWork(path, false))])].sort((a, b) => Number(isCode(b)) - Number(isCode(a)))
 }
 
+/** The transcripts under `folder`, at any depth. Node.js knows `recursive` for this only since 18.17, and before it passes over the word. */
+async function transcriptsIn(folder: string): Promise<string[]> {
+  const [found, folders]: [string[], string[]] = [[], [folder]]
+  for (const at of folders) for (const entry of await readdir(at, { withFileTypes: true }).catch(() => [])) {
+    if (entry.name.endsWith('.jsonl')) found.push(join(at, entry.name))
+    else if (entry.isDirectory() && folders.length < FOLDERS) folders.push(join(at, entry.name))
+  }
+  return found
+}
+
 /** What went on beside an agent since `since`: the writes of the file tools of the main conversation and of other agents, also those still
  *  under way, and the main conversation's shell commands. */
 async function besides({ input }: Hook, since: number): Promise<{ edits: Step[]; commands: Step[] }> {
   const own = String(input.agent_transcript_path)
   // A workflow's agents have a folder of their own below that of the others.
   const folder = /^(.*[\\/]subagents)[\\/]/.exec(own)?.[1] ?? dirname(own)
-  const names = (await readdir(folder, { recursive: true }).catch(() => [])).filter(name => name.endsWith('.jsonl') && join(folder, name) !== own)
-  const live = await Promise.all(names.map(async name => ({ path: join(folder, name), at: await stat(join(folder, name)).then(({ mtimeMs }) => mtimeMs, () => 0) })))
+  const others = (await transcriptsIn(folder)).filter(path => path !== own)
+  const live = await Promise.all(others.map(async path => ({ path, at: await stat(path).then(({ mtimeMs }) => mtimeMs, () => 0) })))
   const paths = live.filter(({ at }) => at >= since).sort((a, b) => b.at - a.at).slice(0, SIBLINGS).map(({ path }) => path)
   const calls = (await Promise.all([input.transcript_path, ...paths].map(path => logOf(path, since, TAIL)))).map(({ steps, underWay }) => [...steps, ...underWay])
   return { edits: calls.flatMap(editsIn), commands: changers(calls[0]!) }
@@ -250,7 +261,7 @@ export async function onStep(hook: Hook): Promise<Answer> {
   const { session } = found
   // A workflow's agents have a folder of their own below that of the others.
   const [folder, file] = [agentsIn(hook), `agent-${agentId}.jsonl`]
-  const path = (await readdir(folder, { recursive: true }).catch(() => [])).filter(one => basename(one) === file).map(one => join(folder, one))[0]
+  const path = (await transcriptsIn(folder)).find(one => basename(one) === file)
   const name = mateType(session, agentId, String(called)) ?? String(called)
   const where = await strayOf(hook, found, name, model, path ? dirname(path) : null)
   if (!where) return null

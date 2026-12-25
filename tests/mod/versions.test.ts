@@ -1,9 +1,9 @@
 // The plugin knows model families and no version, so a new release needs no change to it.
 import assert from 'node:assert/strict'
-import { readdirSync, readFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
-import './load.ts'
+import { filesUnder, ROOT } from './load.ts'
 import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
 import type { Raw } from '../../plugins/model-router/hooks/core/world.ts'
 
@@ -15,11 +15,10 @@ const { claudeForm, isWhole, version } = await import('../../plugins/model-route
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
 
-const PLUGIN = resolve(import.meta.dirname, '../../plugins/model-router')
+const PLUGIN = join(ROOT, 'plugins/model-router')
 
 test('no file of the plugin names a version of a model', () => {
-  const named = ['hooks', 'config', 'skills', 'agents', 'classic', 'scripts'].flatMap(folder => readdirSync(join(PLUGIN, folder), { recursive: true, withFileTypes: true })
-    .filter(file => file.isFile() && !file.name.endsWith('.test.ts')).map(file => join(file.parentPath, file.name).slice(PLUGIN.length + 1).replaceAll('\\', '/')))
+  const named = ['hooks', 'config', 'skills', 'agents', 'classic', 'scripts'].flatMap(folder => filesUnder(join(PLUGIN, folder)).filter(path => !/\.test\.\w+$/.test(path)).map(path => path.slice(PLUGIN.length + 1).replaceAll('\\', '/')))
     .filter(path => /claude-(?:haiku|sonnet|opus|fable|mythos)-\d/.test(readFileSync(join(PLUGIN, path), 'utf8')))
   assert.deepEqual(named, [])
 })

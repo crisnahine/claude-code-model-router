@@ -119,6 +119,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "18.0.0"
+      - name: Tests of the settings hooks on Node.js 18
+        run: sh tests/mod/node18.sh
       - name: Install Claude Code
         run: npm install -g @anthropic-ai/claude-code@${{ env.SUPPORTED }}
       - name: Skill probe on Node.js 18

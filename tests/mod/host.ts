@@ -3,12 +3,12 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, lstatSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve, win32 } from 'node:path'
-import { SLOWDOWN } from './load.ts'
+import { dirname, join, win32 } from 'node:path'
+import { ROOT, SLOWDOWN } from './load.ts'
 
 const { slashed } = await import('../../plugins/model-router/hooks/core/world.ts')
 
-const PLUGIN = resolve(import.meta.dirname, '../../plugins/model-router')
+const PLUGIN = join(ROOT, 'plugins/model-router')
 
 const made: string[] = []
 process.on('exit', () => { for (const folder of made) rmSync(folder, { recursive: true, force: true }) })

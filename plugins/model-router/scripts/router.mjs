@@ -5227,6 +5227,7 @@ var READS2 = /^(?:\s*$|\s*(?:cat|head|tail|ls|pwd|wc|grep|rg|git\s+(?:status|dif
 var MOST2 = 200;
 var LOOKED = 2e4;
 var SIBLINGS = 20;
+var FOLDERS = 1e3;
 var LINE3 = 4e3;
 var SLACK = 20;
 var LONGEST = 12e4;
@@ -5329,11 +5330,19 @@ async function changedIn(own2, since) {
   const open3 = (rows ?? []).filter((row) => !row.slice(0, 2).includes("D") && isWork(row.slice(3), row.startsWith("??"))).map((row) => row.slice(3));
   return [.../* @__PURE__ */ new Set([...open3, ...(commits ?? []).filter((path) => isWork(path, false))])].sort((a, b) => Number(isCode(b)) - Number(isCode(a)));
 }
+async function transcriptsIn(folder) {
+  const [found, folders] = [[], [folder]];
+  for (const at of folders) for (const entry of await readdir5(at, { withFileTypes: true }).catch(() => [])) {
+    if (entry.name.endsWith(".jsonl")) found.push(join6(at, entry.name));
+    else if (entry.isDirectory() && folders.length < FOLDERS) folders.push(join6(at, entry.name));
+  }
+  return found;
+}
 async function besides({ input }, since) {
   const own2 = String(input.agent_transcript_path);
   const folder = /^(.*[\\/]subagents)[\\/]/.exec(own2)?.[1] ?? dirname4(own2);
-  const names = (await readdir5(folder, { recursive: true }).catch(() => [])).filter((name) => name.endsWith(".jsonl") && join6(folder, name) !== own2);
-  const live = await Promise.all(names.map(async (name) => ({ path: join6(folder, name), at: await stat5(join6(folder, name)).then(({ mtimeMs }) => mtimeMs, () => 0) })));
+  const others = (await transcriptsIn(folder)).filter((path) => path !== own2);
+  const live = await Promise.all(others.map(async (path) => ({ path, at: await stat5(path).then(({ mtimeMs }) => mtimeMs, () => 0) })));
   const paths = live.filter(({ at }) => at >= since).sort((a, b) => b.at - a.at).slice(0, SIBLINGS).map(({ path }) => path);
   const calls = (await Promise.all([input.transcript_path, ...paths].map((path) => logOf(path, since, TAIL)))).map(({ steps, underWay }) => [...steps, ...underWay]);
   return { edits: calls.flatMap(editsIn), commands: changers(calls[0]) };
@@ -5385,7 +5394,7 @@ async function onStep(hook) {
   const found = await look(hook);
   const { session } = found;
   const [folder, file] = [agentsIn2(hook), `agent-${agentId}.jsonl`];
-  const path = (await readdir5(folder, { recursive: true }).catch(() => [])).filter((one) => basename4(one) === file).map((one) => join6(folder, one))[0];
+  const path = (await transcriptsIn(folder)).find((one) => basename4(one) === file);
   const name = mateType(session, agentId, String(called)) ?? String(called);
   const where = await strayOf(hook, found, name, model, path ? dirname4(path) : null);
   if (!where) return null;
@@ -5695,7 +5704,7 @@ import { readdir as readdir6, realpath as realpath4, stat as stat6 } from "node:
 import { basename as basename5, dirname as dirname5, join as join7, relative as relative2, sep as sep2 } from "node:path";
 var SKILLS = 2e3;
 var MANY = "a folder of skills or commands here can't be read, or holds too many of them";
-var FOLDERS = 2e4;
+var FOLDERS2 = 2e4;
 var LARGEST2 = 1e6;
 var LAST = ["node_modules", ".git"];
 var BUNDLED = ["code-review", "review"];
@@ -5710,7 +5719,7 @@ var isClaudes = (name) => name.toLowerCase() === ".claude";
 async function skillFolders(top, spend) {
   const found = [];
   const last = [];
-  let left = FOLDERS;
+  let left = FOLDERS2;
   for (let level = [top]; level.length && left > 0; ) {
     const now = level.slice(0, left);
     left -= now.length;
