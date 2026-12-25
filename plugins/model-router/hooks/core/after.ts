@@ -1,7 +1,7 @@
 // What Claude reads after an agent call failed on its model, or after an agent was moved outside the user's limits mid-run.
 import { type Call, routeCall } from './call'
 import { unrankedText } from './claude'
-import { bare, plainly } from './ids'
+import { bare } from './ids'
 import { bounds, VARIABLE, WORKFLOW } from './limits'
 import type { Setup } from './setup'
 import { isPlain, OPTIONS } from './text'
@@ -65,12 +65,12 @@ export function unrankedAs({ reg, input: { options } }: Setup, isTheirs: boolean
 }
 
 /** The same as `strayedTo` of the name that Claude Code tells a hook an agent's last request asked for. A name nobody can rank counts as outside where a project's
- *  settings give it, as with the mod: to an ID, a family or every agent. Any other can come from a setting that no hook sees, such as an organization's in the
- *  Windows registry. Nor does anything tell which of several files gave it. */
+ *  settings give it, as with the mod: to an ID or a family, or to every agent where it says no family itself, as in a project's agent files. Any other can
+ *  come from a setting that no hook sees, such as an organization's in the Windows registry. Nor does anything tell which of several files gave it. */
 export function toldOutside(setup: Setup, world: Pick<World, 'around'>, model: string): string | null {
   const { reg, input } = setup
   const { subagentModel } = input.options
-  const isTheirs = !!subagentModel && world.around.projectPins.has(VARIABLE) && !plainly(reg, subagentModel) && !setup.placed(subagentModel)
+  const isTheirs = !!subagentModel && world.around.projectPins.has(VARIABLE) && !reg.family(subagentModel) && !setup.placed(subagentModel)
   const odd = new Map([...(isTheirs ? [[bare(subagentModel), VARIABLE] as const] : []), ...setup.unrankable()])
   const name = [model, ...input.files.map(({ ids }) => ids.get(bare(model)))].find(one => odd.has(bare(one)))
   if (!name) return strayedTo(setup, world, ranOn(setup, model))

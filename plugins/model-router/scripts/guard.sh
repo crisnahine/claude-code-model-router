@@ -237,7 +237,7 @@ if [ "$event" = step ]; then
     case $pair in
       claude_code_workflow_*) ;; # Claude Code takes that one from no project (measured on 2.1.357)
       "$id="*) moves=$((moves + 1)); count "${pair#*=}"; if odd "${pair#*=}"; then open=1; fi ;;
-      *"=$id"|*"=${id}[1m]"|*=*"?"*) unranked=$isOdd ;;
+      *"=$id"|*"=${id}[1m]"|*=*"?"*) family "$id"; rank "$family"; case $rank,$pair in [1-9],claude_code_*) ;; *) unranked=$isOdd ;; esac ;; # as in a project's agent files
     esac
   done
   case $theirs$own in *unread-file*) open=1 ;; esac

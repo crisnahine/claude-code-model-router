@@ -2383,7 +2383,7 @@ function unrankedAs({ reg, input: { options } }, isTheirs) {
 function toldOutside(setup, world, model) {
   const { reg, input } = setup;
   const { subagentModel } = input.options;
-  const isTheirs = !!subagentModel && world.around.projectPins.has(VARIABLE) && !plainly(reg, subagentModel) && !setup.placed(subagentModel);
+  const isTheirs = !!subagentModel && world.around.projectPins.has(VARIABLE) && !reg.family(subagentModel) && !setup.placed(subagentModel);
   const odd = new Map([...isTheirs ? [[bare(subagentModel), VARIABLE]] : [], ...setup.unrankable()]);
   const name = [model, ...input.files.map(({ ids }) => ids.get(bare(model)))].find((one) => odd.has(bare(one)));
   if (!name) return strayedTo(setup, world, ranOn2(setup, model));
