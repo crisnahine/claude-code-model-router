@@ -140,7 +140,7 @@ export function host({ files = {}, at = 'repo', env = {}, settings = {}, git = t
 export function person($: any, { model = 'claude-opus-5-6', answers = [], switches = {} }: { model?: string | null; answers?: string[]; switches?: Record<string, string> } = {}) {
   const row = { key: 'model-router.session_check', value: 'ask', isLocked: false }
   const did = { model, row, asked: [] as { question: string; options: string[] }[], ran: [] as string[], set: [] as unknown[], toasts: [] as string[],
-    lines: [] as string[], fails: null as string | null }
+    lines: [] as string[], logged: [] as string[], box: '', fails: null as string | null }
   const state = table()
   Object.assign($.session, {
     surfaces: async () => ['terminal'], model: async () => { if (did.model === null) throw new Error('no model'); return did.model }, id: async () => 's1', turns: async () => 0, cwd: async () => $.session.root(),
@@ -152,6 +152,13 @@ export function person($: any, { model = 'claude-opus-5-6', answers = [], switch
       set: async ({ key }: { key: string }, value: unknown, how?: { ifVersion?: number }) => state.set(key, value, how),
     },
     agent: { list: async () => [] },
+    prompt: {
+      read: async () => ({ text: did.box, cursor: did.box.length }),
+      fill: async ({ text, mode }: { text: string; mode?: string }) => {
+        did.box = mode === 'append' ? did.box + text : text
+        return { isFilled: true, text: did.box, cursor: did.box.length }
+      },
+    },
     config: {
       list: async () => [row],
       set: async ({ value }: { value: string }) => {
@@ -166,7 +173,7 @@ export function person($: any, { model = 'claude-opus-5-6', answers = [], switch
       if (command === 'model') did.model = switches[args] ?? `claude-${args}-5-6`
     } },
     ui: {
-      status: (line: string) => { did.lines.push(line) }, toast: (text: string) => { did.toasts.push(text) }, invalidate: () => {}, panes: async () => [],
+      status: (line: string) => { did.lines.push(line) }, toast: (text: string) => { did.toasts.push(text) }, log: (line: string) => { did.logged.push(line) }, invalidate: () => {}, panes: async () => [],
       open: async () => ({ isPlaced: true }), close: async () => {},
       ask: async (question: string, { options }: { options: string[] }) => {
         did.asked.push({ question, options })

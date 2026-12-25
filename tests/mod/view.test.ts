@@ -982,6 +982,8 @@ test('for a screen reader the pane is flat text with each state a word, and noth
   assert.deepEqual(said(pane), ['Model Router, routing on', 'This session: Opus 5.5, medium effort, limit Opus', 'Fable: above your limit', 'Opus: 1 agent, $0.200', 'Sonnet: 1 agent, $0.061', 'Haiku: 1 agent, $0.004',
     '1 working, 1 failed, 1 done, $0.265 est.', 'fix it again, working, $0.200, Opus 5.5, from Sonnet: a second try, one step up, high effort',
     'fix the flaky test, failed, 1m 37s, $0.061, Sonnet 5.5, from Opus: your limit is Sonnet, medium effort', 'map the module, done, 21s, $0.004, Haiku 5.5, it only finds and reads, medium effort', '[turn routing off]', '[close]', 'Ctrl+X, then Tab to a button'])
+  const open = said(terminalPane(kit(), shown({ look: 'spoken', unfolded: 'a1' }), 100, 40))
+  assert.deepEqual(open.slice(open.findIndex(line => line.startsWith('map the module'))).slice(0, 2), ['map the module, done, 21s, $0.004, Haiku 5.5, it only finds and reads, medium effort.', 'Explore only finds, so it runs on haiku.'])
   let asked = 0
   const $ = (isScreenReader: boolean): any => ({ session: { info: async () => ({ isScreenReader }) }, state: { get: async ({ key }: { key: string }) => ({ value: { routes: VIEW, board: BOARD }[key] }) }, ui: { resolve: kit } })
   const draw = (isOn: boolean) => drawPane($(isOn), { surface: 'terminal', props: { bodyColumns: 100 } } as any, shown().acts, () => { asked++ })

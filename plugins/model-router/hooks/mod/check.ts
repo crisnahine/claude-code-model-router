@@ -15,6 +15,7 @@ const CHECK = 'model-router.session_check' // the option's /config row
 const [LOOKS, PAUSE] = [6, 50] // the question waits for a prompt that came with the start: so many looks, with so many ms before each
 const ASKED = { plugin: 'model-router', key: 'asked' } as const // the session that was asked, since a reload of the mod starts it over
 const EFFORT_SKIPPED = "Model Router could not read this session's model, so it did not set the effort. Check /model and /effort."
+const LATE = 'Model Router switched nothing, since you had sent a prompt before you answered. /model and /effort switch this session.'
 const UNCONFIRMED = "Model Router could not read this session's model, so it could not confirm the change. Check /model and /effort."
 
 /** Keeps the effort Claude Code's logo names after the model, as in "with high effort": it does where --effort or a saved level sets one,
@@ -81,13 +82,34 @@ export async function setCheck($: EngineInterface, value: 'ask' | 'off', savedMo
     : `Session check is on: Model Router ${asks}`
 }
 
+/** Whether the person has begun a prompt, which a question would hold back or break into. An app can have no box to read. */
+async function isTyping($: EngineInterface): Promise<boolean> {
+  try {
+    return !!(await $.prompt.read()).text.trim()
+  } catch {
+    return false
+  }
+}
+
+/** Puts the prompt that a question took for its answer into the prompt box, after what that holds, or where no box takes it into the transcript. */
+async function handBack($: EngineInterface, text: string): Promise<void> {
+  try {
+    if ((await $.prompt.fill({ text, mode: 'append' })).isFilled) return
+  } catch {}
+  $.ui.log(`Model Router's question took these words, so they were not sent: ${text}`)
+}
+
 /** Asks `step` and each question its pick leads to: the choices picked, or null for a dismissal or an answer that is no label, so a
- *  half-answered question switches nothing. */
-async function walk($: EngineInterface, { question, header, options }: Question): Promise<Option[] | null> {
+ *  half-answered question switches nothing. Nothing takes back a question that stands, so what is typed over it becomes its answer, a digit the
+ *  choice of that number. After a sent prompt no answer counts. */
+async function walk($: EngineInterface, live: Live, { question, header, options }: Question): Promise<Option[] | null> {
   const picked = await $.ui.ask(question, { options: options.map(choice => choice.label), header }).catch(() => null)
   const choice = options.find(found => found.label === picked)
-  if (!choice?.then) return choice ? [choice] : null
-  const rest = await walk($, choice.then)
+  if (!choice && picked) await handBack($, picked)
+  if (choice && live.hasPrompt) $.ui.toast(LATE)
+  if (!choice || live.hasPrompt) return null
+  if (!choice.then) return [choice]
+  const rest = await walk($, live, choice.then)
   return rest && [choice, ...rest]
 }
 
@@ -144,10 +166,10 @@ export async function askAtStart($: EngineInterface, live: Live, desk: Pick<Desk
   await $.state.set(ASKED, { session: id }).catch(() => {})
   // A prompt on the command line is sent some 20 to 70 ms after this, and later on a busy machine.
   for (let n = 0; n < LOOKS && !live.hasPrompt; n++) await $.clock.sleep(PAUSE)
-  if (live.hasPrompt) return
+  if (live.hasPrompt || await isTyping($)) return
   const [now, best] = [setup.reg.family(model), step.options[0]?.family]
   if (now && best) desk.asking = { question: step.question, now, best }
-  const picks = await walk($, step)
+  const picks = await walk($, live, step)
   desk.asking = undefined
   const said = picks && await apply($, live, name => setup.reg.family(name), picks)
   if (said) $.ui.toast(said)

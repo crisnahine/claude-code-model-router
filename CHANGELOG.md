@@ -173,6 +173,7 @@ Where an agent changed code that no check has covered, Claude is asked for one b
 - A model in your own `model-router.json` can't have a word for its name that is no model's, such as `none` or `opusplan`. `/model-router models` names one that is left out for it.
 - `/model-router` shows the effort that Claude Code really takes from `modelSettings`, where a version's own entry goes before its alias.
 - In an app, the session check says that a picked model holds only until you close the app. It said that the model holds for the session.
+- With `session_check` at `ask`, a prompt that you typed over its question was lost without a word, and a digit in your second prompt could still switch your model. Such words now go back into the prompt box, no question comes once you have begun a prompt, and after a sent one an answer switches nothing.
 - The session check no longer asks where you start Claude Code with a prompt, as in `claude "fix the tests"`. It also no longer says that a level is set that your settings only save for another version of the model.
 - With the mod, where your organization manages Claude Code, Claude could read the same note twice: beside a prompt that you typed while it worked, and again beside your next one.
 

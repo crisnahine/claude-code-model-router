@@ -87,6 +87,41 @@ test('a dismissal, or an answer that is no label, switches nothing', async () =>
   }
 })
 
+test('words typed while a question stands go back into the prompt box, and into the transcript where no box takes them', async () => {
+  const words = 'Fix the two tests that fail.'
+  for (const answers of [[words], ['Opus', words]]) {
+    const { did } = await open({ answers })
+    assert.deepEqual([did.box, did.logged, did.ran], [words, [], []], answers.join())
+  }
+  const { did: begun } = await open({ answers: ['the tests.'] }, ({ $, did }) => {
+    const { ask } = $.ui
+    $.ui.ask = async (...args: unknown[]) => { did.box = 'Fix '; return ask(...args) }
+  })
+  assert.equal(begun.box, 'Fix the tests.', 'the rest of a prompt whose beginning the box holds')
+  const refused = async () => ({ isFilled: false, refusal: 'no_composer', text: '', cursor: 0 })
+  for (const prompt of [{ fill: refused }, { fill: async () => { throw new Error('no box') } }, undefined]) {
+    const { did } = await open({ answers: [words] }, ({ $ }) => { $.prompt = prompt })
+    assert.deepEqual([did.asked.length, did.logged, did.ran], [1, [`Model Router's question took these words, so they were not sent: ${words}`], []])
+  }
+  const { did: dismissed } = await open()
+  assert.deepEqual([dismissed.box, dismissed.logged], ['', []])
+})
+
+test('once a prompt was sent, an answer to a question that still stands switches nothing and says so', async () => {
+  const after = async (count: number, ...answers: string[]) => (await open({ answers }, ({ $, live }) => {
+    const { ask } = $.ui
+    let asked = 0
+    $.ui.ask = async (...args: unknown[]) => { if (++asked === count) live.hasPrompt = true; return ask(...args) }
+  })).did
+  const said = 'Model Router switched nothing, since you had sent a prompt before you answered. /model and /effort switch this session.'
+  for (const [count, ...answers] of [[1, 'Opus', 'high'], [2, 'Opus', 'high'], [2, 'Stay on', "Don't ask again"]] as [number, ...string[]][]) {
+    const did = await after(count, ...answers)
+    assert.deepEqual([did.asked.length, did.ran, did.set, did.toasts], [count, [], [], [said]], `${count}: ${answers.join()}`)
+  }
+  const typed = await after(1, 'And now the docs.')
+  assert.deepEqual([typed.box, typed.ran, typed.toasts], ['And now the docs.', [], []])
+})
+
 test('nothing is asked on a recommended setup, or where the check or routing is off, or the session is no new one of the person', async () => {
   const quiet = async (setting: Setting, change?: Parameters<typeof open>[1]) => (await open(setting, change)).did.asked.length
   assert.equal(await quiet({ model: 'claude-opus-5-6' }), 0)
@@ -105,6 +140,7 @@ test('nothing is asked on a recommended setup, or where the check or routing is 
   }
   assert.deepEqual([await sentAfter(0), await sentAfter(71), await sentAfter(300)], [[0, 0], [0, 100], [0, 300]], 'started with a prompt')
   assert.deepEqual(await sentAfter(301), [1, 300], 'started with none')
+  assert.equal(await quiet({}, ({ did }) => { did.box = 'Fix the' }), 0, 'a prompt is begun')
   assert.equal(await quiet({ model: null }), 0)
   assert.equal(await quiet({}), 1)
 })

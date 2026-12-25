@@ -284,7 +284,7 @@ Planning and handing out work suits Opus or Fable at `medium` effort or higher, 
 - **Stay on …** changes nothing. It then offers to ask again next session, or never.
 - The question leaves out a model your organization blocks. `max_tier` leaves none out, since it limits only agents.
 
-It doesn't ask while `routing_mode` is `off`, in the permission mode `dontAsk`, in a resumed session, in one that runs as an agent, or once you have sent a prompt. An app starts a session with your first prompt, so there the question mostly doesn't come. Nor does it on Opus, Fable or Sonnet where it can't tell the effort, as with an older version of the model or with `CLAUDE_CODE_EFFORT_LEVEL` at `auto`. Nothing else in Model Router changes your session's model.
+It doesn't ask while `routing_mode` is `off`, in the permission mode `dontAsk`, in a resumed session, in one that runs as an agent, or once you have begun a prompt. A question that is already up stays, and takes what you type: a digit picks, and other words go back into the prompt box when you press Enter. After you have sent a prompt, its answer switches nothing. An app starts a session with your first prompt, so there the question mostly doesn't come. Nor does it on Opus, Fable or Sonnet where it can't tell the effort, as with an older version of the model or with `CLAUDE_CODE_EFFORT_LEVEL` at `auto`. Nothing else in Model Router changes your session's model.
 
 ## Commands
 
