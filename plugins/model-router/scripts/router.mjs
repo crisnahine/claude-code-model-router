@@ -2316,6 +2316,18 @@ function strayedTo(setup, { around: around2 }, model) {
   if (pins.some(([name, value]) => value && [placed2(value), setup.requested(value)].includes(family) && (around2.managed.has(name) || around2.policyUnread && !around2.projectPins.has(name)))) return null;
   return reg.stronger(options.floor, family) && setup.isShort() ? null : `${family}, ${where}`;
 }
+function unrankedAs({ reg, input: { options } }, isTheirs) {
+  const all = reg.byStrength().filter((name) => reg.trusted(name)).reverse();
+  const where = all.map((name) => bounds(reg, isTheirs ? options : { ...options, floor: null }, name)).find(Boolean);
+  return where ? `which counts as ${where}` : null;
+}
+function toldOutside(setup, world, model) {
+  const [{ reg, input }, odd] = [setup, setup.unrankable()];
+  const name = [model, ...input.files.map(({ ids }) => ids.get(bare(model)))].find((one) => odd.has(bare(one)));
+  if (!name) return strayedTo(setup, world, ranOn2(setup, model));
+  const counts = unrankedAs(setup, true);
+  return counts && `${unrankedText(reg, bare(name))} that ${byTheirs(input, odd.get(bare(name)))} gives, ${counts}`;
+}
 var named = (agent) => TYPE.test(agent) ? `agent \`${agent}\`` : "an agent";
 var stoppedText = (agent, where) => `Model Router: ${named(agent)} ran on ${where}, so it was stopped before its next tool call and its work isn't done. Nothing had shown that model before. Start the work another way, on a model inside the limits, or ask the user to change them in ${OPTIONS}.`;
 var wakesText = (agent, where, isStopped) => `Model Router: ${named(agent)} ${isStopped ? "was stopped, since it ran" : "ran"} on ${where}. A message would wake it there, so this one isn't sent. ${isStopped ? "It had done no work yet. " : ""}Start a new agent on a model inside the limits, with the whole task in its prompt, or ask the user to change the limits in ${OPTIONS}.`;
@@ -5242,7 +5254,7 @@ async function wholeLog(path, since, calls = Infinity) {
   });
 }
 async function strayOf({ agentId }, { setup, world, session, nameOf: nameOf3, define }, name, model, folder) {
-  const where = world.options.mode === "auto" ? strayedTo(under2(setup, setup.input.sessionModel), world, ranOn2(setup, model)) : null;
+  const where = world.options.mode === "auto" ? toldOutside(under2(setup, setup.input.sessionModel), world, model) : null;
   if (!where) return null;
   const agent = await nameOf3(name);
   if (leftAlone({ agent, definition: await define(agent) }, setup.reg)) return null;
@@ -5267,7 +5279,7 @@ async function onStep(hook) {
   const { setup, setup: { reg, input: { options: { floor } } } } = found;
   const [now, from] = [ranOn2(setup, model), startedOn(session, agentId)];
   const isCalls = !!path && typeof (await aboutAgent(dirname4(path), agentId))?.toolUseId === "string";
-  if (reg.stronger(floor, now) && isCalls && [...from ? [ranOn2(setup, from)] : [], ...ranIn(setup, log)].every((one) => one === now)) return null;
+  if (reg.has(now) && reg.stronger(floor, now) && isCalls && [...from ? [ranOn2(setup, from)] : [], ...ranIn(setup, log)].every((one) => one === now)) return null;
   const line = stoppedText(name, where);
   await agentStops({ ...hook, input: { ...hook.input, agent_transcript_path: path, last_assistant_message: void 0 } }, false, { ...log, underWay: [] }, line);
   return { deny: line };
@@ -5825,6 +5837,10 @@ async function outside2(hook, found, file, starts2 = "starts", where = "") {
     if (to !== void 0) {
       return `Model Router: ${byTheirs(facts, from)} runs ${own2} on ${unrankedText(reg, to)}, so nothing shows that the agent this skill starts stays inside the ${limit}, and it can't run. ${change}` + (plainly(reg, to) ? "" : ` So does ${from === MAPS ? `that entry in ${from}` : `${from} set to that name`} in your own settings.json, if the name stands for ${own2}.`);
     }
+    const id = !from && name && reg.has(bare(name)) ? setup.lists.idsOf(one).map(([key]) => key).find((key) => PLAIN.test(key) && mayRunOn(setup, key).every(([end]) => end && !bounds(reg, setup.input.options, end))) : void 0;
+    if (id && shown2 !== null) {
+      return `Model Router: this skill${where} may start an agent of its own on ${one}, ${past2 ? "above" : "below"} the ${limit}. ${MAPS} moves only the versions it names, and nothing shows which one \`${bare(name)}\` runs here. So it can't run. \`model: ${id}\` in ${named3} lets it, or ${HOW}.`;
+    }
     return `${says} ${one}${facts.whose.has(from) ? ` by ${byTheirs(facts, from)}` : ""}, ${past2 ? "above" : "below"} the ${limit}, so it can't run. ${change}` + (facts.whose.has(from) ? ` So does the same ${from} in your own settings.json, where that is what you want.` : "");
   }
   if (!answer2?.deny && definition?.isMaybe) return outside2(hook, found, { ...file, skill: { ...file.skill, agent: null } }, starts2, ", where Claude Code hasn't loaded its agent,");
@@ -5996,9 +6012,12 @@ async function beforeWorkflow(hook) {
   for (const { line, model, type } of found ? stagesIn(found.script) : []) {
     const agent = type === null ? STAGE : await nameOf3(type);
     if (leftAlone({ agent, definition: type === null ? null : await define(agent) }, setup.reg)) continue;
-    const all = ends2(model?.toLowerCase() === "inherit" ? null : model ?? (variable2 || null));
-    if (!all.length || all.includes(null)) continue;
-    const what = `${model ? `\`${plain(model)}\`` : "no model"}, so it would run on ${all[0]}`;
+    const isInherited = model?.toLowerCase() === "inherit";
+    const all = ends2(isInherited ? null : model ?? (variable2 || null));
+    const isUnknown = !!model && !isInherited && !setup.reg.family(model) && !setup.placed(model) && !setup.blocks(model);
+    const counts = isUnknown ? unrankedAs(setup, false) : null;
+    if (!counts && (!all.length || all.includes(null))) continue;
+    const what = `${model ? `\`${plain(model)}\`` : "no model"}, ${counts ? `a name the router can't rank, ${counts}` : `so it would run on ${all[0]}`}`;
     outside3.set(what, (outside3.get(what) ?? /* @__PURE__ */ new Set()).add(`${line}`));
   }
   if (!outside3.size) return null;

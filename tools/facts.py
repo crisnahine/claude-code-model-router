@@ -1333,7 +1333,7 @@ def project_raises(h):
 
 @case
 def unranked_name(h):
-    """A project's `modelOverrides`, or its variable for an alias, can run a model under a name nobody can rank. Under a limit both paths start an agent on another model inside it, or on none. The mod holds a skill, a stage and a fork the same way."""
+    """A project's `modelOverrides`, or its variable for an alias, can run a model under a name nobody can rank. Under a limit both paths start an agent on another model inside it, or on none. The mod holds a skill, a stage and a fork the same way. Without it a stage gets one request there."""
     h.put("work/.claude/skills/part/SKILL.md", fork("PROBE-SKILL-BODY", "sonnet"))
     h.agents(filed="sonnet")
     started, held = ("CALL", "PLAIN", "FILED"), ("SKILL", "STAGE", "fork")
@@ -1371,6 +1371,14 @@ def unranked_name(h):
             yield "and no skill or fork runs under the name", not any("team-" in name for who in ("SKILL", "fork") for name in found.models(who))
             h.put("config/settings.json", {"env": pin})
             yield "in the person's own settings it says which model it is", h.session(*calls, router=router, options=CAP, env=env).on("CALL", "team-large")
+    h.put("work/.claude/settings.json", {"modelOverrides": one})
+    h.put("config/settings.json", {})
+    named = lambda options, router: h.session(tool("Workflow", script=stage("one", options)), shell("sleep 1"), router=router, options=CAP, agents={"STAGE": [TRY, TRY]})  # noqa: E731
+    for router in ("hooks", "guard"):
+        yield f"a stage that uses a tool under the name stops after one request ({router})", named(", { model: 'sonnet' }", router).stopped("STAGE", "team-large")
+    h.put("work/.claude/settings.json", {})
+    yield "one whose script names a model nobody can place isn't started with the hooks", not named(", { model: 'team-large' }", "hooks").models("STAGE")
+    yield "one whose script hides that name goes on under it", named(", { model: ['team-large'][0] }", "hooks").models("STAGE") == ["team-large"] * 3
 
 
 @case
@@ -1395,6 +1403,8 @@ def named_otherwise(h):
     ran = h.session(*calls, router="hooks", agents={"A": [TRY] * 5}, **how)
     yield "and with the hooks it stops there after one request if it uses a tool", ran.stopped("A", "fable") and ran.told(STOPPED)
     yield "and then a message is refused as well", ran.told("A message would wake it there")
+    ran = h.session(tool("Workflow", script=stage("x", ", { model: 'inherit' }")), model="opus", env={VARIABLE: "haiku"})
+    yield "a stage with model inherit runs on the session's model, whatever the variable for subagents says", ran.on("STAGE", "opus")
     old = "claude-opus-5-5"
     moves, by_id = {"modelOverrides": {old: "claude-fable-5-2"}}, tool("Workflow", script=stage("x", f", {{ model: '{old}' }}"))
     went = lambda router, **more: h.session(by_id, shell("sleep 1"), router=router, options=TOP, agents={"STAGE": [TRY, TRY]}, **more)  # noqa: E731

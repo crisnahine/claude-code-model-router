@@ -8,9 +8,9 @@ import type { Skill } from '../hooks/core/agents'
 import { routeCall } from '../hooks/core/call'
 import type { Call } from '../hooks/core/call'
 import { blind, placed, SESSION, surelyDecided, unrankedText } from '../hooks/core/claude'
-import { plainly } from '../hooks/core/ids'
+import { bare, plainly } from '../hooks/core/ids'
 import { isEffort } from '../hooks/core/levels'
-import { byTheirs } from '../hooks/core/limits'
+import { bounds, byTheirs } from '../hooks/core/limits'
 import { MAPS } from '../hooks/core/lists'
 import type { Setup } from '../hooks/core/setup'
 import { OPTIONS, truthy } from '../hooks/core/text'
@@ -362,6 +362,12 @@ async function outside(hook: Hook, found: Look, file: File, starts = 'starts', w
     if (to !== undefined) {
       return `Model Router: ${byTheirs(facts, from)} runs ${own} on ${unrankedText(reg, to)}, so nothing shows that the agent this skill starts stays inside the ${limit}, and it can't run. ${change}`
         + (plainly(reg, to) ? '' : ` So does ${from === MAPS ? `that entry in ${from}` : `${from} set to that name`} in your own settings.json, if the name stands for ${own}.`)
+    }
+    // Nothing here knows the version that an alias runs, and an entry of modelOverrides moves the one it names. The ID in place of the alias makes that sure.
+    const id = !from && name && reg.has(bare(name)) ? setup.lists.idsOf(one!).map(([key]) => key).find(key => PLAIN.test(key) && mayRunOn(setup, key).every(([end]) => end && !bounds(reg, setup.input.options, end))) : undefined
+    if (id && shown !== null) {
+      return `Model Router: this skill${where} may start an agent of its own on ${one}, ${past ? 'above' : 'below'} the ${limit}. ${MAPS} moves only the versions it names, and nothing shows which one `
+        + `\`${bare(name)}\` runs here. So it can't run. \`model: ${id}\` in ${named} lets it, or ${HOW}.`
     }
     return `${says} ${one}${facts.whose.has(from) ? ` by ${byTheirs(facts, from)}` : ''}, ${past ? 'above' : 'below'} the ${limit}, so it can't run. ${change}`
       + (facts.whose.has(from) ? ` So does the same ${from} in your own settings.json, where that is what you want.` : '')

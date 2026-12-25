@@ -2,7 +2,7 @@
 import { execFile } from 'node:child_process'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
-import { movedOutside, ranOn, ranText, stoppedText, strayedTo, wakesText } from '../hooks/core/after'
+import { movedOutside, ranOn, ranText, stoppedText, toldOutside, wakesText } from '../hooks/core/after'
 import { later } from '../hooks/core/book'
 import type { Book } from '../hooks/core/book'
 import { backgroundOf, checkIn, hasPassed, isCheckAnyway, isOpen, neverRan } from '../hooks/core/checks'
@@ -216,7 +216,7 @@ async function wholeLog(path: string, since: number, calls = Infinity): Promise<
 /** Where the model an agent runs on stands outside the limits, null where it may stay: also one that the person's own rule leaves alone, and one that
  *  the router itself let its call go out on. `folder` holds its transcript. */
 async function strayOf({ agentId }: Hook, { setup, world, session, nameOf, define }: Look, name: string, model: string, folder: string | null): Promise<string | null> {
-  const where = world.options.mode === 'auto' ? strayedTo(asOn(setup, setup.input.sessionModel), world, ranOn(setup, model)) : null
+  const where = world.options.mode === 'auto' ? toldOutside(asOn(setup, setup.input.sessionModel), world, model) : null
   if (!where) return null
   const agent = await nameOf(name)
   if (leftAlone({ agent, definition: await define(agent) }, setup.reg)) return null
@@ -251,7 +251,7 @@ export async function onStep(hook: Hook): Promise<Answer> {
   // An Agent call goes out inside the limits. Where its agent runs under the floor from its first request, a policy that nothing here can read leaves no
   // more open, and the next one would run there too. Claude reads of it with the report.
   const isCalls = !!path && typeof (await aboutAgent(dirname(path), agentId))?.toolUseId === 'string'
-  if (reg.stronger(floor, now) && isCalls && [...(from ? [ranOn(setup, from)] : []), ...ranIn(setup, log)].every(one => one === now)) return null
+  if (reg.has(now) && reg.stronger(floor, now) && isCalls && [...(from ? [ranOn(setup, from)] : []), ...ranIn(setup, log)].every(one => one === now)) return null
   const line = stoppedText(name, where)
   // No SubagentStop comes after this, so its run ends here. None of the calls it made with this one runs.
   await agentStops({ ...hook, input: { ...hook.input, agent_transcript_path: path, last_assistant_message: undefined } }, false, { ...log, underWay: [] }, line)

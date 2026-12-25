@@ -2,7 +2,7 @@
 // script would land in the file that Claude Code keeps of it and shows for an edit (measured on 2.1.358). So such a call is refused, with what to write.
 import { readdir } from 'node:fs/promises'
 import native, { join } from 'node:path'
-import { strayedTo } from '../hooks/core/after'
+import { strayedTo, unrankedAs } from '../hooks/core/after'
 import { leftAlone } from '../hooks/core/pick'
 import { isDict, listed, OPTIONS, plain } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
@@ -154,9 +154,13 @@ export async function beforeWorkflow(hook: Hook): Promise<Answer> {
     const agent = type === null ? STAGE : await nameOf(type)
     if (leftAlone({ agent, definition: type === null ? null : await define(agent) }, setup.reg)) continue
     // Where a project's settings may not have been loaded there can be several. The first is what the name itself stands for.
-    const all = ends(model?.toLowerCase() === 'inherit' ? null : model ?? (variable || null))
-    if (!all.length || all.includes(null)) continue
-    const what = `${model ? `\`${plain(model)}\`` : 'no model'}, so it would run on ${all[0]}`
+    const isInherited = model?.toLowerCase() === 'inherit' // the session's model, whatever the variable says (measured on 2.1.358)
+    const all = ends(isInherited ? null : model ?? (variable || null))
+    // An Agent call that names a model nobody can place goes to another. Nothing stops such a stage later, since the name could be a setting's that no hook sees.
+    const isUnknown = !!model && !isInherited && !setup.reg.family(model) && !setup.placed(model) && !setup.blocks(model)
+    const counts = isUnknown ? unrankedAs(setup, false) : null
+    if (!counts && (!all.length || all.includes(null))) continue
+    const what = `${model ? `\`${plain(model)}\`` : 'no model'}, ${counts ? `a name the router can't rank, ${counts}` : `so it would run on ${all[0]}`}`
     outside.set(what, (outside.get(what) ?? new Set()).add(`${line}`))
   }
   if (!outside.size) return null

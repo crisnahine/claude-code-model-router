@@ -53,14 +53,15 @@ class Guarded(unittest.TestCase):
         this machine's, and has `slowdown` times as long to read files."""
         for part in (".claude-plugin", "config", "scripts", "skills"):
             shutil.copytree(PLUGIN / part, self.top / name / part)
-        guard = self.top / name / "scripts/guard.sh"
-        text = guard.read_text(encoding="utf-8")
-        moved = {place: f"{self.top}/{'managed' if place == managed else 'unmanaged'}" for place in MANAGED if place == managed or place.startswith("/")}
-        for old, new in {**moved, "room=5;": f"room={math.ceil(5 * slowdown)};", "room=2;": f"room={math.ceil(2 * slowdown)};"}.items():
-            self.assertEqual(text.count(old), 1, old)
-            text = text.replace(old, new)
-        guard.write_text(text, encoding="utf-8")
-        return guard.parent
+        scripts = self.top / name / "scripts"
+        moved = {place: f"{self.top}/{'managed' if place == managed else 'unmanaged'}" for place in (*MANAGED, PREFERENCES) if place == managed or place.startswith("/")}
+        for script, changes in (("guard.sh", {"room=5;": f"room={math.ceil(5 * slowdown)};", "room=2;": f"room={math.ceil(2 * slowdown)};"}), ("hook.sh", {})):
+            text = (scripts / script).read_text(encoding="utf-8")
+            for old, new in {**moved, **changes}.items():
+                self.assertEqual(text.count(old), {PREFERENCES: 2 if script == "hook.sh" else 0}.get(old, 1), (script, old))
+                text = text.replace(old, new)
+            (scripts / script).write_text(text, encoding="utf-8")
+        return scripts
 
     def write(self, path: Path, content) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -110,6 +111,7 @@ def call(agent: str | None = "general-purpose", prompt: str = "x", **tool_input)
 
 
 MANAGED = ("/Library/Application Support/ClaudeCode", "/etc/claude-code", "C:/Program Files/ClaudeCode")
+PREFERENCES = "/Library/Managed Preferences"  # where macOS keeps an organization's settings, which hook.sh looks through
 CAP, FLOOR, MODE = "CLAUDE_PLUGIN_OPTION_MAX_TIER", "CLAUDE_PLUGIN_OPTION_MIN_TIER", "CLAUDE_PLUGIN_OPTION_ROUTING_MODE"
 
 
@@ -892,8 +894,48 @@ class Hook(Guarded):
         self.assertEqual(ran(sonnet, {f"{sonnet}[1m]": opus}, theirs), "", "Claude Code takes a key as it is written")
         for path in (theirs, own):
             self.assertIn("this agent may run on any model", ran(sonnet, {"claude-opus-5-5": opus, "x": "x" * 262144}, path), "a file too large to read here")
-        self.write(theirs, '{"modelOverrides":{"claude-sonnet-5-\\u0036":"claude-opus-5-6"}}')
-        self.assertIn("this agent may run on any model by", self.hook("step", self.step(sonnet), **{CAP: "sonnet"})["stopReason"])
+        # An escape can spell a key or a model. One that spells anything else hides none, nor does any where no key can read modelOverrides.
+        for text, stops in (('{"modelOverrides":{"claude-sonnet-5-\\u0036":"claude-opus-5-6"}}', True), ('{"\\u006dodel\\u004Fverrides":{"claude-sonnet-5-6":"claude-\\u006fpus-5-6"}}', True),
+                            ('{"x":"\\u0060tick\\u0060 \\u0041","modelOverrides":{"claude-opus-5-6":"claude-haiku-5-5"}}', False), ('{"x":"\\u0060tick\\u0060 \\u0041BC"}', False),
+                            ('{"modelOverrides":{"claude-opus-5-6":"claude-haiku-5-5"},"x":"\\u003cb\\u003e \\u0026 \\u2013 \\u0060"}', False)):
+            self.write(theirs, text)
+            out = self.hook("step", self.step(sonnet), **{CAP: "sonnet"})
+            self.assertEqual("this agent may run on any model by" in out["stopReason"] if out else False, stops, text)
+            self.assertIsNone(self.hook("step", self.step(sonnet), **{CAP: "fable"}), "nothing is above that")
+
+    def test_without_node_an_agent_on_a_name_nobody_can_rank_stops_where_a_projects_file_gives_it(self):
+        theirs, own = self.repo / ".claude/settings.json", self.home / ".claude/settings.json"
+        moves, pin = {"modelOverrides": {"claude-opus-5-6": "team-x"}}, {"env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "team-x"}}
+        for given in (moves, pin, json.dumps(pin).replace("OPUS", "\\u004fPUS"), json.dumps(moves).replace("team", "\\u0074eam")):
+            self.write(theirs, given)
+            self.assertIn("this agent ran on a name nobody can rank that this folder's settings may give, which counts as above the max_tier the user set (opus)", self.hook("step", self.step("team-x"), **{CAP: "opus"})["stopReason"], given)
+            for env in ({CAP: "fable"}, {FLOOR: "opus"}):
+                self.assertIsNone(self.hook("step", self.step("team-x"), **env), env)
+            self.write(own, moves)
+            if given in (moves, pin):
+                self.assertIsNone(self.hook("step", self.step("team-x"), **{CAP: "opus"}), "the person's own say which it is")
+            own.unlink()
+        for given in ({"model": "team-x"}, {"env": {"OTHER": "team-x"}}, {}):
+            self.write(theirs, given)
+            self.assertIsNone(self.hook("step", self.step("team-x"), **{CAP: "opus"}), given)
+
+    def test_without_node_a_model_in_capitals_counts_as_what_it_is(self):
+        self.assertIn("ran on fable, above", self.hook("step", self.step("CLAUDE-FABLE-5-2"), **{CAP: "opus"})["stopReason"])
+        self.write(self.home / ".claude/settings.json", {"modelOverrides": {"claude-fable-5-2": "claude-haiku-5-5"}})
+        self.assertIsNone(self.hook("step", self.step("CLAUDE-FABLE-5-2[1m]"), **{CAP: "opus"}))
+
+    def test_an_override_of_an_organizations_is_looked_for_in_each_place_it_can_lie_in(self):
+        node, held = "cat >/dev/null; echo '{\"ran\":true}'", {CAP: "opus"}
+        moves = '{"modelOverrides":{"claude-opus-5-5":"claude-fable-5-2"}}'
+        for place in (*MANAGED[:2], PREFERENCES):
+            names = ("managed-settings.json", "managed-settings.d/10 more.json") if place != PREFERENCES else ("com.anthropic.claudecode.plist", "a person/com.anthropic.claudecode.plist")
+            with mock.patch.object(self, "scripts", self.copied(f"copy {len(place)}", place)):
+                for name in names:
+                    path = self.write(self.top / "managed" / name, moves)
+                    self.assertEqual(self.hook("step", self.step("claude-opus-5-5"), node, **held), {"ran": True}, path)
+                    path.write_text("{}", encoding="utf-8")
+                    self.assertIsNone(self.hook("step", self.step("claude-opus-5-5"), node, **held), path)
+                    path.unlink()
 
     def test_without_node_an_agent_outside_the_limits_stops_too(self):
         held = {CAP: "sonnet"}

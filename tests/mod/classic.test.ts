@@ -2145,6 +2145,58 @@ test('an agent given an exact ID counts as what modelOverrides run it on, whoeve
   assert.equal(await under(theirs, { [old]: fable }).send('stages', stage), null, 'Claude Code may not have loaded a project\'s, and the first tool call shows it')
 })
 
+test('an agent on a name nobody can rank stops where a project\'s settings gave it, by an alias or an ID, and the text names the setting', async () => {
+  const [opus, theirs, own] = ['claude-opus-5-6', 'repo/.claude/settings.json', 'home/.claude/settings.json']
+  const [moves, pin] = [{ modelOverrides: { [opus]: 'team-x' } }, { env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'team-x' } }]
+  const at = (options: Dict, files: Dict, env: Dict = {}) => machine({ options, files, env })
+  for (const [given, env, setting, told] of [[moves, {}, 'modelOverrides', 'team-x'], [moves, {}, 'modelOverrides', opus], [moves, {}, 'modelOverrides', 'Team-X[1m]'], [pin, pin.env, 'ANTHROPIC_DEFAULT_OPUS_MODEL', 'team-x']] as const) {
+    const m = at({ max_tier: 'opus' }, { [theirs]: given }, env)
+    const out = await steps(m, 'a1', told)
+    assert.equal(isStopped(out), true, `${setting} ${told}`)
+    assert.match(out!.stopReason, new RegExp(`ran on team-x, a name the router can't rank that ${setting} in this folder's .claude/settings.json gives, which counts as above the max_tier the user set \\(opus\\), so it was stopped`, 'i'))
+    const message = { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to: 'a1', message: 'Go on.' } }
+    assert.match((await m.send('message', message, NOW + 9000))!.hookSpecificOutput.permissionDecisionReason, /ran on team-x, a name .*A message would wake it there/i)
+    // It counts as outside min_tier too, also for an Agent call's own agent, and under a max_tier of the strongest nothing is.
+    assert.match((await steps(at({ min_tier: 'opus' }, { [theirs]: given }, env), 'a1', 'team-x', {}, { call: 't1' }))!.stopReason, /which counts as below the min_tier the user set \(opus\)/)
+    assert.equal(await steps(at({ max_tier: 'fable' }, { [theirs]: given }, env), 'a1', told), null)
+    // The same in the person's own settings says which model it is.
+    assert.equal(await steps(at({ max_tier: 'opus' }, { [theirs]: given, [own]: given }, env), 'a1', told), null, 'their own')
+  }
+  // Where no setting that shows gives a name, one that doesn't may, such as an organization's in the Windows registry.
+  assert.equal(await steps(at({ max_tier: 'opus' }, {}), 'a1', 'team-x'), null)
+  // One that used no tool.
+  const m = at({ max_tier: 'opus' }, { [theirs]: moves })
+  await stops(m, 'a1', [], { model: 'team-x' })
+  assert.match(await m.said('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: 'team-x' } })), /ran on team-x, a name the router can't rank/)
+})
+
+test('a stage that names a model nobody can place is refused under max_tier, as an Agent call that names one goes to another', async () => {
+  const said = async (stage: string, options: Dict, files: Dict = {}, env: Dict = {}, model = 'claude-sonnet-5-6') =>
+    (await machine({ options, files, env }).send('stages', { model, tool_name: 'Workflow', tool_use_id: 'w1', tool_input: { script: `await agent('Look', { model: '${stage}' })` } }))?.hookSpecificOutput.permissionDecisionReason ?? null
+  const top = { max_tier: 'opus' }
+  assert.match((await said('team-x', top))!, /names `team-x`, a name the router can't rank, which counts as above the max_tier the user set \(opus\)\. Give .*`model: 'opus'`, and call/)
+  assert.match((await said('default', top))!, /names `default`, a name the router can't rank/, 'it goes out as that word')
+  // A word that Claude Code turns into an ID shows its model at the first tool call.
+  for (const [stage, options, files] of [['best', top, {}], ['opusplan', top, {}], ['team-x', { max_tier: 'fable' }, {}], ['team-x', { min_tier: 'sonnet' }, {}],
+    ['team-x', top, { 'home/.claude/settings.json': { modelOverrides: { 'claude-opus-5-6': 'team-x' } } }]] as [string, Dict, Dict][]) assert.equal(await said(stage, options, files), null, stage)
+  assert.match((await said('team-x', { max_tier: 'sonnet' }, { 'home/.claude/settings.json': { modelOverrides: { 'claude-opus-5-6': 'team-x' } } }))!, /so it would run on opus, above/)
+  const closed = { 'managed/managed-settings.json': { availableModels: ['sonnet', 'opus'] } }
+  assert.equal(await said('team-x', top, closed), null, 'a list closes it, so the stage runs on the session\'s model')
+  // `inherit` is the session's model, whatever the variable for subagents says (measured on 2.1.358).
+  assert.match((await said('inherit', { max_tier: 'sonnet' }, {}, { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' }, 'claude-opus-5-6'))!, /names `inherit`, so it would run on opus, above/)
+})
+
+test('a skill whose alias only an override of one version takes inside is refused with the ID that lets it run', async () => {
+  const [opus, fable] = ['claude-opus-5-6', 'claude-fable-5-2']
+  const at = async (name: string, modelOverrides: Dict, max_tier = 'opus') => {
+    const m = machine({ options: { max_tier }, files: { 'home/.claude/settings.json': { modelOverrides }, 'repo/.claude/skills/go/SKILL.md': `---\nname: go\ndescription: d\ncontext: fork\nmodel: ${name}\n---\nx` } })
+    return (await m.send('skill', { model: 'claude-sonnet-5-6', tool_name: 'Skill', tool_use_id: 's1', tool_input: { skill: 'go' } }))?.hookSpecificOutput.permissionDecisionReason ?? null
+  }
+  assert.match((await at('fable', { [fable]: opus }))!, /this skill may start an agent of its own on fable, above the max_tier you set \(opus\)\. modelOverrides moves only the versions it names, and nothing shows which one `fable` runs here\. So it can't run\. `model: claude-fable-5-2` in `\.claude\/skills\/go\/SKILL\.md` lets it, or/)
+  assert.equal(await at(fable, { [fable]: opus }), null, 'and that does')
+  for (const moves of [{}, { [fable]: 'claude-fable-5-1' }]) assert.match((await at('fable', moves))!, /starts an agent of its own on fable, above the max_tier you set \(opus\), so it can't run\. Another `model` in/)
+})
+
 test('a message to a stopped agent that never ran inside the limits is refused, since it would wake there', async () => {
   const [sonnet, opus] = ['claude-sonnet-5-6', 'claude-opus-5-6']
   const send = (m: Machine, to: unknown, more: Dict = {}, now = NOW + 2000) => m.send('message', { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to, message: 'Go on.' }, ...more }, now)

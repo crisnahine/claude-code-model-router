@@ -1,6 +1,8 @@
 // What Claude reads after an agent call failed on its model, or after an agent was moved outside the user's limits mid-run.
 import { type Call, routeCall } from './call'
-import { bounds, VARIABLE, WORKFLOW } from './limits'
+import { unrankedText } from './claude'
+import { bare } from './ids'
+import { bounds, byTheirs, VARIABLE, WORKFLOW } from './limits'
 import type { Setup } from './setup'
 import { isPlain, OPTIONS } from './text'
 import type { World } from './world'
@@ -52,6 +54,24 @@ export function strayedTo(setup: Setup, { around }: Pick<World, 'around'>, model
   const pins = [[VARIABLE, options.subagentModel], [WORKFLOW, options.workflowModel]] as const
   if (pins.some(([name, value]) => value && [placed(value), setup.requested(value)].includes(family) && (around.managed.has(name) || (around.policyUnread && !around.projectPins.has(name))))) return null
   return reg.stronger(options.floor, family) && setup.isShort() ? null : `${family}, ${where}`
+}
+
+/** What a name nobody can rank counts as, as a clause: outside max_tier, and one that a project's settings give (`isTheirs`) outside min_tier too. Null where no
+ *  model is outside. */
+export function unrankedAs({ reg, input: { options } }: Setup, isTheirs: boolean): string | null {
+  const all = reg.byStrength().filter(name => reg.trusted(name)).reverse()
+  const where = all.map(name => bounds(reg, isTheirs ? options : { ...options, floor: null }, name)).find(Boolean)
+  return where ? `which counts as ${where}` : null
+}
+
+/** The same as `strayedTo` of the name that Claude Code tells a hook an agent's last request asked for. A name nobody can rank counts as outside where a project's
+ *  settings give it, as with the mod. Any other can come from a setting that no hook sees, such as an organization's in the Windows registry. */
+export function toldOutside(setup: Setup, world: Pick<World, 'around'>, model: string): string | null {
+  const [{ reg, input }, odd] = [setup, setup.unrankable()]
+  const name = [model, ...input.files.map(({ ids }) => ids.get(bare(model)))].find(one => odd.has(bare(one)))
+  if (!name) return strayedTo(setup, world, ranOn(setup, model))
+  const counts = unrankedAs(setup, true)
+  return counts && `${unrankedText(reg, bare(name))} that ${byTheirs(input, odd.get(bare(name))!)} gives, ${counts}`
 }
 
 const named = (agent: string): string => (TYPE.test(agent) ? `agent \`${agent}\`` : 'an agent')

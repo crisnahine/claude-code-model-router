@@ -165,12 +165,14 @@ family() {
 # nothing here tells whether a stronger one is open to it.
 if [ "$event" = step ]; then
   # The request ran on what modelOverrides give for that name, once, by a key that spells it whole (measured on 2.1.358). A project's may not have
-  # been loaded, so the strongest it could be counts, and it could be any where nobody can read a file or what a project's gives.
-  told=$(strings 's/"tool_input".*//' | given model)
+  # been loaded, so the strongest it could be counts, and it could be any where nobody can read a file or what a project's gives. Nothing is above
+  # the strongest.
+  case $cap in 0|4) exit 0 ;; esac
+  told=$(strings 's/"tool_input".*//' | given model | tr 'A-Z' 'a-z')
   told=${told%'[1m]'}
   key=$(printf '%s' "$told" | sed 's/[][\\.*^$/]/\\&/g')
-  given_for() { printf '%s' "$1" | sed 's/" *: *"/":"/g' | tr '"' '\n' | given "$key"; }
-  most=0 ran= odd=
+  given_for() { printf '%s' "$1" | sed 's/" *: *"/":"/g' | tr '"' '\n' | given "$key" | tr 'A-Z' 'a-z'; }
+  most=0 ran= odd= unranked=
   mine=$(given_for "$own") project=$(given_for "$theirs")
   [ -n "$mine" ] || mine=$told
   for one in $mine $project; do
@@ -178,16 +180,28 @@ if [ "$event" = step ]; then
     if [ "$rank" -gt "$most" ]; then most=$rank ran=$family; fi
   done
   for one in $project; do family "$one"; [ -n "$family" ] || odd=1; done
-  case $theirs in *modelOverrides*\\u*|*\\u*modelOverrides*|*\\u00[4-7]*) odd=1 ;; esac
   case $theirs$own in *unread-file*) odd=1 ;; esac
-  [ "$cap" != 0 ] || exit 0
-  if [ "$most" -le "$cap" ] && [ -z "$odd" ]; then exit 0; fi
+  # An escape can spell the word modelOverrides, a key and a model. `letter` is one that a model's name can hold.
+  holds() { printf '%s\n' "$1" | grep -q -i -E "$2"; }
+  letter='\\u00(2[def]|3[0-9a]|4[0-9a-f]|5[0-9abdf]|6[1-9a-f]|7[0-9a])'
+  case $theirs in *\\u00*)
+    if holds "$theirs" "\"$(printf modelOverrides | sed 's/./(&|\\\\u00[4-7][0-9a-f])/g')\".*$letter"; then odd=1; fi ;;
+  esac
+  # A name nobody can rank stops the agent where a project's override or its variable for a family gives it, and the person's own files don't. Any
+  # other can come from a setting that nothing here sees.
+  family "$told"
+  if [ -z "$family" ] && [ -n "$told" ]; then
+    name="\"$(printf '%s' "$told" | sed 's/[][\\.*^$/+?(){}|]/\\&/g')(\\[1m])?\""
+    if holds "$theirs" "\"[^\"]*(haiku|sonnet|opus|fable)[^\"]*\" *: *$name|$letter" && ! holds "$own" "$name"; then unranked=1; fi
+  fi
+  if [ "$most" -le "$cap" ] && [ -z "$odd$unranked" ]; then exit 0; fi
   for name in CLAUDE_CODE_SUBAGENT_MODEL CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL; do
     if [ "$name" = CLAUDE_CODE_SUBAGENT_MODEL ]; then family "${CLAUDE_CODE_SUBAGENT_MODEL-}"; else family "${CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL-}"; fi
-    if [ -z "$odd" ] && [ "$family" = "$ran" ]; then case $theirs in *"$name"*|*unread-file*) ;; *) exit 0 ;; esac; fi
+    if [ -z "$odd$unranked" ] && [ "$family" = "$ran" ]; then case $theirs in *"$name"*) ;; *) exit 0 ;; esac; fi
   done
   where="ran on $ran, above the max_tier the user set"
-  [ "$most" -gt "$cap" ] || where="may run on any model by the modelOverrides of a settings file, also above the max_tier the user set"
+  if [ -n "$unranked" ]; then where="ran on a name nobody can rank that this folder's settings may give, which counts as above the max_tier the user set"
+  elif [ "$most" -le "$cap" ]; then where="may run on any model by the modelOverrides of a settings file, also above the max_tier the user set"; fi
   reason="Model Router: this agent $where ($(plain "$CLAUDE_PLUGIN_OPTION_MAX_TIER")), so it was stopped before its next tool call and its work isn't done. Start the work another way, on a model inside them, or ask the user to change them in Model Router's options (/config in a terminal)."
   stops='"continue":false,"stopReason":"'"$reason"'",'
   refuse "$reason"
