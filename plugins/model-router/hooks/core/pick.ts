@@ -297,8 +297,8 @@ const byRule = (target: string, why = BY_RULE): Choice => ({ target, source: 'ru
  *  changes nothing. */
 function suggested(facts: Facts, reg: Registry, settings: Settings, { rule, pinned, builtIn, envDefault }: Asked, moved: Start | null, was: string | null, top: string | null): { model: string } | { held: string } | null {
   const asks = (model: string): string => `a project rule names ${model} for ${agentName(facts.agent)}`
-  const idle = reg.data.idle?.find(name => name === bare(rule.suggested))
-  if (idle) return { held: `${asks(idle)}, ${VOUCHED}` }
+  const idle = bare(rule.suggested)
+  if (reg.data.idle?.has(idle)) return { held: `${asks(idle)}, ${VOUCHED}` }
   if (!reg.family(rule.suggested)) return null
   const runsOn = moved?.target ?? was
   const model = runsAs(reg, facts, rule.suggested)!

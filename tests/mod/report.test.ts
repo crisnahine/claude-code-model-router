@@ -307,6 +307,8 @@ test('each model that is not in use says which limit or list keeps it out', () =
   assert.deepEqual(states(setup({ min_tier: 'opus' }, undefined, { project })), { haiku: 'below_floor', sonnet: 'below_floor', opus: 'not_used', fable: 'not_used', titan: 'project_model_under_floor' })
   assert.deepEqual(states(setup({ max_tier: 'fable' }, undefined, { project })), { haiku: 'not_used', sonnet: 'not_used', opus: 'not_used', fable: 'not_used', titan: 'project_model_under_cap' })
   assert.equal(states(setup({ max_tier: 'opus' }, undefined, { project: { models: { pebble: { strength: 2 } } } })).pebble, 'project_model_under_cap')
+  const [added, inOrder] = [{ models: { pebble: { strength: 2 }, zephyr: { strength: 2.5 }, titan: { strength: 9 } } }, ['haiku', 'pebble', 'sonnet', 'zephyr', 'opus', 'fable', 'titan']]
+  for (const options of [{}, { max_tier: 'opus' }, { min_tier: 'sonnet' }]) assert.deepEqual(Object.keys(states(setup(options, undefined, { project: added }))), inOrder, `by strength, used or not: ${JSON.stringify(options)}`)
   assert.deepEqual(states(setup({}, undefined, { settings: { user: { availableModels: ['opus', 'haiku'] } } })), { haiku: 'not_used', sonnet: 'not_permitted', opus: 'not_used', fable: 'not_permitted' })
   // Below the floor, but the only one the list leaves: it is what runs.
   assert.equal(states(setup({ min_tier: 'opus' }, undefined, { settings: { user: { availableModels: ['sonnet'] } } })).sonnet, 'not_used')

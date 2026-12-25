@@ -687,7 +687,8 @@ var Registry = class _Registry {
   }
   /** The same without the models that a project's file added. */
   own() {
-    return new _Registry({ ...this.data, models: new Map([...this.data.models].filter(([name]) => this.trusted(name))), idle: this.names.filter((name) => !this.trusted(name)) });
+    const those = (isOwn2) => new Map([...this.data.models].filter(([name]) => this.trusted(name) === isOwn2));
+    return new _Registry({ ...this.data, models: those(true), idle: those(false) });
   }
   strength(name) {
     return this.data.models.get(name ?? "")?.strength ?? 0;
@@ -967,8 +968,8 @@ var BY_RULE = "a rule in model-router.json sets this agent's model";
 var byRule = (target, why = BY_RULE) => ({ target, source: "rule", why, because: { kind: "rule" } });
 function suggested(facts, reg, settings, { rule, pinned: pinned2, builtIn: builtIn2, envDefault }, moved, was, top) {
   const asks = (model2) => `a project rule names ${model2} for ${agentName(facts.agent)}`;
-  const idle = reg.data.idle?.find((name) => name === bare(rule.suggested));
-  if (idle) return { held: `${asks(idle)}, ${VOUCHED}` };
+  const idle = bare(rule.suggested);
+  if (reg.data.idle?.has(idle)) return { held: `${asks(idle)}, ${VOUCHED}` };
   if (!reg.family(rule.suggested)) return null;
   const runsOn = moved?.target ?? was;
   const model = runsAs(reg, facts, rule.suggested);

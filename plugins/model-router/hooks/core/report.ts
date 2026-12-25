@@ -267,14 +267,15 @@ export function explainText(setup: Setup, call: Call): string {
   ].join('\n')
 }
 
-/** Each model there is a state of, the weakest first. */
-export const modelsOf = ({ reg }: Setup): string[] => [...reg.byStrength(), ...(reg.data.idle ?? [])]
+/** Each model there is a state of, the weakest first, those that aren't used in their place among the others. */
+export const modelsOf = ({ reg: { data } }: Setup): string[] => [...data.models.values(), ...(data.idle?.values() ?? [])]
+  .sort((a, b) => a.strength - b.strength || (a.name < b.name ? -1 : 1)).map(({ name }) => name)
 
 type State = readonly [status: string, detail: string]
 /** What a model does here: in use or not, and why. */
 export function stateOf(setup: Setup, marks: Marks, name: string, now: number): State {
   const { reg, input: { options: { cap, floor } } } = setup
-  if (reg.data.idle?.includes(name)) return cap ? ['project_model_under_cap', 'added by this project, so not used while a limit is set'] : ['project_model_under_floor', 'added by this project, so not used while a minimum is set']
+  if (reg.data.idle?.has(name)) return cap ? ['project_model_under_cap', 'added by this project, so not used while a limit is set'] : ['project_model_under_floor', 'added by this project, so not used while a minimum is set']
   const why = name === setup.own() ? null : whyOut(marks, name, now) // the session runs on it right now
   const ran = runsHere(setup, name)
   const moved = ran === name ? '' : 'set to another model here, which counts as '

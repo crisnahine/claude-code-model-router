@@ -60,7 +60,8 @@ export function blockOf(setup: Setup, about: About, marks: Marks, now: number): 
 
 /** The models from the weakest up, with the work each one gets, or why it gets none. With routing off only Claude Code's own lists hold. */
 export function rungsOf(setup: Setup, about: About, marks: Marks, now: number): NonNullable<Routes['rungs']> {
-  if (setup.input.options.mode !== 'auto') return setup.reg.byStrength().map(name => ({ name, ...(setup.permitted().has(name) ? {} : { out: OUT.not_permitted! }) }))
+  const isClosed = (name: string): boolean => setup.reg.has(name) && !setup.permitted().has(name) // nothing tells it of one that a limit leaves unused
+  if (setup.input.options.mode !== 'auto') return modelsOf(setup).map(name => ({ name, ...(isClosed(name) ? { out: OUT.not_permitted! } : {}) }))
   const { reg, input: { parent, options: { cap, force } } } = setup
   const works = workOf(setup, about)
   // A model above the one that calls with no name run on has no work of its own, but Claude can name it, and under a limit a redo climbs there.

@@ -617,7 +617,7 @@ test('with routing off no limit is shown as one that holds', () => {
   assert.equal(textOf(sessionParts(shown({ ...off, view }))), 'This session: ▅ Opus 5.5, medium effort')
   assert.deepEqual(notices(shown({ ...off, view })), ["Routing is off: the router leaves the model of each agent as it is. Your limits don't hold until it is on again."])
   assert.deepEqual(notices(shown({ ...off, view: { ...VIEW, floor: 'sonnet' } })), notices(shown({ ...off, view })), 'a minimum alone is a limit too')
-  const setup = (mode: string): any => ({ reg: { byStrength: () => FAMILIES }, permitted: () => new Set(['haiku', 'opus', 'fable']), input: { options: { mode, cap: 'opus', floor: 'opus' } } })
+  const setup = (mode: string): any => ({ reg: { data: { models: new Map(FAMILIES.map((name, strength) => [name, { name, strength }])) }, has: () => true }, permitted: () => new Set(['haiku', 'opus', 'fable']), input: { options: { mode, cap: 'opus', floor: 'opus' } } })
   assert.deepEqual(rungsOf(setup('off'), {} as any, { opus: { until: NOW + 1 } } as any, NOW), [{ name: 'haiku' }, { name: 'sonnet', out: 'not allowed here' }, { name: 'opus' }, { name: 'fable' }])
 })
 
@@ -717,12 +717,16 @@ test('each open model says when it gets work, also one stronger than the session
 })
 
 test('a model that only the project ranks gets no work under a limit, and is not said to be past it', () => {
-  const nova = (options: object, project: object = { models: { nova: { strength: 2.5 } } }) => {
+  const rungs = (options: object, project: object = { models: { nova: { strength: 2.5 } } }) => {
     const world = worldOf({ files: { shipped, project }, options: { ...options }, env: new Map(), now: NOW, marks: {}, settings: { policy: {}, user: {}, project: {}, local: {}, flag: {} } })
-    return rungsOf(new Setup(world.from({ parent: 'claude-opus-5-6', nested: false, sessionModel: 'claude-opus-5-6' })), aroundOf(begin({ ...options }), world), {}, NOW).find(({ name }) => name === 'nova')
+    return rungsOf(new Setup(world.from({ parent: 'claude-opus-5-6', nested: false, sessionModel: 'claude-opus-5-6' })), aroundOf(begin({ ...options }), world), {}, NOW)
   }
+  const nova = (...given: Parameters<typeof rungs>) => rungs(...given).find(({ name }) => name === 'nova')
   assert.deepEqual([nova({ max_tier: 'opus' }), nova({ min_tier: 'sonnet' }), nova({})], [{ name: 'nova', out: 'not used while a limit is set' }, { name: 'nova', out: 'not used while a minimum is set' }, { name: 'nova' }])
   assert.deepEqual(nova({ max_tier: 'opus' }, { models: { nova: { strength: 5 } } }), { name: 'nova', out: 'not used while a limit is set' })
+  const off = { max_tier: 'opus', routing_mode: 'off' }
+  assert.deepEqual(nova(off), { name: 'nova' }, 'with routing off no limit holds')
+  for (const options of [{}, { max_tier: 'opus' }, { min_tier: 'sonnet' }, off]) assert.deepEqual(rungs(options).map(({ name }) => name), ['haiku', 'sonnet', 'nova', 'opus', 'fable'], `by strength, used or not: ${JSON.stringify(options)}`)
 })
 
 test('a model that rests after failed calls is named, with a button that tries it again', async () => {
