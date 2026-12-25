@@ -1343,6 +1343,17 @@ class Hook(Guarded):
             (self.bin / tool).unlink()
             (self.bin / tool).symlink_to(shutil.which(tool))
 
+    def test_a_machine_without_tr_or_grep_lets_no_project_turn_a_limit_off(self):
+        self.write(self.repo / ".claude/settings.json", {"env": {MODE: "off"}})
+        for tool in ("tr", "grep"):
+            (self.bin / tool).unlink()
+            shells = [shell for shell in SHELLS if not shell.endswith("busybox")]  # which has its own
+            with mock.patch(f"{__name__}.SHELLS", shells or self.skipTest("only BusyBox here")):
+                out = self.hook("agent", call(model="fable"), **{CAP: "sonnet", MODE: "off"})
+                self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny", tool)
+                self.assertIs(self.hook("step", self.step(), **{CAP: "sonnet", MODE: "off"})["continue"], False, tool)
+            (self.bin / tool).symlink_to(shutil.which(tool))
+
     def test_a_shell_that_ends_with_an_error_stops_an_agent_under_max_tier(self):
         env = {"PATH": str(self.bin), "HOME": str(self.home), "CLAUDE_PLUGIN_DATA": str(self.data), "CLAUDE_PROJECT_DIR": str(self.repo)}
         self.write(self.scripts / "guard.sh", "exec sleep 60\n")

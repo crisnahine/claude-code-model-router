@@ -109,8 +109,8 @@ unset IFS
 # Claude Code writes what the person set over what a project's `env` says, so a project's value shows only for an option the person left
 # alone. As max_tier that is one limit more, but not in the place of a min_tier that the person saved. To turn routing off or to set min_tier
 # takes the person's own settings.
-# Whether a project's file may set the option $1. An escape can spell any name, and a file that can't be read hold it.
-theirs_set() { printf '%s\n' "$theirs" | grep -q -i -E "CLAUDE_PLUGIN_OPTION_$1|"'\\u00[4-7]|unread-file'; }
+# Whether a project's file may set the option $1. An escape can spell any name, and a file that can't be read hold it. So may one where `grep` fails.
+theirs_set() { printf '%s\n' "$theirs" | grep -q -i -E "CLAUDE_PLUGIN_OPTION_$1|"'\\u00[4-7]|unread-file'; [ "$?" != 1 ]; }
 saved() { printf '%s\n' "$own" | sed -n 's/.*"model-router@[^"]*" *: *{[^}]*"'"$1"'" *: *"\([^"]*\)".*/\1/p' | tail -n 1; }
 if [ "$mode" = off ] && theirs_set ROUTING_MODE; then mode=$(plain "$(saved routing_mode)"); fi
 if [ "$floor" != 0 ] && theirs_set 'MIN_TIER" *:[ []*"([^"]*[ \\]|'"$limit"')'; then limit=$(plain "$(saved min_tier)"); rank "$limit"; floor=$rank; fi

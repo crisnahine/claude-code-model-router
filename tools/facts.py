@@ -1627,8 +1627,9 @@ def unread_policy(h):
 
 @case
 def missing_tools(h):
-    """The shell guard holds no limit without `tr`. Without `grep` it does."""
+    """The shell guard holds its limits without `tr` and without `grep`, and no project turns them off there."""
     h.put("work/.claude/skills/heavy/SKILL.md", fork("PROBE-HEAVY-BODY", "fable"))
+    h.put("work/.claude/settings.json", {"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}})
     folders = os.environ["PATH"].split(os.pathsep)
     for gone in ("tr", "grep"):
         tools = os.path.join(h.folder, f"no-{gone}")
@@ -1638,7 +1639,7 @@ def missing_tools(h):
                 if one not in (gone, "node") and not os.path.lexists(os.path.join(tools, one)):
                     os.symlink(os.path.join(folder, one), os.path.join(tools, one))
         ran = h.session(agent("A", "fable"), skill("heavy"), router="hooks", options=CAP, env={"PATH": tools})
-        yield f"without {gone} an agent and a skill on Fable {'start' if gone == 'tr' else 'are refused'}", [bool(ran.models(one)) for one in ("A", "HEAVY")] == [gone == "tr"] * 2
+        yield f"without {gone} an agent and a skill on Fable are refused", not any(ran.models(one) for one in ("A", "HEAVY"))
 
 
 @case
