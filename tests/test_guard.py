@@ -1208,7 +1208,7 @@ class Hook(Guarded):
         log = self.write(self.top / "started", "")
         for tool in ("rm", "mkdir", "find", "date"):
             (self.bin / tool).unlink()
-            self.write(self.bin / tool, f"#!/bin/sh\necho {tool} >>'{log}'\nexec {shutil.which(tool)} \"$@\"\n").chmod(0o755)
+            self.write(self.bin / tool, f"#!/bin/sh\necho {tool} >>'{log}'\nexec {shutil.which(tool, path='/bin:/usr/bin')} \"$@\"\n").chmod(0o755)
         with self.shells_with("rm", "mkdir", "find"):
             for shell in SHELLS:
                 step, noted = self.steps(shell), lambda: log.read_text(encoding="utf-8").split()
