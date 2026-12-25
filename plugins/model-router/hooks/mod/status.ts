@@ -58,6 +58,7 @@ async function draw($: EngineInterface, live: Live, desk: Desk): Promise<void> {
   desk.model = sessionModel
   const board = await publish($, desk, { cap, floor, session: { model: running?.model ?? null, effort: running?.effort ?? null }, rungs, blocked })
   await pin($, desk, board)
+  if ((await $.session.surfaces()).includes('desktop')) watchModel($, live, desk)
 }
 
 async function drawAll($: EngineInterface, live: Live, desk: Desk): Promise<void> {
@@ -85,7 +86,8 @@ async function lookAtModel($: EngineInterface, live: Live, desk: Desk): Promise<
   refresh($, live, desk)
 }
 
-/** Looks at the session's model every two seconds while the pane is open in the desktop app: no event there tells the mod of a typed /model. */
+/** Looks at the session's model every two seconds while the pane is open in the desktop app: no event there tells the mod of a typed /model.
+ *  The app can show a pane from its own memory with no `ui.render`, as where `/model-router view` opens it again, so `draw` begins it too. */
 export function watchModel($: EngineInterface, live: Live, desk: Desk): void {
   if (desk.isWatching) return
   desk.isWatching = true

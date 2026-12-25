@@ -36,7 +36,7 @@ usage, models and explain also take \`--json\`.`
 const DAYS = 7
 const MOST_DAYS = 36_500
 
-export type Answer = { text: string; isSwitched: boolean } // `isSwitched`: what the pane shows changed with it
+export type Answer = { text: string; isSwitched: boolean } // `isSwitched`: the pane or what it shows changed with it
 
 /** An answer for a script, with the words that were not taken, which else nothing would show it. */
 const json = (data: object, unused: readonly string[]): string => JSON.stringify({ ...data, ...(unused.length ? { ignored: unused.map(plain) } : {}) }, null, 2)
@@ -125,6 +125,6 @@ export async function runCommand($: EngineInterface, live: Live, desk: Desk, arg
   if (more.length) return says(noSuch)
   if (word === 'on' || word === 'off') return says(await switchTo($, live, word === 'on' ? 'auto' : 'off'), true)
   if (word === 'policy') return says(await policyOf($, live))
-  if (word === 'view') return says(await toggle($, desk))
+  if (word === 'view') return says(await toggle($, desk), true)
   return says(word === 'help' ? HELP : noSuch)
 }

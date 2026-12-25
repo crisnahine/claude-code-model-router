@@ -124,6 +124,26 @@ test('in the desktop app, which tells the mod of no typed /model, the open pane 
   s.engine.model = 'claude-opus-5-6'
   ui.panes = async () => []
   assert.deepEqual(await beat(), ['sonnet at low', 1, 0], 'nobody sees it')
+  // The app shows a pane that it knows from its own memory and asks for no drawing, as where the command opens it again or the mod loads anew.
+  const opens = async (...surfaces: string[]): Promise<number> => {
+    session.surfaces = async () => surfaces
+    ui.panes = async () => []
+    ui.open = async () => { ui.panes = async () => [{ id: 'model-router', isPlaced: true }]; return { isPlaced: true } }
+    await s.fire('command.run', { command: 'model-router', args: 'view' })
+    await s.rest()
+    return beats.length
+  }
+  assert.deepEqual([await opens('terminal'), await opens('vscode'), await opens('desktop')], [0, 0, 1])
+  s.engine.model = 'claude-sonnet-5-6'
+  assert.deepEqual((await beat())[0], 'sonnet at low')
+  beats.splice(0)
+  const anew = await play()
+  Object.assign(anew.$.session, { surfaces: async () => ['desktop'] })
+  const { after: later } = anew.$.clock
+  anew.$.clock.after = (ms: number, run: () => void) => (ms === 2000 ? { cancel: () => { beats.splice(beats.indexOf(run), 1) }, at: beats.push(run) } : later(ms, run))
+  await anew.fire('session.attach', { surface: 'desktop' })
+  await anew.rest()
+  assert.equal(beats.length, 1)
 })
 
 test('explain and the policy go by the effort the next agent takes over, and not by the last request once another was set', async () => {
