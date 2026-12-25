@@ -43,14 +43,17 @@ It changes which model Claude picks for some work, the effort an agent takes ove
 
 The ones that matter most:
 
-- **With the mod, a web search went past `max_tier`**, in 0.3.0 too. The router held each request of an agent, but not the one that WebSearch sends beside them. So an agent whose skill, fork or stage asked for Fable worked on Sonnet and searched on Fable, and a project could put every search on Fable with `CLAUDE_CODE_WEB_SEARCH_MODEL`. An agent's searches now stay inside `max_tier` as well. Your main conversation's own still run on the model they did.
-- **With the mod, `max_tier` holds more of what runs beside your agents.** A hook of type `agent` or `prompt` that your settings or a project's name a stronger model for now runs on one inside it, your own hook too. A project's advisor above it no longer runs. Where managed settings keep the mod from doing that for a hook, you get a notice.
-- **The notice of a project's advisor above your `max_tier` came only where no advisor ran**, in 0.3.0 too. Once one ran, the router took the project's `advisorModel` for your own and said nothing.
-- **A project that you cloned could lift your `max_tier` or `min_tier`**, in every version before this one. The update is all you need.
+- **With the mod, a web search went past `max_tier`.** The router held each request of an agent, but not the one that WebSearch sends beside them. So an agent whose skill, fork or stage asked for Fable worked on Sonnet and searched on Fable, and a project could put every search on Fable with `CLAUDE_CODE_WEB_SEARCH_MODEL`. An agent's searches now stay inside `max_tier` as well. Your main conversation's own still run on the model they did.
+- **With the mod, `max_tier` holds more of what runs beside your agents.**
+  - A hook of type `agent` or `prompt` that your settings or a project's give a stronger model now runs on one inside it, your own hook too.
+  - A project's advisor above it no longer runs, and you get a notice. In 0.3.0 it ran, and nothing told you.
+  - A hook above it that comes from managed settings, a skill, an agent's file or another plugin can't be held. You get a notice of it.
+  - After `/model-router off` a hook that was held gets its own model back only once a settings file changes or you start Claude Code again. The command says so.
+- **A project that you cloned could lift your `max_tier` or `min_tier`** in 0.3.0. The update is all you need.
   - One odd entry in the project's `availableModels`, such as `[sonnet`, closes Sonnet to Claude Code, while the router took it for open. So agents ran on your session's Opus under `max_tier` at `sonnet`, and with the mod a skill's agent could run on Fable.
   - Its `.claude/model-router.json` could rank a model named `none`, and so hold every agent to Haiku or put them on Fable in an Opus session. It can no longer rank a name that you use.
 - **Where mods are blocked, a call for `fable` could run on Fable under `max_tier` at `opus`.** A project's model lists that Claude Code had dropped let it through. No limit rests on them now, and a call that only they keep inside is refused.
-- **Where mods are blocked, one turn on another model counted as a change of your session's**, in 0.3.0 too. A skill or command that you type with a `model` of its own brings such a turn, and so does a `fallbackModel`.
+- **Where mods are blocked, one turn on another model counted as a change of your session's.** A skill or command that you type with a `model` of its own brings such a turn, and so does a `fallbackModel`.
   - The next skill with `context: fork` that names no model could run past your limits, or was refused inside them.
   - Claude was told that the guide no longer holds, and then got all of it again.
 - **A second try could run the same again without a word.** It now gets more than the last run really had, or Claude is told that it doesn't.
@@ -63,7 +66,7 @@ The ones that matter most:
 
 - With no limit set, a project's settings no longer take an agent whose file the router can't find above your session's model. Your `unnamed` leaves such an agent alone too.
 - An agent's file is read in more of the forms that YAML has: a key in quotes, twice or with a blank before its colon, an anchor, and text or a list in brackets that goes on over several lines. Where the router still can't tell the model and no limit is set, the agent runs as in Claude Code, but for a project's file that may name a model above your session's.
-- A broken agent file no longer hides the model of a sound one. A plugin's agent whose file YAML can't take further in runs on your session's model again, as in Claude Code.
+- A broken agent file no longer hides the model of a sound one. A plugin's agent whose file YAML can't take further in now runs on your session's model, as in Claude Code.
 - A project's settings no longer take away the effort of your `unnamed`, or put an agent under your `min_tier` where `max_tier` names the same model. Where mods are blocked, they no longer take one past your session's model where your rule names an exact version.
 - With no limit set, a project's model list can no longer rest Sonnet for a day in your other projects. Two calls that it had sent to your session's model did that.
 - With the mod, hundreds of entries in a project's `modelOverrides` could take a skill or a workflow stage past your limits. That took a `deniedModels` of your organization's too.
@@ -104,28 +107,27 @@ The ones that matter most:
 Where an agent changed code that no check has covered, Claude is asked for one before its turn ends. That is the ask.
 
 - An agent that changes code and runs the check in one command, such as `sed -i … src/app.py && pytest -q`, brings the ask where that check fails.
-- A run of pytest, unittest, Jest, Vitest, `node --test`, RSpec or Minitest that skipped all its tests is no check. Nor is one that can't start, such as `npx tsc` without TypeScript.
+- A run of pytest, unittest, `node --test`, RSpec or Minitest that skipped all its tests is no check. Nor is one that can't start, such as `npx tsc` without TypeScript.
 - An empty output passes for linters and type checkers alone, and nothing passes behind `head` or where two checks in one line both print a result.
 - Where the exit code is hidden, counts such as `Passed: 1/2`, `1 of 2 tests passed` and `2 not passed`, a row that starts with `✗`, and Node's `# pass 0` show no pass. Nor does the help that `make` prints for a flag it doesn't know, and after `! npm test` the output decides.
 - A check that you stopped, that ended with its agent or that never started settles nothing. It settled the ask for all that agents had changed.
-- A check in the background settles the ask once its agent has read that it passed, and only for code that stood when it began.
+- A check in the background settles the ask only once its agent has read that it passed, also where that agent changed nothing itself.
 - A reviewer that couldn't read the files, ran out of turns or was stopped by the router doesn't count as a review. With the mod, what a reviewer changes in its own worktree waits for a check too.
 - With the mod, code that an agent's command deletes, moves or renames brings the ask, where Git tracks it. It went unnoticed before.
 - With the mod, code that an agent changed as the session was killed, as by closing its window, brings the ask once you go on with that session. Nothing told of it before.
-- With the mod, code from before a `/clear` brings the ask also where its agent waits for a command of its own or worked in its own worktree. After a changed option, an agent's failed check no longer settles the ask for its own code.
+- With the mod, code from before a `/clear` brings the ask also where its agent waits for a command of its own. After a changed option, an agent's failed check no longer settles the ask for its own code.
+- On a busy Windows, a run with `--max-turns` or `--max-budget-usd` could get the ask close to its limit, since the look at how it was started took too long. That look gets a second try.
 - A `.gql` file counts as code, as a `.graphql` file does.
 
 #### Where mods are blocked
 
-- **An agent that runs above your `max_tier` is stopped before its first tool call there.** It ran to its end before. That goes for whatever the hooks couldn't see or hold as it started: a skill of a plugin given with `--plugin-dir`, a workflow stage, `/subtask`, a model that `--settings` moves, an agent that a fallback moved. Its first request still goes out, and an agent that uses no tool ends by itself. Claude reads which agent it was and why. What `min_tier` rules out stops the same way with Node.js 18 or later, unless nothing stronger is open to the agent.
+- **An agent that runs above your `max_tier` is stopped before its first tool call there.** It ran to its end before. That goes for whatever the hooks couldn't see or hold as it started: a skill of a plugin given with `--plugin-dir`, a workflow stage, `/subtask`, a model that `--settings` moves, an agent that a fallback moved. Its first request still goes out, and an agent that uses no tool ends by itself. Claude reads which agent it was and why. With Node.js 18 or later, what `min_tier` rules out stops the same way, unless nothing stronger is open to the agent. A message to a stopped agent that never ran inside your limits is refused there, since it would wake outside them.
 - **For that, a small shell now starts before every tool call, for everybody, also where the mod runs and no limit is set.** It ends at once: about 28 ms on Windows, 7 ms on macOS and under 1 ms on Linux ([measured](docs/PERFORMANCE.md#before-each-tool-call)).
 - **A workflow with a stage that plainly runs outside your limits is refused.** Claude is told which lines of the script to change and the model they name. A saved workflow's file stays as it is. No limit reached a stage before.
 - Claude is told of an agent that moved outside your limits also where its first request had failed.
 - Redos of an agent that ends without a word go on climbing, and one that an agent starts gets no less effort than a first run.
 - A check in the same message as a change covers it. A file that a workflow's agent wrote no longer counts as another agent's change.
 - A call that another hook refused no longer keeps back the word that no check has passed.
-- On Linux, code that an agent wrote in the first milliseconds of a command whose check then failed could go without the ask.
-- On a busy Windows, a run with `--max-turns` or `--max-budget-usd` could get the ask though it had little left, since the look at how it was started took too long. That look gets a second try.
 - The agent of a skill with `context: fork` starts with the skill's own text alone.
 - In a session that starts on `opusplan` in plan mode, such a skill that names no model could run on Opus under `max_tier` at `sonnet`. It is refused there until Claude has answered once.
 - The guide comes again after a `/rewind` to a session's first prompt. It stayed away from then on.

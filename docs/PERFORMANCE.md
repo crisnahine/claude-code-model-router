@@ -73,18 +73,21 @@ Each settings hook starts `sh` and Node.js, which take 26 ms with nothing to run
 
 So an `Agent` call takes 228 ms in all (`agent`, `started`, `stopped`, `answered`), and a turn takes 99 ms more (`prompt`, `stop`). [`step`](#before-each-tool-call) comes before each tool call on top of that. The `workflow` hook runs after a `Skill` call too. Nobody has timed `stages`, before a `Workflow` call, and `message`, before a `SendMessage` call.
 
-Four hooks read transcripts, so their times grow with those:
+Eight hooks can read transcripts, and then their times grow with those:
 
-- `stopped` reads the agent's, up to 48 MiB. Where the agent's shell changed files, it also reads the last 4 MiB of the conversation's and of up to 20 other agents'.
+- `stopped` reads the agent's, up to 48 MiB. Where the agent's shell changed files, it also reads the last 4 MiB of the conversation's and of up to 20 other agents'. `step` reads the same, but only of an agent outside your limits.
 - `agent` reads the last 1 MiB of the conversation's to see whether you typed `ultrathink`, and up to 48 MiB where the turn is longer. It does so only where your session's effort is above `agent_effort`. It waits up to 0.4 seconds for the row of its own call, with that word or without it, since only that row shows that nothing is still to come. That took up to 70 ms for each call (measured by hand on 2.1.355 and 2.1.358).
 - `prompt` reads the last 1 MiB of the conversation's, and goes further back only where that doesn't show which guide Claude read, up to 48 MiB.
 - `stop`, and the `prompt` that brings a report, read the last 4 MiB of the conversation's while an agent's work is unchecked.
+- `answered`, and that `prompt` too, read as much until Claude was told that no check has passed. A call that another hook refused shows only there.
+- `started` reads as much after a skill that starts an agent, to tell that agent from one that Claude called.
+- `stop` goes back up to 48 MiB where the turn ended on another model than the session's, to see what brought it. It does so in `claude -p` too, while an agent's work is unchecked, to tell the run's own limits from words of a prompt.
 
 For an agent that ended with no `SubagentStop`, the hook that learns of it reads what `stopped` would: `answered`, `failed`, `prompt` or `stop`. It waits up to 0.4 seconds for the last rows.
 
 The script times `stopped` and `prompt` on a transcript of 1 MB, and none of the rest.
 
-Node.js gets 6 seconds to answer. After that `guard.sh` answers in its place for `prompt`, `command`, `agent` and `skill`. For `step` nobody does, since the agent's next tool call asks again. Without Node.js, or with one older than 18, `guard.sh` answers alone, for `step` too. The whole hook then takes 33 to 88 ms, `hook.sh` included.
+Node.js gets 6 seconds to answer. After that `guard.sh` answers in its place for `prompt`, `command`, `agent` and `skill`. For `step`, `stages` and `message` nobody does, since an agent's next tool call asks again. Without Node.js, or with one older than 18, `guard.sh` answers alone, for `step` too. The whole hook then takes 33 to 88 ms, `hook.sh` included.
 
 ## On disk
 
