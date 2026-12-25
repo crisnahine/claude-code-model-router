@@ -26,6 +26,8 @@ if [ "$1" = step ]; then
   place "${CLAUDE_PLUGIN_OPTION_MIN_TIER-}" 1; least=$at
   place "${CLAUDE_PLUGIN_OPTION_MAX_TIER-}" 4; most=$at; [ "$most" != 9 ] || most=0
   # Only a whole ID shows it. A repository's settings can give an alias any other name, such as one with a weaker family's in it.
+  # A shell takes time by the square of a text's length to cut one up, and only a name nobody gave in good faith makes this one long.
+  [ "${#head}" -lt 9999 ] || head=
   model=${head##*'"model":"'} model=${model%%'"'*} model=${model%'[1m]'}
   version=${model#*claude-}
   case ${model%"$version"} in claude-|anthropic.claude-) ;; *[!a-z.-]*|*.*.anthropic.claude-) version= ;; [a-z]*.anthropic.claude-) ;; *) version= ;; esac
@@ -69,33 +71,78 @@ fi
 # A repository's settings can set NODE_OPTIONS, which would load code of its own into each Node.js started here.
 NODE_OPTIONS=
 export NODE_OPTIONS
-# Runs the router, and ends it after 6 seconds: Claude Code lets a call through once its hook has taken 10. The router ends by itself after
-# 5, unless a loop that something in a repository made slow holds up its timers too.
-route() {
-  printf '%s' "$input" | node "$dir/router.mjs" "$1" &
-  router=$!
+# Prints a line for each process there is: its number and its parent's. Linux and Git for Windows have a file for each, and no `ps` that is everywhere.
+processes() {
+  [ -r /proc/self/stat ] || { ps -A -o pid= -o ppid=; return; }
+  for one in /proc/[0-9]*/stat; do
+    read -r line <"$one" || continue
+    parent=${line##*) ? }
+    echo "${line%% *} ${parent%% *}"
+  done
+}
+# Ends the process $1 and all that it started, which would live on and could hold the answer's pipe open. They are held still first, so that none
+# starts another meanwhile.
+end() {
+  tree=" $1 " before=
+  while [ "$tree" != "$before" ]; do
+    before=$tree
+    kill -STOP $tree
+    pid=
+    for one in $(processes); do
+      if [ -z "$pid" ]; then pid=$one; continue; fi
+      case $tree in *" $pid "*) ;; *" $one "*) tree="$tree$pid " ;; esac
+      pid=
+    done
+  done
+  kill -9 $tree
+}
+# Runs the command behind $1 on the input, and ends it after $1 seconds: Claude Code lets a call through once its hook has taken 10. Where Claude Code
+# has ended this hook, it ends the command within a second.
+within() {
+  left=$1
+  shift
+  printf '%s' "$input" | "$@" &
+  job=$!
   (
     trap 'kill "$!"; exit' TERM
-    for _ in 1 2 3 4 5 6; do sleep 1 & wait "$!" || exit; done
-    # Where `node` is a script that waits for the real one, that one goes first: it would live on and hold the answer's pipe open.
-    pkill -9 -P "$router"
-    kill -9 "$router"
+    while [ "$left" != 0 ] && kill -0 "$$"; do sleep 1 & wait "$!" || exit; left=$((left - 1)); done
+    end "$job"
   ) >/dev/null 2>&1 &
-  wait "$router" 2>/dev/null
+  wait "$job" 2>/dev/null
   code=$?
   kill "$!" 2>/dev/null
-  [ "$code" -lt 128 ] || echo 'Model Router: Node.js was stopped before it answered, as it is after 6 seconds' >&2
   return "$code"
 }
-why=missing
+why=missing room=8
 if command -v node >/dev/null 2>&1; then
-  why=failed
-  if out=$(route "$1"); then
+  # The router ends by itself after 5 seconds, unless a loop that something in a repository made slow holds up its timers too.
+  out=$(within 6 node "$dir/router.mjs" "$1")
+  code=$?
+  if [ "$code" = 0 ]; then
     [ -z "$out" ] || printf '%s\n' "$out"
     exit 0
+  fi
+  why=failed room=3
+  if [ "$code" -gt 128 ]; then
+    room=2
+    echo 'Model Router: Node.js was stopped before it answered, as it is after 6 seconds' >&2
   fi
 fi
 # The next tool call asks again, so one that a Node.js new enough didn't answer in time stops nobody: guard.sh knows less of what may stay.
 [ "$1$why" != stepfailed ] || ! node -e 'process.exit(parseInt(process.versions.node) < 18 ? 1 : 0)' 2>/dev/null || exit 0
 # The other events have no limit to hold and nothing to say.
-case $1 in prompt|agent|skill|command|step) printf '%s' "$input" | sh "$dir/guard.sh" "$1" "$why" ;; esac
+case $1 in prompt|agent|skill|command|step) ;; *) exit 0 ;; esac
+within "$room" sh "$dir/guard.sh" "$1" "$why"
+code=$?
+[ "$code" -gt 128 ] || exit "$code"
+# The guard was ended before it answered, so nothing shows that the limits hold. A text in a repository's settings can take it that long.
+case $1-${CLAUDE_PLUGIN_OPTION_MAX_TIER:-none}-${CLAUDE_PLUGIN_OPTION_MIN_TIER:-none} in prompt-*|*-none-none) exit 0 ;; esac
+says="Model Router: checking this folder's settings took too long without Node.js 18 or later, so nothing shows that this"
+ask="Try once more. If it goes on, ask the user to install Node.js 18 or later, or to look for a very long text in this folder's .claude/settings.json."
+case $1 in
+  step)
+    says="$says agent runs inside the max_tier the user set. It was stopped before its next tool call and its work isn't done. $ask"
+    printf '%s\n' '{"continue":false,"stopReason":"'"$says"'","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"'"$says"'"}}' ;;
+  command) printf '%s\n' '{"decision":"block","reason":"'"$says stays inside the user's max_tier and min_tier. $ask"'"}' ;;
+  *) printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"'"$says call stays inside the user's max_tier and min_tier. $ask"'"}}' ;;
+esac

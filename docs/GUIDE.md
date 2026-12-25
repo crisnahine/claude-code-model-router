@@ -649,7 +649,7 @@ At a session's first prompt you see "Model Router is off in this session", with 
 
 - An agent starts only when its call names `haiku`, `sonnet`, `opus` or `fable` inside your limits. Claude is told which names work.
 - A fork that Claude starts is refused unless your session's model is inside them. A skill or a command of yours runs only where its file shows in plain lines that it starts no agent. So one with `context: fork` is always refused, and so is one of a plugin from a folder on your machine, or of one whose name another plugin has.
-- An agent is also refused where a setting could move that name to another model, such as `modelOverrides` or an `ANTHROPIC_DEFAULT_*_MODEL` variable.
+- An agent is also refused where a setting could move that name to another model, such as `modelOverrides`, or a project's `ANTHROPIC_DEFAULT_*_MODEL` variable with a name of its own. In such a variable of yours any name is fine, unless it says a family outside your limits.
 - An agent that runs above `max_tier` all the same, such as a workflow stage, is stopped before its first tool call there. One under `min_tier` isn't, since nothing here tells whether a stronger model is open to it. Nor is one on the model that `CLAUDE_CODE_SUBAGENT_MODEL` or `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` names, unless a project's settings set it.
 
 Install Node.js 18 or later to get routing back. `node --version` shows whether your shell finds it.
