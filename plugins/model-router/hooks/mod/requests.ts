@@ -54,6 +54,9 @@ export async function holdRequest($: EngineInterface, live: Live, { agentId, mod
   const held = await hold($, live, step)
   if (held && 'model' in held && !step.again && loop.first === model) loop.sent = held.model
   loop.held = switches(live).mode === 'auto' ? held : undefined
+  const { floor } = limitsOf(live)
+  // Not one that min_tier raised. It stays so on a fallback chain's other model, since the agent's own is the same.
+  loop.isOver = capOf(live) ? loop.isOver || (!!held && 'model' in held && !(floor && closedStep(model, null, floor))) : undefined
   return held
 }
 

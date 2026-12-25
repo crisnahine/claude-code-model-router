@@ -7,6 +7,7 @@ import { switchesOf } from '../core/setup'
 import { isDict, listed, plain } from '../core/text'
 import { edit, load, look, optionsAt, switches } from './live'
 import type { Live } from './live'
+import { holdProgress } from './progress'
 import { giveBack } from './searches'
 import { holdAdvisor } from './settings'
 import type { Named } from './settings'
@@ -19,6 +20,7 @@ export async function switchTo($: EngineInterface, live: Live, mode: 'auto' | 'o
   if (switches(live).mode === 'off') await giveBack($, live)
   const [{ setup, world: { theirs: { advisor } } }, place] = await Promise.all([look($, live), optionsAt($)])
   const { options } = setup.input
+  await holdProgress($, live)
   await holdAdvisor($, live, advisor?.model, model => isAbove(setup, model))
   const { isAsked, over, held } = live.merged
   const isLate = (kind: keyof Named): boolean => isAsked && (mode === 'off' ? held[kind] : over[kind] && !held[kind])

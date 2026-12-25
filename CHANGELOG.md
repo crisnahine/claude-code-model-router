@@ -55,6 +55,7 @@ The ones that matter most:
 - **With the mod, `max_tier` holds more of what runs beside your agents.**
   - A hook of type `agent` or `prompt` that your settings or a project's give a stronger model now runs on one inside it, your own hook too.
   - A project's advisor above it no longer runs, and you get a notice. In 0.3.0 it ran, and nothing told you.
+  - In a terminal and in some apps, Claude Code asks about every 30 seconds for a few words on what an agent in the background is at. For a fork or a skill's agent that the router held, that request still went out on the agent's own model. While such an agent runs these lines are now off, for every agent.
   - A teammate in a terminal pane of its own stays inside it, and inside `min_tier`. A `fallbackModel` chain or `/model` could move it out.
   - A hook above it that a skill, an agent's file or another plugin brings can't be held, and under managed settings none can. You get a notice once such a hook of type `agent` has run, also where mods are blocked.
   - After `/model-router off` a hook that was held gets its own model back only once a settings file changes or you start Claude Code again. The command says so.

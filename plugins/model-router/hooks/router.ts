@@ -12,6 +12,7 @@ import { countSoFar, keepCounted, keepTypes, reports, runEnded, waits } from './
 import { compacted, described } from './mod/guide'
 import { begin, effortNow, forgetSession, load, switches, wake } from './mod/live'
 import type { Live } from './mod/live'
+import { holdProgress } from './mod/progress'
 import { closedRequest, isLimited } from './mod/requests'
 import { giveBack } from './mod/searches'
 import { spawn } from './mod/spawns'
@@ -79,7 +80,7 @@ export const register: Register = (on, options) => {
     // Turned off, and maybe on again, while an agent is on its first run: that run is counted whole once it ends.
     const listed = await (e.reason === 'unload' ? leaveStages($) : countSoFar($, live, isLast)) ?? []
     await live.saving
-    if (e.reason === 'unload') await Promise.all([giveBack($, live), holdAdvisor($, live)]) // no variable stays as this mod set it
+    if (e.reason === 'unload') await Promise.all([giveBack($, live), holdAdvisor($, live), holdProgress($, live, new Set())]) // no variable stays as this mod set it
     if (isLast) {
       await written()
       return next(e)
@@ -187,6 +188,7 @@ export const register: Register = (on, options) => {
     if (agentId !== undefined) {
       await wake($, live)
       await runEnded($, live, desk, { ...e, agentId })
+      if (isLimited(live)) await holdProgress($, live)
       refresh($, live, desk)
       return next(e)
     }

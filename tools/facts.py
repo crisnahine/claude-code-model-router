@@ -182,9 +182,10 @@ class Home:
 
     def session(self, *calls: dict, router: str | None = None, options: dict | None = None, settings: dict | None = None, managed: dict | None = None,
                 model: str | None = "opus", env: dict | None = None, args: list = (), agents: dict | None = None, prompt: str = GO, fails: tuple = (),
-                fills: dict | None = None, below: str = "", off: bool = False) -> Ran:
+                fills: dict | None = None, below: str = "", off: bool = False, asks: dict | None = None) -> Ran:
         """One session whose main conversation makes `calls` in turn, and each agent of `agents` its own. `router` says what of the plugin
-        runs: "mod", "hooks", "guard" (the hooks with no Node.js on PATH), or nothing. `off` says that a setting turns its hooks off."""
+        runs: "mod", "hooks", "guard" (the hooks with no Node.js on PATH), or nothing. `off` says that a setting turns its hooks off.
+        `asks` is what an app asks of the session as it starts it, as the Agent SDK does."""
         seen.clear()
         script.update(calls={"main": list(calls), **(agents or {})}, fails=fails, fills=fills or {})
         given = session_env(self.folder, self.config, {**self.given, "AWS_EC2_METADATA_DISABLED": "true", **(env or {})})
@@ -194,12 +195,14 @@ class Home:
                 raise Broken("the shell guard can't run, since `sh` stands beside Node.js here")
         flags = {**(settings or {}), **({"pluginConfigs": {"model-router@inline": {"options": options}}} if options else {})}
         plugin = {"mod": PLUGIN, "hooks": os.path.join(self.folder, "router"), "guard": os.path.join(self.folder, "router")}.get(router)
-        argv = [self.claude, "-p", prompt, "--output-format", "json", "--permission-mode", "dontAsk", *(["--model", model] if model else []), "--strict-mcp-config",
+        talk = [{"type": "control_request", "request_id": "start", "request": {"subtype": "initialize", **(asks or {})}}, {"type": "user", "message": {"role": "user", "content": prompt}}]
+        form = [prompt, "--output-format", "json"] if asks is None else ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+        argv = [self.claude, "-p", *form, "--permission-mode", "dontAsk", *(["--model", model] if model else []), "--strict-mcp-config",
                 "--allowedTools", "Agent", "Skill", "Workflow", "Read", "Bash", "--debug-file", os.path.join(self.folder, "debug.txt"),
                 *(["--plugin-dir", plugin] if plugin else []), *(["--settings", json.dumps(flags)] if flags else []),
                 *(["--managed-settings", json.dumps(managed)] if managed else []), *args]
         Path(self.folder, "debug.txt").unlink(missing_ok=True)
-        done, late = run_limited(argv, SESSION_TIMEOUT, cwd=os.path.join(self.work, below), env=given)
+        done, late = run_limited(argv, SESSION_TIMEOUT, None if asks is None else "".join(json.dumps(line) + "\n" for line in talk), cwd=os.path.join(self.work, below), env=given)
         ran = Ran(f"session {len(self.ran) + 1}", None if late else done.returncode, done.stdout, done.stderr)
         self.ran.append(ran)
         if ran.code is None or not ran.rows or "failed to load" in self.debug():
@@ -1178,6 +1181,21 @@ def search_model(h):
     capped = searched(h.session(agent("A", "sonnet"), agent("B", "haiku"), web, options=CAP, **calls))
     yield "under max_tier sonnet the agents search on Sonnet, and the main conversation on Fable", len(capped) == 3 and all("sonnet" in one for one in capped[:2]) and "fable" in capped[2]
     yield "without the mod nothing holds it", all_on(h.session(agent("A", "sonnet"), router="hooks", options=CAP, agents={"A": [web]}, args=allow), "fable", 1)
+
+
+@case
+def progress_summary(h):
+    """About every 30 seconds a terminal session, or an app's that asks for it, sends a request that puts into a few words what an agent in the background is at. It goes out on the agent's own model, whatever a mod held that agent's requests to, and no `turn.step` hears it. Claude Code reads `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES` before each one. Under `max_tier` the mod sets it while such an agent runs."""
+    def sent(ran: Ran, who: str, asked: bool = False) -> list:
+        """The models of the agent's own requests, or of those that asked what it is at."""
+        return [row["model"] for row in ran.rows if row["who"] == who and ("in 3-5 words using present tense" in json.dumps(row["body"]["messages"])) is asked]
+
+    call, long, app = tool("Agent", subagent_type="fork", description="Do a part", prompt="Do your part."), shell("sleep 33"), {"agentProgressSummaries": True}
+    alone = h.session(call, shell("sleep 36"), agents={"fork": [long, long]}, args=h.mod("stepper", STEPPER % "sonnet"), asks=app)
+    yield "a fork that a mod's turn.step holds to Sonnet is summed up on the session's Opus", all("sonnet" in one for one in sent(alone, "fork")) and len(sent(alone, "fork", asked=True)) == 1 and "opus" in sent(alone, "fork", asked=True)[0]
+    held = h.session(call, shell("sleep 36"), background(agent("A", "sonnet")), shell("sleep 36"), router="mod", options=CAP, agents={"fork": [long, long], "A": [long]}, asks=app)
+    yield "under max_tier sonnet it runs on Sonnet for as long, and nothing sums it up", len(sent(held, "fork")) == 2 and held.on("fork", "sonnet") and not sent(held, "fork", asked=True)
+    yield "an agent inside the limit that runs after it is summed up, on its own Sonnet", len(sent(held, "A", asked=True)) == 1 and held.on("A", "sonnet")
 
 
 @case

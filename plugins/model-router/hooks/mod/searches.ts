@@ -13,7 +13,8 @@ type Kept = { was: string | null; set: string }
 export type Searches = { open: number; kept: Kept | null; last: Promise<unknown> }
 export const noSearches = (): Searches => ({ open: 0, kept: null, last: Promise.resolve() })
 
-function inLine<T>({ searches }: Live, change: () => Promise<T>): Promise<T> {
+/** Runs a change of a variable once the one before it is done. */
+export function inLine<T>({ searches }: Live, change: () => Promise<T>): Promise<T> {
   const done = searches.last.then(change)
   searches.last = done.catch(() => {})
   return done

@@ -12,10 +12,11 @@ import { hookModels } from '../core/world'
 import type { Desk } from './board'
 import { beforeShell } from './changes'
 import type { Counter } from './delegation'
-import { agents, dropGone, keepRow, takeStock } from './ends'
+import { agents, dropGone, isRunning, keepRow, takeStock } from './ends'
 import { hasNewRule } from './guide'
 import { edit, effortNow, load, look, loopOf, noteChosen, noteRun, switches, tell, wantFor } from './live'
 import type { Chosen, Held, Live, Loop, Picked } from './live'
+import { holdProgress } from './progress'
 import { answered, capOf, closedRequest, holdRequest, isLimited, requestDone } from './requests'
 import { afterReport } from './results'
 import { firstWant } from './spawns'
@@ -72,6 +73,7 @@ export async function opened($: EngineInterface, live: Live, { isInteractive }: 
     if (canBeMate) await read // its first request is held too
   }
   await takeStock($, live)
+  await holdProgress($, live)
   void sweep($, Date.now())
   const { setup, world } = await look($, live)
   const { advisor } = world.theirs
@@ -167,6 +169,8 @@ export async function mainTurn($: EngineInterface, live: Live, counter: Counter,
   live.listed.clear()
   await load($, live)
   void dropGone($, live)
+  // One whose end this mod wasn't told of.
+  if (live.isQuiet) void agents($).then(listed => holdProgress($, live, new Set(listed.filter(isRunning).map(({ id }) => id))))
   counter.isOn = delegates((await look($, live)).world.options, live.runsAsAgent)
 }
 
@@ -274,6 +278,7 @@ export async function* agentStep($: EngineInterface, live: Live, desk: Desk, e: 
   }
   const current = isEffort(e.effort) ? e.effort : null
   loop.isWorking = true
+  if (loop.isOver || live.isQuiet) await holdProgress($, live)
   loop.want = wantFor(live, e.agentId)
   const model = held?.model ?? e.model
   let want = await wantNow($, live, loop, model)

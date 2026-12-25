@@ -417,3 +417,93 @@ test("a session that is no teammate in a pane keeps its model, and without a lim
   const { session: off } = await startedWith(PANE, { options: { max_tier: 'sonnet', routing_mode: 'off' } })
   assert.equal((await off.step({})).sent!.model, FABLE, 'with routing off')
 })
+
+const [QUIET, OURS] = ['CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES', 'MODEL_ROUTER_PROGRESS']
+/** An agent's run is over. */
+const ends = ({ fire }: Session, agentId: string) => fire('turn.complete', { agentId, turnId: 't', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false })
+
+test('the summaries of what agents are at are off while an agent runs whose own model is above max_tier, and only then', async () => {
+  const session = await play({ options: { max_tier: 'sonnet' } })
+  const { variables, step } = session
+  await step({ agentId: 'a1', model: SONNET })
+  assert.equal(QUIET in variables, false)
+  await step({ agentId: 'a2', model: FABLE })
+  assert.equal(variables[QUIET], '1')
+  await step({ agentId: 'a3', model: OPUS })
+  await ends(session, 'a2')
+  assert.equal(variables[QUIET], '1', 'the other one still runs')
+  await ends(session, 'a3')
+  assert.deepEqual([QUIET, OURS].filter(name => name in variables), [], 'though one inside the limit still runs')
+  await step({ agentId: 'a2', model: FABLE })
+  assert.equal(variables[QUIET], '1', 'one taken up again')
+  variables[QUIET] = '0'
+  await step({ agentId: 'a2', model: FABLE })
+  assert.equal(variables[QUIET], '1', "after a merge of the settings that wrote a project's value over it")
+})
+
+test('with no max_tier, for an agent that min_tier raises and with routing off the summaries stay on, and a value that the person set stays', async () => {
+  for (const options of [{}, { min_tier: 'opus' }, { max_tier: 'opus', min_tier: 'sonnet' }, { max_tier: 'sonnet', routing_mode: 'off' }]) {
+    const session = await play({ options })
+    await session.step({ agentId: 'a1', model: HAIKU })
+    if (!('max_tier' in options) || 'routing_mode' in options) await session.step({ agentId: 'a2', model: FABLE })
+    assert.deepEqual(Object.keys(session.seen.env).filter(name => name === QUIET || name === OURS), [], JSON.stringify(options))
+  }
+  const own = await play({ options: { max_tier: 'sonnet' }, env: { [QUIET]: '1' } })
+  await own.step({ agentId: 'a1', model: FABLE })
+  await ends(own, 'a1')
+  assert.equal(own.variables[QUIET], '1')
+  const on = await play({ options: { max_tier: 'sonnet' }, env: { [QUIET]: '0' } })
+  await on.step({ agentId: 'a1', model: FABLE })
+  assert.equal(on.variables[QUIET], '1')
+  await ends(on, 'a1')
+  assert.deepEqual([on.variables[QUIET], OURS in on.variables], ['0', false])
+})
+
+test('the summaries come on again after /model-router off, a reload, /clear and an end nobody told of, and another claude drops what it inherited', async () => {
+  const session = await play({ options: { max_tier: 'sonnet' } })
+  const { variables, step, engine, fire } = session
+  const [start, route] = [() => fire('session.start', { cwd: `${session.top}/repo`, surface: null, isInteractive: true }), (args: string) => fire('command.run', { command: 'model-router', args })]
+  await step({ agentId: 'a1', model: FABLE })
+  await route('off')
+  assert.equal(QUIET in variables, false)
+  await route('on')
+  assert.equal(variables[QUIET], '1')
+  await fire('session.end', { reason: 'clear' })
+  session.state.held.clear()
+  await ends(session, 'a1')
+  assert.equal(QUIET in variables, false, 'an agent that went on over a clear')
+  await step({ agentId: 'a1', model: FABLE })
+  await fire('session.end', { reason: 'unload' })
+  assert.equal(QUIET in variables, false)
+  await step({ agentId: 'a1', model: FABLE })
+  engine.agents.length = 0
+  session.load()
+  await start()
+  assert.equal(QUIET in variables, false, 'a load after one that ended before it could')
+  await step({ agentId: 'a1', model: FABLE })
+  engine.agents.push({ id: 'a1', type: 'general-purpose', status: 'running', taskStatus: 'running', startTime: 1, description: 'a1', model: FABLE })
+  session.load()
+  await start()
+  assert.equal(variables[QUIET], '1', 'the agent goes on over such a load')
+  await ends(session, 'a1')
+  assert.equal(QUIET in variables, false, 'and ends in the next one')
+  await step({ agentId: 'a1', model: FABLE })
+  engine.agents.length = 0
+  await fire('turn.start', { text: 'go on', turnId: 't2' })
+  await moment()
+  assert.equal(QUIET in variables, false, 'an agent that Claude Code lists no more')
+  const child = await play({ env: { [QUIET]: '1', [OURS]: '77' } })
+  assert.deepEqual([QUIET, OURS].filter(name => name in child.variables), [])
+})
+
+test('an agent at work as the limit comes counts as held until its next request', async () => {
+  const session = await play({})
+  const { variables, step, engine } = session
+  await step({ agentId: 'a1', model: FABLE })
+  engine.agents.push({ id: 'a1', type: 'general-purpose', status: 'running', taskStatus: 'running', startTime: 1, description: 'a1', model: FABLE })
+  session.load({ max_tier: 'sonnet' } as any)
+  await session.fire('session.start', { cwd: `${session.top}/repo`, surface: null, isInteractive: true })
+  assert.equal(variables[QUIET], '1')
+  await step({ agentId: 'a1', model: SONNET })
+  assert.equal(QUIET in variables, false)
+})

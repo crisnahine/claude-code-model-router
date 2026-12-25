@@ -87,11 +87,12 @@ export type Loop = {
   isListed?: boolean // Claude Code's list was asked whether somebody set its effort
   row?: AgentInfo // how Claude Code listed it after its latest answer or report
   held: Hold | undefined // what its last request was held to; undefined for one this mod saw no request of
+  isOver?: boolean | undefined // its own model is above max_tier, unset until a request showed that
   isLeft: boolean // its last compaction left the conversation as it was, since no summary could be asked for
   summaries: (ModelUsage & { model: string }) | null // the tokens of the summaries made for it here
 }
 /** What the hold of one conversation's requests goes by, from one request to the next. */
-export type Held = Pick<Loop, 'first' | 'sent' | 'count' | 'held'>
+export type Held = Pick<Loop, 'first' | 'sent' | 'count' | 'held' | 'isOver'>
 /** An agent as Claude Code offers it, with the plugin it comes from. */
 type Offered = Offer & { plugin: string }
 /** An edit or a shell command that hasn't answered yet. */
@@ -131,6 +132,7 @@ export type Live = {
   isInteractive: boolean // a person sees the session, in a terminal or in an app
   isTerminal: boolean
   runsAsAgent: boolean
+  isQuiet?: boolean // this mod turned the summaries of what agents are at off
   noticed: Set<string> // the notices the person got in this session
   mate?: Held | undefined // this session is a teammate in a terminal pane of its own, whose requests are held as an agent's
   isMarked: boolean // the settings hooks were told that this load of the mod does their work
@@ -251,7 +253,7 @@ export function forgetSession(live: Live, goesOn: (agentId: string, loop: Loop) 
     if ((loop.codeAt ?? 0) <= checkedAt) loop.codeAt = undefined
     if (loop.apart?.isBack && loop.apart.at <= checkedAt) loop.apart = undefined
   }
-  Object.assign(live, { ...begin(live.options), loading: undefined, queued: undefined, hasPrompt: true, turn: { steps: 0, chosen: 'no' }, loops: new Map([...live.loops].filter(one => goesOn(...one))), seen: live.seen, searches: live.searches, merged: live.merged, advisor: live.advisor, offers: live.offers, underWay: live.underWay, saving: live.saving, isInteractive: live.isInteractive, isTerminal: live.isTerminal, runsAsAgent: live.runsAsAgent, mate: live.mate, isMarked: live.isMarked, logo: live.logo, typed: live.typed, flagged: live.flagged })
+  Object.assign(live, { ...begin(live.options), loading: undefined, queued: undefined, hasPrompt: true, turn: { steps: 0, chosen: 'no' }, loops: new Map([...live.loops].filter(one => goesOn(...one))), seen: live.seen, searches: live.searches, merged: live.merged, advisor: live.advisor, offers: live.offers, underWay: live.underWay, saving: live.saving, isInteractive: live.isInteractive, isTerminal: live.isTerminal, runsAsAgent: live.runsAsAgent, mate: live.mate, isQuiet: live.isQuiet, isMarked: live.isMarked, logo: live.logo, typed: live.typed, flagged: live.flagged })
 }
 
 type Reads = [machine: Awaited<ReturnType<typeof readMachine>>, marks: Servers, sessionModel: string | null]
