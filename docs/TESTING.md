@@ -89,18 +89,19 @@ Try the desktop app and the VS Code panel too. The render tests draw the pane fo
 
 ## Latest results
 
-Run on 2026-12-25 at `39b5a0c6`, on macOS 27.2.1 with Python 3.9.6 and Node.js 22.22.3. CI covers Linux and Windows.
+Run on 2026-12-25 at `926e7cb0`, on macOS 27.2.1 with Python 3.9.6 and Node.js 22.22.3. CI covers Linux and Windows.
 
 | Gate | Result |
 | :- | :- |
-| Unit tests | 691 of 691 pass, with the slowdown at 3 |
-| Mod tests | 964 of 964 pass |
+| Unit tests | 728 of 728 pass, with the slowdown at 3 |
+| Mod tests | 1,160 of 1,160 pass |
 | Bundle, type check, benchmarks page, plugin validate | Pass, the last on Claude Code 2.1.355 and 2.1.358 |
 | Render tests | 8 of 8 pass on both versions |
 | Live probe | 45 of 45 checks pass on both versions, with no PowerShell session, since `pwsh` isn't installed |
 | Skill probe | 31 of 31 pass on both versions |
-| Facts | 53 of 53 hold on both versions |
+| Facts | 69 of 69 hold on both versions |
 | Live check, scripted | 5 of 5 pass on both versions, with the default shell and with `--shell bash` |
-| By hand, in a terminal and in the apps | Not run on this version. What 0.3.1 changed was tried on 2.1.358 against a scripted endpoint, with the mod and with the settings hooks. That is the effort of agents after a skill, a rule, `/effort`, `/resume`, a saved level, a redo, a forced model and `/model-router off`, and what `explain` says of it. With the mod alone it was a store that can't be written, `/clear` with an agent at work, and an agent that Claude Code moved to an older version |
+| In a terminal and in the apps | What a person sees and presses, gone through by script at `62137738`, a few changes to the code earlier. In a terminal 28 of 28 parts pass on both versions. On 2.1.358, 19 of 19 pass in VS Code and 14 of 14 in the desktop app |
 | By script, on both versions | With the settings hooks, the ask comes for the work of an agent that an interrupt cut off, that ended with the one that started it, or whose process was killed. It came 8 times of 8 for one out of turns. On either path a model that answers under another name counts as the one that was asked for. With the mod, an agent's hold and its unchecked code outlast a `/clear`, and a reviewer's own change in its worktree waits for a check |
-| Live check on a real model, live evals | Not run on this version |
+| Live check on a real model | Passes on Haiku and on Opus, with Claude Code 2.1.358 |
+| Live evals | 17 of 17 cases pass, one run each, on 2.1.358 |

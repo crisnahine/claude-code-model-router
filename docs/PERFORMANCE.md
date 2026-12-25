@@ -6,7 +6,7 @@
 
 What Model Router costs in time, disk and context. The times and sizes come from `python3 bench/overhead.py`, which needs Node.js 22.15 or later and Git, calls no model and works in throwaway folders. `--json` prints JSON.
 
-Measured on 2026-12-24 at commit `f59410a0`: Apple M3 Pro (11 cores), macOS 27.2.1, Node.js 22.22.3, Claude Code 2.1.358. Each time is the median of 30 runs, and of 200 for the mod's handlers. The one-minute load was 4.3 as it began and 3.3 as it ended. 0.3.0, timed just before and after, takes as long: no hook with Node.js differs by more than 3 ms.
+Measured on 2026-12-25 at commit `926e7cb0`: Apple M3 Pro (11 cores), macOS 27.2.1, Node.js 22.22.3, Claude Code 2.1.358. Each time is the median of 30 runs, and of 200 for the mod's handlers. The one-minute load was 2.6 as it began and 3.7 as it ended.
 
 None of these is what a person waits in a real session: Claude Code's own part is left out. Nobody has measured that on this version yet.
 
@@ -19,12 +19,12 @@ These are its handlers, timed in Node.js with a stand-in for Claude Code. So the
 | Handler | Median, ms |
 | :- | -: |
 | `tool.describe`, for the `Agent` tool, once until a compaction | 0.1 |
-| `prompt.submit`, at a prompt of yours | 0.09 |
+| `prompt.submit`, at a prompt of yours | 0.1 |
 | `agent.spawn`, as an agent starts | 0.6 |
-| `turn.step`, at a request of the main conversation | 0.002 |
-| `turn.step`, at a request of an agent under `max_tier` | 0.08 |
+| `turn.step`, at a request of the main conversation | 0.003 |
+| `turn.step`, at a request of an agent under `max_tier` | 0.2 |
 | `tool.call`, at a Read of the main conversation | 0.002 |
-| `tool.call`, at a shell command of an agent | 9 |
+| `tool.call`, at a shell command of an agent | 10 |
 
 The last one runs a `git log`, which takes nearly all of its time. The mod's own part is about 0.1 ms.
 
@@ -66,21 +66,23 @@ Each settings hook starts `sh` and Node.js, which take 26 ms with nothing to run
 
 | Hook | Cold, ms | Warm, ms |
 | :- | -: | -: |
-| `opened`, at a session's start | 44 | 43 |
-| `compacted`, after a compaction | 49 | 48 |
-| `switched`, at a change of model | 44 | 43 |
-| `prompt`, at each prompt | 52 | 52 |
-| `command`, at a typed command or skill | 51 | 51 |
-| `agent`, before an `Agent` call | 52 | 53 |
-| `skill`, before a `Skill` call | 52 | 53 |
-| `answered`, after an `Agent` call | 49 | 49 |
-| `workflow`, after a `Workflow` call | 48 | 48 |
-| `failed`, after an `Agent` call failed | 44 | 44 |
-| `started`, as an agent starts | 48 | 48 |
-| `stopped`, as an agent stops | 78 | 78 |
-| `stop`, before a turn ends | 49 | 48 |
+| `opened`, at a session's start | 46 | 46 |
+| `compacted`, after a compaction | 51 | 51 |
+| `switched`, at a change of model | 46 | 46 |
+| `prompt`, at each prompt | 55 | 54 |
+| `command`, at a typed command or skill | 54 | 54 |
+| `agent`, before an `Agent` call | 54 | 55 |
+| `skill`, before a `Skill` call | 54 | 54 |
+| `answered`, after an `Agent` call | 50 | 51 |
+| `stages`, before a `Workflow` call | 49 | 49 |
+| `message`, before a `SendMessage` call | 49 | 49 |
+| `workflow`, after a `Workflow` call | 50 | 50 |
+| `failed`, after an `Agent` call failed | 45 | 45 |
+| `started`, as an agent starts | 49 | 49 |
+| `stopped`, as an agent stops | 88 | 89 |
+| `stop`, before a turn ends | 51 | 50 |
 
-So an `Agent` call takes 228 ms in all (`agent`, `started`, `stopped`, `answered`), and a turn takes 99 ms more (`prompt`, `stop`). [`step`](#before-each-tool-call) comes before each tool call on top of that. The `workflow` hook runs after a `Skill` call too. Nobody has timed `stages`, before a `Workflow` call, and `message`, before a `SendMessage` call.
+So an `Agent` call takes 243 ms in all (`agent`, `started`, `stopped`, `answered`), and a turn takes 104 ms more (`prompt`, `stop`). [`step`](#before-each-tool-call) comes before each tool call on top of that. The `workflow` hook runs after a `Skill` call too.
 
 Eight hooks can read transcripts, and then their times grow with those:
 
@@ -96,7 +98,7 @@ For an agent that ended with no `SubagentStop`, the hook that learns of it reads
 
 The script times `stopped` and `prompt` on a transcript of 1 MB, and none of the rest.
 
-Node.js gets 6 seconds to answer. After that `guard.sh` answers in its place for `prompt`, `command`, `agent` and `skill`. For `step` it does so from an agent's second failure in a row, and for `stages` and `message` nobody does, since the agent's next tool call asks again. Without Node.js, or with one older than 18, `guard.sh` answers alone, for `step` too. The whole hook then takes 33 to 88 ms, `hook.sh` included, and about 30 ms more for a call whose name a variable such as `ANTHROPIC_DEFAULT_SONNET_MODEL` gives a model. `hook.sh` ends a guard that hasn't answered after 7 seconds.
+Node.js gets 6 seconds to answer. After that `guard.sh` answers in its place for `prompt`, `command`, `agent` and `skill`. For `step` it does so from an agent's second failure in a row, and for `stages` and `message` nobody does, since the agent's next tool call asks again. Without Node.js, or with one older than 18, `guard.sh` answers alone, for `step` too. The whole hook then takes 33 to 78 ms, `hook.sh` included, and about 30 ms more for a call whose name a variable such as `ANTHROPIC_DEFAULT_SONNET_MODEL` gives a model. `hook.sh` ends a guard that hasn't answered after 7 seconds.
 
 ## On disk
 
@@ -106,7 +108,7 @@ Sizes after 1,000 calls. After 3,000 none had grown by more than 1%.
 | :- | -: | :- |
 | The session's record, one copy (mod) | 7,006 | with the transcript |
 | One day's counts, in the plugin's store (mod) | 13,598 | 180 days, 100 names a day |
-| `sessions/<id>.json` (settings hooks) | 17,786 | 14 days, 100 calls and 100 agents |
+| `sessions/<id>.json` (settings hooks) | 17,832 | 14 days, 100 calls and 100 agents |
 
 Claude Code adds a copy of the record to the transcript once in each turn that changed it, and a transcript only grows. A hundred turns that each start one agent add 479,656 bytes. A session that starts no agent adds little: the record with the guide Claude read, and a copy where a prompt names a model, where the guide changed, where `/model-router` switches the routing, or where the delegation note comes.
 
