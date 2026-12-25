@@ -1,5 +1,5 @@
 // What agents change in the project and what checks it: the files a tool or an agent's shell wrote, and the check commands that ran.
-import type { EngineInterface, VcsStatusResult } from 'claude-code'
+import type { EngineInterface, ProcessRunResult, VcsChange } from 'claude-code'
 import { backgroundOf, checkIn, hasPassed, isCheckAnyway, isOpen, neverRan } from '../core/checks'
 import { byShell, checked, edited, EDITS, isCode, isMemory, isNamed, isWork, LOOKS, SHELLS, unsettled, wrote } from '../core/work'
 import type { Changed } from '../core/work'
@@ -11,6 +11,7 @@ import type { Answered } from './results'
 
 const MOST = 200 // changed files looked at after one shell call
 const GIT_MS = 4000
+const PUTS_BACK = /\bgit\b.*\b(?:checkout|restore|reset|stash|switch)\b/s
 
 type Done = Answered & { isReadOnly?: true }
 type Ran = { tool: string; agentId?: string; command?: unknown; path?: unknown }
@@ -71,18 +72,51 @@ async function afterEdit($: EngineInterface, live: Live, path: string, agentId: 
     const loop = loopOf(live, agentId)
     loop.hasChanged = true
     if (isCode(file)) changedCode(loop, now, copy)
-    const listed = await live.listed.get(own)
-    const path = under(full, own)
-    if (listed && path && !listed.changes.has(path)) listed.changes.set(path, { isGone: false, by: agentId })
   }
+  const listed = await live.listed.get(own)
+  const ownPath = under(full, own)
+  if (listed && ownPath) listed.changes.set(ownPath, { isGone: false, by: makerOf(listed, ownPath, agentId) })
   await edit($, live, book => {
     const work = wrote(book.work, file, mtimeMs, now, agentId !== undefined && !isApart)
     return { ...book, work: copy ? edited(work, now, copy) : work }
   })
 }
 
-/** What Git lists now. A file that `was` listed too keeps the agent that changed it first. */
-const listedIn = ({ changes, revision }: VcsStatusResult, was: Listed | null): Listed | null => changes ? {
+/** Runs Git in the working copy `own`. It fetches no object that a partial clone lacks, since the repository's settings can name what does that. */
+function gitIn($: EngineInterface, own: string, args: readonly string[]): Promise<ProcessRunResult> {
+  return $.process.run(['git', '-C', own, ...args], { env: { GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', NOTHING: '' }, timeoutMs: GIT_MS })
+}
+const namesIn = ({ stdout }: ProcessRunResult): string[] => stdout.split('\0').slice(0, -1)
+
+type Told = { changes?: readonly VcsChange[] | undefined; revision?: string | undefined }
+/** What Git says of the working copy `own`. Claude Code can't read one with a repository inside that `.gitmodules` doesn't name, as where somebody
+ *  committed a clone. There Git is asked itself, with each filter and file monitor of the repository's settings set to nothing and the one inside left
+ *  out, so that it starts no program they name. A Git before 2.31 knows no `--config-env` and refuses. */
+async function statusOf($: EngineInterface, live: Live, own: string): Promise<Told> {
+  const told = await $.vcs.status({ path: own })
+  if (told.changes || live.slow.has(own)) return told
+  try {
+    const settings = await gitIn($, own, ['config', '--list', '--name-only', '-z'])
+    if (settings.exitCode || settings.isStdoutTruncated) return told
+    const off = ['core.fsmonitor', ...namesIn(settings).filter(key => key.startsWith('filter.'))].map(key => `--config-env=${key}=NOTHING`)
+    const status = await gitIn($, own, [...off, 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=normal', '--ignore-submodules=all'])
+    if (status.exitCode) return told
+    const changes = namesIn(status).map((row): VcsChange => ({ path: row.slice(3), state: row.startsWith('??') ? 'untracked' : row.slice(0, 2).includes('D') ? 'deleted' : 'modified' }))
+    return { changes, revision: (await $.vcs.detect({ path: own }))?.revision }
+  } catch {
+    live.slow.add(own)
+    return told
+  }
+}
+
+/** Whose a file is once `agentId` changed it. */
+const makerOf = (was: Listed | null, path: string, agentId: string | undefined): string | null => {
+  const one = was?.changes.get(path)
+  return one && one.by !== agentId ? null : agentId ?? null
+}
+
+/** What Git lists now. A file that `was` listed too keeps whose it is. */
+const listedIn = ({ changes, revision }: Told, was: Listed | null): Listed | null => changes ? {
   base: was?.base ?? revision,
   changes: new Map(changes.filter(({ state }) => state !== 'untracked').map(({ path, state }) => [path, { isGone: state === 'deleted', by: was?.changes.get(path)?.by ?? null }])),
 } : null
@@ -92,15 +126,17 @@ const listedIn = ({ changes, revision }: VcsStatusResult, was: Listed | null): L
 export type Before = { place: Place; listed: Listed | null }
 
 /** What holds before an agent's next command, or null outside Git. Git takes 0.2 s to say what is changed in a repository of 50,000 files. So it is
- *  asked as an agent starts, while nothing waits, and from then on the look after each command tells the next one. Never throws. */
-export async function beforeShell($: EngineInterface, live: Live, agentId: string): Promise<Before | null> {
+ *  asked as an agent starts, while nothing waits, and from then on the look after each command tells the next one. Before a command that can put
+ *  code back it is asked again, since the person may have changed some in their editor meanwhile. Never throws. */
+export async function beforeShell($: EngineInterface, live: Live, agentId: string, command?: unknown): Promise<Before | null> {
   const { mode, verifyGate } = switches(live)
   if (mode !== 'auto' || !verifyGate) return null
   try {
     const place = await placeOf($, agentId)
     if (!place.isCopy) return null
     const { own } = place
-    if (!live.listed.has(own)) live.listed.set(own, $.vcs.status({ path: own }).then(now => listedIn(now, null), () => null))
+    const was = await live.listed.get(own) ?? null
+    if (!live.listed.has(own) || PUTS_BACK.test(String(command))) live.listed.set(own, statusOf($, live, own).then(now => listedIn(now, was), () => null))
     return { place, listed: await live.listed.get(own)! }
   } catch {
     return null
@@ -116,14 +152,12 @@ async function deletedAt($: EngineInterface, own: string, path: string): Promise
 /** The files that commits since `since` hold: a command that commits what it wrote, as a script or a cherry-pick can too, leaves Git nothing to
  *  list as changed. */
 async function committedIn($: EngineInterface, own: string, since: number): Promise<string[]> {
-  const argv = ['git', '-C', own, 'log', `--max-age=${Math.floor(since / 1000)}`, '--no-show-signature', '--name-only', '--no-renames', '--format=', '-z']
-  return (await $.process.run(argv, { timeoutMs: GIT_MS })).stdout.split('\0').filter(Boolean)
+  return namesIn(await gitIn($, own, ['log', `--max-age=${Math.floor(since / 1000)}`, '--no-show-signature', '--name-only', '--no-renames', '--format=', '-z'])).filter(Boolean)
 }
 
 /** The files of the commits that `base` holds and `now` doesn't, as after `git reset --hard` to an earlier one. */
 async function droppedIn($: EngineInterface, own: string, now: string, base: string): Promise<string[]> {
-  const argv = ['git', '-C', own, 'diff', '--name-only', '--no-renames', '-z', `${now}...${base}`]
-  return (await $.process.run(argv, { timeoutMs: GIT_MS })).stdout.split('\0').filter(Boolean)
+  return namesIn(await gitIn($, own, ['diff', '--name-only', '--no-renames', '-z', `${now}...${base}`]))
 }
 
 /** The files of the working copy `own` that a command run since `since` can have changed, up to `MOST` with code first, by their paths under
@@ -131,7 +165,7 @@ async function droppedIn($: EngineInterface, own: string, now: string, base: str
  *  no longer lists, the command can have put back, and the times tell: to commit a file leaves its own. An agent that undoes its own change leaves
  *  the code as it found it. */
 async function changedIn($: EngineInterface, live: Live, { root, own, isApart }: Place, since: number, was: Listed | null, agentId: string | undefined): Promise<Changed[]> {
-  const [status, commits] = await Promise.all([$.vcs.status({ path: own }), committedIn($, own, since).catch(() => [])])
+  const [status, commits] = await Promise.all([statusOf($, live, own), committedIn($, own, since).catch(() => [])])
   const now = listedIn(status, was)
   live.listed.set(own, Promise.resolve(now))
   const undone = now && was ? [...was.changes].filter(([path, { by }]) => by !== agentId && !now.changes.has(path)).map(([path]) => path) : []
@@ -194,7 +228,7 @@ async function afterShell($: EngineInterface, live: Live, { tool, command, agent
     loop.wrote.add(path)
     const ownPath = under(joined(root, path), own)!
     const one = listed?.changes.get(ownPath)
-    if (one && !was?.changes.has(ownPath)) one.by = agentId
+    if (one) one.by = makerOf(was, ownPath, agentId)
   }
   // The report or snapshot a check writes needs no check of its own, nor does a document. But code that the line of an unpassed one names was
   // changed there first.

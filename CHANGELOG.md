@@ -133,6 +133,7 @@ Where an agent changed code that no check has covered, Claude is asked for one b
 - A check in the background settles the ask only once its agent has read that it passed, also where that agent changed nothing itself.
 - A reviewer that couldn't read the files, ran out of turns or was stopped by the router doesn't count as a review. With the mod, what a reviewer changes in its own worktree waits for a check too.
 - With the mod, code that an agent's command deletes, moves or renames brings the ask, where Git tracks it. So does code that it puts back to a commit, as `git checkout`, `git stash` and `git reset --hard` do, which can cost you work of your own.
+- With the mod, code that an agent's shell changed brings the ask also in a repository with another one inside that `.gitmodules` doesn't name, such as a clone somebody committed. It went unnoticed there.
 - With the mod, code that an agent changed as the session was killed, as by closing its window, brings the ask once you go on with that session. Nothing told of it before.
 - With the mod, code from before a `/clear` brings the ask also where its agent waits for a command of its own. After a changed option, an agent's failed check no longer settles the ask for its own code.
 - On a busy Windows, a run with `--max-turns` or `--max-budget-usd` could get the ask close to its limit, since the look at how it was started took too long. That look gets a second try.

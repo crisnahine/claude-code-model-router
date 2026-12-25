@@ -1,7 +1,7 @@
 // A session of Claude Code as the mod hears it: its events in the order Claude Code sends them and with what it lists of an agent by then
 // (both seen live on 2.1.357), over the machine of host.ts. A test plays prompts, tool calls and agents, and reads what reached Claude Code and Claude.
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { host, moment, table, watched } from './host.ts'
 import { register } from './load.ts'
 
@@ -73,7 +73,11 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   }
   Object.assign($.process, {
     hookEnv: async () => ({ CLAUDE_PID: '4242' }), open: async ({ argv }: Input) => { seen.children.push(argv); return { token: String(seen.children.length) } },
-    run: async (argv: string[]) => ({ exitCode: 0, stdout: argv.includes('log') || argv.includes('diff') ? execFileSync('git', ['-C', disk(argv[2]!), ...argv.slice(3)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) : argv[0] === 'sh' && argv.includes('4242') ? `--max-turns=\n${engine.args}` : '', stderr: '' }),
+    run: async (argv: string[], { env = {} }: Input = {}) => {
+      if (argv[0] !== 'git' || argv.includes('rev-parse')) return { exitCode: 0, stdout: argv[0] === 'sh' && argv.includes('4242') ? `--max-turns=\n${engine.args}` : '', stderr: '' }
+      const { status, stdout } = spawnSync('git', ['-C', disk(argv[2]!), ...argv.slice(3)], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env } })
+      return { exitCode: status ?? 1, stdout, stderr: '' }
+    },
     read: async ({ token }: Input) => ({ stream: 'stdout', text: `900${token}\n` }),
   })
   const { detect } = $.vcs

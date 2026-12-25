@@ -1,7 +1,7 @@
 // What a session shows and counts after the person changed something in it: the effort, the model, the conversation or the plugin itself.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { rmSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { WINDOWS } from './host.ts'
@@ -216,20 +216,22 @@ test('code that an agent puts back to a commit brings the ask, but not where it 
     [[edits, checks, back], false], [['Edit', back], true], [['Edit', checks, back], false], [[`${edits}; git ${me} commit -qam more`, checks, reset], false],
     [[edits, checks, back], true, { mine }], [['Edit', checks, back], true, { mine }],
     [[back], true, { other: [edits, checks] }], [[back], true, { other: ['Edit', checks] }], [['touch log.txt', checks, back], true, { other: ['Edit'] }],
-    [['sleep 0.1'], false, { mine, claude: back }],
+    [['Claude', './undo.sh'], true, { other: ['ls'] }], [['touch log.txt', 'person', back], true], [['Edit', 'Claude', checks, back], true], [['sleep 0.1'], false, { mine, claude: back }],
   ] as [string[], boolean, Other?][]) {
     const s = await play()
     const { path, git } = isApart ? s.isolate('one') : { path: `${s.top}/repo`, git: (...args: string[]) => execFileSync('git', args, { cwd: `${s.top}/repo`, encoding: 'utf8' }) }
     s.engine.copies.set('project', `${s.top}/repo`)
     const at = path.slice(s.top.length + 1)
-    const sh = (line: string): void => { if (line !== checks) execFileSync('sh', ['-c', line], { cwd: path }) }
+    const sh = (line: string): void => { if (line !== checks) execFileSync('sh', ['-c', line.replace('./undo.sh', back)], { cwd: path }) }
     for (const text of ['1', '2']) { s.write(`${at}/src/a.ts`, text); s.write(`${at}/src/keep.ts`, 'keep'); git('add', '-A'); sh(`GIT_COMMITTER_DATE=2020-01-01T00:00:00Z git ${me} commit -qm ${text}`) }
     if (own) sh(own)
     const works = (all: string[], beside?: string) => async (id: string): Promise<void> => {
       if (isApart) s.engine.copies.set(id, path)
       for (const line of all) {
         await new Promise(done => setTimeout(done, 30)) // a file's time counts from 20 ms before the command
-        if (line === 'Edit') await s.tool('Edit', { file_path: `${path}/src/a.ts` }, { agentId: id, run: async () => { s.write(`${at}/src/a.ts`, '4') } })
+        const writes = async (): Promise<void> => { s.write(`${at}/src/a.ts`, line) }
+        if (line === 'person') await writes()
+        else if (line === 'Edit' || line === 'Claude') await s.tool('Edit', { file_path: `${path}/src/a.ts` }, { ...(line === 'Edit' ? { agentId: id } : {}), run: writes })
         else await s.tool('Bash', { command: line }, { agentId: id, text: line === checks ? '# pass 1' : '', run: async () => { sh(line); if (beside) await s.tool('Bash', { command: beside }, { run: async () => { sh(beside) } }) } })
       }
     }
@@ -239,6 +241,68 @@ test('code that an agent puts back to a commit brings the ask, but not where it 
     })
     assert.equal(said.some(line => line.includes(ASKS)), isAsked, `${own && `${own}, then `}${other.length ? `another agent's ${other.join(', ')}, then ` : ''}${lines.join(', ')}${claude ? ` beside Claude's own ${claude}` : ''}${isApart ? ' in a worktree' : ''}`)
   }
+})
+
+test('where Claude Code says nothing of a working copy, Git is asked itself, starts nothing that the repository names and is left alone once it takes too long', async () => {
+  const me = '-c user.name=x -c user.email=x@x'
+  /** The project with a repository inside that `.gitmodules` doesn't name, both with programs in their settings. */
+  const embeds = async () => {
+    const s = await play()
+    const [at, inner, log] = [`${s.top}/repo`, `${s.top}/repo/vendor/x`, join(s.top, 'started')]
+    const sh = (line: string, cwd = at): void => { execFileSync('sh', ['-c', line], { cwd, stdio: 'ignore' }) }
+    const names = (cwd: string, key: string, then = 'cat'): void => { execFileSync('git', ['config', key, `sh -c 'echo ${key} >> "${log}"; ${then}'`], { cwd }) }
+    s.write('repo/vendor/x/c.ts', '1')
+    s.write('repo/vendor/x/.gitattributes', '*.ts filter=inner')
+    sh(`git init -q; git add -A; git ${me} commit -qm 1`, inner)
+    s.write('repo/.gitattributes', '*.ts filter=own\n*.py filter=a=b\n*.js filter=long')
+    for (const text of ['1', '2']) {
+      for (const file of ['a.ts', 'a.py', 'a.js']) s.write(`repo/src/${file}`, text)
+      sh(`git add -A; GIT_COMMITTER_DATE=2020-01-01T00:00:00Z git ${me} commit -qm ${text}`)
+    }
+    // As long as before, so that Git has to read them.
+    for (const file of ['src/a.py', 'src/a.js', 'vendor/x/c.ts']) s.write(`repo/${file}`, '3')
+    const plants = (): void => {
+      for (const key of ['filter.own.clean', 'filter.a=b.clean', 'filter.long.process']) names(at, key)
+      sh('git config filter.own.required true')
+      names(at, 'core.fsmonitor', 'false')
+      names(inner, 'filter.inner.clean')
+    }
+    s.engine.copies.set('project', at)
+    const { detect } = s.$.vcs
+    s.$.vcs.detect = async (how: { path: string }) => ({ ...await detect(how), revision: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: at, encoding: 'utf8' }).trim() })
+    s.$.vcs.status = async () => ({ unknown: 'the working copy could not be read' })
+    const agent = (lines: string[]) => s.turn(() => s.agent({}, { background: true, work: async (id: string) => {
+      for (const line of lines) {
+        await new Promise(done => setTimeout(done, 30)) // a file's time counts from 20 ms before the command
+        await s.tool('Bash', { command: line }, { agentId: id, run: async () => { sh(line) } })
+      }
+    } }))
+    const started = (): string[] => (existsSync(log) ? [...new Set(readFileSync(log, 'utf8').trim().split('\n'))].sort() : [])
+    return { ...s, sh, plants, agent, started }
+  }
+  const plain = await embeds()
+  plain.plants()
+  plain.sh('printf 4 > src/a.ts; git status')
+  assert.deepEqual(plain.started(), ['core.fsmonitor', 'filter.a=b.clean', 'filter.inner.clean', 'filter.long.process', 'filter.own.clean'], 'what a plain look starts')
+  for (const [line, isAsked] of [['touch log.txt', false], ['printf 4 > src/a.ts', true], ['rm src/a.ts', true], ['mkdir lib; echo 1 > lib/new.ts', true], ['git checkout -- src/a.py', true], ['git reset -q --hard HEAD~1', true]] as const) {
+    const s = await embeds()
+    if (!line.startsWith('git')) s.plants() // the agent's own git starts them
+    assert.equal((await s.agent([line])).some(said => said.includes(ASKS)), isAsked, line)
+    assert.deepEqual(s.started(), [], line)
+  }
+  const partial = await embeds()
+  partial.sh(`git config remote.origin.url "ext::sh -c echo% fetch% >>% ${partial.top}/started"; git config remote.origin.promisor true; git config protocol.ext.allow always; git config extensions.partialClone origin; git config core.repositoryformatversion 1`)
+  partial.sh(`tree=$(git rev-parse 'HEAD^{tree}'); rm -f .git/objects/$(echo $tree | cut -c1-2)/$(echo $tree | cut -c3-)`)
+  await partial.agent(['printf 4 > src/a.ts'])
+  assert.deepEqual(partial.started(), [], 'an object that is not there')
+  partial.sh('git log --name-only; true')
+  assert.deepEqual(partial.started(), ['fetch'])
+  const slow = await embeds()
+  const { run } = slow.$.process
+  let asked = 0
+  slow.$.process.run = async (argv: string[], how: object) => { if (!argv.includes('status')) return run(argv, how); asked++; throw new Error('still running') }
+  await slow.agent(['touch log.txt', 'printf 4 > src/a.ts', 'touch log.txt'])
+  assert.equal(asked, 1)
 })
 
 test('Git is asked once as agents start and once after each command that writes, and again only where Claude ran one meanwhile', async () => {
@@ -270,9 +334,12 @@ test('Git is asked once as agents start and once after each command that writes,
     assert.deepEqual([since(), await waits()], [1, false], 'what the last look told')
     await runs('./log.sh', () => tool('Bash', { command: 'rm src/e.ts' }, { run: deletes('src/e.ts') }))
     assert.equal(await waits(), false, "a file that a command of Claude's own deletes beside it")
+    const { run } = $.process
     $.vcs.status = async () => ({ unknown: 'no answer' })
+    $.process.run = async () => { throw new Error('still running') }
     await runs('./log.sh', async () => {})
     $.vcs.status = counted
+    $.process.run = run
     await runs('./gen.sh', deletes('src/c.ts'))
     assert.equal(await waits(), false, 'where Git gave no answer before')
     await runs('./gen.sh', deletes('src/d.ts'))

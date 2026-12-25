@@ -102,8 +102,8 @@ export type Chosen = 'yes' | 'no' | 'unknown'
 /** One of the main conversation's: its requests, the model the last one names, and whether a skill or the person's word set its effort, also later on. An
  *  agent that it started goes back to that when it is over, so each turn is an object of its own. */
 export type Turn = { steps: number; chosen: Chosen; model?: string }
-/** The tracked files of a working copy that differ from its commit, each with the agent that changed it first, or null for the person's own work and
- *  where nothing tells. `base` is the commit that stood there at the first look. */
+/** The tracked files of a working copy that differ from its commit, each with the agent that alone changed it, or null for the person's own work,
+ *  Claude's, and where nothing tells. `base` is the commit that stood there at the first look. */
 export type Listed = { base: string | undefined; changes: Map<string, { isGone: boolean; by: string | null }> }
 
 export type Live = {
@@ -123,6 +123,7 @@ export type Live = {
   shellLine?: ShellLine // the last one said or waiting
   byShells: Map<string, number> // when each project file was found changed by an agent's shell
   listed: Map<string, Promise<Listed | null>> // by working copy, as Git last told, null where it can't say
+  slow: Set<string> // the working copies that Git took too long to list
   early: Map<string, number> // when Claude itself last edited each file while no agent had worked, as the call named it
   waiting: Map<string, (Want | null)[]> // the spawns under way, by the prompt each agent starts with
   loops: Map<string, Loop>
@@ -153,7 +154,7 @@ export type Live = {
 }
 
 export const begin = (options: PluginOptions): Live => ({
-  options, seen: nothingSeen(), noticed: new Set(), offers: new Map(), book: NO_BOOK, id: null, open: null, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), listed: new Map(), early: new Map(), waiting: new Map(), loops: new Map(), searches: noSearches(), merged: nothingMerged(),
+  options, seen: nothingSeen(), noticed: new Set(), offers: new Map(), book: NO_BOOK, id: null, open: null, saving: Promise.resolve(), pending: [], named: new Map(), sent: new Map(), underWay: new Set(), byShells: new Map(), listed: new Map(), slow: new Set(), early: new Map(), waiting: new Map(), loops: new Map(), searches: noSearches(), merged: nothingMerged(),
   isInteractive: false, isTerminal: false, runsAsAgent: false, isMarked: false, hasPrompt: false, heardStop: false, logo: null, effort: null, turn: { steps: 0, chosen: 'unknown' }, hearsSkills: false, isAsked: false, loaded: null, isShown: false, typed: null,
 })
 
